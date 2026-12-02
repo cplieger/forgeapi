@@ -136,3 +136,53 @@ func TestOpenAnswersADeferredReadUnchanged(t *testing.T) {
 		t.Errorf("families.Open with GitHub's versions read deferred left %d connections open, want 0", n)
 	}
 }
+
+// A capability read that failed after the instance NAMED its product is that
+// product's failure, not a family's absence. The version body here names Forgejo,
+// and the API document's two folded paths refuse the decode, so Open answers that
+// refusal: rewriting it to family_undetected would send the caller to correct an
+// instance URL that is right.
+func TestOpenAnswersAnIdentifiedProductsCapabilityFailureUnchanged(t *testing.T) {
+	const version = `{"version":"16.0.0-dev-753-6bcc6da0+gitea-1.22.0"}`
+	const folded = `{"info":{"title":"Gitea API"},"paths":{"/Widget":{},"/widget":{}}}`
+	var mu sync.Mutex
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.EscapedPath()
+		mu.Lock()
+		sent = append(sent, r.Method+" "+path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		answer := `{"message":"Not found."}`
+		switch path {
+		case "/api/v1/version":
+			answer = version
+		case "/swagger.v1.json":
+			answer = folded
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+		if _, err := w.Write([]byte(answer)); err != nil {
+			t.Errorf("Setup: writing %s %s: %v", r.Method, path, err)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	core, family, err := families.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...)
+	if core != nil || family != forgeapi.FamilyUnknown {
+		t.Errorf("families.Open against a refused API document = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
+	}
+	var fe *forgeapi.Error
+	if !errors.As(err, &fe) {
+		t.Fatalf("families.Open against a refused API document = %v, want a *forgeapi.Error", err)
+	}
+	if fe.Code != forgeapi.CodeValidation || fe.Kind != forgeapi.KindUpstream || fe.Status != http.StatusOK {
+		t.Errorf("families.Open against a refused API document = code %q kind %v status %d, want %q, %v and 200: the version body named the product",
+			fe.Code, fe.Kind, fe.Status, forgeapi.CodeValidation, forgeapi.KindUpstream)
+	}
+	mu.Lock()
+	got := slices.Clone(sent)
+	mu.Unlock()
+	if n := len(got); n < 2 || got[n-2] != "GET /api/v1/version" || got[n-1] != "GET /swagger.v1.json" {
+		t.Errorf("families.Open sent %v, want the version read and the document read last: the refusal is the document's", got)
+	}
+}

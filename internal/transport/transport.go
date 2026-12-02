@@ -48,9 +48,10 @@ const (
 	// or misconfigured instance cannot cost the process more than this.
 	maxBodyBytes = 8 << 20
 
-	// maxDecodeElements bounds what one decode may allocate, counted in JSON
-	// elements rather than in bytes, which is what makes a deeply nested or
-	// array-heavy body bounded as well as a large one.
+	// maxDecodeElements is the element bound Decode gives jsonx, charged
+	// against every array element and object member at every depth, so a body
+	// that is array-heavy or deeply nested is refused before the decode builds
+	// it.
 	maxDecodeElements = 500_000
 
 	// maxMessageBytes bounds the upstream message this library carries on an
@@ -91,10 +92,13 @@ type errorMapper func(op string, status int, header http.Header, member Member) 
 // Member is the machine-readable part of a refusal's body: RFC 6750's error code
 // and the scope it names, each empty where the body carries none, and Class, the
 // family's name for the message member as [Options.MessageClass] answers it.
+// Unread reports a body the decode refused ([DecodeRefused]), whose members are
+// unknown rather than absent.
 type Member struct {
-	Error string
-	Scope string
-	Class string
+	Error  string
+	Scope  string
+	Class  string
+	Unread bool
 }
 
 // Verdict is a family's reading of one refusal: the code and kind the caller
@@ -1239,7 +1243,11 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	}
 	body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
 	if readErr != nil {
-		return nil, c.bodyError(ctx, req, out, readErr, started)
+		// The answer goes back beside the failure, bodyless: the instance
+		// answered, so a caller classifying by what the exchange produced
+		// (an independent rate limit, a family's degradation rule) still has
+		// the status and the headers to read it off.
+		return out, c.bodyError(ctx, req, out, readErr, started)
 	}
 	out.Body = body
 	if x.Answered() {
@@ -1642,17 +1650,39 @@ func marshal(v any) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-// Decode reads one response body under the decode bounds, which is what keeps an
-// untrusted response's cost bounded before allocation scales with it.
+// Decode reads one response body under the decode bounds: the bytes, the
+// elements at every depth, the nesting depth and anything after the value.
+// Nothing is built into v unless the whole body passes, so a refusal leaves v
+// as it was.
 func Decode(body []byte, v any) error {
 	if len(body) == 0 {
 		return errors.New("empty response body")
 	}
-	d := jsonx.NewDecoder(bytes.NewReader(body), maxDecodeElements)
-	if err := d.Decode(v); err != nil {
+	// MaxDepth is left zero to take jsonx's own default: a forge response
+	// nests far below it, and a bound a later jsonx release adds is bounded
+	// here too.
+	err := jsonx.Unmarshal(body, v, jsonx.Limits{
+		MaxBytes:    maxBodyBytes,
+		MaxElements: maxDecodeElements,
+	})
+	if errors.Is(err, jsonx.ErrDuplicateKey) {
+		// jsonx quotes the repeated name cut to a bound, and the exchange's
+		// redactor matches a secret only whole, so a credential echoed as a
+		// member name would reach the line as a prefix nothing redacts.
+		err = jsonx.ErrDuplicateKey
+	}
+	if err != nil {
 		return fmt.Errorf("decoding response: %w", err)
 	}
 	return nil
+}
+
+// DecodeRefused reports whether err is [Decode] refusing a JSON body for a
+// repeated member, a bound or data after the value: what a resend is answered
+// with again, and what a body that is not JSON, or not the destination's
+// shape, never reports.
+func DecodeRefused(err error) bool {
+	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) || errors.Is(err, jsonx.ErrTrailingData)
 }
 
 // fail builds this library's own refusal for one operation: it names the
@@ -1923,7 +1953,7 @@ func (c *Conn) verdict(op string, resp *Response, answer *refusal) Verdict {
 			return Verdict{Kind: forgeapi.KindRateLimited, Secondary: secondary}
 		}
 	}
-	member := Member{Error: answer.Error, Scope: answer.Scope, Class: c.classOf(answer.instanceText())}
+	member := Member{Error: answer.Error, Scope: answer.Scope, Class: c.classOf(answer.instanceText()), Unread: answer.unread}
 	return c.mapper(op, resp.Status, resp.Header, member)
 }
 
@@ -1977,14 +2007,15 @@ type refusal struct {
 	Description string          `json:"error_description"`
 	Scope       string          `json:"scope"`
 	Message     json.RawMessage `json:"message"`
+	unread      bool
 }
 
 // readRefusal decodes what a refusal's body states, the zero refusal where the
-// body is not JSON.
+// body is not JSON, marked unread where the decode refused it.
 func readRefusal(body []byte) refusal {
 	var r refusal
 	if err := Decode(body, &r); err != nil {
-		return refusal{}
+		return refusal{unread: DecodeRefused(err)}
 	}
 	return r
 }
@@ -2173,14 +2204,27 @@ var familyFields = []httpcache.HeldField{
 	{Name: "X-Forgejo-Version", Required: true},
 }
 
-// ownedBody encodes v and copies it out of the encoder's backing array.
+// ownedBody encodes v for the cache and copies it out of the encoder's backing
+// array. A served 304 is decoded from this projection under the decode bounds,
+// which it can exceed where the wire did not, since every row gains each member
+// its type encodes; one [Decode] refuses is not kept, so the 304 is never
+// refused where the 200 was answered.
 func ownedBody(v any) ([]byte, error) {
 	body, err := marshal(v)
 	if err != nil {
 		return nil, err
 	}
+	if err := Decode(body, new(checked)); err != nil {
+		return nil, err
+	}
 	return bytes.Clone(body), nil
 }
+
+// checked is a destination that builds nothing, for a body read only for
+// whether [Decode] accepts it.
+type checked struct{}
+
+func (*checked) UnmarshalJSON([]byte) error { return nil }
 
 // shapeOf names the Go type a body decodes into, which is what the kept projection
 // answers for.

@@ -61,8 +61,8 @@ type AppSourceConfig struct {
 // wait, bounded by their own contexts. A refusal only a human can repair reads
 // [forgeapi.CredReconnectRequired], re-probed after 5 minutes doubling to an
 // hour; a rate limit stops every request for its wait; an unclassified refusal
-// waits a minute, doubling to 15; a 5xx, a lost connection or an unreadable
-// answer is retried within the budget. It is safe for concurrent use.
+// or a refused body waits a minute, doubling to 15; a 5xx, a lost connection
+// or another unreadable answer is retried within the budget. Concurrency-safe.
 type AppSource struct {
 	owner    *owner
 	ended    *forgeapi.Error
@@ -96,14 +96,15 @@ type issued struct {
 }
 
 // hold is the instant before which the source sends nothing, and what a call
-// answers until then. Its kind, message and figures are read only while no
-// terminal refusal stands, which answers in their place; the figures are the
-// limiting answer's own, zero on a hold no limit set.
+// answers until then. Its code, kind, message and figures are read only while
+// no terminal refusal stands, which answers in their place; the code and the
+// figures are the initiating answer's own, zero on a hold no answer set.
 type hold struct {
 	until     time.Time
 	reset     time.Time
 	message   string
 	pool      string
+	code      string
 	kind      forgeapi.ErrorKind
 	remaining int
 	status    int
@@ -331,7 +332,8 @@ func (s *AppSource) known() (int64, bool) {
 
 // held is what a call answers before the instant the source sends nothing
 // until: the terminal refusal while one stands, else the hold's own failure,
-// with its answer's status and figures and the time left. It answers nil once that instant has passed.
+// with the code, status and figures of the answer that started it and the time
+// left. It answers nil once that instant has passed.
 func (s *AppSource) held(op string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -343,9 +345,9 @@ func (s *AppSource) held(op string, now time.Time) error {
 	}
 	return &forgeapi.Error{
 		Op: op, Family: forgeapi.FamilyGitHub, Status: s.wait.status, Kind: s.wait.kind,
-		Retryable: transport.Retryable(s.wait.kind, s.wait.status), Message: s.wait.message,
-		RetryAfter: s.wait.until.Sub(now), Pool: s.wait.pool, Remaining: s.wait.remaining,
-		Reset: s.wait.reset, Secondary: s.wait.secondary,
+		Code: s.wait.code, Retryable: transport.Retryable(s.wait.kind, s.wait.status),
+		Message: s.wait.message, RetryAfter: s.wait.until.Sub(now), Pool: s.wait.pool,
+		Remaining: s.wait.remaining, Reset: s.wait.reset, Secondary: s.wait.secondary,
 	}
 }
 

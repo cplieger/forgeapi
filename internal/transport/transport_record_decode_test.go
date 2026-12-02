@@ -135,3 +135,26 @@ func TestABodyFailureCarriesTheCheckThatFailed(t *testing.T) {
 		}
 	}
 }
+
+func TestADuplicateKeyFailureCarriesNoPartOfTheCredential(t *testing.T) {
+	token := ("github_pat_" + strings.Repeat("A1b2c3D4", 12))[:93]
+	wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return jsonAnswer(r, http.StatusOK, `{"`+token+`":1,"`+token+`":2}`), nil
+	})
+	var buf bytes.Buffer
+	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(wire),
+		forgeapi.WithCredentialSource(heldCredential(token)), forgeapi.WithLogger(recordingLogger(&buf)))
+	var into map[string]int
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &into})
+	if err == nil {
+		t.Fatal("a body repeating the credential as a name = nil, want the decode failure")
+	}
+	if strings.Contains(err.Error(), token[:16]) {
+		t.Errorf("Do = %v, want no part of the credential", err)
+	}
+	line := onlyRecord(t, &buf)
+	got, _ := line["error"].(string)
+	if !strings.Contains(got, "duplicate") || strings.Contains(got, token[:16]) {
+		t.Errorf("the record = error %q, want the duplicate-key refusal with no part of the credential", got)
+	}
+}

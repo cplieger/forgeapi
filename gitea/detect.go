@@ -71,6 +71,12 @@ type swaggerDoc struct {
 }
 
 // ConnectionCaps implements [forgeapi.Capabilities].
+//
+// A read that fails after the version body's own marker, or a version header, has
+// named the product answers that product alone beside the failure, with no capability
+// state: the product is identified, so the failure is that product's rather than this
+// family's absence, which nothing on the failure itself says. Every other failure
+// answers the zero value.
 func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error) {
 	const op = "ConnectionCaps"
 	ctx = transport.Call(ctx, op)
@@ -93,7 +99,7 @@ func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, e
 	}
 	swagger, err := c.resolveSwagger(ctx)
 	if err != nil {
-		return forgeapi.ConnectionCaps{}, err
+		return c.identified(), err
 	}
 	// The family is established before any capability state is cached, because
 	// every route, enumeration table and error mapping below this point is per
@@ -109,7 +115,7 @@ func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, e
 	// context ending in it still ends setup with its sentinel.
 	_, _ = c.resolveMaximum(ctx)
 	if err := ctx.Err(); err != nil {
-		return forgeapi.ConnectionCaps{}, err
+		return c.identified(), err
 	}
 	rerun, ev, verb := rerunCapability(swagger)
 	c.mu.Lock()
@@ -318,6 +324,18 @@ func (c *Client) undetected(ctx context.Context, op string, answer *transport.Re
 	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown, message)
 }
 
+// identified is the product a read before a failure has already named, nothing else:
+// the version body's Gitea marker and a version header each name one whatever the API
+// document says. It is what separates a capability read that failed on an identified
+// product from this family's absence, which a detection factory
+// (families.Open) cannot read off the failure itself. A connection whose only
+// possible witness was the document carries no product here, since nothing named one.
+func (c *Client) identified() forgeapi.ConnectionCaps {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return forgeapi.ConnectionCaps{Product: witnessedProduct(c.namedBy, c.forgejo, nil)}
+}
+
 // resolveSwagger fetches the document once per connection and caches it, never per
 // call and never per repository: a repeated read of a document this size would
 // dominate every other figure in the budget. Its absence is unknown rather than an
@@ -343,6 +361,12 @@ func (c *Client) resolveSwagger(ctx context.Context) (*swaggerDoc, error) {
 	}
 	var doc swaggerDoc
 	if err := transport.Decode(resp.Body, &doc); err != nil {
+		if transport.DecodeRefused(err) {
+			// A document fetched and refused is not an absent one: read as
+			// absent, it is reported as "no swagger document" and leaves
+			// detection without the product mark it carries.
+			return nil, c.core.FailDecode(ctx, "ConnectionCaps", transport.REST(http.MethodGet), resp, err)
+		}
 		return nil, nil
 	}
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {

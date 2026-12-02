@@ -35,7 +35,8 @@ type Limit struct {
 // the body's JSON message member being the one place the secondary-limit
 // message is read.
 func Read(status int, header http.Header, body []byte) Limit {
-	said := SecondaryMessage(Message(body))
+	message, _ := Message(body)
+	said := SecondaryMessage(message)
 	l := Limit{
 		Remaining:  forgeapi.BudgetRemainingUnknown,
 		RetryAfter: transport.RetryAfter(header),
@@ -52,15 +53,17 @@ func Read(status int, header http.Header, body []byte) Limit {
 
 // Message is the message member of a GitHub refusal's JSON body, empty where
 // the body carries none or is not JSON. It is GitHub's text, so a caller
-// quotes it before showing it.
-func Message(body []byte) string {
+// quotes it before showing it. unread reports a body the decode refused
+// ([transport.DecodeRefused]), whose message is unknown rather than absent:
+// a 403 its status and header do not settle may still be a secondary limit.
+func Message(body []byte) (message string, unread bool) {
 	var refusal struct {
 		Message string `json:"message"`
 	}
-	if transport.Decode(body, &refusal) != nil {
-		return ""
+	if err := transport.Decode(body, &refusal); err != nil {
+		return "", transport.DecodeRefused(err)
 	}
-	return refusal.Message
+	return refusal.Message, false
 }
 
 // Signal reads the budget signal riding every answer on both of GitHub's
