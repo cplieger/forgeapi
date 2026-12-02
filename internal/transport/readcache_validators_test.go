@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -215,14 +216,18 @@ func TestEveryAnsweredCacheableReadCountsOnce(t *testing.T) {
 	}
 }
 
-// gatedAccount is an account whose decode takes a while once slow is set.
+// slowDecode gates gatedAccount. It sits outside the decoded value because
+// Decode builds a fresh destination and assigns it on success, so any state
+// held in the value itself is not there when its UnmarshalJSON runs.
+var slowDecode atomic.Bool
+
+// gatedAccount is an account whose decode takes a while once slowDecode is set.
 type gatedAccount struct {
-	slow *atomic.Bool
 	account
 }
 
 func (a *gatedAccount) UnmarshalJSON(b []byte) error {
-	if a.slow.Load() {
+	if slowDecode.Load() {
 		time.Sleep(300 * time.Millisecond)
 	}
 	return json.Unmarshal(b, &a.account)
@@ -234,20 +239,58 @@ func TestAServedReadThatFailsIsNoHit(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
 	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL},
 		forgeapi.WithOperationTimeout(200*time.Millisecond), forgeapi.WithRetries(0))
-	var slow atomic.Bool
+	t.Cleanup(func() { slowDecode.Store(false) })
 	get := func() error {
-		_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &gatedAccount{slow: &slow}})
+		_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &gatedAccount{}})
 		return err
 	}
 	if err := get(); err != nil {
 		t.Fatalf("Setup: the first read = %v", err)
 	}
-	slow.Store(true)
+	slowDecode.Store(true)
 	if err := get(); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Setup: a served read whose decode outlasts its bound = %v, want context.DeadlineExceeded", err)
 	}
 	got := c.BudgetState().ReadCache
 	if got.Hits != 0 || got.Misses != 2 {
 		t.Errorf("ReadCache = %+v, want Hits 0 and Misses 2: the failed call was not answered from the cache", got)
+	}
+}
+
+// widened is a row whose type encodes members the wire omits, so its cached
+// projection carries more elements than the answer it came from.
+type widened struct {
+	Name string `json:"name"`
+	A    int    `json:"a"`
+	B    int    `json:"b"`
+	C    int    `json:"c"`
+}
+
+// A kept answer is replayed from its type's projection, which here is 5
+// elements a row where the wire was 2: at 100,001 rows the wire fits the
+// 500,000-element decode bound and the projection does not. The unchanged
+// answer must read as the first one did. The operation bound is raised for the
+// fixture, whose two decodes and one re-encode of 100,001 rows outrun the
+// default bound under the race detector.
+func TestAnUnchangedAnswerWhoseProjectionExceedsTheDecodeBoundStillReads(t *testing.T) {
+	const rows = 100_001
+	body := "[" + strings.TrimSuffix(strings.Repeat(`{"name":"x"},`, rows), ",") + "]"
+	o := newOrigin(body, `"v1"`)
+	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL},
+		forgeapi.WithOperationTimeout(5*time.Minute))
+	get := func() ([]widened, error) {
+		var out []widened
+		_, err := c.Do(Call(t.Context(), "ListLabels"), &Request{Op: "ListLabels", Method: http.MethodGet, Path: "/labels", Into: &out})
+		return out, err
+	}
+	if got, err := get(); err != nil || len(got) != rows {
+		t.Fatalf("Setup: the first read = %d rows, %v, want %d rows", len(got), err, rows)
+	}
+	got, err := get()
+	if err != nil || len(got) != rows {
+		t.Fatalf("the second read = %d rows, %v, want the %d rows the first read answered", len(got), err, rows)
+	}
+	if got[0] != (widened{Name: "x"}) {
+		t.Errorf("the second read's first row = %+v, want {Name:x}", got[0])
 	}
 }

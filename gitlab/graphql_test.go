@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -646,6 +647,83 @@ func TestACredentialFailureDoesNotDegradeTheConnection(t *testing.T) {
 	}
 	if spent := h.instance.count() - before; spent != 1 {
 		t.Errorf("ReadPR after the credential was accepted sent %d request(s), want 1", spent)
+	}
+}
+
+// A credential no source could supply fails before any document is sent, so it says
+// nothing about the document route: the connection keeps its documents, and once the
+// source answers a token the first request to reach the wire is the document.
+func TestACredentialThatCouldNotBeSuppliedDoesNotDegradeTheConnection(t *testing.T) {
+	cred := &tokenOnSecondCall{}
+	h := newHarness(t, map[string]string{documentRoute: docRead}, forgeapi.WithCredentialSource(cred))
+	_, err := h.client.ReadPR(t.Context(), testRef(), testPR())
+	var fe *forgeapi.Error
+	if !asForgeError(err, &fe) {
+		t.Fatalf("ReadPR on the failed credential = %v, want the source's own failure", err)
+	}
+	if fe.Code != forgeapi.CodeValidation || fe.Status != http.StatusCreated {
+		t.Errorf("ReadPR on the failed credential = code %q, status %d, want %q, 201", fe.Code, fe.Status, forgeapi.CodeValidation)
+	}
+	if n := h.instance.count(); n != 0 {
+		t.Errorf("the failed credential spent %d request(s) on the instance, want 0: the document was never sent", n)
+	}
+	if h.client.isDegraded() {
+		t.Error("the failed credential degraded the connection, want its documents kept: no document was sent, so nothing was learned about the route")
+	}
+	if _, err := h.client.ReadPR(t.Context(), testRef(), testPR()); err != nil {
+		t.Fatalf("ReadPR after the credential was supplied = %v, want the document's answer", err)
+	}
+	if arrived := h.instance.arrived(); len(arrived) == 0 || arrived[0] != documentRoute {
+		t.Errorf("the first request to reach the instance was %v, want %q: the connection kept its documents", arrived, documentRoute)
+	}
+}
+
+// tokenOnSecondCall is a source whose first answer is a failure carrying a status, as
+// a credential minted over HTTP reaches the transport before the document is sent, and
+// whose next answer is a token.
+type tokenOnSecondCall struct{ calls int }
+
+func (c *tokenOnSecondCall) Token(context.Context) (string, error) {
+	c.calls++
+	if c.calls > 1 {
+		return testToken, nil
+	}
+	return "", &forgeapi.Error{
+		Op: "Token", Family: forgeapi.FamilyGitLab, Code: forgeapi.CodeValidation,
+		Kind: forgeapi.KindUpstream, Status: http.StatusCreated,
+		Message: "the source answered the token request with a body the decode refused",
+	}
+}
+
+func (*tokenOnSecondCall) Kind() forgeapi.CredKind   { return forgeapi.CredKindRotatingOAuth }
+func (*tokenOnSecondCall) State() forgeapi.CredState { return forgeapi.CredRefreshDue }
+
+// An envelope of errors and no data on a status the instance refused the request with
+// is that refusal, not the document's own failure: the status's verdict stands and the
+// connection keeps its documents, which the next call sends again.
+func TestARefusedRequestCarryingEnvelopeErrorsKeepsTheConnectionOnDocuments(t *testing.T) {
+	const refused = `{"data":null,"errors":[{"message":"insufficient_scope"}]}`
+	h := newHarness(t, map[string]string{documentRoute: refused})
+	h.instance.status(documentRoute, http.StatusForbidden)
+	_, err := h.client.ReadPR(t.Context(), testRef(), testPR())
+	var fe *forgeapi.Error
+	if !asForgeError(err, &fe) {
+		t.Fatalf("ReadPR against the 403 = %v, want a *forgeapi.Error", err)
+	}
+	if fe.Kind == forgeapi.KindUpstream || fe.Status != http.StatusForbidden {
+		t.Errorf("ReadPR against the 403 = kind %v, status %d, want the status's own verdict and 403", fe.Kind, fe.Status)
+	}
+	if h.client.isDegraded() {
+		t.Error("a refused request degraded the connection, so a client whose permission is fixed keeps paying a REST fallback for a document that works")
+	}
+	h.instance.status(documentRoute, 0)
+	h.instance.serve(documentRoute, docRead)
+	before := h.instance.count()
+	if _, err := h.client.ReadPR(t.Context(), testRef(), testPR()); err != nil {
+		t.Fatalf("ReadPR after the refusal = %v, want the document's answer", err)
+	}
+	if spent := h.instance.count() - before; spent != 1 {
+		t.Errorf("ReadPR after the refusal sent %d request(s), want 1: the document alone", spent)
 	}
 }
 

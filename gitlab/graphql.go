@@ -280,13 +280,17 @@ func (c *Client) execute(ctx context.Context, op string, doc document, vars map[
 	decodeErr := transport.Decode(body, &env)
 	decoded := decodeErr == nil
 	if err != nil && (!decoded || len(env.Errors) == 0 || transport.IsThrottled(err)) {
-		c.degradeOn(err)
+		c.degradeOn(resp, err)
 		return docResult{}, err
 	}
 	if !decoded {
 		return docResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, decodeErr)
 	}
 	if len(env.Errors) > 0 && !env.carriesData() {
+		var refused *forgeapi.Error
+		if asForgeError(err, &refused) {
+			return docResult{}, c.refuseRequest(ctx, op, doc, resp, env.Errors, refused)
+		}
 		return docResult{}, c.refuseDocument(ctx, op, doc, resp, env.Errors)
 	}
 	if err := transport.Decode(env.Data, out); err != nil {
@@ -312,7 +316,9 @@ func responseBody(resp *transport.Response) []byte {
 	return resp.Body
 }
 
-// refuseDocument is the refusal an envelope carrying errors and no data earns.
+// refuseDocument is the refusal an envelope carrying errors and no data earns on an
+// answer the instance did not refuse, so the failure is the document's own and the
+// connection is marked degraded. [Client.refuseRequest] is the refused request's.
 //
 // Every shape measured on this product is the DOCUMENT's own failure rather than a
 // classifiable cause: an unknown field answers 200 with an extensions code of
@@ -328,6 +334,19 @@ func (c *Client) refuseDocument(ctx context.Context, op string, doc document, re
 	c.markDegraded()
 	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", forgeapi.KindUpstream,
 		"the "+doc.name+" document was refused: "+errs[0].Message)
+}
+
+// refuseRequest is the refusal an envelope carrying errors and no data earns where the
+// instance refused the REQUEST, refused being the verdict its status earned. That
+// verdict stands, with its kind and code, and the envelope's own text rides the
+// message. The document route is untouched, since a refusal of the request is not the
+// document's failure and the next call would answer the document.
+func (c *Client) refuseRequest(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError, refused *forgeapi.Error) *forgeapi.Error {
+	c.countEnvelope(resp, errs)
+	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, refused.Code, refused.Kind,
+		"the "+doc.name+" document was refused: "+errs[0].Message)
+	fe.RetryAfter, fe.Secondary = refused.RetryAfter, refused.Secondary
+	return fe
 }
 
 // countEnvelope records one document's envelope errors by the discriminator this
@@ -347,14 +366,16 @@ func (c *Client) countEnvelope(resp *transport.Response, errs []docError) {
 	}
 }
 
-// degradeOn marks the connection degraded where the failure was the document's own.
-// A credential failure, a throttle, an absence, a transport failure and a refused
-// attempt are not: a connection that meets one of those would answer the document on
-// the next call, and degrading it would spend the rest of its life on REST for a
-// reason that has passed.
-func (c *Client) degradeOn(err error) {
+// degradeOn marks the connection degraded where the failure was the document's own,
+// answer being what the document exchange produced and nil where it produced none.
+// A failure that reached no answer says nothing about the document route: a
+// credential no source could mint, a refused attempt and a transport failure all
+// fail before the exchange, so degrading on one would spend this connection's life
+// on REST for a route that was never asked. A throttle and an absence are answers
+// that are not the document's own.
+func (c *Client) degradeOn(answer *transport.Response, err error) {
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || transport.IsRefused(err) {
+	if answer == nil || !asForgeError(err, &fe) || transport.IsRefused(err) {
 		return
 	}
 	switch fe.Kind {

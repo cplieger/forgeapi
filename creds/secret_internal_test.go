@@ -40,6 +40,7 @@ var reviewedFields = map[maskedtest.Field]string{
 	{In: reflect.TypeFor[AppKey](), Name: "issuer"}:                     "the App's client ID or App ID, both public",
 	{In: reflect.TypeFor[AppSource](), Name: "instance"}:                "the instance's origin",
 	{In: reflect.TypeFor[hold](), Name: "message"}:                      "a refusal this library words",
+	{In: reflect.TypeFor[hold](), Name: "code"}:                         "this library's own machine-readable code for the refusal that started the hold",
 	{In: reflect.TypeFor[hold](), Name: "pool"}:                         "the rate-limit pool's name",
 	{In: reflect.TypeFor[AppGrant](), Name: "Permissions"}:              "permission names and levels",
 	{In: reflect.TypeFor[AppGrant](), Name: "Repositories"}:             "repository names",

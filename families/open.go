@@ -16,7 +16,10 @@ import (
 // per family asked first (at most 2, 3 and 5), on no budget the caller holds. Every failure
 // answers [forgeapi.FamilyUnknown]: no family established is [forgeapi.CodeFamilyUndetected] with
 // the last read's status and figures; a context ending, a constructor's refusal, a refused attempt
-// and a governor deferral return unchanged and ask no later family. Open closes all but its answer.
+// and a governor deferral return unchanged and ask no later family. A capability read that failed
+// after the instance NAMED its product returns unchanged too, since that failure is the identified
+// product's and not an absence; the family's own read answers the product beside it. Open closes
+// all but its answer.
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option) (forgeapi.Core, forgeapi.Family, error) {
@@ -26,7 +29,7 @@ func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option
 		if err != nil {
 			return nil, forgeapi.FamilyUnknown, err
 		}
-		_, err = client.ConnectionCaps(ctx)
+		caps, err := client.ConnectionCaps(ctx)
 		// The caller's context, not the error: a read that outlived its own operation
 		// deadline answers the same sentinel and is that family's absence.
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -37,7 +40,7 @@ func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option
 			return client, candidate.family, nil
 		}
 		client.Close()
-		if transport.IsRefused(err) || transport.IsDeferred(err) {
+		if transport.IsRefused(err) || transport.IsDeferred(err) || caps.Product != forgeapi.ProductUnknown {
 			return nil, forgeapi.FamilyUnknown, err
 		}
 		refused = err

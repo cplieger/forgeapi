@@ -385,3 +385,92 @@ func TestTheCapabilityEvidenceCarriesNoPartOfTheCredential(t *testing.T) {
 		}
 	}
 }
+
+// A fetched API document the decode refuses, for two paths that fold together
+// or for data after the document, is not an absent one: setup surfaces the
+// refusal rather than reporting no document or no product, and answers whatever
+// product the version body or a version header already witnessed, with no
+// capability state behind it.
+func TestAFetchedAPIDocumentTheDecodeRefusesIsNotAbsent(t *testing.T) {
+	const folded = `{"info":{"title":"Gitea API"},"paths":{"/Widget":{},"/widget":{}}}`
+	for _, test := range []struct {
+		name        string
+		version     string
+		header      string
+		document    string
+		wantProduct forgeapi.Product
+	}{
+		{"where_the_document_is_the_only_product_mark", "1.27.0", "", folded, forgeapi.ProductUnknown},
+		{
+			"where_the_version_body_names_the_product", "16.0.0-dev-753-6bcc6da0+gitea-1.22.0", "",
+			folded, forgeapi.ProductForgejo,
+		},
+		{"where_a_version_header_names_the_product", "1.27.0", headerGiteaVersion, folded, forgeapi.ProductGitea},
+		{"where_data_follows_the_document", "1.27.0", "", `{"info":{"title":"Gitea API"},"paths":{}} x`, forgeapi.ProductUnknown},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarnessOver(t, detectServer(t, test.version, test.header, test.document), time.Now)
+			caps, err := h.client.ConnectionCaps(t.Context())
+			var fe *forgeapi.Error
+			if !asForgeError(err, &fe) {
+				t.Fatalf("ConnectionCaps = %+v, %v, want the decode refusal", caps, err)
+			}
+			if fe.Code != forgeapi.CodeValidation || fe.Kind != forgeapi.KindUpstream || fe.Status != http.StatusOK {
+				t.Errorf("ConnectionCaps = code %q, kind %v, status %d, want validation, upstream, 200", fe.Code, fe.Kind, fe.Status)
+			}
+			if caps.Product != test.wantProduct {
+				t.Errorf("ConnectionCaps = product %v, want %v: the refusal is that product's", caps.Product, test.wantProduct)
+			}
+			if caps.Caps != nil || caps.Ev != nil || caps.RerunScope != forgeapi.RerunScopeUnknown {
+				t.Errorf("ConnectionCaps = %+v, want no capability state: nothing was settled", caps)
+			}
+		})
+	}
+}
+
+// A read that fails after the product is witnessed answers that product beside the
+// failure: the version body marked Forgejo and the document was valid, so the
+// caller's context ending during the page-size read leaves the product identified
+// rather than reporting this family's absence.
+func TestAContextEndingAfterTheProductIsWitnessedKeepsThatProduct(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	in := newInstance()
+	in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.EscapedPath()
+		in.mu.Lock()
+		in.requests = append(in.requests, r.Method+" "+path)
+		in.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		body := `{"message":"not found"}`
+		switch path {
+		case "/api/v1/version":
+			body = `{"version":"16.0.0-dev-753-6bcc6da0+gitea-1.22.0"}`
+		case "/swagger.v1.json":
+			body = `{"info":{"title":"Forgejo API"},"paths":{}}`
+		case "/api/v1/settings/api":
+			cancel()
+			body = `{"max_response_items":50}`
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Logf("writing the answer for %s: %v", path, err)
+		}
+	}))
+	t.Cleanup(in.server.Close)
+	h := newHarnessOver(t, in, time.Now)
+	// The harness hands every client a held maximum, which would skip the read
+	// this case ends the context in.
+	h.client.maxItems = 0
+	caps, err := h.client.ConnectionCaps(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("ConnectionCaps = %v, want the context's own sentinel", err)
+	}
+	if caps.Product != forgeapi.ProductForgejo {
+		t.Errorf("ConnectionCaps = product %v, want %v: the version body marked it before the read failed", caps.Product, forgeapi.ProductForgejo)
+	}
+	if caps.Caps != nil || caps.Ev != nil || caps.RerunScope != forgeapi.RerunScopeUnknown {
+		t.Errorf("ConnectionCaps = %+v, want no capability state: nothing was settled", caps)
+	}
+}

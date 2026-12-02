@@ -1507,9 +1507,21 @@ func pushSupport(p *restPermissions) forgeapi.Support {
 
 // mapper is this connection's error mapping: the mapping below, over the one fact
 // about the connection that a response cannot carry, which is whether the request
-// that was refused carried the version pin.
+// that was refused carried the version pin. A 403 whose body the decode refused
+// may carry the secondary limit's message ([githublimit.SecondaryMessage]) as
+// easily as a permission refusal, so unless a header names what the credential
+// lacks it is upstream's, never a missing permission.
+//
+// The headers are asked directly rather than through the verdict, because the
+// merge's 403 is mapped from its status before any header is read ([headerMapped]):
+// a header naming a scope the classic token lacks settles that refusal too, and the
+// operation's own verdict is the more precise of the two.
 func (c *Client) mapper(op string, status int, header http.Header, member transport.Member) transport.Verdict {
-	return mapping(op, status, header, member.Class, c.sendsPin())
+	verdict := mapping(op, status, header, member.Class, c.sendsPin())
+	if status == http.StatusForbidden && member.Unread && verdict.Code != forgeapi.CodeScopeInsufficient && lacking(header, "") == "" {
+		return transport.Verdict{Kind: forgeapi.KindUpstream, Code: forgeapi.CodeValidation}
+	}
+	return verdict
 }
 
 // classResourceRefused is the class of the message GitHub answers a GitHub App or a
