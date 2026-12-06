@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/cplieger/forgeapi/v4/internal/githubwire"
 )
 
 // The routes connection setup and the grant read reach, which are the only requests
@@ -19,7 +21,7 @@ const (
 // hosted product answers, and one serving only the older version it supersedes, which
 // is the appliance case the omit arm exists for.
 const (
-	githubServedVersions   = `["` + githubAPIVersion + `","2022-11-28"]`
+	githubServedVersions   = `["` + githubwire.APIVersion + `","2022-11-28"]`
 	githubUnservedVersions = `["2022-11-28"]`
 )
 

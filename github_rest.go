@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/githubwire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -36,13 +37,6 @@ const githubRestPerPageMax = 100
 // comparing its path against the selector, which is the other thing a reader is
 // tempted to do with it, would report a rename on page two of every list.
 const githubHeaderLink = "Link"
-
-// githubHeaderVersionSelected is the header that names the REST API version the instance
-// answered under. It rides every response of this product, which is what makes the
-// version pin's precondition free: a connection that has seen this header naming the
-// version this family pins knows the instance carries it, and one that has not sends
-// no pin.
-const githubHeaderVersionSelected = "X-GitHub-Api-Version-Selected"
 
 // githubHeaderRequestID is the header this product names itself with, which is the family
 // witness here. The reason it can be one is that the NAME is this product's own: a
@@ -152,7 +146,7 @@ func (c *githubClient) successorOf(ctx context.Context, op, address string) *Rep
 	if id == "" {
 		return nil
 	}
-	var record githubRestRepo
+	var record githubwire.RestRepo
 	if _, err := c.readJSON(ctx, op, "/repositories/"+id, nil, &record); err != nil {
 		return nil
 	}
@@ -262,7 +256,7 @@ func githubRestWalkAt(call transport.PageCall, c Cursor) (githubRestWalk, error)
 	if err := ValidateCursor(c); err != nil {
 		return githubRestWalk{}, err
 	}
-	if strings.HasPrefix(string(c), githubDocumentPrefix) || strings.HasPrefix(string(c), githubSearchPrefix) {
+	if strings.HasPrefix(string(c), githubDocumentPrefix) {
 		return githubRestWalk{}, transport.Local(CodeCursorInvalid,
 			"continuation was minted by one of this family's documents and this call reads REST, so it names no position here")
 	}

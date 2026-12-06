@@ -6,13 +6,14 @@ import (
 	"strconv"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/giteawire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 func (c *giteaClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = transport.Call(ctx, op)
-	var user giteaWireUser
+	var user giteawire.User
 	if err := c.readJSON(ctx, op, "/user", nil, &user); err != nil {
 		return Account{}, err
 	}
@@ -44,7 +45,7 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 	if set.OwnerSet {
 		route = "/users/" + set.Owner + "/repos"
 	}
-	var rows []giteaWireRepo
+	var rows []giteawire.Repo
 	resp, err := c.readPageResponse(ctx, op, route, query, giteaOwnerStatus(&set, http.StatusNotFound), &walk, set.PageBound, &rows)
 	if err != nil {
 		if page, ok := c.deferredPage[Repository](err); ok {

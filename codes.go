@@ -60,19 +60,6 @@ const (
 	CodeOwnerUnresolved = codes.OwnerUnresolved
 	// CodeNotMergeable is a refusal whose cause upstream did not name.
 	CodeNotMergeable = codes.NotMergeable
-	// CodeMissingSHA is a merge whose head SHA is empty: refused by this
-	// library before the request on every family, since MergeRequest.HeadSHA
-	// is what makes a merge safe, and refused upstream by the one product an
-	// operator can configure to require it. It is also a re-run called with no
-	// head whose pull request the forge answers with none, refused before any write.
-	CodeMissingSHA = codes.MissingSHA
-	// CodeNoMergePermission is a merge the credential may not perform.
-	CodeNoMergePermission = codes.NoMergePermission
-	// CodeStaleHead is a head that moved after the read: before a re-run on
-	// every family, or before a merge on GitLab, whose merge route gives it a
-	// status of its own. A route that says so only in text answers
-	// [CodeNotMergeable]. The remedy for both is reading the pull request again.
-	CodeStaleHead = codes.StaleHead
 	// CodeValidation is a request upstream rejected as invalid, a response
 	// body this library could not decode, or a label name a creation or
 	// AddLabels could not resolve on a read that answered the whole
@@ -196,9 +183,6 @@ func Codes() []string {
 		CodeRepoOrPRNotVisible,
 		CodeOwnerUnresolved,
 		CodeNotMergeable,
-		CodeMissingSHA,
-		CodeNoMergePermission,
-		CodeStaleHead,
 		CodeValidation,
 		CodeBranchCannotMerge,
 		CodeRepoArchived,

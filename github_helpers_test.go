@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/githubwire"
 )
 
 // The canonical subject these tests address. The selector is the owner-and-name pair
@@ -156,7 +158,7 @@ func githubNewHarness(t *testing.T, routes map[string]string, opts ...Option) *g
 		in.mu.Lock()
 		in.requests = append(in.requests, key)
 		in.tokens = append(in.tokens, r.Header.Get("Authorization"))
-		in.pins = append(in.pins, r.Header.Get(githubAPIVersionHeader))
+		in.pins = append(in.pins, r.Header.Get(githubwire.APIVersionHeader))
 		in.queries[key] = r.URL.Query()
 		if body != "" {
 			in.bodies[key] = body
@@ -221,7 +223,7 @@ func githubNewAnsweringHarness(t *testing.T, status int, header http.Header, bod
 		in.mu.Lock()
 		in.requests = append(in.requests, r.Method+" "+r.URL.EscapedPath())
 		in.tokens = append(in.tokens, r.Header.Get("Authorization"))
-		in.pins = append(in.pins, r.Header.Get(githubAPIVersionHeader))
+		in.pins = append(in.pins, r.Header.Get(githubwire.APIVersionHeader))
 		in.mu.Unlock()
 		maps.Copy(w.Header(), header)
 		w.Header().Set("Content-Type", "application/json")

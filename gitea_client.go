@@ -1,11 +1,10 @@
 package forgeapi
 
 import (
-	"net/url"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/cplieger/forgeapi/v4/internal/giteawire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -50,8 +49,8 @@ func giteaNew(conn *Connection, opts ...Option) (*giteaClient, error) {
 func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*giteaClient, error) {
 	settings := resolveOptions(opts...)
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
-		Mapper:        giteaMapper,
-		DeriveAPIBase: giteaDeriveAPIBase,
+		Mapper:        giteawire.Mapper,
+		DeriveAPIBase: giteawire.APIRoot,
 		Clock:         clock,
 		Family:        transport.ProductGitea,
 	})
@@ -59,12 +58,6 @@ func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitea
 		return nil, errOf(err)
 	}
 	return &giteaClient{core: core, resolve: make(chan struct{}, 1)}, nil
-}
-
-// giteaDeriveAPIBase is this family's API root under the web base, used where the
-// connection names no API base of its own.
-func giteaDeriveAPIBase(web *url.URL) string {
-	return strings.TrimSuffix(web.String(), "/") + "/api/v1"
 }
 
 func (c *giteaClient) wire() *transport.Conn { return c.core }

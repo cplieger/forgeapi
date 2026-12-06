@@ -1,0 +1,64 @@
+package gitlabwire
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+)
+
+// documentPath is GitLab's GraphQL endpoint, which sits beside the versioned
+// REST root rather than under it, so it is derived from the web base.
+const documentPath = "/api/graphql"
+
+// DocumentURL is where a connection posts its GraphQL documents.
+func DocumentURL(web *url.URL) string {
+	return strings.TrimSuffix(web.String(), "/") + documentPath
+}
+
+// VarFullPath is the variable every document addresses its project or namespace by.
+const VarFullPath = "fullPath"
+
+// Document is one named GraphQL document: its operation name and its text.
+type Document struct {
+	Name string
+	Text string
+}
+
+// OwnerLookup resolves an owner named by digits alone, which every namespace
+// route reads as a numeric id (lib/api/helpers.rb find_group,
+// app/finders/user_finder.rb), to the ids those routes take; it decodes into
+// [OwnerPayload]. Groups and users share one namespace of paths, so at most one
+// member answers. No REST route resolves such a name.
+var OwnerLookup = Document{
+	Name: "OwnerLookup",
+	Text: `query OwnerLookup($fullPath: ID!, $username: String!) {
+  group(fullPath: $fullPath) { id }
+  user(username: $username) { id }
+  queryComplexity { score limit }
+}
+`,
+}
+
+// Envelope is the GraphQL response envelope, decoded whatever the status: an
+// unknown field, an unresolvable selection and a complexity refusal all arrive
+// at HTTP 200.
+type Envelope struct {
+	Data   json.RawMessage `json:"data"`
+	Errors []DocError      `json:"errors"`
+}
+
+// CarriesData reports whether the envelope answered a payload beside its
+// errors. An omitted data member leaves Data empty and one spelled null holds
+// the four bytes of that literal; both are no data.
+func (e *Envelope) CarriesData() bool {
+	return len(e.Data) > 0 && string(e.Data) != "null"
+}
+
+// DocError is one envelope error. Extensions carry GitLab's own discriminator
+// where it sends one.
+type DocError struct {
+	Message    string `json:"message"`
+	Extensions struct {
+		Code string `json:"code"`
+	} `json:"extensions"`
+}

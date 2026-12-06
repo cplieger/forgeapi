@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/githubwire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -72,7 +73,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if bounded, ok := c.unpagedList[Repository](walk.here()); ok {
 		return bounded, nil
 	}
-	var rows []githubRestRepo
+	var rows []githubwire.RestRepo
 	resp, err := c.readJSON(ctx, op, "/user/repos", query, &rows)
 	if err != nil {
 		if deferred, ok := c.deferredPage[Repository](err); ok {
@@ -109,10 +110,10 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 	if bounded, ok := c.unpagedList[Repository](Cursor(set.After)); ok {
 		return bounded, nil
 	}
-	var payload githubDocOwnerPayload
-	result, err := c.execute(ctx, op, githubRepoOwned, map[string]any{
+	var payload githubwire.DocOwnerPayload
+	result, err := c.execute(ctx, op, githubwire.RepoOwned, map[string]any{
 		githubVarOwner: set.Owner,
-		githubVarFirst: min(set.PageBound, githubRepoOwnedPageCeiling),
+		githubVarFirst: min(set.PageBound, githubwire.RepoOwnedPageCeiling),
 		githubVarAfter: githubNullableString(after),
 	}, &payload)
 	if err != nil {
@@ -151,7 +152,7 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 
 // githubDocumentNext is the continuation one page of a document connection mints for call,
 // empty on its last page.
-func githubDocumentNext(call transport.PageCall, info githubDocPageInfo) Cursor {
+func githubDocumentNext(call transport.PageCall, info githubwire.DocPageInfo) Cursor {
 	if !info.HasNextPage {
 		return ""
 	}

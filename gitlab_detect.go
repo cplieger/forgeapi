@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -46,7 +47,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	if caps := c.cachedCaps(); caps != nil {
 		return *caps, nil
 	}
-	var meta gitlabRestMetadata
+	var meta gitlabwire.RestMetadata
 	resp, err := c.readJSON(ctx, op, "/metadata", nil, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
@@ -87,7 +88,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 // could not make answers UNKNOWN with the status, rather than yes on the strength of a
 // header: the header establishes the family and says nothing about what the verb needs.
 // shown is meta's version as the evidence carries it, quoted as the answer's.
-func gitlabRerunCapability(meta *gitlabRestMetadata, shown string, err error) (Support, Evidence) {
+func gitlabRerunCapability(meta *gitlabwire.RestMetadata, shown string, err error) (Support, Evidence) {
 	if err != nil {
 		var fe *transport.Failure
 		detail := "the metadata endpoint refused this credential"
@@ -166,7 +167,7 @@ func (c *gitlabClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoA
 	if err := gitlabCheckRepo(repo); err != nil {
 		return RepoAffordances{}, err
 	}
-	var record gitlabRestProject
+	var record gitlabwire.RestProject
 	if _, err := c.readJSON(ctx, op, gitlabProjectRoute(repo, ""), nil, &record); err != nil {
 		return RepoAffordances{}, err
 	}

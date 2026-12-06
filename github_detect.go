@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/githubwire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -54,7 +55,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		return c.holdCaps(EvidenceResponseHeader,
 			"a response on this connection carried "+githubHeaderRequestID+", which this product sends on every response including a refusal"), nil
 	}
-	var meta githubRestMeta
+	var meta githubwire.RestMeta
 	resp, err := c.readJSON(ctx, op, "/meta", nil, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
@@ -92,7 +93,7 @@ func (c *githubClient) askVersions(ctx context.Context, op string) error {
 	case transport.IsRefused(err), transport.IsDeferred(err):
 		return err
 	case err == nil:
-		c.holdPin(slices.Contains(served, githubAPIVersion))
+		c.holdPin(slices.Contains(served, githubwire.APIVersion))
 	}
 	return ctx.Err()
 }
@@ -218,17 +219,17 @@ func (c *githubClient) cachedGrant() *GrantCaps {
 // credential).
 // It names no [transport.Request.Into], so it is never revalidated: this product's
 // 304 omits that header (measured), and the cache holds no scopes to serve.
-func (c *githubClient) readUser(ctx context.Context, op string) (githubRestUser, *transport.Response, error) {
+func (c *githubClient) readUser(ctx context.Context, op string) (githubwire.RestUser, *transport.Response, error) {
 	resp, err := c.core.Do(ctx, &transport.Request{
 		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: "/user", Page: 1, Headers: c.restHeaders(),
 	})
 	c.noteResponse(resp)
 	if err != nil {
-		return githubRestUser{}, nil, err
+		return githubwire.RestUser{}, nil, err
 	}
-	var user githubRestUser
+	var user githubwire.RestUser
 	if err := transport.Decode(resp.Body, &user); err != nil {
-		return githubRestUser{}, nil, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, err)
+		return githubwire.RestUser{}, nil, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, err)
 	}
 	return user, resp, nil
 }
@@ -263,7 +264,7 @@ func (c *githubClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoA
 	if err := githubCheckRepo(repo); err != nil {
 		return RepoAffordances{}, err
 	}
-	var record githubRestRepo
+	var record githubwire.RestRepo
 	if _, err := c.readRepoJSON(ctx, op, githubRepoRoute(repo, ""), nil, &record); err != nil {
 		return RepoAffordances{}, err
 	}

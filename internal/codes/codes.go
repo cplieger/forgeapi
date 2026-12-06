@@ -78,19 +78,6 @@ const (
 	OwnerUnresolved = "owner_unresolved"
 	// NotMergeable is a refusal whose cause upstream did not name.
 	NotMergeable = "not_mergeable"
-	// MissingSHA is a merge whose head SHA is empty: refused by this
-	// library before the request on every family, since MergeRequest.HeadSHA
-	// is what makes a merge safe, and refused upstream by the one product an
-	// operator can configure to require it. It is also a re-run called with no
-	// head whose pull request the forge answers with none, refused before any write.
-	MissingSHA = "missing_sha"
-	// NoMergePermission is a merge the credential may not perform.
-	NoMergePermission = "no_merge_permission"
-	// StaleHead is a head that moved after the read: before a re-run on
-	// every family, or before a merge on GitLab, whose merge route gives it a
-	// status of its own. A route that says so only in text answers
-	// [CodeNotMergeable]. The remedy for both is reading the pull request again.
-	StaleHead = "stale_head"
 	// Validation is a request upstream rejected as invalid, a response
 	// body this library could not decode, or a label name a creation or
 	// AddLabels could not resolve on a read that answered the whole

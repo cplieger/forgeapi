@@ -1,0 +1,115 @@
+// Package gitlabwire holds GitLab's wire layer: the JSON shapes its REST routes
+// and GraphQL documents answer, the documents' texts and envelope, the error
+// mapping, the throttle overlap and the API-root derivation. It needs no type of
+// the root package.
+package gitlabwire
+
+import (
+	"net/url"
+	"strings"
+	"time"
+)
+
+// The GraphQL wire shapes. No struct serves both transports: a merge request's
+// number is an integer over REST and a digit-only string over GraphQL, and its
+// enumeration members are screaming snake here and lower snake there.
+type (
+	// DocComplexity is the query complexity a document selects.
+	DocComplexity struct {
+		Score int `json:"score"`
+	}
+
+	// OwnerPayload is [OwnerLookup]'s answer: the global id of the group and of
+	// the user the name resolves to, each null where none holds it.
+	OwnerPayload struct {
+		Group           *DocGlobalID   `json:"group"`
+		User            *DocGlobalID   `json:"user"`
+		QueryComplexity *DocComplexity `json:"queryComplexity"`
+	}
+
+	// DocGlobalID is a node selected for its global id alone.
+	DocGlobalID struct {
+		ID string `json:"id"`
+	}
+)
+
+// Complexity is what the endpoint charged for the owner lookup.
+func (p *OwnerPayload) Complexity() int {
+	if p.QueryComplexity == nil {
+		return 0
+	}
+	return p.QueryComplexity.Score
+}
+
+// The REST wire shapes.
+type (
+	// RestUser is a user record.
+	RestUser struct {
+		// Bot is absent on an issue row's author, measured on gitlab.com
+		// 2026-10-11, and present on a merge request row's.
+		Bot      *bool  `json:"bot"`
+		Username string `json:"username"`
+		Name     string `json:"name"`
+		Email    string `json:"email"`
+		WebURL   string `json:"web_url"`
+	}
+
+	// RestAccess is one role grant: GitLab answers a role integer, not a boolean.
+	RestAccess struct {
+		AccessLevel int `json:"access_level"`
+	}
+
+	// RestPermissions is a project record's project and group grants.
+	RestPermissions struct {
+		ProjectAccess *RestAccess `json:"project_access"`
+		GroupAccess   *RestAccess `json:"group_access"`
+	}
+
+	// RestProject is a project record.
+	RestProject struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+		PathWithNamespace string           `json:"path_with_namespace"`
+		Description       string           `json:"description"`
+		WebURL            string           `json:"web_url"`
+		CloneURL          string           `json:"http_url_to_repo"`
+		LastActivityAt    time.Time        `json:"last_activity_at"`
+		Visibility        string           `json:"visibility"`
+		DefaultBranch     string           `json:"default_branch"`
+		IssuesEnabled     *bool            `json:"issues_enabled"`
+		IssuesAccessLevel string           `json:"issues_access_level"`
+		Permissions       *RestPermissions `json:"permissions"`
+		MergeMethod       string           `json:"merge_method"`
+		SquashOption      string           `json:"squash_option"`
+		MergeTrains       *bool            `json:"merge_trains_enabled"`
+		Archived          bool             `json:"archived"`
+		ForkedFrom        *RestProjectRef  `json:"forked_from_project"`
+	}
+
+	// RestProjectRef is a fork's parent, read only for its presence.
+	RestProjectRef struct{}
+
+	// RestMetadata is the metadata endpoint's answer.
+	RestMetadata struct {
+		Version string `json:"version"`
+	}
+)
+
+// ExposedStrategies is the merge strategies a project's record exposes, which on
+// GitLab is display text rather than a selector: its merge endpoint takes a
+// squash flag and no strategy. The set is the project's merge method, plus squash
+// where its squash option admits it.
+func ExposedStrategies(r *RestProject) []string {
+	var out []string
+	if r.MergeMethod != "" {
+		out = append(out, r.MergeMethod)
+	}
+	if squash := strings.ToLower(r.SquashOption); squash != "" && squash != "never" {
+		out = append(out, "squash")
+	}
+	return out
+}
+
+// APIRoot is GitLab's API root under a web base, used where the connection names
+// no API base of its own.
+func APIRoot(web *url.URL) string {
+	return strings.TrimSuffix(web.String(), "/") + "/api/v4"
+}

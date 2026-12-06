@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -18,7 +19,7 @@ import (
 func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = transport.Call(ctx, op)
-	var user gitlabRestUser
+	var user gitlabwire.RestUser
 	if _, err := c.readJSON(ctx, op, "/user", nil, &user); err != nil {
 		return Account{}, err
 	}
@@ -124,8 +125,8 @@ func (c *gitlabClient) ownerRoutes(ctx context.Context, op, owner string) (gitla
 		}
 		return routes, nil
 	}
-	var payload gitlabOwnerPayload
-	result, err := c.execute(ctx, op, gitlabOwnerLookup, map[string]any{gitlabVarFullPath: owner, "username": owner}, &payload)
+	var payload gitlabwire.OwnerPayload
+	result, err := c.execute(ctx, op, gitlabwire.OwnerLookup, map[string]any{gitlabwire.VarFullPath: owner, "username": owner}, &payload)
 	if err != nil {
 		return gitlabOwnerRoutes{}, err
 	}
@@ -146,7 +147,7 @@ func (c *gitlabClient) ownerRoutes(ctx context.Context, op, owner string) (gitla
 
 // gitlabGlobalID is the numeric id a node's global id ends in ("gid://gitlab/Group/42"),
 // empty for a null node, and false for one that ends in no positive id.
-func gitlabGlobalID(n *gitlabDocGlobalID) (string, bool) {
+func gitlabGlobalID(n *gitlabwire.DocGlobalID) (string, bool) {
 	if n == nil {
 		return "", true
 	}
@@ -178,7 +179,7 @@ func (c *gitlabClient) ownerUnresolved(ctx context.Context, op string, lookup *t
 
 // projectPage reads one page of a project listing route.
 func (c *gitlabClient) projectPage(ctx context.Context, op, route string, query url.Values, set *transport.ListSettings, walk gitlabRestWalk) (Page[Repository], error) {
-	var rows []gitlabRestProject
+	var rows []gitlabwire.RestProject
 	resp, err := c.readListed(ctx, op, route, query, set, &rows)
 	if err != nil {
 		if page, ok := c.deferredPage[Repository](err); ok {

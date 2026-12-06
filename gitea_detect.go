@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/giteawire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -54,19 +55,12 @@ const (
 	giteaReleaseComponents = 3
 )
 
-// giteaSwaggerDoc is the part of the instance's swagger document this family reads: the
-// paths, so a capability nothing cheaper answered can be settled by whether the
-// verb exists, and the title, which is the product mark detection reads it for.
-// Everything else in the document is skipped, which is what keeps a near-megabyte
-// read bounded.
+// giteaSwaggerDoc is the instance's swagger document as the driver holds it.
 type giteaSwaggerDoc struct {
-	Paths map[string]map[string]struct{} `json:"paths"`
+	giteawire.SwaggerDoc
 	// rerunPath is the first declared path, sorted, of the failed-jobs re-run
 	// route, quoted by the answer the document came on; empty where none is.
 	rerunPath string
-	Info      struct {
-		Title string `json:"title"`
-	} `json:"info"`
 }
 
 // A read that fails after the version body's own marker, or a version header, has
@@ -196,7 +190,7 @@ func (c *giteaClient) resolveVersion(ctx context.Context) error {
 	if known {
 		return nil
 	}
-	var body giteaWireVersion
+	var body giteawire.Version
 	resp, err := c.core.Do(ctx, &transport.Request{
 		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: "/version", Into: &body,
 	})
@@ -345,7 +339,7 @@ func (c *giteaClient) resolveSwagger(ctx context.Context) (*giteaSwaggerDoc, err
 		return nil, err
 	}
 	var doc giteaSwaggerDoc
-	if err := transport.Decode(resp.Body, &doc); err != nil {
+	if err := transport.Decode(resp.Body, &doc.SwaggerDoc); err != nil {
 		if transport.DecodeRefused(err) {
 			// A document fetched and refused is not an absent one: read as
 			// absent, it is reported as "no swagger document" and leaves
@@ -429,7 +423,7 @@ func (c *giteaClient) resolveMaximum(ctx context.Context) (int, error) {
 	if held := c.heldMaximum(); held > 0 {
 		return held, nil
 	}
-	var body giteaWireSettings
+	var body giteawire.Settings
 	resp, err := c.core.Do(ctx, &transport.Request{
 		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: giteaSettingsPath, Into: &body,
 	})
@@ -505,7 +499,7 @@ func (c *giteaClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAf
 		return RepoAffordances{}, err
 	}
 	addr := &giteaAddress{named: repo}
-	var record giteaWireRepo
+	var record giteawire.Repo
 	if err := c.readAt(ctx, op, addr, "", nil, &record); err != nil {
 		return RepoAffordances{}, err
 	}

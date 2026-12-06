@@ -5,25 +5,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cplieger/forgeapi/v4/internal/githubwire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
-
-// githubAPIVersionHeader is the header that pins this family's REST API version. It
-// rides every REST request of a connection whose instance serves [githubAPIVersion],
-// read once at connection setup from the version set the instance publishes, and
-// no request of one whose instance does not: an unserved version is refused with
-// 400 and no version echo, so the pin is never sent blind. A connection without
-// the pin, or whose setup has not run, runs under the instance's default.
-// [githubRetiredVersion] reads the answers to pinned requests.
-const githubAPIVersionHeader = "X-GitHub-Api-Version"
-
-// githubAPIVersion is the pinned REST API version: the current one, with no end of
-// support scheduled. It supersedes 2022-11-28, which closes on 10 March 2028 and
-// which the GitHub driver's field sets were first measured against; this date's
-// breaking changes were read against every response field. An instance that
-// retires it answers [CodeAPIVersionRetired], so move this constant
-// before that date.
-const githubAPIVersion = "2026-03-10"
 
 // githubClient is the GitHub driver: github.com and Enterprise Server, served by the same code.
 type githubClient struct { //nolint:govet // fieldalignment: the field order is this type's own reading order, the connection first and the flags it learns about its instance after, and no value of it is allocated per request
@@ -63,11 +47,11 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 	client := &githubClient{}
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        client.mapper,
-		Limit:         githubLimit,
-		DeriveAPIBase: githubAPIRoot,
+		Limit:         githubwire.Limit,
+		DeriveAPIBase: githubwire.APIRoot,
 		Clock:         clock,
 		Family:        transport.ProductGitHub,
-		MessageClass:  githubMessageClass,
+		MessageClass:  githubwire.MessageClass,
 		// A not-modified answer to an authorized conditional request bills
 		// nothing here, which the transport checks per request:
 		// spec.Revalidations owns the fact.
@@ -77,7 +61,7 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 		return nil, errOf(err)
 	}
 	client.core = core
-	client.documentURL = githubDocumentURL(core.APIBase())
+	client.documentURL = githubwire.DocumentURL(core.APIBase())
 	return client, nil
 }
 
@@ -110,7 +94,7 @@ func (c *githubClient) restHeaders() http.Header {
 	if !c.sendsPin() {
 		return nil
 	}
-	return http.Header{githubAPIVersionHeader: {githubAPIVersion}}
+	return http.Header{githubwire.APIVersionHeader: {githubwire.APIVersion}}
 }
 
 // holdPin records whether this instance serves the version this family pins, which

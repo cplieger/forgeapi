@@ -2,84 +2,18 @@ package forgeapi
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
-
-// gitlabDocumentPath is this product's GraphQL endpoint, which sits beside the versioned
-// REST root rather than under it, so it is derived from the WEB base as the one
-// other absolute read this library makes is.
-const gitlabDocumentPath = "/api/graphql"
 
 // gitlabDocumentPrefix opens the continuation the LIST DOCUMENT mints, which is a
 // different encoding from the page-numbered one the REST lists use: the document's
 // own cursor is an opaque upstream string whose bytes are outside the class
 // [ValidateCursor] admits, so it crosses the surface base64url encoded.
 const gitlabDocumentPrefix = "g"
-
-// gitlabVarFullPath is the variable every document addresses its project or namespace by.
-const gitlabVarFullPath = "fullPath"
-
-// gitlabDocument is one named GraphQL document this family ships: its operation name, its
-// text and the variables its callers fill.
-//
-// The two pull-request documents are separate because their field sets differ at the
-// collection they select: a read must not pay a list's cost and a list must not pay
-// a read's. A document is not an operation, and the operations that reach each are
-// named in its own doc comment below.
-type gitlabDocument struct {
-	name string
-	text string
-}
-
-// gitlabOwnerLookup resolves an owner named by digits alone, which every namespace route of
-// this product reads as a numeric id (lib/api/helpers.rb find_group,
-// app/finders/user_finder.rb), to the ids those routes take. Its callers are the
-// owner-scoped lists. Groups and users share one namespace of paths, so at most one
-// member answers. It is sent on a connection whose other documents are refused too,
-// because no REST route resolves such a name.
-var gitlabOwnerLookup = gitlabDocument{
-	name: "OwnerLookup",
-	text: `query OwnerLookup($fullPath: ID!, $username: String!) {
-  group(fullPath: $fullPath) { id }
-  user(username: $username) { id }
-  queryComplexity { score limit }
-}
-`,
-}
-
-// gitlabEnvelope is the GraphQL response envelope, decoded whenever the body is JSON
-// whatever the status: an unknown field, an unresolvable selection and a complexity
-// refusal all arrive at HTTP 200, so the status alone classifies none of them.
-type gitlabEnvelope struct {
-	Data   json.RawMessage  `json:"data"`
-	Errors []gitlabDocError `json:"errors"`
-}
-
-// carriesData reports whether this envelope answered a payload beside its errors,
-// which is what separates a partial success from a refusal.
-//
-// The two ways an envelope declines to answer are not the same bytes. An OMITTED data
-// member leaves the raw message empty; a data member spelled JSON null holds the four
-// bytes of that literal, so a length test alone reads the second as a payload and
-// reports a refusal as partial data, handing the caller a zero value with a marker
-// instead of the error the instance sent.
-func (e *gitlabEnvelope) carriesData() bool {
-	return len(e.Data) > 0 && string(e.Data) != "null"
-}
-
-// gitlabDocError is one envelope error. Its extensions carry this product's own
-// discriminator where it sends one, which is what the counter records.
-type gitlabDocError struct {
-	Message    string `json:"message"`
-	Extensions struct {
-		Code string `json:"code"`
-	} `json:"extensions"`
-}
 
 // gitlabDocResult is what one document execution answered beside the decoded payload: the
 // complexity the endpoint charged, the answer it came on, and whether data arrived
@@ -100,14 +34,14 @@ type gitlabDocResult struct {
 // the query-timeout case; the real status is carried always; and data present beside
 // errors yields the data plus the partial marker rather than a silent truncation or
 // a hard failure.
-func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabDocument, vars map[string]any, out any) (gitlabDocResult, error) {
-	target := strings.TrimSuffix(c.core.WebBase().String(), "/") + gitlabDocumentPath
+func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Document, vars map[string]any, out any) (gitlabDocResult, error) {
+	target := gitlabwire.DocumentURL(c.core.WebBase())
 	resp, err := c.do(ctx, &transport.Request{
 		Op:     op,
 		Method: http.MethodPost,
 		Body: map[string]any{
-			"operationName": doc.name,
-			"query":         doc.text,
+			"operationName": doc.Name,
+			"query":         doc.Text,
 			"variables":     vars,
 		},
 		Document:    true,
@@ -116,7 +50,7 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabDocumen
 		AbsoluteURL: target,
 	})
 	body := gitlabResponseBody(resp)
-	var env gitlabEnvelope
+	var env gitlabwire.Envelope
 	decodeErr := transport.Decode(body, &env)
 	decoded := decodeErr == nil
 	if err != nil && (!decoded || len(env.Errors) == 0 || transport.IsThrottled(err)) {
@@ -125,7 +59,7 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabDocumen
 	if !decoded {
 		return gitlabDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, decodeErr)
 	}
-	if len(env.Errors) > 0 && !env.carriesData() {
+	if len(env.Errors) > 0 && !env.CarriesData() {
 		var refused *transport.Failure
 		if gitlabAsForgeError(err, &refused) {
 			return gitlabDocResult{}, c.refuseRequest(ctx, op, doc, resp, env.Errors, refused)
@@ -168,10 +102,10 @@ func gitlabResponseBody(resp *transport.Response) []byte {
 // counter carries the extensions code where the product sent one, so a shape this
 // reading does not cover is visible as that rather than as a bare upstream failure.
 // The envelope's message is the instance's text, so it is quoted as the response's.
-func (c *gitlabClient) refuseDocument(ctx context.Context, op string, doc gitlabDocument, resp *transport.Response, errs []gitlabDocError) *transport.Failure {
+func (c *gitlabClient) refuseDocument(ctx context.Context, op string, doc gitlabwire.Document, resp *transport.Response, errs []gitlabwire.DocError) *transport.Failure {
 	c.countEnvelope(resp, errs)
 	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindUpstream,
-		"the "+doc.name+" document was refused: "+errs[0].Message)
+		"the "+doc.Name+" document was refused: "+errs[0].Message)
 }
 
 // refuseRequest is the refusal an envelope carrying errors and no data earns where the
@@ -179,10 +113,10 @@ func (c *gitlabClient) refuseDocument(ctx context.Context, op string, doc gitlab
 // verdict stands, with its kind and code, and the envelope's own text rides the
 // message. The document route is untouched, since a refusal of the request is not the
 // document's failure and the next call would answer the document.
-func (c *gitlabClient) refuseRequest(ctx context.Context, op string, doc gitlabDocument, resp *transport.Response, errs []gitlabDocError, refused *transport.Failure) *transport.Failure {
+func (c *gitlabClient) refuseRequest(ctx context.Context, op string, doc gitlabwire.Document, resp *transport.Response, errs []gitlabwire.DocError, refused *transport.Failure) *transport.Failure {
 	c.countEnvelope(resp, errs)
 	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, refused.Code, refused.Kind,
-		"the "+doc.name+" document was refused: "+errs[0].Message)
+		"the "+doc.Name+" document was refused: "+errs[0].Message)
 	fe.RetryAfter, fe.Secondary = refused.RetryAfter, refused.Secondary
 	return fe
 }
@@ -190,7 +124,7 @@ func (c *gitlabClient) refuseRequest(ctx context.Context, op string, doc gitlabD
 // countEnvelope records one document's envelope errors by the discriminator this
 // product sends, so a maintainer sees WHICH shape arrived rather than a count of
 // failures. The discriminator is the instance's text, so it is quoted as resp's.
-func (c *gitlabClient) countEnvelope(resp *transport.Response, errs []gitlabDocError) {
+func (c *gitlabClient) countEnvelope(resp *transport.Response, errs []gitlabwire.DocError) {
 	counters := c.core.Counters()
 	if counters.EnvelopeError == nil {
 		return
@@ -207,8 +141,8 @@ func (c *gitlabClient) countEnvelope(resp *transport.Response, errs []gitlabDocE
 // gitlabComplexityOf is the cost the endpoint charged for the document just executed,
 // read off the payload that carries it, zero where the payload carries none.
 func gitlabComplexityOf(out any) int {
-	if payload, ok := out.(interface{ complexity() int }); ok {
-		return payload.complexity()
+	if payload, ok := out.(interface{ Complexity() int }); ok {
+		return payload.Complexity()
 	}
 	return 0
 }

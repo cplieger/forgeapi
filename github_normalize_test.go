@@ -3,6 +3,8 @@ package forgeapi
 import (
 	"slices"
 	"testing"
+
+	"github.com/cplieger/forgeapi/v4/internal/githubwire"
 )
 
 // TestGitHubAListingRowAnswersNoMergeStrategiesAndTheFullRecordDoes is the measured departure
@@ -11,7 +13,7 @@ import (
 // flags from the full read, and the evidence per field says which.
 func TestGitHubAListingRowAnswersNoMergeStrategiesAndTheFullRecordDoes(t *testing.T) {
 	recorded := githubReadCaptures(t)
-	var listing, full githubRestRepo
+	var listing, full githubwire.RestRepo
 	recorded.row(t, "rest_repo_listing_row", &listing)
 	recorded.row(t, "rest_repo", &full)
 

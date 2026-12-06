@@ -1,0 +1,106 @@
+package githubwire
+
+import (
+	"encoding/json"
+	"slices"
+
+	"github.com/cplieger/forgeapi/v4/internal/limits"
+)
+
+// rateLimitSelection is the budget object every query document selects, which
+// is how GitHub reports what a document cost.
+const rateLimitSelection = `
+  rateLimit { cost limit nodeCount remaining resetAt used }`
+
+// Document is one named GraphQL document: its operation name, its text, and
+// Absence, a nullable root field whose NOT_FOUND error is the schema's answer for
+// no such node, so an envelope carrying only that error is an answer.
+type Document struct {
+	Name    string
+	Text    string
+	Absence string
+}
+
+// RepoOwned is one owner's repositories, decoded into [DocOwnerPayload].
+// repositoryOwner resolves a user and an organization alike, and
+// ownerAffiliations is sent because the schema defaults it to [OWNER, COLLABORATOR].
+var RepoOwned = Document{
+	Name:    "RepoOwned",
+	Absence: "repositoryOwner",
+	Text: `query RepoOwned($owner: String!, $first: Int!, $after: String) {` + rateLimitSelection + `
+  repositoryOwner(login: $owner) {
+    repositories(first: $first, after: $after, ownerAffiliations: [OWNER]) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        nameWithOwner description url isPrivate isArchived isFork updatedAt
+        defaultBranchRef { name }
+        hasIssuesEnabled viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+      }
+    }
+  }
+}
+`,
+}
+
+// RepoOwnedPageCeiling is the most rows [RepoOwned] asks for on one page: GitHub
+// refuses a connection's first argument above 100
+// (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api).
+const RepoOwnedPageCeiling = 100
+
+// Envelope is the GraphQL response envelope, decoded whatever the status: an
+// unknown field, an unresolvable selection and a partial result all arrive at
+// HTTP 200.
+type Envelope struct {
+	Data   json.RawMessage `json:"data"`
+	Errors []DocError      `json:"errors"`
+}
+
+// CarriesData reports whether the envelope answered a payload beside its
+// errors. An omitted data member leaves Data empty and one spelled null holds
+// the four bytes of that literal; both are no data.
+func (e *Envelope) CarriesData() bool {
+	return len(e.Data) > 0 && string(e.Data) != "null"
+}
+
+// DocError is one envelope error. Path is a heterogeneous array of strings and
+// integers on GitHub, so it is held raw.
+type DocError struct {
+	Message string          `json:"message"`
+	Type    string          `json:"type"`
+	Path    json.RawMessage `json:"path"`
+}
+
+// notFoundType is the discriminator GitHub sends for a node no one holds.
+const notFoundType = "NOT_FOUND"
+
+// on reports whether the error's path starts at the root field named.
+func (e *DocError) on(field string) bool {
+	var path []json.RawMessage
+	var first string
+	return json.Unmarshal(e.Path, &path) == nil && len(path) > 0 &&
+		json.Unmarshal(path[0], &first) == nil && first == field
+}
+
+// AbsenceOf reads an envelope's errors against the document's nullable root:
+// whether every error is a NOT_FOUND on it, and the first other error on it,
+// which is a resolver failure that nulled the root rather than an absence.
+func (d *Document) AbsenceOf(errs []DocError) (onlyNotFound bool, failure *DocError) {
+	if d.Absence == "" || len(errs) == 0 {
+		return false, nil
+	}
+	onlyNotFound = true
+	for i := range errs {
+		absent := errs[i].Type == notFoundType && errs[i].on(d.Absence)
+		onlyNotFound = onlyNotFound && absent
+		if failure == nil && !absent && errs[i].on(d.Absence) {
+			failure = &errs[i]
+		}
+	}
+	return onlyNotFound, failure
+}
+
+// SaidSecondary reports whether an envelope error carries the secondary-limit
+// message ([limits.SecondaryMessage]).
+func SaidSecondary(errs []DocError) bool {
+	return slices.ContainsFunc(errs, func(e DocError) bool { return limits.SecondaryMessage(e.Message) })
+}

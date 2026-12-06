@@ -1,11 +1,10 @@
 package forgeapi
 
 import (
-	"net/url"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -31,9 +30,9 @@ func gitlabNew(conn *Connection, opts ...Option) (*gitlabClient, error) {
 func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitlabClient, error) {
 	settings := resolveOptions(opts...)
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
-		Mapper:        gitlabMapper,
-		PoolParent:    gitlabParentPool,
-		DeriveAPIBase: gitlabDeriveAPIBase,
+		Mapper:        gitlabwire.Mapper,
+		PoolParent:    gitlabwire.ParentPool,
+		DeriveAPIBase: gitlabwire.APIRoot,
 		Clock:         clock,
 		Family:        transport.ProductGitLab,
 	})
@@ -41,12 +40,6 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 		return nil, errOf(err)
 	}
 	return &gitlabClient{core: core}, nil
-}
-
-// gitlabDeriveAPIBase is this product's API root under the web base, used where the
-// connection names no API base of its own.
-func gitlabDeriveAPIBase(web *url.URL) string {
-	return strings.TrimSuffix(web.String(), "/") + "/api/v4"
 }
 
 // rememberRefusal records a request the instance refused for a permission or scope
