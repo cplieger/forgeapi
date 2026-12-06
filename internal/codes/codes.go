@@ -175,6 +175,10 @@ const (
 	// name this library or net/http writes itself, the set [ReservedHeaders]
 	// returns. It is refused naming the header, never dropped silently.
 	HeaderReserved = "header_reserved"
+	// RequestInvalid is a request refused locally for its own shape before
+	// anything is sent. Kind is [KindUnknown], Status zero and Retryable
+	// false: the same request is refused again.
+	RequestInvalid = "request_invalid"
 
 	// CapabilityUnsupported is an operation refused, with no request sent,
 	// because detection found the instance lacks a capability it requires. Only

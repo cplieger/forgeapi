@@ -485,21 +485,39 @@ func withStart(ctx context.Context) context.Context {
 	return context.WithValue(ctx, startKey{}, time.Now())
 }
 
-// writeKey marks a call that belongs to a mutating operation.
-type writeKey struct{}
+// preflightsKey carries one call's preflight allowance.
+type preflightsKey struct{}
 
-// CallWrite is [Call] for a mutating operation whose call also reads: every read
-// it makes is part of its write, so a read-only client refuses it with
-// [codes.MutationsDisabled] before anything is sent, and the mutation reserve,
-// held back for a write and its follow-up reads, admits it.
-func CallWrite(ctx context.Context, op string) context.Context {
-	return context.WithValue(Call(ctx, op), writeKey{}, true)
+// Preflights gives the call under ctx an allowance of n preflight attempts, the
+// count its operation's row declares. Each [ExchangePreflight] attempt, a retry
+// or 401 replay included, spends one and passes the mutation reserve; one past
+// the allowance is held at the reserve like a read. A ctx already carrying an
+// allowance is returned unchanged, so a nested call cannot raise it.
+func Preflights(ctx context.Context, n int) context.Context {
+	if _, ok := ctx.Value(preflightsKey{}).(*atomic.Int64); ok {
+		return ctx
+	}
+	left := &atomic.Int64{}
+	left.Store(int64(max(n, 0)))
+	return context.WithValue(ctx, preflightsKey{}, left)
 }
 
-// writes reports whether ctx belongs to a call [CallWrite] opened.
-func writes(ctx context.Context) bool {
-	marked, _ := ctx.Value(writeKey{}).(bool)
-	return marked
+// takePreflight spends one of ctx's preflight allowance, and reports false
+// where ctx carries none or it is spent.
+func takePreflight(ctx context.Context) bool {
+	left, ok := ctx.Value(preflightsKey{}).(*atomic.Int64)
+	if !ok {
+		return false
+	}
+	for {
+		n := left.Load()
+		if n <= 0 {
+			return false
+		}
+		if left.CompareAndSwap(n, n-1) {
+			return true
+		}
+	}
 }
 
 // withPrice puts a fresh price counter on a context that carries none, and leaves one
@@ -572,6 +590,9 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 	}
 	if err != nil {
 		if _, refused := errors.AsType[*refusedAttemptError](err); refused {
+			return false, nil
+		}
+		if _, held := errors.AsType[*heldAttemptError](err); held {
 			return false, nil
 		}
 		if own, ok := errors.AsType[*Failure](err); ok {
@@ -1046,9 +1067,12 @@ type Request struct {
 	// the refusal that degraded it must name the document arm.
 	Document bool
 	// Exchange is what this exchange does on the instance, as its row declares;
-	// the mutation gate, the client and the interval read it, never the method.
+	// the mutation gate, the client, the interval, the read cache, the reserve
+	// and the hook's write mark read it, never the method or the context. The
+	// zero value is refused with [codes.RequestInvalid] before anything is sent.
 	Exchange ExchangeKind
-	// Replay is the 401 resend policy its row declares.
+	// Replay is the 401 resend policy its row declares; the zero value is
+	// refused as Exchange's is.
 	Replay Replay
 }
 
@@ -1059,7 +1083,9 @@ type ExchangeKind int
 const (
 	// ExchangeRead changes nothing and is held at the reserve.
 	ExchangeRead ExchangeKind = iota + 1
-	// ExchangePreflight is a read a write operation sends and relies on.
+	// ExchangePreflight is a read a write operation sends and relies on: never
+	// served from the cache, refused on a read-only client, and past the
+	// reserve only within its call's [Preflights] allowance.
 	ExchangePreflight
 	// ExchangeWrite changes the instance: one attempt, paced, never held.
 	ExchangeWrite
@@ -1074,8 +1100,11 @@ type Replay int
 
 // The Replay members. The zero value declares no policy.
 const (
+	// ReplayNone sends the request once; the only policy a mint takes.
 	ReplayNone Replay = iota + 1
+	// ReplayRead resends a read at most twice, three sends in all.
 	ReplayRead
+	// ReplayOnce resends at most once, two sends in all.
 	ReplayOnce
 )
 
@@ -1149,9 +1178,8 @@ func (r *Response) Quote(text string) Quoted {
 }
 
 // Do issues one request, maps its outcome and records what it cost. While the read
-// cache is on, a REST GET outside [CallWrite] that names [Request.Into] and carries
-// no no-store ([httpcache.Guard]) is
-// revalidated, and a 304 the cache vouches for is served from the held answer
+// cache is on, an [ExchangeRead] REST GET that names [Request.Into] and carries
+// no no-store ([httpcache.Guard]) is revalidated, and a 304 the cache vouches for is served from the held answer
 // ([httpcache.Read.Serve], docs/read-cache.md).
 //
 // What the call spent is published on EVERY arm it leaves by, the two refusals that
@@ -1185,7 +1213,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	defer c.release(req)
 
 	started = time.Now()
-	x := c.cache.Begin(c.readConfig(ctx, req))
+	x := c.cache.Begin(c.readConfig(req))
 	var token masked.Secret
 	//nolint:bodyclose // answer always reads the body through httpclient.ReadLimitedBody, which closes it
 	resp, err := x.Send(func(prepare func(*http.Request) *http.Request) (*http.Response, error) {
@@ -1271,10 +1299,10 @@ func bodyLimit(req *Request) int64 {
 // readConfig is the read cache's view of req: a REST GET whose 304 nothing held
 // may serve is sent once more, and a discarded answer's rate headers reach the
 // governor.
-func (c *Conn) readConfig(ctx context.Context, req *Request) httpcache.ReadConfig {
+func (c *Conn) readConfig(req *Request) httpcache.ReadConfig {
 	return httpcache.ReadConfig{
 		Variant:   shapeOf(req.Into),
-		Store:     cacheable(ctx, req),
+		Store:     cacheable(req),
 		Resend:    req.Method == http.MethodGet && !req.Document,
 		Discarded: func(h http.Header) { c.observe(req.Op, h, c.ambient()) },
 	}
@@ -1313,26 +1341,67 @@ func ended(resp *http.Response, target string) string {
 	return resp.Request.URL.String()
 }
 
-// permit is the pair of refusals a request meets before anything is sent: a mutation
-// on a client that refuses them, and a read the governor holds back to keep the
-// mutation reserve. Both carry a diagnostic id, so both are recorded rather than
-// returned with an id naming no line.
+// permit is the refusals a request meets before anything is sent: a request
+// declaring no exchange or replay its kind allows, a write or preflight on a
+// client that refuses mutations, and a read or a preflight past its allowance
+// the governor holds back to keep the mutation reserve. Each carries a
+// diagnostic id, so each is recorded rather than returned with an id naming no
+// line.
 //
 // Every read passes the reserve, not only the folded-status reads: the reserve is a
 // floor under what a merge the user is about to click will need, so a cycle of
 // ordinary reads that crossed it would empty the budget the reserve exists to hold.
 func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
-	if req.mutates() || (writes(ctx) && req.Exchange != ExchangeMint) {
-		if c.mutations {
+	if fe := c.undeclared(req); fe != nil {
+		return c.refusal(ctx, req, fe)
+	}
+	if req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight {
+		if !c.mutations {
+			return c.refusal(ctx, req, c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0,
+				own("mutations are disabled on this client")))
+		}
+		if req.Exchange == ExchangeWrite {
 			return nil
 		}
-		return c.refusal(ctx, req, c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0,
-			own("mutations are disabled on this client")))
+		if held, ok := c.admitPreflight(ctx, req.Op); !ok {
+			return c.refusal(ctx, req, c.deferred(req.Op, held))
+		}
+		return nil
 	}
 	if held, ok := c.admitRead(ctx, req); !ok {
 		return c.refusal(ctx, req, c.deferred(req.Op, held))
 	}
 	return nil
+}
+
+// undeclared refuses a request whose row declared no exchange kind or no replay
+// policy, or a replay its kind never takes: a write is resent at most once and
+// a mint never, by the transport.
+func (c *Conn) undeclared(req *Request) *Failure {
+	var why string
+	switch {
+	case req.Exchange < ExchangeRead || req.Exchange > ExchangeMint:
+		why = "the request declares no exchange kind"
+	case req.Replay < ReplayNone || req.Replay > ReplayOnce:
+		why = "the request declares no replay policy"
+	case req.Exchange == ExchangeMint && req.Replay != ReplayNone:
+		why = "a credential mint is never resent"
+	case req.Exchange == ExchangeWrite && req.Replay == ReplayRead:
+		why = "a write is resent at most once"
+	default:
+		return nil
+	}
+	return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+}
+
+// admitPreflight admits one preflight attempt: past the reserve while its
+// call's allowance lasts, and held at the reserve like a read after it. It
+// never spends the caller's ActionReads.
+func (c *Conn) admitPreflight(ctx context.Context, op string) (heldPool, bool) {
+	if takePreflight(ctx) {
+		return heldPool{}, true
+	}
+	return c.gov.admit(op)
 }
 
 // admitRead is the governor's verdict on one read. A read under
@@ -1353,19 +1422,19 @@ func (c *Conn) admitRead(ctx context.Context, req *Request) (heldPool, bool) {
 }
 
 // replayWaits are the pauses before each resend of a request answered 401 whose
-// source asks for a retry. GitHub's SDK waits the same steps for a just-minted
+// source asks for a retry, as many as its [Replay] allows ([resends]). GitHub's SDK waits the same steps for a just-minted
 // token to replicate (octokit/auth-app.js, sendRequestWithRetries).
 var replayWaits = [...]time.Duration{time.Second, 2 * time.Second}
 
 // sendReplaying is [Conn.send], with every 401 reported to a source that has
-// Discard and the request resent after each of [replayWaits] while Discard asks
-// for it. The 401's body is read before the wait is judged, so a resend the
+// Discard and the request resent after each of the waits its [Replay] allows
+// while Discard asks for it. The 401's body is read before the wait is judged, so a resend the
 // operation's deadline cannot wait for is not made and the caller reads the 401
 // rather than a deadline; a body that cannot be read ends the request as it
 // would with no Discard.
 func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *masked.Secret) (*http.Response, error) {
 	source, hooked := c.credential.(Discarder)
-	for _, wait := range replayWaits {
+	for _, wait := range replayWaits[:resends(req.Replay)] {
 		resp, err := c.send(ctx, req, target, prepare, token)
 		if !hooked || err != nil || resp.StatusCode != http.StatusUnauthorized || !source.Discard(*token) {
 			return resp, err
@@ -1390,6 +1459,18 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		source.Discard(*token)
 	}
 	return resp, err
+}
+
+// resends is how many times a request answered 401 may be resent: twice for
+// [ReplayRead], once for [ReplayOnce], never otherwise.
+func resends(r Replay) int {
+	switch r {
+	case ReplayRead:
+		return len(replayWaits)
+	case ReplayOnce:
+		return 1
+	}
+	return 0
 }
 
 // heldBody answers a body already read as body, or as err where the read failed,
@@ -1437,12 +1518,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		}
 		payload = encoded
 	}
-	// Only the request's own context carries the write mark: the credential source
-	// is asked on ctx, so a token it mints for this write is not read as one.
-	marked := ctx
-	if req.mutates() {
-		marked = callmark.WithWrite(ctx)
-	}
+	marked := withExchange(ctx, req)
 	r, err := http.NewRequestWithContext(marked, req.Method, target, bodyReader(payload))
 	if err != nil {
 		return nil, err
@@ -2272,10 +2348,11 @@ func cacheNoted(ctx context.Context) string {
 }
 
 // cacheable reports whether a request is a read the cache may revalidate: a GET of
-// a REST route naming the value it decodes into, outside a write. A document is a
-// POST; the cache leaves a no-store request uncached, and keeps nothing when off.
-func cacheable(ctx context.Context, req *Request) bool {
-	return req.Method == http.MethodGet && !req.Document && !writes(ctx) && req.Into != nil
+// a REST route naming the value it decodes into, declared [ExchangeRead]: a
+// preflight is never served from the cache. A document is a POST; the cache
+// leaves a no-store request uncached, and keeps nothing when off.
+func cacheable(req *Request) bool {
+	return req.Exchange == ExchangeRead && req.Method == http.MethodGet && !req.Document && req.Into != nil
 }
 
 // isValidator reports whether name is If-None-Match or If-Modified-Since, however

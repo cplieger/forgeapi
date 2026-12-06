@@ -188,7 +188,7 @@ func TestARefusalThatSentNothingNamesNoAttempt(t *testing.T) {
 			var buf bytes.Buffer
 			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
 				withRetries(2), withOperationTimeout(time.Hour), withLogger(recordingLogger(&buf)))
-			ctx := CallWrite(t.Context(), "RerunFailedChecks")
+			ctx := Call(t.Context(), "RerunFailedChecks")
 			if _, err := c.Do(Call(ctx, "ConnectionCaps"), &Request{Op: "ConnectionCaps", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/version"}); err != nil {
 				t.Fatalf("the capability read, answered after one 502 = %v, want nil", err)
 			}

@@ -3,10 +3,11 @@ package transport
 import (
 	"context"
 	"net/http"
+	"net/http/httptrace"
+	"slices"
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/callmark"
 	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
 
@@ -20,22 +21,68 @@ type Attempt struct {
 	Write  bool
 }
 
-// Answer is how one attempt ended, as [AttemptHook.After] is told of it: the
-// wire's own status, 0 where no answer arrived, and the answer's figures.
-type Answer struct {
+// Answered is how one attempt ended, as [AttemptHook.After] is told of it: the
+// wire's own status, 0 where no answer arrived, the answer's figures, whether
+// the request left and how the attempt reads. The pool stays [Quoted] until
+// the root's answerOf.
+type Answered struct {
 	Pool        Quoted
 	Reading     limits.Reading
 	Elapsed     time.Duration
 	Status      int
 	NotModified bool
+	Dispatch    Dispatch
+	Result      Result
 }
+
+// Dispatch is whether an attempt's request left. The zero value is
+// DispatchPossible, the reading that keeps an estimate spent.
+type Dispatch int
+
+// The Dispatch members.
+const (
+	// DispatchPossible is a request written in part or whole with no
+	// complete status line read: a reset, a timeout, a cancellation after
+	// the write.
+	DispatchPossible Dispatch = iota
+	// DispatchUnsent is a request of which no byte was written: the context
+	// ended, the dial failed, or the address policy or the proxy refused.
+	DispatchUnsent
+	// DispatchAnswered is a request whose status line was read.
+	DispatchAnswered
+)
+
+// Result is the bounded reading of how an attempt ended. The zero value is
+// ResultUnknown, an answer that can follow an executed write.
+type Result int
+
+// The Result members.
+const (
+	// ResultUnknown is a write answered 5xx or with a status no row maps, or
+	// answered success with a body cut short or refused by the whole-body
+	// validation.
+	ResultUnknown Result = iota
+	// ResultOK is an answer the exchange reads as success: a 2xx, a 304, or a
+	// status its row lists as an answer.
+	ResultOK
+	// ResultError is an answer mapped to an error that proves no change.
+	ResultError
+	// ResultLimited is a rate-limited answer that proves the exchange did not
+	// run.
+	ResultLimited
+	// ResultLost is a request that may have left with no answer read
+	// ([DispatchPossible]).
+	ResultLost
+	// ResultUnsent is a request that never left ([DispatchUnsent]).
+	ResultUnsent
+)
 
 // AttemptHook is the consumer's hook on every physical attempt. A non-nil
 // error from Before refuses the attempt: it is not sent, has no After and is
 // never retried. After runs once for each attempt Before admitted.
 type AttemptHook struct {
 	Before func(ctx context.Context, a Attempt) error
-	After  func(ctx context.Context, a Attempt, ans Answer)
+	After  func(ctx context.Context, a Attempt, ans Answered)
 }
 
 // seq numbers every attempt of the process, so Before and After of one attempt
@@ -58,6 +105,26 @@ func nextTry(ctx context.Context) int {
 	return int(tries.Add(1))
 }
 
+// exchangeKey carries the request's declaration to the attempt layer, which
+// reads it, never the method or the call's context, on every send.
+type exchangeKey struct{}
+
+// declared is what the attempt layer reads of a [Request]: its kind and the
+// statuses its row reads as answers.
+type declared struct {
+	answers []int
+	kind    ExchangeKind
+}
+
+func withExchange(ctx context.Context, req *Request) context.Context {
+	return context.WithValue(ctx, exchangeKey{}, declared{kind: req.Exchange, answers: req.Answers})
+}
+
+func exchangeOf(ctx context.Context) declared {
+	d, _ := ctx.Value(exchangeKey{}).(declared)
+	return d
+}
+
 // hooked runs the hook around each attempt next sends. It sits beneath the
 // retry layer and above the cache guard, so a 304 the cache serves is still the
 // wire's 304 here; a refusal comes back as a [*refusedAttemptError].
@@ -69,30 +136,65 @@ type hooked struct {
 
 func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	ctx := r.Context()
+	decl, try := exchangeOf(ctx), nextTry(ctx)
+	// [Conn.permit] admitted the first attempt; a preflight's retry or 401
+	// replay spends its call's allowance again.
+	if decl.kind == ExchangePreflight && try > 1 {
+		if held, ok := h.conn.admitPreflight(ctx, opFrom(r)); !ok {
+			return nil, &heldAttemptError{failure: h.conn.deferred(opFrom(r), held)}
+		}
+	}
 	a := Attempt{
-		Op: opFrom(r), Family: h.conn.family, Write: callmark.IsWrite(ctx),
-		Try: nextTry(ctx), Seq: seq.Add(1),
+		Op: opFrom(r), Family: h.conn.family, Write: decl.kind == ExchangeWrite,
+		Try: try, Seq: seq.Add(1),
 	}
 	if h.hook.Before != nil {
 		if err := h.hook.Before(ctx, a); err != nil {
 			return nil, &refusedAttemptError{err: err}
 		}
 	}
+	var wrote atomic.Bool
+	r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaderField: func(string, []string) { wrote.Store(true) },
+	}))
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)
 	if err == nil {
 		bodyCheckOn(ctx).validate(resp)
 	}
 	if h.hook.After != nil {
-		ans := Answer{Elapsed: time.Since(started)}
+		ans := Answered{Elapsed: time.Since(started), Dispatch: DispatchUnsent, Result: ResultUnsent}
+		if wrote.Load() {
+			ans.Dispatch, ans.Result = DispatchPossible, ResultLost
+		}
 		if err == nil {
 			ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
 			reading, pool := limits.Read(limits.Product(h.conn.family), resp.StatusCode, resp.Header, nil)
 			ans.Reading, ans.Pool = reading, h.conn.orAmbient(quoterOn(ctx)).quote(pool)
+			ans.Dispatch = DispatchAnswered
+			ans.Result = resultOf(decl, resp.StatusCode, reading.Limited, bodyCheckOn(ctx).cause() != nil)
 		}
 		h.hook.After(ctx, a, ans)
 	}
 	return resp, err
+}
+
+// resultOf reads an answered attempt: a limited answer first, then success, and
+// on a write a status that cannot prove the forge did not act is unknown.
+func resultOf(decl declared, status int, limited, unread bool) Result {
+	success := status/100 == 2 || status == http.StatusNotModified || slices.Contains(decl.answers, status)
+	write := decl.kind == ExchangeWrite
+	switch {
+	case limited && !success:
+		return ResultLimited
+	case success && unread && write:
+		return ResultUnknown
+	case success && !unread:
+		return ResultOK
+	case write && status/100 != 4:
+		return ResultUnknown
+	}
+	return ResultError
 }
 
 // refusedAttemptError is the attempt hook's own error for an attempt it sent nowhere,
@@ -103,3 +205,12 @@ type refusedAttemptError struct{ err error }
 func (e *refusedAttemptError) Error() string { return e.err.Error() }
 
 func (e *refusedAttemptError) Unwrap() error { return e.err }
+
+// heldAttemptError is a preflight attempt past its call's allowance that the
+// governor held, sent nowhere and never retried; [Conn.transportError] answers
+// its [Failure].
+type heldAttemptError struct{ failure *Failure }
+
+func (e *heldAttemptError) Error() string { return e.failure.Error() }
+
+func (e *heldAttemptError) Unwrap() error { return e.failure }

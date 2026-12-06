@@ -9,8 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	"github.com/cplieger/forgeapi/v4/internal/callmark"
 )
 
 // marks records, per attempt the hook saw, its Attempt.Write.
@@ -34,14 +32,14 @@ func (m *marks) all() []bool {
 	return slices.Clone(m.seen)
 }
 
-// askedCredential records whether the context it is asked for a token on carries
-// the write mark, which a source minting over the wire would carry onto its mint.
-type askedCredential struct{ marked *atomic.Bool }
+// askedCredential keeps the context it is asked for a token on, which a source
+// minting over the wire would send its mint on.
+type askedCredential struct {
+	asked *atomic.Pointer[context.Context]
+}
 
 func (c askedCredential) Token(ctx context.Context) (string, error) {
-	if callmark.IsWrite(ctx) {
-		c.marked.Store(true)
-	}
+	c.asked.Store(&ctx)
 	return "transport-placeholder", nil
 }
 func (askedCredential) Kind() credKind   { return credKindStatic }
@@ -70,13 +68,14 @@ func TestEachAttemptIsMarkedAWriteExactlyWhereItChangesForgeState(t *testing.T) 
 		{name: "a_rest_delete", req: Request{Op: "RemoveLabels", Method: http.MethodDelete, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/issues/1/labels/x"}, want: true},
 		{name: "a_document_query", req: Request{Op: "ListPRs", Method: http.MethodPost, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/graphql", Document: true}},
 		{name: "a_document_mutation", req: Request{Op: "MergePR", Method: http.MethodPost, Path: "/graphql", Document: true, Exchange: ExchangeWrite, Replay: ReplayNone}, want: true},
+		{name: "a_writes_preflight", req: Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangePreflight, Replay: ReplayRead, Path: "/pulls/1"}},
 		{name: "a_credential_mint", req: Request{Op: "Mint", Method: http.MethodPost, Path: "/app/installations/1/access_tokens", Exchange: ExchangeMint, Replay: ReplayNone}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m := &marks{}
 			c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL}, m.hook())
 			req := test.req
-			if _, err := c.Do(Call(t.Context(), req.Op), &req); err != nil {
+			if _, err := c.Do(Preflights(Call(t.Context(), req.Op), 1), &req); err != nil {
 				t.Fatalf("%s %s = %v, want it sent", req.Method, req.Path, err)
 			}
 			if got := m.all(); !slices.Equal(got, []bool{test.want}) {
@@ -108,13 +107,13 @@ func TestARetriedReadIsNeverMarked(t *testing.T) {
 	}
 }
 
-// A mutating operation's own read is part of its write for the reserve, and still
-// changes nothing, so the hook reads it as a read.
+// A write operation's preflight passes the reserve within its allowance, and
+// still changes nothing, so the hook reads it as a read.
 func TestAWritesOwnReadIsNotMarked(t *testing.T) {
 	m := &marks{}
 	c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL}, m.hook())
-	ctx := CallWrite(t.Context(), "MergePR")
-	if _, err := c.Do(ctx, &Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/pulls/1"}); err != nil {
+	ctx := Preflights(Call(t.Context(), "MergePR"), 1)
+	if _, err := c.Do(ctx, &Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangePreflight, Replay: ReplayRead, Path: "/pulls/1"}); err != nil {
 		t.Fatalf("the merge's read = %v, want it sent", err)
 	}
 	if _, err := c.Do(ctx, &Request{Op: "MergePR", Method: http.MethodPut, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/pulls/1/merge"}); err != nil {
@@ -125,14 +124,24 @@ func TestAWritesOwnReadIsNotMarked(t *testing.T) {
 	}
 }
 
+// A source asked for a write's token mints on the context it was asked on, and
+// its mint is marked from its own declaration, never from that context.
 func TestTheCredentialIsAskedOnAnUnmarkedContext(t *testing.T) {
-	marked := &atomic.Bool{}
-	c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL}, withCredentialSource(askedCredential{marked: marked}))
+	asked := &atomic.Pointer[context.Context]{}
+	m := &marks{}
+	c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL}, withCredentialSource(askedCredential{asked: asked}), m.hook())
 	if _, err := c.Do(Call(t.Context(), "ClosePR"), &Request{Op: "ClosePR", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/pulls/1"}); err != nil {
 		t.Fatalf("the write = %v, want it sent", err)
 	}
-	if marked.Load() {
-		t.Error("the credential source was asked for the write's token on a context marked as a write, want it unmarked: a token it mints over the wire is not a write")
+	ctx := asked.Load()
+	if ctx == nil {
+		t.Fatal("the credential source was never asked for the write's token")
+	}
+	if _, err := c.Do(Call(context.WithoutCancel(*ctx), "Mint"), &Request{Op: "Mint", Method: http.MethodPost, Path: "/app/installations/1/access_tokens", Exchange: ExchangeMint, Replay: ReplayNone}); err != nil {
+		t.Fatalf("a mint on the context the write's token was asked on = %v, want it sent", err)
+	}
+	if got := m.all(); !slices.Equal(got, []bool{true, false}) {
+		t.Errorf("Attempt.Write over the write then a mint on its token's context = %v, want [true false]: a token minted over the wire is not a write", got)
 	}
 }
 

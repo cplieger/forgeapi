@@ -55,7 +55,7 @@ func TestAWholeBodyIsValidatedBeforeAnythingReadsIt(t *testing.T) {
 			srv, seen, conditional := countingServer(t, http.StatusOK, test.body)
 			var after atomic.Int64
 			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(3), withAttemptHook(AttemptHook{
-				After: func(_ context.Context, _ Attempt, ans Answer) {
+				After: func(_ context.Context, _ Attempt, ans Answered) {
 					if ans.Status == http.StatusOK {
 						after.Add(1)
 					}

@@ -1,7 +1,6 @@
-// Package callmark holds the request-context marks the root package sets or reads
-// and the transport spends or sets: the write mark on a request that changes forge
-// state, and the bound of reads one action may pass the mutation reserve with. The
-// two packages cannot import each other, so the keys live here.
+// Package callmark holds the request-context mark the root package sets and the
+// transport spends: the bound of reads one action may pass the mutation reserve
+// with. The two packages cannot import each other, so the key lives here.
 package callmark
 
 import (
@@ -13,20 +12,7 @@ import (
 // one long-lived marked context cannot spend the reserve its writes need.
 const maxActionReads = 20
 
-type writeKey struct{}
-
 type actionKey struct{}
-
-// WithWrite marks ctx as the context of a request that changes forge state.
-func WithWrite(ctx context.Context) context.Context {
-	return context.WithValue(ctx, writeKey{}, true)
-}
-
-// IsWrite reports whether ctx carries [WithWrite]'s mark.
-func IsWrite(ctx context.Context) bool {
-	marked, _ := ctx.Value(writeKey{}).(bool)
-	return marked
-}
 
 // WithActionReads gives ctx a bound of n reads, clamped to 1..[maxActionReads],
 // shared by every request and goroutine under the returned context. A ctx that

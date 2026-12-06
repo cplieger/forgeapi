@@ -38,7 +38,7 @@ func (h *refusingHook) hook() AttemptHook {
 			}
 			return nil
 		},
-		After: func(context.Context, Attempt, Answer) { h.afters.Add(1) },
+		After: func(context.Context, Attempt, Answered) { h.afters.Add(1) },
 	}
 }
 
@@ -80,12 +80,11 @@ func TestAttemptHookRefusalSendsNothing(t *testing.T) {
 		refusal error
 		req     Request
 		name    string
-		write   bool
 		from    int32
 		sent    int32
 	}{
 		{name: "a_read", req: read, from: 1, refusal: &heldRefusal{pool: "core"}},
-		{name: "a_write", req: write, write: true, from: 1, refusal: &heldRefusal{pool: "core"}},
+		{name: "a_write", req: write, from: 1, refusal: &heldRefusal{pool: "core"}},
 		{name: "a_read_refused_on_its_retry", req: read, from: 2, sent: 1, refusal: &heldRefusal{pool: "core"}},
 		{name: "a_refusal_that_is_a_forgeapi_error", req: read, from: 1, refusal: &Failure{
 			Code: codes.Unreachable, Kind: codes.KindTransient, Retryable: true,
@@ -99,9 +98,6 @@ func TestAttemptHookRefusalSendsNothing(t *testing.T) {
 				withAttemptHook(hook.hook()),
 				withCounters(Counters{Retried: func(Product, Quoted) { retried.Add(1) }}))
 			ctx := Call(t.Context(), test.req.Op)
-			if test.write {
-				ctx = CallWrite(t.Context(), test.req.Op)
-			}
 			req := test.req
 			_, err := c.Do(ctx, &req)
 			checkRefused(t, err, req.Op, test.refusal)
@@ -141,7 +137,7 @@ func TestAFailureBelowTheAttemptHookIsNoRefusal(t *testing.T) {
 	var mu sync.Mutex
 	hook := AttemptHook{
 		Before: func(context.Context, Attempt) error { calls.Add(1); return nil },
-		After: func(_ context.Context, _ Attempt, ans Answer) {
+		After: func(_ context.Context, _ Attempt, ans Answered) {
 			mu.Lock()
 			defer mu.Unlock()
 			statuses = append(statuses, ans.Status)
@@ -196,7 +192,7 @@ func TestAnAttemptHookCannotAlterAnExchange(t *testing.T) {
 			a.Op, a.Try, a.Seq, a.Write, a.Family = "Forged", 99, 0, true, ProductGitHub
 			return nil
 		},
-		After: func(_ context.Context, a Attempt, ans Answer) {
+		After: func(_ context.Context, a Attempt, ans Answered) {
 			a.Op, a.Try = "Forged", 99
 			ans.Status, ans.NotModified, ans.Pool = http.StatusTeapot, true, quotedForTest("forged")
 			ans.Reading.Remaining = 0

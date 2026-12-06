@@ -106,6 +106,40 @@ func TestAnAttemptHookCannotAlterWhatTheCallerReceives(t *testing.T) {
 	}
 }
 
+func TestTheHookIsToldWhetherEachAttemptLeftAndHowItRead(t *testing.T) {
+	answered, _ := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	for name, open := range map[string]func(...forgeapi.Option) *forgeapi.Client{
+		"an_answered_read": func(opts ...forgeapi.Option) *forgeapi.Client { return openGitea(t, answered, opts...) },
+		"a_refused_dial": func(opts ...forgeapi.Option) *forgeapi.Client {
+			return openGitea(t, closed, append(opts, forgeapi.WithRetries(0))...)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var seen []forgeapi.Answer
+			client := open(forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+				After: func(_ context.Context, _ forgeapi.Attempt, ans forgeapi.Answer) { seen = append(seen, ans) },
+			}))
+			_, err := client.Whoami(t.Context())
+			want := forgeapi.Answer{Dispatch: forgeapi.DispatchAnswered, Result: forgeapi.ResultOK, Status: http.StatusOK}
+			if name == "a_refused_dial" {
+				want = forgeapi.Answer{Dispatch: forgeapi.DispatchUnsent, Result: forgeapi.ResultUnsent}
+			}
+			if (err != nil) != (name == "a_refused_dial") {
+				t.Fatalf("Whoami = %v", err)
+			}
+			if len(seen) != 1 {
+				t.Fatalf("After ran %d time(s), want 1", len(seen))
+			}
+			if got := seen[0]; got.Dispatch != want.Dispatch || got.Result != want.Result || got.Status != want.Status {
+				t.Errorf("After was told dispatch %d, result %d, status %d, want %d, %d, %d",
+					got.Dispatch, got.Result, got.Status, want.Dispatch, want.Result, want.Status)
+			}
+		})
+	}
+}
+
 // consumerDetail is a consumer's own error type with an exported field, nested
 // in the refusal it hands back.
 type consumerDetail struct {

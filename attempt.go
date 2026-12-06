@@ -22,8 +22,9 @@ type Attempt struct {
 	// Seq is unique in the process; Before and After of one attempt carry
 	// the same Seq, so a gate completes the reservation it made.
 	Seq uint64
-	// Write is true exactly on an attempt that changes forge state, never
-	// from the HTTP method or the call's context.
+	// Write is true exactly on an attempt its row declares a write, never
+	// from the HTTP method or the call's context: a write operation's own
+	// reads and a credential source's mint are false.
 	Write bool
 }
 
@@ -39,7 +40,55 @@ type Answer struct {
 	Status int
 	// NotModified reports a 304 from the instance.
 	NotModified bool
+	// Dispatch is whether the request left, set before After: a gate
+	// refunds a DispatchUnsent attempt and keeps a DispatchPossible one.
+	Dispatch Dispatch
+	// Result is how the attempt reads, set before After. It is never a
+	// merge count: ResultOK says only that one exchange read as success.
+	Result Result
 }
+
+// Dispatch is whether an attempt's request left. The zero value is
+// DispatchPossible, the reading that keeps an attempt counted as sent.
+type Dispatch int
+
+// The Dispatch members.
+const (
+	// DispatchPossible is a request written in part or whole with no
+	// complete status line read: a reset, a timeout, a cancellation after
+	// the write.
+	DispatchPossible = Dispatch(transport.DispatchPossible)
+	// DispatchUnsent is a request of which no byte was written: the context
+	// ended, the dial failed, or the address policy or the proxy refused.
+	DispatchUnsent = Dispatch(transport.DispatchUnsent)
+	// DispatchAnswered is a request whose status line was read.
+	DispatchAnswered = Dispatch(transport.DispatchAnswered)
+)
+
+// Result is the bounded reading of how an attempt ended. The zero value is
+// ResultUnknown.
+type Result int
+
+// The Result members.
+const (
+	// ResultUnknown is an answer that can follow an executed write: a write
+	// answered 5xx or with a status no row maps, or answered success with a
+	// body cut short or refused by the whole-body validation.
+	ResultUnknown = Result(transport.ResultUnknown)
+	// ResultOK is an answer the exchange reads as success: a 2xx, a 304, or
+	// a status its row lists as an answer, a declared absence among them.
+	ResultOK = Result(transport.ResultOK)
+	// ResultError is an answer mapped to an error that proves no change.
+	ResultError = Result(transport.ResultError)
+	// ResultLimited is a rate-limited answer that proves the exchange did
+	// not run.
+	ResultLimited = Result(transport.ResultLimited)
+	// ResultLost is a request that may have left with no answer read
+	// ([DispatchPossible]).
+	ResultLost = Result(transport.ResultLost)
+	// ResultUnsent is a request that never left ([DispatchUnsent]).
+	ResultUnsent = Result(transport.ResultUnsent)
+)
 
 // AttemptHook sees every physical attempt a client sends, a retry and a 401
 // replay included, beneath the retry layer and above the read cache.
@@ -64,7 +113,7 @@ func WithAttemptHook(h AttemptHook) Option {
 			hook.Before = func(ctx context.Context, a transport.Attempt) error { return h.Before(ctx, attemptOf(a)) }
 		}
 		if h.After != nil {
-			hook.After = func(ctx context.Context, a transport.Attempt, ans transport.Answer) {
+			hook.After = func(ctx context.Context, a transport.Attempt, ans transport.Answered) {
 				h.After(ctx, attemptOf(a), answerOf(&ans))
 			}
 		}
@@ -77,7 +126,7 @@ func attemptOf(a transport.Attempt) Attempt {
 }
 
 // answerOf is the only builder of an [Answer] from the transport's.
-func answerOf(ans *transport.Answer) Answer {
+func answerOf(ans *transport.Answered) Answer {
 	return Answer{
 		Limit: Limit{
 			Reset: limits.ResetAt(ans.Reading.Reset), Pool: ans.Pool.String(), RetryAfter: ans.Reading.RetryAfter,
@@ -85,5 +134,6 @@ func answerOf(ans *transport.Answer) Answer {
 			Secondary: ans.Reading.Secondary,
 		},
 		Elapsed: ans.Elapsed, Status: ans.Status, NotModified: ans.NotModified,
+		Dispatch: Dispatch(ans.Dispatch), Result: Result(ans.Result),
 	}
 }

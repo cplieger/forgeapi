@@ -80,16 +80,3 @@ func TestTheReadBound_ConcurrentReadersShareIt(t *testing.T) {
 		t.Errorf("40 concurrent readers under a bound of 5 were given %d reads, want 5", got)
 	}
 }
-
-func TestTheWriteMarkIsOnlyWhereItWasSet(t *testing.T) {
-	if IsWrite(t.Context()) {
-		t.Error("IsWrite on an unmarked context = true, want false")
-	}
-	marked := WithWrite(t.Context())
-	if !IsWrite(marked) {
-		t.Error("IsWrite on a context WithWrite marked = false, want true")
-	}
-	if IsWrite(WithActionReads(t.Context(), 3)) {
-		t.Error("IsWrite on a context carrying only a read bound = true, want false")
-	}
-}

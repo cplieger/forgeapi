@@ -193,12 +193,13 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 		name string
 		opts []option
 		hdrs http.Header
+		kind ExchangeKind
 		kept bool
 	}{
 		{name: "a_cacheable_read", kept: true},
 		{name: "a_read_forbidding_storage", hdrs: http.Header{"Cache-Control": {"no-store"}}},
 		{name: "the_cache_switched_off", opts: []option{withReadCache(0)}},
-		{name: "a_read_inside_a_write", ctx: func(ctx context.Context) context.Context { return CallWrite(ctx, "MergePR") }},
+		{name: "a_writes_preflight", kind: ExchangePreflight, ctx: func(ctx context.Context) context.Context { return Preflights(Call(ctx, "MergePR"), 2) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
@@ -208,8 +209,12 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 			if test.ctx != nil {
 				ctx = test.ctx(t.Context())
 			}
+			kind := ExchangeRead
+			if test.kind != 0 {
+				kind = test.kind
+			}
 			var got account
-			_, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Headers: test.hdrs, Into: &got})
+			_, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: kind, Replay: ReplayRead, Path: "/user", Headers: test.hdrs, Into: &got})
 			if err != nil {
 				t.Fatalf("a read answered 304 then 200 = %v, want nil", err)
 			}
@@ -229,7 +234,7 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 		o.notModified = 1
 		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 		var got account
-		_, err := c.Do(CallWrite(t.Context(), "UpdateIssue"),
+		_, err := c.Do(Call(t.Context(), "UpdateIssue"),
 			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}, Into: &got})
 		var fe *Failure
 		if !asError(err, &fe) || fe.Status != http.StatusNotModified {
@@ -262,7 +267,7 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 			}
 		})
 		c := openRewritten(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withBody, nil)
-		_, err := c.Do(CallWrite(t.Context(), "UpdateIssue"),
+		_, err := c.Do(Call(t.Context(), "UpdateIssue"),
 			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}})
 		var fe *Failure
 		if !asError(err, &fe) || !strings.Contains(fe.Message.String(), "held back") {
@@ -283,7 +288,7 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 			}
 		})
 		c := openRewritten(t, Config{WebBaseURL: srv.URL}, unreadable, nil)
-		_, err := c.Do(CallWrite(t.Context(), "UpdateIssue"),
+		_, err := c.Do(Call(t.Context(), "UpdateIssue"),
 			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}})
 		var fe *Failure
 		if !asError(err, &fe) || fe.Status != 0 || fe.Kind != codes.KindTransient {
@@ -323,8 +328,8 @@ func TestAReadThatIsNotCacheableNeverCarriesAValidator(t *testing.T) {
 		{name: "a_document", req: func(into any) *Request {
 			return &Request{Op: "ListPRs", Method: http.MethodPost, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Body: map[string]string{}, Document: true, Into: into}
 		}},
-		{name: "a_read_inside_a_write", ctx: func(ctx context.Context) context.Context { return CallWrite(ctx, "MergePR") }, req: func(into any) *Request {
-			return &Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: into}
+		{name: "a_writes_preflight", ctx: func(ctx context.Context) context.Context { return Preflights(Call(ctx, "MergePR"), 2) }, req: func(into any) *Request {
+			return &Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangePreflight, Replay: ReplayRead, Path: "/user", Into: into}
 		}},
 		{name: "a_read_naming_no_shape", req: func(any) *Request {
 			return &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}
@@ -776,7 +781,7 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, `"v1"`)
 		hook := AttemptHook{
 			Before: func(context.Context, Attempt) error { return nil },
-			After:  func(context.Context, Attempt, Answer) {},
+			After:  func(context.Context, Attempt, Answered) {},
 		}
 		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptHook(hook))
 		for range 2 {
@@ -1292,7 +1297,7 @@ func TestTheRecordNamesWhatTheCacheDid(t *testing.T) {
 // a 304 as the 304 the instance sent, though the caller gets the held body.
 func TestTheAttemptHookSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
 	statuses := func(got *[]int, mu *sync.Mutex) AttemptHook {
-		return AttemptHook{After: func(_ context.Context, _ Attempt, ans Answer) {
+		return AttemptHook{After: func(_ context.Context, _ Attempt, ans Answered) {
 			mu.Lock()
 			defer mu.Unlock()
 			*got = append(*got, ans.Status)

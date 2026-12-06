@@ -138,7 +138,7 @@ func TestOnlyAnActionsOwnReadsSpendItsBound(t *testing.T) {
 	if _, err := c.Do(Call(action, "MergePR"), &Request{Op: "MergePR", Method: http.MethodPut, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/pulls"}); err != nil {
 		t.Fatalf("a write under the bound = %v, want it sent", err)
 	}
-	if _, err := c.Do(CallWrite(action, "MergePR"), &Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/pulls"}); err != nil {
+	if _, err := c.Do(Preflights(Call(action, "MergePR"), 1), &Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangePreflight, Replay: ReplayRead, Path: "/pulls"}); err != nil {
 		t.Fatalf("a mutating operation's read under the bound = %v, want it sent as that operation's", err)
 	}
 	if _, err := c.Do(Call(action, "ReadPR"), &Request{Op: "ReadPR", Method: http.MethodGet, Path: "/pulls", Exchange: ExchangeMint, Replay: ReplayNone}); !IsDeferred(err) {

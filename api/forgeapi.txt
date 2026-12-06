@@ -16,6 +16,8 @@ type Answer struct {
 	Elapsed time.Duration
 	Status int
 	NotModified bool
+	Dispatch Dispatch
+	Result Result
 }
 type Attempt struct {
 	Op string
@@ -91,6 +93,7 @@ const CodeRepoArchived = "repo_archived"
 const CodeRepoOrPRNotVisible = "repo_or_pr_not_visible"
 const CodeRepoRefInvalid = "repo_ref_invalid"
 const CodeRepoRefStale = "repo_ref_stale"
+const CodeRequestInvalid = "request_invalid"
 const CodeReserveHeld = "reserve_held"
 const CodeResponseTooLarge = "response_too_large"
 const CodeScopeInsufficient = "scope_insufficient"
@@ -164,6 +167,10 @@ const DefaultStatusPages = 3
 const DefaultStatusReadsPerInterval = 20
 const DefaultStatusTimePerInterval = 60 * time.Second
 const DiagIDLength = 13
+type Dispatch int
+const DispatchAnswered = Dispatch(2)
+const DispatchPossible = Dispatch(0)
+const DispatchUnsent = Dispatch(1)
 type Error struct {
 	Op string
 	Code string
@@ -327,6 +334,13 @@ const RerunScopeFailedJobs RerunScope = iota + 1
 const RerunScopeUnknown RerunScope = iota
 const RerunScopeWholeRun RerunScope = iota + 2
 func ReservedHeaders() []string
+type Result int
+const ResultError = Result(2)
+const ResultLimited = Result(3)
+const ResultLost = Result(4)
+const ResultOK = Result(1)
+const ResultUnknown = Result(0)
+const ResultUnsent = Result(5)
 type RotationCursor string
 type Support int
 func (s Support) String() string
