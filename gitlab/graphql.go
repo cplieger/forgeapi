@@ -111,6 +111,8 @@ func (c *Client) execute(ctx context.Context, op string, doc document, vars map[
 			"variables":     vars,
 		},
 		Document:    true,
+		Exchange:    transport.ExchangeRead,
+		Replay:      transport.ReplayRead,
 		AbsoluteURL: target,
 	})
 	body := responseBody(resp)

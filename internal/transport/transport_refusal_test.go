@@ -9,21 +9,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 )
 
 func statedMapper(_ string, status int, header http.Header, member Member) Verdict {
 	switch {
 	case member.Error == "insufficient_scope":
-		return Verdict{Kind: forgeapi.KindForbidden, Code: forgeapi.CodeScopeInsufficient, Needs: member.Scope}
+		return Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: []string{member.Scope}}
 	case header.Get("X-Needs") != "":
-		return Verdict{Kind: forgeapi.KindForbidden, Code: forgeapi.CodeScopeInsufficient, Needs: header.Get("X-Needs")}
+		return Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: []string{header.Get("X-Needs")}}
 	case status == http.StatusServiceUnavailable:
-		return Verdict{Kind: forgeapi.KindTransient}
+		return Verdict{Kind: codes.KindTransient}
 	case status == http.StatusNotFound:
-		return Verdict{Kind: forgeapi.KindNotFound}
+		return Verdict{Kind: codes.KindNotFound}
 	}
-	return Verdict{Kind: forgeapi.KindForbidden}
+	return Verdict{Kind: codes.KindForbidden}
 }
 
 func refusingConn(t *testing.T, status int, body string) *Conn {
@@ -44,7 +44,7 @@ func refusingConnWith(t *testing.T, status int, header http.Header, body string)
 	t.Cleanup(srv.Close)
 	opts := testOptions()
 	opts.Mapper = statedMapper
-	return openConnWith(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts, forgeapi.WithRetries(0))
+	return openConnWith(t, Config{WebBaseURL: srv.URL}, opts, withRetries(0))
 }
 
 // RFC 6750's error_description follows the instance's message, except on a scope
@@ -73,13 +73,13 @@ func TestARefusalCarriesTheInstancesOwnWordsForWhatWentWrong(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c := refusingConn(t, http.StatusForbidden, test.body)
-			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-			var fe *forgeapi.Error
+			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("a read refused with %s = %v, want a *forgeapi.Error", test.body, err)
 			}
-			if fe.Message != test.want {
-				t.Errorf("a read refused with %s = message %q, want %q", test.body, fe.Message, test.want)
+			if fe.Message.String() != test.want {
+				t.Errorf("a read refused with %s = message %q, want %q", test.body, fe.Message.String(), test.want)
 			}
 		})
 	}
@@ -114,13 +114,13 @@ func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c := refusingConnWith(t, http.StatusForbidden, test.header, test.body)
-			_, err := c.Do(t.Context(), &Request{Op: "CreatePR", Method: http.MethodGet, Path: "/user"})
-			var fe *forgeapi.Error
+			_, err := c.Do(t.Context(), &Request{Op: "CreatePR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("a read refused with %s = %v, want a *forgeapi.Error", test.body, err)
 			}
-			if fe.Needs != test.want {
-				t.Errorf("a read refused with %s = Needs %q, want %q", test.body, fe.Needs, test.want)
+			if quotedJoin(fe.Needs) != test.want {
+				t.Errorf("a read refused with %s = Needs %q, want %q", test.body, quotedJoin(fe.Needs), test.want)
 			}
 		})
 	}
@@ -131,17 +131,17 @@ func TestOnlyTheOwnerStatusOfAnOwnerScopedRequestIsTheUnresolvedOwner(t *testing
 		name        string
 		status      int
 		ownerStatus int
-		kind        forgeapi.ErrorKind
+		kind        codes.Kind
 		code        string
 	}{
-		{name: "the_owner_status", status: http.StatusNotFound, ownerStatus: http.StatusNotFound, kind: forgeapi.KindNotFound, code: forgeapi.CodeOwnerUnresolved},
-		{name: "another_status_under_an_owner", status: http.StatusForbidden, ownerStatus: http.StatusNotFound, kind: forgeapi.KindForbidden},
-		{name: "the_same_status_with_no_owner", status: http.StatusNotFound, kind: forgeapi.KindNotFound},
+		{name: "the_owner_status", status: http.StatusNotFound, ownerStatus: http.StatusNotFound, kind: codes.KindNotFound, code: codes.OwnerUnresolved},
+		{name: "another_status_under_an_owner", status: http.StatusForbidden, ownerStatus: http.StatusNotFound, kind: codes.KindForbidden},
+		{name: "the_same_status_with_no_owner", status: http.StatusNotFound, kind: codes.KindNotFound},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c := refusingConn(t, test.status, `{"message":"refused"}`)
-			_, err := c.Do(t.Context(), &Request{Op: "ListRepos", Method: http.MethodGet, Path: "/repos", OwnerStatus: test.ownerStatus})
-			var fe *forgeapi.Error
+			_, err := c.Do(t.Context(), &Request{Op: "ListRepos", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos", OwnerStatus: test.ownerStatus})
+			var fe *Failure
 			if !asError(err, &fe) || fe.Kind != test.kind || fe.Code != test.code || fe.Status != test.status {
 				t.Errorf("Do(OwnerStatus %d) over %d = %v, want kind %v code %q at %d", test.ownerStatus, test.status, err, test.kind, test.code, test.status)
 			}
@@ -171,8 +171,8 @@ func TestARefusalIsRetryableExactlyWhereAnotherAttemptCanSucceed(t *testing.T) {
 	} {
 		t.Run(http.StatusText(test.status), func(t *testing.T) {
 			c := refusingConn(t, test.status, `{}`)
-			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-			var fe *forgeapi.Error
+			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("a read refused with %d = %v, want a *forgeapi.Error", test.status, err)
 			}
@@ -184,15 +184,15 @@ func TestARefusalIsRetryableExactlyWhereAnotherAttemptCanSucceed(t *testing.T) {
 }
 
 func TestIsThrottledNamesTheInstancesThrottleAndNotThisLibrarysDeferral(t *testing.T) {
-	throttled := refusalOf(t, openTestConn(t, forgeapi.Connection{WebBaseURL: answeringStatus(t, http.StatusTooManyRequests)}))
+	throttled := refusalOf(t, openTestConn(t, Config{WebBaseURL: answeringStatus(t, http.StatusTooManyRequests)}))
 	if !IsThrottled(throttled) {
 		t.Errorf("IsThrottled(%v) = false, want true: the instance answered 429", throttled)
 	}
-	failed := refusalOf(t, openTestConn(t, forgeapi.Connection{WebBaseURL: answeringStatus(t, http.StatusInternalServerError)}))
+	failed := refusalOf(t, openTestConn(t, Config{WebBaseURL: answeringStatus(t, http.StatusInternalServerError)}))
 	if IsThrottled(failed) {
 		t.Errorf("IsThrottled(%v) = true, want false: a 500 is no throttle", failed)
 	}
-	deferred := refusalOf(t, answeringConn(t, "ListPRs", "1", forgeapi.WithMutationReserve(1)))
+	deferred := refusalOf(t, answeringConn(t, "ListPRs", "1", withMutationReserve(1)))
 	if IsThrottled(deferred) {
 		t.Errorf("IsThrottled(%v) = true, want false: a deferral is this library's own choice and sent nothing", deferred)
 	}
@@ -211,7 +211,7 @@ func answeringStatus(t *testing.T, status int) string {
 func refusalOf(t *testing.T, c *Conn) error {
 	t.Helper()
 	ctx := Call(t.Context(), "ListPRs")
-	_, err := c.Do(ctx, &Request{Op: "ListPRs", Method: http.MethodGet, Path: "/x"})
+	_, err := c.Do(ctx, &Request{Op: "ListPRs", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"})
 	if err == nil {
 		t.Fatal("Setup: the read = nil, want a refusal")
 	}
@@ -223,20 +223,20 @@ func refusalOf(t *testing.T, c *Conn) error {
 type refusingCredential struct{}
 
 func (refusingCredential) Token(context.Context) (string, error) {
-	return "", Local(forgeapi.CodeReconnectRequired, "the grant behind this credential was revoked")
+	return "", Local(codes.ReconnectRequired, "the grant behind this credential was revoked")
 }
-func (refusingCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindStaticPAT }
-func (refusingCredential) State() forgeapi.CredState { return forgeapi.CredValid }
+func (refusingCredential) Kind() credKind   { return credKindStatic }
+func (refusingCredential) State() credState { return credValid }
 
 func TestARefusalFromBeneathTheCallIsCarriedWithTheCallsOperationAndAnID(t *testing.T) {
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithCredentialSource(refusingCredential{}))
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withCredentialSource(refusingCredential{}))
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("a read whose credential refused = %v, want a *forgeapi.Error", err)
 	}
-	if fe.Code != forgeapi.CodeReconnectRequired {
-		t.Errorf("the refusal = code %q, want the credential's own %q", fe.Code, forgeapi.CodeReconnectRequired)
+	if fe.Code != codes.ReconnectRequired {
+		t.Errorf("the refusal = code %q, want the credential's own %q", fe.Code, codes.ReconnectRequired)
 	}
 	if fe.Op != "Whoami" {
 		t.Errorf("the refusal = op %q, want %q", fe.Op, "Whoami")
@@ -251,20 +251,20 @@ func TestARefusalFromBeneathTheCallIsCarriedWithTheCallsOperationAndAnID(t *test
 func TestACapabilityRefusalSaysWhetherTheInstanceLacksItOrNothingCouldTell(t *testing.T) {
 	for _, test := range []struct {
 		name    string
-		support forgeapi.Support
+		support Support
 		absent  bool
 	}{
-		{name: "read_as_absent", support: forgeapi.SupportNo, absent: true},
-		{name: "not_established", support: forgeapi.SupportUnknown},
+		{name: "read_as_absent", support: SupportNo, absent: true},
+		{name: "not_established", support: SupportUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"})
-			fe := c.Refuse(t.Context(), "RerunFailedChecks", forgeapi.CapRerunChecks, test.support, forgeapi.Evidence{})
-			if fe.Code != forgeapi.CodeCapabilityUnsupported || fe.Capability != forgeapi.CapRerunChecks {
-				t.Errorf("Refuse(%v) = code %q capability %q, want %q and %q", test.support, fe.Code, fe.Capability, forgeapi.CodeCapabilityUnsupported, forgeapi.CapRerunChecks)
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"})
+			fe := c.Refuse(t.Context(), "RerunFailedChecks", CapRerunChecks, test.support, Evidence{})
+			if fe.Code != codes.CapabilityUnsupported || fe.Capability != CapRerunChecks {
+				t.Errorf("Refuse(%v) = code %q capability %q, want %q and %q", test.support, fe.Code, fe.Capability, codes.CapabilityUnsupported, CapRerunChecks)
 			}
-			if says := strings.Contains(fe.Message, "carries no "+string(forgeapi.CapRerunChecks)); says != test.absent {
-				t.Errorf("Refuse(%v) = message %q, says the instance carries none %v, want %v", test.support, fe.Message, says, test.absent)
+			if says := strings.Contains(fe.Message.String(), "carries no "+string(CapRerunChecks)); says != test.absent {
+				t.Errorf("Refuse(%v) = message %q, says the instance carries none %v, want %v", test.support, fe.Message.String(), says, test.absent)
 			}
 		})
 	}
@@ -301,10 +301,10 @@ func TestOnlyAClassedRefusalMessageReachesTheMapperAsItsClass(t *testing.T) {
 			}
 			opts.Mapper = func(_ string, _ int, _ http.Header, member Member) Verdict {
 				got = member.Class
-				return Verdict{Kind: forgeapi.KindForbidden}
+				return Verdict{Kind: codes.KindForbidden}
 			}
-			c := openConnWith(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts, forgeapi.WithRetries(0))
-			if _, err := c.Do(t.Context(), &Request{Op: "CreatePR", Method: http.MethodGet, Path: "/user"}); err == nil {
+			c := openConnWith(t, Config{WebBaseURL: srv.URL}, opts, withRetries(0))
+			if _, err := c.Do(t.Context(), &Request{Op: "CreatePR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err == nil {
 				t.Fatalf("a read refused with %s answered no error", test.body)
 			}
 			if got != test.want {

@@ -21,7 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/go/masked"
 )
 
@@ -58,14 +58,14 @@ func (s *counterSpy) timesAny(prefix string) int {
 	return n
 }
 
-func (s *counterSpy) counters() forgeapi.Counters {
-	return forgeapi.Counters{
-		Retried:                func(_ forgeapi.Family, op string) { s.fire("Retried:" + op) },
-		RateLimited:            func(forgeapi.Family) { s.fire("RateLimited") },
-		AddressRefusal:         func(_ forgeapi.Family, kind string) { s.fire("AddressRefusal:" + kind) },
-		RedirectHopCapExceeded: func(forgeapi.Family) { s.fire("RedirectHopCapExceeded") },
-		RedirectPortRefused:    func(forgeapi.Family) { s.fire("RedirectPortRefused") },
-		ReadDeferred:           func(forgeapi.Family, string) { s.fire("ReadDeferred") },
+func (s *counterSpy) counters() Counters {
+	return Counters{
+		Retried:                func(_ Product, op Quoted) { s.fire("Retried:" + op.String()) },
+		RateLimited:            func(Product) { s.fire("RateLimited") },
+		AddressRefusal:         func(_ Product, kind Quoted) { s.fire("AddressRefusal:" + kind.String()) },
+		RedirectHopCapExceeded: func(Product) { s.fire("RedirectHopCapExceeded") },
+		RedirectPortRefused:    func(Product) { s.fire("RedirectPortRefused") },
+		ReadDeferred:           func(Product, Quoted) { s.fire("ReadDeferred") },
 	}
 }
 
@@ -73,52 +73,60 @@ func (s *counterSpy) counters() forgeapi.Counters {
 // the rest.
 func testMapper(_ string, status int, _ http.Header, _ Member) Verdict {
 	if status == http.StatusTooManyRequests {
-		return Verdict{Kind: forgeapi.KindRateLimited}
+		return Verdict{Kind: codes.KindRateLimited}
 	}
-	return Verdict{Kind: forgeapi.KindUpstream}
+	return Verdict{Kind: codes.KindUpstream}
 }
 
-// testSignal reads the same structured header one in-scope product sends.
-func testSignal(header http.Header) (int, time.Time, bool) {
-	if header.Get("X-Remaining") == "" {
-		return 0, time.Time{}, false
-	}
-	remaining, err := strconv.Atoi(header.Get("X-Remaining"))
-	if err != nil {
-		return 0, time.Time{}, false
-	}
-	return remaining, time.Now().Add(time.Minute), true
+// setRemaining writes n as the Gitea family's RateLimit header, the figure
+// testOptions' product reads, with a window of a minute.
+func setRemaining(h http.Header, n string) { h.Set("RateLimit", "r="+n+";t=60") }
+
+// setPool writes GitHub's figures for one named pool, which pooledOptions'
+// product reads.
+func setPool(h http.Header, name, remaining, limit string, reset time.Time) {
+	h.Set("X-RateLimit-Resource", name)
+	h.Set("X-RateLimit-Remaining", remaining)
+	h.Set("X-RateLimit-Limit", limit)
+	h.Set("X-RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
 }
 
 func testOptions() *Options {
 	return &Options{
 		Mapper:        testMapper,
-		Signal:        testSignal,
 		DeriveAPIBase: func(web *url.URL) string { return web.String() + "/api/v1" },
-		Family:        forgeapi.FamilyGitea,
+		Family:        ProductGitea,
 	}
 }
 
-func settingsFor(opts ...forgeapi.Option) *forgeapi.Settings {
-	set := forgeapi.Resolve(opts...)
+// pooledOptions are testOptions on GitHub, the product whose answers name
+// their pool.
+func pooledOptions() *Options {
+	opts := testOptions()
+	opts.Family = ProductGitHub
+	return opts
+}
+
+func settingsFor(opts ...option) *Settings {
+	set := resolve(opts...)
 	return &set
 }
 
 // openTestConn builds one connection's core over a server the caller already has, with
 // the two per-connection statements a loopback instance needs.
-func openTestConn(t *testing.T, conn forgeapi.Connection, extra ...forgeapi.Option) *Conn {
+func openTestConn(t *testing.T, conn Config, extra ...option) *Conn {
 	t.Helper()
 	return openConnWith(t, conn, testOptions(), extra...)
 }
 
-func openConnWith(t *testing.T, conn forgeapi.Connection, family *Options, extra ...forgeapi.Option) *Conn {
+func openConnWith(t *testing.T, conn Config, family *Options, extra ...option) *Conn {
 	t.Helper()
-	opts := append([]forgeapi.Option{
-		forgeapi.WithWireTransport(&http.Transport{}),
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(discardLogger()),
+	opts := append([]option{
+		withWireTransport(&http.Transport{}),
+		withCredentialSource(stubCredential{}),
+		withPlaintextHTTP(true),
+		withPrivateAddresses(true),
+		withLogger(discardLogger()),
 	}, extra...)
 	c, err := Open(&conn, settingsFor(opts...), family)
 	if err != nil {
@@ -193,17 +201,17 @@ func TestTheEnvironmentsProxyVariablesAreNeverRead(t *testing.T) {
 
 	// No injected wire here: the point is the transport this library ASSEMBLES,
 	// which is the value whose proxy the connection record alone decides.
-	c, err := Open(&forgeapi.Connection{WebBaseURL: srv.URL}, settingsFor(
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(discardLogger()),
+	c, err := Open(&Config{WebBaseURL: srv.URL}, settingsFor(
+		withCredentialSource(stubCredential{}),
+		withPlaintextHTTP(true),
+		withPrivateAddresses(true),
+		withLogger(discardLogger()),
 	), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open(%q): %v", srv.URL, err)
 	}
 	t.Cleanup(c.Close)
-	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 		t.Fatalf("a read with every proxy variable set = %v, want nil", err)
 	}
 	if got := trap.Load(); got != 0 {
@@ -227,7 +235,7 @@ func TestTheEnvironmentsProxyVariablesAreNeverRead(t *testing.T) {
 // HTTP/2 connection ends as a lost connection before its header timeout, so the
 // retry dials a new connection rather than waiting on the dead one again.
 func TestWirePingWindowFitsHeaderTimeout(t *testing.T) {
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"})
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"})
 	if c.wire.HTTP2 == nil {
 		t.Fatal("the assembled transport carries no HTTP2 config, want the safe transport's PING health check")
 	}
@@ -261,17 +269,17 @@ func TestAConnectionsOwnProxyIsTheOneThatIsUsed(t *testing.T) {
 	}))
 	defer origin.Close()
 
-	c, err := Open(&forgeapi.Connection{WebBaseURL: origin.URL, Proxy: proxy.URL}, settingsFor(
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(discardLogger()),
+	c, err := Open(&Config{WebBaseURL: origin.URL, Proxy: proxy.URL}, settingsFor(
+		withCredentialSource(stubCredential{}),
+		withPlaintextHTTP(true),
+		withPrivateAddresses(true),
+		withLogger(discardLogger()),
 	), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open with a stated proxy: %v", err)
 	}
 	t.Cleanup(c.Close)
-	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 		t.Fatalf("a read over a stated proxy = %v, want nil", err)
 	}
 	if got := proxied.Load(); got != 1 {
@@ -290,20 +298,20 @@ func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 		proxy string
 		code  string
 	}{
-		{name: "no_scheme", proxy: "proxy.example.com:3128", code: forgeapi.CodeConnectionInvalid},
-		{name: "unparseable", proxy: "http://[::1", code: forgeapi.CodeConnectionInvalid},
-		{name: "a_scheme_this_library_does_not_proxy_over", proxy: "ftp://proxy.example.com", code: forgeapi.CodeConnectionInvalid},
-		{name: "a_private_address_with_no_opt_in", proxy: "http://127.0.0.1:3128", code: forgeapi.CodePrivateAddressRefused},
-		{name: "a_username_and_password_in_the_url", proxy: "http://user:proxy-secret@proxy.example.com:3128", code: forgeapi.CodeConnectionInvalid},
-		{name: "a_username_alone_in_the_url", proxy: "http://user@proxy.example.com:3128", code: forgeapi.CodeConnectionInvalid},
+		{name: "no_scheme", proxy: "proxy.example.com:3128", code: codes.ConnectionInvalid},
+		{name: "unparseable", proxy: "http://[::1", code: codes.ConnectionInvalid},
+		{name: "a_scheme_this_library_does_not_proxy_over", proxy: "ftp://proxy.example.com", code: codes.ConnectionInvalid},
+		{name: "a_private_address_with_no_opt_in", proxy: "http://127.0.0.1:3128", code: codes.PrivateAddressRefused},
+		{name: "a_username_and_password_in_the_url", proxy: "http://user:proxy-secret@proxy.example.com:3128", code: codes.ConnectionInvalid},
+		{name: "a_username_alone_in_the_url", proxy: "http://user@proxy.example.com:3128", code: codes.ConnectionInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			conn := forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: test.proxy}
+			conn := Config{WebBaseURL: "https://forge.example.com", Proxy: test.proxy}
 			_, err := Open(&conn, settingsFor(
-				forgeapi.WithCredentialSource(stubCredential{}),
-				forgeapi.WithLogger(discardLogger()),
+				withCredentialSource(stubCredential{}),
+				withLogger(discardLogger()),
 			), testOptions())
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("Open with proxy %q = %v, want a refusal", test.proxy, err)
 			}
@@ -347,21 +355,21 @@ func TestAConnectionsProxyCredentialsReachTheProxyAsBasicAuthorization(t *testin
 				}
 			}))
 			defer proxy.Close()
-			conn := forgeapi.Connection{
+			conn := Config{
 				WebBaseURL: "http://forge.example.com", Proxy: proxy.URL,
 				ProxyUsername: test.username, ProxyPassword: test.password,
 			}
 			c, err := Open(&conn, settingsFor(
-				forgeapi.WithCredentialSource(stubCredential{}),
-				forgeapi.WithPlaintextHTTP(true),
-				forgeapi.WithPrivateAddresses(true),
-				forgeapi.WithLogger(discardLogger()),
+				withCredentialSource(stubCredential{}),
+				withPlaintextHTTP(true),
+				withPrivateAddresses(true),
+				withLogger(discardLogger()),
 			), testOptions())
 			if err != nil {
 				t.Fatalf("Setup: Open with proxy credentials: %v", err)
 			}
 			t.Cleanup(c.Close)
-			if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+			if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 				t.Fatalf("a read over a proxy with credentials = %v, want nil", err)
 			}
 			seen := got.Load()
@@ -386,28 +394,28 @@ func TestProxyCredentialsNoProxyCanReadAreRefused(t *testing.T) {
 	const socks5Proxy, socks5hProxy = "socks5://proxy.example.com:1080", "socks5h://proxy.example.com:1080"
 	for _, test := range []struct {
 		name string
-		conn forgeapi.Connection
+		conn Config
 	}{
-		{name: "a_username_with_no_proxy", conn: forgeapi.Connection{ProxyUsername: "forge-client"}},
-		{name: "a_password_with_no_proxy", conn: forgeapi.Connection{ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy-secret")}},
-		{name: "a_password_with_no_username", conn: forgeapi.Connection{Proxy: httpProxy, ProxyPassword: masked.NewSecret("proxy-secret")}},
-		{name: "a_colon_in_the_username", conn: forgeapi.Connection{Proxy: httpProxy, ProxyUsername: "forge:client", ProxyPassword: masked.NewSecret("proxy-secret")}},
-		{name: "a_colon_in_the_username_to_an_https_proxy", conn: forgeapi.Connection{Proxy: httpsProxy, ProxyUsername: "forge:client"}},
-		{name: "a_tab_in_the_username", conn: forgeapi.Connection{Proxy: httpProxy, ProxyUsername: "forge\tclient"}},
-		{name: "a_line_feed_in_the_password", conn: forgeapi.Connection{Proxy: httpProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\nsecret")}},
-		{name: "a_delete_in_the_password_to_an_https_proxy", conn: forgeapi.Connection{Proxy: httpsProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\x7fsecret")}},
-		{name: "a_socks5_username_over_255_octets", conn: forgeapi.Connection{Proxy: socks5Proxy, ProxyUsername: strings.Repeat("u", 256)}},
-		{name: "a_socks5h_password_over_255_octets", conn: forgeapi.Connection{Proxy: socks5hProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(strings.Repeat("p", 256))}},
+		{name: "a_username_with_no_proxy", conn: Config{ProxyUsername: "forge-client"}},
+		{name: "a_password_with_no_proxy", conn: Config{ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy-secret")}},
+		{name: "a_password_with_no_username", conn: Config{Proxy: httpProxy, ProxyPassword: masked.NewSecret("proxy-secret")}},
+		{name: "a_colon_in_the_username", conn: Config{Proxy: httpProxy, ProxyUsername: "forge:client", ProxyPassword: masked.NewSecret("proxy-secret")}},
+		{name: "a_colon_in_the_username_to_an_https_proxy", conn: Config{Proxy: httpsProxy, ProxyUsername: "forge:client"}},
+		{name: "a_tab_in_the_username", conn: Config{Proxy: httpProxy, ProxyUsername: "forge\tclient"}},
+		{name: "a_line_feed_in_the_password", conn: Config{Proxy: httpProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\nsecret")}},
+		{name: "a_delete_in_the_password_to_an_https_proxy", conn: Config{Proxy: httpsProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\x7fsecret")}},
+		{name: "a_socks5_username_over_255_octets", conn: Config{Proxy: socks5Proxy, ProxyUsername: strings.Repeat("u", 256)}},
+		{name: "a_socks5h_password_over_255_octets", conn: Config{Proxy: socks5hProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(strings.Repeat("p", 256))}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			test.conn.WebBaseURL = "https://forge.example.com"
 			_, err := Open(&test.conn, settingsFor(
-				forgeapi.WithCredentialSource(stubCredential{}),
-				forgeapi.WithLogger(discardLogger()),
+				withCredentialSource(stubCredential{}),
+				withLogger(discardLogger()),
 			), testOptions())
-			var fe *forgeapi.Error
-			if !asError(err, &fe) || fe.Code != forgeapi.CodeConnectionInvalid {
-				t.Fatalf("Open with %s = %v, want code %q", test.name, err, forgeapi.CodeConnectionInvalid)
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.ConnectionInvalid {
+				t.Fatalf("Open with %s = %v, want code %q", test.name, err, codes.ConnectionInvalid)
 			}
 			if password := test.conn.ProxyPassword.Reveal(); password != "" && strings.Contains(fe.Error(), password) {
 				t.Errorf("Open with %s = %q, want a refusal that quotes no part of the password", test.name, fe.Error())
@@ -423,20 +431,20 @@ func TestProxyCredentialsTheProxysProtocolCarriesAreAccepted(t *testing.T) {
 	const socks5Proxy = "socks5://proxy.example.com:1080"
 	for _, test := range []struct {
 		name string
-		conn forgeapi.Connection
+		conn Config
 	}{
-		{name: "a_colon_in_a_socks5_username", conn: forgeapi.Connection{Proxy: socks5Proxy, ProxyUsername: "forge:client", ProxyPassword: masked.NewSecret("proxy-secret")}},
-		{name: "a_control_character_in_a_socks5_password", conn: forgeapi.Connection{Proxy: socks5Proxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\nsecret")}},
-		{name: "a_socks5h_username_and_password_of_255_octets", conn: forgeapi.Connection{
+		{name: "a_colon_in_a_socks5_username", conn: Config{Proxy: socks5Proxy, ProxyUsername: "forge:client", ProxyPassword: masked.NewSecret("proxy-secret")}},
+		{name: "a_control_character_in_a_socks5_password", conn: Config{Proxy: socks5Proxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\nsecret")}},
+		{name: "a_socks5h_username_and_password_of_255_octets", conn: Config{
 			Proxy: "socks5h://proxy.example.com:1080", ProxyUsername: strings.Repeat("u", 255), ProxyPassword: masked.NewSecret(strings.Repeat("p", 255)),
 		}},
-		{name: "a_colon_in_a_basic_password", conn: forgeapi.Connection{Proxy: "http://proxy.example.com:3128", ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy:secret")}},
+		{name: "a_colon_in_a_basic_password", conn: Config{Proxy: "http://proxy.example.com:3128", ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy:secret")}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			test.conn.WebBaseURL = "https://forge.example.com"
 			c, err := Open(&test.conn, settingsFor(
-				forgeapi.WithCredentialSource(stubCredential{}),
-				forgeapi.WithLogger(discardLogger()),
+				withCredentialSource(stubCredential{}),
+				withLogger(discardLogger()),
 			), testOptions())
 			if err != nil {
 				t.Fatalf("Open with %s = %v, want nil", test.name, err)
@@ -493,16 +501,16 @@ func TestAProxyWithNoPortIsDialableOnItsSchemesDefault(t *testing.T) {
 // under .invalid never resolves (RFC 6761 §6.4), so the dial fails whatever the network.
 func TestADialFailureIsLoggedThroughTheConnectionsLogger(t *testing.T) {
 	var buf bytes.Buffer
-	c, err := Open(&forgeapi.Connection{WebBaseURL: "https://forge.invalid"}, settingsFor(
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithRetries(0),
-		forgeapi.WithLogger(recordingLogger(&buf).With("connection", "hub")),
+	c, err := Open(&Config{WebBaseURL: "https://forge.invalid"}, settingsFor(
+		withCredentialSource(stubCredential{}),
+		withRetries(0),
+		withLogger(recordingLogger(&buf).With("connection", "hub")),
 	), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open(https://forge.invalid): %v", err)
 	}
 	t.Cleanup(c.Close)
-	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err == nil {
+	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err == nil {
 		t.Fatal("a read from a name that cannot resolve = nil, want a dial failure")
 	}
 	got := buf.String()
@@ -520,7 +528,7 @@ func TestADialFailureIsLoggedThroughTheConnectionsLogger(t *testing.T) {
 func TestTheAddressPolicyRefusesAndCountsAtTheSocket(t *testing.T) {
 	spy := newCounterSpy()
 	counters := spy.counters()
-	policy := addressPolicy(settingsFor(), &counters, forgeapi.FamilyGitea)
+	policy := addressPolicy(settingsFor(), &counters, ProductGitea)
 	if policy(netip.MustParseAddr("127.0.0.1")) {
 		t.Error("the address policy admitted a loopback address, want a refusal: private ranges are denied without the per-connection opt-in")
 	}
@@ -530,7 +538,7 @@ func TestTheAddressPolicyRefusesAndCountsAtTheSocket(t *testing.T) {
 	if !policy(netip.MustParseAddr("93.184.216.34")) {
 		t.Error("the address policy refused a globally routable address, want it admitted")
 	}
-	opted := addressPolicy(settingsFor(forgeapi.WithPrivateAddresses(true)), &counters, forgeapi.FamilyGitea)
+	opted := addressPolicy(settingsFor(withPrivateAddresses(true)), &counters, ProductGitea)
 	if !opted(netip.MustParseAddr("127.0.0.1")) {
 		t.Error("the address policy refused a loopback address under the explicit opt-in, want it admitted")
 	}
@@ -550,12 +558,12 @@ func TestMutationPacingIsBoundedByTheOperationDeadline(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL},
-		forgeapi.WithMutations(true),
-		forgeapi.WithMutationInterval(2*time.Second),
-		forgeapi.WithOperationTimeout(50*time.Millisecond),
+	c := openTestConn(t, Config{WebBaseURL: srv.URL},
+		withMutations(true),
+		withMutationInterval(2*time.Second),
+		withOperationTimeout(50*time.Millisecond),
 	)
-	mutation := &Request{Op: "CreateIssue", Method: http.MethodPost, Path: "/x", Body: map[string]any{"a": 1}}
+	mutation := &Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/x", Body: map[string]any{"a": 1}}
 	if _, err := c.Do(t.Context(), mutation); err != nil {
 		t.Fatalf("the first mutation = %v, want nil", err)
 	}
@@ -583,14 +591,14 @@ func TestANestedCallJoinsTheOperationsDeadline(t *testing.T) {
 			deadline, _ = r.Context().Deadline()
 			return jsonAnswer(r, http.StatusOK, `{}`), nil
 		})
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"},
-			forgeapi.WithWireTransport(wire),
-			forgeapi.WithOperationTimeout(time.Hour),
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+			withWireTransport(wire),
+			withOperationTimeout(time.Hour),
 		)
 		started := time.Now()
 		outer := Call(t.Context(), "Outer")
 		time.Sleep(20 * time.Minute)
-		if _, err := c.Do(Call(outer, "Inner"), &Request{Op: "Inner", Method: http.MethodGet, Path: "/x"}); err != nil {
+		if _, err := c.Do(Call(outer, "Inner"), &Request{Op: "Inner", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"}); err != nil {
 			t.Fatalf("the nested call's read = %v, want nil", err)
 		}
 		if want := started.Add(time.Hour); !deadline.Equal(want) {
@@ -602,13 +610,13 @@ func TestANestedCallJoinsTheOperationsDeadline(t *testing.T) {
 func TestASecondMutationWaitsOutOnlyWhatIsLeftOfTheInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		wire := roundTripFunc(func(r *http.Request) (*http.Response, error) { return jsonAnswer(r, http.StatusOK, `{}`), nil })
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"},
-			forgeapi.WithWireTransport(wire),
-			forgeapi.WithMutations(true),
-			forgeapi.WithMutationInterval(time.Minute),
-			forgeapi.WithOperationTimeout(time.Hour),
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+			withWireTransport(wire),
+			withMutations(true),
+			withMutationInterval(time.Minute),
+			withOperationTimeout(time.Hour),
 		)
-		mutation := &Request{Op: "CreateIssue", Method: http.MethodPost, Path: "/x", Body: map[string]any{"a": 1}}
+		mutation := &Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/x", Body: map[string]any{"a": 1}}
 		if _, err := c.Do(t.Context(), mutation); err != nil {
 			t.Fatalf("the first mutation = %v, want nil", err)
 		}
@@ -643,11 +651,11 @@ func TestARetriedRequestIsCountedAndRecorded(t *testing.T) {
 	}))
 	defer srv.Close()
 	spy := newCounterSpy()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL},
-		forgeapi.WithCounters(spy.counters()),
-		forgeapi.WithRetries(2),
+	c := openTestConn(t, Config{WebBaseURL: srv.URL},
+		withCounters(spy.counters()),
+		withRetries(2),
 	)
-	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 		t.Fatalf("a read whose first attempt answered 502 = %v, want nil after the retry", err)
 	}
 	if got := attempts.Load(); got != 2 {
@@ -674,14 +682,14 @@ func TestATransportRefusalIsNotReportedAsAThrottleFromTheStatusAlone(t *testing.
 	}))
 	defer srv.Close()
 	spy := newCounterSpy()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithCounters(spy.counters()))
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withCounters(spy.counters()))
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("a throttled read = %v, want a *forgeapi.Error", err)
 	}
-	if fe.Kind != forgeapi.KindRateLimited {
-		t.Errorf("the throttle = kind %v, want %v", fe.Kind, forgeapi.KindRateLimited)
+	if fe.Kind != codes.KindRateLimited {
+		t.Errorf("the throttle = kind %v, want %v", fe.Kind, codes.KindRateLimited)
 	}
 	if fe.RetryAfter != 7*time.Second {
 		t.Errorf("the throttle = retry after %v, want %v: the duration upstream named is what the caller waits", fe.RetryAfter, 7*time.Second)
@@ -703,14 +711,14 @@ func TestANotModifiedAnswerIsMappedAsTheUnexpectedStatusItIs(t *testing.T) {
 		w.WriteHeader(http.StatusNotModified)
 	}))
 	defer srv.Close()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	c := openTestConn(t, Config{WebBaseURL: srv.URL})
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("a read the instance answered 304 = %v, want a *forgeapi.Error: a nil error there hands the caller an empty answer to decode", err)
 	}
-	if fe.Kind != forgeapi.KindUpstream {
-		t.Errorf("the not-modified answer = kind %v, want %v: nothing asked for it, so it is unmapped and never guessed into another kind", fe.Kind, forgeapi.KindUpstream)
+	if fe.Kind != codes.KindUpstream {
+		t.Errorf("the not-modified answer = kind %v, want %v: nothing asked for it, so it is unmapped and never guessed into another kind", fe.Kind, codes.KindUpstream)
 	}
 	if fe.Status != http.StatusNotModified {
 		t.Errorf("the not-modified answer = status %d, want %d: the status is the real one always", fe.Status, http.StatusNotModified)
@@ -722,23 +730,23 @@ func TestANotModifiedAnswerIsMappedAsTheUnexpectedStatusItIs(t *testing.T) {
 // because an operator whose setting was ignored believes something false about their
 // traffic.
 func TestTheHeaderDenylistIsRefusedAtConnectTime(t *testing.T) {
-	for _, name := range forgeapi.ReservedHeaders() {
+	for _, name := range ReservedHeaders() {
 		for _, spelling := range []string{name, mixedCase(name)} {
-			conn := forgeapi.Connection{
+			conn := Config{
 				WebBaseURL: "https://forge.example.com",
-				Headers:    []forgeapi.Header{{Name: spelling, Value: masked.NewSecret("v")}},
+				Headers:    []Header{{Name: spelling, Value: masked.NewSecret("v")}},
 			}
 			_, err := Open(&conn, settingsFor(
-				forgeapi.WithCredentialSource(stubCredential{}),
-				forgeapi.WithLogger(discardLogger()),
+				withCredentialSource(stubCredential{}),
+				withLogger(discardLogger()),
 			), testOptions())
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Errorf("Open with header %q = %v, want a refusal", spelling, err)
 				continue
 			}
-			if fe.Code != forgeapi.CodeHeaderReserved {
-				t.Errorf("Open with header %q = code %q, want %q", spelling, fe.Code, forgeapi.CodeHeaderReserved)
+			if fe.Code != codes.HeaderReserved {
+				t.Errorf("Open with header %q = code %q, want %q", spelling, fe.Code, codes.HeaderReserved)
 			}
 		}
 	}
@@ -749,18 +757,18 @@ func TestTheHeaderDenylistIsRefusedAtConnectTime(t *testing.T) {
 // them, so a consumer's own would reach the proxy as a second line, or ride an
 // https tunnel to the instance.
 func TestAProxyCredentialHeaderIsRefusedBesideTheProxyCredentials(t *testing.T) {
-	conn := forgeapi.Connection{
+	conn := Config{
 		WebBaseURL: "https://forge.example.com", Proxy: "http://proxy.example.com:3128",
 		ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy-secret"),
-		Headers: []forgeapi.Header{{Name: "proxy-authorization", Value: masked.NewSecret("Basic other")}},
+		Headers: []Header{{Name: "proxy-authorization", Value: masked.NewSecret("Basic other")}},
 	}
 	_, err := Open(&conn, settingsFor(
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithLogger(discardLogger()),
+		withCredentialSource(stubCredential{}),
+		withLogger(discardLogger()),
 	), testOptions())
-	var fe *forgeapi.Error
-	if !asError(err, &fe) || fe.Code != forgeapi.CodeHeaderReserved {
-		t.Errorf("Open with a Proxy-Authorization header = %v, want a %q refusal", err, forgeapi.CodeHeaderReserved)
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.HeaderReserved {
+		t.Errorf("Open with a Proxy-Authorization header = %v, want a %q refusal", err, codes.HeaderReserved)
 	}
 }
 
@@ -782,13 +790,13 @@ func TestAHeaderValueIsRefusedOnlyForAControlByte(t *testing.T) {
 		{name: "a_delete", value: "gateway\x7fliteral", refused: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			conn := forgeapi.Connection{
+			conn := Config{
 				WebBaseURL: "https://forge.example.com",
-				Headers:    []forgeapi.Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret(test.value)}},
+				Headers:    []Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret(test.value)}},
 			}
 			_, err := Open(&conn, settingsFor(
-				forgeapi.WithCredentialSource(stubCredential{}),
-				forgeapi.WithLogger(discardLogger()),
+				withCredentialSource(stubCredential{}),
+				withLogger(discardLogger()),
 			), testOptions())
 			if !test.refused {
 				if err != nil {
@@ -796,9 +804,9 @@ func TestAHeaderValueIsRefusedOnlyForAControlByte(t *testing.T) {
 				}
 				return
 			}
-			var fe *forgeapi.Error
-			if !asError(err, &fe) || fe.Code != forgeapi.CodeConnectionInvalid {
-				t.Errorf("Open with header value %q = %v, want code %q", test.value, err, forgeapi.CodeConnectionInvalid)
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.ConnectionInvalid {
+				t.Errorf("Open with header value %q = %v, want code %q", test.value, err, codes.ConnectionInvalid)
 			}
 		})
 	}
@@ -811,27 +819,27 @@ func TestAHeaderValueIsRefusedOnlyForAControlByte(t *testing.T) {
 func TestAZeroConcurrencyLimitIsRefusedAtConstruction(t *testing.T) {
 	for _, test := range []struct {
 		name   string
-		option forgeapi.Option
+		option option
 	}{
-		{name: "a_zero_read_limit", option: forgeapi.WithReadConcurrency(0)},
-		{name: "a_zero_mutation_limit", option: forgeapi.WithMutationConcurrency(0)},
+		{name: "a_zero_read_limit", option: withReadConcurrency(0)},
+		{name: "a_zero_mutation_limit", option: withMutationConcurrency(0)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			conn := forgeapi.Connection{WebBaseURL: "https://forge.example.com"}
+			conn := Config{WebBaseURL: "https://forge.example.com"}
 			core, err := Open(&conn, settingsFor(
-				forgeapi.WithCredentialSource(stubCredential{}),
-				forgeapi.WithLogger(discardLogger()),
+				withCredentialSource(stubCredential{}),
+				withLogger(discardLogger()),
 				test.option,
 			), testOptions())
 			if core != nil {
 				t.Errorf("Open answered a core beside the refusal, want nothing: a client that admits no request has no working operation on it")
 			}
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("Open = %v, want a refusal: a zero concurrency limit admits no request", err)
 			}
-			if fe.Code != forgeapi.CodeBudgetInvalid {
-				t.Errorf("Open = code %q, want %q: the option's own doc names this code, and a consumer names the remedy from it", fe.Code, forgeapi.CodeBudgetInvalid)
+			if fe.Code != codes.BudgetInvalid {
+				t.Errorf("Open = code %q, want %q: the option's own doc names this code, and a consumer names the remedy from it", fe.Code, codes.BudgetInvalid)
 			}
 			if fe.Status != 0 {
 				t.Errorf("Open = status %d, want 0: nothing was sent, so there is no status to carry", fe.Status)
@@ -842,14 +850,14 @@ func TestAZeroConcurrencyLimitIsRefusedAtConstruction(t *testing.T) {
 
 // Every dial lands on serve over an in-memory pipe; call it inside a synctest bubble,
 // where the pipe's waits advance the bubble's clock.
-func openPipedConn(t *testing.T, web string, serve func(net.Conn), extra ...forgeapi.Option) *Conn {
+func openPipedConn(t *testing.T, web string, serve func(net.Conn), extra ...option) *Conn {
 	t.Helper()
-	opts := append([]forgeapi.Option{
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithLogger(discardLogger()),
+	opts := append([]option{
+		withCredentialSource(stubCredential{}),
+		withPlaintextHTTP(true),
+		withLogger(discardLogger()),
 	}, extra...)
-	conn := forgeapi.Connection{WebBaseURL: web}
+	conn := Config{WebBaseURL: web}
 	c, err := Open(&conn, settingsFor(opts...), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open(%q): %v", web, err)
@@ -892,11 +900,11 @@ func TestAnInstanceStallingOnePhaseFailsTheRequestAtThatPhasesBound(t *testing.T
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				c := openPipedConn(t, test.web, test.serve,
-					forgeapi.WithRetries(0),
-					forgeapi.WithOperationTimeout(time.Hour),
+					withRetries(0),
+					withOperationTimeout(time.Hour),
 				)
 				started := time.Now()
-				if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err == nil {
+				if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err == nil {
 					t.Fatalf("Do against a stalled instance = nil error, want the phase's failure")
 				}
 				if waited := time.Since(started); waited != test.want {
@@ -931,7 +939,7 @@ func TestUnderAPI_names_a_route_only_beneath_the_API_root_on_its_own_origin(t *t
 		{name: "a_relative_address", web: "http://forge.example:3000/first", address: "/first/api/v1/repos/o/n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: test.web})
+			c := openTestConn(t, Config{WebBaseURL: test.web})
 			got, ok := c.UnderAPI(test.address)
 			if got != test.want || ok != test.ok {
 				t.Errorf("UnderAPI(%q) on %q = (%q, %v), want (%q, %v)", test.address, c.APIBase(), got, ok, test.want, test.ok)

@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 )
 
 // documentRead is a GraphQL query, which travels as a POST and reads.
 func documentRead() *Request {
 	return &Request{
-		Op: "ListMyPRs", Method: http.MethodPost, Document: true,
+		Op: "ListMyPRs", Method: http.MethodPost, Exchange: ExchangeRead, Replay: ReplayRead, Document: true,
 		Body: map[string]any{"query": "query Example { viewer { login } }"},
 	}
 }
@@ -44,7 +44,7 @@ func answering(t *testing.T, statuses ...int) (*httptest.Server, *atomic.Int64) 
 // reaches the instance while a REST POST is refused before anything is sent.
 func TestADocumentReadIsSentOnAClientThatRefusesMutations(t *testing.T) {
 	srv, seen := answering(t)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithMutations(false))
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withMutations(false))
 	read := documentRead()
 	read.AbsoluteURL = srv.URL + "/graphql"
 	if _, err := c.Do(t.Context(), read); err != nil {
@@ -54,10 +54,10 @@ func TestADocumentReadIsSentOnAClientThatRefusesMutations(t *testing.T) {
 		t.Errorf("the instance saw %d request(s) for the document read, want 1", got)
 	}
 
-	_, err := c.Do(t.Context(), &Request{Op: "CreateIssue", Method: http.MethodPost, Path: "/x", Body: map[string]any{"a": 1}})
-	var fe *forgeapi.Error
-	if !asError(err, &fe) || fe.Code != forgeapi.CodeMutationsDisabled {
-		t.Errorf("Do(a REST POST) on a read-only client = %v, want code %q", err, forgeapi.CodeMutationsDisabled)
+	_, err := c.Do(t.Context(), &Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/x", Body: map[string]any{"a": 1}})
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.MutationsDisabled {
+		t.Errorf("Do(a REST POST) on a read-only client = %v, want code %q", err, codes.MutationsDisabled)
 	}
 	if got := seen.Load(); got != 1 {
 		t.Errorf("the instance saw %d request(s) after the refused mutation, want 1: the refusal sends nothing", got)
@@ -70,7 +70,7 @@ func TestADocumentReadIsSentOnAClientThatRefusesMutations(t *testing.T) {
 func TestADocumentReadTakesTheReadPath(t *testing.T) {
 	t.Run("retried", func(t *testing.T) {
 		srv, seen := answering(t, http.StatusBadGateway)
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(1))
+		c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(1))
 		read := documentRead()
 		read.AbsoluteURL = srv.URL + "/graphql"
 		if _, err := c.Do(t.Context(), read); err != nil {
@@ -82,9 +82,9 @@ func TestADocumentReadTakesTheReadPath(t *testing.T) {
 	})
 	t.Run("not_paced", func(t *testing.T) {
 		srv, _ := answering(t)
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL},
-			forgeapi.WithMutationInterval(2*time.Second),
-			forgeapi.WithOperationTimeout(time.Second),
+		c := openTestConn(t, Config{WebBaseURL: srv.URL},
+			withMutationInterval(2*time.Second),
+			withOperationTimeout(time.Second),
 		)
 		for i := range 2 {
 			read := documentRead()

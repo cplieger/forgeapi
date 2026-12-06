@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/go/masked"
 )
 
@@ -59,21 +59,21 @@ func TestAConnectionsClientCertificateIsPresentedToAnInstanceThatAsksForOne(t *t
 	srv.StartTLS()
 	defer srv.Close()
 	certPEM, keyPEM := clientPair(t)
-	c, err := Open(&forgeapi.Connection{
+	c, err := Open(&Config{
 		WebBaseURL: srv.URL,
 		CABytes:    pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}),
 		ClientCert: certPEM,
 		ClientKey:  masked.NewSecret(string(keyPEM)),
 	}, settingsFor(
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(discardLogger()),
+		withCredentialSource(stubCredential{}),
+		withPrivateAddresses(true),
+		withLogger(discardLogger()),
 	), testOptions())
 	if err != nil {
 		t.Fatalf("Open with a client certificate pair = %v, want a connection", err)
 	}
 	t.Cleanup(c.Close)
-	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 		t.Fatalf("a read from an instance requiring a client certificate = %v, want nil", err)
 	}
 	if got := presented.Load(); got != 1 {
@@ -85,22 +85,22 @@ func TestAHalfPresentClientCertificatePairIsRefusedAsHalfPresent(t *testing.T) {
 	certPEM, keyPEM := clientPair(t)
 	for _, test := range []struct {
 		name string
-		conn forgeapi.Connection
+		conn Config
 	}{
-		{name: "a_certificate_alone", conn: forgeapi.Connection{WebBaseURL: "https://forge.example.com", ClientCert: certPEM}},
-		{name: "a_key_alone", conn: forgeapi.Connection{WebBaseURL: "https://forge.example.com", ClientKey: masked.NewSecret(string(keyPEM))}},
+		{name: "a_certificate_alone", conn: Config{WebBaseURL: "https://forge.example.com", ClientCert: certPEM}},
+		{name: "a_key_alone", conn: Config{WebBaseURL: "https://forge.example.com", ClientKey: masked.NewSecret(string(keyPEM))}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := Open(&test.conn, settingsFor(
-				forgeapi.WithCredentialSource(stubCredential{}),
-				forgeapi.WithLogger(discardLogger()),
+				withCredentialSource(stubCredential{}),
+				withLogger(discardLogger()),
 			), testOptions())
-			var fe *forgeapi.Error
-			if !asError(err, &fe) || fe.Code != forgeapi.CodeConnectionInvalid {
-				t.Fatalf("Open with %s = %v, want code %q", test.name, err, forgeapi.CodeConnectionInvalid)
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.ConnectionInvalid {
+				t.Fatalf("Open with %s = %v, want code %q", test.name, err, codes.ConnectionInvalid)
 			}
-			if !strings.Contains(fe.Message, "half present") {
-				t.Errorf("Open with %s = message %q, want it to name the pair as half present", test.name, fe.Message)
+			if !strings.Contains(fe.Message.String(), "half present") {
+				t.Errorf("Open with %s = message %q, want it to name the pair as half present", test.name, fe.Message.String())
 			}
 		})
 	}

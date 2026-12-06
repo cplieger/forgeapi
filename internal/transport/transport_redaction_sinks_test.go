@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/go/masked"
 )
 
@@ -44,7 +44,7 @@ var plantedRefusal = `{"message":"` + planted("said") + `","error":"insufficient
 	planted("described") + `","scope":"` + planted("scoped") + `"}`
 
 // plantedFigures are the budget headers, the pool's name carrying the secrets.
-var plantedFigures = []string{"X-Remaining: 3", "X-Pool: " + planted("pool"), "Retry-After: 1"}
+var plantedFigures = []string{"X-RateLimit-Remaining: 3", "X-RateLimit-Resource: " + planted("pool"), "Retry-After: 1"}
 
 // TestNoSinkCarriesASecretAnExchangeHeld plants every secret an exchange carries in
 // every input its instance or proxy controls (the status line, each header the
@@ -134,13 +134,13 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			c := openSinkConn(t, cmpOr(test.web, "http://forge.example.com"), rawListener(t, test.answer), &buf)
-			req := &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}
+			req := &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}
 			if test.into {
 				req.Into = &struct{}{}
 			}
 
 			_, err := c.Do(t.Context(), req)
-			var fe *forgeapi.Error
+			var fe *Failure
 			if test.failure && !asError(err, &fe) {
 				t.Fatalf("Do = %v, want a *forgeapi.Error", err)
 			}
@@ -161,31 +161,31 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 	ex := REST(http.MethodGet)
 	for _, test := range []struct {
-		fail func(c *Conn, answer *Response, said string) *forgeapi.Error
+		fail func(c *Conn, answer *Response, said string) *Failure
 		name string
 	}{
 		{
 			name: "fail_on_an_answer",
-			fail: func(c *Conn, answer *Response, said string) *forgeapi.Error {
-				return c.Fail(t.Context(), "Whoami", ex, answer, forgeapi.CodeValidation, forgeapi.KindUpstream, said)
+			fail: func(c *Conn, answer *Response, said string) *Failure {
+				return c.Fail(t.Context(), "Whoami", ex, answer, codes.Validation, codes.KindUpstream, said)
 			},
 		},
 		{
 			name: "fail_on_an_earlier_failure",
-			fail: func(c *Conn, answer *Response, said string) *forgeapi.Error {
-				cause := c.Fail(t.Context(), "Whoami", ex, answer, forgeapi.CodeValidation, forgeapi.KindUpstream, "no answer")
-				return c.FailOn(t.Context(), "Whoami", ex, cause, forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown, said)
+			fail: func(c *Conn, answer *Response, said string) *Failure {
+				cause := c.Fail(t.Context(), "Whoami", ex, answer, codes.Validation, codes.KindUpstream, "no answer")
+				return c.FailOn(t.Context(), "Whoami", ex, cause, codes.FamilyUndetected, codes.KindUnknown, said)
 			},
 		},
 		{
 			name: "body_that_is_no_answer",
-			fail: func(c *Conn, answer *Response, said string) *forgeapi.Error {
+			fail: func(c *Conn, answer *Response, said string) *Failure {
 				return c.FailBody(t.Context(), "Whoami", ex, answer, errors.New(said))
 			},
 		},
 		{
 			name: "body_that_does_not_decode",
-			fail: func(c *Conn, answer *Response, said string) *forgeapi.Error {
+			fail: func(c *Conn, answer *Response, said string) *Failure {
 				return c.FailDecode(t.Context(), "Whoami", ex, answer, errors.New(said))
 			},
 		},
@@ -196,7 +196,7 @@ func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 				return rawAnswer("200 OK", []string{"Content-Type: application/json"}, `"`+planted("said")+`"`)
 			})
 			c := openSinkConn(t, "http://forge.example.com", web, &buf)
-			answer, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
+			answer, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 			if err != nil {
 				t.Fatalf("Setup: Do = %v, want nil", err)
 			}
@@ -209,7 +209,7 @@ func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 
 // sinksOf is every sink a request wrote, by name: each attribute of each line in
 // buf, and each field of fe and its text where fe is not nil.
-func sinksOf(t *testing.T, buf *bytes.Buffer, fe *forgeapi.Error) map[string]string {
+func sinksOf(t *testing.T, buf *bytes.Buffer, fe *Failure) map[string]string {
 	t.Helper()
 	sinks := map[string]string{}
 	for i, line := range records(t, buf) {
@@ -249,22 +249,21 @@ func assertNoSinkCarries(t *testing.T, sinks map[string]string, kept ...string) 
 
 // openSinkConn opens a connection to web over proxy, holding sinkToken, sending
 // sinkGateway as its own header and the proxy credentials, with one retry, its
-// pool read from X-Pool, logging every level to buf.
+// pool read from GitHub's resource header, logging every level to buf.
 func openSinkConn(t *testing.T, web, proxy string, buf *bytes.Buffer) *Conn {
 	t.Helper()
-	conn := forgeapi.Connection{
+	conn := Config{
 		WebBaseURL: web, Proxy: "http://" + proxy,
 		ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(proxyPassword),
-		Headers: []forgeapi.Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(sinkGateway)}},
+		Headers: []Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(sinkGateway)}},
 	}
-	opts := testOptions()
-	opts.Pool = func(header http.Header) (string, int) { return header.Get("X-Pool"), 0 }
+	opts := pooledOptions()
 	c, err := Open(&conn, settingsFor(
-		forgeapi.WithCredentialSource(heldCredential(sinkToken)),
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithRetries(1),
-		forgeapi.WithLogger(recordingLogger(buf)),
+		withCredentialSource(heldCredential(sinkToken)),
+		withPlaintextHTTP(true),
+		withPrivateAddresses(true),
+		withRetries(1),
+		withLogger(recordingLogger(buf)),
 	), opts)
 	if err != nil {
 		t.Fatalf("Setup: Open over proxy %q: %v", proxy, err)

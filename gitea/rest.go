@@ -71,7 +71,7 @@ func (c *Client) readJSON(ctx context.Context, op, path string, query url.Values
 // [transport.Request.OwnerStatus].
 func (c *Client) get(ctx context.Context, op, path string, query url.Values, ownerStatus int, out any) (*transport.Response, error) {
 	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Path: path, Query: query, Page: pageIn(query), OwnerStatus: ownerStatus,
+		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: path, Query: query, Page: pageIn(query), OwnerStatus: ownerStatus,
 		Into: out,
 	})
 	return resp, err

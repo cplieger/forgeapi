@@ -7,8 +7,6 @@ import (
 	"net/url"
 	"sync"
 	"testing"
-
-	"github.com/cplieger/forgeapi/v4"
 )
 
 type seenRequest struct {
@@ -57,9 +55,10 @@ func TestARequestReachesTheRouteItNames(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv, seen := recordingInstance(t)
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+			c := openTestConn(t, Config{WebBaseURL: srv.URL})
 			req := test.req
 			req.Op, req.Method = "ListLabels", http.MethodGet
+			req.Exchange, req.Replay = ExchangeRead, ReplayRead
 			if _, err := c.Do(t.Context(), &req); err != nil {
 				t.Fatalf("Do(%+v) = %v, want nil", test.req, err)
 			}
@@ -77,17 +76,17 @@ func TestARequestCarriesAJSONBodyExactlyWhenItHasOne(t *testing.T) {
 		body        string
 		contentType string
 	}{
-		{name: "a_read", req: Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}},
+		{name: "a_read", req: Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}},
 		{
 			name:        "a_mutation",
-			req:         Request{Op: "CreateIssue", Method: http.MethodPost, Path: "/x", Body: map[string]any{"title": "<t>"}},
+			req:         Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/x", Body: map[string]any{"title": "<t>"}},
 			body:        `{"title":"<t>"}`,
 			contentType: "application/json",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv, seen := recordingInstance(t)
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithMutations(true))
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withMutations(true))
 			req := test.req
 			if _, err := c.Do(t.Context(), &req); err != nil {
 				t.Fatalf("Do(%s) = %v, want nil", test.req.Op, err)

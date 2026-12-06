@@ -1048,36 +1048,46 @@ type Request struct {
 	// Document says this request carries a GraphQL document rather than a REST
 	// route, which the per-request record's transport attribute names: one family
 	// degrades from the document arm to REST at runtime, and the line recording
-	// the refusal that degraded it must name the document arm. A document request
-	// is a read whatever verb carries it, unless Mutation says otherwise
-	// ([Request.mutates]).
+	// the refusal that degraded it must name the document arm.
 	Document bool
-	// Mutation says this document is a GraphQL mutation, which travels as the
-	// same POST a query does and changes the instance, so only the document's
-	// own kind tells the two apart.
-	Mutation bool
-	// Credential says this request is a credential source's own, a token mint
-	// or the lookup it needs, which changes no forge object: it meets neither
-	// the mutation gate, nor the write mark of the call that asked for the
-	// token, nor the interval. It takes one attempt: its source owns every
-	// retry, since only the source can read a malformed 2xx as worth another.
-	Credential bool
+	// Exchange is what this exchange does on the instance, as its row declares;
+	// the mutation gate, the client and the interval read it, never the method.
+	Exchange ExchangeKind
+	// Replay is the 401 resend policy its row declares.
+	Replay Replay
 }
 
-// mutates reports whether this request changes something on the instance, which is
-// what the mutation gate, the write slots, the inter-mutation interval and the
-// single-attempt client govern. A GraphQL query travels as a POST and changes
-// nothing, so the verb alone would refuse every document read on a read-only client
-// and pace it like a merge.
-func (r *Request) mutates() bool {
-	switch {
-	case r.Document:
-		return r.Mutation
-	case r.Credential:
-		return false
-	}
-	return r.Method != http.MethodGet
-}
+// ExchangeKind is what one exchange does on the instance.
+type ExchangeKind int
+
+// The ExchangeKind members. The zero value declares no kind.
+const (
+	// ExchangeRead changes nothing and is held at the reserve.
+	ExchangeRead ExchangeKind = iota + 1
+	// ExchangePreflight is a read a write operation sends and relies on.
+	ExchangePreflight
+	// ExchangeWrite changes the instance: one attempt, paced, never held.
+	ExchangeWrite
+	// ExchangeMint is a credential source's own request: one attempt, no
+	// write mark and no interval, held at the reserve without spending any
+	// allowance.
+	ExchangeMint
+)
+
+// Replay is how a 401 answer may be resent with a fresh token.
+type Replay int
+
+// The Replay members. The zero value declares no policy.
+const (
+	ReplayNone Replay = iota + 1
+	ReplayRead
+	ReplayOnce
+)
+
+// mutates reports whether this request is declared a write, which is what the
+// mutation gate, the write slots, the inter-mutation interval and the
+// single-attempt client govern.
+func (r *Request) mutates() bool { return r.Exchange == ExchangeWrite }
 
 // Exchange is what one exchange with an instance was: the method it used and the
 // arm that carried it. The per-request record names both from here rather than
@@ -1314,7 +1324,7 @@ func ended(resp *http.Response, target string) string {
 // floor under what a merge the user is about to click will need, so a cycle of
 // ordinary reads that crossed it would empty the budget the reserve exists to hold.
 func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
-	if req.mutates() || (writes(ctx) && !req.Credential) {
+	if req.mutates() || (writes(ctx) && req.Exchange != ExchangeMint) {
 		if c.mutations {
 			return nil
 		}
@@ -1333,7 +1343,7 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 // leaves it to the action's next read. A credential source's read is never the
 // action's, and a read-only client has no reserve to spend.
 func (c *Conn) admitRead(ctx context.Context, req *Request) (heldPool, bool) {
-	if c.mutations && !req.Credential && callmark.ActionReadsLeft(ctx) {
+	if c.mutations && req.Exchange != ExchangeMint && callmark.ActionReadsLeft(ctx) {
 		if held, ok := c.gov.admitWithin(req.Op, 0); !ok {
 			return held, false
 		}
@@ -1471,7 +1481,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 			return nil, paceErr
 		}
 		client = c.mutate
-	case req.Credential:
+	case req.Exchange == ExchangeMint:
 		client = c.mutate
 	}
 	return client.Do(r)

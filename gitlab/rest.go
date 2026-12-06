@@ -93,7 +93,7 @@ func (c *Client) readJSON(ctx context.Context, op, path string, query url.Values
 // readListed is readJSON for a list an owner can scope: under one, the route is the
 // owner's, and this product answers 404 for an owner it does not resolve.
 func (c *Client) readListed(ctx context.Context, op, path string, query url.Values, set *transport.ListSettings, out any) (*transport.Response, error) {
-	req := &transport.Request{Op: op, Method: http.MethodGet, EscapedPath: path, Query: query, Page: pageIn(query), Into: out}
+	req := &transport.Request{Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, EscapedPath: path, Query: query, Page: pageIn(query), Into: out}
 	if set != nil && set.OwnerSet {
 		req.OwnerStatus = http.StatusNotFound
 	}

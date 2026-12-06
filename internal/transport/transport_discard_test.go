@@ -13,7 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 )
 
 // discardingSource is a credential source with Discard, answering retry for
@@ -26,8 +26,8 @@ type discardingSource struct {
 
 func (*discardingSource) Token(context.Context) (string, error) { return "discard-placeholder", nil }
 
-func (*discardingSource) Kind() forgeapi.CredKind   { return forgeapi.CredKindAppInstallation }
-func (*discardingSource) State() forgeapi.CredState { return forgeapi.CredValid }
+func (*discardingSource) Kind() credKind   { return credKindAppInstallation }
+func (*discardingSource) State() credState { return credValid }
 
 func (s *discardingSource) Discard(token string) bool {
 	s.mu.Lock()
@@ -81,21 +81,23 @@ type discardCase struct {
 	buf  *bytes.Buffer
 }
 
-func openDiscardCase(t *testing.T, source forgeapi.CredentialSource, wire *scriptedWire, extra ...forgeapi.Option) discardCase {
+func openDiscardCase(t *testing.T, source credentialSource, wire *scriptedWire, extra ...option) discardCase {
 	t.Helper()
 	dc := discardCase{wire: wire, spy: newCounterSpy(), buf: &bytes.Buffer{}}
-	opts := append([]forgeapi.Option{
-		forgeapi.WithWireTransport(wire),
-		forgeapi.WithCredentialSource(source),
-		forgeapi.WithCounters(dc.spy.counters()),
-		forgeapi.WithLogger(recordingLogger(dc.buf)),
-		forgeapi.WithRetries(0),
+	opts := append([]option{
+		withWireTransport(wire),
+		withCredentialSource(source),
+		withCounters(dc.spy.counters()),
+		withLogger(recordingLogger(dc.buf)),
+		withRetries(0),
 	}, extra...)
-	dc.conn = openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, opts...)
+	dc.conn = openTestConn(t, Config{WebBaseURL: "http://forge.example"}, opts...)
 	return dc
 }
 
-func whoami() *Request { return &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"} }
+func whoami() *Request {
+	return &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}
+}
 
 const bearer = "Bearer discard-placeholder"
 
@@ -128,7 +130,7 @@ func TestA401IsResentWhileTheSourcesDiscardAsksForIt(t *testing.T) {
 			source := &discardingSource{retry: true}
 			dc := openDiscardCase(t, source, newScriptedWire(http.StatusUnauthorized))
 			_, err := dc.conn.Do(t.Context(), whoami())
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) || fe.Status != http.StatusUnauthorized {
 				t.Fatalf("a read answered 401 three times = %v, want the 401's *forgeapi.Error", err)
 			}
@@ -147,9 +149,9 @@ func TestA401IsResentWhileTheSourcesDiscardAsksForIt(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			source := &discardingSource{retry: true}
 			dc := openDiscardCase(t, source, newScriptedWire(http.StatusUnauthorized),
-				forgeapi.WithOperationTimeout(1500*time.Millisecond))
+				withOperationTimeout(1500*time.Millisecond))
 			_, err := dc.conn.Do(t.Context(), whoami())
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) || fe.Status != http.StatusUnauthorized {
 				t.Fatalf("a 401 the deadline leaves no 2s for = %v, want the 401's *forgeapi.Error, not a deadline", err)
 			}
@@ -182,7 +184,7 @@ func TestA401IsResentWhileTheSourcesDiscardAsksForIt(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			source := &discardingSource{retry: true}
 			dc := openDiscardCase(t, source,
-				newScriptedWire(http.StatusUnauthorized, http.StatusBadGateway, http.StatusOK), forgeapi.WithRetries(1))
+				newScriptedWire(http.StatusUnauthorized, http.StatusBadGateway, http.StatusOK), withRetries(1))
 			if _, err := dc.conn.Do(t.Context(), whoami()); err != nil {
 				t.Fatalf("a read answered 401, 502, 200 = %v, want nil", err)
 			}
@@ -196,7 +198,7 @@ func TestA401IsResentWhileTheSourcesDiscardAsksForIt(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			source := &discardingSource{retry: true}
 			dc := openDiscardCase(t, source, newScriptedWire(http.StatusUnauthorized, http.StatusCreated))
-			if _, err := dc.conn.Do(t.Context(), &Request{Op: "Comment", Method: http.MethodPost, Path: "/comments", Body: map[string]string{}}); err != nil {
+			if _, err := dc.conn.Do(t.Context(), &Request{Op: "Comment", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayOnce, Path: "/comments", Body: map[string]string{}}); err != nil {
 				t.Fatalf("a mutation answered 401 then 201 = %v, want nil: a 401 changed nothing", err)
 			}
 			if auth, _ := dc.wire.sent(); len(auth) != 2 {
@@ -248,19 +250,19 @@ func (r *lateReader) Read(p []byte) (int, error) {
 // GitHub sent is what the caller reads, as it is with no Discard.
 func TestA401WhoseBodyUsesTheResendsTimeIsAnswered(t *testing.T) {
 	badCredentials := `{"message":"Bad credentials"}` + strings.Repeat(" ", 4000-len(`{"message":"Bad credentials"}`))
-	late := func(t *testing.T, source forgeapi.CredentialSource) (*lateBodyWire, *counterSpy, *bytes.Buffer, error) {
+	late := func(t *testing.T, source credentialSource) (*lateBodyWire, *counterSpy, *bytes.Buffer, error) {
 		t.Helper()
 		wire := &lateBodyWire{body: badCredentials, delay: 1500 * time.Millisecond}
 		spy, buf := newCounterSpy(), &bytes.Buffer{}
-		conn := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"},
-			forgeapi.WithWireTransport(wire), forgeapi.WithCredentialSource(source),
-			forgeapi.WithCounters(spy.counters()), forgeapi.WithLogger(recordingLogger(buf)),
-			forgeapi.WithRetries(0), forgeapi.WithOperationTimeout(2*time.Second))
+		conn := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+			withWireTransport(wire), withCredentialSource(source),
+			withCounters(spy.counters()), withLogger(recordingLogger(buf)),
+			withRetries(0), withOperationTimeout(2*time.Second))
 		_, err := conn.Do(t.Context(), whoami())
 		return wire, spy, buf, err
 	}
 	t.Run("a_body_completing_inside_the_wait", func(t *testing.T) {
-		var want *forgeapi.Error
+		var want *Failure
 		synctest.Test(t, func(t *testing.T) {
 			if _, _, _, err := late(t, stubCredential{}); !asError(err, &want) || want.Status != http.StatusUnauthorized {
 				t.Fatalf("with no Discard, a 401 whose body took 1.5s of 2s = %v, want the 401's *forgeapi.Error", err)
@@ -268,8 +270,8 @@ func TestA401WhoseBodyUsesTheResendsTimeIsAnswered(t *testing.T) {
 		})
 		synctest.Test(t, func(t *testing.T) {
 			wire, spy, buf, err := late(t, &discardingSource{retry: true})
-			var fe *forgeapi.Error
-			if !asError(err, &fe) || fe.Status != want.Status || fe.Kind != want.Kind || fe.Message != "Bad credentials" {
+			var fe *Failure
+			if !asError(err, &fe) || fe.Status != want.Status || fe.Kind != want.Kind || fe.Message.String() != "Bad credentials" {
 				t.Fatalf("a 401 whose body took 1.5s of 2s = %v, want status %d, kind %v, \"Bad credentials\", as with no Discard", err, want.Status, want.Kind)
 			}
 			if got := wire.requests(); got != 1 {
@@ -287,13 +289,13 @@ func TestA401WhoseBodyUsesTheResendsTimeIsAnswered(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			source := &discardingSource{retry: true}
 			wire := &lateBodyWire{body: badCredentials}
-			conn := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"},
-				forgeapi.WithWireTransport(wire), forgeapi.WithCredentialSource(source), forgeapi.WithRetries(0))
+			conn := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+				withWireTransport(wire), withCredentialSource(source), withRetries(0))
 			req := whoami()
 			req.MaxBytes = 64
 			_, err := conn.Do(t.Context(), req)
-			var fe *forgeapi.Error
-			if !asError(err, &fe) || fe.Code != forgeapi.CodeResponseTooLarge || fe.Status != http.StatusUnauthorized {
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.ResponseTooLarge || fe.Status != http.StatusUnauthorized {
 				t.Fatalf("a 401 over a 64-byte bound = %v, want response_too_large with status 401", err)
 			}
 			if got := wire.requests(); got != 1 {
@@ -309,7 +311,7 @@ func TestA401EndsTheRequestWhenNoSourceAsksForAResend(t *testing.T) {
 			source := &discardingSource{}
 			dc := openDiscardCase(t, source, newScriptedWire(http.StatusUnauthorized, http.StatusOK))
 			_, err := dc.conn.Do(t.Context(), whoami())
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) || fe.Status != http.StatusUnauthorized {
 				t.Fatalf("a read answered 401 = %v, want the 401's *forgeapi.Error", err)
 			}

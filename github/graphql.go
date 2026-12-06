@@ -34,18 +34,16 @@ const searchPrefix = "s"
 const rateLimitSelection = `
   rateLimit { cost limit nodeCount remaining resetAt used }`
 
-// document is one named GraphQL document this family ships: its operation name, its
-// text, and whether it is a mutation, which the transport governs as a write. A
-// document is not an operation, and the operations that reach each are named in its
+// document is one named GraphQL document this family ships: its operation name and
+// its text. A document is not an operation, and the operations that reach each are named in its
 // own comment below.
 //
 // absence names a nullable root field whose NOT_FOUND error is the schema's answer for
 // no such node, so an envelope carrying only that error is an answer, not a refusal.
 type document struct {
-	name     string
-	text     string
-	absence  string
-	mutation bool
+	name    string
+	text    string
+	absence string
 }
 
 // repoOwned is one owner's repositories, whose caller is [Client.ListRepos] under an
@@ -144,7 +142,7 @@ type docResult struct {
 	// Answer is the answer the document came on.
 	Answer *transport.Response
 	// Refusal is the first envelope error's message, quoted, on a partial answer: a
-	// mutation whose payload is null beside an error is refused by that error.
+	// payload that is null beside an error is refused by that error.
 	Refusal string
 	// RootFailure is the quoted message of a non-NOT_FOUND error on the document's
 	// absence root, empty where none arrived: the root's null is then that failure.
@@ -179,7 +177,8 @@ func (c *Client) execute(ctx context.Context, op string, doc document, vars map[
 			"variables":     vars,
 		},
 		Document:    true,
-		Mutation:    doc.mutation,
+		Exchange:    transport.ExchangeRead,
+		Replay:      transport.ReplayRead,
 		AbsoluteURL: c.documentURL,
 	})
 	c.noteResponse(resp)

@@ -78,7 +78,7 @@ func repoRoute(repo forgeapi.RepoRef, rest string) string {
 // revalidates the read.
 func (c *Client) readJSON(ctx context.Context, op, path string, query url.Values, out any) (*transport.Response, error) {
 	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Path: path, Query: query, Page: pageIn(query),
+		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: path, Query: query, Page: pageIn(query),
 		Headers: c.restHeaders(), Into: out,
 	})
 	c.noteResponse(resp)

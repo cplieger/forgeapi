@@ -207,7 +207,7 @@ func (c *Client) resolveVersion(ctx context.Context) error {
 	}
 	var body wireVersion
 	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Path: "/version", Into: &body,
+		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: "/version", Into: &body,
 	})
 	if err != nil {
 		return err
@@ -343,7 +343,7 @@ func (c *Client) resolveSwagger(ctx context.Context) (*swaggerDoc, error) {
 	}
 	target := strings.TrimSuffix(c.core.WebBase().String(), "/") + "/swagger.v1.json"
 	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: "ConnectionCaps", Method: http.MethodGet, AbsoluteURL: target,
+		Op: "ConnectionCaps", Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, AbsoluteURL: target,
 		MaxBytes: maxSwaggerBytes,
 	})
 	if err != nil {
@@ -440,7 +440,7 @@ func (c *Client) resolveMaximum(ctx context.Context) (int, error) {
 	}
 	var body wireSettings
 	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Path: settingsPath, Into: &body,
+		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: settingsPath, Into: &body,
 	})
 	if err != nil {
 		return 0, err

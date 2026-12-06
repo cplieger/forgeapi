@@ -236,7 +236,7 @@ func (c *Client) cachedGrant() *forgeapi.GrantCaps {
 // 304 omits that header (measured), and the cache holds no scopes to serve.
 func (c *Client) readUser(ctx context.Context, op string) (restUser, *transport.Response, error) {
 	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Path: "/user", Page: 1, Headers: c.restHeaders(),
+		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: "/user", Page: 1, Headers: c.restHeaders(),
 	})
 	c.noteResponse(resp)
 	if err != nil {
