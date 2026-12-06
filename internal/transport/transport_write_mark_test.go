@@ -13,20 +13,19 @@ import (
 	"github.com/cplieger/forgeapi/v4/internal/callmark"
 )
 
-// marks records, per attempt the observer saw, whether forgeapi.Mutates reads it
-// as a write.
+// marks records, per attempt the hook saw, its Attempt.Write.
 type marks struct {
 	seen []bool
 	mu   sync.Mutex
 }
 
-func (m *marks) observer(next http.RoundTripper) http.RoundTripper {
-	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+func (m *marks) hook() option {
+	return withAttemptHook(AttemptHook{Before: func(_ context.Context, a Attempt) error {
 		m.mu.Lock()
-		m.seen = append(m.seen, callmark.IsWrite(r.Context()))
+		m.seen = append(m.seen, a.Write)
 		m.mu.Unlock()
-		return next.RoundTrip(r)
-	})
+		return nil
+	}})
 }
 
 func (m *marks) all() []bool {
@@ -75,13 +74,13 @@ func TestEachAttemptIsMarkedAWriteExactlyWhereItChangesForgeState(t *testing.T) 
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m := &marks{}
-			c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL}, withAttemptObserver(m.observer))
+			c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL}, m.hook())
 			req := test.req
 			if _, err := c.Do(Call(t.Context(), req.Op), &req); err != nil {
 				t.Fatalf("%s %s = %v, want it sent", req.Method, req.Path, err)
 			}
 			if got := m.all(); !slices.Equal(got, []bool{test.want}) {
-				t.Errorf("Mutates over the attempts of %s %s = %v, want [%t]", req.Method, req.Path, got, test.want)
+				t.Errorf("Attempt.Write over the attempts of %s %s = %v, want [%t]", req.Method, req.Path, got, test.want)
 			}
 		})
 	}
@@ -100,20 +99,20 @@ func TestARetriedReadIsNeverMarked(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	m := &marks{}
-	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(1), withAttemptObserver(m.observer))
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(1), m.hook())
 	if _, err := c.Do(Call(t.Context(), "ReadPR"), &Request{Op: "ReadPR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/pulls/1"}); err != nil {
 		t.Fatalf("a read whose first attempt answered 502 = %v, want the retry's answer", err)
 	}
 	if got := m.all(); !slices.Equal(got, []bool{false, false}) {
-		t.Errorf("Mutates over a retried read's attempts = %v, want [false false]", got)
+		t.Errorf("Attempt.Write over a retried read's attempts = %v, want [false false]", got)
 	}
 }
 
 // A mutating operation's own read is part of its write for the reserve, and still
-// changes nothing, so the observer reads it as a read.
+// changes nothing, so the hook reads it as a read.
 func TestAWritesOwnReadIsNotMarked(t *testing.T) {
 	m := &marks{}
-	c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL}, withAttemptObserver(m.observer))
+	c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL}, m.hook())
 	ctx := CallWrite(t.Context(), "MergePR")
 	if _, err := c.Do(ctx, &Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/pulls/1"}); err != nil {
 		t.Fatalf("the merge's read = %v, want it sent", err)
@@ -122,7 +121,7 @@ func TestAWritesOwnReadIsNotMarked(t *testing.T) {
 		t.Fatalf("the merge = %v, want it sent", err)
 	}
 	if got := m.all(); !slices.Equal(got, []bool{false, true}) {
-		t.Errorf("Mutates over a merge's read then its write = %v, want [false true]", got)
+		t.Errorf("Attempt.Write over a merge's read then its write = %v, want [false true]", got)
 	}
 }
 
@@ -140,7 +139,7 @@ func TestTheCredentialIsAskedOnAnUnmarkedContext(t *testing.T) {
 func TestAReadOnlyClientMarksNothing(t *testing.T) {
 	m := &marks{}
 	c := openTestConn(t, Config{WebBaseURL: answeringServer(t).URL},
-		withMutations(false), withAttemptObserver(m.observer))
+		withMutations(false), m.hook())
 	if _, err := c.Do(Call(t.Context(), "ClosePR"), &Request{Op: "ClosePR", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/pulls/1"}); err == nil {
 		t.Fatal("a write on a read-only client = nil error, want the refusal")
 	}
@@ -148,6 +147,6 @@ func TestAReadOnlyClientMarksNothing(t *testing.T) {
 		t.Fatalf("a read on a read-only client = %v, want it sent", err)
 	}
 	if got := m.all(); !slices.Equal(got, []bool{false}) {
-		t.Errorf("Mutates over a read-only client's attempts = %v, want [false], the read alone", got)
+		t.Errorf("Attempt.Write over a read-only client's attempts = %v, want [false], the read alone", got)
 	}
 }

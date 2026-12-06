@@ -1,6 +1,7 @@
 package forgeapi_test
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"net/http"
@@ -40,12 +41,10 @@ func countingInstance(t *testing.T, status int, header http.Header) (*httptest.S
 func TestOpenAnswersARefusedAttemptUnchanged(t *testing.T) {
 	srv, sent := countingInstance(t, http.StatusInternalServerError, nil)
 	var attempts atomic.Int32
-	hook := forgeapi.WithAttemptObserver(func(http.RoundTripper) http.RoundTripper {
-		return roundTripFunc(func(*http.Request) (*http.Response, error) {
-			attempts.Add(1)
-			return nil, &heldRefusal{}
-		})
-	})
+	hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
+		attempts.Add(1)
+		return &heldRefusal{}
+	}})
 	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, append(openOptions(srv), hook)...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open with every attempt refused = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
@@ -89,26 +88,21 @@ func TestOpenCarriesTheLastReadsFigures(t *testing.T) {
 // family: the walk stops there and answers the deferral, where reading it as GitHub's
 // absence would ask the Gitea family next and answer family_undetected with its 404.
 func TestOpenAnswersADeferredReadUnchanged(t *testing.T) {
-	srv, conns := trackedInstance(t, detectedProducts["GitHub"], nil)
 	reset := time.Now().Add(time.Hour).Truncate(time.Second)
 	var mu sync.Mutex
 	var sent []string
-	lowPool := forgeapi.WithRequestObserver(func(next http.RoundTripper) http.RoundTripper {
-		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			mu.Lock()
-			sent = append(sent, r.Method+" "+r.URL.EscapedPath())
-			mu.Unlock()
-			resp, err := next.RoundTrip(r)
-			if err == nil && r.URL.EscapedPath() == "/api/v3/meta" {
-				resp.Header.Set("X-Ratelimit-Limit", "5000")
-				resp.Header.Set("X-Ratelimit-Remaining", "200")
-				resp.Header.Set("X-Ratelimit-Reset", strconv.FormatInt(reset.Unix(), 10))
-				resp.Header.Set("X-Ratelimit-Resource", "core")
-			}
-			return resp, err
-		})
+	srv, conns := trackedInstance(t, detectedProducts["GitHub"], func(h http.Header, r *http.Request) {
+		mu.Lock()
+		sent = append(sent, r.Method+" "+r.URL.EscapedPath())
+		mu.Unlock()
+		if r.URL.EscapedPath() == "/api/v3/meta" {
+			h.Set("X-Ratelimit-Limit", "5000")
+			h.Set("X-Ratelimit-Remaining", "200")
+			h.Set("X-Ratelimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+			h.Set("X-Ratelimit-Resource", "core")
+		}
 	})
-	opts := append(ownPoolOptions(), forgeapi.WithMutationReserve(250), lowPool)
+	opts := append(ownPoolOptions(), forgeapi.WithMutationReserve(250))
 	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, opts...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open with GitHub's versions read deferred = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
@@ -117,9 +111,9 @@ func TestOpenAnswersADeferredReadUnchanged(t *testing.T) {
 	if !errors.As(err, &fe) {
 		t.Fatalf("Open with GitHub's versions read deferred = %v, want a *forgeapi.Error", err)
 	}
-	if fe.Code != "" || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 {
-		t.Errorf("Open with GitHub's versions read deferred = code %q kind %v status %d, want no code, %v and no status",
-			fe.Code, fe.Kind, fe.Status, forgeapi.KindRateLimited)
+	if fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 {
+		t.Errorf("Open with GitHub's versions read deferred = code %q kind %v status %d, want %q, %v and no status",
+			fe.Code, fe.Kind, fe.Status, forgeapi.CodeReserveHeld, forgeapi.KindRateLimited)
 	}
 	if fe.Pool != "core" || fe.Remaining != 200 || !fe.Reset.Equal(reset) {
 		t.Errorf("Open with GitHub's versions read deferred = pool %q remaining %d reset %v, want core, 200 and %v",

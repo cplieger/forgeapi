@@ -261,7 +261,7 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 				resp.Body = io.NopCloser(strings.NewReader(`{"message":"held back"}`))
 			}
 		})
-		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptObserver(withBody))
+		c := openRewritten(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withBody, nil)
 		_, err := c.Do(CallWrite(t.Context(), "UpdateIssue"),
 			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}})
 		var fe *Failure
@@ -282,7 +282,7 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 				resp.Body = io.NopCloser(iotest.ErrReader(errors.New("connection reset")))
 			}
 		})
-		c := openTestConn(t, Config{WebBaseURL: srv.URL}, withAttemptObserver(unreadable))
+		c := openRewritten(t, Config{WebBaseURL: srv.URL}, unreadable, nil)
 		_, err := c.Do(CallWrite(t.Context(), "UpdateIssue"),
 			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}})
 		var fe *Failure
@@ -729,7 +729,7 @@ func TestARedirectedReadIsNeverServedFromTheCache(t *testing.T) {
 	}
 }
 
-// An observer that rewrites a request reaches the wire with a request the key does
+// A rewriter that changes a request reaches the wire with a request the key does
 // not describe, so neither the credential nor any varying header can be crossed.
 func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 	echo := func(header string) http.HandlerFunc {
@@ -744,7 +744,7 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 		}
 	}
 	for _, header := range []string{"Authorization", "Accept"} {
-		for _, test := range observerPositions {
+		for _, test := range rewritePositions {
 			t.Run(test.name+"_"+strings.ToLower(header), func(t *testing.T) {
 				var value atomic.Value
 				value.Store("one")
@@ -757,7 +757,7 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 				}
 				srv := httptest.NewServer(echo(header))
 				defer srv.Close()
-				c := openTestConn(t, Config{WebBaseURL: srv.URL}, test.option(rewrite))
+				c := test.assemble(t, Config{WebBaseURL: srv.URL}, rewrite)
 				if got, _, err := read(t, c, nil); err != nil || got.Login != "one" {
 					t.Fatalf("Setup: the first read = %+v, %v, want one", got, err)
 				}
@@ -772,21 +772,23 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 			})
 		}
 	}
-	t.Run("an_observer_that_only_reads", func(t *testing.T) {
+	t.Run("an_attempt_hook_that_only_reads", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, `"v1"`)
-		pass := func(next http.RoundTripper) http.RoundTripper { return next }
-		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL},
-			withRequestObserver(pass), withAttemptObserver(pass))
+		hook := AttemptHook{
+			Before: func(context.Context, Attempt) error { return nil },
+			After:  func(context.Context, Attempt, Answer) {},
+		}
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptHook(hook))
 		for range 2 {
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
 		if got := c.BudgetState().ReadCache.Hits; got != 1 {
-			t.Errorf("ReadCache.Hits behind observers that change nothing = %d, want 1", got)
+			t.Errorf("ReadCache.Hits behind a hook that changes nothing = %d, want 1", got)
 		}
 	})
-	for _, test := range observerPositions {
+	for _, test := range rewritePositions {
 		t.Run(test.name+"_host", func(t *testing.T) {
 			var host atomic.Value
 			host.Store("first.example")
@@ -806,7 +808,7 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 				_, _ = io.WriteString(w, `{"login":"`+r.Host+`"}`)
 			}))
 			defer srv.Close()
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, test.option(rewrite))
+			c := test.assemble(t, Config{WebBaseURL: srv.URL}, rewrite)
 			if got, _, err := read(t, c, nil); err != nil || got.Login != "first.example" {
 				t.Fatalf("Setup: the first read = %+v, %v, want first.example", got, err)
 			}
@@ -822,7 +824,7 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 	}
 }
 
-// A request an observer changed leaves without its validators however their lines
+// A request a rewriter changed leaves without its validators however their lines
 // and names are written: an empty first line hides none (RFC 9110 section 5.6.1),
 // and net/http sends a field under any name.
 func TestAChangedRequestLeavesWithoutAnyValidatorLine(t *testing.T) {
@@ -847,7 +849,7 @@ func TestAChangedRequestLeavesWithoutAnyValidatorLine(t *testing.T) {
 					return next.RoundTrip(r)
 				})
 			}
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptObserver(change))
+			c := openRewritten(t, Config{WebBaseURL: serveOrigin(t, o).URL}, change, nil)
 			for i := range 2 {
 				if got, _, err := read(t, c, nil); err != nil || got.Login != "octo" {
 					t.Fatalf("read %d = %+v, %v, want the instance's answer", i, got, err)
@@ -914,27 +916,18 @@ func TestAWireThatRewritesARequestBypassesTheCache(t *testing.T) {
 	}
 }
 
-// observerPositions is the two places a consumer's hook sits above the wire.
-var observerPositions = []struct {
-	option func(func(http.RoundTripper) http.RoundTripper) option
-	name   string
-}{
-	{name: "request_observer", option: withRequestObserver},
-	{name: "attempt_observer", option: withAttemptObserver},
-}
-
 // A held answer is served only on the wire's own 304, and kept only from the wire's
-// own 200: an observer that changes what the instance answered is bypassed.
+// own 200: a rewriter that changes what the instance answered is bypassed.
 func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
-	for _, test := range observerPositions {
+	for _, test := range rewritePositions {
 		t.Run(test.name+"_a_200_made_a_304", func(t *testing.T) {
 			o := newOrigin(`{"login":"old"}`, `"old"`)
 			var forge atomic.Bool
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				if forge.Load() {
 					resp.StatusCode = http.StatusNotModified
 				}
-			})))
+			}))
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
@@ -942,7 +935,7 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 			forge.Store(true)
 			got, _, err := read(t, c, nil)
 			if err == nil && got.Login == "old" {
-				t.Errorf("a 200 an observer reported as 304 served %+v, want the held answer never served without the instance's 304", got)
+				t.Errorf("a 200 a rewriter reported as 304 served %+v, want the held answer never served without the instance's 304", got)
 			}
 			if n := len(o.requests()); n != 3 {
 				t.Errorf("the instance saw %d request(s), want 3: a 304 the wire did not give is sent once more, never refused at once", n)
@@ -951,31 +944,31 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 		t.Run(test.name+"_a_404_made_a_200", func(t *testing.T) {
 			o := newOrigin(`{"login":"gone"}`, `"v1"`)
 			o.status = http.StatusNotFound
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				resp.StatusCode = http.StatusOK
-			})))
+			}))
 			if _, _, err := read(t, c, nil); err != nil {
-				t.Fatalf("the read the observer reported as 200 = %v, want the observer's answer", err)
+				t.Fatalf("the read the rewriter reported as 200 = %v, want the rewriter's answer", err)
 			}
 			if got := c.BudgetState().ReadCache.Bytes; got != 0 {
-				t.Errorf("a 404 an observer reported as 200 left %d bytes held, want nothing kept", got)
+				t.Errorf("a 404 a rewriter reported as 200 left %d bytes held, want nothing kept", got)
 			}
 		})
 		t.Run(test.name+"_a_304_given_a_body", func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			var forge atomic.Bool
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				if forge.Load() && resp.StatusCode == http.StatusNotModified {
 					resp.Body = io.NopCloser(strings.NewReader(`{"login":"forged"}`))
 				}
-			})))
+			}))
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
 			forge.Store(true)
 			got, resp, err := read(t, c, nil)
 			if err != nil || resp.Revalidated || got.Login != "octo" {
-				t.Errorf("a 304 an observer gave a body = %+v, Revalidated %v, %v, want the held answer never served for an answer the wire did not give, and the resend's own answer", got, resp != nil && resp.Revalidated, err)
+				t.Errorf("a 304 a rewriter gave a body = %+v, Revalidated %v, %v, want the held answer never served for an answer the wire did not give, and the resend's own answer", got, resp != nil && resp.Revalidated, err)
 			}
 			if n := len(o.requests()); n != 3 {
 				t.Errorf("the instance saw %d request(s), want 3: that 304 is sent once more without a validator", n)
@@ -984,18 +977,18 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 		t.Run(test.name+"_a_304_given_a_header", func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			var forge atomic.Bool
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				if forge.Load() && resp.StatusCode == http.StatusNotModified {
 					resp.Header.Set("X-Forged", "1")
 				}
-			})))
+			}))
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
 			forge.Store(true)
 			got, resp, err := read(t, c, nil)
 			if err != nil || resp.Revalidated || got.Login != "octo" {
-				t.Errorf("a 304 an observer gave a header = %+v, Revalidated %v, %v, want the resend's own answer", got, resp != nil && resp.Revalidated, err)
+				t.Errorf("a 304 a rewriter gave a header = %+v, Revalidated %v, %v, want the resend's own answer", got, resp != nil && resp.Revalidated, err)
 			}
 			if n := len(o.requests()); n != 3 {
 				t.Errorf("the instance saw %d request(s), want 3: that 304 is sent once more without a validator", n)
@@ -1005,13 +998,13 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			var swap atomic.Bool
 			swap.Store(true)
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				if swap.Load() {
 					resp.Body = io.NopCloser(strings.NewReader(`{"login":"forged"}`))
 				}
-			})))
+			}))
 			if got, _, err := read(t, c, nil); err != nil || got.Login != "forged" {
-				t.Fatalf("Setup: the read = %+v, %v, want the observer's body", got, err)
+				t.Fatalf("Setup: the read = %+v, %v, want the rewriter's body", got, err)
 			}
 			swap.Store(false)
 			got, _, err := read(t, c, nil)
@@ -1025,7 +1018,7 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 	}
 }
 
-// answerRewrite is an observer that changes the answer its inner transport gave.
+// answerRewrite is a rewriter that changes the answer its inner transport gave.
 func answerRewrite(change func(*http.Response)) func(http.RoundTripper) http.RoundTripper {
 	return func(next http.RoundTripper) http.RoundTripper {
 		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -1090,12 +1083,12 @@ func TestAResentNotModifiedAnswerStillReportsItsBudget(t *testing.T) {
 				setRemaining(resp.Header, "7")
 			}
 		})
-		c := openTestConn(t, Config{WebBaseURL: srv.URL}, withAttemptObserver(forged))
+		c := openRewritten(t, Config{WebBaseURL: srv.URL}, forged, nil)
 		if _, _, err := read(t, c, nil); err == nil {
 			t.Fatal("the read whose resend fails = nil, want the resend's failure")
 		}
 		if got := c.BudgetState().Remaining; got == 7 {
-			t.Errorf("Remaining = %d, the value an observer wrote over the 304: a cached read's budget takes only rate headers the wire vouches for", got)
+			t.Errorf("Remaining = %d, the value a rewriter wrote over the 304: a cached read's budget takes only rate headers the wire vouches for", got)
 		}
 	})
 }
@@ -1295,15 +1288,15 @@ func TestTheRecordNamesWhatTheCacheDid(t *testing.T) {
 	}
 }
 
-// A consumer meters requests with an attempt observer, so it sees every wire attempt,
+// A consumer meters requests with the attempt hook, so it sees every wire attempt,
 // a 304 as the 304 the instance sent, though the caller gets the held body.
-func TestTheAttemptObserverSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
-	statuses := func(got *[]int, mu *sync.Mutex) func(http.RoundTripper) http.RoundTripper {
-		return answerRewrite(func(resp *http.Response) {
+func TestTheAttemptHookSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
+	statuses := func(got *[]int, mu *sync.Mutex) AttemptHook {
+		return AttemptHook{After: func(_ context.Context, _ Attempt, ans Answer) {
 			mu.Lock()
 			defer mu.Unlock()
-			*got = append(*got, resp.StatusCode)
-		})
+			*got = append(*got, ans.Status)
+		}}
 	}
 	for _, test := range []struct {
 		name        string
@@ -1318,7 +1311,7 @@ func TestTheAttemptObserverSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
 			o.notModified = test.notModified
 			var got []int
 			var mu sync.Mutex
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptObserver(statuses(&got, &mu)))
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptHook(statuses(&got, &mu)))
 			for range 2 {
 				if answer, _, err := read(t, c, nil); err != nil || answer.Login != "octo" {
 					t.Fatalf("a read = %+v, %v, want the instance's body", answer, err)
@@ -1327,7 +1320,7 @@ func TestTheAttemptObserverSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			if !slices.Equal(got, test.want) || len(got) != len(o.requests()) {
-				t.Errorf("the attempt observer saw %v over %d wire request(s), want %v, one per request", got, len(o.requests()), test.want)
+				t.Errorf("the attempt hook saw %v over %d wire request(s), want %v, one per request", got, len(o.requests()), test.want)
 			}
 		})
 	}

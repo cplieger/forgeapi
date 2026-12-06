@@ -141,8 +141,7 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 	Logger           *slog.Logger
 	Credential       Credential
 	WireTransport    http.RoundTripper
-	RequestObserver  func(next http.RoundTripper) http.RoundTripper
-	AttemptObserver  func(next http.RoundTripper) http.RoundTripper
+	AttemptHook      AttemptHook
 	Counters         Counters
 	Bounds           Bounds
 	MutationReserve  int

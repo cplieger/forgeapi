@@ -111,6 +111,10 @@ const (
 	// RedirectPortRefused is a redirect hop or a dial to a port outside
 	// the connection's allowlist. It is not retried.
 	RedirectPortRefused = "redirect_port_refused"
+	// RedirectRefused is a redirect hop to another origin than the request's
+	// own, refused before the hop is sent, so no answer the client reads comes
+	// from outside the instance. Kind is [KindUpstream] and Status zero.
+	RedirectRefused = "redirect_refused"
 	// TLSRefused is a handshake that cannot succeed as configured: the
 	// certificate did not verify, the peer does not speak TLS, or it sent a
 	// fatal alert. It is not retryable.
@@ -181,12 +185,19 @@ const (
 	// reaches it.
 	CapabilityUnsupported = "capability_unsupported"
 
-	// AttemptRefused is an attempt the [WithAttemptObserver] hook answered
-	// with an error of its own instead of passing it on: nothing was sent for it,
-	// and it is never retried. [Error.Refusal] holds the hook's error, which
-	// errors.As reaches through the *Error. Kind is [KindUnknown] and Retryable
-	// false, since what the refusal means is the hook's to say.
+	// AttemptRefused is an attempt whose [AttemptHook.Before] answered an
+	// error: nothing was sent for it, and it is never retried. [Error.Refusal]
+	// holds the hook's error, which errors.As reaches through the *Error. Kind
+	// is [KindUnknown] and Retryable false, since what the refusal means is the
+	// hook's to say.
 	AttemptRefused = "attempt_refused"
+
+	// ReserveHeld is a read held back, with nothing sent, because a
+	// rate-limit pool it draws on is at or under the [WithMutationReserve]
+	// reserve. Kind is [KindRateLimited] and Status zero; [Error.Pool],
+	// [Error.Remaining] and [Error.Reset] are the held pool's figures, so the
+	// read may be tried again after Reset.
+	ReserveHeld = "reserve_held"
 
 	// FamilyUndetected is a connection whose forge family detection could
 	// not establish. It carries the status where one arrived, and

@@ -86,13 +86,7 @@ func withWireTransport(rt http.RoundTripper) option {
 	return func(s *Settings) { s.WireTransport = rt }
 }
 
-func withRequestObserver(wrap func(http.RoundTripper) http.RoundTripper) option {
-	return func(s *Settings) { s.RequestObserver = wrap }
-}
-
-func withAttemptObserver(wrap func(http.RoundTripper) http.RoundTripper) option {
-	return func(s *Settings) { s.AttemptObserver = wrap }
-}
+func withAttemptHook(h AttemptHook) option { return func(s *Settings) { s.AttemptHook = h } }
 
 func withLogger(l *slog.Logger) option { return func(s *Settings) { s.Logger = l } }
 

@@ -3,7 +3,6 @@ package forgeapi
 import (
 	"context"
 	"errors"
-	"net/http"
 
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
@@ -208,14 +207,12 @@ func (c *Client) BudgetState() BudgetState {
 	return budgetOf(&b)
 }
 
-// PoolOf is the pool the operation req belongs to last drew on, for a request
-// this client built as its hooks and wire transport receive it: GitHub's
-// X-RateLimit-Resource (core, graphql, search), GitLab's RateLimit-Name, and
-// always empty on the Gitea family, whose one figure names no pool. It is empty
-// before that operation's first answer named a pool, and for any other request.
-// The governor holds the operation's next read against this pool. No I/O; safe
-// concurrently.
-func (c *Client) PoolOf(req *http.Request) string { return c.d.wire().PoolOf(req) }
+// PoolOf is the pool operation op last drew on: GitHub's X-RateLimit-Resource
+// (core, graphql, search), GitLab's RateLimit-Name, and always empty on the
+// Gitea family, whose one figure names no pool. It is empty before that
+// operation's first answer named a pool. The governor holds the operation's
+// next read against this pool. No I/O; safe concurrently.
+func (c *Client) PoolOf(op string) string { return c.d.wire().PoolOf(op) }
 
 // Close releases the client's pool, the idle connections of the transport the
 // library built for its connection: a caller that disconnects or re-addresses a

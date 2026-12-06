@@ -12,16 +12,14 @@ import (
 	"github.com/cplieger/go/ssrf"
 )
 
-// redirectPolicy is this library's own redirect policy, on the client. Go's
-// default matches on hostname alone, so a subdomain, scheme or port change keeps
-// the sensitive headers, and neither dependency's policy can apply this library's
-// hop cap. Per hop it checks the scheme, the port allowlist, the host's form and
-// the connection's address policy. It does not resolve here, which would judge
-// one answer and dial another: a name-addressed hop gets its address verdict at
-// the socket, from the same policy value.
+// redirectPolicy is this library's own redirect policy: Go's default matches on
+// hostname alone and applies no hop cap. Per hop it checks the cap, the scheme,
+// the port, the host's form and the address policy, then refuses a hop off the
+// request's origin ([codes.RedirectRefused]). It does not resolve, which would
+// judge one answer and dial another: the socket takes the address verdict from
+// the same policy value.
 func (c *Conn) redirectPolicy(web *url.URL, set *Settings) func(*http.Request, []*http.Request) error {
 	ports := allowedPorts(web, set)
-	origin := originOf(web)
 	standard := !set.PrivateAddresses && !set.PlaintextHTTP
 	policy := ssrf.NewURLPolicy(schemesOf(set)...)
 
@@ -30,8 +28,9 @@ func (c *Conn) redirectPolicy(web *url.URL, set *Settings) func(*http.Request, [
 		if fe := c.checkHop(req, via, set, ports, standard, policy); fe != nil {
 			return fe
 		}
-		if originOf(req.URL) != origin {
-			dropOnHop(req, c.headers)
+		if originOf(req.URL) != originOf(via[0].URL) {
+			return c.fail(opOf(via), codes.RedirectRefused, codes.KindUpstream, 0,
+				own("redirect hop leaves the request's origin"))
 		}
 		return nil
 	}
@@ -151,16 +150,6 @@ func mutating(method string) bool {
 		return true
 	}
 	return false
-}
-
-// dropOnHop removes the credential and every consumer-set header on a hop whose
-// scheme, host or port differs from the connection's, so a header only ever
-// reaches the instance the user named.
-func dropOnHop(req *http.Request, headers []Header) {
-	req.Header.Del("Authorization")
-	for _, h := range headers {
-		req.Header.Del(h.Name)
-	}
 }
 
 // originOf is scheme, host and port together, which is the comparison this policy

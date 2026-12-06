@@ -187,33 +187,44 @@ type Options struct {
 // what it refuses is a client it could not run honestly, and each refusal carries
 // its own code so a consumer names the remedy rather than showing a warning.
 func Open(conn *Config, set *Settings, opts *Options) (*Conn, error) {
-	if set.Credential == nil {
-		return nil, local(codes.AnonymousRefused, "no credential source: this client would send anonymous requests")
-	}
-	if err := checkBudget(set); err != nil {
+	c, chain, err := newConn(conn, set, opts)
+	if err != nil {
 		return nil, err
 	}
+	c.retryClients(chain, set)
+	return c, nil
+}
+
+// newConn is [Open] up to the retry layer: the validated connection and the
+// per-attempt chain each retry client sends through.
+func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripper, error) {
+	if set.Credential == nil {
+		return nil, nil, local(codes.AnonymousRefused, "no credential source: this client would send anonymous requests")
+	}
+	if err := checkBudget(set); err != nil {
+		return nil, nil, err
+	}
 	if !ValidCursor(Cursor(set.RotationCursor)) {
-		return nil, local(codes.CursorInvalid, "rotation cursor is not well formed")
+		return nil, nil, local(codes.CursorInvalid, "rotation cursor is not well formed")
 	}
 	web, err := parseBase(conn.WebBaseURL, set)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if headerErr := checkHeaders(conn.Headers); headerErr != nil {
-		return nil, headerErr
+		return nil, nil, headerErr
 	}
 	apiBase, err := resolveAPIBase(conn, web, set, opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tlsCfg, err := buildTLS(conn)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	proxy, err := proxyFor(conn, set)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	wire := ssrf.SafeTransport(
@@ -238,14 +249,6 @@ func Open(conn *Config, set *Settings, opts *Options) (*Conn, error) {
 	// one does.
 	base = pricedTransport{next: base, freeNotModified: opts.FreeNotModified}
 	base = httpcache.Guard(base)
-	// The attempt hook sits beneath the retry round tripper, so it sees one call
-	// per attempt. The request hook sits above it, installed on the client below,
-	// so it sees one call per logical request whatever the attempt count. Both sit
-	// above the cache guard ([httpcache.Guard]), which must see a request as
-	// either hook passes it on.
-	if set.AttemptObserver != nil {
-		base = hookAttempts(base, set.AttemptObserver)
-	}
 
 	c := &Conn{
 		logger:     loggerOf(set),
@@ -273,32 +276,27 @@ func Open(conn *Config, set *Settings, opts *Options) (*Conn, error) {
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
 
-	policy := c.redirectPolicy(web, set)
-	c.read = httpclient.NewRetry(base, policy, httpclient.TransportConfig{
+	// The attempt hook sits beneath the retry layer, so it sees one call per
+	// attempt, and above the cache guard, so a 304 the cache serves is still the
+	// wire's 304 to it.
+	return c, hooked{next: base, conn: c, hook: set.AttemptHook}, nil
+}
+
+// retryClients builds the read and write clients over chain, the per-attempt
+// round tripper [newConn] answered.
+func (c *Conn) retryClients(chain http.RoundTripper, set *Settings) {
+	policy := c.redirectPolicy(c.web, set)
+	c.read = httpclient.NewRetry(chain, policy, httpclient.TransportConfig{
 		MaxAttempts:        set.Bounds.Retries + 1,
 		RetryNonIdempotent: true,
 		CheckRetry:         retryCheck,
 		OnRetry:            c.onRetry,
 	})
-	c.mutate = httpclient.NewRetry(base, policy, httpclient.TransportConfig{
+	c.mutate = httpclient.NewRetry(chain, policy, httpclient.TransportConfig{
 		MaxAttempts: -1,
 		CheckRetry:  retryCheck,
 		OnRetry:     c.onRetry,
 	})
-	observe(c.read, set.RequestObserver)
-	observe(c.mutate, set.RequestObserver)
-	return c, nil
-}
-
-// observe installs the consumer's per-logical-request hook OUTSIDE the retry round
-// tripper, which is the position that sees one call per request rather than one per
-// attempt: the retry round tripper is the value the client constructor left in
-// Transport, so wrapping that value is what puts the hook above it.
-func observe(client *http.Client, wrap func(http.RoundTripper) http.RoundTripper) {
-	if wrap == nil {
-		return
-	}
-	client.Transport = wrap(client.Transport)
 }
 
 func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err error) {
@@ -927,16 +925,10 @@ func (c *Conn) BudgetState() Budget {
 	return state
 }
 
-// PoolOf is the pool req's operation last drew on, by the name the product's
-// answer gave it: empty before an answer named one, on a product whose figure is
-// the whole service's, and for a request this library did not build.
-func (c *Conn) PoolOf(req *http.Request) string {
-	op := opFrom(req)
-	if op == "" {
-		return ""
-	}
-	return c.gov.poolOf(op)
-}
+// PoolOf is the pool operation op last drew on, by the name the product's
+// answer gave it: empty before an answer named one and on a product whose
+// figure is the whole service's.
+func (c *Conn) PoolOf(op string) string { return c.gov.poolOf(op) }
 
 // Logger is the injected logger, for the family's own lines.
 func (c *Conn) Logger() *slog.Logger { return c.logger }
@@ -1154,8 +1146,8 @@ func (r *Response) Quote(text string) Quoted {
 }
 
 // Do issues one request, maps its outcome and records what it cost. While the read
-// cache is on, a REST GET outside [CallWrite] that names [Request.Into], carries no
-// no-store and is not changed by an observer ([httpcache.Guard]) is
+// cache is on, a REST GET outside [CallWrite] that names [Request.Into] and carries
+// no no-store ([httpcache.Guard]) is
 // revalidated, and a 304 the cache vouches for is served from the held answer
 // ([httpcache.Read.Serve], docs/read-cache.md).
 //
@@ -1171,7 +1163,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	target := c.urlFor(req)
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
-	ctx = withRecord(ctx, req.Op)
+	ctx = withTries(withRecord(ctx, req.Op))
 	ctx = withPrice(ctx)
 	defer func() { c.gov.price(price(ctx)) }()
 	var started time.Time
@@ -1816,16 +1808,11 @@ func (c *Conn) Refuse(ctx context.Context, op, capability string, support Suppor
 	return fe
 }
 
-// deferred is what a read the governor held back answers: the request was never
-// issued, so it carries no status, and its kind is the rate-limited one because
-// that is the reason a consumer renders. A caller that can carry a partial marker
-// turns this into one rather than into a failure; one that cannot reports it.
-// It carries the throttle kind with no code and no status, which is the same pair
-// this family's mapper answers an upstream throttle with minus the status: a
-// consumer tells the two apart by that status. It carries the held pool's name
-// and figures, as an answer's own would.
+// deferred is what a read the governor held back answers: [codes.ReserveHeld]
+// with no status, since nothing was sent, carrying the held pool's name and
+// figures. A caller that can carry a partial marker turns it into one.
 func (c *Conn) deferred(op string, held heldPool) *Failure {
-	fe := c.fail(op, "", codes.KindRateLimited, 0,
+	fe := c.fail(op, codes.ReserveHeld, codes.KindRateLimited, 0,
 		own("this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"))
 	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.figure.remaining, held.figure.reset
 	return fe
@@ -1836,7 +1823,7 @@ func (c *Conn) deferred(op string, held heldPool) *Failure {
 // fetch as partial instead of failing the call.
 func IsDeferred(err error) bool {
 	fe, ok := errors.AsType[*Failure](err)
-	return ok && fe.Kind == codes.KindRateLimited && fe.Status == 0
+	return ok && fe.Code == codes.ReserveHeld
 }
 
 // IsRefused reports whether an error is an attempt the attempt hook refused

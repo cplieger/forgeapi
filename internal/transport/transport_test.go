@@ -121,19 +121,23 @@ func openTestConn(t *testing.T, conn Config, extra ...option) *Conn {
 
 func openConnWith(t *testing.T, conn Config, family *Options, extra ...option) *Conn {
 	t.Helper()
-	opts := append([]option{
+	c, err := Open(&conn, settingsFor(loopbackOptions(extra...)...), family)
+	if err != nil {
+		t.Fatalf("Setup: Open(%q): %v", conn.WebBaseURL, err)
+	}
+	t.Cleanup(c.Close)
+	return c
+}
+
+// loopbackOptions are the statements a loopback test instance needs, then extra.
+func loopbackOptions(extra ...option) []option {
+	return append([]option{
 		withWireTransport(&http.Transport{}),
 		withCredentialSource(stubCredential{}),
 		withPlaintextHTTP(true),
 		withPrivateAddresses(true),
 		withLogger(discardLogger()),
 	}, extra...)
-	c, err := Open(&conn, settingsFor(opts...), family)
-	if err != nil {
-		t.Fatalf("Setup: Open(%q): %v", conn.WebBaseURL, err)
-	}
-	t.Cleanup(c.Close)
-	return c
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

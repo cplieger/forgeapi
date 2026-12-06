@@ -88,7 +88,8 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"\tFamily Family\n",
 		"## package githubtest (./github/githubtest)",
 		"func ActionReads(ctx context.Context, n int) context.Context",
-		"func Mutates(r *http.Request) bool",
+		"func WithAttemptHook(h AttemptHook) Option",
+		"\tBefore func(ctx context.Context, a Attempt) error\n",
 		"\tIndexed bool\n",
 		"\tNeeds []string\n",
 	} {

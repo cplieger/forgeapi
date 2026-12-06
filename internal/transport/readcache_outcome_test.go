@@ -32,7 +32,7 @@ func (*scriptedCredential) State() credState { return credValid }
 // TestEveryCacheableExchangeEndsInOneOutcome holds every way a cacheable read can
 // leave [Conn.Do] to one of two final states: the answer the exchange vouched for
 // is kept, or the key is forgotten. Each case starts from an answer the connection
-// holds, then changes the instance, or switches on an observer, a cut connection or
+// holds, then changes the instance, or switches on a rewriter, a cut connection or
 // a failing resend, before the second read.
 func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 	type setup struct {
@@ -79,8 +79,8 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 		{name: "an_undecodable_body", change: func(s *setup) {
 			s.origin.body, s.origin.etag = `not json`, `"v2"`
 		}},
-		{name: "an_answer_an_observer_changed", change: func(s *setup) { s.changeAnswer.Store(true) }},
-		{name: "a_request_an_observer_changed", change: func(s *setup) { s.changeRequest.Store(true) }},
+		{name: "an_answer_a_rewriter_changed", change: func(s *setup) { s.changeAnswer.Store(true) }},
+		{name: "a_request_a_rewriter_changed", change: func(s *setup) { s.changeRequest.Store(true) }},
 		{name: "a_transport_failure", change: func(s *setup) { s.abort.Store(true) }},
 		{name: "a_resend_answered_304_again", change: func(s *setup) {
 			s.origin.etag, s.origin.notModified = `"v2"`, 2
@@ -127,14 +127,11 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 					resp.Header.Set("X-Forged", "1")
 				}
 			})
-			opts := []option{
-				withRetries(0), withCredentialSource(s.cred),
-				withRequestObserver(changeRequest), withAttemptObserver(changeAnswer),
-			}
+			opts := []option{withRetries(0), withCredentialSource(s.cred)}
 			if test.timeout > 0 {
 				opts = append(opts, withOperationTimeout(test.timeout))
 			}
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, opts...)
+			c := openRewritten(t, Config{WebBaseURL: srv.URL}, changeAnswer, changeRequest, opts...)
 			if _, _, err := read(t, c, nil); err != nil || c.BudgetState().ReadCache.Bytes == 0 {
 				t.Fatalf("Setup: the first read = %v, holding %d bytes, want its answer kept", err, c.BudgetState().ReadCache.Bytes)
 			}
@@ -249,7 +246,7 @@ func TestAWriteReadInFullIsReportedAsAnswered(t *testing.T) {
 			return resp, err
 		})
 	}
-	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRequestObserver(cutAtEOF), withRetries(0))
+	c := openRewritten(t, Config{WebBaseURL: srv.URL}, nil, cutAtEOF, withRetries(0))
 	resp, err := c.Do(Call(ctx, "CreateIssue"), &Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/repos/o/r/issues", Body: map[string]string{"title": "x"}})
 	if err != nil || resp == nil || resp.Status != http.StatusCreated {
 		t.Errorf("a write answered 201 and read in full before its context ended = %v, %v, want the 201", resp, err)

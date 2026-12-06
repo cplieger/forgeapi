@@ -1,8 +1,8 @@
 package forgeapi
 
 import (
+	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -14,25 +14,17 @@ type githubHeldRefusal struct{}
 
 func (*githubHeldRefusal) Error() string { return "the pool is held" }
 
-// githubRefuseFirst is a hook refusing the first n attempts whose request matches, passing
+// githubRefuseAttempt is a hook refusing the client's nth attempt alone, passing
 // every other attempt on.
-func githubRefuseFirst(n int32, matches func(*http.Request) bool) Option {
-	var refused atomic.Int32
-	return WithAttemptObserver(func(next http.RoundTripper) http.RoundTripper {
-		return githubRoundTrip(func(r *http.Request) (*http.Response, error) {
-			if matches(r) && refused.Add(1) <= n {
-				return nil, &githubHeldRefusal{}
-			}
-			return next.RoundTrip(r)
-		})
-	})
+func githubRefuseAttempt(nth int32) Option {
+	var seen atomic.Int32
+	return WithAttemptHook(AttemptHook{Before: func(context.Context, Attempt) error {
+		if seen.Add(1) == nth {
+			return &githubHeldRefusal{}
+		}
+		return nil
+	}})
 }
-
-func githubEveryRequest(*http.Request) bool { return true }
-
-type githubRoundTrip func(*http.Request) (*http.Response, error)
-
-func (f githubRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func githubCheckRefusedAttempt(t *testing.T, what string, err error) {
 	t.Helper()
@@ -48,7 +40,7 @@ func githubCheckRefusedAttempt(t *testing.T, what string, err error) {
 // A refused attempt sent nothing, so no witness can arrive: detection answers the
 // refusal unchanged rather than an undetected family.
 func TestGitHubConnectionCapsAnswersARefusedAttemptUnchanged(t *testing.T) {
-	h := githubNewHarness(t, map[string]string{githubMetaRoute: `{}`, githubVersionsRoute: githubServedVersions}, githubRefuseFirst(1, githubEveryRequest))
+	h := githubNewHarness(t, map[string]string{githubMetaRoute: `{}`, githubVersionsRoute: githubServedVersions}, githubRefuseAttempt(1))
 	githubWithWitness(h.instance)
 	_, err := h.client.ConnectionCaps(t.Context())
 	githubCheckRefusedAttempt(t, "ConnectionCaps with its metadata read refused", err)
@@ -61,10 +53,13 @@ func TestGitHubConnectionCapsAnswersARefusedAttemptUnchanged(t *testing.T) {
 // and holds no verdict; the next call asks again and holds the pin the set states.
 func TestGitHubConnectionCapsAnswersARefusedVersionsReadAndAsksAgain(t *testing.T) {
 	h := githubNewHarness(t, map[string]string{githubMetaRoute: `{}`, githubVersionsRoute: githubServedVersions},
-		githubRefuseFirst(1, func(r *http.Request) bool { return r.URL.Path == "/api/v3"+githubVersionsPath }))
+		githubRefuseAttempt(2))
 	githubWithWitness(h.instance)
 	_, err := h.client.ConnectionCaps(t.Context())
 	githubCheckRefusedAttempt(t, "ConnectionCaps with its version-set read refused", err)
+	if got := h.instance.arrived(); !slices.Equal(got, []string{githubMetaRoute}) {
+		t.Fatalf("Setup: the refused ConnectionCaps reached %v, want the metadata read alone: the refused attempt is the version set's", got)
+	}
 	if _, err := h.client.ConnectionCaps(t.Context()); err != nil {
 		t.Fatalf("ConnectionCaps after the refusal = %v, want the capabilities", err)
 	}
@@ -106,7 +101,7 @@ func TestGitHubConnectionCapsAnswersADeferredMetadataRead(t *testing.T) {
 		t.Fatalf("Setup: ConnectionCaps over an answer with no witness = %v, want code %q", err, CodeFamilyUndetected)
 	}
 	_, err := h.client.ConnectionCaps(t.Context())
-	if !githubAsError(err, &fe) || fe.Kind != KindRateLimited || fe.Status != 0 || fe.Code != "" {
+	if !githubAsError(err, &fe) || fe.Kind != KindRateLimited || fe.Status != 0 || fe.Code != CodeReserveHeld {
 		t.Errorf("ConnectionCaps with its pool at the reserve = %v, want the governor's deferral", err)
 	}
 }

@@ -1,0 +1,236 @@
+package forgeapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/cplieger/forgeapi/v4"
+)
+
+// giteaAnswering is a Gitea instance answering every request with body and the
+// remaining figure Forgejo's RateLimit header carries, counting the requests.
+func giteaAnswering(t *testing.T, remaining int, body string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var sent atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("RateLimit", fmt.Sprintf("r=%d;t=60", remaining))
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Errorf("Setup: writing the answer: %v", err)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &sent
+}
+
+func openGitea(t *testing.T, srv *httptest.Server, opts ...forgeapi.Option) *forgeapi.Client {
+	t.Helper()
+	opts = append([]forgeapi.Option{
+		forgeapi.WithWireTransport(srv.Client().Transport),
+		forgeapi.WithCredentialSource(probeCredential{}),
+		forgeapi.WithPlaintextHTTP(true),
+		forgeapi.WithPrivateAddresses(true),
+		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
+	}, opts...)
+	client, err := forgeapi.Open(t.Context(), pin(forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.FamilyGitea), opts...)
+	if err != nil {
+		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
+	}
+	t.Cleanup(client.Close)
+	return client
+}
+
+// A read past the mutation reserve reaches the caller as CodeReserveHeld, the
+// rate-limited kind with no status, rendered with its code.
+func TestAReserveHoldAnswersItsOwnCode(t *testing.T) {
+	srv, sent := giteaAnswering(t, 10, `{"login":"octo"}`)
+	client := openGitea(t, srv, forgeapi.WithMutationReserve(50))
+	if _, err := client.Whoami(t.Context()); err != nil {
+		t.Fatalf("Setup: the first Whoami = %v, want the answer that publishes the pool's figure", err)
+	}
+	_, err := client.Whoami(t.Context())
+	var fe *forgeapi.Error
+	if !errors.As(err, &fe) {
+		t.Fatalf("a Whoami past the reserve = %v, want a *forgeapi.Error", err)
+	}
+	if fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 || fe.Remaining != 10 {
+		t.Errorf("a Whoami past the reserve = code %q kind %v status %d remaining %d, want %q, %v, 0, 10",
+			fe.Code, fe.Kind, fe.Status, fe.Remaining, forgeapi.CodeReserveHeld, forgeapi.KindRateLimited)
+	}
+	if got, want := fe.Error(), "Whoami: reserve_held: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {
+		t.Errorf("the hold renders as %q, want %q", got, want)
+	}
+	if n := sent.Load(); n != 1 {
+		t.Errorf("the instance saw %d request(s), want 1: a held read sends nothing", n)
+	}
+}
+
+// An AttemptHook only reads: a Before and an After that write to their Attempt
+// and Answer copies change neither the caller's answer nor the client's figures.
+func TestAnAttemptHookCannotAlterWhatTheCallerReceives(t *testing.T) {
+	srv, _ := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	var limits []int
+	client := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		Before: func(_ context.Context, a forgeapi.Attempt) error {
+			a.Op, a.Write, a.Try = "Forged", true, 99
+			return nil
+		},
+		After: func(_ context.Context, a forgeapi.Attempt, ans forgeapi.Answer) {
+			limits = append(limits, ans.Limit.Remaining)
+			a.Op = "Forged"
+			ans.Status, ans.Limit.Remaining, ans.Limit.Pool = http.StatusTeapot, 0, "forged"
+		},
+	}))
+	for range 2 {
+		account, err := client.Whoami(t.Context())
+		if err != nil || account.Login != "octo" {
+			t.Fatalf("Whoami behind a writing hook = %+v, %v, want the instance's account", account, err)
+		}
+	}
+	if got := client.BudgetState().Remaining; got != 4000 {
+		t.Errorf("BudgetState().Remaining behind a writing hook = %d, want the instance's 4000", got)
+	}
+	if len(limits) != 2 || limits[0] != 4000 || limits[1] != 4000 {
+		t.Errorf("After was told remaining %v, want [4000 4000]: an earlier After's write reaches no later answer", limits)
+	}
+}
+
+// consumerDetail is a consumer's own error type with an exported field, nested
+// in the refusal it hands back.
+type consumerDetail struct {
+	err   error
+	Token string
+}
+
+func (d consumerDetail) Error() string { return "detail " + d.Token }
+func (d consumerDetail) Unwrap() error { return d.err }
+
+// hookDetail is a consumer's attempt-hook error holding a private field.
+type hookDetail struct {
+	err    error
+	secret string
+}
+
+func (d hookDetail) Error() string { return "hook " + d.secret }
+func (d hookDetail) Unwrap() error { return d.err }
+
+type answeringSource struct{ err error }
+
+func (s answeringSource) Token(context.Context) (string, error) { return "", s.err }
+func (answeringSource) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStaticPAT }
+func (answeringSource) State() forgeapi.CredState               { return forgeapi.CredValid }
+
+var errRefusalSentinel = errors.New("refusal sentinel")
+
+// renderings is every way a consumer may print or encode err, the library's own
+// log lines in logged included.
+func renderings(t *testing.T, err error, logged *bytes.Buffer) []string {
+	t.Helper()
+	js, marshalErr := json.Marshal(err)
+	if marshalErr != nil {
+		t.Fatalf("json.Marshal(the answered error) = %v", marshalErr)
+	}
+	var text, jsonLine bytes.Buffer
+	slog.New(slog.NewTextHandler(&text, nil)).Error("failed", "err", err)
+	slog.New(slog.NewJSONHandler(&jsonLine, nil)).Error("failed", "err", err)
+	return []string{
+		err.Error(), fmt.Sprintf("%v", err), fmt.Sprintf("%+v", err), fmt.Sprintf("%#v", err),
+		string(js), text.String(), jsonLine.String(), logged.String(),
+	}
+}
+
+// A consumer's own *Error from its source keeps its listed code, kind and wait,
+// takes fixed text and a fresh id, and carries nothing the consumer wrote into
+// its text fields or a nested refusal to any rendering; errors.Is still reaches
+// a sentinel it wraps, while errors.As finds no consumer type behind it.
+func TestAConsumersSourceRefusalCarriesOnlyItsMachineFields(t *testing.T) {
+	const planted = "planted-credential-0123"
+	srv, sent := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	refusal := &forgeapi.Error{
+		Code: forgeapi.CodeReconnectRequired, Kind: forgeapi.KindUnauthorized, Message: planted, DiagID: planted,
+		Refusal: consumerDetail{err: errRefusalSentinel, Token: planted},
+	}
+	var logged bytes.Buffer
+	client := openGitea(t, srv, forgeapi.WithCredentialSource(answeringSource{err: refusal}),
+		forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logged, nil))))
+	_, err := client.Whoami(t.Context())
+	var fe *forgeapi.Error
+	if !errors.As(err, &fe) || fe == refusal {
+		t.Fatalf("Whoami whose source refused = %v, want the library's own *forgeapi.Error", err)
+	}
+	if fe.Code != forgeapi.CodeReconnectRequired || fe.Kind != forgeapi.KindUnauthorized || fe.Message != "the credential source refused" || fe.DiagID == "" || fe.DiagID == planted {
+		t.Errorf("the answered refusal = code %q kind %v message %q diag %q, want the source's code and kind, the fixed text and a fresh id",
+			fe.Code, fe.Kind, fe.Message, fe.DiagID)
+	}
+	for _, said := range renderings(t, err, &logged) {
+		if strings.Contains(said, planted) {
+			t.Errorf("a rendering of the answered refusal carries the planted value: %s", said)
+		}
+	}
+	if !errors.Is(err, errRefusalSentinel) {
+		t.Error("errors.Is(the answered refusal, the sentinel it wraps) = false, want true")
+	}
+	if _, ok := errors.AsType[consumerDetail](err); ok {
+		t.Error("errors.As reaches the consumer's nested type, want only the library's wrapper")
+	}
+	for e := errors.Unwrap(err); e != nil; e = errors.Unwrap(e) {
+		if strings.Contains(fmt.Sprintf("%#v", e), planted) {
+			t.Errorf("an errors.Unwrap step %T carries the planted value", e)
+		}
+	}
+	if n := sent.Load(); n != 0 {
+		t.Errorf("the instance saw %d request(s), want 0: a refused token sends nothing", n)
+	}
+}
+
+// A source passing on an inner client's CodeAttemptRefused keeps the inner code,
+// kind and id, and the inner hook's error only for errors.Is.
+func TestASourcePassingOnAnInnerRefusalKeepsItBehindTheWrapper(t *testing.T) {
+	const planted = "planted-credential-4567"
+	srv, sent := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	inner := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
+		return hookDetail{err: errRefusalSentinel, secret: planted}
+	}}))
+	_, innerErr := inner.Whoami(t.Context())
+	var innerFE *forgeapi.Error
+	if !errors.As(innerErr, &innerFE) || innerFE.Code != forgeapi.CodeAttemptRefused {
+		t.Fatalf("Setup: the inner Whoami = %v, want %q", innerErr, forgeapi.CodeAttemptRefused)
+	}
+	var logged bytes.Buffer
+	outer := openGitea(t, srv, forgeapi.WithCredentialSource(answeringSource{err: innerErr}),
+		forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logged, nil))))
+	_, err := outer.Whoami(t.Context())
+	var fe *forgeapi.Error
+	if !errors.As(err, &fe) {
+		t.Fatalf("Whoami whose source passed on a refusal = %v, want a *forgeapi.Error", err)
+	}
+	if fe.Code != forgeapi.CodeAttemptRefused || fe.Kind != innerFE.Kind || fe.DiagID != innerFE.DiagID {
+		t.Errorf("the answered refusal = code %q kind %v diag %q, want the inner %q, %v, %q",
+			fe.Code, fe.Kind, fe.DiagID, innerFE.Code, innerFE.Kind, innerFE.DiagID)
+	}
+	if !errors.Is(err, errRefusalSentinel) {
+		t.Error("errors.Is(the answered refusal, the hook's sentinel) = false, want true")
+	}
+	if _, ok := errors.AsType[hookDetail](err); ok {
+		t.Error("errors.As reaches the inner hook's type, want only the library's wrapper")
+	}
+	for _, said := range renderings(t, err, &logged) {
+		if strings.Contains(said, planted) {
+			t.Errorf("a rendering of the answered refusal carries the planted value: %s", said)
+		}
+	}
+	if n := sent.Load(); n != 0 {
+		t.Errorf("the instance saw %d request(s), want 0", n)
+	}
+}

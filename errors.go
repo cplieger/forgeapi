@@ -116,7 +116,7 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// scope list, as the forge spells it and quoted as Message is; empty where
 	// its answer names nothing. It is carried on [CodeScopeInsufficient].
 	Needs []string
-	// Refusal is the error a [WithAttemptObserver] hook answered in place of
+	// Refusal is the error an [AttemptHook.Before] answered in place of
 	// sending an attempt, carried on [CodeAttemptRefused] and nil everywhere
 	// else. [Error.Unwrap] answers it.
 	Refusal error

@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,12 +20,8 @@ const figureMethod = "Client.Whoami"
 // figureClient is what every family's client reports of its rate-limit figures.
 type figureClient interface {
 	BudgetState() forgeapi.BudgetState
-	PoolOf(req *http.Request) string
+	PoolOf(op string) string
 }
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // figureRows is p's spec.Figures rows by field.
 func figureRows(t *testing.T, p spec.Product) map[string]spec.Figure {
@@ -150,13 +147,13 @@ func checkReset(t *testing.T, what string, rows map[string]spec.Figure, got, bef
 }
 
 // figureAnswer is one figureMethod call against an answer of status, header
-// and body: its error, the client, the last attempt sent, and the instants
+// and body: its error, the client, the last attempt's operation, and the instants
 // bracketing the call.
 type figureAnswer struct {
 	before, after time.Time
 	err           *forgeapi.Error
 	client        figureClient
-	attempt       *http.Request
+	attempt       string
 }
 
 func answerFigures(t *testing.T, p spec.Product, status int, header http.Header, body string) figureAnswer {
@@ -164,13 +161,11 @@ func answerFigures(t *testing.T, p spec.Product, status int, header http.Header,
 	if e := requireEntry(t, p, figureMethod); pending(e) {
 		t.Skip(pendingReason(e))
 	}
-	var last atomic.Pointer[http.Request]
-	observe := forgeapi.WithAttemptObserver(func(next http.RoundTripper) http.RoundTripper {
-		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			last.Store(r)
-			return next.RoundTrip(r)
-		})
-	})
+	var last atomic.Pointer[string]
+	observe := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
+		last.Store(&a.Op)
+		return nil
+	}})
 	before := time.Now()
 	client, err := answeredOn(t, p, figureMethod, status, header, body, observe)
 	after := time.Now()
@@ -181,7 +176,7 @@ func answerFigures(t *testing.T, p spec.Product, status int, header http.Header,
 	if last.Load() == nil {
 		t.Fatalf("%s on %s sent no attempt, want one", figureMethod, p)
 	}
-	return figureAnswer{before: before, after: after, err: forgeErrorOf(t, figureMethod, err), client: fc, attempt: last.Load()}
+	return figureAnswer{before: before, after: after, err: forgeErrorOf(t, figureMethod, err), client: fc, attempt: *last.Load()}
 }
 
 // TestAPrimaryLimitCarriesTheFiguresTheTableNames holds every product's spent
@@ -205,7 +200,7 @@ func TestAPrimaryLimitCarriesTheFiguresTheTableNames(t *testing.T) {
 			}
 			checkReset(t, "Error.Reset", rows, a.err.Reset, a.before, a.after)
 			if got := a.client.PoolOf(a.attempt); got != pool {
-				t.Errorf("PoolOf(the attempt) = %q, want %q: %s", got, pool, rows["Pool"].Says)
+				t.Errorf("PoolOf(the attempt's operation) = %q, want %q: %s", got, pool, rows["Pool"].Says)
 			}
 			pools := a.client.BudgetState().Pools
 			if rows["Remaining"].Header == "" {

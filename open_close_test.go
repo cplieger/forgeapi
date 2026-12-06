@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,8 +64,9 @@ func (ct *connTracker) settlesAt(want int) int {
 }
 
 // trackedInstance is one product answering as [newProductInstance]'s does, with every
-// connection's state recorded. hold, where set, runs before each answer.
-func trackedInstance(t *testing.T, product detectedProduct, hold func(*http.Request)) (*httptest.Server, *connTracker) {
+// connection's state recorded. hold, where set, runs before each answer and may
+// add to its header.
+func trackedInstance(t *testing.T, product detectedProduct, hold func(http.Header, *http.Request)) (*httptest.Server, *connTracker) {
 	t.Helper()
 	own := connectionRead(t, product.dir)
 	foreign := foreignReads(t)[product.dir]
@@ -74,7 +76,7 @@ func trackedInstance(t *testing.T, product detectedProduct, hold func(*http.Requ
 			t.Errorf("Setup: reading the request body: %v", err)
 		}
 		if hold != nil {
-			hold(r)
+			hold(w.Header(), r)
 		}
 		path := r.URL.EscapedPath()
 		answer, ok := ownAnswer(own, product.root, r.Method, path)
@@ -141,35 +143,6 @@ func TestOpenKeepsThePoolOfTheClientItAnswers(t *testing.T) {
 	}
 }
 
-// bodyCloseHook calls after, once, when the body of a response to path closes, which
-// is the point a read has answered and its connection is back in the pool.
-func bodyCloseHook(path string, after func()) func(http.RoundTripper) http.RoundTripper {
-	return func(next http.RoundTripper) http.RoundTripper {
-		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			resp, err := next.RoundTrip(r)
-			if err == nil && r.URL.EscapedPath() == path {
-				resp.Body = &hookedBody{ReadCloser: resp.Body, after: after}
-			}
-			return resp, err
-		})
-	}
-}
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-type hookedBody struct {
-	io.ReadCloser
-	after func()
-}
-
-func (b *hookedBody) Close() error {
-	err := b.ReadCloser.Close()
-	b.after()
-	return err
-}
-
 // The caller's context ending after a family's read has answered still answers its
 // sentinel and no client, and that family's client, whose connection is idle in its
 // pool rather than torn down with a cancelled request, is released as well.
@@ -177,7 +150,16 @@ func TestOpenReleasesTheClientWhoseReadAnsweredBeforeTheCallersContextEnded(t *t
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	srv, conns := trackedInstance(t, detectedProducts["Gitea"], nil)
-	opts := append(ownPoolOptions(), forgeapi.WithRequestObserver(bodyCloseHook("/api/v3/meta", cancel)))
+	// The walk reads GitLab's metadata, then GitHub's, then the Gitea family's:
+	// the third attempt starts once GitHub's read has answered in full.
+	var attempts atomic.Int32
+	afterGitHub := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
+		if attempts.Add(1) == 3 {
+			cancel()
+		}
+		return nil
+	}})
+	opts := append(ownPoolOptions(), afterGitHub)
 	core, _, err := openFamily(ctx, forgeapi.Connection{WebBaseURL: srv.URL}, opts...)
 	if !errors.Is(err, context.Canceled) || core != nil {
 		t.Fatalf("Open with the context ended after GitHub's read answered = (%v, %v), want no client and context.Canceled", core, err)
@@ -192,7 +174,7 @@ func TestOpenReleasesTheClientWhoseReadAnsweredBeforeTheCallersContextEnded(t *t
 func TestOpenReleasesEveryClientItBuiltWhenTheCallersContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	srv, conns := trackedInstance(t, detectedProducts["Gitea"], func(r *http.Request) {
+	srv, conns := trackedInstance(t, detectedProducts["Gitea"], func(_ http.Header, r *http.Request) {
 		if r.URL.EscapedPath() == "/api/v3/meta" {
 			cancel()
 			<-r.Context().Done()

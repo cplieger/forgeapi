@@ -446,8 +446,8 @@ func (failingCredential) Kind() credKind   { return credKindStatic }
 func (failingCredential) State() credState { return credValid }
 
 // TestACredentialSourcesFailureCarriesNoConnectionSecret holds the error a failing
-// credential source becomes free of a connection header value its text quotes,
-// since that text is the consumer's, not this library's.
+// credential source becomes to the library's fixed text, so a connection header
+// value the source's own words quote never reaches it.
 func TestACredentialSourcesFailureCarriesNoConnectionSecret(t *testing.T) {
 	const gateway = "gateway-secret-0123"
 	c := openTestConn(t, Config{WebBaseURL: "http://forge.example", Headers: gatewayHeader(gateway)},
@@ -458,10 +458,10 @@ func TestACredentialSourcesFailureCarriesNoConnectionSecret(t *testing.T) {
 		t.Fatalf("a read whose credential source failed = %v, want a *forgeapi.Error", err)
 	}
 	if strings.Contains(fe.Message.String(), gateway) || strings.Contains(fe.Error(), gateway) {
-		t.Errorf("the failure = %q, want the connection header value redacted", fe.Message.String())
+		t.Errorf("the failure = %q, want the connection header value absent", fe.Message.String())
 	}
-	if !strings.Contains(fe.Message.String(), "store refused key") {
-		t.Errorf("the failure = %q, want the source's own words kept", fe.Message.String())
+	if fe.Message.String() != textSourceFailed || fe.Code != codes.SourceFailed {
+		t.Errorf("the failure = code %q message %q, want %q with the fixed text %q", fe.Code, fe.Message.String(), codes.SourceFailed, textSourceFailed)
 	}
 }
 
@@ -504,7 +504,7 @@ func TestACredentialSourcesFailureCarriesNoTokenItAnsweredBefore(t *testing.T) {
 				for range test.reads {
 					_, err = dc.conn.Do(t.Context(), whoami())
 				}
-				assertSourceFailureOmits(t, err, dc.buf, token, "the store revoked")
+				assertSourceFailureOmits(t, err, dc.buf, token)
 			})
 		})
 	}
@@ -529,7 +529,7 @@ func TestACredentialSourcesFailureCarriesNoTokenItAnsweredBesideIt(t *testing.T)
 	synctest.Test(t, func(t *testing.T) {
 		dc := openDiscardCase(t, pairedCredential(token), newScriptedWire(http.StatusOK))
 		_, err := dc.conn.Do(t.Context(), whoami())
-		assertSourceFailureOmits(t, err, dc.buf, token, "the store revoked")
+		assertSourceFailureOmits(t, err, dc.buf, token)
 	})
 }
 
@@ -568,14 +568,18 @@ func TestATokenCarriedAgainOutlastsTheTokensCarriedBeforeIt(t *testing.T) {
 		for range len(tokens) + 1 {
 			_, err = dc.conn.Do(t.Context(), whoami())
 		}
-		assertSourceFailureOmits(t, err, dc.buf, reused, "the store revoked")
+		assertSourceFailureOmits(t, err, dc.buf, reused)
 	})
 }
 
-// assertSourceFailureOmits holds err, a read's credential source failure, to a
-// *forgeapi.Error whose Message, Error() and every logged error omit token, and
-// whose Message keeps words.
-func assertSourceFailureOmits(t *testing.T, err error, buf *bytes.Buffer, token, words string) *Failure {
+// textSourceFailed is the fixed text a source's plain error is answered with.
+const textSourceFailed = "the credential source failed"
+
+// assertSourceFailureOmits holds err, a read's credential source failure, to
+// [codes.SourceFailed] with the fixed text, transient and retryable, whose
+// Message, Error() and every logged error omit token, and whose line carries
+// its diagnostic id.
+func assertSourceFailureOmits(t *testing.T, err error, buf *bytes.Buffer, token string) *Failure {
 	t.Helper()
 	var fe *Failure
 	if !asError(err, &fe) {
@@ -586,8 +590,9 @@ func assertSourceFailureOmits(t *testing.T, err error, buf *bytes.Buffer, token,
 			t.Errorf("the failure = %q, want the token the source answered redacted", said)
 		}
 	}
-	if !strings.Contains(fe.Message.String(), words) {
-		t.Errorf("the failure = %q, want the source's own words %q kept", fe.Message.String(), words)
+	if fe.Message.String() != textSourceFailed || fe.Code != codes.SourceFailed || fe.Kind != codes.KindTransient || !fe.Retryable {
+		t.Errorf("the failure = code %q kind %v retryable %t message %q, want %q, transient, retryable, %q",
+			fe.Code, fe.Kind, fe.Retryable, fe.Message.String(), codes.SourceFailed, textSourceFailed)
 	}
 	carried := 0
 	for _, line := range records(t, buf) {
@@ -597,7 +602,10 @@ func assertSourceFailureOmits(t *testing.T, err error, buf *bytes.Buffer, token,
 		}
 		carried++
 		if strings.Contains(said, token) {
-			t.Errorf("the line's error = %q, want the token redacted", said)
+			t.Errorf("the line's error = %q, want the token absent", said)
+		}
+		if line["diag_id"] != fe.DiagID {
+			t.Errorf("the line's diag_id = %v, want the failure's %q", line["diag_id"], fe.DiagID)
 		}
 	}
 	if carried == 0 {
@@ -630,17 +638,15 @@ func (*lapsedCredential) State() credState { return credValid }
 
 // TestACredentialSourcesOwnTimeoutIsTheSourcesFailure holds a source's deadline
 // error on a live call as the source's failure: nothing was sent, so it is not an
-// unreachable instance, and a token the source answered before is redacted from
-// its words.
+// unreachable instance, and its fixed text carries none of the source's words.
 func TestACredentialSourcesOwnTimeoutIsTheSourcesFailure(t *testing.T) {
 	const token = "lapsed-token-0123"
 	for _, test := range []struct {
 		name  string
 		named bool
-		words string
 	}{
-		{name: "wrapped_in_words_naming_a_token", named: true, words: "refreshing"},
-		{name: "as_the_bare_sentinel", words: context.DeadlineExceeded.Error()},
+		{name: "wrapped_in_words_naming_a_token", named: true},
+		{name: "as_the_bare_sentinel"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -649,10 +655,12 @@ func TestACredentialSourcesOwnTimeoutIsTheSourcesFailure(t *testing.T) {
 				for range 2 {
 					_, err = dc.conn.Do(t.Context(), whoami())
 				}
-				fe := assertSourceFailureOmits(t, err, dc.buf, token, "the credential source failed: "+test.words)
-				if fe.Code == codes.Unreachable || fe.Kind != codes.KindTransient || !fe.Retryable {
-					t.Errorf("the failure = code %q, kind %q, retryable %t, want the source's transient failure, not an unreachable instance",
-						fe.Code, fe.Kind, fe.Retryable)
+				fe := assertSourceFailureOmits(t, err, dc.buf, token)
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("errors.Is(the failure, context.DeadlineExceeded) = false, want the source's sentinel reachable")
+				}
+				if fe.Code == codes.Unreachable {
+					t.Errorf("the failure = code %q, want the source's failure, not an unreachable instance", fe.Code)
 				}
 			})
 		})
@@ -660,19 +668,23 @@ func TestACredentialSourcesOwnTimeoutIsTheSourcesFailure(t *testing.T) {
 }
 
 // sharingCredential is a credential source whose every failure is the one
-// refusal it holds, a sentinel its consumer shares.
-type sharingCredential struct{ refusal *Failure }
+// refusal it holds, as the root's adapter answers a source's sentinel.
+type sharingCredential struct{ refusal *SourceRefusal }
 
 func (c sharingCredential) Token(context.Context) (string, error) { return "", c.refusal }
 func (sharingCredential) Kind() credKind                          { return credKindStatic }
 func (sharingCredential) State() credState                        { return credValid }
 
-// TestACredentialSourcesRefusalIsAnsweredAsACopy holds a source's own
-// *forgeapi.Error unwritten across the reads it fails: each read answers a copy
-// carrying its own operation and diagnostic id, so a sentinel the consumer shares
-// keeps what the consumer put in it.
+// TestACredentialSourcesRefusalIsAnsweredAsACopy holds a source's refusal, as the
+// root's adapter hands it over, unwritten across the reads it fails: each read
+// answers a copy carrying its own operation and diagnostic id, and errors.Is
+// still reaches what the refusal keeps. The adapter's own rules for a consumer's
+// error are the root's tests (source_internal_test.go).
 func TestACredentialSourcesRefusalIsAnsweredAsACopy(t *testing.T) {
-	sentinel := &Failure{Kind: codes.KindUnauthorized, Message: quotedForTest("the store holds no token")}
+	kept := errors.New("the store holds no token")
+	sentinel := &SourceRefusal{Refusal: kept, Failure: Failure{
+		Code: codes.ReconnectRequired, Kind: codes.KindUnauthorized, Message: quotedForTest("the credential source refused"),
+	}}
 	want := *sentinel
 	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
 		withCredentialSource(sharingCredential{refusal: sentinel}))
@@ -680,10 +692,11 @@ func TestACredentialSourcesRefusalIsAnsweredAsACopy(t *testing.T) {
 	for range 2 {
 		_, err := c.Do(t.Context(), whoami())
 		var fe *Failure
-		if !asError(err, &fe) || fe == sentinel {
+		if !asError(err, &fe) || fe == &sentinel.Failure {
 			t.Fatalf("a read the source refused = %v, want a copy of the source's refusal", err)
 		}
-		if fe.Op != "Whoami" || fe.Kind != want.Kind || fe.Message.String() != want.Message.String() || fe.DiagID == "" {
+		if fe.Op != "Whoami" || fe.Code != want.Failure.Code || fe.Kind != want.Failure.Kind ||
+			fe.Message.String() != want.Failure.Message.String() || fe.DiagID == "" || !errors.Is(err, kept) {
 			t.Errorf("the answered refusal = %+v, want the source's kind and message with the read's operation and an id", fe)
 		}
 		ids = append(ids, fe.DiagID)

@@ -11,6 +11,23 @@ type Account struct {
 	Scopes []string
 }
 func ActionReads(ctx context.Context, n int) context.Context
+type Answer struct {
+	Limit Limit
+	Elapsed time.Duration
+	Status int
+	NotModified bool
+}
+type Attempt struct {
+	Op string
+	Family Family
+	Try int
+	Seq uint64
+	Write bool
+}
+type AttemptHook struct {
+	Before func(ctx context.Context, a Attempt) error
+	After func(ctx context.Context, a Attempt, ans Answer)
+}
 type Budget struct {
 	ListPages int
 	StatusPages int
@@ -45,7 +62,7 @@ func (c *Client) Close()
 func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error)
 func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
-func (c *Client) PoolOf(req *http.Request) string
+func (c *Client) PoolOf(op string) string
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CodeAPIVersionRetired = "api_version_retired"
@@ -68,11 +85,13 @@ const CodePrivateAddressRefused = "private_address_refused"
 const CodeReconnectRequired = "reconnect_required"
 const CodeRedirectHopCap = "redirect_hop_cap"
 const CodeRedirectPortRefused = "redirect_port_refused"
+const CodeRedirectRefused = "redirect_refused"
 const CodeRefInvalid = "ref_invalid"
 const CodeRepoArchived = "repo_archived"
 const CodeRepoOrPRNotVisible = "repo_or_pr_not_visible"
 const CodeRepoRefInvalid = "repo_ref_invalid"
 const CodeRepoRefStale = "repo_ref_stale"
+const CodeReserveHeld = "reserve_held"
 const CodeResponseTooLarge = "response_too_large"
 const CodeScopeInsufficient = "scope_insufficient"
 const CodeSourceFailed = "source_failed"
@@ -220,7 +239,6 @@ type ListOption interface {
 	// contains unexported members
 }
 const MaxRedirectHops = 5
-func Mutates(r *http.Request) bool
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
 	// contains unexported members
@@ -320,7 +338,7 @@ func ValidateOwner(family Family, owner string) error
 func ValidateRef(ref string) error
 func ValidateSelector(family Family, selector string) error
 func WithAfter(c Cursor) ListOption
-func WithAttemptObserver(wrap func(next http.RoundTripper) http.RoundTripper) Option
+func WithAttemptHook(h AttemptHook) Option
 func WithCounters(c Counters) Option
 func WithCredentialSource(src CredentialSource) Option
 func WithListPages(n int) Option
@@ -336,7 +354,6 @@ func WithPlaintextHTTP(allowed bool) Option
 func WithPrivateAddresses(allowed bool) Option
 func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
-func WithRequestObserver(wrap func(next http.RoundTripper) http.RoundTripper) Option
 func WithRetries(n int) Option
 func WithRotationCursor(c RotationCursor) Option
 func WithStatusPages(n int) Option

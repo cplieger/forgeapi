@@ -1,10 +1,14 @@
 package transport
 
 import (
+	"bytes"
+	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -17,21 +21,25 @@ type heldRefusal struct{ pool string }
 
 func (r *heldRefusal) Error() string { return "the " + r.pool + " pool is held" }
 
-// refusingHook answers refusal, without passing the attempt on, for every attempt
-// from the from-th on, and counts the attempts it saw.
+// refusingHook's Before answers refusal for every attempt from the from-th on,
+// and counts the attempts it saw and the Afters it was told of.
 type refusingHook struct {
 	refusal error
 	calls   atomic.Int32
+	afters  atomic.Int32
 	from    int32
 }
 
-func (h *refusingHook) wrap(next http.RoundTripper) http.RoundTripper {
-	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if h.calls.Add(1) >= h.from {
-			return nil, h.refusal
-		}
-		return next.RoundTrip(r)
-	})
+func (h *refusingHook) hook() AttemptHook {
+	return AttemptHook{
+		Before: func(context.Context, Attempt) error {
+			if h.calls.Add(1) >= h.from {
+				return h.refusal
+			}
+			return nil
+		},
+		After: func(context.Context, Attempt, Answer) { h.afters.Add(1) },
+	}
 }
 
 // failingServer answers 502 to every request, which the retry layer retries, and
@@ -88,7 +96,7 @@ func TestAttemptHookRefusalSendsNothing(t *testing.T) {
 			hook := &refusingHook{refusal: test.refusal, from: test.from}
 			var retried atomic.Int32
 			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(2),
-				withAttemptObserver(hook.wrap),
+				withAttemptHook(hook.hook()),
 				withCounters(Counters{Retried: func(Product, Quoted) { retried.Add(1) }}))
 			ctx := Call(t.Context(), test.req.Op)
 			if test.write {
@@ -108,6 +116,9 @@ func TestAttemptHookRefusalSendsNothing(t *testing.T) {
 			if got := hook.calls.Load(); got != test.from {
 				t.Errorf("the hook saw %d attempt(s), want %d: a refused attempt is never retried", got, test.from)
 			}
+			if got := hook.afters.Load(); got != test.from-1 {
+				t.Errorf("After ran %d time(s), want %d: a refused attempt has no After", got, test.from-1)
+			}
 			if got := retried.Load(); got != test.from-1 {
 				t.Errorf("Counters.Retried fired %d time(s), want %d", got, test.from-1)
 			}
@@ -118,24 +129,25 @@ func TestAttemptHookRefusalSendsNothing(t *testing.T) {
 	}
 }
 
-// A hook that passed the attempt on and then failed it reports the wire's failure,
-// which is no refusal: the attempt was sent, and is retried as any other.
+// A wire failure beneath a hook that admitted the attempt is no refusal: the
+// attempt was sent, its After is told no answer arrived, and it is retried as any
+// other.
 func TestAFailureBelowTheAttemptHookIsNoRefusal(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	base := srv.URL
 	srv.Close()
 	var calls atomic.Int32
-	hook := func(next http.RoundTripper) http.RoundTripper {
-		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			calls.Add(1)
-			resp, err := next.RoundTrip(r)
-			if err != nil {
-				return nil, fmt.Errorf("observed: %w", err)
-			}
-			return resp, nil
-		})
+	var statuses []int
+	var mu sync.Mutex
+	hook := AttemptHook{
+		Before: func(context.Context, Attempt) error { calls.Add(1); return nil },
+		After: func(_ context.Context, _ Attempt, ans Answer) {
+			mu.Lock()
+			defer mu.Unlock()
+			statuses = append(statuses, ans.Status)
+		},
 	}
-	c := openTestConn(t, Config{WebBaseURL: base}, withRetries(2), withAttemptObserver(hook))
+	c := openTestConn(t, Config{WebBaseURL: base}, withRetries(2), withAttemptHook(hook))
 	_, err := c.Do(Call(t.Context(), "ReadPR"), &Request{Op: "ReadPR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/pulls/1"})
 	var fe *Failure
 	if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Refusal != nil {
@@ -143,5 +155,66 @@ func TestAFailureBelowTheAttemptHookIsNoRefusal(t *testing.T) {
 	}
 	if got := calls.Load(); got != 3 {
 		t.Errorf("the hook saw %d attempt(s), want 3: a sent attempt that failed is retried", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(statuses, []int{0, 0, 0}) {
+		t.Errorf("After was told statuses %v, want [0 0 0]: no answer arrived for any attempt", statuses)
+	}
+}
+
+// TestARefusalCarriesLibraryTextNotTheHooks holds the refusal's rendering to the
+// library's own words, so the hook's error text never reaches Error(), a log line
+// or a wire encoder; errors.As still reaches the hook's error.
+func TestARefusalCarriesLibraryTextNotTheHooks(t *testing.T) {
+	const planted = "planted-hook-secret-0123"
+	var buf bytes.Buffer
+	srv, _ := failingServer(t)
+	refusal := errors.New("held: " + planted)
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withLogger(recordingLogger(&buf)),
+		withAttemptHook(AttemptHook{Before: func(context.Context, Attempt) error { return refusal }}))
+	_, err := c.Do(Call(t.Context(), "ReadPR"), &Request{Op: "ReadPR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/pulls/1"})
+	checkRefused(t, err, "ReadPR", refusal)
+	if strings.Contains(err.Error(), planted) || strings.Contains(buf.String(), planted) {
+		t.Errorf("the refusal renders %q and logs %q, want neither carrying the hook's own text", err.Error(), buf.String())
+	}
+}
+
+// TestAnAttemptHookCannotAlterAnExchange holds the hook to reading: Before and
+// After that write to every field of their Attempt and Answer copies change
+// neither what the caller receives, nor what the cache holds, nor the next
+// attempt's numbering.
+func TestAnAttemptHookCannotAlterAnExchange(t *testing.T) {
+	o := newOrigin(`{"login":"octo"}`, `"v1"`)
+	var seen []Attempt
+	var mu sync.Mutex
+	hook := AttemptHook{
+		Before: func(_ context.Context, a Attempt) error {
+			mu.Lock()
+			seen = append(seen, a)
+			mu.Unlock()
+			a.Op, a.Try, a.Seq, a.Write, a.Family = "Forged", 99, 0, true, ProductGitHub
+			return nil
+		},
+		After: func(_ context.Context, a Attempt, ans Answer) {
+			a.Op, a.Try = "Forged", 99
+			ans.Status, ans.NotModified, ans.Pool = http.StatusTeapot, true, quotedForTest("forged")
+			ans.Reading.Remaining = 0
+		},
+	}
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptHook(hook))
+	for i := range 2 {
+		got, resp, err := read(t, c, nil)
+		if err != nil || got.Login != "octo" || resp.Status != http.StatusOK || resp.Revalidated != (i == 1) {
+			t.Fatalf("read %d behind a writing hook = %+v, %+v, %v, want the instance's answer, revalidated on the second", i, got, resp, err)
+		}
+	}
+	if got := c.BudgetState().ReadCache; got.Hits != 1 || got.Bytes == 0 {
+		t.Errorf("ReadCache behind a writing hook = %+v, want one hit and the answer held", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 2 || seen[0].Op != "Whoami" || seen[1].Op != "Whoami" || seen[0].Try != 1 || seen[1].Try != 1 || seen[0].Seq == seen[1].Seq {
+		t.Errorf("the hook was told %+v, want two Whoami first attempts with their own Seq, unaffected by its writes", seen)
 	}
 }

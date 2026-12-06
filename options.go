@@ -393,30 +393,6 @@ func WithWireTransport(rt http.RoundTripper) Option {
 	return optionFunc(func(s *transport.Settings) { s.WireTransport = rt })
 }
 
-// WithRequestObserver installs a hook outside the retry layer, called once per
-// logical request whatever the attempt count. The hook takes the next round
-// tripper and must pass the request on, its context derived from the one it got;
-// a second one replaces the first. Both observer positions sit above
-// [WithWireTransport]'s, so containment holds. A revalidated read reaches both as
-// the instance's 304, and a read a hook changes bypasses the read cache.
-//
-// Default: none.
-func WithRequestObserver(wrap func(next http.RoundTripper) http.RoundTripper) Option {
-	return optionFunc(func(s *transport.Settings) { s.RequestObserver = wrap })
-}
-
-// WithAttemptObserver installs a hook inside the retry layer, called once per
-// attempt, so a retried request shows as more than one call. Its shape, its
-// containment and its read-cache effect are [WithRequestObserver]'s, and a second
-// one replaces the first, but it may answer an error without passing the attempt
-// on: nothing is sent or retried, and the call answers [CodeAttemptRefused]
-// holding that error in [Error.Refusal].
-//
-// Default: none.
-func WithAttemptObserver(wrap func(next http.RoundTripper) http.RoundTripper) Option {
-	return optionFunc(func(s *transport.Settings) { s.AttemptObserver = wrap })
-}
-
 // WithLogger routes the library's own lines, the transport's address and port
 // refusals included. The library retries, refreshes credentials and follows
 // redirects, so it emits as part of its job rather than returning diagnostics and

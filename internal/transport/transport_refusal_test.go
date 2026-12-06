@@ -218,12 +218,12 @@ func refusalOf(t *testing.T, c *Conn) error {
 	return err
 }
 
-// refusingCredential is a credential source that cannot produce a token and says why
-// in this library's own error shape, as a refreshing source does once its grant is gone.
+// refusingCredential is a credential source that cannot produce a token, its
+// refusal in the form the root's adapter hands a library-built error over.
 type refusingCredential struct{}
 
 func (refusingCredential) Token(context.Context) (string, error) {
-	return "", Local(codes.ReconnectRequired, "the grant behind this credential was revoked")
+	return "", &SourceRefusal{Failure: *Local(codes.ReconnectRequired, "the grant behind this credential was revoked")}
 }
 func (refusingCredential) Kind() credKind   { return credKindStatic }
 func (refusingCredential) State() credState { return credValid }

@@ -30,7 +30,7 @@ A request that never got an answer fails with one of four codes, and `Error.Retr
 - `CodeTLSRefused` is a certificate that did not verify, a peer that does not speak TLS, or a fatal alert from the peer during the handshake. It is not retryable. Every fatal alert counts, an `internal_error` from an overloaded peer included, because Go reports alerts only as text.
 - `CodePrivateAddressRefused` and `CodeRedirectPortRefused` are a dial whose address or port the connection's policy refused, as they are for a redirect hop. Neither is retryable.
 
-An attempt your own attempt observer refused was never sent, and fails with `CodeAttemptRefused` instead, as [Request prices and the budget](request-prices.md#refusing-an-attempt) describes.
+An attempt your own attempt hook refused was never sent, and fails with `CodeAttemptRefused` instead, as [Request prices and the budget](request-prices.md#refusing-an-attempt) describes.
 
 A proxy that refuses the `CONNECT` for a destination reaches you as `CodeUnreachable`, because Go's HTTP stack reports that refusal as untyped text. A body over the library's bound fails with `CodeResponseTooLarge`, carrying the status the instance answered with.
 

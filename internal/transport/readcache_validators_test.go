@@ -192,15 +192,13 @@ func TestEveryAnsweredCacheableReadCountsOnce(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			var abort atomic.Bool
 			srv := serveOrigin(t, o)
-			cut := func(next http.RoundTripper) http.RoundTripper {
-				return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					if abort.Load() {
-						return nil, errCut
-					}
-					return next.RoundTrip(r)
-				})
-			}
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(0), withAttemptObserver(cut))
+			cut := AttemptHook{Before: func(context.Context, Attempt) error {
+				if abort.Load() {
+					return errCut
+				}
+				return nil
+			}}
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(0), withAttemptHook(cut))
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: the first read = %v", err)
 			}

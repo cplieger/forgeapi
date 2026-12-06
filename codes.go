@@ -93,6 +93,10 @@ const (
 	// CodeRedirectPortRefused is a redirect hop or a dial to a port outside
 	// the connection's allowlist. It is not retried.
 	CodeRedirectPortRefused = codes.RedirectPortRefused
+	// CodeRedirectRefused is a redirect hop to another origin than the request's
+	// own, refused before the hop is sent, so no answer the client reads comes
+	// from outside the instance. Kind is [KindUpstream] and Status zero.
+	CodeRedirectRefused = codes.RedirectRefused
 	// CodeTLSRefused is a handshake that cannot succeed as configured: the
 	// certificate did not verify, the peer does not speak TLS, or it sent a
 	// fatal alert. It is not retryable.
@@ -154,12 +158,18 @@ const (
 	// [Client.ConnectionCaps] and [Client.GrantCaps] first never
 	// reaches it.
 	CodeCapabilityUnsupported = codes.CapabilityUnsupported
-	// CodeAttemptRefused is an attempt the [WithAttemptObserver] hook answered
-	// with an error of its own instead of passing it on: nothing was sent for it,
-	// and it is never retried. [Error.Refusal] holds the hook's error, which
-	// errors.As reaches through the *Error. Kind is [KindUnknown] and Retryable
-	// false, since what the refusal means is the hook's to say.
+	// CodeAttemptRefused is an attempt whose [AttemptHook.Before] answered an
+	// error: nothing was sent for it, and it is never retried. [Error.Refusal]
+	// holds the hook's error, which errors.As reaches through the *Error. Kind
+	// is [KindUnknown] and Retryable false, since what the refusal means is the
+	// hook's to say.
 	CodeAttemptRefused = codes.AttemptRefused
+	// CodeReserveHeld is a read held back, with nothing sent, because a
+	// rate-limit pool it draws on is at or under the [WithMutationReserve]
+	// reserve. Kind is [KindRateLimited] and Status zero; [Error.Pool],
+	// [Error.Remaining] and [Error.Reset] are the held pool's figures, so the
+	// read may be tried again after Reset.
+	CodeReserveHeld = codes.ReserveHeld
 	// CodeFamilyUndetected is a connection whose forge family detection could
 	// not establish. It carries the status where one arrived, and
 	// [FamilyUnknown] always. The remedy is a corrected instance URL.
@@ -191,6 +201,7 @@ func Codes() []string {
 		CodeMutationsDisabled,
 		CodeRedirectHopCap,
 		CodeRedirectPortRefused,
+		CodeRedirectRefused,
 		CodeTLSRefused,
 		CodeUnreachable,
 		CodeResponseTooLarge,
@@ -206,6 +217,7 @@ func Codes() []string {
 		CodeHeaderReserved,
 		CodeCapabilityUnsupported,
 		CodeAttemptRefused,
+		CodeReserveHeld,
 		CodeFamilyUndetected,
 		CodeReconnectRequired,
 		CodeSourceFailed,

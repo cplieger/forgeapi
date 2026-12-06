@@ -108,10 +108,12 @@ func readBody(t *testing.T, r *http.Request) string {
 	return string(body)
 }
 
-// TestCredentialsAndConsumerHeadersAreDroppedOffOrigin holds the drop Go's own
-// default policy does not make: its same-host test is the hostname alone, so a
-// subdomain change, a scheme downgrade and a port change all forward every sensitive
-// header. This policy compares scheme, host and port together.
+// TestCredentialsAndConsumerHeadersAreDroppedOffOrigin holds what Go's own
+// default policy does not: its same-host test is the hostname alone, so a
+// subdomain, scheme or port change forwards every sensitive header. This policy
+// compares scheme, host and port together and refuses the hop, so neither the
+// credential nor a consumer header reaches the other origin, and no answer of
+// its reads as the instance's.
 func TestCredentialsAndConsumerHeadersAreDroppedOffOrigin(t *testing.T) {
 	o := twoOrigins(t, func(saw *record) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -121,18 +123,16 @@ func TestCredentialsAndConsumerHeadersAreDroppedOffOrigin(t *testing.T) {
 	})
 	conn := connWithHeaders(o.named.URL)
 	c := openTestConn(t, conn)
-	if _, err := c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
-		t.Fatalf("a read across an off-origin hop = %v, want nil", err)
+	_, err := c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.RedirectRefused || fe.Kind != codes.KindUpstream || fe.Status != 0 {
+		t.Fatalf("a read across an off-origin hop = %v, want %q, upstream, no status", err, codes.RedirectRefused)
 	}
 	if auth, custom, _ := o.namedSaw.last(); auth == "" || custom == "" {
 		t.Errorf("the named instance saw Authorization %q and X-Gateway-Secret %q, want both: a header only reaches the instance the connection names", auth, custom)
 	}
-	auth, custom, _ := o.otherSaw.last()
-	if auth != "" {
-		t.Errorf("the other origin saw Authorization %q, want none", auth)
-	}
-	if custom != "" {
-		t.Errorf("the other origin saw X-Gateway-Secret %q, want none: a consumer header is dropped on a differing hop exactly as the credential is", custom)
+	if n := o.otherSaw.count(); n != 0 {
+		t.Errorf("the other origin saw %d request(s), want none: the hop is refused before it is sent", n)
 	}
 }
 
@@ -449,13 +449,16 @@ func TestAHopToAPrivateAddressIsRefusedUnderTheDefaultPosture(t *testing.T) {
 	}
 }
 
+// A hop to another public host passes the address policy and is still refused:
+// it leaves the request's origin.
 func TestAHopToAnotherPublicHostIsFollowedUnderTheDefaultPosture(t *testing.T) {
 	reached, err := hopUnderTheDefaultPosture(t, newCounterSpy(), "https://mirror.example.com/api/v1/user")
-	if err != nil {
-		t.Fatalf("a read across a hop to another public host = %v, want nil", err)
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.RedirectRefused {
+		t.Fatalf("a read across a hop to another public host = %v, want %q", err, codes.RedirectRefused)
 	}
-	if !slices.Equal(reached, []string{"forge.example.com", "mirror.example.com"}) {
-		t.Errorf("a read across a hop to another public host reached %v, want the hop followed", reached)
+	if !slices.Equal(reached, []string{"forge.example.com"}) {
+		t.Errorf("a read across a hop to another public host reached %v, want nothing past the named instance", reached)
 	}
 }
 

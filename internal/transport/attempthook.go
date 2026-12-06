@@ -4,39 +4,92 @@ import (
 	"context"
 	"net/http"
 	"sync/atomic"
+	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/callmark"
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
 
-// hookAttempts installs the consumer's attempt hook over next, telling a
-// refusal, an error the hook answered without passing the attempt on, from a
-// failure beneath it: only a refusal comes back as a [*refusedAttemptError].
-func hookAttempts(next http.RoundTripper, wrap func(http.RoundTripper) http.RoundTripper) http.RoundTripper {
-	return attemptHook{hook: wrap(passedOn{next: next})}
+// Attempt is one physical attempt as the attempt hook is told of it. It is a
+// copy: nothing the hook writes to it reaches the exchange.
+type Attempt struct {
+	Op     string
+	Family Product
+	Try    int
+	Seq    uint64
+	Write  bool
 }
 
-// passedKey carries one attempt's flag, which [passedOn] sets once the hook has
-// passed that attempt on. The flag rides the request's context, so it reaches
-// beneath the hook because a request the hook passes on keeps a context derived
-// from the one it got, as forgeapi.WithAttemptObserver requires.
-type passedKey struct{}
+// Answer is how one attempt ended, as [AttemptHook.After] is told of it: the
+// wire's own status, 0 where no answer arrived, and the answer's figures.
+type Answer struct {
+	Pool        Quoted
+	Reading     limits.Reading
+	Elapsed     time.Duration
+	Status      int
+	NotModified bool
+}
 
-type attemptHook struct{ hook http.RoundTripper }
+// AttemptHook is the consumer's hook on every physical attempt. A non-nil
+// error from Before refuses the attempt: it is not sent, has no After and is
+// never retried. After runs once for each attempt Before admitted.
+type AttemptHook struct {
+	Before func(ctx context.Context, a Attempt) error
+	After  func(ctx context.Context, a Attempt, ans Answer)
+}
 
-func (h attemptHook) RoundTrip(r *http.Request) (*http.Response, error) {
-	passed := new(atomic.Bool)
-	resp, err := h.hook.RoundTrip(r.WithContext(context.WithValue(r.Context(), passedKey{}, passed)))
-	if err != nil && !passed.Load() {
-		return nil, &refusedAttemptError{err: err}
+// seq numbers every attempt of the process, so Before and After of one attempt
+// carry the same number and no two attempts share one.
+var seq atomic.Uint64
+
+// triesKey carries one exchange's attempt count, which [Conn.Do] opens so a
+// retry and a 401 replay of the exchange number on from its first attempt.
+type triesKey struct{}
+
+func withTries(ctx context.Context) context.Context {
+	return context.WithValue(ctx, triesKey{}, new(atomic.Int32))
+}
+
+func nextTry(ctx context.Context) int {
+	tries, ok := ctx.Value(triesKey{}).(*atomic.Int32)
+	if !ok {
+		return 1
+	}
+	return int(tries.Add(1))
+}
+
+// hooked runs the hook around each attempt next sends. It sits beneath the
+// retry layer and above the cache guard, so a 304 the cache serves is still the
+// wire's 304 here; a refusal comes back as a [*refusedAttemptError].
+type hooked struct {
+	next http.RoundTripper
+	conn *Conn
+	hook AttemptHook
+}
+
+func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
+	ctx := r.Context()
+	a := Attempt{
+		Op: opFrom(r), Family: h.conn.family, Write: callmark.IsWrite(ctx),
+		Try: nextTry(ctx), Seq: seq.Add(1),
+	}
+	if h.hook.Before != nil {
+		if err := h.hook.Before(ctx, a); err != nil {
+			return nil, &refusedAttemptError{err: err}
+		}
+	}
+	started := time.Now()
+	resp, err := h.next.RoundTrip(r)
+	if h.hook.After != nil {
+		ans := Answer{Elapsed: time.Since(started)}
+		if err == nil {
+			ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
+			reading, pool := limits.Read(limits.Product(h.conn.family), resp.StatusCode, resp.Header, nil)
+			ans.Reading, ans.Pool = reading, h.conn.orAmbient(quoterOn(ctx)).quote(pool)
+		}
+		h.hook.After(ctx, a, ans)
 	}
 	return resp, err
-}
-
-type passedOn struct{ next http.RoundTripper }
-
-func (p passedOn) RoundTrip(r *http.Request) (*http.Response, error) {
-	if passed, ok := r.Context().Value(passedKey{}).(*atomic.Bool); ok {
-		passed.Store(true)
-	}
-	return p.next.RoundTrip(r)
 }
 
 // refusedAttemptError is the attempt hook's own error for an attempt it sent nowhere,

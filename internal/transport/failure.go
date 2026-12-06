@@ -44,8 +44,8 @@ func failureOf(err error) (code string, kind codes.Kind) {
 // classified as unreachable so its host is kept. A *Failure from below the
 // call (the redirect policy's, a credential source's) is recovered, keeping its code
 // and successor, and answered as a copy, since a source's may be a shared sentinel;
-// its text was quoted where it was built. An attempt the attempt hook refused is
-// answered first, since its error may be one too.
+// its text was quoted where it was built. A hook refusal is answered first, its
+// error possibly a *Failure too, in library text with the error kept in Refusal.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time, q *quoter) error {
 	q = c.orAmbient(q)
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
@@ -53,10 +53,9 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 		return ctxErr
 	}
 	if refused, ok := errors.AsType[*refusedAttemptError](err); ok {
-		said := causeText(refused.err, q)
-		fe := c.fail(req.Op, codes.AttemptRefused, codes.KindUnknown, 0, said)
+		fe := c.fail(req.Op, codes.AttemptRefused, codes.KindUnknown, 0, own("the attempt hook refused this attempt"))
 		fe.Refusal = refused.err
-		c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
+		c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 		return fe
 	}
 	if refusal, ok := errors.AsType[*SourceRefusal](err); ok {

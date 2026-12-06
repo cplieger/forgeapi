@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 )
 
 // TestTheLastCostIsTheCallsOwnPrice holds the three properties the published price
@@ -144,13 +146,10 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 	})
 }
 
-// TestTheDeferralRendersWithNoGapWhereACauseWouldBe holds the one failure this library
-// publishes with no code at all.
-//
-// A deferral is reported as the rate-limited KIND with no status, which is the pair an
-// upstream throttle carries minus the status, and it mints no code of its own. The
-// rendered string is what a user reads out beside the diagnostic id, so the absent
-// cause must not surface as an empty slot between the operation and the message.
+// TestTheDeferralRendersWithNoGapWhereACauseWouldBe holds the reserve hold's
+// own code and rendering: [codes.ReserveHeld], the rate-limited kind with no
+// status, and the text a user reads beside the diagnostic id with the code in
+// its slot.
 func TestTheDeferralRendersWithNoGapWhereACauseWouldBe(t *testing.T) {
 	c := answeringConn(t, "ListPRs", "1", withMutationReserve(1))
 	ctx := Call(t.Context(), "ListPRs")
@@ -159,11 +158,12 @@ func TestTheDeferralRendersWithNoGapWhereACauseWouldBe(t *testing.T) {
 	if !asError(err, &fe) {
 		t.Fatalf("a read past the mutation reserve = %v, want a *forgeapi.Error", err)
 	}
-	if fe.Code != "" {
-		t.Fatalf("the deferral = code %q, want none: this is the one failure with no code, and a code here would be a second spelling of the throttle", fe.Code)
+	if fe.Code != codes.ReserveHeld || fe.Kind != codes.KindRateLimited || fe.Status != 0 {
+		t.Fatalf("the deferral = code %q kind %v status %d, want %q, rate-limited, no status: a spent budget keeps the forge's status, a hold has its own code",
+			fe.Code, fe.Kind, fe.Status, codes.ReserveHeld)
 	}
-	if got, want := fe.Error(), "ListPRs: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {
-		t.Errorf("the deferral renders as %q, want %q: the separator belongs to the cause, so a failure with no cause has no slot for one", got, want)
+	if got, want := fe.Error(), "ListPRs: reserve_held: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {
+		t.Errorf("the deferral renders as %q, want %q", got, want)
 	}
 }
 
@@ -689,20 +689,17 @@ func TestBudgetStatePools(t *testing.T) {
 	}
 }
 
-// TestPoolOfAfterAnswer holds PoolOf to the pool a request's operation last drew
-// on: empty while its first attempt is in flight, the answer's pool after, kept
-// per operation, and empty for a request this library never built.
+// TestPoolOfAfterAnswer holds PoolOf to the pool an operation last drew on:
+// empty while its first attempt is in flight, the answer's pool after, kept per
+// operation, and empty for an operation this connection never sent.
 func TestPoolOfAfterAnswer(t *testing.T) {
 	var c *Conn
-	var attempts []*http.Request
-	var during []string
-	observe := withAttemptObserver(func(next http.RoundTripper) http.RoundTripper {
-		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			attempts = append(attempts, r)
-			during = append(during, c.PoolOf(r))
-			return next.RoundTrip(r)
-		})
-	})
+	var ops, during []string
+	observe := withAttemptHook(AttemptHook{Before: func(_ context.Context, a Attempt) error {
+		ops = append(ops, a.Op)
+		during = append(during, c.PoolOf(a.Op))
+		return nil
+	}})
 	c, _ = pooledConn(t, map[string][3]string{
 		"/main":   {"main", "1990", "2000"},
 		"/narrow": {"narrow", "500", "1000"},
@@ -713,8 +710,8 @@ func TestPoolOfAfterAnswer(t *testing.T) {
 	if err := readOp(t, c, "ListRepos", "/narrow"); err != nil {
 		t.Fatalf("Setup: ListRepos = %v, want nil", err)
 	}
-	if len(attempts) != 2 {
-		t.Fatalf("Setup: %d attempts reached the hook, want 2", len(attempts))
+	if len(ops) != 2 {
+		t.Fatalf("Setup: %d attempts reached the hook, want 2", len(ops))
 	}
 	if during[0] != "" {
 		t.Errorf("PoolOf(ListPRs) before its first answer = %q, want empty", during[0])
@@ -722,20 +719,13 @@ func TestPoolOfAfterAnswer(t *testing.T) {
 	if during[1] != "" {
 		t.Errorf("PoolOf(ListRepos) before its first answer = %q, want empty: another operation's answer places only that operation", during[1])
 	}
-	if got := c.PoolOf(attempts[0]); got != "main" {
+	if got := c.PoolOf(ops[0]); got != "main" {
 		t.Errorf("PoolOf(ListPRs) after its answer = %q, want main", got)
 	}
-	if got := c.PoolOf(attempts[1]); got != "narrow" {
+	if got := c.PoolOf(ops[1]); got != "narrow" {
 		t.Errorf("PoolOf(ListRepos) after its answer = %q, want narrow", got)
 	}
-	foreign, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://forge.example/main", http.NoBody)
-	if err != nil {
-		t.Fatalf("Setup: NewRequest = %v", err)
-	}
-	if got := c.PoolOf(foreign); got != "" {
-		t.Errorf("PoolOf(a request this library never built) = %q, want empty", got)
-	}
-	if got := c.PoolOf(nil); got != "" {
-		t.Errorf("PoolOf(nil) = %q, want empty", got)
+	if got := c.PoolOf("ReadRepo"); got != "" {
+		t.Errorf("PoolOf(an operation never sent) = %q, want empty", got)
 	}
 }

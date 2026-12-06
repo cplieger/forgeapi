@@ -1,8 +1,8 @@
 package forgeapi
 
 import (
+	"context"
 	"errors"
-	"net/http"
 	"sync/atomic"
 	"testing"
 )
@@ -13,18 +13,16 @@ type gitlabHeldRefusal struct{}
 
 func (*gitlabHeldRefusal) Error() string { return "the pool is held" }
 
-// gitlabRefuseFirst is a hook refusing the first n attempts whose request matches, passing
+// gitlabRefuseFirst is a hook refusing the client's first n attempts, passing
 // every other attempt on.
-func gitlabRefuseFirst(n int32, matches func(*http.Request) bool) Option {
+func gitlabRefuseFirst(n int32) Option {
 	var refused atomic.Int32
-	return WithAttemptObserver(func(next http.RoundTripper) http.RoundTripper {
-		return gitlabRoundTrip(func(r *http.Request) (*http.Response, error) {
-			if matches(r) && refused.Add(1) <= n {
-				return nil, &gitlabHeldRefusal{}
-			}
-			return next.RoundTrip(r)
-		})
-	})
+	return WithAttemptHook(AttemptHook{Before: func(context.Context, Attempt) error {
+		if refused.Add(1) <= n {
+			return &gitlabHeldRefusal{}
+		}
+		return nil
+	}})
 }
 
 func gitlabCheckRefusedAttempt(t *testing.T, what string, err error) {
@@ -42,7 +40,7 @@ func gitlabCheckRefusedAttempt(t *testing.T, what string, err error) {
 // answers the refusal unchanged rather than an undetected family.
 func TestGitLabConnectionCapsAnswersARefusedAttemptUnchanged(t *testing.T) {
 	h := gitlabNewHarness(t, map[string]string{gitlabMetadataRoute: `{"version":"17.5.0"}`},
-		gitlabRefuseFirst(1, func(*http.Request) bool { return true }))
+		gitlabRefuseFirst(1))
 	_, err := h.client.ConnectionCaps(t.Context())
 	gitlabCheckRefusedAttempt(t, "ConnectionCaps with its metadata read refused", err)
 	if n := h.instance.count(); n != 0 {
