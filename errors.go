@@ -155,7 +155,7 @@ func (e *Error) Unwrap() error { return e.Refusal }
 // localError builds a refusal reached before any operation began: no
 // operation, family, status or diagnostic id exists to report.
 func localError(code, message string) *Error {
-	return &Error{Code: code, Kind: KindUnknown, Message: message}
+	return errorOf(transport.Local(code, message))
 }
 
 var _ error = (*Error)(nil)

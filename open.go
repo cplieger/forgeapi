@@ -91,34 +91,33 @@ func undetected(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		// The caller's context is alive here, so the last family's read outlived its own
 		// operation deadline: no family answered, and no answer carried a status.
-		return &Error{
+		return errorOf(&transport.Failure{
 			Op:        "ConnectionCaps",
 			Code:      CodeFamilyUndetected,
-			Family:    FamilyUnknown,
-			Kind:      KindTransient,
+			Kind:      codes.KindTransient,
 			Retryable: transport.Retryable(codes.KindTransient, 0),
-			Message:   "no family established: the last family's connection read outlived its operation deadline",
-		}
+			Message:   transport.Own("no family established: the last family's connection read outlived its operation deadline"),
+		})
 	}
-	var fe *Error
-	if !errors.As(err, &fe) {
+	fe, ok := errors.AsType[*Error](err)
+	if !ok || fe.origin == nil {
 		return err
 	}
-	return &Error{
-		Op:         fe.Op,
+	o := fe.origin
+	return errorOf(&transport.Failure{
+		Op:         o.Op,
 		Code:       CodeFamilyUndetected,
-		Family:     FamilyUnknown,
-		Status:     fe.Status,
-		Kind:       fe.Kind,
-		Retryable:  transport.Retryable(codes.Kind(fe.Kind), fe.Status),
-		Message:    fe.Message,
-		RetryAfter: fe.RetryAfter,
-		Pool:       fe.Pool,
-		Remaining:  fe.Remaining,
-		Reset:      fe.Reset,
-		Secondary:  fe.Secondary,
-		DiagID:     fe.DiagID,
-	}
+		Status:     o.Status,
+		Kind:       o.Kind,
+		Retryable:  transport.Retryable(o.Kind, o.Status),
+		Message:    o.Message,
+		RetryAfter: o.RetryAfter,
+		Pool:       o.Pool,
+		Remaining:  o.Remaining,
+		Reset:      o.Reset,
+		Secondary:  o.Secondary,
+		DiagID:     o.DiagID,
+	})
 }
 
 // refusedOrDeferred reports an attempt the hook refused or a read the governor

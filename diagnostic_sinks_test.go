@@ -18,16 +18,29 @@ import (
 const (
 	modulePath    = "github.com/cplieger/forgeapi/v4"
 	transportPath = modulePath + "/internal/transport"
+	limitsPath    = modulePath + "/internal/limits"
 )
 
 // diagnosticFields are the fields, by [sinkTypeName], that carry text out of
 // this library to a consumer's error, rendered verdict or log.
 var diagnosticFields = map[string][]string{
-	"Error":             {"Op", "Code", "Message", "Pool", "Needs"},
-	"Evidence":          {"Detail"},
-	"transport.Failure": {"Op", "Code", "Message", "Pool", "Needs"},
-	"transport.Request": {"Op"},
-	"transport.Verdict": {"Code"},
+	"Answer":                  {"Limit"},
+	"Attempt":                 {"Op"},
+	"Error":                   {"Op", "Code", "Message", "Pool", "Needs"},
+	"Evidence":                {"Detail"},
+	"Limit":                   {"Pool"},
+	"transport.Attempt":       {"Op"},
+	"transport.Failure":       {"Op", "Code", "Message", "Pool", "Needs"},
+	"transport.Request":       {"Op"},
+	"transport.SourceRefusal": {"Failure"},
+	"transport.Verdict":       {"Code"},
+}
+
+// unquotedReads are the [diagnosticFields] fields whose writes are checked but
+// whose reads are never safe: ReadLimit fills Limit.Pool from an answer the
+// consumer passed, which no quoter saw.
+var unquotedReads = map[string][]string{
+	"Limit": {"Pool"},
 }
 
 // transportSinks is each transport function whose plain-text argument, by
@@ -42,9 +55,15 @@ var transportSinks = map[string]map[int]string{
 }
 
 // configured is each function, method, field or parameter, by package path and
-// name ([sinkCheck.nameOf]), whose text a consumer configured or passed rather
-// than upstream text, with why.
-var configured = map[string]string{}
+// name ([sinkCheck.nameOf]), whose text a consumer configured or passed, or the
+// transport quoted, rather than upstream text no quoter saw, with why.
+var configured = map[string]string{
+	modulePath + ".Error.origin": "errorOf's copy of the transport's Failure, whose text the transport quoted",
+}
+
+// producer is the one function that may move an answer's text into a Limit: the
+// Pool of the Limit it returns, from its one internal/limits.Read call.
+const producer = modulePath + ".ReadLimit"
 
 // libraryText is each function of another package whose result is text its own
 // package wrote, never its argument's.
@@ -58,6 +77,8 @@ var carried = map[string]bool{
 	"errors.New":              true,
 	"fmt.Sprintf":             true,
 	"slices.Clone":            true,
+	limitsPath + ".Read":      true,
+	limitsPath + ".ResetAt":   true,
 	transportPath + ".Quotes": true,
 }
 
@@ -71,6 +92,7 @@ var carried = map[string]bool{
 func TestEveryDiagnosticIsBuiltFromQuotedOrLibraryText(t *testing.T) {
 	imp := moduleImporter(t)
 	used := map[string]bool{}
+	produced := false
 	checked := 0
 	for _, pkg := range run(t, "go", "list", "-f", `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .GoFiles " "}}`, "./...") {
 		path, rest, _ := strings.Cut(pkg, "\t")
@@ -82,14 +104,18 @@ func TestEveryDiagnosticIsBuiltFromQuotedOrLibraryText(t *testing.T) {
 		for name := range strings.FieldsSeq(names) {
 			files = append(files, filepath.Join(dir, name))
 		}
-		findings, reached := unquotedSinks(t, imp, path, files)
+		findings, reached := unquotedSinks(t, imp, path, files, producer)
 		for _, finding := range findings {
 			t.Error(finding)
 		}
 		for _, name := range reached {
 			used[name] = true
+			produced = produced || name == producer
 		}
 		checked++
+	}
+	if !produced {
+		t.Errorf("the producer row %s admits nothing: no Limit it returns takes its Pool from its one internal/limits.Read call", producer)
 	}
 	for name, why := range configured {
 		if !used[name] {
@@ -119,10 +145,26 @@ import (
 
 	"github.com/cplieger/forgeapi/v4"
 	kinds "github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 type answer struct{ Version, Kind string }
+
+func ReadLimit(p forgeapi.Product, status int, h http.Header, body []byte) forgeapi.Limit {
+	slog.Warn("probe", "body", string(body))
+	_ = &forgeapi.Error{Message: h.Get(lead)}
+	_ = forgeapi.Answer{Limit: forgeapi.Limit{Pool: string(body)}}
+	r, pool := limits.Read(limitsProduct(p), status, h, body)
+	return forgeapi.Limit{Reset: limits.ResetAt(r.Reset), Pool: pool, Remaining: r.Remaining, Limited: r.Limited}
+}
+
+func limitsProduct(p forgeapi.Product) limits.Product {
+	if p == forgeapi.ProductGitHub {
+		return limits.ProductGitHub
+	}
+	return limits.ProductUnknown
+}
 
 type hold struct{ message string }
 
@@ -160,7 +202,15 @@ func keptf(format string, args ...any) *transport.Failure {
 	return transport.Local(forgeapi.CodeValidation, fmt.Sprintf(format, args...))
 }
 
-func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error, tf *transport.Failure, counters forgeapi.Counters, log *slog.Logger, conn *transport.Conn, resp *transport.Response, err error, s fmt.Stringer) []any {
+func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error, tf *transport.Failure, counters forgeapi.Counters, log *slog.Logger, conn *transport.Conn, resp *transport.Response, err error, s fmt.Stringer, ans forgeapi.Answer, header http.Header, body []byte) []any {
+	ans.Limit.Pool = a.Version
+	ans.Limit = forgeapi.ReadLimit(forgeapi.ProductGitHub, http.StatusOK, header, body)
+	_, pool := limits.Read(limits.ProductGitHub, http.StatusOK, nil, nil)
+	_, held := limits.Read(limits.ProductGitHub, http.StatusOK, header, nil)
+	log.Warn("probe", "pool", forgeapi.ReadLimit(forgeapi.ProductGitHub, http.StatusOK, header, body).Pool)
+	log.Warn("probe", "error", any(forgeapi.Error{Op: lead, Status: len(a.Kind)}))
+	log.Warn("probe", "error", any(forgeapi.Error{Op: lead, DiagID: a.Kind}))
+	log.Warn("probe", []any{forgeapi.Error{Op: lead, Refusal: err}}...)
 	h := hold{message: "held"}
 	counters.EnvelopeError(forgeapi.FamilyGitLab, a.Kind)
 	counters.EnvelopeError(forgeapi.FamilyGitLab, q.String())
@@ -208,6 +258,14 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 		&forgeapi.Error{Code: a.Version},
 		&forgeapi.Error{Code: codes["merge"]},
 		&forgeapi.Error{Code: rewritten["merge"]},
+		forgeapi.Answer{Limit: forgeapi.Limit{Pool: shown(a)}},
+		forgeapi.Answer{Limit: forgeapi.Limit{Pool: q.String()}},
+		forgeapi.Limit{Pool: pool},
+		forgeapi.Limit{Pool: held},
+		forgeapi.Attempt{Op: a.Kind},
+		&transport.SourceRefusal{Failure: *tf},
+		&transport.SourceRefusal{Failure: transport.Failure{Message: transport.Own(lead)}},
+		&transport.SourceRefusal{Failure: transport.Failure{Message: transport.Own(a.Kind)}},
 	}
 }
 `
@@ -216,7 +274,10 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 	if err := os.WriteFile(file, []byte(probe), 0o600); err != nil {
 		t.Fatalf("Setup: writing the probe: %v", err)
 	}
-	got, _ := unquotedSinks(t, moduleImporter(t), "probe", []string{file})
+	got, reached := unquotedSinks(t, moduleImporter(t), "probe", []string{file}, "probe.ReadLimit")
+	if !slices.Contains(reached, "probe.ReadLimit") {
+		t.Errorf("the producer row probe.ReadLimit admitted nothing; want its returned Limit's Pool admitted")
+	}
 	var missing []string
 	want := []string{
 		"a Counters label is built from a.Kind",
@@ -243,6 +304,22 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 		`Error.Code is built from rewritten["merge"]`,
 		"Error.Op is built from x",
 		"Error.Message is built from y",
+		"a log line's string is built from string(body)",
+		"Error.Message is built from h.Get(lead)",
+		"Limit.Pool is built from string(body)",
+		"Answer.Limit is built from forgeapi.Limit{…}",
+		"Limit.Pool is built from a.Version",
+		"Answer.Limit is built from forgeapi.ReadLimit(",
+		"a log line's string is built from forgeapi.ReadLimit(",
+		"a log line's value is built from any(forgeapi.Error{…})",
+		"a log line's value is built from []any{…}",
+		"Limit.Pool is built from shown(a)",
+		"Answer.Limit is built from forgeapi.Limit{…}",
+		"Limit.Pool is built from held",
+		"Attempt.Op is built from a.Kind",
+		"transport.SourceRefusal.Failure is built from *tf",
+		"transport.Failure.Message is built from transport.Own(a.Kind)",
+		"transport.SourceRefusal.Failure is built from transport.Failure{…}",
 	}
 	for _, w := range want {
 		if !slices.ContainsFunc(got, func(f string) bool { return strings.Contains(f, w) }) {
@@ -272,8 +349,9 @@ func moduleImporter(t *testing.T) types.Importer {
 }
 
 // unquotedSinks type-checks files as the package path and names each diagnostic
-// they build from text no quoter saw.
-func unquotedSinks(t *testing.T, imp types.Importer, path string, names []string) (findings, reached []string) {
+// they build from text no quoter saw; producer is the [producer] row to admit,
+// reported in reached where it was.
+func unquotedSinks(t *testing.T, imp types.Importer, path string, names []string, producer string) (findings, reached []string) {
 	t.Helper()
 	fset := token.NewFileSet()
 	var files []*ast.File
@@ -294,6 +372,7 @@ func unquotedSinks(t *testing.T, imp types.Importer, path string, names []string
 		t.Fatalf("Setup: type-checking %s: %v", path, err)
 	}
 	c := newSinkCheck(fset, info, files)
+	c.producer = producer
 	c.walk()
 	return c.findings, slices.Sorted(maps.Keys(c.reached))
 }
@@ -327,6 +406,8 @@ type sinkCheck struct {
 	reached  map[string]bool
 	findings []string
 	assuming int
+	producer string
+	current  *ast.FuncDecl
 }
 
 // paramOf is a parameter's function and position; variadic marks the last of a
@@ -569,6 +650,8 @@ func (c *sinkCheck) walk() {
 		followed := map[ast.Expr]bool{}
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
+			case *ast.FuncDecl:
+				c.current = n
 			case *ast.CompositeLit:
 				c.literal(n)
 			case *ast.AssignStmt:
@@ -616,9 +699,66 @@ func (c *sinkCheck) literal(lit *ast.CompositeLit) {
 			return
 		}
 		if key, ok := kv.Key.(*ast.Ident); ok && slices.Contains(fields, key.Name) {
+			if name == "Limit" && key.Name == "Pool" && c.produced(lit, kv.Value) {
+				continue
+			}
 			c.require(kv.Value, name+"."+key.Name)
 		}
 	}
+}
+
+// produced reports whether pool, the Pool of lit, is the one transfer the
+// [producer] row admits: lit is returned by the producer, and pool is the
+// variable given once, the second result of an internal/limits.Read call whose
+// product is internal/limits' enum and whose status, header and body are the
+// producer's own parameters.
+func (c *sinkCheck) produced(lit *ast.CompositeLit, pool ast.Expr) bool {
+	fd := c.current
+	if fd == nil || c.nameOf(c.info.Defs[fd.Name]) != c.producer || !returned(fd, lit) {
+		return false
+	}
+	id, ok := ast.Unparen(pool).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	given := c.given[c.info.Uses[id]]
+	if len(given) != 1 || given[0].tuple == nil || given[0].index != 1 || len(given[0].tuple.Args) != 4 {
+		return false
+	}
+	call := given[0].tuple
+	fn, ok := c.info.Uses[calleeIdent(call)].(*types.Func)
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path()+"."+fn.Name() != limitsPath+".Read" {
+		return false
+	}
+	if named := namedOf(c.info.TypeOf(call.Args[0])); named == nil || named.Obj().Pkg().Path() != limitsPath || named.Obj().Name() != "Product" || !c.safe(call.Args[0]) {
+		return false
+	}
+	for _, arg := range call.Args[1:] {
+		param, ok := ast.Unparen(arg).(*ast.Ident)
+		if !ok {
+			return false
+		}
+		if p, ok := c.params[c.info.Uses[param]]; !ok || p.fn != c.info.Defs[fd.Name] {
+			return false
+		}
+	}
+	c.reached[c.producer] = true
+	return true
+}
+
+// returned reports whether lit is a result of one of fd's return statements.
+func returned(fd *ast.FuncDecl, lit *ast.CompositeLit) bool {
+	found := false
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		if ret, ok := n.(*ast.ReturnStmt); ok {
+			for _, r := range ret.Results {
+				found = found || ast.Unparen(r) == lit
+			}
+		}
+		_, nested := n.(*ast.FuncLit)
+		return !found && !nested
+	})
+	return found
 }
 
 func (c *sinkCheck) call(call *ast.CallExpr) {
@@ -703,6 +843,10 @@ func (c *sinkCheck) safe(e ast.Expr) bool {
 	if tv, ok := c.info.Types[e]; ok && (tv.Value != nil || tv.IsNil()) {
 		return true
 	}
+	// transport.Own mints a Quoted from any text it is given, unredacted.
+	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok && c.isOwn(call) {
+		return len(call.Args) == 1 && c.safe(call.Args[0])
+	}
 	if t := c.info.TypeOf(e); t != nil && (isNumber(t) || isQuoted(t)) {
 		return true
 	}
@@ -719,8 +863,13 @@ func (c *sinkCheck) safe(e ast.Expr) bool {
 		return c.safeIndex(e)
 	case *ast.Ident:
 		return c.safeVar(c.info.Uses[e])
+	case *ast.StarExpr:
+		return c.safe(e.X)
 	case *ast.SelectorExpr:
 		if sel := c.info.Selections[e]; sel != nil {
+			if slices.Contains(unquotedReads[sinkTypeName(sel.Recv())], sel.Obj().Name()) {
+				return false
+			}
 			return sel.Kind() == types.FieldVal && (c.isDiagnosticField(e) || c.configuredName(selectedName(sel)) || c.safeVar(sel.Obj()))
 		}
 		return c.safeVar(c.info.Uses[e.Sel])
@@ -728,10 +877,14 @@ func (c *sinkCheck) safe(e ast.Expr) bool {
 	return false
 }
 
-// safeElements reports whether lit is a slice or array literal of safe elements.
+// safeElements reports whether lit is a slice or array literal of safe elements,
+// or a keyed literal of a [diagnosticFields] struct whose every element of a
+// field that [holdsText] is safe, listed field or not.
 func (c *sinkCheck) safeElements(lit *ast.CompositeLit) bool {
 	switch c.info.TypeOf(lit).Underlying().(type) {
 	case *types.Slice, *types.Array:
+	case *types.Struct:
+		return c.safeFields(lit)
 	default:
 		return false
 	}
@@ -744,6 +897,65 @@ func (c *sinkCheck) safeElements(lit *ast.CompositeLit) bool {
 		}
 	}
 	return true
+}
+
+func (c *sinkCheck) safeFields(lit *ast.CompositeLit) bool {
+	if _, listed := diagnosticFields[sinkTypeName(c.info.TypeOf(lit))]; !listed {
+		return false
+	}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			return false
+		}
+		field, ok := c.info.Uses[kv.Key.(*ast.Ident)].(*types.Var)
+		if !ok || holdsText(field.Type()) && !c.safe(kv.Value) {
+			return false
+		}
+	}
+	return true
+}
+
+// holdsText reports whether a value of type t can carry text a log handler
+// prints: a string, []byte or interface, a type [carriesText] reports that
+// [isNumber] does not admit, or a struct, pointer, array, slice or map reaching
+// one. Each named type is followed once, so a recursive type ends.
+func holdsText(t types.Type) bool {
+	return reachesText(t, map[*types.Named]bool{})
+}
+
+func reachesText(t types.Type, seen map[*types.Named]bool) bool {
+	if carriesText(t) && !isNumber(t) {
+		return true
+	}
+	if named, ok := types.Unalias(t).(*types.Named); ok {
+		if seen[named] {
+			return false
+		}
+		seen[named] = true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Info()&types.IsString != 0
+	case *types.Interface:
+		return true
+	case *types.Struct:
+		for field := range u.Fields() {
+			if reachesText(field.Type(), seen) {
+				return true
+			}
+		}
+	case *types.Pointer:
+		return reachesText(u.Elem(), seen)
+	case *types.Array:
+		return reachesText(u.Elem(), seen)
+	case *types.Slice:
+		basic, ok := u.Elem().Underlying().(*types.Basic)
+		return ok && basic.Kind() == types.Byte || reachesText(u.Elem(), seen)
+	case *types.Map:
+		return reachesText(u.Key(), seen) || reachesText(u.Elem(), seen)
+	}
+	return false
 }
 
 // safeIndex reports whether e reads a map variable the package only reads by
@@ -786,6 +998,15 @@ func isNumber(t types.Type) bool {
 	}
 	pkg := named.Obj().Pkg().Path()
 	return pkg == modulePath || !strings.Contains(strings.SplitN(pkg, "/", 2)[0], ".")
+}
+
+func (c *sinkCheck) isOwn(call *ast.CallExpr) bool {
+	id := calleeIdent(call)
+	if id == nil {
+		return false
+	}
+	fn, ok := c.info.Uses[id].(*types.Func)
+	return ok && fn.Pkg() != nil && fn.Pkg().Path() == transportPath && fn.Name() == "Own"
 }
 
 func isQuoted(t types.Type) bool {
@@ -961,6 +1182,9 @@ func (c *sinkCheck) safeSource(s source) bool {
 		if id == nil {
 			return false
 		}
+		if fn, ok := c.info.Uses[id].(*types.Func); ok && fn.Pkg() != nil && carried[fn.Pkg().Path()+"."+fn.Name()] {
+			return c.safeArgs(s.tuple.Args)
+		}
 		return c.configured(c.info.Uses[id]) || c.safeResult(c.info.Uses[id], s.index)
 	}
 	return false
@@ -1036,4 +1260,62 @@ func calleeIdent(call *ast.CallExpr) *ast.Ident {
 func callOf(e ast.Expr) *ast.CallExpr {
 	call, _ := ast.Unparen(e).(*ast.CallExpr)
 	return call
+}
+
+// TestHoldsTextCountsWhatAHandlerCanPrint holds [holdsText] to what a log
+// handler can print from a field: a named number of a package outside the
+// module and the standard library prints through its String or Error method,
+// while a standard or root enum prints digits or the library's own names.
+func TestHoldsTextCountsWhatAHandlerCanPrint(t *testing.T) {
+	imp := moduleImporter(t)
+	timePkg, err := imp.Import("time")
+	if err != nil {
+		t.Fatalf("Setup: importing time: %v", err)
+	}
+	root, err := imp.Import(modulePath)
+	if err != nil {
+		t.Fatalf("Setup: importing the root: %v", err)
+	}
+	level := types.NewPackage("example.com/level", "level")
+	str := types.NewTuple(types.NewVar(token.NoPos, level, "", types.Typ[types.String]))
+	namedInt := func(name, method string) *types.Named {
+		named := types.NewNamed(types.NewTypeName(token.NoPos, level, name, nil), types.Typ[types.Int], nil)
+		if method != "" {
+			recv := types.NewVar(token.NoPos, level, "l", named)
+			named.AddMethod(types.NewFunc(token.NoPos, level, method, types.NewSignatureType(recv, nil, nil, nil, str, false)))
+		}
+		return named
+	}
+	node := types.NewNamed(types.NewTypeName(token.NoPos, level, "node", nil), nil, nil)
+	node.SetUnderlying(types.NewStruct([]*types.Var{
+		types.NewField(token.NoPos, level, "next", types.NewPointer(node), false),
+		types.NewField(token.NoPos, level, "n", types.Typ[types.Int], false),
+	}, nil))
+	cases := []struct {
+		name string
+		typ  types.Type
+		want bool
+	}{
+		{"a named int of another module with String", namedInt("Stringed", "String"), true},
+		{"a named int of another module with Error", namedInt("Errored", "Error"), true},
+		{"a named int of another module with neither", namedInt("Plain", ""), false},
+		{"time.Duration", timePkg.Scope().Lookup("Duration").Type(), false},
+		{"a root enum", root.Scope().Lookup("Family").Type(), false},
+		{"time.Time", timePkg.Scope().Lookup("Time").Type(), true},
+		{"string", types.Typ[types.String], true},
+		{"[]byte", types.NewSlice(types.Typ[types.Byte]), true},
+		{"a struct reaching an error", types.NewStruct([]*types.Var{
+			types.NewField(token.NoPos, level, "cause", types.NewPointer(types.NewStruct([]*types.Var{
+				types.NewField(token.NoPos, level, "err", types.Universe.Lookup("error").Type(), false),
+			}, nil)), false),
+		}, nil), true},
+		{"a recursive struct of numbers", node, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := holdsText(tc.typ); got != tc.want {
+				t.Errorf("holdsText(%s) = %v, want %v", tc.typ, got, tc.want)
+			}
+		})
+	}
 }

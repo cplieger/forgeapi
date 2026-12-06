@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -78,7 +79,11 @@ func attemptOf(a transport.Attempt) Attempt {
 // answerOf is the only builder of an [Answer] from the transport's.
 func answerOf(ans *transport.Answer) Answer {
 	return Answer{
-		Limit: limitOf(ans.Reading, ans.Pool.String()), Elapsed: ans.Elapsed,
-		Status: ans.Status, NotModified: ans.NotModified,
+		Limit: Limit{
+			Reset: limits.ResetAt(ans.Reading.Reset), Pool: ans.Pool.String(), RetryAfter: ans.Reading.RetryAfter,
+			Remaining: ans.Reading.Remaining, Limit: ans.Reading.Limit, Limited: ans.Reading.Limited,
+			Secondary: ans.Reading.Secondary,
+		},
+		Elapsed: ans.Elapsed, Status: ans.Status, NotModified: ans.NotModified,
 	}
 }

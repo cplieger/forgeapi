@@ -42,10 +42,6 @@ type Limit struct {
 // message member naming one. [ProductUnknown] reads nothing.
 func ReadLimit(p Product, status int, h http.Header, body []byte) Limit {
 	r, pool := limits.Read(limitsProduct(p), status, h, body)
-	return limitOf(r, pool)
-}
-
-func limitOf(r limits.Reading, pool string) Limit {
 	return Limit{
 		Reset: limits.ResetAt(r.Reset), Pool: pool, RetryAfter: r.RetryAfter, Remaining: r.Remaining,
 		Limit: r.Limit, Limited: r.Limited, Secondary: r.Secondary,
