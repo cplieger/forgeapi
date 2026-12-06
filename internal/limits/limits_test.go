@@ -59,8 +59,8 @@ func TestThePoolIsTheOneTheAnswerNames(t *testing.T) {
 func TestForgejoStatesItsWindowFromNow(t *testing.T) {
 	before := time.Now().Unix()
 	r, pool := Read(ProductGitea, http.StatusOK, http.Header{"Ratelimit": {"r=12; t=60"}}, nil)
-	if !r.Known || r.Remaining != 12 || pool != "" {
-		t.Errorf("Read(r=12; t=60) = %+v, %q, want 12 remaining", r, pool)
+	if !r.Known || r.Remaining != 12 || pool != PoolService {
+		t.Errorf("Read(r=12; t=60) = %+v, %q, want 12 remaining under %q", r, pool, PoolService)
 	}
 	if r.Reset <= before+60 || r.Reset > time.Now().Unix()+61 {
 		t.Errorf("Read(r=12; t=60) reset = %d, want 60 s from %d rounded up to the second", r.Reset, before)
@@ -68,8 +68,35 @@ func TestForgejoStatesItsWindowFromNow(t *testing.T) {
 	if r, _ := Read(ProductGitea, http.StatusOK, http.Header{"Ratelimit": {"r=x;t=60;junk"}}, nil); r.Known || r.Reset == 0 {
 		t.Errorf("Read(an unreadable r) = %+v, want the window and no remaining figure", r)
 	}
-	if r, _ := Read(ProductGitea, http.StatusOK, http.Header{}, nil); r.Known || r.Reset != 0 {
-		t.Errorf("Read(no header) = %+v, want no figure", r)
+	if r, pool := Read(ProductGitea, http.StatusOK, http.Header{}, nil); r.Known || r.Reset != 0 || pool != "" {
+		t.Errorf("Read(no header) = %+v, %q, want no figure and no pool", r, pool)
+	}
+}
+
+// TestOnlyAProductsOwnPoolConstantsAreKnown holds Known to each product's
+// constants: a GitHub category is no GitLab throttle, and a label an
+// instance's operator chose is no constant at all.
+func TestOnlyAProductsOwnPoolConstantsAreKnown(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		p    Product
+		pool string
+		want bool
+	}{
+		{"github_core", ProductGitHub, "core", true},
+		{"github_graphql", ProductGitHub, "graphql", true},
+		{"gitlab_files", ProductGitLab, "throttle_authenticated_files_api", true},
+		{"gitlab_burst", ProductGitLab, "burst_traffic_per_user_free_plan", true},
+		{"gitea_service", ProductGitea, PoolService, true},
+		{"core_on_gitlab", ProductGitLab, "core", false},
+		{"operator_label", ProductGitLab, "my_throttle", false},
+		{"empty", ProductGitHub, "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Known(c.p, c.pool); got != c.want {
+				t.Errorf("Known(%v, %q) = %t, want %t", c.p, c.pool, got, c.want)
+			}
+		})
 	}
 }
 

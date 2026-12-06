@@ -21,6 +21,8 @@ type Answer struct {
 }
 type Attempt struct {
 	Op string
+	Variant string
+	Pool string
 	Family Family
 	Try int
 	Seq uint64
@@ -64,7 +66,7 @@ func (c *Client) Close()
 func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error)
 func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
-func (c *Client) PoolOf(op string) string
+func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CodeAPIVersionRetired = "api_version_retired"
@@ -273,6 +275,7 @@ type PartialReason int
 func (p PartialReason) String() string
 const PartialResultWindow PartialReason = iota + 6
 const PartialUnknown PartialReason = iota
+const PoolService = "service"
 type PoolState struct {
 	Reset time.Time
 	Name string

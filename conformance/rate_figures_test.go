@@ -20,7 +20,7 @@ const figureMethod = "Client.Whoami"
 // figureClient is what every family's client reports of its rate-limit figures.
 type figureClient interface {
 	BudgetState() forgeapi.BudgetState
-	PoolOf(op string) string
+	PoolOf(v string) (string, bool)
 }
 
 // figureRows is p's spec.Figures rows by field.
@@ -107,10 +107,7 @@ func paramOf(t *testing.T, f spec.Figure) int {
 
 // wantPool is the pool name an answer carrying rows' figures names.
 func wantPool(rows map[string]spec.Figure) string {
-	if f := rows["Pool"]; f.Header != "" {
-		return f.Value
-	}
-	return ""
+	return rows["Pool"].Value
 }
 
 // wantRemaining is the remaining figure an answer carrying rows' figures at
@@ -163,7 +160,7 @@ func answerFigures(t *testing.T, p spec.Product, status int, header http.Header,
 	}
 	var last atomic.Pointer[string]
 	observe := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
-		last.Store(&a.Op)
+		last.Store(&a.Variant)
 		return nil
 	}})
 	before := time.Now()
@@ -199,8 +196,9 @@ func TestAPrimaryLimitCarriesTheFiguresTheTableNames(t *testing.T) {
 				t.Errorf("Error.Remaining = %d, want %d: %s", a.err.Remaining, want, rows["Remaining"].Says)
 			}
 			checkReset(t, "Error.Reset", rows, a.err.Reset, a.before, a.after)
-			if got := a.client.PoolOf(a.attempt); got != pool {
-				t.Errorf("PoolOf(the attempt's operation) = %q, want %q: %s", got, pool, rows["Pool"].Says)
+			row, _ := spec.PoolOf(p, a.attempt)
+			if got, ok := a.client.PoolOf(a.attempt); !ok || got != row {
+				t.Errorf("PoolOf(the attempt's variant %q) = (%q, %t), want (%q, true), its row's pool", a.attempt, got, ok, row)
 			}
 			pools := a.client.BudgetState().Pools
 			if rows["Remaining"].Header == "" {
@@ -209,11 +207,27 @@ func TestAPrimaryLimitCarriesTheFiguresTheTableNames(t *testing.T) {
 				}
 				return
 			}
+			checkHeldOn(t, p, a.client, pool)
 			if len(pools) != 1 || pools[0].Name != pool || pools[0].Remaining != 0 {
 				t.Fatalf("BudgetState().Pools = %+v, want one pool named %q at 0", pools, pool)
 			}
 			checkReset(t, "BudgetState().Pools[0].Reset", rows, pools[0].Reset, a.before, a.after)
 		})
+	}
+}
+
+// checkHeldOn holds a client whose pool answered at zero to that pool: its
+// next Whoami is deferred, sending nothing, naming the pool.
+func checkHeldOn(t *testing.T, p spec.Product, client figureClient, pool string) {
+	t.Helper()
+	c, ok := client.(*forgeapi.Client)
+	if !ok {
+		t.Fatalf("Setup: the %s client %T is no *forgeapi.Client", p, client)
+	}
+	_, err := c.Whoami(t.Context())
+	fe := forgeErrorOf(t, figureMethod, err)
+	if fe.Code != forgeapi.CodeReserveHeld || fe.Pool != pool {
+		t.Errorf("Whoami on %s after its pool answered 0 = code %q, pool %q, want %q on %q", p, fe.Code, fe.Pool, forgeapi.CodeReserveHeld, pool)
 	}
 }
 

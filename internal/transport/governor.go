@@ -28,9 +28,10 @@ type governor struct {
 	now      func() time.Time
 	// pools is each rate-limit pool's last reported figure, by the name the
 	// product gives it, less the requests counted against it by parent since;
-	// drawn is the pool each operation's last answer drew on.
+	// refined is the pool an answer moved a variant, or a rowless operation,
+	// onto ([governor.current]).
 	pools     map[string]poolFigure
-	drawn     map[string]string
+	refined   map[string]string
 	parent    budgetParent
 	reset     time.Time
 	window    time.Time
@@ -62,7 +63,7 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 		remaining: BudgetRemainingUnknown,
 		reserve:   set.MutationReserve,
 		pools:     map[string]poolFigure{},
-		drawn:     map[string]string{},
+		refined:   map[string]string{},
 		parent:    parent,
 	}
 }
@@ -123,8 +124,9 @@ func (g *governor) state() Budget {
 	}
 }
 
-// observe records one answer's figures, r, against the pool it names, name.
-func (g *governor) observe(op string, r limits.Reading, name string) {
+// observe records one answer's figures, r, against the pool it names, name,
+// for the exchange keyed by key whose row names row.
+func (g *governor) observe(key, row string, r limits.Reading, name string) {
 	if !r.Known {
 		return
 	}
@@ -134,7 +136,7 @@ func (g *governor) observe(op string, r limits.Reading, name string) {
 	g.remaining = remaining
 	g.reset = reset
 	g.pools[name] = poolFigure{remaining: remaining, reset: reset, limit: limit}
-	g.drawn[op] = name
+	g.refine(key, row, name)
 	// The answer reports name alone, so the request's draw on its parent is
 	// counted here until an answer reports the parent again.
 	if parent := g.parentOf(name); parent != "" {
@@ -145,11 +147,30 @@ func (g *governor) observe(op string, r limits.Reading, name string) {
 	}
 }
 
-// poolOf is the pool op's last answer drew on, empty before one did.
-func (g *governor) poolOf(op string) string {
+// refine moves key's exchanges onto the pool an answer named: on a row, only
+// onto another of the product's pool constants, and back to the row's own
+// where the answer names it or none; with no row, onto whatever it named. The
+// caller holds mu.
+func (g *governor) refine(key, row, name string) {
+	switch {
+	case row == "":
+		g.refined[key] = name
+	case name == "" || name == row:
+		delete(g.refined, key)
+	case limits.Known(limits.Product(g.family), name):
+		g.refined[key] = name
+	}
+}
+
+// current is the pool key's next exchange is charged to: its refinement, else
+// its row's pool.
+func (g *governor) current(key, row string) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.drawn[op]
+	if pool, ok := g.refined[key]; ok {
+		return pool
+	}
+	return row
 }
 
 func (g *governor) parentOf(name string) string {
@@ -185,14 +206,15 @@ func (g *governor) price(cost int) {
 	g.lastCost = cost
 }
 
-// admit reports whether one further read may be issued. A read that would cross the mutation reserve is DEFERRED rather than
-// issued, so a cycle of reads never spends what the merge the user is about to
-// click will need. The pools held are the one op's last answer drew on, else the
-// unnamed pool, and the parent that pool overlaps (forgeapi.WithMutationReserve
-// owns why). A deferral publishes the pool it held, so the published figure is
-// the budget that stopped the read, and answers that pool.
-func (g *governor) admit(op string) (heldPool, bool) {
-	return g.admitWithin(op, g.reserve)
+// admit reports whether one further read of op charged to pool may be issued.
+// A read that would cross the mutation reserve is DEFERRED rather than issued,
+// so a cycle of reads never spends what the merge the user is about to click
+// will need. The pools held are pool and the parent it overlaps
+// (forgeapi.WithMutationReserve owns why). A deferral publishes the pool it
+// held, so the published figure is the budget that stopped the read, and
+// answers that pool.
+func (g *governor) admit(op, pool string) (heldPool, bool) {
+	return g.admitWithin(op, pool, g.reserve)
 }
 
 // heldPool is the pool a deferral held a read against, by name, with its figure.
@@ -203,11 +225,11 @@ type heldPool struct {
 
 // admitWithin is [governor.admit] holding reserve of each pool rather than the
 // client's own reserve.
-func (g *governor) admitWithin(op string, reserve int) (heldPool, bool) {
+func (g *governor) admitWithin(op, pool string, reserve int) (heldPool, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.expire()
-	held := []string{g.drawn[op]}
+	held := []string{pool}
 	if parent := g.parentOf(held[0]); parent != "" {
 		held = append(held, parent)
 	}
@@ -230,8 +252,8 @@ func (g *governor) admitWithin(op string, reserve int) (heldPool, bool) {
 // MANY such reads it may issue and how much wall clock they may spend. A read past
 // either is not sent and its row is marked with the budget reason. reserve is what
 // the read must leave of its pool, as [governor.admitWithin] takes it.
-func (g *governor) admitFold(op string, reserve int) (Partial, bool) {
-	if _, ok := g.admitWithin(op, reserve); !ok {
+func (g *governor) admitFold(op, pool string, reserve int) (Partial, bool) {
+	if _, ok := g.admitWithin(op, pool, reserve); !ok {
 		return PartialRateLimited, false
 	}
 	g.mu.Lock()

@@ -12,7 +12,7 @@ import (
 
 func (c *giteaClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	var user giteawire.User
 	if err := c.readJSON(ctx, op, "/user", nil, &user); err != nil {
 		return Account{}, err
@@ -38,6 +38,7 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 	if err != nil {
 		return Page[Repository]{}, err
 	}
+	ctx = choose(ctx, c.core, listVariant(&set))
 	if page, ok := c.unpagedList[Repository](walk.here()); ok {
 		return page, nil
 	}

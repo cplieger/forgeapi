@@ -18,7 +18,7 @@ import (
 // would answer a different question from the one this field asks.
 func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	var user gitlabwire.RestUser
 	if _, err := c.readJSON(ctx, op, "/user", nil, &user); err != nil {
 		return Account{}, err
@@ -44,6 +44,7 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
+	ctx = choose(ctx, c.core, listVariant(&set))
 	if set.OwnerSet {
 		return c.ownedProjects(ctx, op, &set)
 	}

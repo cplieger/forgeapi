@@ -29,17 +29,11 @@ var Products = [...]Product{GitHub, GitLab, Gitea, Forgejo}
 type Support string
 
 // The support statuses a matrix cell can carry. Pending claims no support on
-// that product yet: either no family implements the operation there, or the
-// instance measured answered it in a way the normalized contract does not cover,
-// so a claim of support would be a claim the measurement does not make.
-// Unsupported is the one status an implementation cannot change, because it says
-// the PRODUCT carries no such operation, so detection refuses the call on every
-// instance of it.
-//
-// There is no partly-supported status. A departure is per FIELD and rides the
-// generated godoc beside the field it qualifies, so a cell standing for
-// "supported with a note" would state the same fact at a grain that cannot name
-// which field it is about.
+// that product yet: no family implements the operation there, or the instance
+// answered outside the normalized contract. Unsupported says the PRODUCT
+// carries no such operation, so detection refuses the call on every instance.
+// No partly-supported status exists: a departure is per field, in the
+// generated godoc beside the field it qualifies.
 const (
 	Supported   Support = "supported"
 	Unsupported Support = "unsupported"
@@ -143,31 +137,80 @@ type Sent struct {
 	Says  string
 }
 
-// Entry is one operation on one product.
-//
-// Exercises names the endpoint or the GraphQL document the call reaches. It is
-// EMPTY in two cases the Support status tells apart, because an unrouted call is
-// not one thing: on a Pending entry no route is settled YET, which the
-// generator renders as unsettled and which is the family implementer's to decide;
-// on an Unsupported entry the product carries no such verb, which the generator
-// renders as the refusal it is and which a departure row of that entry states.
-// Needs is the capability a detection can refuse the call on, empty where none
-// gates it. Departures holds
-// only the fields that depart: a field arriving exactly as the contract states
-// has no row here, which is what keeps the generated blocks short. Sends holds
-// the request facts a consumer relies on, and it is empty on the operations whose
-// request carries no decision and on a column whose family nobody has implemented,
-// where a claim about what the code sends would be a claim about code that does
-// not run.
+// Entry is one operation on one product. Each field documents itself.
 type Entry struct {
-	Method     string
-	Product    Product
-	Exercises  string
-	Needs      string
-	Support    Support
+	Method  string
+	Product Product
+	// Exercises names the endpoint or document the call reaches; it is empty
+	// on a Pending entry, whose route is not settled yet, and on an
+	// Unsupported one, whose product carries no such verb.
+	Exercises string
+	// Needs is the capability detection can refuse the call on, empty where
+	// none gates it.
+	Needs   string
+	Support Support
+	// Departures holds only the fields that depart from the contract, so the
+	// generated blocks stay short.
 	Departures []Departure
-	Sends      []Sent
-	Requests   Requests
+	// Sends holds the request facts a consumer relies on, empty where the
+	// request carries no decision or no family implements the column.
+	Sends []Sent
+	// Variants is each alternative first exchange the call can start on,
+	// empty where the call sends nothing on this product.
+	Variants []Variant
+	Requests Requests
+}
+
+// Variant is one alternative of an operation's first exchange. Name is the
+// operation's own name where it has one variant, and "<op>:<alternative>"
+// where its inputs choose between first rows; Selects says which inputs choose
+// it, empty on a sole variant. Pool is a pool constant of the product, which
+// every exchange of the call is charged to.
+type Variant struct {
+	Name    string
+	Selects string
+	Pool    string
+}
+
+// The pool names the table's variants spell, each a constant of its product.
+const (
+	PoolCore       = "core"
+	PoolGraphQL    = "graphql"
+	PoolGitLabAPI  = "throttle_authenticated_api"
+	PoolService    = "service"
+	selectsNoOwner = "without WithOwner"
+	selectsOwner   = "WithOwner naming a login with a character other than a digit"
+	selectsDigits  = "WithOwner naming a login of digits alone"
+)
+
+// Local is every exported function and Client method that is no operation of
+// its own, so it has no variant: it sends nothing, or as Open does, only
+// ConnectionCaps' rows.
+var Local = []string{
+	"Client.BudgetState", "Client.PoolOf", "Client.Close",
+	"ActionReads", "WithAttemptHook", "Codes", "ReservedHeaders", "ReadLimit", "Open",
+	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages", "WithStatusReadsPerInterval",
+	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
+	"WithStatusTimePerInterval", "WithMutationInterval", "WithRotationCursor", "WithMutationReserve",
+	"WithReadCache", "WithCredentialSource", "WithWireTransport", "WithLogger", "WithCounters",
+	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
+	"WithOwner", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
+}
+
+// PoolOf is the pool variant v draws on for product p, and false where v is
+// no variant of an operation p sends.
+func PoolOf(p Product, v string) (string, bool) {
+	for i := range Table {
+		if Table[i].Product != p {
+			continue
+		}
+		for _, variant := range Table[i].Variants {
+			if variant.Name == v {
+				return variant.Pool, true
+			}
+		}
+	}
+	return "", false
 }
 
 // Fields counts the output fields each operation publishes, which is one row of
@@ -212,6 +255,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.Whoami",
 		Product:   GitHub,
+		Variants:  []Variant{{Name: "Whoami", Pool: PoolCore}},
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -219,6 +263,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.Whoami",
 		Product:   GitLab,
+		Variants:  []Variant{{Name: "Whoami", Pool: PoolGitLabAPI}},
 		Exercises: "GET /api/v4/user",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -239,6 +284,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.Whoami",
 		Product:   Gitea,
+		Variants:  []Variant{{Name: "Whoami", Pool: PoolService}},
 		Exercises: "GET /api/v1/user",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -253,6 +299,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.Whoami",
 		Product:   Forgejo,
+		Variants:  []Variant{{Name: "Whoami", Pool: PoolService}},
 		Exercises: "GET /api/v1/user",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -265,8 +312,13 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Client.ListRepos",
-		Product:   GitHub,
+		Method:  "Client.ListRepos",
+		Product: GitHub,
+		Variants: []Variant{
+			{Name: "ListRepos:credential", Selects: selectsNoOwner, Pool: PoolCore},
+			{Name: "ListRepos:owner", Selects: selectsOwner, Pool: PoolGraphQL},
+			{Name: "ListRepos:digitowner", Selects: selectsDigits, Pool: PoolGraphQL},
+		},
 		Exercises: "GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike",
 		Requests:  Requests{Min: 0, Max: 1, Paged: true},
 		Support:   Supported,
@@ -289,8 +341,13 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Client.ListRepos",
-		Product:   GitLab,
+		Method:  "Client.ListRepos",
+		Product: GitLab,
+		Variants: []Variant{
+			{Name: "ListRepos:credential", Selects: selectsNoOwner, Pool: PoolGitLabAPI},
+			{Name: "ListRepos:owner", Selects: selectsOwner, Pool: PoolGitLabAPI},
+			{Name: "ListRepos:digitowner", Selects: selectsDigits, Pool: PoolGitLabAPI},
+		},
 		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback",
 		Requests:  Requests{Min: 1, Max: 2, Paged: true},
 		Support:   Supported,
@@ -333,8 +390,13 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Client.ListRepos",
-		Product:   Gitea,
+		Method:  "Client.ListRepos",
+		Product: Gitea,
+		Variants: []Variant{
+			{Name: "ListRepos:credential", Selects: selectsNoOwner, Pool: PoolService},
+			{Name: "ListRepos:owner", Selects: selectsOwner, Pool: PoolService},
+			{Name: "ListRepos:digitowner", Selects: selectsDigits, Pool: PoolService},
+		},
 		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count",
 		Requests:  Requests{Min: 1, Max: 1, Paged: true},
 		Support:   Supported,
@@ -347,8 +409,13 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Client.ListRepos",
-		Product:   Forgejo,
+		Method:  "Client.ListRepos",
+		Product: Forgejo,
+		Variants: []Variant{
+			{Name: "ListRepos:credential", Selects: selectsNoOwner, Pool: PoolService},
+			{Name: "ListRepos:owner", Selects: selectsOwner, Pool: PoolService},
+			{Name: "ListRepos:digitowner", Selects: selectsDigits, Pool: PoolService},
+		},
 		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count",
 		Requests:  Requests{Min: 1, Max: 1, Paged: true},
 		Support:   Supported,
@@ -363,6 +430,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.ConnectionCaps",
 		Product:   GitHub,
+		Variants:  []Variant{{Name: "ConnectionCaps", Pool: PoolCore}},
 		Exercises: "the X-GitHub-Request-Id header that names the product and the x-github-enterprise-version header that names an appliance's version, both riding traffic the connection already sent, then GET /meta where no header answered, beside GET /versions, which settles whether this instance serves the version this family pins, all cached with the connection",
 		Requests:  Requests{Max: 2},
 		Support:   Supported,
@@ -377,6 +445,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.ConnectionCaps",
 		Product:   GitLab,
+		Variants:  []Variant{{Name: "ConnectionCaps", Pool: PoolGitLabAPI}},
 		Exercises: "the X-Gitlab-Meta header riding traffic the connection already sent, then GET /api/v4/metadata, cached with the connection",
 		Requests:  Requests{Max: 1},
 		Support:   Supported,
@@ -384,6 +453,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.ConnectionCaps",
 		Product:   Gitea,
+		Variants:  []Variant{{Name: "ConnectionCaps", Pool: PoolService}},
 		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
 		Requests:  Requests{Max: 3},
 		Support:   Supported,
@@ -391,6 +461,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.ConnectionCaps",
 		Product:   Forgejo,
+		Variants:  []Variant{{Name: "ConnectionCaps", Pool: PoolService}},
 		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
 		Requests:  Requests{Max: 3},
 		Support:   Supported,
@@ -410,6 +481,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.GrantCaps",
 		Product:   GitHub,
+		Variants:  []Variant{{Name: "GrantCaps", Pool: PoolCore}},
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair",
 		Requests:  Requests{Max: 1},
 		Support:   Supported,
@@ -431,8 +503,8 @@ var Table = []Entry{
 	{
 		Method:    "Client.GrantCaps",
 		Product:   Gitea,
-		Exercises: "GET /api/v1/repos/{owner}/{repo}/pulls/{number}, whose body carries the mergeable flag",
-		Requests:  Requests{Max: 1},
+		Exercises: "nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries",
+		Requests:  Requests{},
 		Support:   Supported,
 		Departures: []Departure{
 			{
@@ -445,8 +517,8 @@ var Table = []Entry{
 	{
 		Method:    "Client.GrantCaps",
 		Product:   Forgejo,
-		Exercises: "GET /api/v1/repos/{owner}/{repo}/pulls/{number}, whose body carries the mergeable flag",
-		Requests:  Requests{Max: 1},
+		Exercises: "nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries",
+		Requests:  Requests{},
 		Support:   Supported,
 		Departures: []Departure{
 			{
@@ -459,6 +531,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.RepoAffordances",
 		Product:   GitHub,
+		Variants:  []Variant{{Name: "RepoAffordances", Pool: PoolCore}},
 		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the successor where it answered from another address",
 		Requests:  Requests{Min: 0, Max: 3},
 		Support:   Supported,
@@ -473,6 +546,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.RepoAffordances",
 		Product:   GitLab,
+		Variants:  []Variant{{Name: "RepoAffordances", Pool: PoolGitLabAPI}},
 		Exercises: "GET /api/v4/projects/{id}",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -503,6 +577,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.RepoAffordances",
 		Product:   Gitea,
+		Variants:  []Variant{{Name: "RepoAffordances", Pool: PoolService}},
 		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
@@ -517,6 +592,7 @@ var Table = []Entry{
 	{
 		Method:    "Client.RepoAffordances",
 		Product:   Forgejo,
+		Variants:  []Variant{{Name: "RepoAffordances", Pool: PoolService}},
 		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
@@ -689,7 +765,8 @@ type Figure struct {
 	// Field is the figure as Error names it, one of FigureFields.
 	Field string
 	// Header is the response header carrying the figure, empty where the
-	// product's answers carry none, and Value a value it arrives with.
+	// product's answers carry none, and Value a value it arrives with; on a
+	// Pool row with no Header, Value is the name the reading gives it.
 	Header string
 	Value  string
 	// Param is the parameter of Header's structured value carrying the figure,
@@ -731,13 +808,13 @@ var Figures = []Figure{
 	{Product: GitLab, Field: "Remaining", Header: "RateLimit-Remaining", Value: "0", Says: "the requests left in that throttle's window"},
 	{Product: GitLab, Field: "Reset", Header: "RateLimit-Reset", Value: "4102444800", Says: "the instant that window renews, in epoch seconds"},
 	{Product: GitLab, Field: "Secondary", Says: "never set: every limit this product answers names its throttle"},
-	{Product: Gitea, Field: "Pool", Says: "empty: the product sends no budget signal (measured on gitea.com)"},
+	{Product: Gitea, Field: "Pool", Says: "empty: the product sends no budget signal (measured on gitea.com); `service`, the whole service, where an instance's proxy states a figure"},
 	{Product: Gitea, Field: "Remaining", Says: "`BudgetRemainingUnknown`, since the product sends no budget signal"},
 	{Product: Gitea, Field: "Reset", Says: "the zero time, since the product sends no budget signal"},
 	{Product: Gitea, Field: "Secondary", Says: "never set: the product has no secondary limit"},
 	{
-		Product: Forgejo, Field: "Pool",
-		Says: "empty: the header's one figure is the whole service's, reported under no name, though the header names its policy (`baseline` on codeberg.org, measured)",
+		Product: Forgejo, Field: "Pool", Value: PoolService,
+		Says: "`service`: the header's one figure is the whole service's, reported under no name, though the header names its policy (`baseline` on codeberg.org, measured)",
 	},
 	{
 		Product: Forgejo, Field: "Remaining", Header: "RateLimit", Param: "r", Value: `"baseline";r=0;t=600`,

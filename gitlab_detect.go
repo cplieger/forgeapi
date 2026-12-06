@@ -43,7 +43,7 @@ const gitlabHeaderMeta = "X-Gitlab-Meta"
 // error mapping below this point is one family's.
 func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, error) {
 	const op = "ConnectionCaps"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	if caps := c.cachedCaps(); caps != nil {
 		return *caps, nil
 	}
@@ -163,7 +163,7 @@ func (c *gitlabClient) grantCaps(ctx context.Context) (GrantCaps, error) {
 // source for values the record did not supply.
 func (c *gitlabClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	const op = "RepoAffordances"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	if err := gitlabCheckRepo(repo); err != nil {
 		return RepoAffordances{}, err
 	}

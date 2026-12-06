@@ -14,6 +14,13 @@ import (
 type Attempt struct {
 	// Op is the operation's name, "ListRepos" or "Whoami".
 	Op string
+	// Variant is the variant the call's inputs selected, the name
+	// [Client.PoolOf] takes: the operation's own name where it has one,
+	// "ListRepos:owner" where its inputs choose between several.
+	Variant string
+	// Pool is the pool this exchange is charged to: its row's for the
+	// product, or the known pool an answer refined it to.
+	Pool string
 	// Family is the connection's forge family.
 	Family Family
 	// Try is 1 for an exchange's first attempt and one more for each retry
@@ -110,19 +117,21 @@ func WithAttemptHook(h AttemptHook) Option {
 	return optionFunc(func(s *transport.Settings) {
 		var hook transport.AttemptHook
 		if h.Before != nil {
-			hook.Before = func(ctx context.Context, a transport.Attempt) error { return h.Before(ctx, attemptOf(a)) }
+			hook.Before = func(ctx context.Context, a transport.Attempt) error { return h.Before(ctx, attemptOf(&a)) }
 		}
 		if h.After != nil {
 			hook.After = func(ctx context.Context, a transport.Attempt, ans transport.Answered) {
-				h.After(ctx, attemptOf(a), answerOf(&ans))
+				h.After(ctx, attemptOf(&a), answerOf(&ans))
 			}
 		}
 		s.AttemptHook = hook
 	})
 }
 
-func attemptOf(a transport.Attempt) Attempt {
-	return Attempt{Op: a.Op, Family: Family(a.Family), Try: a.Try, Seq: a.Seq, Write: a.Write}
+func attemptOf(a *transport.Attempt) Attempt {
+	return Attempt{
+		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Try: a.Try, Seq: a.Seq, Write: a.Write,
+	}
 }
 
 // answerOf is the only builder of an [Answer] from the transport's.

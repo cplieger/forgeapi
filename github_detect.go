@@ -44,7 +44,7 @@ const githubRerunFailedJobs = "rerun-failed-jobs"
 // error mapping below this point is one family's.
 func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, error) {
 	const op = "ConnectionCaps"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	if caps := c.cachedCaps(); caps != nil {
 		return *caps, nil
 	}
@@ -168,7 +168,7 @@ func (c *githubClient) cachedCaps() *ConnectionCaps {
 // which is why the detail says what was read rather than inferring from it.
 func (c *githubClient) grantCaps(ctx context.Context) (GrantCaps, error) {
 	const op = "GrantCaps"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	if grant := c.cachedGrant(); grant != nil {
 		return *grant, nil
 	}
@@ -260,7 +260,7 @@ func githubScopesOf(header http.Header) []string {
 // that needs [RepoAffordances.MergeStrategies] pays this read.
 func (c *githubClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	const op = "RepoAffordances"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	if err := githubCheckRepo(repo); err != nil {
 		return RepoAffordances{}, err
 	}

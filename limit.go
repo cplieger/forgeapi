@@ -14,7 +14,8 @@ type Limit struct {
 	// zero time where absent or unreadable.
 	Reset time.Time
 	// Pool is the pool the answer names: GitHub's X-RateLimit-Resource,
-	// GitLab's RateLimit-Name; empty where absent and on the Gitea family.
+	// GitLab's RateLimit-Name, the Gitea family's [PoolService] where the
+	// answer states a figure; empty where the answer names none.
 	Pool string
 	// RetryAfter is the wait Retry-After asks for, zero where absent.
 	RetryAfter time.Duration

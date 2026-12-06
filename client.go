@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -39,6 +40,10 @@ type driver interface {
 //	Gitea    GET /api/v1/user, 1 request
 //	Forgejo  GET /api/v1/user, 1 request
 //
+// Pools, by the variant [Client.PoolOf] takes:
+//
+//	Whoami  GitHub core, GitLab throttle_authenticated_api, Gitea service, Forgejo service
+//
 // GitLab departs from the normalized contract:
 //
 //	Scopes                     cannot supply  nil: the user route carries no scope list among its 41 keys, and the token route's scopes describe one token rather than the grant
@@ -67,6 +72,12 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 //	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback, 1 to 2 requests per page
 //	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count, 1 request per page
 //	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count, 1 request per page
+//
+// Pools, by the variant [Client.PoolOf] takes:
+//
+//	ListRepos:credential  GitHub core, GitLab throttle_authenticated_api, Gitea service, Forgejo service (without WithOwner)
+//	ListRepos:owner  GitHub graphql, GitLab throttle_authenticated_api, Gitea service, Forgejo service (WithOwner naming a login with a character other than a digit)
+//	ListRepos:digitowner  GitHub graphql, GitLab throttle_authenticated_api, Gitea service, Forgejo service (WithOwner naming a login of digits alone)
 //
 // GitHub departs from the normalized contract:
 //
@@ -101,6 +112,10 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 //	Gitea    neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version, 0 to 3 requests
 //	Forgejo  neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version, 0 to 3 requests
 //
+// Pools, by the variant [Client.PoolOf] takes:
+//
+//	ConnectionCaps  GitHub core, GitLab throttle_authenticated_api, Gitea service, Forgejo service
+//
 // GitHub departs from the normalized contract:
 //
 //	Caps[rerun_checks]  cannot supply  no wire field: per repository
@@ -120,8 +135,12 @@ func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error) {
 //
 //	GitHub   GET /user, whose X-OAuth-Scopes header carries the scope pair, 0 to 1 request
 //	GitLab   nothing: the merge-state grant answers from the default, or from the scope refusal the connection last met, no request
-//	Gitea    GET /api/v1/repos/{owner}/{repo}/pulls/{number}, whose body carries the mergeable flag, 0 to 1 request
-//	Forgejo  GET /api/v1/repos/{owner}/{repo}/pulls/{number}, whose body carries the mergeable flag, 0 to 1 request
+//	Gitea    nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
+//	Forgejo  nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
+//
+// Pools, by the variant [Client.PoolOf] takes:
+//
+//	GrantCaps  GitHub core
 //
 // GitLab departs from the normalized contract:
 //
@@ -149,6 +168,10 @@ func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error) {
 //	GitLab   GET /api/v4/projects/{id}, 1 request
 //	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries, 1 to 2 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries, 1 to 2 requests
+//
+// Pools, by the variant [Client.PoolOf] takes:
+//
+//	RepoAffordances  GitHub core, GitLab throttle_authenticated_api, Gitea service, Forgejo service
 //
 // GitHub departs from the normalized contract:
 //
@@ -207,12 +230,24 @@ func (c *Client) BudgetState() BudgetState {
 	return budgetOf(&b)
 }
 
-// PoolOf is the pool operation op last drew on: GitHub's X-RateLimit-Resource
-// (core, graphql, search), GitLab's RateLimit-Name, and always empty on the
-// Gitea family, whose one figure names no pool. It is empty before that
-// operation's first answer named a pool. The governor holds the operation's
-// next read against this pool. No I/O; safe concurrently.
-func (c *Client) PoolOf(op string) string { return c.d.wire().PoolOf(op) }
+// PoolOf is the pool variant v's first exchange draws on, from its row for
+// this connection's product, before any answer: a row's answer naming another
+// of the product's known pools refines it until an answer names the row's own
+// again. v is a variant the operation's godoc lists with the inputs that select
+// it ("ListRepos:credential" without WithOwner, "ListRepos:owner" with it); an
+// operation with one variant is its own name. On the Gitea family it is
+// [PoolService], the whole service. ok is false, and the pool empty, for
+// anything else: an operation's bare name where its inputs choose between
+// variants, a method that sends nothing (BudgetState, PoolOf, Close), or no
+// operation of this client. No I/O; safe concurrently.
+func (c *Client) PoolOf(v string) (pool string, ok bool) {
+	conn := c.d.wire()
+	row, ok := spec.PoolOf(specProduct(conn.Product()), v)
+	if !ok {
+		return "", false
+	}
+	return conn.PoolOf(v, row), true
+}
 
 // Close releases the client's pool, the idle connections of the transport the
 // library built for its connection: a caller that disconnects or re-addresses a

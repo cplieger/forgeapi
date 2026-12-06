@@ -14,6 +14,7 @@
 package gen
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -154,6 +155,7 @@ func block(method string) (string, error) {
 	for i := range found {
 		fmt.Fprintf(&out, "%s\t%-*s  %s\n", comment, width, found[i].Product, exercises(&found[i]))
 	}
+	variants(&out, found)
 	group(&out, found, departures, func(names []string) string {
 		return fmt.Sprintf("%s %s %s from the normalized contract:\n", comment, join(names), verb(len(names)))
 	})
@@ -162,6 +164,47 @@ func block(method string) (string, error) {
 			comment, join(names), sendVerb(len(names)))
 	})
 	return out.String(), nil
+}
+
+// variants writes the variants a call can start on and each product's pool for
+// them, the names [Client.PoolOf] takes, where any product sends the call.
+func variants(out *strings.Builder, found []spec.Entry) {
+	names := variantsOf(found)
+	if len(names) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "%s\n%s Pools, by the variant [Client.PoolOf] takes:\n%s\n", comment, comment, comment)
+	for _, v := range names {
+		line := v.Name + "  " + strings.Join(variantPools(found, v.Name), ", ")
+		if v.Selects != "" {
+			line += " (" + v.Selects + ")"
+		}
+		fmt.Fprintf(out, "%s\t%s\n", comment, line)
+	}
+}
+
+// variantsOf is the variants of the first product that sends the operation;
+// every product that does maps the same ones.
+func variantsOf(found []spec.Entry) []spec.Variant {
+	for i := range found {
+		if len(found[i].Variants) > 0 {
+			return found[i].Variants
+		}
+	}
+	return nil
+}
+
+// variantPools is each product's pool for variant name, as "GitHub core".
+func variantPools(found []spec.Entry, name string) []string {
+	var pools []string
+	for i := range found {
+		for _, v := range found[i].Variants {
+			if v.Name == name {
+				pools = append(pools, string(found[i].Product)+" "+v.Pool)
+			}
+		}
+	}
+	return pools
 }
 
 // group writes one section per run of products whose rows are identical, so a fact
@@ -423,10 +466,46 @@ func renderSupport() []byte {
 		}
 		out.WriteString("\n")
 	}
+	renderPools(&out)
 	renderThrottles(&out)
 	renderFigures(&out)
 	renderRevalidations(&out)
 	return []byte(out.String())
+}
+
+// renderPools writes the pool every variant of every operation is charged to
+// on each product, which [Client.PoolOf] answers before any answer.
+func renderPools(out *strings.Builder) {
+	out.WriteString("\n## Rate-limit pools\n\n")
+	out.WriteString("Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. ")
+	out.WriteString("An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. ")
+	out.WriteString("An answer naming another of the product's known pools moves the variant onto it until an answer names the row's own again.\n\n")
+	out.WriteString("| Variant | Selected by |")
+	for _, product := range spec.Products {
+		out.WriteString(" " + string(product) + " |")
+	}
+	out.WriteString("\n| --- | --- |")
+	for range spec.Products {
+		out.WriteString(" --- |")
+	}
+	out.WriteString("\n")
+	for _, method := range methods() {
+		found, err := entries(method)
+		if err != nil {
+			continue
+		}
+		for _, v := range variantsOf(found) {
+			fmt.Fprintf(out, "| `%s` | %s |", v.Name, cmp.Or(v.Selects, "every call"))
+			for i := range found {
+				cell := "sends nothing"
+				if pool, ok := spec.PoolOf(found[i].Product, v.Name); ok {
+					cell = "`" + pool + "`"
+				}
+				fmt.Fprintf(out, " %s |", cell)
+			}
+			out.WriteString("\n")
+		}
+	}
 }
 
 // renderFigures writes where each product's answers carry the rate-limit
@@ -434,7 +513,7 @@ func renderSupport() []byte {
 func renderFigures(out *strings.Builder) {
 	out.WriteString("\n## Rate-limit figures\n\n")
 	out.WriteString("A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. ")
-	out.WriteString("Where the answer states none, `Pool` is empty, `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. ")
+	out.WriteString("Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. ")
 	out.WriteString("`BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.\n\n")
 	out.WriteString("| Product | Figure | Header | Answer |\n| --- | --- | --- | --- |\n")
 	for _, product := range spec.Products {

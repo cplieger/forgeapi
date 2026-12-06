@@ -6,6 +6,7 @@ package limits
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,42 @@ const (
 
 // RemainingUnknown is the remaining figure of an answer that states none.
 const RemainingUnknown = -1
+
+// PoolService is the Gitea family's one pool, the whole service: its figure,
+// Forgejo's RateLimit or an instance proxy's, names none.
+const PoolService = "service"
+
+// knownPools is each product's pool constants, the only names a row's pool
+// is refined to or an attempt is charged to. GitHub's are the categories of
+// GET /rate_limit
+// (https://docs.github.com/en/rest/rate-limit/rate-limit#get-rate-limit-status-for-the-authenticated-user);
+// GitLab's the throttles its rate limiter names
+// (https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/)
+// and gitlab.com's measured project-listing burst limit.
+var knownPools = map[Product][]string{
+	ProductGitHub: {
+		"core", "search", "code_search", "graphql", "integration_manifest", "source_import",
+		"code_scanning_upload", "code_scanning_autofix", "actions_runner_registration", "scim",
+		"dependency_snapshots", "dependency_sbom", "audit_log", "audit_log_streaming",
+	},
+	ProductGitLab: {
+		"throttle_authenticated_api", "throttle_unauthenticated_api",
+		"throttle_authenticated_web", "throttle_unauthenticated_web",
+		"throttle_authenticated_protected_paths_api", "throttle_authenticated_protected_paths_web",
+		"throttle_unauthenticated_protected_paths",
+		"throttle_authenticated_packages_api", "throttle_unauthenticated_packages_api",
+		"throttle_authenticated_files_api", "throttle_unauthenticated_files_api",
+		"throttle_authenticated_deprecated_api", "throttle_unauthenticated_deprecated_api",
+		"throttle_authenticated_git_lfs", "throttle_authenticated_git_http", "throttle_unauthenticated_git_http",
+		"burst_traffic_per_user_free_plan",
+	},
+	ProductGitea: {PoolService},
+}
+
+// Known reports whether name is one of p's pool constants.
+func Known(p Product, name string) bool {
+	return slices.Contains(knownPools[p], name)
+}
 
 // secondaryTerm is the phrase GitHub's secondary-limit message carries, whose
 // wording past it varies
@@ -57,8 +94,9 @@ type Reading struct {
 }
 
 // Read reads one answer's figures from its status, header and body, and the
-// name of the pool it drew on, empty where the answer names none; the name is
-// the answer's text, quoted before it is kept. GitHub states X-RateLimit-*
+// name of the pool it drew on, empty where the answer names none, and
+// [PoolService] for a Gitea-family answer stating a figure; the name is the
+// answer's text, quoted before it is kept. GitHub states X-RateLimit-*
 // (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api),
 // GitLab RateLimit-*
 // (https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers),
@@ -82,6 +120,9 @@ func Read(p Product, status int, header http.Header, body []byte) (r Reading, po
 	case ProductGitea:
 		readForgejo(&r, header.Get("RateLimit"))
 		r.Limited = status == http.StatusTooManyRequests || (status == http.StatusForbidden && r.Known && r.Remaining <= 0)
+		if r.Known || r.Limit > 0 {
+			pool = PoolService
+		}
 	case ProductUnknown:
 	}
 	return r, pool

@@ -19,6 +19,20 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.RepoAffordances` | supported | supported | supported | supported |
 | `Client.BudgetState` | supported | supported | supported | supported |
 
+## Rate-limit pools
+
+Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. An answer naming another of the product's known pools moves the variant onto it until an answer names the row's own again.
+
+| Variant | Selected by | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- | --- |
+| `Whoami` | every call | `core` | `throttle_authenticated_api` | `service` | `service` |
+| `ListRepos:credential` | without WithOwner | `core` | `throttle_authenticated_api` | `service` | `service` |
+| `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql` | `throttle_authenticated_api` | `service` | `service` |
+| `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql` | `throttle_authenticated_api` | `service` | `service` |
+| `ConnectionCaps` | every call | `core` | `throttle_authenticated_api` | `service` | `service` |
+| `GrantCaps` | every call | `core` | sends nothing | sends nothing | sends nothing |
+| `RepoAffordances` | every call | `core` | `throttle_authenticated_api` | `service` | `service` |
+
 ## Rate-limit answers
 
 Every operation reports these answers as `KindRateLimited`, with `RetryAfter` set from the `Retry-After` header where the answer carries one.
@@ -43,7 +57,7 @@ Every operation reports these answers as `KindRateLimited`, with `RetryAfter` se
 
 ## Rate-limit figures
 
-A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. Where the answer states none, `Pool` is empty, `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. `BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.
+A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. `BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.
 
 | Product | Figure | Header | Answer |
 | --- | --- | --- | --- |
@@ -55,11 +69,11 @@ A failed answer's `Error` carries the figures its answer states: `Pool`, `Remain
 | GitLab | `Remaining` | `RateLimit-Remaining` | the requests left in that throttle's window |
 | GitLab | `Reset` | `RateLimit-Reset` | the instant that window renews, in epoch seconds |
 | GitLab | `Secondary` | none | never set: every limit this product answers names its throttle |
-| Gitea | `Pool` | none | empty: the product sends no budget signal (measured on gitea.com) |
+| Gitea | `Pool` | none | empty: the product sends no budget signal (measured on gitea.com); `service`, the whole service, where an instance's proxy states a figure |
 | Gitea | `Remaining` | none | `BudgetRemainingUnknown`, since the product sends no budget signal |
 | Gitea | `Reset` | none | the zero time, since the product sends no budget signal |
 | Gitea | `Secondary` | none | never set: the product has no secondary limit |
-| Forgejo | `Pool` | none | empty: the header's one figure is the whole service's, reported under no name, though the header names its policy (`baseline` on codeberg.org, measured) |
+| Forgejo | `Pool` | none | `service`: the header's one figure is the whole service's, reported under no name, though the header names its policy (`baseline` on codeberg.org, measured) |
 | Forgejo | `Remaining` | `RateLimit`, its `r` parameter | the requests left in the window ([RateLimit header fields](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)) |
 | Forgejo | `Reset` | `RateLimit`, its `t` parameter | the instant the window renews, counted in seconds after the answer, and the zero time where the header has no `t` |
 | Forgejo | `Secondary` | none | never set: the product has no secondary limit |

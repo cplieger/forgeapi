@@ -3,13 +3,11 @@ package transport
 import (
 	"encoding/base64"
 	"log/slog"
-	"net/http"
 	"net/textproto"
 	"net/url"
 	"slices"
 	"sync"
 
-	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/textsafe"
 )
@@ -141,10 +139,3 @@ func (c *Conn) orAmbient(q *quoter) *quoter {
 // Quote is text with no exchange in hand made safe to carry, as [Conn.ambient]
 // quotes it: a family's value from an answer it no longer holds.
 func (c *Conn) Quote(text string) Quoted { return c.ambient().quote(text) }
-
-// observe hands the governor header's figures, as [limits.Read] reads them
-// for the family, under the pool's name quoted by q.
-func (c *Conn) observe(op string, header http.Header, q *quoter) {
-	r, pool := limits.Read(limits.Product(c.family), 0, header, nil)
-	c.gov.observe(op, r, q.quote(pool).String())
-}

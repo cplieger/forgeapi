@@ -14,11 +14,13 @@ import (
 // Attempt is one physical attempt as the attempt hook is told of it. It is a
 // copy: nothing the hook writes to it reaches the exchange.
 type Attempt struct {
-	Op     string
-	Family Product
-	Try    int
-	Seq    uint64
-	Write  bool
+	Op      string
+	Variant string
+	Pool    string
+	Family  Product
+	Try     int
+	Seq     uint64
+	Write   bool
 }
 
 // Answered is how one attempt ended, as [AttemptHook.After] is told of it: the
@@ -144,9 +146,11 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, &heldAttemptError{failure: h.conn.deferred(opFrom(r), held)}
 		}
 	}
+	key, row := h.conn.charge(ctx, opFrom(r))
+	v, _ := ctx.Value(variantKey{}).(variant)
 	a := Attempt{
-		Op: opFrom(r), Family: h.conn.family, Write: decl.kind == ExchangeWrite,
-		Try: try, Seq: seq.Add(1),
+		Op: opFrom(r), Variant: v.name, Pool: h.conn.gov.current(key, row), Family: h.conn.family,
+		Write: decl.kind == ExchangeWrite, Try: try, Seq: seq.Add(1),
 	}
 	if h.hook.Before != nil {
 		if err := h.hook.Before(ctx, a); err != nil {

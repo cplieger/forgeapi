@@ -337,7 +337,7 @@ func causeText(err error, q *quoter) Quoted {
 // instance counted, and [governor.observe] debits a parent per answer.
 func (c *Conn) observeDropped(req *http.Request, resp *http.Response, q *quoter) {
 	if resp != nil {
-		c.observe(opFrom(req), resp.Header, q)
+		c.observe(req.Context(), opFrom(req), resp.Header, q)
 	}
 }
 
@@ -949,11 +949,6 @@ func (c *Conn) BudgetState() Budget {
 	return state
 }
 
-// PoolOf is the pool operation op last drew on, by the name the product's
-// answer gave it: empty before an answer named one and on a product whose
-// figure is the whole service's.
-func (c *Conn) PoolOf(op string) string { return c.gov.poolOf(op) }
-
 // Logger is the injected logger, for the family's own lines.
 func (c *Conn) Logger() *slog.Logger { return c.logger }
 
@@ -997,7 +992,7 @@ func (c *Conn) AdmitFold(ctx context.Context, op string) (Partial, bool) {
 	if c.mutations && callmark.ActionReadsLeft(ctx) {
 		reserve = 0
 	}
-	return c.gov.admitFold(op, reserve)
+	return c.gov.admitFold(op, c.poolOn(ctx, op), reserve)
 }
 
 // Rotate records how far the rotation of those reads got, so the next interval
@@ -1213,7 +1208,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	defer c.release(req)
 
 	started = time.Now()
-	x := c.cache.Begin(c.readConfig(req))
+	x := c.cache.Begin(c.readConfig(ctx, req))
 	var token masked.Secret
 	//nolint:bodyclose // answer always reads the body through httpclient.ReadLimitedBody, which closes it
 	resp, err := x.Send(func(prepare func(*http.Request) *http.Request) (*http.Response, error) {
@@ -1252,7 +1247,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	if sendErr != nil {
 		return refusedHop(resp, q), c.transportError(ctx, req, sendErr, started, q)
 	}
-	c.observe(req.Op, resp.Header, q)
+	c.observe(ctx, req.Op, resp.Header, q)
 	out := &Response{
 		Header: resp.Header, Status: resp.StatusCode, quote: q,
 		Redirected: followed(resp, target), Ended: ended(resp, target),
@@ -1299,12 +1294,12 @@ func bodyLimit(req *Request) int64 {
 // readConfig is the read cache's view of req: a REST GET whose 304 nothing held
 // may serve is sent once more, and a discarded answer's rate headers reach the
 // governor.
-func (c *Conn) readConfig(req *Request) httpcache.ReadConfig {
+func (c *Conn) readConfig(ctx context.Context, req *Request) httpcache.ReadConfig {
 	return httpcache.ReadConfig{
 		Variant:   shapeOf(req.Into),
 		Store:     cacheable(req),
 		Resend:    req.Method == http.MethodGet && !req.Document,
-		Discarded: func(h http.Header) { c.observe(req.Op, h, c.ambient()) },
+		Discarded: func(h http.Header) { c.observe(ctx, req.Op, h, c.ambient()) },
 	}
 }
 
@@ -1401,7 +1396,7 @@ func (c *Conn) admitPreflight(ctx context.Context, op string) (heldPool, bool) {
 	if takePreflight(ctx) {
 		return heldPool{}, true
 	}
-	return c.gov.admit(op)
+	return c.gov.admit(op, c.poolOn(ctx, op))
 }
 
 // admitRead is the governor's verdict on one read. A read under
@@ -1410,15 +1405,16 @@ func (c *Conn) admitPreflight(ctx context.Context, op string) (heldPool, bool) {
 // leaves it to the action's next read. A credential source's read is never the
 // action's, and a read-only client has no reserve to spend.
 func (c *Conn) admitRead(ctx context.Context, req *Request) (heldPool, bool) {
+	pool := c.poolOn(ctx, req.Op)
 	if c.mutations && req.Exchange != ExchangeMint && callmark.ActionReadsLeft(ctx) {
-		if held, ok := c.gov.admitWithin(req.Op, 0); !ok {
+		if held, ok := c.gov.admitWithin(req.Op, pool, 0); !ok {
 			return held, false
 		}
 		if callmark.TakeActionRead(ctx) {
 			return heldPool{}, true
 		}
 	}
-	return c.gov.admit(req.Op)
+	return c.gov.admit(req.Op, pool)
 }
 
 // replayWaits are the pauses before each resend of a request answered 401 whose

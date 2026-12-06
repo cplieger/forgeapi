@@ -70,7 +70,7 @@ type giteaSwaggerDoc struct {
 // answers the zero value.
 func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error) {
 	const op = "ConnectionCaps"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	if caps := c.cachedCaps(); caps != nil {
 		return *caps, nil
 	}
@@ -488,7 +488,7 @@ func (*giteaClient) grantCaps(context.Context) (GrantCaps, error) {
 // answers [CodeRepoRefStale] carrying it.
 func (c *giteaClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	const op = "RepoAffordances"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	if err := giteaCheckRepo(repo); err != nil {
 		return RepoAffordances{}, err
 	}

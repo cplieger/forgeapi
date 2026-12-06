@@ -32,7 +32,7 @@ const (
 // email is the PUBLIC profile one and is null where the profile carries none.
 func (c *githubClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
-	ctx = transport.Call(ctx, op)
+	ctx = call(ctx, c.core, op, op)
 	user, resp, err := c.readUser(ctx, op)
 	if err != nil {
 		return Account{}, err
@@ -63,6 +63,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
+	ctx = choose(ctx, c.core, listVariant(&set))
 	if set.OwnerSet {
 		return c.ownedRepos(ctx, op, &set)
 	}

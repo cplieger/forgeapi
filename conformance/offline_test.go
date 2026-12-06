@@ -230,7 +230,10 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	}
 	srv, rec := newFixtureServer(t, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
-	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
+	attempts := &attemptLog{}
+	client, err := guard(func() (*forgeapi.Client, error) {
+		return newClient(e.Product, conn, append(offlineOptions(srv), attempts.hook())...)
+	})
 	if err != nil {
 		t.Fatalf("Setup: %s client: %v", e.Product, err)
 	}
@@ -239,10 +242,11 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	if prelude := preludeMethod(e, op); prelude != "" {
 		runPrelude(t, e, prelude, client, s)
 	}
-	before := rec.count()
+	before, first := rec.count(), attempts.len()
 
 	got, callErr := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
 	spent := rec.count() - before
+	checkAttempts(t, e, attempts.since(first))
 
 	if misses := rec.misses(); len(misses) > 0 {
 		t.Errorf("%s on %s reached %d route(s) no fixture answers: %v; the fixture serves %s",
@@ -260,6 +264,53 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	checkRoute(t, e, f, rec.since(before))
 	checkSends(t, e, s, rec.since(before))
 	checkFields(t, e, op, got)
+}
+
+// attemptLog records every attempt a client's hook sees.
+type attemptLog struct {
+	seen []forgeapi.Attempt
+	mu   sync.Mutex
+}
+
+func (l *attemptLog) hook() forgeapi.Option {
+	return forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.seen = append(l.seen, a)
+		return nil
+	}})
+}
+
+func (l *attemptLog) len() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.seen)
+}
+
+func (l *attemptLog) since(n int) []forgeapi.Attempt {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.seen[n:])
+}
+
+// checkAttempts is the wire half of the pool mapping (6497): every attempt of
+// the call carries one of its entry's variants and that variant's pool, never
+// an empty one, and an entry mapping no variant sends no attempt.
+func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
+	t.Helper()
+	if len(e.Variants) == 0 && len(attempts) > 0 {
+		t.Errorf("%s on %s maps no variant and sent %d attempt(s): %+v", e.Method, e.Product, len(attempts), attempts)
+	}
+	for _, a := range attempts {
+		pool, ok := spec.PoolOf(e.Product, a.Variant)
+		if !ok || !slices.ContainsFunc(e.Variants, func(v spec.Variant) bool { return v.Name == a.Variant }) {
+			t.Errorf("%s on %s: attempt %d (%s) carries variant %q, none of the entry's %+v", e.Method, e.Product, a.Seq, a.Op, a.Variant, e.Variants)
+			continue
+		}
+		if a.Pool == "" || a.Pool != pool {
+			t.Errorf("%s on %s: attempt %d (%s, %s) carries pool %q, want its row's %q", e.Method, e.Product, a.Seq, a.Op, a.Variant, a.Pool, pool)
+		}
+	}
 }
 
 // checkSends holds the request this call put on the wire to what the table says it
