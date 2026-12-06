@@ -2,7 +2,6 @@ package gitlab
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -25,53 +24,6 @@ const documentPrefix = "g"
 // varFullPath is the variable every document addresses its project or namespace by.
 const varFullPath = "fullPath"
 
-// mergeRequestFields is the node selection both pull-request documents and the schema
-// probe share, all a normalized pull request needs. gate is a directive both merge
-// state fields carry and reviews the one both review fields carry, "" for none. `diffHeadSha` is the head a merge and a re-run pin
-// to; `headPipeline.sha` is a merged-results SHA. `labels` is one page of an uncapped
-// set, measured by `count` and `hasNextPage` ([Client.labelCut]). `headPipeline.status`
-// is one scalar, so no checks fold here can truncate. No merge-train field is selected:
-// `Project.mergeTrains` and `MergeTrain.cars` are deprecated (introspected 2026-09-20),
-// which the schema gate refuses.
-func mergeRequestFields(gate, reviews string) string {
-	if gate != "" {
-		gate = " " + gate
-	}
-	if reviews != "" {
-		reviews = " " + reviews
-	}
-	return `
-      iid
-      title
-      description
-      author { username bot }
-      sourceBranch
-      sourceProject { fullPath }
-      targetBranch
-      webUrl
-      diffHeadSha
-      createdAt
-      updatedAt
-      state
-      draft
-      mergedAt
-      mergeable` + gate + `
-      detailedMergeStatus` + gate + `
-      autoMergeEnabled
-      labels(first: 100) {
-        count
-        pageInfo { hasNextPage }
-        nodes { title color description }
-      }
-      userNotesCount
-      approvedBy` + reviews + ` { count }
-      reviewers(first: 100)` + reviews + ` {
-        pageInfo { hasNextPage }
-        nodes { mergeRequestInteraction { reviewState } }
-      }
-      headPipeline { status }`
-}
-
 // document is one named GraphQL document this family ships: its operation name, its
 // text and the variables its callers fill.
 //
@@ -82,48 +34,6 @@ func mergeRequestFields(gate, reviews string) string {
 type document struct {
 	name string
 	text string
-}
-
-// prList is the pull-request LIST document. Its callers are [Client.ListPRs]. The
-// state filter and the merge state gate are variables rather than literals because
-// published list options reach them, and the page size is a variable because the
-// per-call page bound does. A page of 100 scored 128 of the 200 complexity limit on
-// gitlab.com, 2026-11-16, and 104 with the review fields left out.
-var prList = document{
-	name: "PRList",
-	text: `query PRList($fullPath: ID!, $state: MergeRequestState, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!) {
-  project(fullPath: $fullPath) {
-    fullPath
-    userPermissions { pushCode readMergeRequest }
-    mergeRequests(state: $state, first: $first, after: $after) {
-      pageInfo { hasNextPage endCursor }
-      nodes {` + mergeRequestFields("@include(if: $mergeState)", "@include(if: $reviews)") + `
-      }
-    }
-  }
-  queryComplexity { score limit }
-}
-`,
-}
-
-// prRead is the single-merge-request document. Its callers are [Client.ReadPR],
-// [Client.MergeStatus] and, through the permissions it selects, [Client.GrantCaps].
-// The merged answer comes from the pair this selection carries, the state member
-// and the nullable merged timestamp, because this product has no merged boolean.
-// The review fields are a variable for the reason the list's are: [forgeapi.WithReviews]
-// reaches them, and [Client.MergeStatus] publishes no review count.
-var prRead = document{
-	name: "PRRead",
-	text: `query PRRead($fullPath: ID!, $iid: String!, $reviews: Boolean!) {
-  project(fullPath: $fullPath) {
-    fullPath
-    userPermissions { pushCode readMergeRequest }
-    mergeRequest(iid: $iid) {` + mergeRequestFields("", "@include(if: $reviews)") + `
-    }
-  }
-  queryComplexity { score limit }
-}
-`,
 }
 
 // ownerLookup resolves an owner named by digits alone, which every namespace route of
@@ -140,73 +50,6 @@ var ownerLookup = document{
   queryComplexity { score limit }
 }
 `,
-}
-
-// rerunHeadFields is the merge request selection a re-run resolves its pipeline
-// from. GraphQL `headPipeline` is GitLab's diff_head_pipeline, the stored head
-// pipeline only where its sha or source_sha matches `diffHeadSha`
-// (app/graphql/types/merge_request_type.rb), so a merged results pipeline of the
-// head answers and one of an earlier head answers null.
-const rerunHeadFields = `
-      diffHeadSha
-      headPipeline { id status project { id } }`
-
-// rerunHead is the re-run's document. Its caller is [Client.rerunTarget]; the
-// project's id tells the addressed project from a fork's.
-var rerunHead = document{
-	name: "RerunHead",
-	text: `query RerunHead($fullPath: ID!, $iid: String!) {
-  project(fullPath: $fullPath) {
-    id
-    mergeRequest(iid: $iid) {` + rerunHeadFields + `
-    }
-  }
-  queryComplexity { score limit }
-}
-`,
-}
-
-// docAcceptance is the ONE bounded question a connection asks at setup: does this
-// schema carry every field, argument and member the pull-request and re-run
-// documents above select. The answer decides documents or REST for the connection's
-// life. The empty project selector resolves nothing while validation rules on every
-// field (complexity 74 of 200 on gitlab.com, 2026-11-17); an undeclared field answers
-// 200 undefinedField with no data, which [Client.refuseDocument] classifies.
-// Introspection cannot ask it: a named operation cannot select __type.
-var docAcceptance = document{
-	name: "DocumentAcceptance",
-	text: `query DocumentAcceptance {
-  project(fullPath: "") {
-    id
-    fullPath
-    userPermissions { pushCode readMergeRequest }
-    mergeRequests(state: opened, first: 1, after: null) {
-      pageInfo { hasNextPage endCursor }
-      nodes { iid }
-    }
-    mergeRequest(iid: "0") {` + mergeRequestFields("", "") + rerunHeadFields + `
-    }
-  }
-  queryComplexity { score limit }
-}
-`,
-}
-
-// askSchema asks the acceptance question and holds this connection to its answer.
-//
-// It answers nothing to its caller, because the question's outcome is held on the
-// connection rather than returned: a refusal that is the DOCUMENT's own reaches
-// [Client.markDegraded] through the arm every refused document reaches, so every
-// document read on this connection goes to REST from its first call. A credential
-// failure, a throttle and a transport failure are not the schema's answer and
-// degrade nothing, which leaves the documents to be tried on a connection whose
-// question went unanswered.
-func (c *Client) askSchema(ctx context.Context, op string) {
-	var answer docPayload
-	// The error is the answer rather than a failure, and it is already recorded:
-	// the refusal arm logs the exchange it happened on and marks the connection,
-	// and a capability read must not fail because the schema question did.
-	_, _ = c.execute(ctx, op, docAcceptance, map[string]any{}, &answer)
 }
 
 // envelope is the GraphQL response envelope, decoded whenever the body is JSON
@@ -257,11 +100,6 @@ type docResult struct {
 // the query-timeout case; the real status is carried always; and data present beside
 // errors yields the data plus the partial marker rather than a silent truncation or
 // a hard failure.
-//
-// A failure that is the DOCUMENT's own marks this connection degraded, so every
-// later document read on it goes to REST. A credential failure, a throttle, a
-// transport failure and an absence are not the document's, so none of them degrades
-// a connection that would answer the document again on the next call.
 func (c *Client) execute(ctx context.Context, op string, doc document, vars map[string]any, out any) (docResult, error) {
 	target := strings.TrimSuffix(c.core.WebBase().String(), "/") + documentPath
 	resp, err := c.do(ctx, &transport.Request{
@@ -280,7 +118,6 @@ func (c *Client) execute(ctx context.Context, op string, doc document, vars map[
 	decodeErr := transport.Decode(body, &env)
 	decoded := decodeErr == nil
 	if err != nil && (!decoded || len(env.Errors) == 0 || transport.IsThrottled(err)) {
-		c.degradeOn(resp, err)
 		return docResult{}, err
 	}
 	if !decoded {
@@ -317,8 +154,8 @@ func responseBody(resp *transport.Response) []byte {
 }
 
 // refuseDocument is the refusal an envelope carrying errors and no data earns on an
-// answer the instance did not refuse, so the failure is the document's own and the
-// connection is marked degraded. [Client.refuseRequest] is the refused request's.
+// answer the instance did not refuse, so the failure is the document's own.
+// [Client.refuseRequest] is the refused request's.
 //
 // Every shape measured on this product is the DOCUMENT's own failure rather than a
 // classifiable cause: an unknown field answers 200 with an extensions code of
@@ -331,7 +168,6 @@ func responseBody(resp *transport.Response) []byte {
 // The envelope's message is the instance's text, so it is quoted as the response's.
 func (c *Client) refuseDocument(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError) *forgeapi.Error {
 	c.countEnvelope(resp, errs)
-	c.markDegraded()
 	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", forgeapi.KindUpstream,
 		"the "+doc.name+" document was refused: "+errs[0].Message)
 }
@@ -366,27 +202,6 @@ func (c *Client) countEnvelope(resp *transport.Response, errs []docError) {
 	}
 }
 
-// degradeOn marks the connection degraded where the failure was the document's own,
-// answer being what the document exchange produced and nil where it produced none.
-// A failure that reached no answer says nothing about the document route: a
-// credential no source could mint, a refused attempt and a transport failure all
-// fail before the exchange, so degrading on one would spend this connection's life
-// on REST for a route that was never asked. A throttle and an absence are answers
-// that are not the document's own.
-func (c *Client) degradeOn(answer *transport.Response, err error) {
-	var fe *forgeapi.Error
-	if answer == nil || !asForgeError(err, &fe) || transport.IsRefused(err) {
-		return
-	}
-	switch fe.Kind {
-	case forgeapi.KindUnauthorized, forgeapi.KindForbidden, forgeapi.KindRateLimited,
-		forgeapi.KindTransient, forgeapi.KindNotFound:
-		return
-	case forgeapi.KindUnknown, forgeapi.KindNotMergeable, forgeapi.KindConflict, forgeapi.KindUpstream:
-		c.markDegraded()
-	}
-}
-
 // complexityOf is the cost the endpoint charged for the document just executed,
 // read off the payload that carries it, zero where the payload carries none.
 func complexityOf(out any) int {
@@ -394,47 +209,4 @@ func complexityOf(out any) int {
 		return payload.complexity()
 	}
 	return 0
-}
-
-// encodeAfter turns this product's own opaque list cursor into the continuation call
-// mints, which crosses the surface, and decodeAfter turns it back.
-//
-// The cursor is base64url without padding, because the raw cursor is base64 of a
-// JSON object and its standard alphabet carries bytes [forgeapi.ValidateCursor]
-// refuses. The call's digest rides beside it, because upstream accepts the position
-// in any project's or state's connection and would resume another walk there.
-func encodeAfter(call transport.PageCall, cursor string) forgeapi.Cursor {
-	if cursor == "" {
-		return ""
-	}
-	return call.MintPosition(documentPrefix, base64.RawURLEncoding.EncodeToString([]byte(cursor)))
-}
-
-// decodeAfter recovers the upstream cursor from a continuation call minted, refusing
-// one this library did not mint and one another call minted.
-//
-// It also refuses the PAGE-NUMBERED form, which is a real case rather than a
-// defensive one: the list this document serves degrades to a REST list per
-// connection, so a caller holding a continuation minted by one transport can hand it
-// to the other, and the message names the change.
-func decodeAfter(call transport.PageCall, c forgeapi.Cursor) (string, error) {
-	if c == "" {
-		return "", nil
-	}
-	if err := forgeapi.ValidateCursor(c); err != nil {
-		return "", err
-	}
-	if !strings.HasPrefix(string(c), documentPrefix) {
-		return "", transport.Local(forgeapi.CodeCursorInvalid,
-			"continuation was minted by this connection's REST list and this call reads the document, so it names no position here")
-	}
-	position, err := call.ResumePosition(c, documentPrefix, 1)
-	if err != nil {
-		return "", err
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(position[0])
-	if err != nil || len(raw) == 0 {
-		return "", transport.Local(forgeapi.CodeCursorInvalid, "continuation is not one of this library's own")
-	}
-	return string(raw), nil
 }

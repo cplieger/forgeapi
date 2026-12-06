@@ -101,19 +101,6 @@ func (c *Client) repoAt(address string) *forgeapi.RepoRef {
 	return &ref
 }
 
-// nameRefusedSuccessor puts the successor a write's refused hop names on the stale
-// refusal the transport answered. The write is not sent again: re-issuing it against
-// the successor is the caller's decision.
-func (c *Client) nameRefusedSuccessor(a *address, resp *transport.Response, err error) {
-	var fe *forgeapi.Error
-	if resp == nil || resp.Refused == "" || !asForgeError(err, &fe) || fe.Code != forgeapi.CodeRepoRefStale {
-		return
-	}
-	if to := c.repoAt(resp.Refused); to != nil && to.ID != a.current().Encode() {
-		fe.Successor = to
-	}
-}
-
 // stale is the refusal of a read whose repository moved, carrying the successor where
 // the redirect's location named one; without one the remedy is relisting.
 func (c *Client) stale(ctx context.Context, op string, answer *transport.Response, to *forgeapi.RepoRef) error {

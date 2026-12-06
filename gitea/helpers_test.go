@@ -60,37 +60,11 @@ func newInstance() *instance {
 	}
 }
 
-// serve replaces what one route answers, which is how a list that CHANGED between
-// two polling cycles is driven: the rows a cycle folded can be merged, closed or
-// paged out before the next one, and that is the case a static route map cannot
-// express. It takes the instance's own lock, so the handler and the test are not
-// racing over the answer.
-func (in *instance) serve(route, body string) {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	in.routes[route] = body
-}
-
 // arrived is every request this instance saw, as method and escaped path, in order.
 func (in *instance) arrived() []string {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	return append([]string(nil), in.requests...)
-}
-
-// credentials is the Authorization header of every request this instance saw, so a
-// client that stops authenticating is visible rather than merely unproven.
-func (in *instance) credentials() []string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return append([]string(nil), in.tokens...)
-}
-
-// body is the request body one route received, empty where that route saw none.
-func (in *instance) body(route string) string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return in.bodies[route]
 }
 
 // query is one query parameter of the last request that arrived at a route, so a
@@ -107,49 +81,6 @@ func (in *instance) answerHeader(name, value string) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	in.headers.Set(name, value)
-}
-
-// revalidated is every request that carried a validator, as method and escaped path.
-func (in *instance) revalidated() []string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return append([]string(nil), in.conditional...)
-}
-
-// count is how many requests arrived, which is what a published price is measured
-// against.
-func (in *instance) count() int {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return len(in.requests)
-}
-
-// stepClock is a clock the test moves itself. Its only reader is the governor's
-// rolling interval, so a case that needs the next window says so in one call rather
-// than sleeping past a real one and hoping the fold it measures was quicker than the
-// window it was measured in.
-type stepClock struct {
-	at time.Time
-	mu sync.Mutex
-}
-
-// newStepClock starts at a fixed instant, so nothing a case reports depends on when
-// it ran.
-func newStepClock() *stepClock {
-	return &stepClock{at: time.Date(2026, time.September, 19, 12, 0, 0, 0, time.UTC)}
-}
-
-func (c *stepClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.at
-}
-
-// step moves the clock on, which is what rolls the governor's interval.
-func (c *stepClock) step(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.at = c.at.Add(d)
 }
 
 // spy is the counter set a test installs, recording every event by name so an
@@ -314,11 +245,6 @@ func newAnsweringHarness(t *testing.T, status int, header http.Header, body stri
 // somewhere a maintainer reads.
 func (h *harness) logged(want string) bool {
 	return strings.Contains(h.logs.String(), want)
-}
-
-// testPR is the canonical pull-request reference, the number the fixtures answer for.
-func testPR() forgeapi.PRRef {
-	return forgeapi.PRRef{Number: 1, Sigil: "#"}
 }
 
 // testRef is the canonical repository reference, derived rather than allocated.

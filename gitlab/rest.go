@@ -2,12 +2,10 @@ package gitlab
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/cplieger/forgeapi/v4"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
@@ -34,17 +32,6 @@ const (
 // page is only evidence by inference. Measured on gitlab.com: the projects, issues
 // and releases lists all answer it beside x-total-pages.
 const headerNextPage = "x-next-page"
-
-// The two state spellings this product answers on a merge request and an issue,
-// which are also two of the filter's own members.
-const (
-	stateOpened = "opened"
-	stateClosed = "closed"
-	stateMerged = "merged"
-	// stateAll is the filter's wildcard, which is a member of the same enumeration
-	// and never one row's own state.
-	stateAll = "all"
-)
 
 // projectPath is the repository selector as this product's API takes it: the full
 // namespace path as ONE path segment, with the separators percent-encoded.
@@ -144,97 +131,21 @@ func pageIn(query url.Values) int {
 	return page
 }
 
-// sendJSON performs one mutation and decodes its answer. It goes through the
-// transport configured for exactly one attempt, because a replayed creation or
-// merge is a duplicate the inter-mutation interval cannot undo.
-func (c *Client) sendJSON(ctx context.Context, op, method, path string, body, out any) error {
-	resp, err := c.do(ctx, &transport.Request{
-		Op: op, Method: method, EscapedPath: path, Body: body,
-	})
-	if err != nil {
-		return err
-	}
-	if out == nil {
-		return nil
-	}
-	if err := transport.Decode(resp.Body, out); err != nil {
-		return c.core.FailDecode(ctx, op, transport.REST(method), resp, err)
-	}
-	return nil
-}
-
-// listKind is what a list's own route lets a caller select beside the page, which
-// decides which list options it reads and which it refuses.
-type listKind int
-
-const (
-	// fixedList is a list whose route fixes what it answers: no state to
-	// filter and no owner to scope by.
-	fixedList listKind = iota
-	// statefulList is a per-repository list with a state to filter.
-	statefulList
-	// scopedList is a cross-repository list: open by construction, and scoped
-	// to what the credential created or to one group's projects.
-	scopedList
-	// repoList is the project listing, which an owner scopes.
-	repoList
-	// runList is the pipeline listing, which a since bound narrows.
-	runList
-)
-
-// listing resolves one list call's options and refuses with a local code an option
-// its list cannot apply, as [inapplicable] states, or a merged filter on the issue list.
-// A group nests, so an owner may be a PATH; [Client.ownerRoutes] decides its address.
+// listing resolves one list call's options. A group nests, so an owner may be a
+// PATH; [Client.ownerRoutes] decides its address.
 //
 // It resolves NOT the continuation, which is the caller's: this family mints two
 // encodings, the REST page number and the list document's opaque cursor, and a shared
 // reading of one would refuse the other.
-func listing(op string, kind listKind, opts []forgeapi.ListOption) (forgeapi.ListSettings, error) {
-	set, err := forgeapi.ResolveList(opts...)
-	if err != nil {
-		return set, err
-	}
-	if fe := inapplicable(op, kind, &set); fe != nil {
-		return set, fe
-	}
-	if kind == statefulList && set.State == forgeapi.ListStateMerged && op == opListIssues {
-		return set, transport.Local(forgeapi.CodeListStateInvalid,
-			"an issue has no merged state")
-	}
-	return set, nil
-}
-
-// inapplicable is the refusal of an option the list cannot apply, nil where every
-// option set applies: a state filter off the stateful lists, an owner off the scoped
-// lists and the project listing, a since bound off the pipeline listing, and a merge
-// state or reviews option off the pull request lists.
-func inapplicable(op string, kind listKind, set *forgeapi.ListSettings) *forgeapi.Error {
-	switch {
-	case set.StateSet && kind != statefulList:
-		return transport.Local(forgeapi.CodeListStateInvalid,
-			op+" lists rows whose state the endpoint fixes, so a state filter cannot apply")
-	case set.OwnerSet && kind != scopedList && kind != repoList:
-		return transport.Local(forgeapi.CodeListOwnerInvalid,
-			op+" lists rows no owner scopes, so an owner cannot apply")
-	case set.SinceSet && kind != runList:
-		return transport.Local(forgeapi.CodeListSinceInvalid,
-			op+" lists rows no creation bound narrows, so a since bound cannot apply")
-	case set.MergeStateSet && op != opListPRs && op != opListMyPRs:
-		return transport.Local(forgeapi.CodeListMergeStateInvalid,
-			op+" lists rows that carry no merge state, so a merge state option cannot apply")
-	case set.ReviewsSet && op != opListPRs && op != opListMyPRs:
-		return transport.Local(forgeapi.CodeListReviewsInvalid,
-			op+" lists rows that carry no review counts, so a reviews option cannot apply")
-	}
-	return nil
+func listing(opts []forgeapi.ListOption) (forgeapi.ListSettings, error) {
+	return forgeapi.ResolveList(opts...)
 }
 
 // restQuery turns one REST list call's resolved options into this product's page
 // query, and answers the walk its continuation stands it at beside it, so a caller can
 // mint the continuation for the next page. repo is the repository the call
-// addresses, the zero reference on a list no repository addresses. A scoped list
-// sends the open state its construction fixes.
-func (c *Client) restQuery(op string, repo forgeapi.RepoRef, set *forgeapi.ListSettings, kind listKind) (url.Values, restWalk, error) {
+// addresses, the zero reference on a list no repository addresses.
+func (c *Client) restQuery(op string, repo forgeapi.RepoRef, set *forgeapi.ListSettings) (url.Values, restWalk, error) {
 	walk, err := restWalkAt(c.core.PageCall(op, repo, set), set.After)
 	if err != nil {
 		return nil, restWalk{}, err
@@ -243,61 +154,7 @@ func (c *Client) restQuery(op string, repo forgeapi.RepoRef, set *forgeapi.ListS
 		keyPage:    {strconv.Itoa(walk.page)},
 		keyPerPage: {strconv.Itoa(set.PageBound)},
 	}
-	switch kind {
-	case statefulList:
-		query.Set("state", listState(set.State))
-	case scopedList:
-		query.Set("state", stateOpened)
-	case runList:
-		if set.SinceSet {
-			query.Set("created_after", createdAfter(set.Since))
-		}
-	case fixedList, repoList:
-	}
 	return query, walk, nil
-}
-
-// createdAfter is the pipelines route's created_after for a since bound. The filter
-// is strictly after (CreatedAtFilter#by_created_at), so it is sent one second before
-// the bound and answers a superset.
-func createdAfter(since time.Time) string {
-	return since.Add(-time.Second).Format(time.RFC3339)
-}
-
-// scopedRoute is the route a cross-repository list reads for its scope: the
-// instance-wide collection narrowed to what the credential created, or under an
-// owner that group's own, which spans its subgroups, addressed as
-// [Client.ownerRoutes] answers. A user's namespace has no such route, so it answers
-// 404 as an absent group does, which [Client.readListed] reads as the unresolved owner.
-func (c *Client) scopedRoute(ctx context.Context, op string, set *forgeapi.ListSettings, query url.Values, collection string) (string, error) {
-	if !set.OwnerSet {
-		query.Set("scope", "created_by_me")
-		return "/" + collection, nil
-	}
-	owner, err := c.ownerRoutes(ctx, op, set.Owner)
-	if err != nil {
-		return "", err
-	}
-	if owner.group == "" {
-		return "", c.ownerUnresolved(ctx, op, owner.lookup)
-	}
-	return "/groups/" + owner.group + "/" + collection, nil
-}
-
-// listState is this product's own spelling of the state filter, which is the same
-// vocabulary its item state uses plus the wildcard.
-func listState(s forgeapi.ListState) string {
-	switch s {
-	case forgeapi.ListStateClosed:
-		return stateClosed
-	case forgeapi.ListStateMerged:
-		return stateMerged
-	case forgeapi.ListStateAll:
-		return stateAll
-	case forgeapi.ListStateOpen, forgeapi.ListStateUnknown:
-		return stateOpened
-	}
-	return stateOpened
 }
 
 // restWalk is where one call of a REST list stands: the call its continuations name,
@@ -420,12 +277,6 @@ func (c *Client) deferredPage[T any](err error) (forgeapi.Page[T], bool) {
 		return forgeapi.Page[T]{}, false
 	}
 	return forgeapi.Page[T]{Partial: c.partial(forgeapi.PartialRateLimited, 0)}, true
-}
-
-// errorf is the local shape for a refusal this family reaches with a formatted
-// reason.
-func errorf(code, format string, args ...any) *forgeapi.Error {
-	return transport.Local(code, fmt.Sprintf(format, args...))
 }
 
 // asForgeError reports whether err is this library's own error type, which is one

@@ -27,8 +27,6 @@ const mergeRequestRead = "[Merge Request: Read]"
 var gitlabRESTReads = []string{
 	"Identity.Whoami",
 	"Repos.ListRepos",
-	"PullRequests.ListMyPRs",
-	"Issues.ListMyIssues",
 	"Capabilities.RepoAffordances",
 }
 
@@ -138,10 +136,10 @@ func TestAGitLabForbiddenWithoutAScopeErrorCarriesNoCode(t *testing.T) {
 	}
 	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {
-			err := refusedOn(t, spec.GitLab, "PullRequests.ListMyPRs", http.StatusForbidden, body)
-			fe := forgeErrorOf(t, "PullRequests.ListMyPRs", err)
+			err := refusedOn(t, spec.GitLab, "Repos.ListRepos", http.StatusForbidden, body)
+			fe := forgeErrorOf(t, "Repos.ListRepos", err)
 			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || fe.Needs != "" {
-				t.Errorf("ListMyPRs on GitLab answered 403 %s = (%v, %q, Needs %q), want (%v, no code, nothing needed)", body, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
+				t.Errorf("ListRepos on GitLab answered 403 %s = (%v, %q, Needs %q), want (%v, no code, nothing needed)", body, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
 			}
 		})
 	}
@@ -236,7 +234,7 @@ const githubResourceRefusal = `{"message":"Resource not accessible by personal a
 // GitHub names what a refused credential lacks in headers, the permissions a
 // fine-grained token or an app needs beside the permission refusal's message, and the
 // scopes a classic token's route accepts beside the ones it holds, so a 403 carrying
-// either is the scope refusal with that value as sent, on a read and a write alike.
+// either is the scope refusal with that value as sent.
 func TestAGitHubRefusalNamingWhatTheCredentialLacksIsTheScopeRefusal(t *testing.T) {
 	for _, test := range []struct {
 		header http.Header
@@ -249,11 +247,7 @@ func TestAGitHubRefusalNamingWhatTheCredentialLacksIsTheScopeRefusal(t *testing.
 			header: http.Header{"X-Accepted-Github-Permissions": {"pull_requests=write"}},
 		},
 		{
-			name: "alternative_permission_sets_on_a_write", method: "PullRequests.CreatePR", needs: "pull_requests=write; contents=write",
-			header: http.Header{"X-Accepted-Github-Permissions": {"pull_requests=write; contents=write"}},
-		},
-		{
-			name: "a_classic_scope_the_token_lacks", method: "Issues.CreateIssue", needs: "repo",
+			name: "a_classic_scope_the_token_lacks", method: "Repos.ListRepos", needs: "repo",
 			header: http.Header{"X-Oauth-Scopes": {"gist, read:org"}, "X-Accepted-Oauth-Scopes": {"repo"}},
 		},
 	} {
@@ -274,14 +268,9 @@ func TestAGitHubRefusalNamingWhatTheCredentialLacksIsTheScopeRefusal(t *testing.
 	}
 }
 
-// githubArchivedRefusal is GitHub's answer to a write on an archived repository,
-// which carries the permissions header like any answer to a fine-grained actor.
-const githubArchivedRefusal = `{"message":"Repository was archived so is read-only.","documentation_url":"https://docs.github.com/rest","status":"403"}`
-
 // A GitHub 403 naming nothing the credential lacks stays the plain forbidden a role
-// refusal answers, and the merge's 403 stays the merge permission whatever its
-// headers name. The permissions header rides every answer to a fine-grained actor, so
-// beside any message but the permission refusal's it names nothing lacking.
+// refusal answers. The permissions header rides every answer to a fine-grained actor,
+// so beside any message but the permission refusal's it names nothing lacking.
 func TestAGitHubRefusalNamingNothingLackingKeepsItsCell(t *testing.T) {
 	for _, test := range []struct {
 		header http.Header
@@ -292,16 +281,8 @@ func TestAGitHubRefusalNamingNothingLackingKeepsItsCell(t *testing.T) {
 	}{
 		{name: "no_header", method: "Identity.Whoami", header: http.Header{}, body: githubResourceRefusal},
 		{
-			name: "a_classic_token_holding_an_accepted_scope", method: "Issues.CreateIssue", body: githubResourceRefusal,
+			name: "a_classic_token_holding_an_accepted_scope", method: "Repos.ListRepos", body: githubResourceRefusal,
 			header: http.Header{"X-Oauth-Scopes": {"repo, workflow"}, "X-Accepted-Oauth-Scopes": {"public_repo, repo"}},
-		},
-		{
-			name: "an_archived_repository_on_a_fine_grained_token", method: "Issues.CreateIssue", body: githubArchivedRefusal,
-			header: http.Header{"X-Accepted-Github-Permissions": {"issues=write"}},
-		},
-		{
-			name: "the_merge", method: "Merges.MergePR", code: "no_merge_permission", body: githubResourceRefusal,
-			header: http.Header{"X-Accepted-Github-Permissions": {"contents=write"}},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -321,54 +302,32 @@ func TestAGiteaFamilyRefusalNamesNothingNeeded(t *testing.T) {
 	const body = `{"message":"token does not have at least one of required scope(s), required=[write:repository], token scope=read:repository","url":"https://gitea.example/api/swagger"}`
 	for _, p := range []spec.Product{spec.Gitea, spec.Forgejo} {
 		t.Run(string(p), func(t *testing.T) {
-			fe := forgeErrorOf(t, "Issues.CreateIssue", refusedOn(t, p, "Issues.CreateIssue", http.StatusForbidden, body))
+			fe := forgeErrorOf(t, "Identity.Whoami", refusedOn(t, p, "Identity.Whoami", http.StatusForbidden, body))
 			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || fe.Needs != "" {
-				t.Errorf("CreateIssue on %s answered 403 = (%v, %q, Needs %q), want (%v, no code, nothing needed)", p, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
+				t.Errorf("Whoami on %s answered 403 = (%v, %q, Needs %q), want (%v, no code, nothing needed)", p, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
 			}
 			if !strings.Contains(fe.Message, "write:repository") {
-				t.Errorf("CreateIssue on %s answered 403 = message %q, want the instance's text naming the scope", p, fe.Message)
+				t.Errorf("Whoami on %s answered 403 = message %q, want the instance's text naming the scope", p, fe.Message)
 			}
 		})
 	}
 }
 
-// grantServer answers the GitLab grant's own read with that case's fixture and
-// refuses one REST route for a permission the credential lacks.
+// grantServer refuses one REST route for a permission the credential lacks.
 func grantServer(t *testing.T, refusedPath, permission string) (*httptest.Server, *recorder) {
 	t.Helper()
-	f, err := loadFixture(spec.GitLab, "Capabilities.GrantCaps")
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	document := f.Routes[0]
-	if !document.GraphQL {
-		t.Fatalf("Setup: %s serves %s %s first, want the document the grant reads", f.path, document.Method, document.Path)
-	}
 	rec := &recorder{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, readErr := io.ReadAll(io.LimitReader(r.Body, maxFixtureBody))
-		if readErr != nil {
-			raw = nil
-		}
-		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: raw})
+		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query()})
 		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.Method == http.MethodPost:
-			for k, v := range document.Headers {
-				w.Header().Set(k, v)
-			}
-			w.WriteHeader(document.Status)
-			if _, writeErr := w.Write(document.Body); writeErr != nil {
-				t.Errorf("Setup: writing the document answer: %v", writeErr)
-			}
-		case r.Method == http.MethodGet && r.URL.Path == refusedPath:
-			w.WriteHeader(http.StatusForbidden)
-			if _, writeErr := io.WriteString(w, fineGrainedRefusal(permission)); writeErr != nil {
-				t.Errorf("Setup: writing the refusal: %v", writeErr)
-			}
-		default:
+		if r.Method != http.MethodGet || r.URL.Path != refusedPath {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		if _, err := io.WriteString(w, fineGrainedRefusal(permission)); err != nil {
+			t.Errorf("Setup: writing the refusal: %v", err)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -391,24 +350,18 @@ func grantOf(t *testing.T, client any) forgeapi.GrantCaps {
 
 // Once a request on the connection is refused for a permission the credential
 // lacks, the merge-state grant is unknown with that refusal as its evidence: GitLab
-// checks the token's own permission before the owner's access, and the permission
-// pair a document reports is only the owner's, so the refusal outranks the pair.
+// checks the token's own permission before the owner's access.
 func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *testing.T) {
 	refusals := []struct {
 		method     string
 		path       string
 		permission string
 	}{
-		{method: "PullRequests.ListMyPRs", path: "/api/v4/merge_requests", permission: mergeRequestRead},
 		{method: "Identity.Whoami", path: "/api/v4/user", permission: "[User: Read]"},
 	}
 	for _, refusal := range refusals {
 		t.Run(refusal.method, func(t *testing.T) {
-			e := requireEntry(t, spec.GitLab, "Capabilities.GrantCaps")
-			grant, ok := operationFor(e.Method)
-			if !ok {
-				t.Fatalf("Setup: the contract declares no case for %s", e.Method)
-			}
+			requireEntry(t, spec.GitLab, "Capabilities.GrantCaps")
 			srv, rec := grantServer(t, refusal.path, refusal.permission)
 			conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(spec.GitLab)}
 			client, err := guard(func() (any, error) { return newClient(spec.GitLab, conn, offlineOptions(srv)...) })
@@ -416,13 +369,9 @@ func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *tes
 				t.Fatalf("Setup: GitLab client: %v", err)
 			}
 			s := canonicalSubject(spec.GitLab)
-			if prelude := preludeMethod(e, grant); prelude != "" {
-				runPrelude(t, e, prelude, client, s)
-			}
-			runPrelude(t, e, "PullRequests.ReadPR", client, s)
 			before := grantOf(t, client)
-			if got := before.Caps[forgeapi.CapReadMergeState]; got != forgeapi.SupportYes || before.Ev[forgeapi.CapReadMergeState].Source == forgeapi.EvidenceDefault {
-				t.Fatalf("Setup: GrantCaps after the read document = (%v, evidence %+v), want %v from the permission pair the document reported",
+			if got := before.Caps[forgeapi.CapReadMergeState]; got != forgeapi.SupportYes || before.Ev[forgeapi.CapReadMergeState].Source != forgeapi.EvidenceDefault {
+				t.Fatalf("Setup: GrantCaps before any refusal = (%v, evidence %+v), want %v by default",
 					got, before.Ev[forgeapi.CapReadMergeState], forgeapi.SupportYes)
 			}
 

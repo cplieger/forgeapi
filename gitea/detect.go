@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4"
@@ -127,7 +126,6 @@ func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, e
 		RerunScopeEv: ev,
 	}
 	c.caps = &caps
-	c.rerunVerb = verb
 	c.mu.Unlock()
 	return caps, nil
 }
@@ -173,17 +171,6 @@ func rerunScope(verb string) forgeapi.RerunScope {
 		return forgeapi.RerunScopeWholeRun
 	}
 	return forgeapi.RerunScopeUnknown
-}
-
-// rerunRoute is the re-run route of one run, under the repository, as detection
-// found it, and whether that route starts the whole run again rather than its failed
-// jobs; [Client.capability] for [forgeapi.CapRerunChecks] has answered yes before
-// any caller asks, so the verb is held.
-func (c *Client) rerunRoute(run int64) (route string, whole bool) {
-	c.mu.Lock()
-	verb := c.rerunVerb
-	c.mu.Unlock()
-	return "/actions/runs/" + strconv.FormatInt(run, 10) + "/" + verb, verb == wholeRun
 }
 
 func (c *Client) cachedCaps() *forgeapi.ConnectionCaps {
@@ -531,17 +518,4 @@ func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (fo
 		return forgeapi.RepoAffordances{}, stale
 	}
 	return c.normalizeAffordances(&record), nil
-}
-
-// capability resolves one connection capability, so an operation gated on it
-// refuses from detection rather than from a call that cannot work.
-func (c *Client) capability(ctx context.Context, op string, want forgeapi.Capability) error {
-	caps, err := c.ConnectionCaps(ctx)
-	if err != nil {
-		return err
-	}
-	if caps.Caps[want] == forgeapi.SupportYes {
-		return nil
-	}
-	return c.core.Refuse(ctx, op, want, caps.Caps[want], caps.Ev[want])
 }

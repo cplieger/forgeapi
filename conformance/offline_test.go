@@ -277,7 +277,7 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
 	t.Helper()
 	for _, row := range e.Sends {
-		if row.Holds == spec.HoldsNothing || (row.Holds == spec.HoldsSinceBound && s.since.IsZero()) {
+		if row.Holds == spec.HoldsNothing {
 			if req, found := carrier(requests, &row); found {
 				t.Errorf("%s on %s sent %s in the %s of %s, want it absent: %s",
 					e.Method, e.Product, row.Field, row.Where, req, row.Says)
@@ -291,13 +291,6 @@ func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
 			continue
 		}
 		got := carried(req, &row)
-		if row.Holds == spec.HoldsLabelIDs {
-			if !numberList(json.RawMessage(got)) {
-				t.Errorf("%s on %s sent %s = %s, want a non-empty list of this product's own numeric ids: %s",
-					e.Method, e.Product, row.Field, got, row.Says)
-			}
-			continue
-		}
 		want, ok := wanted(&row, &s)
 		if !ok {
 			t.Errorf("%s on %s names %s holding %q, which this suite resolves to no value",
@@ -798,7 +791,7 @@ func TestEveryTableEntryHasOneCase(t *testing.T) {
 // family whose record carries one flag per merge style: a style is listed when its
 // flag is true and never when it is false or absent, and the manually-merged style,
 // which records a merge made outside the forge and takes a commit
-// [forgeapi.MergeRequest] does not carry, is not a strategy whatever its flag says.
+// MergeRequest does not carry, is not a strategy whatever its flag says.
 // The flag-to-style pairs are Gitea's swagger's (`Repository` and
 // `MergePullRequestOption`).
 func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {

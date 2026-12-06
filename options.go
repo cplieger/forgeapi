@@ -87,7 +87,7 @@ type Budget struct {
 	// bound, because the folded-status endpoint is paginated at the instance's
 	// own page size and neither its folded state nor its total reveals a
 	// truncation; it is also what bounds the COMPLETE fold on
-	// [PullRequests.ReadPR], and it prices no list path at all, since a list
+	// ReadPR, and it prices no list path at all, since a list
 	// takes one page of the nested collection and marks the row.
 	StatusPages int
 	// StatusReadsPerInterval is the folded-status read cap per rolling interval,
@@ -331,7 +331,7 @@ func WithListPages(n int) Option {
 // WithStatusPages sets how many pages one folded commit status traverses. It is a
 // bound of its own rather than the list bound, for the reason
 // [Budget.StatusPages] states, and it is what bounds the complete fold on
-// [PullRequests.ReadPR]. Zero traverses none.
+// ReadPR. Zero traverses none.
 //
 // Default: [DefaultStatusPages].
 func WithStatusPages(n int) Option {
@@ -342,8 +342,8 @@ func WithStatusPages(n int) Option {
 // interval, on the family whose folded status costs one request per pull
 // request. Zero issues none, which leaves every such row partial with
 // [PartialBudget]. The rotation is fair within one list, not across lists: a
-// caller sweeping repositories through [PullRequests.ListPRs] gives the first
-// lists the folds, and [PullRequests.ListMyPRs] spends none of the cap.
+// caller sweeping repositories through ListPRs gives the first
+// lists the folds, and ListMyPRs spends none of the cap.
 //
 // Default: [DefaultStatusReadsPerInterval].
 func WithStatusReadsPerInterval(n int) Option {
@@ -543,50 +543,18 @@ func WithPlaintextHTTP(allowed bool) Option {
 }
 
 // ListSettings is the resolved per-call option state for a list operation.
-type ListSettings struct { //nolint:govet // fieldalignment: each field was appended in turn, and api/forgeapi.txt records that order
+type ListSettings struct {
 	// After is the continuation to resume from, empty for a first page.
 	After Cursor
 	// Owner is the owner scope [WithOwner] named, empty where it named none.
 	Owner string
 	// PageBound is the page size to ask for.
 	PageBound int
-	// State is the state filter, [ListStateOpen] where the caller named none.
-	State ListState
-	// StateSet reports that the caller named the filter, whatever it named:
-	// [WithState] sets it even for the default value. A family sees only this
-	// struct, since [ListOption]'s mutator is unexported, and without this field
-	// ResolveList() and ResolveList(WithState(ListStateOpen)) would resolve the
-	// same. The stateful lists read State and ignore this; every other list
-	// refuses whenever it is true.
-	StateSet bool
-	// OwnerSet reports that the caller named an owner scope, whatever it named,
-	// for the reason StateSet exists: an empty owner is refused, and without
-	// this field it resolves to the same value as no owner at all. The lists an
-	// owner scopes read Owner where it is true; every other list refuses
-	// whenever it is true.
+	// OwnerSet reports that the caller named an owner scope, whatever it named:
+	// an empty owner is refused, and without this field it resolves to the same
+	// value as no owner at all. The lists an owner scopes read Owner where it is
+	// true; every other list refuses whenever it is true.
 	OwnerSet bool
-	// Since is the creation bound [WithSince] named, in UTC at whole seconds with no
-	// monotonic reading, the zero time where it named none.
-	Since time.Time
-	// SinceSet reports that the caller named a creation bound, for the reason
-	// OwnerSet exists. The run listing reads Since where it is true; every other
-	// list refuses whenever it is true.
-	SinceSet bool
-	// MergeState is whether a pull request list answers each row's merge
-	// state, true where the caller named none.
-	MergeState bool
-	// MergeStateSet reports that the caller named [WithMergeState], whatever it
-	// named, for the reason StateSet exists. The pull request lists read
-	// MergeState; every other list refuses whenever it is true.
-	MergeStateSet bool
-	// Reviews is whether a pull request list answers each row's
-	// [ActionState.Approvals] and [ActionState.ChangesRequested], true where the
-	// caller named none.
-	Reviews bool
-	// ReviewsSet reports that the caller named [WithReviews], whatever it named,
-	// for the reason StateSet exists. The pull request lists read Reviews; every
-	// other list refuses whenever it is true.
-	ReviewsSet bool
 }
 
 // ListOption configures one list call. Like [Option] it cannot be implemented
@@ -597,14 +565,12 @@ type ListOption interface {
 
 // ResolveList applies defaults and then every list option in order, and refuses
 // rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound that
-// is not positive, [CodeListStateInvalid] for [ListStateUnknown],
-// [CodeListOwnerInvalid] for an owner outside the form [WithOwner] states,
-// [CodeListSinceInvalid] for the zero time, and [CodeCursorInvalid] for a malformed
-// [WithAfter] cursor. It is not told which list it resolves for, so it records a
-// named filter, owner, bound, merge state or reviews choice in the matching Set field,
-// and the family method refuses one its list cannot take, under that option's code.
+// is not positive, [CodeListOwnerInvalid] for an owner outside the form [WithOwner]
+// states, and [CodeCursorInvalid] for a malformed [WithAfter] cursor. It is not told
+// which list it resolves for, so it records a named owner in OwnerSet, and the
+// family method refuses one its list cannot take.
 func ResolveList(opts ...ListOption) (ListSettings, error) {
-	s := ListSettings{PageBound: DefaultPageBound, State: ListStateOpen, MergeState: true, Reviews: true}
+	s := ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
 		if o != nil {
 			o.applyListOption(&s)
@@ -613,12 +579,8 @@ func ResolveList(opts ...ListOption) (ListSettings, error) {
 	switch {
 	case s.PageBound <= 0:
 		return ListSettings{}, localError(CodePageBoundInvalid, "page bound is not positive")
-	case s.State == ListStateUnknown:
-		return ListSettings{}, localError(CodeListStateInvalid, "list state filter is the unknown member")
 	case s.OwnerSet && !ownerInForm(s.Owner):
 		return ListSettings{}, localError(CodeListOwnerInvalid, "owner is outside the shared form")
-	case s.SinceSet && s.Since.IsZero():
-		return ListSettings{}, localError(CodeListSinceInvalid, "since bound is the zero time")
 	}
 	if err := ValidateCursor(s.After); err != nil {
 		return ListSettings{}, err
@@ -696,22 +658,7 @@ func WithAfter(c Cursor) ListOption {
 	return listOptionFunc(func(s *ListSettings) { s.After = c })
 }
 
-// WithState filters a listing by state. Only [PullRequests.ListPRs] and
-// [Issues.ListIssues] take it: every other list refuses it, even at
-// [ListStateOpen], with [CodeListStateInvalid], and so does a listing of issues
-// asked for [ListStateMerged]. [PullRequests.ListMyPRs] and [Issues.ListMyIssues]
-// list open items by construction, and [Checks.ListRuns] has no state to filter.
-//
-// Default: [ListStateOpen]. [ListStateUnknown] is refused by [ResolveList] with
-// [CodeListStateInvalid] rather than sent.
-func WithState(s ListState) ListOption {
-	return listOptionFunc(func(ls *ListSettings) {
-		ls.State = s
-		ls.StateSet = true
-	})
-}
-
-// WithOwner scopes [PullRequests.ListMyPRs] and [Issues.ListMyIssues] to every OPEN
+// WithOwner scopes ListMyPRs and ListMyIssues to every OPEN
 // item under one owner, whoever authored it, and [Repos.ListRepos] to the repositories
 // it owns: a login, or on GitLab a group's full path with its subgroups. An owner the
 // instance does not resolve answers [CodeOwnerUnresolved], or an empty page where the
@@ -724,78 +671,4 @@ func WithOwner(owner string) ListOption {
 		ls.Owner = owner
 		ls.OwnerSet = true
 	})
-}
-
-// WithSince bounds [Checks.ListRuns] to the runs created at or after t, read at
-// whole seconds: GitHub, Gitea and Forgejo stamp a run's creation at whole seconds,
-// so a run created in t's own second is answered. Every other list refuses it before
-// any request with [CodeListSinceInvalid], as [ResolveList] does the zero time. A
-// continuation names the bound it was minted under, so a walk resumes only under it.
-//
-// Default: no bound, every run of the repository.
-func WithSince(t time.Time) ListOption {
-	return listOptionFunc(func(ls *ListSettings) {
-		ls.Since = t.UTC().Truncate(time.Second)
-		ls.SinceSet = true
-	})
-}
-
-// WithMergeState sets whether [PullRequests.ListPRs] and [PullRequests.ListMyPRs]
-// answer each row's [ActionState.Mergeable] and [ActionState.MergeBlocked]. With read
-// false every row answers SupportUnknown and MergeBlockUnknown, and the GitHub and
-// GitLab list documents leave both fields out of the request. With read true each list
-// answers what its per-forge block states, on some lists already unknown. Every other
-// list refuses it, at either value, with [CodeListMergeStateInvalid].
-//
-// Default: true.
-func WithMergeState(read bool) ListOption {
-	return listOptionFunc(func(ls *ListSettings) {
-		ls.MergeState = read
-		ls.MergeStateSet = true
-	})
-}
-
-// ReadSettings is the resolved per-call option state for a single read.
-type ReadSettings struct {
-	// Reviews is whether [PullRequests.ReadPR] answers [ActionState.Approvals] and
-	// [ActionState.ChangesRequested], true where the caller named none.
-	Reviews bool
-}
-
-// ReadOption configures one single read. Like [Option] it cannot be implemented
-// outside this package, and last one wins.
-type ReadOption interface {
-	applyReadOption(*ReadSettings)
-}
-
-// ResolveRead applies defaults and then every read option in order. No read option
-// takes a value it could refuse, so it answers no error.
-func ResolveRead(opts ...ReadOption) ReadSettings {
-	s := ReadSettings{Reviews: true}
-	for _, o := range opts {
-		if o != nil {
-			o.applyReadOption(&s)
-		}
-	}
-	return s
-}
-
-// ReviewsOption is the one option both a pull request list and [PullRequests.ReadPR]
-// take, since the cost it controls is the same on both: [WithReviews].
-type ReviewsOption interface {
-	ListOption
-	ReadOption
-}
-
-// WithReviews sets whether [PullRequests.ListPRs], [PullRequests.ListMyPRs] and
-// [PullRequests.ReadPR] read [ActionState.Approvals] and
-// [ActionState.ChangesRequested]. False sends no review selection or review read and
-// answers both as [CountUnknown]: on the Gitea family that is one request less per
-// list row and per read, and on GitHub and GitLab the same request count at a lower
-// document cost. Every other list refuses it, at either value, with
-// [CodeListReviewsInvalid].
-//
-// Default: true.
-func WithReviews(read bool) ReviewsOption {
-	return reviewsOption(read)
 }

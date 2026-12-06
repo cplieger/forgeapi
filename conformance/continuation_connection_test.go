@@ -3,7 +3,6 @@ package conformance
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
@@ -40,38 +39,6 @@ func TestAPageNumberedContinuationOnAnotherInstanceOfTheProductIsRefused(t *test
 					forgeapi.WithPageBound(mintBound), forgeapi.WithAfter(next))
 				checkCursorRefused(t, e.Method+" on another "+string(p)+" instance", err, elsewhere.listRequests(window))
 			})
-		}
-	}
-}
-
-// Gitea and Forgejo are products of one family, so a continuation minted on an
-// instance of one names the family the other's client is, and only the connection
-// tells the listings apart.
-func TestAPageNumberedContinuationHandedBetweenTheGiteaFamilysProductsIsRefused(t *testing.T) {
-	for _, minter := range giteaFamilyProducts {
-		for _, resumer := range giteaFamilyProducts {
-			if minter == resumer {
-				continue
-			}
-			resumable := map[string]spec.Entry{}
-			for _, e := range pageNumberedLists(t, resumer) {
-				resumable[e.Method] = e
-			}
-			for _, minted := range pageNumberedLists(t, minter) {
-				other, ok := resumable[minted.Method]
-				if !ok {
-					continue
-				}
-				t.Run(caseName(minted)+"_to_"+string(resumer), func(t *testing.T) {
-					began := newPagedInstance(t, minter, mintedRows, 50)
-					next := mintContinuation(t, minted, pagedClient(t, minter, began.serve(t)), began, canonicalSubject(minter))
-
-					elsewhere := newPagedInstance(t, resumer, mintedRows, 50)
-					_, window, err := callList(t, other, pagedClient(t, resumer, elsewhere.serve(t)), elsewhere.rec, canonicalSubject(resumer),
-						forgeapi.WithPageBound(mintBound), forgeapi.WithAfter(next))
-					checkCursorRefused(t, other.Method+" on "+string(resumer)+" handed the continuation "+string(minter)+" minted", err, elsewhere.listRequests(window))
-				})
-			}
 		}
 	}
 }
@@ -116,37 +83,6 @@ func TestAPageNumberedContinuationUnderAnotherRelativeRootOfOneHostIsRefused(t *
 					t.Errorf("%s on %s under %s, resuming its own continuation = error %v, sent [%s], want the second page", e.Method, p, relativeRoots[0], err, describeRequests(window))
 				}
 			})
-		}
-	}
-}
-
-// Two spellings of one API base name one connection, its scheme folded and a
-// trailing slash trimmed, so a continuation resumes on a client built for the same
-// instance under another spelling, which is what lets it survive a restart.
-func TestAPageNumberedContinuationResumesOnAnotherSpellingOfItsConnection(t *testing.T) {
-	spellings := map[string]func(base string) string{
-		"trailing_slash": func(base string) string { return base + "/" },
-		"scheme_in_capitals": func(base string) string {
-			return "HTTP" + strings.TrimPrefix(base, "http")
-		},
-	}
-	for _, p := range spec.Products {
-		for _, e := range pageNumberedLists(t, p) {
-			for name, spell := range spellings {
-				t.Run(caseName(e)+"_"+name, func(t *testing.T) {
-					s := canonicalSubject(p)
-					pi := newPagedInstance(t, p, mintedRows, 50)
-					srv := pi.serve(t)
-					next := mintContinuation(t, e, pagedClient(t, p, srv), pi, s)
-
-					respelled := clientAt(t, p, srv, spell(srv.URL), spell(srv.URL+apiRoot(p)))
-					_, window, err := callList(t, e, respelled, pi.rec, s, forgeapi.WithPageBound(mintBound), forgeapi.WithAfter(next))
-					pages := pi.listRequests(window)
-					if err != nil || len(pages) == 0 || pages[0].query.Get("page") != "2" {
-						t.Errorf("%s on %s at %s, resuming a continuation minted at %s = error %v, sent [%s], want the second page", e.Method, p, spell(srv.URL+apiRoot(p)), srv.URL+apiRoot(p), err, describeRequests(window))
-					}
-				})
-			}
 		}
 	}
 }

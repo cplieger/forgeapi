@@ -100,13 +100,6 @@ func newPagedInstance(t *testing.T, p spec.Product, total, serves int) *pagedIns
 	return pi
 }
 
-// restate has the instance's administrator set the most rows a page serves, which its
-// settings route then states.
-func (pi *pagedInstance) restate(serves int) {
-	pi.serves = serves
-	pi.settingsBody = settingsAnswer(serves)
-}
-
 // rowReviews is a pull request's review route, whose number a paged instance's
 // renumbered rows vary.
 var rowReviews = regexp.MustCompile(`/pulls/[0-9]+/reviews$`)
@@ -293,17 +286,6 @@ func (pi *pagedInstance) listRequests(window []sent) []sent {
 	return out
 }
 
-// settingsReads counts the requests of one window that read the settings route.
-func settingsReads(window []sent) int {
-	n := 0
-	for _, req := range window {
-		if req.path == settingsRoute {
-			n++
-		}
-	}
-	return n
-}
-
 // pagedClient is one connection to an instance this suite stood up, built with the
 // family's constructor and never set up, as every offline case's client is.
 func pagedClient(t *testing.T, p spec.Product, srv *httptest.Server, extra ...forgeapi.Option) any {
@@ -344,57 +326,4 @@ func pageParts(got any) (rows int, next forgeapi.Cursor, ok bool) {
 	}
 	next, ok = reflect.TypeAssert[forgeapi.Cursor](cursor)
 	return items.Len(), next, ok
-}
-
-// pagedWalk is what one walk over a paged instance answered: each page's row count
-// and the page and limit each list request carried.
-type pagedWalk struct {
-	queries [][2]string
-	sizes   []int
-}
-
-// walkPaged follows one list's continuation on one client until it ends, passing
-// opts on every page, and fails the case when the walk does not end within bound
-// pages.
-func walkPaged(t *testing.T, e spec.Entry, client any, pi *pagedInstance, bound int, opts ...forgeapi.ListOption) pagedWalk {
-	t.Helper()
-	var walk pagedWalk
-	s := canonicalSubject(e.Product)
-	var next forgeapi.Cursor
-	for range bound {
-		pageOpts := opts
-		if next != "" {
-			pageOpts = append(slices.Clone(opts), forgeapi.WithAfter(next))
-		}
-		got, window, err := callList(t, e, client, pi.rec, s, pageOpts...)
-		if err != nil {
-			t.Fatalf("%s on %s page %d = error %v, want the page", e.Method, e.Product, len(walk.sizes)+1, err)
-		}
-		rows, cursor, ok := pageParts(got)
-		if !ok {
-			t.Fatalf("%s on %s answered %T, want a page", e.Method, e.Product, got)
-		}
-		for _, req := range pi.listRequests(window) {
-			walk.queries = append(walk.queries, [2]string{req.query.Get("page"), pageLimit(req)})
-		}
-		walk.sizes = append(walk.sizes, rows)
-		if cursor == "" {
-			if misses := pi.rec.misses(); len(misses) > 0 {
-				t.Errorf("%s on %s sent request(s) the instance does not answer: %v", e.Method, e.Product, misses)
-			}
-			return walk
-		}
-		next = cursor
-	}
-	t.Fatalf("%s on %s was still continuing after %d page(s), want the walk to end at a short page: page sizes %v", e.Method, e.Product, bound, walk.sizes)
-	return walk
-}
-
-// pageLimit is the page size one list request asked for, under whichever name its
-// family spells it.
-func pageLimit(req sent) string {
-	if req.query.Has("limit") {
-		return req.query.Get("limit")
-	}
-	return req.query.Get("per_page")
 }

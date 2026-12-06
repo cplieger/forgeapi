@@ -52,12 +52,7 @@ type Client struct { //nolint:govet // fieldalignment: the field order is this t
 	// is the answer for an appliance below the pinned version and for a connection
 	// whose setup has not run.
 	pinned bool
-	// degraded records that this connection's documents are refused, so the two
-	// reads that have a REST arm take it from their next call. It is per
-	// CONNECTION rather than per version, and it is written by the call that met
-	// the refusal, whose own failure it is.
-	degraded bool
-	mu       sync.Mutex
+	mu     sync.Mutex
 }
 
 // New builds a client for one connection. It performs no I/O, so an instance
@@ -161,22 +156,6 @@ func (c *Client) sawWitness() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.witness
-}
-
-// markDegraded records that a document was refused, so the two reads that have a REST
-// arm take it from their next call.
-func (c *Client) markDegraded() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.degraded = true
-}
-
-// isDegraded reports whether this connection has already discovered that its
-// documents are refused.
-func (c *Client) isDegraded() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.degraded
 }
 
 // BudgetState implements [forgeapi.Governor]: the USER's quota, shared by every

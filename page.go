@@ -74,8 +74,8 @@ const (
 	// the list's page cap and always arrives with a [Cursor]: ask for the next page.
 	// On an item or a single read a collection inside it stopped short, with no
 	// cursor: a list row's checks had a further page (read that pull request alone;
-	// [ActionState.Checks] states the verdict beside it per product); a complete fold
-	// on [CommitChecks.Partial] or a single read reached [Budget.StatusPages] (widen
+	// ActionState.Checks states the verdict beside it per product); a complete fold
+	// on CommitChecks.Partial or a single read reached [Budget.StatusPages] (widen
 	// it); or a GitLab label connection named a further page, [Partial.Fetched]
 	// counting the labels held and [Partial.OmittedAtLeast] its count less them, at least one.
 	PartialPaginationCap
@@ -154,8 +154,8 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	// name, and nil is the one absence test on every carrier.
 	Successor *RepoRef
 	// Indexed reports a page served from the forge's search index, true on
-	// every page of GitHub's [PullRequests.ListMyPRs] and [Issues.ListMyIssues].
+	// every page of GitHub's ListMyPRs and ListMyIssues.
 	// The index can lag, so an item missing here is unconfirmed until
-	// [PullRequests.ReadPR] or [Issues.ReadIssue] reads it.
+	// ReadPR or ReadIssue reads it.
 	Indexed bool
 }

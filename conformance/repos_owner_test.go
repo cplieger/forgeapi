@@ -188,35 +188,3 @@ func TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates(t *testi
 		}
 	})
 }
-
-// TestTheCrossRepositoryListsLeaveTheArchivedDefaultToTheProduct holds what decides
-// whether an archived repository's rows are listed: no request sends an archived
-// filter, so each product's own default answers, which the table states per product.
-func TestTheCrossRepositoryListsLeaveTheArchivedDefaultToTheProduct(t *testing.T) {
-	for _, method := range crossRepositoryLists {
-		for _, p := range spec.Products {
-			for scope, opts := range map[string][]forgeapi.ListOption{"viewer": nil, "owner": {forgeapi.WithOwner(owner)}} {
-				t.Run(string(p)+"_"+method+"_"+scope, func(t *testing.T) {
-					e := requireEntry(t, p, method)
-					if pending(e) {
-						t.Skip(pendingReason(e))
-					}
-					_, requests, err := listFixture(t, e, opts...)
-					if err != nil {
-						t.Fatalf("%s on %s under the %s scope = error %v, want the page", method, p, scope, err)
-					}
-					for _, req := range requests {
-						for _, name := range []string{"archived", "non_archived"} {
-							if req.query.Has(name) {
-								t.Errorf("%s on %s sent %s=%q, want no archived filter: the product's default is what the table states", method, p, name, req.query.Get(name))
-							}
-						}
-						if strings.Contains(searchText(req.body), "archived:") {
-							t.Errorf("%s on %s sent a search carrying an archived qualifier, want none", method, p)
-						}
-					}
-				})
-			}
-		}
-	}
-}

@@ -20,32 +20,13 @@ import (
 // this package chose. What it holds is unexported, because the state behind an
 // operation is nobody else's contract.
 type Client struct {
-	core  *transport.Conn
-	caps  *forgeapi.ConnectionCaps
-	grant *forgeapi.Evidence
+	core *transport.Conn
+	caps *forgeapi.ConnectionCaps
 	// refused is the evidence of the latest request on this connection the
 	// instance refused for a permission or scope the credential lacks, nil while
-	// none has been. It outranks the permission pair, because this product checks
-	// the token's own permission before the owner's access and the pair reports
-	// only the owner's.
+	// none has been.
 	refused *forgeapi.Evidence
-	// version is the instance version connection setup read, held with caps and
-	// empty where setup has not run or the metadata read was refused.
-	version string
-	// grantPush is what the last document reported for the project permission
-	// that decides whether a caller can ask for a merge-status recalculation. It
-	// is held beside grant because the evidence names the source and this names
-	// the answer.
-	grantPush forgeapi.Support
-	// degraded records that this connection's documents are refused, so every
-	// document read on it goes to REST instead. It is per CONNECTION rather than
-	// per version, and it is normally written by the bounded schema question
-	// connection setup asks, which is what lets every operation publish an exact
-	// price. A document refused at runtime after that question was answered writes
-	// it too, and the call that met the refusal reports it rather than answering
-	// from REST, so no call spends a discovery its row does not price.
-	degraded bool
-	mu       sync.Mutex
+	mu      sync.Mutex
 }
 
 // New builds a client for one connection. It performs no I/O: every capability
@@ -77,54 +58,13 @@ func open(conn *forgeapi.Connection, clock func() time.Time, opts ...forgeapi.Op
 	if err != nil {
 		return nil, err
 	}
-	return &Client{core: core, grantPush: forgeapi.SupportUnknown}, nil
+	return &Client{core: core}, nil
 }
 
 // deriveAPIBase is this product's API root under the web base, used where the
 // connection names no API base of its own.
 func deriveAPIBase(web *url.URL) string {
 	return strings.TrimSuffix(web.String(), "/") + "/api/v4"
-}
-
-// markDegraded records that a document was refused at runtime, so every later
-// document read on this connection goes to REST.
-func (c *Client) markDegraded() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.degraded = true
-}
-
-// isDegraded reports whether this connection has already discovered that its
-// documents are refused.
-func (c *Client) isDegraded() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.degraded
-}
-
-// rememberGrant records what a document reported for the project permissions,
-// which is where [Client.GrantCaps] answers from.
-//
-// It is recorded by the documents rather than fetched by the accessor because the
-// accessor names no repository: its signature is credential-scoped, so there is no
-// project path and no merge-request number for it to send a document with, and the
-// permissions ride every document a read of this product already sends. That is
-// what prices the accessor at zero requests.
-func (c *Client) rememberGrant(push, read bool) {
-	detail := "project permissions on the last document: pushCode " + boolWord(push) +
-		", readMergeRequest " + boolWord(read)
-	// A credential the instance reports as unable to push reads UNKNOWN rather than
-	// no, which is the difference between "this instance lacks the feature" and "this
-	// credential may be shown a merge status nothing refreshed". A no here would have
-	// a consumer disable the control on an instance where it works.
-	support := forgeapi.SupportUnknown
-	if push {
-		support = forgeapi.SupportYes
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.grantPush = support
-	c.grant = &forgeapi.Evidence{Source: forgeapi.EvidenceResponseBody, Detail: detail}
 }
 
 // rememberRefusal records a request the instance refused for a permission or scope
@@ -140,26 +80,15 @@ func (c *Client) rememberRefusal(fe *forgeapi.Error) {
 	c.refused = ev
 }
 
-// heldGrant is the recorded grant and its evidence, with the third return false
-// where nothing on this connection has reported one yet. A scope refusal answers
-// unknown with its own evidence, ahead of any permission pair.
-func (c *Client) heldGrant() (forgeapi.Support, forgeapi.Evidence, bool) {
+// heldRefusal is the evidence of the latest scope refusal on this connection, with
+// false while none has been.
+func (c *Client) heldRefusal() (forgeapi.Evidence, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.refused != nil {
-		return forgeapi.SupportUnknown, *c.refused, true
+	if c.refused == nil {
+		return forgeapi.Evidence{}, false
 	}
-	if c.grant == nil {
-		return forgeapi.SupportUnknown, forgeapi.Evidence{}, false
-	}
-	return c.grantPush, *c.grant, true
-}
-
-func boolWord(b bool) string {
-	if b {
-		return "true"
-	}
-	return "false"
+	return *c.refused, true
 }
 
 // BudgetState implements [forgeapi.Governor]: the credential's own quota, shared

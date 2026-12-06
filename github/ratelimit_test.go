@@ -78,12 +78,6 @@ func (s *stub) counted() (requests []string, limited int) {
 	return slices.Clone(s.requests), s.limited
 }
 
-// documentRoute is the request a GitHub Enterprise Server connection sends a
-// GraphQL document as.
-const documentRoute = "POST /api/graphql"
-
-var limitRepo = forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example", DisplayPath: "example/example"}
-
 // TestReadLimit runs every rate-limit case through the reading its surface
 // takes, and holds the cases to the expectation table: every GitHub Throttles
 // row and every GitHub Figures row has a case answering as the row says.
@@ -132,22 +126,14 @@ func readsREST(t *testing.T, c *githubtest.LimitCase) {
 }
 
 // readsDocument holds a document case to the client's error on a document
-// read: the case's figures, one rate limit counted, and a connection still
-// reading documents, since a throttle is not the document's own failure.
+// read: the case's figures and one rate limit counted.
 func readsDocument(t *testing.T, c *githubtest.LimitCase) {
 	t.Helper()
 	s := newStub(t, c.Status, c.Header, c.Body)
-	_, err := s.client.ReadPR(t.Context(), limitRepo, forgeapi.PRRef{Number: 1, Sigil: "#"})
+	_, err := s.client.ListRepos(t.Context(), forgeapi.WithOwner("example"))
 	checkError(t, c, err)
-	sent, limited := s.counted()
-	if limited != 1 {
+	if _, limited := s.counted(); limited != 1 {
 		t.Errorf("the rate-limit counter fired %d time(s), want 1", limited)
-	}
-	if _, err := s.client.CommitStatus(t.Context(), limitRepo, "main"); err == nil {
-		t.Error("CommitStatus against the same answer = nil, want its error")
-	}
-	if after, _ := s.counted(); len(after) == len(sent) || after[len(sent)] != documentRoute {
-		t.Errorf("the next read sent %v, want it to open with %s: the limit degraded the connection", after[len(sent):], documentRoute)
 	}
 }
 
@@ -228,52 +214,6 @@ func carries(c *githubtest.LimitCase, phrase string) bool {
 	return slices.ContainsFunc(messages, func(m string) bool {
 		return strings.Contains(strings.ToLower(m), strings.ToLower(phrase))
 	})
-}
-
-// TestErrorRetryAfterUncapped holds a Retry-After of 120 seconds to a 120 s
-// wait on ReadLimit and on the error of a REST read and of a document read: the
-// figure is the answer's own, never bounded by a retry loop's cap.
-func TestErrorRetryAfterUncapped(t *testing.T) {
-	const want = 120 * time.Second
-	header := http.Header{
-		"Retry-After": {"120"}, "X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4000"},
-		"X-Ratelimit-Reset": {"1790000000"}, "X-Ratelimit-Resource": {"core"},
-	}
-	rest := []byte(`{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`)
-	document := []byte(`{"data":null,"errors":[{"type":"RATE_LIMITED","message":"You have exceeded a secondary rate limit."}]}`)
-
-	if got := github.ReadLimit(http.StatusForbidden, header, rest).RetryAfter; got != want {
-		t.Errorf("ReadLimit = retry after %v, want %v", got, want)
-	}
-	for _, test := range []struct {
-		read   func(*github.Client) error
-		name   string
-		body   []byte
-		status int
-	}{
-		{
-			name: "a_rest_403", status: http.StatusForbidden, body: rest,
-			read: func(c *github.Client) error { _, err := c.Whoami(t.Context()); return err },
-		},
-		{
-			name: "a_document_at_200", status: http.StatusOK, body: document,
-			read: func(c *github.Client) error {
-				_, err := c.ReadPR(t.Context(), limitRepo, forgeapi.PRRef{Number: 1, Sigil: "#"})
-				return err
-			},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			err := test.read(newStub(t, test.status, header, test.body).client)
-			fe, ok := errors.AsType[*forgeapi.Error](err)
-			if !ok {
-				t.Fatalf("the read answered %v, want a *forgeapi.Error", err)
-			}
-			if fe.Kind != forgeapi.KindRateLimited || fe.RetryAfter != want {
-				t.Errorf("the read = kind %v retry after %v, want %v, %v", fe.Kind, fe.RetryAfter, forgeapi.KindRateLimited, want)
-			}
-		})
-	}
 }
 
 // TestReadLimitReadsEveryAnswer holds ReadLimit to the figures of an answer

@@ -187,18 +187,6 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 				headersWithout(stackHeadersThatArrive, "Content-Length"),
 			),
 		},
-		{
-			name: "a_mutation_carries_one",
-			call: func(ctx context.Context, c *gitea.Client) error {
-				_, err := c.CreateIssue(ctx, repoRefForObservation(), forgeapi.NewIssue{Title: "t"})
-				return err
-			},
-			wantArriving: slices.Concat(
-				libraryHeadersOnEveryRequest,
-				libraryHeadersOnARequestWithABody,
-				stackHeadersThatArrive,
-			),
-		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var (
@@ -350,15 +338,6 @@ func TestAConnectionMutatedAfterConstructionDoesNotChangeWhatIsSent(t *testing.T
 	if got.Get("X-Allowed") != "allowed" {
 		t.Errorf("X-Allowed arriving at the instance = %q, want %q: the copy is taken at construction", got.Get("X-Allowed"), "allowed")
 	}
-}
-
-// repoRefForObservation is a reference the selector validator accepts, so the
-// mutation under observation reaches the request builder rather than a local
-// refusal.
-func repoRefForObservation() forgeapi.RepoRef {
-	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example/example", DisplayPath: "example/example"}
-	ref.ID = ref.Encode()
-	return ref
 }
 
 // headersInBothHalves returns the canonical names this library's own slices share

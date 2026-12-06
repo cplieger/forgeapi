@@ -10,28 +10,7 @@ type Account struct {
 	WebURL string
 	Scopes []string
 }
-type AccountKind int
-func (a AccountKind) String() string
-const AccountKindBot AccountKind = iota + 2
-const AccountKindUnknown AccountKind = iota
-const AccountKindUser AccountKind = iota + 1
 func ActionReads(ctx context.Context, n int) context.Context
-type ActionState struct {
-	Mergeable Support
-	Checks CheckState
-	ChecksPassing int
-	ChecksFailing int
-	ChecksPending int
-	ChecksNeutral int
-	ChecksUnknown int
-	ChecksTotal int
-	AutoMergeArmed Support
-	QueueState QueueState
-	QueuePosition int
-	MergeBlocked MergeBlockReason
-	Approvals int
-	ChangesRequested int
-}
 type Budget struct {
 	ListPages int
 	StatusPages int
@@ -63,24 +42,6 @@ type Capabilities interface {
 	RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 }
 type Capability string
-type CheckContext struct {
-	Name string
-	Description string
-	TargetURL string
-	State CheckState
-}
-const CheckFailing CheckState = iota + 2
-const CheckNeutral CheckState = iota + 4
-const CheckPassing CheckState = iota + 1
-const CheckPending CheckState = iota + 3
-type CheckState int
-func (c CheckState) String() string
-const CheckUnknown CheckState = iota
-type Checks interface {
-	CommitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
-	ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
-	RerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
-}
 const CodeAPIVersionRetired = "api_version_retired"
 const CodeAlreadyEnqueued = "already_enqueued"
 const CodeAnonymousRefused = "anonymous_refused"
@@ -132,19 +93,6 @@ const CodeTLSRefused = "tls_refused"
 const CodeUnreachable = "instance_unreachable"
 const CodeValidation = "validation"
 func Codes() []string
-type CommitChecks struct {
-	Ref string
-	Contexts []CheckContext
-	Partial *Partial
-	Successor *RepoRef
-	State CheckState
-	Passing int
-	Failing int
-	Pending int
-	Neutral int
-	Unknown int
-	Total int
-}
 type Connection struct {
 	WebBaseURL string
 	APIBaseURL string
@@ -166,16 +114,10 @@ type ConnectionCaps struct {
 type Core interface {
 	Identity
 	Repos
-	PullRequests
-	Merges
-	Checks
-	Issues
 	Capabilities
 	Governor
-	Labels
 	Close()
 }
-const CountUnknown = -1
 type Counters struct {
 	UnknownEnumValue func(family Family, field string)
 	CapabilityContradicted func(family Family, capability Capability)
@@ -286,39 +228,6 @@ type Header struct {
 type Identity interface {
 	Whoami(ctx context.Context) (Account, error)
 }
-const IntentDefault MergeIntent = iota
-const IntentNoSquash MergeIntent = iota + 2
-const IntentSquash MergeIntent = iota + 1
-type Issue struct {
-	Ref IssueRef
-	Repo RepoRef
-	Title string
-	Body string
-	Author string
-	AuthorKind AccountKind
-	WebURL string
-	Labels []Label
-	Comments int
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	State IssueState
-}
-type IssueRef struct {
-	Number int
-}
-type IssueState int
-func (i IssueState) String() string
-const IssueStateClosed IssueState = iota + 2
-const IssueStateOpen IssueState = iota + 1
-const IssueStateUnknown IssueState = iota
-type Issues interface {
-	ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
-	ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
-	ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
-	CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
-	CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
-	ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
-}
 const KindConflict ErrorKind = iota + 5
 const KindForbidden ErrorKind = iota + 2
 const KindNotFound ErrorKind = iota + 3
@@ -328,21 +237,6 @@ const KindTransient ErrorKind = iota + 7
 const KindUnauthorized ErrorKind = iota + 1
 const KindUnknown ErrorKind = iota
 const KindUpstream ErrorKind = iota + 8
-type Label struct {
-	Name string
-	Color string
-	Description string
-}
-type LabelTarget struct {
-	PR PRRef
-	Issue IssueRef
-}
-func (t LabelTarget) Validate() error
-type Labels interface {
-	ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
-	AddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
-	RemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
-}
 type ListOption interface {
 	// contains unexported members
 }
@@ -350,103 +244,13 @@ type ListSettings struct {
 	After Cursor
 	Owner string
 	PageBound int
-	State ListState
-	StateSet bool
 	OwnerSet bool
-	Since time.Time
-	SinceSet bool
-	MergeState bool
-	MergeStateSet bool
-	Reviews bool
-	ReviewsSet bool
 }
-type ListState int
-func (l ListState) String() string
-const ListStateAll ListState = iota + 4
-const ListStateClosed ListState = iota + 2
-const ListStateMerged ListState = iota + 3
-const ListStateOpen ListState = iota + 1
-const ListStateUnknown ListState = iota
 const MaxRedirectHops = 5
-const MergeBlockBehind MergeBlockReason = iota + 6
-const MergeBlockBlocked MergeBlockReason = iota + 7
-const MergeBlockChecksFailing MergeBlockReason = iota + 4
-const MergeBlockChecksRunning MergeBlockReason = iota + 5
-const MergeBlockConflicts MergeBlockReason = iota + 3
-const MergeBlockDraft MergeBlockReason = iota + 2
-const MergeBlockNone MergeBlockReason = iota + 1
-type MergeBlockReason int
-func (m MergeBlockReason) String() string
-const MergeBlockUnknown MergeBlockReason = iota
-type MergeIntent int
-func (m MergeIntent) String() string
-type MergeOutcome struct {
-	State MergeOutcomeState
-	Code string
-	QueueState QueueState
-	QueuePosition int
-}
-const MergeOutcomeAccepted MergeOutcomeState = iota + 3
-const MergeOutcomeEnqueued MergeOutcomeState = iota + 2
-const MergeOutcomeInFlight MergeOutcomeState = iota + 4
-const MergeOutcomeMerged MergeOutcomeState = iota + 1
-const MergeOutcomeRefused MergeOutcomeState = iota + 5
-type MergeOutcomeState int
-func (m MergeOutcomeState) String() string
-const MergeOutcomeUnknown MergeOutcomeState = iota
-type MergeRequest struct {
-	Intent MergeIntent
-	Strategy string
-	HeadSHA string
-	DeleteBranch bool
-	AutoMerge bool
-}
-type MergeStatus struct {
-	Merged Support
-	Queue QueueState
-	WebURL string
-	Successor *RepoRef
-}
-type Merges interface {
-	MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error)
-	MergeStatus(ctx context.Context, repo RepoRef, pr PRRef) (MergeStatus, error)
-	CancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef) error
-}
 func Mutates(r *http.Request) bool
-type NewIssue struct {
-	Title string
-	Body string
-	Labels []string
-}
-type NewPullRequest struct {
-	Title string
-	Body string
-	SourceBranch string
-	TargetBranch string
-	Labels []string
-	Draft bool
-}
-type NewRelease struct {
-	TagName string
-	Name string
-	Body string
-	Target string
-	Draft bool
-	Prerelease bool
-}
 type Option interface {
 	// contains unexported members
 }
-type PRRef struct {
-	Number int
-	Sigil string
-}
-type PRState int
-func (p PRState) String() string
-const PRStateClosed PRState = iota + 2
-const PRStateMerged PRState = iota + 3
-const PRStateOpen PRState = iota + 1
-const PRStateUnknown PRState = iota
 type Page[T any] struct {
 	Items []T
 	Next Cursor
@@ -483,70 +287,11 @@ const ProductGitHub Product = iota + 1
 const ProductGitLab Product = iota + 2
 const ProductGitea Product = iota + 3
 const ProductUnknown Product = iota
-type PullRequest struct {
-	Ref PRRef
-	Repo RepoRef
-	Title string
-	Body string
-	Author string
-	AuthorKind AccountKind
-	SourceBranch string
-	SourceRepo RepoRef
-	TargetBranch string
-	WebURL string
-	HeadSHA string
-	Labels []Label
-	Comments int
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Action ActionState
-	Partial *Partial
-	State PRState
-	Draft bool
-}
-type PullRequests interface {
-	ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
-	ListMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
-	ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
-	CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest) (PullRequest, error)
-	ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
-	ReopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
-	RerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
-}
-const QueueAwaitingChecks QueueState = iota + 3
-const QueueLocked QueueState = iota + 6
-const QueueMergeable QueueState = iota + 4
-const QueueNone QueueState = iota + 1
-const QueuePositionUnknown = -1
-const QueueQueued QueueState = iota + 2
-type QueueState int
-func (q QueueState) String() string
-const QueueUnknown QueueState = iota
-const QueueUnmergeable QueueState = iota + 5
 type ReadCacheState struct {
 	Hits int
 	Misses int
 	Saved int
 	Bytes int64
-}
-type ReadOption interface {
-	// contains unexported members
-}
-type ReadSettings struct {
-	Reviews bool
-}
-type Release struct {
-	TagName string
-	Name string
-	Body string
-	WebURL string
-	PublishedAt time.Time
-	Draft bool
-	Prerelease bool
-}
-type Releases interface {
-	ListReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error)
-	CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error)
 }
 type Remote struct {
 	Host string
@@ -594,32 +339,7 @@ const RerunScopeWholeRun RerunScope = iota + 2
 func ReservedHeaders() []string
 func Resolve(opts ...Option) Settings
 func ResolveList(opts ...ListOption) (ListSettings, error)
-func ResolveRead(opts ...ReadOption) ReadSettings
-type ReviewsOption interface {
-	ListOption
-	ReadOption
-}
 type RotationCursor string
-type Run struct {
-	Ref RunRef
-	Repo RepoRef
-	Name string
-	WorkflowPath string
-	Branch string
-	HeadSHA string
-	WebURL string
-	CreatedAt time.Time
-	StartedAt time.Time
-	UpdatedAt time.Time
-	State CheckState
-	Trigger RunTrigger
-}
-type RunRef struct {
-	ID int64
-	Number int64
-}
-type RunTrigger int
-func (r RunTrigger) String() string
 type Settings struct {
 	Logger *slog.Logger
 	Credential CredentialSource
@@ -641,12 +361,6 @@ func (s Support) String() string
 const SupportNo Support = iota + 2
 const SupportUnknown Support = iota
 const SupportYes Support = iota + 1
-const TriggerManual RunTrigger = iota + 4
-const TriggerOther RunTrigger = iota + 5
-const TriggerPullRequest RunTrigger = iota + 2
-const TriggerPush RunTrigger = iota + 1
-const TriggerSchedule RunTrigger = iota + 3
-const TriggerUnknown RunTrigger = iota
 func ValidateCursor(c Cursor) error
 func ValidateOwner(family Family, owner string) error
 func ValidateRef(ref string) error
@@ -657,7 +371,6 @@ func WithCounters(c Counters) Option
 func WithCredentialSource(src CredentialSource) Option
 func WithListPages(n int) Option
 func WithLogger(l *slog.Logger) Option
-func WithMergeState(read bool) ListOption
 func WithMutationConcurrency(n int) Option
 func WithMutationInterval(d time.Duration) Option
 func WithMutationReserve(n int) Option
@@ -672,10 +385,7 @@ func WithReadConcurrency(n int) Option
 func WithRefreshLead(d time.Duration) Option
 func WithRequestObserver(wrap func(next http.RoundTripper) http.RoundTripper) Option
 func WithRetries(n int) Option
-func WithReviews(read bool) ReviewsOption
 func WithRotationCursor(c RotationCursor) Option
-func WithSince(t time.Time) ListOption
-func WithState(s ListState) ListOption
 func WithStatusPages(n int) Option
 func WithStatusReadsPerInterval(n int) Option
 func WithStatusTimePerInterval(d time.Duration) Option
@@ -690,37 +400,13 @@ func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option
 type Client struct {
 	// contains unexported members
 }
-func (c *Client) AddLabels(ctx context.Context, repo forgeapi.RepoRef, target forgeapi.LabelTarget, names []string) error
 func (c *Client) BudgetState() forgeapi.BudgetState
-func (c *Client) CancelAutoMerge(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) error
 func (c *Client) Close()
-func (c *Client) CloseIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ClosePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.PullRequest, error)
-func (c *Client) CommitStatus(ctx context.Context, repo forgeapi.RepoRef, ref string) (forgeapi.CommitChecks, error)
 func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error)
-func (c *Client) CreateIssue(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewIssue) (forgeapi.Issue, error)
-func (c *Client) CreatePR(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewPullRequest) (forgeapi.PullRequest, error)
-func (c *Client) CreateRelease(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewRelease) (forgeapi.Release, error)
 func (*Client) GrantCaps(context.Context) (forgeapi.GrantCaps, error)
-func (c *Client) ListIssues(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Issue], error)
-func (c *Client) ListLabels(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Label], error)
-func (c *Client) ListMyIssues(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Issue], error)
-func (c *Client) ListMyPRs(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.PullRequest], error)
-func (c *Client) ListPRs(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.PullRequest], error)
-func (c *Client) ListReleases(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Release], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
-func (c *Client) ListRuns(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Run], error)
-func (c *Client) MergePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, req forgeapi.MergeRequest) (forgeapi.MergeOutcome, error)
-func (c *Client) MergeStatus(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.MergeStatus, error)
 func (c *Client) PoolOf(req *http.Request) string
-func (c *Client) ReadIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ReadPR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, opts ...forgeapi.ReadOption) (forgeapi.PullRequest, error)
-func (c *Client) RemoveLabels(ctx context.Context, repo forgeapi.RepoRef, target forgeapi.LabelTarget, names []string) error
-func (c *Client) ReopenIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ReopenPR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.PullRequest, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error)
-func (c *Client) RerunFailedChecks(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, headSHA string) error
-func (c *Client) RerunFailedRun(ctx context.Context, repo forgeapi.RepoRef, run forgeapi.RunRef) error
 func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error)
 func New(conn forgeapi.Connection, opts ...forgeapi.Option) (*Client, error)
 
@@ -731,37 +417,13 @@ const APIVersionHeader = "X-GitHub-Api-Version"
 type Client struct {
 	// contains unexported members
 }
-func (c *Client) AddLabels(ctx context.Context, repo forgeapi.RepoRef, target forgeapi.LabelTarget, names []string) error
 func (c *Client) BudgetState() forgeapi.BudgetState
-func (c *Client) CancelAutoMerge(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) error
 func (c *Client) Close()
-func (c *Client) CloseIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ClosePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.PullRequest, error)
-func (c *Client) CommitStatus(ctx context.Context, repo forgeapi.RepoRef, ref string) (forgeapi.CommitChecks, error)
 func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error)
-func (c *Client) CreateIssue(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewIssue) (forgeapi.Issue, error)
-func (c *Client) CreatePR(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewPullRequest) (forgeapi.PullRequest, error)
-func (c *Client) CreateRelease(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewRelease) (forgeapi.Release, error)
 func (c *Client) GrantCaps(ctx context.Context) (forgeapi.GrantCaps, error)
-func (c *Client) ListIssues(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Issue], error)
-func (c *Client) ListLabels(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Label], error)
-func (c *Client) ListMyIssues(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Issue], error)
-func (c *Client) ListMyPRs(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.PullRequest], error)
-func (c *Client) ListPRs(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.PullRequest], error)
-func (c *Client) ListReleases(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Release], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
-func (c *Client) ListRuns(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Run], error)
-func (c *Client) MergePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, req forgeapi.MergeRequest) (forgeapi.MergeOutcome, error)
-func (c *Client) MergeStatus(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.MergeStatus, error)
 func (c *Client) PoolOf(req *http.Request) string
-func (c *Client) ReadIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ReadPR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, opts ...forgeapi.ReadOption) (forgeapi.PullRequest, error)
-func (c *Client) RemoveLabels(ctx context.Context, repo forgeapi.RepoRef, target forgeapi.LabelTarget, names []string) error
-func (c *Client) ReopenIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ReopenPR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.PullRequest, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error)
-func (c *Client) RerunFailedChecks(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, headSHA string) error
-func (c *Client) RerunFailedRun(ctx context.Context, repo forgeapi.RepoRef, run forgeapi.RunRef) error
 func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error)
 func New(conn forgeapi.Connection, opts ...forgeapi.Option) (*Client, error)
 type RateLimit struct {
@@ -802,36 +464,12 @@ func LimitCases(now time.Time) []LimitCase
 type Client struct {
 	// contains unexported members
 }
-func (c *Client) AddLabels(ctx context.Context, repo forgeapi.RepoRef, target forgeapi.LabelTarget, names []string) error
 func (c *Client) BudgetState() forgeapi.BudgetState
-func (c *Client) CancelAutoMerge(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) error
 func (c *Client) Close()
-func (c *Client) CloseIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ClosePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.PullRequest, error)
-func (c *Client) CommitStatus(ctx context.Context, repo forgeapi.RepoRef, ref string) (forgeapi.CommitChecks, error)
 func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error)
-func (c *Client) CreateIssue(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewIssue) (forgeapi.Issue, error)
-func (c *Client) CreatePR(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewPullRequest) (forgeapi.PullRequest, error)
-func (c *Client) CreateRelease(ctx context.Context, repo forgeapi.RepoRef, req forgeapi.NewRelease) (forgeapi.Release, error)
 func (c *Client) GrantCaps(ctx context.Context) (forgeapi.GrantCaps, error)
-func (c *Client) ListIssues(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Issue], error)
-func (c *Client) ListLabels(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Label], error)
-func (c *Client) ListMyIssues(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Issue], error)
-func (c *Client) ListMyPRs(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.PullRequest], error)
-func (c *Client) ListPRs(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.PullRequest], error)
-func (c *Client) ListReleases(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Release], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
-func (c *Client) ListRuns(ctx context.Context, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Run], error)
-func (c *Client) MergePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, req forgeapi.MergeRequest) (forgeapi.MergeOutcome, error)
-func (c *Client) MergeStatus(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.MergeStatus, error)
 func (c *Client) PoolOf(req *http.Request) string
-func (c *Client) ReadIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ReadPR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, opts ...forgeapi.ReadOption) (forgeapi.PullRequest, error)
-func (c *Client) RemoveLabels(ctx context.Context, repo forgeapi.RepoRef, target forgeapi.LabelTarget, names []string) error
-func (c *Client) ReopenIssue(ctx context.Context, repo forgeapi.RepoRef, issue forgeapi.IssueRef) (forgeapi.Issue, error)
-func (c *Client) ReopenPR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef) (forgeapi.PullRequest, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error)
-func (c *Client) RerunFailedChecks(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, headSHA string) error
-func (c *Client) RerunFailedRun(ctx context.Context, repo forgeapi.RepoRef, run forgeapi.RunRef) error
 func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error)
 func New(conn forgeapi.Connection, opts ...forgeapi.Option) (*Client, error)

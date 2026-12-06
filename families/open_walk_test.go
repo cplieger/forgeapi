@@ -121,7 +121,6 @@ func TestOpenRefusesAnInstanceWhereEveryFamilysReadOutlivesItsOperationDeadline(
 func TestOpenAnswersTheContextsSentinelWhereItEndsInTheDetectedFamilysLaterRead(t *testing.T) {
 	for name, cutAt := range map[string]string{
 		"GitHub":  "GET /api/v3/versions",
-		"GitLab":  "POST /api/graphql",
 		"Gitea":   "GET /api/v1/settings/api",
 		"Forgejo": "GET /api/v1/settings/api",
 	} {
@@ -188,7 +187,6 @@ func TestOpenAnswersTheContextsSentinelWhereItEndsInTheDetectedFamilysLaterRead(
 func TestEachFamilysConnectionReadAnswersTheContextsSentinelWhereItEndsInALaterRead(t *testing.T) {
 	for name, cutAt := range map[string]string{
 		"GitHub":  "GET /api/v3/versions",
-		"GitLab":  "POST /api/graphql",
 		"Gitea":   "GET /api/v1/settings/api",
 		"Forgejo": "GET /api/v1/settings/api",
 	} {

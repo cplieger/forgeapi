@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -60,21 +59,8 @@ const (
 // The canonical times, the instants the fixtures spell in their own products'
 // encodings.
 var (
-	createdAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	updatedAt = time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	published = time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
 )
-
-// contexts is the canonical check collection, both members passing, so the folded
-// verdict is CheckPassing and the merge block reason MergeBlockNone on every
-// product. A pending member would fold to one verdict on a product that counts
-// contexts and to another on a product whose single scalar cannot say which check
-// is running, and that difference is a per-product expectation the table does not
-// carry.
-var contexts = []forgeapi.CheckContext{
-	{Name: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", State: forgeapi.CheckPassing},
-	{Name: "example/test", Description: "Example test.", TargetURL: "https://ci.example/test/1", State: forgeapi.CheckPassing},
-}
 
 // family maps a product onto the family package that serves it, which is three
 // packages for four products: the Gitea family serves Gitea and Forgejo.
@@ -88,16 +74,6 @@ func family(p spec.Product) forgeapi.Family {
 		return forgeapi.FamilyGitea
 	}
 	return forgeapi.FamilyUnknown
-}
-
-// sigil is the pull-request sigil a product's family renders, "!" on GitLab and "#"
-// on the other two families, because a sigil is a rendering concern that never
-// enters a path.
-func sigil(p spec.Product) string {
-	if p == spec.GitLab {
-		return "!"
-	}
-	return "#"
 }
 
 // apiRoot is the path the API base URL adds under the test server, so that the path
@@ -126,42 +102,12 @@ func repoRef(p spec.Product) forgeapi.RepoRef {
 	}
 }
 
-// prRef is the canonical pull-request reference.
-func prRef(p spec.Product) forgeapi.PRRef {
-	return forgeapi.PRRef{Number: prNumber, Sigil: sigil(p)}
-}
-
 // subject is what one case addresses: the canonical one offline, and the one the
-// live lane's environment names live. The fields after ref are what a mutation
-// writes, which a live mutation's setup points at what it made in the sandbox.
-// prInvalid and prUnnamed say why a live subject holds no pull request a read may
-// address, a variable holding no number or a named repository with none named on
-// it; issueInvalid and issueUnnamed say the same of issue, which no default
-// subject names. All four are empty offline.
+// live lane's environment names live.
 type subject struct {
-	prInvalid    error
-	issueInvalid error
-	product      spec.Product
-	ref          string
-	prefix       string
-	label        string
-	source       string
-	target       string
-	tag          string
-	prUnnamed    string
-	// issueUnnamed is why a live subject names no issue, empty offline.
-	issueUnnamed string
-	// owner scopes the cross-repository lists to one owner's open items; empty is
-	// the viewer's own.
-	owner string
-	// since bounds the run listing to the runs created at or after it; the zero
-	// time is no bound.
-	since time.Time
-	repo  forgeapi.RepoRef
-	pr    forgeapi.PRRef
-	issue forgeapi.IssueRef
-	// run is the failed run a run's re-run addresses.
-	run forgeapi.RunRef
+	product spec.Product
+	ref     string
+	repo    forgeapi.RepoRef
 }
 
 // canonicalSubject is the subject every offline case addresses.
@@ -169,15 +115,7 @@ func canonicalSubject(p spec.Product) subject {
 	return subject{
 		product: p,
 		ref:     headSHA,
-		label:   labelName,
-		source:  sourceBranch,
-		target:  targetBranch,
-		tag:     tagName,
 		repo:    repoRef(p),
-		pr:      prRef(p),
-		issue:   forgeapi.IssueRef{Number: issueNumber},
-		run:     forgeapi.RunRef{ID: 1},
-		since:   createdAt.Add(-time.Hour),
 	}
 }
 
@@ -193,50 +131,7 @@ func liveSubject(p spec.Product) subject {
 		DisplayPath: sel,
 	}
 	s.ref = env(p, "REF", defaultLiveRef(p))
-	s.pr, s.prUnnamed, s.prInvalid = livePullRequest(p)
-	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
-	s.since = time.Time{}
 	return s
-}
-
-// livePullRequest is the pull request a live read of one pull request addresses:
-// the number the product's PR variable names; on the harness's own public subject,
-// where that variable is unset, the canonical number; and on a repository the lane
-// named without one, none, with the reason, because nobody said that repository
-// holds a pull request at any number. A variable that is set and holds no positive
-// number is an error rather than a reason to skip, since a lane that misnames its
-// subject would otherwise pass having read nothing.
-func livePullRequest(p spec.Product) (forgeapi.PRRef, string, error) {
-	prefix := "FORGEAPI_LIVE_" + strings.ToUpper(string(p)) + "_"
-	raw := os.Getenv(prefix + "PR")
-	if raw == "" {
-		if repo := env(p, "REPO", ""); repo != "" {
-			return forgeapi.PRRef{}, fmt.Sprintf("%sREPO names %s and %sPR is unset, so no pull request is known to exist there to read", prefix, repo, prefix), nil
-		}
-		return prRef(p), "", nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return forgeapi.PRRef{}, "", fmt.Errorf("%sPR = %q, want the positive number of the pull request the live reads address", prefix, raw)
-	}
-	return forgeapi.PRRef{Number: n, Sigil: sigil(p)}, "", nil
-}
-
-// liveIssue is the issue a live read of one issue addresses: the number the
-// product's ISSUE variable names, and none where it is unset, with the reason, since
-// no default project vouches for an issue at any number. A variable that is set and
-// holds no positive number is an error, as on [livePullRequest].
-func liveIssue(p spec.Product) (forgeapi.IssueRef, string, error) {
-	name := liveVar(p, "ISSUE")
-	raw := os.Getenv(name)
-	if raw == "" {
-		return forgeapi.IssueRef{}, name + " is unset, so no issue is known to exist on the live subject to read", nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return forgeapi.IssueRef{}, "", fmt.Errorf("%s = %q, want the positive number of the issue the live reads address", name, raw)
-	}
-	return forgeapi.IssueRef{Number: n}, "", nil
 }
 
 // env reads one of the live lane's per-product variables.
@@ -529,42 +424,8 @@ func wanted(s *spec.Sent, sub *subject) (string, bool) {
 	switch s.Holds {
 	case spec.HoldsLiteral:
 		return s.Value, true
-	case spec.HoldsHeadSHA:
-		if s.Where == spec.InQuery {
-			return sub.ref, true
-		}
-		return jsonOf(sub.ref), true
-	case spec.HoldsLabelNames:
-		return jsonOf([]string{labelName}), true
-	case spec.HoldsSinceBound:
-		return sinceOnTheWire(sub.product, sub.since)
 	}
 	return "", false
-}
-
-// sinceOnTheWire is a since bound as each product's run route takes it, which the
-// table's Says states: GitHub's created search syntax inclusive at whole seconds, and
-// GitLab's created_after, strictly after, one second early.
-func sinceOnTheWire(p spec.Product, since time.Time) (string, bool) {
-	floor := since.UTC().Truncate(time.Second)
-	switch p {
-	case spec.GitHub:
-		return ">=" + floor.Format("2006-01-02T15:04:05") + "+00:00", true
-	case spec.GitLab:
-		return floor.Add(-time.Second).Format(time.RFC3339), true
-	}
-	return "", false
-}
-
-// jsonOf is one value as the JSON a request body carries it as, which is what lets
-// a body field's arriving value be compared against the table's statement without
-// either side deciding how a string or a list is spelled.
-func jsonOf(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return ""
-	}
-	return string(b)
 }
 
 // bodyField reads one member of a request body, reporting whether it was there at
@@ -586,18 +447,6 @@ func bodyField(body []byte, field string) (json.RawMessage, bool) {
 		}
 	}
 	return nil, false
-}
-
-// numberList reports whether a body member is a non-empty list of numbers, which is
-// what a row stating that a product's creation takes label IDENTIFIERS as its own
-// numeric ids asserts: the names a sibling product takes would arrive here as
-// strings.
-func numberList(raw json.RawMessage) bool {
-	var rows []json.Number
-	if json.Unmarshal(raw, &rows) != nil {
-		return false
-	}
-	return len(rows) > 0
 }
 
 // preludeFor is the read a case runs first, so the operation is priced on a

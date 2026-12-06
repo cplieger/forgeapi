@@ -14,34 +14,10 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | --- | --- | --- | --- | --- |
 | `Identity.Whoami` | supported | supported | supported | supported |
 | `Repos.ListRepos` | supported | supported | supported | supported |
-| `PullRequests.ListPRs` | supported | supported | supported | supported |
-| `PullRequests.ListMyPRs` | supported | supported | supported | supported |
-| `PullRequests.ReadPR` | supported | supported | supported | supported |
-| `PullRequests.CreatePR` | supported | supported | supported | supported |
-| `PullRequests.ClosePR` | supported | supported | supported | supported |
-| `PullRequests.ReopenPR` | supported | supported | supported | supported |
-| `PullRequests.RerunFailedChecks` | supported | supported | supported | supported |
-| `Merges.MergePR` | supported | supported | supported | supported |
-| `Merges.MergeStatus` | supported | supported | supported | supported |
-| `Merges.CancelAutoMerge` | supported | supported | supported | supported |
-| `Checks.CommitStatus` | supported | supported | supported | supported |
-| `Checks.ListRuns` | supported | supported | supported | supported |
-| `Checks.RerunFailedRun` | supported | supported | supported | supported |
-| `Issues.ListIssues` | supported | supported | supported | supported |
-| `Issues.ListMyIssues` | supported | supported | supported | supported |
-| `Issues.ReadIssue` | supported | supported | supported | supported |
-| `Issues.CreateIssue` | supported | supported | supported | supported |
-| `Issues.CloseIssue` | supported | supported | supported | supported |
-| `Issues.ReopenIssue` | supported | supported | supported | supported |
 | `Capabilities.ConnectionCaps` | supported | supported | supported | supported |
 | `Capabilities.GrantCaps` | supported | supported | supported | supported |
 | `Capabilities.RepoAffordances` | supported | supported | supported | supported |
 | `Governor.BudgetState` | supported | supported | supported | supported |
-| `Releases.ListReleases` | supported | supported | supported | supported |
-| `Releases.CreateRelease` | supported | supported | supported | supported |
-| `Labels.ListLabels` | supported | supported | supported | supported |
-| `Labels.AddLabels` | supported | supported | supported | supported |
-| `Labels.RemoveLabels` | supported | supported | supported | supported |
 
 ## Rate-limit answers
 

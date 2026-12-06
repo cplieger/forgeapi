@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/cplieger/forgeapi/v4"
 )
@@ -64,12 +63,7 @@ func newPageCall(family forgeapi.Family, connection, op string, repo forgeapi.Re
 		// The owner's shared form is ASCII, so this is the derived identifier's fold.
 		scope = "owner:" + strings.ToLower(set.Owner)
 	}
-	fields := []string{family.String(), connection, op, repo.Encode(), set.State.String(), scope}
-	if set.SinceSet {
-		// Appended only under a bound, so every continuation minted without one
-		// keeps the digest it had before the bound existed.
-		fields = append(fields, "since:"+set.Since.UTC().Format(time.RFC3339Nano))
-	}
+	fields := []string{family.String(), connection, op, repo.Encode(), scope}
 	var named []byte
 	for _, field := range fields {
 		named = strconv.AppendInt(named, int64(len(field)), 10)

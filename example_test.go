@@ -20,11 +20,9 @@ func (p staticPAT) Token(context.Context) (string, error) { return string(p), ni
 func (staticPAT) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStaticPAT }
 func (staticPAT) State() forgeapi.CredState               { return forgeapi.CredValid }
 
-// Example lists the open pull requests of the first repository a credential reaches.
-// It is the whole shape of a call against this library: construct one family's
-// client and close it when done, take a repository identifier from what the forge
-// answered rather than minting one, then call the operation and branch on the
-// error's code.
+// Example lists the repositories a credential reaches. It is the whole shape of a
+// call against this library: construct one family's client and close it when done,
+// call the operation and branch on the error's code.
 //
 // The example carries no Output comment, so the toolchain compiles it and does not
 // run it. What it is here to prove is that the published surface holds together at
@@ -43,16 +41,6 @@ func Example() {
 	defer client.Close()
 
 	repos, err := client.ListRepos(ctx, forgeapi.WithPageBound(1))
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	if len(repos.Items) == 0 {
-		fmt.Println("this credential reaches no repository")
-		return
-	}
-
-	prs, err := client.ListPRs(ctx, repos.Items[0].Ref, forgeapi.WithState(forgeapi.ListStateOpen))
 	var ferr *forgeapi.Error
 	switch {
 	case errors.As(err, &ferr):
@@ -64,8 +52,8 @@ func Example() {
 		return
 	}
 
-	for _, pr := range prs.Items {
-		fmt.Printf("#%d %s\n", pr.Ref.Number, pr.Title)
+	for _, repo := range repos.Items {
+		fmt.Println(repo.Ref.Selector)
 	}
 }
 

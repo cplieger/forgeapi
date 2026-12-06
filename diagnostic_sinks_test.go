@@ -32,24 +32,18 @@ var diagnosticFields = map[string][]string{
 // transportSinks is each transport function whose plain-text argument, by
 // position, becomes the named diagnostic field as given.
 var transportSinks = map[string]map[int]string{
-	"transport.Local":         {1: "Error.Message"},
-	"transport.AfterRemovals": {1: "Error.Message"},
-	"Conn.Fail":               {1: "Error.Op"},
-	"Conn.FailOn":             {1: "Error.Op"},
-	"Conn.FailBody":           {1: "Error.Op"},
-	"Conn.FailDecode":         {1: "Error.Op"},
-	"Conn.Refuse":             {1: "Error.Op"},
+	"transport.Local": {1: "Error.Message"},
+	"Conn.Fail":       {1: "Error.Op"},
+	"Conn.FailOn":     {1: "Error.Op"},
+	"Conn.FailBody":   {1: "Error.Op"},
+	"Conn.FailDecode": {1: "Error.Op"},
+	"Conn.Refuse":     {1: "Error.Op"},
 }
 
 // configured is each function, method, field or parameter, by package path and
 // name ([sinkCheck.nameOf]), whose text a consumer configured or passed rather
 // than upstream text, with why.
-var configured = map[string]string{
-	modulePath + ".RepoRef.Selector":                 "the repository selector the consumer passed, which a refusal of it names",
-	modulePath + ".MergeRequest.Strategy":            "the merge strategy the consumer asked for, which a refusal of it names",
-	modulePath + "/github.Client.RemoveLabels.names": "the label names the consumer asked to remove, which a refusal names as removed",
-	modulePath + "/gitea.Client.RemoveLabels.names":  "the label names the consumer asked to remove, which a refusal names as removed",
-}
+var configured = map[string]string{}
 
 // libraryText is each function of another package whose result is text its own
 // package wrote, never its argument's.
@@ -60,9 +54,8 @@ var libraryText = map[string]bool{
 // carried is each function of another package whose result holds no text but
 // its own and its arguments'.
 var carried = map[string]bool{
-	"errors.New":                     true,
-	"fmt.Sprintf":                    true,
-	transportPath + ".DistinctNames": true,
+	"errors.New":  true,
+	"fmt.Sprintf": true,
 }
 
 // TestEveryDiagnosticIsBuiltFromQuotedOrLibraryText type-checks every package of
@@ -180,10 +173,6 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 	fe.Needs = fe.Message
 	fe.Op = a.Kind
 	rewritten[a.Kind] = a.Version
-	var removed []string
-	for _, name := range []string{lead, "held"} {
-		removed = append(removed, name)
-	}
 	x, y := lead, lead
 	for range 2 {
 		y = x
@@ -201,8 +190,6 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 		transport.Local(forgeapi.CodeValidation, lead+http.StatusText(http.StatusNotFound)),
 		refusedf("probe %s", a.Kind),
 		keptf("probe %s at %d", lead, 3),
-		transport.AfterRemovals(fe, []string{a.Kind}),
-		transport.AfterRemovals(fe, removed),
 		conn.Fail(ctx, a.Kind, ex, resp, "", forgeapi.KindUpstream, a.Version),
 		conn.FailOn(ctx, a.Version, ex, fe, "", forgeapi.KindUpstream, a.Kind),
 		conn.FailBody(ctx, shown(a), ex, resp, errHeld),
@@ -240,7 +227,6 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 		"a log line's value is built from s,",
 		"Error.Message through transport.Local is built from a.Version + lead",
 		"Error.Message through transport.Local is built from fmt.Sprintf(format, args...)",
-		"Error.Message through transport.AfterRemovals is built from []string{…}",
 		"Error.Op through Conn.Fail is built from a.Kind",
 		"Error.Op through Conn.FailOn is built from a.Version",
 		"Error.Op through Conn.FailBody is built from shown(a)",

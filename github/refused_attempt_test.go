@@ -32,6 +32,10 @@ func refuseFirst(n int32, matches func(*http.Request) bool) forgeapi.Option {
 
 func everyRequest(*http.Request) bool { return true }
 
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func checkRefusedAttempt(t *testing.T, what string, err error) {
 	t.Helper()
 	var fe *forgeapi.Error
@@ -71,24 +75,6 @@ func TestConnectionCapsAnswersARefusedVersionsReadAndAsksAgain(t *testing.T) {
 	}
 	if !h.client.sendsPin() {
 		t.Error("the connection holds no pin after the version set answered the pinned version, want it held")
-	}
-}
-
-// A refused document attempt is no refusal of the document, so the connection stays
-// on documents: the next read is one document request.
-func TestARefusedDocumentAttemptDoesNotDegradeTheConnection(t *testing.T) {
-	h := newHarness(t, map[string]string{documentRoute: prReadEnvelope(t)},
-		refuseFirst(1, func(r *http.Request) bool { return r.Method == http.MethodPost }))
-	_, err := h.client.ReadPR(t.Context(), testRef(), testPR())
-	checkRefusedAttempt(t, "ReadPR with its document attempt refused", err)
-	if h.client.isDegraded() {
-		t.Error("a refused document attempt degraded the connection, want it on documents")
-	}
-	if _, err := h.client.ReadPR(t.Context(), testRef(), testPR()); err != nil {
-		t.Fatalf("ReadPR after the refusal = %v, want the document's answer", err)
-	}
-	if got := h.instance.arrived(); !slices.Equal(got, []string{documentRoute}) {
-		t.Errorf("ReadPR after the refusal reached %v, want the one document request", got)
 	}
 }
 

@@ -3,8 +3,6 @@ package gitlab
 import (
 	"context"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"github.com/cplieger/forgeapi/v4"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
@@ -70,10 +68,6 @@ func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, e
 			Detail: "gitlab " + shown + ", whose pipeline retry re-runs a pipeline's failed and canceled jobs",
 		}
 	}
-	var version string
-	if err == nil {
-		version = meta.Version
-	}
 	caps := forgeapi.ConnectionCaps{
 		Caps:         map[forgeapi.Capability]forgeapi.Support{forgeapi.CapRerunChecks: rerun},
 		Ev:           map[forgeapi.Capability]forgeapi.Evidence{forgeapi.CapRerunChecks: ev},
@@ -81,16 +75,8 @@ func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, e
 		RerunScope:   scope,
 		RerunScopeEv: scopeEv,
 	}
-	// The schema question sits above the cache write: asked once on the connection
-	// whose family this read established, again where the caller's context ended
-	// inside it, and never on an instance that answered no witness of this family.
-	c.askSchema(ctx, op)
-	if err := ctx.Err(); err != nil {
-		return forgeapi.ConnectionCaps{}, err
-	}
 	c.mu.Lock()
 	c.caps = &caps
-	c.version = version
 	c.mu.Unlock()
 	return caps, nil
 }
@@ -145,55 +131,19 @@ func (c *Client) cachedCaps() *forgeapi.ConnectionCaps {
 	return c.caps
 }
 
-// cancelAutoMergeMajor and cancelAutoMergeMinor are the release that introduced the
-// auto-merge cancel route answering the merge request and deprecated the one answering
-// a status hash (doc/api/merge_requests.md, "Cancel auto merge").
-const (
-	cancelAutoMergeMajor = 19
-	cancelAutoMergeMinor = 5
-)
-
-// cancelsAutoMerge reports whether the version setup read serves the current
-// auto-merge cancel route; false where none is held.
-func (c *Client) cancelsAutoMerge() bool {
-	c.mu.Lock()
-	version := c.version
-	c.mu.Unlock()
-	return versionAtLeast(version, cancelAutoMergeMajor, cancelAutoMergeMinor)
-}
-
-// versionAtLeast reports whether a version this product reports, such as 19.5.0-ee,
-// is at or past major.minor; false for one whose first two numbers do not parse.
-func versionAtLeast(version string, major, minor int) bool {
-	majorText, rest, _ := strings.Cut(version, ".")
-	minorText, _, _ := strings.Cut(rest, ".")
-	if end := strings.IndexFunc(minorText, func(r rune) bool { return r < '0' || r > '9' }); end >= 0 {
-		minorText = minorText[:end]
-	}
-	gotMajor, majorErr := strconv.Atoi(majorText)
-	gotMinor, minorErr := strconv.Atoi(minorText)
-	if majorErr != nil || minorErr != nil {
-		return false
-	}
-	return gotMajor > major || (gotMajor == major && gotMinor >= minor)
-}
-
-// GrantCaps implements [forgeapi.Capabilities] at no request, from the permission pair
-// the last pull-request document reported: able to push answers yes, otherwise
-// UNKNOWN, and before any document has run, yes by default, since any reader can read
-// the merge state and only its recalculation is refusable by role. After a
-// [forgeapi.CodeScopeInsufficient] refusal it answers UNKNOWN: this product checks a
-// token's own permissions first, and the pair reports only the owner's.
+// GrantCaps implements [forgeapi.Capabilities] at no request: yes by default, since
+// any reader can read the merge state and only its recalculation is refusable by
+// role, and UNKNOWN after a [forgeapi.CodeScopeInsufficient] refusal, since this
+// product checks a token's own permissions before the owner's access.
 //
-//nolint:revive // unused-parameter: the context is the published signature's, and this accessor answers from the document every read of this product already sent, so it performs no I/O
+//nolint:revive // unused-parameter: the context is the published signature's, and this accessor answers from what the connection holds, so it performs no I/O
 func (c *Client) GrantCaps(ctx context.Context) (forgeapi.GrantCaps, error) {
-	support, ev, held := c.heldGrant()
-	if !held {
-		support = forgeapi.SupportYes
-		ev = forgeapi.Evidence{
-			Source: forgeapi.EvidenceDefault,
-			Detail: "no document has run on this connection yet; both read documents select the merge state, and the recalculation a caller can ask for is refusable by project role",
-		}
+	support, ev := forgeapi.SupportYes, forgeapi.Evidence{
+		Source: forgeapi.EvidenceDefault,
+		Detail: "no refusal on this connection names a missing permission, and the recalculation a caller can ask for is refusable by project role",
+	}
+	if refused, ok := c.heldRefusal(); ok {
+		support, ev = forgeapi.SupportUnknown, refused
 	}
 	return forgeapi.GrantCaps{
 		Caps: map[forgeapi.Capability]forgeapi.Support{forgeapi.CapReadMergeState: support},
@@ -225,23 +175,4 @@ func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (fo
 		return forgeapi.RepoAffordances{}, err
 	}
 	return normalizeAffordances(&record), nil
-}
-
-// capability refuses an operation whose capability this connection's setup ruled
-// out. It sends NOTHING and resolves nothing: the capabilities are the connection's
-// and are read at setup, so an operation reads the verdict rather than buying it,
-// which is what makes a re-run cost the same on a fresh connection as on a used one.
-//
-// A connection whose setup has not run holds no verdict, and the answer there is this
-// product's own default rather than a refusal: the pipeline retry verb is on every
-// version in the supported set, which is what the metadata arm answers whenever it
-// can read one, so refusing here would disable a control that works on every instance
-// of this product. That is the reading [Client.GrantCaps] takes for the permission
-// pair it reports, for the same reason.
-func (c *Client) capability(ctx context.Context, op string, want forgeapi.Capability) error {
-	caps := c.cachedCaps()
-	if caps == nil || caps.Caps[want] == forgeapi.SupportYes {
-		return nil
-	}
-	return c.core.Refuse(ctx, op, want, caps.Caps[want], caps.Ev[want])
 }

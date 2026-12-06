@@ -244,56 +244,6 @@ func ValidateRef(ref string) error {
 	return validatePathValue(ref, CodeRefInvalid)
 }
 
-// PRRef addresses one pull request within a repository.
-type PRRef struct { //nolint:govet // fieldalignment: the number leads because that is how a human reads a pull-request reference
-	// Number is the number the family's own API takes. On one family that is
-	// the request's per-project number rather than a global identifier.
-	Number int
-	// Sigil is how a human writes that number, "#" on two families and "!" on
-	// one. It is a rendering concern and never enters a request path.
-	Sigil string
-}
-
-// IssueRef addresses one issue within a repository.
-type IssueRef struct {
-	// Number is the issue number the family's own API takes.
-	Number int
-}
-
-// LabelTarget is the item a label change addresses: exactly one of a pull
-// request and an issue, the other left zero.
-type LabelTarget struct {
-	// PR is set for a pull request.
-	PR PRRef
-	// Issue is set for an issue.
-	Issue IssueRef
-}
-
-// Validate refuses, before any request, a target naming neither item or both,
-// or one whose number is not positive, with [CodeRepoRefInvalid], the code a
-// family answers for an item number it cannot address.
-func (t LabelTarget) Validate() error {
-	switch pr, issue := t.PR.Number, t.Issue.Number; {
-	case pr == 0 && issue == 0:
-		return localError(CodeRepoRefInvalid, "label target names neither a pull request nor an issue")
-	case pr != 0 && issue != 0:
-		return localError(CodeRepoRefInvalid, "label target names both a pull request and an issue")
-	case pr < 0 || issue < 0:
-		return localError(CodeRepoRefInvalid, "label target number is not positive")
-	}
-	return nil
-}
-
-// RunRef identifies one CI run within its repository.
-type RunRef struct {
-	// ID is the identifier the product's own run routes take. A re-run keeps it on
-	// the products that count re-runs as attempts of one run.
-	ID int64
-	// Number is the run's place in the repository's own sequence, never negative,
-	// and zero where the product sends none.
-	Number int64
-}
-
 // Connection is one instance a client talks to: where it is, and what it is
 // trusted with. A client is built per connection, because the port allowlist,
 // the address policy, the proxy and the TLS material below are all per instance.

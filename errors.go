@@ -81,7 +81,7 @@ const (
 	// CodeNotMergeable is a refusal whose cause upstream did not name.
 	CodeNotMergeable = "not_mergeable"
 	// CodeMissingSHA is a merge whose head SHA is empty: refused by this
-	// library before the request on every family, since [MergeRequest.HeadSHA]
+	// library before the request on every family, since MergeRequest.HeadSHA
 	// is what makes a merge safe, and refused upstream by the one product an
 	// operator can configure to require it. It is also a re-run called with no
 	// head whose pull request the forge answers with none, refused before any write.
@@ -97,7 +97,7 @@ const (
 	// does not allow. It rides
 	// [KindNotMergeable] and is refused after the record read, before any write;
 	// the message names what the record allows, and the remedy is a
-	// [MergeRequest.Strategy] from [RepoAffordances.MergeStrategies].
+	// MergeRequest.Strategy from [RepoAffordances.MergeStrategies].
 	CodeStrategyRequired = "strategy_required"
 	// CodeStaleHead is a head that moved after the read: before a re-run on
 	// every family, or before a merge on GitLab, whose merge route gives it a
@@ -113,12 +113,12 @@ const (
 	// family but GitLab, refused before any write because no run on the pages it
 	// read, at the most rows the instance serves on one, failed or was cancelled,
 	// and the last of them came back full, so such a run may sit past it. The
-	// message names the page count and size. [Checks.ListRuns] and
-	// [Checks.RerunFailedRun] reach a run past it.
+	// message names the page count and size. ListRuns and
+	// RerunFailedRun reach a run past it.
 	CodeRunPageTruncated = "run_page_truncated"
 	// CodeValidation is a request upstream rejected as invalid, a response
 	// body this library could not decode, or a label name a creation or
-	// [Labels.AddLabels] could not resolve on a read that answered the whole
+	// AddLabels could not resolve on a read that answered the whole
 	// label list. Kind and Status say which end the shape came from.
 	CodeValidation = "validation"
 	// CodeLabelPageTruncated is that same unresolved label name where the page
@@ -143,7 +143,7 @@ const (
 	// CodeAlreadyEnqueued is a merge in flight with no verdict yet: an
 	// equivalent merge another request started, or one accepted and running in
 	// the background. It rides a successful outcome, not an error: the caller
-	// reads the verdict back with [Merges.MergeStatus].
+	// reads the verdict back with MergeStatus.
 	CodeAlreadyEnqueued = "already_enqueued"
 	// CodeAPIVersionRetired is a pinned REST API version the instance does not
 	// serve, retired or not yet present. The remedy is a release of this library
@@ -202,26 +202,26 @@ const (
 	// [ResolveList] because one upstream answers a zero with an empty page that
 	// says there is more.
 	CodePageBoundInvalid = "page_bound_invalid"
-	// CodeListStateInvalid is a state filter that is [ListStateUnknown],
+	// CodeListStateInvalid is a state filter that is ListStateUnknown,
 	// refused by [ResolveList], or one the list has no state for, such as
-	// [ListStateMerged] on [Issues.ListIssues], refused by the family method.
+	// ListStateMerged on ListIssues, refused by the family method.
 	CodeListStateInvalid = "list_state_invalid"
 	// CodeListOwnerInvalid is a [WithOwner] scope that cannot be sent: an empty
 	// owner or one outside the shared form, refused by [ResolveList], and an
 	// owner on a list with no owner scope, or a path where the family's owner is
 	// one name, refused by the family method.
 	CodeListOwnerInvalid = "list_owner_invalid"
-	// CodeListSinceInvalid is a [WithSince] bound of the zero time, refused by
+	// CodeListSinceInvalid is a WithSince bound of the zero time, refused by
 	// [ResolveList], or on a list with no creation time, refused by the family.
 	CodeListSinceInvalid = "list_since_invalid"
-	// CodeListMergeStateInvalid is a [WithMergeState] named on a list with no
+	// CodeListMergeStateInvalid is a WithMergeState named on a list with no
 	// merge state to leave out, refused by the family method at either value.
 	CodeListMergeStateInvalid = "list_merge_state_invalid"
-	// CodeListReviewsInvalid is a [WithReviews] named on a list with no review
+	// CodeListReviewsInvalid is a WithReviews named on a list with no review
 	// counts to leave out, refused by the family method at either value.
 	CodeListReviewsInvalid = "list_reviews_invalid"
 	// CodeRunUndated is a run row with no creation time on a listing held to a
-	// [WithSince] bound. Read with no bound, the row answers a zero CreatedAt;
+	// WithSince bound. Read with no bound, the row answers a zero CreatedAt;
 	// any other malformed run row is [CodeValidation].
 	CodeRunUndated = "run_undated"
 	// CodeCursorInvalid is a [Cursor] that is not well formed, refused by
@@ -239,7 +239,7 @@ const (
 
 	// CodeCapabilityUnsupported is an operation refused, with no request sent,
 	// because detection found the instance lacks a capability it requires, such
-	// as [PullRequests.RerunFailedChecks] without [CapRerunChecks]. Only this code
+	// as RerunFailedChecks without [CapRerunChecks]. Only this code
 	// sets [Error.Capability] and [Error.Evidence], the verdict's Source and
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads

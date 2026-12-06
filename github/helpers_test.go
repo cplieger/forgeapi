@@ -11,14 +11,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // The canonical subject these tests address. The selector is the owner-and-name pair
@@ -68,23 +66,6 @@ func newInstance() *instance {
 	}
 }
 
-// serve replaces what one route answers, which is how a connection whose behaviour
-// CHANGES between two calls is driven: a document refused once and answered
-// afterwards, or a page whose successor arrives on the second read.
-func (in *instance) serve(route, body string) {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	in.routes[route] = body
-}
-
-// status sets the status one route answers, so an error-mapping cell is driven end to
-// end rather than only at the mapper.
-func (in *instance) status(route string, code int) {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	in.statuses[route] = code
-}
-
 // answerHeaders sets the response headers one route carries, which is how the
 // pagination witness, the version echo and the budget signal are put on the wire per
 // route rather than on every answer.
@@ -106,37 +87,6 @@ func (in *instance) arrived() []string {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	return append([]string(nil), in.requests...)
-}
-
-// credentials is the Authorization header of every request this instance saw, so a
-// client that stops authenticating is visible rather than merely unproven.
-func (in *instance) credentials() []string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return append([]string(nil), in.tokens...)
-}
-
-// versionPins is the API-version header of every request this instance saw, in order,
-// so both arms of the pin's precondition are observable.
-func (in *instance) versionPins() []string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return append([]string(nil), in.pins...)
-}
-
-// body is the request body one route received, empty where that route saw none.
-func (in *instance) body(route string) string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return in.bodies[route]
-}
-
-// query is one query parameter of the last request that arrived at a route, so a
-// filter the operation must send is held rather than assumed.
-func (in *instance) query(route, key string) string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return in.queries[route].Get(key)
 }
 
 // count is how many requests arrived, which is what a published price is measured
@@ -166,14 +116,6 @@ func (s *spy) times(name string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.fired[name]
-}
-
-// events is every event name the spy recorded, so a test can hold what no event
-// carries.
-func (s *spy) events() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Collect(maps.Keys(s.fired))
 }
 
 // counters is the seam this library publishes, with every field wired to the spy.
@@ -206,13 +148,6 @@ type harness struct {
 	spy      *spy
 	logs     *bytes.Buffer
 }
-
-// documentRoute is the key a posted document is recorded under. A connection naming
-// only a web base derives an APPLIANCE's roots, whose REST root carries a version
-// segment the document endpoint does not, so the document lands BESIDE it rather than
-// under it: this is that derived path, and a harness serving "POST /graphql" instead
-// would be serving the hosted instance's addressing to an appliance.
-const documentRoute = "POST /api/graphql"
 
 // newHarness builds a client over an httptest server answering from routes, which map
 // "METHOD /escaped-path" onto the body to serve. A route no entry matches answers 500
@@ -306,18 +241,8 @@ func newAnsweringHarness(t *testing.T, status int, header http.Header, body stri
 	return newHarnessOver(t, in)
 }
 
-// logged reports whether any line this client emitted carries a substring, which is
-// how a totality table's log arm is held: the unknown value has to be NAMED somewhere
-// a maintainer reads.
-func (h *harness) logged(want string) bool {
-	return strings.Contains(h.logs.String(), want)
-}
-
 // testRef is the canonical repository reference, derived rather than allocated.
 func testRef() forgeapi.RepoRef { return repoRef(testSelector) }
-
-// testPR is the canonical pull-request reference, sigil included.
-func testPR() forgeapi.PRRef { return forgeapi.PRRef{Number: 1, Sigil: sigil} }
 
 func readAll(t *testing.T, r *http.Request) string {
 	t.Helper()
@@ -384,28 +309,4 @@ func (c captures) raw(t *testing.T, name string) string {
 		t.Fatalf("Setup: the recorded bodies carry no %q row", name)
 	}
 	return string(body)
-}
-
-// document wraps one recorded payload as the envelope this product's GraphQL endpoint
-// answers with, so a harness route serves the same bytes a document read would meet.
-func documentEnvelope(data string) string {
-	return `{"data":{"rateLimit":{"cost":1,"limit":5000,"remaining":4990,"resetAt":"2026-01-02T00:00:00Z"},` + data + `}}`
-}
-
-// restCursor is the continuation a REST list call with opts mints for page on
-// client's connection, which is the one a call naming that page hands back.
-func restCursor(t *testing.T, client *Client, op string, repo forgeapi.RepoRef, page int, opts ...forgeapi.ListOption) forgeapi.Cursor {
-	t.Helper()
-	return restWalk{call: listCall(t, client, op, repo, opts...), page: page}.here()
-}
-
-// listCall is the call a list with opts makes on client's connection, which every
-// continuation it mints names.
-func listCall(t *testing.T, client *Client, op string, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) transport.PageCall {
-	t.Helper()
-	set, err := forgeapi.ResolveList(opts...)
-	if err != nil {
-		t.Fatalf("Setup: ResolveList() = %v", err)
-	}
-	return client.core.PageCall(op, repo, &set)
 }

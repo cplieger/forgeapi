@@ -23,7 +23,6 @@ type Client struct {
 	core    *transport.Conn
 	caps    *forgeapi.ConnectionCaps
 	swagger *swaggerDoc
-	foldAt  map[string]int
 	// versionAnswer is the answer the version body came on.
 	versionAnswer *transport.Response
 	// resolve is the connection's one resolution owner, a capacity-one channel
@@ -36,9 +35,6 @@ type Client struct {
 	resolve chan struct{}
 	version string
 	namedBy string
-	// rerunVerb is the last path segment of the re-run route the swagger
-	// declares, held with caps; empty where it declares none.
-	rerunVerb string
 	// maxItems is the instance's stated max_response_items, zero while the
 	// connection holds none.
 	maxItems int
@@ -85,50 +81,6 @@ func open(conn *forgeapi.Connection, clock func() time.Time, opts ...forgeapi.Op
 // connection names no API base of its own.
 func deriveAPIBase(web *url.URL) string {
 	return strings.TrimSuffix(web.String(), "/") + "/api/v1"
-}
-
-// rememberFoldPosition records the POSITION whose row this connection last folded
-// in ONE list, which is what the rotation resumes from when the row the cursor names
-// has left that list.
-//
-// The cursor is the durable half and names a ROW, because that is what survives a
-// restart in a consumer's own storage; this is the volatile half and names a place
-// in the order one instance served one list in. A row that is merged, closed or
-// paged out between two cycles takes the cursor's referent with it, and without this
-// the window would restart at the head of the list and re-fold the prefix the
-// previous interval already served, which is the starvation the rotation exists to
-// prevent.
-//
-// It is held PER LIST rather than per connection, because a position is an index
-// into one order and means nothing in another: a poller watching several
-// repositories calls the per-repository list once per repository per cycle on one
-// connection, so a single position would be overwritten by the next repository every
-// time and each list would resume from wherever a different list left off. Measured
-// over four cycles of two four-row repositories under a cap of one fold per
-// interval: a position shared by every list locks the two into alternate parities,
-// each starving half its rows, and no volatile position at all re-folds each list's
-// head forever. The map holds one small entry per list this
-// connection has folded in, which is the set of repositories the consumer polls, and
-// nothing persists it: a restart is cold here and the durable cursor is what resumes.
-func (c *Client) rememberFoldPosition(list string, at int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.foldAt == nil {
-		c.foldAt = map[string]int{}
-	}
-	c.foldAt[list] = at
-}
-
-// foldPosition is the position this connection last folded at IN ONE list, and
-// whether it has folded anything in that list at all. A list it has not reports
-// false, which is the first-run answer, the answer after a restart, and the answer
-// for a list this connection is presenting for the first time, where the head of it
-// is all there is to start from.
-func (c *Client) foldPosition(list string) (int, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	at, ok := c.foldAt[list]
-	return at, ok
 }
 
 // BudgetState implements [forgeapi.Governor]; what it reads depends on the

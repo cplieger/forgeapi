@@ -9,16 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // The canonical subject these tests address. The selector is NESTED, which is this
@@ -66,61 +62,12 @@ func newInstance() *instance {
 	}
 }
 
-// serve replaces what one route answers, which is how a connection whose behaviour
-// CHANGES between two calls is driven: a document refused once and answered
-// afterwards, or a page whose successor arrives on the second read.
-func (in *instance) serve(route, body string) {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	in.routes[route] = body
-}
-
 // status sets the status one route answers, so an error-mapping cell is driven end to
 // end rather than only at the mapper.
 func (in *instance) status(route string, code int) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	in.statuses[route] = code
-}
-
-// arrived is every request this instance saw, as method and escaped path, in order.
-// The ESCAPED path is what the selector assertion needs: a family that sent the
-// decoded namespace path would arrive here as extra path segments.
-func (in *instance) arrived() []string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return append([]string(nil), in.requests...)
-}
-
-// credentials is the Authorization header of every request this instance saw, so a
-// client that stops authenticating is visible rather than merely unproven.
-func (in *instance) credentials() []string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return append([]string(nil), in.tokens...)
-}
-
-// body is the request body one route received, empty where that route saw none.
-func (in *instance) body(route string) string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return in.bodies[route]
-}
-
-// query is one query parameter of the last request that arrived at a route, so a
-// filter the operation must send is held rather than assumed.
-func (in *instance) query(route, key string) string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return in.queries[route].Get(key)
-}
-
-// posted is every document body this instance received, which is what a document
-// assertion reads.
-func (in *instance) posted() []string {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	return append([]string(nil), in.documents...)
 }
 
 // answerHeader sets a response header this instance carries on every later answer,
@@ -153,20 +100,6 @@ func (s *spy) fire(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fired[name]++
-}
-
-func (s *spy) times(name string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.fired[name]
-}
-
-// events is every event name the spy recorded, so a test can hold what no event
-// carries.
-func (s *spy) events() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Collect(maps.Keys(s.fired))
 }
 
 // counters is the seam this library publishes, with every field wired to the spy.
@@ -287,13 +220,6 @@ func newHarnessOver(t *testing.T, in *instance, opts ...forgeapi.Option) *harnes
 	return h
 }
 
-// newRefusingHarness builds a client over an instance that answers one status to every
-// request, which is how an error-mapping cell is driven end to end.
-func newRefusingHarness(t *testing.T, status int) *harness {
-	t.Helper()
-	return newAnsweringHarness(t, status, nil, `{"message":"refused"}`)
-}
-
 // newAnsweringHarness is [newRefusingHarness] answering header and body.
 func newAnsweringHarness(t *testing.T, status int, header http.Header, body string) *harness {
 	t.Helper()
@@ -314,36 +240,6 @@ func newAnsweringHarness(t *testing.T, status int, header http.Header, body stri
 	return newHarnessOver(t, in)
 }
 
-// logged reports whether any line this client emitted carries a substring, which is
-// how a totality table's log arm is held: the unknown value has to be NAMED somewhere
-// a maintainer reads.
-func (h *harness) logged(want string) bool {
-	return strings.Contains(h.logs.String(), want)
-}
-
-// line is the FIRST line this client emitted carrying a substring, so a case can
-// hold the attributes of one exchange's record rather than of the whole buffer: a
-// containment check over every line passes when two lines each carry half of what
-// one line had to say.
-func (h *harness) line(want string) (string, bool) {
-	for line := range strings.Lines(h.logs.String()) {
-		if strings.Contains(line, want) {
-			return strings.TrimRight(line, "\n"), true
-		}
-	}
-	return "", false
-}
-
-// testRef is the canonical repository reference, derived rather than allocated.
-func testRef() forgeapi.RepoRef {
-	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: testSelector, DisplayPath: testSelector}
-	ref.ID = ref.Encode()
-	return ref
-}
-
-// testPR is the canonical merge-request reference, sigil included.
-func testPR() forgeapi.PRRef { return forgeapi.PRRef{Number: 1, Sigil: sigil} }
-
 func readAll(t *testing.T, r *http.Request) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -351,69 +247,4 @@ func readAll(t *testing.T, r *http.Request) string {
 		t.Errorf("Setup: reading the request body of %s %s: %v", r.Method, r.URL.Path, err)
 	}
 	return buf.String()
-}
-
-// captures is the recorded bodies under testdata, which are the SPECIFICATION side of
-// every wire-shape assertion here: a shape written out in this file would hold the
-// wire types against a copy of themselves, so a tag that disagrees with what the
-// product actually sends would move nothing and fail nothing.
-type captures struct {
-	Provenance string `json:"//"`
-	Rows       map[string]json.RawMessage
-}
-
-// readCaptures loads that fixture and holds it to naming the recording it was cut
-// from and the date that recording was read.
-func readCaptures(t *testing.T) captures {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "captures.json"))
-	if err != nil {
-		t.Fatalf("Setup: reading the recorded bodies: %v", err)
-	}
-	var rows map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &rows); err != nil {
-		t.Fatalf("Setup: decoding the recorded bodies: %v", err)
-	}
-	var provenance string
-	if err := json.Unmarshal(rows["//"], &provenance); err != nil {
-		t.Fatalf("Setup: the recorded bodies carry no provenance line: %v", err)
-	}
-	if !strings.Contains(provenance, "read 20") {
-		t.Fatalf("Setup: the recorded bodies' provenance %q names no read date", provenance)
-	}
-	delete(rows, "//")
-	if len(rows) == 0 {
-		t.Fatal("Setup: the recorded bodies carry no row, which is what every wire assertion here reads")
-	}
-	return captures{Provenance: provenance, Rows: rows}
-}
-
-// row is one recorded body, decoded into the wire type that reads it on the instance.
-func (c captures) row(t *testing.T, name string, out any) {
-	t.Helper()
-	raw, ok := c.Rows[name]
-	if !ok {
-		t.Fatalf("Setup: the recorded bodies carry no %q row", name)
-	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		t.Fatalf("decoding the recorded %s into %T = %v, want nil: this family's wire type disagrees with the bytes the product sent", name, out, err)
-	}
-}
-
-// restCursor is the continuation a REST list call with opts mints for page on
-// client's connection, which is the one a call naming that page hands back.
-func restCursor(t *testing.T, client *Client, op string, repo forgeapi.RepoRef, page int, opts ...forgeapi.ListOption) forgeapi.Cursor {
-	t.Helper()
-	return restWalk{call: listCall(t, client, op, repo, opts...), page: page}.here()
-}
-
-// listCall is the call a list with opts makes on client's connection, which every
-// continuation it mints names.
-func listCall(t *testing.T, client *Client, op string, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) transport.PageCall {
-	t.Helper()
-	set, err := forgeapi.ResolveList(opts...)
-	if err != nil {
-		t.Fatalf("Setup: ResolveList() = %v", err)
-	}
-	return client.core.PageCall(op, repo, &set)
 }

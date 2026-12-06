@@ -88,24 +88,12 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"func DefaultBudget() Budget",
 		"\tHeaders []Header\n",
 		"func ReservedHeaders() []string",
-		"MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error)",
 		"func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option) (forgeapi.Core, forgeapi.Family, error)",
-		"func (c *Client) MergePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, req forgeapi.MergeRequest) (forgeapi.MergeOutcome, error)",
-		"const CountUnknown = -1",
-		"func WithReviews(read bool) ReviewsOption",
 		"func ActionReads(ctx context.Context, n int) context.Context",
 		"func Mutates(r *http.Request) bool",
-		"type LabelTarget struct {",
-		"func (t LabelTarget) Validate() error",
 		"\tIndexed bool\n",
 		"\tNeeds string\n",
-		"\tReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)\n",
-		"\tReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)\n",
-		"\tAddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error\n",
-		"\tRemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error\n",
-		"\tCancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef) error\n",
-		"\tRerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error\n",
-		"\tGovernor\n\tLabels\n\tClose()\n",
+		"\tCapabilities\n\tGovernor\n\tClose()\n",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("surface.Generate(%q) does not render %q", ".", want)
@@ -224,9 +212,6 @@ func TestRuledDefaultsAreStated(t *testing.T) {
 		{fn: "WithCredentialSource", defaultClause: "Default: none,"},
 		{fn: "WithRefreshLead", defaultClause: "Default: [DefaultRefreshLead].", zeroClause: "Zero refreshes a token only once it has expired.", names: []string{"CodeBudgetInvalid"}},
 		{fn: "WithPageBound", defaultClause: "Default: [DefaultPageBound].", names: []string{"CodePageBoundInvalid"}},
-		{fn: "WithSince", defaultClause: "Default: no bound,", names: []string{"CodeListSinceInvalid"}},
-		{fn: "WithMergeState", defaultClause: "Default: true.", names: []string{"CodeListMergeStateInvalid"}},
-		{fn: "WithReviews", defaultClause: "Default: true.", names: []string{"CodeListReviewsInvalid", "CountUnknown"}},
 		{fn: "WithReadCache", defaultClause: "Default: [DefaultReadCacheBytes].", zeroClause: "Zero holds nothing and sends every read unconditionally.", names: []string{"CodeBudgetInvalid"}},
 	} {
 		t.Run(test.fn, func(t *testing.T) {
