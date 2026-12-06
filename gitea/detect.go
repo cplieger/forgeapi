@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -77,6 +79,11 @@ type swaggerDoc struct {
 // family's absence, which nothing on the failure itself says. Every other failure
 // answers the zero value.
 func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error) {
+	v, err := c.connectionCaps(ctx)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) connectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error) {
 	const op = "ConnectionCaps"
 	ctx = transport.Call(ctx, op)
 	if caps := c.cachedCaps(); caps != nil {
@@ -307,8 +314,8 @@ func witnessedProduct(namedBy string, marker bool, doc *swaggerDoc) forgeapi.Pro
 // It carries the real status of answer, because the request WAS made and identified no
 // family, which is what separates this code from the refusals reached before anything
 // was sent.
-func (c *Client) undetected(ctx context.Context, op string, answer *transport.Response, message string) *forgeapi.Error {
-	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown, message)
+func (c *Client) undetected(ctx context.Context, op string, answer *transport.Response, message string) *transport.Failure {
+	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, forgeapi.CodeFamilyUndetected, codes.KindUnknown, message)
 }
 
 // identified is the product a read before a failure has already named, nothing else:
@@ -340,8 +347,8 @@ func (c *Client) resolveSwagger(ctx context.Context) (*swaggerDoc, error) {
 		MaxBytes: maxSwaggerBytes,
 	})
 	if err != nil {
-		var fe *forgeapi.Error
-		if ok := asForgeError(err, &fe); ok && fe.Kind == forgeapi.KindNotFound {
+		var fe *transport.Failure
+		if ok := asForgeError(err, &fe); ok && fe.Kind == codes.KindNotFound {
 			return nil, nil
 		}
 		return nil, err
@@ -439,7 +446,7 @@ func (c *Client) resolveMaximum(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	if body.MaxResponseItems <= 0 {
-		return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, forgeapi.CodeValidation, forgeapi.KindUpstream,
+		return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, forgeapi.CodeValidation, codes.KindUpstream,
 			"the API settings answered no positive max_response_items, which is what says whether a short page is the end of a list")
 	}
 	c.mu.Lock()
@@ -459,8 +466,8 @@ func (c *Client) pageLimit(ctx context.Context, bound int) (int, error) {
 	return min(bound, most), nil
 }
 
-func asForgeError(err error, out **forgeapi.Error) bool {
-	fe, ok := err.(*forgeapi.Error)
+func asForgeError(err error, out **transport.Failure) bool {
+	fe, ok := err.(*transport.Failure)
 	if !ok {
 		return false
 	}
@@ -504,6 +511,11 @@ func (*Client) GrantCaps(context.Context) (forgeapi.GrantCaps, error) {
 // A [forgeapi.RepoAffordances] carries no successor, so a repository that moved
 // answers [forgeapi.CodeRepoRefStale] carrying it.
 func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error) {
+	v, err := c.repoAffordances(ctx, repo)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) repoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error) {
 	const op = "RepoAffordances"
 	ctx = transport.Call(ctx, op)
 	if err := checkRepo(repo); err != nil {

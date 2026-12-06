@@ -15,7 +15,7 @@ func TestAFailureReachedOnAnAnswerCarriesItsFigures(t *testing.T) {
 	before := time.Now()
 	_, err := h.client.ConnectionCaps(t.Context())
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected || fe.Status != 200 {
+	if !asError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected || fe.Status != 200 {
 		t.Fatalf("ConnectionCaps over a version body with no release = %v, want code %q at 200", err, forgeapi.CodeFamilyUndetected)
 	}
 	if fe.Remaining != 42 || fe.Reset.Before(before.Add(time.Minute)) {

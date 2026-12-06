@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -38,7 +37,7 @@ func Read(status int, header http.Header, body []byte) Limit {
 	message, _ := Message(body)
 	said := SecondaryMessage(message)
 	l := Limit{
-		Remaining:  forgeapi.BudgetRemainingUnknown,
+		Remaining:  transport.BudgetRemainingUnknown,
 		RetryAfter: transport.RetryAfter(header),
 		Limited:    isLimited(status, header, said),
 		Secondary:  isSecondary(status, header, said),

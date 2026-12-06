@@ -57,7 +57,7 @@ func TestSetupAsksAServerItRefusesAsUndetectedForNoSettings(t *testing.T) {
 
 	_, err := h.client.ConnectionCaps(t.Context())
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
+	if !asError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
 		t.Fatalf("Setup: ConnectionCaps on a server naming no product = %v, want code %q", err, forgeapi.CodeFamilyUndetected)
 	}
 	if sent := h.instance.arrived(); slices.Contains(sent, "GET /api/v1"+settingsPath) {
@@ -96,7 +96,7 @@ func TestRepoAffordancesRefusesWhatItCannotAnswerFor(t *testing.T) {
 		h := newHarness(t, nil)
 		_, err := h.client.RepoAffordances(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "../example"})
 		var fe *forgeapi.Error
-		if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeRepoRefInvalid {
+		if !asError(err, &fe) || fe.Code != forgeapi.CodeRepoRefInvalid {
 			t.Errorf("RepoAffordances(%q) = %v, want code %q", "../example", err, forgeapi.CodeRepoRefInvalid)
 		}
 		if sent := h.instance.arrived(); len(sent) != 0 {
@@ -107,7 +107,7 @@ func TestRepoAffordancesRefusesWhatItCannotAnswerFor(t *testing.T) {
 		h := newRefusingHarness(t, http.StatusForbidden)
 		_, err := h.client.RepoAffordances(t.Context(), testRef())
 		var fe *forgeapi.Error
-		if !asForgeError(err, &fe) || fe.Status != http.StatusForbidden {
+		if !asError(err, &fe) || fe.Status != http.StatusForbidden {
 			t.Errorf("RepoAffordances against a 403 = %v, want that refusal", err)
 		}
 	})

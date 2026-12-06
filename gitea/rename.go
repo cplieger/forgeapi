@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -108,7 +110,9 @@ func (c *Client) stale(ctx context.Context, op string, answer *transport.Respons
 	if to != nil {
 		reason = "this repository answered from another address, which on this family is a rename or a transfer; the successor named here is the repository the redirect's location names, so re-point the reference that was stored"
 	}
-	fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, forgeapi.CodeRepoRefStale, forgeapi.KindNotFound, reason)
-	fe.Successor = to
+	fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, forgeapi.CodeRepoRefStale, codes.KindNotFound, reason)
+	if to != nil {
+		fe.Moved = bridge.Repo(*to)
+	}
 	return fe
 }

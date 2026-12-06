@@ -1,16 +1,18 @@
 package forgeapi
 
+import "github.com/cplieger/forgeapi/v4/internal/transport"
+
 // optionFunc adapts a mutator to [Option]. One adapter serves every With*
 // function in this package, which is what keeps each option's whole content the
 // clause it sets.
-type optionFunc func(*Settings)
+type optionFunc func(*transport.Settings)
 
-func (f optionFunc) applyOption(s *Settings) { f(s) }
+func (f optionFunc) applyOption(s *transport.Settings) { f(s) }
 
 // listOptionFunc adapts a mutator to [ListOption].
-type listOptionFunc func(*ListSettings)
+type listOptionFunc func(*transport.ListSettings)
 
-func (f listOptionFunc) applyListOption(s *ListSettings) { f(s) }
+func (f listOptionFunc) applyListOption(s *transport.ListSettings) { f(s) }
 
 // nameUnknown is the spelling every enumeration's zero member renders as, which is
 // the honest answer for an unpopulated field rather than a wrong one.

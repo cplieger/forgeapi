@@ -92,7 +92,7 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"func ActionReads(ctx context.Context, n int) context.Context",
 		"func Mutates(r *http.Request) bool",
 		"\tIndexed bool\n",
-		"\tNeeds string\n",
+		"\tNeeds []string\n",
 		"\tCapabilities\n\tGovernor\n\tClose()\n",
 	} {
 		if !strings.Contains(rendered, want) {
@@ -210,7 +210,6 @@ func TestRuledDefaultsAreStated(t *testing.T) {
 		{fn: "WithMutationReserve", defaultClause: "Default: [DefaultMutationReserve].", zeroClause: "Zero holds nothing back,", names: []string{"CodeBudgetInvalid"}},
 		{fn: "WithRotationCursor", defaultClause: "Default: the empty cursor,", names: []string{"CodeCursorInvalid"}},
 		{fn: "WithCredentialSource", defaultClause: "Default: none,"},
-		{fn: "WithRefreshLead", defaultClause: "Default: [DefaultRefreshLead].", zeroClause: "Zero refreshes a token only once it has expired.", names: []string{"CodeBudgetInvalid"}},
 		{fn: "WithPageBound", defaultClause: "Default: [DefaultPageBound].", names: []string{"CodePageBoundInvalid"}},
 		{fn: "WithReadCache", defaultClause: "Default: [DefaultReadCacheBytes].", zeroClause: "Zero holds nothing and sends every read unconditionally.", names: []string{"CodeBudgetInvalid"}},
 	} {

@@ -35,7 +35,7 @@ type RateLimit struct {
 }
 
 // ReadLimit reads one GitHub answer's rate-limit facts from its status, its
-// header and its body, the one reading the client's [forgeapi.Error] figures
+// header and its body, the one reading the client's [transport.Failure] figures
 // and the creds package's App mint take. The secondary-limit message is the
 // body's JSON message member carrying "secondary rate limit" in any case; the
 // phrase anywhere else, or in a body that is not JSON, is none.

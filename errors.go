@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // ErrorKind is the class of a mapped failure: what a caller can do about it.
@@ -12,12 +15,7 @@ type ErrorKind int
 // String returns the member's spelling, which is what a log line carries:
 // "unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
 // "conflict", "rate_limited", "transient" or "upstream".
-func (k ErrorKind) String() string {
-	return nameOf([]string{
-		nameUnknown, "unauthorized", "forbidden", "not_found", "not_mergeable",
-		"conflict", "rate_limited", "transient", "upstream",
-	}, k)
-}
+func (k ErrorKind) String() string { return codes.Kind(k).String() }
 
 var _ fmt.Stringer = ErrorKind(0)
 
@@ -117,11 +115,15 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// Needs is what the forge says the call needs, such as a permission or a
 	// scope list, as the forge spells it and quoted as Message is; empty where
 	// its answer names nothing. It is carried on [CodeScopeInsufficient].
-	Needs string
+	Needs []string
 	// Refusal is the error a [WithAttemptObserver] hook answered in place of
 	// sending an attempt, carried on [CodeAttemptRefused] and nil everywhere
 	// else. [Error.Unwrap] answers it.
 	Refusal error
+
+	// origin is the failure errorOf built this error from, shared unedited by
+	// every copy; nil on an error the module did not build from the transport.
+	origin *transport.Failure
 }
 
 // Error renders the operation, code, status and message. The separator after

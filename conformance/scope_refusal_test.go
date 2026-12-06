@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,7 +105,7 @@ func TestAGitLabFineGrainedRefusalNamesThePermissionTheCredentialLacks(t *testin
 			err := refusedOn(t, spec.GitLab, method, http.StatusForbidden, fineGrainedRefusal(mergeRequestRead))
 			fe := forgeErrorOf(t, method, err)
 			checkScopeInsufficient(t, method, fe, mergeRequestRead)
-			if fe.Needs != "" {
+			if len(fe.Needs) != 0 {
 				t.Errorf("%s on GitLab refused by the granular refusal = Needs %q, want empty: that answer names no scope member", method, fe.Needs)
 			}
 		})
@@ -121,8 +122,8 @@ func TestAGitLabLegacyScopeRefusalNamesTheScopeTheCredentialLacks(t *testing.T) 
 	if !strings.Contains(fe.Message, "read_api") {
 		t.Errorf("Whoami on GitLab refused for a missing scope = message %q, want it to carry the scope member %q", fe.Message, "read_api api")
 	}
-	if fe.Needs != "read_api api" {
-		t.Errorf("Whoami on GitLab refused for a missing scope = Needs %q, want the scope member as sent, %q", fe.Needs, "read_api api")
+	if !slices.Equal(fe.Needs, []string{"read_api", "api"}) {
+		t.Errorf("Whoami on GitLab refused for a missing scope = Needs %q, want the scope member's scopes, %q", fe.Needs, []string{"read_api", "api"})
 	}
 }
 
@@ -138,7 +139,7 @@ func TestAGitLabForbiddenWithoutAScopeErrorCarriesNoCode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			err := refusedOn(t, spec.GitLab, "Repos.ListRepos", http.StatusForbidden, body)
 			fe := forgeErrorOf(t, "Repos.ListRepos", err)
-			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || fe.Needs != "" {
+			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || len(fe.Needs) != 0 {
 				t.Errorf("ListRepos on GitLab answered 403 %s = (%v, %q, Needs %q), want (%v, no code, nothing needed)", body, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
 			}
 		})
@@ -240,20 +241,20 @@ func TestAGitHubRefusalNamingWhatTheCredentialLacksIsTheScopeRefusal(t *testing.
 		header http.Header
 		name   string
 		method string
-		needs  string
+		needs  []string
 	}{
 		{
-			name: "a_fine_grained_permission_on_a_read", method: "Identity.Whoami", needs: "pull_requests=write",
+			name: "a_fine_grained_permission_on_a_read", method: "Identity.Whoami", needs: []string{"pull_requests=write"},
 			header: http.Header{"X-Accepted-Github-Permissions": {"pull_requests=write"}},
 		},
 		{
-			name: "a_classic_scope_the_token_lacks", method: "Repos.ListRepos", needs: "repo",
+			name: "a_classic_scope_the_token_lacks", method: "Repos.ListRepos", needs: []string{"repo"},
 			header: http.Header{"X-Oauth-Scopes": {"gist, read:org"}, "X-Accepted-Oauth-Scopes": {"repo"}},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fe := forgeErrorOf(t, test.method, refusedOnWith(t, spec.GitHub, test.method, http.StatusForbidden, test.header, githubResourceRefusal))
-			if fe.Kind != forgeapi.KindForbidden || fe.Code != "scope_insufficient" || fe.Needs != test.needs {
+			if fe.Kind != forgeapi.KindForbidden || fe.Code != "scope_insufficient" || !slices.Equal(fe.Needs, test.needs) {
 				t.Errorf("%s on GitHub refused with %v = (%v, %q, Needs %q), want (%v, %q, Needs %q)",
 					test.method, test.header, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden, "scope_insufficient", test.needs)
 			}
@@ -287,7 +288,7 @@ func TestAGitHubRefusalNamingNothingLackingKeepsItsCell(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fe := forgeErrorOf(t, test.method, refusedOnWith(t, spec.GitHub, test.method, http.StatusForbidden, test.header, test.body))
-			if fe.Kind != forgeapi.KindForbidden || fe.Code != test.code || fe.Needs != "" {
+			if fe.Kind != forgeapi.KindForbidden || fe.Code != test.code || len(fe.Needs) != 0 {
 				t.Errorf("%s on GitHub answered 403 with %v = (%v, %q, Needs %q), want (%v, %q, nothing needed)",
 					test.method, test.header, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden, test.code)
 			}
@@ -303,7 +304,7 @@ func TestAGiteaFamilyRefusalNamesNothingNeeded(t *testing.T) {
 	for _, p := range []spec.Product{spec.Gitea, spec.Forgejo} {
 		t.Run(string(p), func(t *testing.T) {
 			fe := forgeErrorOf(t, "Identity.Whoami", refusedOn(t, p, "Identity.Whoami", http.StatusForbidden, body))
-			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || fe.Needs != "" {
+			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || len(fe.Needs) != 0 {
 				t.Errorf("Whoami on %s answered 403 = (%v, %q, Needs %q), want (%v, no code, nothing needed)", p, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
 			}
 			if !strings.Contains(fe.Message, "write:repository") {

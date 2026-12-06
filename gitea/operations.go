@@ -6,11 +6,18 @@ import (
 	"strconv"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // Whoami implements [forgeapi.Identity].
 func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error) {
+	v, err := c.whoami(ctx)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) whoami(ctx context.Context) (forgeapi.Account, error) {
 	const op = "Whoami"
 	ctx = transport.Call(ctx, op)
 	var user wireUser
@@ -34,6 +41,11 @@ func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error) {
 // is an owner the instance does not hold (services/context/user.go), so it carries
 // [forgeapi.CodeOwnerUnresolved].
 func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
+	v, err := c.listRepos(ctx, opts...)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) listRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
 	const op = "ListRepos"
 	ctx = transport.Call(ctx, op)
 	set, query, walk, err := c.listing(op, forgeapi.RepoRef{}, opts)
@@ -67,7 +79,7 @@ func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (fo
 		total, err := strconv.Atoi(resp.Header.Get("X-Total-Count"))
 		if err != nil || total < 0 {
 			return forgeapi.Page[forgeapi.Repository]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, forgeapi.CodeValidation,
-				forgeapi.KindUpstream, "the owner's repositories answered no X-Total-Count it can count by, which is what says whether a further page exists")
+				codes.KindUpstream, "the owner's repositories answered no X-Total-Count it can count by, which is what says whether a further page exists")
 		}
 		next = walk.nextOfTotal(total)
 	}

@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -43,6 +45,11 @@ const headerMeta = "X-Gitlab-Meta"
 // with [forgeapi.CodeFamilyUndetected], because every route, enumeration table and
 // error mapping below this point is one family's.
 func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error) {
+	v, err := c.connectionCaps(ctx)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) connectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error) {
 	const op = "ConnectionCaps"
 	ctx = transport.Call(ctx, op)
 	if caps := c.cachedCaps(); caps != nil {
@@ -91,7 +98,7 @@ func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, e
 // shown is meta's version as the evidence carries it, quoted as the answer's.
 func rerunCapability(meta *restMetadata, shown string, err error) (forgeapi.Support, forgeapi.Evidence) {
 	if err != nil {
-		var fe *forgeapi.Error
+		var fe *transport.Failure
 		detail := "the metadata endpoint refused this credential"
 		if asForgeError(err, &fe) {
 			detail = "the metadata endpoint answered " + http.StatusText(fe.Status)
@@ -115,14 +122,14 @@ func rerunCapability(meta *restMetadata, shown string, err error) (forgeapi.Supp
 // request WAS made and identified no family, which is what separates this code from
 // the refusals reached before anything was sent: err's own where the read failed,
 // else resp's.
-func (c *Client) undetected(ctx context.Context, op string, resp *transport.Response, err error) *forgeapi.Error {
+func (c *Client) undetected(ctx context.Context, op string, resp *transport.Response, err error) *transport.Failure {
 	const message = "no witness of this family on the instance: the metadata response carries no " + headerMeta +
 		" header, which this product sends on every response including a refusal"
-	var fe *forgeapi.Error
+	var fe *transport.Failure
 	if asForgeError(err, &fe) {
-		return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown, message)
+		return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, forgeapi.CodeFamilyUndetected, codes.KindUnknown, message)
 	}
-	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown, message)
+	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, forgeapi.CodeFamilyUndetected, codes.KindUnknown, message)
 }
 
 func (c *Client) cachedCaps() *forgeapi.ConnectionCaps {
@@ -165,6 +172,11 @@ func (c *Client) GrantCaps(ctx context.Context) (forgeapi.GrantCaps, error) {
 // the three capabilities would name a source for, so the evidence map would state a
 // source for values the record did not supply.
 func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error) {
+	v, err := c.repoAffordances(ctx, repo)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) repoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error) {
 	const op = "RepoAffordances"
 	ctx = transport.Call(ctx, op)
 	if err := checkRepo(repo); err != nil {

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // The budget defaults. A standalone consumer must not have to invent page caps
@@ -67,13 +69,9 @@ const (
 	DefaultMutationInterval = time.Second
 )
 
-// DefaultRefreshLead is how long before its expiry a rotating credential is due
-// for refresh when no [WithRefreshLead] is given.
-const DefaultRefreshLead = 5 * time.Minute
-
 // Budget is what one connection is allowed to spend. It is read and never
-// filled: [DefaultBudget] publishes the shipped numbers, [Settings.Budget]
-// reports what one client resolved, and each field names the one option that
+// filled: [DefaultBudget] publishes the shipped numbers, the options
+// set what one client resolves, and each field names the one option that
 // moves it, so a zero passed to that option is the literal zero.
 //
 // The per-interval fields bound a rolling interval the client keeps itself;
@@ -159,31 +157,12 @@ type Counters struct {
 	// a labelled metric unbounded cardinality; the log line names the value,
 	// bounded, on one line and with the connection's secrets redacted.
 	UnknownEnumValue func(family Family, field string)
-	// CapabilityContradicted fires where an inferred capability is later
-	// contradicted by a probe.
-	CapabilityContradicted func(family Family, capability Capability)
 	// RateLimited fires on a throttle refusal.
 	RateLimited func(family Family)
 	// Retried fires per retried request.
 	Retried func(family Family, op string)
 	// PartialResult fires per partial result, by reason.
 	PartialResult func(family Family, reason PartialReason)
-	// RefreshOutcome fires per credential-refresh outcome, naming the terminal
-	// state it reached.
-	RefreshOutcome func(family Family, terminal CredState)
-	// HelperDecline fires per git-credential-helper decline, by reason, one of
-	// unowned_origin, expired, reconnect_required, spent, no_account and
-	// store_unreadable. A decline is the whole diagnosis a user gets when git
-	// exits without naming a cause, so it is counted as well as reported. It is
-	// the one counter here that carries no family, deliberately: its commonest
-	// decline is a URL no connection owns, where there is no family to name.
-	HelperDecline func(reason string)
-	// HelperErase fires per erase git sends the credential helper for an origin
-	// a connection owns, by that connection's family. Git sends one after any
-	// authentication failure, and the helper keeps the connection rather than
-	// let one failed push take it down, so this count is where those failures
-	// show; a token that is really revoked surfaces through the probe.
-	HelperErase func(family Family)
 	// EnvelopeError fires per document-envelope error, by upstream's own error
 	// type, on one line, bounded and with the connection's secrets redacted.
 	EnvelopeError func(family Family, errType string)
@@ -209,10 +188,6 @@ type Counters struct {
 	// RedirectPortRefused fires when a hop's port is outside the connection's
 	// allowlist.
 	RedirectPortRefused func(family Family)
-	// NonDurableCredentialWrite fires when a credential write returned no error
-	// but could not be proved durable, which this library treats as a failed
-	// write.
-	NonDurableCredentialWrite func(family Family)
 	// ReadDeferred fires when the governor defers a read rather than issuing one
 	// that would cross the mutation reserve, by family and operation. It is what
 	// separates a [PartialRateLimited] the library chose from one upstream
@@ -220,54 +195,6 @@ type Counters struct {
 	// the one product that sends no budget signal. The operation is spelled as
 	// [Error.Op] is, so its label set is closed with that field's.
 	ReadDeferred func(family Family, op string)
-}
-
-// Settings is the resolved option state: what [Resolve] produces and a family's
-// constructor reads.
-//
-// A consumer cannot construct an [Option], so it cannot reach these fields
-// except through the With* functions. A new field is additive.
-type Settings struct { //nolint:govet // fieldalignment: the field order is this record's own reading order
-	// Logger receives the library's own lines. Nil means slog.Default.
-	Logger *slog.Logger
-	// Credential is the token source every request authenticates with. Nil
-	// means the connection is unauthenticated, which a family's constructor
-	// refuses rather than sending anonymous requests.
-	Credential CredentialSource
-	// WireTransport replaces the wire under the library's own client stack.
-	// Nil, which is the ordinary case, means the library builds its own.
-	WireTransport http.RoundTripper
-	// RequestObserver wraps the transport outside the retry layer, so what it
-	// installs sees one call per logical request. Nil means no hook.
-	RequestObserver func(next http.RoundTripper) http.RoundTripper
-	// AttemptObserver wraps inside the retry layer, so what it installs sees
-	// one call per attempt. Nil means no hook.
-	AttemptObserver func(next http.RoundTripper) http.RoundTripper
-	// Counters receives the event counts.
-	Counters Counters
-	// Budget is the resolved budget: [DefaultBudget]'s numbers with each knob
-	// the caller set in place of its default.
-	Budget Budget
-	// MutationReserve is the budget the governor holds back from reads, in the
-	// instance's own units.
-	MutationReserve int
-	// RotationCursor is where the rotation resumes, empty for a first run. It
-	// is the value [WithRotationCursor] took and the one
-	// [BudgetState.RotationCursor] hands back.
-	RotationCursor RotationCursor
-	// Mutations reports whether mutating operations are permitted.
-	Mutations bool
-	// PrivateAddresses reports whether this connection may reach a
-	// private-range or single-label host.
-	PrivateAddresses bool
-	// PlaintextHTTP reports whether this connection may speak plaintext HTTP.
-	PlaintextHTTP bool
-	// RefreshLead is how long before expiry a rotating credential is due for
-	// refresh, the value [WithRefreshLead] took.
-	RefreshLead time.Duration
-	// ReadCacheBytes bounds what the read cache holds, the value
-	// [WithReadCache] took; zero switches the cache off.
-	ReadCacheBytes int64
 }
 
 // Option configures a client. Every option takes a parameter and none signals by
@@ -278,17 +205,17 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is this
 // interface a consumer implements is the most frozen thing in a v1, and nothing
 // here needs a consumer-supplied option.
 type Option interface {
-	applyOption(*Settings)
+	applyOption(*transport.Settings)
 }
 
 // Resolve applies defaults and then every option in order, and is what a
 // family's constructor calls on the options it was handed.
-func Resolve(opts ...Option) Settings {
-	s := Settings{
-		Budget:          DefaultBudget(),
+func Resolve(opts ...Option) transport.Settings {
+	b := DefaultBudget()
+	s := transport.Settings{
+		Bounds:          transport.Bounds(b),
 		MutationReserve: DefaultMutationReserve,
 		Mutations:       true,
-		RefreshLead:     DefaultRefreshLead,
 		ReadCacheBytes:  DefaultReadCacheBytes,
 	}
 	for _, o := range opts {
@@ -308,7 +235,7 @@ func Resolve(opts ...Option) Settings {
 // Default: true. An embedding that never sets it holds a client that can merge
 // and close pull requests; read-only is the deliberate posture.
 func WithMutations(allowed bool) Option {
-	return optionFunc(func(s *Settings) { s.Mutations = allowed })
+	return optionFunc(func(s *transport.Settings) { s.Mutations = allowed })
 }
 
 // The budget knobs, one option each and the only door to a [Budget]: an
@@ -325,7 +252,7 @@ func WithMutations(allowed bool) Option {
 //
 // Default: [DefaultListPages].
 func WithListPages(n int) Option {
-	return optionFunc(func(s *Settings) { s.Budget.ListPages = n })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.ListPages = n })
 }
 
 // WithStatusPages sets how many pages one folded commit status traverses. It is a
@@ -335,7 +262,7 @@ func WithListPages(n int) Option {
 //
 // Default: [DefaultStatusPages].
 func WithStatusPages(n int) Option {
-	return optionFunc(func(s *Settings) { s.Budget.StatusPages = n })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusPages = n })
 }
 
 // WithStatusReadsPerInterval sets the folded-status read cap per rolling
@@ -347,7 +274,7 @@ func WithStatusPages(n int) Option {
 //
 // Default: [DefaultStatusReadsPerInterval].
 func WithStatusReadsPerInterval(n int) Option {
-	return optionFunc(func(s *Settings) { s.Budget.StatusReadsPerInterval = n })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusReadsPerInterval = n })
 }
 
 // WithRetries sets the per-request retry cap. Zero means no retries, which is a
@@ -358,7 +285,7 @@ func WithStatusReadsPerInterval(n int) Option {
 //
 // Default: [DefaultRetries].
 func WithRetries(n int) Option {
-	return optionFunc(func(s *Settings) { s.Budget.Retries = n })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.Retries = n })
 }
 
 // WithReadConcurrency sets the concurrent-read limit per instance. Zero admits no
@@ -368,7 +295,7 @@ func WithRetries(n int) Option {
 //
 // Default: [DefaultReadConcurrency].
 func WithReadConcurrency(n int) Option {
-	return optionFunc(func(s *Settings) { s.Budget.ReadConcurrency = n })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.ReadConcurrency = n })
 }
 
 // WithMutationConcurrency sets the concurrent-mutation limit per instance. Zero
@@ -379,7 +306,7 @@ func WithReadConcurrency(n int) Option {
 //
 // Default: [DefaultMutationConcurrency].
 func WithMutationConcurrency(n int) Option {
-	return optionFunc(func(s *Settings) { s.Budget.MutationConcurrency = n })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.MutationConcurrency = n })
 }
 
 // WithOperationTimeout bounds one operation. It is applied as a context
@@ -389,7 +316,7 @@ func WithMutationConcurrency(n int) Option {
 //
 // Default: [DefaultOperationTimeout].
 func WithOperationTimeout(d time.Duration) Option {
-	return optionFunc(func(s *Settings) { s.Budget.OperationTimeout = d })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.OperationTimeout = d })
 }
 
 // WithStatusTimePerInterval sets the wall clock one rolling interval of
@@ -397,7 +324,7 @@ func WithOperationTimeout(d time.Duration) Option {
 //
 // Default: [DefaultStatusTimePerInterval].
 func WithStatusTimePerInterval(d time.Duration) Option {
-	return optionFunc(func(s *Settings) { s.Budget.StatusTimePerInterval = d })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusTimePerInterval = d })
 }
 
 // WithMutationInterval sets the minimum gap between consecutive mutations on one
@@ -406,7 +333,7 @@ func WithStatusTimePerInterval(d time.Duration) Option {
 //
 // Default: [DefaultMutationInterval].
 func WithMutationInterval(d time.Duration) Option {
-	return optionFunc(func(s *Settings) { s.Budget.MutationInterval = d })
+	return optionFunc(func(s *transport.Settings) { s.Bounds.MutationInterval = d })
 }
 
 // WithRotationCursor hands the library the [RotationCursor] a previous client
@@ -418,7 +345,7 @@ func WithMutationInterval(d time.Duration) Option {
 // Default: the empty cursor, a first run. A family with nothing to rotate always
 // reports it, so replaying the stored value needs no per-family branch.
 func WithRotationCursor(c RotationCursor) Option {
-	return optionFunc(func(s *Settings) { s.RotationCursor = c })
+	return optionFunc(func(s *transport.Settings) { s.RotationCursor = string(c) })
 }
 
 // WithMutationReserve sets the budget the governor holds back from reads, in the
@@ -430,7 +357,7 @@ func WithRotationCursor(c RotationCursor) Option {
 // none. Zero holds nothing back, and a negative n is refused with [CodeBudgetInvalid].
 // Default: [DefaultMutationReserve].
 func WithMutationReserve(n int) Option {
-	return optionFunc(func(s *Settings) { s.MutationReserve = n })
+	return optionFunc(func(s *transport.Settings) { s.MutationReserve = n })
 }
 
 // WithReadCache bounds the bytes this connection's read cache holds, evicting the
@@ -441,7 +368,7 @@ func WithMutationReserve(n int) Option {
 //
 // Default: [DefaultReadCacheBytes].
 func WithReadCache(maxBytes int64) Option {
-	return optionFunc(func(s *Settings) { s.ReadCacheBytes = maxBytes })
+	return optionFunc(func(s *transport.Settings) { s.ReadCacheBytes = maxBytes })
 }
 
 // WithCredentialSource sets the token source every request on this connection
@@ -451,19 +378,7 @@ func WithReadCache(maxBytes int64) Option {
 // anonymous requests: a client that silently reads only public data would look
 // like a permission problem on the instance.
 func WithCredentialSource(src CredentialSource) Option {
-	return optionFunc(func(s *Settings) { s.Credential = src })
-}
-
-// WithRefreshLead sets how long before its expiry a rotating credential is due
-// for refresh. The creds package's sources read it and clamp it to half the
-// lifetime the credential was issued with, so a short lifetime cannot make every
-// fresh token due on arrival.
-//
-// Default: [DefaultRefreshLead]. Zero refreshes a token only once it has
-// expired. A negative d is refused by those sources' constructors with
-// [CodeBudgetInvalid], because a lead of negative size hands over expired tokens.
-func WithRefreshLead(d time.Duration) Option {
-	return optionFunc(func(s *Settings) { s.RefreshLead = d })
+	return optionFunc(func(s *transport.Settings) { s.Credential = adapt(src) })
 }
 
 // WithWireTransport replaces the wire under this client's own HTTP stack, as a
@@ -475,7 +390,7 @@ func WithRefreshLead(d time.Duration) Option {
 // Default: none, and the library builds its own transport. It never falls back
 // to http.DefaultClient, which has no timeout and no redirect policy of ours.
 func WithWireTransport(rt http.RoundTripper) Option {
-	return optionFunc(func(s *Settings) { s.WireTransport = rt })
+	return optionFunc(func(s *transport.Settings) { s.WireTransport = rt })
 }
 
 // WithRequestObserver installs a hook outside the retry layer, called once per
@@ -487,7 +402,7 @@ func WithWireTransport(rt http.RoundTripper) Option {
 //
 // Default: none.
 func WithRequestObserver(wrap func(next http.RoundTripper) http.RoundTripper) Option {
-	return optionFunc(func(s *Settings) { s.RequestObserver = wrap })
+	return optionFunc(func(s *transport.Settings) { s.RequestObserver = wrap })
 }
 
 // WithAttemptObserver installs a hook inside the retry layer, called once per
@@ -499,7 +414,7 @@ func WithRequestObserver(wrap func(next http.RoundTripper) http.RoundTripper) Op
 //
 // Default: none.
 func WithAttemptObserver(wrap func(next http.RoundTripper) http.RoundTripper) Option {
-	return optionFunc(func(s *Settings) { s.AttemptObserver = wrap })
+	return optionFunc(func(s *transport.Settings) { s.AttemptObserver = wrap })
 }
 
 // WithLogger routes the library's own lines, the transport's address and port
@@ -509,7 +424,7 @@ func WithAttemptObserver(wrap func(next http.RoundTripper) http.RoundTripper) Op
 //
 // Default: slog.Default.
 func WithLogger(l *slog.Logger) Option {
-	return optionFunc(func(s *Settings) { s.Logger = l })
+	return optionFunc(func(s *transport.Settings) { s.Logger = l })
 }
 
 // WithCounters installs the counter seam. See [Counters].
@@ -518,7 +433,7 @@ func WithLogger(l *slog.Logger) Option {
 //
 //nolint:gocritic // hugeParam: the counter set is the published signature's own parameter
 func WithCounters(c Counters) Option {
-	return optionFunc(func(s *Settings) { s.Counters = c })
+	return optionFunc(func(s *transport.Settings) { s.Counters = c.transport() })
 }
 
 // WithPrivateAddresses permits this connection to reach a private-range address
@@ -529,7 +444,7 @@ func WithCounters(c Counters) Option {
 // Default: false. Reaching a private host is one deliberate statement per
 // instance, so an agent driven by untrusted content cannot open one unasked.
 func WithPrivateAddresses(allowed bool) Option {
-	return optionFunc(func(s *Settings) { s.PrivateAddresses = allowed })
+	return optionFunc(func(s *transport.Settings) { s.PrivateAddresses = allowed })
 }
 
 // WithPlaintextHTTP permits this connection to speak http rather than https.
@@ -539,28 +454,13 @@ func WithPrivateAddresses(allowed bool) Option {
 //
 // Default: false.
 func WithPlaintextHTTP(allowed bool) Option {
-	return optionFunc(func(s *Settings) { s.PlaintextHTTP = allowed })
-}
-
-// ListSettings is the resolved per-call option state for a list operation.
-type ListSettings struct {
-	// After is the continuation to resume from, empty for a first page.
-	After Cursor
-	// Owner is the owner scope [WithOwner] named, empty where it named none.
-	Owner string
-	// PageBound is the page size to ask for.
-	PageBound int
-	// OwnerSet reports that the caller named an owner scope, whatever it named:
-	// an empty owner is refused, and without this field it resolves to the same
-	// value as no owner at all. The lists an owner scopes read Owner where it is
-	// true; every other list refuses whenever it is true.
-	OwnerSet bool
+	return optionFunc(func(s *transport.Settings) { s.PlaintextHTTP = allowed })
 }
 
 // ListOption configures one list call. Like [Option] it cannot be implemented
 // outside this package, and last one wins.
 type ListOption interface {
-	applyListOption(*ListSettings)
+	applyListOption(*transport.ListSettings)
 }
 
 // ResolveList applies defaults and then every list option in order, and refuses
@@ -569,8 +469,8 @@ type ListOption interface {
 // states, and [CodeCursorInvalid] for a malformed [WithAfter] cursor. It is not told
 // which list it resolves for, so it records a named owner in OwnerSet, and the
 // family method refuses one its list cannot take.
-func ResolveList(opts ...ListOption) (ListSettings, error) {
-	s := ListSettings{PageBound: DefaultPageBound}
+func ResolveList(opts ...ListOption) (transport.ListSettings, error) {
+	s := transport.ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
 		if o != nil {
 			o.applyListOption(&s)
@@ -578,12 +478,12 @@ func ResolveList(opts ...ListOption) (ListSettings, error) {
 	}
 	switch {
 	case s.PageBound <= 0:
-		return ListSettings{}, localError(CodePageBoundInvalid, "page bound is not positive")
+		return transport.ListSettings{}, localError(CodePageBoundInvalid, "page bound is not positive")
 	case s.OwnerSet && !ownerInForm(s.Owner):
-		return ListSettings{}, localError(CodeListOwnerInvalid, "owner is outside the shared form")
+		return transport.ListSettings{}, localError(CodeListOwnerInvalid, "owner is outside the shared form")
 	}
-	if err := ValidateCursor(s.After); err != nil {
-		return ListSettings{}, err
+	if err := ValidateCursor(Cursor(s.After)); err != nil {
+		return transport.ListSettings{}, err
 	}
 	return s, nil
 }
@@ -643,7 +543,7 @@ var ownerBytes = byteClass("-_.")
 // Default: [DefaultPageBound]. A zero or negative n is refused by
 // [ResolveList] with [CodePageBoundInvalid] rather than sent.
 func WithPageBound(n int) ListOption {
-	return listOptionFunc(func(s *ListSettings) { s.PageBound = n })
+	return listOptionFunc(func(s *transport.ListSettings) { s.PageBound = n })
 }
 
 // WithAfter resumes a list from the opaque cursor a previous [Page] returned.
@@ -655,7 +555,7 @@ func WithPageBound(n int) ListOption {
 //
 // Default: the first page.
 func WithAfter(c Cursor) ListOption {
-	return listOptionFunc(func(s *ListSettings) { s.After = c })
+	return listOptionFunc(func(s *transport.ListSettings) { s.After = transport.Cursor(c) })
 }
 
 // WithOwner scopes ListMyPRs and ListMyIssues to every OPEN
@@ -667,7 +567,7 @@ func WithAfter(c Cursor) ListOption {
 //
 // Default: the credential's own authorship, and every repository it reaches.
 func WithOwner(owner string) ListOption {
-	return listOptionFunc(func(ls *ListSettings) {
+	return listOptionFunc(func(ls *transport.ListSettings) {
 		ls.Owner = owner
 		ls.OwnerSet = true
 	})

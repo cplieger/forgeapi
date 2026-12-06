@@ -1,0 +1,312 @@
+package transport
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/masked"
+)
+
+// Config is the connection one [Conn] reaches, copied from the root's
+// Connection after its own checks.
+type Config struct {
+	WebBaseURL    string
+	APIBaseURL    string
+	CABytes       []byte
+	ClientCert    []byte
+	ClientKey     masked.Secret
+	Proxy         string
+	ProxyUsername string
+	ProxyPassword masked.Secret
+	Headers       []Header
+}
+
+// Header is one connection header as the wire sends it.
+type Header struct { //nolint:govet // fieldalignment: a header reads name then value
+	Name  string
+	Value masked.Secret
+}
+
+// Credential is where every request's token comes from. Ready false sends
+// nothing: the source is refreshing or needs a reconnect.
+type Credential interface {
+	Token(ctx context.Context) (masked.Secret, error)
+	Ready() bool
+}
+
+// Discarder is a [Credential] told of a token the instance answered 401 to; true
+// asks for a resend with a fresh token.
+type Discarder interface {
+	Discard(token masked.Secret) (retry bool)
+}
+
+// SourceRefusal is a credential source's failure as the root's adapter answers
+// it: Failure holds what may be rendered, Refusal what errors.Is may still reach.
+type SourceRefusal struct { //nolint:errname // the root and its adapter name the type by its role, a source's refusal
+	Refusal error
+	Failure Failure
+}
+
+func (e *SourceRefusal) Error() string { return e.Failure.Message.String() }
+
+func (e *SourceRefusal) Unwrap() error { return e.Refusal }
+
+// Cursor is a continuation as the transport mints it; the root's Cursor is the
+// same string.
+type Cursor string
+
+// Product is the family a connection serves, its members in the root's order.
+type Product int
+
+// The Product members.
+const (
+	ProductUnknown Product = iota
+	ProductGitHub
+	ProductGitLab
+	ProductGitea
+)
+
+// String is the spelling a continuation's digest and a log line carry, the
+// root Product's.
+func (f Product) String() string {
+	switch f {
+	case ProductGitHub:
+		return "github"
+	case ProductGitLab:
+		return "gitlab"
+	case ProductGitea:
+		return "gitea"
+	}
+	return "unknown"
+}
+
+// Partial is why a page is partial, numbered as the root PartialReason is; the
+// transport names only the members it answers.
+type Partial int
+
+// The Partial members.
+const (
+	PartialUnknown Partial = iota
+	PartialBudget
+	PartialRateLimited
+)
+
+// BudgetRemainingUnknown is a pool's remaining figure where the instance reports none.
+const BudgetRemainingUnknown = -1
+
+// MaxRedirectHops caps one request's redirect chain.
+const MaxRedirectHops = 5
+
+// DefaultStatusTimePerInterval is the rolling interval a zero status-time allowance
+// falls back to.
+const DefaultStatusTimePerInterval = 60 * time.Second
+
+// Counters are the library's event counts, each label quoted or library text.
+// A nil function counts nothing.
+type Counters struct {
+	UnknownEnumValue       func(family Product, field Quoted)
+	RateLimited            func(family Product)
+	Retried                func(family Product, op Quoted)
+	PartialResult          func(family Product, reason Partial)
+	EnvelopeError          func(family Product, errType Quoted)
+	SunsetSeen             func(family Product)
+	AddressRefusal         func(family Product, kind Quoted)
+	RedirectHopCapExceeded func(family Product)
+	RedirectPortRefused    func(family Product)
+	ReadDeferred           func(family Product, op Quoted)
+}
+
+// Bounds are the per-operation and per-interval knobs, resolved.
+type Bounds struct {
+	ListPages              int
+	StatusPages            int
+	StatusReadsPerInterval int
+	Retries                int
+	ReadConcurrency        int
+	MutationConcurrency    int
+	OperationTimeout       time.Duration
+	StatusTimePerInterval  time.Duration
+	MutationInterval       time.Duration
+}
+
+// Settings is every option a client was opened with, resolved. Each root
+// option writes one field.
+type Settings struct { //nolint:govet // fieldalignment: the field order is the options' reading order
+	Logger           *slog.Logger
+	Credential       Credential
+	WireTransport    http.RoundTripper
+	RequestObserver  func(next http.RoundTripper) http.RoundTripper
+	AttemptObserver  func(next http.RoundTripper) http.RoundTripper
+	Counters         Counters
+	Bounds           Bounds
+	MutationReserve  int
+	RotationCursor   string
+	Mutations        bool
+	PrivateAddresses bool
+	PlaintextHTTP    bool
+	ReadCacheBytes   int64
+}
+
+// Budget is the governor's state for one connection.
+type Budget struct {
+	Reset          time.Time
+	RotationCursor string
+	Pools          []PoolState
+	Remaining      int
+	LastCost       int
+	ReadCache      httpcache.State
+}
+
+// PoolState is one rate-limit pool as its last answer reported it.
+type PoolState struct {
+	Reset     time.Time
+	Name      string
+	Remaining int
+	Limit     int
+}
+
+// ListSettings is one list call's paging settings.
+type ListSettings struct {
+	After     Cursor
+	Owner     string
+	PageBound int
+	OwnerSet  bool
+}
+
+// RepoRef is a repository reference as the transport carries one, the root
+// RepoRef's fields.
+type RepoRef struct {
+	ID          string
+	Selector    string
+	DisplayPath string
+	Family      Product
+}
+
+// Support is a capability verdict, numbered as the root Support is.
+type Support int
+
+// The Support members.
+const (
+	SupportUnknown Support = iota
+	SupportYes
+	SupportNo
+)
+
+// Evidence is what a capability verdict rests on.
+type Evidence struct {
+	Source string
+	Detail Quoted
+}
+
+// Failure is every failure the transport answers, one field for each of the
+// root Error's in its order, plus the limit reading of the failing answer. Its
+// text fields are Quoted, so no unquoted text can be stored in one.
+type Failure struct { //nolint:govet,errname // fieldalignment: the field order is the root Error's; errname: a Failure reaches a caller only as the root's Error
+	Op         string
+	Code       string
+	Family     Product
+	Status     int
+	Kind       codes.Kind
+	Retryable  bool
+	Message    Quoted
+	RetryAfter time.Duration
+	Pool       Quoted
+	Remaining  int
+	Reset      time.Time
+	Secondary  bool
+	DiagID     string
+	Moved      *RepoRef
+	Capability string
+	Evidence   Evidence
+	Needs      []Quoted
+	Refusal    error
+	Reading    Reading
+}
+
+// Reading is the limit figures a failing answer carried, its reset in Unix
+// seconds, 0 where it gave none.
+type Reading struct {
+	Limit     int
+	Remaining int
+	Reset     int64
+	Known     bool
+}
+
+// Error renders the failure as the root Error renders it. A Failure reaches a
+// caller only through the root's conversion; this exists for the transport's
+// own wrapping and its tests.
+func (f *Failure) Error() string {
+	text := f.Op
+	if f.Op != "" && f.Code != "" {
+		text += ": "
+	}
+	text += f.Code
+	if m := f.Message.String(); m != "" {
+		text += ": " + m
+	}
+	return text
+}
+
+// Unwrap answers the hook's or the source's refusal.
+func (f *Failure) Unwrap() error { return f.Refusal }
+
+// Quotes is each of qs read as text.
+func Quotes(qs []Quoted) []string {
+	if qs == nil {
+		return nil
+	}
+	out := make([]string, len(qs))
+	for i, q := range qs {
+		out[i] = q.String()
+	}
+	return out
+}
+
+// ReservedHeaders are the header names a connection may not set, because the
+// library or Go's HTTP stack writes them.
+func ReservedHeaders() []string {
+	return []string{
+		"Accept",
+		"Authorization",
+		"Proxy-Authorization",
+		"Content-Type",
+		"If-Modified-Since",
+		"If-None-Match",
+		"User-Agent",
+		"X-GitHub-Api-Version",
+		"Accept-Encoding",
+		"Connection",
+		"Content-Length",
+		"Host",
+		"Transfer-Encoding",
+	}
+}
+
+// maxCursorBytes caps a continuation, as the root caps every path value.
+const maxCursorBytes = 512
+
+// ValidCursor reports whether c is empty or a well-formed continuation of this
+// library's encoding: under the byte cap, of letters, digits and "-_.=:".
+func ValidCursor(c Cursor) bool {
+	if len(c) > maxCursorBytes {
+		return false
+	}
+	for i := range len(c) {
+		b := c[i]
+		letter := 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
+		digit := '0' <= b && b <= '9'
+		if !letter && !digit && strings.IndexByte("-_.=:", b) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Own is text this module wrote as a [Quoted], never redacted; text must be a
+// constant of the module.
+func Own(text string) Quoted { return own(text) }

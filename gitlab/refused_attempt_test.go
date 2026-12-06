@@ -32,7 +32,7 @@ func refuseFirst(n int32, matches func(*http.Request) bool) forgeapi.Option {
 func checkRefusedAttempt(t *testing.T, what string, err error) {
 	t.Helper()
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeAttemptRefused {
+	if !asError(err, &fe) || fe.Code != forgeapi.CodeAttemptRefused {
 		t.Fatalf("%s = %v, want code %q", what, err, forgeapi.CodeAttemptRefused)
 	}
 	if _, ok := errors.AsType[*heldRefusal](err); !ok {

@@ -18,7 +18,7 @@ func answered(t *testing.T, raw string) *forgeapi.Error {
 	h := newAnsweringHarness(t, http.StatusTooManyRequests, header, `{"message":"refused"}`)
 	_, err := h.client.ListRepos(t.Context())
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) {
+	if !asError(err, &fe) {
 		t.Fatalf("ListRepos answered 429 = %v, want a *forgeapi.Error", err)
 	}
 	return fe

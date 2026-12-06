@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -18,6 +20,11 @@ import (
 // describes one token rather than the connection's grant, so a scope set read there
 // would answer a different question from the one this field asks.
 func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error) {
+	v, err := c.whoami(ctx)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) whoami(ctx context.Context) (forgeapi.Account, error) {
 	const op = "Whoami"
 	ctx = transport.Call(ctx, op)
 	var user restUser
@@ -41,6 +48,11 @@ func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error) {
 // different question at a price no page bound reaches; the sibling family answers the
 // same operation from the credential's own repositories for the same reason.
 func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
+	v, err := c.listRepos(ctx, opts...)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) listRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
 	const op = "ListRepos"
 	ctx = transport.Call(ctx, op)
 	set, err := listing(opts)
@@ -65,8 +77,8 @@ func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (fo
 // its subgroups', never the ones shared into it, or, where a one-segment owner names
 // no group, the user's personal namespace. The group route answers 404 for a user, so
 // only a first page spends the second request, and the continuation names the route.
-func (c *Client) ownedProjects(ctx context.Context, op string, set *forgeapi.ListSettings) (forgeapi.Page[forgeapi.Repository], error) {
-	walk, err := ownedWalkAt(c.core.PageCall(op, forgeapi.RepoRef{}, set), set.After)
+func (c *Client) ownedProjects(ctx context.Context, op string, set *transport.ListSettings) (forgeapi.Page[forgeapi.Repository], error) {
+	walk, err := ownedWalkAt(c.core.PageCall(op, forgeapi.RepoRef{}.Encode(), set), forgeapi.Cursor(set.After))
 	if err != nil {
 		return forgeapi.Page[forgeapi.Repository]{}, err
 	}
@@ -90,7 +102,7 @@ func (c *Client) ownedProjects(ctx context.Context, op string, set *forgeapi.Lis
 	query.Set("include_subgroups", "true")
 	query.Set("with_shared", "false")
 	page, err := c.projectPage(ctx, op, "/groups/"+owner.group+"/projects", query, set, walk)
-	var fe *forgeapi.Error
+	var fe *transport.Failure
 	if walk.page != 1 || owner.user == "" || !asForgeError(err, &fe) || fe.Code != forgeapi.CodeOwnerUnresolved {
 		return page, err
 	}
@@ -99,7 +111,7 @@ func (c *Client) ownedProjects(ctx context.Context, op string, set *forgeapi.Lis
 }
 
 // userProjects reads one page of the owner's personal namespace.
-func (c *Client) userProjects(ctx context.Context, op string, owner ownerRoutes, query url.Values, set *forgeapi.ListSettings, walk restWalk) (forgeapi.Page[forgeapi.Repository], error) {
+func (c *Client) userProjects(ctx context.Context, op string, owner ownerRoutes, query url.Values, set *transport.ListSettings, walk restWalk) (forgeapi.Page[forgeapi.Repository], error) {
 	if owner.user == "" {
 		return forgeapi.Page[forgeapi.Repository]{}, c.ownerUnresolved(ctx, op, owner.lookup)
 	}
@@ -135,7 +147,7 @@ func (c *Client) ownerRoutes(ctx context.Context, op, owner string) (ownerRoutes
 	}
 	if result.Partial {
 		return ownerRoutes{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost),
-			result.Answer, "", forgeapi.KindUpstream, "the OwnerLookup document answered in part: "+result.Refusal)
+			result.Answer, "", codes.KindUpstream, "the OwnerLookup document answered in part: "+result.Refusal)
 	}
 	group, groupRead := globalID(payload.Group)
 	user, userRead := globalID(payload.User)
@@ -177,11 +189,11 @@ func (c *Client) ownerUnresolved(ctx context.Context, op string, lookup *transpo
 	if lookup != nil {
 		ex = transport.Document(http.MethodPost)
 	}
-	return c.core.Fail(ctx, op, ex, lookup, forgeapi.CodeOwnerUnresolved, forgeapi.KindNotFound, "no namespace this list reads holds that owner")
+	return c.core.Fail(ctx, op, ex, lookup, forgeapi.CodeOwnerUnresolved, codes.KindNotFound, "no namespace this list reads holds that owner")
 }
 
 // projectPage reads one page of a project listing route.
-func (c *Client) projectPage(ctx context.Context, op, route string, query url.Values, set *forgeapi.ListSettings, walk restWalk) (forgeapi.Page[forgeapi.Repository], error) {
+func (c *Client) projectPage(ctx context.Context, op, route string, query url.Values, set *transport.ListSettings, walk restWalk) (forgeapi.Page[forgeapi.Repository], error) {
 	var rows []restProject
 	resp, err := c.readListed(ctx, op, route, query, set, &rows)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -64,15 +65,15 @@ func New(conn forgeapi.Connection, opts ...forgeapi.Option) (*Client, error) { /
 // time itself. Every consumer reaches this through New, on the real clock.
 func open(conn *forgeapi.Connection, clock func() time.Time, opts ...forgeapi.Option) (*Client, error) {
 	settings := forgeapi.Resolve(opts...)
-	core, err := transport.Open(conn, &settings, &transport.Options{
+	core, err := transport.Open(bridge.Config(conn), &settings, &transport.Options{
 		Mapper:        mapper,
 		Signal:        signal,
 		DeriveAPIBase: deriveAPIBase,
 		Clock:         clock,
-		Family:        forgeapi.FamilyGitea,
+		Family:        transport.ProductGitea,
 	})
 	if err != nil {
-		return nil, err
+		return nil, bridge.Err(err)
 	}
 	return &Client{core: core, resolve: make(chan struct{}, 1)}, nil
 }
@@ -91,7 +92,10 @@ func deriveAPIBase(web *url.URL) string {
 // is this library's own price, one per request, since neither product prices a
 // call; the folded-status work is bounded by [forgeapi.Budget]'s per-interval caps,
 // whose rotation [forgeapi.BudgetState.RotationCursor] holds. No I/O; safe concurrently.
-func (c *Client) BudgetState() forgeapi.BudgetState { return c.core.BudgetState() }
+func (c *Client) BudgetState() forgeapi.BudgetState {
+	b := c.core.BudgetState()
+	return bridge.Budget(&b)
+}
 
 // PoolOf is the pool the operation req belongs to last drew on, which on this
 // family is always empty, the whole service: Forgejo reports its one figure under

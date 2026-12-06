@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
 	"github.com/cplieger/forgeapi/v4/internal/githublimit"
 	"github.com/cplieger/forgeapi/v4/internal/githubroot"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
@@ -77,14 +78,14 @@ func open(conn *forgeapi.Connection, clock func() time.Time, opts ...forgeapi.Op
 	// version pin, which is a fact the connection learns and not one the mapping
 	// can read off a response.
 	client := &Client{}
-	core, err := transport.Open(conn, &settings, &transport.Options{
+	core, err := transport.Open(bridge.Config(conn), &settings, &transport.Options{
 		Mapper:        client.mapper,
 		Limit:         limit,
 		Signal:        githublimit.Signal,
 		Pool:          githublimit.Pool,
 		DeriveAPIBase: githubroot.API,
 		Clock:         clock,
-		Family:        forgeapi.FamilyGitHub,
+		Family:        transport.ProductGitHub,
 		MessageClass:  messageClass,
 		// A not-modified answer to an authorized conditional request bills
 		// nothing here, which the transport checks per request:
@@ -92,7 +93,7 @@ func open(conn *forgeapi.Connection, clock func() time.Time, opts ...forgeapi.Op
 		FreeNotModified: true,
 	})
 	if err != nil {
-		return nil, err
+		return nil, bridge.Err(err)
 	}
 	client.core = core
 	client.documentURL = githubroot.Document(core.APIBase())
@@ -109,7 +110,7 @@ func (c *Client) noteResponse(resp *transport.Response) {
 	}
 	if resp.Header.Get(headerSunset) != "" {
 		if counters := c.core.Counters(); counters.SunsetSeen != nil {
-			counters.SunsetSeen(forgeapi.FamilyGitHub)
+			counters.SunsetSeen(transport.ProductGitHub)
 		}
 	}
 	if resp.Header.Get(headerRequestID) == "" {
@@ -166,7 +167,10 @@ func (c *Client) sawWitness() bool {
 // 0 for an authorized conditional 304, a document's reported cost where a document
 // is its last exchange. RotationCursor is empty: a list's folded verdict is exact
 // here. No I/O; safe concurrently.
-func (c *Client) BudgetState() forgeapi.BudgetState { return c.core.BudgetState() }
+func (c *Client) BudgetState() forgeapi.BudgetState {
+	b := c.core.BudgetState()
+	return bridge.Budget(&b)
+}
 
 // PoolOf is the X-RateLimit-Resource (core, graphql, search) the operation req
 // belongs to last drew on, for a request this client built as its hooks and wire

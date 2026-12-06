@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 func TestResolveList_answers_the_first_page_without_options(t *testing.T) {
@@ -11,7 +12,7 @@ func TestResolveList_answers_the_first_page_without_options(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveList() = %v, want the defaults", err)
 	}
-	want := forgeapi.ListSettings{PageBound: 100}
+	want := transport.ListSettings{PageBound: 100}
 	if got != want {
 		t.Errorf("ResolveList() = %+v, want %+v", got, want)
 	}

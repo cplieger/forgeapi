@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
 	"github.com/cplieger/forgeapi/v4/internal/gitlablimit"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
@@ -46,17 +47,17 @@ func New(conn forgeapi.Connection, opts ...forgeapi.Option) (*Client, error) { /
 // reaches this through New, on the real clock.
 func open(conn *forgeapi.Connection, clock func() time.Time, opts ...forgeapi.Option) (*Client, error) {
 	settings := forgeapi.Resolve(opts...)
-	core, err := transport.Open(conn, &settings, &transport.Options{
+	core, err := transport.Open(bridge.Config(conn), &settings, &transport.Options{
 		Mapper:        mapper,
 		Signal:        gitlablimit.Signal,
 		Pool:          gitlablimit.Pool,
 		PoolParent:    parentPool,
 		DeriveAPIBase: deriveAPIBase,
 		Clock:         clock,
-		Family:        forgeapi.FamilyGitLab,
+		Family:        transport.ProductGitLab,
 	})
 	if err != nil {
-		return nil, err
+		return nil, bridge.Err(err)
 	}
 	return &Client{core: core}, nil
 }
@@ -70,10 +71,10 @@ func deriveAPIBase(web *url.URL) string {
 // rememberRefusal records a request the instance refused for a permission or scope
 // the credential lacks, naming the operation and the instance's own text of what is
 // missing, which arrives sanitized and bounded on the error.
-func (c *Client) rememberRefusal(fe *forgeapi.Error) {
+func (c *Client) rememberRefusal(fe *transport.Failure) {
 	ev := &forgeapi.Evidence{
 		Source: forgeapi.EvidenceResponseBody,
-		Detail: fe.Op + " was refused for a permission the credential lacks: " + fe.Message,
+		Detail: fe.Op + " was refused for a permission the credential lacks: " + fe.Message.String(),
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -98,7 +99,10 @@ func (c *Client) heldRefusal() (forgeapi.Evidence, bool) {
 // RotationCursor is empty: the folded verdict is one scalar the list's document
 // already selects, so no row costs a read of its own and nothing rotates. No I/O;
 // safe concurrently.
-func (c *Client) BudgetState() forgeapi.BudgetState { return c.core.BudgetState() }
+func (c *Client) BudgetState() forgeapi.BudgetState {
+	b := c.core.BudgetState()
+	return bridge.Budget(&b)
+}
 
 // PoolOf is the RateLimit-Name the operation req belongs to last drew on, for a
 // request this client built as its hooks and wire transport receive it: empty

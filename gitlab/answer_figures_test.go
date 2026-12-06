@@ -16,7 +16,7 @@ func TestAFailureReachedOnAnAnswerCarriesItsFigures(t *testing.T) {
 	h.instance.answerHeader("RateLimit-Reset", "1790000000")
 	_, err := h.client.ConnectionCaps(t.Context())
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected || fe.Status != 200 {
+	if !asError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected || fe.Status != 200 {
 		t.Fatalf("ConnectionCaps over a metadata answer with no witness = %v, want code %q at 200", err, forgeapi.CodeFamilyUndetected)
 	}
 	if fe.Remaining != 1234 || fe.Pool != "throttle_authenticated_api" || !fe.Reset.Equal(time.Unix(1790000000, 0)) {

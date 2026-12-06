@@ -16,7 +16,7 @@ func hookAttempts(next http.RoundTripper, wrap func(http.RoundTripper) http.Roun
 // passedKey carries one attempt's flag, which [passedOn] sets once the hook has
 // passed that attempt on. The flag rides the request's context, so it reaches
 // beneath the hook because a request the hook passes on keeps a context derived
-// from the one it got, as [forgeapi.WithAttemptObserver] requires.
+// from the one it got, as forgeapi.WithAttemptObserver requires.
 type passedKey struct{}
 
 type attemptHook struct{ hook http.RoundTripper }
@@ -41,7 +41,7 @@ func (p passedOn) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // refusedAttemptError is the attempt hook's own error for an attempt it sent nowhere,
 // which [retryCheck] never retries and [Conn.transportError] answers as
-// [forgeapi.CodeAttemptRefused].
+// [codes.AttemptRefused].
 type refusedAttemptError struct{ err error }
 
 func (e *refusedAttemptError) Error() string { return e.err.Error() }

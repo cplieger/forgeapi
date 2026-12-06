@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/forgeapi/v4/gitea"
 	"github.com/cplieger/forgeapi/v4/github"
 	"github.com/cplieger/forgeapi/v4/gitlab"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -40,7 +41,7 @@ func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option
 			return client, candidate.family, nil
 		}
 		client.Close()
-		if transport.IsRefused(err) || transport.IsDeferred(err) || caps.Product != forgeapi.ProductUnknown {
+		if refusedOrDeferred(err) || caps.Product != forgeapi.ProductUnknown {
 			return nil, forgeapi.FamilyUnknown, err
 		}
 		refused = err
@@ -80,7 +81,7 @@ func undetected(err error) error {
 			Code:      forgeapi.CodeFamilyUndetected,
 			Family:    forgeapi.FamilyUnknown,
 			Kind:      forgeapi.KindTransient,
-			Retryable: transport.Retryable(forgeapi.KindTransient, 0),
+			Retryable: transport.Retryable(codes.KindTransient, 0),
 			Message:   "no family established: the last family's connection read outlived its operation deadline",
 		}
 	}
@@ -94,7 +95,7 @@ func undetected(err error) error {
 		Family:     forgeapi.FamilyUnknown,
 		Status:     fe.Status,
 		Kind:       fe.Kind,
-		Retryable:  transport.Retryable(fe.Kind, fe.Status),
+		Retryable:  transport.Retryable(codes.Kind(fe.Kind), fe.Status),
 		Message:    fe.Message,
 		RetryAfter: fe.RetryAfter,
 		Pool:       fe.Pool,
@@ -103,4 +104,11 @@ func undetected(err error) error {
 		Secondary:  fe.Secondary,
 		DiagID:     fe.DiagID,
 	}
+}
+
+// refusedOrDeferred reports an attempt the hook refused or a read the governor
+// deferred: nothing was sent, so it says nothing of the instance's family.
+func refusedOrDeferred(err error) bool {
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	return ok && (fe.Code == forgeapi.CodeAttemptRefused || fe.Kind == forgeapi.KindRateLimited && fe.Status == 0)
 }

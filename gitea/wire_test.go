@@ -15,7 +15,7 @@ func TestAnArchivedRepositoryIsNeverRetryable(t *testing.T) {
 	h := newRefusingHarness(t, http.StatusLocked)
 	_, err := h.client.Whoami(t.Context())
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) {
+	if !asError(err, &fe) {
 		t.Fatalf("Whoami against an archived repository = %v, want a *forgeapi.Error", err)
 	}
 	if fe.Code != forgeapi.CodeRepoArchived {

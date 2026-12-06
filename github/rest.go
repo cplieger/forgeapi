@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -198,8 +200,10 @@ func (c *Client) stale(ctx context.Context, op, method string, answer *transport
 	if to != nil {
 		reason = "this repository answered from another address, which on this product is a rename or a transfer; the successor named here is its canonical selector, so re-point the reference that was stored"
 	}
-	fe := c.core.Fail(ctx, op, transport.REST(method), answer, forgeapi.CodeRepoRefStale, forgeapi.KindNotFound, reason)
-	fe.Successor = to
+	fe := c.core.Fail(ctx, op, transport.REST(method), answer, forgeapi.CodeRepoRefStale, codes.KindNotFound, reason)
+	if to != nil {
+		fe.Moved = bridge.Repo(*to)
+	}
 	return fe
 }
 
@@ -215,7 +219,7 @@ func pageIn(query url.Values) int {
 // listOptions resolves one list call's options. An owner is ONE login, because the
 // owner-scoped document's repositoryOwner takes a single account, so a path the
 // shared form admits is refused by [forgeapi.ValidateOwner] rather than sent.
-func listOptions(opts []forgeapi.ListOption) (forgeapi.ListSettings, error) {
+func listOptions(opts []forgeapi.ListOption) (transport.ListSettings, error) {
 	set, err := forgeapi.ResolveList(opts...)
 	if err != nil {
 		return set, err
@@ -229,8 +233,8 @@ func listOptions(opts []forgeapi.ListOption) (forgeapi.ListSettings, error) {
 }
 
 // listQuery is listing over options already resolved.
-func (c *Client) listQuery(op string, repo forgeapi.RepoRef, set *forgeapi.ListSettings) (url.Values, restWalk, error) {
-	walk, err := restWalkAt(c.core.PageCall(op, repo, set), set.After)
+func (c *Client) listQuery(op string, repo forgeapi.RepoRef, set *transport.ListSettings) (url.Values, restWalk, error) {
+	walk, err := restWalkAt(c.core.PageCall(op, repo.Encode(), set), forgeapi.Cursor(set.After))
 	if err != nil {
 		return nil, restWalk{}, err
 	}
@@ -264,7 +268,7 @@ func restWalkAt(call transport.PageCall, c forgeapi.Cursor) (restWalk, error) {
 		return restWalk{}, transport.Local(forgeapi.CodeCursorInvalid,
 			"continuation was minted by one of this family's documents and this call reads REST, so it names no position here")
 	}
-	position, err := call.Resume(c, cursorPrefix, 1)
+	position, err := call.Resume(transport.Cursor(c), cursorPrefix, 1)
 	if err != nil {
 		return restWalk{}, err
 	}
@@ -277,7 +281,7 @@ func restWalkAt(call transport.PageCall, c forgeapi.Cursor) (restWalk, error) {
 // here is the continuation naming the page this walk reads, which is what a list
 // whose bound admitted no page hands back so the remainder stays reachable.
 func (w restWalk) here() forgeapi.Cursor {
-	return w.call.Mint(cursorPrefix, w.page)
+	return forgeapi.Cursor(w.call.Mint(cursorPrefix, w.page))
 }
 
 // next is the continuation for the page after this one, empty where the list is
@@ -287,7 +291,7 @@ func (w restWalk) next(header http.Header) forgeapi.Cursor {
 	if !hasNextLink(header) {
 		return ""
 	}
-	return w.call.Mint(cursorPrefix, w.page+1)
+	return forgeapi.Cursor(w.call.Mint(cursorPrefix, w.page+1))
 }
 
 // nextAfter is next for a list whose body states no total, given the rows the page
@@ -297,7 +301,7 @@ func (w restWalk) next(header http.Header) forgeapi.Cursor {
 // page therefore continues too, and the next page's own read answers what follows.
 func (w restWalk) nextAfter(resp *transport.Response, rows int) forgeapi.Cursor {
 	if resp.Revalidated && rows >= w.size {
-		return w.call.Mint(cursorPrefix, w.page+1)
+		return forgeapi.Cursor(w.call.Mint(cursorPrefix, w.page+1))
 	}
 	return w.next(resp.Header)
 }
@@ -348,7 +352,7 @@ func (c *Client) pagePartial(rows int, next forgeapi.Cursor, pages int) *forgeap
 // consumer's metrics can see.
 func (c *Client) partial(reason forgeapi.PartialReason, fetched int) *forgeapi.Partial {
 	if counters := c.core.Counters(); counters.PartialResult != nil {
-		counters.PartialResult(forgeapi.FamilyGitHub, reason)
+		counters.PartialResult(transport.ProductGitHub, transport.Partial(reason))
 	}
 	return &forgeapi.Partial{Reason: reason, Fetched: fetched, OmittedAtLeast: 1}
 }
@@ -366,8 +370,8 @@ func (c *Client) deferredPage[T any](err error) (forgeapi.Page[T], bool) {
 
 // asForgeError reports whether err is this library's own error type, which is one of
 // the three answers every operation can give.
-func asForgeError(err error, out **forgeapi.Error) bool {
-	fe, ok := err.(*forgeapi.Error)
+func asForgeError(err error, out **transport.Failure) bool {
+	fe, ok := err.(*transport.Failure)
 	if !ok {
 		return false
 	}

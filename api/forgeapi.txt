@@ -71,6 +71,7 @@ const CodeRepoRefInvalid = "repo_ref_invalid"
 const CodeRepoRefStale = "repo_ref_stale"
 const CodeResponseTooLarge = "response_too_large"
 const CodeScopeInsufficient = "scope_insufficient"
+const CodeSourceFailed = "source_failed"
 const CodeStaleHead = "stale_head"
 const CodeTLSRefused = "tls_refused"
 const CodeUnreachable = "instance_unreachable"
@@ -103,19 +104,14 @@ type Core interface {
 }
 type Counters struct {
 	UnknownEnumValue func(family Family, field string)
-	CapabilityContradicted func(family Family, capability Capability)
 	RateLimited func(family Family)
 	Retried func(family Family, op string)
 	PartialResult func(family Family, reason PartialReason)
-	RefreshOutcome func(family Family, terminal CredState)
-	HelperDecline func(reason string)
-	HelperErase func(family Family)
 	EnvelopeError func(family Family, errType string)
 	SunsetSeen func(family Family)
 	AddressRefusal func(family Family, kind string)
 	RedirectHopCapExceeded func(family Family)
 	RedirectPortRefused func(family Family)
-	NonDurableCredentialWrite func(family Family)
 	ReadDeferred func(family Family, op string)
 }
 type CredKind int
@@ -147,7 +143,6 @@ const DefaultOperationTimeout = 20 * time.Second
 const DefaultPageBound = 100
 const DefaultReadCacheBytes = 32 << 20
 const DefaultReadConcurrency = 2
-const DefaultRefreshLead = 5 * time.Minute
 const DefaultRetries = 2
 const DefaultStatusPages = 3
 const DefaultStatusReadsPerInterval = 20
@@ -170,8 +165,9 @@ type Error struct {
 	Successor *RepoRef
 	Capability Capability
 	Evidence Evidence
-	Needs string
+	Needs []string
 	Refusal error
+	// contains unexported members
 }
 func (e *Error) Error() string
 func (e *Error) Unwrap() error
@@ -222,12 +218,6 @@ const KindUnknown = ErrorKind(0)
 const KindUpstream = ErrorKind(8)
 type ListOption interface {
 	// contains unexported members
-}
-type ListSettings struct {
-	After Cursor
-	Owner string
-	PageBound int
-	OwnerSet bool
 }
 const MaxRedirectHops = 5
 func Mutates(r *http.Request) bool
@@ -320,25 +310,9 @@ const RerunScopeFailedJobs RerunScope = iota + 1
 const RerunScopeUnknown RerunScope = iota
 const RerunScopeWholeRun RerunScope = iota + 2
 func ReservedHeaders() []string
-func Resolve(opts ...Option) Settings
-func ResolveList(opts ...ListOption) (ListSettings, error)
+func Resolve(opts ...Option) transport.Settings
+func ResolveList(opts ...ListOption) (transport.ListSettings, error)
 type RotationCursor string
-type Settings struct {
-	Logger *slog.Logger
-	Credential CredentialSource
-	WireTransport http.RoundTripper
-	RequestObserver func(next http.RoundTripper) http.RoundTripper
-	AttemptObserver func(next http.RoundTripper) http.RoundTripper
-	Counters Counters
-	Budget Budget
-	MutationReserve int
-	RotationCursor RotationCursor
-	Mutations bool
-	PrivateAddresses bool
-	PlaintextHTTP bool
-	RefreshLead time.Duration
-	ReadCacheBytes int64
-}
 type Support int
 func (s Support) String() string
 const SupportNo Support = iota + 2
@@ -365,7 +339,6 @@ func WithPlaintextHTTP(allowed bool) Option
 func WithPrivateAddresses(allowed bool) Option
 func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
-func WithRefreshLead(d time.Duration) Option
 func WithRequestObserver(wrap func(next http.RoundTripper) http.RoundTripper) Option
 func WithRetries(n int) Option
 func WithRotationCursor(c RotationCursor) Option

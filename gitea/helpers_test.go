@@ -107,22 +107,16 @@ func (s *spy) times(name string) int {
 // counters is the seam this library publishes, with every field wired to the spy.
 func (s *spy) counters() forgeapi.Counters {
 	return forgeapi.Counters{
-		UnknownEnumValue: func(forgeapi.Family, string) { s.fire("UnknownEnumValue") },
-		RateLimited:      func(forgeapi.Family) { s.fire("RateLimited") },
-		Retried:          func(forgeapi.Family, string) { s.fire("Retried") },
-		PartialResult:    func(_ forgeapi.Family, reason forgeapi.PartialReason) { s.fire("PartialResult:" + reason.String()) },
-		AddressRefusal:   func(_ forgeapi.Family, kind string) { s.fire("AddressRefusal:" + kind) },
-		ReadDeferred:     func(forgeapi.Family, string) { s.fire("ReadDeferred") },
-		EnvelopeError:    func(forgeapi.Family, string) { s.fire("EnvelopeError") },
-		SunsetSeen:       func(forgeapi.Family) { s.fire("SunsetSeen") },
-		RefreshOutcome:   func(forgeapi.Family, forgeapi.CredState) { s.fire("RefreshOutcome") },
-		HelperDecline:    func(string) { s.fire("HelperDecline") },
-		CapabilityContradicted: func(forgeapi.Family, forgeapi.Capability) {
-			s.fire("CapabilityContradicted")
-		},
-		RedirectHopCapExceeded:    func(forgeapi.Family) { s.fire("RedirectHopCapExceeded") },
-		RedirectPortRefused:       func(forgeapi.Family) { s.fire("RedirectPortRefused") },
-		NonDurableCredentialWrite: func(forgeapi.Family) { s.fire("NonDurableCredentialWrite") },
+		UnknownEnumValue:       func(forgeapi.Family, string) { s.fire("UnknownEnumValue") },
+		RateLimited:            func(forgeapi.Family) { s.fire("RateLimited") },
+		Retried:                func(forgeapi.Family, string) { s.fire("Retried") },
+		PartialResult:          func(_ forgeapi.Family, reason forgeapi.PartialReason) { s.fire("PartialResult:" + reason.String()) },
+		AddressRefusal:         func(_ forgeapi.Family, kind string) { s.fire("AddressRefusal:" + kind) },
+		ReadDeferred:           func(forgeapi.Family, string) { s.fire("ReadDeferred") },
+		EnvelopeError:          func(forgeapi.Family, string) { s.fire("EnvelopeError") },
+		SunsetSeen:             func(forgeapi.Family) { s.fire("SunsetSeen") },
+		RedirectHopCapExceeded: func(forgeapi.Family) { s.fire("RedirectHopCapExceeded") },
+		RedirectPortRefused:    func(forgeapi.Family) { s.fire("RedirectPortRefused") },
 	}
 }
 
@@ -261,4 +255,13 @@ func readAll(t *testing.T, r *http.Request) string {
 		t.Errorf("Setup: reading the request body of %s %s: %v", r.Method, r.URL.Path, err)
 	}
 	return buf.String()
+}
+
+// asError reports whether err is the root's error, as an exported method answers it.
+func asError(err error, out **forgeapi.Error) bool {
+	fe, ok := err.(*forgeapi.Error)
+	if ok {
+		*out = fe
+	}
+	return ok
 }

@@ -89,7 +89,7 @@ func (m *movedServer) clientAt(t *testing.T, web string) *Client {
 func staleRefusal(t *testing.T, call string, err error) *forgeapi.Error {
 	t.Helper()
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeRepoRefStale {
+	if !asError(err, &fe) || fe.Code != forgeapi.CodeRepoRefStale {
 		t.Fatalf("%s = error %v, want code %q", call, err, forgeapi.CodeRepoRefStale)
 	}
 	return fe

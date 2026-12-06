@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -226,30 +227,30 @@ func mapper(op string, status int, header http.Header, _ transport.Member) trans
 // rebase and no re-read reaches that state. A 405 is the bare merge refusal: this
 // product answers it for a disallowed merge style and every other refusal of its
 // merge route alike, a pull request not yet mergeable among them.
-func statusMapped(op string, status int, header http.Header) (kind forgeapi.ErrorKind, code string) {
+func statusMapped(op string, status int, header http.Header) (kind codes.Kind, code string) {
 	switch status {
 	case http.StatusUnauthorized:
-		return forgeapi.KindUnauthorized, ""
+		return codes.KindUnauthorized, ""
 	case http.StatusForbidden:
 		if remaining, _, ok := signal(header); ok && remaining <= 0 {
-			return forgeapi.KindRateLimited, ""
+			return codes.KindRateLimited, ""
 		}
-		return forgeapi.KindForbidden, ""
+		return codes.KindForbidden, ""
 	case http.StatusNotFound:
 		// One REST status carries no evidence separating a pull request that
 		// does not exist from a repository the credential cannot see, so this
 		// cell reports the UNION rather than manufacturing the difference.
-		return forgeapi.KindNotFound, forgeapi.CodeRepoOrPRNotVisible
+		return codes.KindNotFound, forgeapi.CodeRepoOrPRNotVisible
 	case http.StatusMethodNotAllowed:
-		return forgeapi.KindNotMergeable, forgeapi.CodeNotMergeable
+		return codes.KindNotMergeable, forgeapi.CodeNotMergeable
 	case http.StatusConflict:
-		return forgeapi.KindConflict, conflictCodes[op]
+		return codes.KindConflict, conflictCodes[op]
 	case http.StatusUnprocessableEntity:
-		return forgeapi.KindNotMergeable, forgeapi.CodeValidation
+		return codes.KindNotMergeable, forgeapi.CodeValidation
 	case http.StatusLocked:
-		return forgeapi.KindForbidden, forgeapi.CodeRepoArchived
+		return codes.KindForbidden, forgeapi.CodeRepoArchived
 	case http.StatusTooManyRequests:
-		return forgeapi.KindRateLimited, ""
+		return codes.KindRateLimited, ""
 	}
-	return forgeapi.KindUpstream, ""
+	return codes.KindUpstream, ""
 }

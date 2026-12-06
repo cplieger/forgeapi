@@ -28,7 +28,7 @@ func FuzzValidateCursor_accepts_only_what_resumes_a_list(f *testing.F) {
 			}
 			return
 		}
-		if listErr != nil || settings.After != cursor {
+		if listErr != nil || forgeapi.Cursor(settings.After) != cursor {
 			t.Fatalf("ResolveList(WithAfter(%q)) = (after %q, %v), want the cursor ValidateCursor accepts", raw, settings.After, listErr)
 		}
 		if len(raw) > 512 {

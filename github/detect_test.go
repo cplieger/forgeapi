@@ -127,7 +127,7 @@ func TestAnInstanceWithNoWitnessIsRefused(t *testing.T) {
 	h := newHarness(t, map[string]string{metaRoute: `{"installed_version":"3.20.0"}`})
 	_, err := h.client.ConnectionCaps(t.Context())
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
+	if !asError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
 		t.Fatalf("ConnectionCaps against an instance with no witness = %v, want code %q", err, forgeapi.CodeFamilyUndetected)
 	}
 	if fe.DiagID == "" {

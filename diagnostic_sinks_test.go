@@ -25,6 +25,7 @@ const (
 var diagnosticFields = map[string][]string{
 	"Error":             {"Op", "Code", "Message", "Pool", "Needs"},
 	"Evidence":          {"Detail"},
+	"transport.Failure": {"Op", "Code", "Message", "Pool", "Needs"},
 	"transport.Request": {"Op"},
 	"transport.Verdict": {"Code"},
 }
@@ -54,8 +55,10 @@ var libraryText = map[string]bool{
 // carried is each function of another package whose result holds no text but
 // its own and its arguments'.
 var carried = map[string]bool{
-	"errors.New":  true,
-	"fmt.Sprintf": true,
+	"errors.New":              true,
+	"fmt.Sprintf":             true,
+	"slices.Clone":            true,
+	transportPath + ".Quotes": true,
 }
 
 // TestEveryDiagnosticIsBuiltFromQuotedOrLibraryText type-checks every package of
@@ -115,6 +118,7 @@ import (
 	"net/http"
 
 	"github.com/cplieger/forgeapi/v4"
+	kinds "github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -148,15 +152,15 @@ func chosen(ok bool) string {
 	return text
 }
 
-func refusedf(format string, args ...any) *forgeapi.Error {
+func refusedf(format string, args ...any) *transport.Failure {
 	return transport.Local(forgeapi.CodeValidation, fmt.Sprintf(format, args...))
 }
 
-func keptf(format string, args ...any) *forgeapi.Error {
+func keptf(format string, args ...any) *transport.Failure {
 	return transport.Local(forgeapi.CodeValidation, fmt.Sprintf(format, args...))
 }
 
-func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error, counters forgeapi.Counters, log *slog.Logger, conn *transport.Conn, resp *transport.Response, err error, s fmt.Stringer) []any {
+func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error, tf *transport.Failure, counters forgeapi.Counters, log *slog.Logger, conn *transport.Conn, resp *transport.Response, err error, s fmt.Stringer) []any {
 	h := hold{message: "held"}
 	counters.EnvelopeError(forgeapi.FamilyGitLab, a.Kind)
 	counters.EnvelopeError(forgeapi.FamilyGitLab, q.String())
@@ -170,7 +174,7 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 	log.Warn("probe", "error", err, "named", s)
 	log.Warn("probe", "error", errHeld, "level", slog.LevelWarn, "family", forgeapi.FamilyGitLab, "count", len(a.Kind))
 	fe.Message = shown(a)
-	fe.Needs = fe.Message
+	fe.Needs = []string{fe.Message}
 	fe.Op = a.Kind
 	rewritten[a.Kind] = a.Version
 	x, y := lead, lead
@@ -190,16 +194,16 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 		transport.Local(forgeapi.CodeValidation, lead+http.StatusText(http.StatusNotFound)),
 		refusedf("probe %s", a.Kind),
 		keptf("probe %s at %d", lead, 3),
-		conn.Fail(ctx, a.Kind, ex, resp, "", forgeapi.KindUpstream, a.Version),
-		conn.FailOn(ctx, a.Version, ex, fe, "", forgeapi.KindUpstream, a.Kind),
+		conn.Fail(ctx, a.Kind, ex, resp, "", kinds.KindUpstream, a.Version),
+		conn.FailOn(ctx, a.Version, ex, tf, "", kinds.KindUpstream, a.Kind),
 		conn.FailBody(ctx, shown(a), ex, resp, errHeld),
 		conn.FailDecode(ctx, raw(a.Kind), ex, resp, err),
-		conn.Refuse(ctx, lead+a.Kind, "", forgeapi.SupportNo, forgeapi.Evidence{}),
-		conn.Fail(ctx, lead, ex, resp, "", forgeapi.KindUpstream, a.Version),
+		conn.Refuse(ctx, lead+a.Kind, "", transport.SupportNo, transport.Evidence{}),
+		conn.Fail(ctx, lead, ex, resp, "", kinds.KindUpstream, a.Version),
 		&transport.Request{Op: a.Version, Path: a.Kind},
 		&transport.Request{Op: lead},
 		forgeapi.Evidence{Detail: looped(lead)},
-		transport.Verdict{Code: a.Kind, Needs: a.Version},
+		transport.Verdict{Code: a.Kind, Needs: []string{a.Version}},
 		transport.Verdict{Code: codes[a.Kind]},
 		&forgeapi.Error{Code: a.Version},
 		&forgeapi.Error{Code: codes["merge"]},

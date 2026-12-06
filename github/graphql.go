@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/githublimit"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
@@ -239,7 +240,7 @@ func (c *Client) noData(ctx context.Context, op string, doc document, resp *tran
 		c.countEnvelope(resp, errs)
 		return docResult{Answer: resp}, nil
 	}
-	var refused *forgeapi.Error
+	var refused *transport.Failure
 	if asForgeError(sendErr, &refused) {
 		return docResult{}, c.refuseRequest(ctx, op, doc, resp, errs, refused)
 	}
@@ -258,9 +259,9 @@ func (c *Client) noData(ctx context.Context, op string, doc document, resp *tran
 // counter carries the envelope's own type where it sent one, so a shape this reading
 // does not cover is visible as that rather than as a bare upstream failure. The
 // envelope's message is the instance's text, so it is quoted as the response's.
-func (c *Client) refuseDocument(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError) *forgeapi.Error {
+func (c *Client) refuseDocument(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError) *transport.Failure {
 	c.countEnvelope(resp, errs)
-	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", forgeapi.KindUpstream,
+	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindUpstream,
 		"the "+doc.name+" document was refused: "+errs[0].Message)
 }
 
@@ -271,7 +272,7 @@ func (c *Client) refuseDocument(ctx context.Context, op string, doc document, re
 // refusal of the request is not the document's failure: a 403 is the credential's
 // answer or a throttle's, and a 5xx is the instance's, and the next call would answer
 // the document.
-func (c *Client) refuseRequest(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError, refused *forgeapi.Error) *forgeapi.Error {
+func (c *Client) refuseRequest(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError, refused *transport.Failure) *transport.Failure {
 	c.countEnvelope(resp, errs)
 	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, refused.Code, refused.Kind,
 		"the "+doc.name+" document was refused: "+errs[0].Message)
@@ -282,16 +283,16 @@ func (c *Client) refuseRequest(ctx context.Context, op string, doc document, res
 // documentLimit is the rate limit an envelope carrying errors and no data is, read
 // as [githublimit.DocumentLimited] reads it with any envelope error's message, nil
 // where it is none.
-func (c *Client) documentLimit(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError) *forgeapi.Error {
+func (c *Client) documentLimit(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError) *transport.Failure {
 	limited, secondary := githublimit.DocumentLimited(resp.Status, resp.Header, saidSecondary(errs))
 	if !limited {
 		return nil
 	}
 	c.countEnvelope(resp, errs)
 	if counters := c.core.Counters(); counters.RateLimited != nil {
-		counters.RateLimited(forgeapi.FamilyGitHub)
+		counters.RateLimited(transport.ProductGitHub)
 	}
-	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", forgeapi.KindRateLimited,
+	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindRateLimited,
 		"the "+doc.name+" document was rate-limited: "+errs[0].Message)
 	fe.Secondary, fe.RetryAfter = secondary, transport.RetryAfter(resp.Header)
 	return fe
@@ -302,7 +303,7 @@ func (c *Client) documentLimit(ctx context.Context, op string, doc document, res
 // transport's reading takes. Only a throttle fails with envelope errors before
 // they are read.
 func markSecondary(err error, decoded bool, errs []docError) {
-	var fe *forgeapi.Error
+	var fe *transport.Failure
 	if decoded && saidSecondary(errs) && asForgeError(err, &fe) {
 		fe.Secondary = true
 	}
@@ -323,11 +324,11 @@ func (c *Client) countEnvelope(resp *transport.Response, errs []docError) {
 		return
 	}
 	for _, e := range errs {
-		kind := "no-type"
+		kind := transport.Own("no-type")
 		if e.Type != "" {
-			kind = resp.Quote(e.Type).String()
+			kind = resp.Quote(e.Type)
 		}
-		counters.EnvelopeError(forgeapi.FamilyGitHub, kind)
+		counters.EnvelopeError(transport.ProductGitHub, kind)
 	}
 }
 
@@ -342,7 +343,7 @@ func encodeAfter(call transport.PageCall, cursor string) forgeapi.Cursor {
 	if cursor == "" {
 		return ""
 	}
-	return call.MintPosition(documentPrefix, base64.RawURLEncoding.EncodeToString([]byte(cursor)))
+	return forgeapi.Cursor(call.MintPosition(documentPrefix, base64.RawURLEncoding.EncodeToString([]byte(cursor))))
 }
 
 // decodeAfter recovers the upstream cursor from a continuation call minted, refusing
@@ -367,7 +368,7 @@ func decodeAfter(call transport.PageCall, c forgeapi.Cursor) (string, error) {
 		return "", transport.Local(forgeapi.CodeCursorInvalid,
 			"continuation was minted by one of this family's REST lists and this call reads a document, so it names no position here")
 	}
-	position, err := call.ResumePosition(c, documentPrefix, 1)
+	position, err := call.ResumePosition(transport.Cursor(c), documentPrefix, 1)
 	if err != nil {
 		return "", err
 	}

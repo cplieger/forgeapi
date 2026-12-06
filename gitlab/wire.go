@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -271,30 +272,30 @@ func mapper(op string, status int, _ http.Header, member transport.Member) trans
 // request and not merge it; on every other operation those statuses mean what they
 // ordinarily mean. A 409 is mapped per operation, by [conflictCodes]. An unmapped
 // combination stays upstream and is never guessed.
-func statusMapped(op string, status int) (kind forgeapi.ErrorKind, code string) {
+func statusMapped(op string, status int) (kind codes.Kind, code string) {
 	switch status {
 	case http.StatusBadRequest:
 		if op == opMergePR {
-			return forgeapi.KindNotMergeable, forgeapi.CodeMissingSHA
+			return codes.KindNotMergeable, forgeapi.CodeMissingSHA
 		}
-		return forgeapi.KindUpstream, ""
+		return codes.KindUpstream, ""
 	case http.StatusUnauthorized:
 		if op == opMergePR {
-			return forgeapi.KindForbidden, forgeapi.CodeNoMergePermission
+			return codes.KindForbidden, forgeapi.CodeNoMergePermission
 		}
-		return forgeapi.KindUnauthorized, ""
+		return codes.KindUnauthorized, ""
 	case http.StatusNotFound:
-		return forgeapi.KindNotFound, forgeapi.CodeRepoOrPRNotVisible
+		return codes.KindNotFound, forgeapi.CodeRepoOrPRNotVisible
 	case http.StatusMethodNotAllowed:
-		return forgeapi.KindNotMergeable, forgeapi.CodeNotMergeable
+		return codes.KindNotMergeable, forgeapi.CodeNotMergeable
 	case http.StatusConflict:
-		return forgeapi.KindConflict, conflictCodes[op]
+		return codes.KindConflict, conflictCodes[op]
 	case http.StatusUnprocessableEntity:
-		return forgeapi.KindNotMergeable, forgeapi.CodeBranchCannotMerge
+		return codes.KindNotMergeable, forgeapi.CodeBranchCannotMerge
 	case http.StatusTooManyRequests:
-		return forgeapi.KindRateLimited, ""
+		return codes.KindRateLimited, ""
 	}
-	return forgeapi.KindUpstream, ""
+	return codes.KindUpstream, ""
 }
 
 // The two error members a 403 of this product names a missing scope with: its own,
@@ -315,7 +316,11 @@ const (
 // mapped on.
 func forbidden(member transport.Member) transport.Verdict {
 	if member.Error == errorGranularScope || member.Error == errorScope {
-		return transport.Verdict{Kind: forgeapi.KindForbidden, Code: forgeapi.CodeScopeInsufficient, Needs: member.Scope}
+		return transport.Verdict{Kind: codes.KindForbidden, Code: forgeapi.CodeScopeInsufficient, Needs: needsOf(member.Scope)}
 	}
-	return transport.Verdict{Kind: forgeapi.KindForbidden}
+	return transport.Verdict{Kind: codes.KindForbidden}
 }
+
+// needsOf is a refusal's scope member split into its scopes, which RFC 6750
+// section 3 delimits by spaces; nil where the refusal names none.
+func needsOf(scope string) []string { return strings.Fields(scope) }

@@ -135,7 +135,7 @@ const (
 	// connection's address policy refused.
 	CodePrivateAddressRefused = codes.PrivateAddressRefused
 	// CodeBudgetInvalid is a negative value passed to one of the budget
-	// options, [WithMutationReserve] and [WithRefreshLead] included. A zero is
+	// options, [WithMutationReserve] and [WithReadCache] included. A zero is
 	// never this refusal: each option's godoc says what its zero does.
 	CodeBudgetInvalid = codes.BudgetInvalid
 	// CodePageBoundInvalid is a page bound of zero or less, refused by
@@ -181,6 +181,10 @@ const (
 	// human reconnects it; [CredReconnectRequired] is the source state it
 	// surfaces as.
 	CodeReconnectRequired = codes.ReconnectRequired
+	// CodeSourceFailed is a credential source failing with an error the library did
+	// not build. Kind is [KindTransient] and Retryable true; the source's own
+	// error is never rendered, and errors.Is still reaches it.
+	CodeSourceFailed = codes.SourceFailed
 )
 
 // Codes returns every declared Code constant's string, in declaration order. A
@@ -220,5 +224,6 @@ func Codes() []string {
 		CodeAttemptRefused,
 		CodeFamilyUndetected,
 		CodeReconnectRequired,
+		CodeSourceFailed,
 	}
 }

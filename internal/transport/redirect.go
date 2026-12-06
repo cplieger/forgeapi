@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/go/ssrf"
 )
 
@@ -19,7 +19,7 @@ import (
 // the connection's address policy. It does not resolve here, which would judge
 // one answer and dial another: a name-addressed hop gets its address verdict at
 // the socket, from the same policy value.
-func (c *Conn) redirectPolicy(web *url.URL, set *forgeapi.Settings) func(*http.Request, []*http.Request) error {
+func (c *Conn) redirectPolicy(web *url.URL, set *Settings) func(*http.Request, []*http.Request) error {
 	ports := allowedPorts(web, set)
 	origin := originOf(web)
 	standard := !set.PrivateAddresses && !set.PlaintextHTTP
@@ -28,7 +28,7 @@ func (c *Conn) redirectPolicy(web *url.URL, set *forgeapi.Settings) func(*http.R
 	return func(req *http.Request, via []*http.Request) error {
 		c.observeDropped(req, req.Response, c.orAmbient(quoterOn(req.Context())))
 		if fe := c.checkHop(req, via, set, ports, standard, policy); fe != nil {
-			return &policyError{fe: fe}
+			return fe
 		}
 		if originOf(req.URL) != origin {
 			dropOnHop(req, c.headers)
@@ -37,16 +37,9 @@ func (c *Conn) redirectPolicy(web *url.URL, set *forgeapi.Settings) func(*http.R
 	}
 }
 
-// policyError is a refusal the redirect policy wrote, all of it this library's own
-// text, which [Conn.transportError] carries unquoted.
-type policyError struct{ fe *forgeapi.Error }
-
-func (r *policyError) Error() string { return r.fe.Error() }
-func (r *policyError) Unwrap() error { return r.fe }
-
 // checkHop is the per-hop verdict: the form checks, the address policy, and the two
 // refusals a mutating method earns, in that order.
-func (c *Conn) checkHop(req *http.Request, via []*http.Request, set *forgeapi.Settings, ports []uint16, standard bool, policy ssrf.URLPolicy) *forgeapi.Error {
+func (c *Conn) checkHop(req *http.Request, via []*http.Request, set *Settings, ports []uint16, standard bool, policy ssrf.URLPolicy) *Failure {
 	if fe := c.checkHopForm(req, via, set, ports); fe != nil {
 		return fe
 	}
@@ -63,31 +56,31 @@ func (c *Conn) checkHop(req *http.Request, via []*http.Request, set *forgeapi.Se
 
 // checkHopForm is the half of the verdict taken on the hop's own shape: the hop cap,
 // the host, the downgrade, the scheme and the port.
-func (c *Conn) checkHopForm(req *http.Request, via []*http.Request, set *forgeapi.Settings, ports []uint16) *forgeapi.Error {
-	if len(via) > forgeapi.MaxRedirectHops {
+func (c *Conn) checkHopForm(req *http.Request, via []*http.Request, set *Settings, ports []uint16) *Failure {
+	if len(via) > MaxRedirectHops {
 		if c.counters.RedirectHopCapExceeded != nil {
 			c.counters.RedirectHopCapExceeded(c.family)
 		}
-		return c.fail(opOf(via), forgeapi.CodeRedirectHopCap, forgeapi.KindUpstream, 0,
-			own("redirect chain is over this library's hop cap of "+strconv.Itoa(forgeapi.MaxRedirectHops)))
+		return c.fail(opOf(via), codes.RedirectHopCap, codes.KindUpstream, 0,
+			own("redirect chain is over this library's hop cap of "+strconv.Itoa(MaxRedirectHops)))
 	}
 	if req.URL.Host == "" {
-		return c.fail(opOf(via), forgeapi.CodeConnectionInvalid, forgeapi.KindUpstream, 0, own("redirect hop carries no host"))
+		return c.fail(opOf(via), codes.ConnectionInvalid, codes.KindUpstream, 0, own("redirect hop carries no host"))
 	}
 	previous := via[len(via)-1]
 	if previous.URL.Scheme == schemeHTTPS && req.URL.Scheme == schemeHTTP {
-		return c.fail(opOf(via), forgeapi.CodePlaintextRefused, forgeapi.KindUpstream, 0,
+		return c.fail(opOf(via), codes.PlaintextRefused, codes.KindUpstream, 0,
 			own("redirect hop downgrades from https to http"))
 	}
 	if !allowedScheme(req.URL.Scheme, set) {
-		return c.fail(opOf(via), forgeapi.CodeConnectionInvalid, forgeapi.KindUpstream, 0,
+		return c.fail(opOf(via), codes.ConnectionInvalid, codes.KindUpstream, 0,
 			own("redirect hop carries a scheme this connection does not permit"))
 	}
 	if !portAllowed(req.URL, ports) {
 		if c.counters.RedirectPortRefused != nil {
 			c.counters.RedirectPortRefused(c.family)
 		}
-		return c.fail(opOf(via), forgeapi.CodeRedirectPortRefused, forgeapi.KindUpstream, 0,
+		return c.fail(opOf(via), codes.RedirectPortRefused, codes.KindUpstream, 0,
 			own("redirect hop carries a port outside this connection's allowlist"))
 	}
 	return nil
@@ -96,13 +89,13 @@ func (c *Conn) checkHopForm(req *http.Request, via []*http.Request, set *forgeap
 // checkHopMethod is the half a MUTATING method earns, and it is two refusals rather
 // than one because the three statuses net/http rewrites and the two that preserve the
 // body are different hazards.
-func (c *Conn) checkHopMethod(req *http.Request, via []*http.Request) *forgeapi.Error {
+func (c *Conn) checkHopMethod(req *http.Request, via []*http.Request) *Failure {
 	previous := via[len(via)-1]
 	// A hop net/http would rewrite into a bodyless read is REFUSED rather
 	// than followed, because a merge against a renamed repository would
 	// otherwise answer 2xx from a read that merged nothing.
 	if rewritable(previous.Method, req.Response.StatusCode) {
-		return c.fail(opOf(via), forgeapi.CodeRepoRefStale, forgeapi.KindNotFound, 0,
+		return c.fail(opOf(via), codes.RepoRefStale, codes.KindNotFound, 0,
 			own("redirect answered to a mutating method would be rewritten into a bodyless read"))
 	}
 	// A hop that PRESERVES the method is refused off origin, which the
@@ -113,7 +106,7 @@ func (c *Conn) checkHopMethod(req *http.Request, via []*http.Request) *forgeapi.
 	// credential and the consumer's headers is not enough, because the
 	// request itself is the thing that must not travel.
 	if mutating(previous.Method) && originOf(req.URL) != originOf(previous.URL) {
-		return c.fail(opOf(via), forgeapi.CodeRepoRefStale, forgeapi.KindNotFound, 0,
+		return c.fail(opOf(via), codes.RepoRefStale, codes.KindNotFound, 0,
 			own("redirect answered to a mutating method leaves this connection's origin"))
 	}
 	return nil
@@ -123,7 +116,7 @@ func (c *Conn) checkHopMethod(req *http.Request, via []*http.Request) *forgeapi.
 // verdict at the SOCKET is the same policy value inside the transport's control
 // hook, which is why nothing resolves here: resolving would judge one answer and
 // dial another.
-func (c *Conn) checkAddress(req *http.Request, via []*http.Request, policy ssrf.URLPolicy) *forgeapi.Error {
+func (c *Conn) checkAddress(req *http.Request, via []*http.Request, policy ssrf.URLPolicy) *Failure {
 	err := policy.Validate(req.URL.String())
 	if err == nil {
 		return nil
@@ -133,9 +126,9 @@ func (c *Conn) checkAddress(req *http.Request, via []*http.Request, policy ssrf.
 		kind = strconv.Itoa(int(se.Kind))
 	}
 	if c.counters.AddressRefusal != nil {
-		c.counters.AddressRefusal(c.family, kind)
+		c.counters.AddressRefusal(c.family, own(kind))
 	}
-	return c.fail(opOf(via), forgeapi.CodePrivateAddressRefused, forgeapi.KindUpstream, 0,
+	return c.fail(opOf(via), codes.PrivateAddressRefused, codes.KindUpstream, 0,
 		own("redirect hop does not pass this connection's address policy"))
 }
 
@@ -163,7 +156,7 @@ func mutating(method string) bool {
 // dropOnHop removes the credential and every consumer-set header on a hop whose
 // scheme, host or port differs from the connection's, so a header only ever
 // reaches the instance the user named.
-func dropOnHop(req *http.Request, headers []forgeapi.Header) {
+func dropOnHop(req *http.Request, headers []Header) {
 	req.Header.Del("Authorization")
 	for _, h := range headers {
 		req.Header.Del(h.Name)
@@ -187,14 +180,14 @@ func defaultPort(scheme string) string {
 	return "443"
 }
 
-func allowedScheme(scheme string, set *forgeapi.Settings) bool {
+func allowedScheme(scheme string, set *Settings) bool {
 	if scheme == schemeHTTPS {
 		return true
 	}
 	return scheme == schemeHTTP && set.PlaintextHTTP
 }
 
-func schemesOf(set *forgeapi.Settings) []string {
+func schemesOf(set *Settings) []string {
 	if set.PlaintextHTTP {
 		return []string{schemeHTTPS, schemeHTTP}
 	}

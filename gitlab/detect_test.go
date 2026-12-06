@@ -77,7 +77,7 @@ func TestTheFamilyIsEstablishedFromAMarkerRatherThanFromAVersionKey(t *testing.T
 			caps, err := h.client.ConnectionCaps(t.Context())
 			if !test.detected {
 				var fe *forgeapi.Error
-				if !asForgeError(err, &fe) {
+				if !asError(err, &fe) {
 					t.Fatalf("ConnectionCaps = %+v, %v, want a refusal: nothing here identifies the family", caps, err)
 				}
 				if fe.Code != forgeapi.CodeFamilyUndetected {

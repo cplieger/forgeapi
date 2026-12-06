@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/githublimit"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
@@ -149,7 +150,7 @@ type (
 // maintainer needs.
 func (c *Client) unmapped(field, value string) {
 	if counters := c.core.Counters(); counters.UnknownEnumValue != nil {
-		counters.UnknownEnumValue(forgeapi.FamilyGitHub, field)
+		counters.UnknownEnumValue(transport.ProductGitHub, transport.Own(field))
 	}
 	c.core.Logger().Warn("forgeapi unmapped enumeration value",
 		"family", forgeapi.FamilyGitHub.String(), "field", field, "value", c.core.Quote(value))
@@ -338,7 +339,7 @@ func pushSupport(p *restPermissions) forgeapi.Support {
 func (c *Client) mapper(op string, status int, header http.Header, member transport.Member) transport.Verdict {
 	verdict := mapping(op, status, header, member.Class, c.sendsPin())
 	if status == http.StatusForbidden && member.Unread && verdict.Code != forgeapi.CodeScopeInsufficient && lacking(header, "") == "" {
-		return transport.Verdict{Kind: forgeapi.KindUpstream, Code: forgeapi.CodeValidation}
+		return transport.Verdict{Kind: codes.KindUpstream, Code: forgeapi.CodeValidation}
 	}
 	return verdict
 }
@@ -386,38 +387,38 @@ func mapping(op string, status int, header http.Header, class string, pinned boo
 // mapping only where the body names no merge in flight, since one that does is the
 // outcome the merge reads for itself. An unmapped combination stays upstream and is
 // never guessed.
-func statusMapped(op string, status int) (kind forgeapi.ErrorKind, code string) {
+func statusMapped(op string, status int) (kind codes.Kind, code string) {
 	switch status {
 	case http.StatusBadRequest:
 		if op == opMergePR {
-			return forgeapi.KindNotMergeable, forgeapi.CodeNotMergeable
+			return codes.KindNotMergeable, forgeapi.CodeNotMergeable
 		}
-		return forgeapi.KindUpstream, ""
+		return codes.KindUpstream, ""
 	case http.StatusUnauthorized:
-		return forgeapi.KindUnauthorized, ""
+		return codes.KindUnauthorized, ""
 	case http.StatusForbidden:
 		if op == opMergePR {
-			return forgeapi.KindForbidden, forgeapi.CodeNoMergePermission
+			return codes.KindForbidden, forgeapi.CodeNoMergePermission
 		}
-		return forgeapi.KindForbidden, ""
+		return codes.KindForbidden, ""
 	case http.StatusNotFound:
-		return forgeapi.KindNotFound, forgeapi.CodeRepoOrPRNotVisible
+		return codes.KindNotFound, forgeapi.CodeRepoOrPRNotVisible
 	case http.StatusMethodNotAllowed:
-		return forgeapi.KindNotMergeable, forgeapi.CodeNotMergeable
+		return codes.KindNotMergeable, forgeapi.CodeNotMergeable
 	case http.StatusConflict:
-		return forgeapi.KindConflict, ""
+		return codes.KindConflict, ""
 	case http.StatusGone:
 		if op == opListIssues {
-			return forgeapi.KindNotFound, forgeapi.CodeCapabilityUnsupported
+			return codes.KindNotFound, forgeapi.CodeCapabilityUnsupported
 		}
-		return forgeapi.KindNotFound, ""
+		return codes.KindNotFound, ""
 	case http.StatusUnprocessableEntity:
 		if op == opMergePR {
-			return forgeapi.KindNotMergeable, forgeapi.CodeBranchCannotMerge
+			return codes.KindNotMergeable, forgeapi.CodeBranchCannotMerge
 		}
-		return forgeapi.KindUpstream, forgeapi.CodeValidation
+		return codes.KindUpstream, forgeapi.CodeValidation
 	}
-	return forgeapi.KindUpstream, ""
+	return codes.KindUpstream, ""
 }
 
 // headerMapped is the part of the mapping a header decides. A 403 that names what the credential lacks ([lacking]) is the scope
@@ -429,10 +430,10 @@ func headerMapped(op string, status int, header http.Header, class string, pinne
 	switch {
 	case status == http.StatusForbidden && op != opMergePR:
 		if needs := lacking(header, class); needs != "" {
-			return transport.Verdict{Kind: forgeapi.KindForbidden, Code: forgeapi.CodeScopeInsufficient, Needs: needs}, true
+			return transport.Verdict{Kind: codes.KindForbidden, Code: forgeapi.CodeScopeInsufficient, Needs: listed(needs)}, true
 		}
 	case status == http.StatusBadRequest && pinned && retiredVersion(header):
-		return transport.Verdict{Kind: forgeapi.KindUpstream, Code: forgeapi.CodeAPIVersionRetired}, true
+		return transport.Verdict{Kind: codes.KindUpstream, Code: forgeapi.CodeAPIVersionRetired}, true
 	}
 	return transport.Verdict{}, false
 }
@@ -487,4 +488,15 @@ const (
 // both, and the caller is what holds this reading to the requests that carried a pin.
 func retiredVersion(header http.Header) bool {
 	return strings.TrimSpace(header.Get(headerVersionSelected)) != APIVersion
+}
+
+// listed is a comma-separated header value's entries, trimmed, empties dropped.
+func listed(value string) []string {
+	var out []string
+	for entry := range strings.SplitSeq(value, ",") {
+		if entry = strings.TrimSpace(entry); entry != "" {
+			out = append(out, entry)
+		}
+	}
+	return out
 }

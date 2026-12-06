@@ -39,7 +39,7 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f
 func checkRefusedAttempt(t *testing.T, what string, err error) {
 	t.Helper()
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeAttemptRefused {
+	if !asError(err, &fe) || fe.Code != forgeapi.CodeAttemptRefused {
 		t.Fatalf("%s = %v, want code %q", what, err, forgeapi.CodeAttemptRefused)
 	}
 	if _, ok := errors.AsType[*heldRefusal](err); !ok {
@@ -88,7 +88,7 @@ func TestConnectionCapsAnswersADeferredVersionsRead(t *testing.T) {
 	}
 	_, err := h.client.ConnectionCaps(t.Context())
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 || fe.Pool != "core" {
+	if !asError(err, &fe) || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 || fe.Pool != "core" {
 		t.Fatalf("ConnectionCaps with its pool at the reserve = %v, want the governor's deferral of the core pool", err)
 	}
 	if got := h.instance.arrived(); slices.Contains(got, versionsRoute) {
@@ -104,11 +104,11 @@ func TestConnectionCapsAnswersADeferredMetadataRead(t *testing.T) {
 		h.instance.answerHeader(pair[0], pair[1])
 	}
 	var fe *forgeapi.Error
-	if _, err := h.client.ConnectionCaps(t.Context()); !asForgeError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
+	if _, err := h.client.ConnectionCaps(t.Context()); !asError(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
 		t.Fatalf("Setup: ConnectionCaps over an answer with no witness = %v, want code %q", err, forgeapi.CodeFamilyUndetected)
 	}
 	_, err := h.client.ConnectionCaps(t.Context())
-	if !asForgeError(err, &fe) || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 || fe.Code != "" {
+	if !asError(err, &fe) || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 || fe.Code != "" {
 		t.Errorf("ConnectionCaps with its pool at the reserve = %v, want the governor's deferral", err)
 	}
 }

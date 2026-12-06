@@ -92,7 +92,7 @@ func pageIn(query url.Values) int {
 // or an organization: neither product nests owners, so a path the shared form admits
 // is refused by [forgeapi.ValidateOwner] before it reaches a request rather than sent
 // as a name no instance can hold.
-func listOptions(opts []forgeapi.ListOption) (forgeapi.ListSettings, error) {
+func listOptions(opts []forgeapi.ListOption) (transport.ListSettings, error) {
 	set, err := forgeapi.ResolveList(opts...)
 	if err != nil {
 		return set, err
@@ -109,12 +109,12 @@ func listOptions(opts []forgeapi.ListOption) (forgeapi.ListSettings, error) {
 // continuation stands it at. The page read sets the page and the limit once the
 // instance's stated maximum is held. repo is the repository the call addresses, the
 // zero reference on a list no repository addresses.
-func (c *Client) listing(op string, repo forgeapi.RepoRef, opts []forgeapi.ListOption) (forgeapi.ListSettings, url.Values, pageWalk, error) {
+func (c *Client) listing(op string, repo forgeapi.RepoRef, opts []forgeapi.ListOption) (transport.ListSettings, url.Values, pageWalk, error) {
 	set, err := listOptions(opts)
 	if err != nil {
 		return set, nil, pageWalk{}, err
 	}
-	walk, err := pageWalkAt(c.core.PageCall(op, repo, &set), set.After)
+	walk, err := pageWalkAt(c.core.PageCall(op, repo.Encode(), &set), forgeapi.Cursor(set.After))
 	if err != nil {
 		return set, nil, pageWalk{}, err
 	}
@@ -132,7 +132,7 @@ func (c *Client) readPageResponse(ctx context.Context, op, path string, query ur
 
 // ownerStatus is the status a list's route answers for an owner it was scoped to and
 // does not resolve, zero where no owner scopes the call.
-func ownerStatus(set *forgeapi.ListSettings, status int) int {
+func ownerStatus(set *transport.ListSettings, status int) int {
 	if set.OwnerSet {
 		return status
 	}
@@ -198,7 +198,7 @@ func pageWalkAt(call transport.PageCall, c forgeapi.Cursor) (pageWalk, error) {
 		return pageWalk{}, transport.Local(forgeapi.CodeCursorInvalid,
 			"continuation was minted by this family's run listing and this call reads another list, so it names no position here")
 	}
-	position, err := call.Resume(c, cursorPrefix, 2)
+	position, err := call.Resume(transport.Cursor(c), cursorPrefix, 2)
 	if err != nil {
 		return pageWalk{}, err
 	}
@@ -212,7 +212,7 @@ func pageWalkAt(call transport.PageCall, c forgeapi.Cursor) (pageWalk, error) {
 // here is the continuation naming the page this walk stands at, which is the one an
 // unpaged answer hands back.
 func (w pageWalk) here() forgeapi.Cursor {
-	return w.call.Mint(cursorPrefix, w.page, w.limit)
+	return forgeapi.Cursor(w.call.Mint(cursorPrefix, w.page, w.limit))
 }
 
 // next is the continuation for the page after one that served rows, empty where the
@@ -253,7 +253,7 @@ func (c *Client) pagePartial(rows int, next forgeapi.Cursor, pages int) *forgeap
 // partial no consumer's metrics can see.
 func (c *Client) partial(reason forgeapi.PartialReason, fetched int) *forgeapi.Partial {
 	if counters := c.core.Counters(); counters.PartialResult != nil {
-		counters.PartialResult(forgeapi.FamilyGitea, reason)
+		counters.PartialResult(transport.ProductGitea, transport.Partial(reason))
 	}
 	return &forgeapi.Partial{Reason: reason, Fetched: fetched, OmittedAtLeast: 1}
 }
@@ -271,6 +271,6 @@ func (c *Client) deferredPage[T any](err error) (forgeapi.Page[T], bool) {
 
 // errorf is the local shape for a refusal this family reaches with a formatted
 // reason.
-func errorf(code, format string, args ...any) *forgeapi.Error {
+func errorf(code, format string, args ...any) *transport.Failure {
 	return transport.Local(code, fmt.Sprintf(format, args...))
 }

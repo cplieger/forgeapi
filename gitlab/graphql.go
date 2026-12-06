@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -124,7 +124,7 @@ func (c *Client) execute(ctx context.Context, op string, doc document, vars map[
 		return docResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, decodeErr)
 	}
 	if len(env.Errors) > 0 && !env.carriesData() {
-		var refused *forgeapi.Error
+		var refused *transport.Failure
 		if asForgeError(err, &refused) {
 			return docResult{}, c.refuseRequest(ctx, op, doc, resp, env.Errors, refused)
 		}
@@ -166,9 +166,9 @@ func responseBody(resp *transport.Response) []byte {
 // counter carries the extensions code where the product sent one, so a shape this
 // reading does not cover is visible as that rather than as a bare upstream failure.
 // The envelope's message is the instance's text, so it is quoted as the response's.
-func (c *Client) refuseDocument(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError) *forgeapi.Error {
+func (c *Client) refuseDocument(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError) *transport.Failure {
 	c.countEnvelope(resp, errs)
-	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", forgeapi.KindUpstream,
+	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindUpstream,
 		"the "+doc.name+" document was refused: "+errs[0].Message)
 }
 
@@ -177,7 +177,7 @@ func (c *Client) refuseDocument(ctx context.Context, op string, doc document, re
 // verdict stands, with its kind and code, and the envelope's own text rides the
 // message. The document route is untouched, since a refusal of the request is not the
 // document's failure and the next call would answer the document.
-func (c *Client) refuseRequest(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError, refused *forgeapi.Error) *forgeapi.Error {
+func (c *Client) refuseRequest(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError, refused *transport.Failure) *transport.Failure {
 	c.countEnvelope(resp, errs)
 	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, refused.Code, refused.Kind,
 		"the "+doc.name+" document was refused: "+errs[0].Message)
@@ -194,11 +194,11 @@ func (c *Client) countEnvelope(resp *transport.Response, errs []docError) {
 		return
 	}
 	for _, e := range errs {
-		kind := "no-extensions"
+		kind := transport.Own("no-extensions")
 		if e.Extensions.Code != "" {
-			kind = resp.Quote(e.Extensions.Code).String()
+			kind = resp.Quote(e.Extensions.Code)
 		}
-		counters.EnvelopeError(forgeapi.FamilyGitLab, kind)
+		counters.EnvelopeError(transport.ProductGitLab, kind)
 	}
 }
 

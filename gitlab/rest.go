@@ -92,7 +92,7 @@ func (c *Client) readJSON(ctx context.Context, op, path string, query url.Values
 
 // readListed is readJSON for a list an owner can scope: under one, the route is the
 // owner's, and this product answers 404 for an owner it does not resolve.
-func (c *Client) readListed(ctx context.Context, op, path string, query url.Values, set *forgeapi.ListSettings, out any) (*transport.Response, error) {
+func (c *Client) readListed(ctx context.Context, op, path string, query url.Values, set *transport.ListSettings, out any) (*transport.Response, error) {
 	req := &transport.Request{Op: op, Method: http.MethodGet, EscapedPath: path, Query: query, Page: pageIn(query), Into: out}
 	if set != nil && set.OwnerSet {
 		req.OwnerStatus = http.StatusNotFound
@@ -105,7 +105,7 @@ func (c *Client) readListed(ctx context.Context, op, path string, query url.Valu
 // [Client.GrantCaps] learns of one at no request of its own.
 func (c *Client) do(ctx context.Context, req *transport.Request) (*transport.Response, error) {
 	resp, err := c.core.Do(ctx, req)
-	var fe *forgeapi.Error
+	var fe *transport.Failure
 	if asForgeError(err, &fe) && fe.Code == forgeapi.CodeScopeInsufficient {
 		c.rememberRefusal(fe)
 	}
@@ -137,7 +137,7 @@ func pageIn(query url.Values) int {
 // It resolves NOT the continuation, which is the caller's: this family mints two
 // encodings, the REST page number and the list document's opaque cursor, and a shared
 // reading of one would refuse the other.
-func listing(opts []forgeapi.ListOption) (forgeapi.ListSettings, error) {
+func listing(opts []forgeapi.ListOption) (transport.ListSettings, error) {
 	return forgeapi.ResolveList(opts...)
 }
 
@@ -145,8 +145,8 @@ func listing(opts []forgeapi.ListOption) (forgeapi.ListSettings, error) {
 // query, and answers the walk its continuation stands it at beside it, so a caller can
 // mint the continuation for the next page. repo is the repository the call
 // addresses, the zero reference on a list no repository addresses.
-func (c *Client) restQuery(op string, repo forgeapi.RepoRef, set *forgeapi.ListSettings) (url.Values, restWalk, error) {
-	walk, err := restWalkAt(c.core.PageCall(op, repo, set), set.After)
+func (c *Client) restQuery(op string, repo forgeapi.RepoRef, set *transport.ListSettings) (url.Values, restWalk, error) {
+	walk, err := restWalkAt(c.core.PageCall(op, repo.Encode(), set), forgeapi.Cursor(set.After))
 	if err != nil {
 		return nil, restWalk{}, err
 	}
@@ -187,7 +187,7 @@ func restWalkAt(call transport.PageCall, c forgeapi.Cursor) (restWalk, error) {
 		return restWalk{}, transport.Local(forgeapi.CodeCursorInvalid,
 			"continuation was minted by this connection's list document and this call reads REST, so it names no position here")
 	}
-	position, err := call.Resume(c, cursorPrefix, 1)
+	position, err := call.Resume(transport.Cursor(c), cursorPrefix, 1)
 	if err != nil {
 		return restWalk{}, err
 	}
@@ -206,7 +206,7 @@ func ownedWalkAt(call transport.PageCall, c forgeapi.Cursor) (restWalk, error) {
 	if err := forgeapi.ValidateCursor(c); err != nil {
 		return restWalk{}, err
 	}
-	position, err := call.Resume(c, userCursorPrefix, 1)
+	position, err := call.Resume(transport.Cursor(c), userCursorPrefix, 1)
 	if err != nil {
 		return restWalk{}, err
 	}
@@ -219,7 +219,7 @@ func ownedWalkAt(call transport.PageCall, c forgeapi.Cursor) (restWalk, error) {
 // here is the continuation naming the page this walk reads, which is what a list
 // whose bound admitted no page hands back so the remainder stays reachable.
 func (w restWalk) here() forgeapi.Cursor {
-	return w.call.Mint(w.encoding(), w.page)
+	return forgeapi.Cursor(w.call.Mint(w.encoding(), w.page))
 }
 
 // next is the continuation for the page the next-page header names, empty where the
@@ -229,7 +229,7 @@ func (w restWalk) next(header http.Header) forgeapi.Cursor {
 	if !ok {
 		return ""
 	}
-	return w.call.Mint(w.encoding(), page)
+	return forgeapi.Cursor(w.call.Mint(w.encoding(), page))
 }
 
 // nextPage is the page after one response's, and whether there is one. The witness is
@@ -263,7 +263,7 @@ func (c *Client) pagePartial(rows int, next forgeapi.Cursor, pages int) *forgeap
 // partial no consumer's metrics can see.
 func (c *Client) partial(reason forgeapi.PartialReason, fetched int) *forgeapi.Partial {
 	if counters := c.core.Counters(); counters.PartialResult != nil {
-		counters.PartialResult(forgeapi.FamilyGitLab, reason)
+		counters.PartialResult(transport.ProductGitLab, transport.Partial(reason))
 	}
 	return &forgeapi.Partial{Reason: reason, Fetched: fetched, OmittedAtLeast: 1}
 }
@@ -281,8 +281,8 @@ func (c *Client) deferredPage[T any](err error) (forgeapi.Page[T], bool) {
 
 // asForgeError reports whether err is this library's own error type, which is one
 // of the three answers every operation can give.
-func asForgeError(err error, out **forgeapi.Error) bool {
-	fe, ok := err.(*forgeapi.Error)
+func asForgeError(err error, out **transport.Failure) bool {
+	fe, ok := err.(*transport.Failure)
 	if !ok {
 		return false
 	}

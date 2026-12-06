@@ -23,7 +23,7 @@ func answered(t *testing.T, status int, header http.Header, body string) *forgea
 	h := newAnsweringHarness(t, status, header, body)
 	_, err := h.client.ListRepos(t.Context())
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) {
+	if !asError(err, &fe) {
 		t.Fatalf("ListRepos answered %d = %v, want a *forgeapi.Error", status, err)
 	}
 	return fe

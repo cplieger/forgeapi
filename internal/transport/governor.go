@@ -12,8 +12,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/cplieger/forgeapi/v4"
 )
 
 // governor is one connection's cost-aware pacing.
@@ -25,7 +23,7 @@ import (
 // has left, because that signal rides every response and never crosses the
 // library's surface.
 type governor struct {
-	counters forgeapi.Counters
+	counters Counters
 	now      func() time.Time
 	// pools is each rate-limit pool's last reported figure, by the name the
 	// product gives it, less the requests counted against it by parent since;
@@ -35,12 +33,12 @@ type governor struct {
 	parent    budgetParent
 	reset     time.Time
 	window    time.Time
-	cursor    forgeapi.RotationCursor
-	budget    forgeapi.Budget
+	cursor    string
+	budget    Bounds
 	windowLen time.Duration
 	spent     time.Duration
 	foldCost  time.Duration
-	family    forgeapi.Family
+	family    Product
 	remaining int
 	lastCost  int
 	reserve   int
@@ -49,7 +47,7 @@ type governor struct {
 	mu        sync.Mutex
 }
 
-func newGovernor(set *forgeapi.Settings, counters *forgeapi.Counters, family forgeapi.Family, clock func() time.Time, parent budgetParent) *governor {
+func newGovernor(set *Settings, counters *Counters, family Product, clock func() time.Time, parent budgetParent) *governor {
 	if clock == nil {
 		clock = time.Now
 	}
@@ -57,10 +55,10 @@ func newGovernor(set *forgeapi.Settings, counters *forgeapi.Counters, family for
 		counters:  *counters,
 		now:       clock,
 		cursor:    set.RotationCursor,
-		budget:    set.Budget,
-		windowLen: windowLength(set.Budget.StatusTimePerInterval),
+		budget:    set.Bounds,
+		windowLen: windowLength(set.Bounds.StatusTimePerInterval),
 		family:    family,
-		remaining: forgeapi.BudgetRemainingUnknown,
+		remaining: BudgetRemainingUnknown,
 		reserve:   set.MutationReserve,
 		pools:     map[string]poolFigure{},
 		drawn:     map[string]string{},
@@ -97,25 +95,25 @@ func windowLength(clock time.Duration) time.Duration {
 	if clock > 0 {
 		return clock
 	}
-	return forgeapi.DefaultStatusTimePerInterval
+	return DefaultStatusTimePerInterval
 }
 
 // state is the read-only view. Remaining is what the FORGE reported for the
 // credential, which on two of the four products is the account's whole quota
 // rather than this client's share of it.
-func (g *governor) state() forgeapi.BudgetState {
+func (g *governor) state() Budget {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
-	var pools []forgeapi.PoolState
+	var pools []PoolState
 	for name, p := range g.pools {
 		if !p.reset.IsZero() && !now.Before(p.reset) {
 			continue
 		}
-		pools = append(pools, forgeapi.PoolState{Name: name, Remaining: p.remaining, Limit: p.limit, Reset: p.reset})
+		pools = append(pools, PoolState{Name: name, Remaining: p.remaining, Limit: p.limit, Reset: p.reset})
 	}
-	slices.SortFunc(pools, func(a, b forgeapi.PoolState) int { return strings.Compare(a.Name, b.Name) })
-	return forgeapi.BudgetState{
+	slices.SortFunc(pools, func(a, b PoolState) int { return strings.Compare(a.Name, b.Name) })
+	return Budget{
 		Remaining:      g.remaining,
 		Reset:          g.reset,
 		LastCost:       g.lastCost,
@@ -176,7 +174,7 @@ func (g *governor) parentOf(name string) string {
 func (g *governor) expire() {
 	now := g.now()
 	if !g.reset.IsZero() && !now.Before(g.reset) {
-		g.remaining, g.reset = forgeapi.BudgetRemainingUnknown, time.Time{}
+		g.remaining, g.reset = BudgetRemainingUnknown, time.Time{}
 	}
 	maps.DeleteFunc(g.pools, func(_ string, p poolFigure) bool { return !p.reset.IsZero() && !now.Before(p.reset) })
 }
@@ -196,7 +194,7 @@ func (g *governor) price(cost int) {
 // admit reports whether one further read may be issued. A read that would cross the mutation reserve is DEFERRED rather than
 // issued, so a cycle of reads never spends what the merge the user is about to
 // click will need. The pools held are the one op's last answer drew on, else the
-// unnamed pool, and the parent that pool overlaps ([forgeapi.WithMutationReserve]
+// unnamed pool, and the parent that pool overlaps (forgeapi.WithMutationReserve
 // owns why). A deferral publishes the pool it held, so the published figure is
 // the budget that stopped the read, and answers that pool.
 func (g *governor) admit(op string) (heldPool, bool) {
@@ -221,12 +219,12 @@ func (g *governor) admitWithin(op string, reserve int) (heldPool, bool) {
 	}
 	for _, name := range held {
 		p, ok := g.pools[name]
-		if !ok || p.remaining == forgeapi.BudgetRemainingUnknown || !p.holds(reserve) {
+		if !ok || p.remaining == BudgetRemainingUnknown || !p.holds(reserve) {
 			continue
 		}
 		g.remaining, g.reset = p.remaining, p.reset
 		if g.counters.ReadDeferred != nil {
-			g.counters.ReadDeferred(g.family, op)
+			g.counters.ReadDeferred(g.family, own(op))
 		}
 		return heldPool{name: name, figure: p}, false
 	}
@@ -238,9 +236,9 @@ func (g *governor) admitWithin(op string, reserve int) (heldPool, bool) {
 // MANY such reads it may issue and how much wall clock they may spend. A read past
 // either is not sent and its row is marked with the budget reason. reserve is what
 // the read must leave of its pool, as [governor.admitWithin] takes it.
-func (g *governor) admitFold(op string, reserve int) (forgeapi.PartialReason, bool) {
+func (g *governor) admitFold(op string, reserve int) (Partial, bool) {
 	if _, ok := g.admitWithin(op, reserve); !ok {
-		return forgeapi.PartialRateLimited, false
+		return PartialRateLimited, false
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -249,17 +247,17 @@ func (g *governor) admitFold(op string, reserve int) (forgeapi.PartialReason, bo
 		g.window, g.reads, g.spent = now, 0, 0
 	}
 	if g.reads >= g.budget.StatusReadsPerInterval || g.spent >= g.budget.StatusTimePerInterval {
-		return forgeapi.PartialBudget, false
+		return PartialBudget, false
 	}
 	// A read that does not FIT in the interval's remaining clock is not sent
 	// either, which is the bound as the option states it. What one costs is
 	// measured rather than assumed, so the first fold on a connection is admitted
 	// and every later one is held to what its predecessors took.
 	if cost := g.meanFoldCost(); cost > 0 && cost > g.windowLen-now.Sub(g.window) {
-		return forgeapi.PartialBudget, false
+		return PartialBudget, false
 	}
 	g.reads++
-	return forgeapi.PartialUnknown, true
+	return PartialUnknown, true
 }
 
 // meanFoldCost is what one folded-status read has cost on this connection so far,
@@ -288,7 +286,7 @@ func (g *governor) spendFold(d time.Duration) {
 // the same lists in the same order. Which LIST that row was in is the family's own
 // state, because this cursor is the one value that crosses the surface and a
 // consumer persists it across a restart where no list exists.
-func (g *governor) rotate(cursor forgeapi.RotationCursor) {
+func (g *governor) rotate(cursor string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.cursor = cursor

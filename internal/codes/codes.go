@@ -37,6 +37,20 @@ const (
 	KindUpstream
 )
 
+// String returns the member's spelling, which is what a log line carries:
+// "unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
+// "conflict", "rate_limited", "transient" or "upstream".
+func (k Kind) String() string {
+	names := [...]string{
+		"unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
+		"conflict", "rate_limited", "transient", "upstream",
+	}
+	if k < 0 || int(k) >= len(names) {
+		return names[0]
+	}
+	return names[k]
+}
+
 // The machine-readable codes. A code is issued where something proves it and
 // never where it would be inferred: two conditions a status cannot separate get
 // the wider code, not a guess.
@@ -146,7 +160,7 @@ const (
 	// connection's address policy refused.
 	PrivateAddressRefused = "private_address_refused"
 	// BudgetInvalid is a negative value passed to one of the budget
-	// options, [WithMutationReserve] and [WithRefreshLead] included. A zero is
+	// options, [WithMutationReserve] and [WithReadCache] included. A zero is
 	// never this refusal: each option's godoc says what its zero does.
 	BudgetInvalid = "budget_invalid"
 	// PageBoundInvalid is a page bound of zero or less, refused by
@@ -196,4 +210,8 @@ const (
 	// human reconnects it; [CredReconnectRequired] is the source state it
 	// surfaces as.
 	ReconnectRequired = "reconnect_required"
+	// SourceFailed is a credential source failing with an error the library did
+	// not build. Kind is [KindTransient] and Retryable true; the source's own
+	// error is never rendered, and errors.Is still reaches it.
+	SourceFailed = "source_failed"
 )

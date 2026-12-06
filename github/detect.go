@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/bridge"
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -44,6 +46,11 @@ const rerunFailedJobs = "rerun-failed-jobs"
 // with [forgeapi.CodeFamilyUndetected], because every route, enumeration table and
 // error mapping below this point is one family's.
 func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error) {
+	v, err := c.connectionCaps(ctx)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) connectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error) {
 	const op = "ConnectionCaps"
 	ctx = transport.Call(ctx, op)
 	if caps := c.cachedCaps(); caps != nil {
@@ -72,7 +79,7 @@ func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, e
 	}
 	source, detail := forgeapi.EvidenceMetadata, "the metadata endpoint answered for "+productName(resp, meta.InstalledVersion)
 	if err != nil {
-		var fe *forgeapi.Error
+		var fe *transport.Failure
 		source, detail = forgeapi.EvidenceResponseHeader, "the metadata endpoint refused this credential, and "+headerRequestID+" established the family"
 		if asForgeError(err, &fe) {
 			detail = "the metadata endpoint answered " + http.StatusText(fe.Status) + ", and " + headerRequestID + " established the family"
@@ -139,14 +146,14 @@ func productName(resp *transport.Response, version string) string {
 // request WAS made and identified no family, which is what separates this code from
 // the refusals reached before anything was sent: err's own where the read failed,
 // else resp's.
-func (c *Client) undetected(ctx context.Context, op string, resp *transport.Response, err error) *forgeapi.Error {
+func (c *Client) undetected(ctx context.Context, op string, resp *transport.Response, err error) *transport.Failure {
 	const message = "no witness of this family on the instance: no response has carried the " + headerRequestID +
 		" header, which this product sends on every response including a refusal"
-	var fe *forgeapi.Error
+	var fe *transport.Failure
 	if asForgeError(err, &fe) {
-		return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown, message)
+		return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, forgeapi.CodeFamilyUndetected, codes.KindUnknown, message)
 	}
-	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown, message)
+	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, forgeapi.CodeFamilyUndetected, codes.KindUnknown, message)
 }
 
 func (c *Client) cachedCaps() *forgeapi.ConnectionCaps {
@@ -170,6 +177,11 @@ func (c *Client) cachedCaps() *forgeapi.ConnectionCaps {
 // the credential actually holds, and a fine-grained token reports an empty set there,
 // which is why the detail says what was read rather than inferring from it.
 func (c *Client) GrantCaps(ctx context.Context) (forgeapi.GrantCaps, error) {
+	v, err := c.grantCaps(ctx)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) grantCaps(ctx context.Context) (forgeapi.GrantCaps, error) {
 	const op = "GrantCaps"
 	ctx = transport.Call(ctx, op)
 	if grant := c.cachedGrant(); grant != nil {
@@ -262,6 +274,11 @@ func scopesOf(header http.Header) []string {
 // evidence. A listing row carries no merge-strategy flags (measured), so a caller
 // that needs [forgeapi.RepoAffordances.MergeStrategies] pays this read.
 func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error) {
+	v, err := c.repoAffordances(ctx, repo)
+	return v, bridge.Err(err)
+}
+
+func (c *Client) repoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error) {
 	const op = "RepoAffordances"
 	ctx = transport.Call(ctx, op)
 	if err := checkRepo(repo); err != nil {
