@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 // sentReviews is the reviews variable one posted document carried, and false for

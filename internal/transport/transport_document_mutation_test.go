@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 // documentWrite is a GraphQL mutation, which travels as the same POST a query does

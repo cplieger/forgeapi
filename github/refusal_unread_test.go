@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 // unreadRefusal is a refusal body the decode refuses, for two members that fold

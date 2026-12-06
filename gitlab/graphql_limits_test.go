@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 // A throttle is not the document's, even where its body is an envelope carrying

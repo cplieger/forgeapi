@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // clampedRunPage is one page of a run listing whose instance served fewer rows than

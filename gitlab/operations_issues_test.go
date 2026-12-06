@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 const readIssueRoute = "GET /api/v4/projects/" + testEncoded + "/issues/1"

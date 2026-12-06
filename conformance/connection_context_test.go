@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 // Every operation answers nil, a *forgeapi.Error or a context sentinel returned

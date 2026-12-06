@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 // labelLaneFixture is one product's label change fixture with the routes the live

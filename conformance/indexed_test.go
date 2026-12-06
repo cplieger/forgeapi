@@ -3,8 +3,8 @@ package conformance
 import (
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 // TestOnlyGitHubsSearchListsAreIndexed holds Page.Indexed to the route: GitHub serves

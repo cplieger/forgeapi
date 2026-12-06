@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/families"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/families"
 )
 
 // Open's signature is pinned here rather than only reviewed, because its return

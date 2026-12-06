@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // keyBody is the request-body field three creations share.

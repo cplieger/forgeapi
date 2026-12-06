@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 const searchIssueRow = `{"number":4,"state":"open","title":"Example issue","user":{"login":"example-user"},` +

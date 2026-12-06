@@ -10,8 +10,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/gitea"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/gitea"
 	"github.com/cplieger/go/masked"
 )
 

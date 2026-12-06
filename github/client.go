@@ -5,10 +5,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/githublimit"
-	"github.com/cplieger/forgeapi/v3/internal/githubroot"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/githublimit"
+	"github.com/cplieger/forgeapi/v4/internal/githubroot"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // APIVersionHeader is the header that pins this family's REST API version. It

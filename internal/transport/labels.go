@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 // DistinctNames is names with every empty name and every repeat after the first

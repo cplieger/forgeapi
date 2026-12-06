@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 // namedPullRequest is the pull request the cases below name through the live lane's

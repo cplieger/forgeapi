@@ -15,14 +15,13 @@ import (
 // dependency type on the exported surface ties this library's next major to that
 // module's, and no release tool reports it. Only [surfaceTypes] modules may appear there.
 var admitted = map[string]string{
-	"github.com/cplieger/forgeapi/v3":   "the main module",
+	"github.com/cplieger/forgeapi/v4":   "the main module",
 	"github.com/cplieger/go/httpclient": "retry, jittered backoff, retry-after parsing, transient classification, the retrying round tripper, the client constructor, the bounded body read, the drain and secret redaction",
 	"github.com/cplieger/go/httpcache":  "the read cache: the held answers, their revalidation and the guard that keeps an observed request out of them",
 	"github.com/cplieger/go/ssrf":       "the base transport: address policy, dialer control, per-phase attempt bounds and the port allowlist",
 	"github.com/cplieger/go/jsonx":      "bounding what an untrusted response costs to decode",
 	"github.com/cplieger/go/textsafe":   "sanitizing and bounding untrusted upstream text at the emit site",
 	"github.com/cplieger/go/urlform":    "one refusal at entry: a pasted instance URL whose browser reading differs from net/url's",
-	"github.com/cplieger/go/filesafe":   "the file-backed credential store, with its private-directory custody and enforced mode",
 	"github.com/cplieger/go/masked":     "the secret type every connection and credential secret is kept in",
 	"pgregory.net/rapid":                "a property-based testing dependency of the modules above, in the module graph and in no build of this library",
 }
@@ -91,7 +90,7 @@ func stdlib(path string) bool {
 // internal/ and is the second class the rule admits: a package of this module is
 // not a dependency of it.
 func ownPackage(path string) bool {
-	const module = "github.com/cplieger/forgeapi/v3"
+	const module = "github.com/cplieger/forgeapi/v4"
 	return path == module || strings.HasPrefix(path, module+"/")
 }
 

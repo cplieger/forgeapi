@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3/internal/githublimit"
+	"github.com/cplieger/forgeapi/v4/internal/githublimit"
 )
 
 // RateLimit is what one GitHub answer says about its rate limits, read from that

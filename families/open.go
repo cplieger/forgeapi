@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/gitea"
-	"github.com/cplieger/forgeapi/v3/github"
-	"github.com/cplieger/forgeapi/v3/gitlab"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/gitea"
+	"github.com/cplieger/forgeapi/v4/github"
+	"github.com/cplieger/forgeapi/v4/gitlab"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // Open asks GitLab's connection read, then GitHub's, then the Gitea family's, and answers the

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 // TestANotModifiedAnswerIsBilledAsSpecStates holds this family's price of a

@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/githublimit"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/githublimit"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // documentPrefix opens the continuation a LIST DOCUMENT mints, which is a different

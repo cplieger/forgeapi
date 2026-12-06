@@ -8,10 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/creds"
-	"github.com/cplieger/forgeapi/v3/families"
-	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/families"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 // A base URL is an origin and a path: the scheme and host every request reaches,
@@ -131,21 +130,6 @@ func TestFamilyDetectionRefusesABaseThatIsNotAnOriginAndAPath(t *testing.T) {
 				}
 				_, _, err := families.Open(t.Context(), conn, offlineOptions(tr.srv)...)
 				checkBaseRefused(t, tr, "families.Open with "+field+" "+form.name, err)
-			}
-		})
-	}
-}
-
-// A device grant's endpoints live under the web base, so the grant's start is the
-// same entry.
-func TestADeviceGrantRefusesAWebBaseThatIsNotAnOriginAndAPath(t *testing.T) {
-	for _, family := range []forgeapi.Family{forgeapi.FamilyGitHub, forgeapi.FamilyGitLab} {
-		t.Run(family.String(), func(t *testing.T) {
-			tr := newTrap(t)
-			for _, form := range malformedBases(tr) {
-				conn := forgeapi.Connection{WebBaseURL: form.base}
-				_, err := creds.StartDeviceGrant(t.Context(), conn, family, creds.GrantRequest{ClientID: "example-client-id"}, offlineOptions(tr.srv)...)
-				checkBaseRefused(t, tr, "StartDeviceGrant on "+family.String()+" with "+form.name, err)
 			}
 		})
 	}

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 // namedIssue is the issue a named live subject's issue variable names in these

@@ -1,6 +1,6 @@
 # forgeapi
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/v3.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/v3) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi)](https://github.com/cplieger/forgeapi/blob/main/go.mod) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/forgeapi/badges/mutation.json)](https://github.com/cplieger/forgeapi/issues?q=label%3Agremlins-tracker)
+[![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/v4.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/v4) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi)](https://github.com/cplieger/forgeapi/blob/main/go.mod) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/forgeapi/badges/mutation.json)](https://github.com/cplieger/forgeapi/issues?q=label%3Agremlins-tracker)
 
 forgeapi lets your Go code read and write pull requests, issues, merges, checks, releases and labels on GitHub, GitLab, Gitea and Forgejo through one set of types.
 
@@ -21,7 +21,7 @@ Consider [go-github](https://github.com/google/go-github) if you target GitHub a
 ## Install
 
 ```sh
-go get github.com/cplieger/forgeapi/v3@latest
+go get github.com/cplieger/forgeapi/v4@latest
 ```
 
 ## Usage
@@ -66,7 +66,7 @@ The `github`, `gitlab` and `gitea` packages each hold one client, and `gitea` se
 - `ParseRemote` reads a git remote, in its URL or scp form, as the `Remote` it names, so every spelling of one repository answers one `Remote.Key`. [Connecting to a forge](docs/connecting.md#repository-identifiers) covers it.
 - `creds` holds the device flow, `StoredSource` over the file store or over your own `Backend` through `NewStore`, and `AppKey` and `AppSource` for GitHub App credentials. `gitcred` holds the git credential helper.
 
-Per-symbol detail is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v3).
+Per-symbol detail is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v4).
 
 ## Every call answers nil, an Error or a context error
 

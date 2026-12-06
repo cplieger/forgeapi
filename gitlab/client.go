@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/gitlablimit"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/gitlablimit"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // Client is one GitLab connection: where the instance is, what the credential is

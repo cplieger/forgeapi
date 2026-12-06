@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 func FuzzValidateCursor_accepts_only_what_resumes_a_list(f *testing.F) {

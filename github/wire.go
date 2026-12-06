@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/githublimit"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/githublimit"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // The operation names this family spells, which are the role methods' own. They are

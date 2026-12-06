@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/github"
-	"github.com/cplieger/forgeapi/v3/github/githubtest"
-	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/github"
+	"github.com/cplieger/forgeapi/v4/github/githubtest"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 type staticToken struct{}

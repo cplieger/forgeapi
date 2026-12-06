@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	modulePath    = "github.com/cplieger/forgeapi/v3"
+	modulePath    = "github.com/cplieger/forgeapi/v4"
 	transportPath = modulePath + "/internal/transport"
 )
 
@@ -45,15 +45,10 @@ var transportSinks = map[string]map[int]string{
 // name ([sinkCheck.nameOf]), whose text a consumer configured or passed rather
 // than upstream text, with why.
 var configured = map[string]string{
-	modulePath + "/creds.hostOf":                     "the host of a stored record's web base URL, which the consumer stored",
-	modulePath + "/gitcred.hostOf":                   "the host of a stored record's web base URL, which the consumer stored",
-	modulePath + "/creds.AppSource.instance":         "the host of the API base URL the consumer configured the App source with",
 	modulePath + ".RepoRef.Selector":                 "the repository selector the consumer passed, which a refusal of it names",
 	modulePath + ".MergeRequest.Strategy":            "the merge strategy the consumer asked for, which a refusal of it names",
 	modulePath + "/github.Client.RemoveLabels.names": "the label names the consumer asked to remove, which a refusal names as removed",
 	modulePath + "/gitea.Client.RemoveLabels.names":  "the label names the consumer asked to remove, which a refusal names as removed",
-	modulePath + "/gitcred.Helper.keys":              "the key list the consumer handed NewFor, or the store's Keys, whose error is theirs",
-	modulePath + "/creds.Store.Load":                 "a store's read, whose error is the consumer's backend's or the file store's, which names a file and never a record's content",
 }
 
 // libraryText is each function of another package whose result is text its own
@@ -126,8 +121,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 type answer struct{ Version, Kind string }

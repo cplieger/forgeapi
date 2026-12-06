@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 // An OAuth endpoint answers its outcomes in the body, at 400 on some products

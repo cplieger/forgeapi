@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/families"
-	"github.com/cplieger/forgeapi/v3/gitea"
-	"github.com/cplieger/forgeapi/v3/github"
-	"github.com/cplieger/forgeapi/v3/gitlab"
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/families"
+	"github.com/cplieger/forgeapi/v4/gitea"
+	"github.com/cplieger/forgeapi/v4/github"
+	"github.com/cplieger/forgeapi/v4/gitlab"
 )
 
 // connTracker is the last state of every connection an instance accepted, which is

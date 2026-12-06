@@ -1,6 +1,6 @@
 package github
 
-import "github.com/cplieger/forgeapi/v3"
+import "github.com/cplieger/forgeapi/v4"
 
 // The roles this family claims, asserted at compile time beside the type that
 // claims them, so a method added to a published role stops compiling here. This

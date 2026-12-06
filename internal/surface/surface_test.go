@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3/internal/surface"
+	"github.com/cplieger/forgeapi/v4/internal/surface"
 )
 
 const fixtureModule = "module example.com/fx\n\ngo 1.27\n"

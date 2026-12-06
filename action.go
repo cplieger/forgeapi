@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/cplieger/forgeapi/v3/internal/callmark"
+	"github.com/cplieger/forgeapi/v4/internal/callmark"
 )
 
 // ActionReads marks ctx for the reads one consumer action makes around its

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v4"
 )
 
 func TestValidateCursor_accepts_a_cursor_in_this_librarys_encoding(t *testing.T) {

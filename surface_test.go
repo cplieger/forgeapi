@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3/internal/surface"
+	"github.com/cplieger/forgeapi/v4/internal/surface"
 )
 
 const (
@@ -65,9 +65,7 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 	rendered := string(got)
 	for _, want := range []string{
 		"## package forgeapi (./.)",
-		"## package creds (./creds)",
 		"## package families (./families)",
-		"## package gitcred (./gitcred)",
 		"## package gitea (./gitea)",
 		"## package github (./github)",
 		"## package gitlab (./gitlab)",
@@ -93,8 +91,6 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error)",
 		"func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option) (forgeapi.Core, forgeapi.Family, error)",
 		"func (c *Client) MergePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, req forgeapi.MergeRequest) (forgeapi.MergeOutcome, error)",
-		"func NewStoredSource(store Store, key string, conn forgeapi.Connection, opts ...forgeapi.Option) (*StoredSource, error)",
-		"func New(store creds.Store, opts ...forgeapi.Option) *Helper",
 		"const CountUnknown = -1",
 		"func WithReviews(read bool) ReviewsOption",
 		"func ActionReads(ctx context.Context, n int) context.Context",
@@ -103,9 +99,6 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"func (t LabelTarget) Validate() error",
 		"\tIndexed bool\n",
 		"\tNeeds string\n",
-		"type Backend interface {",
-		"func NewStore(b Backend) Store",
-		"func (r *Record) Equal(o *Record) bool",
 		"\tReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)\n",
 		"\tReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)\n",
 		"\tAddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error\n",
