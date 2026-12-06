@@ -15,18 +15,14 @@ import (
 )
 
 // listCall drives one list operation with the options a case names.
-type listCall func(ctx context.Context, c any, s subject, opts ...forgeapi.ListOption) (any, error)
+type listCall func(ctx context.Context, c *forgeapi.Client, s subject, opts ...forgeapi.ListOption) (any, error)
 
-// lists is every list operation the roles declare, keyed by the table's spelling, so
+// lists is every list operation the Client declares, keyed by the table's spelling, so
 // a case about the list-option vocabulary can reach each one with options the
 // contract's own invoke does not pass.
 var lists = map[string]listCall{
-	"Repos.ListRepos": func(ctx context.Context, c any, _ subject, opts ...forgeapi.ListOption) (any, error) {
-		r, ok := c.(forgeapi.Repos)
-		if !ok {
-			return nil, roleAbsent("Repos")
-		}
-		return r.ListRepos(ctx, opts...)
+	"Client.ListRepos": func(ctx context.Context, c *forgeapi.Client, _ subject, opts ...forgeapi.ListOption) (any, error) {
+		return c.ListRepos(ctx, opts...)
 	},
 }
 
@@ -68,7 +64,7 @@ func listOn(t *testing.T, e spec.Entry, srv *httptest.Server, rec *recorder, opt
 		t.Fatalf("Setup: %s is not a list this suite drives with options", e.Method)
 	}
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
-	client, err := guard(func() (any, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
 	if err != nil {
 		t.Fatalf("Setup: %s client: %v", e.Product, err)
 	}

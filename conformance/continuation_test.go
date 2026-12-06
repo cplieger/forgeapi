@@ -17,7 +17,7 @@ const mintedRows = 3 * mintBound
 
 // mintContinuation reads one list's first page at the mint bound with the options
 // given and answers its continuation, failing the case's setup where none exists.
-func mintContinuation(t *testing.T, e spec.Entry, client any, pi *pagedInstance, s subject, opts ...forgeapi.ListOption) forgeapi.Cursor {
+func mintContinuation(t *testing.T, e spec.Entry, client *forgeapi.Client, pi *pagedInstance, s subject, opts ...forgeapi.ListOption) forgeapi.Cursor {
 	t.Helper()
 	opts = append([]forgeapi.ListOption{forgeapi.WithPageBound(mintBound)}, opts...)
 	got, _, err := callList(t, e, client, pi.rec, s, opts...)
@@ -128,7 +128,7 @@ func TestAPageNumberedContinuationHandedToAnotherFamilyIsRefused(t *testing.T) {
 // crossRepositoryList reports whether a list reads across repositories, which is
 // the one kind of list a repository does not address.
 func crossRepositoryList(method string) bool {
-	return method == "Repos.ListRepos"
+	return method == "Client.ListRepos"
 }
 
 // A repository-addressed list's continuation names its repository, so the same list

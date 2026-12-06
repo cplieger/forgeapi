@@ -164,16 +164,16 @@ const (
 	// never this refusal: each option's godoc says what its zero does.
 	BudgetInvalid = "budget_invalid"
 	// PageBoundInvalid is a page bound of zero or less, refused by
-	// [ResolveList] because one upstream answers a zero with an empty page that
+	// every list before any request, because one upstream answers a zero with an empty page that
 	// says there is more.
 	PageBoundInvalid = "page_bound_invalid"
 	// ListOwnerInvalid is a [WithOwner] scope that cannot be sent: an empty
-	// owner or one outside the shared form, refused by [ResolveList], and an
+	// owner or one outside the shared form, refused by every list before any request, and an
 	// owner on a list with no owner scope, or a path where the family's owner is
-	// one name, refused by the family method.
+	// one name, refused by the list.
 	ListOwnerInvalid = "list_owner_invalid"
 	// CursorInvalid is a [Cursor] that is not well formed, refused by
-	// [ValidateCursor] and [ResolveList], or one that names no position in the
+	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
 	CursorInvalid = "cursor_invalid"
 	// RefInvalid is a commit ref unsafe to interpolate into an API path,
@@ -190,7 +190,7 @@ const (
 	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads
-	// [Capabilities.ConnectionCaps] and [Capabilities.GrantCaps] first never
+	// [Client.ConnectionCaps] and [Client.GrantCaps] first never
 	// reaches it.
 	CapabilityUnsupported = "capability_unsupported"
 

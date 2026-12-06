@@ -29,7 +29,7 @@ import (
 func TestARevalidatedReadAnswersWhatTheFirstReadAnswered(t *testing.T) {
 	for _, e := range spec.Table {
 		op, ok := operationFor(e.Method)
-		if !ok || op.mutation || pending(e) || refuses(e) || e.Method == "Governor.BudgetState" {
+		if !ok || op.mutation || pending(e) || refuses(e) || e.Method == "Client.BudgetState" {
 			continue
 		}
 		t.Run(caseName(e), func(t *testing.T) {
@@ -46,7 +46,7 @@ func runRevalidated(t *testing.T, e spec.Entry, op operation) {
 	}
 	srv, rec, notModified := newRevalidatingServer(t, e.Product, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
-	client, err := guard(func() (any, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
 	if err != nil {
 		t.Fatalf("Setup: %s client: %v", e.Product, err)
 	}

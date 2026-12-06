@@ -12,12 +12,12 @@ Where a product departs from the normalized contract, the operation's own godoc 
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
 | --- | --- | --- | --- | --- |
-| `Identity.Whoami` | supported | supported | supported | supported |
-| `Repos.ListRepos` | supported | supported | supported | supported |
-| `Capabilities.ConnectionCaps` | supported | supported | supported | supported |
-| `Capabilities.GrantCaps` | supported | supported | supported | supported |
-| `Capabilities.RepoAffordances` | supported | supported | supported | supported |
-| `Governor.BudgetState` | supported | supported | supported | supported |
+| `Client.Whoami` | supported | supported | supported | supported |
+| `Client.ListRepos` | supported | supported | supported | supported |
+| `Client.ConnectionCaps` | supported | supported | supported | supported |
+| `Client.GrantCaps` | supported | supported | supported | supported |
+| `Client.RepoAffordances` | supported | supported | supported | supported |
+| `Client.BudgetState` | supported | supported | supported | supported |
 
 ## Rate-limit answers
 

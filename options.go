@@ -208,9 +208,9 @@ type Option interface {
 	applyOption(*transport.Settings)
 }
 
-// Resolve applies defaults and then every option in order, and is what a
+// resolveOptions applies defaults and then every option in order, and is what a
 // family's constructor calls on the options it was handed.
-func Resolve(opts ...Option) transport.Settings {
+func resolveOptions(opts ...Option) transport.Settings {
 	b := DefaultBudget()
 	s := transport.Settings{
 		Bounds:          transport.Bounds(b),
@@ -463,13 +463,13 @@ type ListOption interface {
 	applyListOption(*transport.ListSettings)
 }
 
-// ResolveList applies defaults and then every list option in order, and refuses
+// resolveList applies defaults and then every list option in order, and refuses
 // rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound that
 // is not positive, [CodeListOwnerInvalid] for an owner outside the form [WithOwner]
 // states, and [CodeCursorInvalid] for a malformed [WithAfter] cursor. It is not told
 // which list it resolves for, so it records a named owner in OwnerSet, and the
 // family method refuses one its list cannot take.
-func ResolveList(opts ...ListOption) (transport.ListSettings, error) {
+func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 	s := transport.ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
 		if o != nil {
@@ -540,15 +540,15 @@ var ownerBytes = byteClass("-_.")
 // resumes only at the bound it was minted at, as [WithAfter] states, so such a
 // walk wanting another bound starts again from the first page.
 //
-// Default: [DefaultPageBound]. A zero or negative n is refused by
-// [ResolveList] with [CodePageBoundInvalid] rather than sent.
+// Default: [DefaultPageBound]. A zero or negative n is refused with
+// [CodePageBoundInvalid] before any request.
 func WithPageBound(n int) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.PageBound = n })
 }
 
 // WithAfter resumes a list from the opaque cursor a previous [Page] returned.
-// [ResolveList] refuses a malformed one with [CodeCursorInvalid], the check
-// [ValidateCursor] makes without a request. A call differing from the minting
+// A malformed one is refused with [CodeCursorInvalid] before any request, the
+// check [ValidateCursor] makes. A call differing from the minting
 // one in family, API base, operation, repository, state filter, scope or since
 // bound refuses it with that code before any request. A page-numbered one is also refused at
 // another page bound; an upstream connection position resumes at any bound.
@@ -559,7 +559,7 @@ func WithAfter(c Cursor) ListOption {
 }
 
 // WithOwner scopes ListMyPRs and ListMyIssues to every OPEN
-// item under one owner, whoever authored it, and [Repos.ListRepos] to the repositories
+// item under one owner, whoever authored it, and [Client.ListRepos] to the repositories
 // it owns: a login, or on GitLab a group's full path with its subgroups. An owner the
 // instance does not resolve answers [CodeOwnerUnresolved], or an empty page where the
 // per-forge block says so. Other lists, and an owner outside the form [ValidateOwner]

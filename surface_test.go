@@ -6,7 +6,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -65,11 +64,6 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 	rendered := string(got)
 	for _, want := range []string{
 		"## package forgeapi (./.)",
-		"## package families (./families)",
-		"## package gitea (./gitea)",
-		"## package github (./github)",
-		"## package gitlab (./gitlab)",
-		"type Core interface {",
 		"type Support int",
 		"const SupportUnknown Support = iota",
 		"const SupportNo Support = iota + 2",
@@ -88,47 +82,18 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"func DefaultBudget() Budget",
 		"\tHeaders []Header\n",
 		"func ReservedHeaders() []string",
-		"func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option) (forgeapi.Core, forgeapi.Family, error)",
+		"func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)",
+		"func (c *Client) Close()",
+		"func ReadLimit(p Product, status int, h http.Header, body []byte) Limit",
+		"\tFamily Family\n",
+		"## package githubtest (./github/githubtest)",
 		"func ActionReads(ctx context.Context, n int) context.Context",
 		"func Mutates(r *http.Request) bool",
 		"\tIndexed bool\n",
 		"\tNeeds []string\n",
-		"\tCapabilities\n\tGovernor\n\tClose()\n",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("surface.Generate(%q) does not render %q", ".", want)
-		}
-	}
-}
-
-// TestFamilyPackagesExportOnlyWhatTheirFunctionsAnswer holds a family's own types
-// inside it: the normalizers, the wire shapes and the family's vocabulary are facts
-// about one upstream API, and an exported one is something this library has to
-// keep. Each exported type is a package-level function's answer (New's Client,
-// ReadLimit's RateLimit).
-//
-// The complementary half needs no test: the root package cannot import a family
-// package without a cycle, so no family type can reach the root's surface at all.
-func TestFamilyPackagesExportOnlyWhatTheirFunctionsAnswer(t *testing.T) {
-	got, err := surface.Generate(".")
-	if err != nil {
-		t.Fatalf("Setup: surface.Generate(%q): %v", ".", err)
-	}
-	for _, pkg := range []string{"github", "gitlab", "gitea"} {
-		section := packageSection(string(got), pkg)
-		if section == "" {
-			t.Errorf("surface.Generate(%q) renders no section for package %s", ".", pkg)
-			continue
-		}
-		for line := range strings.SplitSeq(section, "\n") {
-			name, ok := typeName(line)
-			if !ok {
-				continue
-			}
-			answered := regexp.MustCompile(`(?m)^func [A-Z]\w*\(.*\) \(?\*?` + regexp.QuoteMeta(name) + `\b`)
-			if !answered.MatchString(section) {
-				t.Errorf("package %s declares exported type %q that none of its functions answers, want only a function's answer exported: a family's own types stay inside the family package", pkg, name)
-			}
 		}
 	}
 }

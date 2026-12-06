@@ -24,12 +24,12 @@ func FuzzValidateCursor_accepts_only_what_resumes_a_list(f *testing.F) {
 				t.Fatalf("ValidateCursor(%q): %v", raw, problem)
 			}
 			if problem := localRefusal(listErr, forgeapi.CodeCursorInvalid); problem != nil {
-				t.Fatalf("ResolveList(WithAfter(%q)) beside a ValidateCursor refusal: %v", raw, problem)
+				t.Fatalf("resolveList(WithAfter(%q)) beside a ValidateCursor refusal: %v", raw, problem)
 			}
 			return
 		}
 		if listErr != nil || forgeapi.Cursor(settings.After) != cursor {
-			t.Fatalf("ResolveList(WithAfter(%q)) = (after %q, %v), want the cursor ValidateCursor accepts", raw, settings.After, listErr)
+			t.Fatalf("resolveList(WithAfter(%q)) = (after %q, %v), want the cursor ValidateCursor accepts", raw, settings.After, listErr)
 		}
 		if len(raw) > 512 {
 			t.Fatalf("ValidateCursor(%d bytes) = nil, over the 512-byte cap", len(raw))

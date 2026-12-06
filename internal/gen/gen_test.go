@@ -42,9 +42,9 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		t.Fatalf("Setup: os.OpenRoot(%q): %v", moduleDir, err)
 	}
 	defer root.Close()
-	current, err := root.ReadFile(rolesFile)
+	current, err := root.ReadFile(clientFile)
 	if err != nil {
-		t.Fatalf("Setup: reading %s: %v", rolesFile, err)
+		t.Fatalf("Setup: reading %s: %v", clientFile, err)
 	}
 	outputs := map[string][]byte{supportFile: renderSupport()}
 	codesSrc, err := root.ReadFile(codesSource)
@@ -56,11 +56,11 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 	} else {
 		outputs[codesFile] = rendered
 	}
-	roles, err := renderRoles(current)
+	rendered, err := renderMethods(current)
 	if err != nil {
-		t.Errorf("renderRoles(%s) = %v, want a rendered file", rolesFile, err)
+		t.Errorf("renderMethods(%s) = %v, want a rendered file", clientFile, err)
 	} else {
-		outputs[rolesFile] = roles
+		outputs[clientFile] = rendered
 	}
 	for name, want := range outputs {
 		if *update {
@@ -94,7 +94,7 @@ func write(root *os.Root, name string, want []byte) error {
 
 // TestEveryEntryRenders exercises the renderers over the whole table rather than
 // over the one file, so an entry whose rendering would fail is a failure here
-// even while roles.go happens to match.
+// even while client.go happens to match.
 func TestEveryEntryRenders(t *testing.T) {
 	for _, method := range methods() {
 		got, err := block(method)

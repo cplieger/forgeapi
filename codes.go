@@ -139,16 +139,16 @@ const (
 	// never this refusal: each option's godoc says what its zero does.
 	CodeBudgetInvalid = codes.BudgetInvalid
 	// CodePageBoundInvalid is a page bound of zero or less, refused by
-	// [ResolveList] because one upstream answers a zero with an empty page that
+	// every list before any request, because one upstream answers a zero with an empty page that
 	// says there is more.
 	CodePageBoundInvalid = codes.PageBoundInvalid
 	// CodeListOwnerInvalid is a [WithOwner] scope that cannot be sent: an empty
-	// owner or one outside the shared form, refused by [ResolveList], and an
+	// owner or one outside the shared form, refused by every list before any request, and an
 	// owner on a list with no owner scope, or a path where the family's owner is
-	// one name, refused by the family method.
+	// one name, refused by the list.
 	CodeListOwnerInvalid = codes.ListOwnerInvalid
 	// CodeCursorInvalid is a [Cursor] that is not well formed, refused by
-	// [ValidateCursor] and [ResolveList], or one that names no position in the
+	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
 	CodeCursorInvalid = codes.CursorInvalid
 	// CodeRefInvalid is a commit ref unsafe to interpolate into an API path,
@@ -164,7 +164,7 @@ const (
 	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads
-	// [Capabilities.ConnectionCaps] and [Capabilities.GrantCaps] first never
+	// [Client.ConnectionCaps] and [Client.GrantCaps] first never
 	// reaches it.
 	CodeCapabilityUnsupported = codes.CapabilityUnsupported
 	// CodeAttemptRefused is an attempt the [WithAttemptObserver] hook answered

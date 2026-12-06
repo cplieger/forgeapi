@@ -1,0 +1,129 @@
+package forgeapi
+
+import (
+	"context"
+	"errors"
+
+	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
+)
+
+// Open builds conn's client. A conn naming its [Connection.Family] gets that
+// family's client with no I/O. Otherwise Open asks GitLab, GitHub, then the
+// Gitea family (at most 2, 3 and 5 requests, on no caller budget) and answers
+// the first it establishes, or [CodeFamilyUndetected] with the last read's
+// figures; a context end, a local refusal, a refused attempt, a deferral or a
+// failure after the product was named returns unchanged and ends the walk.
+//
+//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
+func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) {
+	if conn.Family != FamilyUnknown {
+		return openPinned(&conn, opts)
+	}
+	var refused error
+	for _, candidate := range detection {
+		d, err := candidate.open(&conn, opts)
+		if err != nil {
+			return nil, err
+		}
+		client := &Client{d: d}
+		caps, err := client.ConnectionCaps(ctx)
+		// The caller's context, not the error: a read that outlived its own operation
+		// deadline answers the same sentinel and is that family's absence.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			client.Close()
+			return nil, ctxErr
+		}
+		if err == nil {
+			return client, nil
+		}
+		client.Close()
+		if refusedOrDeferred(err) || caps.Product != ProductUnknown {
+			return nil, err
+		}
+		refused = err
+	}
+	return nil, undetected(refused)
+}
+
+// openPinned builds the client of the family conn names.
+func openPinned(conn *Connection, opts []Option) (*Client, error) {
+	for _, candidate := range detection {
+		if candidate.family == conn.Family {
+			d, err := candidate.open(conn, opts)
+			if err != nil {
+				return nil, err
+			}
+			return &Client{d: d}, nil
+		}
+	}
+	return nil, localError(CodeConnectionInvalid, "the connection names a family this library does not serve")
+}
+
+// detection is the order families are asked in: the header precedence, GitLab's
+// before GitHub's, then the Gitea family's version body.
+var detection = [...]struct {
+	open   func(*Connection, []Option) (driver, error)
+	family Family
+}{
+	{open: constructor(gitlabNew), family: FamilyGitLab},
+	{open: constructor(githubNew), family: FamilyGitHub},
+	{open: constructor(giteaNew), family: FamilyGitea},
+}
+
+// constructor adapts one family's constructor to [detection].
+// A failed build answers a nil driver, never a non-nil one holding a nil pointer.
+func constructor[D driver](build func(*Connection, ...Option) (D, error)) func(*Connection, []Option) (driver, error) {
+	return func(conn *Connection, opts []Option) (driver, error) {
+		d, err := build(conn, opts...)
+		if err != nil {
+			return nil, err
+		}
+		return d, nil
+	}
+}
+
+// undetected turns a failed detection into the one code a consumer's connect
+// dialog branches on. It carries the real status, because this refusal DID make a
+// request and identified no family, which is what separates it from the local
+// group where nothing was sent.
+func undetected(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		// The caller's context is alive here, so the last family's read outlived its own
+		// operation deadline: no family answered, and no answer carried a status.
+		return &Error{
+			Op:        "ConnectionCaps",
+			Code:      CodeFamilyUndetected,
+			Family:    FamilyUnknown,
+			Kind:      KindTransient,
+			Retryable: transport.Retryable(codes.KindTransient, 0),
+			Message:   "no family established: the last family's connection read outlived its operation deadline",
+		}
+	}
+	var fe *Error
+	if !errors.As(err, &fe) {
+		return err
+	}
+	return &Error{
+		Op:         fe.Op,
+		Code:       CodeFamilyUndetected,
+		Family:     FamilyUnknown,
+		Status:     fe.Status,
+		Kind:       fe.Kind,
+		Retryable:  transport.Retryable(codes.Kind(fe.Kind), fe.Status),
+		Message:    fe.Message,
+		RetryAfter: fe.RetryAfter,
+		Pool:       fe.Pool,
+		Remaining:  fe.Remaining,
+		Reset:      fe.Reset,
+		Secondary:  fe.Secondary,
+		DiagID:     fe.DiagID,
+	}
+}
+
+// refusedOrDeferred reports an attempt the hook refused or a read the governor
+// deferred: nothing was sent, so it says nothing of the instance's family.
+func refusedOrDeferred(err error) bool {
+	fe, ok := errors.AsType[*Error](err)
+	return ok && (fe.Code == CodeAttemptRefused || fe.Kind == KindRateLimited && fe.Status == 0)
+}

@@ -14,7 +14,7 @@ import (
 )
 
 // figureMethod is a read every product serves with one REST request.
-const figureMethod = "Identity.Whoami"
+const figureMethod = "Client.Whoami"
 
 // figureClient is what every family's client reports of its rate-limit figures.
 type figureClient interface {

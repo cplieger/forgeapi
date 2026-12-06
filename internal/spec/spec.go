@@ -3,7 +3,7 @@
 // to do.
 //
 // Three consumers read it and nothing else states these facts. The generator
-// under internal/gen renders the per-forge block of every role method's godoc
+// under internal/gen renders the per-forge block of every Client method's godoc
 // and the support matrix in SUPPORT.md; gen_test.go fails when either would
 // change; and the conformance suite iterates one case per entry.
 //
@@ -174,8 +174,8 @@ type Entry struct {
 // its measured table and the same count on all four products. A rendering reads
 // it to tell a column that departs on every field from one that departs on most.
 var Fields = map[string]int{
-	"Identity.Whoami":                5,
-	"Repos.ListRepos":                17,
+	"Client.Whoami":                  5,
+	"Client.ListRepos":               17,
 	"PullRequests.ListPRs":           33,
 	"PullRequests.ListMyPRs":         33,
 	"PullRequests.ReadPR":            30,
@@ -195,10 +195,10 @@ var Fields = map[string]int{
 	"Issues.CreateIssue":             15,
 	"Issues.CloseIssue":              15,
 	"Issues.ReopenIssue":             15,
-	"Capabilities.ConnectionCaps":    4,
-	"Capabilities.GrantCaps":         2,
-	"Capabilities.RepoAffordances":   6,
-	"Governor.BudgetState":           5,
+	"Client.ConnectionCaps":          4,
+	"Client.GrantCaps":               2,
+	"Client.RepoAffordances":         6,
+	"Client.BudgetState":             5,
 	"Releases.ListReleases":          10,
 	"Releases.CreateRelease":         7,
 	"Labels.ListLabels":              6,
@@ -207,17 +207,17 @@ var Fields = map[string]int{
 }
 
 // Table is the expectation table: one entry per operation per product, in the
-// operation order the roles declare and the product order every rendering uses.
+// operation order client.go declares and the product order every rendering uses.
 var Table = []Entry{
 	{
-		Method:    "Identity.Whoami",
+		Method:    "Client.Whoami",
 		Product:   GitHub,
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
 	},
 	{
-		Method:    "Identity.Whoami",
+		Method:    "Client.Whoami",
 		Product:   GitLab,
 		Exercises: "GET /api/v4/user",
 		Requests:  Requests{Min: 1, Max: 1},
@@ -237,7 +237,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Identity.Whoami",
+		Method:    "Client.Whoami",
 		Product:   Gitea,
 		Exercises: "GET /api/v1/user",
 		Requests:  Requests{Min: 1, Max: 1},
@@ -251,7 +251,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Identity.Whoami",
+		Method:    "Client.Whoami",
 		Product:   Forgejo,
 		Exercises: "GET /api/v1/user",
 		Requests:  Requests{Min: 1, Max: 1},
@@ -265,7 +265,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Repos.ListRepos",
+		Method:    "Client.ListRepos",
 		Product:   GitHub,
 		Exercises: "GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike",
 		Requests:  Requests{Min: 0, Max: 1, Paged: true},
@@ -289,7 +289,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Repos.ListRepos",
+		Method:    "Client.ListRepos",
 		Product:   GitLab,
 		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback",
 		Requests:  Requests{Min: 1, Max: 2, Paged: true},
@@ -333,7 +333,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Repos.ListRepos",
+		Method:    "Client.ListRepos",
 		Product:   Gitea,
 		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count",
 		Requests:  Requests{Min: 1, Max: 1, Paged: true},
@@ -347,7 +347,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Repos.ListRepos",
+		Method:    "Client.ListRepos",
 		Product:   Forgejo,
 		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count",
 		Requests:  Requests{Min: 1, Max: 1, Paged: true},
@@ -361,7 +361,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.ConnectionCaps",
+		Method:    "Client.ConnectionCaps",
 		Product:   GitHub,
 		Exercises: "the X-GitHub-Request-Id header that names the product and the x-github-enterprise-version header that names an appliance's version, both riding traffic the connection already sent, then GET /meta where no header answered, beside GET /versions, which settles whether this instance serves the version this family pins, all cached with the connection",
 		Requests:  Requests{Max: 2},
@@ -375,21 +375,21 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.ConnectionCaps",
+		Method:    "Client.ConnectionCaps",
 		Product:   GitLab,
 		Exercises: "the X-Gitlab-Meta header riding traffic the connection already sent, then GET /api/v4/metadata, cached with the connection",
 		Requests:  Requests{Max: 1},
 		Support:   Supported,
 	},
 	{
-		Method:    "Capabilities.ConnectionCaps",
+		Method:    "Client.ConnectionCaps",
 		Product:   Gitea,
 		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
 		Requests:  Requests{Max: 3},
 		Support:   Supported,
 	},
 	{
-		Method:    "Capabilities.ConnectionCaps",
+		Method:    "Client.ConnectionCaps",
 		Product:   Forgejo,
 		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
 		Requests:  Requests{Max: 3},
@@ -408,14 +408,14 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.GrantCaps",
+		Method:    "Client.GrantCaps",
 		Product:   GitHub,
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair",
 		Requests:  Requests{Max: 1},
 		Support:   Supported,
 	},
 	{
-		Method:    "Capabilities.GrantCaps",
+		Method:    "Client.GrantCaps",
 		Product:   GitLab,
 		Exercises: "nothing: the merge-state grant answers from the default, or from the scope refusal the connection last met",
 		Requests:  Requests{},
@@ -429,7 +429,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.GrantCaps",
+		Method:    "Client.GrantCaps",
 		Product:   Gitea,
 		Exercises: "GET /api/v1/repos/{owner}/{repo}/pulls/{number}, whose body carries the mergeable flag",
 		Requests:  Requests{Max: 1},
@@ -443,7 +443,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.GrantCaps",
+		Method:    "Client.GrantCaps",
 		Product:   Forgejo,
 		Exercises: "GET /api/v1/repos/{owner}/{repo}/pulls/{number}, whose body carries the mergeable flag",
 		Requests:  Requests{Max: 1},
@@ -457,7 +457,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.RepoAffordances",
+		Method:    "Client.RepoAffordances",
 		Product:   GitHub,
 		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the successor where it answered from another address",
 		Requests:  Requests{Min: 0, Max: 3},
@@ -471,7 +471,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.RepoAffordances",
+		Method:    "Client.RepoAffordances",
 		Product:   GitLab,
 		Exercises: "GET /api/v4/projects/{id}",
 		Requests:  Requests{Min: 1, Max: 1},
@@ -501,7 +501,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.RepoAffordances",
+		Method:    "Client.RepoAffordances",
 		Product:   Gitea,
 		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries",
 		Requests:  Requests{Min: 1, Max: 2},
@@ -515,7 +515,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Capabilities.RepoAffordances",
+		Method:    "Client.RepoAffordances",
 		Product:   Forgejo,
 		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries",
 		Requests:  Requests{Min: 1, Max: 2},
@@ -529,7 +529,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Governor.BudgetState",
+		Method:    "Client.BudgetState",
 		Product:   GitHub,
 		Exercises: "the signal riding every response the other operations already received",
 		Requests:  Requests{},
@@ -548,7 +548,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Governor.BudgetState",
+		Method:    "Client.BudgetState",
 		Product:   GitLab,
 		Exercises: "the signal riding every response the other operations already received",
 		Requests:  Requests{},
@@ -567,7 +567,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Governor.BudgetState",
+		Method:    "Client.BudgetState",
 		Product:   Gitea,
 		Exercises: "nothing: this product sends no signal, so the neutral value is the answer",
 		Requests:  Requests{},
@@ -591,7 +591,7 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Governor.BudgetState",
+		Method:    "Client.BudgetState",
 		Product:   Forgejo,
 		Exercises: "the signal riding every response the other operations already received",
 		Requests:  Requests{},

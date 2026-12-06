@@ -24,7 +24,7 @@ The same `Per forge:` block names the capability a detection can refuse the call
 
 ## Connection reads
 
-What a connection learns about its own instance is priced on `Capabilities.ConnectionCaps`, not on the operation that happens to need it. So every other figure is an operation's cost on a connection that already holds those facts.
+What a connection learns about its own instance is priced on `Client.ConnectionCaps`, not on the operation that happens to need it. So every other figure is an operation's cost on a connection that already holds those facts.
 
 On Gitea and Forgejo, that includes the page size the instance states, `max_response_items` from `GET /api/v1/settings/api`. Every page the family asks for is at most that size, so a short page is the end of a list. Two lists are the exception. The run listing continues from the total its body states. `ListRepos` under an owner continues from the `X-Total-Count` header, because that route drops the rows the caller cannot read after it pages.
 

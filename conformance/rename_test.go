@@ -170,7 +170,7 @@ func staleCode(t *testing.T, call string, err error) *forgeapi.Error {
 
 // githubCarrierlessReads are GitHub's REST reads whose answer declares no successor,
 // so the rename reaches the caller through the stale refusal.
-var githubCarrierlessReads = []string{"Capabilities.RepoAffordances"}
+var githubCarrierlessReads = []string{"Client.RepoAffordances"}
 
 // movedRecord is the id-addressed repository record GitHub answers for the moved
 // repository: the recorded one where the case reads it, naming the successor.

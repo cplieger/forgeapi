@@ -76,7 +76,7 @@ func checkOwnerUnresolved(t *testing.T, e spec.Entry, method string, err error, 
 		t.Errorf("%s on %s under an unresolved owner = status %d, want %d, the status the instance answered", method, e.Product, fe.Status, status)
 	}
 	if _, name, _ := strings.Cut(method, "."); !strings.Contains(fe.Op, name) {
-		t.Errorf("%s on %s under an unresolved owner = Op %q, want the role method's own spelling", method, e.Product, fe.Op)
+		t.Errorf("%s on %s under an unresolved owner = Op %q, want the Client method's own spelling", method, e.Product, fe.Op)
 	}
 	if want := family(e.Product); fe.Family != want {
 		t.Errorf("%s on %s under an unresolved owner = family %v, want %v", method, e.Product, fe.Family, want)

@@ -288,10 +288,10 @@ func (pi *pagedInstance) listRequests(window []sent) []sent {
 
 // pagedClient is one connection to an instance this suite stood up, built with the
 // family's constructor and never set up, as every offline case's client is.
-func pagedClient(t *testing.T, p spec.Product, srv *httptest.Server, extra ...forgeapi.Option) any {
+func pagedClient(t *testing.T, p spec.Product, srv *httptest.Server, extra ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p)}
-	client, err := guard(func() (any, error) {
+	client, err := guard(func() (*forgeapi.Client, error) {
 		return newClient(p, conn, append(offlineOptions(srv), extra...)...)
 	})
 	if err != nil {
@@ -302,7 +302,7 @@ func pagedClient(t *testing.T, p spec.Product, srv *httptest.Server, extra ...fo
 
 // callList drives one list on a client and answers what it returned and the
 // requests the instance received while it ran.
-func callList(t *testing.T, e spec.Entry, client any, rec *recorder, s subject, opts ...forgeapi.ListOption) (got any, window []sent, err error) {
+func callList(t *testing.T, e spec.Entry, client *forgeapi.Client, rec *recorder, s subject, opts ...forgeapi.ListOption) (got any, window []sent, err error) {
 	t.Helper()
 	list, ok := lists[e.Method]
 	if !ok {

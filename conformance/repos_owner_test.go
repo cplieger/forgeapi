@@ -90,7 +90,7 @@ func ownedRepoPath(p spec.Product, name string) string {
 // requireRepoOwnerArm fails a case whose entry names no owner scope on the listing.
 func requireRepoOwnerArm(t *testing.T, p spec.Product) spec.Entry {
 	t.Helper()
-	e := requireEntry(t, p, "Repos.ListRepos")
+	e := requireEntry(t, p, "Client.ListRepos")
 	if pending(e) {
 		t.Skip(pendingReason(e))
 	}

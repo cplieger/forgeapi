@@ -10,11 +10,11 @@ import (
 func TestResolveList_answers_the_first_page_without_options(t *testing.T) {
 	got, err := forgeapi.ResolveList()
 	if err != nil {
-		t.Fatalf("ResolveList() = %v, want the defaults", err)
+		t.Fatalf("resolveList() = %v, want the defaults", err)
 	}
 	want := transport.ListSettings{PageBound: 100}
 	if got != want {
-		t.Errorf("ResolveList() = %+v, want %+v", got, want)
+		t.Errorf("resolveList() = %+v, want %+v", got, want)
 	}
 }
 
@@ -26,10 +26,10 @@ func TestResolveList_applies_the_last_of_repeated_options(t *testing.T) {
 		forgeapi.WithAfter("second"),
 	)
 	if err != nil {
-		t.Fatalf("ResolveList(...) = %v, want the settings", err)
+		t.Fatalf("resolveList(...) = %v, want the settings", err)
 	}
 	if got.PageBound != 7 || got.After != "second" {
-		t.Errorf("ResolveList(...) = page bound %d after %q, want 7 and %q", got.PageBound, got.After, "second")
+		t.Errorf("resolveList(...) = page bound %d after %q, want 7 and %q", got.PageBound, got.After, "second")
 	}
 }
 
@@ -47,7 +47,7 @@ func TestResolveList_refuses_an_option_it_cannot_send(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := forgeapi.ResolveList(test.opt)
 			if problem := localRefusal(err, test.code); problem != nil {
-				t.Errorf("ResolveList(%s): %v", test.name, problem)
+				t.Errorf("resolveList(%s): %v", test.name, problem)
 			}
 		})
 	}

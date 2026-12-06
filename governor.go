@@ -39,7 +39,7 @@ const BudgetRemainingUnknown = -1
 // last reported its remaining budget to be, when that budget renews, what the
 // last call cost, and where the rotation stands.
 //
-// It is read through one accessor, [Governor.BudgetState], which every family
+// It is read through one accessor, [Client.BudgetState], which every family
 // client implements and [Core] carries, and never written from outside. The
 // governor paces the connection's reads from it: it holds back the reserve
 // [WithMutationReserve] sets, so a cycle of reads never spends what the merge the

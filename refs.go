@@ -339,4 +339,7 @@ type Connection struct {
 	// configured one is Proxy above, and the transparent network-level one is
 	// undetectable from inside the process and unsupported.
 	Headers []Header
+	// Family pins the forge family: [Open] builds that family's client and
+	// skips detection. [FamilyUnknown] asks [Open] to detect it.
+	Family Family
 }

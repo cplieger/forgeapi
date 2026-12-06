@@ -36,12 +36,18 @@ const CapHasIssues Capability = "has_issues"
 const CapMergeTrain Capability = "merge_train"
 const CapReadMergeState Capability = "read_merge_state"
 const CapRerunChecks Capability = "rerun_checks"
-type Capabilities interface {
-	ConnectionCaps(ctx context.Context) (ConnectionCaps, error)
-	GrantCaps(ctx context.Context) (GrantCaps, error)
-	RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
-}
 type Capability string
+type Client struct {
+	// contains unexported members
+}
+func (c *Client) BudgetState() BudgetState
+func (c *Client) Close()
+func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error)
+func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error)
+func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
+func (c *Client) PoolOf(req *http.Request) string
+func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
+func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CodeAPIVersionRetired = "api_version_retired"
 const CodeAnonymousRefused = "anonymous_refused"
 const CodeAttemptRefused = "attempt_refused"
@@ -87,6 +93,7 @@ type Connection struct {
 	ProxyUsername string
 	ProxyPassword masked.Secret
 	Headers []Header
+	Family Family
 }
 type ConnectionCaps struct {
 	Caps map[Capability]Support
@@ -94,13 +101,6 @@ type ConnectionCaps struct {
 	RerunScopeEv Evidence
 	Product Product
 	RerunScope RerunScope
-}
-type Core interface {
-	Identity
-	Repos
-	Capabilities
-	Governor
-	Close()
 }
 type Counters struct {
 	UnknownEnumValue func(family Family, field string)
@@ -193,9 +193,6 @@ const FamilyGitHub Family = iota + 1
 const FamilyGitLab Family = iota + 2
 const FamilyGitea Family = iota + 3
 const FamilyUnknown Family = iota
-type Governor interface {
-	BudgetState() BudgetState
-}
 type GrantCaps struct {
 	Caps map[Capability]Support
 	Ev map[Capability]Evidence
@@ -203,9 +200,6 @@ type GrantCaps struct {
 type Header struct {
 	Name string
 	Value masked.Secret
-}
-type Identity interface {
-	Whoami(ctx context.Context) (Account, error)
 }
 const KindConflict = ErrorKind(5)
 const KindForbidden = ErrorKind(2)
@@ -216,11 +210,21 @@ const KindTransient = ErrorKind(7)
 const KindUnauthorized = ErrorKind(1)
 const KindUnknown = ErrorKind(0)
 const KindUpstream = ErrorKind(8)
+type Limit struct {
+	Reset time.Time
+	Pool string
+	RetryAfter time.Duration
+	Remaining int
+	Limit int
+	Limited bool
+	Secondary bool
+}
 type ListOption interface {
 	// contains unexported members
 }
 const MaxRedirectHops = 5
 func Mutates(r *http.Request) bool
+func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
 	// contains unexported members
 }
@@ -266,6 +270,7 @@ type ReadCacheState struct {
 	Saved int
 	Bytes int64
 }
+func ReadLimit(p Product, status int, h http.Header, body []byte) Limit
 type Remote struct {
 	Host string
 	Path string
@@ -290,9 +295,6 @@ type RepoRef struct {
 	DisplayPath string
 }
 func (r RepoRef) Encode() string
-type Repos interface {
-	ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
-}
 type Repository struct {
 	Ref RepoRef
 	Description string
@@ -310,8 +312,6 @@ const RerunScopeFailedJobs RerunScope = iota + 1
 const RerunScopeUnknown RerunScope = iota
 const RerunScopeWholeRun RerunScope = iota + 2
 func ReservedHeaders() []string
-func Resolve(opts ...Option) transport.Settings
-func ResolveList(opts ...ListOption) (transport.ListSettings, error)
 type RotationCursor string
 type Support int
 func (s Support) String() string
@@ -347,52 +347,6 @@ func WithStatusReadsPerInterval(n int) Option
 func WithStatusTimePerInterval(d time.Duration) Option
 func WithWireTransport(rt http.RoundTripper) Option
 
-## package families (./families)
-
-func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option) (forgeapi.Core, forgeapi.Family, error)
-
-## package gitea (./gitea)
-
-type Client struct {
-	// contains unexported members
-}
-func (c *Client) BudgetState() forgeapi.BudgetState
-func (c *Client) Close()
-func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error)
-func (*Client) GrantCaps(context.Context) (forgeapi.GrantCaps, error)
-func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
-func (c *Client) PoolOf(req *http.Request) string
-func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error)
-func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error)
-func New(conn forgeapi.Connection, opts ...forgeapi.Option) (*Client, error)
-
-## package github (./github)
-
-const APIVersion = "2026-03-10"
-const APIVersionHeader = "X-GitHub-Api-Version"
-type Client struct {
-	// contains unexported members
-}
-func (c *Client) BudgetState() forgeapi.BudgetState
-func (c *Client) Close()
-func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error)
-func (c *Client) GrantCaps(ctx context.Context) (forgeapi.GrantCaps, error)
-func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
-func (c *Client) PoolOf(req *http.Request) string
-func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error)
-func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error)
-func New(conn forgeapi.Connection, opts ...forgeapi.Option) (*Client, error)
-type RateLimit struct {
-	Reset time.Time
-	Pool string
-	RetryAfter time.Duration
-	Remaining int
-	Limit int
-	Limited bool
-	Secondary bool
-}
-func ReadLimit(status int, h http.Header, body []byte) RateLimit
-
 ## package githubtest (./github/githubtest)
 
 type Effect struct {
@@ -408,24 +362,9 @@ type LimitCase struct {
 	Body []byte
 	Name string
 	Effect Effect
-	Read github.RateLimit
+	Read forgeapi.Limit
 	Status int
 	Kind forgeapi.ErrorKind
 	Document bool
 }
 func LimitCases(now time.Time) []LimitCase
-
-## package gitlab (./gitlab)
-
-type Client struct {
-	// contains unexported members
-}
-func (c *Client) BudgetState() forgeapi.BudgetState
-func (c *Client) Close()
-func (c *Client) ConnectionCaps(ctx context.Context) (forgeapi.ConnectionCaps, error)
-func (c *Client) GrantCaps(ctx context.Context) (forgeapi.GrantCaps, error)
-func (c *Client) ListRepos(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
-func (c *Client) PoolOf(req *http.Request) string
-func (c *Client) RepoAffordances(ctx context.Context, repo forgeapi.RepoRef) (forgeapi.RepoAffordances, error)
-func (c *Client) Whoami(ctx context.Context) (forgeapi.Account, error)
-func New(conn forgeapi.Connection, opts ...forgeapi.Option) (*Client, error)

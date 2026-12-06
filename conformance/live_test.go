@@ -209,7 +209,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 
 	wire := &counting{next: &http.Transport{}}
 	conn := forgeapi.Connection{WebBaseURL: base}
-	client, err := guard(func() (any, error) { return newClient(e.Product, conn, liveOptions(base, wire, token)...) })
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, liveOptions(base, wire, token)...) })
 	if err != nil {
 		t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
 	}
@@ -356,7 +356,7 @@ func distinct(failures []string) []string {
 	return out
 }
 
-func runLivePrelude(t *testing.T, e spec.Entry, method string, client any, s subject) {
+func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) {
 	t.Helper()
 	pre, ok := operationFor(method)
 	if !ok {

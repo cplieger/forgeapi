@@ -1,6 +1,7 @@
 package forgeapi_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -10,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/gitea"
 )
 
 // countingTransport counts the exchanges one hook position sees.
@@ -47,7 +47,7 @@ func TestTheTwoObserversSitOnOppositeSidesOfTheRetryLayer(t *testing.T) {
 	defer srv.Close()
 
 	var requests, attempts atomic.Int64
-	client, err := gitea.New(forgeapi.Connection{WebBaseURL: srv.URL},
+	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.FamilyGitea),
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithCredentialSource(probeCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
@@ -61,7 +61,7 @@ func TestTheTwoObserversSitOnOppositeSidesOfTheRetryLayer(t *testing.T) {
 		}),
 	)
 	if err != nil {
-		t.Fatalf("Setup: gitea.New(%q): %v", srv.URL, err)
+		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 	}
 	if _, err := client.Whoami(t.Context()); err != nil {
 		t.Fatalf("Whoami over one retried request = %v, want the answer", err)

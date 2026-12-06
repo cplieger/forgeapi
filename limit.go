@@ -1,0 +1,62 @@
+package forgeapi
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/limits"
+)
+
+// Limit is what one answer says about its rate limits, read from that answer
+// alone: each figure is the answer's own, on any answer, a success's included.
+type Limit struct {
+	// Reset is when the pool's window renews, whatever Remaining reads; the
+	// zero time where absent or unreadable.
+	Reset time.Time
+	// Pool is the pool the answer names: GitHub's X-RateLimit-Resource,
+	// GitLab's RateLimit-Name; empty where absent and on the Gitea family.
+	Pool string
+	// RetryAfter is the wait Retry-After asks for, zero where absent.
+	RetryAfter time.Duration
+	// Remaining is the pool's remaining figure; [BudgetRemainingUnknown]
+	// where absent or unreadable.
+	Remaining int
+	// Limit is the pool's whole limit, zero where absent.
+	Limit int
+	// Limited reports a rate limit: a 429 on every product; on GitHub a 403
+	// carrying Retry-After, a remaining figure of 0 or the secondary-limit
+	// message; on the Gitea family a 403 at a remaining figure of 0.
+	Limited bool
+	// Secondary reports a GitHub secondary limit: Limited, and the body's JSON
+	// message member names a secondary rate limit or the answer carries
+	// Retry-After.
+	Secondary bool
+}
+
+// ReadLimit reads one answer of product p from its status, header and body,
+// as the client's own figures are read: GitHub's X-RateLimit-*
+// (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api),
+// GitLab's RateLimit-*
+// (https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers),
+// Forgejo's RateLimit. A GitHub secondary-limit message is only the JSON
+// message member naming one. [ProductUnknown] reads nothing.
+func ReadLimit(p Product, status int, h http.Header, body []byte) Limit {
+	r, pool := limits.Read(limitsProduct(p), status, h, body)
+	return Limit{
+		Reset: limits.ResetAt(r.Reset), Pool: pool, RetryAfter: r.RetryAfter, Remaining: r.Remaining,
+		Limit: r.Limit, Limited: r.Limited, Secondary: r.Secondary,
+	}
+}
+
+func limitsProduct(p Product) limits.Product {
+	switch p {
+	case ProductGitHub:
+		return limits.ProductGitHub
+	case ProductGitLab:
+		return limits.ProductGitLab
+	case ProductGitea, ProductForgejo:
+		return limits.ProductGitea
+	case ProductUnknown:
+	}
+	return limits.ProductUnknown
+}

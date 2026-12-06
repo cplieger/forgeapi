@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/gitea"
 	"github.com/cplieger/go/masked"
 )
 
@@ -138,7 +137,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 		// proxied sends the request through the server as a plaintext proxy,
 		// with proxy credentials.
 		proxied bool
-		call    func(context.Context, *gitea.Client) error
+		call    func(context.Context, *forgeapi.Client) error
 		// wantArriving is the canonical header set the server must see, in
 		// full: an extra name is a header nothing on the reserved list
 		// accounts for, and a missing one is a name the builder stopped
@@ -148,7 +147,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 	}{
 		{
 			name: "a_read_carries_no_body",
-			call: func(ctx context.Context, c *gitea.Client) error {
+			call: func(ctx context.Context, c *forgeapi.Client) error {
 				_, err := c.Whoami(ctx)
 				return err
 			},
@@ -177,7 +176,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 		},
 		{
 			name: "a_read_through_a_proxy_with_credentials", proxied: true,
-			call: func(ctx context.Context, c *gitea.Client) error {
+			call: func(ctx context.Context, c *forgeapi.Client) error {
 				_, err := c.Whoami(ctx)
 				return err
 			},
@@ -230,9 +229,9 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 				}
 				opts = opts[1:]
 			}
-			client, err := gitea.New(conn, opts...)
+			client, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea), opts...)
 			if err != nil {
-				t.Fatalf("Setup: gitea.New(%q): %v", srv.URL, err)
+				t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 			}
 			if err := test.call(t.Context(), client); err != nil {
 				t.Fatalf("Setup: driving one request through the library's own builder: %v", err)
@@ -280,7 +279,7 @@ func TestAConsumerHeaderArrivesBesideTheLibrarysOwn(t *testing.T) {
 		WebBaseURL: srv.URL,
 		Headers:    []forgeapi.Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret("gateway-literal")}},
 	}
-	client, err := gitea.New(conn,
+	client, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea),
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithCredentialSource(probeCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
@@ -288,7 +287,7 @@ func TestAConsumerHeaderArrivesBesideTheLibrarysOwn(t *testing.T) {
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	)
 	if err != nil {
-		t.Fatalf("Setup: gitea.New(%q): %v", srv.URL, err)
+		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 	}
 	if _, err := client.Whoami(t.Context()); err != nil {
 		t.Fatalf("Setup: Whoami: %v", err)
@@ -318,7 +317,7 @@ func TestAConnectionMutatedAfterConstructionDoesNotChangeWhatIsSent(t *testing.T
 	defer srv.Close()
 
 	headers := []forgeapi.Header{{Name: "X-Allowed", Value: masked.NewSecret("allowed")}}
-	client, err := gitea.New(forgeapi.Connection{WebBaseURL: srv.URL, Headers: headers},
+	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Headers: headers}, forgeapi.FamilyGitea),
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithCredentialSource(probeCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
@@ -326,7 +325,7 @@ func TestAConnectionMutatedAfterConstructionDoesNotChangeWhatIsSent(t *testing.T
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	)
 	if err != nil {
-		t.Fatalf("Setup: gitea.New(%q): %v", srv.URL, err)
+		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 	}
 	headers[0] = forgeapi.Header{Name: "Authorization", Value: masked.NewSecret("token replacement")}
 	if _, err := client.Whoami(t.Context()); err != nil {
@@ -381,7 +380,7 @@ func canonical(names []string) []string {
 
 // whoamiTwice is a read and its repeat, which a server that sent a validator sees
 // revalidated.
-func whoamiTwice(ctx context.Context, c *gitea.Client) error {
+func whoamiTwice(ctx context.Context, c *forgeapi.Client) error {
 	if _, err := c.Whoami(ctx); err != nil {
 		return err
 	}

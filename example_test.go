@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/github"
 )
 
 // staticPAT is the smallest credential source there is: one personal access token,
@@ -21,7 +20,7 @@ func (staticPAT) Kind() forgeapi.CredKind                 { return forgeapi.Cred
 func (staticPAT) State() forgeapi.CredState               { return forgeapi.CredValid }
 
 // Example lists the repositories a credential reaches. It is the whole shape of a
-// call against this library: construct one family's client and close it when done,
+// call against this library: open a connection's client and close it when done,
 // call the operation and branch on the error's code.
 //
 // The example carries no Output comment, so the toolchain compiles it and does not
@@ -30,8 +29,8 @@ func (staticPAT) State() forgeapi.CredState               { return forgeapi.Cred
 func Example() {
 	ctx := context.Background()
 
-	client, err := github.New(
-		forgeapi.Connection{WebBaseURL: "https://github.com"},
+	client, err := forgeapi.Open(ctx,
+		forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub},
 		forgeapi.WithCredentialSource(staticPAT("a-personal-access-token")),
 	)
 	if err != nil {

@@ -30,10 +30,7 @@ func TestAConnectionReadEndedByItsContextAnswersTheContextsOwnSentinel(t *testin
 				}
 			}))
 			t.Cleanup(srv.Close)
-			caps, ok := pagedClient(t, p, srv).(forgeapi.Capabilities)
-			if !ok {
-				t.Fatal(roleAbsent("Capabilities"))
-			}
+			caps := pagedClient(t, p, srv)
 
 			_, err := guard(func() (any, error) { return caps.ConnectionCaps(ctx) })
 			if !errors.Is(err, context.Canceled) {

@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,10 +17,6 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/families"
-	"github.com/cplieger/forgeapi/v4/gitea"
-	"github.com/cplieger/forgeapi/v4/github"
-	"github.com/cplieger/forgeapi/v4/gitlab"
 	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
@@ -142,22 +139,22 @@ func newFixtureServer(t *testing.T, f fixture) (*httptest.Server, *recorder) {
 // newClient builds the family client that serves one product. Gitea and Forgejo
 // take the same package, which is the family-versus-product distinction: what
 // tells them apart is the instance, and offline that is the fixture.
-func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option) (any, error) {
+func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option) (*forgeapi.Client, error) {
 	switch p {
 	case spec.GitHub:
-		c, err := github.New(conn, opts...)
+		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitHub), opts...)
 		if err != nil {
 			return nil, err
 		}
 		return c, nil
 	case spec.GitLab:
-		c, err := gitlab.New(conn, opts...)
+		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitLab), opts...)
 		if err != nil {
 			return nil, err
 		}
 		return c, nil
 	case spec.Gitea, spec.Forgejo:
-		c, err := gitea.New(conn, opts...)
+		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea), opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +230,7 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	}
 	srv, rec := newFixtureServer(t, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
-	client, err := guard(func() (any, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
 	if err != nil {
 		t.Fatalf("Setup: %s client: %v", e.Product, err)
 	}
@@ -393,7 +390,7 @@ func preludeMethod(e spec.Entry, op operation) string {
 // A prelude whose own case runs on a connection already set up runs after that
 // setup, so it costs what its own case prices it at: a governor read reporting the
 // price of the list it ran first reports that list's published figure only then.
-func runPrelude(t *testing.T, e spec.Entry, method string, client any, s subject) {
+func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) {
 	t.Helper()
 	pre, ok := operationFor(method)
 	if !ok {
@@ -424,7 +421,7 @@ func innerPrelude(p spec.Product, method string, pre operation) string {
 }
 
 // connectionRead is the operation every connection's setup is.
-const connectionRead = "Capabilities.ConnectionCaps"
+const connectionRead = "Client.ConnectionCaps"
 
 // setupRoutes are the routes of the connection read one case runs first, from that
 // read's own fixture, for an instance the case stands up itself rather than from the
@@ -499,7 +496,7 @@ func checkCapabilityRefusal(t *testing.T, e spec.Entry, err error, spent int) {
 		t.Errorf("%s on %s = status %d, want 0: no request was sent", e.Method, e.Product, fe.Status)
 	}
 	if fe.Op == "" {
-		t.Errorf("%s on %s = empty Op, want the role method's own spelling: this refusal names its operation", e.Method, e.Product)
+		t.Errorf("%s on %s = empty Op, want the Client method's own spelling: this refusal names its operation", e.Method, e.Product)
 	}
 	if fe.DiagID == "" {
 		t.Errorf("%s on %s = empty DiagID, want one: this refusal names an operation, so it carries a diagnostic id", e.Method, e.Product)
@@ -795,9 +792,9 @@ func TestEveryTableEntryHasOneCase(t *testing.T) {
 // The flag-to-style pairs are Gitea's swagger's (`Repository` and
 // `MergePullRequestOption`).
 func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
-	op, ok := operationFor("Capabilities.RepoAffordances")
+	op, ok := operationFor("Client.RepoAffordances")
 	if !ok {
-		t.Fatal("Setup: the contract declares no case for Capabilities.RepoAffordances")
+		t.Fatal("Setup: the contract declares no case for Client.RepoAffordances")
 	}
 	allOn := map[string]bool{
 		"allow_merge_commits": true, "allow_squash_merge": true, "allow_rebase": true,
@@ -825,7 +822,7 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 				setRecordFlags(t, &f, test.flags)
 				srv, _ := newFixtureServer(t, f)
 				conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p)}
-				client, err := guard(func() (any, error) { return newClient(p, conn, offlineOptions(srv)...) })
+				client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(srv)...) })
 				if err != nil {
 					t.Fatalf("Setup: %s client: %v", p, err)
 				}
@@ -872,34 +869,6 @@ func setRecordFlags(t *testing.T, f *fixture, flags map[string]bool) {
 	}
 }
 
-// TestFamiliesOpenReturnsTheCoreRole holds the one aggregate the factory publishes:
-// a consumer that opens a connection receives the Core role, and the two optional
-// roles are reached by a type assertion rather than by a product name.
-func TestFamiliesOpenReturnsTheCoreRole(t *testing.T) {
-	f, err := loadFixture(spec.Gitea, "Capabilities.ConnectionCaps")
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	srv, _ := newFixtureServer(t, f)
-	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(spec.Gitea)}
-	got, err := guard(func() (any, error) {
-		core, fam, openErr := families.Open(t.Context(), conn, offlineOptions(srv)...)
-		if openErr != nil {
-			return nil, openErr
-		}
-		if fam != forgeapi.FamilyGitea {
-			return nil, fmt.Errorf("families.Open = family %v, want %v", fam, forgeapi.FamilyGitea)
-		}
-		return core, nil
-	})
-	if err != nil {
-		t.Fatalf("families.Open = error %v, want a Core", err)
-	}
-	if _, ok := got.(forgeapi.Core); !ok {
-		t.Errorf("families.Open returned %T, want a value satisfying forgeapi.Core", got)
-	}
-}
-
 // zeroLike is the zero value of whatever type its argument carries, which is the
 // default answer for a field a product cannot supply: the unknown member is the
 // zero of every enum in this library.
@@ -934,4 +903,10 @@ func routeSummary(f fixture) string {
 		out = append(out, w.Method+" "+paths)
 	}
 	return strings.Join(out, ", ")
+}
+
+// pin is conn naming family, which [forgeapi.Open] builds with no I/O.
+func pin(conn forgeapi.Connection, family forgeapi.Family) forgeapi.Connection {
+	conn.Family = family
+	return conn
 }

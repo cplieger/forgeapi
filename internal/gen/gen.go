@@ -1,5 +1,5 @@
 // Package gen renders the generated parts of the root package from their
-// sources: the per-product block of every role method's godoc in roles.go and
+// sources: the per-product block of every Client method's godoc in client.go and
 // SUPPORT.md, the operation-by-product support matrix, from the expectation table
 // in internal/spec; and codes.go, the root's Code* constants, Codes and ErrorKind
 // members, from internal/codes.
@@ -24,41 +24,33 @@ import (
 )
 
 const (
-	rolesFile   = "roles.go"
+	clientFile  = "client.go"
 	supportFile = "SUPPORT.md"
 
 	// marker opens the generated span of a method's doc comment. It is matched
 	// on a whole line, so a mention of it in prose above cannot open a span.
-	marker = "\t// Per forge:"
+	marker = "// Per forge:"
 
-	// comment is the prefix of every line of an interface method's doc comment,
-	// which is what ends the span: the first line without it is the signature.
-	comment = "\t//"
+	// comment is the prefix of every line of a method's doc comment, which is
+	// what ends the span: the first line without it is the signature.
+	comment = "//"
 )
 
-// interfaceLine and signature read roles.go's shape. A role is one interface
-// declaration and every method of it sits at one tab.
-var (
-	interfaceLine = regexp.MustCompile(`^type ([A-Z]\w*) interface \{$`)
-	signature     = regexp.MustCompile(`^\t(\w+)\(`)
-)
+// signature reads a Client method's declaration line in client.go.
+var signature = regexp.MustCompile(`^func \(c \*Client\) (\w+)\(`)
 
-// renderRoles replaces every method's generated span in src and returns the file.
+// renderMethods replaces every method's generated span in src and returns the file.
 //
 // It fails rather than skipping when the file and the table disagree about which
 // methods exist, in either direction: a method the table does not cover would
 // publish nothing about its products, and an entry no method carries would be a
 // row nobody reads.
-func renderRoles(src []byte) ([]byte, error) {
+func renderMethods(src []byte) ([]byte, error) {
 	lines := strings.SplitAfter(string(src), "\n")
 	var out strings.Builder
-	role := ""
 	seen := map[string]bool{}
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSuffix(lines[i], "\n")
-		if found := interfaceLine.FindStringSubmatch(line); found != nil {
-			role = found[1]
-		}
 		if line != marker {
 			out.WriteString(lines[i])
 			continue
@@ -67,7 +59,7 @@ func renderRoles(src []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		method := role + "." + name
+		method := "Client." + name
 		rendered, err := block(method)
 		if err != nil {
 			return nil, err
@@ -90,20 +82,20 @@ func span(lines []string, start int) (end int, name string, err error) {
 		end++
 	}
 	if end >= len(lines) {
-		return 0, "", fmt.Errorf("%s: a %q block at the end of the file", rolesFile, marker)
+		return 0, "", fmt.Errorf("%s: a %q block at the end of the file", clientFile, marker)
 	}
 	found := signature.FindStringSubmatch(lines[end])
 	if found == nil {
-		return 0, "", fmt.Errorf("%s: the block above %q opens no method", rolesFile, strings.TrimSpace(lines[end]))
+		return 0, "", fmt.Errorf("%s: the block above %q opens no method", clientFile, strings.TrimSpace(lines[end]))
 	}
 	return end, found[1], nil
 }
 
-// covered fails on the first table method roles.go carries no block for.
+// covered fails on the first table method client.go carries no block for.
 func covered(seen map[string]bool) error {
 	for _, method := range methods() {
 		if !seen[method] {
-			return fmt.Errorf("%s: no %q block for %s", rolesFile, marker, method)
+			return fmt.Errorf("%s: no %q block for %s", clientFile, marker, method)
 		}
 	}
 	return nil

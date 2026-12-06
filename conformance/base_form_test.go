@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/families"
 	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
@@ -79,12 +78,12 @@ func TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath(t *testing.T) {
 					if field == "APIBaseURL" {
 						conn = forgeapi.Connection{WebBaseURL: tr.srv.URL, APIBaseURL: form.base}
 					}
-					client, err := guard(func() (any, error) { return newClient(p, conn, offlineOptions(tr.srv)...) })
-					if caps, built := client.(forgeapi.Capabilities); err == nil && built {
+					client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(tr.srv)...) })
+					if err == nil {
 						// The client built: one read shows where its requests go.
-						_, _ = guard(func() (any, error) { return caps.ConnectionCaps(t.Context()) })
+						_, _ = guard(func() (any, error) { return client.ConnectionCaps(t.Context()) })
 					}
-					checkBaseRefused(t, tr, "New on "+string(p)+" with "+field+" "+form.name, err)
+					checkBaseRefused(t, tr, "Open on "+string(p)+" with "+field+" "+form.name, err)
 				}
 			})
 		}
@@ -100,7 +99,7 @@ func TestEveryConstructorRefusesAUserinfoBaseBeforeThePlaintextPosture(t *testin
 			tr := newTrap(t)
 			opts := append(offlineOptions(tr.srv), forgeapi.WithPlaintextHTTP(false))
 			conn := forgeapi.Connection{WebBaseURL: "http://user@" + tr.host(), APIBaseURL: tr.srv.URL + apiRoot(p)}
-			_, err := guard(func() (any, error) { return newClient(p, conn, opts...) })
+			_, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, opts...) })
 			checkBaseRefused(t, tr, "New on "+string(p)+" with web base http://user@ and no plaintext opt-in", err)
 		})
 	}
@@ -112,7 +111,7 @@ func TestEveryConstructorAcceptsABaseCarryingAPath(t *testing.T) {
 		t.Run(string(p), func(t *testing.T) {
 			tr := newTrap(t)
 			conn := forgeapi.Connection{WebBaseURL: tr.srv.URL + "/gitlab", APIBaseURL: tr.srv.URL + "/gitlab" + apiRoot(p)}
-			if _, err := guard(func() (any, error) { return newClient(p, conn, offlineOptions(tr.srv)...) }); err != nil {
+			if _, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(tr.srv)...) }); err != nil {
 				t.Errorf("New on %s with a base under /gitlab = error %v, want a client", p, err)
 			}
 		})
@@ -128,8 +127,8 @@ func TestFamilyDetectionRefusesABaseThatIsNotAnOriginAndAPath(t *testing.T) {
 				if field == "APIBaseURL" {
 					conn = forgeapi.Connection{WebBaseURL: tr.srv.URL, APIBaseURL: form.base}
 				}
-				_, _, err := families.Open(t.Context(), conn, offlineOptions(tr.srv)...)
-				checkBaseRefused(t, tr, "families.Open with "+field+" "+form.name, err)
+				_, err := forgeapi.Open(t.Context(), conn, offlineOptions(tr.srv)...)
+				checkBaseRefused(t, tr, "Open with "+field+" "+form.name, err)
 			}
 		})
 	}

@@ -66,7 +66,7 @@ func whoamiOver(t *testing.T, p spec.Product, wire http.RoundTripper, source for
 	if err != nil {
 		t.Fatalf("Setup: the %s client: %v", p, err)
 	}
-	_, err = client.(forgeapi.Identity).Whoami(t.Context())
+	_, err = client.Whoami(t.Context())
 	return err
 }
 

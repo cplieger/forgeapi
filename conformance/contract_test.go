@@ -2,7 +2,6 @@ package conformance
 
 import (
 	"context"
-	"fmt"
 	"reflect"
 	"time"
 
@@ -51,7 +50,7 @@ func present(path string, got, none any) check {
 // operation is how the suite drives one published operation and what it must
 // answer. The method spelling is the table's own, which is what joins the two.
 type operation struct {
-	invoke func(ctx context.Context, c any, s subject) (any, error)
+	invoke func(ctx context.Context, c *forgeapi.Client, s subject) (any, error)
 	expect func(p spec.Product, got any) []check
 	items  func(got any) int
 	// zero is the operation's answer type at its zero value, which is what lets
@@ -119,14 +118,6 @@ var productOf = map[spec.Product]forgeapi.Product{
 	spec.Gitea: forgeapi.ProductGitea, spec.Forgejo: forgeapi.ProductForgejo,
 }
 
-// roleAbsent is what an operation answers when the client does not implement the
-// role that declares it. The roles are the INTERSECTION, so a family that cannot
-// serve one does not implement it, and the negative half cannot be a compile-time
-// assertion: the assertion that would state it is the one that fails the build.
-func roleAbsent(role string) error {
-	return fmt.Errorf("the client does not implement the %s role", role)
-}
-
 // first returns a slice's first element, the zero value where there is none, which
 // is what lets a row-level path be checked on a product whose answer carries no row
 // at all.
@@ -146,15 +137,11 @@ func first[T any](s []T) T {
 // reason; and a field no normalized value is fixed for is named in the record.
 var operations = []operation{
 	{
-		method:    "Identity.Whoami",
+		method:    "Client.Whoami",
 		zero:      forgeapi.Account{},
 		errorArms: []string{scopeInsufficient},
-		invoke: func(ctx context.Context, c any, s subject) (any, error) {
-			r, ok := c.(forgeapi.Identity)
-			if !ok {
-				return nil, roleAbsent("Identity")
-			}
-			return r.Whoami(ctx)
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.Whoami(ctx)
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.Account)
@@ -168,15 +155,11 @@ var operations = []operation{
 		},
 	},
 	{
-		method:    "Repos.ListRepos",
+		method:    "Client.ListRepos",
 		zero:      forgeapi.Page[forgeapi.Repository]{},
 		errorArms: []string{ownerUnresolved, cloneUnderOwner, canPushUnderGroup},
-		invoke: func(ctx context.Context, c any, s subject) (any, error) {
-			r, ok := c.(forgeapi.Repos)
-			if !ok {
-				return nil, roleAbsent("Repos")
-			}
-			return r.ListRepos(ctx)
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ListRepos(ctx)
 		},
 		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Repository]).Items) },
 		expect: func(p spec.Product, got any) []check {
@@ -199,15 +182,11 @@ var operations = []operation{
 		},
 	},
 	{
-		method:    "Capabilities.ConnectionCaps",
+		method:    "Client.ConnectionCaps",
 		zero:      forgeapi.ConnectionCaps{},
 		errorArms: []string{capsBefore17},
-		invoke: func(ctx context.Context, c any, s subject) (any, error) {
-			r, ok := c.(forgeapi.Capabilities)
-			if !ok {
-				return nil, roleAbsent("Capabilities")
-			}
-			return r.ConnectionCaps(ctx)
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ConnectionCaps(ctx)
 		},
 		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.ConnectionCaps)
@@ -222,15 +201,11 @@ var operations = []operation{
 		},
 	},
 	{
-		method:    "Capabilities.GrantCaps",
+		method:    "Client.GrantCaps",
 		zero:      forgeapi.GrantCaps{},
 		errorArms: []string{afterScopeRefusal},
-		invoke: func(ctx context.Context, c any, s subject) (any, error) {
-			r, ok := c.(forgeapi.Capabilities)
-			if !ok {
-				return nil, roleAbsent("Capabilities")
-			}
-			return r.GrantCaps(ctx)
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.GrantCaps(ctx)
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.GrantCaps)
@@ -241,30 +216,22 @@ var operations = []operation{
 		},
 	},
 	{
-		method:    "Capabilities.RepoAffordances",
+		method:    "Client.RepoAffordances",
 		zero:      forgeapi.RepoAffordances{},
 		errorArms: []string{scopeInsufficient},
-		invoke: func(ctx context.Context, c any, s subject) (any, error) {
-			r, ok := c.(forgeapi.Capabilities)
-			if !ok {
-				return nil, roleAbsent("Capabilities")
-			}
-			return r.RepoAffordances(ctx, s.repo)
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.RepoAffordances(ctx, s.repo)
 		},
 		expect: func(p spec.Product, got any) []check {
 			return affordanceChecks("", got.(forgeapi.RepoAffordances))
 		},
 	},
 	{
-		method:  "Governor.BudgetState",
+		method:  "Client.BudgetState",
 		zero:    forgeapi.BudgetState{},
-		prelude: "Repos.ListRepos",
-		invoke: func(_ context.Context, c any, _ subject) (any, error) {
-			r, ok := c.(forgeapi.Governor)
-			if !ok {
-				return nil, roleAbsent("Governor")
-			}
-			return r.BudgetState(), nil
+		prelude: "Client.ListRepos",
+		invoke: func(_ context.Context, c *forgeapi.Client, _ subject) (any, error) {
+			return c.BudgetState(), nil
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.BudgetState)

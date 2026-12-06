@@ -457,12 +457,12 @@ func bodyField(body []byte, field string) (json.RawMessage, bool) {
 func preludeFor(e *spec.Entry) string {
 	switch forgeapi.Capability(e.Needs) {
 	case forgeapi.CapRerunChecks:
-		return "Capabilities.ConnectionCaps"
+		return "Client.ConnectionCaps"
 	case forgeapi.CapReadMergeState:
-		return "Capabilities.GrantCaps"
+		return "Client.GrantCaps"
 	}
 	if family(e.Product) == forgeapi.FamilyGitea && (pagesAtTheStatedMaximum[e.Method] || readsTheProduct[e.Method]) {
-		return "Capabilities.ConnectionCaps"
+		return "Client.ConnectionCaps"
 	}
 	return ""
 }
@@ -472,7 +472,7 @@ func preludeFor(e *spec.Entry) string {
 // folded status a pull-request read and a commit's status compute, and the label
 // resolution a creation naming labels makes.
 var pagesAtTheStatedMaximum = map[string]bool{
-	"Repos.ListRepos":        true,
+	"Client.ListRepos":       true,
 	"PullRequests.ListPRs":   true,
 	"PullRequests.ListMyPRs": true,
 	"PullRequests.ReadPR":    true,
@@ -494,10 +494,11 @@ var readsTheProduct = map[string]bool{"Labels.RemoveLabels": true}
 // guard runs one operation and turns a panic into an error naming it, so an
 // implementation whose methods panic fails each case in turn rather than aborting
 // the whole suite at the first one.
-func guard(fn func() (any, error)) (v any, err error) {
+func guard[T any](fn func() (T, error)) (v T, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			v, err = nil, fmt.Errorf("panicked: %v", p)
+			var zero T
+			v, err = zero, fmt.Errorf("panicked: %v", p)
 		}
 	}()
 	return fn()

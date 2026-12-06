@@ -117,7 +117,7 @@ var detectionHeaders = map[spec.Product]struct {
 // header, which is what keeps the rule and its referents in one place.
 func TestDetectionHeadersRideTheConnectionRead(t *testing.T) {
 	for _, e := range spec.Table {
-		if e.Method != "Capabilities.ConnectionCaps" {
+		if e.Method != "Client.ConnectionCaps" {
 			continue
 		}
 		t.Run(string(e.Product), func(t *testing.T) {

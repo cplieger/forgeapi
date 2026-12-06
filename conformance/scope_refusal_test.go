@@ -26,9 +26,9 @@ const mergeRequestRead = "[Merge Request: Read]"
 // gitlabRESTReads are GitLab operations whose one request is a REST route, so a
 // refusal of that route is the answer the operation reads.
 var gitlabRESTReads = []string{
-	"Identity.Whoami",
-	"Repos.ListRepos",
-	"Capabilities.RepoAffordances",
+	"Client.Whoami",
+	"Client.ListRepos",
+	"Client.RepoAffordances",
 }
 
 // refusedOn drives one operation against a server that answers every request with
@@ -55,7 +55,7 @@ func answeredOn(t *testing.T, p spec.Product, method string, status int, header 
 	}
 	srv, _ := newAnswerServerWith(t, requireEntry(t, p, method), status, header, body)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p)}
-	client, err := guard(func() (any, error) { return newClient(p, conn, append(offlineOptions(srv), opts...)...) })
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, append(offlineOptions(srv), opts...)...) })
 	if err != nil {
 		t.Fatalf("Setup: %s client: %v", p, err)
 	}
@@ -89,7 +89,7 @@ func checkScopeInsufficient(t *testing.T, method string, fe *forgeapi.Error, nam
 		t.Errorf("%s on GitLab refused for a missing permission = (status %d, family %v), want (%d, %v)", method, fe.Status, fe.Family, http.StatusForbidden, forgeapi.FamilyGitLab)
 	}
 	if _, name, _ := strings.Cut(method, "."); !strings.Contains(fe.Op, name) {
-		t.Errorf("%s on GitLab refused for a missing permission = Op %q, want the role method's own spelling", method, fe.Op)
+		t.Errorf("%s on GitLab refused for a missing permission = Op %q, want the Client method's own spelling", method, fe.Op)
 	}
 	if fe.DiagID == "" {
 		t.Errorf("%s on GitLab refused for a missing permission = empty DiagID, want one: the operation failed", method)
@@ -116,9 +116,9 @@ func TestAGitLabFineGrainedRefusalNamesThePermissionTheCredentialLacks(t *testin
 // scope it needs, and the remedy is the same: the credential's scope set.
 func TestAGitLabLegacyScopeRefusalNamesTheScopeTheCredentialLacks(t *testing.T) {
 	const body = `{"error":"insufficient_scope","error_description":"The request requires higher privileges than provided by the access token.","scope":"read_api api"}`
-	err := refusedOn(t, spec.GitLab, "Identity.Whoami", http.StatusForbidden, body)
-	fe := forgeErrorOf(t, "Identity.Whoami", err)
-	checkScopeInsufficient(t, "Identity.Whoami", fe, "higher privileges")
+	err := refusedOn(t, spec.GitLab, "Client.Whoami", http.StatusForbidden, body)
+	fe := forgeErrorOf(t, "Client.Whoami", err)
+	checkScopeInsufficient(t, "Client.Whoami", fe, "higher privileges")
 	if !strings.Contains(fe.Message, "read_api") {
 		t.Errorf("Whoami on GitLab refused for a missing scope = message %q, want it to carry the scope member %q", fe.Message, "read_api api")
 	}
@@ -137,8 +137,8 @@ func TestAGitLabForbiddenWithoutAScopeErrorCarriesNoCode(t *testing.T) {
 	}
 	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {
-			err := refusedOn(t, spec.GitLab, "Repos.ListRepos", http.StatusForbidden, body)
-			fe := forgeErrorOf(t, "Repos.ListRepos", err)
+			err := refusedOn(t, spec.GitLab, "Client.ListRepos", http.StatusForbidden, body)
+			fe := forgeErrorOf(t, "Client.ListRepos", err)
 			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || len(fe.Needs) != 0 {
 				t.Errorf("ListRepos on GitLab answered 403 %s = (%v, %q, Needs %q), want (%v, no code, nothing needed)", body, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
 			}
@@ -154,7 +154,7 @@ func TestAGitLabScopeRefusalMessageIsSanitizedAndBounded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: encoding the refusal: %v", err)
 	}
-	fe := forgeErrorOf(t, "Identity.Whoami", refusedOn(t, spec.GitLab, "Identity.Whoami", http.StatusForbidden, string(raw)))
+	fe := forgeErrorOf(t, "Client.Whoami", refusedOn(t, spec.GitLab, "Client.Whoami", http.StatusForbidden, string(raw)))
 
 	if !strings.Contains(fe.Message, "[Project: Read]") {
 		t.Errorf("the refusal's message = %q, want it to carry %q", fe.Message, "[Project: Read]")
@@ -199,9 +199,9 @@ func TestAGitLabScopeRefusalKeepsWhatTheCredentialLacksWhateverElseTheBodySays(t
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fe := forgeErrorOf(t, "Identity.Whoami", refusedOn(t, spec.GitLab, "Identity.Whoami", http.StatusForbidden, test.body))
+			fe := forgeErrorOf(t, "Client.Whoami", refusedOn(t, spec.GitLab, "Client.Whoami", http.StatusForbidden, test.body))
 			for _, names := range test.names {
-				checkScopeInsufficient(t, "Identity.Whoami", fe, names)
+				checkScopeInsufficient(t, "Client.Whoami", fe, names)
 			}
 		})
 	}
@@ -220,7 +220,7 @@ func TestAGitLabRefusalWhoseMessageIsNotAStringCarriesItsText(t *testing.T) {
 		{name: "an_object", status: http.StatusBadRequest, body: `{"message":{"title":["can't be blank"]}}`, names: "can't be blank"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fe := forgeErrorOf(t, "Identity.Whoami", refusedOn(t, spec.GitLab, "Identity.Whoami", test.status, test.body))
+			fe := forgeErrorOf(t, "Client.Whoami", refusedOn(t, spec.GitLab, "Client.Whoami", test.status, test.body))
 			if !strings.Contains(fe.Message, test.names) {
 				t.Errorf("Whoami on GitLab answered %d %s = message %q, want it to carry %q", test.status, test.body, fe.Message, test.names)
 			}
@@ -244,11 +244,11 @@ func TestAGitHubRefusalNamingWhatTheCredentialLacksIsTheScopeRefusal(t *testing.
 		needs  []string
 	}{
 		{
-			name: "a_fine_grained_permission_on_a_read", method: "Identity.Whoami", needs: []string{"pull_requests=write"},
+			name: "a_fine_grained_permission_on_a_read", method: "Client.Whoami", needs: []string{"pull_requests=write"},
 			header: http.Header{"X-Accepted-Github-Permissions": {"pull_requests=write"}},
 		},
 		{
-			name: "a_classic_scope_the_token_lacks", method: "Repos.ListRepos", needs: []string{"repo"},
+			name: "a_classic_scope_the_token_lacks", method: "Client.ListRepos", needs: []string{"repo"},
 			header: http.Header{"X-Oauth-Scopes": {"gist, read:org"}, "X-Accepted-Oauth-Scopes": {"repo"}},
 		},
 	} {
@@ -280,9 +280,9 @@ func TestAGitHubRefusalNamingNothingLackingKeepsItsCell(t *testing.T) {
 		body   string
 		code   string
 	}{
-		{name: "no_header", method: "Identity.Whoami", header: http.Header{}, body: githubResourceRefusal},
+		{name: "no_header", method: "Client.Whoami", header: http.Header{}, body: githubResourceRefusal},
 		{
-			name: "a_classic_token_holding_an_accepted_scope", method: "Repos.ListRepos", body: githubResourceRefusal,
+			name: "a_classic_token_holding_an_accepted_scope", method: "Client.ListRepos", body: githubResourceRefusal,
 			header: http.Header{"X-Oauth-Scopes": {"repo, workflow"}, "X-Accepted-Oauth-Scopes": {"public_repo, repo"}},
 		},
 	} {
@@ -303,7 +303,7 @@ func TestAGiteaFamilyRefusalNamesNothingNeeded(t *testing.T) {
 	const body = `{"message":"token does not have at least one of required scope(s), required=[write:repository], token scope=read:repository","url":"https://gitea.example/api/swagger"}`
 	for _, p := range []spec.Product{spec.Gitea, spec.Forgejo} {
 		t.Run(string(p), func(t *testing.T) {
-			fe := forgeErrorOf(t, "Identity.Whoami", refusedOn(t, p, "Identity.Whoami", http.StatusForbidden, body))
+			fe := forgeErrorOf(t, "Client.Whoami", refusedOn(t, p, "Client.Whoami", http.StatusForbidden, body))
 			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || len(fe.Needs) != 0 {
 				t.Errorf("Whoami on %s answered 403 = (%v, %q, Needs %q), want (%v, no code, nothing needed)", p, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
 			}
@@ -336,12 +336,9 @@ func grantServer(t *testing.T, refusedPath, permission string) (*httptest.Server
 }
 
 // grantOf reads the grant capabilities, failing the case where the accessor fails.
-func grantOf(t *testing.T, client any) forgeapi.GrantCaps {
+func grantOf(t *testing.T, client *forgeapi.Client) forgeapi.GrantCaps {
 	t.Helper()
-	caps, ok := client.(forgeapi.Capabilities)
-	if !ok {
-		t.Fatal(roleAbsent("Capabilities"))
-	}
+	caps := client
 	got, err := guard(func() (any, error) { return caps.GrantCaps(t.Context()) })
 	if err != nil {
 		t.Fatalf("GrantCaps on GitLab = error %v, want the grant", err)
@@ -358,14 +355,14 @@ func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *tes
 		path       string
 		permission string
 	}{
-		{method: "Identity.Whoami", path: "/api/v4/user", permission: "[User: Read]"},
+		{method: "Client.Whoami", path: "/api/v4/user", permission: "[User: Read]"},
 	}
 	for _, refusal := range refusals {
 		t.Run(refusal.method, func(t *testing.T) {
-			requireEntry(t, spec.GitLab, "Capabilities.GrantCaps")
+			requireEntry(t, spec.GitLab, "Client.GrantCaps")
 			srv, rec := grantServer(t, refusal.path, refusal.permission)
 			conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(spec.GitLab)}
-			client, err := guard(func() (any, error) { return newClient(spec.GitLab, conn, offlineOptions(srv)...) })
+			client, err := guard(func() (*forgeapi.Client, error) { return newClient(spec.GitLab, conn, offlineOptions(srv)...) })
 			if err != nil {
 				t.Fatalf("Setup: GitLab client: %v", err)
 			}
@@ -414,7 +411,7 @@ func TestARefusalEchoingTheCredentialCarriesNoneOfIt(t *testing.T) {
 	body := `{"message":"echoed credential: ` + token + `","error":"insufficient_scope","error_description":"` + token + ` lacks read_user"}`
 	for _, p := range spec.Products {
 		t.Run(string(p), func(t *testing.T) {
-			fe := forgeErrorOf(t, "Identity.Whoami", refusedOn(t, p, "Identity.Whoami", http.StatusForbidden, body))
+			fe := forgeErrorOf(t, "Client.Whoami", refusedOn(t, p, "Client.Whoami", http.StatusForbidden, body))
 			for _, text := range []string{fe.Message, fe.Error()} {
 				if strings.Contains(text, token) {
 					t.Errorf("Whoami on %s refused with %q, want none of the token the request carried", p, text)

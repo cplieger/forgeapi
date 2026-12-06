@@ -17,7 +17,7 @@ type Cursor string
 // [Cursor]'s contract a consumer cannot write for itself: a cursor comes back
 // from a client as untrusted input on its way into an upstream request, the
 // library owns the encoding, and a consumer that validated by parsing would be
-// interpreting a value this type says it must not. [ResolveList] performs the
+// interpreting a value this type says it must not. Every list performs the
 // same check on [WithAfter].
 //
 // The empty Cursor is valid and means the first page.
@@ -132,7 +132,7 @@ type Partial struct {
 // No list operation returns a bare slice. A caller told "there is a remainder"
 // with no way to ask for it has only one recourse, which is to re-run the same
 // capped call, and adding the continuation after the tag would mean a second
-// role interface for an operation that already has one.
+// method for an operation that already has one.
 type Page[T any] struct { //nolint:govet // fieldalignment: the items come first because that is the reading order this type documents
 	// Items are the rows read, in the order upstream returned them.
 	Items []T

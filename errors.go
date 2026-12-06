@@ -26,13 +26,13 @@ const DiagIDLength = 13
 // Error is one mapped failure, mapped by family, operation, status and selected
 // headers, never by status alone, which is why Code exists beside Kind.
 //
-// Every operation here and in every family package answers nil, a *Error, or
+// Every operation answers nil, a *Error, or
 // context.Canceled or context.DeadlineExceeded unchanged where its context
 // ended, the library's own per-operation deadline included. Recover this type
 // with errors.As on a *Error. It wraps only [Error.Refusal], never a
 // dependency's error; branch on Code and Kind, never on Message.
 type Error struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
-	// Op is the role method that failed, spelled as the method that names it,
+	// Op is the Client method that failed, spelled as the method that names it,
 	// such as "ListPRs" or "MergePR": the eighteen operations, "ConnectionCaps",
 	// "GrantCaps" and "RepoAffordances", and the creds package's "Token",
 	// "Mint", "Resolve", "StartDeviceGrant" and "Poll". The set is closed
@@ -110,7 +110,7 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	Capability Capability
 	// Evidence is what detection reached that verdict on, carried on
 	// [CodeCapabilityUnsupported] and zero everywhere else: the value
-	// [Capabilities.ConnectionCaps] renders beside a disabled control.
+	// [Client.ConnectionCaps] renders beside a disabled control.
 	Evidence Evidence
 	// Needs is what the forge says the call needs, such as a permission or a
 	// scope list, as the forge spells it and quoted as Message is; empty where

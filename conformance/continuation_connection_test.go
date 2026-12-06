@@ -12,9 +12,9 @@ import (
 // clientAt is one connection to an instance this suite stood up, at the web base
 // and the API base given, built with the family's constructor as every offline
 // case's client is.
-func clientAt(t *testing.T, p spec.Product, srv *httptest.Server, web, api string) any {
+func clientAt(t *testing.T, p spec.Product, srv *httptest.Server, web, api string) *forgeapi.Client {
 	t.Helper()
-	client, err := guard(func() (any, error) {
+	client, err := guard(func() (*forgeapi.Client, error) {
 		return newClient(p, forgeapi.Connection{WebBaseURL: web, APIBaseURL: api}, offlineOptions(srv)...)
 	})
 	if err != nil {
@@ -69,7 +69,7 @@ func TestAPageNumberedContinuationUnderAnotherRelativeRootOfOneHostIsRefused(t *
 				s := canonicalSubject(p)
 				pi := newPagedInstance(t, p, mintedRows, 50)
 				srv := twoRootsOneHost(t, pi)
-				at := func(root string) any {
+				at := func(root string) *forgeapi.Client {
 					return clientAt(t, p, srv, srv.URL+root, srv.URL+root+apiRoot(p))
 				}
 				next := mintContinuation(t, e, at(relativeRoots[0]), pi, s)

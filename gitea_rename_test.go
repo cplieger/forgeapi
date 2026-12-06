@@ -1,0 +1,94 @@
+package forgeapi
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+)
+
+// giteaMovedSelector is the selector the canonical repository moved to in these cases.
+const giteaMovedSelector = giteaTestOwner + "/" + giteaTestRepo + "-moved"
+
+// giteaReply is what one route of a moved instance answers: a redirect to location,
+// path and query of the request kept, where location is set, and body otherwise.
+type giteaReply struct {
+	location string
+	body     string
+}
+
+// giteaMovedServer is an instance answering each "METHOD escaped-path" from replies and
+// recording every request that arrived, so a case can name a write that should
+// never have been sent.
+type giteaMovedServer struct {
+	server  *httptest.Server
+	replies map[string]giteaReply
+	sent    []string
+	mu      sync.Mutex
+}
+
+func giteaNewMovedServer(t *testing.T, replies map[string]giteaReply) *giteaMovedServer {
+	t.Helper()
+	m := &giteaMovedServer{replies: replies}
+	m.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20)); err != nil {
+			t.Errorf("Setup: reading the body of %s %s: %v", r.Method, r.URL.EscapedPath(), err)
+		}
+		key := r.Method + " " + r.URL.EscapedPath()
+		m.mu.Lock()
+		m.sent = append(m.sent, key)
+		answer, ok := m.replies[key]
+		m.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case !ok:
+			w.WriteHeader(http.StatusNotFound)
+			answer.body = `{"message":"no route for ` + key + `"}`
+		case answer.location != "":
+			location := answer.location
+			if r.URL.RawQuery != "" {
+				location += "?" + r.URL.RawQuery
+			}
+			w.Header().Set("Location", location)
+			w.WriteHeader(http.StatusMovedPermanently)
+			return
+		}
+		if _, err := io.WriteString(w, answer.body); err != nil {
+			t.Errorf("Setup: writing the answer for %s: %v", key, err)
+		}
+	}))
+	t.Cleanup(m.server.Close)
+	return m
+}
+
+// clientAt is a client of the moved instance whose connection names web as its web
+// base, which is how a case puts the instance under a relative root.
+func (m *giteaMovedServer) clientAt(t *testing.T, web string) *Client {
+	t.Helper()
+	client, err := giteaOpen(&Connection{WebBaseURL: web}, time.Now,
+		WithWireTransport(m.server.Client().Transport),
+		WithCredentialSource(giteaTestCredential{}),
+		WithPlaintextHTTP(true),
+		WithPrivateAddresses(true),
+		WithMutations(true),
+		WithLogger(slog.New(slog.DiscardHandler)),
+	)
+	if err != nil {
+		t.Fatalf("Setup: New(%q): %v", web, err)
+	}
+	client.maxItems = giteaTestMaxItems
+	return &Client{d: client}
+}
+
+// giteaStaleRefusal is the refusal err carries, which must be the stale reference's.
+func giteaStaleRefusal(t *testing.T, call string, err error) *Error {
+	t.Helper()
+	var fe *Error
+	if !giteaAsError(err, &fe) || fe.Code != CodeRepoRefStale {
+		t.Fatalf("%s = error %v, want code %q", call, err, CodeRepoRefStale)
+	}
+	return fe
+}
