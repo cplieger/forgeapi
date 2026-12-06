@@ -53,7 +53,7 @@ const (
 	// against every array element and object member at every depth, so a body
 	// that is array-heavy or deeply nested is refused before the decode builds
 	// it.
-	maxDecodeElements = 500_000
+	maxDecodeElements = 100_000
 
 	// maxMessageBytes bounds the upstream message this library carries on an
 	// error after sanitizing it.
@@ -582,6 +582,9 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		}
 		_, kind := failureOf(err)
 		return Retryable(kind, 0), nil
+	}
+	if bodyCheckOn(ctx).cause() != nil {
+		return false, nil
 	}
 	switch resp.StatusCode {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
@@ -1163,7 +1166,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	target := c.urlFor(req)
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
-	ctx = withTries(withRecord(ctx, req.Op))
+	ctx = withBodyCheck(withTries(withRecord(ctx, req.Op)), bodyLimit(req))
 	ctx = withPrice(ctx)
 	defer func() { c.gov.price(price(ctx)) }()
 	var started time.Time
@@ -1244,6 +1247,9 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 		out.Header, out.Body, out.Status, out.Revalidated = header, held, http.StatusOK, true
 	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && !slices.Contains(req.Answers, resp.StatusCode):
 		return out, c.upstreamError(ctx, req, out, started)
+	}
+	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
+		return out, &undecodable{cause: refused}
 	}
 	if req.Into != nil {
 		if err := Decode(out.Body, req.Into); err != nil {
@@ -1640,6 +1646,69 @@ func Decode(body []byte, v any) error {
 	}
 	return nil
 }
+
+// bodyCheckKey carries one exchange's [bodyCheck], which [Conn.Do] opens.
+type bodyCheckKey struct{}
+
+// bodyCheck is the verdict on the latest attempt's body. Each attempt's answer is
+// read whole under the exchange's cap and validated under [Decode]'s bounds
+// beneath the retry layer, so the hook's After, the retry check, the read cache
+// and every caller's own decode see a body already judged.
+type bodyCheck struct {
+	refused error
+	limit   int64
+	mu      sync.Mutex
+}
+
+func withBodyCheck(ctx context.Context, limit int64) context.Context {
+	return context.WithValue(ctx, bodyCheckKey{}, &bodyCheck{limit: limit})
+}
+
+// bodyCheckOn is the exchange's check, nil outside [Conn.Do].
+func bodyCheckOn(ctx context.Context) *bodyCheck {
+	b, _ := ctx.Value(bodyCheckKey{}).(*bodyCheck)
+	return b
+}
+
+// cause is the decode refusal of the latest attempt's body, nil for none.
+func (b *bodyCheck) cause() error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.refused
+}
+
+// validate reads resp's body whole and records whether [Decode] refuses it. resp
+// keeps a body answering what the wire's did: its bytes, or the read's own
+// failure, which [Conn.answer] reports. A body that is not JSON at all is not
+// refused here: its status is mapped as it was answered.
+func (b *bodyCheck) validate(resp *http.Response) {
+	if b == nil || resp.Body == nil {
+		return
+	}
+	var refused error
+	data, err := httpclient.ReadLimitedBody(resp.Body, b.limit)
+	if err != nil {
+		resp.Body = failedBody{err: err}
+	} else {
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+		if derr := Decode(data, new(checked)); DecodeRefused(derr) {
+			refused = derr
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.refused = refused
+}
+
+// failedBody answers every read with the failure the attempt's own read met.
+type failedBody struct{ err error }
+
+func (f failedBody) Read([]byte) (int, error) { return 0, f.err }
+
+func (failedBody) Close() error { return nil }
 
 // DecodeRefused reports whether err is [Decode] refusing a JSON body for a
 // repeated member, a bound or data after the value: what a resend is answered

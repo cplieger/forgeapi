@@ -265,13 +265,13 @@ type widened struct {
 }
 
 // A kept answer is replayed from its type's projection, which here is 5
-// elements a row where the wire was 2: at 100,001 rows the wire fits the
-// 500,000-element decode bound and the projection does not. The unchanged
+// elements a row where the wire was 2: at 40,000 rows the wire fits the
+// 100,000-element decode bound and the projection does not. The unchanged
 // answer must read as the first one did. The operation bound is raised for the
-// fixture, whose two decodes and one re-encode of 100,001 rows outrun the
+// fixture, whose two decodes and one re-encode of 40,000 rows outrun the
 // default bound under the race detector.
 func TestAnUnchangedAnswerWhoseProjectionExceedsTheDecodeBoundStillReads(t *testing.T) {
-	const rows = 100_001
+	const rows = 40_000
 	body := "[" + strings.TrimSuffix(strings.Repeat(`{"name":"x"},`, rows), ",") + "]"
 	o := newOrigin(body, `"v1"`)
 	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL},

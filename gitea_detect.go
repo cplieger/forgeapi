@@ -340,12 +340,6 @@ func (c *giteaClient) resolveSwagger(ctx context.Context) (*giteaSwaggerDoc, err
 	}
 	var doc giteaSwaggerDoc
 	if err := transport.Decode(resp.Body, &doc.SwaggerDoc); err != nil {
-		if transport.DecodeRefused(err) {
-			// A document fetched and refused is not an absent one: read as
-			// absent, it is reported as "no swagger document" and leaves
-			// detection without the product mark it carries.
-			return nil, c.core.FailDecode(ctx, "ConnectionCaps", transport.REST(http.MethodGet), resp, err)
-		}
 		return nil, nil
 	}
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {

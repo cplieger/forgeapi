@@ -80,6 +80,9 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)
+	if err == nil {
+		bodyCheckOn(ctx).validate(resp)
+	}
 	if h.hook.After != nil {
 		ans := Answer{Elapsed: time.Since(started)}
 		if err == nil {

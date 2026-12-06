@@ -26,34 +26,34 @@ func numberArray(n int) []byte {
 }
 
 // TestDecodeRefusesABodyOverTheElementBound is the statement the element bound
-// makes: the constant reaches the decode, so a body inside the byte cap is
-// still refused for carrying too many elements.
+// makes: 100,000 elements decode and 100,001 are refused, a body inside the byte
+// cap included. The figures are literal, so a bound raised past 100,000 fails.
 func TestDecodeRefusesABodyOverTheElementBound(t *testing.T) {
-	at := numberArray(maxDecodeElements)
-	over := numberArray(maxDecodeElements + 1)
+	at := numberArray(100_000)
+	over := numberArray(100_001)
 	if len(over) > maxBodyBytes {
 		t.Fatalf("Setup: the fixture is %d bytes, which the body cap of %d would refuse first", len(over), maxBodyBytes)
 	}
 
 	var got []int
 	if err := Decode(at, &got); err != nil {
-		t.Fatalf("a body of %d elements = %v, want nil", maxDecodeElements, err)
+		t.Fatalf("a body of 100,000 elements = %v, want nil", err)
 	}
-	if len(got) != maxDecodeElements {
-		t.Fatalf("decoded %d elements, want %d", len(got), maxDecodeElements)
+	if len(got) != 100_000 {
+		t.Fatalf("decoded %d elements, want 100,000", len(got))
 	}
 
 	prior := []int{7}
 	err := Decode(over, &prior)
 	if !errors.Is(err, jsonx.ErrLimit) {
-		t.Fatalf("a body of %d elements = %v, want the element bound", maxDecodeElements+1, err)
+		t.Fatalf("a body of 100,001 elements = %v, want the element bound", err)
 	}
 	le, ok := errors.AsType[*jsonx.LimitError](err)
 	if !ok || le.Kind != jsonx.KindElements {
 		t.Errorf("error = %v, want a *jsonx.LimitError of KindElements", err)
 	}
-	if le != nil && le.Limit != maxDecodeElements {
-		t.Errorf("the bound reported = %d, want the constant %d", le.Limit, maxDecodeElements)
+	if le != nil && le.Limit != 100_000 {
+		t.Errorf("the bound reported = %d, want 100,000", le.Limit)
 	}
 	if !strings.HasPrefix(err.Error(), "decoding response: ") {
 		t.Errorf("error = %q, want it wrapped as a decode failure", err)
