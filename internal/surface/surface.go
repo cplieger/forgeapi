@@ -28,6 +28,9 @@ import (
 const Header = "# forgeapi exported surface, rendered by internal/surface. Regenerate with:\n" +
 	"#   UPDATE_GOLDEN=1 go test ./... -run TestExportedSurfaceMatchesGolden\n"
 
+// iotaName is the predeclared identifier a constant's value counts from.
+const iotaName = "iota"
+
 // entry is one rendered top-level declaration.
 type entry struct {
 	key  string
@@ -43,10 +46,11 @@ func Generate(dir string) ([]byte, error) {
 		return nil, err
 	}
 	rendered := renderedPaths(dir, dirs)
+	internals := &internalConsts{dir: dir, module: modulePath(dir), byPath: map[string]map[string]string{}}
 	var buf bytes.Buffer
 	buf.WriteString(Header)
 	for _, pkgDir := range dirs {
-		name, entries, err := packageSurface(pkgDir, rendered)
+		name, entries, err := packageSurface(pkgDir, rendered, internals)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +183,7 @@ func sourceFiles(dir string) ([]string, error) {
 }
 
 // packageSurface renders one package's exported declarations.
-func packageSurface(dir string, rendered map[string]bool) (string, []entry, error) {
+func packageSurface(dir string, rendered map[string]bool, internals *internalConsts) (string, []entry, error) {
 	names, err := sourceFiles(dir)
 	if err != nil {
 		return "", nil, err
@@ -195,7 +199,7 @@ func packageSurface(dir string, rendered map[string]bool) (string, []entry, erro
 			return "", nil, fmt.Errorf("parsing %s: %w", name, err)
 		}
 		pkgName = file.Name.Name
-		sc := scope{imports: fileImports(file), rendered: rendered}
+		sc := scope{imports: fileImports(file), rendered: rendered, internals: internals}
 		entries = append(entries, fileSurface(fset, file, sc)...)
 	}
 	return pkgName, entries, nil
@@ -204,8 +208,9 @@ func packageSurface(dir string, rendered map[string]bool) (string, []entry, erro
 // scope is what rendering one file needs to know beyond that file: which package
 // a type's qualifier names, and which of those packages this run renders.
 type scope struct {
-	imports  map[string]string
-	rendered map[string]bool
+	imports   map[string]string
+	rendered  map[string]bool
+	internals *internalConsts
 }
 
 // fileImports maps each import's local name to its path, which is how a qualifier
@@ -295,7 +300,7 @@ func genDeclEntries(fset *token.FileSet, d *ast.GenDecl, sc scope) []entry {
 				entries = append(entries, entry{key: s.Name.Name, text: typeText(fset, s, sc)})
 			}
 		case *ast.ValueSpec:
-			entries = append(entries, group.entries(fset, d.Tok, i, s)...)
+			entries = append(entries, group.entries(fset, d.Tok, i, s, sc)...)
 		}
 	}
 	return entries
@@ -312,7 +317,7 @@ type valueGroup struct {
 
 // entries renders the exported names of one specification, updating what the
 // specifications after it in the same group inherit.
-func (g *valueGroup) entries(fset *token.FileSet, tok token.Token, i int, s *ast.ValueSpec) []entry {
+func (g *valueGroup) entries(fset *token.FileSet, tok token.Token, i int, s *ast.ValueSpec, sc scope) []entry {
 	switch {
 	case len(s.Values) > 0:
 		*g = valueGroup{typ: s.Type, values: s.Values, start: i}
@@ -324,7 +329,7 @@ func (g *valueGroup) entries(fset *token.FileSet, tok token.Token, i int, s *ast
 		if !name.IsExported() {
 			continue
 		}
-		text := valueText(fset, tok, name.Name, s, g.typ, g.values, i-g.start)
+		text := valueText(fset, tok, name.Name, s, g, i-g.start, sc)
 		entries = append(entries, entry{key: name.Name, text: text})
 	}
 	return entries
@@ -334,14 +339,14 @@ func (g *valueGroup) entries(fset *token.FileSet, tok token.Token, i int, s *ast
 // specification inherits from earlier in its group. A constant's value is
 // rendered, iota offset included, because changing an untyped constant's value
 // breaks every caller it is compiled into.
-func valueText(fset *token.FileSet, tok token.Token, name string, s *ast.ValueSpec, groupType ast.Expr, groupValue []ast.Expr, offset int) string {
+func valueText(fset *token.FileSet, tok token.Token, name string, s *ast.ValueSpec, g *valueGroup, offset int, sc scope) string {
 	typ := s.Type
 	values := s.Values
 	if typ == nil {
-		typ = groupType
+		typ = g.typ
 	}
 	if len(values) == 0 {
-		values = groupValue
+		values = g.values
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s", tok, name)
@@ -352,15 +357,113 @@ func valueText(fset *token.FileSet, tok token.Token, name string, s *ast.ValueSp
 	case len(values) == 0:
 		// A variable declared by type alone.
 	case offset == 0:
-		fmt.Fprintf(&b, " = %s", exprList(fset, values))
+		fmt.Fprintf(&b, " = %s", valueList(fset, values, sc))
 	case isBareIota(values):
 		fmt.Fprintf(&b, " = iota + %d", offset)
 	case mentionsIota(values):
 		fmt.Fprintf(&b, " = %s // iota = %d", exprList(fset, values), offset)
 	default:
-		fmt.Fprintf(&b, " = %s", exprList(fset, values))
+		fmt.Fprintf(&b, " = %s", valueList(fset, values, sc))
 	}
 	return b.String()
+}
+
+// valueList renders a specification's values with every constant read from a
+// package under the module's internal tree replaced by that constant's value:
+// the internal name is no part of the surface, and the value is, so a spelling
+// changed there must move the golden file.
+func valueList(fset *token.FileSet, values []ast.Expr, sc scope) string {
+	parts := make([]string, 0, len(values))
+	for _, e := range values {
+		parts = append(parts, valueExpr(fset, e, sc))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// valueExpr resolves the two shapes a value reads an internal constant in, the
+// constant itself and a conversion of it, and prints anything else as written.
+func valueExpr(fset *token.FileSet, e ast.Expr, sc scope) string {
+	switch v := e.(type) {
+	case *ast.SelectorExpr:
+		if q, ok := v.X.(*ast.Ident); ok {
+			if text, ok := sc.internals.lookup(sc.imports[q.Name], v.Sel.Name); ok {
+				return text
+			}
+		}
+	case *ast.CallExpr:
+		if len(v.Args) == 1 {
+			return exprText(fset, v.Fun) + "(" + valueExpr(fset, v.Args[0], sc) + ")"
+		}
+	}
+	return exprText(fset, e)
+}
+
+// internalConsts parses, once per package, the constants of the module's
+// internal packages whose value is a literal or a bare iota.
+type internalConsts struct {
+	byPath map[string]map[string]string
+	dir    string
+	module string
+}
+
+func (c *internalConsts) lookup(path, name string) (string, bool) {
+	if c == nil || c.module == "" || !strings.HasPrefix(path, c.module+"/internal/") {
+		return "", false
+	}
+	consts, ok := c.byPath[path]
+	if !ok {
+		consts = parseConsts(filepath.Join(c.dir, filepath.FromSlash(strings.TrimPrefix(path, c.module+"/"))))
+		c.byPath[path] = consts
+	}
+	text, ok := consts[name]
+	return text, ok
+}
+
+// parseConsts answers nothing for a package it cannot read, which leaves each
+// reference printed as written rather than guessed.
+func parseConsts(dir string) map[string]string {
+	consts := map[string]string{}
+	names, err := sourceFiles(dir)
+	if err != nil {
+		return consts
+	}
+	fset := token.NewFileSet()
+	for _, name := range names {
+		file, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		for _, decl := range file.Decls {
+			if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.CONST {
+				literalConsts(gd, consts)
+			}
+		}
+	}
+	return consts
+}
+
+func literalConsts(gd *ast.GenDecl, into map[string]string) {
+	var inherited []ast.Expr
+	for i, spec := range gd.Specs {
+		s, ok := spec.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		if len(s.Values) > 0 {
+			inherited = s.Values
+		}
+		if len(s.Names) != 1 || len(inherited) != 1 {
+			continue
+		}
+		switch v := inherited[0].(type) {
+		case *ast.BasicLit:
+			into[s.Names[0].Name] = v.Value
+		case *ast.Ident:
+			if v.Name == iotaName {
+				into[s.Names[0].Name] = strconv.Itoa(i)
+			}
+		}
+	}
 }
 
 func isBareIota(values []ast.Expr) bool {
@@ -368,7 +471,7 @@ func isBareIota(values []ast.Expr) bool {
 		return false
 	}
 	id, ok := values[0].(*ast.Ident)
-	return ok && id.Name == "iota"
+	return ok && id.Name == iotaName
 }
 
 // mentionsIota reports whether an inherited value READS iota without being iota
@@ -383,7 +486,7 @@ func mentionsIota(values []ast.Expr) bool {
 	}
 	found := false
 	ast.Inspect(values[0], func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && id.Name == "iota" {
+		if id, ok := n.(*ast.Ident); ok && id.Name == iotaName {
 			found = true
 		}
 		return !found

@@ -1,10 +1,11 @@
-// Package gen renders the per-product parts of roles.go and SUPPORT.md from the
-// expectation table in internal/spec.
+// Package gen renders the generated parts of the root package from their
+// sources: the per-product block of every role method's godoc in roles.go and
+// SUPPORT.md, the operation-by-product support matrix, from the expectation table
+// in internal/spec; and codes.go, the root's Code* constants, Codes and ErrorKind
+// members, from internal/codes.
 //
-// Two outputs. It replaces the per-forge block of every role method's godoc in
-// roles.go, and it renders SUPPORT.md, the operation-by-product support matrix.
-// TestGeneratedFilesAreCurrent owns both files: go generate runs it with -update
-// to write them, and a plain run fails when either would move, which is the
+// TestGeneratedFilesAreCurrent owns every output: go generate runs it with
+// -update to write them, and a plain run fails when one would move, which is the
 // stale-output gate.
 //
 // A method's block is the span from the "Per forge:" line to the end of that doc

@@ -4,7 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"go/importer"
+	"go/token"
+	"go/types"
+	"io"
+	"maps"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,9 +25,11 @@ var update = flag.Bool("update", false, "write the generated files instead of co
 // runs a test.
 const moduleDir = "../.."
 
-// TestGeneratedFilesAreCurrent is the stale-output gate: it renders both outputs
-// into memory from the expectation table and fails when either differs from the
-// file on disk, so a per-forge block edited by hand and a table changed without a
+const modulePath = "github.com/cplieger/forgeapi/v4"
+
+// TestGeneratedFilesAreCurrent is the stale-output gate: it renders every output
+// into memory from its source and fails when one differs from the file on disk,
+// so a generated block edited by hand and a source changed without a
 // regeneration are the same failure. With -update it writes them instead.
 //
 // It is the whole of the byte-identity gate, rather than a test of its own beside
@@ -38,6 +47,15 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		t.Fatalf("Setup: reading %s: %v", rolesFile, err)
 	}
 	outputs := map[string][]byte{supportFile: renderSupport()}
+	codesSrc, err := root.ReadFile(codesSource)
+	if err != nil {
+		t.Fatalf("Setup: reading %s: %v", codesSource, err)
+	}
+	if rendered, err := renderCodes(codesSrc); err != nil {
+		t.Errorf("renderCodes(%s) = %v, want a rendered file", codesSource, err)
+	} else {
+		outputs[codesFile] = rendered
+	}
 	roles, err := renderRoles(current)
 	if err != nil {
 		t.Errorf("renderRoles(%s) = %v, want a rendered file", rolesFile, err)
@@ -150,4 +168,75 @@ func TestPriceSpellsThePerNameFigures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRootConstantsAreTheirInternalTwins holds the root's generated constants to
+// internal/codes by resolved value: every code X is the root's CodeX, every Kind
+// member is the ErrorKind member of its name, and neither side has a constant
+// the other lacks.
+func TestRootConstantsAreTheirInternalTwins(t *testing.T) {
+	imp := exportImporter(t)
+	rootPkg, err := imp.Import(modulePath)
+	if err != nil {
+		t.Fatalf("Setup: importing the root: %v", err)
+	}
+	codesPkg, err := imp.Import(modulePath + "/internal/codes")
+	if err != nil {
+		t.Fatalf("Setup: importing internal/codes: %v", err)
+	}
+	internalSide := map[string]string{}
+	for _, name := range codesPkg.Scope().Names() {
+		c, ok := codesPkg.Scope().Lookup(name).(*types.Const)
+		if !ok {
+			continue
+		}
+		if named, ok := c.Type().(*types.Named); ok && named.Obj().Name() == kindType {
+			internalSide[name] = c.Val().ExactString()
+			continue
+		}
+		internalSide["Code"+name] = c.Val().ExactString()
+	}
+	rootSide := map[string]string{}
+	for _, name := range rootPkg.Scope().Names() {
+		c, ok := rootPkg.Scope().Lookup(name).(*types.Const)
+		if !ok || !c.Exported() {
+			continue
+		}
+		named, isNamed := c.Type().(*types.Named)
+		isKind := isNamed && named.Obj().Name() == "ErrorKind"
+		if isKind || strings.HasPrefix(name, "Code") {
+			rootSide[name] = c.Val().ExactString()
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(internalSide)) {
+		if got, ok := rootSide[name]; !ok {
+			t.Errorf("the root has no %s for internal/codes' twin", name)
+		} else if got != internalSide[name] {
+			t.Errorf("root %s = %s, internal/codes' twin = %s", name, got, internalSide[name])
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(rootSide)) {
+		if _, ok := internalSide[name]; !ok {
+			t.Errorf("the root declares %s and internal/codes has no twin for it", name)
+		}
+	}
+}
+
+// exportImporter resolves the module's packages from the export data the go
+// command builds for them.
+func exportImporter(t *testing.T) types.Importer {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-f",
+		`{{.ImportPath}}{{"\t"}}{{.Export}}`, modulePath).Output()
+	if err != nil {
+		t.Fatalf("Setup: go list -export: %v", err)
+	}
+	exports := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		path, export, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		exports[path] = export
+	}
+	return importer.ForCompiler(token.NewFileSet(), "gc", func(path string) (io.ReadCloser, error) {
+		return os.Open(exports[path])
+	})
 }

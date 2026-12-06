@@ -1,0 +1,199 @@
+// Package codes declares every error code and kind once, importing nothing of
+// the module. The root's Code* constants, Codes and ErrorKind members are
+// generated from this file by internal/gen, so the transport and the root
+// answer the same values.
+package codes
+
+// Kind is the class of a mapped failure. Its members are the root ErrorKind's,
+// in the same order.
+type Kind int
+
+// The Kind members, each the twin of the root ErrorKind member of its name.
+const (
+	// KindUnknown is the zero value, never a mapping outcome: an unmapped
+	// combination is KindUpstream.
+	KindUnknown Kind = iota
+	// KindUnauthorized is a dead credential. A probe separates it from
+	// KindTransient, which is a dead network.
+	KindUnauthorized
+	// KindForbidden is a live credential without the permission, or an
+	// instance refusing the operation outright.
+	KindForbidden
+	// KindNotFound is a resource this credential cannot see, which is what one
+	// product answers instead of KindForbidden by design.
+	KindNotFound
+	// KindNotMergeable is a refusal to merge that no retry fixes.
+	KindNotMergeable
+	// KindConflict is optimistic concurrency on two families and a content
+	// conflict on the third, which is why Code exists beside Kind.
+	KindConflict
+	// KindRateLimited is a throttle refusal, failed fast rather than retried;
+	// RetryAfter carries the wait where upstream stated one.
+	KindRateLimited
+	// KindTransient is a transport-level failure worth retrying.
+	KindTransient
+	// KindUpstream is a failure whose family, operation, status and headers
+	// are not in the mapping table, never guessed into another kind.
+	KindUpstream
+)
+
+// The machine-readable codes. A code is issued where something proves it and
+// never where it would be inferred: two conditions a status cannot separate get
+// the wider code, not a guess.
+//
+// Every refusal a consumer must branch on carries a code declared in this
+// block, so no driver or extension mints its own, and its wire spelling is the
+// constant's string. api/forgeapi.txt lists every constant and fails the
+// build on any movement: a spelling is added, never changed or removed.
+const (
+	// RepoRefInvalid is a decoded repository selector that failed
+	// validation. It is answered before any request.
+	RepoRefInvalid = "repo_ref_invalid"
+	// RepoRefStale is a repository that moved, detected from the redirect
+	// so a stale identifier never keeps working silently. [Error.Successor]
+	// carries where it moved, or nil where that could not be resolved: then
+	// reconnect and relist rather than re-point.
+	RepoRefStale = "repo_ref_stale"
+	// RepoOrPRNotVisible is the union answer where the status cannot tell a
+	// stale identifier, an invisible repository and a missing pull request apart.
+	RepoOrPRNotVisible = "repo_or_pr_not_visible"
+	// OwnerUnresolved is a list scoped by [WithOwner] to an owner the
+	// instance does not resolve for this credential: absent, invisible, or of a
+	// kind with no owner route. A product that cannot tell no such owner from
+	// nothing open answers an empty page, as its per-forge block says.
+	OwnerUnresolved = "owner_unresolved"
+	// NotMergeable is a refusal whose cause upstream did not name.
+	NotMergeable = "not_mergeable"
+	// MissingSHA is a merge whose head SHA is empty: refused by this
+	// library before the request on every family, since MergeRequest.HeadSHA
+	// is what makes a merge safe, and refused upstream by the one product an
+	// operator can configure to require it. It is also a re-run called with no
+	// head whose pull request the forge answers with none, refused before any write.
+	MissingSHA = "missing_sha"
+	// NoMergePermission is a merge the credential may not perform.
+	NoMergePermission = "no_merge_permission"
+	// StaleHead is a head that moved after the read: before a re-run on
+	// every family, or before a merge on GitLab, whose merge route gives it a
+	// status of its own. A route that says so only in text answers
+	// [CodeNotMergeable]. The remedy for both is reading the pull request again.
+	StaleHead = "stale_head"
+	// Validation is a request upstream rejected as invalid, a response
+	// body this library could not decode, or a label name a creation or
+	// AddLabels could not resolve on a read that answered the whole
+	// label list. Kind and Status say which end the shape came from.
+	Validation = "validation"
+	// BranchCannotMerge is one product's refusal naming the branch rather
+	// than the request.
+	BranchCannotMerge = "branch_cannot_merge"
+	// RepoArchived is a mutation against an archived repository: permanent
+	// until an operator unarchives it, so never retried or reported as a conflict.
+	RepoArchived = "repo_archived"
+	// ScopeInsufficient is a credential the instance authenticated and
+	// refused for a permission or scope the operation needs. It rides
+	// [KindForbidden], and its remedy is the credential's permission set, never a
+	// role or a reconnect. It is issued only where the product names the cause in
+	// a machine-readable form: GitLab's insufficient_scope member, GitHub's
+	// permission refusal message beside X-Accepted-GitHub-Permissions, or
+	// X-Accepted-OAuth-Scopes naming no scope X-OAuth-Scopes holds; [Error.Needs]
+	// carries what that form names and [Error.Message] its words.
+	ScopeInsufficient = "scope_insufficient"
+	// APIVersionRetired is a pinned REST API version the instance does not
+	// serve, retired or not yet present. The remedy is a release of this library
+	// pinning a version the instance serves.
+	APIVersionRetired = "api_version_retired"
+	// MutationsDisabled is a write refused, before any request, by a client
+	// built with mutations off.
+	MutationsDisabled = "mutations_disabled"
+	// RedirectHopCap is a redirect chain longer than the hop cap, so a
+	// loop reads apart from an operation that ran out of time.
+	RedirectHopCap = "redirect_hop_cap"
+	// RedirectPortRefused is a redirect hop or a dial to a port outside
+	// the connection's allowlist. It is not retried.
+	RedirectPortRefused = "redirect_port_refused"
+	// TLSRefused is a handshake that cannot succeed as configured: the
+	// certificate did not verify, the peer does not speak TLS, or it sent a
+	// fatal alert. It is not retryable.
+	TLSRefused = "tls_refused"
+	// Unreachable is an instance the request could not reach, or that
+	// dropped the connection before answering. It is retryable, and its message
+	// names the host.
+	Unreachable = "instance_unreachable"
+	// ResponseTooLarge is an answer whose body passed this library's bound
+	// for it. It carries the status the instance answered with.
+	ResponseTooLarge = "response_too_large"
+
+	// The codes below are this library's own refusals, answered before any
+	// request, in the same namespace because the contract is the same: a caller
+	// branches on Code, never on Message, and names the remedy for the refusal
+	// it got. [CodeCapabilityUnsupported] is here by remedy, but its remedy
+	// belongs to whoever wrote the call.
+
+	// ConnectionInvalid is a [Connection] a client cannot serve: no web
+	// base URL, a half-present client-certificate pair, a [Connection.Proxy]
+	// that does not parse, carries userinfo or has no scheme this library
+	// proxies over, proxy credentials [Connection.ProxyUsername] or
+	// [Connection.ProxyPassword] refuses, or a [Header] entry outside
+	// net/http's field grammar.
+	ConnectionInvalid = "connection_invalid"
+	// AnonymousRefused is a client built with no [CredentialSource], whose
+	// requests would be anonymous. The remedy is a credential.
+	AnonymousRefused = "anonymous_refused"
+	// PlaintextRefused is a plaintext http connection built without
+	// [WithPlaintextHTTP], over which the token would travel in cleartext.
+	PlaintextRefused = "plaintext_refused"
+	// PrivateAddressRefused is a private-range or single-label host built
+	// without [WithPrivateAddresses], or a hop or a dial whose address the
+	// connection's address policy refused.
+	PrivateAddressRefused = "private_address_refused"
+	// BudgetInvalid is a negative value passed to one of the budget
+	// options, [WithMutationReserve] and [WithRefreshLead] included. A zero is
+	// never this refusal: each option's godoc says what its zero does.
+	BudgetInvalid = "budget_invalid"
+	// PageBoundInvalid is a page bound of zero or less, refused by
+	// [ResolveList] because one upstream answers a zero with an empty page that
+	// says there is more.
+	PageBoundInvalid = "page_bound_invalid"
+	// ListOwnerInvalid is a [WithOwner] scope that cannot be sent: an empty
+	// owner or one outside the shared form, refused by [ResolveList], and an
+	// owner on a list with no owner scope, or a path where the family's owner is
+	// one name, refused by the family method.
+	ListOwnerInvalid = "list_owner_invalid"
+	// CursorInvalid is a [Cursor] that is not well formed, refused by
+	// [ValidateCursor] and [ResolveList], or one that names no position in the
+	// call it was handed to, as [WithAfter] states, refused by the family.
+	CursorInvalid = "cursor_invalid"
+	// RefInvalid is a commit ref unsafe to interpolate into an API path,
+	// refused by [ValidateRef]. It checks traversal and form, not git's grammar,
+	// which the forge judges.
+	RefInvalid = "ref_invalid"
+	// HeaderReserved is an extra request header on a [Connection] whose
+	// name this library or net/http writes itself, the set [ReservedHeaders]
+	// returns. It is refused naming the header, never dropped silently.
+	HeaderReserved = "header_reserved"
+
+	// CapabilityUnsupported is an operation refused, with no request sent,
+	// because detection found the instance lacks a capability it requires. Only
+	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
+	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
+	// zero. It is written for a developer's log: a consumer that reads
+	// [Capabilities.ConnectionCaps] and [Capabilities.GrantCaps] first never
+	// reaches it.
+	CapabilityUnsupported = "capability_unsupported"
+
+	// AttemptRefused is an attempt the [WithAttemptObserver] hook answered
+	// with an error of its own instead of passing it on: nothing was sent for it,
+	// and it is never retried. [Error.Refusal] holds the hook's error, which
+	// errors.As reaches through the *Error. Kind is [KindUnknown] and Retryable
+	// false, since what the refusal means is the hook's to say.
+	AttemptRefused = "attempt_refused"
+
+	// FamilyUndetected is a connection whose forge family detection could
+	// not establish. It carries the status where one arrived, and
+	// [FamilyUnknown] always. The remedy is a corrected instance URL.
+	FamilyUndetected = "family_undetected"
+
+	// ReconnectRequired is a credential the client cannot use again until a
+	// human reconnects it; [CredReconnectRequired] is the source state it
+	// surfaces as.
+	ReconnectRequired = "reconnect_required"
+)
