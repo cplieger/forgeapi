@@ -7,11 +7,12 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
 
 // governor is one connection's cost-aware pacing.
@@ -122,19 +123,12 @@ func (g *governor) state() Budget {
 	}
 }
 
-func (g *governor) observe(op string, header http.Header, signal budgetSignal, pool budgetPool) {
-	if signal == nil {
+// observe records one answer's figures, r, against the pool it names, name.
+func (g *governor) observe(op string, r limits.Reading, name string) {
+	if !r.Known {
 		return
 	}
-	remaining, reset, ok := signal(header)
-	if !ok {
-		return
-	}
-	var name string
-	var limit int
-	if pool != nil {
-		name, limit = pool(header)
-	}
+	remaining, reset, limit := r.Remaining, limits.ResetAt(r.Reset), r.Limit
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.remaining = remaining

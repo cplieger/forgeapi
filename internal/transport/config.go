@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/go/httpcache"
 	"github.com/cplieger/go/masked"
 )
@@ -97,7 +98,7 @@ const (
 )
 
 // BudgetRemainingUnknown is a pool's remaining figure where the instance reports none.
-const BudgetRemainingUnknown = -1
+const BudgetRemainingUnknown = limits.RemainingUnknown
 
 // MaxRedirectHops caps one request's redirect chain.
 const MaxRedirectHops = 5
@@ -225,16 +226,7 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	Evidence   Evidence
 	Needs      []Quoted
 	Refusal    error
-	Reading    Reading
-}
-
-// Reading is the limit figures a failing answer carried, its reset in Unix
-// seconds, 0 where it gave none.
-type Reading struct {
-	Limit     int
-	Remaining int
-	Reset     int64
-	Known     bool
+	Reading    limits.Reading
 }
 
 // Error renders the failure as the root Error renders it. A Failure reaches a

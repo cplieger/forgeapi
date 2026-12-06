@@ -10,7 +10,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v4"
 	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/githublimit"
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -281,10 +281,10 @@ func (c *Client) refuseRequest(ctx context.Context, op string, doc document, res
 }
 
 // documentLimit is the rate limit an envelope carrying errors and no data is, read
-// as [githublimit.DocumentLimited] reads it with any envelope error's message, nil
+// as [limits.DocumentLimited] reads it with any envelope error's message, nil
 // where it is none.
 func (c *Client) documentLimit(ctx context.Context, op string, doc document, resp *transport.Response, errs []docError) *transport.Failure {
-	limited, secondary := githublimit.DocumentLimited(resp.Status, resp.Header, saidSecondary(errs))
+	limited, secondary := limits.DocumentLimited(resp.Status, resp.Header, saidSecondary(errs))
 	if !limited {
 		return nil
 	}
@@ -294,7 +294,7 @@ func (c *Client) documentLimit(ctx context.Context, op string, doc document, res
 	}
 	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindRateLimited,
 		"the "+doc.name+" document was rate-limited: "+errs[0].Message)
-	fe.Secondary, fe.RetryAfter = secondary, transport.RetryAfter(resp.Header)
+	fe.Secondary, fe.RetryAfter = secondary, fe.Reading.RetryAfter
 	return fe
 }
 
@@ -310,9 +310,9 @@ func markSecondary(err error, decoded bool, errs []docError) {
 }
 
 // saidSecondary reports whether an envelope error carries the secondary-limit
-// message ([githublimit.SecondaryMessage]).
+// message ([limits.SecondaryMessage]).
 func saidSecondary(errs []docError) bool {
-	return slices.ContainsFunc(errs, func(e docError) bool { return githublimit.SecondaryMessage(e.Message) })
+	return slices.ContainsFunc(errs, func(e docError) bool { return limits.SecondaryMessage(e.Message) })
 }
 
 // countEnvelope records one document's envelope errors by the discriminator this

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/githublimit"
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
 
 // RateLimit is what one GitHub answer says about its rate limits, read from that
@@ -36,9 +36,13 @@ type RateLimit struct {
 
 // ReadLimit reads one GitHub answer's rate-limit facts from its status, its
 // header and its body, the one reading the client's [transport.Failure] figures
-// and the creds package's App mint take. The secondary-limit message is the
+// take. The secondary-limit message is the
 // body's JSON message member carrying "secondary rate limit" in any case; the
 // phrase anywhere else, or in a body that is not JSON, is none.
 func ReadLimit(status int, h http.Header, body []byte) RateLimit {
-	return RateLimit(githublimit.Read(status, h, body))
+	r, pool := limits.Read(limits.ProductGitHub, status, h, body)
+	return RateLimit{
+		Reset: limits.ResetAt(r.Reset), Pool: pool, RetryAfter: r.RetryAfter, Remaining: r.Remaining,
+		Limit: r.Limit, Limited: r.Limited, Secondary: r.Secondary,
+	}
 }

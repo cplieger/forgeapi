@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/textsafe"
 )
@@ -141,14 +142,9 @@ func (c *Conn) orAmbient(q *quoter) *quoter {
 // quotes it: a family's value from an answer it no longer holds.
 func (c *Conn) Quote(text string) Quoted { return c.ambient().quote(text) }
 
-// quotedPool is the family's pool reader with the pool's name quoted by q, nil
-// where the family reads no pool.
-func (c *Conn) quotedPool(q *quoter) budgetPool {
-	if c.pool == nil {
-		return nil
-	}
-	return func(header http.Header) (string, int) {
-		name, limit := c.pool(header)
-		return q.quote(name).String(), limit
-	}
+// observe hands the governor header's figures, as [limits.Read] reads them
+// for the family, under the pool's name quoted by q.
+func (c *Conn) observe(op string, header http.Header, q *quoter) {
+	r, pool := limits.Read(limits.Product(c.family), 0, header, nil)
+	c.gov.observe(op, r, q.quote(pool).String())
 }

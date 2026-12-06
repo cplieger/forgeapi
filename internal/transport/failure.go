@@ -3,7 +3,6 @@ package transport
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"time"
 
@@ -125,10 +124,4 @@ func hostOf(target string, err error) string {
 		return u.Hostname()
 	}
 	return ""
-}
-
-// RetryAfter is the wait a response's Retry-After header asks for, uncapped,
-// and zero where the header is absent or malformed.
-func RetryAfter(header http.Header) time.Duration {
-	return httpclient.ParseRetryAfterResponse(&http.Response{Header: header})
 }

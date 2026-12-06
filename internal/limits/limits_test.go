@@ -1,0 +1,164 @@
+package limits
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestTheBudgetSignalIsReadFromTheResponseHeaders holds the GitHub and GitLab
+// readings to the headers each product sends on every answer, a refusal
+// included, and to answering no figure where the answer carried none, which
+// keeps the neutral value honest on a connection that has sent nothing.
+func TestTheBudgetSignalIsReadFromTheResponseHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		product Product
+		prefix  string
+	}{
+		{name: "github", product: ProductGitHub, prefix: "X-RateLimit-"},
+		{name: "gitlab", product: ProductGitLab, prefix: "RateLimit-"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			header := http.Header{}
+			header.Set(tc.prefix+"Remaining", "4990")
+			header.Set(tc.prefix+"Reset", "1790000000")
+			if r, _ := Read(tc.product, http.StatusOK, header, nil); !r.Known || r.Remaining != 4990 || r.Reset != 1790000000 {
+				t.Errorf("Read(the recorded headers) = %+v, want 4990 remaining and reset 1790000000", r)
+			}
+			if r, pool := Read(tc.product, http.StatusOK, http.Header{}, nil); r.Known || r.Remaining != RemainingUnknown || r.Reset != 0 || pool != "" {
+				t.Errorf("Read(no headers) = %+v, %q, want no figure, no reset and no pool", r, pool)
+			}
+			alone := http.Header{}
+			alone.Set(tc.prefix+"Reset", "1790000000")
+			if r, _ := Read(tc.product, http.StatusOK, alone, nil); r.Known || r.Reset != 1790000000 {
+				t.Errorf("Read(a reset alone) = %+v, want the reset and no remaining figure", r)
+			}
+		})
+	}
+}
+
+// TestThePoolIsTheOneTheAnswerNames holds each product's pool reading to the
+// headers it sends: GitHub's resource, GitLab's throttle, and the whole limit.
+func TestThePoolIsTheOneTheAnswerNames(t *testing.T) {
+	if r, pool := Read(ProductGitHub, http.StatusOK, http.Header{"X-Ratelimit-Resource": {"graphql"}, "X-Ratelimit-Limit": {"5000"}}, nil); pool != "graphql" || r.Limit != 5000 {
+		t.Errorf("Read(GitHub) = %q, %d, want graphql and 5000", pool, r.Limit)
+	}
+	if r, pool := Read(ProductGitLab, http.StatusOK, http.Header{"Ratelimit-Name": {"burst_traffic_per_user_free_plan"}, "Ratelimit-Limit": {"100"}}, nil); pool != "burst_traffic_per_user_free_plan" || r.Limit != 100 {
+		t.Errorf("Read(GitLab) = %q, %d, want burst_traffic_per_user_free_plan and 100", pool, r.Limit)
+	}
+	if r, _ := Read(ProductGitHub, http.StatusOK, http.Header{"X-Ratelimit-Limit": {"-3"}}, nil); r.Limit != 0 {
+		t.Errorf("Read(a negative limit) = %d, want 0", r.Limit)
+	}
+}
+
+// TestForgejoStatesItsWindowFromNow holds the Gitea family's reading to
+// Forgejo's one RateLimit header, its window t seconds from the answer, and to
+// no figure where the instance sends none, as Gitea does.
+func TestForgejoStatesItsWindowFromNow(t *testing.T) {
+	before := time.Now().Unix()
+	r, pool := Read(ProductGitea, http.StatusOK, http.Header{"Ratelimit": {"r=12; t=60"}}, nil)
+	if !r.Known || r.Remaining != 12 || pool != "" {
+		t.Errorf("Read(r=12; t=60) = %+v, %q, want 12 remaining", r, pool)
+	}
+	if r.Reset <= before+60 || r.Reset > time.Now().Unix()+61 {
+		t.Errorf("Read(r=12; t=60) reset = %d, want 60 s from %d rounded up to the second", r.Reset, before)
+	}
+	if r, _ := Read(ProductGitea, http.StatusOK, http.Header{"Ratelimit": {"r=x;t=60;junk"}}, nil); r.Known || r.Reset == 0 {
+		t.Errorf("Read(an unreadable r) = %+v, want the window and no remaining figure", r)
+	}
+	if r, _ := Read(ProductGitea, http.StatusOK, http.Header{}, nil); r.Known || r.Reset != 0 {
+		t.Errorf("Read(no header) = %+v, want no figure", r)
+	}
+}
+
+// TestALimitIsClassifiedPerProduct holds Limited and Secondary to each
+// product's throttle: GitHub's 429, its 403 at zero remaining, with
+// Retry-After or with the secondary message in the JSON message member alone;
+// GitLab's 429; the Gitea family's 429 and 403 at zero remaining.
+func TestALimitIsClassifiedPerProduct(t *testing.T) {
+	zero := http.Header{"X-Ratelimit-Remaining": {"0"}}
+	retry := http.Header{"Retry-After": {"30"}}
+	secondary := []byte(`{"message":"You have exceeded a Secondary Rate Limit."}`)
+	for _, tc := range []struct {
+		name          string
+		product       Product
+		status        int
+		header        http.Header
+		body          []byte
+		limited, secd bool
+	}{
+		{name: "github_429", product: ProductGitHub, status: http.StatusTooManyRequests, header: http.Header{}, limited: true},
+		{name: "github_403_at_zero", product: ProductGitHub, status: http.StatusForbidden, header: zero, limited: true},
+		{name: "github_403_retry_after", product: ProductGitHub, status: http.StatusForbidden, header: retry, limited: true, secd: true},
+		{name: "github_403_secondary_message", product: ProductGitHub, status: http.StatusForbidden, header: http.Header{}, body: secondary, limited: true, secd: true},
+		{name: "github_403_phrase_outside_json", product: ProductGitHub, status: http.StatusForbidden, header: http.Header{}, body: []byte("secondary rate limit")},
+		{name: "github_403_permission", product: ProductGitHub, status: http.StatusForbidden, header: http.Header{"X-Ratelimit-Remaining": {"10"}}},
+		{name: "github_200_at_zero", product: ProductGitHub, status: http.StatusOK, header: zero},
+		{name: "gitlab_429", product: ProductGitLab, status: http.StatusTooManyRequests, header: http.Header{}, limited: true},
+		{name: "gitlab_403", product: ProductGitLab, status: http.StatusForbidden, header: http.Header{"Ratelimit-Remaining": {"0"}}},
+		{name: "gitea_429", product: ProductGitea, status: http.StatusTooManyRequests, header: http.Header{}, limited: true},
+		{name: "gitea_403_at_zero", product: ProductGitea, status: http.StatusForbidden, header: http.Header{"Ratelimit": {"r=0;t=10"}}, limited: true},
+		{name: "gitea_403_no_figure", product: ProductGitea, status: http.StatusForbidden, header: http.Header{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := Read(tc.product, tc.status, tc.header, tc.body)
+			if r.Limited != tc.limited || r.Secondary != tc.secd {
+				t.Errorf("Read = limited %t, secondary %t, want %t, %t", r.Limited, r.Secondary, tc.limited, tc.secd)
+			}
+		})
+	}
+	if r, _ := Read(ProductGitHub, http.StatusForbidden, retry, nil); r.RetryAfter != 30*time.Second {
+		t.Errorf("Read(Retry-After: 30) = %v, want 30s", r.RetryAfter)
+	}
+}
+
+// TestARefusedBodyIsUnreadNotAbsent holds Message to telling a body the
+// decode refused, whose message is unknown, from one carrying none.
+func TestARefusedBodyIsUnreadNotAbsent(t *testing.T) {
+	if m, unread := Message([]byte(`{"message":"a","message":"b"}`)); m != "" || !unread {
+		t.Errorf("Message(a repeated member) = %q, %t, want unread", m, unread)
+	}
+	if m, unread := Message([]byte("[" + strings.Repeat("1,", 100_000) + "1]")); m != "" || !unread {
+		t.Errorf("Message(over the element bound) = %q, %t, want unread", m, unread)
+	}
+	if m, unread := Message([]byte("not json")); m != "" || unread {
+		t.Errorf("Message(not JSON) = %q, %t, want absent", m, unread)
+	}
+	if m, unread := Message(nil); m != "" || unread {
+		t.Errorf("Message(nil) = %q, %t, want absent", m, unread)
+	}
+	if m, _ := Message([]byte(`{"message":"Bad credentials"}`)); m != "Bad credentials" {
+		t.Errorf("Message = %q, want Bad credentials", m)
+	}
+}
+
+// TestDocumentLimitedReadsAThrottleAt200 holds a GitHub document answer of
+// errors and no data at 200 to a limit only with throttle evidence.
+func TestDocumentLimitedReadsAThrottleAt200(t *testing.T) {
+	zero := http.Header{"X-Ratelimit-Remaining": {"0"}}
+	if limited, secd := DocumentLimited(http.StatusOK, zero, false); !limited || secd {
+		t.Errorf("DocumentLimited(200, remaining 0) = %t, %t, want a primary limit", limited, secd)
+	}
+	if limited, secd := DocumentLimited(http.StatusOK, http.Header{}, true); !limited || !secd {
+		t.Errorf("DocumentLimited(200, the secondary message) = %t, %t, want a secondary limit", limited, secd)
+	}
+	if limited, _ := DocumentLimited(http.StatusOK, http.Header{"X-Ratelimit-Remaining": {"7"}}, false); limited {
+		t.Error("DocumentLimited(200, remaining 7) = limited, want none")
+	}
+	if limited, _ := DocumentLimited(http.StatusBadGateway, zero, false); limited {
+		t.Error("DocumentLimited(502) = limited, want none")
+	}
+}
+
+// TestResetAtIsUTCAndZeroForNone holds ResetAt to the zero time for 0 and an
+// instant in UTC otherwise, so a reset carries no zone name an answer chose.
+func TestResetAtIsUTCAndZeroForNone(t *testing.T) {
+	if got := ResetAt(0); !got.IsZero() {
+		t.Errorf("ResetAt(0) = %v, want the zero time", got)
+	}
+	if got := ResetAt(1790000000); got.Unix() != 1790000000 || got.Location() != time.UTC {
+		t.Errorf("ResetAt(1790000000) = %v in %v, want that second in UTC", got, got.Location())
+	}
+}

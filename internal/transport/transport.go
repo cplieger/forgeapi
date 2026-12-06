@@ -35,6 +35,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v4/internal/callmark"
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/go/httpcache"
 	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/jsonx"
@@ -117,18 +118,6 @@ type Verdict struct {
 // that.
 type limitReader func(status int, header http.Header, body []byte) (limited, secondary bool)
 
-// budgetSignal is how a family reads its product's budget signal off a response. It
-// returns the remaining units, the reset instant the response states whatever ok
-// reads, and ok, whether the response carried a remaining figure; a family whose
-// product sends none returns false and the governor then reports the neutral value.
-type budgetSignal func(header http.Header) (remaining int, reset time.Time, ok bool)
-
-// budgetPool is how a family reads which of its product's rate-limit pools a
-// response drew on and that pool's whole limit, zero where the response states
-// none. A product answering every route from one pool has none: its family sets
-// no budgetPool.
-type budgetPool func(header http.Header) (name string, limit int)
-
 // budgetParent names the pool a request answered under the pool name also
 // counted against, empty for none, where a product's pools overlap and its
 // headers name only one of them. A family whose pools are disjoint sets none.
@@ -148,8 +137,6 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	mapper     errorMapper
 	limit      limitReader
 	class      func(message string) string
-	signal     budgetSignal
-	pool       budgetPool
 	apiBase    *url.URL
 	web        *url.URL
 	wire       *http.Transport
@@ -183,8 +170,6 @@ type Options struct {
 	// Limit is asked before Mapper, which never sees a limit it reads; nil
 	// leaves every limit to Mapper.
 	Limit         limitReader
-	Signal        budgetSignal
-	Pool          budgetPool
 	PoolParent    budgetParent
 	DeriveAPIBase func(web *url.URL) string
 	Clock         func() time.Time
@@ -268,8 +253,6 @@ func Open(conn *Config, set *Settings, opts *Options) (*Conn, error) {
 		mapper:     opts.Mapper,
 		limit:      opts.Limit,
 		class:      opts.MessageClass,
-		signal:     opts.Signal,
-		pool:       opts.Pool,
 		apiBase:    apiBase,
 		web:        web,
 		wire:       wire,
@@ -356,7 +339,7 @@ func causeText(err error, q *quoter) Quoted {
 // instance counted, and [governor.observe] debits a parent per answer.
 func (c *Conn) observeDropped(req *http.Request, resp *http.Response, q *quoter) {
 	if resp != nil {
-		c.gov.observe(opFrom(req), resp.Header, c.signal, c.quotedPool(q))
+		c.observe(opFrom(req), resp.Header, q)
 	}
 }
 
@@ -1236,7 +1219,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	if sendErr != nil {
 		return refusedHop(resp, q), c.transportError(ctx, req, sendErr, started, q)
 	}
-	c.gov.observe(req.Op, resp.Header, c.signal, c.quotedPool(q))
+	c.observe(req.Op, resp.Header, q)
 	out := &Response{
 		Header: resp.Header, Status: resp.StatusCode, quote: q,
 		Redirected: followed(resp, target), Ended: ended(resp, target),
@@ -1285,7 +1268,7 @@ func (c *Conn) readConfig(ctx context.Context, req *Request) httpcache.ReadConfi
 		Variant:   shapeOf(req.Into),
 		Store:     cacheable(ctx, req),
 		Resend:    req.Method == http.MethodGet && !req.Document,
-		Discarded: func(h http.Header) { c.gov.observe(req.Op, h, c.signal, c.quotedPool(c.ambient())) },
+		Discarded: func(h http.Header) { c.observe(req.Op, h, c.ambient()) },
 	}
 }
 
@@ -1691,7 +1674,7 @@ func (c *Conn) Fail(ctx context.Context, op string, ex Exchange, answer *Respons
 func (c *Conn) FailOn(ctx context.Context, op string, ex Exchange, cause *Failure, code string, kind codes.Kind, message string) *Failure {
 	said := c.Quote(message)
 	fe := c.fail(op, code, kind, cause.Status, said)
-	fe.Pool, fe.Remaining, fe.Reset, fe.Secondary = cause.Pool, cause.Remaining, cause.Reset, cause.Secondary
+	fe.Pool, fe.Remaining, fe.Reset, fe.Secondary, fe.Reading = cause.Pool, cause.Remaining, cause.Reset, cause.Secondary, cause.Reading
 	c.record(ctx, op, ex, fe, said)
 	return fe
 }
@@ -1714,7 +1697,7 @@ func (c *Conn) answered(op, code string, kind codes.Kind, answer *Response, mess
 		return c.fail(op, code, kind, 0, message)
 	}
 	fe := c.fail(op, code, kind, answer.Status, message)
-	figures(fe, answer.Header, c.signal, c.pool, c.quoterOf(answer))
+	figures(fe, answer, c.quoterOf(answer), c.family)
 	return fe
 }
 
@@ -1916,7 +1899,7 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 	}
 	fe.Secondary = kind == codes.KindRateLimited && verdict.Secondary
 	if kind == codes.KindRateLimited {
-		fe.RetryAfter = RetryAfter(resp.Header)
+		fe.RetryAfter = fe.Reading.RetryAfter
 		if c.counters.RateLimited != nil {
 			c.counters.RateLimited(c.family)
 		}
@@ -1937,27 +1920,11 @@ func (c *Conn) verdict(op string, resp *Response, answer *refusal) Verdict {
 	return c.mapper(op, resp.Status, resp.Header, member)
 }
 
-// AnswerFigures sets fe's Remaining, Reset and PoolState from answer's own budget
-// signal and pool, as the governor reads them off every answer, raw, the pool's
-// name quoted by answer's quoter: what a limit holds is the consumer's to read
-// from them and Secondary.
-func AnswerFigures(fe *Failure, answer *Response, signal budgetSignal, pool budgetPool) {
-	figures(fe, answer.Header, signal, pool, answer.quote)
-}
-
-// figures sets fe's figures from header, the pool's name quoted by q.
-func figures(fe *Failure, header http.Header, signal budgetSignal, pool budgetPool, q *quoter) {
-	fe.Remaining, fe.Reset = BudgetRemainingUnknown, time.Time{}
-	if signal != nil {
-		remaining, reset, ok := signal(header)
-		if fe.Reset = reset; ok {
-			fe.Remaining = remaining
-		}
-	}
-	if pool != nil {
-		name, _ := pool(header)
-		fe.Pool = q.quote(name)
-	}
+// figures sets fe's Reading, Remaining, Reset and Pool from answer, as
+// [limits.Read] reads it for family, the pool's name quoted by q.
+func figures(fe *Failure, answer *Response, q *quoter, family Product) {
+	r, pool := limits.Read(limits.Product(family), answer.Status, answer.Header, answer.Body)
+	fe.Reading, fe.Remaining, fe.Reset, fe.Pool = r, r.Remaining, limits.ResetAt(r.Reset), q.quote(pool)
 }
 
 // classOf is the family's class for a refusal's message member, empty where the

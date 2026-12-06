@@ -3,12 +3,11 @@ package gitea
 import (
 	"errors"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -171,42 +170,6 @@ func pushSupport(p *wirePermissions) forgeapi.Support {
 	return support(&p.Push)
 }
 
-// signal reads this family's budget signal. It reads the header where it is there
-// rather than branching on the product marker, because reading a signal where it
-// exists is cheaper and more honest than a second product branch: one of the two
-// products sends a structured rate-limit header on every response and the other
-// sends nothing at all. ok is false where the header states no remaining figure;
-// the reset is the window the header states whatever ok reads, the zero time
-// where it states none.
-func signal(header http.Header) (remaining int, reset time.Time, ok bool) {
-	raw := header.Get("RateLimit")
-	if raw == "" {
-		return 0, time.Time{}, false
-	}
-	var seconds int
-	var haveRemaining, haveWindow bool
-	for part := range strings.SplitSeq(raw, ";") {
-		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		n, err := strconv.Atoi(strings.TrimSpace(value))
-		if err != nil {
-			continue
-		}
-		switch key {
-		case "r":
-			remaining, haveRemaining = n, true
-		case "t":
-			seconds, haveWindow = n, true
-		}
-	}
-	if haveWindow {
-		reset = time.Now().Add(time.Duration(seconds) * time.Second)
-	}
-	return remaining, reset, haveRemaining
-}
-
 // conflictCodes is the code a 409 carries per operation, empty elsewhere. The merge
 // route answers it for a head that moved ("head out of date"), for a merge that
 // conflicts and for a merge asked to wait while one is already scheduled (which
@@ -232,7 +195,7 @@ func statusMapped(op string, status int, header http.Header) (kind codes.Kind, c
 	case http.StatusUnauthorized:
 		return codes.KindUnauthorized, ""
 	case http.StatusForbidden:
-		if remaining, _, ok := signal(header); ok && remaining <= 0 {
+		if r, _ := limits.Read(limits.ProductGitea, status, header, nil); r.Limited {
 			return codes.KindRateLimited, ""
 		}
 		return codes.KindForbidden, ""

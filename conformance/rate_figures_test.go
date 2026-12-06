@@ -136,9 +136,11 @@ func checkReset(t *testing.T, what string, rows map[string]spec.Figure, got, bef
 			t.Errorf("%s = %v, want the zero time: %s", what, got, f.Says)
 		}
 	case f.Relative:
+		// A reset is held in whole seconds, a relative window rounded up.
 		in := time.Duration(paramOf(t, f)) * time.Second
-		if got.Before(before.Add(in)) || got.After(after.Add(in)) {
-			t.Errorf("%s = %v, want %v after the answer, between %v and %v: %s", what, got, in, before.Add(in), after.Add(in), f.Says)
+		latest := after.Add(in).Truncate(time.Second).Add(time.Second)
+		if got.Before(before.Add(in)) || got.After(latest) {
+			t.Errorf("%s = %v, want %v after the answer, between %v and %v: %s", what, got, in, before.Add(in), latest, f.Says)
 		}
 	default:
 		if want := time.Unix(int64(paramOf(t, f)), 0); !got.Equal(want) {

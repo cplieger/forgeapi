@@ -1,7 +1,130 @@
-// Package limits reads each product's rate-limit figures.
+// Package limits reads each product's rate-limit figures off one answer, for
+// the transport, which reads every answer through it, and the root's
+// published reading.
 package limits
 
-import "time"
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/jsonx"
+)
+
+// Product is the product an answer came from. Its members are in the
+// transport's Product order, so a transport product converts to its twin.
+type Product int
+
+// The Product members.
+const (
+	ProductUnknown Product = iota
+	ProductGitHub
+	ProductGitLab
+	ProductGitea
+)
+
+// RemainingUnknown is the remaining figure of an answer that states none.
+const RemainingUnknown = -1
+
+// secondaryTerm is the phrase GitHub's secondary-limit message carries, whose
+// wording past it varies
+// (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit).
+const secondaryTerm = "secondary rate limit"
+
+// Reading is one answer's rate-limit figures. It holds numbers and booleans
+// only, the reset as Unix seconds, so nothing in it carries the answer's text.
+type Reading struct {
+	// Remaining is the remaining figure of the pool the answer drew on,
+	// [RemainingUnknown] where the answer states none.
+	Remaining int
+	// Limit is that pool's whole limit, zero where the answer states none.
+	Limit int
+	// Reset is the instant the pool's window renews, as Unix seconds, read
+	// whatever Remaining reads, 0 where the answer states none.
+	Reset int64
+	// RetryAfter is the wait Retry-After asks for, zero where absent.
+	RetryAfter time.Duration
+	// Known reports that the answer stated a remaining figure.
+	Known bool
+	// Limited reports a refusal that is the product's quota rather than a
+	// permission.
+	Limited bool
+	// Secondary reports a GitHub secondary limit.
+	Secondary bool
+}
+
+// Read reads one answer's figures from its status, header and body, and the
+// name of the pool it drew on, empty where the answer names none; the name is
+// the answer's text, quoted before it is kept. GitHub states X-RateLimit-*
+// (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api),
+// GitLab RateLimit-*
+// (https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers),
+// and the Gitea family whatever the instance's proxy sets ([readForgejo]).
+func Read(p Product, status int, header http.Header, body []byte) (r Reading, pool string) {
+	r = Reading{Remaining: RemainingUnknown, RetryAfter: httpclient.ParseRetryAfterResponse(&http.Response{Header: header})}
+	switch p {
+	case ProductGitHub:
+		readHeaders(&r, header, "X-RateLimit-")
+		pool = strings.TrimSpace(header.Get("X-RateLimit-Resource"))
+		said := false
+		if status == http.StatusForbidden || status == http.StatusTooManyRequests {
+			message, _ := Message(body)
+			said = SecondaryMessage(message)
+		}
+		r.Limited, r.Secondary = isLimited(status, &r, header, said), isSecondary(status, header, said)
+	case ProductGitLab:
+		readHeaders(&r, header, "RateLimit-")
+		pool = strings.TrimSpace(header.Get("RateLimit-Name"))
+		r.Limited = status == http.StatusTooManyRequests
+	case ProductGitea:
+		readForgejo(&r, header.Get("RateLimit"))
+		r.Limited = status == http.StatusTooManyRequests || (status == http.StatusForbidden && r.Known && r.Remaining <= 0)
+	case ProductUnknown:
+	}
+	return r, pool
+}
+
+// readHeaders reads the Remaining, Reset and Limit figures named by prefix.
+func readHeaders(r *Reading, header http.Header, prefix string) {
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(header.Get(prefix+"Reset")), 10, 64); err == nil {
+		r.Reset = seconds
+	}
+	if remaining, err := strconv.Atoi(strings.TrimSpace(header.Get(prefix + "Remaining"))); err == nil {
+		r.Remaining, r.Known = remaining, true
+	}
+	if limit, err := strconv.Atoi(strings.TrimSpace(header.Get(prefix + "Limit"))); err == nil && limit >= 0 {
+		r.Limit = limit
+	}
+}
+
+// readForgejo reads Forgejo's RateLimit header, "r=<remaining>;t=<seconds>",
+// as measured on Codeberg; Gitea sends none. The window is rounded up to the
+// whole second, so a hold read from it never lifts before the forge's.
+func readForgejo(r *Reading, raw string) {
+	for part := range strings.SplitSeq(raw, ";") {
+		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			continue
+		}
+		switch key {
+		case "r":
+			r.Remaining, r.Known = n, true
+		case "t":
+			at := time.Now().Add(time.Duration(n) * time.Second)
+			r.Reset = at.Unix()
+			if at.Nanosecond() > 0 {
+				r.Reset++
+			}
+		}
+	}
+}
 
 // ResetAt is the instant sec Unix seconds names, in UTC, and the zero time for
 // 0, so a reset carries no zone name an answer chose.
@@ -10,4 +133,72 @@ func ResetAt(sec int64) time.Time {
 		return time.Time{}
 	}
 	return time.Unix(sec, 0).UTC()
+}
+
+// Message is the message member of a GitHub refusal's JSON body, empty where
+// the body carries none or is not JSON. It is GitHub's text, so a caller
+// quotes it before showing it. unread reports a body the decode refused for
+// a repeated member, a bound or data after the value, whose message is
+// unknown rather than absent: a 403 its status and header do not settle may
+// still be a secondary limit.
+func Message(body []byte) (message string, unread bool) {
+	if len(body) == 0 {
+		return "", false
+	}
+	var refusal struct {
+		Message string `json:"message"`
+	}
+	if err := jsonx.Unmarshal(body, &refusal, jsonx.Limits{}); err != nil {
+		return "", errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) || errors.Is(err, jsonx.ErrTrailingData)
+	}
+	return refusal.Message, false
+}
+
+// SecondaryMessage reports whether a message is the one GitHub answers a
+// secondary limit with: it carries [secondaryTerm] in any case.
+func SecondaryMessage(message string) bool {
+	return strings.Contains(strings.ToLower(message), secondaryTerm)
+}
+
+// DocumentLimited is [Read]'s Limited and Secondary for a GitHub document
+// answer carrying errors and no data, which GitHub answers a limit with at 200
+// too: a primary limit with the remaining figure at zero, a secondary limit
+// with its message, said
+// (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#exceeding-the-rate-limit).
+func DocumentLimited(status int, header http.Header, said bool) (limited, secondaryLimit bool) {
+	r, _ := Read(ProductGitHub, 0, header, nil)
+	if status != http.StatusOK {
+		return isLimited(status, &r, header, said), isSecondary(status, header, said)
+	}
+	return quota(&r, header, said), secondary(header, said)
+}
+
+// isLimited reports whether a GitHub refusal is the quota rather than a
+// permission: a 429, or a 403 that is secondary or at zero remaining.
+func isLimited(status int, r *Reading, header http.Header, said bool) bool {
+	switch status {
+	case http.StatusTooManyRequests:
+		return true
+	case http.StatusForbidden:
+		return quota(r, header, said)
+	}
+	return false
+}
+
+// isSecondary reports whether a GitHub 403 or 429 is a secondary limit: it
+// carries Retry-After, or its message is the secondary limit's, whatever its
+// remaining figure reads.
+func isSecondary(status int, header http.Header, said bool) bool {
+	if status != http.StatusForbidden && status != http.StatusTooManyRequests {
+		return false
+	}
+	return secondary(header, said)
+}
+
+func quota(r *Reading, header http.Header, said bool) bool {
+	return secondary(header, said) || (r.Known && r.Remaining <= 0)
+}
+
+func secondary(header http.Header, said bool) bool {
+	return said || header.Get("Retry-After") != ""
 }

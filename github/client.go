@@ -7,7 +7,6 @@ import (
 
 	"github.com/cplieger/forgeapi/v4"
 	"github.com/cplieger/forgeapi/v4/internal/bridge"
-	"github.com/cplieger/forgeapi/v4/internal/githublimit"
 	"github.com/cplieger/forgeapi/v4/internal/githubroot"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
@@ -81,8 +80,6 @@ func open(conn *forgeapi.Connection, clock func() time.Time, opts ...forgeapi.Op
 	core, err := transport.Open(bridge.Config(conn), &settings, &transport.Options{
 		Mapper:        client.mapper,
 		Limit:         limit,
-		Signal:        githublimit.Signal,
-		Pool:          githublimit.Pool,
 		DeriveAPIBase: githubroot.API,
 		Clock:         clock,
 		Family:        transport.ProductGitHub,

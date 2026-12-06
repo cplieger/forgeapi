@@ -1,4 +1,4 @@
-package githublimit
+package limits
 
 import (
 	"go/ast"
@@ -13,7 +13,7 @@ import (
 )
 
 // matchedHere is the one package that matches GitHub's secondary-limit phrase.
-const matchedHere = "internal/githublimit"
+const matchedHere = "internal/limits"
 
 // dataHere is the packages that may spell the phrase as data, which import
 // nothing a match needs: the published cases, which send it in bodies, and the

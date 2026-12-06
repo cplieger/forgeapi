@@ -67,7 +67,6 @@ func open(conn *forgeapi.Connection, clock func() time.Time, opts ...forgeapi.Op
 	settings := forgeapi.Resolve(opts...)
 	core, err := transport.Open(bridge.Config(conn), &settings, &transport.Options{
 		Mapper:        mapper,
-		Signal:        signal,
 		DeriveAPIBase: deriveAPIBase,
 		Clock:         clock,
 		Family:        transport.ProductGitea,

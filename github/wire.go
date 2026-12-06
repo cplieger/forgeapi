@@ -9,7 +9,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v4"
 	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/githublimit"
+	"github.com/cplieger/forgeapi/v4/internal/limits"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -328,7 +328,7 @@ func pushSupport(p *restPermissions) forgeapi.Support {
 // mapper is this connection's error mapping: the mapping below, over the one fact
 // about the connection that a response cannot carry, which is whether the request
 // that was refused carried the version pin. A 403 whose body the decode refused
-// may carry the secondary limit's message ([githublimit.SecondaryMessage]) as
+// may carry the secondary limit's message ([limits.SecondaryMessage]) as
 // easily as a permission refusal, so unless a header names what the credential
 // lacks it is upstream's, never a missing permission.
 //
@@ -360,12 +360,12 @@ var messageClasses = map[string]string{
 // messageClass is the class of a refusal's message member, [messageClasses]'s.
 func messageClass(message string) string { return messageClasses[message] }
 
-// limit is this family's rate-limit reading of a refusal, [githublimit.Read]'s,
+// limit is this family's rate-limit reading of a refusal, [limits.Read]'s,
 // which the transport takes before the mapping so nobody is told to fix a token
 // while the quota refills.
 func limit(status int, header http.Header, body []byte) (limited, secondary bool) {
-	l := githublimit.Read(status, header, body)
-	return l.Limited, l.Secondary
+	r, _ := limits.Read(limits.ProductGitHub, status, header, body)
+	return r.Limited, r.Secondary
 }
 
 // mapping is this family's error mapping of a refusal that is no rate limit
