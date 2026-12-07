@@ -29,17 +29,20 @@ type Attempt struct {
 }
 
 // Answered is how one attempt ended, as [AttemptHook.After] is told of it: the
-// wire's own status, 0 where no answer arrived, the answer's figures, whether
-// the request left and how the attempt reads. The pool stays [Quoted] until
-// the root's answerOf.
+// wire's own status, 0 where no answer arrived, the answer's figures, what it
+// cost, whether the request left and how the attempt reads. The pool stays
+// [Quoted] until the root's answerOf.
 type Answered struct {
 	Pool        Quoted
 	Reading     limits.Reading
 	Elapsed     time.Duration
 	Status      int
-	NotModified bool
+	Cost        int
 	Dispatch    Dispatch
 	Result      Result
+	NotModified bool
+	Billed      bool
+	CostKnown   bool
 }
 
 // Dispatch is whether an attempt's request left. The zero value is
@@ -199,6 +202,8 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
 		ans.Reading, ans.Dispatch = out.reading, DispatchAnswered
 		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).cause() != nil)
+		ans.Billed = billed(h.conn.freeNotModified, r, resp.StatusCode)
+		ans.Cost, ans.CostKnown = h.conn.costOf(&decl, ans.Billed, body)
 	}
 	h.conn.gov.settle(res, key, row, out)
 	h.conn.gov.poll(op, r.URL.Path, out.reading.PollInterval)
@@ -232,6 +237,19 @@ func resultOf(decl *declared, status int, limited, unread bool) Result {
 		return ResultUnknown
 	}
 	return ResultError
+}
+
+// costOf is what an answered attempt drew from its pool: 1 for a billed
+// request, 0 for one the product does not bill, and on GitHub a document's own
+// rateLimit.cost, unknown where it reports none.
+func (c *Conn) costOf(decl *declared, billed bool, body []byte) (int, bool) {
+	switch {
+	case decl.document && c.family == ProductGitHub:
+		return limits.DocumentCost(body)
+	case billed:
+		return 1, true
+	}
+	return 0, true
 }
 
 // refusedAttemptError is the attempt hook's own error for an attempt it sent nowhere,

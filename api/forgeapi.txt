@@ -16,9 +16,12 @@ type Answer struct {
 	Limit Limit
 	Elapsed time.Duration
 	Status int
-	NotModified bool
+	Cost int
 	Dispatch Dispatch
 	Result Result
+	NotModified bool
+	Billed bool
+	CostKnown bool
 }
 type Attempt struct {
 	Op string

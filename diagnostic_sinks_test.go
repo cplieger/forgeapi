@@ -25,11 +25,13 @@ const (
 // this library to a consumer's error, rendered verdict or log.
 var diagnosticFields = map[string][]string{
 	"Answer":                  {"Limit"},
-	"Attempt":                 {"Op", "Pool"},
+	"Attempt":                 {"Op", "Pool", "Instance", "Quota", "Joined"},
+	"Quota":                   {"Instance"},
 	"Error":                   {"Op", "Code", "Message", "Pool", "Needs"},
 	"Evidence":                {"Detail"},
 	"Limit":                   {"Pool"},
-	"transport.Attempt":       {"Op", "Pool"},
+	"transport.Attempt":       {"Op", "Pool", "Instance", "Quota", "Joined"},
+	"transport.Quota":         {"Instance"},
 	"transport.Failure":       {"Op", "Code", "Message", "Pool", "Needs"},
 	"transport.Request":       {"Op"},
 	"transport.SourceRefusal": {"Failure"},

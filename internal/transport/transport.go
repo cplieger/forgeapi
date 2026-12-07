@@ -132,30 +132,31 @@ type budgetParent func(name string) string
 // and the mutation path takes exactly one attempt, because a replayed merge is a
 // duplicate no interval undoes.
 type Conn struct { //nolint:govet // fieldalignment: the field order is this type's own reading order, the logger and the credential first, and no value of it is allocated per request
-	logger     *slog.Logger
-	credential Credential
-	mapper     errorMapper
-	limit      limitReader
-	class      func(message string) string
-	apiBase    *url.URL
-	web        *url.URL
-	wire       *http.Transport
-	read       *http.Client
-	mutate     *http.Client
-	gov        *governor
-	registry   *Registry
-	cache      *httpcache.Cache
-	counters   Counters
-	headers    []Header
-	quotes     *quoter
-	recent     recentTokens
-	budget     Bounds
-	readSlots  chan struct{}
-	writeSlots chan struct{}
-	family     Product
-	mutations  bool
-	mu         sync.Mutex
-	lastMutate time.Time
+	logger          *slog.Logger
+	credential      Credential
+	mapper          errorMapper
+	limit           limitReader
+	class           func(message string) string
+	apiBase         *url.URL
+	web             *url.URL
+	wire            *http.Transport
+	read            *http.Client
+	mutate          *http.Client
+	gov             *governor
+	registry        *Registry
+	cache           *httpcache.Cache
+	counters        Counters
+	headers         []Header
+	quotes          *quoter
+	recent          recentTokens
+	budget          Bounds
+	readSlots       chan struct{}
+	writeSlots      chan struct{}
+	family          Product
+	mutations       bool
+	freeNotModified bool
+	mu              sync.Mutex
+	lastMutate      time.Time
 }
 
 // Options is what a family hands [Open]: the connection, the resolved settings, the
@@ -269,14 +270,15 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		// the backing array of the slice it passed, and an entry rewritten there
 		// would reach the wire with a name the constructor refuses, applied after
 		// the credential and therefore able to replace it.
-		headers:    slices.Clone(conn.Headers),
-		quotes:     connectionQuoter(conn.Headers, conn.ProxyUsername, conn.ProxyPassword),
-		budget:     set.Bounds,
-		readSlots:  make(chan struct{}, set.Bounds.ReadConcurrency),
-		writeSlots: make(chan struct{}, set.Bounds.MutationConcurrency),
-		family:     opts.Family,
-		mutations:  set.Mutations,
-		registry:   opts.Registry,
+		headers:         slices.Clone(conn.Headers),
+		quotes:          connectionQuoter(conn.Headers, conn.ProxyUsername, conn.ProxyPassword),
+		budget:          set.Bounds,
+		readSlots:       make(chan struct{}, set.Bounds.ReadConcurrency),
+		writeSlots:      make(chan struct{}, set.Bounds.MutationConcurrency),
+		family:          opts.Family,
+		mutations:       set.Mutations,
+		registry:        opts.Registry,
+		freeNotModified: opts.FreeNotModified,
 	}
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
 	c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
@@ -562,12 +564,17 @@ type pricedTransport struct {
 
 func (t pricedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(r)
-	free := t.freeNotModified && carriesValidator(r.Header) && r.Header.Get("Authorization") != "" && err == nil &&
-		resp.StatusCode == http.StatusNotModified
-	if counter := priceOf(r.Context()); counter != nil && !free {
+	if counter := priceOf(r.Context()); counter != nil && (err != nil || billed(t.freeNotModified, r, resp.StatusCode)) {
 		counter.Add(1)
 	}
 	return resp, err
+}
+
+// billed reports whether the product counts an answer of status to r against
+// its budget: every answer, save a not-modified answer to an authorized
+// conditional request on a product that bills none.
+func billed(freeNotModified bool, r *http.Request, status int) bool {
+	return !freeNotModified || status != http.StatusNotModified || !carriesValidator(r.Header) || r.Header.Get("Authorization") == ""
 }
 
 // opFrom reads the operation a request belongs to, empty where the request was not

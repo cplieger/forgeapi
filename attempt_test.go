@@ -122,7 +122,7 @@ func TestTheHookIsToldWhetherEachAttemptLeftAndHowItRead(t *testing.T) {
 				After: func(_ context.Context, _ forgeapi.Attempt, ans forgeapi.Answer) { seen = append(seen, ans) },
 			}))
 			_, err := client.Whoami(t.Context())
-			want := forgeapi.Answer{Dispatch: forgeapi.DispatchAnswered, Result: forgeapi.ResultOK, Status: http.StatusOK}
+			want := forgeapi.Answer{Dispatch: forgeapi.DispatchAnswered, Result: forgeapi.ResultOK, Status: http.StatusOK, Billed: true, Cost: 1, CostKnown: true}
 			if name == "a_refused_dial" {
 				want = forgeapi.Answer{Dispatch: forgeapi.DispatchUnsent, Result: forgeapi.ResultUnsent}
 			}
@@ -132,9 +132,14 @@ func TestTheHookIsToldWhetherEachAttemptLeftAndHowItRead(t *testing.T) {
 			if len(seen) != 1 {
 				t.Fatalf("After ran %d time(s), want 1", len(seen))
 			}
-			if got := seen[0]; got.Dispatch != want.Dispatch || got.Result != want.Result || got.Status != want.Status {
+			got := seen[0]
+			if got.Dispatch != want.Dispatch || got.Result != want.Result || got.Status != want.Status {
 				t.Errorf("After was told dispatch %d, result %d, status %d, want %d, %d, %d",
 					got.Dispatch, got.Result, got.Status, want.Dispatch, want.Result, want.Status)
+			}
+			if got.Billed != want.Billed || got.Cost != want.Cost || got.CostKnown != want.CostKnown {
+				t.Errorf("After was told billed %t, cost %d, known %t, want %t, %d, %t",
+					got.Billed, got.Cost, got.CostKnown, want.Billed, want.Cost, want.CostKnown)
 			}
 		})
 	}

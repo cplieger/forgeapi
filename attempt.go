@@ -99,14 +99,26 @@ type Answer struct {
 	// Status is the wire's own status, 0 where no answer arrived. A read
 	// the cache serves is still the instance's 304 here.
 	Status int
-	// NotModified reports a 304 from the instance.
-	NotModified bool
+	// Cost is the units this answer drew from Limit.Pool, measured, never
+	// an estimate: 1 for a billed REST request, 0 for one not billed, a
+	// GitHub query's own rateLimit.cost. Meaningful only where CostKnown.
+	Cost int
 	// Dispatch is whether the request left, set before After: a gate
 	// refunds a DispatchUnsent attempt and keeps a DispatchPossible one.
 	Dispatch Dispatch
 	// Result is how the attempt reads, set before After. It is never a
 	// merge count: ResultOK says only that one exchange read as success.
 	Result Result
+	// NotModified reports a 304 from the instance.
+	NotModified bool
+	// Billed reports whether the product counts this answer against its
+	// budget: a GitHub 304 to an authorized conditional read is not billed.
+	// Meaningful only where CostKnown.
+	Billed bool
+	// CostKnown is false where the exchange does not establish its cost: a
+	// GitHub mutation, which cannot select rateLimit, and an attempt no
+	// answer arrived for, which GitHub may still charge.
+	CostKnown bool
 }
 
 // Dispatch is whether an attempt's request left. The zero value is
@@ -202,6 +214,7 @@ func answerOf(ans *transport.Answered) Answer {
 			Secondary: ans.Reading.Secondary,
 		},
 		Elapsed: ans.Elapsed, Status: ans.Status, NotModified: ans.NotModified,
+		Billed: ans.Billed, Cost: ans.Cost, CostKnown: ans.CostKnown,
 		Dispatch: Dispatch(ans.Dispatch), Result: Result(ans.Result),
 	}
 }

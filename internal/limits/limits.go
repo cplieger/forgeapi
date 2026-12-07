@@ -264,6 +264,26 @@ func ReadDocument(r *Reading, status int, header http.Header, body []byte) {
 	r.Limited, r.Secondary = r.Limited || limited, r.Secondary || secondaryLimit
 }
 
+// DocumentCost is the rateLimit.cost a GitHub query's answer reports in its
+// data, and false where the body carries none: a mutation, which cannot
+// select rateLimit, or an answer with no data.
+func DocumentCost(body []byte) (int, bool) {
+	var envelope struct {
+		Data struct {
+			RateLimit *struct {
+				Cost *int `json:"cost"`
+			} `json:"rateLimit"`
+		} `json:"data"`
+	}
+	if len(body) == 0 || jsonx.Unmarshal(body, &envelope, jsonx.Limits{}) != nil {
+		return 0, false
+	}
+	if rl := envelope.Data.RateLimit; rl != nil && rl.Cost != nil && *rl.Cost >= 0 {
+		return *rl.Cost, true
+	}
+	return 0, false
+}
+
 // isLimited reports whether a GitHub refusal is the quota rather than a
 // permission: a 429, or a 403 that is secondary or at zero remaining.
 func isLimited(status int, r *Reading, header http.Header, said bool) bool {
