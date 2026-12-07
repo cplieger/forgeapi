@@ -2,7 +2,6 @@ package transport
 
 import (
 	"net/url"
-	"strconv"
 	"strings"
 	"sync/atomic"
 )
@@ -42,28 +41,16 @@ func pendingQuota(web *url.URL) Quota {
 }
 
 // instanceOf is an instance's identity: its web origin as [originPart]
-// writes one, followed by its web base's mount path with each
-// percent-encoded unreserved character decoded and every other escape's hex
-// upper-cased (RFC 3986 §6.2.2.1, §6.2.2.2), so two spellings of one mount
-// name one instance and two sibling mounts on one host name two.
+// writes one, followed by its web base's mount path as the one path
+// comparison reads it ([basePath]), so two spellings of one mount name one
+// instance and two sibling mounts on one host name two. The web base passed
+// [parseBase], which refuses a path the comparison refuses.
 func instanceOf(web *url.URL) string {
-	path := web.EscapedPath()
-	var b strings.Builder
-	for i := 0; i < len(path); i++ {
-		if path[i] != '%' {
-			b.WriteByte(path[i])
-			continue
-		}
-		// EscapedPath writes only well-formed escapes.
-		d, _ := strconv.ParseUint(path[i+1:i+3], 16, 8)
-		if unreserved(byte(d)) {
-			b.WriteByte(byte(d))
-		} else {
-			b.WriteString("%" + strings.ToUpper(path[i+1:i+3]))
-		}
-		i += 2
+	path, _ := basePath(web)
+	if len(path) == 0 {
+		return originPart(web)
 	}
-	return originPart(web) + strings.TrimSuffix(b.String(), "/")
+	return originPart(web) + "/" + strings.Join(path, "/")
 }
 
 // unreserved is RFC 3986 §2.3's unreserved set.

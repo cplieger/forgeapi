@@ -41,12 +41,11 @@ func (c *Conn) PageCall(op, repo string, set *ListSettings) PageCall {
 }
 
 // connectionOf is the API base a continuation names: the scheme and the host
-// lowercased, the scheme's default port dropped and a trailing slash trimmed. The path
+// lowercased, the scheme's default port dropped, and the path as the one path
+// comparison reads it with a trailing slash trimmed ([instanceOf]). The path
 // stays, since two instances one host serves under two relative roots are two
 // connections.
-func connectionOf(base *url.URL) string {
-	return originPart(base) + strings.TrimSuffix(base.EscapedPath(), "/")
-}
+func connectionOf(base *url.URL) string { return instanceOf(base) }
 
 // originPart is base's scheme and host lowercased, with its port where it is
 // not the scheme's default.

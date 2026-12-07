@@ -32,21 +32,12 @@ const (
 // and releases lists all answer it beside x-total-pages.
 const gitlabHeaderNextPage = "x-next-page"
 
-// gitlabProjectPath is the repository selector as this product's API takes it: the full
-// namespace path as ONE path segment, with the separators percent-encoded.
-//
-// The encoding happens HERE, at request time, rather than being stored on the
-// reference, because the reference's selector is the canonical one the derived
-// identifier is computed from. Measured on gitlab.com, both other spellings answer
-// 404: the decoded path reads as extra path segments and a doubly-encoded one
-// resolves no project.
-func gitlabProjectPath(repo RepoRef) string {
-	return url.PathEscape(repo.Selector)
-}
-
-// gitlabProjectRoute is the escaped path of one project's own subtree.
-func gitlabProjectRoute(repo RepoRef, rest string) string {
-	return "/projects/" + gitlabProjectPath(repo) + rest
+// gitlabProjectRoute is one project's own subtree: the full namespace path as ONE
+// path segment with its separators encoded, the only spelling gitlab.com
+// resolves (the decoded path reads as extra segments, a doubly-encoded one as no
+// project).
+func gitlabProjectRoute(repo RepoRef, rest string) []transport.Part {
+	return []transport.Part{transport.Literal("/projects/"), transport.ProjectPath(repo.Selector), transport.Literal(rest)}
 }
 
 // gitlabCheckRepo refuses a reference that is not safe to interpolate into a request
@@ -85,14 +76,18 @@ func (c *gitlabClient) unpagedList[T any](resume Cursor) (Page[T], bool) {
 // the error because two of this product's facts ride there rather than in the body:
 // the continuation for a paged list and the budget signal. [transport.Conn.Do]
 // states when the read cache revalidates the read.
-func (c *gitlabClient) readJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
-	return c.readListed(ctx, op, row, path, query, nil, out)
+func (c *gitlabClient) readJSON(ctx context.Context, op, row string, route []transport.Part, query url.Values, out any) (*transport.Response, error) {
+	return c.readListed(ctx, op, row, route, query, nil, out)
 }
 
 // readListed is readJSON for a list an owner can scope: under one, the route is the
 // owner's, and this product answers 404 for an owner it does not resolve.
-func (c *gitlabClient) readListed(ctx context.Context, op, row, path string, query url.Values, set *transport.ListSettings, out any) (*transport.Response, error) {
-	req := declare(c.core, row, &transport.Request{Op: op, Method: http.MethodGet, EscapedPath: path, Query: query, Page: gitlabPageIn(query), Into: out})
+func (c *gitlabClient) readListed(ctx context.Context, op, row string, route []transport.Part, query url.Values, set *transport.ListSettings, out any) (*transport.Response, error) {
+	path, err := transport.BuildPath(route...)
+	if err != nil {
+		return nil, err
+	}
+	req := declare(c.core, row, &transport.Request{Op: op, Method: http.MethodGet, Built: path, Query: query, Page: gitlabPageIn(query), Into: out})
 	if set != nil && set.OwnerSet {
 		req.OwnerStatus = http.StatusNotFound
 	}

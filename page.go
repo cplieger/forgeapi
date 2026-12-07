@@ -1,6 +1,10 @@
 package forgeapi
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/cplieger/forgeapi/v4/internal/transport"
+)
 
 // Cursor is an opaque forward continuation. It is the library's own encoding and
 // a consumer never interprets it: it is handed back to the next call unchanged,
@@ -25,7 +29,7 @@ func ValidateCursor(c Cursor) error {
 	if c == "" {
 		return nil
 	}
-	if len(c) > maxPathValueBytes {
+	if len(c) > transport.MaxPathValueBytes {
 		return localError(CodeCursorInvalid, "continuation is over the byte cap")
 	}
 	for i := range len(c) {

@@ -684,6 +684,9 @@ func parseBase(raw string, set *Settings) (*url.URL, error) {
 	if !originAndPath(u, raw) {
 		return nil, local(codes.ConnectionInvalid, "base URL carries userinfo, a query or a fragment: a base is an origin and a path")
 	}
+	if _, fe := basePath(u); fe != nil {
+		return nil, local(codes.ConnectionInvalid, "base URL's path is ambiguous: "+fe.Message.String())
+	}
 	switch u.Scheme {
 	case schemeHTTPS:
 	case schemeHTTP:
@@ -992,19 +995,21 @@ func (c *Conn) WebBase() *url.URL { return c.web }
 // family derived, which is where a document served BESIDE the REST routes lives.
 func (c *Conn) APIBase() *url.URL { return c.apiBase }
 
-// UnderAPI is the escaped path an absolute address names beneath this connection's
-// API root, and whether it names one: another origin, compared as the redirect policy
-// compares origins, or a path outside the root names nothing on this connection.
+// UnderAPI is the path an absolute address names beneath this connection's API
+// root, as the one path comparison reads it ([pathSegments]), and whether it
+// names one: another origin, compared as the redirect policy compares origins, a
+// path outside the root, or a path the comparison refuses names nothing here.
 func (c *Conn) UnderAPI(address string) (string, bool) {
 	u, err := url.Parse(address)
 	if err != nil || originOf(u) != originOf(c.apiBase) {
 		return "", false
 	}
-	rest, ok := strings.CutPrefix(u.EscapedPath(), strings.TrimSuffix(c.apiBase.EscapedPath(), "/"))
-	if !ok || !strings.HasPrefix(rest, "/") {
+	root, rootFailed := basePath(c.apiBase)
+	path, pathFailed := pathSegments(u.EscapedPath(), nil)
+	if rootFailed != nil || pathFailed != nil || len(path) == len(root) || !pathUnder(path, root) {
 		return "", false
 	}
-	return rest, true
+	return "/" + strings.Join(path[len(root):], "/"), true
 }
 
 // AdmitFold asks the governor whether one folded-status read may be issued inside
@@ -1062,10 +1067,12 @@ type Request struct {
 	Op      string
 	Method  string
 	Path    string
-	// EscapedPath is this request's path ALREADY percent-encoded, taken in place
-	// of Path where it is set: GitLab takes a namespace path as ONE segment with
-	// its separators encoded, and Path, the DECODED path, sends it as %252F or
-	// as extra segments, both of which gitlab.com answers 404.
+	// Built is this request's path as [BuildPath] built it, taken in place of
+	// Path; the one arm whose encoded "/" is sent, at the offsets the builder
+	// wrote it.
+	Built Path
+	// EscapedPath is this request's path already percent-encoded, taken in
+	// place of Path. No encoded "/" or "\" passes in it.
 	EscapedPath string
 	AbsoluteURL string
 	// Answers are the non-2xx statuses this request reads as an ANSWER rather than
@@ -1388,6 +1395,9 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 	if fe := c.undeclared(req); fe != nil {
 		return c.refusal(ctx, req, fe)
 	}
+	if fe := c.unroutable(req); fe != nil {
+		return c.refusal(ctx, req, fe)
+	}
 	if (req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight) && !c.mutations {
 		return c.refusal(ctx, req, c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0,
 			own("mutations are disabled on this client")))
@@ -1413,6 +1423,44 @@ func (c *Conn) undeclared(req *Request) *Failure {
 		return nil
 	}
 	return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+}
+
+// unroutable refuses a request that names its path twice, or whose path the
+// one path comparison refuses ([pathSegments]).
+func (c *Conn) unroutable(req *Request) *Failure {
+	if req.Built.text != "" && (req.Path != "" || req.EscapedPath != "" || req.AbsoluteURL != "") {
+		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own("the request names its path twice"))
+	}
+	escaped, slashes, ok := c.escapedPath(req)
+	if !ok {
+		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own("the request's address does not parse"))
+	}
+	if _, fe := pathSegments(escaped, slashes); fe != nil {
+		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, fe.Message)
+	}
+	return nil
+}
+
+// escapedPath is the escaped path [Conn.urlFor] sends req to, with the offsets
+// of the %2F its builder wrote there.
+func (c *Conn) escapedPath(req *Request) (path string, slashes []int, ok bool) {
+	if req.AbsoluteURL != "" {
+		u, err := url.Parse(req.AbsoluteURL)
+		if err != nil {
+			return "", nil, false
+		}
+		return u.EscapedPath(), nil, true
+	}
+	base := strings.TrimSuffix(c.apiBase.EscapedPath(), "/")
+	if req.Built.text == "" && req.EscapedPath == "" {
+		u := url.URL{Path: c.apiBase.Path + req.Path}
+		return u.EscapedPath(), nil, true
+	}
+	slashes = make([]int, len(req.Built.slashes))
+	for i, at := range req.Built.slashes {
+		slashes[i] = len(base) + at
+	}
+	return base + req.Built.text + req.EscapedPath, slashes, true
 }
 
 // admit reserves one attempt's estimate on the pool it is charged to, or
@@ -1614,8 +1662,8 @@ func credentialError(ctx context.Context, err error) error {
 // urlFor builds this request's absolute URL from the API base, the relative path
 // and the query. A path segment is escaped here rather than stored pre-escaped.
 //
-// [Request.EscapedPath] is the one arm that takes an already-encoded path, and it
-// is joined as TEXT rather than assigned to a URL field: assigning it to Path
+// [Request.Built] and [Request.EscapedPath] are already encoded, and are joined
+// as TEXT rather than assigned to a URL field: assigning one to Path
 // double-encodes it, because Path is the decoded path, and the return of this
 // function is parsed by net/http, which keeps a non-canonical escaping in RawPath
 // and sends it unchanged.
@@ -1623,8 +1671,8 @@ func (c *Conn) urlFor(req *Request) string {
 	if req.AbsoluteURL != "" {
 		return req.AbsoluteURL
 	}
-	if req.EscapedPath != "" {
-		target := strings.TrimSuffix(c.apiBase.String(), "/") + req.EscapedPath
+	if escaped := req.Built.text + req.EscapedPath; escaped != "" {
+		target := strings.TrimSuffix(c.apiBase.String(), "/") + escaped
 		if len(req.Query) > 0 {
 			target += "?" + req.Query.Encode()
 		}

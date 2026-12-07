@@ -17,7 +17,7 @@ func TestAnInstanceIsItsOriginAndMount(t *testing.T) {
 		{"plain_http_default_port_dropped", "http://git.example.com:80/a", "http://git.example.com/a"},
 		{"mount_kept_trailing_slash_trimmed", "https://host/a/", "https://host/a"},
 		{"unreserved_escape_decoded", "https://host/%61%7E", "https://host/a~"},
-		{"other_escape_upper_cased", "https://host/a%2fb", "https://host/a%2Fb"},
+		{"other_escape_upper_cased", "https://host/caf%c3%a9", "https://host/caf%C3%A9"},
 		{"ipv6_bracketed", "https://[::1]:443/x", "https://[::1]/x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -49,7 +49,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		return *caps, nil
 	}
 	var meta gitlabwire.RestMetadata
-	resp, err := c.readJSON(ctx, op, "GET /metadata", "/metadata", nil, &meta)
+	resp, err := c.readJSON(ctx, op, "GET /metadata", []transport.Part{transport.Literal("/metadata")}, nil, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}

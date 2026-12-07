@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 	"github.com/cplieger/go/masked"
 )
 
@@ -100,7 +101,7 @@ func DecodeRepoRef(id string, family Family) (RepoRef, error) {
 	if !ok {
 		return RepoRef{}, localError(CodeRepoRefInvalid, "repository id carries no known version prefix")
 	}
-	if len(rest) > 2*maxPathValueBytes {
+	if len(rest) > 2*transport.MaxPathValueBytes {
 		return RepoRef{}, localError(CodeRepoRefInvalid, "repository id is over the selector's byte cap")
 	}
 	raw, err := hex.DecodeString(rest)
@@ -153,48 +154,14 @@ func ValidateSelector(family Family, selector string) error {
 // takes a nested group path and an unbounded one is a path built from input.
 const maxSelectorSeparators = 20
 
-// maxPathValueBytes bounds a selector, a ref or a cursor. It is well above every
-// name a forge issues and well below what an interpolated path should carry.
-const maxPathValueBytes = 512
-
 // validatePathValue holds a value that gets interpolated into a request path to
-// its form: a byte cap, the allowed class, no empty, "." or ".." segment, and no
-// leading or trailing separator. It is spelled over slash-delimited fragments
-// rather than borrowed from a filesystem-path library, which would rewrite
-// "owner/repo" wherever the platform separator is not "/".
+// [transport.CheckPathValue]'s rule, refused with code.
 func validatePathValue(value, code string) error {
-	switch {
-	case value == "":
-		return localError(code, "value is empty")
-	case len(value) > maxPathValueBytes:
-		return localError(code, "value is over the byte cap")
-	case strings.HasPrefix(value, "/") || strings.HasSuffix(value, "/"):
-		return localError(code, "value carries a leading or trailing separator")
-	}
-	for segment := range strings.SplitSeq(value, "/") {
-		switch segment {
-		case "":
-			return localError(code, "value carries an empty segment")
-		case ".", "..":
-			return localError(code, "value carries a dot or dot-dot segment")
-		}
-	}
-	for i := range len(value) {
-		if !isPathByte(value[i]) {
-			return localError(code, "value carries a byte outside the allowed class")
-		}
+	if fe := transport.CheckPathValue(value, code); fe != nil {
+		return errorOf(fe)
 	}
 	return nil
 }
-
-// isPathByte reports whether one byte is in the class a path value may carry:
-// unreserved ASCII plus the separator, the dot and the three punctuation bytes
-// forge names use.
-func isPathByte(b byte) bool {
-	return pathBytes[b]
-}
-
-var pathBytes = byteClass("-_./+~")
 
 func byteClass(extra string) [256]bool {
 	var class [256]bool
