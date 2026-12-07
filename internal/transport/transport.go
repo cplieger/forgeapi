@@ -32,6 +32,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/cplieger/forgeapi/v4/internal/callmark"
 	"github.com/cplieger/forgeapi/v4/internal/codes"
@@ -247,6 +248,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		protectWire(wire, loggerOf(set))
 	}
 	wire.DialContext = boundDials(wire.DialContext)
+	wire.DialTLSContext = proxyDialTLS(conn.Proxy, tlsCfg, wire)
 
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
@@ -835,6 +837,11 @@ func proxyFor(conn *Config, set *Settings) (func(*http.Request) (*url.URL, error
 	}
 	if !set.PrivateAddresses && !publicHost(u.Hostname()) {
 		return nil, local(codes.PrivateAddressRefused, "proxy host is private or single label and this connection did not opt in")
+	}
+	// Go dials a non-ASCII host at its punycode form (canonicalAddr in
+	// net/http/transport.go), an address proxyTLS refuses as not the proxy's.
+	if u.Scheme == schemeHTTPS && strings.ContainsFunc(u.Hostname(), func(r rune) bool { return r > unicode.MaxASCII }) {
+		return nil, local(codes.ConnectionInvalid, "https proxy host is not in its ASCII (punycode) form")
 	}
 	if err := checkProxyCredentials(u.Scheme, conn.ProxyUsername, conn.ProxyPassword); err != nil {
 		return nil, err

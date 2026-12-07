@@ -232,7 +232,9 @@ type Connection struct {
 	// either is how a mis-issued public certificate stays accepted.
 	CABytes []byte
 	// ClientCert is an optional client certificate for mutual TLS. A
-	// half-present pair is refused at entry rather than ignored.
+	// half-present pair is refused at entry rather than ignored. It is
+	// presented to the forge alone: an https Proxy is verified against the same
+	// anchors and shown no client certificate.
 	ClientCert []byte
 	// ClientKey is the matching PEM private key, revealed only to parse the
 	// pair at connect time.
