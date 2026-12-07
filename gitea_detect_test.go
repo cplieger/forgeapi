@@ -112,12 +112,23 @@ func TestGiteaRepoAffordancesRefusesWhatItCannotAnswerFor(t *testing.T) {
 	t.Run("a_moved_repository", func(t *testing.T) {
 		m := giteaNewMovedServer(t, map[string]giteaReply{
 			"GET /api/v1/repos/" + giteaTestSelector:  {location: "/api/v1/repos/" + giteaMovedSelector},
-			"GET /api/v1/repos/" + giteaMovedSelector: {body: giteaRepoRow},
+			"GET /api/v1/repos/" + giteaMovedSelector: {body: giteaMovedRow},
 		})
 		_, err := m.clientAt(t, m.server.URL).RepoAffordances(t.Context(), giteaTestRef())
 		fe := giteaStaleRefusal(t, "RepoAffordances on a moved repository", err)
-		if fe.Successor == nil || fe.Successor.Selector != giteaMovedSelector {
-			t.Errorf("RepoAffordances on a moved repository = successor %v, want %q", fe.Successor, giteaMovedSelector)
+		if fe.Moved == nil || fe.Moved.ForgeID != 7 || fe.Moved.To == nil || fe.Moved.To.Ref.Selector != giteaMovedSelector {
+			t.Errorf("RepoAffordances on a moved repository = move %+v, want forge id 7 and new home %q", fe.Moved, giteaMovedSelector)
+		}
+	})
+	t.Run("a_moved_repository_whose_new_home_refuses_the_read", func(t *testing.T) {
+		m := giteaNewMovedServer(t, map[string]giteaReply{
+			"GET /api/v1/repos/" + giteaTestSelector:  {location: "/api/v1/repos/" + giteaMovedSelector},
+			"GET /api/v1/repos/" + giteaMovedSelector: {status: http.StatusForbidden, body: `{"message":"denied"}`},
+		})
+		_, err := m.clientAt(t, m.server.URL).RepoAffordances(t.Context(), giteaTestRef())
+		fe := giteaStaleRefusal(t, "RepoAffordances on a moved repository whose new home refuses", err)
+		if fe.Moved == nil || fe.Moved.ForgeID != 0 || fe.Moved.To != nil {
+			t.Errorf("RepoAffordances on a moved repository whose new home refuses = move %+v, want one naming nothing", fe.Moved)
 		}
 	})
 }

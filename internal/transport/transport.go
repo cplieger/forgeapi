@@ -1012,6 +1012,35 @@ func (c *Conn) UnderAPI(address string) (string, bool) {
 	return "/" + strings.Join(path[len(root):], "/"), true
 }
 
+// ForgeIDIn is the repository forge id an address names, 0 where it names none:
+// only an instance route under the API root, as the one path comparison reads
+// it, names one (/repositories/{id} on GitHub, /projects/{id} on GitLab). The
+// id is positive digits, because it goes back into a request path.
+func (c *Conn) ForgeIDIn(address string) int64 {
+	var route string
+	switch c.family {
+	case ProductGitHub:
+		route = "repositories"
+	case ProductGitLab:
+		route = "projects"
+	default:
+		return 0
+	}
+	rest, ok := c.UnderAPI(address)
+	if !ok {
+		return 0
+	}
+	segments := strings.Split(strings.TrimPrefix(rest, "/"), "/")
+	if len(segments) < 2 || segments[0] != route || strings.TrimLeft(segments[1], "0123456789") != "" {
+		return 0
+	}
+	id, err := strconv.ParseInt(segments[1], 10, 64)
+	if err != nil || id <= 0 {
+		return 0
+	}
+	return id
+}
+
 // AdmitFold asks the governor whether one folded-status read may be issued inside
 // the current rolling interval, and says why not when it may not. Under
 // forgeapi.ActionReads with its bound not spent it holds the read only against a
@@ -1184,14 +1213,14 @@ func exchange(req *Request) Exchange {
 // answers a renamed repository with a 301, and the final path cannot be the witness,
 // because the same product answers a repo-addressed list with an id-addressed link
 // header on repositories never renamed. Ended, where the last request went, is no
-// second witness: it resolves the successor once a hop is recorded.
+// second witness: it locates the new home once a hop is recorded.
 type Response struct {
 	Header http.Header
 	quote  *quoter
 	Ended  string
 	// Refused is the address of a hop the redirect policy refused, with the status
 	// and headers that asked for it: a write's hop is refused, so a family reads
-	// the successor here without sending the write again.
+	// the move here without sending the write again.
 	Refused    string
 	Body       []byte
 	Status     int

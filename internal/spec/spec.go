@@ -680,7 +680,7 @@ var Table = []Entry{
 			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
 			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
 		},
-		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the successor where it answered from another address",
+		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address",
 		Requests:  Requests{Min: 0, Max: 3},
 		Support:   Supported,
 		Departures: []Departure{
@@ -696,8 +696,8 @@ var Table = []Entry{
 		Product:   GitLab,
 		Variants:  []Variant{{Name: "RepoAffordances", Row: "GET /projects/{id}"}},
 		Rows:      []Row{{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow}},
-		Exercises: "GET /api/v4/projects/{id}",
-		Requests:  Requests{Min: 1, Max: 1},
+		Exercises: "GET /api/v4/projects/{id}, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home the moved refusal names",
+		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
 		Departures: []Departure{
 			{
@@ -728,7 +728,7 @@ var Table = []Entry{
 		Product:   Gitea,
 		Variants:  []Variant{{Name: "RepoAffordances", Row: "GET /repos/{owner}/{repo}"}},
 		Rows:      []Row{{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow}},
-		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries",
+		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
 		Departures: []Departure{
@@ -744,7 +744,7 @@ var Table = []Entry{
 		Product:   Forgejo,
 		Variants:  []Variant{{Name: "RepoAffordances", Row: "GET /repos/{owner}/{repo}"}},
 		Rows:      []Row{{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow}},
-		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries",
+		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
 		Departures: []Departure{

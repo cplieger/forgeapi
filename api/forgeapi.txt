@@ -199,7 +199,7 @@ type Error struct {
 	Reset time.Time
 	Secondary bool
 	DiagID string
-	Successor *RepoRef
+	Moved *Move
 	Capability Capability
 	Evidence Evidence
 	Needs []string
@@ -240,6 +240,7 @@ type Header struct {
 }
 const KindConflict = ErrorKind(5)
 const KindForbidden = ErrorKind(2)
+const KindMoved = ErrorKind(9)
 const KindNotFound = ErrorKind(3)
 const KindNotMergeable = ErrorKind(4)
 const KindRateLimited = ErrorKind(6)
@@ -261,6 +262,10 @@ type ListOption interface {
 	// contains unexported members
 }
 const MaxRedirectHops = 5
+type Move struct {
+	ForgeID int64
+	To *Repository
+}
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
 	// contains unexported members
@@ -278,7 +283,7 @@ type Page[T any] struct {
 	Items []T
 	Next Cursor
 	Partial *Partial
-	Successor *RepoRef
+	Moved *Move
 	Indexed bool
 }
 func ParseRemote(raw string) (Remote, bool)

@@ -187,6 +187,12 @@ type RepoRef struct {
 	Family      Product
 }
 
+// Move is a repository's move as the transport reads it from a Location: its
+// forge id, 0 where the address named none. The root adds the new home.
+type Move struct {
+	ForgeID int64
+}
+
 // Support is a capability verdict, numbered as the root Support is.
 type Support int
 
@@ -220,7 +226,7 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	Reset      time.Time
 	Secondary  bool
 	DiagID     string
-	Moved      *RepoRef
+	Moved      *Move
 	Capability string
 	Evidence   Evidence
 	Needs      []Quoted

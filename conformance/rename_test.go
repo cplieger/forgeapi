@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -18,6 +17,9 @@ const movedSelector = owner + "/" + repository + "-moved"
 
 // githubRepositoryID is the id GitHub's redirect addresses the moved repository by.
 const githubRepositoryID = "/repositories/42"
+
+// githubRepositoryForgeID is the forge id githubRepositoryID names.
+const githubRepositoryForgeID = 42
 
 // movedInstance serves one case's fixture where the canonical subject's repository
 // moved: every request under from, the repository's old address, answers a 301
@@ -111,26 +113,25 @@ func callOn(t *testing.T, e spec.Entry, srv *httptest.Server, rec *recorder) ren
 	return renamedCall{got: got, err: err, sent: rec.since(before), misses: rec.misses()}
 }
 
-// successorOf is the successor a success answer carries, read from its own field.
-func successorOf(got any) *forgeapi.RepoRef {
-	ref, _ := fieldValue(reflect.ValueOf(got), "Successor").(*forgeapi.RepoRef)
-	return ref
-}
-
-// checkSuccessor holds one carrier to the moved repository: a reference of the
-// family a consumer can store, whose id decodes to the selector the location names.
-func checkSuccessor(t *testing.T, call string, p spec.Product, got *forgeapi.RepoRef) {
+// checkMove holds one carrier to the moved repository: the forge id the
+// redirect's location names, and a new home of the family a consumer can store,
+// whose id decodes to the selector the resolving read names.
+func checkMove(t *testing.T, call string, p spec.Product, got *forgeapi.Move, forgeID int64) {
 	t.Helper()
-	if got == nil {
-		t.Errorf("%s = no successor, want %q: the redirect's location names it", call, movedSelector)
+	if got == nil || got.To == nil {
+		t.Errorf("%s = move %+v, want one naming %q: the resolving read names it", call, got, movedSelector)
 		return
 	}
-	if got.Selector != movedSelector || got.Family != family(p) {
-		t.Errorf("%s = successor %+v, want selector %q on %v", call, *got, movedSelector, family(p))
+	if got.ForgeID != forgeID {
+		t.Errorf("%s = forge id %d, want %d from the redirect's location", call, got.ForgeID, forgeID)
 	}
-	decoded, err := forgeapi.DecodeRepoRef(got.ID, family(p))
+	ref := got.To.Ref
+	if ref.Selector != movedSelector || ref.Family != family(p) {
+		t.Errorf("%s = new home %+v, want selector %q on %v", call, ref, movedSelector, family(p))
+	}
+	decoded, err := forgeapi.DecodeRepoRef(ref.ID, family(p))
 	if err != nil || decoded.Selector != movedSelector {
-		t.Errorf("%s = successor id %q decoding to (%+v, %v), want a reference to %q a consumer can store", call, got.ID, decoded, err, movedSelector)
+		t.Errorf("%s = new home id %q decoding to (%+v, %v), want a reference to %q a consumer can store", call, ref.ID, decoded, err, movedSelector)
 	}
 }
 
@@ -161,19 +162,19 @@ func checkPricedArm(t *testing.T, e spec.Entry, call renamedCall, want int) {
 func staleCode(t *testing.T, call string, err error) *forgeapi.Error {
 	t.Helper()
 	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeRepoRefStale {
-		t.Errorf("%s = error %v, want code %q", call, err, forgeapi.CodeRepoRefStale)
+	if !asForgeError(err, &fe) || fe.Code != forgeapi.CodeRepoRefStale || fe.Kind != forgeapi.KindMoved {
+		t.Errorf("%s = error %v, want code %q on %v", call, err, forgeapi.CodeRepoRefStale, forgeapi.KindMoved)
 		return nil
 	}
 	return fe
 }
 
-// githubCarrierlessReads are GitHub's REST reads whose answer declares no successor,
-// so the rename reaches the caller through the stale refusal.
+// githubCarrierlessReads are GitHub's REST reads whose answer declares no move,
+// so the rename reaches the caller through the moved refusal.
 var githubCarrierlessReads = []string{"Client.RepoAffordances"}
 
 // movedRecord is the id-addressed repository record GitHub answers for the moved
-// repository: the recorded one where the case reads it, naming the successor.
+// repository: the recorded one where the case reads it, naming the new home.
 func movedRecord(t *testing.T, f fixture) []byte {
 	t.Helper()
 	record := map[string]any{}
@@ -185,6 +186,7 @@ func movedRecord(t *testing.T, f fixture) []byte {
 		}
 	}
 	record["full_name"] = movedSelector
+	record["id"] = githubRepositoryForgeID
 	out, err := json.Marshal(record)
 	if err != nil {
 		t.Fatalf("Setup: encoding the moved record: %v", err)
@@ -193,7 +195,7 @@ func movedRecord(t *testing.T, f fixture) []byte {
 }
 
 // GitHub's REST arm meets the redirect on each read, and the location is
-// id-addressed, so the successor costs one further read: a one-read call sends its
+// id-addressed, so the new home costs one further read: a one-read call sends its
 // read, the hop and the resolving read, which is the arm the table prices.
 func TestARenamedGitHubRepositorysRESTReadCostsItsReadItsHopAndOneResolvingRead(t *testing.T) {
 	for _, method := range githubCarrierlessReads {
@@ -206,11 +208,11 @@ func TestARenamedGitHubRepositorysRESTReadCostsItsReadItsHopAndOneResolvingRead(
 			srv, rec := movedInstance(t, f, "/repos/"+selector, githubRepositoryID, movedRecord(t, f))
 
 			call := callOn(t, e, srv, rec)
-			var succ *forgeapi.RepoRef
+			var moved *forgeapi.Move
 			if fe := staleCode(t, method+" on "+string(spec.GitHub)+" on a moved repository", call.err); fe != nil {
-				succ = fe.Successor
+				moved = fe.Moved
 			}
-			checkSuccessor(t, method+" on "+string(spec.GitHub), spec.GitHub, succ)
+			checkMove(t, method+" on "+string(spec.GitHub), spec.GitHub, moved, githubRepositoryForgeID)
 			checkPricedArm(t, e, call, 3)
 		})
 	}

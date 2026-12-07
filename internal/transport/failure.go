@@ -42,7 +42,7 @@ func failureOf(err error) (code string, kind codes.Kind) {
 // q, the connection's where q is nil ([causeText]). The operation's own context
 // having ended is returned unchanged; a live context's sentinel is a dial timeout,
 // classified as unreachable so its host is kept. A *Failure from below the call
-// (the redirect policy's, a credential source's) keeps its code and successor and
+// (the redirect policy's, a credential source's) keeps its code and move and
 // is answered as a copy, since a source's may be a shared sentinel. A hook
 // refusal with no previous attempt to answer ([Conn.Do]) is answered first, in
 // library text, its error in Refusal.

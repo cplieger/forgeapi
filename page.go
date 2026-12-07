@@ -144,19 +144,11 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	Next Cursor
 	// Partial is nil when the page is everything that was asked for.
 	Partial *Partial
-	// Successor addresses the repository the one this list addressed had moved
-	// to, where the read followed the redirect. The rows are the successor's
-	// and they are
-	// returned rather than refused, because following is right and following
-	// SILENTLY is not: a consumer re-points its stored identifier to this
-	// reference. It is nil on every ordinary read, and nil too where the move
-	// was detected but the successor could not be resolved, which reaches the
-	// caller as [CodeRepoRefStale] instead.
-	//
-	// It is spelled as [Error.Successor] is, because it is the same value
-	// answering the same question on the success arm: one concept carries one
-	// name, and nil is the one absence test on every carrier.
-	Successor *RepoRef
+	// Moved names the repository the one this list addressed had moved to,
+	// where the read followed the redirect: the rows are the new home's, and a
+	// consumer re-points its stored reference to [Move.To]. It is nil on every
+	// ordinary read. It is the value [Error.Moved] carries on the refusal arm.
+	Moved *Move
 	// Indexed reports a page served from the forge's search index, true on
 	// every page of GitHub's ListMyPRs and ListMyIssues.
 	// The index can lag, so an item missing here is unconfirmed until

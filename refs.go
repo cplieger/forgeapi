@@ -55,8 +55,8 @@ const RepoIDPrefix = "v1."
 // selector matches case-insensitively.
 //
 // A rename or a transfer changes the selector and therefore the ID: a stale one
-// resolves to [CodeRepoRefStale], carrying the successor only where the
-// connection could discover it.
+// resolves to [CodeRepoRefStale] under [KindMoved], carrying in [Error.Moved]
+// what the connection could discover of the move.
 type RepoRef struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
 	// ID is the wire-facing derived identifier. It is not authorization:
 	// every resolution re-checks the connection's grant, and opacity is a
@@ -158,7 +158,7 @@ const maxSelectorSeparators = 20
 // [transport.CheckPathValue]'s rule, refused with code.
 func validatePathValue(value, code string) error {
 	if fe := transport.CheckPathValue(value, code); fe != nil {
-		return errorOf(fe)
+		return errorOf(fe, nil)
 	}
 	return nil
 }

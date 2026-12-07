@@ -64,6 +64,8 @@ func checkRefusedHop(t *testing.T, h *hopServer, err error, code string) {
 		t.Errorf("the hop = %v, want %q with no status, not retryable", err, code)
 	} else if code == codes.RedirectRefused && fe.Kind != codes.KindUpstream {
 		t.Errorf("the hop = kind %v, want %v", fe.Kind, codes.KindUpstream)
+	} else if code == codes.RepoRefStale && (fe.Kind != codes.KindMoved || fe.Moved == nil) {
+		t.Errorf("the hop = kind %v, move %+v, want %v with a move", fe.Kind, fe.Moved, codes.KindMoved)
 	}
 	if uris, _ := h.seen(); len(uris) != 1 {
 		t.Errorf("the instance saw %v, want the first request alone: a refused hop is never sent", uris)

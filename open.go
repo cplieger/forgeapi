@@ -97,7 +97,7 @@ func undetected(err error) error {
 			Kind:      codes.KindTransient,
 			Retryable: transport.Retryable(codes.KindTransient, 0),
 			Message:   transport.Own("no family established: the last family's connection read outlived its operation deadline"),
-		})
+		}, nil)
 	}
 	fe, ok := errors.AsType[*Error](err)
 	if !ok || fe.origin == nil {
@@ -117,7 +117,7 @@ func undetected(err error) error {
 		Reset:      o.Reset,
 		Secondary:  o.Secondary,
 		DiagID:     o.DiagID,
-	})
+	}, nil)
 }
 
 // refusedOrDeferred reports an attempt the hook refused or a read the governor

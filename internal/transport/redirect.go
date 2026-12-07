@@ -114,8 +114,10 @@ func (c *Conn) checkHopForm(req *http.Request, via []*http.Request, set *Setting
 // request's.
 func (c *Conn) checkHopMethod(req *http.Request, via []*http.Request) *Failure {
 	if exchangeOf(req.Context()).kind == ExchangeWrite {
-		return c.fail(opOf(via), codes.RepoRefStale, codes.KindNotFound, 0,
-			own("redirect answered to a write, which follows none"))
+		fe := c.fail(opOf(via), codes.RepoRefStale, codes.KindMoved, 0,
+			own("redirect answered to a write, which follows none: the repository moved, so address its new home"))
+		fe.Moved = &Move{ForgeID: c.ForgeIDIn(req.URL.String())}
+		return fe
 	}
 	if rewritten(via[len(via)-1].Method, req.Response.StatusCode) {
 		return c.fail(opOf(via), codes.RedirectRefused, codes.KindUpstream, 0,

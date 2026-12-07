@@ -101,11 +101,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// operation; never a session identifier or a lookup key, and not stable
 	// across retries. A local refusal names no operation and carries none.
 	DiagID string
-	// Successor addresses the repository this one moved to, carried on
-	// [CodeRepoRefStale] and nil everywhere else, and nil there too where the
-	// successor could not be named: reconnect and relist rather than re-point.
-	// It is filled as [Page.Successor] is.
-	Successor *RepoRef
+	// Moved is the repository's move, carried on [CodeRepoRefStale] under
+	// [KindMoved] and nil everywhere else. It is filled as [Page.Moved] is.
+	Moved *Move
 	// Capability is the capability the refused operation required, carried on
 	// [CodeCapabilityUnsupported] and empty everywhere else.
 	Capability Capability
@@ -156,7 +154,19 @@ func (e *Error) Unwrap() error { return e.Refusal }
 // localError builds a refusal reached before any operation began: no
 // operation, family, status or diagnostic id exists to report.
 func localError(code, message string) *Error {
-	return errorOf(transport.Local(code, message))
+	return errorOf(transport.Local(code, message), nil)
 }
 
 var _ error = (*Error)(nil)
+
+// Move is a repository that moved, named as far as the answer named it. With
+// To nil, reconnect and relist; a consumer holding ForgeID re-finds the
+// repository by it.
+type Move struct { //nolint:govet // fieldalignment: the id comes first because it is the part every move names
+	// ForgeID is the repository's own forge id, which a rename and a transfer
+	// keep; 0 where the answer named none.
+	ForgeID int64
+	// To is where it now lives; nil where the credential cannot read it or
+	// the answer named no repository this family addresses.
+	To *Repository
+}

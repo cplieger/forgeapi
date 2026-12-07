@@ -77,40 +77,41 @@ func (c *githubClient) readJSON(ctx context.Context, op, row, path string, query
 	return resp, err
 }
 
-// githubRename is what one call learned about the address it was given: the successor a
-// followed hop led to, resolved at the ONE further read the price states however many
-// reads the call itself makes.
+// githubRename is what one call learned about the address it was given: the move a
+// followed hop showed, its new home resolved at the ONE further read the price states
+// however many reads the call itself makes.
 //
 // read is what holds it to one. A call that reads twice meets the same hop twice, and
 // the second meeting has nothing left to learn.
 type githubRename struct {
-	to   *RepoRef
-	read bool
+	to      *Repository
+	forgeID int64
+	read    bool
 }
 
 // readRepoJSON is readJSON for a REPOSITORY-addressed route whose own answer declares
-// no successor carrier: a hop the transport followed is the rename witness, and here
-// it becomes the stale code carrying the successor the further read resolved.
+// no move carrier: a hop the transport followed is the rename witness, and here it
+// becomes the moved refusal carrying what the further read resolved.
 func (c *githubClient) readRepoJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
 	var moved githubRename
 	resp, err := c.readMovedJSON(ctx, op, row, path, query, out, &moved)
 	if err != nil {
 		return resp, err
 	}
-	if moved.to != nil {
-		return resp, c.stale(ctx, op, http.MethodGet, resp, moved.to)
+	if moved.read {
+		return resp, c.stale(ctx, op, http.MethodGet, resp, &moved)
 	}
 	return resp, nil
 }
 
 // readMovedJSON is readJSON for a repository-addressed route on a call whose ANSWER
-// declares a successor carrier: where the read followed a hop it resolves the
-// successor once and hands it back for the caller to publish, so the rows the
-// successor answered are returned rather than refused. A read the successor refused
-// or answered undecodably is the stale refusal carrying that successor, and so is a
-// move whose successor could NOT be resolved, carrying none: a carrier left nil beside
-// rows from an address the caller did not name would say the read was ordinary. A cut
-// answer leaves no response to read the hop from and is the transport failure.
+// declares a move carrier: where the read followed a hop it resolves the new home
+// once and hands it back for the caller to publish, so the rows the new home
+// answered are returned rather than refused. A read the new home refused or answered
+// undecodably is the moved refusal, and so is a move whose new home could NOT be
+// resolved: a carrier naming no home beside rows from an address the caller did not
+// name would say nothing the caller could act on. A cut answer leaves no response to
+// read the hop from and is the transport failure.
 func (c *githubClient) readMovedJSON(ctx context.Context, op, row, path string, query url.Values, out any, moved *githubRename) (*transport.Response, error) {
 	resp, err := c.readJSON(ctx, op, row, path, query, out)
 	return resp, c.followMove(ctx, op, resp, err, moved)
@@ -124,79 +125,46 @@ func (c *githubClient) followMove(ctx context.Context, op string, resp *transpor
 	}
 	if !moved.read {
 		moved.read = true
-		moved.to = c.successorOf(ctx, op, resp.Ended)
+		moved.forgeID = c.core.ForgeIDIn(resp.Ended)
+		moved.to = c.newHomeOf(ctx, op, moved.forgeID)
 	}
 	if moved.to == nil || err != nil {
-		return c.stale(ctx, op, http.MethodGet, resp, moved.to)
+		return c.stale(ctx, op, http.MethodGet, resp, moved)
 	}
 	return nil
 }
 
-// successorOf is the repository a followed hop led to, resolved at one read against
-// the id-addressed location the hop ended on, and nil where that read could not
-// answer.
+// newHomeOf is the repository the forge id names, read once at /repositories/{id},
+// and nil where there is no id or that read could not answer.
 //
 // It is nil rather than a failure by decision, and the decision is the caller's
 // remedy: the refusal the caller then answers with is the reconnect-and-relist one,
-// which is what a consumer can act on where a successor it cannot see is not. Both
-// arms of the nil are real, an address naming no repository id and a read the
-// credential cannot make, and neither tells the caller anything it could use.
-func (c *githubClient) successorOf(ctx context.Context, op, address string) *RepoRef {
-	id := githubRepoIDIn(address)
-	if id == "" {
+// which is what a consumer can act on where a home it cannot see is not.
+func (c *githubClient) newHomeOf(ctx context.Context, op string, forgeID int64) *Repository {
+	if forgeID == 0 {
 		return nil
 	}
 	var record githubwire.RestRepo
-	if _, err := c.readJSON(ctx, op, "GET /repositories/{id}", "/repositories/"+id, nil, &record); err != nil {
+	if _, err := c.readJSON(ctx, op, "GET /repositories/{id}", "/repositories/"+strconv.FormatInt(forgeID, 10), nil, &record); err != nil {
 		return nil
 	}
 	if record.FullName == "" {
 		return nil
 	}
-	ref := githubRepoRef(record.FullName)
-	return &ref
-}
-
-// githubRepoIDIn is the repository id an id-addressed address names, empty where the
-// address is not one. The id is held to digits, because it is on its way back into a
-// request path.
-func githubRepoIDIn(address string) string {
-	u, err := url.Parse(address)
-	if err != nil {
-		return ""
-	}
-	segments := strings.Split(u.EscapedPath(), "/")
-	for i, segment := range segments {
-		if segment != "repositories" || i+1 >= len(segments) {
-			continue
-		}
-		id := segments[i+1]
-		if id == "" || strings.TrimLeft(id, "0123456789") != "" {
-			return ""
-		}
-		return id
-	}
-	return ""
+	repo := githubNormalizeRepo(&record)
+	return &repo
 }
 
 // stale is the refusal a repository-addressed call answers when the transport followed
 // a redirect to reach its answer, which on this product is what a rename or a transfer
-// looks like.
-//
-// It carries the successor where one resolved, which is the value a consumer re-points
-// its stored reference to, and none where the further read could not answer, which is
-// the case whose remedy is listing the repositories again. answer is the answer the
-// move arrived on.
-func (c *githubClient) stale(ctx context.Context, op, method string, answer *transport.Response, to *RepoRef) error {
-	reason := "this repository answered from another address, which on this product is a rename or a transfer; the location it sends is id-addressed and the read that resolves its canonical name did not answer, so re-point by listing the repositories again"
-	if to != nil {
-		reason = "this repository answered from another address, which on this product is a rename or a transfer; the successor named here is its canonical selector, so re-point the reference that was stored"
+// looks like. answer is the answer the move arrived on.
+func (c *githubClient) stale(ctx context.Context, op, method string, answer *transport.Response, moved *githubRename) error {
+	reason := "this repository answered from another address, which on this product is a rename or a transfer; the read that resolves its new home did not answer, so re-point by its forge id or by listing the repositories again"
+	if moved.to != nil {
+		reason = "this repository answered from another address, which on this product is a rename or a transfer; its new home is named here, so re-point the reference that was stored"
 	}
-	fe := c.core.Fail(ctx, op, transport.REST(method), answer, CodeRepoRefStale, codes.KindNotFound, reason)
-	if to != nil {
-		fe.Moved = repoOf(*to)
-	}
-	return fe
+	fe := c.core.Fail(ctx, op, transport.REST(method), answer, CodeRepoRefStale, codes.KindMoved, reason)
+	return movedError(fe, moved.forgeID, moved.to)
 }
 
 // githubPageIn is the page a read asks for, so the per-request record carries it.

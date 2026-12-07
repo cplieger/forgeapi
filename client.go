@@ -164,10 +164,10 @@ func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error) {
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the successor where it answered from another address, 0 to 3 requests
-//	GitLab   GET /api/v4/projects/{id}, 1 request
-//	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries, 1 to 2 requests
-//	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries, 1 to 2 requests
+//	GitHub   GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address, 0 to 3 requests
+//	GitLab   GET /api/v4/projects/{id}, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home the moved refusal names, 1 to 2 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names, 1 to 2 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names, 1 to 2 requests
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -265,7 +265,7 @@ func (c *Client) Close() {
 // [*Error], nil stays nil, and every other error passes unchanged.
 func errOf(err error) error {
 	if f, ok := errors.AsType[*transport.Failure](err); ok && f == err {
-		return errorOf(f)
+		return errorOf(f, nil)
 	}
 	return err
 }

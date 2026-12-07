@@ -30,6 +30,7 @@ type (
 
 	// Repo is a repository record.
 	Repo struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+		ID            int64        `json:"id"`
 		FullName      string       `json:"full_name"`
 		Description   string       `json:"description"`
 		WebURL        string       `json:"html_url"`

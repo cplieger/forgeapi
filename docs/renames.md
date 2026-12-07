@@ -4,21 +4,24 @@ This page covers what a call answers when the repository it addresses has a new 
 
 ## What a call answers
 
-GitHub's REST API, Gitea and Forgejo answer the old address of a renamed or transferred repository with a redirect. The library reads that redirect as the move rather than following it silently.
+GitHub's REST API, GitLab, Gitea and Forgejo answer the old address of a renamed or transferred repository with a redirect. The library reads that redirect as the move rather than following it silently.
 
-- A list, a commit status or a merge-state read answers from the repository it moved to, and names that repository in the answer's `Successor`.
-- `ReadPR`, `ReadIssue` and `RepoAffordances` have no such field in their answers. They refuse with `CodeRepoRefStale` and name the new repository in `Error.Successor`.
-- A write that the old address answers with a 301 is refused the same way, and the library does not resend it.
-- A write that the old address answers with a 307 or 308 on the same origin is sent on to the new address. The write lands on the repository it moved to, and the call still refuses with `CodeRepoRefStale` and names that repository. Do not send the write again.
-- On GitHub, `ReadIssue` of an issue transferred to another repository answers the issue from its new repository.
+- A call whose answer has no field for the move, `RepoAffordances` among them, refuses with `CodeRepoRefStale` under `KindMoved` and describes the move in `Error.Moved`. It never answers `KindNotFound` for a move it detected.
+- A list addressed to one repository answers from the new home and names the move in `Page.Moved`.
+- A write follows no redirect. Answered 301, 302, 303, 307 or 308, whatever its method and wherever the `Location` points, it refuses with `CodeRepoRefStale` under `KindMoved` before anything is sent to the new address. The write did not land there, so sending it once to the new home is safe.
 - Any read whose redirect leads to a refusal is refused the same way too.
 
-Where a product's answer names no successor at all, the operation's `Per forge:` rows say so.
+Forgejo answers the old address with a 404 when the credential cannot read the new home, and that stays `KindNotFound`.
+
+## What `Move` holds
+
+- `ForgeID` is the repository's own forge id, which a rename and a transfer keep. On GitHub and GitLab it comes from the redirect's `Location` (`/repositories/{id}`, `/projects/{id}` under the API root), so it is known even where the new home cannot be read. On Gitea and Forgejo it comes from the followed read. It is 0 where the answer named none.
+- `To` is the new home as a `Repository`. It is nil where the credential cannot read it.
 
 ## What to do
 
-Point the stored `RepoRef` at the successor. If the move is detected but the successor cannot be named, `Successor` is nil. In that case, reconnect and list the repositories again instead.
+Point the stored `RepoRef` at `Move.To.Ref`. If `To` is nil, reconnect and list the repositories again instead.
 
 ## What it costs
 
-Over GitHub's REST API, the successor costs one further read, because its redirect names the repository by id. On Gitea and Forgejo, the successor is read off the redirect at no further request.
+Over GitHub's REST API, the new home costs the redirect's hop and one further read of `/repositories/{id}`. On GitLab, Gitea and Forgejo, the new home is the followed read, so the move costs the hop alone.

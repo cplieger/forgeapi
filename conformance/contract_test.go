@@ -178,7 +178,7 @@ var operations = []operation{
 				eq("Items[].Fork", row.Fork, false),
 				eq("Next", g.Next, forgeapi.Cursor("")),
 				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
-				eq("Successor", g.Successor, (*forgeapi.RepoRef)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
 			}...)
 		},
 	},

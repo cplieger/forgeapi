@@ -31,6 +31,9 @@ const (
 	// KindUpstream is a failure whose family, operation, status and headers
 	// are not in the mapping table, never guessed into another kind.
 	KindUpstream = ErrorKind(codes.KindUpstream)
+	// KindMoved is a repository that moved: the call was addressed to its old
+	// home, and Error.Moved names the new one where the answer did.
+	KindMoved = ErrorKind(codes.KindMoved)
 )
 
 // The machine-readable codes. A code is issued where something proves it and
@@ -46,9 +49,10 @@ const (
 	// validation. It is answered before any request.
 	CodeRepoRefInvalid = codes.RepoRefInvalid
 	// CodeRepoRefStale is a repository that moved, detected from the redirect
-	// so a stale identifier never keeps working silently. [Error.Successor]
-	// carries where it moved, or nil where that could not be resolved: then
-	// reconnect and relist rather than re-point.
+	// so a stale identifier never keeps working silently. It rides KindMoved,
+	// never KindNotFound. [Error.Moved] carries the repository's forge id and
+	// its new home where the answer named them; with neither, reconnect and
+	// relist rather than re-point.
 	CodeRepoRefStale = codes.RepoRefStale
 	// CodeRepoOrPRNotVisible is the union answer where the status cannot tell a
 	// stale identifier, an invisible repository and a missing pull request apart.

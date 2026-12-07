@@ -490,8 +490,8 @@ func (*giteaClient) grantCaps(context.Context) (GrantCaps, error) {
 // response body the other values come from: no field of the repository record
 // answers it, and what does is the product the version body identified.
 //
-// A [RepoAffordances] carries no successor, so a repository that moved
-// answers [CodeRepoRefStale] carrying it.
+// A [RepoAffordances] carries no move, so a repository that moved answers
+// [CodeRepoRefStale] under [KindMoved] naming its new home.
 func (c *giteaClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	const op = "RepoAffordances"
 	ctx = call(ctx, c.core, op, op)
@@ -503,7 +503,7 @@ func (c *giteaClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAf
 	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}", addr, "", nil, &record); err != nil {
 		return RepoAffordances{}, err
 	}
-	if stale := c.moved(ctx, op, addr); stale != nil {
+	if stale := c.moved(ctx, op, addr, &record); stale != nil {
 		return RepoAffordances{}, stale
 	}
 	return c.normalizeAffordances(&record), nil

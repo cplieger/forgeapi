@@ -35,15 +35,18 @@ const (
 	// KindUpstream is a failure whose family, operation, status and headers
 	// are not in the mapping table, never guessed into another kind.
 	KindUpstream
+	// KindMoved is a repository that moved: the call was addressed to its old
+	// home, and Error.Moved names the new one where the answer did.
+	KindMoved
 )
 
 // String returns the member's spelling, which is what a log line carries:
 // "unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
-// "conflict", "rate_limited", "transient" or "upstream".
+// "conflict", "rate_limited", "transient", "upstream" or "moved".
 func (k Kind) String() string {
 	names := [...]string{
 		"unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
-		"conflict", "rate_limited", "transient", "upstream",
+		"conflict", "rate_limited", "transient", "upstream", "moved",
 	}
 	if k < 0 || int(k) >= len(names) {
 		return names[0]
@@ -64,9 +67,10 @@ const (
 	// validation. It is answered before any request.
 	RepoRefInvalid = "repo_ref_invalid"
 	// RepoRefStale is a repository that moved, detected from the redirect
-	// so a stale identifier never keeps working silently. [Error.Successor]
-	// carries where it moved, or nil where that could not be resolved: then
-	// reconnect and relist rather than re-point.
+	// so a stale identifier never keeps working silently. It rides KindMoved,
+	// never KindNotFound. [Error.Moved] carries the repository's forge id and
+	// its new home where the answer named them; with neither, reconnect and
+	// relist rather than re-point.
 	RepoRefStale = "repo_ref_stale"
 	// RepoOrPRNotVisible is the union answer where the status cannot tell a
 	// stale identifier, an invisible repository and a missing pull request apart.

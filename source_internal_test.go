@@ -35,15 +35,15 @@ func TestErrorOfCopiesEveryField(t *testing.T) {
 		Op: "ListRepos", Code: codes.ScopeInsufficient, Family: transport.ProductGitLab, Status: 403,
 		Kind: codes.KindForbidden, Message: transport.Own("m"), RetryAfter: time.Second,
 		Pool: transport.Own("core"), Remaining: 4, Reset: reset, Secondary: true, DiagID: "d",
-		Moved:      &transport.RepoRef{ID: "id", Family: transport.ProductGitLab, Selector: "a/b", DisplayPath: "a/b"},
+		Moved:      &transport.Move{ForgeID: 7},
 		Capability: "cap", Evidence: transport.Evidence{Source: "metadata", Detail: transport.Own("why")},
 		Needs: []transport.Quoted{transport.Own("read_api")}, Refusal: refusal,
 	}
-	e := errorOf(f)
+	e := errorOf(f, nil)
 	if e.Op != "ListRepos" || e.Code != CodeScopeInsufficient || e.Family != FamilyGitLab || e.Status != 403 ||
 		e.Kind != KindForbidden || e.Message != "m" || e.RetryAfter != time.Second || e.Pool != "core" ||
 		e.Remaining != 4 || !e.Reset.Equal(reset) || !e.Secondary || e.DiagID != "d" ||
-		e.Successor == nil || e.Successor.Selector != "a/b" || e.Capability != "cap" ||
+		e.Moved == nil || e.Moved.ForgeID != 7 || e.Moved.To != nil || e.Capability != "cap" ||
 		e.Evidence.Source != "metadata" || e.Evidence.Detail != "why" ||
 		len(e.Needs) != 1 || e.Needs[0] != "read_api" || !errors.Is(e, refusal) {
 		t.Errorf("errorOf = %+v, want every field of %+v", e, f)
@@ -95,7 +95,7 @@ func TestAPlainSourceErrorIsSourceFailedAndNeverRendered(t *testing.T) {
 }
 
 func TestAModuleBuiltSourceErrorIsAnsweredFromItsPrivateCopy(t *testing.T) {
-	built := errorOf(&transport.Failure{Code: "", Kind: codes.KindRateLimited, RetryAfter: 3 * time.Second, Remaining: 0, Message: transport.Own("held")})
+	built := errorOf(&transport.Failure{Code: "", Kind: codes.KindRateLimited, RetryAfter: 3 * time.Second, Remaining: 0, Message: transport.Own("held")}, nil)
 	built.Message, built.Code, built.Kind = planted, CodeReconnectRequired, KindUnauthorized
 	r := refusalOf(t, built)
 	if r.Failure.Code != "" || r.Failure.Kind != codes.KindRateLimited || r.Failure.RetryAfter != 3*time.Second || r.Failure.Message.String() != "held" {

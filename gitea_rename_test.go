@@ -13,11 +13,15 @@ import (
 // giteaMovedSelector is the selector the canonical repository moved to in these cases.
 const giteaMovedSelector = giteaTestOwner + "/" + giteaTestRepo + "-moved"
 
+// giteaMovedRow is the repository record the moved repository's new home answers.
+const giteaMovedRow = `{"id":7,"full_name":"` + giteaMovedSelector + `","html_url":"https://forge.example/` + giteaMovedSelector + `","default_branch":"main"}`
+
 // giteaReply is what one route of a moved instance answers: a redirect to location,
 // path and query of the request kept, where location is set, and body otherwise.
 type giteaReply struct {
 	location string
 	body     string
+	status   int
 }
 
 // giteaMovedServer is an instance answering each "METHOD escaped-path" from replies and
@@ -55,6 +59,8 @@ func giteaNewMovedServer(t *testing.T, replies map[string]giteaReply) *giteaMove
 			w.Header().Set("Location", location)
 			w.WriteHeader(http.StatusMovedPermanently)
 			return
+		case answer.status != 0:
+			w.WriteHeader(answer.status)
 		}
 		if _, err := io.WriteString(w, answer.body); err != nil {
 			t.Errorf("Setup: writing the answer for %s: %v", key, err)
@@ -87,8 +93,8 @@ func (m *giteaMovedServer) clientAt(t *testing.T, web string) *Client {
 func giteaStaleRefusal(t *testing.T, call string, err error) *Error {
 	t.Helper()
 	var fe *Error
-	if !giteaAsError(err, &fe) || fe.Code != CodeRepoRefStale {
-		t.Fatalf("%s = error %v, want code %q", call, err, CodeRepoRefStale)
+	if !giteaAsError(err, &fe) || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved {
+		t.Fatalf("%s = error %v, want code %q on %v", call, err, CodeRepoRefStale, KindMoved)
 	}
 	return fe
 }

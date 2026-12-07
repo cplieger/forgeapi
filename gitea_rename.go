@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/giteawire"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -39,11 +40,11 @@ func (a *giteaAddress) route(rest string) string {
 }
 
 // readAt is [giteaClient.get] for a route under the call's repository. A followed hop
-// naming no repository this family addresses is the stale refusal with no successor,
-// since rows from an address the caller did not name are not an ordinary answer. A
-// successor that refused the read or answered a body that did not decode is the stale
-// refusal carrying it; an answer cut before its body arrived leaves no response to
-// read the hop from, so it is the transport failure, and a retry names the move.
+// naming no repository this family addresses is the moved refusal naming no new home,
+// since rows from an address the caller did not name are not an ordinary answer, and
+// so is a new home that refused the read or answered a body that did not decode; an
+// answer cut before its body arrived leaves no response to read the hop from, so it
+// is the transport failure, and a retry names the move.
 func (c *giteaClient) readAt(ctx context.Context, op, row string, a *giteaAddress, rest string, query url.Values, out any) error {
 	resp, err := c.get(ctx, op, row, a.route(rest), query, 0, out)
 	if a.successor == nil {
@@ -55,23 +56,28 @@ func (c *giteaClient) readAt(ctx context.Context, op, row string, a *giteaAddres
 	to := c.repoAt(resp.Ended)
 	switch {
 	case to == nil:
-		return c.stale(ctx, op, resp, nil)
+		return c.stale(ctx, op, resp, nil, 0)
 	case to.ID == a.current().Encode():
 		return err
 	case err != nil:
-		return c.stale(ctx, op, resp, to)
+		return c.stale(ctx, op, resp, nil, 0)
 	}
 	a.successor, a.answer = to, resp
 	return nil
 }
 
-// moved is the refusal of a call whose answer has no successor carrier once its
+// moved is the refusal of a call whose answer has no move carrier once its
 // repository moved, nil while it has not: a silent answer would be a stale bookmark.
-func (c *giteaClient) moved(ctx context.Context, op string, a *giteaAddress) error {
+// record is the followed read's answer, the new home itself.
+func (c *giteaClient) moved(ctx context.Context, op string, a *giteaAddress, record *giteawire.Repo) error {
 	if a.successor == nil {
 		return nil
 	}
-	return c.stale(ctx, op, a.answer, a.successor)
+	if record.FullName == "" {
+		return c.stale(ctx, op, a.answer, nil, record.ID)
+	}
+	home := c.normalizeRepo(record)
+	return c.stale(ctx, op, a.answer, &home, record.ID)
 }
 
 // repoAt is the repository an absolute address names on this connection, nil where it
@@ -101,16 +107,13 @@ func (c *giteaClient) repoAt(address string) *RepoRef {
 	return &ref
 }
 
-// stale is the refusal of a read whose repository moved, carrying the successor where
-// the redirect's location named one; without one the remedy is relisting.
-func (c *giteaClient) stale(ctx context.Context, op string, answer *transport.Response, to *RepoRef) error {
-	reason := "this repository answered from another address, which on this family is a rename or a transfer, and the redirect's location names no repository this family addresses, so re-point by listing the repositories again"
+// stale is the refusal of a read whose repository moved, naming the new home where the
+// followed read answered it; without one the remedy is relisting.
+func (c *giteaClient) stale(ctx context.Context, op string, answer *transport.Response, to *Repository, forgeID int64) error {
+	reason := "this repository answered from another address, which on this family is a rename or a transfer, and no readable repository answered there, so re-point by listing the repositories again"
 	if to != nil {
-		reason = "this repository answered from another address, which on this family is a rename or a transfer; the successor named here is the repository the redirect's location names, so re-point the reference that was stored"
+		reason = "this repository answered from another address, which on this family is a rename or a transfer; its new home is named here, so re-point the reference that was stored"
 	}
-	fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeRepoRefStale, codes.KindNotFound, reason)
-	if to != nil {
-		fe.Moved = repoOf(*to)
-	}
-	return fe
+	fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeRepoRefStale, codes.KindMoved, reason)
+	return movedError(fe, forgeID, to)
 }

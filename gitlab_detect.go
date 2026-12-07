@@ -170,8 +170,28 @@ func (c *gitlabClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoA
 		return RepoAffordances{}, err
 	}
 	var record gitlabwire.RestProject
-	if _, err := c.readJSON(ctx, op, "GET /projects/{id}", gitlabProjectRoute(repo, ""), nil, &record); err != nil {
+	resp, err := c.readJSON(ctx, op, "GET /projects/{id}", gitlabProjectRoute(repo, ""), nil, &record)
+	if resp != nil && resp.Redirected && transport.ContextSentinel(err) == nil {
+		return RepoAffordances{}, c.moved(ctx, op, resp, err, &record)
+	}
+	if err != nil {
 		return RepoAffordances{}, err
 	}
 	return gitlabNormalizeAffordances(&record), nil
+}
+
+// moved is the refusal of a repository-addressed read this product answered with a
+// 301 to /projects/{id}, which is how it answers a moved project's old path: the
+// forge id from the hop's location, the new home from the followed read where it
+// answered one.
+func (c *gitlabClient) moved(ctx context.Context, op string, resp *transport.Response, err error, record *gitlabwire.RestProject) error {
+	reason := "this project answered from another address, which on this product is a rename or a transfer, and no readable project answered there, so re-point by its forge id or by listing the repositories again"
+	var to *Repository
+	if err == nil && record.PathWithNamespace != "" {
+		home := gitlabNormalizeRepo(record)
+		to = &home
+		reason = "this project answered from another address, which on this product is a rename or a transfer; its new home is named here, so re-point the reference that was stored"
+	}
+	fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeRepoRefStale, codes.KindMoved, reason)
+	return movedError(fe, c.core.ForgeIDIn(resp.Ended), to)
 }
