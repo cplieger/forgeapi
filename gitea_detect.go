@@ -197,9 +197,9 @@ func (c *giteaClient) resolveVersion(ctx context.Context) error {
 		return nil
 	}
 	var body giteawire.Version
-	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: "/version", Into: &body,
-	})
+	resp, err := c.core.Do(ctx, declare(c.core, "GET /version", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: "/version", Into: &body,
+	}))
 	if err != nil {
 		return err
 	}
@@ -333,10 +333,10 @@ func (c *giteaClient) resolveSwagger(ctx context.Context) (*giteaSwaggerDoc, err
 		return cached, nil
 	}
 	target := strings.TrimSuffix(c.core.WebBase().String(), "/") + "/swagger.v1.json"
-	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: "ConnectionCaps", Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, AbsoluteURL: target,
+	resp, err := c.core.Do(ctx, declare(c.core, "GET /swagger.v1.json", &transport.Request{
+		Op: "ConnectionCaps", Method: http.MethodGet, AbsoluteURL: target,
 		MaxBytes: giteaMaxSwaggerBytes,
-	})
+	}))
 	if err != nil {
 		var fe *transport.Failure
 		if ok := giteaAsForgeError(err, &fe); ok && fe.Kind == codes.KindNotFound {
@@ -424,9 +424,9 @@ func (c *giteaClient) resolveMaximum(ctx context.Context) (int, error) {
 		return held, nil
 	}
 	var body giteawire.Settings
-	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: giteaSettingsPath, Into: &body,
-	})
+	resp, err := c.core.Do(ctx, declare(c.core, "GET /settings/api", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: giteaSettingsPath, Into: &body,
+	}))
 	if err != nil {
 		return 0, err
 	}
@@ -500,7 +500,7 @@ func (c *giteaClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAf
 	}
 	addr := &giteaAddress{named: repo}
 	var record giteawire.Repo
-	if err := c.readAt(ctx, op, addr, "", nil, &record); err != nil {
+	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}", addr, "", nil, &record); err != nil {
 		return RepoAffordances{}, err
 	}
 	if stale := c.moved(ctx, op, addr); stale != nil {

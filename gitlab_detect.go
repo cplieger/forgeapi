@@ -49,7 +49,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		return *caps, nil
 	}
 	var meta gitlabwire.RestMetadata
-	resp, err := c.readJSON(ctx, op, "/metadata", nil, &meta)
+	resp, err := c.readJSON(ctx, op, "GET /metadata", "/metadata", nil, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}
@@ -170,7 +170,7 @@ func (c *gitlabClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoA
 		return RepoAffordances{}, err
 	}
 	var record gitlabwire.RestProject
-	if _, err := c.readJSON(ctx, op, gitlabProjectRoute(repo, ""), nil, &record); err != nil {
+	if _, err := c.readJSON(ctx, op, "GET /projects/{id}", gitlabProjectRoute(repo, ""), nil, &record); err != nil {
 		return RepoAffordances{}, err
 	}
 	return gitlabNormalizeAffordances(&record), nil

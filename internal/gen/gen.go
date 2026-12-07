@@ -47,7 +47,7 @@ var signature = regexp.MustCompile(`^func \(c \*Client\) (\w+)\(`)
 // publish nothing about its products, and an entry no method carries would be a
 // row nobody reads.
 func renderMethods(src []byte) ([]byte, error) {
-	if err := estimates(); err != nil {
+	if err := declarations(); err != nil {
 		return nil, err
 	}
 	lines := strings.SplitAfter(string(src), "\n")
@@ -203,24 +203,22 @@ func variantsOf(found []spec.Entry) []spec.Variant {
 func variantPools(found []spec.Entry, name string) []string {
 	var pools []string
 	for i := range found {
-		for j := range found[i].Variants {
-			if v := &found[i].Variants[j]; v.Name == name {
-				pools = append(pools, string(found[i].Product)+" "+v.Pool+priced(v))
-			}
+		if _, row, ok := spec.Start(found[i].Product, name); ok {
+			pools = append(pools, string(found[i].Product)+" "+row.Pool+priced(&row))
 		}
 	}
 	return pools
 }
 
-// priced is a variant's estimate and, where its product publishes one, its
+// priced is a row's estimate and, where its product publishes one, its
 // secondary-point price.
-func priced(v *spec.Variant) string {
-	out := fmt.Sprintf(", estimate %d", v.Estimate)
+func priced(row *spec.Row) string {
+	out := fmt.Sprintf(", estimate %d", row.Estimate)
 	switch {
-	case v.Points == 1:
+	case row.Points == 1:
 		out += ", 1 point"
-	case v.Points > 1:
-		out += fmt.Sprintf(", %d points", v.Points)
+	case row.Points > 1:
+		out += fmt.Sprintf(", %d points", row.Points)
 	}
 	return out
 }
@@ -498,7 +496,7 @@ func renderPools(out *strings.Builder) {
 	out.WriteString("\n## Rate-limit pools\n\n")
 	out.WriteString("Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. ")
 	out.WriteString("An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. ")
-	out.WriteString("An answer naming another of the product's known pools moves the variant onto it until an answer names the row's own again. ")
+	out.WriteString("Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. ")
 	out.WriteString("Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), ")
 	out.WriteString("and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms.\n\n")
 	out.WriteString("| Variant | Selected by |")
@@ -519,7 +517,7 @@ func renderPools(out *strings.Builder) {
 			fmt.Fprintf(out, "| `%s` | %s |", v.Name, cmp.Or(v.Selects, "every call"))
 			for i := range found {
 				cell := "sends nothing"
-				if row, ok := spec.RowOf(found[i].Product, v.Name); ok {
+				if _, row, ok := spec.Start(found[i].Product, v.Name); ok {
 					cell = "`" + row.Pool + "`" + priced(&row)
 				}
 				fmt.Fprintf(out, " %s |", cell)

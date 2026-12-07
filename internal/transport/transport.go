@@ -990,7 +990,7 @@ func (c *Conn) AdmitFold(ctx context.Context, op string) (Partial, bool) {
 	if c.mutations && callmark.ActionReadsLeft(ctx) {
 		reserve = 0
 	}
-	return c.gov.admitFold(op, c.poolOn(ctx, op), reserve)
+	return c.gov.admitFold(op, c.gov.current(c.charge(op, Row{})), reserve)
 }
 
 // Rotate records how far the rotation of those reads got, so the next interval
@@ -1044,7 +1044,10 @@ type Request struct {
 	// a refusal: [Conn.Do] returns such a response with its body and no error, and
 	// the family decodes the outcome from it. A 304 is never one: the read cache
 	// settles every 304.
-	Answers  []int
+	Answers []int
+	// Row is the row the exchange sends, which names the pool it is charged
+	// to and its price; the zero row is charged to no pool at estimate 1.
+	Row      Row
 	MaxBytes int64
 	// OwnerStatus is the status this request's route answers for an owner
 	// forgeapi.WithOwner named and the instance does not resolve, zero on a
@@ -1376,7 +1379,7 @@ func (c *Conn) undeclared(req *Request) *Failure {
 // floor under what a merge the user is about to click will need. An allowance
 // spent on an attempt the governor then holds is given back, and so is one
 // whose attempt Before refuses ([Conn.rollback]).
-func (c *Conn) admit(ctx context.Context, d declared, op, pool string) (*reservation, *Failure) {
+func (c *Conn) admit(ctx context.Context, d *declared, op, pool string) (*reservation, *Failure) {
 	floor, giveback := c.gov.reserve, func() {}
 	switch {
 	case d.kind == ExchangeWrite:
@@ -1386,7 +1389,7 @@ func (c *Conn) admit(ctx context.Context, d declared, op, pool string) (*reserva
 	case d.kind == ExchangeRead && c.mutations && callmark.TakeActionRead(ctx):
 		floor, giveback = 0, func() { callmark.ReturnActionRead(ctx) }
 	}
-	res, held, ok := c.gov.take(op, pool, max(d.estimate, 1), floor)
+	res, held, ok := c.gov.take(op, pool, d.row.Estimate, floor)
 	if !ok {
 		giveback()
 		return nil, c.deferred(op, &held)

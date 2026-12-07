@@ -3,6 +3,7 @@ package gen
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
-// documents is the text of every GitHub document a variant's Document names.
+// documents is the text of every GitHub document a row names.
 var documents = map[string]string{githubwire.RepoOwned.Name: githubwire.RepoOwned.Text}
 
 // connectionLimit is the most rows GitHub lets a connection's first or last
@@ -18,37 +19,71 @@ var documents = map[string]string{githubwire.RepoOwned.Name: githubwire.RepoOwne
 // (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#node-limit).
 const connectionLimit = 100
 
-// estimates fails on the first sending variant with no estimate, and on a
-// GitHub document variant whose estimate is not its document's prediction.
-func estimates() error {
+// declarations fails on the first entry whose rows do not declare every
+// exchange it sends: a variant starting on no row of its entry, a row with no
+// exchange kind, replay policy, pool or estimate, a replay its kind never
+// takes, a preflight count that is not the entry's, or a GitHub document
+// whose estimate is not its prediction.
+func declarations() error {
 	for i := range spec.Table {
 		e := &spec.Table[i]
-		for j := range e.Variants {
-			if err := estimated(&e.Variants[j]); err != nil {
-				return fmt.Errorf("%s on %s: variant %q: %w", e.Method, e.Product, e.Variants[j].Name, err)
-			}
+		if err := entryDeclared(e); err != nil {
+			return fmt.Errorf("%s on %s: %w", e.Method, e.Product, err)
 		}
 	}
 	return nil
 }
 
-func estimated(v *spec.Variant) error {
-	if v.Estimate < 1 {
-		return errors.New("no estimate stated")
+func entryDeclared(e *spec.Entry) error {
+	if e.Requests.Max > 0 && len(e.Rows) == 0 {
+		return errors.New("sends requests and declares no row")
 	}
-	if v.Document == "" {
+	for _, v := range e.Variants {
+		if _, ok := e.Row(v.Row); !ok {
+			return fmt.Errorf("variant %q starts on %q, no row of the entry", v.Name, v.Row)
+		}
+	}
+	preflights := false
+	for j := range e.Rows {
+		row := &e.Rows[j]
+		if err := declaredRow(e.Product, row); err != nil {
+			return fmt.Errorf("row %q: %w", row.Name, err)
+		}
+		preflights = preflights || row.Exchange == spec.ExchangePreflight
+	}
+	if preflights != (e.Preflights > 0) || e.Preflights < 0 {
+		return fmt.Errorf("counts %d preflights, and a preflight row is declared: %t", e.Preflights, preflights)
+	}
+	return nil
+}
+
+func declaredRow(p spec.Product, row *spec.Row) error {
+	switch {
+	case !slices.Contains([]spec.Exchange{spec.ExchangeRead, spec.ExchangePreflight, spec.ExchangeWrite, spec.ExchangeMint}, row.Exchange):
+		return fmt.Errorf("declares exchange %q, no kind", row.Exchange)
+	case !slices.Contains([]spec.Replay{spec.ReplayNone, spec.ReplayRead, spec.ReplayOnce}, row.Replay):
+		return fmt.Errorf("declares replay %q, no policy", row.Replay)
+	case row.Exchange == spec.ExchangeMint && row.Replay != spec.ReplayNone,
+		row.Exchange == spec.ExchangeWrite && row.Replay == spec.ReplayRead,
+		row.Exchange != spec.ExchangeWrite && row.Replay == spec.ReplayOnce:
+		return fmt.Errorf("a %s row never takes replay %q", row.Exchange, row.Replay)
+	case row.Pool == "":
+		return errors.New("names no pool")
+	case row.Estimate < 1:
+		return errors.New("no estimate stated")
+	case !row.Document || p != spec.GitHub:
 		return nil
 	}
-	text, ok := documents[v.Document]
+	text, ok := documents[row.Name]
 	if !ok {
-		return fmt.Errorf("%q is no document this package reads", v.Document)
+		return fmt.Errorf("%q is no document this package reads", row.Name)
 	}
 	predicted, err := predictedPoints(text)
 	if err != nil {
-		return fmt.Errorf("document %q: %w", v.Document, err)
+		return fmt.Errorf("document %q: %w", row.Name, err)
 	}
-	if predicted != v.Estimate {
-		return fmt.Errorf("estimates %d, its document predicts %d", v.Estimate, predicted)
+	if predicted != row.Estimate {
+		return fmt.Errorf("estimates %d, its document predicts %d", row.Estimate, predicted)
 	}
 	return nil
 }

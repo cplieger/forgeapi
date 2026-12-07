@@ -54,7 +54,7 @@ type githubDocResult struct {
 // a REST API version, so the pin belongs to the two REST helpers and sending it here
 // would name a REST version on a surface that has none.
 func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Document, vars map[string]any, out githubDocData) (githubDocResult, error) {
-	resp, err := c.core.Do(ctx, &transport.Request{
+	resp, err := c.core.Do(ctx, declare(c.core, doc.Name, &transport.Request{
 		Op:     op,
 		Method: http.MethodPost,
 		Body: map[string]any{
@@ -63,10 +63,8 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 			"variables":     vars,
 		},
 		Document:    true,
-		Exchange:    transport.ExchangeRead,
-		Replay:      transport.ReplayRead,
 		AbsoluteURL: c.documentURL,
-	})
+	}))
 	c.noteResponse(resp)
 	body := githubResponseBody(resp)
 	var env githubwire.Envelope

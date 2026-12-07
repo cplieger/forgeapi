@@ -68,11 +68,11 @@ func githubRepoRoute(repo RepoRef, rest string) string {
 // pagination witness and the record that a redirect was followed, which is how a
 // renamed repository is detected. [transport.Conn.Do] states when the read cache
 // revalidates the read.
-func (c *githubClient) readJSON(ctx context.Context, op, path string, query url.Values, out any) (*transport.Response, error) {
-	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: path, Query: query, Page: githubPageIn(query),
+func (c *githubClient) readJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
+	resp, err := c.core.Do(ctx, declare(c.core, row, &transport.Request{
+		Op: op, Method: http.MethodGet, Path: path, Query: query, Page: githubPageIn(query),
 		Headers: c.restHeaders(), Into: out,
-	})
+	}))
 	c.noteResponse(resp)
 	return resp, err
 }
@@ -91,9 +91,9 @@ type githubRename struct {
 // readRepoJSON is readJSON for a REPOSITORY-addressed route whose own answer declares
 // no successor carrier: a hop the transport followed is the rename witness, and here
 // it becomes the stale code carrying the successor the further read resolved.
-func (c *githubClient) readRepoJSON(ctx context.Context, op, path string, query url.Values, out any) (*transport.Response, error) {
+func (c *githubClient) readRepoJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
 	var moved githubRename
-	resp, err := c.readMovedJSON(ctx, op, path, query, out, &moved)
+	resp, err := c.readMovedJSON(ctx, op, row, path, query, out, &moved)
 	if err != nil {
 		return resp, err
 	}
@@ -111,8 +111,8 @@ func (c *githubClient) readRepoJSON(ctx context.Context, op, path string, query 
 // move whose successor could NOT be resolved, carrying none: a carrier left nil beside
 // rows from an address the caller did not name would say the read was ordinary. A cut
 // answer leaves no response to read the hop from and is the transport failure.
-func (c *githubClient) readMovedJSON(ctx context.Context, op, path string, query url.Values, out any, moved *githubRename) (*transport.Response, error) {
-	resp, err := c.readJSON(ctx, op, path, query, out)
+func (c *githubClient) readMovedJSON(ctx context.Context, op, row, path string, query url.Values, out any, moved *githubRename) (*transport.Response, error) {
+	resp, err := c.readJSON(ctx, op, row, path, query, out)
 	return resp, c.followMove(ctx, op, resp, err, moved)
 }
 
@@ -147,7 +147,7 @@ func (c *githubClient) successorOf(ctx context.Context, op, address string) *Rep
 		return nil
 	}
 	var record githubwire.RestRepo
-	if _, err := c.readJSON(ctx, op, "/repositories/"+id, nil, &record); err != nil {
+	if _, err := c.readJSON(ctx, op, "GET /repositories/{id}", "/repositories/"+id, nil, &record); err != nil {
 		return nil
 	}
 	if record.FullName == "" {

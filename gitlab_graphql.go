@@ -36,7 +36,7 @@ type gitlabDocResult struct {
 // a hard failure.
 func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Document, vars map[string]any, out any) (gitlabDocResult, error) {
 	target := gitlabwire.DocumentURL(c.core.WebBase())
-	resp, err := c.do(ctx, &transport.Request{
+	resp, err := c.do(ctx, declare(c.core, doc.Name, &transport.Request{
 		Op:     op,
 		Method: http.MethodPost,
 		Body: map[string]any{
@@ -45,10 +45,8 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Do
 			"variables":     vars,
 		},
 		Document:    true,
-		Exchange:    transport.ExchangeRead,
-		Replay:      transport.ReplayRead,
 		AbsoluteURL: target,
-	})
+	}))
 	body := gitlabResponseBody(resp)
 	var env gitlabwire.Envelope
 	decodeErr := transport.Decode(body, &env)

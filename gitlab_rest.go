@@ -85,14 +85,14 @@ func (c *gitlabClient) unpagedList[T any](resume Cursor) (Page[T], bool) {
 // the error because two of this product's facts ride there rather than in the body:
 // the continuation for a paged list and the budget signal. [transport.Conn.Do]
 // states when the read cache revalidates the read.
-func (c *gitlabClient) readJSON(ctx context.Context, op, path string, query url.Values, out any) (*transport.Response, error) {
-	return c.readListed(ctx, op, path, query, nil, out)
+func (c *gitlabClient) readJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
+	return c.readListed(ctx, op, row, path, query, nil, out)
 }
 
 // readListed is readJSON for a list an owner can scope: under one, the route is the
 // owner's, and this product answers 404 for an owner it does not resolve.
-func (c *gitlabClient) readListed(ctx context.Context, op, path string, query url.Values, set *transport.ListSettings, out any) (*transport.Response, error) {
-	req := &transport.Request{Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, EscapedPath: path, Query: query, Page: gitlabPageIn(query), Into: out}
+func (c *gitlabClient) readListed(ctx context.Context, op, row, path string, query url.Values, set *transport.ListSettings, out any) (*transport.Response, error) {
+	req := declare(c.core, row, &transport.Request{Op: op, Method: http.MethodGet, EscapedPath: path, Query: query, Page: gitlabPageIn(query), Into: out})
 	if set != nil && set.OwnerSet {
 		req.OwnerStatus = http.StatusNotFound
 	}

@@ -60,19 +60,19 @@ func (c *giteaClient) unpagedList[T any](here Cursor) (Page[T], bool) {
 // readJSON performs one GET and decodes it, which is the shape of every read this
 // family makes. [transport.Conn.Do] states when the read cache revalidates the read;
 // neither product sends a validator on its JSON routes: spec.Revalidations.
-func (c *giteaClient) readJSON(ctx context.Context, op, path string, query url.Values, out any) error {
-	_, err := c.get(ctx, op, path, query, 0, out)
+func (c *giteaClient) readJSON(ctx context.Context, op, row, path string, query url.Values, out any) error {
+	_, err := c.get(ctx, op, row, path, query, 0, out)
 	return err
 }
 
 // get is the GET both reads make, answering the response beside the decoded body
 // because [giteaClient.readAt] reads the redirect record it carries. ownerStatus is
 // [transport.Request.OwnerStatus].
-func (c *giteaClient) get(ctx context.Context, op, path string, query url.Values, ownerStatus int, out any) (*transport.Response, error) {
-	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: path, Query: query, Page: giteaPageIn(query), OwnerStatus: ownerStatus,
+func (c *giteaClient) get(ctx context.Context, op, row, path string, query url.Values, ownerStatus int, out any) (*transport.Response, error) {
+	resp, err := c.core.Do(ctx, declare(c.core, row, &transport.Request{
+		Op: op, Method: http.MethodGet, Path: path, Query: query, Page: giteaPageIn(query), OwnerStatus: ownerStatus,
 		Into: out,
-	})
+	}))
 	return resp, err
 }
 
@@ -122,11 +122,11 @@ func (c *giteaClient) listing(op string, repo RepoRef, opts []ListOption) (trans
 
 // readPageResponse is readPage answering the response, for a list whose continuation
 // rides a header.
-func (c *giteaClient) readPageResponse(ctx context.Context, op, path string, query url.Values, ownerStatus int, walk *giteaPageWalk, bound int, out any) (*transport.Response, error) {
+func (c *giteaClient) readPageResponse(ctx context.Context, op, row, path string, query url.Values, ownerStatus int, walk *giteaPageWalk, bound int, out any) (*transport.Response, error) {
 	if err := c.pageQuery(ctx, query, walk, bound); err != nil {
 		return nil, err
 	}
-	return c.get(ctx, op, path, query, ownerStatus, out)
+	return c.get(ctx, op, row, path, query, ownerStatus, out)
 }
 
 // giteaOwnerStatus is the status a list's route answers for an owner it was scoped to and

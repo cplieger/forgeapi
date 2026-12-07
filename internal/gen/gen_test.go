@@ -285,10 +285,48 @@ func TestPredictedPointsFollowsGitHubsRule(t *testing.T) {
 	}
 }
 
-// TestEveryVariantEstimateIsCurrent holds every sending row's estimate to its
-// document's prediction, the check go generate runs first.
-func TestEveryVariantEstimateIsCurrent(t *testing.T) {
-	if err := estimates(); err != nil {
+// TestEveryRowIsDeclared holds every entry's rows to the check go generate
+// runs first, and that check to each refusal it owes.
+func TestEveryRowIsDeclared(t *testing.T) {
+	if err := declarations(); err != nil {
 		t.Error(err)
 	}
+	read := spec.Row{Name: "GET /x", Exchange: spec.ExchangeRead, Replay: spec.ReplayRead, Pool: spec.PoolCore, Estimate: 1}
+	with := func(edit func(*spec.Row)) spec.Row {
+		row := read
+		edit(&row)
+		return row
+	}
+	preflight := with(func(r *spec.Row) { r.Exchange, r.Replay = spec.ExchangePreflight, spec.ReplayRead })
+	refused := map[string]spec.Entry{
+		"no_row":            {Requests: spec.Requests{Max: 1}},
+		"no_kind":           {Rows: []spec.Row{with(func(r *spec.Row) { r.Exchange = "" })}},
+		"no_replay":         {Rows: []spec.Row{with(func(r *spec.Row) { r.Replay = "" })}},
+		"a_resent_mint":     {Rows: []spec.Row{with(func(r *spec.Row) { r.Exchange = spec.ExchangeMint })}},
+		"a_write_read_over": {Rows: []spec.Row{with(func(r *spec.Row) { r.Exchange = spec.ExchangeWrite })}},
+		"a_read_sent_once":  {Rows: []spec.Row{with(func(r *spec.Row) { r.Replay = spec.ReplayOnce })}},
+		"no_pool":           {Rows: []spec.Row{with(func(r *spec.Row) { r.Pool = "" })}},
+		"no_estimate":       {Rows: []spec.Row{with(func(r *spec.Row) { r.Estimate = 0 })}},
+		"a_variant_on_no_row": {
+			Variants: []spec.Variant{{Name: "X", Row: "GET /y"}}, Rows: []spec.Row{read},
+		},
+		"an_uncounted_preflight":    {Rows: []spec.Row{preflight}},
+		"a_count_with_no_preflight": {Rows: []spec.Row{read}, Preflights: 1},
+		"a_document_off_its_prediction": {Product: spec.GitHub, Rows: []spec.Row{with(func(r *spec.Row) {
+			r.Name, r.Document, r.Estimate = "RepoOwned", true, 2
+		})}},
+	}
+	for name, e := range refused {
+		t.Run(name, func(t *testing.T) {
+			if err := entryDeclared(&e); err == nil {
+				t.Errorf("entryDeclared(%+v) = nil, want a refusal", e)
+			}
+		})
+	}
+	t.Run("a_counted_preflight", func(t *testing.T) {
+		e := spec.Entry{Rows: []spec.Row{read, preflight}, Preflights: 1}
+		if err := entryDeclared(&e); err != nil {
+			t.Errorf("entryDeclared = %v, want nil", err)
+		}
+	})
 }

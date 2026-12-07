@@ -113,22 +113,20 @@ func nextTry(ctx context.Context) int {
 // reads it, never the method or the call's context, on every send.
 type exchangeKey struct{}
 
-// declared is what the attempt layer reads of a [Request] and its call's
-// row: its kind, the statuses its row reads as answers, its price and
-// whether it carries a document.
+// declared is what the attempt layer reads of a [Request]: its row, its
+// kind, the statuses its row reads as answers and whether it carries a
+// document.
 type declared struct {
 	answers  []int
+	row      Row
 	kind     ExchangeKind
-	estimate int
-	points   int
 	document bool
 }
 
 func withExchange(ctx context.Context, req *Request) context.Context {
-	row := variantOf(ctx)
-	return context.WithValue(ctx, exchangeKey{}, declared{
-		kind: req.Exchange, answers: req.Answers, estimate: max(row.Estimate, 1), points: row.Points, document: req.Document,
-	})
+	row := req.Row
+	row.Estimate = max(row.Estimate, 1)
+	return context.WithValue(ctx, exchangeKey{}, declared{row: row, kind: req.Exchange, answers: req.Answers, document: req.Document})
 }
 
 func exchangeOf(ctx context.Context) declared {
@@ -148,16 +146,16 @@ type hooked struct {
 func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	ctx := r.Context()
 	decl, try, op := exchangeOf(ctx), nextTry(ctx), opFrom(r)
-	key, row := h.conn.charge(ctx, op)
+	key, row := h.conn.charge(op, decl.row)
 	a := Attempt{
-		Op: op, Variant: variantOf(ctx).Name, Pool: h.conn.gov.current(key, row), Family: h.conn.family,
-		Write: decl.kind == ExchangeWrite, Try: try, Estimate: decl.estimate, Points: decl.points,
+		Op: op, Variant: variantOf(ctx), Pool: h.conn.gov.current(key, row), Family: h.conn.family,
+		Write: decl.kind == ExchangeWrite, Try: try, Estimate: decl.row.Estimate, Points: decl.row.Points,
 	}
 	if until, ok := h.conn.gov.polled(op, r.URL.Path); ok && decl.kind == ExchangeRead {
 		h.conn.rollback(ctx, nil)
 		return nil, &heldAttemptError{failure: h.conn.pollHeld(op, until)}
 	}
-	res, held := h.conn.admit(ctx, decl, op, a.Pool)
+	res, held := h.conn.admit(ctx, &decl, op, a.Pool)
 	if held != nil {
 		h.conn.rollback(ctx, nil)
 		return nil, &heldAttemptError{failure: held}
@@ -191,7 +189,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		out.name = ans.Pool.String()
 		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
 		ans.Reading, ans.Dispatch = out.reading, DispatchAnswered
-		ans.Result = resultOf(decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).cause() != nil)
+		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).cause() != nil)
 	}
 	h.conn.gov.settle(res, key, row, out)
 	h.conn.gov.poll(op, r.URL.Path, out.reading.PollInterval)
@@ -204,7 +202,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 // resultOf reads an answered attempt: a limited answer first, a document's
 // limit at 200 included, then success, and on a write a status that cannot
 // prove the forge did not act is unknown.
-func resultOf(decl declared, status int, limited, unread bool) Result {
+func resultOf(decl *declared, status int, limited, unread bool) Result {
 	success := status/100 == 2 || status == http.StatusNotModified || slices.Contains(decl.answers, status)
 	write := decl.kind == ExchangeWrite
 	switch {

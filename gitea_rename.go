@@ -44,8 +44,8 @@ func (a *giteaAddress) route(rest string) string {
 // successor that refused the read or answered a body that did not decode is the stale
 // refusal carrying it; an answer cut before its body arrived leaves no response to
 // read the hop from, so it is the transport failure, and a retry names the move.
-func (c *giteaClient) readAt(ctx context.Context, op string, a *giteaAddress, rest string, query url.Values, out any) error {
-	resp, err := c.get(ctx, op, a.route(rest), query, 0, out)
+func (c *giteaClient) readAt(ctx context.Context, op, row string, a *giteaAddress, rest string, query url.Values, out any) error {
+	resp, err := c.get(ctx, op, row, a.route(rest), query, 0, out)
 	if a.successor == nil {
 		a.answer = resp
 	}

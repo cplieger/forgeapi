@@ -14,7 +14,7 @@ func (c *giteaClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = call(ctx, c.core, op, op)
 	var user giteawire.User
-	if err := c.readJSON(ctx, op, "/user", nil, &user); err != nil {
+	if err := c.readJSON(ctx, op, "GET /user", "/user", nil, &user); err != nil {
 		return Account{}, err
 	}
 	return Account{
@@ -42,12 +42,12 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 	if page, ok := c.unpagedList[Repository](walk.here()); ok {
 		return page, nil
 	}
-	route := "/user/repos"
+	row, route := "GET /user/repos", "/user/repos"
 	if set.OwnerSet {
-		route = "/users/" + set.Owner + "/repos"
+		row, route = "GET /users/{owner}/repos", "/users/"+set.Owner+"/repos"
 	}
 	var rows []giteawire.Repo
-	resp, err := c.readPageResponse(ctx, op, route, query, giteaOwnerStatus(&set, http.StatusNotFound), &walk, set.PageBound, &rows)
+	resp, err := c.readPageResponse(ctx, op, row, route, query, giteaOwnerStatus(&set, http.StatusNotFound), &walk, set.PageBound, &rows)
 	if err != nil {
 		if page, ok := c.deferredPage[Repository](err); ok {
 			return page, nil

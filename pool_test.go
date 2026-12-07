@@ -58,8 +58,9 @@ func TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer(t *testing.T) {
 				continue
 			}
 			for _, v := range e.Variants {
-				if pool, ok := client.PoolOf(v.Name); !ok || pool == "" || pool != v.Pool {
-					t.Errorf("PoolOf(%q) on %s = (%q, %t), want (%q, true)", v.Name, product, pool, ok, v.Pool)
+				row, _ := e.Row(v.Row)
+				if pool, ok := client.PoolOf(v.Name); !ok || pool == "" || pool != row.Pool {
+					t.Errorf("PoolOf(%q) on %s = (%q, %t), want (%q, true)", v.Name, product, pool, ok, row.Pool)
 				}
 			}
 		}

@@ -231,7 +231,7 @@ func (c *Client) BudgetState() BudgetState {
 }
 
 // PoolOf is the pool variant v's first exchange draws on, from its row for
-// this connection's product, before any answer: a row's answer naming another
+// this connection's product, before any answer: the row's answer naming another
 // of the product's known pools refines it until an answer names the row's own
 // again. v is a variant the operation's godoc lists with the inputs that select
 // it ("ListRepos:credential" without WithOwner, "ListRepos:owner" with it); an
@@ -242,11 +242,11 @@ func (c *Client) BudgetState() BudgetState {
 // operation of this client. No I/O; safe concurrently.
 func (c *Client) PoolOf(v string) (pool string, ok bool) {
 	conn := c.d.wire()
-	row, ok := spec.PoolOf(specProduct(conn.Product()), v)
+	e, row, ok := spec.Start(specProduct(conn.Product()), v)
 	if !ok {
 		return "", false
 	}
-	return conn.PoolOf(v, row), true
+	return conn.PoolOf(e.Op(), wireRow(&row)), true
 }
 
 // Close releases the client's pool, the idle connections of the transport the

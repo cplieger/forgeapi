@@ -71,11 +71,12 @@ func poolConn(t *testing.T, product Product, answers map[string][2]string, reser
 	return c, fake, seen
 }
 
-// readVariant sends one read of op under variant v, whose row names pool.
+// readVariant sends one read of op's row "GET path" under variant v, the
+// row naming pool.
 func readVariant(t *testing.T, c *Conn, op, v, pool, path string) error {
 	t.Helper()
-	ctx := WithVariant(Call(t.Context(), op), Variant{Name: v, Pool: pool})
-	_, err := c.Do(ctx, &Request{Op: op, Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: path})
+	ctx := WithVariant(Call(t.Context(), op), v)
+	_, err := c.Do(ctx, &Request{Op: op, Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: path, Row: Row{Name: "GET " + path, Pool: pool}})
 	return err
 }
 
@@ -84,7 +85,7 @@ func readVariant(t *testing.T, c *Conn, op, v, pool, path string) error {
 // pool can only come from the row.
 func TestAnAttemptCarriesItsRowsPoolBeforeAnyAnswer(t *testing.T) {
 	c, _, seen := poolConn(t, ProductGitHub, map[string][2]string{"/user/repos": {"core", "4000"}}, 10)
-	if got := c.PoolOf("ListRepos:credential", "core"); got != "core" {
+	if got := c.PoolOf("ListRepos", Row{Name: "GET /user/repos", Pool: "core"}); got != "core" {
 		t.Errorf("PoolOf before any answer = %q, want core", got)
 	}
 	if err := readVariant(t, c, "ListRepos", "ListRepos:credential", "core", "/user/repos"); err != nil {
@@ -121,9 +122,12 @@ func TestARestReadIsAdmittedWhileTheDocumentPoolIsHeld(t *testing.T) {
 // TestAKnownPoolRefinesARowAndAnUnknownLabelNever holds the refinement to the
 // product's pool constants: GitLab answering a row under its files throttle
 // moves the row there until an answer names the row's own throttle again, and
-// a label no constant spells leaves the row's pool.
+// a label no constant spells leaves the row's pool. Another row of the
+// operation keeps its own pool throughout.
 func TestAKnownPoolRefinesARowAndAnUnknownLabelNever(t *testing.T) {
 	const row = "throttle_authenticated_api"
+	projects := Row{Name: "GET /projects", Pool: row}
+	other := Row{Name: "GET /groups/{owner}/projects", Pool: row}
 	c, fake, seen := poolConn(t, ProductGitLab, map[string][2]string{"/projects": {"throttle_authenticated_files_api", "900"}}, 10)
 	read := func() {
 		t.Helper()
@@ -132,14 +136,17 @@ func TestAKnownPoolRefinesARowAndAnUnknownLabelNever(t *testing.T) {
 		}
 	}
 	read()
-	if got := c.PoolOf("ListRepos:credential", row); got != "throttle_authenticated_files_api" {
+	if got := c.PoolOf("ListRepos", projects); got != "throttle_authenticated_files_api" {
 		t.Errorf("PoolOf after a files-throttle answer = %q, want throttle_authenticated_files_api", got)
+	}
+	if got := c.PoolOf("ListRepos", other); got != row {
+		t.Errorf("PoolOf another row of the operation = %q, want its own %s", got, row)
 	}
 	fake.mu.Lock()
 	fake.answers["/projects"] = [2]string{row, "900"}
 	fake.mu.Unlock()
 	read()
-	if got := c.PoolOf("ListRepos:credential", row); got != row {
+	if got := c.PoolOf("ListRepos", projects); got != row {
 		t.Errorf("PoolOf after an answer naming the row's own throttle = %q, want %s", got, row)
 	}
 	fake.mu.Lock()
@@ -147,7 +154,7 @@ func TestAKnownPoolRefinesARowAndAnUnknownLabelNever(t *testing.T) {
 	fake.mu.Unlock()
 	read()
 	read()
-	if got := c.PoolOf("ListRepos:credential", row); got != row {
+	if got := c.PoolOf("ListRepos", projects); got != row {
 		t.Errorf("PoolOf after an unknown label = %q, want %s", got, row)
 	}
 	want := []string{row, "throttle_authenticated_files_api", row, row}
@@ -178,18 +185,19 @@ func TestAGiteaFamilyExchangeIsChargedToTheService(t *testing.T) {
 // row stating none reading as 1, and the row's secondary points.
 func TestAnAttemptReservesAndCarriesItsRowsPrice(t *testing.T) {
 	c, fake, seen := poolConn(t, ProductGitHub, map[string][2]string{"/user/repos": {"core", "12"}}, 10)
-	send := func(v Variant) error {
+	send := func(v string, row Row) error {
 		ctx := WithVariant(Call(t.Context(), "ListRepos"), v)
-		_, err := c.Do(ctx, &Request{Op: "ListRepos", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user/repos"})
+		row.Name, row.Pool = "GET /user/repos", "core"
+		_, err := c.Do(ctx, &Request{Op: "ListRepos", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user/repos", Row: row})
 		return err
 	}
-	if err := send(Variant{Name: "ListRepos:credential", Pool: "core", Estimate: 1, Points: 1}); err != nil {
+	if err := send("ListRepos:credential", Row{Estimate: 1, Points: 1}); err != nil {
 		t.Fatalf("Setup: the first read = %v, want nil", err)
 	}
-	if err := send(Variant{Name: "ListRepos:owner", Pool: "core", Estimate: 3, Points: 5}); !IsDeferred(err) {
+	if err := send("ListRepos:owner", Row{Estimate: 3, Points: 5}); !IsDeferred(err) {
 		t.Errorf("a 3-unit read at 12 with the reserve at 10 = %v, want it deferred", err)
 	}
-	if err := send(Variant{Name: "ListRepos:owner", Pool: "core", Points: 5}); err != nil {
+	if err := send("ListRepos:owner", Row{Points: 5}); err != nil {
 		t.Errorf("a read whose row states no estimate at 12 = %v, want it admitted at 1", err)
 	}
 	if got := fake.count("/user/repos"); got != 2 {

@@ -14,17 +14,48 @@ import (
 const PoolService = spec.PoolService
 
 // call opens operation op on conn with variant v, the variant its inputs
-// selected, charged from its first exchange to the pool v's row names.
+// selected.
 func call(ctx context.Context, conn *transport.Conn, op, v string) context.Context {
 	return choose(transport.Call(ctx, op), conn, v)
 }
 
-// choose names variant v of the call ctx carries, with its row's pool and
-// price.
+// choose names variant v of the call ctx carries and gives the call the
+// preflight allowance v's entry counts.
 func choose(ctx context.Context, conn *transport.Conn, v string) context.Context {
-	row, _ := spec.RowOf(specProduct(conn.Product()), v)
-	return transport.WithVariant(ctx, transport.Variant{Name: v, Pool: row.Pool, Estimate: row.Estimate, Points: row.Points})
+	ctx = transport.WithVariant(ctx, v)
+	if e, _, ok := spec.Start(specProduct(conn.Product()), v); ok {
+		ctx = transport.Preflights(ctx, e.Preflights)
+	}
+	return ctx
 }
+
+// declare is req declared as row name of req.Op on conn's product: the
+// row's exchange kind, replay policy, pool and price. A row the spec does not
+// declare leaves req undeclared, which the transport refuses before anything
+// is sent.
+func declare(conn *transport.Conn, name string, req *transport.Request) *transport.Request {
+	row, ok := spec.Physical(specProduct(conn.Product()), req.Op, name)
+	if !ok {
+		return req
+	}
+	req.Exchange, req.Replay, req.Row = exchanges[row.Exchange], replays[row.Replay], wireRow(&row)
+	return req
+}
+
+// wireRow is row as the transport charges and prices it.
+func wireRow(row *spec.Row) transport.Row {
+	return transport.Row{Name: row.Name, Pool: row.Pool, Estimate: row.Estimate, Points: row.Points}
+}
+
+var (
+	exchanges = map[spec.Exchange]transport.ExchangeKind{
+		spec.ExchangeRead: transport.ExchangeRead, spec.ExchangePreflight: transport.ExchangePreflight,
+		spec.ExchangeWrite: transport.ExchangeWrite, spec.ExchangeMint: transport.ExchangeMint,
+	}
+	replays = map[spec.Replay]transport.Replay{
+		spec.ReplayNone: transport.ReplayNone, spec.ReplayRead: transport.ReplayRead, spec.ReplayOnce: transport.ReplayOnce,
+	}
+)
 
 // listVariant is the ListRepos variant s selects: the credential's list, an
 // owner's, or an owner of digits alone, which GitLab resolves by name first.

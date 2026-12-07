@@ -75,7 +75,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 		return bounded, nil
 	}
 	var rows []githubwire.RestRepo
-	resp, err := c.readJSON(ctx, op, "/user/repos", query, &rows)
+	resp, err := c.readJSON(ctx, op, "GET /user/repos", "/user/repos", query, &rows)
 	if err != nil {
 		if deferred, ok := c.deferredPage[Repository](err); ok {
 			return deferred, nil

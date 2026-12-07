@@ -57,7 +57,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 			"a response on this connection carried "+githubHeaderRequestID+", which this product sends on every response including a refusal"), nil
 	}
 	var meta githubwire.RestMeta
-	resp, err := c.readJSON(ctx, op, "/meta", nil, &meta)
+	resp, err := c.readJSON(ctx, op, "GET /meta", "/meta", nil, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}
@@ -89,7 +89,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 // the caller's context ending, a refused attempt and a deferral, which asked nothing.
 func (c *githubClient) askVersions(ctx context.Context, op string) error {
 	var served []string
-	_, err := c.readJSON(ctx, op, githubVersionsPath, nil, &served)
+	_, err := c.readJSON(ctx, op, "GET /versions", githubVersionsPath, nil, &served)
 	switch {
 	case transport.IsRefused(err), transport.IsHeld(err):
 		return err
@@ -226,9 +226,9 @@ func (c *githubClient) cachedGrant() *GrantCaps {
 // It names no [transport.Request.Into], so it is never revalidated: this product's
 // 304 omits that header (measured), and the cache holds no scopes to serve.
 func (c *githubClient) readUser(ctx context.Context, op string) (githubwire.RestUser, *transport.Response, error) {
-	resp, err := c.core.Do(ctx, &transport.Request{
-		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Path: "/user", Page: 1, Headers: c.restHeaders(),
-	})
+	resp, err := c.core.Do(ctx, declare(c.core, "GET /user", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: "/user", Page: 1, Headers: c.restHeaders(),
+	}))
 	c.noteResponse(resp)
 	if err != nil {
 		return githubwire.RestUser{}, nil, err
@@ -271,7 +271,7 @@ func (c *githubClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoA
 		return RepoAffordances{}, err
 	}
 	var record githubwire.RestRepo
-	if _, err := c.readRepoJSON(ctx, op, githubRepoRoute(repo, ""), nil, &record); err != nil {
+	if _, err := c.readRepoJSON(ctx, op, "GET /repos/{owner}/{repo}", githubRepoRoute(repo, ""), nil, &record); err != nil {
 		return RepoAffordances{}, err
 	}
 	return githubNormalizeAffordances(&record), nil

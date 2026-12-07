@@ -137,8 +137,9 @@ func TestEveryProductStatesItsPacing(t *testing.T) {
 }
 
 // TestEveryVariantNamesAKnownPool holds the pool mapping total (6497): every
-// operation a product sends has variants, each naming one of the product's
-// pool constants, the Gitea family's the whole service; an operation with one
+// operation a product sends has variants, each starting on a row of the
+// entry, and every row names one of the product's pool constants, the Gitea
+// family's the whole service; an operation with one
 // variant names it by itself, one with several names each "<op>:<alternative>"
 // with a selector; and every product sending the operation maps the same
 // variants.
@@ -150,14 +151,19 @@ func TestEveryVariantNamesAKnownPool(t *testing.T) {
 		if e.Requests.Max > 0 && len(e.Variants) == 0 {
 			t.Errorf("%s on %s sends requests and maps no variant", e.Method, e.Product)
 		}
+		for _, row := range e.Rows {
+			if !limits.Known(products[e.Product], row.Pool) {
+				t.Errorf("%s on %s: row %q names pool %q, no pool constant of the product", e.Method, e.Product, row.Name, row.Pool)
+			}
+			if (e.Product == Gitea || e.Product == Forgejo) && row.Pool != PoolService {
+				t.Errorf("%s on %s: row %q names %q, want %q", e.Method, e.Product, row.Name, row.Pool, PoolService)
+			}
+		}
 		var got []string
 		for _, v := range e.Variants {
 			got = append(got, v.Name)
-			if !limits.Known(products[e.Product], v.Pool) {
-				t.Errorf("%s on %s: variant %q names pool %q, no pool constant of the product", e.Method, e.Product, v.Name, v.Pool)
-			}
-			if (e.Product == Gitea || e.Product == Forgejo) && v.Pool != PoolService {
-				t.Errorf("%s on %s: variant %q names %q, want %q", e.Method, e.Product, v.Name, v.Pool, PoolService)
+			if _, ok := e.Row(v.Row); !ok {
+				t.Errorf("%s on %s: variant %q starts on %q, no row of the entry", e.Method, e.Product, v.Name, v.Row)
 			}
 			switch {
 			case len(e.Variants) == 1 && (v.Name != op || v.Selects != ""):
@@ -193,26 +199,50 @@ func TestAPoolIsAnsweredOnlyForAVariant(t *testing.T) {
 	}
 }
 
-// TestEveryVariantStatesItsPrice holds each sending row to its price columns:
-// an estimate of at least 1, exactly 1 on a request, a document only on a
-// GitHub row charged to graphql, and GitHub's published secondary price, 1
-// for each read this table holds, where every other product publishes none.
-func TestEveryVariantStatesItsPrice(t *testing.T) {
+// TestEveryRowStatesItsPrice holds each row to its price columns: an
+// estimate of at least 1, exactly 1 on a request or a document off GitHub,
+// a document on GitHub exactly where the row is charged to graphql, and
+// GitHub's published secondary price for the row's kind of exchange, 5 on a
+// write and 1 otherwise, where every other product publishes none.
+func TestEveryRowStatesItsPrice(t *testing.T) {
 	for _, e := range Table {
-		for _, v := range e.Variants {
-			if v.Estimate < 1 || (v.Document == "" && v.Estimate != 1) {
-				t.Errorf("%s on %s: variant %q estimates %d, want at least 1, and 1 on a request", e.Method, e.Product, v.Name, v.Estimate)
+		for _, row := range e.Rows {
+			github := e.Product == GitHub
+			if row.Estimate < 1 || ((!github || !row.Document) && row.Estimate != 1) {
+				t.Errorf("%s on %s: row %q estimates %d, want at least 1, and 1 on a request", e.Method, e.Product, row.Name, row.Estimate)
 			}
-			if (v.Document != "") != (e.Product == GitHub && v.Pool == PoolGraphQL) {
-				t.Errorf("%s on %s: variant %q names document %q on pool %q, want a document exactly on GitHub's graphql pool", e.Method, e.Product, v.Name, v.Document, v.Pool)
+			if github && row.Document != (row.Pool == PoolGraphQL) {
+				t.Errorf("%s on %s: row %q is a document %t on pool %q, want a document exactly on graphql", e.Method, e.Product, row.Name, row.Document, row.Pool)
 			}
 			want := 0
-			if e.Product == GitHub {
+			switch {
+			case github && row.Exchange == ExchangeWrite:
+				want = 5
+			case github:
 				want = 1
 			}
-			if v.Points != want {
-				t.Errorf("%s on %s: variant %q prices %d secondary points, want %d", e.Method, e.Product, v.Name, v.Points, want)
+			if row.Points != want {
+				t.Errorf("%s on %s: %s row %q prices %d secondary points, want %d", e.Method, e.Product, row.Exchange, row.Name, row.Points, want)
 			}
+		}
+	}
+}
+
+// TestADriverFindsEachRowByItsOperation holds Physical to the entry of the
+// operation on the product: a shared route is each operation's own row, and
+// a name no entry declares is none.
+func TestADriverFindsEachRowByItsOperation(t *testing.T) {
+	for _, op := range []string{"Whoami", "GrantCaps"} {
+		if row, ok := Physical(GitHub, op, "GET /user"); !ok || row.Pool != PoolCore || row.Exchange != ExchangeRead {
+			t.Errorf("Physical(GitHub, %s, GET /user) = (%+v, %t), want its core read", op, row, ok)
+		}
+	}
+	if row, ok := Physical(GitLab, "ListRepos", "OwnerLookup"); !ok || !row.Document {
+		t.Errorf("Physical(GitLab, ListRepos, OwnerLookup) = (%+v, %t), want its document", row, ok)
+	}
+	for _, c := range []struct{ op, name string }{{"Whoami", "GET /meta"}, {"NoSuchOperation", "GET /user"}, {"Whoami", ""}} {
+		if row, ok := Physical(GitHub, c.op, c.name); ok {
+			t.Errorf("Physical(GitHub, %s, %q) = %+v, want none", c.op, c.name, row)
 		}
 	}
 }

@@ -20,7 +20,7 @@ func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = call(ctx, c.core, op, op)
 	var user gitlabwire.RestUser
-	if _, err := c.readJSON(ctx, op, "/user", nil, &user); err != nil {
+	if _, err := c.readJSON(ctx, op, "GET /user", "/user", nil, &user); err != nil {
 		return Account{}, err
 	}
 	return Account{
@@ -56,7 +56,7 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if bounded, ok := c.unpagedList[Repository](walk.here()); ok {
 		return bounded, nil
 	}
-	return c.projectPage(ctx, op, "/projects", query, &set, walk)
+	return c.projectPage(ctx, op, "GET /projects", "/projects", query, &set, walk)
 }
 
 // ownedProjects is the project listing under an owner scope: a group's projects and
@@ -87,7 +87,7 @@ func (c *gitlabClient) ownedProjects(ctx context.Context, op string, set *transp
 	}
 	query.Set("include_subgroups", "true")
 	query.Set("with_shared", "false")
-	page, err := c.projectPage(ctx, op, "/groups/"+owner.group+"/projects", query, set, walk)
+	page, err := c.projectPage(ctx, op, "GET /groups/{owner}/projects", "/groups/"+owner.group+"/projects", query, set, walk)
 	var fe *transport.Failure
 	if walk.page != 1 || owner.user == "" || !gitlabAsForgeError(err, &fe) || fe.Code != CodeOwnerUnresolved {
 		return page, err
@@ -101,7 +101,7 @@ func (c *gitlabClient) userProjects(ctx context.Context, op string, owner gitlab
 	if owner.user == "" {
 		return Page[Repository]{}, c.ownerUnresolved(ctx, op, owner.lookup)
 	}
-	return c.projectPage(ctx, op, "/users/"+owner.user+"/projects", query, set, walk)
+	return c.projectPage(ctx, op, "GET /users/{owner}/projects", "/users/"+owner.user+"/projects", query, set, walk)
 }
 
 // gitlabOwnerRoutes is where an owner-scoped list addresses its owner: the group route's
@@ -179,9 +179,9 @@ func (c *gitlabClient) ownerUnresolved(ctx context.Context, op string, lookup *t
 }
 
 // projectPage reads one page of a project listing route.
-func (c *gitlabClient) projectPage(ctx context.Context, op, route string, query url.Values, set *transport.ListSettings, walk gitlabRestWalk) (Page[Repository], error) {
+func (c *gitlabClient) projectPage(ctx context.Context, op, row, route string, query url.Values, set *transport.ListSettings, walk gitlabRestWalk) (Page[Repository], error) {
 	var rows []gitlabwire.RestProject
-	resp, err := c.readListed(ctx, op, route, query, set, &rows)
+	resp, err := c.readListed(ctx, op, row, route, query, set, &rows)
 	if err != nil {
 		if page, ok := c.deferredPage[Repository](err); ok {
 			return page, nil
