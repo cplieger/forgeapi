@@ -14,10 +14,28 @@ import (
 // a known [Instance] skips detection, the Gitea family and [Codeberg] then held to
 // their witness exchange ([CodeFamilyMismatch]); otherwise Open asks GitLab, GitHub,
 // then the Gitea family (at most 2, 3 and 5 requests) and answers the first
-// established or [CodeFamilyUndetected].
+// established or [CodeFamilyUndetected]. [Client.Caps] answers what these reads held.
 //
-//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
-func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) {
+// Per forge:
+//
+//	GitHub   GET /meta, whose X-GitHub-Request-Id header names the family on every answer including a refusal, then GET /versions, which settles whether this instance serves the version this family pins, both held with the client, 0 to 2 requests
+//	GitLab   GET /api/v4/metadata, whose X-Gitlab-Meta header names the family on every answer including a refusal, held with the client, 0 to 1 request
+//	Gitea    neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client, 0 to 3 requests
+//	Forgejo  neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client, 0 to 3 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	Open  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously
+//
+// GitHub departs from the normalized contract:
+//
+//	Caps[rerun_checks]  cannot supply  no wire field: per repository
+//
+// Forgejo departs from the normalized contract:
+//
+//	Caps[rerun_checks], before 17  cannot supply  no: the swagger document declares no re-run verb before Forgejo 17, so RerunScope is unknown
+//	RerunScope                     cannot supply  RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route
+func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) { //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 	conn.snapshot()
 	instance, err := knownInstance(&conn, opts)
 	if err != nil {
@@ -39,7 +57,8 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 			return nil, err
 		}
 		client := &Client{d: d}
-		caps, err := client.ConnectionCaps(ctx)
+		caps, err := d.connectionCaps(ctx)
+		err = errOf(err)
 		// The caller's context, not the error: a read that outlived its own operation
 		// deadline answers the same sentinel and is that family's absence.
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -127,7 +146,7 @@ func undetected(err error) error {
 		// The caller's context is alive here, so the last family's read outlived its own
 		// operation deadline: no family answered, and no answer carried a status.
 		return errorOf(&transport.Failure{
-			Op:        "ConnectionCaps",
+			Op:        "Open",
 			Code:      CodeFamilyUndetected,
 			Kind:      codes.KindTransient,
 			Retryable: transport.Retryable(codes.KindTransient, 0),

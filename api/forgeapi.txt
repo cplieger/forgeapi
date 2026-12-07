@@ -75,8 +75,8 @@ type Client struct {
 	// contains unexported members
 }
 func (c *Client) BudgetState() BudgetState
+func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
-func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error)
 func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
@@ -141,6 +141,7 @@ type ConnectionCaps struct {
 	Caps map[Capability]Support
 	Ev map[Capability]Evidence
 	RerunScopeEv Evidence
+	Family Family
 	Product Product
 	Instance Instance
 	Pacing Pacing
@@ -338,10 +339,11 @@ type PoolState struct {
 }
 type Product int
 func (p Product) String() string
-const ProductForgejo Product = iota + 4
-const ProductGitHub Product = iota + 1
-const ProductGitLab Product = iota + 2
-const ProductGitea Product = iota + 3
+const ProductForgejo Product = iota + 5
+const ProductGHES Product = iota + 2
+const ProductGitHubCom Product = iota + 1
+const ProductGitLab Product = iota + 3
+const ProductGitea Product = iota + 4
 const ProductUnknown Product = iota
 type Quota struct {
 	Instance string

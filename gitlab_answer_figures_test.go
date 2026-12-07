@@ -12,7 +12,7 @@ func TestGitLabAFailureReachedOnAnAnswerCarriesItsFigures(t *testing.T) {
 	h.instance.answerHeader("RateLimit-Name", "throttle_authenticated_api")
 	h.instance.answerHeader("RateLimit-Remaining", "1234")
 	h.instance.answerHeader("RateLimit-Reset", "1790000000")
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	var fe *Error
 	if !gitlabAsError(err, &fe) || fe.Code != CodeFamilyUndetected || fe.Status != 200 {
 		t.Fatalf("ConnectionCaps over a metadata answer with no witness = %v, want code %q at 200", err, CodeFamilyUndetected)

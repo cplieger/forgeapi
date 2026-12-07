@@ -11,7 +11,7 @@ func TestGiteaAFailureReachedOnAnAnswerCarriesItsFigures(t *testing.T) {
 	h := giteaNewHarness(t, map[string]string{"GET /api/v1/version": `{"version":"not a release"}`})
 	h.instance.answerHeader("RateLimit", `"baseline";r=42;t=60`)
 	before := time.Now()
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	var fe *Error
 	if !giteaAsError(err, &fe) || fe.Code != CodeFamilyUndetected || fe.Status != 200 {
 		t.Fatalf("ConnectionCaps over a version body with no release = %v, want code %q at 200", err, CodeFamilyUndetected)

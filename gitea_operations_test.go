@@ -62,7 +62,7 @@ func TestGiteaTheSwaggerDocumentIsFetchedOncePerConnection(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			if _, err := h.client.ConnectionCaps(t.Context()); err != nil {
+			if _, err := detect(t.Context(), h.client); err != nil {
 				t.Errorf("ConnectionCaps = %v, want nil", err)
 			}
 		})

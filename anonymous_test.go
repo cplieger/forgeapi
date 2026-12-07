@@ -231,9 +231,8 @@ func TestAnAnonymousConnectionSendsNoIdentityAndSpendsTheAnonymousQuota(t *testi
 					t.Fatalf("Open = %v, want a client", err)
 				}
 				defer client.Close()
-				caps, err := client.ConnectionCaps(t.Context())
-				if err != nil || caps.Product != fake.product {
-					t.Fatalf("ConnectionCaps = (%v, %v), want %v", caps.Product, err, fake.product)
+				if got := client.Caps().Product; got != fake.product {
+					t.Fatalf("Caps().Product = %v, want %v", got, fake.product)
 				}
 				sent := len(f.identities())
 				if _, err := client.Whoami(t.Context()); !isCode(err, forgeapi.CodeAnonymousRefused) {
@@ -243,8 +242,10 @@ func TestAnAnonymousConnectionSendsNoIdentityAndSpendsTheAnonymousQuota(t *testi
 				if len(got) != sent {
 					t.Errorf("Whoami sent %d requests, want none", len(got)-sent)
 				}
-				if sent == 0 {
-					t.Fatal("the connection read sent nothing, want the witness read")
+				// A pinned GitLab connection reads nothing in Open; the walk and
+				// the Gitea family's witness exchange do.
+				if read := family == forgeapi.FamilyUnknown || family == forgeapi.FamilyGitea; read != (sent > 0) {
+					t.Fatalf("Open sent %d requests, want them only where it reads the connection", sent)
 				}
 				for i, id := range got {
 					if len(id) != 0 {

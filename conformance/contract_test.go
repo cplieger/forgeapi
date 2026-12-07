@@ -51,6 +51,9 @@ func present(path string, got, none any) check {
 // answer. The method spelling is the table's own, which is what joins the two.
 type operation struct {
 	invoke func(ctx context.Context, c *forgeapi.Client, s subject) (any, error)
+	// open drives an operation that builds its client, [forgeapi.Open], in
+	// place of invoke: the connection, unpinned, and the case's options.
+	open   func(ctx context.Context, conn forgeapi.Connection, opts []forgeapi.Option) (any, error)
 	expect func(p spec.Product, got any) []check
 	items  func(got any) int
 	// zero is the operation's answer type at its zero value, which is what lets
@@ -112,9 +115,11 @@ const (
 	archivedRowsForOwner = "Items[], from an archived repository under an owner scope"
 )
 
-// productOf is the product each column's connection names.
+// productOf is the product each column's connection names. A GitHub instance
+// other than github.com is GitHub Enterprise Server, as every offline fake and
+// a live lane that skips the known instance are.
 var productOf = map[spec.Product]forgeapi.Product{
-	spec.GitHub: forgeapi.ProductGitHub, spec.GitLab: forgeapi.ProductGitLab,
+	spec.GitHub: forgeapi.ProductGHES, spec.GitLab: forgeapi.ProductGitLab,
 	spec.Gitea: forgeapi.ProductGitea, spec.Forgejo: forgeapi.ProductForgejo,
 }
 
@@ -183,15 +188,21 @@ var operations = []operation{
 		},
 	},
 	{
-		method:    "Client.ConnectionCaps",
+		method:    "Open",
 		zero:      forgeapi.ConnectionCaps{},
 		errorArms: []string{capsBefore17},
-		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ConnectionCaps(ctx)
+		open: func(ctx context.Context, conn forgeapi.Connection, opts []forgeapi.Option) (any, error) {
+			c, err := forgeapi.Open(ctx, conn, opts...)
+			if err != nil {
+				return nil, err
+			}
+			defer c.Close()
+			return c.Caps(), nil
 		},
 		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.ConnectionCaps)
 			return []check{
+				eq("Family", g.Family, family(p)),
 				eq("Product", g.Product, productOf[p]),
 				absent("Caps[rerun_checks]", g.Caps[forgeapi.CapRerunChecks],
 					forgeapi.SupportYes, forgeapi.SupportUnknown),
@@ -237,7 +248,7 @@ var operations = []operation{
 		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.BudgetState)
 			cost := lastCost
-			if p == spec.GitHub {
+			if p != spec.GitLab {
 				cost++
 			}
 			return []check{
@@ -246,7 +257,9 @@ var operations = []operation{
 				// The two rows naming this field say the library's own per-call
 				// price answers where the product sends no cost, and the read
 				// this case runs first costs one request on every product, on
-				// GitHub beside the connection's versions read.
+				// GitHub beside the connection's versions read and on the Gitea
+				// family beside the API settings read a pinned client's first
+				// list sends.
 				absent("LastCost", g.LastCost, cost, cost),
 				eq("RotationCursor", g.RotationCursor, forgeapi.RotationCursor("")),
 			}

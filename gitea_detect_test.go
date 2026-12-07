@@ -53,7 +53,7 @@ func TestGiteaSetupAsksAServerItRefusesAsUndetectedForNoSettings(t *testing.T) {
 	h := giteaNewHarnessOver(t, giteaDetectServer(t, "1.27.0", "", giteaAnonymousDoc), time.Now)
 	h.driver.maxItems = 0
 
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	var fe *Error
 	if !giteaAsError(err, &fe) || fe.Code != CodeFamilyUndetected {
 		t.Fatalf("Setup: ConnectionCaps on a server naming no product = %v, want code %q", err, CodeFamilyUndetected)
@@ -168,7 +168,7 @@ func TestGiteaAContextEndingAfterTheProductIsWitnessedKeepsThatProduct(t *testin
 	// The harness hands every client a held maximum, which would skip the read
 	// this case ends the context in.
 	h.driver.maxItems = 0
-	caps, err := h.client.ConnectionCaps(ctx)
+	caps, err := detect(ctx, h.client)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("ConnectionCaps = %v, want the context's own sentinel", err)
 	}

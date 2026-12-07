@@ -226,9 +226,8 @@ func TestAPinnedGiteaFamilySendsItsWitnessExchangeInOpen(t *testing.T) {
 				apiSeen, web.got = web.arrivals(), nil
 			}
 			checkRecipients(t, apiSeen, web.arrivals(), *src.calls)
-			caps, err := client.ConnectionCaps(t.Context())
-			if err != nil || caps.Product != tc.product {
-				t.Errorf("ConnectionCaps = %v product %v, want %v", err, caps.Product, tc.product)
+			if got := client.Caps().Product; got != tc.product {
+				t.Errorf("Caps().Product = %v, want %v", got, tc.product)
 			}
 		})
 	}
@@ -246,9 +245,8 @@ func TestAWalkedSplitHostGiteaSendsItsDocumentProbeWithNoCredential(t *testing.T
 		t.Errorf("the web recipient received %q, want only the document probe", got)
 	}
 	checkRecipients(t, api.arrivals(), web.arrivals(), *src.calls)
-	caps, err := client.ConnectionCaps(t.Context())
-	if err != nil || caps.Product != forgeapi.ProductGitea {
-		t.Errorf("ConnectionCaps = %v product %v, want %v", err, caps.Product, forgeapi.ProductGitea)
+	if got := client.Caps().Product; got != forgeapi.ProductGitea {
+		t.Errorf("Caps().Product = %v, want %v", got, forgeapi.ProductGitea)
 	}
 }
 
@@ -374,9 +372,8 @@ func TestCodebergIsHeldToForgejosWitness(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Open = %v, want a client", err)
 			}
-			caps, err := client.ConnectionCaps(t.Context())
-			if err != nil || caps.Instance != forgeapi.Codeberg || caps.Product != forgeapi.ProductForgejo {
-				t.Errorf("ConnectionCaps = %v instance %v product %v, want %v and %v", err, caps.Instance, caps.Product, forgeapi.Codeberg, forgeapi.ProductForgejo)
+			if caps := client.Caps(); caps.Instance != forgeapi.Codeberg || caps.Product != forgeapi.ProductForgejo {
+				t.Errorf("Caps() = instance %v product %v, want %v and %v", caps.Instance, caps.Product, forgeapi.Codeberg, forgeapi.ProductForgejo)
 			}
 		})
 	}

@@ -61,13 +61,13 @@ func afterOpen(h forgeapi.AttemptHook) forgeapi.Option {
 	before, after := h.Before, h.After
 	return forgeapi.WithAttemptHook(forgeapi.AttemptHook{
 		Before: func(ctx context.Context, a forgeapi.Attempt) error {
-			if a.Op == "ConnectionCaps" || before == nil {
+			if a.Op == "Open" || before == nil {
 				return nil
 			}
 			return before(ctx, a)
 		},
 		After: func(ctx context.Context, a forgeapi.Attempt, ans forgeapi.Answer) {
-			if a.Op != "ConnectionCaps" && after != nil {
+			if a.Op != "Open" && after != nil {
 				after(ctx, a, ans)
 			}
 		},

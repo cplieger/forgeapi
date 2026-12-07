@@ -45,7 +45,7 @@ func TestGitHubTheConnectionReadEstablishesTheFamilyFromTheHeader(t *testing.T) 
 	})
 	githubWithWitness(h.instance)
 
-	caps, err := h.client.ConnectionCaps(t.Context())
+	caps, err := detect(t.Context(), h.client)
 	if err != nil {
 		t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 	}
@@ -69,30 +69,29 @@ func TestGitHubTheConnectionReadEstablishesTheFamilyFromTheHeader(t *testing.T) 
 	}
 }
 
-// TestGitHubTheConnectionReadCostsNothingTwice holds the cached arm of the price: the answer
-// is held with the client, so every later call spends nothing whatever it is asked.
+// TestGitHubTheConnectionReadCostsNothingTwice holds the detection read's answer
+// with the client: Caps answers it and spends nothing.
 func TestGitHubTheConnectionReadCostsNothingTwice(t *testing.T) {
 	h := githubNewHarness(t, map[string]string{
 		githubMetaRoute:     `{"installed_version":"3.20.0"}`,
 		githubVersionsRoute: githubServedVersions,
 	})
 	githubWithWitness(h.instance)
-	if _, err := h.client.ConnectionCaps(t.Context()); err != nil {
+	if _, err := detect(t.Context(), h.client); err != nil {
 		t.Fatalf("Setup: ConnectionCaps = %v", err)
 	}
 	before := h.instance.count()
-	if _, err := h.client.ConnectionCaps(t.Context()); err != nil {
-		t.Fatalf("ConnectionCaps on a warm connection = %v, want the held answer", err)
+	if got := h.client.Caps().Ev[CapRerunChecks].Source; got != EvidenceMetadata {
+		t.Errorf("Caps after detection = evidence source %q, want the held read's %q", got, EvidenceMetadata)
 	}
 	if got := h.instance.count() - before; got != 0 {
-		t.Errorf("ConnectionCaps on a warm connection sent %d request(s), want 0", got)
+		t.Errorf("Caps after detection sent %d request(s), want 0", got)
 	}
 }
 
-// TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic holds the lower arm of the
-// published range, which is what makes it a range at all: the family witness rides
-// every response, and the versions read ran before the connection's first REST
-// request, so a connection that has already read anything spends nothing.
+// TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic holds Caps on a pinned
+// connection that sent no detection read: the family witness rides every
+// response, so the answer rests on it, and Caps spends nothing.
 func TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic(t *testing.T) {
 	recorded := githubReadCaptures(t)
 	h := githubNewHarness(t, map[string]string{
@@ -104,13 +103,9 @@ func TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic(t *testing.T) {
 		t.Fatalf("Setup: Whoami = %v", err)
 	}
 	before := h.instance.count()
-	caps, err := h.client.ConnectionCaps(t.Context())
-	if err != nil {
-		t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
-	}
+	caps := h.client.Caps()
 	if got := h.instance.count() - before; got != 0 {
-		t.Errorf("ConnectionCaps after other traffic sent %d request(s), want 0: the witness already arrived and the versions read ran before Whoami: %v",
-			got, h.instance.arrived())
+		t.Errorf("Caps after other traffic sent %d request(s), want 0: %v", got, h.instance.arrived())
 	}
 	if got := caps.Ev[CapRerunChecks].Source; got != EvidenceResponseHeader {
 		t.Errorf("ConnectionCaps = evidence source %q, want %q: what established the family was a header on traffic already sent", got, EvidenceResponseHeader)
@@ -123,7 +118,7 @@ func TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic(t *testing.T) {
 // this point is one family's.
 func TestGitHubAnInstanceWithNoWitnessIsRefused(t *testing.T) {
 	h := githubNewHarness(t, map[string]string{githubMetaRoute: `{"installed_version":"3.20.0"}`})
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	var fe *Error
 	if !githubAsError(err, &fe) || fe.Code != CodeFamilyUndetected {
 		t.Fatalf("ConnectionCaps against an instance with no witness = %v, want code %q", err, CodeFamilyUndetected)
@@ -142,7 +137,7 @@ func TestGitHubAMetadataReadTheCredentialCannotMakeStillEstablishesTheFamily(t *
 	header := http.Header{}
 	header.Set(githubHeaderRequestID, "EXAMPLE:REQUEST:ID")
 	h := githubNewRefusingHarness(t, http.StatusUnauthorized, header)
-	caps, err := h.client.ConnectionCaps(t.Context())
+	caps, err := detect(t.Context(), h.client)
 	if err != nil {
 		t.Fatalf("ConnectionCaps against a refused metadata read = %v, want the capabilities", err)
 	}
@@ -176,7 +171,7 @@ func TestGitHubTheRerunScopeIsTheFailedJobsRouteOnEveryConnection(t *testing.T) 
 		}, EvidenceResponseHeader},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			caps, err := test.harness(t).client.ConnectionCaps(t.Context())
+			caps, err := detect(t.Context(), test.harness(t).client)
 			if err != nil {
 				t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 			}
@@ -335,7 +330,7 @@ func TestGitHubTheVersionEvidenceCarriesNoPartOfTheCredential(t *testing.T) {
 		githubVersionsRoute: githubServedVersions,
 	})
 	githubWithWitness(h.instance)
-	caps, err := h.client.ConnectionCaps(t.Context())
+	caps, err := detect(t.Context(), h.client)
 	if err != nil {
 		t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 	}

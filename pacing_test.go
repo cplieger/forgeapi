@@ -16,17 +16,15 @@ import (
 func TestEveryProductAnswersItsPublishedPacing(t *testing.T) {
 	routes := map[string]string{githubMetaRoute: `{}`, githubVersionsRoute: githubServedVersions}
 	t.Run("github_com", func(t *testing.T) {
-		in := githubNewHarness(t, routes).instance
-		githubWithWitness(in)
-		driver, err := githubOpen(&Connection{WebBaseURL: "https://github.com", APIBaseURL: in.server.URL + "/api/v3", Credential: githubTestCredential{}}, time.Now,
-			WithWireTransport(in.server.Client().Transport),
-			WithPlaintextHTTP(true), WithPrivateAddresses(true), WithLogger(slog.New(slog.DiscardHandler)))
+		driver, err := githubOpen(&Connection{WebBaseURL: "https://github.com", Credential: githubTestCredential{}}, time.Now,
+			WithLogger(slog.New(slog.DiscardHandler)))
 		if err != nil {
 			t.Fatalf("Setup: githubOpen(github.com) = %v", err)
 		}
-		caps, err := (&Client{d: driver}).ConnectionCaps(t.Context())
-		if err != nil {
-			t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
+		t.Cleanup(driver.core.Close)
+		caps := (&Client{d: driver}).Caps()
+		if caps.Product != ProductGitHubCom {
+			t.Errorf("Product = %v, want %v: the API base is github.com's", caps.Product, ProductGitHubCom)
 		}
 		want := Pacing{
 			Writes: []Window{{Limit: 80, Per: time.Minute}, {Limit: 500, Per: time.Hour}},
@@ -45,7 +43,7 @@ func TestEveryProductAnswersItsPublishedPacing(t *testing.T) {
 	t.Run("an_enterprise_server", func(t *testing.T) {
 		h := githubNewHarness(t, routes)
 		githubWithWitness(h.instance)
-		caps, err := h.client.ConnectionCaps(t.Context())
+		caps, err := detect(t.Context(), h.client)
 		if err != nil {
 			t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 		}
@@ -54,7 +52,7 @@ func TestEveryProductAnswersItsPublishedPacing(t *testing.T) {
 	t.Run("gitlab", func(t *testing.T) {
 		h := gitlabNewHarness(t, map[string]string{gitlabMetadataRoute: `{"version":"18.4.0"}`})
 		h.instance.answerHeader(gitlabHeaderMeta, `{"correlation_id":"example","version":"1"}`)
-		caps, err := h.client.ConnectionCaps(t.Context())
+		caps, err := detect(t.Context(), h.client)
 		if err != nil {
 			t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 		}
@@ -82,7 +80,7 @@ func TestEveryProductAnswersItsPublishedPacing(t *testing.T) {
 				}
 			}))
 			t.Cleanup(in.server.Close)
-			caps, err := giteaNewHarnessOver(t, in, time.Now).client.ConnectionCaps(t.Context())
+			caps, err := detect(t.Context(), giteaNewHarnessOver(t, in, time.Now).client)
 			if err != nil {
 				t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 			}

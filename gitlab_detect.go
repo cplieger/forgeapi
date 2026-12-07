@@ -20,34 +20,14 @@ import (
 // family.
 const gitlabHeaderMeta = "X-Gitlab-Meta"
 
-// It is connection setup, and it is where everything this connection learns once
-// about its instance is learned: TWO requests on the first call, the metadata read
-// and the one bounded schema question that settles whether this instance accepts the
-// documents this family ships, and zero on every later call because both answers are
-// held with the client. The family is established from the header the metadata read
-// carries rather than from its body, and the capability is answered from the version
-// the body reports.
-//
-// Those two requests are priced HERE rather than on the operations that need what
-// they learn. That is what lets every operation publish an exact figure: a merge
-// -state read is one request, a pull-request list is one per page, and a re-run costs
-// the same on a connection that has just been opened as on one that has been used,
-// because no operation resolves a connection property of its own.
-//
-// A metadata read the credential cannot make is not a failure here, and that is a
-// decision rather than a swallow: the header still names the product, so the family
-// IS established, and the capability it could not read is reported unknown with the
-// status in its evidence. An unknown renders a disabled control with its reason,
-// where an error at this accessor would make every other operation unreachable on a
-// connection whose public reads work. A response carrying no such header is REFUSED
-// with [CodeFamilyUndetected], because every route, enumeration table and
-// error mapping below this point is one family's.
+// connectionCaps is [Open]'s detection read on this family, one request, held
+// with the client for [Client.Caps]. The family is established from the header
+// the metadata read carries, which rides a refusal too, so a credential refused
+// the read still opens, its re-run verdict unknown with the status as evidence;
+// an answer without the header is [CodeFamilyUndetected].
 func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, error) {
-	const op = "ConnectionCaps"
+	const op = "Open"
 	ctx = call(ctx, c.core, op, op)
-	if caps := c.cachedCaps(); caps != nil {
-		return *caps, nil
-	}
 	var meta gitlabwire.RestMetadata
 	resp, err := c.readJSON(ctx, op, "GET /metadata", []transport.Part{transport.Literal("/metadata")}, nil, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
@@ -60,7 +40,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		return ConnectionCaps{}, c.undetected(ctx, op, resp, err)
 	}
 	if c.documentURL == "" {
-		return ConnectionCaps{Product: ProductGitLab}, errGitLabRoot()
+		return ConnectionCaps{Family: FamilyGitLab, Product: ProductGitLab}, errGitLabRoot()
 	}
 	shown := resp.Quote(meta.Version).String()
 	rerun, ev := gitlabRerunCapability(&meta, shown, err)
@@ -71,18 +51,37 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 			Detail: "gitlab " + shown + ", whose pipeline retry re-runs a pipeline's failed and canceled jobs",
 		}
 	}
+	caps := gitlabCaps(rerun, ev, scope, scopeEv)
+	c.mu.Lock()
+	c.caps = &caps
+	c.mu.Unlock()
+	return caps, nil
+}
+
+// heldCaps answers with no request: the detection read's answer where Open's walk
+// read it, else the family's scope with the re-run unknown, since only the
+// metadata read answers it.
+func (c *gitlabClient) heldCaps() ConnectionCaps {
+	if caps := c.cachedCaps(); caps != nil {
+		return *caps
+	}
+	ev := Evidence{Source: EvidenceDefault, Detail: "the connection has not read the instance's metadata"}
+	return gitlabCaps(SupportUnknown, ev, RerunScopeUnknown, ev)
+}
+
+// gitlabCaps is this family's connection scope around the re-run verdict and
+// scope.
+func gitlabCaps(rerun Support, ev Evidence, scope RerunScope, scopeEv Evidence) ConnectionCaps {
 	caps := ConnectionCaps{
 		Caps:         map[Capability]Support{CapRerunChecks: rerun},
 		Ev:           map[Capability]Evidence{CapRerunChecks: ev},
+		Family:       FamilyGitLab,
 		Product:      ProductGitLab,
 		RerunScope:   scope,
 		RerunScopeEv: scopeEv,
 	}
 	withPacing(&caps, spec.GitLab, "")
-	c.mu.Lock()
-	c.caps = &caps
-	c.mu.Unlock()
-	return caps, nil
+	return caps
 }
 
 // gitlabRerunCapability is the verdict on the re-run of failed checks and the evidence

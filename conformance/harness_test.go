@@ -208,6 +208,9 @@ type fixture struct {
 	Provenance string `json:"//"`
 	path       string
 	Routes     []wire `json:"routes"`
+	// detection is whether the fixture is Open's, whose walk sends the other
+	// families' reads first ([foreignDetection]).
+	detection bool
 }
 
 // wire is one recorded response, matched by method and path, or by being a GraphQL
@@ -245,7 +248,7 @@ func loadFixture(product spec.Product, method string) (fixture, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return fixture{}, fmt.Errorf("decoding %s: %w", path, err)
 	}
-	f.path = path
+	f.path, f.detection = path, method == connectionRead
 	if err := f.checkProvenance(); err != nil {
 		return fixture{}, err
 	}
@@ -441,47 +444,21 @@ func bodyField(body []byte, field string) (json.RawMessage, bool) {
 	return nil, false
 }
 
-// preludeFor is the read a case runs first, so the operation is priced on a
-// connection already set up: the capability accessor of a call gated on a
-// capability, and on the Gitea family the connection read of an operation that pages
-// at the instance's stated maximum or whose route turns on the product, both of
-// which that read establishes and prices on its own row.
-func preludeFor(e *spec.Entry) string {
-	switch forgeapi.Capability(e.Needs) {
-	case forgeapi.CapRerunChecks:
-		return "Client.ConnectionCaps"
-	case forgeapi.CapReadMergeState:
-		return "Client.GrantCaps"
+// foreignDetection reports whether r is another family's detection read that
+// Open's walk sends before product p's own: GitLab's metadata read on every
+// other product, and GitHub's on the Gitea family. Each is answered 404 with no
+// witness, which ends that family's read.
+func foreignDetection(r *http.Request, p spec.Product) bool {
+	path := r.URL.Path
+	switch p {
+	case spec.GitHub:
+		return strings.HasSuffix(path, "/metadata")
+	case spec.Gitea, spec.Forgejo:
+		return strings.HasSuffix(path, "/metadata") || strings.HasSuffix(path, "/meta")
+	case spec.GitLab:
 	}
-	if family(e.Product) == forgeapi.FamilyGitea && (pagesAtTheStatedMaximum[e.Method] || readsTheProduct[e.Method]) {
-		return "Client.ConnectionCaps"
-	}
-	return ""
+	return false
 }
-
-// pagesAtTheStatedMaximum are the operations whose requests on the Gitea family ask
-// for at most the instance's stated maximum page size: every page-numbered list, the
-// folded status a pull-request read and a commit's status compute, and the label
-// resolution a creation naming labels makes.
-var pagesAtTheStatedMaximum = map[string]bool{
-	"Client.ListRepos":       true,
-	"PullRequests.ListPRs":   true,
-	"PullRequests.ListMyPRs": true,
-	"PullRequests.ReadPR":    true,
-	"PullRequests.CreatePR":  true,
-	"Checks.CommitStatus":    true,
-	"Checks.ListRuns":        true,
-	"Issues.ListIssues":      true,
-	"Issues.ListMyIssues":    true,
-	"Issues.CreateIssue":     true,
-	"Releases.ListReleases":  true,
-	"Labels.ListLabels":      true,
-	"Labels.AddLabels":       true,
-}
-
-// readsTheProduct are the operations whose route on the Gitea family turns on which
-// of the two products answers, which the connection read establishes first.
-var readsTheProduct = map[string]bool{"Labels.RemoveLabels": true}
 
 // guard runs one operation and turns a panic into an error naming it, so an
 // implementation whose methods panic fails each case in turn rather than aborting

@@ -42,9 +42,13 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		t.Fatalf("Setup: os.OpenRoot(%q): %v", moduleDir, err)
 	}
 	defer root.Close()
-	current, err := root.ReadFile(clientFile)
-	if err != nil {
-		t.Fatalf("Setup: reading %s: %v", clientFile, err)
+	current := map[string][]byte{}
+	for _, file := range methodFiles {
+		src, err := root.ReadFile(file)
+		if err != nil {
+			t.Fatalf("Setup: reading %s: %v", file, err)
+		}
+		current[file] = src
 	}
 	outputs := map[string][]byte{supportFile: renderSupport()}
 	codesSrc, err := root.ReadFile(codesSource)
@@ -58,10 +62,9 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 	}
 	rendered, err := renderMethods(current)
 	if err != nil {
-		t.Errorf("renderMethods(%s) = %v, want a rendered file", clientFile, err)
-	} else {
-		outputs[clientFile] = rendered
+		t.Errorf("renderMethods(%v) = %v, want the rendered files", methodFiles, err)
 	}
+	maps.Copy(outputs, rendered)
 	for name, want := range outputs {
 		if *update {
 			if err := write(root, name, want); err != nil {

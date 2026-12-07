@@ -152,8 +152,13 @@ type Product int
 const (
 	// ProductUnknown is the zero value, which no successful detection answers.
 	ProductUnknown Product = iota
-	// ProductGitHub is github.com or GitHub Enterprise Server.
-	ProductGitHub
+	// ProductGitHubCom is github.com, the instance whose API base is
+	// https://api.github.com.
+	ProductGitHubCom
+	// ProductGHES is GitHub Enterprise Server, every other instance of the
+	// GitHub family. It answers routes github.com does not, and lacks some it
+	// serves.
+	ProductGHES
 	// ProductGitLab is gitlab.com or a self-managed GitLab.
 	ProductGitLab
 	// ProductGitea is Gitea.
@@ -162,10 +167,10 @@ const (
 	ProductForgejo
 )
 
-// String returns the member's spelling: "unknown", "github", "gitlab", "gitea"
-// or "forgejo".
+// String returns the member's spelling: "unknown", "github.com", "ghes",
+// "gitlab", "gitea" or "forgejo".
 func (p Product) String() string {
-	return nameOf([]string{nameUnknown, "github", "gitlab", "gitea", "forgejo"}, p)
+	return nameOf([]string{nameUnknown, nameGitHubDotCom, "ghes", "gitlab", "gitea", "forgejo"}, p)
 }
 
 var _ fmt.Stringer = Product(0)
@@ -184,9 +189,13 @@ type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here 
 	Ev map[Capability]Evidence
 	// RerunScopeEv is the evidence behind RerunScope.
 	RerunScopeEv Evidence
-	// Product is the product this instance runs, as the detection that
-	// established the family read it, never inferred. It is [ProductUnknown]
-	// only on a zero value.
+	// Family is the family the client serves. It is [FamilyUnknown] only on
+	// a zero value.
+	Family Family
+	// Product is the product this instance runs: on the GitHub family
+	// [ProductGitHubCom] where the API base is github.com's, else
+	// [ProductGHES]; on the Gitea family the product its witness named. It is
+	// [ProductUnknown] only on a zero value.
 	Product Product
 	// Instance is the known instance the connection names, [InstanceOther]
 	// on every other connection.

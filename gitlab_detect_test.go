@@ -72,7 +72,7 @@ func TestGitLabTheFamilyIsEstablishedFromAMarkerRatherThanFromAVersionKey(t *tes
 			if test.status != 0 {
 				h.instance.status(gitlabMetadataRoute, test.status)
 			}
-			caps, err := h.client.ConnectionCaps(t.Context())
+			caps, err := detect(t.Context(), h.client)
 			if !test.detected {
 				var fe *Error
 				if !gitlabAsError(err, &fe) {
@@ -86,7 +86,7 @@ func TestGitLabTheFamilyIsEstablishedFromAMarkerRatherThanFromAVersionKey(t *tes
 				}
 				// A refusal that cached capability state would answer the second
 				// caller as if the family had been established.
-				if _, again := h.client.ConnectionCaps(t.Context()); again == nil {
+				if _, again := detect(t.Context(), h.client); again == nil {
 					t.Error("a second ConnectionCaps = nil, want the same refusal: nothing is cached for a family that was never established")
 				}
 				return
@@ -153,7 +153,7 @@ func TestGitLabTheGovernorPublishesTheSignalThisProductSends(t *testing.T) {
 func TestGitLabTheCapabilityEvidenceCarriesNoPartOfTheCredential(t *testing.T) {
 	h := gitlabNewHarness(t, map[string]string{gitlabMetadataRoute: `{"version":"18.4.0 ` + gitlabTestToken + `"}`})
 	h.instance.answerHeader(gitlabHeaderMeta, `{"correlation_id":"example","version":"1"}`)
-	caps, err := h.client.ConnectionCaps(t.Context())
+	caps, err := detect(t.Context(), h.client)
 	if err != nil {
 		t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 	}

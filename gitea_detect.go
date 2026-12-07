@@ -64,28 +64,22 @@ type giteaSwaggerDoc struct {
 	rerunPath string
 }
 
+// connectionCaps is [Open]'s detection read on this family, held with the
+// client, which [Client.Caps] reads.
+//
 // A read that fails after the version body's own marker, or a version header, has
 // named the product answers that product alone beside the failure, with no capability
 // state: the product is identified, so the failure is that product's rather than this
 // family's absence, which nothing on the failure itself says. Every other failure
 // answers the zero value.
 func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error) {
-	const op = "ConnectionCaps"
+	const op = "Open"
 	ctx = call(ctx, c.core, op, op)
-	if caps := c.cachedCaps(); caps != nil {
-		return *caps, nil
-	}
-	// One owner per connection for the whole resolution, held across the reads
-	// rather than around the cache checks: the swagger document is near a
-	// megabyte and its published price is one fetch per connection, which two
-	// concurrent first callers would otherwise double.
+	// resolveMaximum's caller holds the resolution owner.
 	if err := c.takeResolve(ctx); err != nil {
 		return ConnectionCaps{}, err
 	}
 	defer c.giveResolve()
-	if caps := c.cachedCaps(); caps != nil {
-		return *caps, nil
-	}
 	if err := c.resolveVersion(ctx); err != nil {
 		return ConnectionCaps{}, err
 	}
@@ -105,27 +99,55 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 	// on a connection holding none reads it again before its first page, so a refusal
 	// or a malformed answer here leaves the connection holding nothing. The caller's
 	// context ending in it still ends setup with its sentinel.
-	_, _ = c.resolveMaximum(ctx)
+	_, _ = c.resolveMaximum(ctx, op)
 	if err := ctx.Err(); err != nil {
 		return c.identified(), err
 	}
 	rerun, ev, verb := giteaRerunCapability(swagger)
 	c.mu.Lock()
-	caps := ConnectionCaps{
-		Caps:         map[Capability]Support{CapRerunChecks: rerun},
-		Ev:           map[Capability]Evidence{CapRerunChecks: ev},
-		Product:      c.product,
-		RerunScope:   giteaRerunScope(verb),
-		RerunScopeEv: ev,
-	}
-	product := spec.Gitea
-	if c.product == ProductForgejo {
-		product = spec.Forgejo
-	}
-	withPacing(&caps, product, "")
+	caps := giteaCaps(c.product, rerun, ev, verb)
 	c.caps = &caps
 	c.mu.Unlock()
 	return caps, nil
+}
+
+// heldCaps answers with no request: the detection read's answer where Open's walk
+// read it, else the product the witness named, the re-run read from the API
+// document where the witness read one and unknown where it did not. A pinned
+// client holds no absent document: the witness refuses a markerless body
+// without one.
+func (c *giteaClient) heldCaps() ConnectionCaps {
+	if caps := c.cachedCaps(); caps != nil {
+		return *caps
+	}
+	c.mu.Lock()
+	product, doc := c.product, c.swagger
+	c.mu.Unlock()
+	if doc == nil {
+		ev := Evidence{Source: EvidenceDefault, Detail: "the connection has not read the instance's API document"}
+		return giteaCaps(product, SupportUnknown, ev, "")
+	}
+	rerun, ev, verb := giteaRerunCapability(doc)
+	return giteaCaps(product, rerun, ev, verb)
+}
+
+// giteaCaps is this family's connection scope for product around the re-run
+// verdict and the verb the document declares.
+func giteaCaps(product Product, rerun Support, ev Evidence, verb string) ConnectionCaps {
+	caps := ConnectionCaps{
+		Caps:         map[Capability]Support{CapRerunChecks: rerun},
+		Ev:           map[Capability]Evidence{CapRerunChecks: ev},
+		Family:       FamilyGitea,
+		Product:      product,
+		RerunScope:   giteaRerunScope(verb),
+		RerunScopeEv: ev,
+	}
+	row := spec.Gitea
+	if product == ProductForgejo {
+		row = spec.Forgejo
+	}
+	withPacing(&caps, row, "")
+	return caps
 }
 
 // giteaRerunCapability is the verdict, the evidence behind it and the last path segment
@@ -189,7 +211,7 @@ func (c *giteaClient) cachedCaps() *ConnectionCaps {
 // today and either could restore, and whether the Gitea marker inside the body names
 // the other product.
 func (c *giteaClient) resolveVersion(ctx context.Context) error {
-	const op = "ConnectionCaps"
+	const op = "Open"
 	c.mu.Lock()
 	known := c.version != ""
 	c.mu.Unlock()
@@ -273,7 +295,7 @@ func (c *giteaClient) establishFamily(ctx context.Context, doc *giteaSwaggerDoc)
 	c.mu.Unlock()
 	product := giteaWitnessedProduct(namedBy, forgejo, doc)
 	if product == ProductUnknown {
-		return c.undetected(ctx, "ConnectionCaps", answer,
+		return c.undetected(ctx, "Open", answer,
 			"no second witness of this family on the instance: the version body carries neither product's own marker, no version header names one, and no API document of this family's own names the product")
 	}
 	c.mu.Lock()
@@ -289,7 +311,7 @@ func (c *giteaClient) establishFamily(ctx context.Context, doc *giteaSwaggerDoc)
 // than want (where want is not [ProductUnknown]) answer [CodeFamilyMismatch];
 // every other failure is answered unchanged.
 func (c *giteaClient) witness(ctx context.Context, want Product) error {
-	const op = "ConnectionCaps"
+	const op = "Open"
 	ctx = call(ctx, c.core, op, op)
 	if err := c.resolveVersion(ctx); err != nil {
 		var fe *transport.Failure
@@ -376,7 +398,7 @@ func (c *giteaClient) resolveSwagger(ctx context.Context) (*giteaSwaggerDoc, err
 	}
 	target := strings.TrimSuffix(c.core.WebBase().String(), "/") + "/swagger.v1.json"
 	resp, err := c.core.Do(ctx, declare(c.core, "GET /swagger.v1.json", &transport.Request{
-		Op: "ConnectionCaps", Method: http.MethodGet, AbsoluteURL: target,
+		Op: "Open", Method: http.MethodGet, AbsoluteURL: target,
 		MaxBytes: giteaMaxSwaggerBytes,
 	}))
 	if err != nil {
@@ -423,7 +445,7 @@ const giteaSettingsPath = "/settings/api"
 // no limit it could send has a short page it could read; no default stands in for
 // the instance's statement, because an administrator can set the maximum below the
 // products' shipped one.
-func (c *giteaClient) statedMaximum(ctx context.Context) (int, error) {
+func (c *giteaClient) statedMaximum(ctx context.Context, op string) (int, error) {
 	if held := c.heldMaximum(); held > 0 {
 		return held, nil
 	}
@@ -431,7 +453,7 @@ func (c *giteaClient) statedMaximum(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	defer c.giveResolve()
-	return c.resolveMaximum(ctx)
+	return c.resolveMaximum(ctx, op)
 }
 
 // takeResolve makes the caller the connection's resolution owner, waiting no longer
@@ -460,8 +482,7 @@ func (c *giteaClient) heldMaximum() int {
 // resolveMaximum reads the settings route where the connection holds no maximum. Its
 // caller holds the resolution owner. An answer carrying no positive maximum is
 // refused as malformed, because it states nothing a page can be measured against.
-func (c *giteaClient) resolveMaximum(ctx context.Context) (int, error) {
-	const op = "ConnectionCaps"
+func (c *giteaClient) resolveMaximum(ctx context.Context, op string) (int, error) {
 	if held := c.heldMaximum(); held > 0 {
 		return held, nil
 	}
@@ -485,8 +506,8 @@ func (c *giteaClient) resolveMaximum(ctx context.Context) (int, error) {
 // pageLimit is the limit one page of a page-numbered list asks for: the smaller of the
 // call's page bound and the instance's stated maximum, so a page short of it is the
 // end of the list.
-func (c *giteaClient) pageLimit(ctx context.Context, bound int) (int, error) {
-	most, err := c.statedMaximum(ctx)
+func (c *giteaClient) pageLimit(ctx context.Context, op string, bound int) (int, error) {
+	most, err := c.statedMaximum(ctx, op)
 	if err != nil {
 		return 0, err
 	}

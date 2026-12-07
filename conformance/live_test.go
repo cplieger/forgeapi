@@ -214,17 +214,23 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	if token != "" {
 		conn.Credential, conn.Anonymous = staticCredential(token), false
 	}
-	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, liveOptions(base, wire)...) })
-	if err != nil {
-		t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
+	var got any
+	var callErr error
+	var spent int
+	if op.open != nil {
+		got, spent, callErr = openLive(t, e, op, conn, liveOptions(base, wire))
+	} else {
+		client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, liveOptions(base, wire)...) })
+		if err != nil {
+			t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
+		}
+		if prelude := op.prelude; prelude != "" {
+			runLivePrelude(t, e, prelude, client, s)
+		}
+		before := wire.n.Load()
+		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
+		spent = int(wire.n.Load() - before)
 	}
-	if prelude := preludeMethod(e, op); prelude != "" {
-		runLivePrelude(t, e, prelude, client, s)
-	}
-	before := wire.n.Load()
-
-	got, callErr := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
-	spent := int(wire.n.Load() - before)
 	if callErr != nil {
 		t.Fatalf("%s on %s against %s = error %v, want nil", e.Method, e.Product, base, callErr)
 	}
@@ -367,12 +373,22 @@ func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	if inner := innerPrelude(e.Product, method, pre); inner != "" {
-		runLivePrelude(t, e, inner, client, s)
-	}
 	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
 	}
+}
+
+// openLive is the live Open case: the walk, priced by the attempts of the
+// product's own family, since the families asked before it send their reads
+// first. A known instance skips the walk, so its case skips.
+func openLive(t *testing.T, e spec.Entry, op operation, conn forgeapi.Connection, opts []forgeapi.Option) (got any, spent int, err error) {
+	t.Helper()
+	attempts := &attemptLog{}
+	got, err = guard(func() (any, error) { return op.open(t.Context(), conn, append(opts, attempts.hook())) })
+	if caps, ok := got.(forgeapi.ConnectionCaps); ok && caps.Instance != forgeapi.InstanceOther {
+		t.Skipf("%s is a known instance, which skips detection, so its detection read is never sent", caps.Instance)
+	}
+	return got, len(ownAttempts(e.Product, attempts.since(0))), err
 }
 
 // anonymousReadNames is one product's anonymous set, for a skip message that names

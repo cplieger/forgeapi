@@ -14,7 +14,7 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | --- | --- | --- | --- | --- |
 | `Client.Whoami` | supported | supported | supported | supported |
 | `Client.ListRepos` | supported | supported | supported | supported |
-| `Client.ConnectionCaps` | supported | supported | supported | supported |
+| `Open` | supported | supported | supported | supported |
 | `Client.GrantCaps` | supported | supported | supported | supported |
 | `Client.RepoAffordances` | supported | supported | supported | supported |
 | `Client.BudgetState` | supported | supported | supported | supported |
@@ -29,7 +29,7 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `ListRepos:credential` | without WithOwner | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ConnectionCaps` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `Open` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `GrantCaps` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `RepoAffordances` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 

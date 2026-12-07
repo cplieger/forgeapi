@@ -20,23 +20,6 @@ func openFamily(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.
 	if err != nil {
 		return nil, forgeapi.FamilyUnknown, err
 	}
-	caps, err := client.ConnectionCaps(ctx)
-	if err != nil {
-		client.Close()
-		return nil, forgeapi.FamilyUnknown, err
-	}
-	return client, familyOf(caps.Product), nil
-}
-
-func familyOf(p forgeapi.Product) forgeapi.Family {
-	switch p {
-	case forgeapi.ProductGitHub:
-		return forgeapi.FamilyGitHub
-	case forgeapi.ProductGitLab:
-		return forgeapi.FamilyGitLab
-	case forgeapi.ProductGitea, forgeapi.ProductForgejo:
-		return forgeapi.FamilyGitea
-	case forgeapi.ProductUnknown:
-	}
-	return forgeapi.FamilyUnknown
+	caps := client.Caps()
+	return client, caps.Family, nil
 }

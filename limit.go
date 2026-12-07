@@ -56,7 +56,7 @@ func ReadLimit(p Product, status int, h http.Header, body []byte) Limit {
 
 func limitsProduct(p Product) limits.Product {
 	switch p {
-	case ProductGitHub:
+	case ProductGitHubCom, ProductGHES:
 		return limits.ProductGitHub
 	case ProductGitLab:
 		return limits.ProductGitLab

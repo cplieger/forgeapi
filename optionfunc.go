@@ -18,6 +18,10 @@ func (f listOptionFunc) applyListOption(s *transport.ListSettings) { f(s) }
 // the honest answer for an unpopulated field rather than a wrong one.
 const nameUnknown = "unknown"
 
+// nameGitHubDotCom is github.com's spelling as a product, an instance and a
+// pacing row's host.
+const nameGitHubDotCom = "github.com"
+
 // nameOf returns the member's spelling from a table, and the table's first entry
 // for a value outside it, which is every enumeration's unknown member: a value
 // nothing mapped renders as the honest unknown rather than as a number.

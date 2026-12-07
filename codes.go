@@ -178,7 +178,7 @@ const (
 	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads
-	// [Client.ConnectionCaps] and [Client.GrantCaps] first never
+	// [Client.Caps] and [Client.GrantCaps] first never
 	// reaches it.
 	CodeCapabilityUnsupported = codes.CapabilityUnsupported
 	// CodeAttemptRefused is an attempt whose [AttemptHook.Before] answered an

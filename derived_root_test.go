@@ -146,11 +146,8 @@ func TestADerivedRootUnderAMountIsFrozenAtTheWitnessedFamilysRoot(t *testing.T) 
 				t.Fatalf("Open = %v, want a client", err)
 			}
 			defer client.Close()
-			caps, err := client.ConnectionCaps(t.Context())
-			if err != nil {
-				t.Fatalf("ConnectionCaps = %v", err)
-			}
-			if got := familyOf(caps.Product); got != tc.family {
+			caps := client.Caps()
+			if got := caps.Family; got != tc.family {
 				t.Fatalf("Open = family %v, want %v", got, tc.family)
 			}
 			walked := fake.paths()
@@ -246,10 +243,7 @@ func TestAnUnpinnedAPIBaseOffAPIv4OpensAsGitea(t *testing.T) {
 		t.Fatalf("Open = %v, want a Gitea client", err)
 	}
 	defer client.Close()
-	caps, err := client.ConnectionCaps(t.Context())
-	if err != nil {
-		t.Fatalf("ConnectionCaps = %v", err)
-	}
+	caps := client.Caps()
 	if got := caps.Product; got != forgeapi.ProductGitea {
 		t.Errorf("Open = product %v, want %v", got, forgeapi.ProductGitea)
 	}

@@ -85,13 +85,13 @@ func TestAKnownInstanceSkipsTheWalkAndIsNamed(t *testing.T) {
 		product  forgeapi.Product
 	}{
 		{
-			name: "github.com", web: "https://github.com", instance: forgeapi.GitHubDotCom, product: forgeapi.ProductGitHub,
+			name: "github.com", web: "https://github.com", instance: forgeapi.GitHubDotCom, product: forgeapi.ProductGitHubCom,
 			header: http.Header{githubWitness: {"EXAMPLE:REQUEST:ID"}},
 			routes: map[string]string{"GET /versions": `["2026-03-10"]`, "GET /user": `{"id":7,"login":"someone"}`},
 			want:   []string{"GET api.github.com/versions", "GET api.github.com/user"},
 		},
 		{
-			name: "github.com_naming_its_own_api", web: "https://GitHub.com/", api: "https://api.github.com/", instance: forgeapi.GitHubDotCom, product: forgeapi.ProductGitHub,
+			name: "github.com_naming_its_own_api", web: "https://GitHub.com/", api: "https://api.github.com/", instance: forgeapi.GitHubDotCom, product: forgeapi.ProductGitHubCom,
 			header: http.Header{githubWitness: {"EXAMPLE:REQUEST:ID"}},
 			routes: map[string]string{"GET /versions": `["2026-03-10"]`, "GET /user": `{"id":7,"login":"someone"}`},
 			want:   []string{"GET api.github.com/versions", "GET api.github.com/user"},
@@ -99,8 +99,8 @@ func TestAKnownInstanceSkipsTheWalkAndIsNamed(t *testing.T) {
 		{
 			name: "gitlab.com", web: "https://gitlab.com", instance: forgeapi.GitLabDotCom, product: forgeapi.ProductGitLab,
 			header: http.Header{gitlabMeta: {`{"version":"1"}`}},
-			routes: map[string]string{"GET /api/v4/user": `{"id":7,"username":"someone"}`, "GET /api/v4/metadata": `{"version":"19.2.0"}`},
-			want:   []string{"GET gitlab.com/api/v4/user", "GET gitlab.com/api/v4/metadata"},
+			routes: map[string]string{"GET /api/v4/user": `{"id":7,"username":"someone"}`},
+			want:   []string{"GET gitlab.com/api/v4/user"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,12 +115,9 @@ func TestAKnownInstanceSkipsTheWalkAndIsNamed(t *testing.T) {
 			if _, err := client.Whoami(t.Context()); err != nil {
 				t.Fatalf("Whoami = %v, want the account", err)
 			}
-			caps, err := client.ConnectionCaps(t.Context())
-			if err != nil {
-				t.Fatalf("ConnectionCaps = %v, want the held answer", err)
-			}
+			caps := client.Caps()
 			if caps.Instance != tc.instance || caps.Product != tc.product {
-				t.Errorf("ConnectionCaps = instance %v product %v, want %v and %v", caps.Instance, caps.Product, tc.instance, tc.product)
+				t.Errorf("Caps() = instance %v product %v, want %v and %v", caps.Instance, caps.Product, tc.instance, tc.product)
 			}
 			if got := wire.requests(); !slices.Equal(got, tc.want) {
 				t.Errorf("requests = %q, want %q", got, tc.want)
@@ -137,10 +134,7 @@ func TestAnotherInstanceIsNamedOther(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open = %v, want a client", err)
 	}
-	caps, err := client.ConnectionCaps(t.Context())
-	if err != nil {
-		t.Fatalf("ConnectionCaps = %v, want the answer", err)
-	}
+	caps := client.Caps()
 	if caps.Instance != forgeapi.InstanceOther {
 		t.Errorf("Instance = %v, want %v", caps.Instance, forgeapi.InstanceOther)
 	}

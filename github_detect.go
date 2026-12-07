@@ -21,41 +21,16 @@ const githubVersionsPath = "/versions"
 // the jobs a re-run starts again.
 const githubRerunFailedJobs = "rerun-failed-jobs"
 
-// It is connection setup, and what it costs is one request or two: the version set
-// this instance serves is read here where no earlier REST request read it
-// ([githubClient.ensurePin]), and the family is established from a header this product sends on every
-// response including a refusal, so a connection that has already sent anything needs
-// no request for that half and one that has not reads the metadata endpoint to get
-// it. Every answer is held with the client, so every later call costs nothing.
-//
-// The one capability this scope carries is the re-run of failed checks, and it is
-// UNKNOWN on this product by measurement rather than by omission: the workflow runner
-// is enabled per REPOSITORY rather than per instance or per version, no
-// connection-scope read names it, the read that answers it for one repository needs
-// admin, and a workflow-runs read answers 200 whether the runner is enabled or merely
-// unused. So the verdict is unknown with its evidence saying why, which renders a
-// control with its reason, and what refuses a re-run in practice is the instance's own
-// answer to it.
-//
-// A metadata read the credential cannot make is not a failure here, and that is a
-// decision rather than a swallow: the header still names the product, so the family
-// IS established, and what could not be read was a version this scope's verdict does
-// not turn on. A response carrying no such header and no prior witness is REFUSED
-// with [CodeFamilyUndetected], because every route, enumeration table and
-// error mapping below this point is one family's.
+// connectionCaps is [Open]'s detection read on this family, one request or two:
+// the metadata endpoint, whose answer carries the header this product sends on
+// every response including a refusal, then the version set ([githubClient.ensurePin]).
+// A refused metadata read still establishes the family from that header; an
+// answer without it is [CodeFamilyUndetected]. The re-run verdict is unknown by
+// measurement: the runner is enabled per repository and no connection-scope read
+// names it.
 func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, error) {
-	const op = "ConnectionCaps"
+	const op = "Open"
 	ctx = call(ctx, c.core, op, op)
-	if caps := c.cachedCaps(); caps != nil {
-		return *caps, nil
-	}
-	if c.sawWitness() {
-		if err := c.setupPin(ctx, op); err != nil {
-			return ConnectionCaps{}, err
-		}
-		return c.holdCaps(EvidenceResponseHeader,
-			"a response on this connection carried "+githubHeaderRequestID+", which this product sends on every response including a refusal"), nil
-	}
 	var meta githubwire.RestMeta
 	resp, err := c.rawJSON(ctx, op, "GET /meta", "/meta", nil, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
@@ -131,13 +106,38 @@ func (c *githubClient) setupPin(ctx context.Context, op string) error {
 // detail are what established the family, which both the re-run verdict and its
 // scope rest on.
 func (c *githubClient) holdCaps(source EvidenceSource, detail string) ConnectionCaps {
+	caps := c.capsOf(source, detail)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.caps = &caps
+	return caps
+}
+
+// heldCaps answers with no request: the detection read's answer where Open's walk
+// read it, else the family's own verdicts, resting on the witness where an
+// answer has carried it and on the connection's pin before one has.
+func (c *githubClient) heldCaps() ConnectionCaps {
+	if caps := c.cachedCaps(); caps != nil {
+		return *caps
+	}
+	if c.sawWitness() {
+		return c.capsOf(EvidenceResponseHeader,
+			"a response on this connection carried "+githubHeaderRequestID+", which this product sends on every response including a refusal")
+	}
+	return c.capsOf(EvidenceDefault, "the connection names this family and has read no answer yet")
+}
+
+// capsOf is the connection scope this family answers, source and detail being
+// what established the family.
+func (c *githubClient) capsOf(source EvidenceSource, detail string) ConnectionCaps {
 	caps := ConnectionCaps{
 		Caps: map[Capability]Support{CapRerunChecks: SupportUnknown},
 		Ev: map[Capability]Evidence{CapRerunChecks: {
 			Source: source,
 			Detail: detail + "; the workflow runner is enabled per repository on this product, so no connection-scope read answers this capability and the per-repository read that would needs admin",
 		}},
-		Product: ProductGitHub,
+		Family:  FamilyGitHub,
+		Product: ProductGHES,
 		// The re-run is not gated on the verdict, so it is sent on every connection.
 		RerunScope: RerunScopeFailedJobs,
 		RerunScopeEv: Evidence{
@@ -146,13 +146,10 @@ func (c *githubClient) holdCaps(source EvidenceSource, detail string) Connection
 		},
 	}
 	host := ""
-	if githubwire.IsDotcom(c.core.WebBase()) {
-		host = "github.com"
+	if githubwire.IsDotcom(c.core.APIBase()) {
+		caps.Product, host = ProductGitHubCom, nameGitHubDotCom
 	}
 	withPacing(&caps, spec.GitHub, host)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.caps = &caps
 	return caps
 }
 

@@ -287,11 +287,10 @@ const (
 )
 
 // Local is every exported function and Client method that is no operation of
-// its own, so it has no variant: it sends nothing, or as Open does, only
-// ConnectionCaps' rows.
+// its own, so it has no variant: it sends nothing.
 var Local = []string{
-	"Client.BudgetState", "Client.PoolOf", "Client.Close",
-	"ActionReads", "WithAttemptHook", "Codes", "ReservedHeaders", "ReadLimit", "Open",
+	"Client.Caps", "Client.BudgetState", "Client.PoolOf", "Client.Close",
+	"ActionReads", "WithAttemptHook", "Codes", "ReservedHeaders", "ReadLimit",
 	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages", "WithStatusReadsPerInterval",
 	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
 	"WithStatusTimePerInterval", "WithMutationInterval", "WithRotationCursor", "WithMutationReserve",
@@ -362,7 +361,7 @@ var Fields = map[string]int{
 	"Issues.CreateIssue":             15,
 	"Issues.CloseIssue":              15,
 	"Issues.ReopenIssue":             15,
-	"Client.ConnectionCaps":          4,
+	"Open":                           4,
 	"Client.GrantCaps":               2,
 	"Client.RepoAffordances":         6,
 	"Client.BudgetState":             5,
@@ -542,9 +541,10 @@ var Table = []Entry{
 		Rows: []Row{
 			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
 			{Name: "GET /users/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
+			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
 		},
-		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count",
-		Requests:  Requests{Min: 1, Max: 1, Paged: true},
+		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not",
+		Requests:  Requests{Min: 1, Max: 2, Paged: true},
 		Support:   Supported,
 		Departures: []Departure{
 			{
@@ -565,9 +565,10 @@ var Table = []Entry{
 		Rows: []Row{
 			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
 			{Name: "GET /users/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
+			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
 		},
-		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count",
-		Requests:  Requests{Min: 1, Max: 1, Paged: true},
+		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not",
+		Requests:  Requests{Min: 1, Max: 2, Paged: true},
 		Support:   Supported,
 		Departures: []Departure{
 			{
@@ -578,14 +579,14 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:   "Client.ConnectionCaps",
+		Method:   "Open",
 		Product:  GitHub,
-		Variants: []Variant{{Name: "ConnectionCaps", Row: "GET /meta"}},
+		Variants: []Variant{{Name: "Open", Row: "GET /meta"}},
 		Rows: []Row{
 			{Name: "GET /meta", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "the X-GitHub-Request-Id header that names the product and the x-github-enterprise-version header that names an appliance's version, both riding traffic the connection already sent, then GET /meta where no header answered, beside GET /versions, which settles whether this instance serves the version this family pins, all cached with the connection",
+		Exercises: "GET /meta, whose X-GitHub-Request-Id header names the family on every answer including a refusal, then GET /versions, which settles whether this instance serves the version this family pins, both held with the client",
 		Requests:  Requests{Max: 2},
 		Support:   Supported,
 		Departures: []Departure{
@@ -597,37 +598,37 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Client.ConnectionCaps",
+		Method:    "Open",
 		Product:   GitLab,
-		Variants:  []Variant{{Name: "ConnectionCaps", Row: "GET /metadata"}},
+		Variants:  []Variant{{Name: "Open", Row: "GET /metadata"}},
 		Rows:      []Row{{Name: "GET /metadata", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone}},
-		Exercises: "the X-Gitlab-Meta header riding traffic the connection already sent, then GET /api/v4/metadata, cached with the connection",
+		Exercises: "GET /api/v4/metadata, whose X-Gitlab-Meta header names the family on every answer including a refusal, held with the client",
 		Requests:  Requests{Max: 1},
 		Support:   Supported,
 	},
 	{
-		Method:   "Client.ConnectionCaps",
+		Method:   "Open",
 		Product:  Gitea,
-		Variants: []Variant{{Name: "ConnectionCaps", Row: "GET /version"}},
+		Variants: []Variant{{Name: "Open", Row: "GET /version"}},
 		Rows: []Row{
 			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
+		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client",
 		Requests:  Requests{Max: 3},
 		Support:   Supported,
 	},
 	{
-		Method:   "Client.ConnectionCaps",
+		Method:   "Open",
 		Product:  Forgejo,
-		Variants: []Variant{{Name: "ConnectionCaps", Row: "GET /version"}},
+		Variants: []Variant{{Name: "Open", Row: "GET /version"}},
 		Rows: []Row{
 			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
+		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client",
 		Requests:  Requests{Max: 3},
 		Support:   Supported,
 		Departures: []Departure{

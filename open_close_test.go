@@ -144,6 +144,14 @@ func trackedConnection(srv *httptest.Server, family forgeapi.Family) forgeapi.Co
 	return forgeapi.Connection{WebBaseURL: srv.URL, CABytes: ca, Family: family, Credential: openCredential{}}
 }
 
+// answered reports whether a call reached the instance and was answered: the
+// tracked instance serves only the connection reads, so another read is
+// answered 404.
+func answered(err error) bool {
+	var fe *forgeapi.Error
+	return err == nil || errors.As(err, &fe) && fe.Status != 0
+}
+
 // ownPoolOptions build a client over the library's own transport, whose pool is the
 // one under test, with the statement a loopback instance needs.
 func ownPoolOptions() []forgeapi.Option {
@@ -273,8 +281,8 @@ func TestAConnectionSnapshotKeepsItsTrustAnchors(t *testing.T) {
 			}
 			t.Cleanup(client.Close)
 			clear(conn.CABytes)
-			if _, err := client.ConnectionCaps(t.Context()); err != nil {
-				t.Errorf("%s ConnectionCaps after the caller cleared its CABytes = %v, want the capabilities: the anchors are copied at Open", family.product, err)
+			if _, err := client.Whoami(t.Context()); !answered(err) {
+				t.Errorf("%s Whoami after the caller cleared its CABytes = %v, want an answer: the anchors are copied at Open", family.product, err)
 			}
 		})
 	}
@@ -290,8 +298,8 @@ func TestCloseReleasesTheClientsPool(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Setup: %s's client: %v", family.product, err)
 			}
-			if _, err := client.ConnectionCaps(t.Context()); err != nil {
-				t.Fatalf("Setup: %s's connection read = %v, want the capabilities", family.product, err)
+			if _, err := client.Whoami(t.Context()); !answered(err) {
+				t.Fatalf("Setup: %s's read = %v, want an answer", family.product, err)
 			}
 			conns.needsPool(t)
 			if n := conns.settlesAt(1); n != 1 {
@@ -316,8 +324,8 @@ func TestACallAfterCloseDialsAfresh(t *testing.T) {
 				t.Fatalf("Setup: %s's client: %v", family.product, err)
 			}
 			client.Close()
-			if _, err := client.ConnectionCaps(t.Context()); err != nil {
-				t.Fatalf("%s ConnectionCaps after Close = %v, want the capabilities", family.product, err)
+			if _, err := client.Whoami(t.Context()); !answered(err) {
+				t.Fatalf("%s Whoami after Close = %v, want an answer", family.product, err)
 			}
 			client.Close()
 			if n := conns.settlesAt(0); n != 0 {

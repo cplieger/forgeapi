@@ -34,14 +34,12 @@ const DiagIDLength = 13
 // [Error.Refusal], never a dependency's error; branch on Code and Kind, never
 // on Message.
 type Error struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
-	// Op is the Client method that failed, spelled as the method that names it,
-	// such as "ListPRs" or "MergePR": the eighteen operations, "ConnectionCaps",
-	// "GrantCaps" and "RepoAffordances", and the creds package's "Token",
-	// "Mint", "Resolve", "StartDeviceGrant" and "Poll". The set is closed
-	// because [Counters.Retried] and [Counters.ReadDeferred] take it as a label.
-	// It is empty where the library refused before any operation began, the
-	// local refusals and [CodeFamilyUndetected], except for
-	// [CodeCapabilityUnsupported], whose operation began.
+	// Op is the operation that failed, spelled as the method that names it,
+	// such as "Whoami" or "ListRepos", and "Open" for detection's reads and a
+	// pinned family's witness. The set is closed because [Counters.Retried]
+	// and [Counters.ReadDeferred] take it as a label. It is empty where the
+	// library refused before any operation began, the local refusals, except
+	// for [CodeCapabilityUnsupported], whose operation began.
 	Op string
 	// Code is the machine-readable cause, one of the Code* constants, which a
 	// consumer branches on. It is empty on one failure only: a read the
@@ -111,7 +109,7 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	Capability Capability
 	// Evidence is what detection reached that verdict on, carried on
 	// [CodeCapabilityUnsupported] and zero everywhere else: the value
-	// [Client.ConnectionCaps] renders beside a disabled control.
+	// [Client.Caps] renders beside a disabled control.
 	Evidence Evidence
 	// Needs is what the forge says the call needs, such as a permission or a
 	// scope list, as the forge spells it and quoted as Message is; empty where

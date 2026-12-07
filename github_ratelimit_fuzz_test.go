@@ -26,7 +26,7 @@ func FuzzReadLimit(f *testing.F) {
 		if retryAfter != "" {
 			h.Set("Retry-After", retryAfter)
 		}
-		got := forgeapi.ReadLimit(forgeapi.ProductGitHub, status, h, []byte(body))
+		got := forgeapi.ReadLimit(forgeapi.ProductGitHubCom, status, h, []byte(body))
 		if got.Secondary && !got.Limited {
 			t.Errorf("ReadLimit(%d, %v, %q) = secondary and not limited", status, h, body)
 		}
@@ -35,11 +35,11 @@ func FuzzReadLimit(f *testing.F) {
 		}
 		var spaced bytes.Buffer
 		if json.Indent(&spaced, []byte(body), "", "  ") == nil {
-			if again := forgeapi.ReadLimit(forgeapi.ProductGitHub, status, h, spaced.Bytes()); again != got {
+			if again := forgeapi.ReadLimit(forgeapi.ProductGitHubCom, status, h, spaced.Bytes()); again != got {
 				t.Errorf("ReadLimit(%q) = %+v, its indented form %+v", body, got, again)
 			}
 		}
-		if h.Get("Retry-After") == "" && forgeapi.ReadLimit(forgeapi.ProductGitHub, status, h, append([]byte("<"), body...)).Secondary {
+		if h.Get("Retry-After") == "" && forgeapi.ReadLimit(forgeapi.ProductGitHubCom, status, h, append([]byte("<"), body...)).Secondary {
 			t.Errorf("ReadLimit(%q behind a non-JSON prefix) = secondary, want no secondary limit", body)
 		}
 	})

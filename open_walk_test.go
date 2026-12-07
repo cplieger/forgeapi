@@ -176,10 +176,9 @@ func TestOpenAnswersTheContextsSentinelWhereItEndsInTheDetectedFamilysLaterRead(
 	}
 }
 
-// Each family's own connection read answers the context's sentinel where the
-// context ends in its later setup read, called directly as through the factory, and
-// holds nothing that read would have decided: the next call on a live context asks
-// that read again.
+// Open answers the context's sentinel where the context ends in a family's later
+// detection read, and holds nothing that read would have decided: the next Open
+// on a live context asks that read again.
 func TestEachFamilysConnectionReadAnswersTheContextsSentinelWhereItEndsInALaterRead(t *testing.T) {
 	for name, cutAt := range map[string]string{
 		"GitHub":  "GET /api/v3/versions",
@@ -226,17 +225,14 @@ func TestEachFamilysConnectionReadAnswersTheContextsSentinelWhereItEndsInALaterR
 			}))
 			t.Cleanup(srv.Close)
 			conn := forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}
-			client, err := forgeapi.Open(t.Context(), pin(conn, product.family), openOptions(srv)...)
+			if _, err := forgeapi.Open(ctx, conn, openOptions(srv)...); !errors.Is(err, context.Canceled) {
+				t.Errorf("%s Open cancelled at %s = error %v, want %v", name, cutAt, err, context.Canceled)
+			}
+			client, err := forgeapi.Open(t.Context(), conn, openOptions(srv)...)
 			if err != nil {
-				t.Fatalf("Setup: %s's own client: %v", name, err)
-			}
-
-			_, err = client.ConnectionCaps(ctx)
-			if !errors.Is(err, context.Canceled) {
-				t.Errorf("%s ConnectionCaps cancelled at %s = error %v, want %v", name, cutAt, err, context.Canceled)
-			}
-			if _, err := client.ConnectionCaps(t.Context()); err != nil {
-				t.Errorf("%s ConnectionCaps on a live context after one cancelled at %s = error %v, want the capabilities", name, cutAt, err)
+				t.Errorf("%s Open on a live context after one cancelled at %s = error %v, want a client", name, cutAt, err)
+			} else {
+				client.Close()
 			}
 			mu.Lock()
 			defer mu.Unlock()

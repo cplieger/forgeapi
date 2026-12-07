@@ -41,7 +41,7 @@ func gitlabCheckRefusedAttempt(t *testing.T, what string, err error) {
 func TestGitLabConnectionCapsAnswersARefusedAttemptUnchanged(t *testing.T) {
 	h := gitlabNewHarness(t, map[string]string{gitlabMetadataRoute: `{"version":"17.5.0"}`},
 		gitlabRefuseFirst(1))
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	gitlabCheckRefusedAttempt(t, "ConnectionCaps with its metadata read refused", err)
 	if n := h.instance.count(); n != 0 {
 		t.Errorf("ConnectionCaps with its metadata read refused sent %d request(s), want 0", n)

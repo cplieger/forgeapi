@@ -1,5 +1,6 @@
 // Package gen renders the generated parts of the root package from their
 // sources: the per-product block of every Client method's godoc in client.go and
+// of Open's in open.go,
 // SUPPORT.md, the operation-by-product support matrix, from the expectation table
 // in internal/spec; and codes.go, the root's Code* constants, Codes and ErrorKind
 // members, from internal/codes.
@@ -26,6 +27,7 @@ import (
 
 const (
 	clientFile  = "client.go"
+	openFile    = "open.go"
 	supportFile = "SUPPORT.md"
 
 	// marker opens the generated span of a method's doc comment. It is matched
@@ -37,33 +39,54 @@ const (
 	comment = "//"
 )
 
-// signature reads a Client method's declaration line in client.go.
-var signature = regexp.MustCompile(`^func \(c \*Client\) (\w+)\(`)
+// methodFiles are the files whose doc comments carry a generated span, in the
+// order they are rendered.
+var methodFiles = []string{clientFile, openFile}
 
-// renderMethods replaces every method's generated span in src and returns the file.
+// signature reads a Client method's or a function's declaration line.
+var signature = regexp.MustCompile(`^func (\(c \*Client\) )?(\w+)\(`)
+
+// renderMethods replaces every operation's generated span in each of
+// [methodFiles], read from files, and returns the files.
 //
-// It fails rather than skipping when the file and the table disagree about which
-// methods exist, in either direction: a method the table does not cover would
-// publish nothing about its products, and an entry no method carries would be a
+// It fails rather than skipping when the files and the table disagree about which
+// operations exist, in either direction: an operation the table does not cover would
+// publish nothing about its products, and an entry no declaration carries would be a
 // row nobody reads.
-func renderMethods(src []byte) ([]byte, error) {
+func renderMethods(files map[string][]byte) (map[string][]byte, error) {
 	if err := declarations(); err != nil {
 		return nil, err
 	}
+	seen := map[string]bool{}
+	out := make(map[string][]byte, len(methodFiles))
+	for _, file := range methodFiles {
+		rendered, err := renderFile(file, files[file], seen)
+		if err != nil {
+			return nil, err
+		}
+		out[file] = rendered
+	}
+	if err := covered(seen); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// renderFile replaces every generated span in src, the content of file, and
+// marks each operation it renders in seen.
+func renderFile(file string, src []byte, seen map[string]bool) ([]byte, error) {
 	lines := strings.SplitAfter(string(src), "\n")
 	var out strings.Builder
-	seen := map[string]bool{}
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSuffix(lines[i], "\n")
 		if line != marker {
 			out.WriteString(lines[i])
 			continue
 		}
-		end, name, err := span(lines, i)
+		end, method, err := span(file, lines, i)
 		if err != nil {
 			return nil, err
 		}
-		method := "Client." + name
 		rendered, err := block(method)
 		if err != nil {
 			return nil, err
@@ -72,34 +95,35 @@ func renderMethods(src []byte) ([]byte, error) {
 		seen[method] = true
 		i = end - 1
 	}
-	if err := covered(seen); err != nil {
-		return nil, err
-	}
 	return []byte(out.String()), nil
 }
 
-// span finds the end of the generated span opening at lines[start]: the index of
-// the signature line that closes it, and the name of the method it declares.
-func span(lines []string, start int) (end int, name string, err error) {
+// span finds the end of the generated span opening at lines[start] in file: the
+// index of the signature line that closes it, and the operation it declares,
+// "Client.<name>" for a method.
+func span(file string, lines []string, start int) (end int, method string, err error) {
 	end = start
 	for end < len(lines) && strings.HasPrefix(lines[end], comment) {
 		end++
 	}
 	if end >= len(lines) {
-		return 0, "", fmt.Errorf("%s: a %q block at the end of the file", clientFile, marker)
+		return 0, "", fmt.Errorf("%s: a %q block at the end of the file", file, marker)
 	}
 	found := signature.FindStringSubmatch(lines[end])
 	if found == nil {
-		return 0, "", fmt.Errorf("%s: the block above %q opens no method", clientFile, strings.TrimSpace(lines[end]))
+		return 0, "", fmt.Errorf("%s: the block above %q opens no operation", file, strings.TrimSpace(lines[end]))
 	}
-	return end, found[1], nil
+	if found[1] != "" {
+		return end, "Client." + found[2], nil
+	}
+	return end, found[2], nil
 }
 
-// covered fails on the first table method client.go carries no block for.
+// covered fails on the first table operation no file carries a block for.
 func covered(seen map[string]bool) error {
 	for _, method := range methods() {
 		if !seen[method] {
-			return fmt.Errorf("%s: no %q block for %s", clientFile, marker, method)
+			return fmt.Errorf("%v: no %q block for %s", methodFiles, marker, method)
 		}
 	}
 	return nil

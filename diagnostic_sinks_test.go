@@ -164,7 +164,7 @@ func ReadLimit(p forgeapi.Product, status int, h http.Header, body []byte) forge
 }
 
 func limitsProduct(p forgeapi.Product) limits.Product {
-	if p == forgeapi.ProductGitHub {
+	if p == forgeapi.ProductGitHubCom || p == forgeapi.ProductGHES {
 		return limits.ProductGitHub
 	}
 	return limits.ProductUnknown
@@ -208,10 +208,10 @@ func keptf(format string, args ...any) *transport.Failure {
 
 func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error, tf *transport.Failure, counters forgeapi.Counters, log *slog.Logger, conn *transport.Conn, resp *transport.Response, err error, s fmt.Stringer, ans forgeapi.Answer, header http.Header, body []byte) []any {
 	ans.Limit.Pool = a.Version
-	ans.Limit = forgeapi.ReadLimit(forgeapi.ProductGitHub, http.StatusOK, header, body)
+	ans.Limit = forgeapi.ReadLimit(forgeapi.ProductGitHubCom, http.StatusOK, header, body)
 	_, pool := limits.Read(limits.ProductGitHub, http.StatusOK, nil, nil)
 	_, held := limits.Read(limits.ProductGitHub, http.StatusOK, header, nil)
-	log.Warn("probe", "pool", forgeapi.ReadLimit(forgeapi.ProductGitHub, http.StatusOK, header, body).Pool)
+	log.Warn("probe", "pool", forgeapi.ReadLimit(forgeapi.ProductGitHubCom, http.StatusOK, header, body).Pool)
 	log.Warn("probe", "error", any(forgeapi.Error{Op: lead, Status: len(a.Kind)}))
 	log.Warn("probe", "error", any(forgeapi.Error{Op: lead, DiagID: a.Kind}))
 	log.Warn("probe", []any{forgeapi.Error{Op: lead, Refusal: err}}...)

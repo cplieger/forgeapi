@@ -117,7 +117,7 @@ func TestReadLimit(t *testing.T) {
 // secondary mark and the wait.
 func readsREST(t *testing.T, c *githubtest.LimitCase) {
 	t.Helper()
-	if got := forgeapi.ReadLimit(forgeapi.ProductGitHub, c.Status, c.Header, c.Body); got != c.Read {
+	if got := forgeapi.ReadLimit(forgeapi.ProductGitHubCom, c.Status, c.Header, c.Body); got != c.Read {
 		t.Errorf("ReadLimit = %+v, want %+v", got, c.Read)
 	}
 	_, err := newStub(t, c.Status, c.Header, c.Body).client.Whoami(t.Context())
@@ -266,7 +266,7 @@ func TestReadLimitReadsEveryAnswer(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := forgeapi.ReadLimit(forgeapi.ProductGitHub, test.status, test.header, []byte(test.body)); got != test.want {
+			if got := forgeapi.ReadLimit(forgeapi.ProductGitHubCom, test.status, test.header, []byte(test.body)); got != test.want {
 				t.Errorf("ReadLimit = %+v, want %+v", got, test.want)
 			}
 		})

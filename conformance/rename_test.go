@@ -106,7 +106,7 @@ func callOn(t *testing.T, e spec.Entry, srv *httptest.Server, rec *recorder) ren
 	}
 	client := pagedClient(t, e.Product, srv, forgeapi.WithMutations(true))
 	s := canonicalSubject(e.Product)
-	if prelude := preludeMethod(e, op); prelude != "" {
+	if prelude := op.prelude; prelude != "" {
 		runPrelude(t, e, prelude, client, s)
 	}
 	before := rec.count()

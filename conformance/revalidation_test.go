@@ -29,7 +29,7 @@ import (
 func TestARevalidatedReadAnswersWhatTheFirstReadAnswered(t *testing.T) {
 	for _, e := range spec.Table {
 		op, ok := operationFor(e.Method)
-		if !ok || op.mutation || pending(e) || refuses(e) || e.Method == "Client.BudgetState" {
+		if !ok || op.open != nil || op.mutation || pending(e) || refuses(e) || e.Method == "Client.BudgetState" {
 			continue
 		}
 		t.Run(caseName(e), func(t *testing.T) {
@@ -51,7 +51,7 @@ func runRevalidated(t *testing.T, e spec.Entry, op operation) {
 		t.Fatalf("Setup: %s client: %v", e.Product, err)
 	}
 	s := canonicalSubject(e.Product)
-	if prelude := preludeMethod(e, op); prelude != "" {
+	if prelude := op.prelude; prelude != "" {
 		runPrelude(t, e, prelude, client, s)
 	}
 	first, err := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })

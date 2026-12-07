@@ -253,7 +253,7 @@ func TestADriverFindsEachRowByItsOperation(t *testing.T) {
 // and every other read to following one inside its boundary, which a
 // rename's redirect needs.
 func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
-	vouching := []string{"Client.Whoami", "Client.ConnectionCaps", "Client.GrantCaps"}
+	vouching := []string{"Client.Whoami", "Open", "Client.GrantCaps"}
 	for _, e := range Table {
 		for _, row := range e.Rows {
 			want := RedirectFollow
@@ -278,7 +278,7 @@ func TestOnlyTheConnectionReadIsServedAnonymously(t *testing.T) {
 			switch {
 			case row.Name == "GET /swagger.v1.json":
 				want = CredentialNever
-			case e.Method == "Client.ConnectionCaps":
+			case e.Method == "Open":
 				want = CredentialOptional
 			}
 			if row.Credential != want {

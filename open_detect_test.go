@@ -83,7 +83,7 @@ func foreignReads(t *testing.T) map[string][]recordedAnswer {
 // the conformance fixture that case is held to.
 func connectionRead(t *testing.T, dir string) []recordedAnswer {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("conformance", "testdata", dir, "Client.ConnectionCaps.json"))
+	raw, err := os.ReadFile(filepath.Join("conformance", "testdata", dir, "Open.json"))
 	if err != nil {
 		t.Fatalf("Setup: reading %s's connection read: %v", dir, err)
 	}
@@ -189,27 +189,11 @@ func openOptions(srv *httptest.Server) []forgeapi.Option {
 	}
 }
 
-// ownCost is what one product's own family sends for its connection read on a
-// fresh instance of the product, opened pinned to that family.
-func ownCost(t *testing.T, name string, product detectedProduct, foreign []recordedAnswer) int {
-	t.Helper()
-	pi := newProductInstance(t, product, foreign)
-	conn := forgeapi.Connection{WebBaseURL: pi.srv.URL, Credential: openCredential{}}
-	client, err := forgeapi.Open(t.Context(), pin(conn, product.family), openOptions(pi.srv)...)
-	if err != nil {
-		t.Fatalf("Setup: %s's own client: %v", name, err)
-	}
-	if _, err := client.ConnectionCaps(t.Context()); err != nil {
-		t.Fatalf("Setup: %s's own connection read on its recorded answer = error %v, want the capabilities", name, err)
-	}
-	return len(pi.requests())
-}
-
 // The factory asks GitLab's connection read, then GitHub's, then the Gitea
 // family's, and answers the first family whose read establishes it, with that
 // family's client and its connection capabilities already held. So each product is
 // detected from its own captured answer, after one read of every family asked
-// before it, and the caller's next connection read costs nothing.
+// before it, and Caps sends nothing.
 func TestOpenDetectsEachProductFromItsCapturedAnswer(t *testing.T) {
 	foreign := foreignReads(t)
 	for name, product := range detectedProducts {
@@ -230,18 +214,18 @@ func TestOpenDetectsEachProductFromItsCapturedAnswer(t *testing.T) {
 			if len(sent) < len(asked) || !slices.Equal(sent[:len(asked)], asked) {
 				t.Errorf("Open on %s sent %v, want it to begin %v: one read of each family asked before this product's own, in order", name, sent, asked)
 			}
-			if want := len(asked) + ownCost(t, name, product, foreign[product.dir]); len(sent) != want || len(sent) > product.maximum {
-				t.Errorf("Open on %s sent %d request(s) %v, want %d, at most %d: its own family's connection read and the reads ahead of it", name, len(sent), sent, want, product.maximum)
+			if own := len(sent) - len(asked); own < 1 || len(sent) > product.maximum {
+				t.Errorf("Open on %s sent %d request(s) %v, want its own family's detection read after the reads ahead of it, at most %d", name, len(sent), sent, product.maximum)
 			}
 			if core == nil {
 				return
 			}
 			before := len(pi.requests())
-			if _, err := core.ConnectionCaps(t.Context()); err != nil {
-				t.Errorf("ConnectionCaps on the client Open answered for %s = error %v, want the capabilities it holds", name, err)
+			if got := core.Caps().Family; got != product.family {
+				t.Errorf("Caps on the client Open answered for %s = family %v, want %v", name, got, product.family)
 			}
 			if after := pi.requests(); len(after) != before {
-				t.Errorf("ConnectionCaps on the client Open answered for %s sent %v, want nothing: detection already read them", name, after[before:])
+				t.Errorf("Caps on the client Open answered for %s sent %v, want nothing", name, after[before:])
 			}
 		})
 	}

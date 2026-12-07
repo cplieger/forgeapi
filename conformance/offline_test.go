@@ -116,6 +116,10 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 		if err != nil {
 			body = nil
 		}
+		if f.detection && foreignDetection(r, p) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), pin: r.Header.Get("X-GitHub-Api-Version"), body: body})
 		witness(w.Header(), p)
 		route, ok := rec.take(f, r, body)
@@ -242,22 +246,30 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	srv, rec := newFixtureServer(t, e.Product, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
 	attempts := &attemptLog{}
-	client, err := guard(func() (*forgeapi.Client, error) {
-		return newClient(e.Product, conn, append(offlineOptions(srv), attempts.hook())...)
-	})
-	if err != nil {
-		t.Fatalf("Setup: %s client: %v", e.Product, err)
-	}
-
 	s := canonicalSubject(e.Product)
-	if prelude := preludeMethod(e, op); prelude != "" {
-		runPrelude(t, e, prelude, client, s)
+	var got any
+	var callErr error
+	before, first := 0, 0
+	if op.open != nil {
+		conn.Credential = offlineCredential
+		got, callErr = guard(func() (any, error) {
+			return op.open(t.Context(), conn, append(offlineOptions(srv), attempts.hook()))
+		})
+	} else {
+		client, err := guard(func() (*forgeapi.Client, error) {
+			return newClient(e.Product, conn, append(offlineOptions(srv), attempts.hook())...)
+		})
+		if err != nil {
+			t.Fatalf("Setup: %s client: %v", e.Product, err)
+		}
+		if prelude := op.prelude; prelude != "" {
+			runPrelude(t, e, prelude, client, s)
+		}
+		before, first = rec.count(), attempts.len()
+		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
 	}
-	before, first := rec.count(), attempts.len()
-
-	got, callErr := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
 	spent := rec.count() - before
-	checkAttempts(t, e, attempts.since(first))
+	checkAttempts(t, e, ownAttempts(e.Product, attempts.since(first)))
 
 	if misses := rec.misses(); len(misses) > 0 {
 		t.Errorf("%s on %s reached %d route(s) no fixture answers: %v; the fixture serves %s",
@@ -483,63 +495,36 @@ func TestEveryRequestDecisionTheDesignNamesIsStated(t *testing.T) {
 	}
 }
 
-// preludeMethod is the operation a case runs before its own, either the capability
-// accessor the entry's capability implies or the read the operation declares.
-func preludeMethod(e spec.Entry, op operation) string {
-	if op.prelude != "" {
-		return op.prelude
-	}
-	return preludeFor(&e)
-}
-
 // runPrelude runs the preceding operation whose answer the case's own operation
 // needs: a resolved capability, or a response carrying the budget signal the
 // governor reports. Its failure is reported as a setup failure, because a case
 // whose prelude did not run is asserting nothing about its own operation.
-//
-// A prelude whose own case runs on a connection already set up runs after that
-// setup, so it costs what its own case prices it at: a governor read reporting the
-// price of the list it ran first reports that list's published figure only then.
 func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) {
 	t.Helper()
 	pre, ok := operationFor(method)
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	if inner := innerPrelude(e.Product, method, pre); inner != "" {
-		runPrelude(t, e, inner, client, s)
-	}
 	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
 	}
 }
 
-// innerPrelude is the connection read where a case's prelude runs on a connection
-// already set up in its own case, and empty otherwise. Only that setup runs ahead of
-// a prelude: it changes no answer a case reads, only what a page asks for and so
-// what the prelude costs, where another accessor's answer is itself what a case
-// reads.
-func innerPrelude(p spec.Product, method string, pre operation) string {
-	inner, ok := entryFor(p, method)
-	if !ok {
-		return ""
-	}
-	if prelude := preludeMethod(inner, pre); prelude == connectionRead {
-		return prelude
-	}
-	return ""
+// ownAttempts are the attempts of product p's family, which drop the reads
+// Open's walk sent to the families asked before it.
+func ownAttempts(p spec.Product, attempts []forgeapi.Attempt) []forgeapi.Attempt {
+	return slices.DeleteFunc(attempts, func(a forgeapi.Attempt) bool { return a.Family != family(p) })
 }
 
-// connectionRead is the operation every connection's setup is.
-const connectionRead = "Client.ConnectionCaps"
+// connectionRead is the operation every connection's setup is: Open's walk.
+const connectionRead = "Open"
 
-// setupRoutes are the routes of the connection read one case runs first, from that
-// read's own fixture, for an instance the case stands up itself rather than from the
-// case's fixture; empty where the case runs no connection read.
+// setupRoutes are the routes of Open's fixture a case's own instance serves
+// beside the case's routes on the Gitea family: the witness exchange a pinned
+// client sends in Open, and the API settings its first page-numbered list reads.
 func setupRoutes(t *testing.T, e spec.Entry) []wire {
 	t.Helper()
-	op, ok := operationFor(e.Method)
-	if !ok || preludeMethod(e, op) != connectionRead {
+	if family(e.Product) != forgeapi.FamilyGitea {
 		return nil
 	}
 	f, err := loadFixture(e.Product, connectionRead)

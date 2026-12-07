@@ -42,7 +42,7 @@ func githubCheckRefusedAttempt(t *testing.T, what string, err error) {
 func TestGitHubConnectionCapsAnswersARefusedAttemptUnchanged(t *testing.T) {
 	h := githubNewHarness(t, map[string]string{githubMetaRoute: `{}`, githubVersionsRoute: githubServedVersions}, githubRefuseAttempt(1))
 	githubWithWitness(h.instance)
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	githubCheckRefusedAttempt(t, "ConnectionCaps with its metadata read refused", err)
 	if n := h.instance.count(); n != 0 {
 		t.Errorf("ConnectionCaps with its metadata read refused sent %d request(s), want 0", n)
@@ -55,12 +55,12 @@ func TestGitHubConnectionCapsAnswersARefusedVersionsReadAndAsksAgain(t *testing.
 	h := githubNewHarness(t, map[string]string{githubMetaRoute: `{}`, githubVersionsRoute: githubServedVersions},
 		githubRefuseAttempt(2))
 	githubWithWitness(h.instance)
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	githubCheckRefusedAttempt(t, "ConnectionCaps with its version-set read refused", err)
 	if got := h.instance.arrived(); !slices.Equal(got, []string{githubMetaRoute}) {
 		t.Fatalf("Setup: the refused ConnectionCaps reached %v, want the metadata read alone: the refused attempt is the version set's", got)
 	}
-	if _, err := h.client.ConnectionCaps(t.Context()); err != nil {
+	if _, err := detect(t.Context(), h.client); err != nil {
 		t.Fatalf("ConnectionCaps after the refusal = %v, want the capabilities", err)
 	}
 	if got := h.instance.arrived(); !slices.Contains(got, githubVersionsRoute) {
@@ -79,7 +79,7 @@ func TestGitHubConnectionCapsAnswersADeferredVersionsRead(t *testing.T) {
 	for _, pair := range [][2]string{{"X-RateLimit-Resource", "core"}, {"X-RateLimit-Remaining", "10"}, {"X-RateLimit-Limit", "5000"}, {"X-RateLimit-Reset", "4102444800"}} {
 		h.instance.answerHeader(pair[0], pair[1])
 	}
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	var fe *Error
 	if !githubAsError(err, &fe) || fe.Kind != KindRateLimited || fe.Status != 0 || fe.Pool != "core" {
 		t.Fatalf("ConnectionCaps with its pool at the reserve = %v, want the governor's deferral of the core pool", err)
@@ -97,10 +97,10 @@ func TestGitHubConnectionCapsAnswersADeferredMetadataRead(t *testing.T) {
 		h.instance.answerHeader(pair[0], pair[1])
 	}
 	var fe *Error
-	if _, err := h.client.ConnectionCaps(t.Context()); !githubAsError(err, &fe) || fe.Code != CodeFamilyUndetected {
+	if _, err := detect(t.Context(), h.client); !githubAsError(err, &fe) || fe.Code != CodeFamilyUndetected {
 		t.Fatalf("Setup: ConnectionCaps over an answer with no witness = %v, want code %q", err, CodeFamilyUndetected)
 	}
-	_, err := h.client.ConnectionCaps(t.Context())
+	_, err := detect(t.Context(), h.client)
 	if !githubAsError(err, &fe) || fe.Kind != KindRateLimited || fe.Status != 0 || fe.Code != CodeReserveHeld {
 		t.Errorf("ConnectionCaps with its pool at the reserve = %v, want the governor's deferral", err)
 	}

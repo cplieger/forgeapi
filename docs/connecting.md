@@ -73,7 +73,7 @@ A `RepoRef` comes from what the forge answered and is never built by hand. It is
 
 `ConnectionCaps.RerunScope` says what a re-run on the connection starts again, so word a re-run control from it rather than from the product. It is `RerunScopeFailedJobs` on GitHub, on GitLab and on Gitea, and `RerunScopeWholeRun` on a Forgejo whose API document declares only the whole-run route. It is read from the route the connection found, so a Forgejo release that adds a failed-jobs route answers `RerunScopeFailedJobs`. It is `RerunScopeUnknown` where the connection sends no re-run, and `RerunScopeEv` holds the evidence behind it.
 
-`ConnectionCaps.Product` names the product the instance runs, so a consumer can tell Gitea from Forgejo, which one family serves.
+`Client.Caps` answers the `ConnectionCaps` the client holds and never sends a request: on a connection `Open` detected, what its detection read answered; on a pinned family, what the Gitea family's witness exchange read, and on GitHub and GitLab the family's own answers, the re-run verdict unknown until a read answers it. `ConnectionCaps.Family` names the family, and `ConnectionCaps.Product` the product the instance runs: `ProductGitHubCom` where the API base is github.com's and `ProductGHES` on every other GitHub instance, `ProductGitLab`, and `ProductGitea` or `ProductForgejo`, which one family serves.
 
 ## Closing a client
 

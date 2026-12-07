@@ -28,7 +28,7 @@ const (
 // String returns the member's spelling: "other", "github.com", "gitlab.com"
 // or "codeberg.org".
 func (i Instance) String() string {
-	return nameOf([]string{"other", "github.com", "gitlab.com", "codeberg.org"}, i)
+	return nameOf([]string{"other", nameGitHubDotCom, "gitlab.com", "codeberg.org"}, i)
 }
 
 var _ fmt.Stringer = Instance(0)

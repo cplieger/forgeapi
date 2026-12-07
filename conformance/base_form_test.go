@@ -84,7 +84,7 @@ func TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath(t *testing.T) {
 					client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(tr.srv)...) })
 					if err == nil {
 						// The client built: one read shows where its requests go.
-						_, _ = guard(func() (any, error) { return client.ConnectionCaps(t.Context()) })
+						_, _ = guard(func() (any, error) { return client.Whoami(t.Context()) })
 					}
 					checkBaseRefused(t, tr, "Open on "+string(p)+" with "+field+" "+form.name, err)
 				}

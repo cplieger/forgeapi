@@ -3,13 +3,14 @@ package forgeapi
 import (
 	"context"
 	"errors"
+	"maps"
 
 	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // Client is one connection's client, which [Open] answers. Every shared
-// operation is a method, and every product answers each one; [Client.ConnectionCaps]
+// operation is a method, and every product answers each one; [Client.Caps]
 // says what a product supplies. A Client is safe for concurrent use.
 type Client struct {
 	d        driver
@@ -22,6 +23,7 @@ type driver interface {
 	whoami(ctx context.Context) (Account, error)
 	listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 	connectionCaps(ctx context.Context) (ConnectionCaps, error)
+	heldCaps() ConnectionCaps
 	grantCaps(ctx context.Context) (GrantCaps, error)
 	repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 	wire() *transport.Conn
@@ -71,8 +73,8 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 //
 //	GitHub   GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests per page
 //	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback, 1 to 2 requests per page
-//	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count, 1 request per page
-//	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count, 1 request per page
+//	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not, 1 to 2 requests per page
+//	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not, 1 to 2 requests per page
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -104,33 +106,14 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 	return v, errOf(err)
 }
 
-// ConnectionCaps reports what this instance can do, whoever is asking.
-//
-// Per forge:
-//
-//	GitHub   the X-GitHub-Request-Id header that names the product and the x-github-enterprise-version header that names an appliance's version, both riding traffic the connection already sent, then GET /meta where no header answered, beside GET /versions, which settles whether this instance serves the version this family pins, all cached with the connection, 0 to 2 requests
-//	GitLab   the X-Gitlab-Meta header riding traffic the connection already sent, then GET /api/v4/metadata, cached with the connection, 0 to 1 request
-//	Gitea    neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version, 0 to 3 requests
-//	Forgejo  neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version, 0 to 3 requests
-//
-// Pools and prices, by the variant [Client.PoolOf] takes:
-//
-//	ConnectionCaps  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously
-//
-// GitHub departs from the normalized contract:
-//
-//	Caps[rerun_checks]  cannot supply  no wire field: per repository
-//
-// Forgejo departs from the normalized contract:
-//
-//	Caps[rerun_checks], before 17  cannot supply  no: the swagger document declares no re-run verb before Forgejo 17, so RerunScope is unknown
-//	RerunScope                     cannot supply  RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route
-func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error) {
-	v, err := c.d.connectionCaps(ctx)
-	if err == nil {
-		v.Instance = c.instance
-	}
-	return v, errOf(err)
+// Caps reports what this instance can do, whoever is asking, from what the
+// client has read: Open's detection on a walked connection, the witness on a
+// pinned one. It never sends a request, and each answer is a copy.
+func (c *Client) Caps() ConnectionCaps {
+	caps := c.d.heldCaps()
+	caps.Caps, caps.Ev = maps.Clone(caps.Caps), maps.Clone(caps.Ev)
+	caps.Instance = c.instance
+	return caps
 }
 
 // GrantCaps reports what this credential can do on it.

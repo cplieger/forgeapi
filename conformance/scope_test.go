@@ -70,13 +70,23 @@ func listOn(t *testing.T, e spec.Entry, srv *httptest.Server, rec *recorder, opt
 	}
 	s := canonicalSubject(e.Product)
 	if op, declared := operationFor(e.Method); declared {
-		if prelude := preludeMethod(e, op); prelude != "" {
+		if prelude := op.prelude; prelude != "" {
 			runPrelude(t, e, prelude, client, s)
 		}
 	}
 	before := rec.count()
 	got, err = guard(func() (any, error) { return list(t.Context(), client, s, opts...) })
-	return got, rec.since(before), err
+	return got, withoutSettingsRead(e.Product, rec.since(before)), err
+}
+
+// withoutSettingsRead is requests less the API settings read a pinned Gitea-family
+// client's first page-numbered list sends before its first page, which the
+// list's own case prices; a case driving a list's scope counts the list's pages.
+func withoutSettingsRead(p spec.Product, requests []sent) []sent {
+	if family(p) == forgeapi.FamilyGitea && len(requests) > 0 && strings.HasSuffix(requests[0].path, "/settings/api") {
+		return requests[1:]
+	}
+	return requests
 }
 
 // searchText is every string a document request carries, its query text and every

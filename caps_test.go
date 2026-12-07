@@ -25,12 +25,13 @@ func TestEvidenceSource_String_renders_the_wire_spelling(t *testing.T) {
 
 func TestProduct_String_renders_each_product(t *testing.T) {
 	for product, want := range map[forgeapi.Product]string{
-		forgeapi.ProductUnknown: "unknown",
-		forgeapi.ProductGitHub:  "github",
-		forgeapi.ProductGitLab:  "gitlab",
-		forgeapi.ProductGitea:   "gitea",
-		forgeapi.ProductForgejo: "forgejo",
-		forgeapi.Product(99):    "unknown",
+		forgeapi.ProductUnknown:   "unknown",
+		forgeapi.ProductGitHubCom: "github.com",
+		forgeapi.ProductGHES:      "ghes",
+		forgeapi.ProductGitLab:    "gitlab",
+		forgeapi.ProductGitea:     "gitea",
+		forgeapi.ProductForgejo:   "forgejo",
+		forgeapi.Product(99):      "unknown",
 	} {
 		if got := product.String(); got != want {
 			t.Errorf("Product(%d).String() = %q, want %q", int(product), got, want)

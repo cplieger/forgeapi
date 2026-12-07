@@ -47,7 +47,7 @@ func TestGitHubTheVersionPinIsResolvedAtSetupAndRidesOnlyWhereItIsServed(t *test
 			})
 			githubWithWitness(h.instance)
 			h.instance.answerHeader(githubwire.HeaderVersionSelected, "2022-11-28")
-			if _, err := h.client.ConnectionCaps(t.Context()); err != nil {
+			if _, err := detect(t.Context(), h.client); err != nil {
 				t.Fatalf("Setup: ConnectionCaps = %v", err)
 			}
 			before := h.instance.count()
@@ -225,7 +225,7 @@ func TestGitHubAnOrdinaryRefusalUnderThePinnedVersionIsNotTheVersionsFault(t *te
 				githubUserRoute:     `{"message":"refused"}`,
 			})
 			githubWithWitness(h.instance)
-			if _, err := h.client.ConnectionCaps(t.Context()); err != nil {
+			if _, err := detect(t.Context(), h.client); err != nil {
 				t.Fatalf("Setup: ConnectionCaps = %v", err)
 			}
 			if test.echo != "" {

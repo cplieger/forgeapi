@@ -115,7 +115,7 @@ func (c *giteaClient) listing(op string, repo RepoRef, opts []ListOption) (trans
 // readPageResponse is readPage answering the response, for a list whose continuation
 // rides a header.
 func (c *giteaClient) readPageResponse(ctx context.Context, op, row, path string, query url.Values, ownerStatus int, walk *giteaPageWalk, bound int, out any) (*transport.Response, error) {
-	if err := c.pageQuery(ctx, query, walk, bound); err != nil {
+	if err := c.pageQuery(ctx, op, query, walk, bound); err != nil {
 		return nil, err
 	}
 	return c.get(ctx, op, row, path, query, ownerStatus, out)
@@ -133,8 +133,8 @@ func giteaOwnerStatus(set *transport.ListSettings, status int) int {
 // pageQuery sets the page a walk stands at on its query, at the limit
 // [giteaClient.pageLimit] answers for the call's bound, and fixes that limit on the walk,
 // which is what a short page is measured against and what its continuation carries.
-func (c *giteaClient) pageQuery(ctx context.Context, query url.Values, walk *giteaPageWalk, bound int) error {
-	limit, err := c.pageLimit(ctx, bound)
+func (c *giteaClient) pageQuery(ctx context.Context, op string, query url.Values, walk *giteaPageWalk, bound int) error {
+	limit, err := c.pageLimit(ctx, op, bound)
 	if err != nil {
 		return err
 	}
