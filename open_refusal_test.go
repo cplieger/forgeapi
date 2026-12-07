@@ -45,7 +45,7 @@ func TestOpenAnswersARefusedAttemptUnchanged(t *testing.T) {
 		attempts.Add(1)
 		return &heldRefusal{}
 	}})
-	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, append(openOptions(srv), hook)...)
+	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, append(openOptions(srv), hook)...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open with every attempt refused = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
 	}
@@ -70,7 +70,7 @@ func TestOpenCarriesTheLastReadsFigures(t *testing.T) {
 	header := http.Header{"Ratelimit": {"r=0;t=60"}, "Retry-After": {"30"}}
 	srv, _ := countingInstance(t, http.StatusTooManyRequests, header)
 	before := time.Now()
-	_, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...)
+	_, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, openOptions(srv)...)
 	var fe *forgeapi.Error
 	if !errors.As(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
 		t.Fatalf("Open against a throttle = %v, want code %q", err, forgeapi.CodeFamilyUndetected)
@@ -160,7 +160,7 @@ func TestOpenAnswersAnIdentifiedProductsCapabilityFailureUnchanged(t *testing.T)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...)
+	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, openOptions(srv)...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open against a refused API document = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
 	}

@@ -39,9 +39,8 @@ func TestTheAttemptHookSeesEveryAttemptBeneathTheRetryLayer(t *testing.T) {
 	var mu sync.Mutex
 	var before, after []forgeapi.Attempt
 	var statuses []int
-	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.FamilyGitea),
+	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: probeCredential{}}, forgeapi.FamilyGitea),
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(probeCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),

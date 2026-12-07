@@ -57,7 +57,7 @@ func TestErrorOfCopiesEveryField(t *testing.T) {
 type failingSource struct{ err error }
 
 func (s failingSource) Token(context.Context) (string, error) { return "", s.err }
-func (failingSource) Kind() CredKind                          { return CredKindStaticPAT }
+func (failingSource) Kind() CredKind                          { return CredKindStatic }
 func (failingSource) State() CredState                        { return CredValid }
 
 var errSentinel = errors.New("sentinel")
@@ -121,7 +121,7 @@ func TestAConsumerBuiltSourceErrorKeepsOnlyValidatedMachineFields(t *testing.T) 
 type stateSource struct{ state CredState }
 
 func (stateSource) Token(context.Context) (string, error) { return "t", nil }
-func (stateSource) Kind() CredKind                        { return CredKindStaticPAT }
+func (stateSource) Kind() CredKind                        { return CredKindStatic }
 func (s stateSource) State() CredState                    { return s.state }
 
 type discardSource struct {

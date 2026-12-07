@@ -141,14 +141,13 @@ func trackedInstance(t *testing.T, product detectedProduct, hold func(http.Heade
 // trackedConnection reaches srv, trusting its certificate.
 func trackedConnection(srv *httptest.Server, family forgeapi.Family) forgeapi.Connection {
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-	return forgeapi.Connection{WebBaseURL: srv.URL, CABytes: ca, Family: family}
+	return forgeapi.Connection{WebBaseURL: srv.URL, CABytes: ca, Family: family, Credential: openCredential{}}
 }
 
 // ownPoolOptions build a client over the library's own transport, whose pool is the
 // one under test, with the statement a loopback instance needs.
 func ownPoolOptions() []forgeapi.Option {
 	return []forgeapi.Option{
-		forgeapi.WithCredentialSource(openCredential{}),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}
@@ -259,6 +258,26 @@ var familyClients = []struct {
 	{product: "GitLab", family: forgeapi.FamilyGitLab},
 	{product: "GitHub", family: forgeapi.FamilyGitHub},
 	{product: "Gitea", family: forgeapi.FamilyGitea},
+}
+
+// Open takes the connection's trust anchors when it is called: a caller that
+// overwrites its CABytes afterwards changes nothing the client trusts.
+func TestAConnectionSnapshotKeepsItsTrustAnchors(t *testing.T) {
+	for _, family := range familyClients {
+		t.Run(family.product, func(t *testing.T) {
+			srv, _ := trackedInstance(t, detectedProducts[family.product], nil)
+			conn := trackedConnection(srv, family.family)
+			client, err := forgeapi.Open(t.Context(), conn, ownPoolOptions()...)
+			if err != nil {
+				t.Fatalf("Setup: %s's client: %v", family.product, err)
+			}
+			t.Cleanup(client.Close)
+			clear(conn.CABytes)
+			if _, err := client.ConnectionCaps(t.Context()); err != nil {
+				t.Errorf("%s ConnectionCaps after the caller cleared its CABytes = %v, want the capabilities: the anchors are copied at Open", family.product, err)
+			}
+		})
+	}
 }
 
 // Close is a client's disconnect obligation: it releases the connection's pool, so the

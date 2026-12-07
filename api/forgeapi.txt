@@ -126,8 +126,11 @@ type Connection struct {
 	ProxyUsername string
 	ProxyPassword masked.Secret
 	Headers []Header
+	Credential CredentialSource `json:"-"`
 	Family Family
 }
+func (c Connection) Format(f fmt.State, verb rune)
+func (c Connection) LogValue() slog.Value
 type ConnectionCaps struct {
 	Caps map[Capability]Support
 	Ev map[Capability]Evidence
@@ -152,7 +155,7 @@ type CredKind int
 func (k CredKind) String() string
 const CredKindAppInstallation CredKind = iota + 3
 const CredKindRotatingOAuth CredKind = iota + 2
-const CredKindStaticPAT CredKind = iota + 1
+const CredKindStatic CredKind = iota + 1
 const CredKindUnknown CredKind = iota
 const CredReconnectRequired CredState = iota + 4
 const CredRefreshDue CredState = iota + 2
@@ -182,6 +185,9 @@ const DefaultStatusPages = 3
 const DefaultStatusReadsPerInterval = 20
 const DefaultStatusTimePerInterval = 60 * time.Second
 const DiagIDLength = 13
+type Discarder interface {
+	Discard(token string) (retry bool)
+}
 type Dispatch int
 const DispatchAnswered = Dispatch(2)
 const DispatchPossible = Dispatch(0)
@@ -400,7 +406,6 @@ type Window struct {
 func WithAfter(c Cursor) ListOption
 func WithAttemptHook(h AttemptHook) Option
 func WithCounters(c Counters) Option
-func WithCredentialSource(src CredentialSource) Option
 func WithListPages(n int) Option
 func WithLogger(l *slog.Logger) Option
 func WithMutationConcurrency(n int) Option

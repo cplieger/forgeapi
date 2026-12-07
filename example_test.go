@@ -16,7 +16,7 @@ import (
 type staticPAT string
 
 func (p staticPAT) Token(context.Context) (string, error) { return string(p), nil }
-func (staticPAT) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStaticPAT }
+func (staticPAT) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStatic }
 func (staticPAT) State() forgeapi.CredState               { return forgeapi.CredValid }
 
 // Example lists the repositories a credential reaches. It is the whole shape of a
@@ -30,8 +30,11 @@ func Example() {
 	ctx := context.Background()
 
 	client, err := forgeapi.Open(ctx,
-		forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub},
-		forgeapi.WithCredentialSource(staticPAT("a-personal-access-token")),
+		forgeapi.Connection{
+			WebBaseURL: "https://github.com",
+			Credential: staticPAT("a-personal-access-token"),
+			Family:     forgeapi.FamilyGitHub,
+		},
 	)
 	if err != nil {
 		fmt.Println(err)

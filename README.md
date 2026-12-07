@@ -27,10 +27,10 @@ go get github.com/cplieger/forgeapi/v4@latest
 ## Usage
 
 ```go
-client, err := github.New(
-    forgeapi.Connection{WebBaseURL: "https://github.com"},
-    forgeapi.WithCredentialSource(cred),
-)
+client, err := forgeapi.Open(ctx, forgeapi.Connection{
+    WebBaseURL: "https://github.com",
+    Credential: cred,
+})
 if err != nil {
     return err
 }

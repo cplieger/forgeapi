@@ -74,9 +74,8 @@ func giteaNewMovedServer(t *testing.T, replies map[string]giteaReply) *giteaMove
 // base, which is how a case puts the instance under a relative root.
 func (m *giteaMovedServer) clientAt(t *testing.T, web string) *Client {
 	t.Helper()
-	client, err := giteaOpen(&Connection{WebBaseURL: web}, time.Now,
+	client, err := giteaOpen(&Connection{WebBaseURL: web, Credential: giteaTestCredential{}}, time.Now,
 		WithWireTransport(m.server.Client().Transport),
-		WithCredentialSource(giteaTestCredential{}),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),
 		WithMutations(true),

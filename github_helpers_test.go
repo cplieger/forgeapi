@@ -35,7 +35,7 @@ const (
 type githubTestCredential struct{}
 
 func (githubTestCredential) Token(context.Context) (string, error) { return githubTestToken, nil }
-func (githubTestCredential) Kind() CredKind                        { return CredKindStaticPAT }
+func (githubTestCredential) Kind() CredKind                        { return CredKindStatic }
 func (githubTestCredential) State() CredState                      { return CredValid }
 
 // githubInstance is one test's stand-in for a GitHub instance: the requests that arrived,
@@ -193,13 +193,12 @@ func githubNewHarnessOver(t *testing.T, in *githubInstance, opts ...Option) *git
 	h := &githubHarness{instance: in, spy: githubNewSpy(), logs: &bytes.Buffer{}}
 	base := []Option{
 		WithWireTransport(in.server.Client().Transport),
-		WithCredentialSource(githubTestCredential{}),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),
 		WithCounters(h.spy.counters()),
 		WithLogger(slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 	}
-	client, err := githubOpen(&Connection{WebBaseURL: in.server.URL}, time.Now, append(base, opts...)...)
+	client, err := githubOpen(&Connection{WebBaseURL: in.server.URL, Credential: githubTestCredential{}}, time.Now, append(base, opts...)...)
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}

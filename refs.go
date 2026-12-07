@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/transport"
@@ -214,7 +215,7 @@ func ValidateRef(ref string) error {
 // Connection is one instance a client talks to: where it is, and what it is
 // trusted with. A client is built per connection, because the port allowlist,
 // the address policy, the proxy and the TLS material below are all per instance.
-type Connection struct {
+type Connection struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
 	// WebBaseURL is required: the clone origin, matching the HTML URLs the
 	// instance serves. A credential helper registers against this, because it
 	// is the origin a git remote carries. It is an origin and a path: a URL
@@ -287,7 +288,60 @@ type Connection struct {
 	// configured one is Proxy above, and the transparent network-level one is
 	// undetectable from inside the process and unsupported.
 	Headers []Header
+	// Credential is the source every request asks for a token; [Open]
+	// refuses a connection with none [CodeAnonymousRefused]. A Connection
+	// prints it only as the [CredKind] it answers and encodes it as nothing,
+	// since the value may hold a token in a field of its own.
+	Credential CredentialSource `json:"-"`
 	// Family pins the forge family: [Open] builds that family's client and
 	// skips detection. [FamilyUnknown] asks [Open] to detect it.
 	Family Family
+}
+
+// Format prints c as fmt prints a struct, each verb and flag kept, with
+// Credential rendered as its kind.
+//
+//nolint:gocritic // hugeParam: fmt.Formatter is implemented on the value, which a *Connection shares
+func (c Connection) Format(f fmt.State, verb rune) {
+	_, _ = fmt.Fprintf(f, fmt.FormatString(f, verb), c.view())
+}
+
+// LogValue renders c as slog renders a struct, Credential as its kind.
+//
+//nolint:gocritic // hugeParam: slog.LogValuer is implemented on the value, which a *Connection shares
+func (c Connection) LogValue() slog.Value { return slog.AnyValue(c.view()) }
+
+// connectionView is a Connection with its source replaced by the kind it
+// answers. Its fields mirror Connection's in order; a field added there and
+// not here is never printed.
+type connectionView struct { //nolint:govet // fieldalignment: the fields print in Connection's declared order
+	WebBaseURL    string
+	APIBaseURL    string
+	CABytes       []byte
+	ClientCert    []byte
+	ClientKey     masked.Secret
+	Proxy         string
+	ProxyUsername string
+	ProxyPassword masked.Secret
+	Headers       []Header
+	Credential    string
+	Family        Family
+}
+
+//nolint:gocritic // hugeParam: the printers are on the value
+func (c Connection) view() connectionView {
+	return connectionView{
+		WebBaseURL: c.WebBaseURL, APIBaseURL: c.APIBaseURL, CABytes: c.CABytes,
+		ClientCert: c.ClientCert, ClientKey: c.ClientKey, Proxy: c.Proxy,
+		ProxyUsername: c.ProxyUsername, ProxyPassword: c.ProxyPassword,
+		Headers: c.Headers, Credential: kindOf(c.Credential), Family: c.Family,
+	}
+}
+
+// kindOf is src as a Connection prints it: its kind, empty for none.
+func kindOf(src CredentialSource) string {
+	if src == nil {
+		return ""
+	}
+	return src.Kind().String()
 }

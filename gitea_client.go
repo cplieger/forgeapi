@@ -47,7 +47,7 @@ func giteaNew(conn *Connection, opts ...Option) (*giteaClient, error) {
 // out a real one, making its verdict a race against the machine's load, or drives
 // time itself. Every consumer reaches this through New, on the real clock.
 func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*giteaClient, error) {
-	settings := resolveOptions(opts...)
+	settings := resolveOptions(conn, opts...)
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        giteawire.Mapper,
 		DeriveAPIBase: giteawire.APIRoot,

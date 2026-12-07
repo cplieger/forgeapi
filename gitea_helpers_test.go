@@ -30,7 +30,7 @@ const (
 type giteaTestCredential struct{}
 
 func (giteaTestCredential) Token(context.Context) (string, error) { return giteaTestToken, nil }
-func (giteaTestCredential) Kind() CredKind                        { return CredKindStaticPAT }
+func (giteaTestCredential) Kind() CredKind                        { return CredKindStatic }
 func (giteaTestCredential) State() CredState                      { return CredValid }
 
 // giteaInstance is one test's stand-in for a Gitea-family instance: the requests that
@@ -184,13 +184,12 @@ func giteaNewHarnessOver(t *testing.T, in *giteaInstance, clock func() time.Time
 	h := &giteaHarness{instance: in, spy: giteaNewSpy(), logs: &bytes.Buffer{}}
 	base := []Option{
 		WithWireTransport(in.server.Client().Transport),
-		WithCredentialSource(giteaTestCredential{}),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),
 		WithCounters(h.spy.counters()),
 		WithLogger(slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 	}
-	client, err := giteaOpen(&Connection{WebBaseURL: in.server.URL}, clock, append(base, opts...)...)
+	client, err := giteaOpen(&Connection{WebBaseURL: in.server.URL, Credential: giteaTestCredential{}}, clock, append(base, opts...)...)
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}

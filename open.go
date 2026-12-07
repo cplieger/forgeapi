@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
@@ -17,6 +18,7 @@ import (
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) {
+	conn.snapshot()
 	if conn.Family != FamilyUnknown {
 		return openPinned(&conn, opts)
 	}
@@ -44,6 +46,15 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 		refused = err
 	}
 	return nil, undetected(refused)
+}
+
+// snapshot gives c its own copy of every slice it shares with the caller, so a
+// slice the caller edits after the call changes neither what each family's
+// constructor reads nor what is sent. A masked.Secret is immutable.
+func (c *Connection) snapshot() {
+	c.CABytes = slices.Clone(c.CABytes)
+	c.ClientCert = slices.Clone(c.ClientCert)
+	c.Headers = slices.Clone(c.Headers)
 }
 
 // openPinned builds the client of the family conn names.

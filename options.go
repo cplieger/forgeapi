@@ -209,10 +209,11 @@ type Option interface {
 }
 
 // resolveOptions applies defaults and then every option in order, and is what a
-// family's constructor calls on the options it was handed.
-func resolveOptions(opts ...Option) transport.Settings {
+// family's constructor calls on the connection and options it was handed.
+func resolveOptions(conn *Connection, opts ...Option) transport.Settings {
 	b := DefaultBudget()
 	s := transport.Settings{
+		Credential:      adapt(conn.Credential),
 		Bounds:          transport.Bounds(b),
 		MutationReserve: DefaultMutationReserve,
 		Mutations:       true,
@@ -369,16 +370,6 @@ func WithMutationReserve(n int) Option {
 // Default: [DefaultReadCacheBytes].
 func WithReadCache(maxBytes int64) Option {
 	return optionFunc(func(s *transport.Settings) { s.ReadCacheBytes = maxBytes })
-}
-
-// WithCredentialSource sets the token source every request on this connection
-// authenticates with. See [CredentialSource].
-//
-// Default: none, which a family's constructor refuses rather than sending
-// anonymous requests: a client that silently reads only public data would look
-// like a permission problem on the instance.
-func WithCredentialSource(src CredentialSource) Option {
-	return optionFunc(func(s *transport.Settings) { s.Credential = adapt(src) })
 }
 
 // WithWireTransport replaces the wire under this client's own HTTP stack, as a

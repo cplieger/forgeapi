@@ -175,7 +175,6 @@ func TestRuledDefaultsAreStated(t *testing.T) {
 		{fn: "WithMutationInterval", defaultClause: "Default: [DefaultMutationInterval].", zeroClause: "Zero leaves no gap,"},
 		{fn: "WithMutationReserve", defaultClause: "Default: [DefaultMutationReserve].", zeroClause: "Zero holds nothing back,", names: []string{"CodeBudgetInvalid"}},
 		{fn: "WithRotationCursor", defaultClause: "Default: the empty cursor,", names: []string{"CodeCursorInvalid"}},
-		{fn: "WithCredentialSource", defaultClause: "Default: none,"},
 		{fn: "WithPageBound", defaultClause: "Default: [DefaultPageBound].", names: []string{"CodePageBoundInvalid"}},
 		{fn: "WithReadCache", defaultClause: "Default: [DefaultReadCacheBytes].", zeroClause: "Zero holds nothing and sends every read unconditionally.", names: []string{"CodeBudgetInvalid"}},
 	} {

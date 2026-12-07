@@ -36,7 +36,7 @@ func githubNew(conn *Connection, opts ...Option) (*githubClient, error) {
 // test of the rolling interval needs and no option may carry. Every consumer
 // reaches this through New, on the real clock.
 func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*githubClient, error) {
-	settings := resolveOptions(opts...)
+	settings := resolveOptions(conn, opts...)
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        githubMapper,
 		Limit:         githubwire.Limit,

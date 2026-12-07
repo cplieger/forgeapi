@@ -24,7 +24,7 @@ import (
 type staticToken struct{}
 
 func (staticToken) Token(context.Context) (string, error) { return "placeholder", nil }
-func (staticToken) Kind() forgeapi.CredKind               { return forgeapi.CredKindStaticPAT }
+func (staticToken) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
 func (staticToken) State() forgeapi.CredState             { return forgeapi.CredValid }
 
 // stub is a GitHub answering every request with one status, header and body,
@@ -55,9 +55,8 @@ func newStub(t *testing.T, status int, header http.Header, body []byte) *stub {
 		defer s.mu.Unlock()
 		s.limited++
 	}}
-	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + "/api/v3"}, forgeapi.FamilyGitHub),
+	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + "/api/v3", Credential: staticToken{}}, forgeapi.FamilyGitHub),
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(staticToken{}),
 		forgeapi.WithCounters(counters),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),

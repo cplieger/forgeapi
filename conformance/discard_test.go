@@ -58,9 +58,8 @@ func (w *statusWire) RoundTrip(r *http.Request) (*http.Response, error) {
 // whoamiOver calls Whoami on p's client over wire with source as its credential.
 func whoamiOver(t *testing.T, p spec.Product, wire http.RoundTripper, source forgeapi.CredentialSource) error {
 	t.Helper()
-	client, err := newClient(p, forgeapi.Connection{WebBaseURL: "https://forge.example"},
+	client, err := newClient(p, forgeapi.Connection{WebBaseURL: "https://forge.example", Credential: source},
 		forgeapi.WithWireTransport(wire),
-		forgeapi.WithCredentialSource(source),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	)
 	if err != nil {

@@ -134,15 +134,8 @@ func (c *counting) keep(r *http.Request) error {
 // which is a throwaway instance on the same machine and nothing a developer could
 // point at by accident. Every other instance is addressed under the library's
 // defaults, which refuse plaintext and a private address.
-func liveOptions(base string, wire *counting, token string) []forgeapi.Option {
-	cred := anonymousCredential()
-	if token != "" {
-		cred = staticCredential(token)
-	}
-	opts := []forgeapi.Option{
-		forgeapi.WithWireTransport(wire),
-		forgeapi.WithCredentialSource(cred),
-	}
+func liveOptions(base string, wire *counting) []forgeapi.Option {
+	opts := []forgeapi.Option{forgeapi.WithWireTransport(wire)}
 	if loopbackPlaintext(base) {
 		opts = append(opts, forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true))
 	}
@@ -217,8 +210,11 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	}
 
 	wire := &counting{next: &http.Transport{}}
-	conn := forgeapi.Connection{WebBaseURL: base}
-	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, liveOptions(base, wire, token)...) })
+	conn := forgeapi.Connection{WebBaseURL: base, Credential: anonymousCredential()}
+	if token != "" {
+		conn.Credential = staticCredential(token)
+	}
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, liveOptions(base, wire)...) })
 	if err != nil {
 		t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
 	}

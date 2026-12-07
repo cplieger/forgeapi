@@ -22,7 +22,7 @@ func adapt(src CredentialSource) transport.Credential {
 		return nil
 	}
 	a := sourceAdapter{src: src}
-	if d, ok := src.(interface{ Discard(token string) bool }); ok {
+	if d, ok := src.(Discarder); ok {
 		return discardingAdapter{sourceAdapter: a, discard: d.Discard}
 	}
 	return a

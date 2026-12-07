@@ -139,8 +139,12 @@ func newFixtureServer(t *testing.T, f fixture) (*httptest.Server, *recorder) {
 
 // newClient builds the family client that serves one product. Gitea and Forgejo
 // take the same package, which is the family-versus-product distinction: what
-// tells them apart is the instance, and offline that is the fixture.
+// tells them apart is the instance, and offline that is the fixture. A conn
+// with no Credential gets the offline placeholder.
 func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option) (*forgeapi.Client, error) {
+	if conn.Credential == nil {
+		conn.Credential = offlineCredential
+	}
 	switch p {
 	case spec.GitHub:
 		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitHub), opts...)
@@ -164,14 +168,16 @@ func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option
 	return nil, fmt.Errorf("no family serves product %q", p)
 }
 
+// offlineCredential is the source every offline connection carries.
+var offlineCredential = staticCredential("conformance-placeholder")
+
 // offlineOptions is the option set every offline case passes. Transport injection
-// is mandatory and never falls back to the default client, the credential source
-// is mandatory too, and the two per-connection statements are what let a case
-// address a loopback server over plaintext at all.
+// is mandatory and never falls back to the default client, and the two
+// per-connection statements are what let a case address a loopback server over
+// plaintext at all.
 func offlineOptions(srv *httptest.Server) []forgeapi.Option {
 	return []forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(staticCredential("conformance-placeholder")),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),

@@ -2,12 +2,15 @@ package forgeapi_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
@@ -83,13 +86,20 @@ var stackHeadersOnAProxiedRequest = []string{"Proxy-Authorization"}
 // the union check: deleting User-Agent from the library's half left the suite green.
 var headersBothHalvesWrite = []string{"User-Agent"}
 
+// forgeAuthenticationHeaders are the names neither half writes: the ones a
+// forge reads as a credential or an impersonation (GitLab's PRIVATE-TOKEN,
+// JOB-TOKEN and session cookie, docs.gitlab.com/api/rest/authentication; the
+// Sudo header GitLab and the Gitea family's sudo middleware honour). A
+// connection carrying one would act as an account the library never paces.
+var forgeAuthenticationHeaders = []string{"Cookie", "Private-Token", "Job-Token", "Sudo"}
+
 // probeCredential is the credential source the observation drives the client with.
 // Injection is mandatory, and the token is what the arriving Authorization header is
 // built from, so a builder that stops injecting it moves the observed set.
 type probeCredential struct{}
 
 func (probeCredential) Token(context.Context) (string, error) { return "observation-placeholder", nil }
-func (probeCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStaticPAT }
+func (probeCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
 func (probeCredential) State() forgeapi.CredState             { return forgeapi.CredValid }
 
 // TestReservedHeadersHoldTheHeadersThatArrive drives real requests through THIS
@@ -122,9 +132,10 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 		stackHeadersThatArrive,
 		stackHeadersThatNeverStick,
 		stackHeadersOnAProxiedRequest,
+		forgeAuthenticationHeaders,
 	))
 	if !slices.Equal(reserved, union) {
-		t.Errorf("ReservedHeaders() = %v, want %v: the reserved list is the UNION of the writer sets this file names, every entry written by this library or by Go's HTTP stack or by both", reserved, union)
+		t.Errorf("ReservedHeaders() = %v, want %v: the reserved list is the UNION of the writer sets this file names and the forges' own authentication headers", reserved, union)
 	}
 	if overlap, want := headersInBothHalves(), canonical(headersBothHalvesWrite); !slices.Equal(overlap, want) {
 		t.Errorf("the names this library and the stack both write = %v, want %v: the union above compacts, so without this a name leaving one half changes nothing there", overlap, want)
@@ -214,10 +225,9 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			conn := forgeapi.Connection{WebBaseURL: srv.URL}
+			conn := forgeapi.Connection{WebBaseURL: srv.URL, Credential: probeCredential{}}
 			opts := []forgeapi.Option{
 				forgeapi.WithWireTransport(srv.Client().Transport),
-				forgeapi.WithCredentialSource(probeCredential{}),
 				forgeapi.WithPlaintextHTTP(true),
 				forgeapi.WithPrivateAddresses(true),
 				forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
@@ -226,6 +236,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 				conn = forgeapi.Connection{
 					WebBaseURL: "http://forge.example.com", Proxy: srv.URL,
 					ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("observation-placeholder"),
+					Credential: probeCredential{},
 				}
 				opts = opts[1:]
 			}
@@ -278,10 +289,10 @@ func TestAConsumerHeaderArrivesBesideTheLibrarysOwn(t *testing.T) {
 	conn := forgeapi.Connection{
 		WebBaseURL: srv.URL,
 		Headers:    []forgeapi.Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret("gateway-literal")}},
+		Credential: probeCredential{},
 	}
 	client, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea),
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(probeCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
@@ -317,9 +328,8 @@ func TestAConnectionMutatedAfterConstructionDoesNotChangeWhatIsSent(t *testing.T
 	defer srv.Close()
 
 	headers := []forgeapi.Header{{Name: "X-Allowed", Value: masked.NewSecret("allowed")}}
-	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Headers: headers}, forgeapi.FamilyGitea),
+	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Headers: headers, Credential: probeCredential{}}, forgeapi.FamilyGitea),
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(probeCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
@@ -386,4 +396,42 @@ func whoamiTwice(ctx context.Context, c *forgeapi.Client) error {
 	}
 	_, err := c.Whoami(ctx)
 	return err
+}
+
+// A header a forge reads as a credential or an impersonation is refused by name,
+// in any case, on every family and on detection, before any request.
+func TestTheForgesAuthenticationHeadersAreRefusedBeforeAnyRequest(t *testing.T) {
+	var sent atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		sent.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	for _, name := range forgeAuthenticationHeaders {
+		for _, spelling := range []string{strings.ToUpper(name), strings.ToLower(name)} {
+			for _, family := range []forgeapi.Family{forgeapi.FamilyUnknown, forgeapi.FamilyGitHub, forgeapi.FamilyGitLab, forgeapi.FamilyGitea} {
+				conn := forgeapi.Connection{
+					WebBaseURL: srv.URL,
+					Headers:    []forgeapi.Header{{Name: spelling, Value: masked.NewSecret("an-account")}},
+					Credential: probeCredential{},
+					Family:     family,
+				}
+				client, err := forgeapi.Open(t.Context(), conn,
+					forgeapi.WithWireTransport(srv.Client().Transport),
+					forgeapi.WithPlaintextHTTP(true),
+					forgeapi.WithPrivateAddresses(true),
+					forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+				if client != nil {
+					client.Close()
+				}
+				fe, ok := errors.AsType[*forgeapi.Error](err)
+				if !ok || fe.Code != forgeapi.CodeHeaderReserved || !strings.Contains(fe.Message, spelling) {
+					t.Errorf("Open(%v) carrying %q = %v, want %q naming the header", family, spelling, err, forgeapi.CodeHeaderReserved)
+				}
+			}
+		}
+	}
+	if n := sent.Load(); n != 0 {
+		t.Errorf("the refused connections sent %d requests, want none", n)
+	}
 }

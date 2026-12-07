@@ -28,7 +28,7 @@ func gitlabNew(conn *Connection, opts ...Option) (*gitlabClient, error) {
 // test of the rolling interval needs and no option may carry. Every consumer
 // reaches this through New, on the real clock.
 func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitlabClient, error) {
-	settings := resolveOptions(opts...)
+	settings := resolveOptions(conn, opts...)
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        gitlabwire.Mapper,
 		PoolParent:    gitlabwire.ParentPool,

@@ -123,9 +123,9 @@ func TestFamilyDetectionRefusesABaseThatIsNotAnOriginAndAPath(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			tr := newTrap(t)
 			for _, form := range malformedBases(tr) {
-				conn := forgeapi.Connection{WebBaseURL: form.base}
+				conn := forgeapi.Connection{WebBaseURL: form.base, Credential: offlineCredential}
 				if field == "APIBaseURL" {
-					conn = forgeapi.Connection{WebBaseURL: tr.srv.URL, APIBaseURL: form.base}
+					conn = forgeapi.Connection{WebBaseURL: tr.srv.URL, APIBaseURL: form.base, Credential: offlineCredential}
 				}
 				_, err := forgeapi.Open(t.Context(), conn, offlineOptions(tr.srv)...)
 				checkBaseRefused(t, tr, "Open with "+field+" "+form.name, err)

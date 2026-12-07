@@ -25,10 +25,9 @@ import (
 // openOn opens a client of family over srv with hook installed.
 func openOn(t *testing.T, srv *httptest.Server, family forgeapi.Family, apiRoot string, opts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
-	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot}, family),
+	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot, Credential: staticToken{}}, family),
 		append([]forgeapi.Option{
 			forgeapi.WithWireTransport(srv.Client().Transport),
-			forgeapi.WithCredentialSource(staticToken{}),
 			forgeapi.WithPlaintextHTTP(true),
 			forgeapi.WithPrivateAddresses(true),
 			forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),

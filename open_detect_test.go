@@ -183,7 +183,6 @@ func foreignAnswer(foreign []recordedAnswer, method, path string) (recordedAnswe
 func openOptions(srv *httptest.Server) []forgeapi.Option {
 	return []forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(openCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
@@ -195,7 +194,7 @@ func openOptions(srv *httptest.Server) []forgeapi.Option {
 func ownCost(t *testing.T, name string, product detectedProduct, foreign []recordedAnswer) int {
 	t.Helper()
 	pi := newProductInstance(t, product, foreign)
-	conn := forgeapi.Connection{WebBaseURL: pi.srv.URL}
+	conn := forgeapi.Connection{WebBaseURL: pi.srv.URL, Credential: openCredential{}}
 	client, err := forgeapi.Open(t.Context(), pin(conn, product.family), openOptions(pi.srv)...)
 	if err != nil {
 		t.Fatalf("Setup: %s's own client: %v", name, err)
@@ -216,7 +215,7 @@ func TestOpenDetectsEachProductFromItsCapturedAnswer(t *testing.T) {
 	for name, product := range detectedProducts {
 		t.Run(name, func(t *testing.T) {
 			pi := newProductInstance(t, product, foreign[product.dir])
-			core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: pi.srv.URL}, openOptions(pi.srv)...)
+			core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: pi.srv.URL, Credential: openCredential{}}, openOptions(pi.srv)...)
 			if err != nil {
 				t.Fatalf("Open on %s = error %v, want its family: %v", name, err, pi.requests())
 			}
@@ -265,7 +264,7 @@ func TestOpenRefusesAnInstanceThatMatchesNoFamilyAfterAskingEach(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...)
+	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, openOptions(srv)...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open on an instance of no family = (%T, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
 	}
@@ -337,7 +336,7 @@ func TestOpenAnswersTheContextsSentinelWhereDetectionIsCancelled(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			core, family, err := openFamily(ctx, forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...)
+			core, family, err := openFamily(ctx, forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, openOptions(srv)...)
 			if !errors.Is(err, context.Canceled) {
 				t.Errorf("Open cancelled at %s = error %v, want %v", cutAt, err, context.Canceled)
 			}
@@ -372,7 +371,7 @@ func TestOpenAnswersAConstructorsRefusalBeforeAnyRequest(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(srv.Close)
-	conn := forgeapi.Connection{WebBaseURL: srv.URL, Headers: []forgeapi.Header{{Name: reserved[0], Value: masked.NewSecret("example")}}}
+	conn := forgeapi.Connection{WebBaseURL: srv.URL, Headers: []forgeapi.Header{{Name: reserved[0], Value: masked.NewSecret("example")}}, Credential: openCredential{}}
 
 	core, family, err := openFamily(t.Context(), conn, openOptions(srv)...)
 	if core != nil || family != forgeapi.FamilyUnknown {

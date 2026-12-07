@@ -30,7 +30,7 @@ const (
 type gitlabTestCredential struct{}
 
 func (gitlabTestCredential) Token(context.Context) (string, error) { return gitlabTestToken, nil }
-func (gitlabTestCredential) Kind() CredKind                        { return CredKindStaticPAT }
+func (gitlabTestCredential) Kind() CredKind                        { return CredKindStatic }
 func (gitlabTestCredential) State() CredState                      { return CredValid }
 
 // gitlabInstance is one test's stand-in for a GitLab instance: the requests that arrived,
@@ -199,13 +199,12 @@ func gitlabNewHarnessOver(t *testing.T, in *gitlabInstance, opts ...Option) *git
 	h := &gitlabHarness{instance: in, spy: gitlabNewSpy(), logs: &bytes.Buffer{}}
 	base := []Option{
 		WithWireTransport(in.server.Client().Transport),
-		WithCredentialSource(gitlabTestCredential{}),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),
 		WithCounters(h.spy.counters()),
 		WithLogger(slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 	}
-	client, err := gitlabOpen(&Connection{WebBaseURL: in.server.URL}, time.Now, append(base, opts...)...)
+	client, err := gitlabOpen(&Connection{WebBaseURL: in.server.URL, Credential: gitlabTestCredential{}}, time.Now, append(base, opts...)...)
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}

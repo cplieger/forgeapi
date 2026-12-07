@@ -278,7 +278,7 @@ var Local = []string{
 	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages", "WithStatusReadsPerInterval",
 	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
 	"WithStatusTimePerInterval", "WithMutationInterval", "WithRotationCursor", "WithMutationReserve",
-	"WithReadCache", "WithCredentialSource", "WithWireTransport", "WithLogger", "WithCounters",
+	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
 	"WithOwner", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
 }

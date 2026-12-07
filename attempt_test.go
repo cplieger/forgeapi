@@ -36,14 +36,19 @@ func giteaAnswering(t *testing.T, remaining int, body string) (*httptest.Server,
 
 func openGitea(t *testing.T, srv *httptest.Server, opts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
+	return openGiteaWith(t, srv, probeCredential{}, opts...)
+}
+
+// openGiteaWith is openGitea with src as the connection's credential.
+func openGiteaWith(t *testing.T, srv *httptest.Server, src forgeapi.CredentialSource, opts ...forgeapi.Option) *forgeapi.Client {
+	t.Helper()
 	opts = append([]forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(probeCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}, opts...)
-	client, err := forgeapi.Open(t.Context(), pin(forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.FamilyGitea), opts...)
+	client, err := forgeapi.Open(t.Context(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: src}, forgeapi.FamilyGitea), opts...)
 	if err != nil {
 		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 	}
@@ -167,7 +172,7 @@ func (d hookDetail) Unwrap() error { return d.err }
 type answeringSource struct{ err error }
 
 func (s answeringSource) Token(context.Context) (string, error) { return "", s.err }
-func (answeringSource) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStaticPAT }
+func (answeringSource) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStatic }
 func (answeringSource) State() forgeapi.CredState               { return forgeapi.CredValid }
 
 var errRefusalSentinel = errors.New("refusal sentinel")
@@ -201,7 +206,7 @@ func TestAConsumersSourceRefusalCarriesOnlyItsMachineFields(t *testing.T) {
 		Refusal: consumerDetail{err: errRefusalSentinel, Token: planted},
 	}
 	var logged bytes.Buffer
-	client := openGitea(t, srv, forgeapi.WithCredentialSource(answeringSource{err: refusal}),
+	client := openGiteaWith(t, srv, answeringSource{err: refusal},
 		forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logged, nil))))
 	_, err := client.Whoami(t.Context())
 	var fe *forgeapi.Error
@@ -247,7 +252,7 @@ func TestASourcePassingOnAnInnerRefusalKeepsItBehindTheWrapper(t *testing.T) {
 		t.Fatalf("Setup: the inner Whoami = %v, want %q", innerErr, forgeapi.CodeAttemptRefused)
 	}
 	var logged bytes.Buffer
-	outer := openGitea(t, srv, forgeapi.WithCredentialSource(answeringSource{err: innerErr}),
+	outer := openGiteaWith(t, srv, answeringSource{err: innerErr},
 		forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logged, nil))))
 	_, err := outer.Whoami(t.Context())
 	var fe *forgeapi.Error

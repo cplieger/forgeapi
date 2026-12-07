@@ -202,7 +202,7 @@ func (c credential) State() forgeapi.CredState             { return c.state }
 // staticCredential is the offline and credentialed-live source: a static token,
 // valid, whose value is a placeholder rather than a secret.
 func staticCredential(token string) credential {
-	return credential{token: token, kind: forgeapi.CredKindStaticPAT, state: forgeapi.CredValid}
+	return credential{token: token, kind: forgeapi.CredKindStatic, state: forgeapi.CredValid}
 }
 
 // anonymousCredential is the source the anonymous live cases supply: present, so

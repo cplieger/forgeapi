@@ -22,7 +22,7 @@ const giteaDocument = `{"info":{"title":"Gitea API"},"paths":{}}`
 type openCredential struct{}
 
 func (openCredential) Token(context.Context) (string, error) { return "open-placeholder", nil }
-func (openCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStaticPAT }
+func (openCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
 func (openCredential) State() forgeapi.CredState             { return forgeapi.CredValid }
 
 // serverAnswering is an instance answering the two reads detection makes, with the
@@ -102,9 +102,8 @@ func TestOpenRefusesAServerThatIdentifiesNoFamily(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv := serverAnswering(t, test.version, test.document)
-			core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL},
+			core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}},
 				forgeapi.WithWireTransport(srv.Client().Transport),
-				forgeapi.WithCredentialSource(openCredential{}),
 				forgeapi.WithPlaintextHTTP(true),
 				forgeapi.WithPrivateAddresses(true),
 				forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
@@ -157,9 +156,8 @@ func TestAnUndetectedFamilyKeepsTheLastReadsVerdict(t *testing.T) {
 				w.WriteHeader(test.status)
 			}))
 			t.Cleanup(srv.Close)
-			_, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL},
+			_, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}},
 				forgeapi.WithWireTransport(srv.Client().Transport),
-				forgeapi.WithCredentialSource(openCredential{}),
 				forgeapi.WithPlaintextHTTP(true),
 				forgeapi.WithPrivateAddresses(true),
 				forgeapi.WithRetries(0),

@@ -1,6 +1,9 @@
 package forgeapi
 
-import "github.com/cplieger/go/masked"
+import (
+	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/go/masked"
+)
 
 // Header is one consumer-set request header on a [Connection]. The Value is a
 // literal the consumer supplies, never a key this library resolves, because a
@@ -17,26 +20,10 @@ type Header struct { //nolint:govet // fieldalignment: a header reads name then 
 }
 
 // ReservedHeaders returns the request header names a [Connection] may not set
-// through [Connection.Headers], because something beneath the consumer writes them:
-// this library (the credential, the proxy credentials, the API-version pin,
-// Accept, Content-Type, User-Agent and the read cache's two validators), or Go's
-// HTTP stack, which a caller-set Accept-Encoding, Connection, Content-Length, Host
-// or Transfer-Encoding would break or be ignored by. Every other name passes through. Names compare
-// case-insensitively, and each call returns a fresh slice.
-func ReservedHeaders() []string {
-	return []string{
-		"Accept",
-		"Authorization",
-		"Proxy-Authorization",
-		"Content-Type",
-		"If-Modified-Since",
-		"If-None-Match",
-		"User-Agent",
-		"X-GitHub-Api-Version",
-		"Accept-Encoding",
-		"Connection",
-		"Content-Length",
-		"Host",
-		"Transfer-Encoding",
-	}
-}
+// through [Connection.Headers]: those this library writes (the credential, the
+// proxy credentials, the API-version pin, Accept, Content-Type, User-Agent, the
+// read cache's validators), those Go's HTTP stack owns, and the forges' own ways
+// in (Cookie, Private-Token and Job-Token authenticate, Sudo impersonates), so a
+// header never authenticates. Names compare case-insensitively, and each call
+// returns a fresh slice.
+func ReservedHeaders() []string { return transport.ReservedHeaders() }

@@ -18,8 +18,8 @@ func TestEveryProductAnswersItsPublishedPacing(t *testing.T) {
 	t.Run("github_com", func(t *testing.T) {
 		in := githubNewHarness(t, routes).instance
 		githubWithWitness(in)
-		driver, err := githubOpen(&Connection{WebBaseURL: "https://github.com", APIBaseURL: in.server.URL + "/api/v3"}, time.Now,
-			WithWireTransport(in.server.Client().Transport), WithCredentialSource(githubTestCredential{}),
+		driver, err := githubOpen(&Connection{WebBaseURL: "https://github.com", APIBaseURL: in.server.URL + "/api/v3", Credential: githubTestCredential{}}, time.Now,
+			WithWireTransport(in.server.Client().Transport),
 			WithPlaintextHTTP(true), WithPrivateAddresses(true), WithLogger(slog.New(slog.DiscardHandler)))
 		if err != nil {
 			t.Fatalf("Setup: githubOpen(github.com) = %v", err)
