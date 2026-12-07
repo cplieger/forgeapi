@@ -350,6 +350,29 @@ func TestClientsOfOneAccountShareItsQuotaAfterWhoami(t *testing.T) {
 	})
 }
 
+// TestTheAttemptAfterWhoamiCarriesThePendingQuotaInJoined holds
+// Attempt.Joined: the first Before after Whoami bound the account names the
+// pending quota it was bound from, and no later one does.
+func TestTheAttemptAfterWhoamiCarriesThePendingQuotaInJoined(t *testing.T) {
+	srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
+	var befores []forgeapi.Attempt
+	client := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		Before: func(_ context.Context, a forgeapi.Attempt) error { befores = append(befores, a); return nil },
+	}))
+	for range 3 {
+		if _, err := client.Whoami(t.Context()); err != nil {
+			t.Fatalf("Whoami = %v", err)
+		}
+	}
+	account := forgeapi.Quota{Instance: srv.URL, Kind: forgeapi.QuotaAccount, ID: 42}
+	if len(befores) != 3 {
+		t.Fatalf("Before ran %d time(s), want 3", len(befores))
+	}
+	if befores[0].Joined != (forgeapi.Quota{}) || befores[1].Joined != befores[0].Quota || befores[1].Quota != account || befores[2].Joined != (forgeapi.Quota{}) {
+		t.Errorf("Joined on each Before = %+v, %+v, %+v, want none, %+v on %+v, none", befores[0].Joined, befores[1].Joined, befores[2].Joined, befores[0].Quota, account)
+	}
+}
+
 // TestAWhoamiAnsweringNoIDIsRefused holds Account.ID: a user record with no
 // positive id is no answer, and the client's quota stays pending.
 func TestAWhoamiAnsweringNoIDIsRefused(t *testing.T) {

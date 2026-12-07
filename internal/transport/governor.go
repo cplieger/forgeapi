@@ -32,6 +32,7 @@ type governor struct {
 	reset     time.Time
 	window    time.Time
 	cursor    string
+	handoff   handoff
 	budget    Bounds
 	windowLen time.Duration
 	spent     time.Duration
@@ -48,10 +49,13 @@ type governor struct {
 }
 
 // binding is the quota a client spends and the account that counts it,
-// which change together, only at [governor.join].
+// which change together, only at [governor.join]; from is the pending
+// quota a join bound the client from, zero before it, which [handoff]
+// reads as "no join" because a pending quota's ID is a serial, never 0.
 type binding struct {
 	acct  *quotaAccount
 	quota Quota
+	from  Quota
 }
 
 // clients numbers every governor of the process, so no two clients' figures
@@ -113,7 +117,7 @@ func (g *governor) join(q Quota, known *quotaAccount) {
 	defer known.mu.Unlock()
 	known.absorb(pending)
 	pending.moved = known
-	g.bound.Store(&binding{acct: known, quota: q})
+	g.bound.Store(&binding{acct: known, quota: q, from: b.quota})
 }
 
 // reservation is one admitted attempt's estimate, held on each pool it

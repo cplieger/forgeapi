@@ -19,6 +19,7 @@ type Attempt struct {
 	Pool     string
 	Instance string
 	Quota    Quota
+	Joined   Quota
 	Family   Product
 	Try      int
 	Seq      uint64
@@ -165,7 +166,12 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	a.Seq, a.Quota = seq.Add(1), h.conn.gov.quota()
 	if h.hook.Before != nil {
-		if err := h.hook.Before(ctx, a); err != nil {
+		leave, err := h.conn.gov.handoff.enter(ctx, h.conn.gov, &a)
+		if err != nil {
+			h.conn.rollback(ctx, res)
+			return nil, err
+		}
+		if err := h.before(ctx, &a, leave); err != nil {
 			h.conn.rollback(ctx, res)
 			return nil, &refusedAttemptError{err: err}
 		}
@@ -200,6 +206,13 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		h.hook.After(ctx, a, ans)
 	}
 	return resp, err
+}
+
+// before runs the hook's Before for a, then leave, even when Before panics,
+// so the handoff never waits on a Before that is gone.
+func (h hooked) before(ctx context.Context, a *Attempt, leave func()) error {
+	defer leave()
+	return h.hook.Before(ctx, *a)
 }
 
 // resultOf reads an answered attempt: a limited answer first, a document's

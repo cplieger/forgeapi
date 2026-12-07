@@ -27,6 +27,14 @@ type Attempt struct {
 	// when Before is called. Its Kind is QuotaPending until the client knows
 	// its account.
 	Quota Quota
+	// Joined is, once the client's pending quota became known, that pending
+	// quota, on every attempt until one Before carrying it has returned,
+	// whatever it answered; zero on every other attempt. A gate keyed by
+	// Quota merges what it kept for Joined into Quota, idempotently, before
+	// admitting anything against Quota. While Joined is set the client calls
+	// Before for one attempt at a time, and only once no Before carrying the
+	// pending quota is still running.
+	Joined Quota
 	// Family is the connection's forge family.
 	Family Family
 	// Try is 1 for an exchange's first attempt and one more for each retry
@@ -177,8 +185,12 @@ func WithAttemptHook(h AttemptHook) Option {
 func attemptOf(a *transport.Attempt) Attempt {
 	return Attempt{
 		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Instance: a.Instance,
-		Quota: Quota{Instance: a.Quota.Instance, Kind: QuotaKind(a.Quota.Kind), ID: a.Quota.ID}, Try: a.Try, Seq: a.Seq, Estimate: a.Estimate, Points: a.Points, Write: a.Write,
+		Quota: quotaOf(a.Quota), Joined: quotaOf(a.Joined), Try: a.Try, Seq: a.Seq, Estimate: a.Estimate, Points: a.Points, Write: a.Write,
 	}
+}
+
+func quotaOf(q transport.Quota) Quota {
+	return Quota{Instance: q.Instance, Kind: QuotaKind(q.Kind), ID: q.ID}
 }
 
 // answerOf is the only builder of an [Answer] from the transport's.

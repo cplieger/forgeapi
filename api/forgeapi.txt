@@ -26,6 +26,7 @@ type Attempt struct {
 	Pool string
 	Instance string
 	Quota Quota
+	Joined Quota
 	Family Family
 	Try int
 	Seq uint64
