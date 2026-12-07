@@ -111,6 +111,7 @@ type Verdict struct {
 	Code      string
 	Needs     []string
 	Kind      codes.Kind
+	Form      Form
 	Secondary bool
 }
 
@@ -513,6 +514,17 @@ func Call(ctx context.Context, op string) context.Context {
 		ctx = context.WithValue(ctx, lastSentKey{}, &slot{t: tally{attempt: 1}})
 	}
 	return context.WithValue(ctx, opKey{}, op)
+}
+
+// Priced is ctx carrying a call's price, the one it already carries or a
+// new one, so a later [Call] on it and an operation [Nested] in it count in
+// one price.
+func Priced(ctx context.Context) context.Context { return withPrice(ctx) }
+
+// Nested is ctx starting an operation deadline of its own, so its bound is
+// spent by it alone; its price is ctx's.
+func Nested(ctx context.Context) context.Context {
+	return context.WithValue(ctx, startKey{}, time.Now())
 }
 
 // startKey carries the instant the operation a context belongs to began.
@@ -2400,6 +2412,7 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 	q := c.quoterOf(resp)
 	said := q.quote(answer.text(code))
 	fe := c.answered(req.Op, code, kind, resp, said)
+	fe.Form = verdict.Form
 	for _, need := range verdict.Needs {
 		fe.Needs = append(fe.Needs, q.quote(need))
 	}

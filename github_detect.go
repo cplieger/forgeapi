@@ -55,7 +55,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	}
 	caps := c.capsOf(source, detail)
 	if caps.Product == ProductGHES {
-		caps.Version, caps.VersionState = detectedVersion(meta.InstalledVersion, resp.Quote(meta.InstalledVersion).String(), err)
+		c.versions.detected(ctx, op, versionAnswer{resp: resp, raw: meta.InstalledVersion, shown: resp.Quote(meta.InstalledVersion).String()}, err)
 	}
 	return c.holdCaps(&caps), nil
 }

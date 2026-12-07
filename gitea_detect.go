@@ -106,7 +106,6 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 	rerun, ev, verb := giteaRerunCapability(swagger)
 	c.mu.Lock()
 	caps := giteaCaps(c.product, rerun, ev, verb)
-	caps.Version, caps.VersionState = c.heldVersion()
 	c.caps = &caps
 	c.mu.Unlock()
 	return caps, nil
@@ -123,25 +122,12 @@ func (c *giteaClient) heldCaps() ConnectionCaps {
 	}
 	c.mu.Lock()
 	product, doc := c.product, c.swagger
-	version, state := c.heldVersion()
 	c.mu.Unlock()
 	rerun, ev, verb := SupportUnknown, Evidence{Source: EvidenceDefault, Detail: "the connection has not read the instance's API document"}, ""
 	if doc != nil {
 		rerun, ev, verb = giteaRerunCapability(doc)
 	}
-	caps := giteaCaps(product, rerun, ev, verb)
-	caps.Version, caps.VersionState = version, state
-	return caps
-}
-
-// heldVersion is the version body's release as its answer quotes it, read
-// where the connection holds one; c.mu is held. Open ends on a version read
-// that answered none, so an opened client holds it.
-func (c *giteaClient) heldVersion() (string, VersionState) {
-	if c.version == "" {
-		return "", VersionUnread
-	}
-	return c.versionAnswer.Quote(c.version).String(), VersionRead
+	return giteaCaps(product, rerun, ev, verb)
 }
 
 // giteaCaps is this family's connection scope for product around the re-run
@@ -238,11 +224,13 @@ func (c *giteaClient) resolveVersion(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	version := strings.TrimSpace(body.Version)
-	if !giteaNumericRelease(version) {
+	answer := giteaVersionAnswer(resp, body.Version)
+	version := answer.raw
+	if version == "" {
 		return c.undetected(ctx, op, resp,
 			"the version body carries no release this family's products report")
 	}
+	c.versions.detected(ctx, op, answer, nil)
 	c.mu.Lock()
 	c.version = version
 	c.forgejo = strings.Contains(version, giteaForgejoMarker)

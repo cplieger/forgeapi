@@ -20,7 +20,7 @@ func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = call(ctx, c.core, op, op)
 	var user gitlabwire.RestUser
-	resp, err := c.readJSON(ctx, op, "GET /user", []transport.Part{transport.Literal("/user")}, nil, &user)
+	resp, err := c.readJSON(ctx, op, "GET /user", []transport.Part{transport.Literal("/user")}, &user)
 	if err != nil {
 		return Account{}, err
 	}

@@ -12,6 +12,7 @@ package spec
 
 import (
 	"iter"
+	"slices"
 	"time"
 )
 
@@ -311,6 +312,13 @@ var Local = []string{
 // is a credential the instance accepts.
 const NeedSignIn = "sign-in"
 
+// GitLab's version requirement in each credential form: a legacy token's
+// scope and a fine-grained token's instance permission.
+const (
+	NeedReadAPI      = "read_api"
+	NeedMetadataRead = "Metadata: Read"
+)
+
 // The two version operations: the read every version-dependent read sends,
 // and the preflight a write sends for its own fresh read.
 const (
@@ -333,7 +341,7 @@ func versionEntries() []Entry {
 		// GitLab gates /metadata on read_api for a legacy token and on the
 		// instance permission "Metadata: Read" for a fine-grained one
 		// (lib/api/api.rb, lib/api/metadata.rb).
-		{GitLab, Row{Name: "GET /metadata", Pool: PoolGitLabAPI, Needs: []string{"read_api", "Metadata: Read"}}},
+		{GitLab, Row{Name: "GET /metadata", Pool: PoolGitLabAPI, Needs: []string{NeedReadAPI, NeedMetadataRead}}},
 		{GitHub, Row{Name: "GET /meta", Pool: PoolCore, Points: 1, Needs: []string{NeedSignIn}}},
 		{Gitea, Row{Name: "GET /version", Pool: PoolService, Needs: []string{NeedSignIn}}},
 		{Forgejo, Row{Name: "GET /version", Pool: PoolService, Needs: []string{NeedSignIn}}},
@@ -356,6 +364,12 @@ func versionEntries() []Entry {
 		}
 	}
 	return out
+}
+
+// VersionNeeds is product p's version requirement, its [Row.Needs].
+func VersionNeeds(p Product) []string {
+	_, row, _ := Start(p, VersionRead)
+	return slices.Clone(row.Needs)
 }
 
 // entries is every entry the drivers send: [Table]'s, then [Versions]'.

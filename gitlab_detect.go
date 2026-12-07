@@ -29,7 +29,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	const op = "Open"
 	ctx = call(ctx, c.core, op, op)
 	var meta gitlabwire.RestMetadata
-	resp, err := c.readJSON(ctx, op, "GET /metadata", []transport.Part{transport.Literal("/metadata")}, nil, &meta)
+	resp, err := c.readJSON(ctx, op, "GET /metadata", []transport.Part{transport.Literal("/metadata")}, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}
@@ -43,6 +43,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		return ConnectionCaps{Family: FamilyGitLab, Product: ProductGitLab}, errGitLabRoot()
 	}
 	shown := resp.Quote(meta.Version).String()
+	c.versions.detected(ctx, op, versionAnswer{resp: resp, raw: meta.Version, shown: shown}, err)
 	rerun, ev := gitlabRerunCapability(&meta, shown, err)
 	scope, scopeEv := RerunScopeUnknown, ev
 	if rerun == SupportYes {
@@ -52,7 +53,6 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		}
 	}
 	caps := gitlabCaps(rerun, ev, scope, scopeEv)
-	caps.Version, caps.VersionState = detectedVersion(meta.Version, shown, err)
 	c.mu.Lock()
 	c.caps = &caps
 	c.mu.Unlock()
@@ -173,7 +173,7 @@ func (c *gitlabClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoA
 		return RepoAffordances{}, err
 	}
 	var record gitlabwire.RestProject
-	resp, err := c.readJSON(ctx, op, "GET /projects/{id}", gitlabProjectRoute(repo, ""), nil, &record)
+	resp, err := c.readJSON(ctx, op, "GET /projects/{id}", gitlabProjectRoute(repo, ""), &record)
 	if resp != nil && resp.Redirected && transport.ContextSentinel(err) == nil {
 		return RepoAffordances{}, c.moved(ctx, op, resp, err, &record)
 	}

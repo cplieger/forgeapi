@@ -1,6 +1,7 @@
 package forgeapi
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -10,8 +11,9 @@ import (
 
 // gitlabClient is the GitLab driver.
 type gitlabClient struct {
-	core *transport.Conn
-	caps *ConnectionCaps
+	core     *transport.Conn
+	caps     *ConnectionCaps
+	versions *versionHolder
 	// refused is the evidence of the latest request on this connection the
 	// instance refused for a permission or scope the credential lacks, nil while
 	// none has been.
@@ -50,7 +52,20 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 		core.Close()
 		return nil, errGitLabRoot()
 	}
-	return &gitlabClient{core: core, documentURL: document}, nil
+	c := &gitlabClient{core: core, documentURL: document}
+	c.versions = newVersionHolder(core, clock, c.readVersion)
+	return c, nil
+}
+
+func (c *gitlabClient) holder() *versionHolder { return c.versions }
+
+// readVersion is the version read, GET /metadata's version, sent as the read or the preflight.
+func (c *gitlabClient) readVersion(ctx context.Context, preflight bool) (versionAnswer, error) {
+	op := versionOp(preflight)
+	ctx = call(ctx, c.core, op, op)
+	var meta gitlabwire.RestMetadata
+	resp, err := c.readJSON(ctx, op, "GET /metadata", []transport.Part{transport.Literal("/metadata")}, &meta)
+	return versionAnswer{resp: resp, raw: meta.Version, shown: resp.Quote(meta.Version).String()}, err
 }
 
 // errGitLabRoot refuses a GitLab API base whose path does not end in /api/v4:

@@ -24,6 +24,7 @@ type driver interface {
 	listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 	connectionCaps(ctx context.Context) (ConnectionCaps, error)
 	heldCaps() ConnectionCaps
+	holder() *versionHolder
 	grantCaps(ctx context.Context) (GrantCaps, error)
 	repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 	wire() *transport.Conn
@@ -111,6 +112,7 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 // pinned one. It never sends a request, and each answer is a copy.
 func (c *Client) Caps() ConnectionCaps {
 	caps := c.d.heldCaps()
+	caps.Version, caps.VersionState = c.d.holder().held()
 	caps.Caps, caps.Ev = maps.Clone(caps.Caps), maps.Clone(caps.Ev)
 	caps.Instance = c.instance
 	return caps

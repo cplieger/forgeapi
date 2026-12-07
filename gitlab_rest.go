@@ -76,8 +76,8 @@ func (c *gitlabClient) unpagedList[T any](resume Cursor) (Page[T], bool) {
 // the error because two of this product's facts ride there rather than in the body:
 // the continuation for a paged list and the budget signal. [transport.Conn.Do]
 // states when the read cache revalidates the read.
-func (c *gitlabClient) readJSON(ctx context.Context, op, row string, route []transport.Part, query url.Values, out any) (*transport.Response, error) {
-	return c.readListed(ctx, op, row, route, query, nil, out)
+func (c *gitlabClient) readJSON(ctx context.Context, op, row string, route []transport.Part, out any) (*transport.Response, error) {
+	return c.readListed(ctx, op, row, route, nil, nil, out)
 }
 
 // readListed is readJSON for a list an owner can scope: under one, the route is the

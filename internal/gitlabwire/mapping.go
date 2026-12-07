@@ -76,8 +76,11 @@ const (
 // refusal names and the granular one leaves out (lib/api/api_guard.rb,
 // InsufficientScopeForbidden), split on spaces per RFC 6750 §3.
 func forbidden(member transport.Member) transport.Verdict {
-	if member.Error == errorGranularScope || member.Error == errorScope {
-		return transport.Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: strings.Fields(member.Scope)}
+	switch member.Error {
+	case errorGranularScope:
+		return transport.Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: strings.Fields(member.Scope), Form: transport.FormGranular}
+	case errorScope:
+		return transport.Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: strings.Fields(member.Scope), Form: transport.FormLegacy}
 	}
 	return transport.Verdict{Kind: codes.KindForbidden}
 }

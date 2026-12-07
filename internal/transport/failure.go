@@ -51,7 +51,8 @@ func failureOf(err error) (code string, kind codes.Kind) {
 // where the operation's context ended.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time, q *quoter) error {
 	q = c.orAmbient(q)
-	lost := req.mutates() && triesOf(ctx).lost()
+	wrote := triesOf(ctx).lost()
+	lost := req.mutates() && wrote
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
 		if lost {
 			fe := c.fail(req.Op, codes.OutcomeUnknown, codes.KindTransient, 0, own("the call ended after the write was sent: "+ctxErr.Error()))
@@ -88,6 +89,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	}
 	said := q.quote(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
+	fe.Wrote = wrote
 	if lost {
 		outcomeUnknown(fe)
 	}

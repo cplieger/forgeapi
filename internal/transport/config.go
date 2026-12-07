@@ -256,7 +256,24 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	// repeated member or trailing data: permanent, since a resend reads the
 	// same body.
 	BodyRefused bool
+	// Wrote marks a failure with no answer whose latest attempt was written,
+	// in part or whole, before it failed: the instance may have received it.
+	Wrote bool
+	// Form is the credential form the refusal's body named, where the
+	// family's mapper read one.
+	Form Form
 }
+
+// Form is the credential form a scope refusal names.
+type Form int
+
+// The Form members: none named, a fine-grained token's permission, a legacy
+// token's scope.
+const (
+	FormUnnamed Form = iota
+	FormGranular
+	FormLegacy
+)
 
 // Error renders the failure as the root Error renders it. A Failure reaches a
 // caller only through the root's conversion; this exists for the transport's

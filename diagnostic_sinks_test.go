@@ -19,6 +19,7 @@ const (
 	modulePath    = "github.com/cplieger/forgeapi/v4"
 	transportPath = modulePath + "/internal/transport"
 	limitsPath    = modulePath + "/internal/limits"
+	specPath      = modulePath + "/internal/spec"
 )
 
 // diagnosticFields are the fields, by [sinkTypeName], that carry text out of
@@ -73,8 +74,9 @@ const producer = modulePath + ".ReadLimit"
 // libraryText is each function of another package whose result is text its own
 // package wrote, never its argument's.
 var libraryText = map[string]bool{
-	"net/http.StatusText":    true,
-	limitsPath + ".Constant": true,
+	"net/http.StatusText":      true,
+	limitsPath + ".Constant":   true,
+	specPath + ".VersionNeeds": true,
 }
 
 // carried is each function of another package whose result holds no text but

@@ -1,6 +1,7 @@
 package forgeapi
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -22,9 +23,10 @@ type githubClient struct { //nolint:govet // fieldalignment: the field order is 
 	witness bool
 	// pinGate is held while the versions read runs, so one connection reads it
 	// once however many first calls arrive together; pinRead is set under it.
-	pinGate chan struct{}
-	pinRead bool
-	mu      sync.Mutex
+	pinGate  chan struct{}
+	pinRead  bool
+	versions *versionHolder
+	mu       sync.Mutex
 }
 
 // githubNew builds the driver on the real clock; [Open] states its refusals.
@@ -55,7 +57,21 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 	if err != nil {
 		return nil, errOf(err)
 	}
-	return &githubClient{core: core, documentURL: githubwire.DocumentURL(core.APIBase()), pinGate: make(chan struct{}, 1)}, nil
+	c := &githubClient{core: core, documentURL: githubwire.DocumentURL(core.APIBase()), pinGate: make(chan struct{}, 1)}
+	c.versions = newVersionHolder(core, clock, c.readVersion)
+	return c, nil
+}
+
+func (c *githubClient) holder() *versionHolder { return c.versions }
+
+// readVersion is the version read, GET /meta's installed_version, sent as the
+// read or the preflight.
+func (c *githubClient) readVersion(ctx context.Context, preflight bool) (versionAnswer, error) {
+	op := versionOp(preflight)
+	ctx = call(ctx, c.core, op, op)
+	var meta githubwire.RestMeta
+	resp, err := c.rawJSON(ctx, op, "GET /meta", "/meta", nil, &meta)
+	return versionAnswer{resp: resp, raw: meta.InstalledVersion, shown: resp.Quote(meta.InstalledVersion).String()}, err
 }
 
 // noteResponse records what a response tells this connection for free: that this

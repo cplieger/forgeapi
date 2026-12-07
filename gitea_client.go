@@ -1,6 +1,9 @@
 package forgeapi
 
 import (
+	"context"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,9 +14,10 @@ import (
 // giteaClient is the Gitea-family driver, serving Gitea and Forgejo; which of the
 // two answered is [ConnectionCaps.Product].
 type giteaClient struct {
-	core    *transport.Conn
-	caps    *ConnectionCaps
-	swagger *giteaSwaggerDoc
+	core     *transport.Conn
+	caps     *ConnectionCaps
+	swagger  *giteaSwaggerDoc
+	versions *versionHolder
 	// versionAnswer is the answer the version body came on.
 	versionAnswer *transport.Response
 	// resolve is the connection's one resolution owner, a capacity-one channel
@@ -59,7 +63,32 @@ func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitea
 	if err != nil {
 		return nil, errOf(err)
 	}
-	return &giteaClient{core: core, resolve: make(chan struct{}, 1)}, nil
+	c := &giteaClient{core: core, resolve: make(chan struct{}, 1)}
+	c.versions = newVersionHolder(core, clock, c.readVersion)
+	return c, nil
+}
+
+func (c *giteaClient) holder() *versionHolder { return c.versions }
+
+// readVersion is the version read, GET /version's body, sent as the read or the preflight.
+func (c *giteaClient) readVersion(ctx context.Context, preflight bool) (versionAnswer, error) {
+	op := versionOp(preflight)
+	ctx = call(ctx, c.core, op, op)
+	var body giteawire.Version
+	resp, err := c.core.Do(ctx, declare(c.core, "GET /version", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: "/version", Into: &body,
+	}))
+	return giteaVersionAnswer(resp, body.Version), err
+}
+
+// giteaVersionAnswer is the version body's release on resp, none where the
+// body opens with no release this family's products report.
+func giteaVersionAnswer(resp *transport.Response, body string) versionAnswer {
+	version := strings.TrimSpace(body)
+	if !giteaNumericRelease(version) {
+		version = ""
+	}
+	return versionAnswer{resp: resp, raw: version, shown: resp.Quote(version).String()}
 }
 
 func (c *giteaClient) wire() *transport.Conn { return c.core }
