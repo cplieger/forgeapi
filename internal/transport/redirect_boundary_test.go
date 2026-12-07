@@ -1,7 +1,6 @@
 package transport
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -114,14 +113,6 @@ func TestAHopIsFollowedOnlyInsideItsExchangesBoundary(t *testing.T) {
 	}
 }
 
-// anonymousCredential answers no token, so its requests carry no
-// Authorization, as an anonymous connection's do.
-type anonymousCredential struct{}
-
-func (anonymousCredential) Token(context.Context) (string, error) { return "", nil }
-func (anonymousCredential) Kind() credKind                        { return credKindStatic }
-func (anonymousCredential) State() credState                      { return credValid }
-
 // TestALocationCarryingACredentialIsRefusedOnEveryConnection holds FA §4.10's
 // refused Location forms on an anonymous and a credentialed connection: a
 // same-boundary 302 to a Location with userinfo, which net/http would send as
@@ -130,7 +121,7 @@ func (anonymousCredential) State() credState                      { return credV
 // is refused with nothing sent to it, and one adding only a declared paging
 // key beside the keys the request sent is followed.
 func TestALocationCarryingACredentialIsRefusedOnEveryConnection(t *testing.T) {
-	for name, credential := range map[string]credentialSource{"anonymous": anonymousCredential{}, "credentialed": stubCredential{}} {
+	for name, mode := range map[string]option{"anonymous": anonymous(), "credentialed": withCredentialSource(stubCredential{})} {
 		t.Run(name, func(t *testing.T) {
 			for _, test := range []struct {
 				name     string
@@ -149,8 +140,8 @@ func TestALocationCarryingACredentialIsRefusedOnEveryConnection(t *testing.T) {
 			} {
 				t.Run(test.name, func(t *testing.T) {
 					h := newHopServer(t, "/api/v1/user", http.StatusFound, test.location)
-					c := openTestConn(t, Config{WebBaseURL: h.srv.URL}, withCredentialSource(credential))
-					_, err := c.Do(t.Context(), &Request{
+					c := openTestConn(t, Config{WebBaseURL: h.srv.URL}, mode)
+					_, err := c.Do(WithAnonymous(t.Context(), true), &Request{
 						Op: "ListRepos", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead,
 						Path: "/user", Query: url.Values{"per_page": {"30"}}, Row: Row{Name: "GET /user", Query: []string{"page", "per_page"}},
 					})

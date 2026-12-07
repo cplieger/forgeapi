@@ -70,7 +70,8 @@ const producer = modulePath + ".ReadLimit"
 // libraryText is each function of another package whose result is text its own
 // package wrote, never its argument's.
 var libraryText = map[string]bool{
-	"net/http.StatusText": true,
+	"net/http.StatusText":    true,
+	limitsPath + ".Constant": true,
 }
 
 // carried is each function of another package whose result holds no text but

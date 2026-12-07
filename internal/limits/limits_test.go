@@ -73,8 +73,8 @@ func TestForgejoStatesItsWindowFromNow(t *testing.T) {
 	}
 }
 
-// TestOnlyAProductsOwnPoolConstantsAreKnown holds Known to each product's
-// constants: a GitHub category is no GitLab throttle, and a label an
+// TestOnlyAProductsOwnPoolConstantsAreKnown holds Known and Constant to each
+// product's constants: a GitHub category is no GitLab throttle, and a label an
 // instance's operator chose is no constant at all.
 func TestOnlyAProductsOwnPoolConstantsAreKnown(t *testing.T) {
 	for _, c := range []struct {
@@ -95,6 +95,13 @@ func TestOnlyAProductsOwnPoolConstantsAreKnown(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if got := Known(c.p, c.pool); got != c.want {
 				t.Errorf("Known(%v, %q) = %t, want %t", c.p, c.pool, got, c.want)
+			}
+			want := ""
+			if c.want {
+				want = c.pool
+			}
+			if got := Constant(c.p, c.pool); got != want {
+				t.Errorf("Constant(%v, %q) = %q, want %q", c.p, c.pool, got, want)
 			}
 		})
 	}

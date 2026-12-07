@@ -15,13 +15,14 @@ import (
 	"github.com/cplieger/go/masked"
 )
 
-// adapt wraps src as the transport's credential, nil for nil. The transport
-// finds Discard by type assertion, so the wrapper has it exactly where src does.
-func adapt(src CredentialSource) transport.Credential {
+// adapt wraps src as the credential of a client of product p, nil for nil. The
+// transport finds Discard by type assertion, so the wrapper has it exactly where
+// src does.
+func adapt(src CredentialSource, p transport.Product) transport.Credential {
 	if src == nil {
 		return nil
 	}
-	a := sourceAdapter{src: src}
+	a := sourceAdapter{src: src, product: limits.Product(p)}
 	if d, ok := src.(Discarder); ok {
 		return discardingAdapter{sourceAdapter: a, discard: d.Discard}
 	}
@@ -30,7 +31,10 @@ func adapt(src CredentialSource) transport.Credential {
 
 // sourceAdapter masks each token src answers before the transport sees it, and
 // answers src's failures as a [transport.SourceRefusal].
-type sourceAdapter struct{ src CredentialSource }
+type sourceAdapter struct {
+	src     CredentialSource
+	product limits.Product
+}
 
 func (a sourceAdapter) Token(ctx context.Context) (masked.Secret, error) {
 	tok, err := a.src.Token(ctx)
@@ -38,7 +42,7 @@ func (a sourceAdapter) Token(ctx context.Context) (masked.Secret, error) {
 		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 			return masked.Secret{}, err
 		}
-		return masked.Secret{}, sourceRefusal(err)
+		return masked.Secret{}, sourceRefusal(err, a.product)
 	}
 	return masked.NewSecret(tok), nil
 }
@@ -63,11 +67,12 @@ const (
 	textSourceFailed  = "the credential source failed"
 )
 
-// sourceRefusal is err as the transport answers it. An error the module built
-// is answered from its private copy, whatever the source edited; a consumer's
-// *Error keeps only the machine fields that validate; anything else is
-// CodeSourceFailed. The source's own error is kept only behind sourceCause.
-func sourceRefusal(err error) *transport.SourceRefusal {
+// sourceRefusal is err as a client of product p answers it. An error the module
+// built is answered from its private copy, whatever the source edited; a
+// consumer's *Error keeps only the machine fields that validate, its Pool only
+// where it names one of p's pools; anything else is CodeSourceFailed. The
+// source's own error is kept only behind sourceCause.
+func sourceRefusal(err error, p limits.Product) *transport.SourceRefusal {
 	fe, ok := errors.AsType[*Error](err)
 	switch {
 	case ok && fe.origin != nil:
@@ -83,6 +88,7 @@ func sourceRefusal(err error) *transport.SourceRefusal {
 		f := transport.Failure{
 			Retryable: fe.Retryable, RetryAfter: fe.RetryAfter, Remaining: fe.Remaining,
 			Secondary: fe.Secondary, Message: transport.Own(textSourceRefused),
+			Pool: transport.Own(limits.Constant(p, fe.Pool)),
 		}
 		if fe.Kind >= KindUnknown && fe.Kind <= KindUpstream {
 			f.Kind = codes.Kind(fe.Kind)

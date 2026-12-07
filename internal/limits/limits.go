@@ -65,8 +65,15 @@ var knownPools = map[Product][]string{
 }
 
 // Known reports whether name is one of p's pool constants.
-func Known(p Product, name string) bool {
-	return slices.Contains(knownPools[p], name)
+func Known(p Product, name string) bool { return Constant(p, name) != "" }
+
+// Constant is p's pool constant spelled name, empty where p has none. It
+// answers the library's own string, never name.
+func Constant(p Product, name string) string {
+	if i := slices.Index(knownPools[p], name); i >= 0 {
+		return knownPools[p][i]
+	}
+	return ""
 }
 
 // secondaryTerm is the phrase GitHub's secondary-limit message carries, whose

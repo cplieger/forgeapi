@@ -64,7 +64,7 @@ var errSentinel = errors.New("sentinel")
 
 func refusalOf(t *testing.T, err error) *transport.SourceRefusal {
 	t.Helper()
-	_, got := adapt(failingSource{err: err}).Token(t.Context())
+	_, got := adapt(failingSource{err: err}, transport.ProductGitHub).Token(t.Context())
 	var refusal *transport.SourceRefusal
 	if !errors.As(got, &refusal) {
 		t.Fatalf("Token answered %v, want a *transport.SourceRefusal", got)
@@ -135,19 +135,19 @@ func TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired(t *testing.T) {
 	for state, want := range map[CredState]bool{
 		CredUnknown: true, CredValid: true, CredRefreshDue: true, CredRefreshing: false, CredReconnectRequired: false,
 	} {
-		if got := adapt(stateSource{state: state}).Ready(); got != want {
+		if got := adapt(stateSource{state: state}, transport.ProductGitHub).Ready(); got != want {
 			t.Errorf("Ready() under %v = %v, want %v", state, got, want)
 		}
 	}
-	if _, ok := adapt(stateSource{}).(transport.Discarder); ok {
+	if _, ok := adapt(stateSource{}, transport.ProductGitHub).(transport.Discarder); ok {
 		t.Error("a source with no Discard is adapted to a transport.Discarder")
 	}
 	d := &discardSource{}
-	a, ok := adapt(d).(transport.Discarder)
+	a, ok := adapt(d, transport.ProductGitHub).(transport.Discarder)
 	if !ok {
 		t.Fatal("a source with Discard is not adapted to a transport.Discarder")
 	}
-	tok, _ := adapt(d).Token(t.Context())
+	tok, _ := adapt(d, transport.ProductGitHub).Token(t.Context())
 	if !a.Discard(tok) || d.got != "t" {
 		t.Errorf("Discard reached the source with %q, want the token it answered", d.got)
 	}

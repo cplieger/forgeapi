@@ -116,7 +116,13 @@ const (
 	credKindAppInstallation
 )
 
-const credValid credState = 1
+const (
+	credUnknown credState = iota
+	credValid
+	credRefreshDue
+	credRefreshing
+	credReconnectRequired
+)
 
 // credentialSource is the root's CredentialSource as these tests implement it.
 type credentialSource interface {
@@ -149,7 +155,10 @@ func (m maskingSource) Token(ctx context.Context) (masked.Secret, error) {
 	return masked.NewSecret(tok), nil
 }
 
-func (m maskingSource) Ready() bool { return m.src.State() == credValid }
+func (m maskingSource) Ready() bool {
+	s := m.src.State()
+	return s != credRefreshing && s != credReconnectRequired
+}
 
 type discardingCredential struct {
 	discard func(token string) bool

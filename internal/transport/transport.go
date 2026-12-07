@@ -441,19 +441,36 @@ func requestSlot(ctx context.Context) *slot {
 	return s
 }
 
-// quoterKey carries the quoter of one request's exchange ([withQuoter]).
-type quoterKey struct{}
+// carriedKey carries one send's [carried] to every attempt beneath it.
+type carriedKey struct{}
 
-// withQuoter puts a request's quoter on its context, because the retry seam sees
-// only the request when it quotes an attempt's failure ([Conn.onRetry]).
-func withQuoter(ctx context.Context, q *quoter) context.Context {
-	return context.WithValue(ctx, quoterKey{}, q)
+// carried is one send's authentication, chosen before any token is asked for,
+// and what its latest attempt carried: the token and the quoter that redacts
+// it, which the retry seam reads off the request when it quotes an attempt's
+// failure ([Conn.onRetry]). Its attempts run one at a time on the caller's
+// goroutine, so it needs no lock.
+type carried struct {
+	prepare       func(*http.Request) *http.Request
+	quoter        *quoter
+	token         masked.Secret
+	authenticated bool
 }
 
-// quoterOn is the quoter [withQuoter] put on a request's context, nil for none.
+func withCarried(ctx context.Context, c *carried) context.Context {
+	return context.WithValue(ctx, carriedKey{}, c)
+}
+
+func carriedOn(ctx context.Context) *carried {
+	c, _ := ctx.Value(carriedKey{}).(*carried)
+	return c
+}
+
+// quoterOn is the quoter of the exchange ctx belongs to, nil for none.
 func quoterOn(ctx context.Context) *quoter {
-	q, _ := ctx.Value(quoterKey{}).(*quoter)
-	return q
+	if c := carriedOn(ctx); c != nil {
+		return c.quoter
+	}
+	return nil
 }
 
 // lastSent is the tally of the last request of the operation a context belongs to,
@@ -522,6 +539,13 @@ func returnPreflight(ctx context.Context) {
 	if left, ok := ctx.Value(preflightsKey{}).(*atomic.Int64); ok {
 		left.Add(1)
 	}
+}
+
+// preflighted reports a call given a preflight allowance ([Preflights]),
+// whose writes rely on what its preflights read.
+func preflighted(ctx context.Context) bool {
+	_, ok := ctx.Value(preflightsKey{}).(*atomic.Int64)
+	return ok
 }
 
 // takePreflight spends one of ctx's preflight allowance, and reports false
@@ -616,10 +640,7 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		return false, ctx.Err()
 	}
 	if err != nil {
-		if _, refused := errors.AsType[*refusedAttemptError](err); refused {
-			return false, nil
-		}
-		if _, held := errors.AsType[*heldAttemptError](err); held {
+		if sentNowhere(err) {
 			return false, nil
 		}
 		if own, ok := errors.AsType[*Failure](err); ok {
@@ -641,6 +662,15 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		return true, nil
 	}
 	return false, nil
+}
+
+// sentNowhere reports an attempt the hook refused, the governor held or its
+// credential refused, none of which another attempt would change.
+func sentNowhere(err error) bool {
+	_, refused := errors.AsType[*refusedAttemptError](err)
+	_, held := errors.AsType[*heldAttemptError](err)
+	_, unsent := errors.AsType[*unsentAttemptError](err)
+	return refused || held || unsent
 }
 
 // loggerOf is the injected logger with the documented fallback. This library
@@ -1685,9 +1715,10 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 // send builds and issues the request on the client [Request.mutates] chooses,
-// passing it through prepare, the read cache's, after every other header is set.
-// It writes the credential it carried to token, so the instance's text is
-// redacted of that attempt's token alone.
+// with no Authorization: each attempt beneath takes its token after its
+// admission and Before, then passes through prepare, the read cache's
+// ([hooked.authorize]). It writes the token the last attempt carried to token,
+// so the instance's text is redacted of that attempt's token alone.
 func (c *Conn) send(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *masked.Secret) (*http.Response, error) {
 	var payload []byte
 	if req.Body != nil {
@@ -1697,7 +1728,8 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		}
 		payload = encoded
 	}
-	marked := withPayload(withExchange(ctx, req, c.boundary(req)), req.Method, payload)
+	cell := &carried{prepare: prepare, quoter: c.quotes, authenticated: c.credential != nil}
+	marked := withCarried(withPayload(withExchange(ctx, req, c.boundary(req)), req.Method, payload), cell)
 	r, err := http.NewRequestWithContext(marked, req.Method, target, nil) //nolint:gocritic // wireBody attaches the body; above it Body and GetBody stay nil
 	if err != nil {
 		return nil, err
@@ -1707,16 +1739,12 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	}
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("User-Agent", userAgent)
-	if authErr := c.authorize(ctx, r, token); authErr != nil {
-		return nil, authErr
-	}
 	if p := pinOn(ctx); p != nil {
 		r.Header.Set(p.Header, p.Version)
 	}
 	for _, h := range c.headers {
 		r.Header.Set(h.Name, h.Value.Reveal())
 	}
-	r = prepare(r.WithContext(withQuoter(marked, c.quoterFor(*token))))
 	client := c.read
 	switch {
 	case req.mutates():
@@ -1729,38 +1757,70 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	case req.Exchange == ExchangeMint:
 		client = c.mutate
 	}
-	return client.Do(r)
+	resp, err := client.Do(r)
+	*token = cell.token
+	return resp, err
 }
 
-// authorize sets r's bearer from the credential and writes it to token; an
-// anonymous connection sends none.
-func (c *Conn) authorize(ctx context.Context, r *http.Request, token *masked.Secret) error {
-	if c.credential == nil {
-		return nil
+// authorize is r as its attempt sends it, asked for after the attempt's
+// admission and Before, so no attempt waits in Before holding a token its
+// source has since revoked: on an authenticated send, the source's token as a
+// bearer ([Conn.token]); then the read cache's keying, which the token is part
+// of, on all but a redirect hop, which no cache entry answers.
+func (c *Conn) authorize(r *http.Request, op string, decl *declared) (*http.Request, error) {
+	ctx := r.Context()
+	cell := carriedOn(ctx)
+	if cell == nil {
+		return r, nil
 	}
-	tok, err := c.credential.Token(ctx)
-	if err != nil {
-		return credentialError(ctx, err)
-	}
-	*token = tok
-	c.recent.add(tok)
-	// Bearer is the one scheme every product reads for every kind of token it
-	// issues; gitlab.com refuses the token scheme the others also accept.
-	if !tok.IsZero() {
+	if cell.authenticated {
+		tok, err := c.token(ctx, op, decl)
+		if err != nil {
+			return nil, err
+		}
+		cell.token, cell.quoter = tok, c.quoterFor(tok)
+		c.recent.add(tok)
+		r = r.Clone(ctx)
+		// Bearer is the one scheme every product reads for every kind of token
+		// it issues; gitlab.com refuses the token scheme the others also accept.
 		r.Header.Set("Authorization", "Bearer "+tok.Reveal())
 	}
-	return nil
+	if r.Response == nil {
+		r = cell.prepare(r)
+	}
+	return r, nil
+}
+
+// token is the source's token for one attempt, or the refusal that sends it
+// nowhere: a write dispatched after its call's preflight whose source is not
+// ready, which would wait on a refresh between the last read and the write; a
+// source's failure; or a zero token with no error, which would otherwise send
+// an authenticated call as an anonymous one. The operation's own context
+// ending answers its sentinel.
+func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Secret, error) {
+	if decl.kind == ExchangeWrite && preflighted(ctx) && !c.credential.Ready() {
+		return masked.Secret{}, &unsentAttemptError{err: c.fail(op, codes.SourceFailed, codes.KindTransient, 0,
+			own("the credential source is not ready to authorize a write"))}
+	}
+	tok, err := c.credential.Token(ctx)
+	switch {
+	case err != nil && ctx.Err() != nil && contextSentinel(err) != nil:
+		return masked.Secret{}, err
+	case err != nil:
+		return masked.Secret{}, &unsentAttemptError{err: credentialError(err)}
+	case tok.IsZero():
+		return masked.Secret{}, &unsentAttemptError{err: c.fail(op, codes.ReconnectRequired, codes.KindUnauthorized, 0,
+			own("the credential source answered no token"))}
+	}
+	return tok, nil
 }
 
 // credentialError is a credential source's failure as a [SourceRefusal], so it
-// never reads as an unreachable instance. A context sentinel passes only where
-// the operation's own context ended: the source's own deadline on a live call is
-// the source's failure. An error of any other kind, which only a credential the
-// root did not wrap can answer, is kept unrendered behind fixed text.
-func credentialError(ctx context.Context, err error) error {
-	if ctx.Err() != nil && contextSentinel(err) != nil {
-		return err
-	}
+// never reads as an unreachable instance; the source's own deadline on a live
+// call is the source's failure. An error of any other kind, which only a
+// credential the root did not wrap can answer, is kept unrendered behind fixed
+// text.
+func credentialError(err error) error {
 	if refusal, ok := errors.AsType[*SourceRefusal](err); ok {
 		return refusal
 	}

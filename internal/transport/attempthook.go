@@ -262,17 +262,14 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, &heldAttemptError{failure: held}
 	}
 	a.Seq, a.Quota = seq.Add(1), h.conn.gov.quota()
-	if h.hook.Before != nil {
-		leave, err := h.conn.gov.handoff.enter(ctx, h.conn.gov, &a)
-		if err != nil {
-			h.conn.rollback(ctx, res)
-			return nil, err
-		}
-		if err := h.before(ctx, &a, leave); err != nil {
-			h.conn.rollback(ctx, res)
-			return nil, &refusedAttemptError{err: err, previous: triesOf(ctx).latest()}
-		}
+	if err := h.gate(ctx, &a, res); err != nil {
+		return nil, err
 	}
+	r, err := h.conn.authorize(r, op, &decl)
+	if err != nil {
+		return nil, h.unsent(ctx, &a, res, err)
+	}
+	ctx = r.Context()
 	var wrote atomic.Bool
 	r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteHeaderField: func(string, []string) { wrote.Store(true) },
@@ -309,6 +306,35 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		h.hook.After(ctx, a, ans)
 	}
 	return resp, err
+}
+
+// gate runs the hook's Before for a through the handoff, rolling the
+// admission back where either refuses the attempt.
+func (h hooked) gate(ctx context.Context, a *Attempt, res *reservation) error {
+	if h.hook.Before == nil {
+		return nil
+	}
+	leave, err := h.conn.gov.handoff.enter(ctx, h.conn.gov, a)
+	if err != nil {
+		h.conn.rollback(ctx, res)
+		return err
+	}
+	if err := h.before(ctx, a, leave); err != nil {
+		h.conn.rollback(ctx, res)
+		return &refusedAttemptError{err: err, previous: triesOf(ctx).latest()}
+	}
+	return nil
+}
+
+// unsent completes an admitted attempt its credential refused: its admission
+// rolled back and its one After, sent nothing.
+func (h hooked) unsent(ctx context.Context, a *Attempt, res *reservation, err error) error {
+	h.conn.rollback(ctx, res)
+	triesOf(ctx).ended(nil, err, nil, nil, false)
+	if h.hook.After != nil {
+		h.hook.After(ctx, *a, Answered{Dispatch: DispatchUnsent, Result: ResultUnsent})
+	}
+	return err
 }
 
 // before runs the hook's Before for a, then leave, even when Before panics,
@@ -362,6 +388,14 @@ type refusedAttemptError struct {
 func (e *refusedAttemptError) Error() string { return e.err.Error() }
 
 func (e *refusedAttemptError) Unwrap() error { return e.err }
+
+// unsentAttemptError is an admitted attempt its credential refused, completed
+// unsent and never retried; [Conn.transportError] answers err.
+type unsentAttemptError struct{ err error }
+
+func (e *unsentAttemptError) Error() string { return e.err.Error() }
+
+func (e *unsentAttemptError) Unwrap() error { return e.err }
 
 // heldAttemptError is an attempt the governor held, sent nowhere and never
 // retried; [Conn.transportError] answers its [Failure].

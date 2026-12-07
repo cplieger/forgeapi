@@ -747,6 +747,11 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 	}
 	for _, header := range []string{"Authorization", "Accept"} {
 		for _, test := range rewritePositions {
+			if header == "Authorization" && test.name == "above_the_retry_layer" {
+				// The source's bearer, set beneath the hook, replaces any
+				// Authorization written above it.
+				continue
+			}
 			t.Run(test.name+"_"+strings.ToLower(header), func(t *testing.T) {
 				var value atomic.Value
 				value.Store("one")
@@ -1085,7 +1090,7 @@ func TestAResentNotModifiedAnswerStillReportsItsBudget(t *testing.T) {
 				setRemaining(resp.Header, "7")
 			}
 		})
-		c := openRewritten(t, Config{WebBaseURL: srv.URL}, forged, nil)
+		c := openRewritten(t, Config{WebBaseURL: srv.URL}, nil, forged)
 		if _, _, err := read(t, c, nil); err == nil {
 			t.Fatal("the read whose resend fails = nil, want the resend's failure")
 		}

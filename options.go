@@ -213,7 +213,6 @@ type Option interface {
 func resolveOptions(conn *Connection, opts ...Option) transport.Settings {
 	b := DefaultBudget()
 	s := transport.Settings{
-		Credential:      adapt(conn.Credential),
 		Anonymous:       conn.Anonymous,
 		Bounds:          transport.Bounds(b),
 		MutationReserve: DefaultMutationReserve,

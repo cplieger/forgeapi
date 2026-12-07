@@ -131,7 +131,8 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 			if test.timeout > 0 {
 				opts = append(opts, withOperationTimeout(test.timeout))
 			}
-			c := openRewritten(t, Config{WebBaseURL: srv.URL}, changeAnswer, changeRequest, opts...)
+			perAttempt := func(next http.RoundTripper) http.RoundTripper { return changeAnswer(changeRequest(next)) }
+			c := openRewritten(t, Config{WebBaseURL: srv.URL}, perAttempt, nil, opts...)
 			if _, _, err := read(t, c, nil); err != nil || c.BudgetState().ReadCache.Bytes == 0 {
 				t.Fatalf("Setup: the first read = %v, holding %d bytes, want its answer kept", err, c.BudgetState().ReadCache.Bytes)
 			}

@@ -32,6 +32,7 @@ func gitlabNew(conn *Connection, opts ...Option) (*gitlabClient, error) {
 // reaches this through New, on the real clock.
 func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitlabClient, error) {
 	settings := resolveOptions(conn, opts...)
+	settings.Credential = adapt(conn.Credential, transport.ProductGitLab)
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        gitlabwire.Mapper,
 		PoolParent:    gitlabwire.ParentPool,
