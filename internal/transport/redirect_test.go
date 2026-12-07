@@ -369,41 +369,6 @@ func TestAFollowedHopIsRecordedWithWhereTheExchangeEnded(t *testing.T) {
 	}
 }
 
-func TestAMutationIsFollowedAcrossAMethodPreservingHopOnItsOwnOrigin(t *testing.T) {
-	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
-		t.Run(strconv.Itoa(status), func(t *testing.T) {
-			saw := &record{}
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/api/v1/repos/example/old/issues" {
-					http.Redirect(w, r, "/api/v1/repos/example/new/issues", status)
-					return
-				}
-				saw.see(r, readBody(t, r))
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusCreated)
-				if _, err := io.WriteString(w, `{}`); err != nil {
-					t.Errorf("Setup: writing the answer: %v", err)
-				}
-			}))
-			defer srv.Close()
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withMutations(true))
-			resp, err := c.Do(t.Context(), &Request{
-				Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone,
-				Path: "/repos/example/old/issues", Body: map[string]any{"title": "t"},
-			})
-			if err != nil {
-				t.Fatalf("a mutation across a same-origin %d = %v, want nil", status, err)
-			}
-			if resp.Status != http.StatusCreated {
-				t.Errorf("a mutation across a same-origin %d = status %d, want %d", status, resp.Status, http.StatusCreated)
-			}
-			if _, _, body := saw.last(); body != `{"title":"t"}` {
-				t.Errorf("the hop's destination saw body %q, want the mutation's own", body)
-			}
-		})
-	}
-}
-
 func hopUnderTheDefaultPosture(t *testing.T, spy *counterSpy, location string) (reached []string, err error) {
 	t.Helper()
 	var mu sync.Mutex

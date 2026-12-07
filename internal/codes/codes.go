@@ -111,9 +111,11 @@ const (
 	// RedirectPortRefused is a redirect hop or a dial to a port outside
 	// the connection's allowlist. It is not retried.
 	RedirectPortRefused = "redirect_port_refused"
-	// RedirectRefused is a redirect hop to another origin than the request's
-	// own, refused before the hop is sent, so no answer the client reads comes
-	// from outside the instance. Kind is [KindUpstream] and Status zero.
+	// RedirectRefused is a redirect hop its exchange may not follow, refused
+	// before it is sent: off the exchange's origin and endpoint root, on a
+	// read whose row follows none, carrying userinfo or a query key the row
+	// does not declare, or that would drop the request's body. Kind is
+	// [KindUpstream] and Status zero.
 	RedirectRefused = "redirect_refused"
 	// TLSRefused is a handshake that cannot succeed as configured: the
 	// certificate did not verify, the peer does not speak TLS, or it sent a

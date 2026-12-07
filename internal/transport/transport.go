@@ -1097,6 +1097,10 @@ type Request struct {
 	// degrades from the document arm to REST at runtime, and the line recording
 	// the refusal that degraded it must name the document arm.
 	Document bool
+	// NoRedirect says its row follows no redirect: every hop is refused
+	// [codes.RedirectRefused] before it is sent. The zero value follows a hop
+	// inside the exchange's origin and endpoint root.
+	NoRedirect bool
 	// Exchange is what this exchange does on the instance, as its row declares;
 	// the mutation gate, the client, the interval, the read cache, the reserve
 	// and the hook's write mark read it, never the method or the context. The
@@ -1463,6 +1467,18 @@ func (c *Conn) escapedPath(req *Request) (path string, slashes []int, ok bool) {
 	return base + req.Built.text + req.EscapedPath, slashes, true
 }
 
+// boundary is the root an exchange's redirect hops stay under: an absolute
+// address's own path, else the API root's. [parseBase] and [Conn.unroutable]
+// refused, before anything was sent, a path the one comparison cannot read.
+func (c *Conn) boundary(req *Request) []string {
+	root := c.apiBase
+	if req.AbsoluteURL != "" {
+		root, _ = url.Parse(req.AbsoluteURL)
+	}
+	segments, _ := basePath(root)
+	return segments
+}
+
 // admit reserves one attempt's estimate on the pool it is charged to, or
 // answers the deferral that holds it. A write and a preflight within its
 // call's allowance must fit above zero; so must a read under
@@ -1598,7 +1614,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		}
 		payload = encoded
 	}
-	marked := withPayload(withExchange(ctx, req), req.Method, payload)
+	marked := withPayload(withExchange(ctx, req, c.boundary(req)), req.Method, payload)
 	r, err := http.NewRequestWithContext(marked, req.Method, target, nil) //nolint:gocritic // wireBody attaches the body; above it Body and GetBody stay nil
 	if err != nil {
 		return nil, err

@@ -291,7 +291,7 @@ func TestEveryRowIsDeclared(t *testing.T) {
 	if err := declarations(); err != nil {
 		t.Error(err)
 	}
-	read := spec.Row{Name: "GET /x", Exchange: spec.ExchangeRead, Replay: spec.ReplayRead, Pool: spec.PoolCore, Estimate: 1}
+	read := spec.Row{Name: "GET /x", Exchange: spec.ExchangeRead, Replay: spec.ReplayRead, Pool: spec.PoolCore, Estimate: 1, Redirect: spec.RedirectFollow}
 	with := func(edit func(*spec.Row)) spec.Row {
 		row := read
 		edit(&row)
@@ -307,6 +307,10 @@ func TestEveryRowIsDeclared(t *testing.T) {
 		"a_read_sent_once":  {Rows: []spec.Row{with(func(r *spec.Row) { r.Replay = spec.ReplayOnce })}},
 		"no_pool":           {Rows: []spec.Row{with(func(r *spec.Row) { r.Pool = "" })}},
 		"no_estimate":       {Rows: []spec.Row{with(func(r *spec.Row) { r.Estimate = 0 })}},
+		"no_redirect":       {Rows: []spec.Row{with(func(r *spec.Row) { r.Redirect = "" })}},
+		"a_write_that_follows": {Rows: []spec.Row{with(func(r *spec.Row) {
+			r.Exchange, r.Replay = spec.ExchangeWrite, spec.ReplayNone
+		})}},
 		"a_variant_on_no_row": {
 			Variants: []spec.Variant{{Name: "X", Row: "GET /y"}}, Rows: []spec.Row{read},
 		},
@@ -316,6 +320,9 @@ func TestEveryRowIsDeclared(t *testing.T) {
 			r.Name, r.Document, r.Estimate = "RepoOwned", true, 2
 		})}},
 	}
+	for _, key := range []string{"private_token", "access_token", "job_token", "sudo", "token"} {
+		refused["a_query_key_"+key] = spec.Entry{Rows: []spec.Row{with(func(r *spec.Row) { r.Query = []string{"page", key} })}}
+	}
 	for name, e := range refused {
 		t.Run(name, func(t *testing.T) {
 			if err := entryDeclared(&e); err == nil {
@@ -323,6 +330,14 @@ func TestEveryRowIsDeclared(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a_write_that_follows_none", func(t *testing.T) {
+		e := spec.Entry{Rows: []spec.Row{with(func(r *spec.Row) {
+			r.Exchange, r.Replay, r.Redirect = spec.ExchangeWrite, spec.ReplayNone, spec.RedirectNone
+		})}}
+		if err := entryDeclared(&e); err != nil {
+			t.Errorf("entryDeclared = %v, want nil", err)
+		}
+	})
 	t.Run("a_counted_preflight", func(t *testing.T) {
 		e := spec.Entry{Rows: []spec.Row{read, preflight}, Preflights: 1}
 		if err := entryDeclared(&e); err != nil {

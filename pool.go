@@ -30,21 +30,22 @@ func choose(ctx context.Context, conn *transport.Conn, v string) context.Context
 }
 
 // declare is req declared as row name of req.Op on conn's product: the
-// row's exchange kind, replay policy, pool and price. A row the spec does not
-// declare leaves req undeclared, which the transport refuses before anything
-// is sent.
+// row's exchange kind, replay and redirect policies, pool, price and query
+// keys. A row the spec does not declare leaves req undeclared, which the
+// transport refuses before anything is sent.
 func declare(conn *transport.Conn, name string, req *transport.Request) *transport.Request {
 	row, ok := spec.Physical(specProduct(conn.Product()), req.Op, name)
 	if !ok {
 		return req
 	}
 	req.Exchange, req.Replay, req.Row = exchanges[row.Exchange], replays[row.Replay], wireRow(&row)
+	req.NoRedirect = row.Redirect == spec.RedirectNone
 	return req
 }
 
 // wireRow is row as the transport charges and prices it.
 func wireRow(row *spec.Row) transport.Row {
-	return transport.Row{Name: row.Name, Pool: row.Pool, Estimate: row.Estimate, Points: row.Points}
+	return transport.Row{Name: row.Name, Pool: row.Pool, Query: row.Query, Estimate: row.Estimate, Points: row.Points}
 }
 
 var (

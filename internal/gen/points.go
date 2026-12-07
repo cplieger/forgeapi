@@ -21,9 +21,10 @@ const connectionLimit = 100
 
 // declarations fails on the first entry whose rows do not declare every
 // exchange it sends: a variant starting on no row of its entry, a row with no
-// exchange kind, replay policy, pool or estimate, a replay its kind never
-// takes, a preflight count that is not the entry's, or a GitHub document
-// whose estimate is not its prediction.
+// exchange kind, replay policy, pool, estimate or redirect policy, a replay
+// its kind never takes, a write that follows a redirect, a query key a forge
+// reads as a credential, a preflight count that is not the entry's, or a
+// GitHub document whose estimate is not its prediction.
 func declarations() error {
 	for i := range spec.Table {
 		e := &spec.Table[i]
@@ -46,13 +47,35 @@ func entryDeclared(e *spec.Entry) error {
 	preflights := false
 	for j := range e.Rows {
 		row := &e.Rows[j]
-		if err := declaredRow(e.Product, row); err != nil {
+		if err := errors.Join(declaredRow(e.Product, row), redirectDeclared(row)); err != nil {
 			return fmt.Errorf("row %q: %w", row.Name, err)
 		}
 		preflights = preflights || row.Exchange == spec.ExchangePreflight
 	}
 	if preflights != (e.Preflights > 0) || e.Preflights < 0 {
 		return fmt.Errorf("counts %d preflights, and a preflight row is declared: %t", e.Preflights, preflights)
+	}
+	return nil
+}
+
+// credentialKeys are the query keys a forge reads as a credential or as
+// impersonation: GitLab's private_token, access_token, job_token and sudo
+// (docs.gitlab.com/api/rest/authentication), the Gitea family's token,
+// access_token and sudo (Gitea routers/api/v1/api.go). No row declares one,
+// so no redirect hop carrying one is followed.
+var credentialKeys = []string{"private_token", "access_token", "job_token", "sudo", "token"}
+
+func redirectDeclared(row *spec.Row) error {
+	switch {
+	case row.Redirect != spec.RedirectFollow && row.Redirect != spec.RedirectNone:
+		return fmt.Errorf("declares redirect %q, no policy", row.Redirect)
+	case row.Exchange == spec.ExchangeWrite && row.Redirect == spec.RedirectFollow:
+		return errors.New("a write row never follows a redirect")
+	}
+	for _, key := range row.Query {
+		if slices.Contains(credentialKeys, key) {
+			return fmt.Errorf("declares query key %q, which a forge reads as a credential", key)
+		}
 	}
 	return nil
 }

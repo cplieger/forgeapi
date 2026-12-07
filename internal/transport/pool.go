@@ -11,11 +11,13 @@ import (
 type variantKey struct{}
 
 // Row is the spec row an exchange sends: its name, the pool it names for this
-// product, the units one exchange reserves (zero reads as 1) and its
-// secondary-point price.
+// product, the units one exchange reserves (zero reads as 1), its
+// secondary-point price and the query keys its route declares, which alone a
+// followed redirect hop may carry beside the keys the request sent.
 type Row struct {
 	Name     string
 	Pool     string
+	Query    []string
 	Estimate int
 	Points   int
 }

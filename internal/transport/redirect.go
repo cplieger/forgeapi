@@ -14,10 +14,11 @@ import (
 
 // redirectPolicy is this library's own redirect policy: Go's default matches on
 // hostname alone and applies no hop cap. Per hop it checks the cap, the scheme,
-// the port, the host's form and the address policy, then refuses a hop off the
-// request's origin ([codes.RedirectRefused]). It does not resolve, which would
-// judge one answer and dial another: the socket takes the address verdict from
-// the same policy value.
+// the port, the host's form, the address policy and the write rule, then
+// refuses a hop its exchange may not follow ([outsideBoundary],
+// [codes.RedirectRefused]). It does not resolve, which would judge one answer
+// and dial another: the socket takes the address verdict from the same policy
+// value.
 func (c *Conn) redirectPolicy(web *url.URL, set *Settings) func(*http.Request, []*http.Request) error {
 	ports := allowedPorts(web, set)
 	standard := !set.PrivateAddresses && !set.PlaintextHTTP
@@ -27,16 +28,38 @@ func (c *Conn) redirectPolicy(web *url.URL, set *Settings) func(*http.Request, [
 		if fe := c.checkHop(req, via, set, ports, standard, policy); fe != nil {
 			return fe
 		}
-		if originOf(req.URL) != originOf(via[0].URL) {
-			return c.fail(opOf(via), codes.RedirectRefused, codes.KindUpstream, 0,
-				own("redirect hop leaves the request's origin"))
+		d := exchangeOf(req.Context())
+		if why := outsideBoundary(req.URL, via[0].URL, &d); why != "" {
+			return c.fail(opOf(via), codes.RedirectRefused, codes.KindUpstream, 0, own(why))
 		}
 		return nil
 	}
 }
 
-// checkHop is the per-hop verdict: the form checks, the address policy, and the two
-// refusals a mutating method earns, in that order.
+// outsideBoundary is why its exchange may not follow hop, empty where it may:
+// a row that follows none; userinfo, which net/http turns into Basic
+// credentials the consumer never gave (go1.27.4 net/http/client.go:253-258); a
+// query key the row does not declare, a forge's query credential or
+// impersonation among them; or an address off the exchange's origin and
+// endpoint root under the one path comparison ([pathSegments]).
+func outsideBoundary(hop, first *url.URL, d *declared) string {
+	switch {
+	case d.noRedirect:
+		return "the request's row follows no redirect"
+	case hop.User != nil:
+		return "redirect hop carries userinfo"
+	case !d.declares(hop.RawQuery):
+		return "redirect hop carries a query key the request's row does not declare"
+	case originOf(hop) != originOf(first):
+		return "redirect hop leaves the request's origin"
+	case !d.under(hop):
+		return "redirect hop leaves the request's endpoint root"
+	}
+	return ""
+}
+
+// checkHop is the per-hop verdict: the form checks, the address policy, and the
+// method's refusals, in that order.
 func (c *Conn) checkHop(req *http.Request, via []*http.Request, set *Settings, ports []uint16, standard bool, policy ssrf.URLPolicy) *Failure {
 	if fe := c.checkHopForm(req, via, set, ports); fe != nil {
 		return fe
@@ -84,28 +107,19 @@ func (c *Conn) checkHopForm(req *http.Request, via []*http.Request, set *Setting
 	return nil
 }
 
-// checkHopMethod is the half a MUTATING method earns, and it is two refusals rather
-// than one because the three statuses net/http rewrites and the two that preserve the
-// body are different hazards.
+// checkHopMethod refuses every hop a write is answered, whatever its status and
+// wherever it points, so a write reaches the one target it addressed; and a hop
+// net/http would send as a bodyless GET in place of the request's method
+// (go1.27.4 net/http/client.go redirectBehavior), whose answer is not the
+// request's.
 func (c *Conn) checkHopMethod(req *http.Request, via []*http.Request) *Failure {
-	previous := via[len(via)-1]
-	// A hop net/http would rewrite into a bodyless read is REFUSED rather
-	// than followed, because a merge against a renamed repository would
-	// otherwise answer 2xx from a read that merged nothing.
-	if rewritable(previous.Method, req.Response.StatusCode) {
+	if exchangeOf(req.Context()).kind == ExchangeWrite {
 		return c.fail(opOf(via), codes.RepoRefStale, codes.KindNotFound, 0,
-			own("redirect answered to a mutating method would be rewritten into a bodyless read"))
+			own("redirect answered to a write, which follows none"))
 	}
-	// A hop that PRESERVES the method is refused off origin, which the
-	// rewrite check above cannot cover: the two statuses that carry the
-	// method also carry the BODY, so following one sends the caller's
-	// creation, merge or close to a host the consumer never named and
-	// returns that host's answer as the operation's own. Dropping the
-	// credential and the consumer's headers is not enough, because the
-	// request itself is the thing that must not travel.
-	if mutating(previous.Method) && originOf(req.URL) != originOf(previous.URL) {
-		return c.fail(opOf(via), codes.RepoRefStale, codes.KindNotFound, 0,
-			own("redirect answered to a mutating method leaves this connection's origin"))
+	if rewritten(via[len(via)-1].Method, req.Response.StatusCode) {
+		return c.fail(opOf(via), codes.RedirectRefused, codes.KindUpstream, 0,
+			own("redirect would resend the request as a bodyless GET"))
 	}
 	return nil
 }
@@ -130,23 +144,12 @@ func (c *Conn) checkAddress(req *http.Request, via []*http.Request, policy ssrf.
 		own("redirect hop does not pass this connection's address policy"))
 }
 
-// rewritable reports whether this hop is one of the three statuses net/http
-// downgrades to a bodyless method.
-func rewritable(previousMethod string, status int) bool {
-	if !mutating(previousMethod) {
-		return false
-	}
-	return status == http.StatusMovedPermanently ||
-		status == http.StatusFound ||
-		status == http.StatusSeeOther
-}
-
-// mutating reports whether a method carries a body a redirect must not replay
-// elsewhere.
-func mutating(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
+// rewritten reports whether net/http follows a hop of status by sending GET
+// with no body in place of method.
+func rewritten(method string, status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther:
+		return method != http.MethodGet && method != http.MethodHead
 	}
 	return false
 }

@@ -180,9 +180,9 @@ func (e *Entry) Op() string {
 
 // Row is the entry's row named name.
 func (e *Entry) Row(name string) (Row, bool) {
-	for _, row := range e.Rows {
-		if row.Name == name {
-			return row, true
+	for i := range e.Rows {
+		if e.Rows[i].Name == name {
+			return e.Rows[i], true
 		}
 	}
 	return Row{}, false
@@ -230,8 +230,14 @@ type Row struct {
 	Replay   Replay
 	// Pool is a pool constant of the product, which the row's every attempt
 	// is charged to until an answer refines it.
-	Pool     string
-	Document bool
+	Pool string
+	// Redirect is whether the exchange follows a redirect inside its
+	// boundary: none on every write and on the identity, witness and grant
+	// reads, whose answer must come from the approved endpoint itself.
+	Redirect Redirect
+	// Query is every query key the route takes; a redirect hop carrying
+	// another is refused.
+	Query []string
 	// Estimate is the primary units one exchange spends in Pool, reserved
 	// whole before it is sent: 1 for a request, and for a GitHub document the
 	// points GitHub's prediction rule gives its text.
@@ -239,8 +245,18 @@ type Row struct {
 	// Points is the secondary-point price GitHub publishes for the exchange's
 	// kind of request, 1 for a read and 5 for a write, and 0 on a product
 	// that publishes none.
-	Points int
+	Points   int
+	Document bool
 }
+
+// Redirect is a row's redirect policy.
+type Redirect string
+
+// The two redirect policies.
+const (
+	RedirectFollow Redirect = "follow"
+	RedirectNone   Redirect = "none"
+)
 
 // The pool names the table's variants spell, each a constant of its product.
 const (
@@ -346,7 +362,7 @@ var Table = []Entry{
 		Method:    "Client.Whoami",
 		Product:   GitHub,
 		Variants:  []Variant{{Name: "Whoami", Row: "GET /user"}},
-		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1}},
+		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone}},
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -355,7 +371,7 @@ var Table = []Entry{
 		Method:    "Client.Whoami",
 		Product:   GitLab,
 		Variants:  []Variant{{Name: "Whoami", Row: "GET /user"}},
-		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1}},
+		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone}},
 		Exercises: "GET /api/v4/user",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -377,7 +393,7 @@ var Table = []Entry{
 		Method:    "Client.Whoami",
 		Product:   Gitea,
 		Variants:  []Variant{{Name: "Whoami", Row: "GET /user"}},
-		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1}},
+		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectNone}},
 		Exercises: "GET /api/v1/user",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -393,7 +409,7 @@ var Table = []Entry{
 		Method:    "Client.Whoami",
 		Product:   Forgejo,
 		Variants:  []Variant{{Name: "Whoami", Row: "GET /user"}},
-		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1}},
+		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectNone}},
 		Exercises: "GET /api/v1/user",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -414,8 +430,8 @@ var Table = []Entry{
 			{Name: "ListRepos:digitowner", Selects: selectsDigits, Row: "RepoOwned"},
 		},
 		Rows: []Row{
-			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1},
-			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGraphQL, Document: true, Estimate: 1, Points: 1},
+			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}},
+			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGraphQL, Document: true, Estimate: 1, Points: 1, Redirect: RedirectFollow},
 		},
 		Exercises: "GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike",
 		Requests:  Requests{Min: 0, Max: 1, Paged: true},
@@ -447,10 +463,10 @@ var Table = []Entry{
 			{Name: "ListRepos:digitowner", Selects: selectsDigits, Row: "OwnerLookup"},
 		},
 		Rows: []Row{
-			{Name: "GET /projects", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1},
-			{Name: "GET /groups/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1},
-			{Name: "GET /users/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1},
-			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Document: true, Estimate: 1},
+			{Name: "GET /projects", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "membership"}},
+			{Name: "GET /groups/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "include_subgroups", "with_shared"}},
+			{Name: "GET /users/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}},
+			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
 		},
 		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback",
 		Requests:  Requests{Min: 1, Max: 2, Paged: true},
@@ -502,8 +518,8 @@ var Table = []Entry{
 			{Name: "ListRepos:digitowner", Selects: selectsDigits, Row: "GET /users/{owner}/repos"},
 		},
 		Rows: []Row{
-			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
-			{Name: "GET /users/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
+			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
+			{Name: "GET /users/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
 		},
 		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count",
 		Requests:  Requests{Min: 1, Max: 1, Paged: true},
@@ -525,8 +541,8 @@ var Table = []Entry{
 			{Name: "ListRepos:digitowner", Selects: selectsDigits, Row: "GET /users/{owner}/repos"},
 		},
 		Rows: []Row{
-			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
-			{Name: "GET /users/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
+			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
+			{Name: "GET /users/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
 		},
 		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count",
 		Requests:  Requests{Min: 1, Max: 1, Paged: true},
@@ -544,8 +560,8 @@ var Table = []Entry{
 		Product:  GitHub,
 		Variants: []Variant{{Name: "ConnectionCaps", Row: "GET /meta"}},
 		Rows: []Row{
-			{Name: "GET /meta", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1},
-			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1},
+			{Name: "GET /meta", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
 		Exercises: "the X-GitHub-Request-Id header that names the product and the x-github-enterprise-version header that names an appliance's version, both riding traffic the connection already sent, then GET /meta where no header answered, beside GET /versions, which settles whether this instance serves the version this family pins, all cached with the connection",
 		Requests:  Requests{Max: 2},
@@ -562,7 +578,7 @@ var Table = []Entry{
 		Method:    "Client.ConnectionCaps",
 		Product:   GitLab,
 		Variants:  []Variant{{Name: "ConnectionCaps", Row: "GET /metadata"}},
-		Rows:      []Row{{Name: "GET /metadata", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1}},
+		Rows:      []Row{{Name: "GET /metadata", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone}},
 		Exercises: "the X-Gitlab-Meta header riding traffic the connection already sent, then GET /api/v4/metadata, cached with the connection",
 		Requests:  Requests{Max: 1},
 		Support:   Supported,
@@ -572,9 +588,9 @@ var Table = []Entry{
 		Product:  Gitea,
 		Variants: []Variant{{Name: "ConnectionCaps", Row: "GET /version"}},
 		Rows: []Row{
-			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
-			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
-			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
+			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
 		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
 		Requests:  Requests{Max: 3},
@@ -585,9 +601,9 @@ var Table = []Entry{
 		Product:  Forgejo,
 		Variants: []Variant{{Name: "ConnectionCaps", Row: "GET /version"}},
 		Rows: []Row{
-			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
-			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
-			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1},
+			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
 		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
 		Requests:  Requests{Max: 3},
@@ -609,7 +625,7 @@ var Table = []Entry{
 		Method:    "Client.GrantCaps",
 		Product:   GitHub,
 		Variants:  []Variant{{Name: "GrantCaps", Row: "GET /user"}},
-		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1}},
+		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone}},
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair",
 		Requests:  Requests{Max: 1},
 		Support:   Supported,
@@ -661,8 +677,8 @@ var Table = []Entry{
 		Product:  GitHub,
 		Variants: []Variant{{Name: "RepoAffordances", Row: "GET /repos/{owner}/{repo}"}},
 		Rows: []Row{
-			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1},
-			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1},
+			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
 		},
 		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the successor where it answered from another address",
 		Requests:  Requests{Min: 0, Max: 3},
@@ -679,7 +695,7 @@ var Table = []Entry{
 		Method:    "Client.RepoAffordances",
 		Product:   GitLab,
 		Variants:  []Variant{{Name: "RepoAffordances", Row: "GET /projects/{id}"}},
-		Rows:      []Row{{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1}},
+		Rows:      []Row{{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow}},
 		Exercises: "GET /api/v4/projects/{id}",
 		Requests:  Requests{Min: 1, Max: 1},
 		Support:   Supported,
@@ -711,7 +727,7 @@ var Table = []Entry{
 		Method:    "Client.RepoAffordances",
 		Product:   Gitea,
 		Variants:  []Variant{{Name: "RepoAffordances", Row: "GET /repos/{owner}/{repo}"}},
-		Rows:      []Row{{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1}},
+		Rows:      []Row{{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow}},
 		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
@@ -727,7 +743,7 @@ var Table = []Entry{
 		Method:    "Client.RepoAffordances",
 		Product:   Forgejo,
 		Variants:  []Variant{{Name: "RepoAffordances", Row: "GET /repos/{owner}/{repo}"}},
-		Rows:      []Row{{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1}},
+		Rows:      []Row{{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow}},
 		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,

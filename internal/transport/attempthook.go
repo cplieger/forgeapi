@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -177,16 +178,46 @@ type exchangeKey struct{}
 // kind, the statuses its row reads as answers and whether it carries a
 // document.
 type declared struct {
-	answers  []int
-	row      Row
-	kind     ExchangeKind
-	document bool
+	sent       url.Values
+	answers    []int
+	root       []string
+	row        Row
+	kind       ExchangeKind
+	document   bool
+	noRedirect bool
 }
 
-func withExchange(ctx context.Context, req *Request) context.Context {
+// withExchange marks ctx with req's declaration and root, the path its
+// redirect hops stay under.
+func withExchange(ctx context.Context, req *Request, root []string) context.Context {
 	row := req.Row
 	row.Estimate = max(row.Estimate, 1)
-	return context.WithValue(ctx, exchangeKey{}, declared{row: row, kind: req.Exchange, answers: req.Answers, document: req.Document})
+	return context.WithValue(ctx, exchangeKey{}, declared{
+		row: row, kind: req.Exchange, answers: req.Answers, document: req.Document,
+		noRedirect: req.NoRedirect, root: root, sent: req.Query,
+	})
+}
+
+// declares reports whether every key of a hop's query is one the row declares
+// or the request sent; a query that does not parse declares nothing.
+func (d *declared) declares(rawQuery string) bool {
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return false
+	}
+	for key := range values {
+		if !slices.Contains(d.row.Query, key) && !d.sent.Has(key) {
+			return false
+		}
+	}
+	return true
+}
+
+// under reports whether u's path lies under the exchange's root by the one
+// path comparison, which refuses an ambiguous path outright.
+func (d *declared) under(u *url.URL) bool {
+	path, fe := pathSegments(u.EscapedPath(), nil)
+	return fe == nil && pathUnder(path, d.root)
 }
 
 func exchangeOf(ctx context.Context) declared {
