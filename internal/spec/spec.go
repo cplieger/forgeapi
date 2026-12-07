@@ -257,11 +257,13 @@ type Row struct {
 // Credential is a row's credential policy.
 type Credential string
 
-// The two credential policies: the exchange needs the connection's
-// credential, or is served on an anonymous connection too.
+// The three credential policies: the exchange needs the connection's
+// credential, is served on an anonymous connection too, or never carries the
+// connection's credential, which asks the source nothing.
 const (
 	CredentialRequired Credential = "required"
 	CredentialOptional Credential = "optional"
+	CredentialNever    Credential = "never"
 )
 
 // Redirect is a row's redirect policy.
@@ -609,7 +611,7 @@ var Table = []Entry{
 		Variants: []Variant{{Name: "ConnectionCaps", Row: "GET /version"}},
 		Rows: []Row{
 			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
-			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
 		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",
@@ -622,7 +624,7 @@ var Table = []Entry{
 		Variants: []Variant{{Name: "ConnectionCaps", Row: "GET /version"}},
 		Rows: []Row{
 			{Name: "GET /version", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
-			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
 		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version",

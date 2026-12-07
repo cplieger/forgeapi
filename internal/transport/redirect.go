@@ -19,8 +19,8 @@ import (
 // [codes.RedirectRefused]). It does not resolve, which would judge one answer
 // and dial another: the socket takes the address verdict from the same policy
 // value.
-func (c *Conn) redirectPolicy(web *url.URL, set *Settings) func(*http.Request, []*http.Request) error {
-	ports := allowedPorts(web, set)
+func (c *Conn) redirectPolicy(set *Settings) func(*http.Request, []*http.Request) error {
+	ports := allowedPorts(set, c.web, c.apiBase)
 	standard := !set.PrivateAddresses && !set.PlaintextHTTP
 	policy := ssrf.NewURLPolicy(schemesOf(set)...)
 

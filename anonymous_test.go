@@ -20,11 +20,12 @@ import (
 	"github.com/cplieger/go/masked"
 )
 
-// countingServer answers 404 to every request and counts what arrived.
+// countingServer answers Open's Gitea-family version read, and 404 to every
+// other request, counting those.
 func countingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var n atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(answeringVersion(func(w http.ResponseWriter, _ *http.Request) {
 		n.Add(1)
 		w.WriteHeader(http.StatusNotFound)
 	}))
@@ -113,6 +114,7 @@ type identityFake struct {
 	routes map[string]string
 	header http.Header
 	got    [][]string
+	paths  []string
 	mu     sync.Mutex
 }
 
@@ -126,6 +128,7 @@ func newIdentityFake(t *testing.T, header http.Header, routes map[string]string)
 	f.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.got = append(f.got, identityOf(r))
+		f.paths = append(f.paths, r.URL.Path)
 		f.mu.Unlock()
 		maps.Copy(w.Header(), f.header)
 		w.Header().Set("Content-Type", "application/json")
@@ -272,14 +275,20 @@ func TestACredentialedConnectionSendsOnlyItsSourcesIdentity(t *testing.T) {
 			}
 			defer client.Close()
 			_, _ = client.Whoami(t.Context())
-			want := []string{"Authorization: Bearer observation-placeholder"}
 			got := f.identities()
 			if len(got) == 0 {
 				t.Fatal("the client sent nothing")
 			}
+			f.mu.Lock()
+			paths := slices.Clone(f.paths)
+			f.mu.Unlock()
 			for i, id := range got {
+				want := []string{"Authorization: Bearer observation-placeholder"}
+				if paths[i] == "/swagger.v1.json" {
+					want = nil
+				}
 				if !slices.Equal(id, want) {
-					t.Errorf("request %d arrived carrying %q, want %q, the source's alone", i, id, want)
+					t.Errorf("request %d (%s) arrived carrying %q, want %q", i, paths[i], id, want)
 				}
 			}
 		})

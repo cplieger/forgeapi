@@ -46,6 +46,10 @@ func openOn(t *testing.T, srv *httptest.Server, family forgeapi.Family, apiRoot 
 // that is no operation answer no pool.
 func TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v4/version" {
+			_, _ = io.WriteString(w, forgejoVersion)
+			return
+		}
 		t.Errorf("PoolOf sent %s %s, want nothing", r.Method, r.URL.Path)
 	}))
 	t.Cleanup(srv.Close)

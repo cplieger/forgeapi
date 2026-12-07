@@ -468,7 +468,7 @@ func TestAProxyWithNoPortIsDialableOnItsSchemesDefault(t *testing.T) {
 		t.Fatalf("Setup: parsing the web base: %v", err)
 	}
 	set := settingsFor()
-	direct := allowedPorts(web, set)
+	direct := allowedPorts(set, web)
 	for _, test := range []struct {
 		name  string
 		proxy string
@@ -481,19 +481,19 @@ func TestAProxyWithNoPortIsDialableOnItsSchemesDefault(t *testing.T) {
 		{name: "a_stated_port_wins", proxy: "http://proxy.example.com:3128", want: 3128},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got := dialablePorts(web, test.proxy, set)
+			got := dialablePorts(test.proxy, set, web)
 			if !slices.Contains(got, test.want) {
 				t.Errorf("dialablePorts with proxy %q = %v, want %d among them", test.proxy, got, test.want)
 			}
 		})
 	}
 	t.Run("a_stated_port_adds_no_default", func(t *testing.T) {
-		if got := dialablePorts(web, "http://proxy.example.com:3128", set); slices.Contains(got, 80) {
+		if got := dialablePorts("http://proxy.example.com:3128", set, web); slices.Contains(got, 80) {
 			t.Errorf("dialablePorts with a proxy stating 3128 = %v, want no 80", got)
 		}
 	})
 	t.Run("an_unknown_scheme_adds_nothing", func(t *testing.T) {
-		if got := dialablePorts(web, "ftp://proxy.example.com", set); !slices.Equal(got, direct) {
+		if got := dialablePorts("ftp://proxy.example.com", set, web); !slices.Equal(got, direct) {
 			t.Errorf("dialablePorts with an ftp proxy = %v, want %v", got, direct)
 		}
 	})

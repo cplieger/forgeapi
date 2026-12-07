@@ -245,7 +245,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 
 	wire := ssrf.SafeTransport(
 		ssrf.WithAddressPolicy(addressPolicy(set, &set.Counters, opts.Family)),
-		ssrf.WithAllowedPorts(dialablePorts(web, conn.Proxy, set)...),
+		ssrf.WithAllowedPorts(dialablePorts(conn.Proxy, set, web, apiBase)...),
 		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
 		ssrf.WithLogger(set.Logger),
 	)
@@ -321,7 +321,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 // retryClients builds the read and write clients over chain, the per-attempt
 // round tripper [newConn] answered.
 func (c *Conn) retryClients(chain http.RoundTripper, set *Settings) {
-	policy := c.redirectPolicy(c.web, set)
+	policy := c.redirectPolicy(set)
 	c.read = httpclient.NewRetry(chain, policy, httpclient.TransportConfig{
 		MaxAttempts:        set.Bounds.Retries + 1,
 		RetryNonIdempotent: true,
@@ -961,20 +961,21 @@ func addressPolicy(set *Settings, counters *Counters, family Product) ssrf.Addre
 	}
 }
 
-// allowedPorts is this connection's port set: the explicit port where the URL
-// carries one, plus the default port of every scheme the connection permits, so a
-// plaintext instance answering a redirect to https can work at all.
+// allowedPorts is this connection's port set: the explicit port each of its
+// bases carries, the API base's on a split-host connection too, plus the
+// default port of every scheme the connection permits, so a plaintext
+// instance answering a redirect to https can work at all.
 //
 // This is the set a redirect HOP is held to, so it deliberately excludes the proxy's
 // own port: a hop to another host at the port this connection's proxy happens to
 // listen on is not something the proxy statement permits.
-func allowedPorts(web *url.URL, set *Settings) []uint16 {
+func allowedPorts(set *Settings, bases ...*url.URL) []uint16 {
 	ports := []uint16{443}
 	if set.PlaintextHTTP {
 		ports = append(ports, 80)
 	}
-	if p := web.Port(); p != "" {
-		if n, err := strconv.ParseUint(p, 10, 16); err == nil {
+	for _, base := range bases {
+		if n, err := strconv.ParseUint(base.Port(), 10, 16); err == nil && !slices.Contains(ports, uint16(n)) {
 			ports = append(ports, uint16(n))
 		}
 	}
@@ -986,8 +987,8 @@ func allowedPorts(web *url.URL, set *Settings) []uint16 {
 // port net/http dials then (schemePort in net/http/transport.go). On a proxied
 // connection every socket goes to the proxy, so a port missing here refuses every
 // request the connection makes.
-func dialablePorts(web *url.URL, proxy string, set *Settings) []uint16 {
-	ports := allowedPorts(web, set)
+func dialablePorts(proxy string, set *Settings, bases ...*url.URL) []uint16 {
+	ports := allowedPorts(set, bases...)
 	if proxy == "" {
 		return ports
 	}
@@ -1226,6 +1227,10 @@ type Request struct {
 	// degrades from the document arm to REST at runtime, and the line recording
 	// the refusal that degraded it must name the document arm.
 	Document bool
+	// NoCredential says its row never carries the connection's credential:
+	// no attempt asks the source for a token, sends Authorization or tells a
+	// [Discarder] of a 401.
+	NoCredential bool
 	// NoRedirect says its row follows no redirect: every hop is refused
 	// [codes.RedirectRefused] before it is sent. The zero value follows a hop
 	// inside the exchange's origin and endpoint root.
@@ -1674,6 +1679,7 @@ var replayWaits = [...]time.Duration{time.Second, 2 * time.Second}
 // would with no Discard.
 func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *masked.Secret) (*http.Response, error) {
 	source, hooked := c.credential.(Discarder)
+	hooked = hooked && !req.NoCredential
 	for _, wait := range replayWaits[:resends(req.Replay)] {
 		resp, err := c.send(ctx, req, target, prepare, token)
 		if !hooked || err != nil || resp.StatusCode != http.StatusUnauthorized || !source.Discard(*token) {
@@ -1757,7 +1763,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		}
 		payload = encoded
 	}
-	cell := &carried{prepare: prepare, quoter: c.quotes, authenticated: c.credential != nil}
+	cell := &carried{prepare: prepare, quoter: c.quotes, authenticated: c.credential != nil && !req.NoCredential}
 	marked := withCarried(withPayload(withExchange(ctx, req, c.boundary(req)), req.Method, payload), cell)
 	r, err := http.NewRequestWithContext(marked, req.Method, target, nil) //nolint:gocritic // wireBody attaches the body; above it Body and GetBody stay nil
 	if err != nil {

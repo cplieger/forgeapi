@@ -204,6 +204,9 @@ func (pi *pagedInstance) handler(t *testing.T) http.Handler {
 				return
 			}
 		}
+		if answerWitness(w, r, pi.product) {
+			return
+		}
 		pi.rec.miss(r.Method, path)
 		w.WriteHeader(http.StatusInternalServerError)
 	})

@@ -282,6 +282,48 @@ func (c *giteaClient) establishFamily(ctx context.Context, doc *giteaSwaggerDoc)
 	return nil
 }
 
+// witness holds a pinned connection to this family before any business read:
+// the version body, then, only where neither it nor a version header names
+// the product, the API document. A version route answering no release or
+// nothing, a document naming neither product or absent, and a product other
+// than want (where want is not [ProductUnknown]) answer [CodeFamilyMismatch];
+// every other failure is answered unchanged.
+func (c *giteaClient) witness(ctx context.Context, want Product) error {
+	const op = "ConnectionCaps"
+	ctx = call(ctx, c.core, op, op)
+	if err := c.resolveVersion(ctx); err != nil {
+		var fe *transport.Failure
+		if giteaAsForgeError(err, &fe) && (fe.Code == CodeFamilyUndetected || fe.Kind == codes.KindNotFound) {
+			return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, CodeFamilyMismatch, codes.KindUnsupported,
+				"the instance's version route answered no release of Gitea or Forgejo, which the connection's family names")
+		}
+		return err
+	}
+	c.mu.Lock()
+	forgejo, namedBy, answer := c.forgejo, c.namedBy, c.versionAnswer
+	c.mu.Unlock()
+	var doc *giteaSwaggerDoc
+	if !forgejo && namedBy == "" {
+		var err error
+		if doc, err = c.resolveSwagger(ctx); err != nil {
+			return err
+		}
+	}
+	product := giteaWitnessedProduct(namedBy, forgejo, doc)
+	switch {
+	case product == ProductUnknown:
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeFamilyMismatch, codes.KindUnsupported,
+			"neither the version body nor an API document names Gitea or Forgejo, which the connection's family names")
+	case want != ProductUnknown && product != want:
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeFamilyMismatch, codes.KindUnsupported,
+			"the instance names another product than the known instance's")
+	}
+	c.mu.Lock()
+	c.product = product
+	c.mu.Unlock()
+	return nil
+}
+
 // giteaWitnessedProduct is the product the first witness names, in the evidence order: a
 // version header, then the version body's marker, then the API document's title. An
 // absent document names nobody, and so does one titled for something else.

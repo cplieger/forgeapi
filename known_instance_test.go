@@ -150,6 +150,7 @@ func TestAKnownInstancePinnedToAnotherFamilyIsRefusedBeforeAnyRequest(t *testing
 	for name, conn := range map[string]forgeapi.Connection{
 		"github.com_as_gitlab": pin(forgeapi.Connection{WebBaseURL: "https://github.com"}, forgeapi.FamilyGitLab),
 		"gitlab.com_as_gitea":  pin(forgeapi.Connection{WebBaseURL: "https://gitlab.com"}, forgeapi.FamilyGitea),
+		"codeberg_as_github":   pin(forgeapi.Connection{WebBaseURL: "https://codeberg.org"}, forgeapi.FamilyGitHub),
 	} {
 		t.Run(name, func(t *testing.T) {
 			wire := forgeFake(t, nil, nil)
@@ -174,6 +175,7 @@ func TestAKnownInstanceHasItsPinnedFamilysDestination(t *testing.T) {
 	}{
 		{web: "https://github.com", api: "https://api.github.com", family: forgeapi.FamilyGitHub},
 		{web: "https://gitlab.com", api: "https://gitlab.com/api/v4", family: forgeapi.FamilyGitLab},
+		{web: "https://codeberg.org", api: "https://codeberg.org/api/v1", family: forgeapi.FamilyGitea},
 	} {
 		t.Run(tc.web, func(t *testing.T) {
 			known, err := forgeapi.DestinationOf(forgeapi.Connection{WebBaseURL: tc.web})

@@ -204,7 +204,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 				host     string
 				transfer []string
 			)
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(answeringVersion(func(w http.ResponseWriter, r *http.Request) {
 				names := make([]string, 0, len(r.Header))
 				for name := range r.Header {
 					names = append(names, name)
@@ -277,7 +277,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 // allowlist.
 func TestAConsumerHeaderArrivesBesideTheLibrarysOwn(t *testing.T) {
 	var got http.Header
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(answeringVersion(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := io.WriteString(w, `{"id":42,"login":"observed"}`); err != nil {
@@ -318,7 +318,7 @@ func TestAConsumerHeaderArrivesBesideTheLibrarysOwn(t *testing.T) {
 // constructor refuses, applied after the credential and so able to replace it.
 func TestAConnectionMutatedAfterConstructionDoesNotChangeWhatIsSent(t *testing.T) {
 	var got http.Header
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(answeringVersion(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := io.WriteString(w, `{"id":42,"login":"observed"}`); err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -493,6 +494,30 @@ func guard[T any](fn func() (T, error)) (v T, err error) {
 		}
 	}()
 	return fn()
+}
+
+// answerWitness answers the Gitea family's witness exchange, which a pinned
+// client sends in Open, where a case's own routes do not: Forgejo's version
+// body, or Gitea's markerless body and its API document. It reports whether
+// it answered.
+func answerWitness(w http.ResponseWriter, r *http.Request, p spec.Product) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	var body string
+	switch path := r.URL.Path; {
+	case p == spec.Forgejo && strings.HasSuffix(path, "/api/v1/version"):
+		body = `{"version":"11.0.0+gitea-1.22.0"}`
+	case p == spec.Gitea && strings.HasSuffix(path, "/api/v1/version"):
+		body = `{"version":"1.22.0"}`
+	case p == spec.Gitea && strings.HasSuffix(path, "/swagger.v1.json"):
+		body = `{"info":{"title":"Gitea API"},"paths":{}}`
+	default:
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, body)
+	return true
 }
 
 // witness sets the header the product sends on every answer, the one a

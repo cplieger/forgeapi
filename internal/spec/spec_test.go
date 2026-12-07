@@ -269,12 +269,16 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 
 // TestOnlyTheConnectionReadIsServedAnonymously holds B1's anonymous rows to
 // the connection read Open's detection sends: every other operation answers
-// an anonymous connection CodeAnonymousRefused before any request.
+// an anonymous connection CodeAnonymousRefused before any request, and the
+// Gitea family's document probe carries no credential on any connection.
 func TestOnlyTheConnectionReadIsServedAnonymously(t *testing.T) {
 	for _, e := range Table {
 		for _, row := range e.Rows {
 			want := CredentialRequired
-			if e.Method == "Client.ConnectionCaps" {
+			switch {
+			case row.Name == "GET /swagger.v1.json":
+				want = CredentialNever
+			case e.Method == "Client.ConnectionCaps":
 				want = CredentialOptional
 			}
 			if row.Credential != want {

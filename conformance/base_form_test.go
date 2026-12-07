@@ -28,8 +28,11 @@ type trap struct {
 func newTrap(t *testing.T) *trap {
 	t.Helper()
 	tr := &trap{}
-	tr.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	tr.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tr.hits.Add(1)
+		if answerWitness(w, r, spec.Forgejo) {
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(tr.srv.Close)

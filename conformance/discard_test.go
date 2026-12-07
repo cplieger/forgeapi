@@ -48,6 +48,12 @@ type statusWire struct {
 }
 
 func (w *statusWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == "/api/v1/version" {
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"version":"11.0.0+gitea-1.22.0"}`)), Request: r,
+		}, nil
+	}
 	w.sent.Add(1)
 	return &http.Response{
 		StatusCode: w.status, Header: http.Header{"Content-Type": {"application/json"}},

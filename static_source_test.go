@@ -83,7 +83,7 @@ func TestAStaticSourceSendsItsTokenAsABearerOnEveryForge(t *testing.T) {
 			"GET /api/v4/user": `{"id":7,"username":"someone"}`,
 		}},
 		{name: "gitea", family: forgeapi.FamilyGitea, routes: map[string]string{
-			"GET /api/v1/version": `{"version":"1.22.0"}`, "GET /api/v1/user": `{"id":7,"login":"someone"}`,
+			"GET /api/v1/version": `{"version":"1.22.0"}`, "GET /swagger.v1.json": giteaDocument, "GET /api/v1/user": `{"id":7,"login":"someone"}`,
 		}},
 		{name: "forgejo", family: forgeapi.FamilyGitea, header: http.Header{"X-Forgejo-Version": {"11.0.0"}}, routes: map[string]string{
 			"GET /api/v1/version": `{"version":"11.0.0+gitea-1.22.0"}`, "GET /api/v1/user": `{"id":7,"login":"someone"}`,
@@ -111,6 +111,12 @@ func TestAStaticSourceSendsItsTokenAsABearerOnEveryForge(t *testing.T) {
 				t.Fatal("Whoami sent nothing")
 			}
 			for _, r := range got {
+				if strings.HasPrefix(r, "GET /swagger.v1.json ") {
+					if r != "GET /swagger.v1.json " {
+						t.Errorf("request %q, want the API document probe with no Authorization", r)
+					}
+					continue
+				}
 				if !strings.HasSuffix(r, " Bearer "+staticSourceToken) {
 					t.Errorf("request %q, want Authorization: Bearer and the token", r)
 				}

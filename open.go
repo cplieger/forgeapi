@@ -9,11 +9,12 @@ import (
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
-// Open builds conn's client, first refusing with nothing sent what
-// [Connection.Anonymous], [CredKindAppInstallation] and [BoundSource] state.
-// A pinned [Connection.Family] or a known [Instance] is built with no I/O;
-// otherwise Open asks GitLab, GitHub, then the Gitea family (at most 2, 3 and
-// 5 requests) and answers the first established or [CodeFamilyUndetected].
+// Open builds conn's client, refusing with nothing sent what [Connection.Anonymous],
+// [CredKindAppInstallation] and [BoundSource] state. A pinned [Connection.Family] or
+// a known [Instance] skips detection, the Gitea family and [Codeberg] then held to
+// their witness exchange ([CodeFamilyMismatch]); otherwise Open asks GitLab, GitHub,
+// then the Gitea family (at most 2, 3 and 5 requests) and answers the first
+// established or [CodeFamilyUndetected].
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) {
@@ -29,7 +30,7 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 		return nil, err
 	}
 	if conn.Family != FamilyUnknown {
-		return openPinned(&conn, instance, opts)
+		return openPinned(ctx, &conn, instance, opts)
 	}
 	var refused error
 	for _, candidate := range detection {
@@ -66,16 +67,30 @@ func (c *Connection) snapshot() {
 	c.Headers = slices.Clone(c.Headers)
 }
 
-// openPinned builds the client of the family conn names, on instance.
-func openPinned(conn *Connection, instance Instance, opts []Option) (*Client, error) {
+// openPinned builds the client of the family conn names, on instance. The
+// Gitea family's answers carry no witness header, so its client is held to
+// its witness exchange before Open answers it.
+func openPinned(ctx context.Context, conn *Connection, instance Instance, opts []Option) (*Client, error) {
 	for _, candidate := range detection {
-		if candidate.family == conn.Family {
-			d, err := candidate.open(conn, opts)
-			if err != nil {
-				return nil, err
-			}
-			return &Client{d: d, instance: instance}, nil
+		if candidate.family != conn.Family {
+			continue
 		}
+		d, err := candidate.open(conn, opts)
+		if err != nil {
+			return nil, err
+		}
+		client := &Client{d: d, instance: instance}
+		if g, ok := d.(*giteaClient); ok {
+			want := ProductUnknown
+			if instance == Codeberg {
+				want = ProductForgejo
+			}
+			if err := g.witness(ctx, want); err != nil {
+				client.Close()
+				return nil, errOf(err)
+			}
+		}
+		return client, nil
 	}
 	return nil, localError(CodeConnectionInvalid, "the connection names a family this library does not serve")
 }

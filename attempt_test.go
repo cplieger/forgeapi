@@ -17,14 +17,36 @@ import (
 	"github.com/cplieger/forgeapi/v4"
 )
 
-// giteaAnswering is a Gitea instance answering every request with body and the
-// remaining figure Forgejo's RateLimit header carries, counting the requests.
+// forgejoVersion is a Forgejo version body, whose marker witnesses a pinned
+// Gitea family in one request.
+const forgejoVersion = `{"version":"11.0.0+gitea-1.22.0"}`
+
+// answeringVersion is h behind Open's version read, which it answers with
+// [forgejoVersion] without reaching h.
+func answeringVersion(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/version" {
+			h(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, forgejoVersion)
+	}
+}
+
+// giteaAnswering is a Gitea instance answering Open's version read with a
+// Forgejo version body, and every other request with body and the remaining
+// figure Forgejo's RateLimit header carries, counting those requests.
 func giteaAnswering(t *testing.T, remaining int, body string) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var sent atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		sent.Add(1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/version" {
+			_, _ = io.WriteString(w, forgejoVersion)
+			return
+		}
+		sent.Add(1)
 		w.Header().Set("RateLimit", fmt.Sprintf("r=%d;t=60", remaining))
 		if _, err := io.WriteString(w, body); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)
@@ -32,6 +54,24 @@ func giteaAnswering(t *testing.T, remaining int, body string) (*httptest.Server,
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &sent
+}
+
+// afterOpen is h seeing only the attempts after Open's witness exchange.
+func afterOpen(h forgeapi.AttemptHook) forgeapi.Option {
+	before, after := h.Before, h.After
+	return forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		Before: func(ctx context.Context, a forgeapi.Attempt) error {
+			if a.Op == "ConnectionCaps" || before == nil {
+				return nil
+			}
+			return before(ctx, a)
+		},
+		After: func(ctx context.Context, a forgeapi.Attempt, ans forgeapi.Answer) {
+			if a.Op != "ConnectionCaps" && after != nil {
+				after(ctx, a, ans)
+			}
+		},
+	})
 }
 
 func openGitea(t *testing.T, srv *httptest.Server, opts ...forgeapi.Option) *forgeapi.Client {
@@ -42,6 +82,16 @@ func openGitea(t *testing.T, srv *httptest.Server, opts ...forgeapi.Option) *for
 // openGiteaWith is openGitea with src as the connection's credential.
 func openGiteaWith(t *testing.T, srv *httptest.Server, src forgeapi.CredentialSource, opts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
+	client, err := tryGitea(t, srv, src, opts...)
+	if err != nil {
+		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
+	}
+	return client
+}
+
+// tryGitea is [forgeapi.Open] on srv pinned to the Gitea family with src.
+func tryGitea(t *testing.T, srv *httptest.Server, src forgeapi.CredentialSource, opts ...forgeapi.Option) (*forgeapi.Client, error) {
+	t.Helper()
 	opts = append([]forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithPlaintextHTTP(true),
@@ -49,11 +99,10 @@ func openGiteaWith(t *testing.T, srv *httptest.Server, src forgeapi.CredentialSo
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}, opts...)
 	client, err := forgeapi.Open(t.Context(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: src}, forgeapi.FamilyGitea), opts...)
-	if err != nil {
-		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
+	if err == nil {
+		t.Cleanup(client.Close)
 	}
-	t.Cleanup(client.Close)
-	return client
+	return client, err
 }
 
 // A read past the mutation reserve reaches the caller as CodeReserveHeld, the
@@ -86,7 +135,7 @@ func TestAReserveHoldAnswersItsOwnCode(t *testing.T) {
 func TestAnAttemptHookCannotAlterWhatTheCallerReceives(t *testing.T) {
 	srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	var limits []int
-	client := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+	client := openGitea(t, srv, afterOpen(forgeapi.AttemptHook{
 		Before: func(_ context.Context, a forgeapi.Attempt) error {
 			a.Op, a.Write, a.Try = "Forged", true, 99
 			return nil
@@ -111,42 +160,50 @@ func TestAnAttemptHookCannotAlterWhatTheCallerReceives(t *testing.T) {
 	}
 }
 
+// The hook is told whether each attempt left and how it read: the witness
+// exchange's version read too, which a refused dial ends Open on.
 func TestTheHookIsToldWhetherEachAttemptLeftAndHowItRead(t *testing.T) {
 	answered, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
-	for name, open := range map[string]func(...forgeapi.Option) *forgeapi.Client{
-		"an_answered_read": func(opts ...forgeapi.Option) *forgeapi.Client { return openGitea(t, answered, opts...) },
-		"a_refused_dial": func(opts ...forgeapi.Option) *forgeapi.Client {
-			return openGitea(t, closed, append(opts, forgeapi.WithRetries(0))...)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			var seen []forgeapi.Answer
-			client := open(forgeapi.WithAttemptHook(forgeapi.AttemptHook{
-				After: func(_ context.Context, _ forgeapi.Attempt, ans forgeapi.Answer) { seen = append(seen, ans) },
-			}))
-			_, err := client.Whoami(t.Context())
-			want := forgeapi.Answer{Dispatch: forgeapi.DispatchAnswered, Result: forgeapi.ResultOK, Status: http.StatusOK, Billed: true, Cost: 1, CostKnown: true}
-			if name == "a_refused_dial" {
-				want = forgeapi.Answer{Dispatch: forgeapi.DispatchUnsent, Result: forgeapi.ResultUnsent}
-			}
-			if (err != nil) != (name == "a_refused_dial") {
-				t.Fatalf("Whoami = %v", err)
-			}
-			if len(seen) != 1 {
-				t.Fatalf("After ran %d time(s), want 1", len(seen))
-			}
-			got := seen[0]
-			if got.Dispatch != want.Dispatch || got.Result != want.Result || got.Status != want.Status {
-				t.Errorf("After was told dispatch %d, result %d, status %d, want %d, %d, %d",
-					got.Dispatch, got.Result, got.Status, want.Dispatch, want.Result, want.Status)
-			}
-			if got.Billed != want.Billed || got.Cost != want.Cost || got.CostKnown != want.CostKnown {
-				t.Errorf("After was told billed %t, cost %d, known %t, want %t, %d, %t",
-					got.Billed, got.Cost, got.CostKnown, want.Billed, want.Cost, want.CostKnown)
-			}
-		})
+	t.Run("an_answered_read", func(t *testing.T) {
+		var seen []forgeapi.Answer
+		client := openGitea(t, answered, afterOpen(forgeapi.AttemptHook{
+			After: func(_ context.Context, _ forgeapi.Attempt, ans forgeapi.Answer) { seen = append(seen, ans) },
+		}))
+		if _, err := client.Whoami(t.Context()); err != nil {
+			t.Fatalf("Whoami = %v", err)
+		}
+		want := forgeapi.Answer{Dispatch: forgeapi.DispatchAnswered, Result: forgeapi.ResultOK, Status: http.StatusOK, Billed: true, Cost: 1, CostKnown: true}
+		if len(seen) != 1 {
+			t.Fatalf("After ran %d time(s), want 1", len(seen))
+		}
+		checkTold(t, seen[0], want)
+	})
+	t.Run("a_refused_dial", func(t *testing.T) {
+		var seen []forgeapi.Answer
+		_, err := tryGitea(t, closed, probeCredential{}, forgeapi.WithRetries(0), forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+			After: func(_ context.Context, _ forgeapi.Attempt, ans forgeapi.Answer) { seen = append(seen, ans) },
+		}))
+		if err == nil {
+			t.Fatal("Open on a closed instance = nil, want the dial's refusal")
+		}
+		if len(seen) != 1 {
+			t.Fatalf("After ran %d time(s), want 1", len(seen))
+		}
+		checkTold(t, seen[0], forgeapi.Answer{Dispatch: forgeapi.DispatchUnsent, Result: forgeapi.ResultUnsent})
+	})
+}
+
+func checkTold(t *testing.T, got, want forgeapi.Answer) {
+	t.Helper()
+	if got.Dispatch != want.Dispatch || got.Result != want.Result || got.Status != want.Status {
+		t.Errorf("After was told dispatch %d, result %d, status %d, want %d, %d, %d",
+			got.Dispatch, got.Result, got.Status, want.Dispatch, want.Result, want.Status)
+	}
+	if got.Billed != want.Billed || got.Cost != want.Cost || got.CostKnown != want.CostKnown {
+		t.Errorf("After was told billed %t, cost %d, known %t, want %t, %d, %t",
+			got.Billed, got.Cost, got.CostKnown, want.Billed, want.Cost, want.CostKnown)
 	}
 }
 
@@ -206,12 +263,11 @@ func TestAConsumersSourceRefusalCarriesOnlyItsMachineFields(t *testing.T) {
 		Refusal: consumerDetail{err: errRefusalSentinel, Token: planted},
 	}
 	var logged bytes.Buffer
-	client := openGiteaWith(t, srv, answeringSource{err: refusal},
+	_, err := tryGitea(t, srv, answeringSource{err: refusal},
 		forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logged, nil))))
-	_, err := client.Whoami(t.Context())
 	var fe *forgeapi.Error
 	if !errors.As(err, &fe) || fe == refusal {
-		t.Fatalf("Whoami whose source refused = %v, want the library's own *forgeapi.Error", err)
+		t.Fatalf("Open whose source refused its witness read = %v, want the library's own *forgeapi.Error", err)
 	}
 	if fe.Code != forgeapi.CodeReconnectRequired || fe.Kind != forgeapi.KindUnauthorized || fe.Message != "the credential source refused" || fe.DiagID == "" || fe.DiagID == planted {
 		t.Errorf("the answered refusal = code %q kind %v message %q diag %q, want the source's code and kind, the fixed text and a fresh id",
@@ -243,21 +299,19 @@ func TestAConsumersSourceRefusalCarriesOnlyItsMachineFields(t *testing.T) {
 func TestASourcePassingOnAnInnerRefusalKeepsItBehindTheWrapper(t *testing.T) {
 	const planted = "planted-credential-4567"
 	srv, sent := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
-	inner := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
+	_, innerErr := tryGitea(t, srv, probeCredential{}, forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
 		return hookDetail{err: errRefusalSentinel, secret: planted}
 	}}))
-	_, innerErr := inner.Whoami(t.Context())
 	var innerFE *forgeapi.Error
 	if !errors.As(innerErr, &innerFE) || innerFE.Code != forgeapi.CodeAttemptRefused {
-		t.Fatalf("Setup: the inner Whoami = %v, want %q", innerErr, forgeapi.CodeAttemptRefused)
+		t.Fatalf("Setup: the inner Open = %v, want %q", innerErr, forgeapi.CodeAttemptRefused)
 	}
 	var logged bytes.Buffer
-	outer := openGiteaWith(t, srv, answeringSource{err: innerErr},
+	_, err := tryGitea(t, srv, answeringSource{err: innerErr},
 		forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logged, nil))))
-	_, err := outer.Whoami(t.Context())
 	var fe *forgeapi.Error
 	if !errors.As(err, &fe) {
-		t.Fatalf("Whoami whose source passed on a refusal = %v, want a *forgeapi.Error", err)
+		t.Fatalf("Open whose source passed on a refusal = %v, want a *forgeapi.Error", err)
 	}
 	if fe.Code != forgeapi.CodeAttemptRefused || fe.Kind != innerFE.Kind || fe.DiagID != innerFE.DiagID {
 		t.Errorf("the answered refusal = code %q kind %v diag %q, want the inner %q, %v, %q",
@@ -286,7 +340,7 @@ func TestEveryAttemptNamesTheQuotaItSpends(t *testing.T) {
 	srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	var befores, afters []forgeapi.Attempt
 	open := func() *forgeapi.Client {
-		return openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		return openGitea(t, srv, afterOpen(forgeapi.AttemptHook{
 			Before: func(_ context.Context, a forgeapi.Attempt) error { befores = append(befores, a); return nil },
 			After:  func(_ context.Context, a forgeapi.Attempt, _ forgeapi.Answer) { afters = append(afters, a) },
 		}))
@@ -319,7 +373,7 @@ func TestClientsOfOneAccountShareItsQuotaAfterWhoami(t *testing.T) {
 	t.Run("both_clients_name_the_account", func(t *testing.T) {
 		srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 		var last []forgeapi.Attempt
-		hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		hook := afterOpen(forgeapi.AttemptHook{
 			Before: func(_ context.Context, a forgeapi.Attempt) error { last = append(last, a); return nil },
 		})
 		for _, client := range []*forgeapi.Client{openGitea(t, srv, hook), openGitea(t, srv, hook)} {
@@ -366,7 +420,7 @@ func TestClientsOfOneAccountShareItsQuotaAfterWhoami(t *testing.T) {
 func TestTheAttemptAfterWhoamiCarriesThePendingQuotaInJoined(t *testing.T) {
 	srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	var befores []forgeapi.Attempt
-	client := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+	client := openGitea(t, srv, afterOpen(forgeapi.AttemptHook{
 		Before: func(_ context.Context, a forgeapi.Attempt) error { befores = append(befores, a); return nil },
 	}))
 	for range 3 {
@@ -389,7 +443,7 @@ func TestAWhoamiAnsweringNoIDIsRefused(t *testing.T) {
 	for _, body := range []string{`{"login":"octo"}`, `{"id":0,"login":"octo"}`, `{"id":-1,"login":"octo"}`} {
 		srv, _ := giteaAnswering(t, 4000, body)
 		var quotas []forgeapi.Quota
-		client := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		client := openGitea(t, srv, afterOpen(forgeapi.AttemptHook{
 			Before: func(_ context.Context, a forgeapi.Attempt) error { quotas = append(quotas, a.Quota); return nil },
 		}))
 		_, err := client.Whoami(t.Context())

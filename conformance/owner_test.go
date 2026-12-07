@@ -49,6 +49,9 @@ func newAnswerServerWith(t *testing.T, e spec.Entry, status int, header http.Hea
 				return
 			}
 		}
+		if answerWitness(w, r, e.Product) {
+			return
+		}
 		maps.Copy(w.Header(), header)
 		w.WriteHeader(status)
 		if _, err := io.WriteString(w, body); err != nil {

@@ -21,7 +21,7 @@ import (
 // After told the wire's own status of each.
 func TestTheAttemptHookSeesEveryAttemptBeneathTheRetryLayer(t *testing.T) {
 	var served atomic.Int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(answeringVersion(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if served.Add(1) == 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -44,7 +44,7 @@ func TestTheAttemptHookSeesEveryAttemptBeneathTheRetryLayer(t *testing.T) {
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		afterOpen(forgeapi.AttemptHook{
 			Before: func(_ context.Context, a forgeapi.Attempt) error {
 				mu.Lock()
 				defer mu.Unlock()

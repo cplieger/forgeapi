@@ -134,6 +134,9 @@ func newRevalidatingServer(t *testing.T, product spec.Product, f fixture) (*http
 			rec.get.Add(1)
 		}
 		route, ok := rec.take(f, r, body)
+		if !ok && answerWitness(w, r, product) {
+			return
+		}
 		if !ok {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.WriteHeader(http.StatusInternalServerError)

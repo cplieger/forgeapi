@@ -220,7 +220,7 @@ func priced(row *spec.Row) string {
 	case row.Points > 1:
 		out += fmt.Sprintf(", %d points", row.Points)
 	}
-	if row.Credential == spec.CredentialOptional {
+	if row.Credential != spec.CredentialRequired {
 		out += ", served anonymously"
 	}
 	return out

@@ -28,11 +28,11 @@ func choose(ctx context.Context, conn *transport.Conn, v string) context.Context
 	if ok {
 		ctx = transport.Preflights(ctx, e.Preflights)
 	}
-	return transport.WithAnonymous(ctx, ok && row.Credential == spec.CredentialOptional)
+	return transport.WithAnonymous(ctx, ok && row.Credential != spec.CredentialRequired)
 }
 
 // declare is req declared as row name of req.Op on conn's product: the
-// row's exchange kind, replay and redirect policies, pool, price and query
+// row's exchange kind, replay, credential and redirect policies, pool, price and query
 // keys. A row the spec does not declare leaves req undeclared, which the
 // transport refuses before anything is sent.
 func declare(conn *transport.Conn, name string, req *transport.Request) *transport.Request {
@@ -41,7 +41,7 @@ func declare(conn *transport.Conn, name string, req *transport.Request) *transpo
 		return req
 	}
 	req.Exchange, req.Replay, req.Row = exchanges[row.Exchange], replays[row.Replay], wireRow(&row)
-	req.NoRedirect = row.Redirect == spec.RedirectNone
+	req.NoRedirect, req.NoCredential = row.Redirect == spec.RedirectNone, row.Credential == spec.CredentialNever
 	return req
 }
 

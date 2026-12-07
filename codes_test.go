@@ -60,8 +60,8 @@ func TestCodes_ListsTheBlock(t *testing.T) {
 	}
 }
 
-// rootCodes answers the resolved value of every exported Code* constant of the
-// root package, in declaration order.
+// rootCodes answers the resolved value of every exported untyped Code*
+// constant of the root package, in declaration order.
 func rootCodes(t *testing.T, imp types.Importer) []string {
 	t.Helper()
 	names, err := filepath.Glob("*.go")
@@ -88,7 +88,11 @@ func rootCodes(t *testing.T, imp types.Importer) []string {
 	var consts []*types.Const
 	for _, obj := range info.Defs {
 		c, ok := obj.(*types.Const)
-		if ok && c.Parent() == pkg.Scope() && c.Exported() && strings.HasPrefix(c.Name(), "Code") {
+		if !ok || c.Parent() != pkg.Scope() || !c.Exported() || !strings.HasPrefix(c.Name(), "Code") {
+			continue
+		}
+		// A member of a named type, such as the Instance Codeberg, is no code.
+		if _, named := c.Type().(*types.Named); !named {
 			consts = append(consts, c)
 		}
 	}

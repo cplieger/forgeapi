@@ -21,7 +21,10 @@ func TestAConnectionReadEndedByItsContextAnswersTheContextsOwnSentinel(t *testin
 		t.Run(string(p), func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if answerWitness(w, r, p) {
+					return
+				}
 				cancel()
 				select {
 				case <-r.Context().Done():

@@ -119,6 +119,9 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), pin: r.Header.Get("X-GitHub-Api-Version"), body: body})
 		witness(w.Header(), p)
 		route, ok := rec.take(f, r, body)
+		if !ok && answerWitness(w, r, p) {
+			return
+		}
 		if !ok {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.Header().Set("Content-Type", "application/json")

@@ -62,23 +62,26 @@ func entryDeclared(e *spec.Entry) error {
 	return nil
 }
 
-// credentialDeclared refuses a row with no credential policy, and an entry
-// with a variant served anonymously whose other rows are not: an anonymous
+// credentialDeclared refuses a row with no credential policy, a row sending
+// no credential with a 401 replay, and an entry with a variant served
+// anonymously whose other rows are not: an anonymous
 // connection is refused at a call's first row, so a later row needing the
 // credential would be refused after something was sent.
 func credentialDeclared(e *spec.Entry) error {
 	starts, served := map[string]bool{}, false
 	for _, v := range e.Variants {
 		starts[v.Row] = true
-		if row, ok := e.Row(v.Row); ok && row.Credential == spec.CredentialOptional {
+		if row, ok := e.Row(v.Row); ok && row.Credential != spec.CredentialRequired {
 			served = true
 		}
 	}
 	for j := range e.Rows {
 		row := &e.Rows[j]
 		switch {
-		case row.Credential != spec.CredentialRequired && row.Credential != spec.CredentialOptional:
+		case !slices.Contains([]spec.Credential{spec.CredentialRequired, spec.CredentialOptional, spec.CredentialNever}, row.Credential):
 			return fmt.Errorf("row %q: declares credential %q, no policy", row.Name, row.Credential)
+		case row.Credential == spec.CredentialNever && row.Replay != spec.ReplayNone:
+			return fmt.Errorf("row %q: sends no credential, so a 401 replay of it sends nothing new", row.Name)
 		case served && !starts[row.Name] && row.Credential == spec.CredentialRequired:
 			return fmt.Errorf("row %q: needs the credential on an entry a variant serves anonymously", row.Name)
 		}

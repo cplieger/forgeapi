@@ -119,6 +119,7 @@ const CodeSourceFailed = "source_failed"
 const CodeTLSRefused = "tls_refused"
 const CodeUnreachable = "instance_unreachable"
 const CodeValidation = "validation"
+const Codeberg Instance = iota + 3
 func Codes() []string
 type Connection struct {
 	WebBaseURL string

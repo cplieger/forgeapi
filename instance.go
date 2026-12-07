@@ -9,7 +9,7 @@ import (
 // Instance is a public instance this library knows by its web base. A
 // connection whose web base is one, with no APIBaseURL or that instance's own,
 // skips detection and is held to its family's witness as a pinned
-// [Connection.Family] is.
+// [Connection.Family] is; [Codeberg] is held to Forgejo's.
 type Instance int
 
 // The Instance members.
@@ -20,11 +20,15 @@ const (
 	GitHubDotCom
 	// GitLabDotCom is https://gitlab.com, its API at https://gitlab.com/api/v4.
 	GitLabDotCom
+	// Codeberg is https://codeberg.org, a Forgejo instance, its API at
+	// https://codeberg.org/api/v1.
+	Codeberg
 )
 
-// String returns the member's spelling: "other", "github.com" or "gitlab.com".
+// String returns the member's spelling: "other", "github.com", "gitlab.com"
+// or "codeberg.org".
 func (i Instance) String() string {
-	return nameOf([]string{"other", "github.com", "gitlab.com"}, i)
+	return nameOf([]string{"other", "github.com", "gitlab.com", "codeberg.org"}, i)
 }
 
 var _ fmt.Stringer = Instance(0)
@@ -37,6 +41,7 @@ var knownInstances = [...]struct {
 }{
 	{web: "https://github.com", api: "https://api.github.com", family: FamilyGitHub, instance: GitHubDotCom},
 	{web: "https://gitlab.com", api: "https://gitlab.com/api/v4", family: FamilyGitLab, instance: GitLabDotCom},
+	{web: "https://codeberg.org", api: "https://codeberg.org/api/v1", family: FamilyGitea, instance: Codeberg},
 }
 
 // knownInstance answers the known instance conn names and pins its family on

@@ -204,7 +204,7 @@ func TestRootConstantsAreTheirInternalTwins(t *testing.T) {
 		}
 		named, isNamed := c.Type().(*types.Named)
 		isKind := isNamed && named.Obj().Name() == "ErrorKind"
-		if isKind || strings.HasPrefix(name, "Code") {
+		if isKind || !isNamed && strings.HasPrefix(name, "Code") {
 			rootSide[name] = c.Val().ExactString()
 		}
 	}
@@ -310,6 +310,9 @@ func TestEveryRowIsDeclared(t *testing.T) {
 		"no_estimate":       {Rows: []spec.Row{with(func(r *spec.Row) { r.Estimate = 0 })}},
 		"no_redirect":       {Rows: []spec.Row{with(func(r *spec.Row) { r.Redirect = "" })}},
 		"no_credential":     {Rows: []spec.Row{with(func(r *spec.Row) { r.Credential = "" })}},
+		"a_credentialless_row_resent": {Rows: []spec.Row{with(func(r *spec.Row) {
+			r.Credential = spec.CredentialNever
+		})}},
 		"an_anonymous_variant_beside_a_credentialed_row": {
 			Variants: []spec.Variant{{Name: "X", Row: "GET /y"}}, Rows: []spec.Row{served, read},
 		},
@@ -345,6 +348,13 @@ func TestEveryRowIsDeclared(t *testing.T) {
 	})
 	t.Run("a_credentialed_variant_beside_an_anonymous_one", func(t *testing.T) {
 		e := spec.Entry{Variants: []spec.Variant{{Name: "X:a", Row: "GET /y"}, {Name: "X:b", Row: "GET /x"}}, Rows: []spec.Row{served, read}}
+		if err := entryDeclared(&e); err != nil {
+			t.Errorf("entryDeclared = %v, want nil", err)
+		}
+	})
+	t.Run("a_credentialless_row_sent_once_beside_an_anonymous_start", func(t *testing.T) {
+		never := with(func(r *spec.Row) { r.Name, r.Credential, r.Replay = "GET /z", spec.CredentialNever, spec.ReplayNone })
+		e := spec.Entry{Variants: []spec.Variant{{Name: "X", Row: "GET /y"}}, Rows: []spec.Row{served, never}}
 		if err := entryDeclared(&e); err != nil {
 			t.Errorf("entryDeclared = %v, want nil", err)
 		}
