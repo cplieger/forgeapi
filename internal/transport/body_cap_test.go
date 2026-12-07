@@ -88,8 +88,8 @@ func TestAWriteWhoseBodyWasCutShortIsSentOnceAndUnknown(t *testing.T) {
 	}))
 	_, err := c.Do(Call(t.Context(), "Write"), &Request{Op: "Write", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayOnce, Path: "/repos/a/b/merge", Body: map[string]string{"a": "b"}})
 	var fe *Failure
-	if !asError(err, &fe) || fe.Kind != codes.KindTransient || fe.Status != http.StatusOK {
-		t.Fatalf("a write whose 200 was cut short = %v, want a transient failure carrying the 200", err)
+	if !asError(err, &fe) || fe.Code != codes.OutcomeUnknown || fe.Kind != codes.KindTransient || fe.Retryable || fe.Status != http.StatusOK {
+		t.Fatalf("a write whose 200 was cut short = %v, want %q, transient, not retryable, carrying the 200", err, codes.OutcomeUnknown)
 	}
 	if got := seen.Load(); got != 1 {
 		t.Errorf("the instance saw %d writes, want 1", got)

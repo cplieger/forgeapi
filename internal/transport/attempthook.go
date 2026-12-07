@@ -132,11 +132,11 @@ func nextTry(ctx context.Context) int {
 // ended records how an admitted attempt ended. A redirect is no answer a
 // retry or a 401 replay follows, so a refused hop answers
 // [codes.AttemptRefused].
-func (t *tries) ended(resp *http.Response, err error, body []byte, failed error) {
+func (t *tries) ended(resp *http.Response, err error, body []byte, failed error, wrote bool) {
 	switch {
 	case t == nil:
 	case err != nil:
-		t.last.Store(&ending{err: err})
+		t.last.Store(&ending{err: err, wrote: wrote})
 	case resp.StatusCode/100 == 3:
 		t.last.Store(nil)
 	default:
@@ -151,13 +151,22 @@ func (t *tries) latest() *ending {
 	return t.last.Load()
 }
 
+// lost reports an exchange whose latest admitted attempt was written, in part
+// or whole, and read no answer ([DispatchPossible]).
+func (t *tries) lost() bool {
+	e := t.latest()
+	return e != nil && e.err != nil && e.wrote
+}
+
 // ending is how one attempt ended: its answer with the body the attempt layer
-// read, or the read's failure, or the attempt's own error.
+// read, or the read's failure, or the attempt's own error and whether the
+// request was written before it.
 type ending struct {
 	resp   *http.Response
 	err    error
 	failed error
 	body   []byte
+	wrote  bool
 }
 
 // again answers the ending once more as the exchange's own, over a fresh body.
@@ -295,7 +304,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	h.conn.gov.settle(res, key, row, out)
 	h.conn.gov.poll(op, r.URL.Path, out.reading.PollInterval)
-	triesOf(ctx).ended(resp, err, body, bodyCheckOn(ctx).failure())
+	triesOf(ctx).ended(resp, err, body, bodyCheckOn(ctx).failure(), out.wrote)
 	if h.hook.After != nil {
 		h.hook.After(ctx, a, ans)
 	}

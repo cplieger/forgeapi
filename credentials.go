@@ -77,9 +77,11 @@ var _ fmt.Stringer = CredState(0)
 //
 // A method added here breaks every implementer, so an optional one is found by
 // type assertion. A source with Discard(token string) (retry bool) is told each
-// time the instance answers 401 to a request that carried token; answering
-// true keeps the token, and the request is sent again after 1 s, then 2 s,
-// within the operation's deadline.
+// time the instance answers 401 to a request that carried token, and while it
+// answers true the request is sent again within the operation's deadline: a
+// read after 1 s and then 2 s, three sends at most; a write whose operation
+// permits the resend once, after 1 s, two sends at most. Every other write is
+// sent once and answers the 401.
 type CredentialSource interface {
 	// Token returns the token to authenticate with, refreshing first where
 	// that is this source's job. It is called per request rather than cached

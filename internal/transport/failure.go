@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
@@ -45,10 +46,20 @@ func failureOf(err error) (code string, kind codes.Kind) {
 // (the redirect policy's, a credential source's) keeps its code and move and
 // is answered as a copy, since a source's may be a shared sentinel. A hook
 // refusal with no previous attempt to answer ([Conn.Do]) is answered first, in
-// library text, its error in Refusal.
+// library text, its error in Refusal. A write whose latest attempt was written
+// and read no answer is [codes.OutcomeUnknown], the context's error in Refusal
+// where the operation's context ended.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time, q *quoter) error {
 	q = c.orAmbient(q)
+	lost := req.mutates() && triesOf(ctx).lost()
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
+		if lost {
+			fe := c.fail(req.Op, codes.OutcomeUnknown, codes.KindTransient, 0, own("the call ended after the write was sent: "+ctxErr.Error()))
+			outcomeUnknown(fe)
+			fe.Refusal = ctxErr
+			c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
+			return fe
+		}
 		c.log(ctx, req, exchange(req), 0, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 		return ctxErr
 	}
@@ -69,13 +80,32 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	}
 	code, kind := failureOf(err)
 	cause := httpclient.LogSafeError(err).Error()
-	if code == codes.Unreachable {
+	switch {
+	case lost:
+		cause = "lost the answer from " + hostOf(c.urlFor(req), err) + ": " + cause
+	case code == codes.Unreachable:
 		cause = "cannot reach " + hostOf(c.urlFor(req), err) + ": " + cause
 	}
 	said := q.quote(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
+	if lost {
+		outcomeUnknown(fe)
+	}
 	c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
 	return fe
+}
+
+// outcomeUnknown marks fe a write the forge may have acted on, which the
+// library never sends again ([codes.OutcomeUnknown]).
+func outcomeUnknown(fe *Failure) {
+	fe.Code, fe.Kind, fe.Retryable = codes.OutcomeUnknown, codes.KindTransient, false
+}
+
+// mayHaveActed reports a write answered status, which can follow an executed
+// write unless it is a 4xx the request does not read as its answer, as
+// [resultOf] reads an answer whose body was not read.
+func mayHaveActed(req *Request, status int) bool {
+	return req.mutates() && (status/100 != 4 || slices.Contains(req.Answers, status))
 }
 
 // below answers fe, a failure built beneath the call, with the request's
@@ -95,7 +125,7 @@ func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started tim
 // so the failure carries its status and figures, its stated wait included, read
 // off answer's header; a body over the bound is the instance's answer and the same
 // again next time, so never retryable whatever the status, a body cut short is the
-// network's.
+// network's. Either is [codes.OutcomeUnknown] on a write the status may show acted.
 func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, err error, started time.Time) error {
 	q := c.quoterOf(answer)
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
@@ -109,7 +139,10 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 	said := q.quote(cause)
 	fe := c.answered(req.Op, code, kind, answer, said)
 	fe.RetryAfter = fe.Reading.RetryAfter
-	if code == codes.ResponseTooLarge {
+	switch {
+	case mayHaveActed(req, answer.Status):
+		outcomeUnknown(fe)
+	case code == codes.ResponseTooLarge:
 		fe.Retryable = false
 	}
 	c.log(ctx, req, exchange(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)

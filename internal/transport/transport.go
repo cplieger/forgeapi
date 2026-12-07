@@ -2041,8 +2041,12 @@ func (c *Conn) FailDecode(ctx context.Context, op string, ex Exchange, resp *Res
 
 // failDecode is [Conn.FailDecode] for [Conn.Do]'s own decode into [Request.Into], whose
 // line is the exchange's one line, with that request's attempt, retry and duration.
+// It is [codes.OutcomeUnknown] on a write the status may show acted.
 func (c *Conn) failDecode(ctx context.Context, req *Request, resp *Response, cause error, started time.Time) *Failure {
 	fe := c.bodyFailure(req.Op, resp)
+	if mayHaveActed(req, resp.Status) {
+		outcomeUnknown(fe)
+	}
 	c.emit(ctx, req, &entry{
 		answer: resp, ex: exchange(req), code: fe.Code, diag: fe.DiagID,
 		cause: decodeText(c.quoterOf(resp), cause), sent: requestSlot(ctx).since(started),

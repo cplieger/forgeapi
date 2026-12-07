@@ -126,12 +126,19 @@ const (
 	// fatal alert. It is not retryable.
 	TLSRefused = "tls_refused"
 	// Unreachable is an instance the request could not reach, or that
-	// dropped the connection before answering. It is retryable, and its message
-	// names the host.
+	// dropped the connection before answering a read. It is retryable, and its
+	// message names the host.
 	Unreachable = "instance_unreachable"
 	// ResponseTooLarge is an answer whose body passed this library's bound
 	// for it. It carries the status the instance answered with.
 	ResponseTooLarge = "response_too_large"
+	// OutcomeUnknown is a write the forge may have acted on: it was sent and
+	// no answer arrived, its call ended after the send, or its answer's status
+	// can follow an executed write and its body was cut short, over its bound
+	// or undecodable. Kind is [KindTransient] and Retryable false: the library
+	// never sends it again, so read the object before resending. Status is
+	// the answer's, zero where none arrived.
+	OutcomeUnknown = "outcome_unknown"
 
 	// The codes below are this library's own refusals, answered before any
 	// request, in the same namespace because the contract is the same: a caller

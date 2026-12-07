@@ -28,9 +28,11 @@ const DiagIDLength = 13
 //
 // Every operation answers nil, a *Error, or
 // context.Canceled or context.DeadlineExceeded unchanged where its context
-// ended, the library's own per-operation deadline included. Recover this type
-// with errors.As on a *Error. It wraps only [Error.Refusal], never a
-// dependency's error; branch on Code and Kind, never on Message.
+// ended, the library's own per-operation deadline included, except after a
+// write was sent: that is [CodeOutcomeUnknown] with the context's error in
+// [Error.Refusal]. Recover this type with errors.As on a *Error. It wraps only
+// [Error.Refusal], never a dependency's error; branch on Code and Kind, never
+// on Message.
 type Error struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
 	// Op is the Client method that failed, spelled as the method that names it,
 	// such as "ListPRs" or "MergePR": the eighteen operations, "ConnectionCaps",
@@ -115,9 +117,11 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// scope list, as the forge spells it and quoted as Message is; empty where
 	// its answer names nothing. It is carried on [CodeScopeInsufficient].
 	Needs []string
-	// Refusal is the error an [AttemptHook.Before] answered in place of
-	// sending an attempt, carried on [CodeAttemptRefused] and nil everywhere
-	// else. [Error.Unwrap] answers it.
+	// Refusal is the error [Error.Unwrap] answers: an [AttemptHook.Before]'s
+	// refusal of an attempt, on [CodeAttemptRefused] or beside the previous
+	// attempt's answer it refused to retry; a credential source's own
+	// failure; on [CodeOutcomeUnknown], the context's error that ended the
+	// call after its write was sent. It is nil everywhere else.
 	Refusal error
 
 	// origin is the failure errorOf built this error from, shared unedited by
@@ -147,8 +151,8 @@ func (e *Error) Error() string {
 	return b.String()
 }
 
-// Unwrap answers [Error.Refusal], so errors.Is and errors.As reach an attempt
-// hook's own error; it is nil on every other code.
+// Unwrap answers [Error.Refusal], so errors.Is and errors.As reach the error
+// it holds.
 func (e *Error) Unwrap() error { return e.Refusal }
 
 // localError builds a refusal reached before any operation began: no

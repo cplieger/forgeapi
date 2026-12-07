@@ -108,12 +108,19 @@ const (
 	// fatal alert. It is not retryable.
 	CodeTLSRefused = codes.TLSRefused
 	// CodeUnreachable is an instance the request could not reach, or that
-	// dropped the connection before answering. It is retryable, and its message
-	// names the host.
+	// dropped the connection before answering a read. It is retryable, and its
+	// message names the host.
 	CodeUnreachable = codes.Unreachable
 	// CodeResponseTooLarge is an answer whose body passed this library's bound
 	// for it. It carries the status the instance answered with.
 	CodeResponseTooLarge = codes.ResponseTooLarge
+	// CodeOutcomeUnknown is a write the forge may have acted on: it was sent and
+	// no answer arrived, its call ended after the send, or its answer's status
+	// can follow an executed write and its body was cut short, over its bound
+	// or undecodable. Kind is [KindTransient] and Retryable false: the library
+	// never sends it again, so read the object before resending. Status is
+	// the answer's, zero where none arrived.
+	CodeOutcomeUnknown = codes.OutcomeUnknown
 	// CodeConnectionInvalid is a [Connection] a client cannot serve: no web
 	// base URL, a half-present client-certificate pair, a [Connection.Proxy]
 	// that does not parse, carries userinfo or has no scheme this library
@@ -221,6 +228,7 @@ func Codes() []string {
 		CodeTLSRefused,
 		CodeUnreachable,
 		CodeResponseTooLarge,
+		CodeOutcomeUnknown,
 		CodeConnectionInvalid,
 		CodeAnonymousRefused,
 		CodePlaintextRefused,
