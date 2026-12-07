@@ -27,8 +27,9 @@ const connectionLimit = 100
 // reads as a credential, a preflight count that is not the entry's, or a
 // GitHub document whose estimate is not its prediction.
 func declarations() error {
-	for i := range spec.Table {
-		e := &spec.Table[i]
+	all := slices.Concat(spec.Table, spec.Versions)
+	for i := range all {
+		e := &all[i]
 		if err := entryDeclared(e); err != nil {
 			return fmt.Errorf("%s on %s: %w", e.Method, e.Product, err)
 		}

@@ -10,7 +10,10 @@
 //nolint:goconst // each entry spells its method and route literally, so a row reads whole without a constant to look up
 package spec
 
-import "time"
+import (
+	"iter"
+	"time"
+)
 
 // Product is one of the four forge products, spelled as every rendering spells it.
 type Product string
@@ -243,6 +246,10 @@ type Row struct {
 	// Query is every query key the route takes; a redirect hop carrying
 	// another is refused.
 	Query []string
+	// Needs is, on a version row, what a credential must carry to read the
+	// version, one entry per credential form, any one of which reads it:
+	// the requirement a refused read answers where the refusal named none.
+	Needs []string
 	// Estimate is the primary units one exchange spends in Pool, reserved
 	// whole before it is sent: 1 for a request, and for a GitHub document the
 	// points GitHub's prediction rule gives its text.
@@ -300,6 +307,70 @@ var Local = []string{
 	"DestinationOf", "NewStaticSource",
 }
 
+// NeedSignIn is a version row's [Row.Needs] entry where the only requirement
+// is a credential the instance accepts.
+const NeedSignIn = "sign-in"
+
+// The two version operations: the read every version-dependent read sends,
+// and the preflight a write sends for its own fresh read.
+const (
+	VersionRead      = "instanceVersion"
+	VersionPreflight = "instanceVersionPreflight"
+)
+
+// Versions is the version rows beside [Table], one read and one preflight per
+// product over one route. They are no method of the root, so the generator
+// renders none of them.
+var Versions = versionEntries()
+
+// versionEntries is each product's two version entries, which differ only in
+// their exchange kind and the preflight allowance the preflight counts.
+func versionEntries() []Entry {
+	routes := []struct {
+		product Product
+		row     Row
+	}{
+		// GitLab gates /metadata on read_api for a legacy token and on the
+		// instance permission "Metadata: Read" for a fine-grained one
+		// (lib/api/api.rb, lib/api/metadata.rb).
+		{GitLab, Row{Name: "GET /metadata", Pool: PoolGitLabAPI, Needs: []string{"read_api", "Metadata: Read"}}},
+		{GitHub, Row{Name: "GET /meta", Pool: PoolCore, Points: 1, Needs: []string{NeedSignIn}}},
+		{Gitea, Row{Name: "GET /version", Pool: PoolService, Needs: []string{NeedSignIn}}},
+		{Forgejo, Row{Name: "GET /version", Pool: PoolService, Needs: []string{NeedSignIn}}},
+	}
+	out := make([]Entry, 0, 2*len(routes))
+	for i := range routes {
+		r := &routes[i]
+		for _, kind := range []struct {
+			method     string
+			exchange   Exchange
+			preflights int
+		}{{VersionRead, ExchangeRead, 0}, {VersionPreflight, ExchangePreflight, 1}} {
+			row := r.row
+			row.Exchange, row.Replay, row.Credential, row.Estimate, row.Redirect = kind.exchange, ReplayRead, CredentialOptional, 1, RedirectNone
+			out = append(out, Entry{
+				Method: kind.method, Product: r.product, Support: Supported,
+				Variants: []Variant{{Name: kind.method, Row: row.Name}}, Rows: []Row{row},
+				Requests: Requests{Max: 1}, Preflights: kind.preflights,
+			})
+		}
+	}
+	return out
+}
+
+// entries is every entry the drivers send: [Table]'s, then [Versions]'.
+func entries() iter.Seq[*Entry] {
+	return func(yield func(*Entry) bool) {
+		for _, t := range [][]Entry{Table, Versions} {
+			for i := range t {
+				if !yield(&t[i]) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // PoolOf is the pool variant v draws on for product p, and false where v is
 // no variant of an operation p sends.
 func PoolOf(p Product, v string) (string, bool) {
@@ -310,8 +381,7 @@ func PoolOf(p Product, v string) (string, bool) {
 // Start is the entry of variant v for product p and the row it starts on,
 // and false where v is no variant of an operation p sends.
 func Start(p Product, v string) (*Entry, Row, bool) {
-	for i := range Table {
-		e := &Table[i]
+	for e := range entries() {
 		if e.Product != p {
 			continue
 		}
@@ -328,8 +398,8 @@ func Start(p Product, v string) (*Entry, Row, bool) {
 // Physical is the row named name that operation op sends on product p, and
 // false where op declares none by that name there.
 func Physical(p Product, op, name string) (Row, bool) {
-	for i := range Table {
-		if e := &Table[i]; e.Product == p && e.Op() == op {
+	for e := range entries() {
+		if e.Product == p && e.Op() == op {
 			return e.Row(name)
 		}
 	}

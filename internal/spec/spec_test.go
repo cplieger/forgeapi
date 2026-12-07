@@ -205,7 +205,7 @@ func TestAPoolIsAnsweredOnlyForAVariant(t *testing.T) {
 // GitHub's published secondary price for the row's kind of exchange, 5 on a
 // write and 1 otherwise, where every other product publishes none.
 func TestEveryRowStatesItsPrice(t *testing.T) {
-	for _, e := range Table {
+	for e := range entries() {
 		for _, row := range e.Rows {
 			github := e.Product == GitHub
 			if row.Estimate < 1 || ((!github || !row.Document) && row.Estimate != 1) {
@@ -283,6 +283,53 @@ func TestOnlyTheConnectionReadIsServedAnonymously(t *testing.T) {
 			}
 			if row.Credential != want {
 				t.Errorf("%s on %s: row %q credential %q, want %q", e.Method, e.Product, row.Name, row.Credential, want)
+			}
+		}
+	}
+}
+
+// TestTheVersionRowsShareOneRoute holds each product's two version rows to
+// one route, pool and requirement, a read and a preflight the preflight's
+// allowance counts, served anonymously and following no redirect, each found
+// by its operation, with a requirement never empty: GitLab's two credential
+// forms, the others a sign-in.
+func TestTheVersionRowsShareOneRoute(t *testing.T) {
+	routes := map[Product]string{GitLab: "GET /metadata", GitHub: "GET /meta", Gitea: "GET /version", Forgejo: "GET /version"}
+	needs := map[Product][]string{GitLab: {"read_api", "Metadata: Read"}, GitHub: {NeedSignIn}, Gitea: {NeedSignIn}, Forgejo: {NeedSignIn}}
+	for _, p := range Products {
+		read, ok := Physical(p, VersionRead, routes[p])
+		if !ok {
+			t.Fatalf("Physical(%s, %s, %q) = none", p, VersionRead, routes[p])
+		}
+		preflight, ok := Physical(p, VersionPreflight, routes[p])
+		if !ok {
+			t.Fatalf("Physical(%s, %s, %q) = none", p, VersionPreflight, routes[p])
+		}
+		if read.Exchange != ExchangeRead || preflight.Exchange != ExchangePreflight {
+			t.Errorf("%s: version exchanges = %q, %q, want read, preflight", p, read.Exchange, preflight.Exchange)
+		}
+		for _, row := range []Row{read, preflight} {
+			if row.Pool != read.Pool || row.Credential != CredentialOptional || row.Redirect != RedirectNone || row.Replay != ReplayRead {
+				t.Errorf("%s: version row %+v, want pool %q, optional credential, no redirect, a read's replay", p, row, read.Pool)
+			}
+			if !slices.Equal(row.Needs, needs[p]) {
+				t.Errorf("%s: %s row needs %q, want %q", p, row.Exchange, row.Needs, needs[p])
+			}
+		}
+		if pool, ok := PoolOf(p, VersionPreflight); !ok || pool != read.Pool {
+			t.Errorf("PoolOf(%s, %s) = (%q, %t), want (%q, true)", p, VersionPreflight, pool, ok, read.Pool)
+		}
+	}
+	for e := range entries() {
+		if e.Method == VersionRead || e.Method == VersionPreflight {
+			if want := map[string]int{VersionRead: 0, VersionPreflight: 1}[e.Method]; e.Preflights != want {
+				t.Errorf("%s on %s counts %d preflights, want %d", e.Method, e.Product, e.Preflights, want)
+			}
+			continue
+		}
+		for _, row := range e.Rows {
+			if row.Needs != nil {
+				t.Errorf("%s on %s: row %q needs %q, a column only the version rows fill", e.Method, e.Product, row.Name, row.Needs)
 			}
 		}
 	}

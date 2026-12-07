@@ -122,7 +122,7 @@ type Evidence struct {
 
 // NeedSignIn is the [Evidence.Needs] entry where the only requirement is a
 // credential the instance accepts.
-const NeedSignIn = "sign-in"
+const NeedSignIn = spec.NeedSignIn
 
 // The seven evidence sources, in resolution order: cheapest first.
 //

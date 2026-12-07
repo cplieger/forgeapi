@@ -56,7 +56,7 @@ func TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer(t *testing.T) {
 	families := map[spec.Product]forgeapi.Family{spec.GitHub: forgeapi.FamilyGitHub, spec.GitLab: forgeapi.FamilyGitLab, spec.Gitea: forgeapi.FamilyGitea}
 	for product, family := range families {
 		client := openOn(t, srv, family, "/api/v4")
-		for _, e := range spec.Table {
+		for _, e := range slices.Concat(spec.Table, spec.Versions) {
 			if e.Product != product {
 				continue
 			}
