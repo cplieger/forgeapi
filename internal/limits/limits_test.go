@@ -162,20 +162,55 @@ func TestARefusedBodyIsUnreadNotAbsent(t *testing.T) {
 }
 
 // TestDocumentLimitedReadsAThrottleAt200 holds a GitHub document answer of
-// errors and no data at 200 to a limit only with throttle evidence.
+// errors and no data at 200 to a limit only with throttle evidence: the
+// secondary message, an error typed RATE_LIMITED, or the remaining figure at
+// zero with no error typed as another class.
 func TestDocumentLimitedReadsAThrottleAt200(t *testing.T) {
 	zero := http.Header{"X-Ratelimit-Remaining": {"0"}}
-	if limited, secd := DocumentLimited(http.StatusOK, zero, false); !limited || secd {
-		t.Errorf("DocumentLimited(200, remaining 0) = %t, %t, want a primary limit", limited, secd)
+	seven := http.Header{"X-Ratelimit-Remaining": {"7"}}
+	untyped := []EnvelopeError{{Message: "API rate limit exceeded"}}
+	for _, test := range []struct {
+		header             http.Header
+		name               string
+		errs               []EnvelopeError
+		status             int
+		limited, secondary bool
+	}{
+		{name: "remaining_0", status: http.StatusOK, header: zero, errs: untyped, limited: true},
+		{name: "the_secondary_message", status: http.StatusOK, header: http.Header{}, errs: []EnvelopeError{{Message: "You have exceeded a secondary rate limit."}}, limited: true, secondary: true},
+		{name: "typed_rate_limited", status: http.StatusOK, header: seven, errs: []EnvelopeError{{Type: "RATE_LIMITED", Message: "API rate limit exceeded"}}, limited: true},
+		{name: "typed_forbidden_at_0", status: http.StatusOK, header: zero, errs: []EnvelopeError{{Type: "FORBIDDEN", Message: "Resource not accessible"}}},
+		{name: "remaining_7", status: http.StatusOK, header: seven, errs: untyped},
+		{name: "a_502", status: http.StatusBadGateway, header: zero, errs: untyped},
+	} {
+		limited, secondary := DocumentLimited(test.status, test.header, test.errs)
+		if limited != test.limited || secondary != test.secondary {
+			t.Errorf("%s: DocumentLimited = %t, %t, want %t, %t", test.name, limited, secondary, test.limited, test.secondary)
+		}
 	}
-	if limited, secd := DocumentLimited(http.StatusOK, http.Header{}, true); !limited || !secd {
-		t.Errorf("DocumentLimited(200, the secondary message) = %t, %t, want a secondary limit", limited, secd)
-	}
-	if limited, _ := DocumentLimited(http.StatusOK, http.Header{"X-Ratelimit-Remaining": {"7"}}, false); limited {
-		t.Error("DocumentLimited(200, remaining 7) = limited, want none")
-	}
-	if limited, _ := DocumentLimited(http.StatusBadGateway, zero, false); limited {
-		t.Error("DocumentLimited(502) = limited, want none")
+}
+
+// TestReadDocumentReadsOnlyAnEnvelopeOfErrorsAndNoData holds ReadDocument to
+// the envelope DocumentLimited reads: errors beside data, no errors and a body
+// that is no envelope leave the reading as Read left it.
+func TestReadDocumentReadsOnlyAnEnvelopeOfErrorsAndNoData(t *testing.T) {
+	typed := `"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]`
+	for _, test := range []struct {
+		name, body string
+		limited    bool
+	}{
+		{"no_data", `{` + typed + `}`, true},
+		{"null_data", `{"data":null,` + typed + `}`, true},
+		{"data", `{"data":{"viewer":null},` + typed + `}`, false},
+		{"no_errors", `{"data":null}`, false},
+		{"no_envelope", `[1,2]`, false},
+		{"no_body", ``, false},
+	} {
+		r, _ := Read(ProductGitHub, http.StatusOK, http.Header{}, []byte(test.body))
+		ReadDocument(&r, http.StatusOK, http.Header{}, []byte(test.body))
+		if r.Limited != test.limited {
+			t.Errorf("%s: ReadDocument's Limited = %t, want %t", test.name, r.Limited, test.limited)
+		}
 	}
 }
 

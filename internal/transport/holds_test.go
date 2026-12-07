@@ -228,3 +228,48 @@ func TestAPollIntervalHoldsTheNextReadOfThatRouteWhole(t *testing.T) {
 		t.Errorf("sent %v, want the held route twice and the other once", sent)
 	}
 }
+
+// TestAGitHubDocumentLimitedAt200HoldsAsARESTLimitDoes holds FA §4.5 "A
+// throttle is classified": a document answered 200 with errors, no data and
+// the secondary message holds every pool, as a REST secondary limit does, and
+// reads ResultLimited; the same errors beside data hold nothing.
+func TestAGitHubDocumentLimitedAt200HoldsAsARESTLimitDoes(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		held       bool
+	}{
+		{"errors_and_no_data", `{"data":null,"errors":[{"message":"You have exceeded a secondary rate limit."}]}`, true},
+		{"errors_beside_data", `{"data":{"viewer":{"login":"a"}},"errors":[{"message":"You have exceeded a secondary rate limit."}]}`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sent := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				sent++
+				w.Header().Set("X-RateLimit-Remaining", "4000")
+				w.Header().Set("X-RateLimit-Resource", "graphql")
+				_, _ = w.Write([]byte(test.body))
+			}))
+			t.Cleanup(srv.Close)
+			var ends attemptEnds
+			c := openConnWith(t, Config{WebBaseURL: srv.URL}, pooledOptions(), ends.hook())
+			doc := &Request{Op: "ListMyPRs", Method: http.MethodPost, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/graphql", Document: true, Body: map[string]string{"query": "{viewer{login}}"}}
+			if _, err := c.Do(Call(t.Context(), "ListMyPRs"), doc); err != nil {
+				t.Fatalf("Setup: the document = %v, want its answer", err)
+			}
+			if got, want := ends.all()[0].Result, map[bool]Result{true: ResultLimited, false: ResultOK}[test.held]; got != want {
+				t.Errorf("the document's Result = %v, want %v", got, want)
+			}
+			err := readOp(t, c, "ListRepos", "/user/repos")
+			var fe *Failure
+			if got := IsDeferred(err); got != test.held {
+				t.Fatalf("a REST read after the document = %v, want held %t", err, test.held)
+			}
+			if test.held && (!asError(err, &fe) || fe.RetryAfter <= 50*time.Second || fe.RetryAfter > time.Minute) {
+				t.Errorf("the deferral's RetryAfter = %v, want the minute a secondary limit stating no wait holds", fe.RetryAfter)
+			}
+			if want := map[bool]int{true: 1, false: 2}[test.held]; sent != want {
+				t.Errorf("the instance saw %d request(s), want %d", sent, want)
+			}
+		})
+	}
+}

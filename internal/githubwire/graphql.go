@@ -104,3 +104,12 @@ func (d *Document) AbsenceOf(errs []DocError) (onlyNotFound bool, failure *DocEr
 func SaidSecondary(errs []DocError) bool {
 	return slices.ContainsFunc(errs, func(e DocError) bool { return limits.SecondaryMessage(e.Message) })
 }
+
+// LimitErrors is errs as [limits.DocumentLimited] reads them.
+func LimitErrors(errs []DocError) []limits.EnvelopeError {
+	out := make([]limits.EnvelopeError, len(errs))
+	for i, e := range errs {
+		out[i] = limits.EnvelopeError{Type: e.Type, Message: e.Message}
+	}
+	return out
+}

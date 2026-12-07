@@ -4,6 +4,8 @@
 package limits
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -210,17 +212,56 @@ func SecondaryMessage(message string) bool {
 	return strings.Contains(strings.ToLower(message), secondaryTerm)
 }
 
-// DocumentLimited is [Read]'s Limited and Secondary for a GitHub document
-// answer carrying errors and no data, which GitHub answers a limit with at 200
-// too: a primary limit with the remaining figure at zero, a secondary limit
-// with its message, said
+// EnvelopeError is one error of a GitHub document's envelope, as a limit
+// reads it: its type and message are GitHub's text.
+type EnvelopeError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+// rateLimitedType is the type GitHub's limit answers carry as clients read
+// them; GitHub's page does not name it, so the remaining figure at zero is
+// read too
 // (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#exceeding-the-rate-limit).
-func DocumentLimited(status int, header http.Header, said bool) (limited, secondaryLimit bool) {
+const rateLimitedType = "RATE_LIMITED"
+
+// DocumentLimited is [Read]'s Limited and Secondary for a GitHub document
+// answer carrying errors errs and no data, which GitHub answers a limit with at
+// 200 too: the secondary message, an error typed RATE_LIMITED, or the
+// remaining figure at zero with no error typed as another class, so a query
+// refused FORBIDDEN as it spent the last point keeps its own refusal
+// (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#exceeding-the-rate-limit).
+func DocumentLimited(status int, header http.Header, errs []EnvelopeError) (limited, secondaryLimit bool) {
 	r, _ := Read(ProductGitHub, 0, header, nil)
+	said, typed, other := false, false, false
+	for _, e := range errs {
+		said = said || SecondaryMessage(e.Message)
+		typed = typed || e.Type == rateLimitedType
+		other = other || (e.Type != "" && e.Type != rateLimitedType)
+	}
 	if status != http.StatusOK {
 		return isLimited(status, &r, header, said), isSecondary(status, header, said)
 	}
-	return quota(&r, header, said), secondary(header, said)
+	return secondary(header, said) || typed || (r.Known && r.Remaining <= 0 && !other), secondary(header, said)
+}
+
+// ReadDocument adds to r, [Read]'s reading of a GitHub document answer, the
+// throttle evidence its body carries: an envelope with errors and no data,
+// read as [DocumentLimited] reads it. A body that is no such envelope leaves
+// r as it is.
+func ReadDocument(r *Reading, status int, header http.Header, body []byte) {
+	var envelope struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []EnvelopeError `json:"errors"`
+	}
+	if len(body) == 0 || jsonx.Unmarshal(body, &envelope, jsonx.Limits{}) != nil || len(envelope.Errors) == 0 {
+		return
+	}
+	if data := bytes.TrimSpace(envelope.Data); len(data) > 0 && !bytes.Equal(data, []byte("null")) {
+		return
+	}
+	limited, secondaryLimit := DocumentLimited(status, header, envelope.Errors)
+	r.Limited, r.Secondary = r.Limited || limited, r.Secondary || secondaryLimit
 }
 
 // isLimited reports whether a GitHub refusal is the quota rather than a

@@ -112,16 +112,17 @@ func nextTry(ctx context.Context) int {
 // reads it, never the method or the call's context, on every send.
 type exchangeKey struct{}
 
-// declared is what the attempt layer reads of a [Request]: its kind and the
-// statuses its row reads as answers.
+// declared is what the attempt layer reads of a [Request]: its kind, the
+// statuses its row reads as answers and whether it carries a document.
 type declared struct {
 	answers  []int
 	kind     ExchangeKind
 	estimate int
+	document bool
 }
 
 func withExchange(ctx context.Context, req *Request) context.Context {
-	return context.WithValue(ctx, exchangeKey{}, declared{kind: req.Exchange, answers: req.Answers, estimate: max(req.Estimate, 1)})
+	return context.WithValue(ctx, exchangeKey{}, declared{kind: req.Exchange, answers: req.Answers, estimate: max(req.Estimate, 1), document: req.Document})
 }
 
 func exchangeOf(ctx context.Context) declared {
@@ -178,6 +179,9 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		body := bodyCheckOn(ctx).validate(resp)
 		var pool string
 		out.reading, pool = limits.Read(limits.Product(h.conn.family), resp.StatusCode, resp.Header, body)
+		if decl.document && h.conn.family == ProductGitHub {
+			limits.ReadDocument(&out.reading, resp.StatusCode, resp.Header, body)
+		}
 		ans.Pool = h.conn.orAmbient(quoterOn(ctx)).quote(pool)
 		out.name = ans.Pool.String()
 		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
@@ -192,13 +196,14 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-// resultOf reads an answered attempt: a limited answer first, then success, and
-// on a write a status that cannot prove the forge did not act is unknown.
+// resultOf reads an answered attempt: a limited answer first, a document's
+// limit at 200 included, then success, and on a write a status that cannot
+// prove the forge did not act is unknown.
 func resultOf(decl declared, status int, limited, unread bool) Result {
 	success := status/100 == 2 || status == http.StatusNotModified || slices.Contains(decl.answers, status)
 	write := decl.kind == ExchangeWrite
 	switch {
-	case limited && !success:
+	case limited && !slices.Contains(decl.answers, status):
 		return ResultLimited
 	case success && unread && write:
 		return ResultUnknown

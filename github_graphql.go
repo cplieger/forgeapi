@@ -165,10 +165,10 @@ func (c *githubClient) refuseRequest(ctx context.Context, op string, doc githubw
 }
 
 // documentLimit is the rate limit an envelope carrying errors and no data is, read
-// as [limits.DocumentLimited] reads it with any envelope error's message, nil
+// as [limits.DocumentLimited] reads its envelope errors, nil
 // where it is none.
 func (c *githubClient) documentLimit(ctx context.Context, op string, doc githubwire.Document, resp *transport.Response, errs []githubwire.DocError) *transport.Failure {
-	limited, secondary := limits.DocumentLimited(resp.Status, resp.Header, githubwire.SaidSecondary(errs))
+	limited, secondary := limits.DocumentLimited(resp.Status, resp.Header, githubwire.LimitErrors(errs))
 	if !limited {
 		return nil
 	}
