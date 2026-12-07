@@ -143,6 +143,7 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	read       *http.Client
 	mutate     *http.Client
 	gov        *governor
+	quota      Quota
 	cache      *httpcache.Cache
 	counters   Counters
 	headers    []Header
@@ -272,6 +273,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		writeSlots: make(chan struct{}, set.Bounds.MutationConcurrency),
 		family:     opts.Family,
 		mutations:  set.Mutations,
+		quota:      pendingQuota(web),
 	}
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})

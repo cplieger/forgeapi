@@ -45,6 +45,12 @@ func (c *Conn) PageCall(op, repo string, set *ListSettings) PageCall {
 // stays, since two instances one host serves under two relative roots are two
 // connections.
 func connectionOf(base *url.URL) string {
+	return originPart(base) + strings.TrimSuffix(base.EscapedPath(), "/")
+}
+
+// originPart is base's scheme and host lowercased, with its port where it is
+// not the scheme's default.
+func originPart(base *url.URL) string {
 	scheme := strings.ToLower(base.Scheme)
 	host := strings.ToLower(base.Hostname())
 	if port := base.Port(); port != "" && port != defaultPort(scheme) {
@@ -52,7 +58,7 @@ func connectionOf(base *url.URL) string {
 	} else if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
-	return scheme + "://" + host + strings.TrimSuffix(base.EscapedPath(), "/")
+	return scheme + "://" + host
 }
 
 // newPageCall hashes the call's fields, each length-prefixed so no two lists of

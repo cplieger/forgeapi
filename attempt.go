@@ -21,6 +21,12 @@ type Attempt struct {
 	// Pool is the pool this exchange is charged to: its row's for the
 	// product, or the known pool an answer refined it to.
 	Pool string
+	// Instance is the instance's web origin and mount, as Quota.Instance.
+	Instance string
+	// Quota is the account this attempt spends, from the client's binding
+	// when Before is called. Its Kind is QuotaPending until the client knows
+	// its account.
+	Quota Quota
 	// Family is the connection's forge family.
 	Family Family
 	// Try is 1 for an exchange's first attempt and one more for each retry
@@ -41,6 +47,39 @@ type Attempt struct {
 	// reads and a credential source's mint are false.
 	Write bool
 }
+
+// Quota names the account an attempt spends, comparable so a gate can key
+// its state by it. Two clients of one installation on one account share a
+// Quota whatever API base form they name; two installations under sibling
+// paths of one host never do.
+type Quota struct {
+	// Instance is the instance's web origin, scheme and host lowercased and
+	// a default port dropped, followed by its web base's mount path.
+	Instance string
+	// Kind is what ID names.
+	Kind QuotaKind
+	// ID is the account's, the installation's or the App's numeric id; for
+	// QuotaPending the client's own serial, and 0 for QuotaAnonymous.
+	ID int64
+}
+
+// QuotaKind is what a [Quota]'s ID names. The zero value is QuotaPending.
+type QuotaKind int
+
+// The QuotaKind members.
+const (
+	// QuotaPending is a client whose account is not yet known: its attempts
+	// spend an account of its own, keyed by the client's serial.
+	QuotaPending = QuotaKind(transport.QuotaPending)
+	// QuotaAccount is a user account.
+	QuotaAccount = QuotaKind(transport.QuotaAccount)
+	// QuotaInstallation is an App installation.
+	QuotaInstallation = QuotaKind(transport.QuotaInstallation)
+	// QuotaApp is an App acting as itself.
+	QuotaApp = QuotaKind(transport.QuotaApp)
+	// QuotaAnonymous is every unauthenticated client of one instance.
+	QuotaAnonymous = QuotaKind(transport.QuotaAnonymous)
+)
 
 // Answer is how one attempt ended, as [AttemptHook.After] receives it. It is
 // a copy: nothing the hook writes to it reaches the caller or the read cache.
@@ -137,7 +176,8 @@ func WithAttemptHook(h AttemptHook) Option {
 
 func attemptOf(a *transport.Attempt) Attempt {
 	return Attempt{
-		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Try: a.Try, Seq: a.Seq, Estimate: a.Estimate, Points: a.Points, Write: a.Write,
+		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Instance: a.Instance,
+		Quota: Quota{Instance: a.Quota.Instance, Kind: QuotaKind(a.Quota.Kind), ID: a.Quota.ID}, Try: a.Try, Seq: a.Seq, Estimate: a.Estimate, Points: a.Points, Write: a.Write,
 	}
 }
 

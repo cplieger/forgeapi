@@ -268,3 +268,36 @@ func TestASourcePassingOnAnInnerRefusalKeepsItBehindTheWrapper(t *testing.T) {
 		t.Errorf("the instance saw %d request(s), want 0", n)
 	}
 }
+
+// TestEveryAttemptNamesTheQuotaItSpends holds Attempt.Quota and
+// Attempt.Instance on Before and After: a client whose account is unknown
+// spends a pending quota of its own on its instance.
+func TestEveryAttemptNamesTheQuotaItSpends(t *testing.T) {
+	srv, _ := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	var befores, afters []forgeapi.Attempt
+	open := func() *forgeapi.Client {
+		return openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+			Before: func(_ context.Context, a forgeapi.Attempt) error { befores = append(befores, a); return nil },
+			After:  func(_ context.Context, a forgeapi.Attempt, _ forgeapi.Answer) { afters = append(afters, a) },
+		}))
+	}
+	for _, client := range []*forgeapi.Client{open(), open()} {
+		if _, err := client.Whoami(t.Context()); err != nil {
+			t.Fatalf("Whoami = %v", err)
+		}
+	}
+	if len(befores) != 2 || len(afters) != 2 {
+		t.Fatalf("Before ran %d and After %d time(s), want 2 each", len(befores), len(afters))
+	}
+	for i, a := range befores {
+		if a.Quota.Kind != forgeapi.QuotaPending || a.Quota.ID == 0 || a.Quota.Instance != srv.URL || a.Instance != srv.URL {
+			t.Errorf("attempt %d = quota %+v instance %q, want a pending quota with a serial on %q", i, a.Quota, a.Instance, srv.URL)
+		}
+		if afters[i].Quota != a.Quota {
+			t.Errorf("attempt %d's After quota = %+v, want its Before's %+v", i, afters[i].Quota, a.Quota)
+		}
+	}
+	if befores[0].Quota == befores[1].Quota {
+		t.Errorf("two clients' attempts both spend %+v, want a pending quota each", befores[0].Quota)
+	}
+}

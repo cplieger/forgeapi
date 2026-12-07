@@ -23,6 +23,8 @@ type Attempt struct {
 	Op string
 	Variant string
 	Pool string
+	Instance string
+	Quota Quota
 	Family Family
 	Try int
 	Seq uint64
@@ -304,6 +306,17 @@ const ProductGitHub Product = iota + 1
 const ProductGitLab Product = iota + 2
 const ProductGitea Product = iota + 3
 const ProductUnknown Product = iota
+type Quota struct {
+	Instance string
+	Kind QuotaKind
+	ID int64
+}
+const QuotaAccount = QuotaKind(1)
+const QuotaAnonymous = QuotaKind(4)
+const QuotaApp = QuotaKind(3)
+const QuotaInstallation = QuotaKind(2)
+type QuotaKind int
+const QuotaPending = QuotaKind(0)
 type ReadCacheState struct {
 	Hits int
 	Misses int

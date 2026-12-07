@@ -17,6 +17,8 @@ type Attempt struct {
 	Op       string
 	Variant  string
 	Pool     string
+	Instance string
+	Quota    Quota
 	Family   Product
 	Try      int
 	Seq      uint64
@@ -149,7 +151,8 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	key, row := h.conn.charge(op, decl.row)
 	a := Attempt{
 		Op: op, Variant: variantOf(ctx), Pool: h.conn.gov.current(key, row), Family: h.conn.family,
-		Write: decl.kind == ExchangeWrite, Try: try, Estimate: decl.row.Estimate, Points: decl.row.Points,
+		Instance: h.conn.quota.Instance,
+		Write:    decl.kind == ExchangeWrite, Try: try, Estimate: decl.row.Estimate, Points: decl.row.Points,
 	}
 	if until, ok := h.conn.gov.polled(op, r.URL.Path); ok && decl.kind == ExchangeRead {
 		h.conn.rollback(ctx, nil)
@@ -160,7 +163,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		h.conn.rollback(ctx, nil)
 		return nil, &heldAttemptError{failure: held}
 	}
-	a.Seq = seq.Add(1)
+	a.Seq, a.Quota = seq.Add(1), h.conn.quota
 	if h.hook.Before != nil {
 		if err := h.hook.Before(ctx, a); err != nil {
 			h.conn.rollback(ctx, res)
