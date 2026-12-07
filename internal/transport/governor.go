@@ -30,15 +30,27 @@ type governor struct {
 	// operation, onto ([governor.current]).
 	pools   map[string]*pool
 	refined map[string]string
+	// holds is each pool held whole until its deadline by an answer's stated
+	// wait; every is the deadline of a hold on every pool. A hold admits
+	// nothing, a write or an ActionReads read included.
+	holds map[string]time.Time
+	every time.Time
+	// labels is the diagnostic entries: pools an answer named that are no
+	// constant of the product, at most maxLabels.
+	labels map[string]struct{}
 	// marks counts the attempts in flight by the watermark each was admitted
 	// at: a late answer's figure is stamped there, so spend settled after it
 	// is kept until that answer arrives.
-	marks     map[uint64]int
-	parent    budgetParent
-	reset     time.Time
-	window    time.Time
+	marks  map[uint64]int
+	parent budgetParent
+	reset  time.Time
+	window time.Time
+	// step is the last hold of a secondary limit stating no wait, begun at
+	// stepped: the next within the hour doubles it.
+	stepped   time.Time
 	cursor    string
 	budget    Bounds
+	step      time.Duration
 	windowLen time.Duration
 	spent     time.Duration
 	foldCost  time.Duration
@@ -69,6 +81,8 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 		pools:     map[string]*pool{},
 		marks:     map[uint64]int{},
 		refined:   map[string]string{},
+		holds:     map[string]time.Time{},
+		labels:    map[string]struct{}{},
 		parent:    parent,
 	}
 }
@@ -180,6 +194,12 @@ func (g *governor) expire(now time.Time) {
 		p.expire(now, low)
 		if p.idle() {
 			delete(g.pools, name)
+			delete(g.labels, name)
+		}
+	}
+	for name, until := range g.holds {
+		if !now.Before(until) {
+			delete(g.holds, name)
 		}
 	}
 }
@@ -225,9 +245,11 @@ func (g *governor) price(cost int) {
 }
 
 // heldPool is the pool an admission held an attempt against, by name, with
-// its figure and reset; spent where the attempt needed only room above zero.
+// its figure and reset; spent where the attempt needed only room above zero;
+// until where an answer's stated wait holds it.
 type heldPool struct {
 	reset     time.Time
+	until     time.Time
 	name      string
 	remaining int
 	spent     bool
@@ -257,6 +279,17 @@ func (g *governor) take(op, name string, units, floor int) (*reservation, heldPo
 // check is take's verdict with nothing reserved. The caller holds mu.
 func (g *governor) check(op string, names []string, units, floor int, now time.Time) (heldPool, bool) {
 	for _, n := range names {
+		until := g.holds[n]
+		if now.Before(g.every) && g.every.After(until) {
+			until = g.every
+		}
+		if !now.Before(until) {
+			continue
+		}
+		g.deferred(op)
+		return heldPool{name: n, remaining: BudgetRemainingUnknown, until: until, spent: true}, false
+	}
+	for _, n := range names {
 		p, ok := g.pools[n]
 		if !ok || !p.known {
 			continue
@@ -266,12 +299,16 @@ func (g *governor) check(op string, names []string, units, floor int, now time.T
 			continue
 		}
 		g.remaining, g.reset = p.remaining(now), p.reset
-		if g.counters.ReadDeferred != nil {
-			g.counters.ReadDeferred(g.family, own(op))
-		}
+		g.deferred(op)
 		return heldPool{name: n, remaining: g.remaining, reset: p.reset, spent: floor == 0}, false
 	}
 	return heldPool{}, true
+}
+
+func (g *governor) deferred(op string) {
+	if g.counters.ReadDeferred != nil {
+		g.counters.ReadDeferred(g.family, own(op))
+	}
 }
 
 // release rolls back an attempt [governor.take] admitted and that was not
@@ -311,7 +348,10 @@ func (g *governor) settle(res *reservation, key, row string, out settlement) {
 	now := g.now()
 	g.pos++
 	pos := g.pos
-	if r := out.reading; out.answered && r.Known {
+	if out.answered {
+		g.hold(res, out, now)
+	}
+	if r := out.reading; out.answered && r.Known && g.labelled(out.name) {
 		reset := limits.ResetAt(r.Reset)
 		g.remaining, g.reset = r.Remaining, reset
 		g.refine(key, row, out.name)

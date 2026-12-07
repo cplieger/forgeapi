@@ -1393,7 +1393,7 @@ func (c *Conn) admit(ctx context.Context, d declared, op, pool string) (*reserva
 	res, held, ok := c.gov.take(op, pool, max(d.estimate, 1), floor)
 	if !ok {
 		giveback()
-		return nil, c.deferred(op, held)
+		return nil, c.deferred(op, &held)
 	}
 	res.giveback = giveback
 	return res, nil
@@ -1762,13 +1762,14 @@ func (b *bodyCheck) cause() error {
 	return b.refused
 }
 
-// validate reads resp's body whole and records whether [Decode] refuses it. resp
-// keeps a body answering what the wire's did: its bytes, or the read's own
-// failure, which [Conn.answer] reports. A body that is not JSON at all is not
-// refused here: its status is mapped as it was answered.
-func (b *bodyCheck) validate(resp *http.Response) {
+// validate reads resp's body whole, records whether [Decode] refuses it and
+// answers its bytes, nil where none were read. resp keeps a body answering
+// what the wire's did: its bytes, or the read's own failure, which
+// [Conn.answer] reports. A body that is not JSON at all is not refused here:
+// its status is mapped as it was answered.
+func (b *bodyCheck) validate(resp *http.Response) []byte {
 	if b == nil || resp.Body == nil {
-		return
+		return nil
 	}
 	var refused error
 	data, err := httpclient.ReadLimitedBody(resp.Body, b.limit)
@@ -1783,6 +1784,7 @@ func (b *bodyCheck) validate(resp *http.Response) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.refused = refused
+	return data
 }
 
 // failedBody answers every read with the failure the attempt's own read met.
@@ -1961,17 +1963,25 @@ func (c *Conn) Refuse(ctx context.Context, op, capability string, support Suppor
 
 // deferred is what an attempt the governor held back answers:
 // [codes.ReserveHeld] with no status, since nothing was sent, carrying the
-// held pool's name and figures and the wait to its reset in RetryAfter. A
+// held pool's name and figures and the wait to its reset, or to the end of
+// the hold an answer stated, in RetryAfter. A
 // caller that can carry a partial marker turns it into one.
-func (c *Conn) deferred(op string, held heldPool) *Failure {
+func (c *Conn) deferred(op string, held *heldPool) *Failure {
 	why := "this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"
 	if held.spent {
 		why = "this attempt was deferred: a rate-limit pool it draws on is spent"
 	}
+	if !held.until.IsZero() {
+		why = "this attempt was deferred: a rate limit an answer stated holds a pool it draws on"
+	}
+	reset := held.reset
+	if !held.until.IsZero() {
+		reset = held.until
+	}
 	fe := c.fail(op, codes.ReserveHeld, codes.KindRateLimited, 0, own(why))
-	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.remaining, held.reset
-	if !held.reset.IsZero() {
-		fe.RetryAfter = max(held.reset.Sub(c.gov.now()), 0)
+	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.remaining, reset
+	if !reset.IsZero() {
+		fe.RetryAfter = max(reset.Sub(c.gov.now()), 0)
 	}
 	return fe
 }

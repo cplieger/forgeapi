@@ -171,9 +171,9 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		ans.Dispatch, ans.Result = DispatchPossible, ResultLost
 	}
 	if err == nil {
-		bodyCheckOn(ctx).validate(resp)
+		body := bodyCheckOn(ctx).validate(resp)
 		var pool string
-		out.reading, pool = limits.Read(limits.Product(h.conn.family), resp.StatusCode, resp.Header, nil)
+		out.reading, pool = limits.Read(limits.Product(h.conn.family), resp.StatusCode, resp.Header, body)
 		ans.Pool = h.conn.orAmbient(quoterOn(ctx)).quote(pool)
 		out.name = ans.Pool.String()
 		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
