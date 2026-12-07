@@ -112,7 +112,7 @@ func TestGitHubAMovedRepositoryKeepsItsForgeIDWhenItsNewHomeIsUnreadable(t *test
 	h := githubNewHarnessOver(t, &githubInstance{server: srv})
 	_, err := h.client.RepoAffordances(t.Context(), githubTestRef())
 	checkMoved(t, "RepoAffordances on a moved repository", err, 42, "")
-	if got := sent(); len(got) != 3 {
-		t.Errorf("RepoAffordances on a moved repository sent %v, want the old path, the hop and one read of the new home", got)
+	if got := sent(); len(got) != 4 {
+		t.Errorf("RepoAffordances on a moved repository sent %v, want the connection's versions read, the old path, the hop and one read of the new home", got)
 	}
 }

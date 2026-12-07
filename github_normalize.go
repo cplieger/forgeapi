@@ -176,8 +176,8 @@ func githubPushSupport(p *githubwire.RestPermissions) Support {
 	return githubSupportOf(p.Push)
 }
 
-// mapper is this connection's error mapping, [githubwire.Mapping] over whether
-// this connection sends the version pin, which no answer can carry.
-func (c *githubClient) mapper(_ string, status int, header http.Header, member transport.Member) transport.Verdict {
-	return githubwire.Mapping(status, header, member, c.sendsPin())
+// githubMapper is this product's error mapping, [githubwire.Mapping] for every
+// operation.
+func githubMapper(_ string, status int, header http.Header, member transport.Member) transport.Verdict {
+	return githubwire.Mapping(status, header, member)
 }

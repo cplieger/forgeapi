@@ -67,11 +67,19 @@ func githubRepoRoute(repo RepoRef, rest string) string {
 // because two of this product's facts ride there rather than in the body: the
 // pagination witness and the record that a redirect was followed, which is how a
 // renamed repository is detected. [transport.Conn.Do] states when the read cache
-// revalidates the read.
+// revalidates the read. The connection's versions read runs first.
 func (c *githubClient) readJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
+	if err := c.ensurePin(ctx, op); err != nil {
+		return nil, err
+	}
+	return c.rawJSON(ctx, op, row, path, query, out)
+}
+
+// rawJSON is readJSON with no versions read first, for the connection reads
+// that establish the family before it may run.
+func (c *githubClient) rawJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
 	resp, err := c.core.Do(ctx, declare(c.core, row, &transport.Request{
-		Op: op, Method: http.MethodGet, Path: path, Query: query, Page: githubPageIn(query),
-		Headers: c.restHeaders(), Into: out,
+		Op: op, Method: http.MethodGet, Path: path, Query: query, Page: githubPageIn(query), Into: out,
 	}))
 	c.noteResponse(resp)
 	return resp, err

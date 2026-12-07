@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,8 +91,8 @@ func TestGitHubTheConnectionReadCostsNothingTwice(t *testing.T) {
 
 // TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic holds the lower arm of the
 // published range, which is what makes it a range at all: the family witness rides
-// every response, so a connection that has already read anything spends nothing on that
-// half and the one request left is the version set, which no response carries.
+// every response, and the versions read ran before the connection's first REST
+// request, so a connection that has already read anything spends nothing.
 func TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic(t *testing.T) {
 	recorded := githubReadCaptures(t)
 	h := githubNewHarness(t, map[string]string{
@@ -107,12 +108,9 @@ func TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 	}
-	if got := h.instance.count() - before; got != 1 {
-		t.Errorf("ConnectionCaps after other traffic sent %d request(s), want 1: the witness already arrived and the version set is the half no response carries: %v",
+	if got := h.instance.count() - before; got != 0 {
+		t.Errorf("ConnectionCaps after other traffic sent %d request(s), want 0: the witness already arrived and the versions read ran before Whoami: %v",
 			got, h.instance.arrived())
-	}
-	if arrived := h.instance.arrived(); arrived[len(arrived)-1] != githubVersionsRoute {
-		t.Errorf("ConnectionCaps after other traffic reached %q, want %q: the metadata read is what the witness makes unnecessary", arrived[len(arrived)-1], githubVersionsRoute)
 	}
 	if got := caps.Ev[CapRerunChecks].Source; got != EvidenceResponseHeader {
 		t.Errorf("ConnectionCaps = evidence source %q, want %q: what established the family was a header on traffic already sent", got, EvidenceResponseHeader)
@@ -209,8 +207,8 @@ func TestGitHubTheGrantReadAnswersFromTheScopeHeader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GrantCaps = %v, want the capabilities", err)
 	}
-	if got := h.instance.count(); got != 1 {
-		t.Errorf("GrantCaps sent %d request(s), want 1", got)
+	if got := h.instance.arrived(); !slices.Equal(got, []string{githubVersionsRoute, githubUserRoute}) {
+		t.Errorf("GrantCaps reached %v, want the connection's versions read and the identity read", got)
 	}
 	if got := grant.Caps[CapReadMergeState]; got != SupportYes {
 		t.Errorf("GrantCaps = read-merge-state %v, want %v", got, SupportYes)
@@ -284,8 +282,8 @@ func TestGitHubTheAffordanceReadIsSentEveryCall(t *testing.T) {
 			t.Fatalf("RepoAffordances call %d = %v, want the affordances", i+1, err)
 		}
 	}
-	if got := h.instance.count(); got != 2 {
-		t.Errorf("two affordance reads sent %d request(s), want 2: every call revalidates the record", got)
+	if got := h.instance.count(); got != 3 {
+		t.Errorf("two affordance reads sent %d request(s), want 3: the connection's versions read once, and every call revalidates the record", got)
 	}
 }
 

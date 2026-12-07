@@ -148,6 +148,7 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	cache           *httpcache.Cache
 	counters        Counters
 	headers         []Header
+	pin             atomic.Pointer[VersionPin]
 	quotes          *quoter
 	recent          recentTokens
 	budget          Bounds
@@ -1093,16 +1094,11 @@ type Request struct {
 	// the operation's deadline; an undecodable body is the call's error. On a GET,
 	// [Conn.Do] states which reads are revalidated; Into's type is part of the key,
 	// because the cache keeps the decoded projection rather than the body.
-	Into any
-	// Headers are the FAMILY's own request headers for this request, written
-	// after the credential and before the consumer's. They are per request
-	// because one family's API-version pin waits for a response proving the
-	// version; each name is on the reserved list, so no consumer entry collides.
-	Headers http.Header
-	Query   url.Values
-	Op      string
-	Method  string
-	Path    string
+	Into   any
+	Query  url.Values
+	Op     string
+	Method string
+	Path   string
 	// Built is this request's path as [BuildPath] built it, taken in place of
 	// Path; the one arm whose encoded "/" is sent, at the offsets the builder
 	// wrote it.
@@ -1266,7 +1262,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
 	ctx = withBodyCheck(withTries(withRecord(ctx, req.Op)), bodyLimit(req))
-	ctx = withPrice(ctx)
+	ctx = c.withPin(withPrice(ctx), req)
 	defer func() { c.gov.price(price(ctx)) }()
 	var started time.Time
 	defer func() { last.store(requestSlot(ctx).since(started)) }()
@@ -1359,7 +1355,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	switch {
 	case served:
 		out.Header, out.Body, out.Status, out.Revalidated = header, held, http.StatusOK, true
-	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && !slices.Contains(req.Answers, resp.StatusCode):
+	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out)):
 		return out, c.upstreamError(ctx, req, out, started)
 	}
 	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
@@ -1671,8 +1667,8 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	if !tok.IsZero() {
 		r.Header.Set("Authorization", "Bearer "+tok.Reveal())
 	}
-	for name, values := range req.Headers {
-		r.Header[http.CanonicalHeaderKey(name)] = slices.Clone(values)
+	if p := pinOn(ctx); p != nil {
+		r.Header.Set(p.Header, p.Version)
 	}
 	for _, h := range c.headers {
 		r.Header.Set(h.Name, h.Value.Reveal())
@@ -2236,7 +2232,10 @@ func contextSentinel(err error) error {
 func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, started time.Time) *Failure {
 	answer := readRefusal(resp.Body)
 	verdict := Verdict{Kind: codes.KindNotFound, Code: codes.OwnerUnresolved}
-	if req.OwnerStatus == 0 || resp.Status != req.OwnerStatus {
+	switch {
+	case retired(ctx, resp):
+		verdict = retiredVerdict
+	case req.OwnerStatus == 0 || resp.Status != req.OwnerStatus:
 		verdict = c.verdict(req.Op, resp, &answer)
 	}
 	kind, code := verdict.Kind, verdict.Code

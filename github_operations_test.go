@@ -28,7 +28,7 @@ const (
 func TestGitHubAnAnnouncedWindowClosingIsCounted(t *testing.T) {
 	recorded := githubReadCaptures(t)
 	h := githubNewHarness(t, map[string]string{githubUserRoute: recorded.raw(t, "rest_user")})
-	h.instance.answerHeader(githubHeaderSunset, "Wed, 10 Mar 2028 00:00:00 GMT")
+	h.instance.answerHeaders(githubUserRoute, http.Header{githubHeaderSunset: {"Wed, 10 Mar 2028 00:00:00 GMT"}})
 	if _, err := h.client.Whoami(t.Context()); err != nil {
 		t.Fatalf("Whoami = %v, want the account", err)
 	}
@@ -52,8 +52,10 @@ func TestGitHubTheBudgetIsReadFromTheResponseAndNeverFromTheRateLimitEndpoint(t 
 	if got := h.client.BudgetState().Remaining; got != BudgetRemainingUnknown {
 		t.Errorf("BudgetState before any call = %d, want %d: a connection that has sent nothing has no figure", got, BudgetRemainingUnknown)
 	}
-	if _, err := h.client.ListRepos(t.Context()); err != nil {
-		t.Fatalf("Setup: ListRepos = %v", err)
+	for range 2 {
+		if _, err := h.client.ListRepos(t.Context()); err != nil {
+			t.Fatalf("Setup: ListRepos = %v", err)
+		}
 	}
 	got := h.client.BudgetState()
 	if got.Remaining != 4990 {
@@ -63,7 +65,7 @@ func TestGitHubTheBudgetIsReadFromTheResponseAndNeverFromTheRateLimitEndpoint(t 
 		t.Error("BudgetState carries no reset instant, want the one the header names")
 	}
 	if got.LastCost != 1 {
-		t.Errorf("BudgetState = last cost %d, want 1: a REST call is one unit of this product's core resource", got.LastCost)
+		t.Errorf("BudgetState = last cost %d, want 1: a REST call after the connection's versions read is one unit of this product's core resource", got.LastCost)
 	}
 	if got.RotationCursor != "" {
 		t.Errorf("BudgetState = rotation cursor %q, want empty: nothing on this family spends a per-row fold budget, so there is no position to keep", got.RotationCursor)

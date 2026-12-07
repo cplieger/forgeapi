@@ -54,14 +54,13 @@ func Limit(status int, header http.Header, body []byte) (limited, secondary bool
 	return r.Limited, r.Secondary
 }
 
-// Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]).
-// pinned says the refused request carried [APIVersionHeader], the only state in
-// which a 400 can be that version's fault. A 403 whose body the decode refused
+// Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]) and
+// no retired version pin, which the transport answers first. A 403 whose body the decode refused
 // may carry the secondary limit's message ([limits.SecondaryMessage]) as easily
 // as a permission refusal, so unless a header names what the credential lacks it
 // is upstream's.
-func Mapping(status int, header http.Header, member transport.Member, pinned bool) transport.Verdict {
-	verdict, ok := headerMapped(status, header, member.Class, pinned)
+func Mapping(status int, header http.Header, member transport.Member) transport.Verdict {
+	verdict, ok := scopeRefused(status, header, member.Class)
 	if !ok {
 		kind, code := statusMapped(status)
 		verdict = transport.Verdict{Kind: kind, Code: code}
@@ -94,19 +93,13 @@ func statusMapped(status int) (kind codes.Kind, code string) {
 	return codes.KindUpstream, ""
 }
 
-// headerMapped is the part of the mapping a header decides: a 403 naming what
-// the credential lacks ([lacking]) is the scope refusal, and a 400 to a pinned
-// request not answered under the pin is that version out of the instance's
-// reach. An unpinned request's echo names the instance's default, so it is read
-// only when pinned.
-func headerMapped(status int, header http.Header, class string, pinned bool) (transport.Verdict, bool) {
-	switch {
-	case status == http.StatusForbidden:
+// scopeRefused is the part of the mapping a header decides: a 403 naming what
+// the credential lacks ([lacking]) is the scope refusal.
+func scopeRefused(status int, header http.Header, class string) (transport.Verdict, bool) {
+	if status == http.StatusForbidden {
 		if needs := lacking(header, class); needs != "" {
 			return transport.Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: listed(needs)}, true
 		}
-	case status == http.StatusBadRequest && pinned && retiredVersion(header):
-		return transport.Verdict{Kind: codes.KindUpstream, Code: codes.APIVersionRetired}, true
 	}
 	return transport.Verdict{}, false
 }
@@ -138,15 +131,6 @@ func lacking(header http.Header, class string) string {
 		}
 	}
 	return accepted
-}
-
-// retiredVersion reports whether an answer was NOT served under [APIVersion].
-// An instance serving the pin echoes it on every answer, refusals included; a
-// version it does not serve is refused before one is selected, with no echo, and
-// an instance that answered under another version names that one. Both are the
-// same fact, so one comparison reads them.
-func retiredVersion(header http.Header) bool {
-	return strings.TrimSpace(header.Get(HeaderVersionSelected)) != APIVersion
 }
 
 // listed is a comma-separated header value's entries, trimmed, empties dropped.

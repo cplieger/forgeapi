@@ -314,3 +314,13 @@ func githubAsError(err error, out **Error) bool {
 	}
 	return ok
 }
+
+// githubPinHeld reports whether h's next REST request carries the version pin,
+// sending one identity read to see.
+func githubPinHeld(t *testing.T, h *githubHarness) bool {
+	t.Helper()
+	_, _ = h.client.Whoami(t.Context())
+	h.instance.mu.Lock()
+	defer h.instance.mu.Unlock()
+	return len(h.instance.pins) > 0 && h.instance.pins[len(h.instance.pins)-1] == githubwire.APIVersion
+}

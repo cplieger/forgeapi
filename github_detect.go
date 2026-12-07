@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,9 +22,8 @@ const githubVersionsPath = "/versions"
 const githubRerunFailedJobs = "rerun-failed-jobs"
 
 // It is connection setup, and what it costs is one request or two: the version set
-// this instance serves is read here, because which REST API version this connection
-// runs under is a one-time fact about the instance and this is the row that prices
-// it, and the family is established from a header this product sends on every
+// this instance serves is read here where no earlier REST request read it
+// ([githubClient.ensurePin]), and the family is established from a header this product sends on every
 // response including a refusal, so a connection that has already sent anything needs
 // no request for that half and one that has not reads the metadata endpoint to get
 // it. Every answer is held with the client, so every later call costs nothing.
@@ -50,14 +50,14 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		return *caps, nil
 	}
 	if c.sawWitness() {
-		if err := c.askVersions(ctx, op); err != nil {
+		if err := c.setupPin(ctx, op); err != nil {
 			return ConnectionCaps{}, err
 		}
 		return c.holdCaps(EvidenceResponseHeader,
 			"a response on this connection carried "+githubHeaderRequestID+", which this product sends on every response including a refusal"), nil
 	}
 	var meta githubwire.RestMeta
-	resp, err := c.readJSON(ctx, op, "GET /meta", "/meta", nil, &meta)
+	resp, err := c.rawJSON(ctx, op, "GET /meta", "/meta", nil, &meta)
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}
@@ -67,7 +67,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	if !c.sawWitness() {
 		return ConnectionCaps{}, c.undetected(ctx, op, resp, err)
 	}
-	if askErr := c.askVersions(ctx, op); askErr != nil {
+	if askErr := c.setupPin(ctx, op); askErr != nil {
 		return ConnectionCaps{}, askErr
 	}
 	source, detail := EvidenceMetadata, "the metadata endpoint answered for "+githubProductName(resp, meta.InstalledVersion)
@@ -81,22 +81,50 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	return c.holdCaps(source, detail), nil
 }
 
-// askVersions resolves whether this instance serves the version this family pins,
-// which decides whether every later REST request of this connection carries the pin.
-// A read the credential cannot make, a route the instance does not serve and a set
-// without the pinned version leave the pin OFF, the instance's own default, which an
-// appliance below that version takes, so none of them fails setup. It answers only
-// the caller's context ending, a refused attempt and a deferral, which asked nothing.
-func (c *githubClient) askVersions(ctx context.Context, op string) error {
-	var served []string
-	_, err := c.readJSON(ctx, op, "GET /versions", githubVersionsPath, nil, &served)
-	switch {
-	case transport.IsRefused(err), transport.IsHeld(err):
-		return err
-	case err == nil:
-		c.holdPin(slices.Contains(served, githubwire.APIVersion))
+// ensurePin reads the versions this instance serves, once per connection and
+// before its first business REST request, and hands the transport the pin
+// where the set holds [githubwire.APIVersion]. A refusal the instance
+// answered, a body that is not JSON and a set without the version leave the
+// connection unpinned for good, on the instance's default, which an appliance
+// below that version takes. A context end, a refused or deferred attempt, a
+// throttle, a 401, a failure that reached no answer and a 2xx body the
+// validation refused are the call's answer, and the next call reads again.
+func (c *githubClient) ensurePin(ctx context.Context, op string) error {
+	select {
+	case c.pinGate <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return ctx.Err()
+	defer func() { <-c.pinGate }()
+	if c.pinRead {
+		return nil
+	}
+	resp, err := c.rawJSON(ctx, op, "GET /versions", githubVersionsPath, nil, nil)
+	if err != nil {
+		fe, ok := errors.AsType[*transport.Failure](err)
+		if !ok || fe.Status < http.StatusMultipleChoices || fe.Kind == codes.KindRateLimited || fe.Kind == codes.KindUnauthorized {
+			return err
+		}
+		c.pinRead = true
+		return nil
+	}
+	c.pinRead = true
+	var served []string
+	if transport.Decode(resp.Body, &served) == nil && slices.Contains(served, githubwire.APIVersion) {
+		c.core.Pin(transport.VersionPin{Header: githubwire.APIVersionHeader, Version: githubwire.APIVersion, Echo: githubwire.HeaderVersionSelected})
+	}
+	return nil
+}
+
+// setupPin is [githubClient.ensurePin] at connection setup, where a versions
+// read the credential is refused does not undo the family the witness
+// established; the pin stays unread and the next REST call reads it again.
+func (c *githubClient) setupPin(ctx context.Context, op string) error {
+	err := c.ensurePin(ctx, op)
+	if fe, ok := errors.AsType[*transport.Failure](err); ok && fe.Kind == codes.KindUnauthorized {
+		return nil
+	}
+	return err
 }
 
 // holdCaps records this connection's one-time answers and returns them. source and
@@ -226,8 +254,11 @@ func (c *githubClient) cachedGrant() *GrantCaps {
 // It names no [transport.Request.Into], so it is never revalidated: this product's
 // 304 omits that header (measured), and the cache holds no scopes to serve.
 func (c *githubClient) readUser(ctx context.Context, op string) (githubwire.RestUser, *transport.Response, error) {
+	if err := c.ensurePin(ctx, op); err != nil {
+		return githubwire.RestUser{}, nil, err
+	}
 	resp, err := c.core.Do(ctx, declare(c.core, "GET /user", &transport.Request{
-		Op: op, Method: http.MethodGet, Path: "/user", Page: 1, Headers: c.restHeaders(),
+		Op: op, Method: http.MethodGet, Path: "/user", Page: 1,
 	}))
 	c.noteResponse(resp)
 	if err != nil {

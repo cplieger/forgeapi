@@ -35,7 +35,7 @@ type driver interface {
 //
 // Per forge:
 //
-//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scopes, 1 request
+//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scopes; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
 //	GitLab   GET /api/v4/user, 1 request
 //	Gitea    GET /api/v1/user, 1 request
 //	Forgejo  GET /api/v1/user, 1 request
@@ -68,7 +68,7 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 //
 // Per forge:
 //
-//	GitHub   GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, 0 to 1 request per page
+//	GitHub   GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests per page
 //	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback, 1 to 2 requests per page
 //	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count, 1 request per page
 //	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count, 1 request per page
@@ -133,7 +133,7 @@ func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error) {
 //
 // Per forge:
 //
-//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scope pair, 0 to 1 request
+//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scope pair; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests
 //	GitLab   nothing: the merge-state grant answers from the default, or from the scope refusal the connection last met, no request
 //	Gitea    nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
 //	Forgejo  nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
@@ -164,7 +164,7 @@ func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error) {
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address, 0 to 3 requests
+//	GitHub   GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 4 requests
 //	GitLab   GET /api/v4/projects/{id}, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home the moved refusal names, 1 to 2 requests
 //	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names, 1 to 2 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names, 1 to 2 requests

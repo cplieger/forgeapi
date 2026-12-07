@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -64,7 +65,7 @@ func TestGitHubEachRowFollowsTheRedirectsItDeclares(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarnessOver(t, githubHopInstance(t, test.from, test.answer, test.location))
 			err := test.call(h.client)
-			arrived := h.instance.arrived()
+			arrived := slices.DeleteFunc(h.instance.arrived(), func(r string) bool { return r == githubVersionsRoute })
 			if test.followed {
 				if err != nil || len(arrived) != 2 {
 					t.Errorf("the call = %v after %v, want the hop followed", err, arrived)

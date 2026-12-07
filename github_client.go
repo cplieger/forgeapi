@@ -1,7 +1,6 @@
 package forgeapi
 
 import (
-	"net/http"
 	"sync"
 	"time"
 
@@ -21,13 +20,11 @@ type githubClient struct { //nolint:govet // fieldalignment: the field order is 
 	// witness records that a response on this connection named this product,
 	// which is the cheapest family evidence and rides traffic already sent.
 	witness bool
-	// pinned records that this instance serves the version this family pins, read
-	// once at connection setup. False is the OMIT arm rather than an unresolved
-	// one: a connection that sends no pin takes the instance's own default, which
-	// is the answer for an appliance below the pinned version and for a connection
-	// whose setup has not run.
-	pinned bool
-	mu     sync.Mutex
+	// pinGate is held while the versions read runs, so one connection reads it
+	// once however many first calls arrive together; pinRead is set under it.
+	pinGate chan struct{}
+	pinRead bool
+	mu      sync.Mutex
 }
 
 // githubNew builds the driver on the real clock; [Open] states its refusals.
@@ -40,13 +37,8 @@ func githubNew(conn *Connection, opts ...Option) (*githubClient, error) {
 // reaches this through New, on the real clock.
 func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*githubClient, error) {
 	settings := resolveOptions(opts...)
-	// The client is allocated before the transport because the error mapping is
-	// ITS: one cell of that mapping turns on whether this connection sends the
-	// version pin, which is a fact the connection learns and not one the mapping
-	// can read off a response.
-	client := &githubClient{}
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
-		Mapper:        client.mapper,
+		Mapper:        githubMapper,
 		Limit:         githubwire.Limit,
 		DeriveAPIBase: githubwire.APIRoot,
 		Clock:         clock,
@@ -61,9 +53,7 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 	if err != nil {
 		return nil, errOf(err)
 	}
-	client.core = core
-	client.documentURL = githubwire.DocumentURL(core.APIBase())
-	return client, nil
+	return &githubClient{core: core, documentURL: githubwire.DocumentURL(core.APIBase()), pinGate: make(chan struct{}, 1)}, nil
 }
 
 // noteResponse records what a response tells this connection for free: that this
@@ -85,35 +75,6 @@ func (c *githubClient) noteResponse(resp *transport.Response) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.witness = true
-}
-
-// restHeaders is this family's header set for one REST request: the version pin
-// where this connection's instance serves it, nothing where it does not. The pin
-// is the REST surface's alone, since documents are versioned by their schema, so
-// [githubClient.execute] sets no header on a document request.
-func (c *githubClient) restHeaders() http.Header {
-	if !c.sendsPin() {
-		return nil
-	}
-	return http.Header{githubwire.APIVersionHeader: {githubwire.APIVersion}}
-}
-
-// holdPin records whether this instance serves the version this family pins, which
-// is what every later REST request of this connection carries or omits.
-func (c *githubClient) holdPin(served bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.pinned = served
-}
-
-// sendsPin reports whether this connection sends the version pin. A connection whose
-// setup has not run answers no, which is the same arm an instance that serves no such
-// version takes: the request goes out unpinned and the instance answers under its own
-// default.
-func (c *githubClient) sendsPin() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.pinned
 }
 
 // sawWitness reports whether a response on this connection has named this product,

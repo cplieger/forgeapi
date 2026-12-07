@@ -359,12 +359,15 @@ var Fields = map[string]int{
 // operation order client.go declares and the product order every rendering uses.
 var Table = []Entry{
 	{
-		Method:    "Client.Whoami",
-		Product:   GitHub,
-		Variants:  []Variant{{Name: "Whoami", Row: "GET /user"}},
-		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone}},
-		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes",
-		Requests:  Requests{Min: 1, Max: 1},
+		Method:   "Client.Whoami",
+		Product:  GitHub,
+		Variants: []Variant{{Name: "Whoami", Row: "GET /user"}},
+		Rows: []Row{
+			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
 	},
 	{
@@ -432,9 +435,10 @@ var Table = []Entry{
 		Rows: []Row{
 			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}},
 			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolGraphQL, Document: true, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike",
-		Requests:  Requests{Min: 0, Max: 1, Paged: true},
+		Exercises: "GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Min: 0, Max: 2, Paged: true},
 		Support:   Supported,
 		Departures: []Departure{
 			{
@@ -622,12 +626,15 @@ var Table = []Entry{
 		},
 	},
 	{
-		Method:    "Client.GrantCaps",
-		Product:   GitHub,
-		Variants:  []Variant{{Name: "GrantCaps", Row: "GET /user"}},
-		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone}},
-		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair",
-		Requests:  Requests{Max: 1},
+		Method:   "Client.GrantCaps",
+		Product:  GitHub,
+		Variants: []Variant{{Name: "GrantCaps", Row: "GET /user"}},
+		Rows: []Row{
+			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Max: 2},
 		Support:   Supported,
 	},
 	{
@@ -679,9 +686,10 @@ var Table = []Entry{
 		Rows: []Row{
 			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
 			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address",
-		Requests:  Requests{Min: 0, Max: 3},
+		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Min: 0, Max: 4},
 		Support:   Supported,
 		Departures: []Departure{
 			{

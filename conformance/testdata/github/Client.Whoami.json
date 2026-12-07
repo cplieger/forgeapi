@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded GrantCaps response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject",
+  "//": "cut from a recorded GrantCaps response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the versions route is Client.ConnectionCaps.json's, read before the connection's first REST request",
   "routes": [
     {
       "method": "GET",
@@ -16,6 +16,19 @@
         "email": "example-user@forge.example",
         "html_url": "https://forge.example/example-user"
       }
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
     }
   ]
 }

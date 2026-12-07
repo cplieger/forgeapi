@@ -234,15 +234,20 @@ var operations = []operation{
 		invoke: func(_ context.Context, c *forgeapi.Client, _ subject) (any, error) {
 			return c.BudgetState(), nil
 		},
-		expect: func(_ spec.Product, got any) []check {
+		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.BudgetState)
+			cost := lastCost
+			if p == spec.GitHub {
+				cost++
+			}
 			return []check{
 				absent("Remaining", g.Remaining, remaining, forgeapi.BudgetRemainingUnknown),
 				present("Reset", g.Reset, time.Time{}),
 				// The two rows naming this field say the library's own per-call
 				// price answers where the product sends no cost, and the read
-				// this case runs first costs one request on every product.
-				absent("LastCost", g.LastCost, lastCost, lastCost),
+				// this case runs first costs one request on every product, on
+				// GitHub beside the connection's versions read.
+				absent("LastCost", g.LastCost, cost, cost),
 				eq("RotationCursor", g.RotationCursor, forgeapi.RotationCursor("")),
 			}
 		},

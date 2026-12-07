@@ -248,7 +248,7 @@ func TestADriverFindsEachRowByItsOperation(t *testing.T) {
 }
 
 // TestTheIdentityWitnessAndGrantReadsFollowNoRedirect holds the reads whose
-// answer vouches for the credential, the instance or the grant to rows that
+// answer vouches for the credential, the instance, its API versions or the grant to rows that
 // follow no redirect, so that answer comes from the approved endpoint itself,
 // and every other read to following one inside its boundary, which a
 // rename's redirect needs.
@@ -257,7 +257,7 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 	for _, e := range Table {
 		for _, row := range e.Rows {
 			want := RedirectFollow
-			if slices.Contains(vouching, e.Method) || row.Exchange == ExchangeWrite {
+			if slices.Contains(vouching, e.Method) || row.Exchange == ExchangeWrite || row.Name == "GET /versions" {
 				want = RedirectNone
 			}
 			if row.Redirect != want {

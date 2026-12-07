@@ -255,7 +255,9 @@ func TestAnOwnerOfDigitsAloneIsItsOwnVariant(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	want := []string{"ListRepos:credential", "ListRepos:owner", "ListRepos:digitowner"}
+	// The credential's list is the connection's first REST call, so its
+	// versions read is an attempt of the same variant.
+	want := []string{"ListRepos:credential", "ListRepos:credential", "ListRepos:owner", "ListRepos:digitowner"}
 	if !slices.Equal(variants, want) {
 		t.Errorf("the attempts' variants = %v, want %v", variants, want)
 	}

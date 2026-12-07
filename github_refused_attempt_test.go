@@ -66,7 +66,7 @@ func TestGitHubConnectionCapsAnswersARefusedVersionsReadAndAsksAgain(t *testing.
 	if got := h.instance.arrived(); !slices.Contains(got, githubVersionsRoute) {
 		t.Errorf("ConnectionCaps after the refusal reached %v, want the version set read again", got)
 	}
-	if !h.driver.sendsPin() {
+	if !githubPinHeld(t, h) {
 		t.Error("the connection holds no pin after the version set answered the pinned version, want it held")
 	}
 }

@@ -30,6 +30,7 @@ type sent struct {
 	query  url.Values
 	method string
 	path   string
+	pin    string
 	body   []byte
 }
 
@@ -115,7 +116,7 @@ func newFixtureServer(t *testing.T, f fixture) (*httptest.Server, *recorder) {
 		if err != nil {
 			body = nil
 		}
-		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: body})
+		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), pin: r.Header.Get("X-GitHub-Api-Version"), body: body})
 		route, ok := rec.take(f, r, body)
 		if !ok {
 			rec.miss(r.Method, r.URL.EscapedPath())
@@ -261,9 +262,34 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 		return
 	}
 	checkPrice(t, e, op, got, spent, rec.requests())
+	checkPin(t, e, rec.since(0))
 	checkRoute(t, e, f, rec.since(before))
 	checkSends(t, e, s, rec.since(before))
 	checkFields(t, e, op, got)
+}
+
+// checkPin holds GitHub's version pin to the versions read the fixture
+// records: none on that read or on a document, 2026-03-10 on every REST
+// request after it, since the set holds that version.
+func checkPin(t *testing.T, e spec.Entry, sends []sent) {
+	t.Helper()
+	if e.Product != spec.GitHub {
+		return
+	}
+	read := false
+	for _, s := range sends {
+		want := ""
+		if read && s.path != "/graphql" {
+			want = "2026-03-10"
+		}
+		if s.pin != want {
+			t.Errorf("%s on GitHub: %s carried the pin %q, want %q", e.Method, s, s.pin, want)
+		}
+		read = read || strings.HasSuffix(s.path, "/versions")
+	}
+	if !read && len(sends) > 0 {
+		t.Errorf("%s on GitHub sent %v with no versions read, want it before the first REST request", e.Method, sends)
+	}
 }
 
 // attemptLog records every attempt a client's hook sees.

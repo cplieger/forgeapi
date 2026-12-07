@@ -19,6 +19,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/masked"
 )
 
 // The tests in this file are written from RFC 9110 section 13.1 (the two
@@ -192,19 +193,19 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 		ctx  func(context.Context) context.Context
 		name string
 		opts []option
-		hdrs http.Header
+		hdrs []Header
 		kind ExchangeKind
 		kept bool
 	}{
 		{name: "a_cacheable_read", kept: true},
-		{name: "a_read_forbidding_storage", hdrs: http.Header{"Cache-Control": {"no-store"}}},
+		{name: "a_read_forbidding_storage", hdrs: []Header{{Name: "Cache-Control", Value: masked.NewSecret("no-store")}}},
 		{name: "the_cache_switched_off", opts: []option{withReadCache(0)}},
 		{name: "a_writes_preflight", kind: ExchangePreflight, ctx: func(ctx context.Context) context.Context { return Preflights(Call(ctx, "MergePR"), 2) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			o.notModified = 1
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, test.opts...)
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL, Headers: test.hdrs}, test.opts...)
 			ctx := Call(t.Context(), "Whoami")
 			if test.ctx != nil {
 				ctx = test.ctx(t.Context())
@@ -214,7 +215,7 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 				kind = test.kind
 			}
 			var got account
-			_, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: kind, Replay: ReplayRead, Path: "/user", Headers: test.hdrs, Into: &got})
+			_, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: kind, Replay: ReplayRead, Path: "/user", Into: &got})
 			if err != nil {
 				t.Fatalf("a read answered 304 then 200 = %v, want nil", err)
 			}
@@ -394,30 +395,26 @@ func TestTheKeyFoldsTheCredentialAndEveryHeaderThatVariesTheAnswer(t *testing.T)
 			t.Errorf("another connection's read carried If-None-Match %q, want none: two connections never share entries", got)
 		}
 	})
-	for _, header := range []string{"Accept", "X-GitHub-Api-Version"} {
-		t.Run("another_"+strings.ToLower(header), func(t *testing.T) {
-			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
-			req := func(value string) *Request {
-				return &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Headers: http.Header{header: {value}}}
-			}
-			if _, _, err := read(t, c, req("one")); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-			if _, _, err := read(t, c, req("two")); err != nil {
-				t.Fatalf("the read with another %s = %v", header, err)
-			}
-			if got := o.last().Get("If-None-Match"); got != "" {
-				t.Errorf("a read under another %s carried If-None-Match %q, want none: the header varies the representation", header, got)
-			}
-			if _, _, err := read(t, c, req("two")); err != nil {
-				t.Fatalf("the repeated read = %v", err)
-			}
-			if got := o.last().Get("If-None-Match"); got != `"v1"` {
-				t.Errorf("a repeat under the same %s carried If-None-Match %q, want the held validator", header, got)
-			}
-		})
-	}
+	t.Run("another_api_version", func(t *testing.T) {
+		o := newOrigin(`{"login":"octo"}`, `"v1"`)
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
+		if _, _, err := read(t, c, nil); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		c.Pin(VersionPin{Header: "X-GitHub-Api-Version", Version: "2026-03-10", Echo: "X-GitHub-Api-Version-Selected"})
+		if _, _, err := read(t, c, nil); err != nil {
+			t.Fatalf("the pinned read = %v", err)
+		}
+		if got := o.last().Get("If-None-Match"); got != "" {
+			t.Errorf("a pinned read carried If-None-Match %q, want none: the version varies the representation", got)
+		}
+		if _, _, err := read(t, c, nil); err != nil {
+			t.Fatalf("the repeated read = %v", err)
+		}
+		if got := o.last().Get("If-None-Match"); got != `"v1"` {
+			t.Errorf("a repeat under the same pin carried If-None-Match %q, want the held validator", got)
+		}
+	})
 }
 
 func TestTheCacheHoldsItsBound(t *testing.T) {

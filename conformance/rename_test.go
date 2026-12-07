@@ -196,7 +196,8 @@ func movedRecord(t *testing.T, f fixture) []byte {
 
 // GitHub's REST arm meets the redirect on each read, and the location is
 // id-addressed, so the new home costs one further read: a one-read call sends its
-// read, the hop and the resolving read, which is the arm the table prices.
+// read, the hop and the resolving read, after the connection's versions read,
+// which is the arm the table prices.
 func TestARenamedGitHubRepositorysRESTReadCostsItsReadItsHopAndOneResolvingRead(t *testing.T) {
 	for _, method := range githubCarrierlessReads {
 		e := requireEntry(t, spec.GitHub, method)
@@ -213,7 +214,7 @@ func TestARenamedGitHubRepositorysRESTReadCostsItsReadItsHopAndOneResolvingRead(
 				moved = fe.Moved
 			}
 			checkMove(t, method+" on "+string(spec.GitHub), spec.GitHub, moved, githubRepositoryForgeID)
-			checkPricedArm(t, e, call, 3)
+			checkPricedArm(t, e, call, 4)
 		})
 	}
 }
