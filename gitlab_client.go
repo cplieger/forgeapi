@@ -16,7 +16,10 @@ type gitlabClient struct {
 	// instance refused for a permission or scope the credential lacks, nil while
 	// none has been.
 	refused *Evidence
-	mu      sync.Mutex
+	// documentURL is where documents are posted, beside the API root; empty
+	// for a root not ending in /api/v4, refused once the family is witnessed.
+	documentURL string
+	mu          sync.Mutex
 }
 
 // gitlabNew builds the driver on the real clock; [Open] states its refusals.
@@ -40,7 +43,19 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 	if err != nil {
 		return nil, errOf(err)
 	}
-	return &gitlabClient{core: core}, nil
+	document, ok := gitlabwire.DocumentURL(core.APIBase())
+	if !ok && conn.Family == FamilyGitLab {
+		core.Close()
+		return nil, errGitLabRoot()
+	}
+	return &gitlabClient{core: core, documentURL: document}, nil
+}
+
+// errGitLabRoot refuses a GitLab API base whose path does not end in /api/v4:
+// it names no document endpoint, and one guessed elsewhere would carry the
+// source's token off the API authority.
+func errGitLabRoot() *Error {
+	return localError(CodeConnectionInvalid, "a GitLab API base URL must end in /api/v4, beside which GitLab serves /api/graphql")
 }
 
 // rememberRefusal records a request the instance refused for a permission or scope

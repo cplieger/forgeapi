@@ -6,13 +6,23 @@ import (
 	"strings"
 )
 
-// documentPath is GitLab's GraphQL endpoint, which sits beside the versioned
-// REST root rather than under it, so it is derived from the web base.
-const documentPath = "/api/graphql"
+// GitLab serves its GraphQL endpoint beside the versioned REST root, on the
+// same origin: https://docs.gitlab.com/api/graphql/ and /api/rest/.
+const (
+	restPath     = "/api/v4"
+	documentPath = "/api/graphql"
+)
 
-// DocumentURL is where a connection posts its GraphQL documents.
-func DocumentURL(web *url.URL) string {
-	return strings.TrimSuffix(web.String(), "/") + documentPath
+// DocumentURL is where a connection whose REST root is api posts its GraphQL
+// documents: api with its final /api/v4 replaced by /api/graphql. ok is false
+// for a root not ending in /api/v4, which names no document endpoint.
+func DocumentURL(api *url.URL) (string, bool) {
+	mount, ok := strings.CutSuffix(strings.TrimSuffix(api.Path, "/"), restPath)
+	if !ok {
+		return "", false
+	}
+	u := url.URL{Scheme: api.Scheme, Host: api.Host, Path: mount + documentPath}
+	return u.String(), true
 }
 
 // VarFullPath is the variable every document addresses its project or namespace by.

@@ -59,6 +59,9 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	if gitlabHeaderOf(resp).Get(gitlabHeaderMeta) == "" {
 		return ConnectionCaps{}, c.undetected(ctx, op, resp, err)
 	}
+	if c.documentURL == "" {
+		return ConnectionCaps{Product: ProductGitLab}, errGitLabRoot()
+	}
 	shown := resp.Quote(meta.Version).String()
 	rerun, ev := gitlabRerunCapability(&meta, shown, err)
 	scope, scopeEv := RerunScopeUnknown, ev

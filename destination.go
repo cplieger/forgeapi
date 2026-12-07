@@ -72,6 +72,15 @@ func DestinationOf(conn Connection, opts ...Option) (Destination, error) {
 	if d.api, err = transport.CanonicalBase(api, &set); err != nil {
 		return Destination{}, errOf(err)
 	}
+	if conn.Family == FamilyGitLab {
+		u, err := url.Parse(d.api)
+		if err != nil {
+			return Destination{}, localError(CodeConnectionInvalid, "API base URL does not parse")
+		}
+		if _, ok := gitlabwire.DocumentURL(u); !ok {
+			return Destination{}, errGitLabRoot()
+		}
+	}
 	return d, nil
 }
 

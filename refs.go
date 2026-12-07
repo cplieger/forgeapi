@@ -224,7 +224,10 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 	// one a request reaches.
 	WebBaseURL string
 	// APIBaseURL is optional and derived per family when empty. It takes the
-	// same form as WebBaseURL.
+	// same form as WebBaseURL. On GitLab its path must end in /api/v4, beside
+	// which documents go to /api/graphql on the same origin; another path is
+	// refused [CodeConnectionInvalid], before any request when Family is
+	// pinned, else when the walk's GitLab read names the product.
 	APIBaseURL string
 	// CABytes is an optional PEM bundle. It is COPIED rather than referenced,
 	// so a path cannot change under a live connection, and it becomes the SOLE

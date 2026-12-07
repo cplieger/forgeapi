@@ -35,7 +35,6 @@ type gitlabDocResult struct {
 // errors yields the data plus the partial marker rather than a silent truncation or
 // a hard failure.
 func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Document, vars map[string]any, out any) (gitlabDocResult, error) {
-	target := gitlabwire.DocumentURL(c.core.WebBase())
 	resp, err := c.do(ctx, declare(c.core, doc.Name, &transport.Request{
 		Op:     op,
 		Method: http.MethodPost,
@@ -45,7 +44,7 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Do
 			"variables":     vars,
 		},
 		Document:    true,
-		AbsoluteURL: target,
+		AbsoluteURL: c.documentURL,
 	}))
 	body := gitlabResponseBody(resp)
 	var env gitlabwire.Envelope
