@@ -73,6 +73,35 @@ func (g *governor) backoff(now time.Time) time.Duration {
 	return g.step
 }
 
+// pollKey is what a poll interval holds: one operation on one route, whose
+// path names the repository, whatever page or query it asks for.
+func pollKey(op, path string) string { return op + " " + path }
+
+// poll holds the next read of op on path for the whole interval an answer
+// stated, never clamped: GitHub says the interval "may increase" under load
+// (https://docs.github.com/en/rest/activity/events#about-github-events).
+func (g *governor) poll(op, path string, interval time.Duration) {
+	if interval <= 0 {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key := pollKey(op, path)
+	g.polls[key] = later(g.polls[key], g.now().Add(interval))
+}
+
+// polled is the end of the poll hold on a read of op on path, and false
+// where none is in force.
+func (g *governor) polled(op, path string) (time.Time, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	until, ok := g.polls[pollKey(op, path)]
+	if !ok || !g.now().Before(until) {
+		return time.Time{}, false
+	}
+	return until, true
+}
+
 func later(a, b time.Time) time.Time {
 	if b.After(a) {
 		return b

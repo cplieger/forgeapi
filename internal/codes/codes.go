@@ -203,6 +203,13 @@ const (
 	// read may be tried again after Reset.
 	ReserveHeld = "reserve_held"
 
+	// PollIntervalHeld is a read held back, with nothing sent, because an
+	// earlier answer to the same operation on the same repository asked, in
+	// X-Poll-Interval, for a wait that has not passed. Kind is
+	// [KindRateLimited] and Status zero; [Error.RetryAfter] is what remains
+	// of the interval.
+	PollIntervalHeld = "poll_interval_held"
+
 	// FamilyUndetected is a connection whose forge family detection could
 	// not establish. It carries the status where one arrived, and
 	// [FamilyUnknown] always. The remedy is a corrected instance URL.

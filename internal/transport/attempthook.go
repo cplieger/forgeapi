@@ -147,6 +147,10 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		Op: op, Variant: v.name, Pool: h.conn.gov.current(key, row), Family: h.conn.family,
 		Write: decl.kind == ExchangeWrite, Try: try, Estimate: decl.estimate,
 	}
+	if until, ok := h.conn.gov.polled(op, r.URL.Path); ok && decl.kind == ExchangeRead {
+		h.conn.rollback(ctx, nil)
+		return nil, &heldAttemptError{failure: h.conn.pollHeld(op, until)}
+	}
 	res, held := h.conn.admit(ctx, decl, op, a.Pool)
 	if held != nil {
 		h.conn.rollback(ctx, nil)
@@ -181,6 +185,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		ans.Result = resultOf(decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).cause() != nil)
 	}
 	h.conn.gov.settle(res, key, row, out)
+	h.conn.gov.poll(op, r.URL.Path, out.reading.PollInterval)
 	if h.hook.After != nil {
 		h.hook.After(ctx, a, ans)
 	}

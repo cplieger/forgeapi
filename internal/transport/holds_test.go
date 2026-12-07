@@ -3,10 +3,12 @@ package transport
 import (
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
 
@@ -179,5 +181,50 @@ func TestAPrimaryPoolAtZeroHoldsWritesToItsReset(t *testing.T) {
 	clock.advance(10 * time.Minute)
 	if !admitted(g, "core", 0) {
 		t.Error("a write after the reset = held, want admitted")
+	}
+}
+
+// TestAPollIntervalHoldsTheNextReadOfThatRouteWhole holds FA §4.5's
+// x-poll-interval rule: the next read of the same operation on the same
+// repository is held, nothing sent, for the whole interval however long, with
+// CodePollIntervalHeld and RetryAfter; another repository is read.
+func TestAPollIntervalHoldsTheNextReadOfThatRouteWhole(t *testing.T) {
+	clock := newFakeClock()
+	sent := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent[path.Base(path.Dir(r.URL.Path))]++
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Poll-Interval", strconv.Itoa(int((2 * time.Hour).Seconds())))
+		_, _ = w.Write([]byte("[]"))
+	}))
+	t.Cleanup(srv.Close)
+	opts := testOptions()
+	opts.Clock = clock.read
+	c := openConnWith(t, Config{WebBaseURL: srv.URL}, opts)
+	const events, other = "/repos/o/r/events", "/repos/o/s/events"
+	if err := readOp(t, c, "ListEvents", events); err != nil {
+		t.Fatalf("Setup: the first read = %v, want nil", err)
+	}
+	clock.advance(time.Hour)
+	var fe *Failure
+	err := readOp(t, c, "ListEvents", events)
+	if !asError(err, &fe) || fe.Code != codes.PollIntervalHeld || fe.Kind != codes.KindRateLimited || fe.Status != 0 {
+		t.Fatalf("the read an hour into a two-hour interval = %v, want CodePollIntervalHeld", err)
+	}
+	if fe.RetryAfter != time.Hour {
+		t.Errorf("RetryAfter = %v, want the hour left of the interval", fe.RetryAfter)
+	}
+	if IsDeferred(err) || !IsHeld(err) {
+		t.Errorf("IsDeferred = %v, IsHeld = %v, want false and true", IsDeferred(err), IsHeld(err))
+	}
+	if err := readOp(t, c, "ListEvents", other); err != nil {
+		t.Errorf("a read of another repository = %v, want nil", err)
+	}
+	clock.advance(time.Hour)
+	if err := readOp(t, c, "ListEvents", events); err != nil {
+		t.Errorf("the read once the interval has passed = %v, want nil", err)
+	}
+	if sent["r"] != 2 || sent["s"] != 1 {
+		t.Errorf("sent %v, want the held route twice and the other once", sent)
 	}
 }

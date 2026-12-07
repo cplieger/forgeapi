@@ -86,6 +86,7 @@ const CodeNotMergeable = "not_mergeable"
 const CodeOwnerUnresolved = "owner_unresolved"
 const CodePageBoundInvalid = "page_bound_invalid"
 const CodePlaintextRefused = "plaintext_refused"
+const CodePollIntervalHeld = "poll_interval_held"
 const CodePrivateAddressRefused = "private_address_refused"
 const CodeReconnectRequired = "reconnect_required"
 const CodeRedirectHopCap = "redirect_hop_cap"
@@ -240,6 +241,7 @@ type Limit struct {
 	Reset time.Time
 	Pool string
 	RetryAfter time.Duration
+	PollInterval time.Duration
 	Remaining int
 	Limit int
 	Limited bool

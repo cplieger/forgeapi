@@ -141,7 +141,7 @@ func attemptOf(a *transport.Attempt) Attempt {
 func answerOf(ans *transport.Answered) Answer {
 	return Answer{
 		Limit: Limit{
-			Reset: limits.ResetAt(ans.Reading.Reset), Pool: ans.Pool.String(), RetryAfter: ans.Reading.RetryAfter,
+			Reset: limits.ResetAt(ans.Reading.Reset), Pool: ans.Pool.String(), RetryAfter: ans.Reading.RetryAfter, PollInterval: ans.Reading.PollInterval,
 			Remaining: ans.Reading.Remaining, Limit: ans.Reading.Limit, Limited: ans.Reading.Limited,
 			Secondary: ans.Reading.Secondary,
 		},

@@ -189,3 +189,19 @@ func TestResetAtIsUTCAndZeroForNone(t *testing.T) {
 		t.Errorf("ResetAt(1790000000) = %v in %v, want that second in UTC", got, got.Location())
 	}
 }
+
+// TestThePollIntervalIsReadWholeOnEveryProduct holds X-Poll-Interval to its
+// stated seconds, unclamped, on every product, and to zero where it is absent,
+// unreadable or not positive.
+func TestThePollIntervalIsReadWholeOnEveryProduct(t *testing.T) {
+	for _, p := range []Product{ProductGitHub, ProductGitLab, ProductGitea} {
+		for raw, want := range map[string]time.Duration{
+			"60": time.Minute, " 7200 ": 2 * time.Hour, "": 0, "0": 0, "-5": 0, "soon": 0, "1.5": 0,
+		} {
+			r, _ := Read(p, http.StatusOK, http.Header{"X-Poll-Interval": {raw}}, nil)
+			if r.PollInterval != want {
+				t.Errorf("product %d, X-Poll-Interval %q = %v, want %v", p, raw, r.PollInterval, want)
+			}
+		}
+	}
+}

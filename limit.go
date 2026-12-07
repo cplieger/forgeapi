@@ -19,6 +19,11 @@ type Limit struct {
 	Pool string
 	// RetryAfter is the wait Retry-After asks for, zero where absent.
 	RetryAfter time.Duration
+	// PollInterval is the wait X-Poll-Interval asks for before the next read
+	// of the same operation on the same repository, zero where absent; the
+	// client holds that read for the whole interval with
+	// [CodePollIntervalHeld].
+	PollInterval time.Duration
 	// Remaining is the pool's remaining figure; [BudgetRemainingUnknown]
 	// where absent or unreadable.
 	Remaining int
@@ -44,7 +49,7 @@ type Limit struct {
 func ReadLimit(p Product, status int, h http.Header, body []byte) Limit {
 	r, pool := limits.Read(limitsProduct(p), status, h, body)
 	return Limit{
-		Reset: limits.ResetAt(r.Reset), Pool: pool, RetryAfter: r.RetryAfter, Remaining: r.Remaining,
+		Reset: limits.ResetAt(r.Reset), Pool: pool, RetryAfter: r.RetryAfter, PollInterval: r.PollInterval, Remaining: r.Remaining,
 		Limit: r.Limit, Limited: r.Limited, Secondary: r.Secondary,
 	}
 }

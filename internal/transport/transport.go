@@ -1986,6 +1986,24 @@ func (c *Conn) deferred(op string, held *heldPool) *Failure {
 	return fe
 }
 
+// pollHeld is what a read the poll interval holds answers:
+// [codes.PollIntervalHeld] with no status, and what remains of the interval
+// in RetryAfter.
+func (c *Conn) pollHeld(op string, until time.Time) *Failure {
+	fe := c.fail(op, codes.PollIntervalHeld, codes.KindRateLimited, 0,
+		own("this read was held: the forge asked for a longer interval between reads of it"))
+	fe.Reset, fe.RetryAfter = until, max(until.Sub(c.gov.now()), 0)
+	return fe
+}
+
+// IsHeld reports whether an error is an attempt the governor held with nothing
+// sent, by the reserve ([IsDeferred]) or by a poll interval, so it says nothing
+// about the instance.
+func IsHeld(err error) bool {
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && (fe.Code == codes.ReserveHeld || fe.Code == codes.PollIntervalHeld)
+}
+
 // IsDeferred reports whether an error is the governor's deferral rather than an
 // answer an instance gave, which is what lets a list report the rows it did not
 // fetch as partial instead of failing the call.

@@ -5,6 +5,7 @@ package limits
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -84,6 +85,11 @@ type Reading struct {
 	Reset int64
 	// RetryAfter is the wait Retry-After asks for, zero where absent.
 	RetryAfter time.Duration
+	// PollInterval is the wait X-Poll-Interval asks for before the next read
+	// of the same operation on the same repository, whole and unclamped, zero
+	// where absent
+	// (https://docs.github.com/en/rest/activity/events#about-github-events).
+	PollInterval time.Duration
 	// Known reports that the answer stated a remaining figure.
 	Known bool
 	// Limited reports a refusal that is the product's quota rather than a
@@ -103,6 +109,9 @@ type Reading struct {
 // and the Gitea family whatever the instance's proxy sets ([readForgejo]).
 func Read(p Product, status int, header http.Header, body []byte) (r Reading, pool string) {
 	r = Reading{Remaining: RemainingUnknown, RetryAfter: httpclient.ParseRetryAfterResponse(&http.Response{Header: header})}
+	if seconds, err := strconv.ParseInt(strings.TrimSpace(header.Get("X-Poll-Interval")), 10, 64); err == nil && seconds > 0 {
+		r.PollInterval = time.Duration(min(seconds, math.MaxInt64/int64(time.Second))) * time.Second
+	}
 	switch p {
 	case ProductGitHub:
 		readHeaders(&r, header, "X-RateLimit-")

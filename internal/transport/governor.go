@@ -35,6 +35,9 @@ type governor struct {
 	// nothing, a write or an ActionReads read included.
 	holds map[string]time.Time
 	every time.Time
+	// polls is each read's poll hold by [pollKey], until the deadline its
+	// last answer's X-Poll-Interval set.
+	polls map[string]time.Time
 	// labels is the diagnostic entries: pools an answer named that are no
 	// constant of the product, at most maxLabels.
 	labels map[string]struct{}
@@ -82,6 +85,7 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 		marks:     map[uint64]int{},
 		refined:   map[string]string{},
 		holds:     map[string]time.Time{},
+		polls:     map[string]time.Time{},
 		labels:    map[string]struct{}{},
 		parent:    parent,
 	}
@@ -200,6 +204,11 @@ func (g *governor) expire(now time.Time) {
 	for name, until := range g.holds {
 		if !now.Before(until) {
 			delete(g.holds, name)
+		}
+	}
+	for key, until := range g.polls {
+		if !now.Before(until) {
+			delete(g.polls, key)
 		}
 	}
 }

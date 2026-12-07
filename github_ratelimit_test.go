@@ -248,6 +248,10 @@ func TestReadLimitReadsEveryAnswer(t *testing.T) {
 			want: forgeapi.Limit{Limited: true, Secondary: true, Remaining: 4999, Limit: 5000, Reset: reset, Pool: "core"},
 		},
 		{
+			name: "a_poll_interval", status: http.StatusOK, header: http.Header{"X-Poll-Interval": {"7200"}},
+			body: `[]`, want: forgeapi.Limit{Remaining: forgeapi.BudgetRemainingUnknown, PollInterval: 2 * time.Hour},
+		},
+		{
 			name: "a_reset_with_no_remaining_figure", status: http.StatusOK, header: http.Header{"X-Ratelimit-Reset": {"1790000000"}},
 			body: `{}`, want: forgeapi.Limit{Remaining: forgeapi.BudgetRemainingUnknown, Reset: reset},
 		},

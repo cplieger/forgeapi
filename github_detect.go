@@ -60,7 +60,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}
-	if transport.IsRefused(err) || transport.IsDeferred(err) {
+	if transport.IsRefused(err) || transport.IsHeld(err) {
 		return ConnectionCaps{}, err
 	}
 	if !c.sawWitness() {
@@ -90,7 +90,7 @@ func (c *githubClient) askVersions(ctx context.Context, op string) error {
 	var served []string
 	_, err := c.readJSON(ctx, op, githubVersionsPath, nil, &served)
 	switch {
-	case transport.IsRefused(err), transport.IsDeferred(err):
+	case transport.IsRefused(err), transport.IsHeld(err):
 		return err
 	case err == nil:
 		c.holdPin(slices.Contains(served, githubwire.APIVersion))
