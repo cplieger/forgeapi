@@ -52,6 +52,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		}
 	}
 	caps := gitlabCaps(rerun, ev, scope, scopeEv)
+	caps.Version, caps.VersionState = detectedVersion(meta.Version, shown, err)
 	c.mu.Lock()
 	c.caps = &caps
 	c.mu.Unlock()

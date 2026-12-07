@@ -110,7 +110,19 @@ type Evidence struct {
 	// Detail is the version, the endpoint, or why the answer is unknown. Text it
 	// quotes from an answer has the exchange's secrets redacted.
 	Detail string
+	// Floor is, on a SupportNo below a version floor, the lowest version
+	// that serves the answer, with Source [EvidenceVersion]; "" otherwise.
+	Floor string
+	// Needs is, on a SupportUnknown held from a refused version read, what
+	// that read needs: each entry one credential form's need, any of which
+	// reads the version. It is never empty on a refused read and nil on
+	// every other answer, so a consumer tells a refusal from a wait here.
+	Needs []string
 }
+
+// NeedSignIn is the [Evidence.Needs] entry where the only requirement is a
+// credential the instance accepts.
+const NeedSignIn = "sign-in"
 
 // The seven evidence sources, in resolution order: cheapest first.
 //
@@ -197,6 +209,11 @@ type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here 
 	// [ProductGHES]; on the Gitea family the product its witness named. It is
 	// [ProductUnknown] only on a zero value.
 	Product Product
+	// Version is the instance's version as its version read answered it,
+	// "" where none was read. github.com holds none.
+	Version string
+	// VersionState is how the last version read ended.
+	VersionState VersionState
 	// Instance is the known instance the connection names, [InstanceOther]
 	// on every other connection.
 	Instance Instance
@@ -211,6 +228,32 @@ type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here 
 	// the connection sends no re-run.
 	RerunScope RerunScope
 }
+
+// VersionState is how the client's last version read ended.
+type VersionState int
+
+// The VersionState members.
+const (
+	// VersionUnread is the zero value: no read ended in one of the other
+	// states, or the client holds no version read at all.
+	VersionUnread VersionState = iota
+	// VersionRead means a read answered a version, held 24 hours.
+	VersionRead
+	// VersionRefused means the instance refused the credential the read,
+	// held 10 minutes.
+	VersionRefused
+	// VersionFailed means a read was sent and no usable answer came, held
+	// 10 minutes.
+	VersionFailed
+)
+
+// String returns the member's wire spelling: "unread", "read", "refused" or
+// "failed".
+func (v VersionState) String() string {
+	return nameOf([]string{"unread", "read", "refused", "failed"}, v)
+}
+
+var _ fmt.Stringer = VersionState(0)
 
 // Pacing is a product's published secondary limits: content-generating
 // requests per window, server CPU time per CPUWindow (CPUGraphQL of it for

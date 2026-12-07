@@ -225,6 +225,8 @@ const (
 type Evidence struct {
 	Source string
 	Detail Quoted
+	Floor  string
+	Needs  []Quoted
 }
 
 // Failure is every failure the transport answers, one field for each of the

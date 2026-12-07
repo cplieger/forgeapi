@@ -143,6 +143,8 @@ type ConnectionCaps struct {
 	RerunScopeEv Evidence
 	Family Family
 	Product Product
+	Version string
+	VersionState VersionState
 	Instance Instance
 	Pacing Pacing
 	RerunScope RerunScope
@@ -234,6 +236,8 @@ func (k ErrorKind) String() string
 type Evidence struct {
 	Source EvidenceSource
 	Detail string
+	Floor string
+	Needs []string
 }
 const EvidenceDefault EvidenceSource = "default"
 const EvidenceMetadata EvidenceSource = "metadata"
@@ -293,6 +297,7 @@ type Move struct {
 	ForgeID int64
 	To *Repository
 }
+const NeedSignIn = "sign-in"
 func NewStaticSource(conn Connection, token masked.Secret, opts ...Option) (*StaticSource, error)
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
@@ -431,6 +436,12 @@ func ValidateCursor(c Cursor) error
 func ValidateOwner(family Family, owner string) error
 func ValidateRef(ref string) error
 func ValidateSelector(family Family, selector string) error
+const VersionFailed VersionState = iota + 3
+const VersionRead VersionState = iota + 1
+const VersionRefused VersionState = iota + 2
+type VersionState int
+func (v VersionState) String() string
+const VersionUnread VersionState = iota
 type Window struct {
 	Limit int
 	Per time.Duration

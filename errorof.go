@@ -15,6 +15,7 @@ func init() { link.ErrorOf = linkErrorOf }
 func errorOf(f *transport.Failure, to *Repository) *Error {
 	held := *f
 	held.Needs = slices.Clone(f.Needs)
+	held.Evidence.Needs = slices.Clone(f.Evidence.Needs)
 	e := &Error{
 		Op:         f.Op,
 		Code:       f.Code,
@@ -30,10 +31,13 @@ func errorOf(f *transport.Failure, to *Repository) *Error {
 		Secondary:  f.Secondary,
 		DiagID:     f.DiagID,
 		Capability: Capability(f.Capability),
-		Evidence:   Evidence{Source: EvidenceSource(f.Evidence.Source), Detail: f.Evidence.Detail.String()},
-		Needs:      transport.Quotes(f.Needs),
-		Refusal:    f.Refusal,
-		origin:     &held,
+		Evidence: Evidence{
+			Source: EvidenceSource(f.Evidence.Source), Detail: f.Evidence.Detail.String(),
+			Floor: f.Evidence.Floor, Needs: transport.Quotes(f.Evidence.Needs),
+		},
+		Needs:   transport.Quotes(f.Needs),
+		Refusal: f.Refusal,
+		origin:  &held,
 	}
 	if f.Moved != nil {
 		e.Moved = &Move{ForgeID: f.Moved.ForgeID, To: to}

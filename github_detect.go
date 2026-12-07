@@ -53,7 +53,11 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 			detail = "the metadata endpoint answered " + http.StatusText(fe.Status) + ", and " + githubHeaderRequestID + " established the family"
 		}
 	}
-	return c.holdCaps(source, detail), nil
+	caps := c.capsOf(source, detail)
+	if caps.Product == ProductGHES {
+		caps.Version, caps.VersionState = detectedVersion(meta.InstalledVersion, resp.Quote(meta.InstalledVersion).String(), err)
+	}
+	return c.holdCaps(&caps), nil
 }
 
 // ensurePin reads the versions this instance serves, once per connection and
@@ -102,15 +106,12 @@ func (c *githubClient) setupPin(ctx context.Context, op string) error {
 	return err
 }
 
-// holdCaps records this connection's one-time answers and returns them. source and
-// detail are what established the family, which both the re-run verdict and its
-// scope rest on.
-func (c *githubClient) holdCaps(source EvidenceSource, detail string) ConnectionCaps {
-	caps := c.capsOf(source, detail)
+// holdCaps records this connection's one-time answers and returns them.
+func (c *githubClient) holdCaps(caps *ConnectionCaps) ConnectionCaps {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.caps = &caps
-	return caps
+	c.caps = caps
+	return *caps
 }
 
 // heldCaps answers with no request: the detection read's answer where Open's walk
