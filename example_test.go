@@ -6,22 +6,12 @@ import (
 	"fmt"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/go/masked"
 )
 
-// staticPAT is the smallest credential source there is: one personal access token,
-// held for the life of the process. The client asks a source for its token on every
-// request it sends, so a rotating source, such as the one the creds package
-// builds, answers a fresh token from the same method. Kind and State report what
-// the source knows about itself, for the consumer to read.
-type staticPAT string
-
-func (p staticPAT) Token(context.Context) (string, error) { return string(p), nil }
-func (staticPAT) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStatic }
-func (staticPAT) State() forgeapi.CredState               { return forgeapi.CredValid }
-
-// Example lists the repositories a credential reaches. It is the whole shape of a
-// call against this library: open a connection's client and close it when done,
-// call the operation and branch on the error's code.
+// Example lists the repositories a personal access token reaches. It is the
+// whole shape of a call against this library: open a connection's client and
+// close it when done, call the operation and branch on the error's code.
 //
 // The example carries no Output comment, so the toolchain compiles it and does not
 // run it. What it is here to prove is that the published surface holds together at
@@ -29,13 +19,14 @@ func (staticPAT) State() forgeapi.CredState               { return forgeapi.Cred
 func Example() {
 	ctx := context.Background()
 
-	client, err := forgeapi.Open(ctx,
-		forgeapi.Connection{
-			WebBaseURL: "https://github.com",
-			Credential: staticPAT("a-personal-access-token"),
-			Family:     forgeapi.FamilyGitHub,
-		},
-	)
+	conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
+	src, err := forgeapi.NewStaticSource(conn, masked.NewSecret("a-personal-access-token"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	conn.Credential = src
+	client, err := forgeapi.Open(ctx, conn)
 	if err != nil {
 		fmt.Println(err)
 		return

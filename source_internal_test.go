@@ -152,3 +152,31 @@ func TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired(t *testing.T) {
 		t.Errorf("Discard reached the source with %q, want the token it answered", d.got)
 	}
 }
+
+// refreshingSource answers its tokens in order while reporting CredRefreshing.
+type refreshingSource struct{ tokens []string }
+
+func (s *refreshingSource) Token(context.Context) (string, error) {
+	tok := s.tokens[0]
+	s.tokens = s.tokens[1:]
+	return tok, nil
+}
+func (*refreshingSource) Kind() CredKind   { return CredKindRotatingOAuth }
+func (*refreshingSource) State() CredState { return CredRefreshing }
+
+func TestAfterATokenChangeAWriteIsAnsweredTheBoundarysRefusal(t *testing.T) {
+	cred := adapt(&refreshingSource{tokens: []string{"token-a", "token-b"}}, transport.ProductGitHub)
+	if cred.Ready() {
+		t.Fatal("Ready = true for a refreshing source, want false before any change")
+	}
+	if _, err := cred.Token(t.Context()); err != nil {
+		t.Fatalf("the first Token = %v, want the token", err)
+	}
+	_, err := cred.Token(t.Context())
+	if r, ok := errors.AsType[*transport.SourceRefusal](err); !ok || r.Failure.Code != CodeReconnectRequired {
+		t.Fatalf("the second Token = %v, want %q", err, CodeReconnectRequired)
+	}
+	if !cred.Ready() {
+		t.Error("Ready = false after the change, want true: a write then asks Token and answers the refusal, never a retryable deferral")
+	}
+}

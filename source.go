@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"sync"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/limits"
@@ -22,21 +23,28 @@ func adapt(src CredentialSource, p transport.Product) transport.Credential {
 	if src == nil {
 		return nil
 	}
-	a := sourceAdapter{src: src, product: limits.Product(p)}
+	a := &sourceAdapter{src: src, product: limits.Product(p)}
 	if d, ok := src.(Discarder); ok {
 		return discardingAdapter{sourceAdapter: a, discard: d.Discard}
 	}
 	return a
 }
 
-// sourceAdapter masks each token src answers before the transport sees it, and
-// answers src's failures as a [transport.SourceRefusal].
+// sourceAdapter masks each token src answers before the transport sees it,
+// answers src's failures as a [transport.SourceRefusal], and holds its client
+// to the first token src answers: any other ends the client's use of src.
 type sourceAdapter struct {
 	src     CredentialSource
+	first   masked.Secret
+	mu      sync.Mutex
 	product limits.Product
+	changed bool
 }
 
-func (a sourceAdapter) Token(ctx context.Context) (masked.Secret, error) {
+func (a *sourceAdapter) Token(ctx context.Context) (masked.Secret, error) {
+	if a.swapped() {
+		return masked.Secret{}, errTokenChanged()
+	}
 	tok, err := a.src.Token(ctx)
 	if err != nil {
 		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
@@ -44,23 +52,71 @@ func (a sourceAdapter) Token(ctx context.Context) (masked.Secret, error) {
 		}
 		return masked.Secret{}, sourceRefusal(err, a.product)
 	}
-	return masked.NewSecret(tok), nil
+	return a.keep(masked.NewSecret(tok))
+}
+
+// keep answers tok where it is the first token src answered on this client. A
+// zero token passes, since the transport refuses it on its own.
+func (a *sourceAdapter) keep(tok masked.Secret) (masked.Secret, error) {
+	if tok.IsZero() {
+		return tok, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case a.changed:
+	case a.first.IsZero():
+		a.first = tok
+		return tok, nil
+	case a.first.Equal(tok):
+		return tok, nil
+	}
+	a.changed = true
+	return masked.Secret{}, errTokenChanged()
+}
+
+func (a *sourceAdapter) swapped() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.changed
 }
 
 // Ready is false only where the source says a token cannot be had now; every
-// other state, CredUnknown included, is asked for a token.
-func (a sourceAdapter) Ready() bool {
+// other state, CredUnknown included, is asked for a token. Once src changed its
+// token it is true, so a write answers the boundary's refusal from Token rather
+// than a retryable deferral.
+func (a *sourceAdapter) Ready() bool {
+	if a.swapped() {
+		return true
+	}
 	s := a.src.State()
 	return s != CredRefreshing && s != CredReconnectRequired
 }
 
+// Facts forwards src's facts, zero where src reports none.
+func (a *sourceAdapter) Facts() transport.SourceFacts {
+	if d, ok := a.src.(transport.Described); ok {
+		return d.Facts()
+	}
+	return transport.SourceFacts{}
+}
+
 type discardingAdapter struct {
 	discard func(token string) bool
-	sourceAdapter
+	*sourceAdapter
 }
 
 // Discard reveals the refused token only to the source that answered it.
 func (a discardingAdapter) Discard(token masked.Secret) bool { return a.discard(token.Reveal()) }
+
+// errTokenChanged is the first-token boundary's refusal: nothing is sent and no
+// retry can succeed on this client.
+func errTokenChanged() *transport.SourceRefusal {
+	return &transport.SourceRefusal{Failure: transport.Failure{
+		Code: CodeReconnectRequired, Kind: codes.Kind(KindUnauthorized),
+		Message: transport.Own("the credential source changed its token; open a new client"),
+	}}
+}
 
 const (
 	textSourceRefused = "the credential source refused"

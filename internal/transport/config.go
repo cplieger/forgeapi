@@ -46,6 +46,22 @@ type Discarder interface {
 	Discard(token masked.Secret) (retry bool)
 }
 
+// Described is a [Credential] reporting what its token is: a type outside the
+// module cannot declare Facts, since it cannot name [SourceFacts], though it can
+// inherit it by embedding one of the module's sources.
+type Described interface {
+	Facts() SourceFacts
+}
+
+// SourceFacts is what a source reports of the token it answers. A zero
+// Installation or App is unknown, never a guess; WholeGrant false refuses the
+// reads that need the installation's whole grant.
+type SourceFacts struct {
+	Installation int64
+	App          int64
+	WholeGrant   bool
+}
+
 // SourceRefusal is a credential source's failure as the root's adapter answers
 // it: Failure holds what may be rendered, Refusal what errors.Is may still reach.
 type SourceRefusal struct { //nolint:errname // the root and its adapter name the type by its role, a source's refusal

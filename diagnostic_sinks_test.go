@@ -61,6 +61,7 @@ var transportSinks = map[string]map[int]string{
 // transport quoted, rather than upstream text no quoter saw, with why.
 var configured = map[string]string{
 	modulePath + ".Error.origin": "errorOf's copy of the transport's Failure, whose text the transport quoted",
+	modulePath + ".kindOf":       "a credential source's kind and the web base the consumer built its destination from",
 }
 
 // producer is the one function that may move an answer's text into a Limit: the

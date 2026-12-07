@@ -292,10 +292,14 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		freeNotModified: opts.FreeNotModified,
 	}
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
-	if set.Anonymous {
+	switch facts := c.Facts(); {
+	case set.Anonymous:
 		q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
 		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
-	} else {
+	case facts.Installation > 0:
+		q := Quota{Instance: instanceOf(web), Kind: QuotaInstallation, ID: facts.Installation}
+		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
+	default:
 		c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
 	}
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
@@ -1060,6 +1064,15 @@ func (c *Conn) BudgetState() Budget {
 func (c *Conn) Bind(kind QuotaKind, id int64) {
 	q := Quota{Instance: c.gov.quota().Instance, Kind: kind, ID: id}
 	c.gov.join(q, c.registry.account(q))
+}
+
+// Facts is what the client's credential reports of its token, zero where it is
+// no [Described]. The installation inventory's reads need WholeGrant.
+func (c *Conn) Facts() SourceFacts {
+	if d, ok := c.credential.(Described); ok {
+		return d.Facts()
+	}
+	return SourceFacts{}
 }
 
 // Logger is the injected logger, for the family's own lines.

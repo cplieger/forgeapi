@@ -283,6 +283,7 @@ type Move struct {
 	ForgeID int64
 	To *Repository
 }
+func NewStaticSource(conn Connection, token masked.Secret, opts ...Option) (*StaticSource, error)
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
 	// contains unexported members
@@ -400,6 +401,16 @@ const ResultOK = Result(1)
 const ResultUnknown = Result(0)
 const ResultUnsent = Result(5)
 type RotationCursor string
+type StaticSource struct {
+	// contains unexported members
+}
+func (s StaticSource) Destination() Destination
+func (s StaticSource) Format(f fmt.State, _ rune)
+func (StaticSource) Kind() CredKind
+func (s StaticSource) LogValue() slog.Value
+func (s StaticSource) MarshalJSON() ([]byte, error)
+func (StaticSource) State() CredState
+func (s StaticSource) Token(context.Context) (string, error)
 type Support int
 func (s Support) String() string
 const SupportNo Support = iota + 2
