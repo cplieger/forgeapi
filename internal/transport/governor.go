@@ -9,51 +9,30 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
 
-// governor is one connection's cost-aware pacing.
+// governor is one client's cost-aware pacing over the account it spends.
+// The ledgers, holds and poll intervals are the account's, shared by every
+// client of one quota ([quotaAccount]); the figures, reserve, refinements and
+// fold bounds are the client's own. It sits UNDER the per-call caps.
 //
-// It is per CONNECTION, because a budget is per token per instance and a shared
-// one would starve one forge for another's spending, and it sits UNDER the
-// per-call caps rather than replacing them, so a cycle is bounded by whichever it
-// reaches first. What it can do that no cap can is see how much budget upstream
-// has left, because that signal rides every response and never crosses the
-// library's surface.
+// Lock order: an account's lock, then mu.
 type governor struct {
 	counters Counters
 	now      func() time.Time
-	// pools is each rate-limit pool's ledger by the name the product gives
-	// it; refined is the pool an answer moved a variant, or a rowless
+	bound    atomic.Pointer[binding]
+	// refined is the pool an answer moved a variant, or a rowless
 	// operation, onto ([governor.current]).
-	pools   map[string]*pool
-	refined map[string]string
-	// holds is each pool held whole until its deadline by an answer's stated
-	// wait; every is the deadline of a hold on every pool. A hold admits
-	// nothing, a write or an ActionReads read included.
-	holds map[string]time.Time
-	every time.Time
-	// polls is each read's poll hold by [pollKey], until the deadline its
-	// last answer's X-Poll-Interval set.
-	polls map[string]time.Time
-	// labels is the diagnostic entries: pools an answer named that are no
-	// constant of the product, at most maxLabels.
-	labels map[string]struct{}
-	// marks counts the attempts in flight by the watermark each was admitted
-	// at: a late answer's figure is stamped there, so spend settled after it
-	// is kept until that answer arrives.
-	marks  map[uint64]int
-	parent budgetParent
-	reset  time.Time
-	window time.Time
-	// step is the last hold of a secondary limit stating no wait, begun at
-	// stepped: the next within the hour doubles it.
-	stepped   time.Time
+	refined   map[string]string
+	parent    budgetParent
+	reset     time.Time
+	window    time.Time
 	cursor    string
 	budget    Bounds
-	step      time.Duration
 	windowLen time.Duration
 	spent     time.Duration
 	foldCost  time.Duration
@@ -63,16 +42,27 @@ type governor struct {
 	reserve   int
 	reads     int
 	folds     int
-	// pos is the ledger's position: one more for each attempt settled.
-	pos uint64
-	mu  sync.Mutex
+	// client keys this client's figures inside each shared pool.
+	client int64
+	mu     sync.Mutex
 }
+
+// binding is the quota a client spends and the account that counts it,
+// which change together, only at [governor.join].
+type binding struct {
+	acct  *quotaAccount
+	quota Quota
+}
+
+// clients numbers every governor of the process, so no two clients' figures
+// share a key in one account.
+var clients atomic.Int64
 
 func newGovernor(set *Settings, counters *Counters, family Product, clock func() time.Time, parent budgetParent) *governor {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &governor{
+	g := &governor{
 		counters:  *counters,
 		now:       clock,
 		cursor:    set.RotationCursor,
@@ -81,14 +71,49 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 		family:    family,
 		remaining: BudgetRemainingUnknown,
 		reserve:   set.MutationReserve,
-		pools:     map[string]*pool{},
-		marks:     map[uint64]int{},
 		refined:   map[string]string{},
-		holds:     map[string]time.Time{},
-		polls:     map[string]time.Time{},
-		labels:    map[string]struct{}{},
 		parent:    parent,
+		client:    clients.Add(1),
 	}
+	g.bound.Store(&binding{acct: newQuotaAccount()})
+	return g
+}
+
+// quota is the quota the client spends now.
+func (g *governor) quota() Quota { return g.bound.Load().quota }
+
+// lock locks and answers the account the client spends now.
+func (g *governor) lock() *quotaAccount {
+	for {
+		a := g.bound.Load().acct
+		a.mu.Lock()
+		if a.moved == nil {
+			return a
+		}
+		a.mu.Unlock()
+	}
+}
+
+// join binds the client to q, spent on known: the pending account moves into
+// known in one step under both locks, the pending one first, so no admission
+// against known runs before everything the pending account counts is there.
+// A client already bound to a known quota keeps it.
+func (g *governor) join(q Quota, known *quotaAccount) {
+	b := g.bound.Load()
+	if b.quota.Kind != QuotaPending || q.Kind == QuotaPending || b.acct == known {
+		return
+	}
+	pending := b.acct
+	pending.mu.Lock()
+	defer pending.mu.Unlock()
+	if pending.moved != nil {
+		return
+	}
+	known.mu.Lock()
+	defer known.mu.Unlock()
+	known.absorb(pending)
+	pending.moved = known
+	g.bound.Store(&binding{acct: known, quota: q})
 }
 
 // reservation is one admitted attempt's estimate, held on each pool it
@@ -96,9 +121,28 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 type reservation struct {
 	sent      time.Time
 	giveback  func()
+	acct      *quotaAccount
 	pools     []string
 	units     int
 	watermark uint64
+}
+
+// lock locks and answers the account res is counted on, following a join
+// that moved it, whose watermark it then reads as the join's rebase, 0
+// ([quotaAccount.absorb]).
+func (res *reservation) lock(g *governor) *quotaAccount {
+	if res.acct == nil {
+		res.acct = g.bound.Load().acct
+	}
+	for {
+		a := res.acct
+		a.mu.Lock()
+		if a.moved == nil {
+			return a
+		}
+		a.mu.Unlock()
+		res.acct, res.watermark = a.moved, 0
+	}
 }
 
 // settlement is what an attempt's end establishes: whether its request left
@@ -125,19 +169,23 @@ func windowLength(clock time.Duration) time.Duration {
 	return DefaultStatusTimePerInterval
 }
 
-// state is the read-only view. Remaining is what the FORGE reported for the
-// credential, which on two of the four products is the account's whole quota
-// rather than this client's share of it.
+// state is the read-only view: each pool this client holds a figure on, less
+// the spend the account counted against it. Remaining is what the FORGE
+// reported for the credential, which on two of the four products is the
+// account's whole quota rather than this client's share of it.
 func (g *governor) state() Budget {
+	a := g.lock()
+	defer a.mu.Unlock()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
 	var pools []PoolState
-	for name, p := range g.pools {
-		if !p.known || (!p.reset.IsZero() && !now.Before(p.reset)) {
+	for name, p := range a.pools {
+		h, ok := p.figs[g.client]
+		if !ok || (!p.reset.IsZero() && !now.Before(p.reset)) {
 			continue
 		}
-		pools = append(pools, PoolState{Name: name, Remaining: p.remaining(now), Limit: p.limit, Reset: p.reset})
+		pools = append(pools, PoolState{Name: name, Remaining: p.remaining(now, h.fig), Limit: h.limit, Reset: p.reset})
 	}
 	slices.SortFunc(pools, func(a, b PoolState) int { return strings.Compare(a.Name, b.Name) })
 	return Budget{
@@ -188,27 +236,29 @@ func (g *governor) parentOf(name string) string {
 // expire forgets each window whose reported reset has passed, and each pool
 // left holding nothing. Only a response can report the new budget, so a stale
 // figure left in place would defer every read that could refresh it. The
-// caller holds mu.
-func (g *governor) expire(now time.Time) {
+// caller holds a's lock.
+func (g *governor) expire(a *quotaAccount, now time.Time) {
+	g.mu.Lock()
 	if !g.reset.IsZero() && !now.Before(g.reset) {
 		g.remaining, g.reset = BudgetRemainingUnknown, time.Time{}
 	}
-	low := g.low()
-	for name, p := range g.pools {
+	g.mu.Unlock()
+	low := a.low()
+	for name, p := range a.pools {
 		p.expire(now, low)
 		if p.idle() {
-			delete(g.pools, name)
-			delete(g.labels, name)
+			delete(a.pools, name)
+			delete(a.labels, name)
 		}
 	}
-	for name, until := range g.holds {
+	for name, until := range a.holds {
 		if !now.Before(until) {
-			delete(g.holds, name)
+			delete(a.holds, name)
 		}
 	}
-	for key, until := range g.polls {
+	for key, until := range a.polls {
 		if !now.Before(until) {
-			delete(g.polls, key)
+			delete(a.polls, key)
 		}
 	}
 }
@@ -219,26 +269,6 @@ func (g *governor) chain(name string) []string {
 		return []string{name, parent}
 	}
 	return []string{name}
-}
-
-// low is the lowest watermark of an attempt in flight. The caller holds mu.
-func (g *governor) low() mark {
-	var m mark
-	for w := range g.marks {
-		if !m.set || w < m.at {
-			m = mark{at: w, set: true}
-		}
-	}
-	return m
-}
-
-func (g *governor) ledger(name string) *pool {
-	p, ok := g.pools[name]
-	if !ok {
-		p = &pool{}
-		g.pools[name] = p
-	}
-	return p
 }
 
 // price publishes what the call in flight has SENT so far, counted at the wire and
@@ -268,29 +298,29 @@ type heldPool struct {
 // and its known parent where the whole estimate fits above each pool's
 // effective reserve of floor, and holds it otherwise. After an ambiguous
 // charge a pool admits one attempt at a time until a later figure bounds it.
-// A pool with no figure promises nothing, so it holds nothing.
+// A pool this client holds no figure on promises nothing, so it holds nothing.
 func (g *governor) take(op, name string, units, floor int) (*reservation, heldPool, bool) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	a := g.lock()
+	defer a.mu.Unlock()
 	now := g.now()
-	g.expire(now)
+	g.expire(a, now)
 	names := g.chain(name)
-	if held, ok := g.check(op, names, units, floor, now); !ok {
+	if held, ok := g.check(a, op, names, units, floor, now); !ok {
 		return nil, held, false
 	}
 	for _, n := range names {
-		g.ledger(n).outstanding += units
+		a.ledger(n).outstanding += units
 	}
-	g.marks[g.pos]++
-	return &reservation{pools: names, units: units, watermark: g.pos, sent: now}, heldPool{}, true
+	a.marks[a.pos]++
+	return &reservation{acct: a, pools: names, units: units, watermark: a.pos, sent: now}, heldPool{}, true
 }
 
-// check is take's verdict with nothing reserved. The caller holds mu.
-func (g *governor) check(op string, names []string, units, floor int, now time.Time) (heldPool, bool) {
+// check is take's verdict with nothing reserved. The caller holds a's lock.
+func (g *governor) check(a *quotaAccount, op string, names []string, units, floor int, now time.Time) (heldPool, bool) {
 	for _, n := range names {
-		until := g.holds[n]
-		if now.Before(g.every) && g.every.After(until) {
-			until = g.every
+		until := a.holds[n]
+		if now.Before(a.every) && a.every.After(until) {
+			until = a.every
 		}
 		if !now.Before(until) {
 			continue
@@ -299,17 +329,24 @@ func (g *governor) check(op string, names []string, units, floor int, now time.T
 		return heldPool{name: n, remaining: BudgetRemainingUnknown, until: until, spent: true}, false
 	}
 	for _, n := range names {
-		p, ok := g.pools[n]
-		if !ok || !p.known {
+		p, ok := a.pools[n]
+		if !ok {
+			continue
+		}
+		h, ok := p.figs[g.client]
+		if !ok {
 			continue
 		}
 		serial := p.conservative != 0 && p.outstanding > 0
-		if !serial && p.balance(now)-units >= p.reserveOf(floor) {
+		if !serial && p.balance(now, h)-units >= h.reserveOf(floor) {
 			continue
 		}
-		g.remaining, g.reset = p.remaining(now), p.reset
+		remaining := p.remaining(now, h.fig)
+		g.mu.Lock()
+		g.remaining, g.reset = remaining, p.reset
+		g.mu.Unlock()
 		g.deferred(op)
-		return heldPool{name: n, remaining: g.remaining, reset: p.reset, spent: floor == 0}, false
+		return heldPool{name: n, remaining: remaining, reset: p.reset, spent: floor == 0}, false
 	}
 	return heldPool{}, true
 }
@@ -323,20 +360,20 @@ func (g *governor) deferred(op string) {
 // release rolls back an attempt [governor.take] admitted and that was not
 // sent, as a refusal by the attempt hook's Before is.
 func (g *governor) release(res *reservation) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.unreserve(res)
+	a := res.lock(g)
+	defer a.mu.Unlock()
+	a.unreserve(res)
 }
 
-func (g *governor) unreserve(res *reservation) {
+func (a *quotaAccount) unreserve(res *reservation) {
 	for _, n := range res.pools {
-		if p, ok := g.pools[n]; ok {
+		if p, ok := a.pools[n]; ok {
 			p.outstanding -= res.units
 		}
 	}
-	g.marks[res.watermark]--
-	if g.marks[res.watermark] <= 0 {
-		delete(g.marks, res.watermark)
+	a.marks[res.watermark]--
+	if a.marks[res.watermark] <= 0 {
+		delete(a.marks, res.watermark)
 	}
 }
 
@@ -348,27 +385,29 @@ func (g *governor) unreserve(res *reservation) {
 // forge may have billed it; an unanswered one also makes those pools
 // admit one attempt at a time. A request that never left spends nothing.
 func (g *governor) settle(res *reservation, key, row string, out settlement) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.unreserve(res)
+	a := res.lock(g)
+	defer a.mu.Unlock()
+	a.unreserve(res)
 	if !out.answered && !out.wrote {
 		return
 	}
 	now := g.now()
-	g.pos++
-	pos := g.pos
+	a.pos++
+	pos := a.pos
 	if out.answered {
-		g.hold(res, out, now)
+		g.hold(a, res, out, now)
 	}
-	if r := out.reading; out.answered && r.Known && g.labelled(out.name) {
+	if r := out.reading; out.answered && r.Known && a.labelled(g.family, out.name) {
 		reset := limits.ResetAt(r.Reset)
+		g.mu.Lock()
 		g.remaining, g.reset = r.Remaining, reset
 		g.refine(key, row, out.name)
+		g.mu.Unlock()
 		for _, n := range g.chain(out.name) {
-			p := g.ledger(n)
+			p := a.ledger(n)
 			p.entries = append(p.entries, spend{pos: pos, units: res.units})
 		}
-		g.ledger(out.name).record(now, figure{remaining: r.Remaining, watermark: res.watermark, own: pos}, reset, r.Limit, g.low())
+		a.ledger(out.name).record(now, g.client, figure{remaining: r.Remaining, watermark: res.watermark, own: pos}, reset, r.Limit, a.low())
 		return
 	}
 	var until time.Time
@@ -378,13 +417,13 @@ func (g *governor) settle(res *reservation, key, row string, out settlement) {
 		until = res.sent.Add(time.Hour)
 	}
 	for _, n := range res.pools {
-		p, ok := g.pools[n]
-		if (!ok || !p.known) && until.IsZero() {
+		p, ok := a.pools[n]
+		if (!ok || len(p.figs) == 0) && until.IsZero() {
 			// With no window known the charge has no end but a figure, and
 			// the first figure read after it is the first to count it.
 			continue
 		}
-		p = g.ledger(n)
+		p = a.ledger(n)
 		p.entries = append(p.entries, spend{pos: pos, units: res.units, until: until, retained: true})
 		if !out.answered {
 			p.conservative = pos
@@ -398,13 +437,15 @@ func (g *governor) settle(res *reservation, key, row string, out settlement) {
 // either is not sent and its row is marked with the budget reason. reserve is what
 // the read must leave of its pool, as [governor.take] takes its floor.
 func (g *governor) admitFold(op, pool string, reserve int) (Partial, bool) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	a := g.lock()
+	defer a.mu.Unlock()
 	now := g.now()
-	g.expire(now)
-	if _, ok := g.check(op, g.chain(pool), 1, reserve, now); !ok {
+	g.expire(a, now)
+	if _, ok := g.check(a, op, g.chain(pool), 1, reserve, now); !ok {
 		return PartialRateLimited, false
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	if g.window.IsZero() || now.Sub(g.window) >= g.windowLen {
 		g.window, g.reads, g.spent = now, 0, 0
 	}

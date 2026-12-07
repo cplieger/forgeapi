@@ -62,7 +62,7 @@ func TestGiteaTheReadCacheFollowsEachProductsRevalidationRow(t *testing.T) {
 							return
 						}
 					}
-					_, _ = io.WriteString(w, `{"login":"octo"}`)
+					_, _ = io.WriteString(w, `{"id":42,"login":"octo"}`)
 				}))
 				t.Cleanup(in.server.Close)
 				h := giteaNewHarnessOver(t, in, time.Now)

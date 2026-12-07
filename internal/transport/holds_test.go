@@ -79,8 +79,8 @@ func TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared(t *testing.T)
 		ninth := limited("label8", time.Minute)
 		ninth.reading.Remaining, ninth.reading.Known, ninth.reading.Reset = 0, true, reset.Unix()
 		g.settle(res, "ListRepos", apiPool, ninth)
-		if len(g.labels) != maxLabels {
-			t.Errorf("diagnostic entries after a ninth label = %d, want %d", len(g.labels), maxLabels)
+		if len(g.bound.Load().acct.labels) != maxLabels {
+			t.Errorf("diagnostic entries after a ninth label = %d, want %d", len(g.bound.Load().acct.labels), maxLabels)
 		}
 		for _, p := range g.state().Pools {
 			if p.Name == "label8" {
@@ -130,10 +130,10 @@ func TestASecondaryLimitHoldsEveryPool(t *testing.T) {
 			res, _, _ := g.take("ListRepos", "core", 1, 0)
 			if res == nil {
 				res = &reservation{pools: []string{"core"}, units: 1}
-				g.marks[0]++
+				g.bound.Load().acct.marks[0]++
 			}
 			g.settle(res, "ListRepos", "core", secondary(limits.Reading{Remaining: limits.RemainingUnknown}))
-			if got := g.every.Sub(clock.read()); got != want {
+			if got := g.bound.Load().acct.every.Sub(clock.read()); got != want {
 				t.Errorf("a secondary limit stating no wait held %v, want %v", got, want)
 			}
 		}

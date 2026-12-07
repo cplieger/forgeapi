@@ -7,7 +7,7 @@ import (
 
 // The bodies these tests serve, trimmed to the fields the case reads.
 const (
-	giteaUserBody  = `{"login":"example-user","full_name":"Example User"}`
+	giteaUserBody  = `{"id":42,"login":"example-user","full_name":"Example User"}`
 	giteaLabelBody = `[{"id":7,"name":"example-label","color":"ededed","description":"Example label."}]`
 	giteaIssueBody = `{"number":1,"state":"open","title":"Example issue","user":{"login":"example-user"}}`
 	giteaStatusOK  = `{"sha":"1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d","state":"success","total_count":1,` +

@@ -143,7 +143,7 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	read       *http.Client
 	mutate     *http.Client
 	gov        *governor
-	quota      Quota
+	registry   *Registry
 	cache      *httpcache.Cache
 	counters   Counters
 	headers    []Header
@@ -170,8 +170,11 @@ type Options struct {
 	Mapper errorMapper
 	// Limit is asked before Mapper, which never sees a limit it reads; nil
 	// leaves every limit to Mapper.
-	Limit         limitReader
-	PoolParent    budgetParent
+	Limit      limitReader
+	PoolParent budgetParent
+	// Registry is the process's accounts, which every client of one quota
+	// shares; nil gives the connection accounts of its own.
+	Registry      *Registry
 	DeriveAPIBase func(web *url.URL) string
 	Clock         func() time.Time
 	// MessageClass names the class of a refusal's message member, trimmed of
@@ -273,9 +276,10 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		writeSlots: make(chan struct{}, set.Bounds.MutationConcurrency),
 		family:     opts.Family,
 		mutations:  set.Mutations,
-		quota:      pendingQuota(web),
+		registry:   opts.Registry,
 	}
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
+	c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
 
 	// The attempt hook sits beneath the retry layer, so it sees one call per
@@ -947,6 +951,14 @@ func (c *Conn) BudgetState() Budget {
 	state := c.gov.state()
 	state.ReadCache = c.cache.State()
 	return state
+}
+
+// Bind makes the client's quota known as the kind's account id on its
+// instance, joining the account the registry holds for it. A client whose
+// quota is already known keeps it.
+func (c *Conn) Bind(kind QuotaKind, id int64) {
+	q := Quota{Instance: c.gov.quota().Instance, Kind: kind, ID: id}
+	c.gov.join(q, c.registry.account(q))
 }
 
 // Logger is the injected logger, for the family's own lines.

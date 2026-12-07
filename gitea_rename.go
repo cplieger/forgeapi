@@ -38,7 +38,7 @@ func (a *giteaAddress) route(rest string) string {
 	return "/repos/" + a.current().Selector + rest
 }
 
-// readAt is [giteaClient.readJSON] for a route under the call's repository. A followed hop
+// readAt is [giteaClient.get] for a route under the call's repository. A followed hop
 // naming no repository this family addresses is the stale refusal with no successor,
 // since rows from an address the caller did not name are not an ordinary answer. A
 // successor that refused the read or answered a body that did not decode is the stale

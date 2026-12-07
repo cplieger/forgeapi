@@ -54,7 +54,7 @@ func openGitea(t *testing.T, srv *httptest.Server, opts ...forgeapi.Option) *for
 // A read past the mutation reserve reaches the caller as CodeReserveHeld, the
 // rate-limited kind with no status, rendered with its code.
 func TestAReserveHoldAnswersItsOwnCode(t *testing.T) {
-	srv, sent := giteaAnswering(t, 10, `{"login":"octo"}`)
+	srv, sent := giteaAnswering(t, 10, `{"id":42,"login":"octo"}`)
 	client := openGitea(t, srv, forgeapi.WithMutationReserve(50))
 	if _, err := client.Whoami(t.Context()); err != nil {
 		t.Fatalf("Setup: the first Whoami = %v, want the answer that publishes the pool's figure", err)
@@ -79,7 +79,7 @@ func TestAReserveHoldAnswersItsOwnCode(t *testing.T) {
 // An AttemptHook only reads: a Before and an After that write to their Attempt
 // and Answer copies change neither the caller's answer nor the client's figures.
 func TestAnAttemptHookCannotAlterWhatTheCallerReceives(t *testing.T) {
-	srv, _ := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	var limits []int
 	client := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
 		Before: func(_ context.Context, a forgeapi.Attempt) error {
@@ -107,7 +107,7 @@ func TestAnAttemptHookCannotAlterWhatTheCallerReceives(t *testing.T) {
 }
 
 func TestTheHookIsToldWhetherEachAttemptLeftAndHowItRead(t *testing.T) {
-	answered, _ := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	answered, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
 	for name, open := range map[string]func(...forgeapi.Option) *forgeapi.Client{
@@ -190,7 +190,7 @@ func renderings(t *testing.T, err error, logged *bytes.Buffer) []string {
 // a sentinel it wraps, while errors.As finds no consumer type behind it.
 func TestAConsumersSourceRefusalCarriesOnlyItsMachineFields(t *testing.T) {
 	const planted = "planted-credential-0123"
-	srv, sent := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	srv, sent := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	refusal := &forgeapi.Error{
 		Code: forgeapi.CodeReconnectRequired, Kind: forgeapi.KindUnauthorized, Message: planted, DiagID: planted,
 		Refusal: consumerDetail{err: errRefusalSentinel, Token: planted},
@@ -232,7 +232,7 @@ func TestAConsumersSourceRefusalCarriesOnlyItsMachineFields(t *testing.T) {
 // kind and id, and the inner hook's error only for errors.Is.
 func TestASourcePassingOnAnInnerRefusalKeepsItBehindTheWrapper(t *testing.T) {
 	const planted = "planted-credential-4567"
-	srv, sent := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	srv, sent := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	inner := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
 		return hookDetail{err: errRefusalSentinel, secret: planted}
 	}}))
@@ -273,7 +273,7 @@ func TestASourcePassingOnAnInnerRefusalKeepsItBehindTheWrapper(t *testing.T) {
 // Attempt.Instance on Before and After: a client whose account is unknown
 // spends a pending quota of its own on its instance.
 func TestEveryAttemptNamesTheQuotaItSpends(t *testing.T) {
-	srv, _ := giteaAnswering(t, 4000, `{"login":"octo"}`)
+	srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
 	var befores, afters []forgeapi.Attempt
 	open := func() *forgeapi.Client {
 		return openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
@@ -299,5 +299,73 @@ func TestEveryAttemptNamesTheQuotaItSpends(t *testing.T) {
 	}
 	if befores[0].Quota == befores[1].Quota {
 		t.Errorf("two clients' attempts both spend %+v, want a pending quota each", befores[0].Quota)
+	}
+}
+
+// TestClientsOfOneAccountShareItsQuotaAfterWhoami holds FA §4.5 "How a
+// client learns its quota": a Whoami answering the account's id binds the
+// client to that account, and every client of it spends one ledger.
+func TestClientsOfOneAccountShareItsQuotaAfterWhoami(t *testing.T) {
+	t.Run("both_clients_name_the_account", func(t *testing.T) {
+		srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
+		var last []forgeapi.Attempt
+		hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+			Before: func(_ context.Context, a forgeapi.Attempt) error { last = append(last, a); return nil },
+		})
+		for _, client := range []*forgeapi.Client{openGitea(t, srv, hook), openGitea(t, srv, hook)} {
+			for range 2 {
+				if _, err := client.Whoami(t.Context()); err != nil {
+					t.Fatalf("Whoami = %v", err)
+				}
+			}
+		}
+		want := forgeapi.Quota{Instance: srv.URL, Kind: forgeapi.QuotaAccount, ID: 42}
+		if len(last) != 4 || last[1].Quota != want || last[3].Quota != want {
+			t.Errorf("the attempts after each client's Whoami = %+v, want each on %+v", last, want)
+		}
+	})
+	t.Run("one_client_at_51_admits_a_read_two_do_not", func(t *testing.T) {
+		srv, sent := giteaAnswering(t, 51, `{"id":42,"login":"octo"}`)
+		alone := openGitea(t, srv, forgeapi.WithMutationReserve(50))
+		for range 2 {
+			if _, err := alone.Whoami(t.Context()); err != nil {
+				t.Fatalf("a lone client's Whoami at 51 = %v, want admitted", err)
+			}
+		}
+		other, _ := giteaAnswering(t, 51, `{"id":42,"login":"octo"}`)
+		first := openGitea(t, other, forgeapi.WithMutationReserve(50))
+		second := openGitea(t, other, forgeapi.WithMutationReserve(50))
+		for _, client := range []*forgeapi.Client{first, second} {
+			if _, err := client.Whoami(t.Context()); err != nil {
+				t.Fatalf("Setup: Whoami = %v", err)
+			}
+		}
+		_, err := first.Whoami(t.Context())
+		if fe := (*forgeapi.Error)(nil); !errors.As(err, &fe) || fe.Code != forgeapi.CodeReserveHeld {
+			t.Errorf("a read at 51 after another client of the account spent a unit = %v, want %q", err, forgeapi.CodeReserveHeld)
+		}
+		if n := sent.Load(); n != 2 {
+			t.Errorf("the lone client's instance saw %d request(s), want 2", n)
+		}
+	})
+}
+
+// TestAWhoamiAnsweringNoIDIsRefused holds Account.ID: a user record with no
+// positive id is no answer, and the client's quota stays pending.
+func TestAWhoamiAnsweringNoIDIsRefused(t *testing.T) {
+	for _, body := range []string{`{"login":"octo"}`, `{"id":0,"login":"octo"}`, `{"id":-1,"login":"octo"}`} {
+		srv, _ := giteaAnswering(t, 4000, body)
+		var quotas []forgeapi.Quota
+		client := openGitea(t, srv, forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+			Before: func(_ context.Context, a forgeapi.Attempt) error { quotas = append(quotas, a.Quota); return nil },
+		}))
+		_, err := client.Whoami(t.Context())
+		if fe := (*forgeapi.Error)(nil); !errors.As(err, &fe) || fe.Code != forgeapi.CodeValidation {
+			t.Errorf("Whoami answering %s = %v, want %q", body, err, forgeapi.CodeValidation)
+		}
+		_, _ = client.Whoami(t.Context())
+		if len(quotas) != 2 || quotas[1].Kind != forgeapi.QuotaPending {
+			t.Errorf("the quota after Whoami answered %s = %+v, want pending", body, quotas)
+		}
 	}
 }

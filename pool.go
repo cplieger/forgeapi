@@ -82,3 +82,8 @@ func specProduct(p transport.Product) spec.Product {
 	}
 	return ""
 }
+
+// accounts is the process's one registry of quotas: every client of one
+// account on one instance spends its one ledger, so two clients never admit
+// its last unit twice.
+var accounts = transport.NewRegistry()

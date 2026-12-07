@@ -37,12 +37,17 @@ func (c *githubClient) whoami(ctx context.Context) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
+	if user.ID <= 0 {
+		return Account{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
+	}
 	scopes := githubScopesOf(resp.Header)
 	// The scope header this read already carried is what the grant capability
 	// answers from, so recording it here is what prices that accessor at nothing
 	// on a connection whose identity has been read.
 	c.heldGrant(resp, scopes)
+	c.core.Bind(transport.QuotaAccount, user.ID)
 	return Account{
+		ID:     user.ID,
 		Login:  user.Login,
 		Name:   user.Name,
 		Email:  user.Email,

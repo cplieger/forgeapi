@@ -146,6 +146,7 @@ var operations = []operation{
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.Account)
 			return []check{
+				eq("ID", g.ID, int64(accountID)),
 				eq("Login", g.Login, author),
 				eq("Name", g.Name, accountName),
 				eq("Email", g.Email, accountEmail),

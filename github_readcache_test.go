@@ -47,7 +47,7 @@ func (g *githubLike) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(githubHeaderRequestID, "C0DE:1")
 	w.Header().Set("X-RateLimit-Remaining", "4000")
 	w.Header().Set("X-RateLimit-Reset", "4102444800")
-	body := `{"login":"octo"}`
+	body := `{"id":42,"login":"octo"}`
 	page := r.URL.Query().Get(githubKeyPage)
 	if strings.HasSuffix(r.URL.Path, "/labels") {
 		body = g.pages[page]

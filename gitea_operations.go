@@ -14,10 +14,16 @@ func (c *giteaClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = call(ctx, c.core, op, op)
 	var user giteawire.User
-	if err := c.readJSON(ctx, op, "GET /user", "/user", nil, &user); err != nil {
+	resp, err := c.get(ctx, op, "GET /user", "/user", nil, 0, &user)
+	if err != nil {
 		return Account{}, err
 	}
+	if user.ID <= 0 {
+		return Account{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
+	}
+	c.core.Bind(transport.QuotaAccount, user.ID)
 	return Account{
+		ID:     user.ID,
 		Login:  user.Login,
 		Name:   user.FullName,
 		Email:  user.Email,

@@ -5,26 +5,33 @@ import (
 	"time"
 )
 
-// pool is one rate-limit pool's ledger: the lowest figure an answer stated,
-// stamped with the ledger position at which its attempt was admitted (its
-// watermark), the spend settled since, and the estimates reserved by attempts
-// in flight.
-//
-// One figure is enough: every unit settled later counts against every figure
-// held, so the order between two figures never changes and only the lowest
-// can bound the balance.
+// pool is one rate-limit pool's ledger on one account: each client's lowest
+// figure stamped with its admission's position (its watermark), the spend
+// settled since and the estimates in flight. Every later unit counts against
+// every figure, so only a client's lowest bounds it; figures stay per client
+// because one account's limits differ by credential form.
 type pool struct {
+	figs        map[int64]*held
 	reset       time.Time
 	entries     []spend
-	fig         figure
-	limit       int
 	outstanding int
+	// pruned is the units of the window's settled spend [pool.prune]
+	// dropped, which only a figure rebased by a join, at watermark 0,
+	// had not counted ([pool.value]).
+	pruned int
 	// conservative is the position at which an ambiguous charge settled, 0 for
 	// none: until a figure from an attempt admitted after it, the pool admits
 	// one attempt at a time.
 	conservative uint64
-	known        bool
 }
+
+// held is one client's figure on a pool and the limit its answer stated.
+type held struct {
+	fig   figure
+	limit int
+}
+
+func newPool() *pool { return &pool{figs: map[int64]*held{}} }
 
 // figure is one answer's remaining figure. own is the position of the
 // answering attempt's own settled entry, which the figure already counts.
@@ -50,8 +57,13 @@ type spend struct {
 const sameWindow = time.Second
 
 // value is f less the settled spend its answer could not have counted.
+// Spend is pruned only below every figure's watermark, so the one figure
+// below a pruned entry is one a join rebased to 0, which counts it.
 func (p *pool) value(f figure) int {
 	v := f.remaining
+	if f.watermark == 0 {
+		v -= p.pruned
+	}
 	for _, e := range p.entries {
 		if !e.retained && e.pos > f.watermark && e.pos != f.own {
 			v -= e.units
@@ -60,10 +72,10 @@ func (p *pool) value(f figure) int {
 	return v
 }
 
-// remaining is the pool's figure less every unit counted against it, the
-// estimates in flight aside. The caller checks known.
-func (p *pool) remaining(now time.Time) int {
-	v := p.value(p.fig)
+// remaining is f less every unit counted against it, the estimates in
+// flight aside.
+func (p *pool) remaining(now time.Time, f figure) int {
+	v := p.value(f)
 	for _, e := range p.entries {
 		if e.retained && (e.until.IsZero() || now.Before(e.until)) {
 			v -= e.units
@@ -72,33 +84,40 @@ func (p *pool) remaining(now time.Time) int {
 	return v
 }
 
-// balance is what an admission may spend: remaining less every reservation.
-func (p *pool) balance(now time.Time) int { return p.remaining(now) - p.outstanding }
+// balance is what an admission against h may spend: remaining less every
+// reservation.
+func (p *pool) balance(now time.Time, h *held) int { return p.remaining(now, h.fig) - p.outstanding }
 
-// reserveOf is the pool's effective reserve: floor, or half the pool's limit
-// where that is smaller, so a small pool holds reads before it is spent.
-func (p *pool) reserveOf(floor int) int {
-	if p.limit > 0 {
-		return min(floor, p.limit/2)
+// reserveOf is the effective reserve: floor, or half the pool's limit where
+// that is smaller, so a small pool holds reads before it is spent.
+func (h *held) reserveOf(floor int) int {
+	if h.limit > 0 {
+		return min(floor, h.limit/2)
 	}
 	return floor
 }
 
-// record keeps f, answering an attempt of the window ending at reset, where it
-// bounds the pool no higher than the figure held: lower, or equal with a
-// later watermark, which lets the settled spend before it go.
-func (p *pool) record(now time.Time, f figure, reset time.Time, limit int, low mark) {
+// record keeps client's f, answering an attempt of the window ending at
+// reset, where it bounds the pool no higher than the client's figure held:
+// lower, or equal with a later watermark, which lets the settled spend before
+// it go.
+func (p *pool) record(now time.Time, client int64, f figure, reset time.Time, limit int, low mark) {
 	if !p.window(reset) {
 		return
 	}
+	h, ok := p.figs[client]
+	if !ok {
+		h = &held{fig: f}
+		p.figs[client] = h
+	}
 	if limit > 0 {
-		p.limit = limit
+		h.limit = limit
 	}
 	if p.conservative != 0 && f.watermark >= p.conservative {
 		p.conservative = 0
 	}
-	if v, held := p.value(f), p.value(p.fig); !p.known || v < held || (v == held && f.watermark >= p.fig.watermark) {
-		p.fig, p.known = f, true
+	if v, was := p.value(f), p.value(h.fig); v < was || (v == was && f.watermark >= h.fig.watermark) {
+		h.fig = f
 	}
 	p.prune(now, low)
 }
@@ -109,10 +128,11 @@ func (p *pool) record(now time.Time, f figure, reset time.Time, limit int, low m
 func (p *pool) window(reset time.Time) bool {
 	switch {
 	case reset.IsZero():
-	case p.known && reset.Before(p.reset.Add(-sameWindow)):
+	case len(p.figs) > 0 && reset.Before(p.reset.Add(-sameWindow)):
 		return false
 	case !p.reset.IsZero() && reset.After(p.reset.Add(sameWindow)):
-		p.known = false
+		clear(p.figs)
+		p.pruned = 0
 		p.entries = slices.DeleteFunc(p.entries, func(e spend) bool { return !e.retained || e.until.IsZero() })
 		p.reset = reset
 	case reset.After(p.reset):
@@ -132,14 +152,20 @@ type mark struct {
 // each retained estimate whose billing window has ended.
 func (p *pool) prune(now time.Time, low mark) {
 	floor := low
-	if p.known && (!floor.set || p.fig.watermark < floor.at) {
-		floor = mark{at: p.fig.watermark, set: true}
+	for _, h := range p.figs {
+		if !floor.set || h.fig.watermark < floor.at {
+			floor = mark{at: h.fig.watermark, set: true}
+		}
 	}
 	p.entries = slices.DeleteFunc(p.entries, func(e spend) bool {
 		if e.retained {
 			return !e.until.IsZero() && !now.Before(e.until)
 		}
-		return !floor.set || e.pos <= floor.at
+		if floor.set && e.pos > floor.at {
+			return false
+		}
+		p.pruned += e.units
+		return true
 	})
 }
 
@@ -147,7 +173,8 @@ func (p *pool) prune(now time.Time, low mark) {
 // can report the new one.
 func (p *pool) expire(now time.Time, low mark) {
 	if !p.reset.IsZero() && !now.Before(p.reset) {
-		p.known, p.reset, p.conservative = false, time.Time{}, 0
+		clear(p.figs)
+		p.reset, p.conservative, p.pruned = time.Time{}, 0, 0
 		p.entries = slices.DeleteFunc(p.entries, func(e spend) bool { return e.retained && e.until.IsZero() })
 	}
 	p.prune(now, low)
@@ -155,5 +182,5 @@ func (p *pool) expire(now time.Time, low mark) {
 
 // idle reports a pool that holds nothing worth keeping.
 func (p *pool) idle() bool {
-	return !p.known && len(p.entries) == 0 && p.outstanding == 0
+	return len(p.figs) == 0 && len(p.entries) == 0 && p.outstanding == 0
 }

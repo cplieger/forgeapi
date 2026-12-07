@@ -83,6 +83,7 @@ type (
 		Email  string `json:"email"`
 		WebURL string `json:"html_url"`
 		Type   string `json:"type"`
+		ID     int64  `json:"id"`
 	}
 
 	// RestPermissions is a repository record's permission object.

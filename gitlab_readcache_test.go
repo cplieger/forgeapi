@@ -34,7 +34,7 @@ func TestGitLabANotModifiedAnswerIsBilledAsSpecStates(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"username":"octo"}`)
+		_, _ = io.WriteString(w, `{"id":42,"username":"octo"}`)
 	}))
 	t.Cleanup(in.server.Close)
 	h := gitlabNewHarnessOver(t, in)

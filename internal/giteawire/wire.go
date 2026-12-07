@@ -20,6 +20,7 @@ type (
 		// Type is absent on Forgejo, measured on codeberg.org 2026-10-11.
 		Type   string   `json:"type"`
 		Scopes []string `json:"scopes"`
+		ID     int64    `json:"id"`
 	}
 
 	// Permissions is a repository record's permission object.

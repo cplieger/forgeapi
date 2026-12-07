@@ -30,7 +30,7 @@ func TestTheAttemptHookSeesEveryAttemptBeneathTheRetryLayer(t *testing.T) {
 			}
 			return
 		}
-		if _, err := io.WriteString(w, `{"login":"observed"}`); err != nil {
+		if _, err := io.WriteString(w, `{"id":42,"login":"observed"}`); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)
 		}
 	}))

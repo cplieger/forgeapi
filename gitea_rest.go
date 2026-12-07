@@ -57,14 +57,6 @@ func (c *giteaClient) unpagedList[T any](here Cursor) (Page[T], bool) {
 	}, true
 }
 
-// readJSON performs one GET and decodes it, which is the shape of every read this
-// family makes. [transport.Conn.Do] states when the read cache revalidates the read;
-// neither product sends a validator on its JSON routes: spec.Revalidations.
-func (c *giteaClient) readJSON(ctx context.Context, op, row, path string, query url.Values, out any) error {
-	_, err := c.get(ctx, op, row, path, query, 0, out)
-	return err
-}
-
 // get is the GET both reads make, answering the response beside the decoded body
 // because [giteaClient.readAt] reads the redirect record it carries. ownerStatus is
 // [transport.Request.OwnerStatus].

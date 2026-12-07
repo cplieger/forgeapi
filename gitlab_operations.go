@@ -20,10 +20,16 @@ func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = call(ctx, c.core, op, op)
 	var user gitlabwire.RestUser
-	if _, err := c.readJSON(ctx, op, "GET /user", "/user", nil, &user); err != nil {
+	resp, err := c.readJSON(ctx, op, "GET /user", "/user", nil, &user)
+	if err != nil {
 		return Account{}, err
 	}
+	if user.ID <= 0 {
+		return Account{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
+	}
+	c.core.Bind(transport.QuotaAccount, user.ID)
 	return Account{
+		ID:     user.ID,
 		Login:  user.Username,
 		Name:   user.Name,
 		Email:  user.Email,

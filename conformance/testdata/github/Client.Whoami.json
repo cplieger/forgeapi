@@ -10,6 +10,7 @@
         "X-OAuth-Scopes": "repo, workflow"
       },
       "body": {
+        "id": 42,
         "login": "example-user",
         "name": "Example User",
         "email": "example-user@forge.example",

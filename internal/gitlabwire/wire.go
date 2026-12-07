@@ -52,6 +52,7 @@ type (
 		Name     string `json:"name"`
 		Email    string `json:"email"`
 		WebURL   string `json:"web_url"`
+		ID       int64  `json:"id"`
 	}
 
 	// RestAccess is one role grant: GitLab answers a role integer, not a boolean.

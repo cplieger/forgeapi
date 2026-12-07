@@ -1,8 +1,13 @@
 package forgeapi
 
 import (
+	"errors"
 	"time"
 )
+
+// errNoAccountID is a user record answering no positive id: the account's
+// quota is keyed by that id, so the answer is refused as undecodable.
+var errNoAccountID = errors.New("the user record carries no positive id")
 
 // Account is the authenticated identity on one connection.
 type Account struct {
@@ -19,6 +24,9 @@ type Account struct {
 	// what makes a grant capability evidence rather than inference. It is nil
 	// where the family does not.
 	Scopes []string
+	// ID is the account's numeric id on the instance, positive, which a
+	// rename does not change.
+	ID int64
 }
 
 // Repository is one repository a connection can reach.

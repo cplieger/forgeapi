@@ -503,6 +503,7 @@
     }
   },
   "rest_user": {
+    "id": 42,
     "login": "example-user",
     "name": "Example User",
     "email": null,

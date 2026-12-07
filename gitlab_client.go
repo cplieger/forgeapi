@@ -34,6 +34,7 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 		PoolParent:    gitlabwire.ParentPool,
 		DeriveAPIBase: gitlabwire.APIRoot,
 		Clock:         clock,
+		Registry:      accounts,
 		Family:        transport.ProductGitLab,
 	})
 	if err != nil {

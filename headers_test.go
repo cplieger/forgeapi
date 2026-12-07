@@ -208,7 +208,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 				case "Last-Modified":
 					w.Header().Set("Last-Modified", "Wed, 25 Oct 2023 19:17:59 GMT")
 				}
-				if _, err := io.WriteString(w, `{"login":"observed"}`); err != nil {
+				if _, err := io.WriteString(w, `{"id":42,"login":"observed"}`); err != nil {
 					t.Errorf("Setup: writing the response: %v", err)
 				}
 			}))
@@ -269,7 +269,7 @@ func TestAConsumerHeaderArrivesBesideTheLibrarysOwn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
-		if _, err := io.WriteString(w, `{"login":"observed"}`); err != nil {
+		if _, err := io.WriteString(w, `{"id":42,"login":"observed"}`); err != nil {
 			t.Errorf("Setup: writing the response: %v", err)
 		}
 	}))
@@ -310,7 +310,7 @@ func TestAConnectionMutatedAfterConstructionDoesNotChangeWhatIsSent(t *testing.T
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
-		if _, err := io.WriteString(w, `{"login":"observed"}`); err != nil {
+		if _, err := io.WriteString(w, `{"id":42,"login":"observed"}`); err != nil {
 			t.Errorf("Setup: writing the response: %v", err)
 		}
 	}))

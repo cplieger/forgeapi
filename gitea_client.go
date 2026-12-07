@@ -52,6 +52,7 @@ func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitea
 		Mapper:        giteawire.Mapper,
 		DeriveAPIBase: giteawire.APIRoot,
 		Clock:         clock,
+		Registry:      accounts,
 		Family:        transport.ProductGitea,
 	})
 	if err != nil {
