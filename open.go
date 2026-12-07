@@ -9,16 +9,19 @@ import (
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
-// Open builds conn's client. A conn naming its [Connection.Family] gets that
-// family's client with no I/O. Otherwise Open asks GitLab, GitHub, then the
-// Gitea family (at most 2, 3 and 5 requests, on no caller budget) and answers
-// the first it establishes, or [CodeFamilyUndetected] with the last read's
-// figures; a context end, a local refusal, a refused attempt, a deferral or a
-// failure after the product was named returns unchanged and ends the walk.
+// Open builds conn's client, first refusing a [BoundSource] built for another
+// destination [CodeConnectionInvalid]. A pinned [Connection.Family] is built
+// with no I/O; otherwise Open asks GitLab, GitHub, then the Gitea family (at
+// most 2, 3 and 5 requests, on no caller budget), answering the first it
+// establishes or [CodeFamilyUndetected]. A context end, a local refusal, a
+// refused attempt, a deferral or a named product's failure ends the walk.
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) {
 	conn.snapshot()
+	if err := checkBound(&conn, opts); err != nil {
+		return nil, err
+	}
 	if conn.Family != FamilyUnknown {
 		return openPinned(&conn, opts)
 	}

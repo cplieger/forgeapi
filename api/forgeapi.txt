@@ -41,6 +41,9 @@ type AttemptHook struct {
 	Before func(ctx context.Context, a Attempt) error
 	After func(ctx context.Context, a Attempt, ans Answer)
 }
+type BoundSource interface {
+	Destination() Destination
+}
 type Budget struct {
 	ListPages int
 	StatusPages int
@@ -184,6 +187,12 @@ const DefaultRetries = 2
 const DefaultStatusPages = 3
 const DefaultStatusReadsPerInterval = 20
 const DefaultStatusTimePerInterval = 60 * time.Second
+type Destination struct {
+	// contains unexported members
+}
+func (d Destination) API() string
+func (d Destination) Web() string
+func DestinationOf(conn Connection, opts ...Option) (Destination, error)
 const DiagIDLength = 13
 type Discarder interface {
 	Discard(token string) (retry bool)

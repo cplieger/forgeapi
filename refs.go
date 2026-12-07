@@ -290,8 +290,9 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 	Headers []Header
 	// Credential is the source every request asks for a token; [Open]
 	// refuses a connection with none [CodeAnonymousRefused]. A Connection
-	// prints it only as the [CredKind] it answers and encodes it as nothing,
-	// since the value may hold a token in a field of its own.
+	// prints it only as the [CredKind] it answers, with a [BoundSource]'s web
+	// base, and encodes it as nothing, since the value may hold a token in a
+	// field of its own.
 	Credential CredentialSource `json:"-"`
 	// Family pins the forge family: [Open] builds that family's client and
 	// skips detection. [FamilyUnknown] asks [Open] to detect it.
@@ -338,10 +339,14 @@ func (c Connection) view() connectionView {
 	}
 }
 
-// kindOf is src as a Connection prints it: its kind, empty for none.
+// kindOf is src as a Connection prints it: its kind and, for a [BoundSource],
+// the web base it is bound to; empty for none.
 func kindOf(src CredentialSource) string {
 	if src == nil {
 		return ""
+	}
+	if b, ok := src.(BoundSource); ok {
+		return src.Kind().String() + " for " + b.Destination().Web()
 	}
 	return src.Kind().String()
 }

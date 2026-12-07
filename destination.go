@@ -1,0 +1,148 @@
+package forgeapi
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"github.com/cplieger/forgeapi/v4/internal/giteawire"
+	"github.com/cplieger/forgeapi/v4/internal/githubwire"
+	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
+)
+
+// BoundSource is a [CredentialSource]'s optional method, found by type
+// assertion. [Open] compares a bound source's destination with the
+// connection's under its options before any request and refuses a difference
+// [CodeConnectionInvalid]. A source that declares none is bound to the
+// connection it is opened on.
+type BoundSource interface {
+	// Destination is the connection the source's tokens are for, fixed when
+	// the source was built, as [DestinationOf] answers it.
+	Destination() Destination
+}
+
+// Destination is the connection a source's tokens are for: the canonical web
+// base, the API base, and a digest of the containment that reaches them (the
+// CA bundle, the client certificate and key, the proxy and its login, each
+// connection header, and the private-address and plaintext options). The API
+// base is explicit when the connection names APIBaseURL or pins a Family, and
+// derived otherwise; a derived destination never equals an explicit one. It is
+// comparable, and its fields are unexported, so a source builds it only from
+// a [Connection].
+type Destination struct {
+	web, api string
+	policy   [sha256.Size]byte
+}
+
+// Web is the canonical web base: scheme, host, a port other than the scheme's
+// default, and the mount path.
+func (d Destination) Web() string { return d.web }
+
+// API is the canonical API base, empty on a derived destination, which allows
+// only the family roots under the web base's mount.
+func (d Destination) API() string { return d.api }
+
+// DestinationOf answers conn's destination under opts, read after the options
+// are resolved, or the refusal [Open] would give the bases. Credential and
+// Family are not part of it, though a pinned Family fixes the API base.
+//
+//nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
+func DestinationOf(conn Connection, opts ...Option) (Destination, error) {
+	set := resolveOptions(&Connection{}, opts...)
+	web, err := transport.CanonicalBase(conn.WebBaseURL, &set)
+	if err != nil {
+		return Destination{}, errOf(err)
+	}
+	d := Destination{web: web, policy: containmentOf(&conn, &set)}
+	api := conn.APIBaseURL
+	if api == "" {
+		api, err = familyRoot(conn.WebBaseURL, conn.Family)
+		if err != nil {
+			return Destination{}, err
+		}
+	}
+	if api == "" {
+		return d, nil
+	}
+	if d.api, err = transport.CanonicalBase(api, &set); err != nil {
+		return Destination{}, errOf(err)
+	}
+	return d, nil
+}
+
+// familyRoot is the API root a pinned family derives under web, as its
+// constructor derives it; empty for an unpinned connection.
+func familyRoot(web string, family Family) (string, error) {
+	if family == FamilyUnknown {
+		return "", nil
+	}
+	derive := map[Family]func(*url.URL) string{
+		FamilyGitHub: githubwire.APIRoot,
+		FamilyGitLab: gitlabwire.APIRoot,
+		FamilyGitea:  giteawire.APIRoot,
+	}[family]
+	if derive == nil {
+		return "", localError(CodeConnectionInvalid, "the connection names a family this library does not serve")
+	}
+	u, ok := transport.ParseOriginAndPath(web)
+	if !ok {
+		return "", localError(CodeConnectionInvalid, "web base URL does not parse")
+	}
+	return derive(u), nil
+}
+
+// destinationKey keys the containment digest. A plain hash of a proxy password
+// or gateway secret could be guessed offline from a printed Destination; a
+// process-wide key keeps digests comparable within the process only.
+var destinationKey = func() []byte {
+	k := make([]byte, sha256.Size)
+	_, _ = rand.Read(k)
+	return k
+}()
+
+// containmentOf digests every connection setting and option that decides how
+// a request reaches the bases, each field length-prefixed so no two settings
+// share an encoding.
+func containmentOf(conn *Connection, set *transport.Settings) [sha256.Size]byte {
+	mac := hmac.New(sha256.New, destinationKey)
+	field := func(b []byte) {
+		_, _ = mac.Write(binary.AppendUvarint(nil, uint64(len(b))))
+		_, _ = mac.Write(b)
+	}
+	field(conn.CABytes)
+	field(conn.ClientCert)
+	field([]byte(conn.ClientKey.Reveal()))
+	field([]byte(conn.Proxy))
+	field([]byte(conn.ProxyUsername))
+	field([]byte(conn.ProxyPassword.Reveal()))
+	field([]byte(strconv.Itoa(len(conn.Headers))))
+	for _, h := range conn.Headers {
+		field([]byte(http.CanonicalHeaderKey(h.Name)))
+		field([]byte(h.Value.Reveal()))
+	}
+	field([]byte(strconv.FormatBool(set.PrivateAddresses) + strconv.FormatBool(set.PlaintextHTTP)))
+	var sum [sha256.Size]byte
+	copy(sum[:], mac.Sum(nil))
+	return sum
+}
+
+// checkBound refuses a bound source built for another destination than conn's.
+func checkBound(conn *Connection, opts []Option) error {
+	bound, ok := conn.Credential.(BoundSource)
+	if !ok {
+		return nil
+	}
+	want, err := DestinationOf(*conn, opts...)
+	if err != nil {
+		return err
+	}
+	if bound.Destination() != want {
+		return localError(CodeConnectionInvalid, "the credential source is bound to another destination than this connection")
+	}
+	return nil
+}

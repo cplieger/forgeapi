@@ -281,6 +281,7 @@ var Local = []string{
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
 	"WithOwner", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
+	"DestinationOf",
 }
 
 // PoolOf is the pool variant v draws on for product p, and false where v is

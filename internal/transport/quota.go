@@ -53,6 +53,16 @@ func instanceOf(web *url.URL) string {
 	return originPart(web) + "/" + strings.Join(path, "/")
 }
 
+// CanonicalBase answers raw as [instanceOf] writes a base, after the checks
+// [Open] makes on one under set's postures.
+func CanonicalBase(raw string, set *Settings) (string, error) {
+	u, err := parseBase(raw, set)
+	if err != nil {
+		return "", err
+	}
+	return instanceOf(u), nil
+}
+
 // unreserved is RFC 3986 §2.3's unreserved set.
 func unreserved(c byte) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
