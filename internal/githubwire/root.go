@@ -24,15 +24,15 @@ const (
 // APIRoot is the REST root for a web base, used where the connection names no
 // API base of its own.
 func APIRoot(web *url.URL) string {
-	if isDotcom(web) {
+	if IsDotcom(web) {
 		return dotcomAPIBase
 	}
 	return strings.TrimSuffix(web.String(), "/") + applianceAPIPath
 }
 
-// isDotcom reports whether a URL addresses github.com, by host, because the
-// answer decides where the first request goes.
-func isDotcom(u *url.URL) bool {
+// IsDotcom reports whether a URL addresses github.com, by host, because the
+// answer decides where the first request goes and which published limits hold.
+func IsDotcom(u *url.URL) bool {
 	host := strings.ToLower(u.Hostname())
 	return host == dotcomHost || host == "www."+dotcomHost || host == "api."+dotcomHost
 }

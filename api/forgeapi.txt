@@ -27,6 +27,7 @@ type Attempt struct {
 	Try int
 	Seq uint64
 	Estimate int
+	Points int
 	Write bool
 }
 type AttemptHook struct {
@@ -56,6 +57,7 @@ type BudgetState struct {
 const CapCanPush Capability = "can_push"
 const CapHasIssues Capability = "has_issues"
 const CapMergeTrain Capability = "merge_train"
+const CapPacing Capability = "pacing"
 const CapReadMergeState Capability = "read_merge_state"
 const CapRerunChecks Capability = "rerun_checks"
 type Capability string
@@ -123,6 +125,7 @@ type ConnectionCaps struct {
 	Ev map[Capability]Evidence
 	RerunScopeEv Evidence
 	Product Product
+	Pacing Pacing
 	RerunScope RerunScope
 }
 type Counters struct {
@@ -255,6 +258,15 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
 	// contains unexported members
 }
+type Pacing struct {
+	Writes []Window
+	CPU time.Duration
+	CPUGraphQL time.Duration
+	CPUWindow time.Duration
+	PointsREST int
+	PointsGraph int
+	Concurrent int
+}
 type Page[T any] struct {
 	Items []T
 	Next Cursor
@@ -357,6 +369,10 @@ func ValidateCursor(c Cursor) error
 func ValidateOwner(family Family, owner string) error
 func ValidateRef(ref string) error
 func ValidateSelector(family Family, selector string) error
+type Window struct {
+	Limit int
+	Per time.Duration
+}
 func WithAfter(c Cursor) ListOption
 func WithAttemptHook(h AttemptHook) Option
 func WithCounters(c Counters) Option

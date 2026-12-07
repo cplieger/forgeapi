@@ -21,6 +21,7 @@ type Attempt struct {
 	Try      int
 	Seq      uint64
 	Estimate int
+	Points   int
 	Write    bool
 }
 
@@ -112,17 +113,22 @@ func nextTry(ctx context.Context) int {
 // reads it, never the method or the call's context, on every send.
 type exchangeKey struct{}
 
-// declared is what the attempt layer reads of a [Request]: its kind, the
-// statuses its row reads as answers and whether it carries a document.
+// declared is what the attempt layer reads of a [Request] and its call's
+// row: its kind, the statuses its row reads as answers, its price and
+// whether it carries a document.
 type declared struct {
 	answers  []int
 	kind     ExchangeKind
 	estimate int
+	points   int
 	document bool
 }
 
 func withExchange(ctx context.Context, req *Request) context.Context {
-	return context.WithValue(ctx, exchangeKey{}, declared{kind: req.Exchange, answers: req.Answers, estimate: max(req.Estimate, 1), document: req.Document})
+	row := variantOf(ctx)
+	return context.WithValue(ctx, exchangeKey{}, declared{
+		kind: req.Exchange, answers: req.Answers, estimate: max(row.Estimate, 1), points: row.Points, document: req.Document,
+	})
 }
 
 func exchangeOf(ctx context.Context) declared {
@@ -143,10 +149,9 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	ctx := r.Context()
 	decl, try, op := exchangeOf(ctx), nextTry(ctx), opFrom(r)
 	key, row := h.conn.charge(ctx, op)
-	v, _ := ctx.Value(variantKey{}).(variant)
 	a := Attempt{
-		Op: op, Variant: v.name, Pool: h.conn.gov.current(key, row), Family: h.conn.family,
-		Write: decl.kind == ExchangeWrite, Try: try, Estimate: decl.estimate,
+		Op: op, Variant: variantOf(ctx).Name, Pool: h.conn.gov.current(key, row), Family: h.conn.family,
+		Write: decl.kind == ExchangeWrite, Try: try, Estimate: decl.estimate, Points: decl.points,
 	}
 	if until, ok := h.conn.gov.polled(op, r.URL.Path); ok && decl.kind == ExchangeRead {
 		h.conn.rollback(ctx, nil)

@@ -19,10 +19,11 @@ func call(ctx context.Context, conn *transport.Conn, op, v string) context.Conte
 	return choose(transport.Call(ctx, op), conn, v)
 }
 
-// choose names variant v of the call ctx carries.
+// choose names variant v of the call ctx carries, with its row's pool and
+// price.
 func choose(ctx context.Context, conn *transport.Conn, v string) context.Context {
-	pool, _ := spec.PoolOf(specProduct(conn.Product()), v)
-	return transport.WithVariant(ctx, v, pool)
+	row, _ := spec.RowOf(specProduct(conn.Product()), v)
+	return transport.WithVariant(ctx, transport.Variant{Name: v, Pool: row.Pool, Estimate: row.Estimate, Points: row.Points})
 }
 
 // listVariant is the ListRepos variant s selects: the credential's list, an

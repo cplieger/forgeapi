@@ -21,17 +21,29 @@ Where a product departs from the normalized contract, the operation's own godoc 
 
 ## Rate-limit pools
 
-Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. An answer naming another of the product's known pools moves the variant onto it until an answer names the row's own again.
+Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. An answer naming another of the product's known pools moves the variant onto it until an answer names the row's own again. Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms.
 
 | Variant | Selected by | GitHub | GitLab | Gitea | Forgejo |
 | --- | --- | --- | --- | --- | --- |
-| `Whoami` | every call | `core` | `throttle_authenticated_api` | `service` | `service` |
-| `ListRepos:credential` | without WithOwner | `core` | `throttle_authenticated_api` | `service` | `service` |
-| `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql` | `throttle_authenticated_api` | `service` | `service` |
-| `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql` | `throttle_authenticated_api` | `service` | `service` |
-| `ConnectionCaps` | every call | `core` | `throttle_authenticated_api` | `service` | `service` |
-| `GrantCaps` | every call | `core` | sends nothing | sends nothing | sends nothing |
-| `RepoAffordances` | every call | `core` | `throttle_authenticated_api` | `service` | `service` |
+| `Whoami` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRepos:credential` | without WithOwner | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ConnectionCaps` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `GrantCaps` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `RepoAffordances` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+
+## Published pacing
+
+`ConnectionCaps.Pacing` carries the secondary limits a product publishes, and `Caps[CapPacing]` answers their standing: `yes` where they are published, `unknown` where the instance's administrator sets them, `no` where the product publishes none. Set a cap only from figures answered `yes`, and elsewhere pace from the holds and the answers' figures.
+
+| Product | Instances | Standing | Evidence |
+| --- | --- | --- | --- |
+| GitHub | `github.com` | the product publishes these secondary limits | the figures GitHub lists under "About secondary rate limits" ([REST rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits)): 80 content-generating requests a minute and 500 an hour, 90 seconds of CPU time per 60 seconds of which 60 for GraphQL, 900 points a minute on REST and 2,000 on GraphQL, and 100 concurrent requests across both |
+| GitHub | every other | set by the instance's administrator | rate limits are disabled by default on Enterprise Server, and its administrator may set primary and secondary limits ([Enterprise Server rate limits](https://docs.github.com/en/enterprise-server@3.19/rest/using-the-rest-api/rate-limits-for-the-rest-api)) |
+| GitLab | every | the product publishes no secondary limits of this kind | an instance's throttles are request counts its administrator sets, with no table of secondary limits ([rate limits](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/)) |
+| Gitea | every | the product publishes no secondary limits of this kind | its API documentation states no secondary limits ([API usage](https://docs.gitea.com/development/api-usage)) |
+| Forgejo | every | the product publishes no secondary limits of this kind | its API documentation states no secondary limits ([API usage](https://forgejo.org/docs/latest/user/api-usage/)) |
 
 ## Rate-limit answers
 

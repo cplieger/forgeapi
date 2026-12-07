@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
@@ -92,6 +93,47 @@ func TestEveryCacheFactCitesAnOfficialSource(t *testing.T) {
 		check(string(r.Product)+" documents", r.Documents)
 		check(string(r.Product)+" not-modified price", r.Says)
 	}
+	for _, p := range Pacings {
+		check(string(p.Product)+" "+p.Instance+" pacing", p.Says)
+	}
+}
+
+// TestEveryProductStatesItsPacing holds the pacing rows whole: one row per
+// product for its instances, github.com's own beside GitHub's, and figures
+// exactly on a published row.
+func TestEveryProductStatesItsPacing(t *testing.T) {
+	for _, product := range Products {
+		own := 0
+		for _, p := range Pacings {
+			if p.Product == product && p.Instance == "" {
+				own++
+			}
+		}
+		if own != 1 {
+			t.Errorf("Pacings holds %d row(s) for every %s instance, want 1", own, product)
+		}
+	}
+	for _, p := range Pacings {
+		figures := len(p.Writes) > 0 || p.CPU > 0 || p.CPUGraphQL > 0 || p.CPUWindow > 0 || p.PointsREST > 0 || p.PointsGraph > 0 || p.Concurrent > 0
+		if figures != (p.Standing == Published) {
+			t.Errorf("the %s %q row = %+v, want figures exactly on a published row", p.Product, p.Instance, p)
+		}
+	}
+	dotcom := PacingOf(GitHub, "github.com")
+	want := Pacing{
+		Writes: []Window{{80, time.Minute}, {500, time.Hour}}, CPU: 90 * time.Second, CPUGraphQL: 60 * time.Second,
+		CPUWindow: 60 * time.Second, PointsREST: 900, PointsGraph: 2000, Concurrent: 100,
+	}
+	if dotcom.Standing != Published || !slices.Equal(dotcom.Writes, want.Writes) || dotcom.CPU != want.CPU || dotcom.CPUGraphQL != want.CPUGraphQL ||
+		dotcom.CPUWindow != want.CPUWindow || dotcom.PointsREST != want.PointsREST || dotcom.PointsGraph != want.PointsGraph || dotcom.Concurrent != want.Concurrent {
+		t.Errorf("PacingOf(GitHub, github.com) = %+v, want GitHub's published figures %+v", dotcom, want)
+	}
+	if got := PacingOf(GitHub, "ghe.example.com"); got.Standing != AdministratorSet {
+		t.Errorf("PacingOf(GitHub, an appliance) = %+v, want %q", got, AdministratorSet)
+	}
+	if got := PacingOf(GitLab, "github.com"); got.Standing != Unpublished {
+		t.Errorf("PacingOf(GitLab, github.com) = %+v, want GitLab's own row", got)
+	}
 }
 
 // TestEveryVariantNamesAKnownPool holds the pool mapping total (6497): every
@@ -147,6 +189,30 @@ func TestAPoolIsAnsweredOnlyForAVariant(t *testing.T) {
 	for _, v := range []string{"ListRepos", "BudgetState", "NoSuchOperation", ""} {
 		if pool, ok := PoolOf(GitHub, v); ok || pool != "" {
 			t.Errorf("PoolOf(GitHub, %q) = (%q, %t), want no pool", v, pool, ok)
+		}
+	}
+}
+
+// TestEveryVariantStatesItsPrice holds each sending row to its price columns:
+// an estimate of at least 1, exactly 1 on a request, a document only on a
+// GitHub row charged to graphql, and GitHub's published secondary price, 1
+// for each read this table holds, where every other product publishes none.
+func TestEveryVariantStatesItsPrice(t *testing.T) {
+	for _, e := range Table {
+		for _, v := range e.Variants {
+			if v.Estimate < 1 || (v.Document == "" && v.Estimate != 1) {
+				t.Errorf("%s on %s: variant %q estimates %d, want at least 1, and 1 on a request", e.Method, e.Product, v.Name, v.Estimate)
+			}
+			if (v.Document != "") != (e.Product == GitHub && v.Pool == PoolGraphQL) {
+				t.Errorf("%s on %s: variant %q names document %q on pool %q, want a document exactly on GitHub's graphql pool", e.Method, e.Product, v.Name, v.Document, v.Pool)
+			}
+			want := 0
+			if e.Product == GitHub {
+				want = 1
+			}
+			if v.Points != want {
+				t.Errorf("%s on %s: variant %q prices %d secondary points, want %d", e.Method, e.Product, v.Name, v.Points, want)
+			}
 		}
 	}
 }

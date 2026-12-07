@@ -47,6 +47,9 @@ var signature = regexp.MustCompile(`^func \(c \*Client\) (\w+)\(`)
 // publish nothing about its products, and an entry no method carries would be a
 // row nobody reads.
 func renderMethods(src []byte) ([]byte, error) {
+	if err := estimates(); err != nil {
+		return nil, err
+	}
 	lines := strings.SplitAfter(string(src), "\n")
 	var out strings.Builder
 	seen := map[string]bool{}
@@ -166,16 +169,17 @@ func block(method string) (string, error) {
 	return out.String(), nil
 }
 
-// variants writes the variants a call can start on and each product's pool for
-// them, the names [Client.PoolOf] takes, where any product sends the call.
+// variants writes the variants a call can start on and each product's pool and
+// price for them, the names [Client.PoolOf] takes, where any product sends the
+// call.
 func variants(out *strings.Builder, found []spec.Entry) {
 	names := variantsOf(found)
 	if len(names) == 0 {
 		return
 	}
-	fmt.Fprintf(out, "%s\n%s Pools, by the variant [Client.PoolOf] takes:\n%s\n", comment, comment, comment)
+	fmt.Fprintf(out, "%s\n%s Pools and prices, by the variant [Client.PoolOf] takes:\n%s\n", comment, comment, comment)
 	for _, v := range names {
-		line := v.Name + "  " + strings.Join(variantPools(found, v.Name), ", ")
+		line := v.Name + "  " + strings.Join(variantPools(found, v.Name), "; ")
 		if v.Selects != "" {
 			line += " (" + v.Selects + ")"
 		}
@@ -194,17 +198,31 @@ func variantsOf(found []spec.Entry) []spec.Variant {
 	return nil
 }
 
-// variantPools is each product's pool for variant name, as "GitHub core".
+// variantPools is each product's pool and price for variant name, as
+// "GitHub core, estimate 1, 1 point".
 func variantPools(found []spec.Entry, name string) []string {
 	var pools []string
 	for i := range found {
-		for _, v := range found[i].Variants {
-			if v.Name == name {
-				pools = append(pools, string(found[i].Product)+" "+v.Pool)
+		for j := range found[i].Variants {
+			if v := &found[i].Variants[j]; v.Name == name {
+				pools = append(pools, string(found[i].Product)+" "+v.Pool+priced(v))
 			}
 		}
 	}
 	return pools
+}
+
+// priced is a variant's estimate and, where its product publishes one, its
+// secondary-point price.
+func priced(v *spec.Variant) string {
+	out := fmt.Sprintf(", estimate %d", v.Estimate)
+	switch {
+	case v.Points == 1:
+		out += ", 1 point"
+	case v.Points > 1:
+		out += fmt.Sprintf(", %d points", v.Points)
+	}
+	return out
 }
 
 // group writes one section per run of products whose rows are identical, so a fact
@@ -467,6 +485,7 @@ func renderSupport() []byte {
 		out.WriteString("\n")
 	}
 	renderPools(&out)
+	renderPacing(&out)
 	renderThrottles(&out)
 	renderFigures(&out)
 	renderRevalidations(&out)
@@ -479,7 +498,9 @@ func renderPools(out *strings.Builder) {
 	out.WriteString("\n## Rate-limit pools\n\n")
 	out.WriteString("Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. ")
 	out.WriteString("An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. ")
-	out.WriteString("An answer naming another of the product's known pools moves the variant onto it until an answer names the row's own again.\n\n")
+	out.WriteString("An answer naming another of the product's known pools moves the variant onto it until an answer names the row's own again. ")
+	out.WriteString("Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), ")
+	out.WriteString("and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms.\n\n")
 	out.WriteString("| Variant | Selected by |")
 	for _, product := range spec.Products {
 		out.WriteString(" " + string(product) + " |")
@@ -498,14 +519,44 @@ func renderPools(out *strings.Builder) {
 			fmt.Fprintf(out, "| `%s` | %s |", v.Name, cmp.Or(v.Selects, "every call"))
 			for i := range found {
 				cell := "sends nothing"
-				if pool, ok := spec.PoolOf(found[i].Product, v.Name); ok {
-					cell = "`" + pool + "`"
+				if row, ok := spec.RowOf(found[i].Product, v.Name); ok {
+					cell = "`" + row.Pool + "`" + priced(&row)
 				}
 				fmt.Fprintf(out, " %s |", cell)
 			}
 			out.WriteString("\n")
 		}
 	}
+}
+
+// renderPacing writes the secondary limits each product publishes, which
+// ConnectionCaps.Pacing carries and Caps[CapPacing] answers the standing of.
+func renderPacing(out *strings.Builder) {
+	out.WriteString("\n## Published pacing\n\n")
+	out.WriteString("`ConnectionCaps.Pacing` carries the secondary limits a product publishes, and `Caps[CapPacing]` answers their standing: ")
+	out.WriteString("`yes` where they are published, `unknown` where the instance's administrator sets them, `no` where the product publishes none. ")
+	out.WriteString("Set a cap only from figures answered `yes`, and elsewhere pace from the holds and the answers' figures.\n\n")
+	out.WriteString("| Product | Instances | Standing | Evidence |\n| --- | --- | --- | --- |\n")
+	for _, product := range spec.Products {
+		for i := range spec.Pacings {
+			if p := &spec.Pacings[i]; p.Product == product {
+				fmt.Fprintf(out, "| %s | %s | %s | %s |\n", product, instances(p), p.Standing, p.Says)
+			}
+		}
+	}
+}
+
+// instances is the Instances cell of one pacing row.
+func instances(p *spec.Pacing) string {
+	if p.Instance != "" {
+		return "`" + p.Instance + "`"
+	}
+	for i := range spec.Pacings {
+		if spec.Pacings[i].Product == p.Product && spec.Pacings[i].Instance != "" {
+			return "every other"
+		}
+	}
+	return "every"
 }
 
 // renderFigures writes where each product's answers carry the rate-limit

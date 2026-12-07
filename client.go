@@ -40,9 +40,9 @@ type driver interface {
 //	Gitea    GET /api/v1/user, 1 request
 //	Forgejo  GET /api/v1/user, 1 request
 //
-// Pools, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	Whoami  GitHub core, GitLab throttle_authenticated_api, Gitea service, Forgejo service
+//	Whoami  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
 // GitLab departs from the normalized contract:
 //
@@ -73,11 +73,11 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 //	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count, 1 request per page
 //	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count, 1 request per page
 //
-// Pools, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	ListRepos:credential  GitHub core, GitLab throttle_authenticated_api, Gitea service, Forgejo service (without WithOwner)
-//	ListRepos:owner  GitHub graphql, GitLab throttle_authenticated_api, Gitea service, Forgejo service (WithOwner naming a login with a character other than a digit)
-//	ListRepos:digitowner  GitHub graphql, GitLab throttle_authenticated_api, Gitea service, Forgejo service (WithOwner naming a login of digits alone)
+//	ListRepos:credential  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
+//	ListRepos:owner  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListRepos:digitowner  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
 //
 // GitHub departs from the normalized contract:
 //
@@ -112,9 +112,9 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 //	Gitea    neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version, 0 to 3 requests
 //	Forgejo  neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json where no cheaper source answered, both cached with the connection, and GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, read once beside the version, 0 to 3 requests
 //
-// Pools, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	ConnectionCaps  GitHub core, GitLab throttle_authenticated_api, Gitea service, Forgejo service
+//	ConnectionCaps  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
 // GitHub departs from the normalized contract:
 //
@@ -138,9 +138,9 @@ func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error) {
 //	Gitea    nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
 //	Forgejo  nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
 //
-// Pools, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	GrantCaps  GitHub core
+//	GrantCaps  GitHub core, estimate 1, 1 point
 //
 // GitLab departs from the normalized contract:
 //
@@ -169,9 +169,9 @@ func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error) {
 //	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries, 1 to 2 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, whose Location names the successor the stale refusal carries, 1 to 2 requests
 //
-// Pools, by the variant [Client.PoolOf] takes:
+// Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	RepoAffordances  GitHub core, GitLab throttle_authenticated_api, Gitea service, Forgejo service
+//	RepoAffordances  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
 // GitHub departs from the normalized contract:
 //

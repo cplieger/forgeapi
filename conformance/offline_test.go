@@ -295,20 +295,25 @@ func (l *attemptLog) since(n int) []forgeapi.Attempt {
 
 // checkAttempts is the wire half of the pool mapping (6497): every attempt of
 // the call carries one of its entry's variants and that variant's pool, never
-// an empty one, and an entry mapping no variant sends no attempt.
+// an empty one, and its estimate and secondary points; an entry mapping no
+// variant sends no attempt.
 func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 	t.Helper()
 	if len(e.Variants) == 0 && len(attempts) > 0 {
 		t.Errorf("%s on %s maps no variant and sent %d attempt(s): %+v", e.Method, e.Product, len(attempts), attempts)
 	}
 	for _, a := range attempts {
-		pool, ok := spec.PoolOf(e.Product, a.Variant)
+		row, ok := spec.RowOf(e.Product, a.Variant)
 		if !ok || !slices.ContainsFunc(e.Variants, func(v spec.Variant) bool { return v.Name == a.Variant }) {
 			t.Errorf("%s on %s: attempt %d (%s) carries variant %q, none of the entry's %+v", e.Method, e.Product, a.Seq, a.Op, a.Variant, e.Variants)
 			continue
 		}
-		if a.Pool == "" || a.Pool != pool {
-			t.Errorf("%s on %s: attempt %d (%s, %s) carries pool %q, want its row's %q", e.Method, e.Product, a.Seq, a.Op, a.Variant, a.Pool, pool)
+		if a.Pool == "" || a.Pool != row.Pool {
+			t.Errorf("%s on %s: attempt %d (%s, %s) carries pool %q, want its row's %q", e.Method, e.Product, a.Seq, a.Op, a.Variant, a.Pool, row.Pool)
+		}
+		if a.Estimate != row.Estimate || a.Points != row.Points {
+			t.Errorf("%s on %s: attempt %d (%s, %s) estimates %d at %d points, want its row's %d at %d",
+				e.Method, e.Product, a.Seq, a.Op, a.Variant, a.Estimate, a.Points, row.Estimate, row.Points)
 		}
 	}
 }

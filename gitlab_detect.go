@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -74,6 +75,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 		RerunScope:   scope,
 		RerunScopeEv: scopeEv,
 	}
+	withPacing(&caps, spec.GitLab, "")
 	c.mu.Lock()
 	c.caps = &caps
 	c.mu.Unlock()

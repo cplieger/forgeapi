@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/giteawire"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -117,6 +118,11 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 		RerunScope:   giteaRerunScope(verb),
 		RerunScopeEv: ev,
 	}
+	product := spec.Gitea
+	if c.product == ProductForgejo {
+		product = spec.Forgejo
+	}
+	withPacing(&caps, product, "")
 	c.caps = &caps
 	c.mu.Unlock()
 	return caps, nil

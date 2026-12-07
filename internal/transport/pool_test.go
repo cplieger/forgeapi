@@ -74,7 +74,7 @@ func poolConn(t *testing.T, product Product, answers map[string][2]string, reser
 // readVariant sends one read of op under variant v, whose row names pool.
 func readVariant(t *testing.T, c *Conn, op, v, pool, path string) error {
 	t.Helper()
-	ctx := WithVariant(Call(t.Context(), op), v, pool)
+	ctx := WithVariant(Call(t.Context(), op), Variant{Name: v, Pool: pool})
 	_, err := c.Do(ctx, &Request{Op: op, Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: path})
 	return err
 }
@@ -170,5 +170,32 @@ func TestAGiteaFamilyExchangeIsChargedToTheService(t *testing.T) {
 	}
 	if len(*seen) != 1 || (*seen)[0].Pool != "service" {
 		t.Errorf("attempts = %+v, want one on pool service", *seen)
+	}
+}
+
+// TestAnAttemptReservesAndCarriesItsRowsPrice holds a call's row to what
+// admission reserves and what the hook is told: the row's estimate whole, a
+// row stating none reading as 1, and the row's secondary points.
+func TestAnAttemptReservesAndCarriesItsRowsPrice(t *testing.T) {
+	c, fake, seen := poolConn(t, ProductGitHub, map[string][2]string{"/user/repos": {"core", "12"}}, 10)
+	send := func(v Variant) error {
+		ctx := WithVariant(Call(t.Context(), "ListRepos"), v)
+		_, err := c.Do(ctx, &Request{Op: "ListRepos", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user/repos"})
+		return err
+	}
+	if err := send(Variant{Name: "ListRepos:credential", Pool: "core", Estimate: 1, Points: 1}); err != nil {
+		t.Fatalf("Setup: the first read = %v, want nil", err)
+	}
+	if err := send(Variant{Name: "ListRepos:owner", Pool: "core", Estimate: 3, Points: 5}); !IsDeferred(err) {
+		t.Errorf("a 3-unit read at 12 with the reserve at 10 = %v, want it deferred", err)
+	}
+	if err := send(Variant{Name: "ListRepos:owner", Pool: "core", Points: 5}); err != nil {
+		t.Errorf("a read whose row states no estimate at 12 = %v, want it admitted at 1", err)
+	}
+	if got := fake.count("/user/repos"); got != 2 {
+		t.Errorf("requests sent = %d, want 2: the held read sends nothing", got)
+	}
+	if len(*seen) != 2 || (*seen)[0].Estimate != 1 || (*seen)[0].Points != 1 || (*seen)[1].Estimate != 1 || (*seen)[1].Points != 5 {
+		t.Errorf("attempts = %+v, want estimate 1 at 1 point, then 1 at 5", *seen)
 	}
 }

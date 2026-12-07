@@ -240,3 +240,55 @@ func exportImporter(t *testing.T) types.Importer {
 		return os.Open(exports[path])
 	})
 }
+
+// TestPredictedPointsFollowsGitHubsRule holds the prediction to GitHub's
+// worked example and to the forms a document spells a connection in.
+func TestPredictedPointsFollowsGitHubsRule(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want int
+	}{
+		{
+			// GitHub's own example: 1 + 100 + 5,000 requests, which GitHub
+			// rounds to 51 and the estimate rounds up.
+			name: "githubs_worked_example",
+			text: `query { viewer { login repositories(first: 100) { edges { node { id
+				issues(first: 50) { edges { node { id labels(first: 60) { edges { node { id name } } } } } } } } } } }`,
+			want: 52,
+		},
+		{name: "no_connection", text: `query { viewer { login } rateLimit { cost } }`, want: 1},
+		{name: "a_variable_at_the_limit", text: `query($n: Int!) { a(first: $n) { b(last: 10) { c(first: 5) { x } } } }`, want: 12},
+		{name: "a_directive_keeps_the_connection", text: `query($n: Int!, $s: Boolean!) { a(first: $n) @include(if: $s) { b(first: 2) { x } } }`, want: 2},
+		{name: "strings_and_comments_are_skipped", text: "query { # first: 900 {\n a(first: 2, q: \"last: 900 {\") { x } }", want: 1},
+		{name: "repo_owned", text: documents["RepoOwned"], want: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := predictedPoints(tc.text)
+			if err != nil || got != tc.want {
+				t.Errorf("predictedPoints = (%d, %v), want (%d, nil)", got, err, tc.want)
+			}
+		})
+	}
+	for name, text := range map[string]string{
+		"a_fragment_spread":  `query { viewer { ...Fields } }`,
+		"an_unclosed_select": `query { viewer { login }`,
+		"a_stray_close":      `query { viewer } }`,
+		"a_literal_argument": `query { a(first: many) { x } }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := predictedPoints(text); err == nil {
+				t.Errorf("predictedPoints = %d, nil, want an error", got)
+			}
+		})
+	}
+}
+
+// TestEveryVariantEstimateIsCurrent holds every sending row's estimate to its
+// document's prediction, the check go generate runs first.
+func TestEveryVariantEstimateIsCurrent(t *testing.T) {
+	if err := estimates(); err != nil {
+		t.Error(err)
+	}
+}

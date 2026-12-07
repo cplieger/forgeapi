@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/githubwire"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -116,6 +117,11 @@ func (c *githubClient) holdCaps(source EvidenceSource, detail string) Connection
 			Detail: detail + "; this product's re-run posts to /repos/{owner}/{repo}/actions/runs/{run_id}/" + githubRerunFailedJobs + ", which re-runs a run's failed jobs and their dependents",
 		},
 	}
+	host := ""
+	if githubwire.IsDotcom(c.core.WebBase()) {
+		host = "github.com"
+	}
+	withPacing(&caps, spec.GitHub, host)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.caps = &caps

@@ -32,6 +32,10 @@ type Attempt struct {
 	// Estimate is the units this attempt reserved in its pool before it was
 	// sent: 1 for a REST request, a document's predicted points.
 	Estimate int
+	// Points is the secondary-point price GitHub publishes for this kind of
+	// request, 1 for a read and 5 for a write, an estimate on GitHub's terms;
+	// 0 on a product that publishes none.
+	Points int
 	// Write is true exactly on an attempt its row declares a write, never
 	// from the HTTP method or the call's context: a write operation's own
 	// reads and a credential source's mint are false.
@@ -133,7 +137,7 @@ func WithAttemptHook(h AttemptHook) Option {
 
 func attemptOf(a *transport.Attempt) Attempt {
 	return Attempt{
-		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Try: a.Try, Seq: a.Seq, Estimate: a.Estimate, Write: a.Write,
+		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Try: a.Try, Seq: a.Seq, Estimate: a.Estimate, Points: a.Points, Write: a.Write,
 	}
 }
 

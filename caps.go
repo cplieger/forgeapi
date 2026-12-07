@@ -1,6 +1,11 @@
 package forgeapi
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/spec"
+)
 
 // Support is a three-valued answer to "can this be done here?".
 //
@@ -47,6 +52,11 @@ const (
 	// too old to serve a re-run verb, a Forgejo before 17, reports it no, and
 	// one whose evidence is unreadable reports it unknown, with its evidence.
 	CapRerunChecks Capability = "rerun_checks"
+	// CapPacing is connection-scoped: whether the product publishes the
+	// secondary limits [ConnectionCaps.Pacing] carries. github.com answers
+	// yes, an Enterprise Server unknown, its administrator setting them, and
+	// GitLab, Gitea and Forgejo no. Set a cap only from a yes.
+	CapPacing Capability = "pacing"
 	// CapReadMergeState is grant-scoped: the merge state a Merge control reads
 	// needs push permission on one product, so a token without it makes the
 	// field unknown rather than the feature absent. Reporting this as
@@ -64,15 +74,10 @@ const (
 )
 
 // EvidenceSource is the step of the resolution order that answered a
-// capability.
-//
-// It is a defined type rather than a bare string because the membership is
-// closed: there are seven steps, one per Evidence* constant below, and a family
-// cannot add an eighth. Its zero value is [EvidenceUnknown], no step at all,
-// under the same rule every enumeration here follows: an [Evidence] nobody
-// populated reads as unknown rather than as one of the steps. Its underlying
-// type is string because a step's member IS the wire spelling, so no separate
-// rendering is needed for the seven.
+// capability: one of the seven Evidence* constants, a closed set no family
+// adds to, each spelled as it crosses the wire. Its zero value is
+// [EvidenceUnknown], so an [Evidence] nobody populated reads as unknown
+// rather than as one of the steps.
 type EvidenceSource string
 
 // EvidenceUnknown is the zero EvidenceSource: no step of the resolution order
@@ -171,7 +176,7 @@ var _ fmt.Stringer = Product(0)
 // answer differently: a capability can be disabled per repository on three of
 // the four products, unauthorized per credential, or unknown for want of a safe
 // probe. One boolean map conflated all of them.
-type ConnectionCaps struct {
+type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
 	// Caps is the verdict per capability. A missing key reads as
 	// SupportUnknown.
 	Caps map[Capability]Support
@@ -183,12 +188,65 @@ type ConnectionCaps struct {
 	// established the family read it, never inferred. It is [ProductUnknown]
 	// only on a zero value.
 	Product Product
+	// Pacing is the secondary limits the product publishes, zero where it
+	// publishes none; Caps[CapPacing] is their standing. The figures are the
+	// forge's own and change with a release of this library.
+	Pacing Pacing
 	// RerunScope is what RerunFailedChecks and
 	// RerunFailedRun start again on this connection, read from the
 	// route the connection re-runs through rather than from Product, so a
 	// release adding a route changes it. It is [RerunScopeUnknown] wherever
 	// the connection sends no re-run.
 	RerunScope RerunScope
+}
+
+// Pacing is a product's published secondary limits: content-generating
+// requests per window, server CPU time per CPUWindow (CPUGraphQL of it for
+// GraphQL), secondary points a minute on REST and GraphQL, and concurrent
+// requests across both.
+type Pacing struct {
+	Writes      []Window
+	CPU         time.Duration
+	CPUGraphQL  time.Duration
+	CPUWindow   time.Duration
+	PointsREST  int
+	PointsGraph int
+	Concurrent  int
+}
+
+// Window is Limit requests allowed per Per.
+type Window struct {
+	Limit int
+	Per   time.Duration
+}
+
+// withPacing sets caps' published pacing for product p on the instance at
+// host, and its standing under [CapPacing].
+func withPacing(caps *ConnectionCaps, p spec.Product, host string) {
+	row := spec.PacingOf(p, host)
+	writes := make([]Window, 0, len(row.Writes))
+	for _, w := range row.Writes {
+		writes = append(writes, Window{Limit: w.Limit, Per: w.Per})
+	}
+	if len(writes) == 0 {
+		writes = nil
+	}
+	caps.Pacing = Pacing{
+		Writes: writes, CPU: row.CPU, CPUGraphQL: row.CPUGraphQL, CPUWindow: row.CPUWindow,
+		PointsREST: row.PointsREST, PointsGraph: row.PointsGraph, Concurrent: row.Concurrent,
+	}
+	caps.Caps[CapPacing], caps.Ev[CapPacing] = pacingSupport(row.Standing)
+}
+
+// pacingSupport is the CapPacing answer a standing reads as.
+func pacingSupport(s spec.Standing) (Support, Evidence) {
+	switch s {
+	case spec.Published:
+		return SupportYes, Evidence{Source: EvidenceDefault, Detail: string(spec.Published)}
+	case spec.AdministratorSet:
+		return SupportUnknown, Evidence{Source: EvidenceDefault, Detail: string(spec.AdministratorSet)}
+	}
+	return SupportNo, Evidence{Source: EvidenceDefault, Detail: string(spec.Unpublished)}
 }
 
 // RerunScope is what a re-run starts again, which is what a consumer words its

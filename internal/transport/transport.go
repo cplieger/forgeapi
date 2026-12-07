@@ -1067,10 +1067,6 @@ type Request struct {
 	// Replay is the 401 resend policy its row declares; the zero value is
 	// refused as Exchange's is.
 	Replay Replay
-	// Estimate is the units one attempt spends in its pool at most, which
-	// admission reserves before sending: 1 for a REST request, a document's
-	// predicted points. Zero reads as 1.
-	Estimate int
 }
 
 // ExchangeKind is what one exchange does on the instance.
