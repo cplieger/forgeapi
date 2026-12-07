@@ -615,8 +615,10 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		_, kind := failureOf(err)
 		return Retryable(kind, 0), nil
 	}
-	if bodyCheckOn(ctx).cause() != nil {
+	if check := bodyCheckOn(ctx); check.cause() != nil || check.tooLarge() {
 		return false, nil
+	} else if check.cutShort() {
+		return Retryable(codes.KindTransient, 0), nil
 	}
 	switch resp.StatusCode {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
@@ -1758,6 +1760,7 @@ type bodyCheckKey struct{}
 // and every caller's own decode see a body already judged.
 type bodyCheck struct {
 	refused error
+	failed  error
 	limit   int64
 	mu      sync.Mutex
 }
@@ -1782,6 +1785,33 @@ func (b *bodyCheck) cause() error {
 	return b.refused
 }
 
+// tooLarge says the latest attempt's body ran past the cap: the same answer
+// comes again, so it is never retried.
+func (b *bodyCheck) tooLarge() bool {
+	_, over := errors.AsType[*httpclient.ResponseTooLargeError](b.failure())
+	return over
+}
+
+// cutShort says the latest attempt's body read failed short of its end, a
+// transient failure the retry check judges as any other.
+func (b *bodyCheck) cutShort() bool {
+	f := b.failure()
+	return f != nil && !b.tooLarge() && contextSentinel(f) == nil
+}
+
+func (b *bodyCheck) failure() error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.failed
+}
+
+// unread says the latest attempt's body is not one a caller reads: refused by
+// the validation, over its cap or cut short.
+func (b *bodyCheck) unread() bool { return b.cause() != nil || b.failure() != nil }
+
 // validate reads resp's body whole, records whether [Decode] refuses it and
 // answers its bytes, nil where none were read. resp keeps a body answering
 // what the wire's did: its bytes, or the read's own failure, which
@@ -1803,7 +1833,7 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.refused = refused
+	b.refused, b.failed = refused, err
 	return data
 }
 

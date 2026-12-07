@@ -69,8 +69,8 @@ type Result int
 // The Result members.
 const (
 	// ResultUnknown is a write answered 5xx or with a status no row maps, or
-	// answered success with a body cut short or refused by the whole-body
-	// validation.
+	// answered success with a body cut short, over its cap or refused by the
+	// whole-body validation.
 	ResultUnknown Result = iota
 	// ResultOK is an answer the exchange reads as success: a 2xx, a 304, or a
 	// status its row lists as an answer.
@@ -201,7 +201,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		out.name = ans.Pool.String()
 		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
 		ans.Reading, ans.Dispatch = out.reading, DispatchAnswered
-		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).cause() != nil)
+		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).unread())
 		ans.Billed = billed(h.conn.freeNotModified, r, resp.StatusCode)
 		ans.Cost, ans.CostKnown = h.conn.costOf(&decl, ans.Billed, body)
 	}

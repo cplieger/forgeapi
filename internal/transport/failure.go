@@ -92,9 +92,10 @@ func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started tim
 }
 
 // bodyError maps a response body that could not be read. The instance answered,
-// so the failure carries its status and figures, read off answer's header; a body
-// over the bound is the instance's answer and the same again next time, a body cut
-// short is the network's.
+// so the failure carries its status and figures, its stated wait included, read
+// off answer's header; a body over the bound is the instance's answer and the same
+// again next time, so never retryable whatever the status, a body cut short is the
+// network's.
 func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, err error, started time.Time) error {
 	q := c.quoterOf(answer)
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
@@ -107,6 +108,10 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 	}
 	said := q.quote(cause)
 	fe := c.answered(req.Op, code, kind, answer, said)
+	fe.RetryAfter = fe.Reading.RetryAfter
+	if code == codes.ResponseTooLarge {
+		fe.Retryable = false
+	}
 	c.log(ctx, req, exchange(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
 	return fe
 }
