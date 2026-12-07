@@ -2,6 +2,7 @@ package forgeapi_test
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
@@ -22,6 +23,17 @@ import (
 type connTracker struct {
 	state map[net.Conn]http.ConnState
 	mu    sync.Mutex
+	http1 atomic.Bool
+}
+
+// needsPool skips a case that reads a kept connection when the client spoke
+// HTTP/1: a credentialed wire keeps no idle HTTP/1 connection, and speaks
+// HTTP/1 wherever Go's HTTP/2 debug log cannot be ruled out.
+func (ct *connTracker) needsPool(t *testing.T) {
+	t.Helper()
+	if ct.http1.Load() {
+		t.Skip("the client spoke HTTP/1, whose credentialed wire keeps no idle connection")
+	}
 }
 
 func (ct *connTracker) record(c net.Conn, s http.ConnState) {
@@ -50,6 +62,28 @@ func (ct *connTracker) open() int {
 	return n
 }
 
+// closes waits a bounded time for the connection from remote to close.
+func (ct *connTracker) closes(remote string) bool {
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		ct.mu.Lock()
+		closed := false
+		for c, s := range ct.state {
+			if c.RemoteAddr().String() == remote && (s == http.StateClosed || s == http.StateHijacked) {
+				closed = true
+			}
+		}
+		ct.mu.Unlock()
+		if closed {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // settlesAt waits a bounded time for the instance to hold want connections open and
 // answers the count it last saw.
 func (ct *connTracker) settlesAt(want int) int {
@@ -63,8 +97,8 @@ func (ct *connTracker) settlesAt(want int) int {
 	}
 }
 
-// trackedInstance is one product answering as [newProductInstance]'s does, with every
-// connection's state recorded. hold, where set, runs before each answer and may
+// trackedInstance is one product answering as [newProductInstance]'s does over TLS
+// offering h2, with every connection's state recorded. hold, where set, runs before each answer and may
 // add to its header.
 func trackedInstance(t *testing.T, product detectedProduct, hold func(http.Header, *http.Request)) (*httptest.Server, *connTracker) {
 	t.Helper()
@@ -72,6 +106,9 @@ func trackedInstance(t *testing.T, product detectedProduct, hold func(http.Heade
 	foreign := foreignReads(t)[product.dir]
 	ct := &connTracker{state: map[net.Conn]http.ConnState{}}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor == 1 {
+			ct.http1.Store(true)
+		}
 		if _, err := io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20)); err != nil {
 			t.Errorf("Setup: reading the request body: %v", err)
 		}
@@ -95,17 +132,23 @@ func trackedInstance(t *testing.T, product detectedProduct, hold func(http.Heade
 		}
 	}))
 	srv.Config.ConnState = ct.record
-	srv.Start()
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	return srv, ct
 }
 
+// trackedConnection reaches srv, trusting its certificate.
+func trackedConnection(srv *httptest.Server, family forgeapi.Family) forgeapi.Connection {
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	return forgeapi.Connection{WebBaseURL: srv.URL, CABytes: ca, Family: family}
+}
+
 // ownPoolOptions build a client over the library's own transport, whose pool is the
-// one under test, with the two statements a loopback plaintext instance needs.
+// one under test, with the statement a loopback instance needs.
 func ownPoolOptions() []forgeapi.Option {
 	return []forgeapi.Option{
 		forgeapi.WithCredentialSource(openCredential{}),
-		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}
@@ -116,10 +159,11 @@ func ownPoolOptions() []forgeapi.Option {
 // connections close, and the answered client's stays open for its next call.
 func TestOpenReleasesTheClientsOfTheFamiliesItRejects(t *testing.T) {
 	srv, conns := trackedInstance(t, detectedProducts["Gitea"], nil)
-	_, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, ownPoolOptions()...)
+	_, family, err := openFamily(t.Context(), trackedConnection(srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
 	if err != nil || family != forgeapi.FamilyGitea {
 		t.Fatalf("Open on a Gitea instance = (%v, %v), want the Gitea family", family, err)
 	}
+	conns.needsPool(t)
 	if n := conns.settlesAt(1); n != 1 {
 		t.Errorf("Open on a Gitea instance left %d connections open, want 1, the answered client's", n)
 	}
@@ -129,10 +173,11 @@ func TestOpenReleasesTheClientsOfTheFamiliesItRejects(t *testing.T) {
 // detection left idle rather than dialing a new one.
 func TestOpenKeepsThePoolOfTheClientItAnswers(t *testing.T) {
 	srv, conns := trackedInstance(t, detectedProducts["Gitea"], nil)
-	core, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, ownPoolOptions()...)
+	core, _, err := openFamily(t.Context(), trackedConnection(srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
 	if err != nil {
 		t.Fatalf("Setup: Open on a Gitea instance = %v", err)
 	}
+	conns.needsPool(t)
 	if n := conns.settlesAt(1); n != 1 {
 		t.Fatalf("Setup: Open on a Gitea instance left %d connections open, want 1", n)
 	}
@@ -160,7 +205,7 @@ func TestOpenReleasesTheClientWhoseReadAnsweredBeforeTheCallersContextEnded(t *t
 		return nil
 	}})
 	opts := append(ownPoolOptions(), afterGitHub)
-	core, _, err := openFamily(ctx, forgeapi.Connection{WebBaseURL: srv.URL}, opts...)
+	core, _, err := openFamily(ctx, trackedConnection(srv, forgeapi.FamilyUnknown), opts...)
 	if !errors.Is(err, context.Canceled) || core != nil {
 		t.Fatalf("Open with the context ended after GitHub's read answered = (%v, %v), want no client and context.Canceled", core, err)
 	}
@@ -170,22 +215,38 @@ func TestOpenReleasesTheClientWhoseReadAnsweredBeforeTheCallersContextEnded(t *t
 }
 
 // The caller's context ending mid-detection answers its sentinel and no client, so
-// every client Open built by then is released before it returns.
+// every client Open built by then is released before it returns: GitLab's, whose
+// read answered, closes its connection. GitHub's read was in flight at the
+// cancel, and an HTTP/2 connection still tearing down its stream is not idle, so
+// Close may leave it to the idle timeout, as Close states.
 func TestOpenReleasesEveryClientItBuiltWhenTheCallersContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	var mu sync.Mutex
+	var gitlab string
 	srv, conns := trackedInstance(t, detectedProducts["Gitea"], func(_ http.Header, r *http.Request) {
-		if r.URL.EscapedPath() == "/api/v3/meta" {
+		switch r.URL.EscapedPath() {
+		case "/api/v3/meta":
 			cancel()
 			<-r.Context().Done()
+		case "/api/v4/metadata":
+			mu.Lock()
+			gitlab = r.RemoteAddr
+			mu.Unlock()
 		}
 	})
-	core, _, err := openFamily(ctx, forgeapi.Connection{WebBaseURL: srv.URL}, ownPoolOptions()...)
+	core, _, err := openFamily(ctx, trackedConnection(srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
 	if !errors.Is(err, context.Canceled) || core != nil {
 		t.Fatalf("Open with the context ended during GitHub's read = (%v, %v), want no client and context.Canceled", core, err)
 	}
-	if n := conns.settlesAt(0); n != 0 {
-		t.Errorf("Open whose context ended left %d connections open, want 0", n)
+	conns.needsPool(t)
+	mu.Lock()
+	defer mu.Unlock()
+	if gitlab == "" {
+		t.Fatalf("Setup: GitLab's metadata was never read")
+	}
+	if !conns.closes(gitlab) {
+		t.Errorf("Open whose context ended left GitLab's connection open, want it released")
 	}
 }
 
@@ -206,13 +267,14 @@ func TestCloseReleasesTheClientsPool(t *testing.T) {
 	for _, family := range familyClients {
 		t.Run(family.product, func(t *testing.T) {
 			srv, conns := trackedInstance(t, detectedProducts[family.product], nil)
-			client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Family: family.family}, ownPoolOptions()...)
+			client, err := forgeapi.Open(t.Context(), trackedConnection(srv, family.family), ownPoolOptions()...)
 			if err != nil {
 				t.Fatalf("Setup: %s's client: %v", family.product, err)
 			}
 			if _, err := client.ConnectionCaps(t.Context()); err != nil {
 				t.Fatalf("Setup: %s's connection read = %v, want the capabilities", family.product, err)
 			}
+			conns.needsPool(t)
 			if n := conns.settlesAt(1); n != 1 {
 				t.Fatalf("Setup: %s's read left %d connections open, want its one idle connection", family.product, n)
 			}
@@ -230,7 +292,7 @@ func TestACallAfterCloseDialsAfresh(t *testing.T) {
 	for _, family := range familyClients {
 		t.Run(family.product, func(t *testing.T) {
 			srv, conns := trackedInstance(t, detectedProducts[family.product], nil)
-			client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Family: family.family}, ownPoolOptions()...)
+			client, err := forgeapi.Open(t.Context(), trackedConnection(srv, family.family), ownPoolOptions()...)
 			if err != nil {
 				t.Fatalf("Setup: %s's client: %v", family.product, err)
 			}
@@ -250,7 +312,7 @@ func TestACallAfterCloseDialsAfresh(t *testing.T) {
 // detected its family releases what it holds without knowing which family that is.
 func TestTheClientOpenAnswersReleasesItsPoolWithClose(t *testing.T) {
 	srv, conns := trackedInstance(t, detectedProducts["Gitea"], nil)
-	core, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, ownPoolOptions()...)
+	core, _, err := openFamily(t.Context(), trackedConnection(srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
 	if err != nil {
 		t.Fatalf("Setup: Open on a Gitea instance = %v", err)
 	}

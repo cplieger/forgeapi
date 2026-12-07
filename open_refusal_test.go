@@ -103,7 +103,7 @@ func TestOpenAnswersADeferredReadUnchanged(t *testing.T) {
 		}
 	})
 	opts := append(ownPoolOptions(), forgeapi.WithMutationReserve(250))
-	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL}, opts...)
+	core, family, err := openFamily(t.Context(), trackedConnection(srv, forgeapi.FamilyUnknown), opts...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open with GitHub's versions read deferred = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
 	}

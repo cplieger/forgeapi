@@ -243,6 +243,9 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	wire.ResponseHeaderTimeout = headerTimeout
 	wire.Proxy = proxy
 	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
+	if set.WireTransport == nil && secretBearing(conn, set) {
+		protectWire(wire, loggerOf(set))
+	}
 	wire.DialContext = boundDials(wire.DialContext)
 
 	base := http.RoundTripper(wire)
