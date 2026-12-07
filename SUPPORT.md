@@ -21,7 +21,7 @@ Where a product departs from the normalized contract, the operation's own godoc 
 
 ## Rate-limit pools
 
-Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms.
+Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms. A cell marked served anonymously is one an `Anonymous` connection may call; on such a connection every other answers `CodeAnonymousRefused` before any request.
 
 | Variant | Selected by | GitHub | GitLab | Gitea | Forgejo |
 | --- | --- | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `ListRepos:credential` | without WithOwner | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ConnectionCaps` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ConnectionCaps` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `GrantCaps` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `RepoAffordances` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 

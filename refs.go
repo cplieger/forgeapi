@@ -291,12 +291,18 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 	// configured one is Proxy above, and the transparent network-level one is
 	// undetectable from inside the process and unsupported.
 	Headers []Header
-	// Credential is the source every request asks for a token; [Open]
-	// refuses a connection with none [CodeAnonymousRefused]. A Connection
+	// Credential is the source every request asks for a token. A Connection
 	// prints it only as the [CredKind] it answers, with a [BoundSource]'s web
 	// base, and encodes it as nothing, since the value may hold a token in a
 	// field of its own.
 	Credential CredentialSource `json:"-"`
+	// Anonymous opens a connection with no credential, which [Open] requires
+	// so a forgotten Credential never reads as anonymous: neither or both is
+	// [CodeConnectionInvalid], as is an anonymous connection setting Headers,
+	// ClientCert or ProxyUsername. Its clients share one quota per instance,
+	// and an operation the forge does not serve anonymously (no "served
+	// anonymously" in its godoc) answers [CodeAnonymousRefused] unsent.
+	Anonymous bool
 	// Family pins the forge family: [Open] builds that family's client and
 	// skips detection. [FamilyUnknown] asks [Open] to detect it.
 	Family Family
@@ -329,6 +335,7 @@ type connectionView struct { //nolint:govet // fieldalignment: the fields print 
 	ProxyPassword masked.Secret
 	Headers       []Header
 	Credential    string
+	Anonymous     bool
 	Family        Family
 }
 
@@ -338,7 +345,7 @@ func (c Connection) view() connectionView {
 		WebBaseURL: c.WebBaseURL, APIBaseURL: c.APIBaseURL, CABytes: c.CABytes,
 		ClientCert: c.ClientCert, ClientKey: c.ClientKey, Proxy: c.Proxy,
 		ProxyUsername: c.ProxyUsername, ProxyPassword: c.ProxyPassword,
-		Headers: c.Headers, Credential: kindOf(c.Credential), Family: c.Family,
+		Headers: c.Headers, Credential: kindOf(c.Credential), Anonymous: c.Anonymous, Family: c.Family,
 	}
 }
 

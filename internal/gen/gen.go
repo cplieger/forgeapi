@@ -210,8 +210,8 @@ func variantPools(found []spec.Entry, name string) []string {
 	return pools
 }
 
-// priced is a row's estimate and, where its product publishes one, its
-// secondary-point price.
+// priced is a row's estimate, where its product publishes one its
+// secondary-point price, and whether an anonymous connection is served.
 func priced(row *spec.Row) string {
 	out := fmt.Sprintf(", estimate %d", row.Estimate)
 	switch {
@@ -219,6 +219,9 @@ func priced(row *spec.Row) string {
 		out += ", 1 point"
 	case row.Points > 1:
 		out += fmt.Sprintf(", %d points", row.Points)
+	}
+	if row.Credential == spec.CredentialOptional {
+		out += ", served anonymously"
 	}
 	return out
 }
@@ -498,7 +501,8 @@ func renderPools(out *strings.Builder) {
 	out.WriteString("An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. ")
 	out.WriteString("Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. ")
 	out.WriteString("Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), ")
-	out.WriteString("and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms.\n\n")
+	out.WriteString("and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms. ")
+	out.WriteString("A cell marked served anonymously is one an `Anonymous` connection may call; on such a connection every other answers `CodeAnonymousRefused` before any request.\n\n")
 	out.WriteString("| Variant | Selected by |")
 	for _, product := range spec.Products {
 		out.WriteString(" " + string(product) + " |")

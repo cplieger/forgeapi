@@ -114,7 +114,7 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	ConnectionCaps  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//	ConnectionCaps  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously
 //
 // GitHub departs from the normalized contract:
 //
@@ -150,6 +150,11 @@ func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error) {
 //
 //	Ev  cannot supply  no evidence object; body mergeable
 func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error) {
+	// GitLab and the Gitea family answer it with no request, so the
+	// transport's refusal of an anonymous call never meets it.
+	if c.d.wire().Anonymous() {
+		return GrantCaps{}, localError(CodeAnonymousRefused, "an anonymous connection holds no grant")
+	}
 	v, err := c.d.grantCaps(ctx)
 	return v, errOf(err)
 }

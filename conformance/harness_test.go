@@ -184,11 +184,7 @@ func defaultLiveRef(p spec.Product) string {
 	return ""
 }
 
-// credential is the credential source every case supplies, because injection is
-// mandatory and a client built with no source is refused with
-// [forgeapi.CodeAnonymousRefused]. An empty
-// token is how the anonymous live cases ask for an anonymous read: the refusal
-// names a missing SOURCE, and a source holding no token is not a missing one.
+// credential is the source every credentialed case supplies.
 type credential struct {
 	token string
 	kind  forgeapi.CredKind
@@ -203,12 +199,6 @@ func (c credential) State() forgeapi.CredState             { return c.state }
 // valid, whose value is a placeholder rather than a secret.
 func staticCredential(token string) credential {
 	return credential{token: token, kind: forgeapi.CredKindStatic, state: forgeapi.CredValid}
-}
-
-// anonymousCredential is the source the anonymous live cases supply: present, so
-// the client is not refused, and holding nothing, so no credential is sent.
-func anonymousCredential() credential {
-	return credential{kind: forgeapi.CredKindUnknown, state: forgeapi.CredUnknown}
 }
 
 // fixture is one case's offline wire: the provenance line and the routes the server

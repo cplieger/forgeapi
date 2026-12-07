@@ -151,10 +151,13 @@ const (
 	// that does not parse, carries userinfo or has no scheme this library
 	// proxies over, proxy credentials [Connection.ProxyUsername] or
 	// [Connection.ProxyPassword] refuses, or a [Header] entry outside
-	// net/http's field grammar.
+	// net/http's field grammar, neither or both of [Connection.Credential]
+	// and [Connection.Anonymous], or an anonymous connection carrying a
+	// header, a client certificate or a proxy login.
 	ConnectionInvalid = "connection_invalid"
-	// AnonymousRefused is a client built with no [CredentialSource], whose
-	// requests would be anonymous. The remedy is a credential.
+	// AnonymousRefused is an operation the forge does not serve to an
+	// [Connection.Anonymous] connection, refused before any request. The
+	// remedy is a credential.
 	AnonymousRefused = "anonymous_refused"
 	// PlaintextRefused is a plaintext http connection built without
 	// [WithPlaintextHTTP], over which the token would travel in cleartext.

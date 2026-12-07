@@ -21,7 +21,8 @@ const connectionLimit = 100
 
 // declarations fails on the first entry whose rows do not declare every
 // exchange it sends: a variant starting on no row of its entry, a row with no
-// exchange kind, replay policy, pool, estimate or redirect policy, a replay
+// exchange kind, replay, credential or redirect policy, pool or estimate, an
+// anonymous variant beside a row needing the credential, a replay
 // its kind never takes, a write that follows a redirect, a query key a forge
 // reads as a credential, a preflight count that is not the entry's, or a
 // GitHub document whose estimate is not its prediction.
@@ -44,6 +45,9 @@ func entryDeclared(e *spec.Entry) error {
 			return fmt.Errorf("variant %q starts on %q, no row of the entry", v.Name, v.Row)
 		}
 	}
+	if err := credentialDeclared(e); err != nil {
+		return err
+	}
 	preflights := false
 	for j := range e.Rows {
 		row := &e.Rows[j]
@@ -54,6 +58,30 @@ func entryDeclared(e *spec.Entry) error {
 	}
 	if preflights != (e.Preflights > 0) || e.Preflights < 0 {
 		return fmt.Errorf("counts %d preflights, and a preflight row is declared: %t", e.Preflights, preflights)
+	}
+	return nil
+}
+
+// credentialDeclared refuses a row with no credential policy, and an entry
+// with a variant served anonymously whose other rows are not: an anonymous
+// connection is refused at a call's first row, so a later row needing the
+// credential would be refused after something was sent.
+func credentialDeclared(e *spec.Entry) error {
+	starts, served := map[string]bool{}, false
+	for _, v := range e.Variants {
+		starts[v.Row] = true
+		if row, ok := e.Row(v.Row); ok && row.Credential == spec.CredentialOptional {
+			served = true
+		}
+	}
+	for j := range e.Rows {
+		row := &e.Rows[j]
+		switch {
+		case row.Credential != spec.CredentialRequired && row.Credential != spec.CredentialOptional:
+			return fmt.Errorf("row %q: declares credential %q, no policy", row.Name, row.Credential)
+		case served && !starts[row.Name] && row.Credential == spec.CredentialRequired:
+			return fmt.Errorf("row %q: needs the credential on an entry a variant serves anonymously", row.Name)
+		}
 	}
 	return nil
 }

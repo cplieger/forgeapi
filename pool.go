@@ -19,14 +19,16 @@ func call(ctx context.Context, conn *transport.Conn, op, v string) context.Conte
 	return choose(transport.Call(ctx, op), conn, v)
 }
 
-// choose names variant v of the call ctx carries and gives the call the
-// preflight allowance v's entry counts.
+// choose names variant v of the call ctx carries, gives the call the
+// preflight allowance v's entry counts, and states whether an anonymous
+// connection is served it: where v's first row is ([spec.Row.Credential]).
 func choose(ctx context.Context, conn *transport.Conn, v string) context.Context {
 	ctx = transport.WithVariant(ctx, v)
-	if e, _, ok := spec.Start(specProduct(conn.Product()), v); ok {
+	e, row, ok := spec.Start(specProduct(conn.Product()), v)
+	if ok {
 		ctx = transport.Preflights(ctx, e.Preflights)
 	}
-	return ctx
+	return transport.WithAnonymous(ctx, ok && row.Credential == spec.CredentialOptional)
 }
 
 // declare is req declared as row name of req.Op on conn's product: the

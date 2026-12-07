@@ -28,6 +28,26 @@ func WithVariant(ctx context.Context, name string) context.Context {
 	return context.WithValue(ctx, variantKey{}, name)
 }
 
+// servedKey carries whether the call's variant is served to an anonymous
+// connection.
+type servedKey struct{}
+
+// WithAnonymous states whether the forge serves the call ctx carries to an
+// anonymous connection, which refuses every call not stated served before
+// anything is sent. A call nested in one not served is not served either, so
+// a nested read never sends before the outer call's refusal.
+func WithAnonymous(ctx context.Context, served bool) context.Context {
+	if outer, ok := ctx.Value(servedKey{}).(bool); ok {
+		served = served && outer
+	}
+	return context.WithValue(ctx, servedKey{}, served)
+}
+
+func servedAnonymously(ctx context.Context) bool {
+	served, _ := ctx.Value(servedKey{}).(bool)
+	return served
+}
+
 func variantOf(ctx context.Context) string {
 	v, _ := ctx.Value(variantKey{}).(string)
 	return v
@@ -50,6 +70,9 @@ func (c *Conn) charge(op string, row Row) (key, pool string) {
 // PoolOf is the pool op's row is charged to now: the row's, or the pool
 // constant an answer refined it to. No I/O.
 func (c *Conn) PoolOf(op string, row Row) string { return c.gov.current(c.charge(op, row)) }
+
+// Anonymous reports a connection opened with no credential.
+func (c *Conn) Anonymous() bool { return c.credential == nil }
 
 // Product is the product family this connection serves.
 func (c *Conn) Product() Product { return c.family }

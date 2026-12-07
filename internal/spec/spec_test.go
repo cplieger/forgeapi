@@ -266,3 +266,20 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 		}
 	}
 }
+
+// TestOnlyTheConnectionReadIsServedAnonymously holds B1's anonymous rows to
+// the connection read Open's detection sends: every other operation answers
+// an anonymous connection CodeAnonymousRefused before any request.
+func TestOnlyTheConnectionReadIsServedAnonymously(t *testing.T) {
+	for _, e := range Table {
+		for _, row := range e.Rows {
+			want := CredentialRequired
+			if e.Method == "Client.ConnectionCaps" {
+				want = CredentialOptional
+			}
+			if row.Credential != want {
+				t.Errorf("%s on %s: row %q credential %q, want %q", e.Method, e.Product, row.Name, row.Credential, want)
+			}
+		}
+	}
+}

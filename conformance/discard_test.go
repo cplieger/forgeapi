@@ -25,7 +25,7 @@ type discardingCredential struct {
 func (*discardingCredential) Token(context.Context) (string, error) {
 	return "discard-placeholder", nil
 }
-func (*discardingCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindAppInstallation }
+func (*discardingCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindRotatingOAuth }
 func (*discardingCredential) State() forgeapi.CredState { return forgeapi.CredValid }
 
 func (c *discardingCredential) Discard(token string) bool {

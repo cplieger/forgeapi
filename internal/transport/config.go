@@ -140,6 +140,7 @@ type Bounds struct {
 type Settings struct { //nolint:govet // fieldalignment: the field order is the options' reading order
 	Logger           *slog.Logger
 	Credential       Credential
+	Anonymous        bool
 	WireTransport    http.RoundTripper
 	AttemptHook      AttemptHook
 	Counters         Counters

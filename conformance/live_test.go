@@ -210,9 +210,9 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	}
 
 	wire := &counting{next: &http.Transport{}}
-	conn := forgeapi.Connection{WebBaseURL: base, Credential: anonymousCredential()}
+	conn := forgeapi.Connection{WebBaseURL: base, Anonymous: true}
 	if token != "" {
-		conn.Credential = staticCredential(token)
+		conn.Credential, conn.Anonymous = staticCredential(token), false
 	}
 	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, liveOptions(base, wire)...) })
 	if err != nil {

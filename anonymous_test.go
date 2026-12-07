@@ -1,0 +1,385 @@
+package forgeapi_test
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/pem"
+	"errors"
+	"io"
+	"log/slog"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/go/masked"
+)
+
+// countingServer answers 404 to every request and counts what arrived.
+func countingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &n
+}
+
+var everyFamily = []forgeapi.Family{forgeapi.FamilyUnknown, forgeapi.FamilyGitHub, forgeapi.FamilyGitLab, forgeapi.FamilyGitea}
+
+func refusedWith(t *testing.T, err error, code, naming, what string) {
+	t.Helper()
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || fe.Code != code || !strings.Contains(fe.Message, naming) {
+		t.Errorf("%s = %v, want %q naming %q", what, err, code, naming)
+	}
+}
+
+func TestOpenRefusesAConnectionNamingNeitherOrBothCredentialAndAnonymous(t *testing.T) {
+	srv, sent := countingServer(t)
+	cases := map[string]struct {
+		conn   forgeapi.Connection
+		naming string
+	}{
+		"neither": {forgeapi.Connection{WebBaseURL: srv.URL}, "neither"},
+		"both":    {forgeapi.Connection{WebBaseURL: srv.URL, Credential: probeCredential{}, Anonymous: true}, "both"},
+	}
+	for name, tc := range cases {
+		for _, family := range everyFamily {
+			t.Run(name+"_"+family.String(), func(t *testing.T) {
+				client, err := forgeapi.Open(t.Context(), pin(tc.conn, family), fakeOpts(srv)...)
+				if client != nil {
+					client.Close()
+				}
+				refusedWith(t, err, forgeapi.CodeConnectionInvalid, tc.naming, "Open")
+			})
+		}
+	}
+	if n := sent.Load(); n != 0 {
+		t.Errorf("the refused connections sent %d requests, want none", n)
+	}
+}
+
+func TestAnAnonymousConnectionCarryingIdentityMaterialIsRefused(t *testing.T) {
+	srv, sent := countingServer(t)
+	proxy, proxied := countingServer(t)
+	cases := map[string]struct {
+		edit  func(*forgeapi.Connection)
+		field string
+	}{
+		"an_untrusted_header": {func(c *forgeapi.Connection) {
+			c.Headers = []forgeapi.Header{{Name: "X-Gateway-Key", Value: masked.NewSecret("gateway-secret")}}
+		}, "Headers"},
+		"the_reverse_proxy_user_header": {func(c *forgeapi.Connection) {
+			c.Headers = []forgeapi.Header{{Name: "X-WEBAUTH-USER", Value: masked.NewSecret("someone")}}
+		}, "Headers"},
+		"a_client_certificate": {func(c *forgeapi.Connection) {
+			c.ClientCert, c.ClientKey = []byte("certificate"), masked.NewSecret("key")
+		}, "ClientCert"},
+		"a_proxy_login": {func(c *forgeapi.Connection) {
+			c.Proxy, c.ProxyUsername, c.ProxyPassword = proxy.URL, "someone", masked.NewSecret("proxy-secret")
+		}, "ProxyUsername"},
+	}
+	for name, tc := range cases {
+		for _, family := range everyFamily {
+			t.Run(name+"_"+family.String(), func(t *testing.T) {
+				conn := forgeapi.Connection{WebBaseURL: srv.URL, Anonymous: true, Family: family}
+				tc.edit(&conn)
+				client, err := forgeapi.Open(t.Context(), conn, fakeOpts(srv)...)
+				if client != nil {
+					client.Close()
+				}
+				refusedWith(t, err, forgeapi.CodeConnectionInvalid, tc.field, "Open")
+			})
+		}
+	}
+	if n, p := sent.Load(), proxied.Load(); n != 0 || p != 0 {
+		t.Errorf("the refused connections sent %d requests to the instance and %d to the proxy, want none", n, p)
+	}
+}
+
+// identityFake is an instance that resolves its caller from everything a
+// gateway or the forge could read as identity, and answers GET /user 401
+// whatever it receives, recording each request's identity material.
+type identityFake struct {
+	srv    *httptest.Server
+	routes map[string]string
+	header http.Header
+	got    [][]string
+	mu     sync.Mutex
+}
+
+var identityHeaders = []string{"Authorization", "Proxy-Authorization", "Private-Token", "Job-Token", "Cookie", "Sudo", "X-Webauth-User"}
+
+var identityQuery = []string{"private_token", "access_token", "job_token", "sudo", "token"}
+
+func newIdentityFake(t *testing.T, header http.Header, routes map[string]string) *identityFake {
+	t.Helper()
+	f := &identityFake{routes: routes, header: header}
+	f.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.got = append(f.got, identityOf(r))
+		f.mu.Unlock()
+		maps.Copy(w.Header(), f.header)
+		w.Header().Set("Content-Type", "application/json")
+		body, ok := f.routes[r.Method+" "+r.URL.EscapedPath()]
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/user"):
+			w.WriteHeader(http.StatusUnauthorized)
+			body = `{"message":"401 Unauthorized"}`
+		case !ok:
+			w.WriteHeader(http.StatusNotFound)
+			body = `{"message":"404 Not Found"}`
+		}
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Errorf("Setup: writing %s: %v", r.URL.Path, err)
+		}
+	}))
+	f.srv.TLS = &tls.Config{ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS12}
+	f.srv.StartTLS()
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+// identityOf is every piece of identity material r carries.
+func identityOf(r *http.Request) []string {
+	var out []string
+	for _, name := range identityHeaders {
+		if v := r.Header.Get(name); v != "" {
+			out = append(out, name+": "+v)
+		}
+	}
+	for _, key := range identityQuery {
+		if r.URL.Query().Has(key) {
+			out = append(out, "query "+key)
+		}
+	}
+	if r.URL.User != nil {
+		out = append(out, "userinfo")
+	}
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		out = append(out, "client certificate")
+	}
+	return out
+}
+
+func (f *identityFake) identities() [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.got)
+}
+
+func (f *identityFake) connection() forgeapi.Connection {
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw})
+	return forgeapi.Connection{WebBaseURL: f.srv.URL, CABytes: ca}
+}
+
+var identityFakes = []struct {
+	name    string
+	header  http.Header
+	routes  map[string]string
+	product forgeapi.Product
+	family  forgeapi.Family
+}{
+	{
+		name:    "gitlab",
+		header:  http.Header{"X-Gitlab-Meta": {`{"cid":"x"}`}},
+		routes:  map[string]string{"GET /api/v4/metadata": `{"version":"17.0.0"}`},
+		product: forgeapi.ProductGitLab,
+		family:  forgeapi.FamilyGitLab,
+	},
+	{
+		name: "gitea",
+		routes: map[string]string{
+			"GET /api/v1/version":      `{"version":"1.22.0"}`,
+			"GET /swagger.v1.json":     giteaDocument,
+			"GET /api/v1/settings/api": `{"max_response_items":50}`,
+		},
+		product: forgeapi.ProductGitea,
+		family:  forgeapi.FamilyGitea,
+	},
+}
+
+func TestAnAnonymousConnectionSendsNoIdentityAndSpendsTheAnonymousQuota(t *testing.T) {
+	for _, fake := range identityFakes {
+		for _, family := range []forgeapi.Family{forgeapi.FamilyUnknown, fake.family} {
+			t.Run(fake.name+"_"+family.String(), func(t *testing.T) {
+				f := newIdentityFake(t, fake.header, fake.routes)
+				var quotas []forgeapi.Quota
+				var mu sync.Mutex
+				hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
+					mu.Lock()
+					defer mu.Unlock()
+					quotas = append(quotas, a.Quota)
+					return nil
+				}})
+				conn := f.connection()
+				conn.Anonymous, conn.Family = true, family
+				client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithPrivateAddresses(true), hook,
+					forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+				if err != nil {
+					t.Fatalf("Open = %v, want a client", err)
+				}
+				defer client.Close()
+				caps, err := client.ConnectionCaps(t.Context())
+				if err != nil || caps.Product != fake.product {
+					t.Fatalf("ConnectionCaps = (%v, %v), want %v", caps.Product, err, fake.product)
+				}
+				sent := len(f.identities())
+				if _, err := client.Whoami(t.Context()); !isCode(err, forgeapi.CodeAnonymousRefused) {
+					t.Errorf("Whoami = %v, want %q", err, forgeapi.CodeAnonymousRefused)
+				}
+				got := f.identities()
+				if len(got) != sent {
+					t.Errorf("Whoami sent %d requests, want none", len(got)-sent)
+				}
+				if sent == 0 {
+					t.Fatal("the connection read sent nothing, want the witness read")
+				}
+				for i, id := range got {
+					if len(id) != 0 {
+						t.Errorf("request %d arrived carrying %q, want no identity material", i, id)
+					}
+				}
+				instance := strings.ToLower(f.srv.URL)
+				for _, q := range quotas {
+					if q != (forgeapi.Quota{Instance: instance, Kind: forgeapi.QuotaAnonymous}) {
+						t.Errorf("an attempt spent %+v, want the anonymous quota of %s", q, instance)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestACredentialedConnectionSendsOnlyItsSourcesIdentity(t *testing.T) {
+	for _, fake := range identityFakes {
+		t.Run(fake.name, func(t *testing.T) {
+			f := newIdentityFake(t, fake.header, fake.routes)
+			conn := f.connection()
+			conn.Credential = probeCredential{}
+			client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithPrivateAddresses(true),
+				forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+			if err != nil {
+				t.Fatalf("Open = %v, want a client", err)
+			}
+			defer client.Close()
+			_, _ = client.Whoami(t.Context())
+			want := []string{"Authorization: Bearer observation-placeholder"}
+			got := f.identities()
+			if len(got) == 0 {
+				t.Fatal("the client sent nothing")
+			}
+			for i, id := range got {
+				if !slices.Equal(id, want) {
+					t.Errorf("request %d arrived carrying %q, want %q, the source's alone", i, id, want)
+				}
+			}
+		})
+	}
+}
+
+func TestAnAnonymousConnectionIsRefusedWhatTheForgeDoesNotServeAnonymously(t *testing.T) {
+	srv, sent := countingServer(t)
+	calls := map[string]func(*forgeapi.Client) error{
+		"Whoami":    func(c *forgeapi.Client) error { _, err := c.Whoami(t.Context()); return err },
+		"GrantCaps": func(c *forgeapi.Client) error { _, err := c.GrantCaps(t.Context()); return err },
+		"ListRepos": func(c *forgeapi.Client) error { _, err := c.ListRepos(t.Context()); return err },
+		"ListRepos_owner": func(c *forgeapi.Client) error {
+			_, err := c.ListRepos(t.Context(), forgeapi.WithOwner("someone"))
+			return err
+		},
+		"ListRepos_digitowner": func(c *forgeapi.Client) error {
+			_, err := c.ListRepos(t.Context(), forgeapi.WithOwner("123"))
+			return err
+		},
+		"RepoAffordances": func(c *forgeapi.Client) error {
+			_, err := c.RepoAffordances(t.Context(), forgeapi.RepoRef{Selector: "someone/repo"})
+			return err
+		},
+	}
+	for _, family := range everyFamily[1:] {
+		client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Anonymous: true, Family: family}, fakeOpts(srv)...)
+		if err != nil {
+			t.Fatalf("Setup: Open(%v) = %v", family, err)
+		}
+		t.Cleanup(client.Close)
+		for name, call := range calls {
+			t.Run(family.String()+"_"+name, func(t *testing.T) {
+				if err := call(client); !isCode(err, forgeapi.CodeAnonymousRefused) {
+					t.Errorf("%s = %v, want %q", name, err, forgeapi.CodeAnonymousRefused)
+				}
+			})
+		}
+	}
+	if n := sent.Load(); n != 0 {
+		t.Errorf("the refused calls sent %d requests, want none", n)
+	}
+}
+
+// appSource is a consumer source of kind CredKindAppInstallation counting its
+// Token calls.
+type appSource struct{ calls *atomic.Int32 }
+
+func (s appSource) Token(context.Context) (string, error) {
+	s.calls.Add(1)
+	return "installation-placeholder", nil
+}
+func (appSource) Kind() forgeapi.CredKind   { return forgeapi.CredKindAppInstallation }
+func (appSource) State() forgeapi.CredState { return forgeapi.CredValid }
+
+func TestOpenHoldsAnAppInstallationSourceToGitHubOverHTTPS(t *testing.T) {
+	srv, sent := countingServer(t)
+	tlsSrv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(tlsSrv.Close)
+	calls := new(atomic.Int32)
+	src := appSource{calls: calls}
+	https := tlsSrv.URL
+	cases := map[string]struct {
+		conn forgeapi.Connection
+		code string
+	}{
+		"a_plaintext_web_base": {forgeapi.Connection{WebBaseURL: srv.URL, Family: forgeapi.FamilyGitHub}, forgeapi.CodePlaintextRefused},
+		"a_plaintext_api_base": {forgeapi.Connection{WebBaseURL: https, APIBaseURL: srv.URL + "/api/v3", Family: forgeapi.FamilyGitHub}, forgeapi.CodePlaintextRefused},
+		"a_mismatched_api_base": {
+			forgeapi.Connection{WebBaseURL: https, APIBaseURL: https + "/other/api/v3", Family: forgeapi.FamilyGitHub},
+			forgeapi.CodeConnectionInvalid,
+		},
+		"no_family":      {forgeapi.Connection{WebBaseURL: https}, forgeapi.CodeConnectionInvalid},
+		"another_family": {forgeapi.Connection{WebBaseURL: https, Family: forgeapi.FamilyGitLab}, forgeapi.CodeConnectionInvalid},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			tc.conn.Credential = src
+			client, err := forgeapi.Open(t.Context(), tc.conn, fakeOpts(srv)...)
+			if client != nil {
+				client.Close()
+			}
+			if !isCode(err, tc.code) {
+				t.Errorf("Open = %v, want %q", err, tc.code)
+			}
+		})
+	}
+	for name, conn := range map[string]forgeapi.Connection{
+		"derived":  {WebBaseURL: https, Family: forgeapi.FamilyGitHub, Credential: src},
+		"explicit": {WebBaseURL: https, APIBaseURL: https + "/api/v3", Family: forgeapi.FamilyGitHub, Credential: src},
+	} {
+		t.Run("github_over_https_"+name, func(t *testing.T) {
+			client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithPrivateAddresses(true))
+			if err != nil {
+				t.Fatalf("Open = %v, want a client", err)
+			}
+			client.Close()
+		})
+	}
+	if n, c := sent.Load(), calls.Load(); n != 0 || c != 0 {
+		t.Errorf("Open sent %d requests and asked %d tokens, want none", n, c)
+	}
+}

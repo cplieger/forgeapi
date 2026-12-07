@@ -291,13 +291,14 @@ func TestEveryRowIsDeclared(t *testing.T) {
 	if err := declarations(); err != nil {
 		t.Error(err)
 	}
-	read := spec.Row{Name: "GET /x", Exchange: spec.ExchangeRead, Replay: spec.ReplayRead, Pool: spec.PoolCore, Estimate: 1, Redirect: spec.RedirectFollow}
+	read := spec.Row{Name: "GET /x", Exchange: spec.ExchangeRead, Replay: spec.ReplayRead, Credential: spec.CredentialRequired, Pool: spec.PoolCore, Estimate: 1, Redirect: spec.RedirectFollow}
 	with := func(edit func(*spec.Row)) spec.Row {
 		row := read
 		edit(&row)
 		return row
 	}
 	preflight := with(func(r *spec.Row) { r.Exchange, r.Replay = spec.ExchangePreflight, spec.ReplayRead })
+	served := with(func(r *spec.Row) { r.Name, r.Credential = "GET /y", spec.CredentialOptional })
 	refused := map[string]spec.Entry{
 		"no_row":            {Requests: spec.Requests{Max: 1}},
 		"no_kind":           {Rows: []spec.Row{with(func(r *spec.Row) { r.Exchange = "" })}},
@@ -308,6 +309,10 @@ func TestEveryRowIsDeclared(t *testing.T) {
 		"no_pool":           {Rows: []spec.Row{with(func(r *spec.Row) { r.Pool = "" })}},
 		"no_estimate":       {Rows: []spec.Row{with(func(r *spec.Row) { r.Estimate = 0 })}},
 		"no_redirect":       {Rows: []spec.Row{with(func(r *spec.Row) { r.Redirect = "" })}},
+		"no_credential":     {Rows: []spec.Row{with(func(r *spec.Row) { r.Credential = "" })}},
+		"an_anonymous_variant_beside_a_credentialed_row": {
+			Variants: []spec.Variant{{Name: "X", Row: "GET /y"}}, Rows: []spec.Row{served, read},
+		},
 		"a_write_that_follows": {Rows: []spec.Row{with(func(r *spec.Row) {
 			r.Exchange, r.Replay = spec.ExchangeWrite, spec.ReplayNone
 		})}},
@@ -334,6 +339,12 @@ func TestEveryRowIsDeclared(t *testing.T) {
 		e := spec.Entry{Rows: []spec.Row{with(func(r *spec.Row) {
 			r.Exchange, r.Replay, r.Redirect = spec.ExchangeWrite, spec.ReplayNone, spec.RedirectNone
 		})}}
+		if err := entryDeclared(&e); err != nil {
+			t.Errorf("entryDeclared = %v, want nil", err)
+		}
+	})
+	t.Run("a_credentialed_variant_beside_an_anonymous_one", func(t *testing.T) {
+		e := spec.Entry{Variants: []spec.Variant{{Name: "X:a", Row: "GET /y"}, {Name: "X:b", Row: "GET /x"}}, Rows: []spec.Row{served, read}}
 		if err := entryDeclared(&e); err != nil {
 			t.Errorf("entryDeclared = %v, want nil", err)
 		}

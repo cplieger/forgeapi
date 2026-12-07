@@ -155,3 +155,42 @@ func checkBound(conn *Connection, opts []Option) error {
 	}
 	return nil
 }
+
+// checkAppSource holds a source of kind [CredKindAppInstallation] to GitHub's
+// API root over HTTPS whatever [WithPlaintextHTTP] says, since the token acts
+// for the installation across its repositories: a plaintext base is
+// [CodePlaintextRefused], and a connection not pinned to [FamilyGitHub] or
+// naming another API base [CodeConnectionInvalid].
+func checkAppSource(conn *Connection, opts []Option) error {
+	if conn.Credential == nil || conn.Credential.Kind() != CredKindAppInstallation {
+		return nil
+	}
+	set := resolveOptions(conn, opts...)
+	set.PlaintextHTTP = false
+	if _, err := transport.CanonicalBase(conn.WebBaseURL, &set); err != nil {
+		return errOf(err)
+	}
+	if conn.APIBaseURL != "" {
+		if _, err := transport.CanonicalBase(conn.APIBaseURL, &set); err != nil {
+			return errOf(err)
+		}
+	}
+	if conn.Family != FamilyGitHub {
+		return localError(CodeConnectionInvalid, "a GitHub App installation token's connection pins FamilyGitHub")
+	}
+	if conn.APIBaseURL == "" {
+		return nil
+	}
+	root, err := familyRoot(conn.WebBaseURL, FamilyGitHub)
+	if err != nil {
+		return err
+	}
+	want, err := transport.CanonicalBase(root, &set)
+	if err != nil {
+		return errOf(err)
+	}
+	if got, _ := transport.CanonicalBase(conn.APIBaseURL, &set); got != want {
+		return localError(CodeConnectionInvalid, "a GitHub App installation token goes only to GitHub's API root for the web base")
+	}
+	return nil
+}

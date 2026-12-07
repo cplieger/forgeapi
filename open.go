@@ -9,16 +9,19 @@ import (
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
-// Open builds conn's client, first refusing a [BoundSource] built for another
-// destination [CodeConnectionInvalid]. A pinned [Connection.Family] is built
-// with no I/O; otherwise Open asks GitLab, GitHub, then the Gitea family (at
-// most 2, 3 and 5 requests, on no caller budget), answering the first it
-// establishes or [CodeFamilyUndetected]. A context end, a local refusal, a
-// refused attempt, a deferral or a named product's failure ends the walk.
+// Open builds conn's client, first refusing with nothing sent what
+// [Connection.Anonymous], [CredKindAppInstallation] and [BoundSource] state.
+// A pinned [Connection.Family] is built with no I/O; otherwise Open asks
+// GitLab, GitHub, then the Gitea family (at most 2, 3 and 5 requests),
+// answering the first it establishes or [CodeFamilyUndetected]; a context
+// end, a refusal, a deferral or a named product's failure ends the walk.
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) {
 	conn.snapshot()
+	if err := checkAppSource(&conn, opts); err != nil {
+		return nil, err
+	}
 	if err := checkBound(&conn, opts); err != nil {
 		return nil, err
 	}

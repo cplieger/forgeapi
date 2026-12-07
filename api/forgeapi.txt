@@ -130,6 +130,7 @@ type Connection struct {
 	ProxyPassword masked.Secret
 	Headers []Header
 	Credential CredentialSource `json:"-"`
+	Anonymous bool
 	Family Family
 }
 func (c Connection) Format(f fmt.State, verb rune)

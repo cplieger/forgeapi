@@ -205,8 +205,8 @@ func Open(conn *Config, set *Settings, opts *Options) (*Conn, error) {
 // newConn is [Open] up to the retry layer: the validated connection and the
 // per-attempt chain each retry client sends through.
 func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripper, error) {
-	if set.Credential == nil {
-		return nil, nil, local(codes.AnonymousRefused, "no credential source: this client would send anonymous requests")
+	if fe := checkMode(set); fe != nil {
+		return nil, nil, fe
 	}
 	if err := checkBudget(set); err != nil {
 		return nil, nil, err
@@ -220,6 +220,9 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	}
 	if headerErr := checkHeaders(conn.Headers); headerErr != nil {
 		return nil, nil, headerErr
+	}
+	if fe := checkAnonymous(conn, set); fe != nil {
+		return nil, nil, fe
 	}
 	apiBase, err := resolveAPIBase(conn, web, set, opts)
 	if err != nil {
@@ -289,7 +292,12 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		freeNotModified: opts.FreeNotModified,
 	}
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
-	c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
+	if set.Anonymous {
+		q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
+		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
+	} else {
+		c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
+	}
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
 
 	// The attempt hook sits beneath the retry layer, so it sees one call per
@@ -970,6 +978,44 @@ func proxyDefaultPort(scheme string) string {
 	}
 }
 
+// checkMode refuses a client naming neither a credential nor an anonymous
+// connection, so a forgotten credential never reads as an anonymous one, and
+// a client naming both.
+func checkMode(set *Settings) *Failure {
+	switch {
+	case set.Credential == nil && !set.Anonymous:
+		return local(codes.ConnectionInvalid, "the connection sets neither Credential nor Anonymous")
+	case set.Credential != nil && set.Anonymous:
+		return local(codes.ConnectionInvalid, "the connection sets both Credential and Anonymous")
+	}
+	return nil
+}
+
+// checkAnonymous refuses an anonymous connection carrying a header, a client
+// certificate or a proxy login, naming the field: a gateway can map any of
+// them to an account, which would read as anonymous while it is not.
+func checkAnonymous(conn *Config, set *Settings) *Failure {
+	if !set.Anonymous {
+		return nil
+	}
+	var field string
+	switch {
+	case len(conn.Headers) > 0:
+		field = "Headers"
+	case len(conn.ClientCert) > 0:
+		field = "ClientCert"
+	case !conn.ClientKey.IsZero():
+		field = "ClientKey"
+	case conn.ProxyUsername != "":
+		field = "ProxyUsername"
+	case !conn.ProxyPassword.IsZero():
+		field = "ProxyPassword"
+	default:
+		return nil
+	}
+	return local(codes.ConnectionInvalid, "an anonymous connection carries no headers, client certificate or proxy login: "+field+" is set")
+}
+
 // BudgetState is the governor's state for this connection, read-only and never
 // written from outside.
 func (c *Conn) BudgetState() Budget {
@@ -1423,8 +1469,9 @@ func ended(resp *http.Response, target string) string {
 }
 
 // permit is the refusals a request meets before anything is sent: a request
-// declaring no exchange or replay its kind allows, and a write or preflight on
-// a client that refuses mutations. Each carries a diagnostic id, so each is
+// declaring no exchange or replay its kind allows, a call not served to an
+// anonymous connection on one, and a write or preflight on a client that
+// refuses mutations. Each carries a diagnostic id, so each is
 // recorded rather than returned with an id naming no line. The governor
 // admits each attempt beneath ([Conn.admit]).
 func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
@@ -1433,6 +1480,10 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 	}
 	if fe := c.unroutable(req); fe != nil {
 		return c.refusal(ctx, req, fe)
+	}
+	if c.credential == nil && !servedAnonymously(ctx) {
+		return c.refusal(ctx, req, c.fail(req.Op, codes.AnonymousRefused, codes.KindUnknown, 0,
+			own("the forge does not serve this operation to an anonymous connection")))
 	}
 	if (req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight) && !c.mutations {
 		return c.refusal(ctx, req, c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0,
@@ -1656,16 +1707,8 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	}
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("User-Agent", userAgent)
-	tok, err := c.credential.Token(ctx)
-	if err != nil {
-		return nil, credentialError(ctx, err)
-	}
-	*token = tok
-	c.recent.add(tok)
-	// Bearer is the one scheme every product reads for every kind of token it
-	// issues; gitlab.com refuses the token scheme the others also accept.
-	if !tok.IsZero() {
-		r.Header.Set("Authorization", "Bearer "+tok.Reveal())
+	if authErr := c.authorize(ctx, r, token); authErr != nil {
+		return nil, authErr
 	}
 	if p := pinOn(ctx); p != nil {
 		r.Header.Set(p.Header, p.Version)
@@ -1673,7 +1716,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	for _, h := range c.headers {
 		r.Header.Set(h.Name, h.Value.Reveal())
 	}
-	r = prepare(r.WithContext(withQuoter(marked, c.quoterFor(tok))))
+	r = prepare(r.WithContext(withQuoter(marked, c.quoterFor(*token))))
 	client := c.read
 	switch {
 	case req.mutates():
@@ -1687,6 +1730,26 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		client = c.mutate
 	}
 	return client.Do(r)
+}
+
+// authorize sets r's bearer from the credential and writes it to token; an
+// anonymous connection sends none.
+func (c *Conn) authorize(ctx context.Context, r *http.Request, token *masked.Secret) error {
+	if c.credential == nil {
+		return nil
+	}
+	tok, err := c.credential.Token(ctx)
+	if err != nil {
+		return credentialError(ctx, err)
+	}
+	*token = tok
+	c.recent.add(tok)
+	// Bearer is the one scheme every product reads for every kind of token it
+	// issues; gitlab.com refuses the token scheme the others also accept.
+	if !tok.IsZero() {
+		r.Header.Set("Authorization", "Bearer "+tok.Reveal())
+	}
+	return nil
 }
 
 // credentialError is a credential source's failure as a [SourceRefusal], so it
