@@ -60,6 +60,15 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 	} else {
 		outputs[codesFile] = rendered
 	}
+	capsSrc, err := root.ReadFile(capsSource)
+	if err != nil {
+		t.Fatalf("Setup: reading %s: %v", capsSource, err)
+	}
+	if rendered, err := renderCapabilities(capsSrc); err != nil {
+		t.Errorf("renderCapabilities(%s) = %v, want a rendered file", capsSource, err)
+	} else {
+		outputs[capabilitiesFile] = rendered
+	}
 	rendered, err := renderMethods(current)
 	if err != nil {
 		t.Errorf("renderMethods(%v) = %v, want the rendered files", methodFiles, err)

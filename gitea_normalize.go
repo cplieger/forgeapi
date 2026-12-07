@@ -47,22 +47,13 @@ func (c *giteaClient) normalizeRepo(r *giteawire.Repo) Repository {
 }
 
 // normalizeAffordances reads one repository's affordances off its own record.
-//
-// [RepoAffordances.MergeTrain] is [SupportNo] on every
-// repository this family serves, and its evidence is the version body rather than
-// the record: no field of the record answers it, and what does is the product the
-// version identified.
 func (c *giteaClient) normalizeAffordances(r *giteawire.Repo) RepoAffordances {
 	body := Evidence{Source: EvidenceResponseBody, Detail: "repository record"}
 	return RepoAffordances{
 		MergeStrategies: giteawire.ExposedStrategies(r),
-		HasIssues:       giteaSupport(r.HasIssues),
-		CanPush:         giteaPushSupport(r.Permissions),
-		MergeTrain:      SupportNo,
-		Ev: map[Capability]Evidence{
-			CapHasIssues:  body,
-			CapCanPush:    body,
-			CapMergeTrain: {Source: EvidenceVersion, Detail: c.productDetail()},
+		caps: map[RepoCap]verdict{
+			CapHasIssues: {s: giteaSupport(r.HasIssues), ev: body},
+			CapCanPush:   {s: giteaPushSupport(r.Permissions), ev: body},
 		},
 		DefaultBranch: r.DefaultBranch,
 	}

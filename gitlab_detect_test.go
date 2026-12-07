@@ -94,23 +94,26 @@ func TestGitLabTheFamilyIsEstablishedFromAMarkerRatherThanFromAVersionKey(t *tes
 			if err != nil {
 				t.Fatalf("ConnectionCaps = %v, want the capabilities: this instance carries this product's own mark", err)
 			}
-			if got := caps.Caps[CapRerunChecks]; got != test.support {
+			if got := verdictOf(caps.Support(CapRerunChecks)); got != test.support {
 				t.Errorf("ConnectionCaps = re-run %v, want %v", got, test.support)
 			}
-			if caps.Ev[CapRerunChecks].Source != EvidenceMetadata {
+			if evidenceOf(caps.Support(CapRerunChecks)).Source != EvidenceMetadata {
 				t.Errorf("ConnectionCaps = evidence source %q, want %q: an unknown renders a disabled control with its REASON, so the source is what a consumer shows",
-					caps.Ev[CapRerunChecks].Source, EvidenceMetadata)
+					evidenceOf(caps.Support(CapRerunChecks)).Source, EvidenceMetadata)
 			}
-			if caps.Ev[CapRerunChecks].Detail == "" {
+			if evidenceOf(caps.Support(CapRerunChecks)).Detail == "" {
 				t.Error("ConnectionCaps = empty evidence detail, want the version or the status: an unknown with no cause is an unexplained disabled control")
 			}
 			// The re-run is refused unless its verdict is yes, so only a yes carries
 			// the pipeline retry's scope.
-			if caps.RerunScope != test.scope {
-				t.Errorf("ConnectionCaps = re-run scope %s, want %s", caps.RerunScope, test.scope)
+			if verdictOf(caps.RerunScope()) != test.scope {
+				t.Errorf("ConnectionCaps = re-run scope %s, want %s", verdictOf(caps.RerunScope()), test.scope)
 			}
-			if caps.RerunScopeEv.Source != EvidenceMetadata || caps.RerunScopeEv.Detail == "" {
-				t.Errorf("ConnectionCaps = re-run scope evidence %+v, want the metadata endpoint's with its detail", caps.RerunScopeEv)
+			if evidenceOf(caps.RerunScope()).Source != EvidenceMetadata || evidenceOf(caps.RerunScope()).Detail == "" {
+				t.Errorf("ConnectionCaps = re-run scope evidence %+v, want the metadata endpoint's with its detail", evidenceOf(caps.RerunScope()))
+			}
+			if scopeDetail := evidenceOf(caps.RerunScope()).Detail; test.scope == RerunScopeFailedJobs && !strings.Contains(scopeDetail, "failed and canceled jobs") {
+				t.Errorf("ConnectionCaps = re-run scope detail %q, want the scope's own evidence naming what a retry re-runs", scopeDetail)
 			}
 		})
 	}
@@ -158,8 +161,8 @@ func TestGitLabTheCapabilityEvidenceCarriesNoPartOfTheCredential(t *testing.T) {
 		t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 	}
 	for name, detail := range map[string]string{
-		"re-run":       caps.Ev[CapRerunChecks].Detail,
-		"re-run scope": caps.RerunScopeEv.Detail,
+		"re-run":       evidenceOf(caps.Support(CapRerunChecks)).Detail,
+		"re-run scope": evidenceOf(caps.RerunScope()).Detail,
 	} {
 		if strings.Contains(detail, gitlabTestToken) {
 			t.Errorf("ConnectionCaps = %s evidence %q, want no %q: the version is the instance's text", name, detail, gitlabTestToken)

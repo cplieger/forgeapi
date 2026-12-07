@@ -80,7 +80,6 @@ type (
 		Permissions       *RestPermissions `json:"permissions"`
 		MergeMethod       string           `json:"merge_method"`
 		SquashOption      string           `json:"squash_option"`
-		MergeTrains       *bool            `json:"merge_trains_enabled"`
 		Archived          bool             `json:"archived"`
 		ForkedFrom        *RestProjectRef  `json:"forked_from_project"`
 	}

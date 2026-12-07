@@ -64,13 +64,11 @@ type BudgetState struct {
 	ReadCache ReadCacheState
 	Pools []PoolState
 }
-const CapCanPush Capability = "can_push"
-const CapHasIssues Capability = "has_issues"
-const CapMergeTrain Capability = "merge_train"
-const CapPacing Capability = "pacing"
-const CapReadMergeState Capability = "read_merge_state"
-const CapRerunChecks Capability = "rerun_checks"
-type Capability string
+const CapCanPush RepoCap = "can_push"
+const CapHasIssues RepoCap = "has_issues"
+const CapPacing ConnectionCap = "pacing"
+const CapReadMergeState GrantCap = "read_merge_state"
+const CapRerunChecks ConnectionCap = "rerun_checks"
 type Client struct {
 	// contains unexported members
 }
@@ -137,18 +135,20 @@ type Connection struct {
 }
 func (c Connection) Format(f fmt.State, verb rune)
 func (c Connection) LogValue() slog.Value
+type ConnectionCap string
+func ConnectionCapabilities() []ConnectionCap
 type ConnectionCaps struct {
-	Caps map[Capability]Support
-	Ev map[Capability]Evidence
-	RerunScopeEv Evidence
 	Family Family
 	Product Product
 	Version string
 	VersionState VersionState
 	Instance Instance
 	Pacing Pacing
-	RerunScope RerunScope
+	// contains unexported members
 }
+func (c ConnectionCaps) Field(f Field) (Support, Evidence)
+func (c ConnectionCaps) RerunScope() (RerunScope, Evidence)
+func (c ConnectionCaps) Support(k ConnectionCap) (Support, Evidence)
 type Counters struct {
 	UnknownEnumValue func(family Family, field string)
 	RateLimited func(family Family)
@@ -223,7 +223,7 @@ type Error struct {
 	Secondary bool
 	DiagID string
 	Moved *Move
-	Capability Capability
+	Capability ConnectionCap
 	Evidence Evidence
 	Needs []string
 	Refusal error
@@ -255,12 +255,17 @@ const FamilyGitHub Family = iota + 1
 const FamilyGitLab Family = iota + 2
 const FamilyGitea Family = iota + 3
 const FamilyUnknown Family = iota
+type Field string
 const GitHubDotCom Instance = iota + 1
 const GitLabDotCom Instance = iota + 2
+type GrantCap string
+func GrantCapabilities() []GrantCap
 type GrantCaps struct {
-	Caps map[Capability]Support
-	Ev map[Capability]Evidence
+	// contains unexported members
 }
+func (g GrantCaps) Holds(permission string) (Support, Evidence)
+func (g GrantCaps) Reaches() (Support, Evidence)
+func (g GrantCaps) Support(k GrantCap) (Support, Evidence)
 type Header struct {
 	Name string
 	Value masked.Secret
@@ -377,13 +382,13 @@ func (r Remote) Key() string
 func (r Remote) Name() string
 func (r Remote) Owner() string
 type RepoAffordances struct {
-	MergeStrategies []string
-	HasIssues Support
-	CanPush Support
-	MergeTrain Support
-	Ev map[Capability]Evidence
 	DefaultBranch string
+	MergeStrategies []string
+	// contains unexported members
 }
+func (a RepoAffordances) Support(k RepoCap) (Support, Evidence)
+type RepoCap string
+func RepoCapabilities() []RepoCap
 const RepoIDPrefix = "v1."
 type RepoRef struct {
 	ID string

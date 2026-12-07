@@ -56,7 +56,7 @@ GitHub limits content creation to 80 requests a minute and 500 an hour, across t
 
 Each attempt also carries its row's price. `Attempt.Estimate` is the units the governor reserves in the attempt's pool before it is sent: 1 for a REST request, and for a GitHub document the points GitHub's prediction rule gives it. `Attempt.Points` is the secondary-point price GitHub publishes for the kind of request, 1 for a read and 5 for a write, and 0 on GitLab, Gitea and Forgejo, which publish none. Both are estimates: GitHub prices some endpoints differently without saying which.
 
-`ConnectionCaps.Pacing` carries the secondary limits the product publishes, and `Caps[CapPacing]` their standing: yes on github.com, unknown on an Enterprise Server, whose administrator sets them, and no on GitLab, Gitea and Forgejo. Set a cap only from figures answered yes, and elsewhere pace from the governor's holds and each answer's figures. The [support matrix](../SUPPORT.md#published-pacing) lists them.
+`ConnectionCaps.Pacing` carries the secondary limits the product publishes, and `Support(CapPacing)` their standing: yes on github.com, unknown on an Enterprise Server, whose administrator sets them, and no on GitLab, Gitea and Forgejo. Set a cap only from figures answered yes, and elsewhere pace from the governor's holds and each answer's figures. The [support matrix](../SUPPORT.md#published-pacing) lists them.
 
 ## Refusing an attempt
 

@@ -12,3 +12,9 @@ func detect(ctx context.Context, c *Client) (ConnectionCaps, error) {
 	}
 	return c.Caps(), nil
 }
+
+// verdictOf is a support answer's first result, for an assertion on it alone.
+func verdictOf[T any](v T, _ Evidence) T { return v }
+
+// evidenceOf is a support answer's second result.
+func evidenceOf[T any](_ T, ev Evidence) Evidence { return ev }

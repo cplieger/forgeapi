@@ -106,7 +106,7 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	Moved *Move
 	// Capability is the capability the refused operation required, carried on
 	// [CodeCapabilityUnsupported] and empty everywhere else.
-	Capability Capability
+	Capability ConnectionCap
 	// Evidence is what detection reached that verdict on, carried on
 	// [CodeCapabilityUnsupported] and zero everywhere else: the value
 	// [Client.Caps] renders beside a disabled control.

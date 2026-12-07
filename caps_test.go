@@ -51,3 +51,9 @@ func TestRerunScope_String_renders_each_member(t *testing.T) {
 		}
 	}
 }
+
+// verdictOf is a support answer's first result, for an assertion on it alone.
+func verdictOf[T any](v T, _ forgeapi.Evidence) T { return v }
+
+// evidenceOf is a support answer's second result.
+func evidenceOf[T any](_ T, ev forgeapi.Evidence) forgeapi.Evidence { return ev }

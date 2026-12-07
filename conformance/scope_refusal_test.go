@@ -369,9 +369,9 @@ func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *tes
 			}
 			s := canonicalSubject(spec.GitLab)
 			before := grantOf(t, client)
-			if got := before.Caps[forgeapi.CapReadMergeState]; got != forgeapi.SupportYes || before.Ev[forgeapi.CapReadMergeState].Source != forgeapi.EvidenceDefault {
+			if got := verdictOf(before.Support(forgeapi.CapReadMergeState)); got != forgeapi.SupportYes || evidenceOf(before.Support(forgeapi.CapReadMergeState)).Source != forgeapi.EvidenceDefault {
 				t.Fatalf("Setup: GrantCaps before any refusal = (%v, evidence %+v), want %v by default",
-					got, before.Ev[forgeapi.CapReadMergeState], forgeapi.SupportYes)
+					got, evidenceOf(before.Support(forgeapi.CapReadMergeState)), forgeapi.SupportYes)
 			}
 
 			refused, ok := operationFor(refusal.method)
@@ -388,10 +388,10 @@ func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *tes
 			if n := rec.count() - sentBefore; n != 0 {
 				t.Errorf("GrantCaps after the refusal sent %d request(s), want 0: the accessor reads what the connection holds", n)
 			}
-			if got := after.Caps[forgeapi.CapReadMergeState]; got != forgeapi.SupportUnknown {
+			if got := verdictOf(after.Support(forgeapi.CapReadMergeState)); got != forgeapi.SupportUnknown {
 				t.Errorf("GrantCaps after %s was refused for %s = %v, want %v", refusal.method, refusal.permission, got, forgeapi.SupportUnknown)
 			}
-			ev := after.Ev[forgeapi.CapReadMergeState]
+			ev := evidenceOf(after.Support(forgeapi.CapReadMergeState))
 			_, name, _ := strings.Cut(refusal.method, ".")
 			if ev.Source != forgeapi.EvidenceResponseBody || !strings.Contains(ev.Detail, name) || !strings.Contains(ev.Detail, refusal.permission) {
 				t.Errorf("GrantCaps after the refusal = evidence {%q, %q}, want source %q with a detail naming %s and %s",

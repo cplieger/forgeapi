@@ -32,20 +32,15 @@ func TestGitHubAListingRowAnswersNoMergeStrategiesAndTheFullRecordDoes(t *testin
 			fromRecord.MergeStrategies, want)
 	}
 	for _, got := range []RepoAffordances{fromListing, fromRecord} {
-		if got.MergeTrain != SupportUnknown {
-			t.Errorf("MergeTrain = %v, want %v: a merge queue is a ruleset property here, so no repository record answers it", got.MergeTrain, SupportUnknown)
-		}
-		if got.HasIssues != SupportYes || got.CanPush != SupportYes {
-			t.Errorf("HasIssues = %v and CanPush = %v, want both yes: the recorded records carry both keys", got.HasIssues, got.CanPush)
+		issues, push := verdictOf(got.Support(CapHasIssues)), verdictOf(got.Support(CapCanPush))
+		if issues != SupportYes || push != SupportYes {
+			t.Errorf("Support(CapHasIssues) = %v and Support(CapCanPush) = %v, want both yes: the recorded records carry both keys", issues, push)
 		}
 		if got.DefaultBranch != "main" {
 			t.Errorf("DefaultBranch = %q, want %q", got.DefaultBranch, "main")
 		}
-		if ev := got.Ev[CapMergeTrain]; ev.Source != EvidenceDefault {
-			t.Errorf("the merge-train evidence source = %q, want %q: the value is a default rather than something the record answered", ev.Source, EvidenceDefault)
-		}
 	}
-	if ev := fromRecord.Ev[CapCanPush]; ev.Source != EvidenceResponseBody {
+	if ev := evidenceOf(fromRecord.Support(CapCanPush)); ev.Source != EvidenceResponseBody {
 		t.Errorf("the push evidence source on the full record = %q, want %q", ev.Source, EvidenceResponseBody)
 	}
 }

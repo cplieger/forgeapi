@@ -74,13 +74,12 @@ func (c *gitlabClient) heldCaps() ConnectionCaps {
 // scope.
 func gitlabCaps(rerun Support, ev Evidence, scope RerunScope, scopeEv Evidence) ConnectionCaps {
 	caps := ConnectionCaps{
-		Caps:         map[Capability]Support{CapRerunChecks: rerun},
-		Ev:           map[Capability]Evidence{CapRerunChecks: ev},
-		Family:       FamilyGitLab,
-		Product:      ProductGitLab,
-		RerunScope:   scope,
-		RerunScopeEv: scopeEv,
+		Family:     FamilyGitLab,
+		Product:    ProductGitLab,
+		rerunScope: scope,
+		rerunEv:    scopeEv,
 	}
+	caps.hold(CapRerunChecks, rerun, ev)
 	withPacing(&caps, spec.GitLab, "")
 	return caps
 }
@@ -150,21 +149,17 @@ func (c *gitlabClient) grantCaps(ctx context.Context) (GrantCaps, error) {
 		support, ev = SupportUnknown, refused
 	}
 	return GrantCaps{
-		Caps: map[Capability]Support{CapReadMergeState: support},
-		Ev:   map[Capability]Evidence{CapReadMergeState: ev},
+		caps: map[GrantCap]verdict{CapReadMergeState: {s: support, ev: ev}},
 	}, nil
 }
 
 // Two of its answers are three-valued for this product's sake: whether issues are
 // enabled varies with the caller's permission, and push is reported as a role
 // integer, from which no permission and no visibility are not the same answer.
-// Whether merging goes through a train is read here from the project's own
-// setting, because inferring it from a refusal would report a queue-protected
-// merge request as unmergeable.
 //
-// [RepoAffordances.Ev] is empty, which is the expectation table's own row:
-// measured anonymously, this product's project record carries none of the four keys
-// the three capabilities would name a source for, so the evidence map would state a
+// Each answer's evidence is zero, which is the expectation table's own row:
+// measured anonymously, this product's project record carries none of the keys
+// the two capabilities would name a source for, so evidence would state a
 // source for values the record did not supply.
 func (c *gitlabClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	const op = "RepoAffordances"

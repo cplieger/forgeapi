@@ -29,12 +29,12 @@ import (
 //
 // GitHub departs from the normalized contract:
 //
-//	Caps[rerun_checks]  cannot supply  no wire field: per repository
+//	Support(CapRerunChecks)  cannot supply  no wire field: per repository
 //
 // Forgejo departs from the normalized contract:
 //
-//	Caps[rerun_checks], before 17  cannot supply  no: the swagger document declares no re-run verb before Forgejo 17, so RerunScope is unknown
-//	RerunScope                     cannot supply  RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route
+//	Support(CapRerunChecks), before 17  cannot supply  no: the swagger document declares no re-run verb before Forgejo 17, so RerunScope is unknown
+//	RerunScope()                        cannot supply  RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) { //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 	conn.snapshot()
 	instance, err := knownInstance(&conn, opts)

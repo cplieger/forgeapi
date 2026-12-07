@@ -134,13 +134,12 @@ func (c *giteaClient) heldCaps() ConnectionCaps {
 // verdict and the verb the document declares.
 func giteaCaps(product Product, rerun Support, ev Evidence, verb string) ConnectionCaps {
 	caps := ConnectionCaps{
-		Caps:         map[Capability]Support{CapRerunChecks: rerun},
-		Ev:           map[Capability]Evidence{CapRerunChecks: ev},
-		Family:       FamilyGitea,
-		Product:      product,
-		RerunScope:   giteaRerunScope(verb),
-		RerunScopeEv: ev,
+		Family:     FamilyGitea,
+		Product:    product,
+		rerunScope: giteaRerunScope(verb),
+		rerunEv:    ev,
 	}
+	caps.hold(CapRerunChecks, rerun, ev)
 	row := spec.Gitea
 	if product == ProductForgejo {
 		row = spec.Forgejo
@@ -524,19 +523,6 @@ func giteaAsForgeError(err error, out **transport.Failure) bool {
 	return true
 }
 
-// productDetail is the evidence detail for a verdict the product rather than the
-// repository settles. It names the version body, which is this family's own
-// evidence source, and it carries the Gitea compatibility number for the product
-// that reports one.
-func (c *giteaClient) productDetail() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.version == "" {
-		return "version body not yet read"
-	}
-	return "version " + c.versionAnswer.Quote(c.version).String()
-}
-
 // grantCaps costs no request and carries no evidence object, and both follow from the
 // same fact: this product has no grant endpoint, and the one grant-dependent value
 // on this surface, the merge state, rides the pull-request record's own mergeable
@@ -544,16 +530,10 @@ func (c *giteaClient) productDetail() string {
 // request can read its merge state, and there is nothing separate to probe.
 func (*giteaClient) grantCaps(context.Context) (GrantCaps, error) {
 	return GrantCaps{
-		Caps: map[Capability]Support{CapReadMergeState: SupportYes},
+		caps: map[GrantCap]verdict{CapReadMergeState: {s: SupportYes}},
 	}, nil
 }
 
-// [RepoAffordances.MergeTrain] is [SupportNo] on every
-// repository of this family, which has neither a merge queue nor a merge train,
-// and its evidence source is [EvidenceVersion] rather than the
-// response body the other values come from: no field of the repository record
-// answers it, and what does is the product the version body identified.
-//
 // A [RepoAffordances] carries no move, so a repository that moved answers
 // [CodeRepoRefStale] under [KindMoved] naming its new home.
 func (c *giteaClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {

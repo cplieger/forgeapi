@@ -11,15 +11,14 @@ import (
 
 // check is one field of one operation's normalized answer. want is the contract's
 // value, the SAME on all four products; none is the value on a product whose table
-// row says it cannot supply it (the type's zero unless the row names another), and
-// noneBy carries it where two products name two different ones. nonZero relaxes
+// row says it cannot supply it (the type's zero unless the row names another).
+// nonZero relaxes
 // want to "populated at all", only where the contract fixes that a value arrives
 // but not its spelling.
 type check struct {
 	got     any
 	want    any
 	none    any
-	noneBy  map[spec.Product]any
 	path    string
 	nonZero bool
 }
@@ -33,12 +32,6 @@ func eq(path string, got, want any) check {
 // supply the field answers instead where that value is not the type's zero.
 func absent(path string, got, want, none any) check {
 	return check{path: path, got: got, want: want, none: none}
-}
-
-// absentBy is absent with one none value per product, for a field two products
-// cannot supply for two different reasons and with two different answers.
-func absentBy(path string, got, want, none any, by map[spec.Product]any) check {
-	return check{path: path, got: got, want: want, none: none, noneBy: by}
 }
 
 // present asserts only that the field is populated, for a field whose arrival the
@@ -81,8 +74,8 @@ type operation struct {
 // The table's fields for what the connection's capabilities answer about the re-run
 // verb: before Forgejo 17, and the scope a re-run takes.
 const (
-	capsBefore17    = "Caps[rerun_checks], before 17"
-	rerunScopeField = "RerunScope"
+	capsBefore17    = "Support(CapRerunChecks), before 17"
+	rerunScopeField = "RerunScope()"
 )
 
 // ownerUnresolved is the table's field for what a cross-repository list answers
@@ -97,7 +90,7 @@ const scopeInsufficient = "error, scope insufficient"
 // afterScopeRefusal is the table's field for what the merge-state grant answers
 // once a request on the connection was refused for a permission the credential
 // lacks.
-const afterScopeRefusal = "Caps[read_merge_state], after a scope refusal"
+const afterScopeRefusal = "Support(CapReadMergeState), after a scope refusal"
 
 // The table's fields for what a list answers under an option its default case does
 // not pass, or on an older release than the recorded one: the run listing's walk under
@@ -110,7 +103,7 @@ const (
 	updatedBeforeV28     = "Items[].UpdatedAt, before v28"
 	runStartedAt         = "Items[].StartedAt"
 	cloneUnderOwner      = "Items[].CloneURL, under an owner scope"
-	canPushUnderGroup    = "Items[].Affordances.CanPush, under a group owner scope"
+	canPushUnderGroup    = "Items[].Affordances.Support(CapCanPush), under a group owner scope"
 	archivedRows         = "Items[], from an archived repository"
 	archivedRowsForOwner = "Items[], from an archived repository under an owner scope"
 )
@@ -204,11 +197,11 @@ var operations = []operation{
 			return []check{
 				eq("Family", g.Family, family(p)),
 				eq("Product", g.Product, productOf[p]),
-				absent("Caps[rerun_checks]", g.Caps[forgeapi.CapRerunChecks],
+				absent("Support(CapRerunChecks)", verdictOf(g.Support(forgeapi.CapRerunChecks)),
 					forgeapi.SupportYes, forgeapi.SupportUnknown),
-				present("Ev[rerun_checks].Source", g.Ev[forgeapi.CapRerunChecks].Source, forgeapi.EvidenceUnknown),
-				absent(rerunScopeField, g.RerunScope, forgeapi.RerunScopeFailedJobs, forgeapi.RerunScopeWholeRun),
-				present("RerunScopeEv.Source", g.RerunScopeEv.Source, forgeapi.EvidenceUnknown),
+				present("Support(CapRerunChecks).Evidence.Source", evidenceOf(g.Support(forgeapi.CapRerunChecks)).Source, forgeapi.EvidenceUnknown),
+				absent(rerunScopeField, verdictOf(g.RerunScope()), forgeapi.RerunScopeFailedJobs, forgeapi.RerunScopeWholeRun),
+				present("RerunScope().Evidence.Source", evidenceOf(g.RerunScope()).Source, forgeapi.EvidenceUnknown),
 			}
 		},
 	},
@@ -222,8 +215,8 @@ var operations = []operation{
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.GrantCaps)
 			return []check{
-				eq("Caps[read_merge_state]", g.Caps[forgeapi.CapReadMergeState], forgeapi.SupportYes),
-				present("Ev", len(g.Ev), 0),
+				eq("Support(CapReadMergeState)", verdictOf(g.Support(forgeapi.CapReadMergeState)), forgeapi.SupportYes),
+				present("Support(CapReadMergeState).Evidence", evidenceOf(g.Support(forgeapi.CapReadMergeState)).Source, forgeapi.EvidenceUnknown),
 			}
 		},
 	},
@@ -278,15 +271,10 @@ func affordanceChecks(prefix string, g forgeapi.RepoAffordances) []check {
 		// On GitLab these two are three-valued rather than boolean because an
 		// anonymous read of that product's project record answers neither, so
 		// "no issues" and "cannot see" are different answers there.
-		eq(prefix+"HasIssues", g.HasIssues, forgeapi.SupportYes),
-		eq(prefix+"CanPush", g.CanPush, forgeapi.SupportYes),
-		// Unknown on GitHub, where a merge queue is a ruleset property and the
-		// only read that answers it costs a request per ruleset the budget does
-		// not price; No on the Gitea family, where the absence is a fixed
-		// product property its version body settles.
-		absentBy(prefix+"MergeTrain", g.MergeTrain, forgeapi.SupportYes, forgeapi.SupportUnknown,
-			map[spec.Product]any{spec.Gitea: forgeapi.SupportNo, spec.Forgejo: forgeapi.SupportNo}),
-		present(prefix+"Ev", len(g.Ev), 0),
+		eq(prefix+"Support(CapHasIssues)", verdictOf(g.Support(forgeapi.CapHasIssues)), forgeapi.SupportYes),
+		eq(prefix+"Support(CapCanPush)", verdictOf(g.Support(forgeapi.CapCanPush)), forgeapi.SupportYes),
+		present(prefix+"Support(CapHasIssues).Evidence", evidenceOf(g.Support(forgeapi.CapHasIssues)).Source, forgeapi.EvidenceUnknown),
+		present(prefix+"Support(CapCanPush).Evidence", evidenceOf(g.Support(forgeapi.CapCanPush)).Source, forgeapi.EvidenceUnknown),
 		eq(prefix+"DefaultBranch", g.DefaultBranch, targetBranch),
 	}
 }
@@ -304,3 +292,9 @@ func fieldValue(v reflect.Value, name string) any {
 	}
 	return f.Interface()
 }
+
+// verdictOf is a support answer's first result, for an assertion on it alone.
+func verdictOf[T any](v T, _ forgeapi.Evidence) T { return v }
+
+// evidenceOf is a support answer's second result.
+func evidenceOf[T any](_ T, ev forgeapi.Evidence) forgeapi.Evidence { return ev }

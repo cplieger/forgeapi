@@ -79,23 +79,15 @@ func githubNormalizeRepo(r *githubwire.RestRepo) Repository {
 
 // githubNormalizeAffordances reads one repository's affordances off its own record.
 // A listing row's minimal representation omits the three strategy flags, so it
-// answers an empty set with default evidence. A merge queue is a ruleset property
-// whose only read costs a request per ruleset, so the merge train is unknown on
-// both routes.
+// answers an empty set.
 func githubNormalizeAffordances(r *githubwire.RestRepo) RepoAffordances {
-	strategies := githubwire.ExposedStrategies(r)
-	ev := map[Capability]Evidence{
-		CapHasIssues:  githubAffordanceEvidence(r.HasIssues != nil, "has_issues"),
-		CapCanPush:    githubAffordanceEvidence(r.Permissions != nil, "permissions.push"),
-		CapMergeTrain: {Source: EvidenceDefault, Detail: "a merge queue is a ruleset property on this product, so no repository record carries a key for it on either route"},
-	}
 	return RepoAffordances{
-		MergeStrategies: strategies,
-		HasIssues:       githubSupportOfPointer(r.HasIssues),
-		CanPush:         githubPushSupport(r.Permissions),
-		MergeTrain:      SupportUnknown,
-		Ev:              ev,
-		DefaultBranch:   r.DefaultBranch,
+		MergeStrategies: githubwire.ExposedStrategies(r),
+		caps: map[RepoCap]verdict{
+			CapHasIssues: {s: githubSupportOfPointer(r.HasIssues), ev: githubAffordanceEvidence(r.HasIssues != nil, "has_issues")},
+			CapCanPush:   {s: githubPushSupport(r.Permissions), ev: githubAffordanceEvidence(r.Permissions != nil, "permissions.push")},
+		},
+		DefaultBranch: r.DefaultBranch,
 	}
 }
 
@@ -118,13 +110,9 @@ func (c *githubClient) normalizeOwnedRepo(r *githubwire.DocOwnedRepo) Repository
 		UpdatedAt:   r.UpdatedAt,
 		Affordances: RepoAffordances{
 			MergeStrategies: strategies,
-			HasIssues:       githubSupportOfPointer(r.HasIssuesEnabled),
-			CanPush:         c.viewerPush(r.ViewerPermission),
-			MergeTrain:      SupportUnknown,
-			Ev: map[Capability]Evidence{
-				CapHasIssues:  githubAffordanceEvidence(r.HasIssuesEnabled != nil, "hasIssuesEnabled"),
-				CapCanPush:    githubAffordanceEvidence(r.ViewerPermission != "", "viewerPermission"),
-				CapMergeTrain: {Source: EvidenceDefault, Detail: "a merge queue is a ruleset property on this product, so no repository record carries a key for it on either route"},
+			caps: map[RepoCap]verdict{
+				CapHasIssues: {s: githubSupportOfPointer(r.HasIssuesEnabled), ev: githubAffordanceEvidence(r.HasIssuesEnabled != nil, "hasIssuesEnabled")},
+				CapCanPush:   {s: c.viewerPush(r.ViewerPermission), ev: githubAffordanceEvidence(r.ViewerPermission != "", "viewerPermission")},
 			},
 			DefaultBranch: branch,
 		},

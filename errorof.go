@@ -30,7 +30,7 @@ func errorOf(f *transport.Failure, to *Repository) *Error {
 		Reset:      f.Reset,
 		Secondary:  f.Secondary,
 		DiagID:     f.DiagID,
-		Capability: Capability(f.Capability),
+		Capability: ConnectionCap(f.Capability),
 		Evidence: Evidence{
 			Source: EvidenceSource(f.Evidence.Source), Detail: f.Evidence.Detail.String(),
 			Floor: f.Evidence.Floor, Needs: transport.Quotes(f.Evidence.Needs),

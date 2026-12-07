@@ -132,20 +132,19 @@ func (c *githubClient) heldCaps() ConnectionCaps {
 // what established the family.
 func (c *githubClient) capsOf(source EvidenceSource, detail string) ConnectionCaps {
 	caps := ConnectionCaps{
-		Caps: map[Capability]Support{CapRerunChecks: SupportUnknown},
-		Ev: map[Capability]Evidence{CapRerunChecks: {
-			Source: source,
-			Detail: detail + "; the workflow runner is enabled per repository on this product, so no connection-scope read answers this capability and the per-repository read that would needs admin",
-		}},
 		Family:  FamilyGitHub,
 		Product: ProductGHES,
 		// The re-run is not gated on the verdict, so it is sent on every connection.
-		RerunScope: RerunScopeFailedJobs,
-		RerunScopeEv: Evidence{
+		rerunScope: RerunScopeFailedJobs,
+		rerunEv: Evidence{
 			Source: source,
 			Detail: detail + "; this product's re-run posts to /repos/{owner}/{repo}/actions/runs/{run_id}/" + githubRerunFailedJobs + ", which re-runs a run's failed jobs and their dependents",
 		},
 	}
+	caps.hold(CapRerunChecks, SupportUnknown, Evidence{
+		Source: source,
+		Detail: detail + "; the workflow runner is enabled per repository on this product, so no connection-scope read answers this capability and the per-repository read that would needs admin",
+	})
 	host := ""
 	if githubwire.IsDotcom(c.core.APIBase()) {
 		caps.Product, host = ProductGitHubCom, nameGitHubDotCom
@@ -217,10 +216,7 @@ func (c *githubClient) heldGrant(resp *transport.Response, scopes []string) Gran
 	detail := "the identity read's scope header carries " + githubScopeList(resp, scopes) +
 		", and the merge state this capability names is readable on this product whatever the grant"
 	grant := GrantCaps{
-		Caps: map[Capability]Support{CapReadMergeState: SupportYes},
-		Ev: map[Capability]Evidence{
-			CapReadMergeState: {Source: EvidenceResponseHeader, Detail: detail},
-		},
+		caps: map[GrantCap]verdict{CapReadMergeState: {s: SupportYes, ev: Evidence{Source: EvidenceResponseHeader, Detail: detail}}},
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -288,11 +284,8 @@ func githubScopesOf(header http.Header) []string {
 // repoAffordances reads from the repository's own
 // record, read on every call and revalidated while the read cache is on, so an
 // unchanged record's not-modified answer bills nothing when the request carries an
-// Authorization header. A merge queue is a ruleset property here, which the record
-// carries on neither route and which costs a request per ruleset to read, so
-// [RepoAffordances.MergeTrain] is [SupportUnknown] with default
-// evidence. A listing row carries no merge-strategy flags (measured), so a caller
-// that needs [RepoAffordances.MergeStrategies] pays this read.
+// Authorization header. A listing row carries no merge-strategy flags (measured),
+// so a caller that needs [RepoAffordances.MergeStrategies] pays this read.
 func (c *githubClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	const op = "RepoAffordances"
 	ctx = call(ctx, c.core, op, op)

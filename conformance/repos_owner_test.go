@@ -136,7 +136,7 @@ func TestTheOwnerScopeListsTheOwnersRepositories(t *testing.T) {
 			if _, departs := departureFor(&e, canPushUnderGroup); departs {
 				push = forgeapi.SupportUnknown
 			}
-			if got := row.Affordances.CanPush; got != push {
+			if got, _ := row.Affordances.Support(forgeapi.CapCanPush); got != push {
 				t.Errorf("ListRepos(WithOwner) on %s row CanPush = %v, want %v", p, got, push)
 			}
 			if got := row.Affordances.DefaultBranch; got != targetBranch {

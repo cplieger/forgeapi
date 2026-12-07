@@ -53,11 +53,11 @@ func TestGitHubTheConnectionReadEstablishesTheFamilyFromTheHeader(t *testing.T) 
 		t.Errorf("ConnectionCaps sent %d request(s), want 2: the metadata read carries the header on a connection that has sent nothing and the version set is what the pin turns on: %v",
 			got, h.instance.arrived())
 	}
-	if got := caps.Caps[CapRerunChecks]; got != SupportUnknown {
+	if got := verdictOf(caps.Support(CapRerunChecks)); got != SupportUnknown {
 		t.Errorf("ConnectionCaps = re-run %v, want %v: this product enables the runner per repository and the read that answers it for one needs admin",
 			got, SupportUnknown)
 	}
-	ev := caps.Ev[CapRerunChecks]
+	ev := evidenceOf(caps.Support(CapRerunChecks))
 	if ev.Source != EvidenceMetadata {
 		t.Errorf("ConnectionCaps = evidence source %q, want %q: the metadata endpoint is what answered", ev.Source, EvidenceMetadata)
 	}
@@ -81,7 +81,7 @@ func TestGitHubTheConnectionReadCostsNothingTwice(t *testing.T) {
 		t.Fatalf("Setup: ConnectionCaps = %v", err)
 	}
 	before := h.instance.count()
-	if got := h.client.Caps().Ev[CapRerunChecks].Source; got != EvidenceMetadata {
+	if got := evidenceOf(h.client.Caps().Support(CapRerunChecks)).Source; got != EvidenceMetadata {
 		t.Errorf("Caps after detection = evidence source %q, want the held read's %q", got, EvidenceMetadata)
 	}
 	if got := h.instance.count() - before; got != 0 {
@@ -107,7 +107,7 @@ func TestGitHubTheConnectionReadCostsNothingAfterOtherTraffic(t *testing.T) {
 	if got := h.instance.count() - before; got != 0 {
 		t.Errorf("Caps after other traffic sent %d request(s), want 0: %v", got, h.instance.arrived())
 	}
-	if got := caps.Ev[CapRerunChecks].Source; got != EvidenceResponseHeader {
+	if got := evidenceOf(caps.Support(CapRerunChecks)).Source; got != EvidenceResponseHeader {
 		t.Errorf("ConnectionCaps = evidence source %q, want %q: what established the family was a header on traffic already sent", got, EvidenceResponseHeader)
 	}
 }
@@ -141,7 +141,7 @@ func TestGitHubAMetadataReadTheCredentialCannotMakeStillEstablishesTheFamily(t *
 	if err != nil {
 		t.Fatalf("ConnectionCaps against a refused metadata read = %v, want the capabilities", err)
 	}
-	ev := caps.Ev[CapRerunChecks]
+	ev := evidenceOf(caps.Support(CapRerunChecks))
 	if ev.Source != EvidenceResponseHeader {
 		t.Errorf("ConnectionCaps = evidence source %q, want %q", ev.Source, EvidenceResponseHeader)
 	}
@@ -175,14 +175,14 @@ func TestGitHubTheRerunScopeIsTheFailedJobsRouteOnEveryConnection(t *testing.T) 
 			if err != nil {
 				t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 			}
-			if caps.RerunScope != RerunScopeFailedJobs {
-				t.Errorf("RerunScope = %s, want %s: the re-run posts to rerun-failed-jobs", caps.RerunScope, RerunScopeFailedJobs)
+			if verdictOf(caps.RerunScope()) != RerunScopeFailedJobs {
+				t.Errorf("RerunScope = %s, want %s: the re-run posts to rerun-failed-jobs", verdictOf(caps.RerunScope()), RerunScopeFailedJobs)
 			}
-			if caps.RerunScopeEv.Source != test.source {
-				t.Errorf("RerunScopeEv.Source = %q, want %q: what established the family", caps.RerunScopeEv.Source, test.source)
+			if evidenceOf(caps.RerunScope()).Source != test.source {
+				t.Errorf("RerunScopeEv.Source = %q, want %q: what established the family", evidenceOf(caps.RerunScope()).Source, test.source)
 			}
-			if !strings.Contains(caps.RerunScopeEv.Detail, "rerun-failed-jobs") {
-				t.Errorf("RerunScopeEv.Detail = %q, want the route that decides the scope named", caps.RerunScopeEv.Detail)
+			if !strings.Contains(evidenceOf(caps.RerunScope()).Detail, "rerun-failed-jobs") {
+				t.Errorf("RerunScopeEv.Detail = %q, want the route that decides the scope named", evidenceOf(caps.RerunScope()).Detail)
 			}
 		})
 	}
@@ -205,10 +205,10 @@ func TestGitHubTheGrantReadAnswersFromTheScopeHeader(t *testing.T) {
 	if got := h.instance.arrived(); !slices.Equal(got, []string{githubVersionsRoute, githubUserRoute}) {
 		t.Errorf("GrantCaps reached %v, want the connection's versions read and the identity read", got)
 	}
-	if got := grant.Caps[CapReadMergeState]; got != SupportYes {
+	if got := verdictOf(grant.Support(CapReadMergeState)); got != SupportYes {
 		t.Errorf("GrantCaps = read-merge-state %v, want %v", got, SupportYes)
 	}
-	ev := grant.Ev[CapReadMergeState]
+	ev := evidenceOf(grant.Support(CapReadMergeState))
 	if ev.Source != EvidenceResponseHeader || !strings.Contains(ev.Detail, "repo, workflow") {
 		t.Errorf("GrantCaps = evidence %q from %q, want the scope pair the header carried", ev.Detail, ev.Source)
 	}
@@ -232,10 +232,10 @@ func TestGitHubACredentialReportingNoScopesIsNamedRatherThanInferredFrom(t *test
 	if err != nil {
 		t.Fatalf("GrantCaps = %v, want the capabilities", err)
 	}
-	if got := grant.Caps[CapReadMergeState]; got != SupportYes {
+	if got := verdictOf(grant.Support(CapReadMergeState)); got != SupportYes {
 		t.Errorf("GrantCaps = read-merge-state %v, want %v: the scope set says nothing about a field readable by any credential", got, SupportYes)
 	}
-	if detail := grant.Ev[CapReadMergeState].Detail; !strings.Contains(detail, "fine-grained") {
+	if detail := evidenceOf(grant.Support(CapReadMergeState)).Detail; !strings.Contains(detail, "fine-grained") {
 		t.Errorf("GrantCaps = evidence %q, want the credential kind an empty scope set names", detail)
 	}
 }
@@ -310,7 +310,7 @@ func TestGitHubTheGrantEvidenceCarriesNoPartOfTheCredential(t *testing.T) {
 			if err != nil {
 				t.Fatalf("GrantCaps = %v, want the capabilities", err)
 			}
-			detail := grant.Ev[CapReadMergeState].Detail
+			detail := evidenceOf(grant.Support(CapReadMergeState)).Detail
 			if strings.Contains(detail, githubTestToken) {
 				t.Errorf("GrantCaps = evidence %q, want no %q: the scope header is the instance's text", detail, githubTestToken)
 			}
@@ -335,8 +335,8 @@ func TestGitHubTheVersionEvidenceCarriesNoPartOfTheCredential(t *testing.T) {
 		t.Fatalf("ConnectionCaps = %v, want the capabilities", err)
 	}
 	for name, detail := range map[string]string{
-		"Ev[rerun_checks]": caps.Ev[CapRerunChecks].Detail,
-		"RerunScopeEv":     caps.RerunScopeEv.Detail,
+		"Ev[rerun_checks]": evidenceOf(caps.Support(CapRerunChecks)).Detail,
+		"RerunScopeEv":     evidenceOf(caps.RerunScope()).Detail,
 	} {
 		if strings.Contains(detail, githubTestToken) {
 			t.Errorf("ConnectionCaps = %s detail %q, want no %q: the version is the instance's text", name, detail, githubTestToken)

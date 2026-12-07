@@ -3,7 +3,7 @@ package forgeapi
 import (
 	"context"
 	"errors"
-	"maps"
+	"slices"
 
 	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
@@ -86,22 +86,17 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 // GitHub departs from the normalized contract:
 //
 //	Items[].Affordances.MergeStrategies     cannot supply     empty: absent on a listing row without an owner scope
-//	Items[].Affordances.MergeTrain          cannot supply     no record field: a ruleset property
 //	Items[].CloneURL, under an owner scope  differs in shape  the document has no HTTPS clone field, so it is the repository url with .git appended
 //
 // GitLab departs from the normalized contract:
 //
-//	Items[].Ref                                             differs in spelling  namespace path selector
-//	Items[].Affordances.HasIssues                           differs in shape     varies by permission
-//	Items[].Affordances.CanPush                             differs in shape     from a role integer
-//	Items[].Affordances.CanPush, under a group owner scope  cannot supply        SupportUnknown: the group route answers its rows without the permissions object the other two routes carry
-//	Items[].Affordances.Ev                                  cannot supply        no source on the row for its three keys, anonymous
-//	Items[].Private                                         differs in shape     visibility string, no private key
-//	error, owner unresolved                                 cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, so such an owner reads as owning nothing
-//
-// Gitea and Forgejo depart from the normalized contract:
-//
-//	Items[].Affordances.MergeTrain  cannot supply  SupportNo: no queue
+//	Items[].Ref                                                                                           differs in spelling  namespace path selector
+//	Items[].Affordances.Support(CapHasIssues)                                                             differs in shape     varies by permission
+//	Items[].Affordances.Support(CapCanPush)                                                               differs in shape     from a role integer
+//	Items[].Affordances.Support(CapCanPush), under a group owner scope                                    cannot supply        SupportUnknown: the group route answers its rows without the permissions object the other two routes carry
+//	Items[].Affordances.Support(CapHasIssues).Evidence, Items[].Affordances.Support(CapCanPush).Evidence  cannot supply        no source on the row, anonymous
+//	Items[].Private                                                                                       differs in shape     visibility string, no private key
+//	error, owner unresolved                                                                               cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, so such an owner reads as owning nothing
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error) {
 	v, err := c.d.listRepos(ctx, opts...)
 	return v, errOf(err)
@@ -113,7 +108,7 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 func (c *Client) Caps() ConnectionCaps {
 	caps := c.d.heldCaps()
 	caps.Version, caps.VersionState = c.d.holder().held()
-	caps.Caps, caps.Ev = maps.Clone(caps.Caps), maps.Clone(caps.Ev)
+	caps.Pacing.Writes = slices.Clone(caps.Pacing.Writes)
 	caps.Instance = c.instance
 	return caps
 }
@@ -133,11 +128,11 @@ func (c *Client) Caps() ConnectionCaps {
 //
 // GitLab departs from the normalized contract:
 //
-//	Caps[read_merge_state], after a scope refusal  cannot supply  no token-permission source a request reads: the token route refused the fine-grained token for lacking [Personal Access Token: Read] at the user boundary, so once a refusal names what the credential lacks, the merge-state grant answers unknown with that refusal as its evidence
+//	Support(CapReadMergeState), after a scope refusal  cannot supply  no token-permission source a request reads: the token route refused the fine-grained token for lacking [Personal Access Token: Read] at the user boundary, so once a refusal names what the credential lacks, the merge-state grant answers unknown with that refusal as its evidence
 //
 // Gitea and Forgejo depart from the normalized contract:
 //
-//	Ev  cannot supply  no evidence object; body mergeable
+//	Support(CapReadMergeState).Evidence  cannot supply  no evidence object; body mergeable
 func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error) {
 	// GitLab and the Gitea family answer it with no request, so the
 	// transport's refusal of an anonymous call never meets it.
@@ -167,20 +162,12 @@ func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error) {
 //
 //	RepoAffordances  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 //
-// GitHub departs from the normalized contract:
-//
-//	MergeTrain  cannot supply  not on the record: a rulesets read
-//
 // GitLab departs from the normalized contract:
 //
-//	HasIssues                  differs in shape  varies by permission
-//	CanPush                    differs in shape  from a role integer
-//	Ev                         cannot supply     no source on the row for its three keys, anonymous
-//	error, scope insufficient  not measured      no refusal on a public project outside the token's group, which a fine-grained token reads without a permission and which answered 200 with its permission object; a private project outside it is unmeasured, needs a private project outside the token's group that the account can read
-//
-// Gitea and Forgejo depart from the normalized contract:
-//
-//	MergeTrain  cannot supply  SupportNo: no queue
+//	Support(CapHasIssues)                                         differs in shape  varies by permission
+//	Support(CapCanPush)                                           differs in shape  from a role integer
+//	Support(CapHasIssues).Evidence, Support(CapCanPush).Evidence  cannot supply     no source on the row, anonymous
+//	error, scope insufficient                                     not measured      no refusal on a public project outside the token's group, which a fine-grained token reads without a permission and which answered 200 with its permission object; a private project outside it is unmeasured, needs a private project outside the token's group that the account can read
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	v, err := c.d.repoAffordances(ctx, repo)
 	return v, errOf(err)

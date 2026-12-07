@@ -581,7 +581,7 @@ func checkCapabilityRefusal(t *testing.T, e spec.Entry, err error, spent int) {
 	if fe.Code != forgeapi.CodeCapabilityUnsupported {
 		t.Errorf("%s on %s = code %q, want %q", e.Method, e.Product, fe.Code, forgeapi.CodeCapabilityUnsupported)
 	}
-	if want := forgeapi.Capability(e.Needs); fe.Capability != want {
+	if want := forgeapi.ConnectionCap(e.Needs); fe.Capability != want {
 		t.Errorf("%s on %s = capability %q, want %q", e.Method, e.Product, fe.Capability, want)
 	}
 	if want := family(e.Product); fe.Family != want {
@@ -731,7 +731,7 @@ func fieldFailures(e spec.Entry, op operation, got any) (failures, unmeasured []
 func cellFailures(e spec.Entry, checks []check) (failures, unmeasured []string, positive int) {
 	for _, c := range checks {
 		d, departs := departureFor(&e, c.path)
-		if statesAPresence(c, d, departs, e.Product) {
+		if statesAPresence(c, d, departs) {
 			positive++
 		}
 		switch {
@@ -739,13 +739,9 @@ func cellFailures(e spec.Entry, checks []check) (failures, unmeasured []string, 
 			unmeasured = append(unmeasured, c.path+" ("+d.Evidence+")")
 			continue
 		case departs && d.Kind == spec.CannotSupply:
-			want := c.none
-			if by, ok := c.noneBy[e.Product]; ok {
-				want = by
-			}
-			if !reflect.DeepEqual(c.got, want) {
+			if !reflect.DeepEqual(c.got, c.none) {
 				failures = append(failures, fmt.Sprintf("%s on %s: %s = %v, want %v: the table says this product cannot supply it, %q",
-					e.Method, e.Product, c.path, c.got, want, d.Says))
+					e.Method, e.Product, c.path, c.got, c.none, d.Says))
 			}
 		case c.nonZero:
 			if isZero(c.got) {
@@ -766,16 +762,12 @@ func cellFailures(e spec.Entry, checks []check) (failures, unmeasured []string, 
 // expects an ABSENCE is satisfied by a zero answer however wrong the answer is, so
 // counting those as assertions would let a case read as red-checked when nothing
 // about it can go red.
-func statesAPresence(c check, d spec.Departure, departs bool, p spec.Product) bool {
+func statesAPresence(c check, d spec.Departure, departs bool) bool {
 	switch {
 	case departs && d.Kind == spec.NotMeasured:
 		return false
 	case departs && d.Kind == spec.CannotSupply:
-		want := c.none
-		if by, ok := c.noneBy[p]; ok {
-			want = by
-		}
-		return !isZero(want)
+		return !isZero(c.none)
 	case c.nonZero:
 		return true
 	}

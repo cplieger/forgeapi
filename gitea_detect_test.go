@@ -175,7 +175,7 @@ func TestGiteaAContextEndingAfterTheProductIsWitnessedKeepsThatProduct(t *testin
 	if caps.Product != ProductForgejo {
 		t.Errorf("ConnectionCaps = product %v, want %v: the version body marked it before the read failed", caps.Product, ProductForgejo)
 	}
-	if caps.Caps != nil || caps.Ev != nil || caps.RerunScope != RerunScopeUnknown {
+	if caps.caps != nil || verdictOf(caps.RerunScope()) != RerunScopeUnknown {
 		t.Errorf("ConnectionCaps = %+v, want no capability state: nothing was settled", caps)
 	}
 }

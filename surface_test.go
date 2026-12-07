@@ -77,7 +77,7 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		// capability and the evidence: a struct that lost them
 		// would still satisfy every other test on this surface, and the
 		// refusal would degrade to a bare code with the fact in prose.
-		"\tCapability Capability\n",
+		"\tCapability ConnectionCap\n",
 		"\tEvidence Evidence\n",
 		"func DefaultBudget() Budget",
 		"\tHeaders []Header\n",

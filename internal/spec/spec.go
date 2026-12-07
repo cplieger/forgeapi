@@ -305,7 +305,7 @@ var Local = []string{
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
 	"WithOwner", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
-	"DestinationOf", "NewStaticSource",
+	"DestinationOf", "NewStaticSource", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities",
 }
 
 // NeedSignIn is a version row's [Row.Needs] entry where the only requirement
@@ -548,11 +548,6 @@ var Table = []Entry{
 				Says:  "empty: absent on a listing row without an owner scope",
 			},
 			{
-				Field: "Items[].Affordances.MergeTrain",
-				Kind:  CannotSupply,
-				Says:  "no record field: a ruleset property",
-			},
-			{
 				Field: "Items[].CloneURL, under an owner scope",
 				Kind:  DiffersInShape,
 				Says:  "the document has no HTTPS clone field, so it is the repository url with .git appended",
@@ -583,24 +578,29 @@ var Table = []Entry{
 				Says:  "namespace path selector",
 			},
 			{
-				Field: "Items[].Affordances.HasIssues",
+				Field: "Items[].Affordances.Support(CapHasIssues)",
 				Kind:  DiffersInShape,
 				Says:  "varies by permission",
 			},
 			{
-				Field: "Items[].Affordances.CanPush",
+				Field: "Items[].Affordances.Support(CapCanPush)",
 				Kind:  DiffersInShape,
 				Says:  "from a role integer",
 			},
 			{
-				Field: "Items[].Affordances.CanPush, under a group owner scope",
+				Field: "Items[].Affordances.Support(CapCanPush), under a group owner scope",
 				Kind:  CannotSupply,
 				Says:  "SupportUnknown: the group route answers its rows without the permissions object the other two routes carry",
 			},
 			{
-				Field: "Items[].Affordances.Ev",
+				Field: "Items[].Affordances.Support(CapHasIssues).Evidence",
 				Kind:  CannotSupply,
-				Says:  "no source on the row for its three keys, anonymous",
+				Says:  "no source on the row, anonymous",
+			},
+			{
+				Field: "Items[].Affordances.Support(CapCanPush).Evidence",
+				Kind:  CannotSupply,
+				Says:  "no source on the row, anonymous",
 			},
 			{
 				Field: "Items[].Private",
@@ -630,13 +630,6 @@ var Table = []Entry{
 		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not",
 		Requests:  Requests{Min: 1, Max: 2, Paged: true},
 		Support:   Supported,
-		Departures: []Departure{
-			{
-				Field: "Items[].Affordances.MergeTrain",
-				Kind:  CannotSupply,
-				Says:  "SupportNo: no queue",
-			},
-		},
 	},
 	{
 		Method:  "Client.ListRepos",
@@ -654,13 +647,6 @@ var Table = []Entry{
 		Exercises: "GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not",
 		Requests:  Requests{Min: 1, Max: 2, Paged: true},
 		Support:   Supported,
-		Departures: []Departure{
-			{
-				Field: "Items[].Affordances.MergeTrain",
-				Kind:  CannotSupply,
-				Says:  "SupportNo: no queue",
-			},
-		},
 	},
 	{
 		Method:   "Open",
@@ -675,7 +661,7 @@ var Table = []Entry{
 		Support:   Supported,
 		Departures: []Departure{
 			{
-				Field: "Caps[rerun_checks]",
+				Field: "Support(CapRerunChecks)",
 				Kind:  CannotSupply,
 				Says:  "no wire field: per repository",
 			},
@@ -717,12 +703,12 @@ var Table = []Entry{
 		Support:   Supported,
 		Departures: []Departure{
 			{
-				Field: "Caps[rerun_checks], before 17",
+				Field: "Support(CapRerunChecks), before 17",
 				Kind:  CannotSupply,
 				Says:  "no: the swagger document declares no re-run verb before Forgejo 17, so RerunScope is unknown",
 			},
 			{
-				Field: "RerunScope",
+				Field: "RerunScope()",
 				Kind:  CannotSupply,
 				Says:  "RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route",
 			},
@@ -748,7 +734,7 @@ var Table = []Entry{
 		Support:   Supported,
 		Departures: []Departure{
 			{
-				Field: "Caps[read_merge_state], after a scope refusal",
+				Field: "Support(CapReadMergeState), after a scope refusal",
 				Kind:  CannotSupply,
 				Says:  "no token-permission source a request reads: the token route refused the fine-grained token for lacking [Personal Access Token: Read] at the user boundary, so once a refusal names what the credential lacks, the merge-state grant answers unknown with that refusal as its evidence",
 			},
@@ -762,7 +748,7 @@ var Table = []Entry{
 		Support:   Supported,
 		Departures: []Departure{
 			{
-				Field: "Ev",
+				Field: "Support(CapReadMergeState).Evidence",
 				Kind:  CannotSupply,
 				Says:  "no evidence object; body mergeable",
 			},
@@ -776,7 +762,7 @@ var Table = []Entry{
 		Support:   Supported,
 		Departures: []Departure{
 			{
-				Field: "Ev",
+				Field: "Support(CapReadMergeState).Evidence",
 				Kind:  CannotSupply,
 				Says:  "no evidence object; body mergeable",
 			},
@@ -794,13 +780,6 @@ var Table = []Entry{
 		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address; on the connection's first REST request, GET /versions first, which decides the API version pin",
 		Requests:  Requests{Min: 0, Max: 4},
 		Support:   Supported,
-		Departures: []Departure{
-			{
-				Field: "MergeTrain",
-				Kind:  CannotSupply,
-				Says:  "not on the record: a rulesets read",
-			},
-		},
 	},
 	{
 		Method:    "Client.RepoAffordances",
@@ -812,19 +791,24 @@ var Table = []Entry{
 		Support:   Supported,
 		Departures: []Departure{
 			{
-				Field: "HasIssues",
+				Field: "Support(CapHasIssues)",
 				Kind:  DiffersInShape,
 				Says:  "varies by permission",
 			},
 			{
-				Field: "CanPush",
+				Field: "Support(CapCanPush)",
 				Kind:  DiffersInShape,
 				Says:  "from a role integer",
 			},
 			{
-				Field: "Ev",
+				Field: "Support(CapHasIssues).Evidence",
 				Kind:  CannotSupply,
-				Says:  "no source on the row for its three keys, anonymous",
+				Says:  "no source on the row, anonymous",
+			},
+			{
+				Field: "Support(CapCanPush).Evidence",
+				Kind:  CannotSupply,
+				Says:  "no source on the row, anonymous",
 			},
 			{
 				Field:    "error, scope insufficient",
@@ -842,13 +826,6 @@ var Table = []Entry{
 		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
-		Departures: []Departure{
-			{
-				Field: "MergeTrain",
-				Kind:  CannotSupply,
-				Says:  "SupportNo: no queue",
-			},
-		},
 	},
 	{
 		Method:    "Client.RepoAffordances",
@@ -858,13 +835,6 @@ var Table = []Entry{
 		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
-		Departures: []Departure{
-			{
-				Field: "MergeTrain",
-				Kind:  CannotSupply,
-				Says:  "SupportNo: no queue",
-			},
-		},
 	},
 	{
 		Method:    "Client.BudgetState",

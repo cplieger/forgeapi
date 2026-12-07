@@ -466,3 +466,18 @@ func TestAStalledVersionReadIsHeldFailed(t *testing.T) {
 			state, f.sent(ghesMetaRoute), f.sent(ghesUserRoute))
 	}
 }
+
+// TestAHeldErrorIsACopy edits the first dependent row's held denial, its
+// Error.Evidence.Needs, and reads the second row's: the held refusal is shared
+// by every caller, so the second answer must be the held one.
+func TestAHeldErrorIsACopy(t *testing.T) {
+	f := newGHESFake(t, versionReply{body: `{"message":"Bad credentials"}`, status: http.StatusUnauthorized}, ghes39)
+	c := ghesVersionClient(t, f, newVersionClock())
+	_, err := readAboveFloor(t.Context(), c)
+	first := errorOfAnswer(t, err)
+	first.Evidence.Needs[0] = "edited"
+	_, again := readAboveFloor(t.Context(), c)
+	if next := errorOfAnswer(t, again); !slices.Equal(next.Evidence.Needs, []string{NeedSignIn}) {
+		t.Errorf("the second row's Evidence.Needs = %q, want [%q]", next.Evidence.Needs, NeedSignIn)
+	}
+}

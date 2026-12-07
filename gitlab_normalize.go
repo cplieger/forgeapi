@@ -23,16 +23,6 @@ func gitlabSupportOf(b bool) Support {
 	return SupportNo
 }
 
-// gitlabSupportOfPointer turns a flag the record may not carry into a three-valued answer,
-// which is why these fields are pointers: an absent flag is unknown rather than
-// false.
-func gitlabSupportOfPointer(flag *bool) Support {
-	if flag == nil {
-		return SupportUnknown
-	}
-	return gitlabSupportOf(*flag)
-}
-
 // gitlabRepoRef derives the reference for one project path. The identifier is derived from
 // the selector rather than allocated, so it is the same value a consumer mints from a
 // git remote with no round trip, and the selector is stored UNENCODED because it is
@@ -60,16 +50,17 @@ func gitlabNormalizeRepo(r *gitlabwire.RestProject) Repository {
 
 // gitlabNormalizeAffordances reads one project's affordances off its own record.
 // Issues vary with the caller's permission and push is a role integer, so an
-// absent key is unknown rather than no. The evidence map is empty because the
-// anonymously measured record carries none of the keys the capabilities would
-// name a source for.
+// absent key is unknown rather than no. Each answer's evidence is zero because
+// the anonymously measured record carries none of the keys the capabilities
+// would name a source for.
 func gitlabNormalizeAffordances(r *gitlabwire.RestProject) RepoAffordances {
 	return RepoAffordances{
 		MergeStrategies: gitlabwire.ExposedStrategies(r),
-		HasIssues:       gitlabIssuesSupport(r),
-		CanPush:         gitlabPushSupport(r.Permissions),
-		MergeTrain:      gitlabSupportOfPointer(r.MergeTrains),
-		DefaultBranch:   r.DefaultBranch,
+		caps: map[RepoCap]verdict{
+			CapHasIssues: {s: gitlabIssuesSupport(r)},
+			CapCanPush:   {s: gitlabPushSupport(r.Permissions)},
+		},
+		DefaultBranch: r.DefaultBranch,
 	}
 }
 

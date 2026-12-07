@@ -36,7 +36,7 @@ func TestEveryProductAnswersItsPublishedPacing(t *testing.T) {
 			got.PointsREST != want.PointsREST || got.PointsGraph != want.PointsGraph || got.Concurrent != want.Concurrent {
 			t.Errorf("Pacing = %+v, want GitHub's published figures %+v", got, want)
 		}
-		if s, ev := caps.Caps[CapPacing], caps.Ev[CapPacing]; s != SupportYes || ev.Source != EvidenceDefault || ev.Detail == "" {
+		if s, ev := verdictOf(caps.Support(CapPacing)), evidenceOf(caps.Support(CapPacing)); s != SupportYes || ev.Source != EvidenceDefault || ev.Detail == "" {
 			t.Errorf("CapPacing = %v, %+v, want yes with its evidence", s, ev)
 		}
 	})
@@ -99,7 +99,7 @@ func checkUnpaced(t *testing.T, caps ConnectionCaps, want Support, detail string
 	if p := caps.Pacing; p.Writes != nil || p.CPU != 0 || p.CPUGraphQL != 0 || p.CPUWindow != 0 || p.PointsREST != 0 || p.PointsGraph != 0 || p.Concurrent != 0 {
 		t.Errorf("Pacing = %+v, want zero: the product publishes no figures for this instance", p)
 	}
-	if s, ev := caps.Caps[CapPacing], caps.Ev[CapPacing]; s != want || ev.Detail != detail {
+	if s, ev := verdictOf(caps.Support(CapPacing)), evidenceOf(caps.Support(CapPacing)); s != want || ev.Detail != detail {
 		t.Errorf("CapPacing = %v, %+v, want %v with %q", s, ev, want, detail)
 	}
 }

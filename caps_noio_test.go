@@ -137,30 +137,13 @@ func TestAPinnedGiteaFamilysCapsReadsTheWitnessDocument(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			caps := newCapsFake(t, nil, tc.routes).open(t, forgeapi.FamilyGitea).Caps()
-			if got, ev := caps.Caps[forgeapi.CapRerunChecks], caps.Ev[forgeapi.CapRerunChecks]; got != tc.support || ev.Source != tc.source || ev.Detail == "" {
+			if got, ev := verdictOf(caps.Support(forgeapi.CapRerunChecks)), evidenceOf(caps.Support(forgeapi.CapRerunChecks)); got != tc.support || ev.Source != tc.source || ev.Detail == "" {
 				t.Errorf("Caps()[rerun_checks] = %v, %+v, want %v from %q", got, ev, tc.support, tc.source)
 			}
-			if caps.RerunScope != tc.scope {
-				t.Errorf("Caps().RerunScope = %v, want %v", caps.RerunScope, tc.scope)
+			if verdictOf(caps.RerunScope()) != tc.scope {
+				t.Errorf("Caps().RerunScope = %v, want %v", verdictOf(caps.RerunScope()), tc.scope)
 			}
 		})
-	}
-}
-
-// Each Caps answer is a copy: a caller editing its maps changes nothing the
-// next caller reads from the scope detection held.
-func TestCapsAnswersACopy(t *testing.T) {
-	f := newCapsFake(t, http.Header{"X-Gitlab-Meta": {`{"version":"1"}`}}, map[string]string{"GET /api/v4/metadata": `{"version":"19.2.0"}`})
-	client := f.open(t, forgeapi.FamilyUnknown)
-	first := client.Caps()
-	if first.Caps[forgeapi.CapRerunChecks] != forgeapi.SupportYes {
-		t.Fatalf("Setup: Caps()[rerun_checks] = %v, want the metadata read's yes", first.Caps[forgeapi.CapRerunChecks])
-	}
-	first.Caps[forgeapi.CapRerunChecks] = forgeapi.SupportNo
-	first.Ev[forgeapi.CapRerunChecks] = forgeapi.Evidence{Detail: "edited"}
-	second := client.Caps()
-	if second.Caps[forgeapi.CapRerunChecks] != forgeapi.SupportYes || second.Ev[forgeapi.CapRerunChecks].Source != forgeapi.EvidenceMetadata {
-		t.Errorf("Caps() after an edit of the first answer = %v, %+v, want the held answer", second.Caps[forgeapi.CapRerunChecks], second.Ev[forgeapi.CapRerunChecks])
 	}
 }
 

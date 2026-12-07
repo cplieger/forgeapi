@@ -35,7 +35,7 @@ Every exchange is charged from its first send to the pool its row names for the 
 
 ## Published pacing
 
-`ConnectionCaps.Pacing` carries the secondary limits a product publishes, and `Caps[CapPacing]` answers their standing: `yes` where they are published, `unknown` where the instance's administrator sets them, `no` where the product publishes none. Set a cap only from figures answered `yes`, and elsewhere pace from the holds and the answers' figures.
+`ConnectionCaps.Pacing` carries the secondary limits a product publishes, and `Support(CapPacing)` answers their standing: `yes` where they are published, `unknown` where the instance's administrator sets them, `no` where the product publishes none. Set a cap only from figures answered `yes`, and elsewhere pace from the holds and the answers' figures.
 
 | Product | Instances | Standing | Evidence |
 | --- | --- | --- | --- |

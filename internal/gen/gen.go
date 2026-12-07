@@ -2,8 +2,9 @@
 // sources: the per-product block of every Client method's godoc in client.go and
 // of Open's in open.go,
 // SUPPORT.md, the operation-by-product support matrix, from the expectation table
-// in internal/spec; and codes.go, the root's Code* constants, Codes and ErrorKind
-// members, from internal/codes.
+// in internal/spec; codes.go, the root's Code* constants, Codes and ErrorKind
+// members, from internal/codes; and capabilities.go, each support scope's key
+// list, from caps.go.
 //
 // TestGeneratedFilesAreCurrent owns every output: go generate runs it with
 // -update to write them, and a plain run fails when one would move, which is the
@@ -556,10 +557,10 @@ func renderPools(out *strings.Builder) {
 }
 
 // renderPacing writes the secondary limits each product publishes, which
-// ConnectionCaps.Pacing carries and Caps[CapPacing] answers the standing of.
+// ConnectionCaps.Pacing carries and Support(CapPacing) answers the standing of.
 func renderPacing(out *strings.Builder) {
 	out.WriteString("\n## Published pacing\n\n")
-	out.WriteString("`ConnectionCaps.Pacing` carries the secondary limits a product publishes, and `Caps[CapPacing]` answers their standing: ")
+	out.WriteString("`ConnectionCaps.Pacing` carries the secondary limits a product publishes, and `Support(CapPacing)` answers their standing: ")
 	out.WriteString("`yes` where they are published, `unknown` where the instance's administrator sets them, `no` where the product publishes none. ")
 	out.WriteString("Set a cap only from figures answered `yes`, and elsewhere pace from the holds and the answers' figures.\n\n")
 	out.WriteString("| Product | Instances | Standing | Evidence |\n| --- | --- | --- | --- |\n")

@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/spec"
@@ -38,40 +39,75 @@ func (s Support) String() string {
 
 var _ fmt.Stringer = Support(0)
 
-// Capability names one thing a connection, a credential grant or a repository
-// may be able to do. It is the key of all three capability maps.
-//
-// The set is deliberately left open: nothing licenses a family to add a member,
-// and nothing closes the set either, so a new member is additive.
-type Capability string
+// ConnectionCap names one thing a connection may be able to do, whoever is
+// asking. Each scope has its own key type, so a key asked of another scope
+// does not compile.
+type ConnectionCap string
 
-// The capabilities named so far.
+// The connection capabilities, which [ConnectionCapabilities] lists.
 const (
-	// CapRerunChecks is connection-scoped and sits behind
-	// RerunFailedChecks and RerunFailedRun: an instance
-	// too old to serve a re-run verb, a Forgejo before 17, reports it no, and
-	// one whose evidence is unreadable reports it unknown, with its evidence.
-	CapRerunChecks Capability = "rerun_checks"
-	// CapPacing is connection-scoped: whether the product publishes the
-	// secondary limits [ConnectionCaps.Pacing] carries. github.com answers
-	// yes, an Enterprise Server unknown, its administrator setting them, and
-	// GitLab, Gitea and Forgejo no. Set a cap only from a yes.
-	CapPacing Capability = "pacing"
-	// CapReadMergeState is grant-scoped: the merge state a Merge control reads
-	// needs push permission on one product, so a token without it makes the
-	// field unknown rather than the feature absent. Reporting this as
-	// unsupported would tell a user their instance lacks a feature their token
-	// merely cannot see.
-	CapReadMergeState Capability = "read_merge_state"
-	// CapHasIssues keys [RepoAffordances.HasIssues] in
-	// [RepoAffordances.Ev].
-	CapHasIssues Capability = "has_issues"
-	// CapCanPush keys [RepoAffordances.CanPush] in [RepoAffordances.Ev].
-	CapCanPush Capability = "can_push"
-	// CapMergeTrain keys [RepoAffordances.MergeTrain] in
-	// [RepoAffordances.Ev].
-	CapMergeTrain Capability = "merge_train"
+	// CapRerunChecks sits behind RerunFailedChecks and RerunFailedRun: an
+	// instance too old to serve a re-run verb, a Forgejo before 17, reports it
+	// no, and one whose evidence is unreadable reports it unknown, with its
+	// evidence.
+	CapRerunChecks ConnectionCap = "rerun_checks"
+	// CapPacing is whether the product publishes the secondary limits
+	// [ConnectionCaps.Pacing] carries. github.com answers yes, an Enterprise
+	// Server unknown, its administrator setting them, and GitLab, Gitea and
+	// Forgejo no. Set a cap only from a yes.
+	CapPacing ConnectionCap = "pacing"
 )
+
+// Field names one field an operation's answer may or may not carry on this
+// product at this version. Each key lands with the operation whose answer it
+// describes.
+type Field string
+
+// GrantCap names one thing a credential may be able to do on its instance.
+type GrantCap string
+
+// The grant capabilities, which [GrantCapabilities] lists.
+const (
+	// CapReadMergeState is the merge state a Merge control reads, which needs
+	// push permission on one product, so a token without it makes the field
+	// unknown rather than the feature absent.
+	CapReadMergeState GrantCap = "read_merge_state"
+)
+
+// RepoCap names one thing a repository may allow.
+type RepoCap string
+
+// The repository capabilities, which [RepoCapabilities] lists.
+const (
+	// CapHasIssues is whether the repository has issues. One product varies
+	// it by permission, so "no issues" and "cannot see" are different answers.
+	CapHasIssues RepoCap = "has_issues"
+	// CapCanPush is whether this credential may push here. One product reports
+	// a role integer, from which absence of push and absence of visibility are
+	// not the same.
+	CapCanPush RepoCap = "can_push"
+)
+
+// verdict is one support answer held beside the evidence behind it, so the two
+// cannot drift.
+type verdict struct {
+	ev Evidence
+	s  Support
+}
+
+// answerAt hands out m's verdict on k with fresh slices: a verdict is shared by
+// every caller of the connection, so an answer a caller edits must change
+// nothing the next caller reads.
+func answerAt[K comparable](m map[K]verdict, k K) (Support, Evidence) {
+	v := m[k]
+	return v.s, evidenceCopy(&v.ev)
+}
+
+func evidenceCopy(ev *Evidence) Evidence {
+	out := *ev
+	out.Needs = slices.Clone(ev.Needs)
+	return out
+}
 
 // EvidenceSource is the step of the resolution order that answered a
 // capability: one of the seven Evidence* constants, a closed set no family
@@ -135,9 +171,7 @@ const (
 	// made.
 	EvidenceResponseHeader EvidenceSource = "response-header"
 	// EvidenceResponseBody is a field in the resource's own authenticated
-	// response body, which is where a RepoAffordances value normally comes
-	// from; the exception is [RepoAffordances.MergeTrain] on the Gitea family,
-	// a fixed product property answered from the version body.
+	// response body, which is where a RepoAffordances value comes from.
 	EvidenceResponseBody EvidenceSource = "response-body"
 	// EvidenceMetadata is an authenticated metadata endpoint.
 	EvidenceMetadata EvidenceSource = "metadata"
@@ -192,15 +226,8 @@ var _ fmt.Stringer = Product(0)
 // It is a separate scope from GrantCaps and RepoAffordances because the three
 // answer differently: a capability can be disabled per repository on three of
 // the four products, unauthorized per credential, or unknown for want of a safe
-// probe. One boolean map conflated all of them.
+// probe.
 type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
-	// Caps is the verdict per capability. A missing key reads as
-	// SupportUnknown.
-	Caps map[Capability]Support
-	// Ev is the evidence behind each verdict, keyed the same way.
-	Ev map[Capability]Evidence
-	// RerunScopeEv is the evidence behind RerunScope.
-	RerunScopeEv Evidence
 	// Family is the family the client serves. It is [FamilyUnknown] only on
 	// a zero value.
 	Family Family
@@ -218,15 +245,42 @@ type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here 
 	// on every other connection.
 	Instance Instance
 	// Pacing is the secondary limits the product publishes, zero where it
-	// publishes none; Caps[CapPacing] is their standing. The figures are the
-	// forge's own and change with a release of this library.
-	Pacing Pacing
-	// RerunScope is what RerunFailedChecks and
-	// RerunFailedRun start again on this connection, read from the
-	// route the connection re-runs through rather than from Product, so a
-	// release adding a route changes it. It is [RerunScopeUnknown] wherever
-	// the connection sends no re-run.
-	RerunScope RerunScope
+	// publishes none; Support(CapPacing) is their standing. The figures are
+	// the forge's own and change with a release of this library.
+	Pacing     Pacing
+	fields     map[Field]verdict
+	caps       map[ConnectionCap]verdict
+	rerunScope RerunScope
+	rerunEv    Evidence
+}
+
+// Support answers whether this instance serves k, and the evidence behind
+// the answer. A key the connection holds no verdict for is SupportUnknown
+// with zero evidence.
+//
+//nolint:gocritic // hugeParam: on the value, so c.Caps().Support(k) compiles
+func (c ConnectionCaps) Support(k ConnectionCap) (Support, Evidence) {
+	return answerAt(c.caps, k)
+}
+
+// Field answers whether this product, at this version, fills f, and the
+// evidence behind the answer. A field the connection holds no verdict for is
+// SupportUnknown with zero evidence.
+//
+//nolint:gocritic // hugeParam: on the value, so c.Caps().Field(f) compiles
+func (c ConnectionCaps) Field(f Field) (Support, Evidence) {
+	return answerAt(c.fields, f)
+}
+
+// RerunScope answers what RerunFailedChecks and RerunFailedRun start again on
+// this connection, read from the route the connection re-runs through rather
+// than from Product, so a release adding a route changes it, and its own
+// evidence, which need not be [CapRerunChecks]'s. It is [RerunScopeUnknown]
+// wherever the connection sends no re-run.
+//
+//nolint:gocritic // hugeParam: on the value, so c.Caps().RerunScope() compiles
+func (c ConnectionCaps) RerunScope() (RerunScope, Evidence) {
+	return c.rerunScope, evidenceCopy(&c.rerunEv)
 }
 
 // VersionState is how the client's last version read ended.
@@ -290,7 +344,16 @@ func withPacing(caps *ConnectionCaps, p spec.Product, host string) {
 		Writes: writes, CPU: row.CPU, CPUGraphQL: row.CPUGraphQL, CPUWindow: row.CPUWindow,
 		PointsREST: row.PointsREST, PointsGraph: row.PointsGraph, Concurrent: row.Concurrent,
 	}
-	caps.Caps[CapPacing], caps.Ev[CapPacing] = pacingSupport(row.Standing)
+	s, ev := pacingSupport(row.Standing)
+	caps.hold(CapPacing, s, ev)
+}
+
+// hold sets caps' verdict on k.
+func (c *ConnectionCaps) hold(k ConnectionCap, s Support, ev Evidence) {
+	if c.caps == nil {
+		c.caps = map[ConnectionCap]verdict{}
+	}
+	c.caps[k] = verdict{s: s, ev: ev}
 }
 
 // pacingSupport is the CapPacing answer a standing reads as.
@@ -333,23 +396,45 @@ var _ fmt.Stringer = RerunScope(0)
 // GrantCaps is what this credential can do on this instance. A capability the
 // token cannot see is a grant fact, not a software fact.
 type GrantCaps struct {
-	// Caps is the verdict per capability. A missing key reads as
-	// SupportUnknown.
-	Caps map[Capability]Support
-	// Ev is the evidence behind each verdict, keyed the same way.
-	Ev map[Capability]Evidence
+	caps    map[GrantCap]verdict
+	holds   map[string]verdict
+	reaches *verdict
 }
+
+// Support answers whether this credential holds k, and the evidence behind
+// the answer. A key the grant holds no verdict for is SupportUnknown with
+// zero evidence.
+func (g GrantCaps) Support(k GrantCap) (Support, Evidence) {
+	return answerAt(g.caps, k)
+}
+
+// Reaches answers whether the credential reaches the owner WithProbe named,
+// and why: SupportUnknown where no probe ran.
+func (g GrantCaps) Reaches() (Support, Evidence) {
+	if g.reaches == nil {
+		return SupportUnknown, notProbed
+	}
+	return g.reaches.s, evidenceCopy(&g.reaches.ev)
+}
+
+// Holds answers whether the credential holds the permission WithProbe named,
+// and why: SupportUnknown for a permission not probed.
+func (g GrantCaps) Holds(permission string) (Support, Evidence) {
+	if _, ok := g.holds[permission]; !ok {
+		return SupportUnknown, notProbed
+	}
+	return answerAt(g.holds, permission)
+}
+
+// notProbed is the evidence of a probe answer GrantCaps was not asked for.
+var notProbed = Evidence{Source: EvidenceDefault, Detail: "not probed: GrantCaps was not called WithProbe naming it"}
 
 // RepoAffordances is what this repository allows, read from its own
 // authenticated record wherever the record answers.
-//
-// One field is not read from it and the exception is named rather than left to
-// the table: on the Gitea family [RepoAffordances.MergeTrain] is fixed by the
-// PRODUCT rather than configured per repository, so it is answered from the
-// instance's version body under [EvidenceVersion]. A fixed product property
-// carries the evidence that proves it, which is why [RepoAffordances.Ev] is
-// keyed per field rather than stated once for the struct.
-type RepoAffordances struct { //nolint:govet // fieldalignment: field order here is declared order, Ev included, which sits beside the fields it explains
+type RepoAffordances struct {
+	// DefaultBranch is the repository's default branch.
+	DefaultBranch string
+	caps          map[RepoCap]verdict
 	// MergeStrategies is the merge strategies this repository allows, in the
 	// family's own spellings: a style the repository record switches on, never
 	// one it disables. On a family whose merge takes no strategy (GitLab), it is
@@ -359,31 +444,10 @@ type RepoAffordances struct { //nolint:govet // fieldalignment: field order here
 	// family's closed set rather than this list, so a strategy the repository
 	// disables comes back as the forge's own refusal.
 	MergeStrategies []string
-	// HasIssues is not a bool: one product varies the field by permission, so
-	// "no issues" and "cannot see" are different answers.
-	HasIssues Support
-	// CanPush is not a bool: one product reports a role integer, from which
-	// absence of push and absence of visibility are not the same.
-	CanPush Support
-	// MergeTrain reports whether merging here goes through a queue or train,
-	// never inferred from a refusal. What answered it is what [Ev] records:
-	// the project's own setting on the family that configures it per
-	// repository, and the instance's version body on the family where it is a
-	// fixed product property, per the exception this struct's own doc names.
-	MergeTrain Support
-	// Ev is the evidence behind each Support-typed field above, keyed by
-	// [CapHasIssues], [CapCanPush] and [CapMergeTrain] exactly as the two
-	// sibling scopes are keyed, so an unknown affordance arrives with a reason
-	// to render in the same {support, source, detail} shape a connection or
-	// grant capability gives it, rather than as a silent absence. The fields
-	// that are not Support carry their own values and have no entry here.
-	//
-	// It sits beside the fields it explains rather than appended after them,
-	// which is why the directive on this struct names it: moving it last, so
-	// that the other fields read as a prefix, gives this struct a leading run
-	// of pointer data that costs [Repository] eight bytes of it and a
-	// fieldalignment finding of its own.
-	Ev map[Capability]Evidence
-	// DefaultBranch is the repository's default branch.
-	DefaultBranch string
+}
+
+// Support answers whether this repository allows k, and the evidence behind
+// the answer. A key the record answered nothing for is SupportUnknown.
+func (a RepoAffordances) Support(k RepoCap) (Support, Evidence) {
+	return answerAt(a.caps, k)
 }
