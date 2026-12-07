@@ -100,7 +100,11 @@ func TestAttemptHookRefusalSendsNothing(t *testing.T) {
 			ctx := Call(t.Context(), test.req.Op)
 			req := test.req
 			_, err := c.Do(ctx, &req)
-			checkRefused(t, err, req.Op, test.refusal)
+			if test.sent == 0 {
+				checkRefused(t, err, req.Op, test.refusal)
+			} else {
+				checkPrevious(t, err, http.StatusBadGateway, test.refusal)
+			}
 			if want, held := test.refusal.(*heldRefusal); held {
 				if got, ok := errors.AsType[*heldRefusal](err); !ok || got != want {
 					t.Errorf("errors.As on the call's error = %p, %t, want the hook's own %p", got, ok, want)

@@ -1239,9 +1239,15 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	started = time.Now()
 	x := c.cache.Begin(readConfig(req))
 	var token masked.Secret
+	var refusal error
 	//nolint:bodyclose // answer always reads the body through httpclient.ReadLimitedBody, which closes it
 	resp, err := x.Send(func(prepare func(*http.Request) *http.Request) (*http.Response, error) {
-		return c.sendReplaying(ctx, req, target, prepare, &token)
+		resp, err := c.sendReplaying(ctx, req, target, prepare, &token)
+		if refused, ok := errors.AsType[*refusedAttemptError](err); ok && refused.previous != nil {
+			refusal = refused.err
+			return refused.previous.again()
+		}
+		return resp, err
 	})
 	q := c.quoterFor(token)
 	out, err := c.answer(ctx, req, target, resp, x, q, err, started)
@@ -1253,13 +1259,23 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 		noteCache(ctx, cacheHit)
 	}
 	if bad, ok := errors.AsType[*undecodable](err); ok {
-		return out, c.failDecode(ctx, req, out, bad.cause, started)
+		return out, withRefusal(c.failDecode(ctx, req, out, bad.cause, started), refusal)
 	}
 	if err != nil {
-		return out, err
+		return out, withRefusal(err, refusal)
 	}
 	c.log(ctx, req, exchange(req), resp.StatusCode, "", "", codes.KindUnknown, out, started, Quoted{}, false)
 	return out, nil
+}
+
+// withRefusal puts the attempt hook's refusal of a retry or a 401 replay on
+// the failure the exchange's previous attempt answered, so errors.Is still
+// finds the hook's error beside that attempt's status, code and figures.
+func withRefusal(err, refusal error) error {
+	if fe, ok := errors.AsType[*Failure](err); ok && refusal != nil {
+		fe.Refusal = refusal
+	}
+	return err
 }
 
 // undecodable is [Conn.answer]'s report of a body [Request.Into] could not take,

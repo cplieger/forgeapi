@@ -270,35 +270,14 @@ type Connection struct {
 	// ClientKey is the matching PEM private key, revealed only to parse the
 	// pair at connect time.
 	ClientKey masked.Secret
-	// Proxy is the proxy THIS connection's traffic leaves through, a URL, empty
-	// for a direct dial. It is one more per-connection statement rather than a
-	// process-wide one, so one connection's proxy can never silently apply to
-	// another and the connection record is the whole truth about where this
-	// connection's traffic goes.
-	//
-	// It is NEVER read from the environment: HTTPS_PROXY, HTTP_PROXY and
-	// NO_PROXY are not consulted at any level of the stack, because a
-	// process-global setting is invisible in the record above and would apply to
-	// every connection at once.
-	//
-	// The posture on a proxied connection is DELEGATED, which is the one
-	// containment promise this field weakens and it is stated rather than
-	// claimed: the socket goes to the proxy and the proxy resolves the
-	// destination, so the resolved destination address is not checked here and
-	// the party guaranteeing which destinations are reachable is the proxy the
-	// operator named. The address policy applies to the PROXY's own address
-	// instead, under the same private-range statement as a forge on one. What is
-	// unchanged is everything above the dial: https unless plaintext was opted
-	// into on this connection, credentials and Headers dropped on a hop whose
-	// scheme, host or port differs from the connection's, the hop cap, URL form
-	// validation, and the token's confidentiality end to end, because https
-	// through a proxy is a CONNECT tunnel the proxy cannot read.
-	//
-	// A URL net/url refuses, or one carrying no scheme this library proxies
-	// over, is refused at connect time with [CodeConnectionInvalid] rather than
-	// dropped to a direct dial, for the reason the reserved-header refusal
-	// gives: an operator whose setting was ignored believes something false
-	// about their traffic.
+	// Proxy is the http, https, socks5 or socks5h proxy URL this connection
+	// dials, empty for a direct dial; it is never read from the environment, and
+	// one that does not parse, carries userinfo or another scheme is refused
+	// [CodeConnectionInvalid]. Through it the address policy checks the proxy's
+	// address and the destination's host form (a private literal or a
+	// single-label host refused without [WithPrivateAddresses]); every mode,
+	// socks5 included, hands the destination's name to the proxy to resolve, so
+	// a client that must refuse a private address behind a name sets none.
 	Proxy string
 	// ProxyUsername is the user-id the proxy authenticates, empty for none. A
 	// Proxy URL carrying userinfo is refused with [CodeConnectionInvalid], so the

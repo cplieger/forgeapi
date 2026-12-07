@@ -100,20 +100,73 @@ type AttemptHook struct {
 // carry the same number and no two attempts share one.
 var seq atomic.Uint64
 
-// triesKey carries one exchange's attempt count, which [Conn.Do] opens so a
-// retry and a 401 replay of the exchange number on from its first attempt.
+// triesKey carries one exchange's [tries], which [Conn.Do] opens so a retry
+// and a 401 replay of the exchange number on from its first attempt.
 type triesKey struct{}
 
+// tries is one exchange's attempt count and how its latest admitted attempt
+// ended, nil where none did or it ended on a redirect.
+type tries struct {
+	last atomic.Pointer[ending]
+	n    atomic.Int32
+}
+
 func withTries(ctx context.Context) context.Context {
-	return context.WithValue(ctx, triesKey{}, new(atomic.Int32))
+	return context.WithValue(ctx, triesKey{}, new(tries))
+}
+
+func triesOf(ctx context.Context) *tries {
+	t, _ := ctx.Value(triesKey{}).(*tries)
+	return t
 }
 
 func nextTry(ctx context.Context) int {
-	tries, ok := ctx.Value(triesKey{}).(*atomic.Int32)
-	if !ok {
+	t := triesOf(ctx)
+	if t == nil {
 		return 1
 	}
-	return int(tries.Add(1))
+	return int(t.n.Add(1))
+}
+
+// ended records how an admitted attempt ended. A redirect is no answer a
+// retry or a 401 replay follows, so a refused hop answers
+// [codes.AttemptRefused].
+func (t *tries) ended(resp *http.Response, err error, body []byte, failed error) {
+	switch {
+	case t == nil:
+	case err != nil:
+		t.last.Store(&ending{err: err})
+	case resp.StatusCode/100 == 3:
+		t.last.Store(nil)
+	default:
+		t.last.Store(&ending{resp: resp, body: body, failed: failed})
+	}
+}
+
+func (t *tries) latest() *ending {
+	if t == nil {
+		return nil
+	}
+	return t.last.Load()
+}
+
+// ending is how one attempt ended: its answer with the body the attempt layer
+// read, or the read's failure, or the attempt's own error.
+type ending struct {
+	resp   *http.Response
+	err    error
+	failed error
+	body   []byte
+}
+
+// again answers the ending once more as the exchange's own, over a fresh body.
+func (e *ending) again() (*http.Response, error) {
+	if e.err != nil {
+		return nil, e.err
+	}
+	resp := *e.resp
+	resp.Body = heldBody(e.body, e.failed)
+	return &resp, nil
 }
 
 // exchangeKey carries the request's declaration to the attempt layer, which
@@ -177,7 +230,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		if err := h.before(ctx, &a, leave); err != nil {
 			h.conn.rollback(ctx, res)
-			return nil, &refusedAttemptError{err: err}
+			return nil, &refusedAttemptError{err: err, previous: triesOf(ctx).latest()}
 		}
 	}
 	var wrote atomic.Bool
@@ -193,8 +246,9 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	if out.wrote {
 		ans.Dispatch, ans.Result = DispatchPossible, ResultLost
 	}
+	var body []byte
 	if err == nil {
-		body := bodyCheckOn(ctx).validate(resp)
+		body = bodyCheckOn(ctx).validate(resp)
 		var pool string
 		out.reading, pool = limits.Read(limits.Product(h.conn.family), resp.StatusCode, resp.Header, body)
 		if decl.document && h.conn.family == ProductGitHub {
@@ -210,6 +264,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	h.conn.gov.settle(res, key, row, out)
 	h.conn.gov.poll(op, r.URL.Path, out.reading.PollInterval)
+	triesOf(ctx).ended(resp, err, body, bodyCheckOn(ctx).failure())
 	if h.hook.After != nil {
 		h.hook.After(ctx, a, ans)
 	}
@@ -256,9 +311,13 @@ func (c *Conn) costOf(decl *declared, billed bool, body []byte) (int, bool) {
 }
 
 // refusedAttemptError is the attempt hook's own error for an attempt it sent nowhere,
-// which [retryCheck] never retries and [Conn.transportError] answers as
-// [codes.AttemptRefused].
-type refusedAttemptError struct{ err error }
+// which [retryCheck] never retries. previous is how the exchange's last admitted
+// attempt ended, which [Conn.Do] answers in place of [codes.AttemptRefused] for a
+// refused retry or 401 replay, nil for a first attempt.
+type refusedAttemptError struct {
+	err      error
+	previous *ending
+}
 
 func (e *refusedAttemptError) Error() string { return e.err.Error() }
 

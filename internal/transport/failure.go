@@ -41,11 +41,11 @@ func failureOf(err error) (code string, kind codes.Kind) {
 // transportError maps a failure that never reached a status, its text quoted by
 // q, the connection's where q is nil ([causeText]). The operation's own context
 // having ended is returned unchanged; a live context's sentinel is a dial timeout,
-// classified as unreachable so its host is kept. A *Failure from below the
-// call (the redirect policy's, a credential source's) is recovered, keeping its code
-// and successor, and answered as a copy, since a source's may be a shared sentinel;
-// its text was quoted where it was built. A hook refusal is answered first, its
-// error possibly a *Failure too, in library text with the error kept in Refusal.
+// classified as unreachable so its host is kept. A *Failure from below the call
+// (the redirect policy's, a credential source's) keeps its code and successor and
+// is answered as a copy, since a source's may be a shared sentinel. A hook
+// refusal with no previous attempt to answer ([Conn.Do]) is answered first, in
+// library text, its error in Refusal.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time, q *quoter) error {
 	q = c.orAmbient(q)
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
