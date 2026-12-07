@@ -243,11 +243,13 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	wire.ResponseHeaderTimeout = headerTimeout
 	wire.Proxy = proxy
 	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
+	wire.DialContext = boundDials(wire.DialContext)
 
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
 		base = set.WireTransport
 	}
+	base = wireBody{next: base}
 	// The price counter sits at the wire, beneath the retry round tripper, which
 	// is the only position that sees what a call SENT rather than what it was
 	// answered: a repeated attempt spends the user's quota exactly as an answered
@@ -1529,14 +1531,12 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		}
 		payload = encoded
 	}
-	marked := withExchange(ctx, req)
-	r, err := http.NewRequestWithContext(marked, req.Method, target, bodyReader(payload))
+	marked := withPayload(withExchange(ctx, req), req.Method, payload)
+	r, err := http.NewRequestWithContext(marked, req.Method, target, nil) //nolint:gocritic // wireBody attaches the body; above it Body and GetBody stay nil
 	if err != nil {
 		return nil, err
 	}
 	if payload != nil {
-		r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(payload)), nil }
-		r.ContentLength = int64(len(payload))
 		r.Header.Set("Content-Type", "application/json")
 	}
 	r.Header.Set("Accept", "application/json")
@@ -1590,13 +1590,6 @@ func credentialError(ctx context.Context, err error) error {
 		Code: codes.SourceFailed, Kind: codes.KindTransient, Retryable: true,
 		Message: own("the credential source failed"),
 	}}
-}
-
-func bodyReader(payload []byte) io.Reader {
-	if payload == nil {
-		return nil
-	}
-	return bytes.NewReader(payload)
 }
 
 // urlFor builds this request's absolute URL from the API base, the relative path

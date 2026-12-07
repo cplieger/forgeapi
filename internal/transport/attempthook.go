@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptrace"
 	"slices"
@@ -185,7 +186,9 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	}))
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)
-	out := settlement{wrote: wrote.Load(), answered: err == nil}
+	// A refused third dial follows a stream a connection dropped, which the
+	// forge may have processed.
+	out := settlement{wrote: wrote.Load() || errors.Is(err, errThirdDial), answered: err == nil}
 	ans := Answered{Elapsed: time.Since(started), Dispatch: DispatchUnsent, Result: ResultUnsent}
 	if out.wrote {
 		ans.Dispatch, ans.Result = DispatchPossible, ResultLost

@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/netip"
@@ -92,23 +93,31 @@ type counting struct {
 
 func (c *counting) RoundTrip(r *http.Request) (*http.Response, error) {
 	c.n.Add(1)
-	c.keep(r)
+	if err := c.keep(r); err != nil {
+		return nil, err
+	}
 	return c.next.RoundTrip(r)
 }
 
-// keep records one request, its body read through GetBody so the request leaves
-// with its own body unread.
-func (c *counting) keep(r *http.Request) {
+// keep records one request and puts its one-shot body back, read whole, so
+// the request leaves with the bytes it arrived with.
+func (c *counting) keep(r *http.Request) error {
 	s := sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query()}
-	if r.GetBody != nil {
-		if body, err := r.GetBody(); err == nil {
-			s.body, _ = io.ReadAll(io.LimitReader(body, maxFixtureBody))
-			_ = body.Close()
+	if r.Body != nil {
+		data, err := io.ReadAll(r.Body)
+		if closeErr := r.Body.Close(); err == nil {
+			err = closeErr
 		}
+		if err != nil {
+			return err
+		}
+		r.Body = io.NopCloser(bytes.NewReader(data))
+		s.body = data[:min(len(data), maxFixtureBody)]
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.seen = append(c.seen, s)
+	return nil
 }
 
 // liveOptions is the option set a live case passes. The wire is a transport of this
