@@ -304,7 +304,10 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 	// anonymously" in its godoc) answers [CodeAnonymousRefused] unsent.
 	Anonymous bool
 	// Family pins the forge family: [Open] builds that family's client and
-	// skips detection. [FamilyUnknown] asks [Open] to detect it.
+	// skips detection, and on GitHub and GitLab the first answer must carry
+	// the family's witness header or the call answers [CodeFamilyMismatch].
+	// [FamilyUnknown] asks [Open] to detect it, unless WebBaseURL names a
+	// known [Instance].
 	Family Family
 }
 

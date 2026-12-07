@@ -46,6 +46,7 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 		Registry:      accounts,
 		Family:        transport.ProductGitHub,
 		MessageClass:  githubwire.MessageClass,
+		Witness:       witnessOf(conn, FamilyGitHub, githubHeaderRequestID),
 		// A not-modified answer to an authorized conditional request bills
 		// nothing here, which the transport checks per request:
 		// spec.Revalidations owns the fact.

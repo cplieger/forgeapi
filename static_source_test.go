@@ -51,6 +51,9 @@ func newBearerFake(t *testing.T, header http.Header, routes map[string]string) *
 	return f
 }
 
+// gitlabWitness is the header GitLab sends on every answer.
+var gitlabWitness = http.Header{"X-Gitlab-Meta": {`{"version":"1"}`}}
+
 func (f *bearerFake) requests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -73,10 +76,10 @@ func TestAStaticSourceSendsItsTokenAsABearerOnEveryForge(t *testing.T) {
 		name   string
 		family forgeapi.Family
 	}{
-		{name: "github", family: forgeapi.FamilyGitHub, routes: map[string]string{
+		{name: "github", family: forgeapi.FamilyGitHub, header: http.Header{"X-Github-Request-Id": {"EXAMPLE:REQUEST:ID"}}, routes: map[string]string{
 			"GET /api/v3/versions": `["2026-03-10"]`, "GET /api/v3/user": `{"id":7,"login":"someone"}`,
 		}},
-		{name: "gitlab", family: forgeapi.FamilyGitLab, routes: map[string]string{
+		{name: "gitlab", family: forgeapi.FamilyGitLab, header: gitlabWitness, routes: map[string]string{
 			"GET /api/v4/user": `{"id":7,"username":"someone"}`,
 		}},
 		{name: "gitea", family: forgeapi.FamilyGitea, routes: map[string]string{
@@ -118,7 +121,7 @@ func TestAStaticSourceSendsItsTokenAsABearerOnEveryForge(t *testing.T) {
 
 func TestAStaticSourcesTokenGoesOnlyToTheAPIBase(t *testing.T) {
 	web := newBearerFake(t, nil, nil)
-	api := newBearerFake(t, nil, map[string]string{"GET /api/v4/user": `{"id":7,"username":"someone"}`})
+	api := newBearerFake(t, gitlabWitness, map[string]string{"GET /api/v4/user": `{"id":7,"username":"someone"}`})
 	opts := fakeOpts(api.srv)
 	conn := pin(forgeapi.Connection{WebBaseURL: web.srv.URL, APIBaseURL: api.srv.URL + "/api/v4"}, forgeapi.FamilyGitLab)
 	conn.Credential = mustStatic(t, conn, opts...)

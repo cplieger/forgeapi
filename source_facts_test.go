@@ -31,6 +31,7 @@ func (s describedSource) Facts() transport.SourceFacts { return *s.facts }
 func TestTheClientReadsOnlyTheFactsItsSourceReports(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
 		if strings.HasSuffix(r.URL.Path, "/versions") {
 			_, _ = io.WriteString(w, `["2026-03-10"]`)
 			return

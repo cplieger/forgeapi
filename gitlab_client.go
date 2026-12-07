@@ -40,6 +40,7 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 		Clock:         clock,
 		Registry:      accounts,
 		Family:        transport.ProductGitLab,
+		Witness:       witnessOf(conn, FamilyGitLab, gitlabHeaderMeta),
 	})
 	if err != nil {
 		return nil, errOf(err)

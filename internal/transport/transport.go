@@ -149,6 +149,8 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	counters        Counters
 	headers         []Header
 	pin             atomic.Pointer[VersionPin]
+	witness         atomic.Int32
+	witnessHeader   string
 	quotes          *quoter
 	recent          recentTokens
 	budget          Bounds
@@ -184,7 +186,11 @@ type Options struct {
 	// space, that its mapper reads in [Member.Class], empty for a message it does
 	// not read; no other message text reaches the mapper. Nil reads none.
 	MessageClass func(message string) string
-	Family       Product
+	// Witness is the header the connection's first answer must carry, set for
+	// a pinned family or known instance whose product names itself on every
+	// answer; empty checks nothing.
+	Witness string
+	Family  Product
 	// FreeNotModified says the product bills nothing for a not-modified answer to
 	// an authorized conditional request, as its spec.Revalidations row states.
 	FreeNotModified bool
@@ -290,7 +296,9 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		mutations:       set.Mutations,
 		registry:        opts.Registry,
 		freeNotModified: opts.FreeNotModified,
+		witnessHeader:   opts.Witness,
 	}
+	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
 	switch facts := c.Facts(); {
 	case set.Anonymous:
@@ -1391,7 +1399,9 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 		noteCache(ctx, cacheHit)
 	}
 	if bad, ok := errors.AsType[*undecodable](err); ok {
-		return out, withRefusal(c.failDecode(ctx, req, out, bad.cause, started), refusal)
+		fe := c.failDecode(ctx, req, out, bad.cause, started)
+		fe.BodyRefused = DecodeRefused(bad.cause)
+		return out, withRefusal(fe, refusal)
 	}
 	if err != nil {
 		return out, withRefusal(err, refusal)
@@ -1437,6 +1447,9 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 		return out, c.bodyError(ctx, req, out, readErr, started)
 	}
 	out.Body = body
+	if fe := c.witnessed(ctx, req, out, started); fe != nil {
+		return out, fe
+	}
 	if x.Answered() {
 		noteCache(ctx, cacheMissed)
 	}
@@ -1522,6 +1535,9 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 		return c.refusal(ctx, req, fe)
 	}
 	if fe := c.unroutable(req); fe != nil {
+		return c.refusal(ctx, req, fe)
+	}
+	if fe := c.unwitnessed(req); fe != nil {
 		return c.refusal(ctx, req, fe)
 	}
 	if c.credential == nil && !servedAnonymously(ctx) {
@@ -2247,7 +2263,7 @@ func (c *Conn) Refuse(ctx context.Context, op, capability string, support Suppor
 		Op:         op,
 		Code:       codes.CapabilityUnsupported,
 		Family:     c.family,
-		Kind:       codes.KindForbidden,
+		Kind:       codes.KindUnsupported,
 		Message:    own(message),
 		DiagID:     diagID(),
 		Capability: capability,

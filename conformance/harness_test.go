@@ -494,3 +494,15 @@ func guard[T any](fn func() (T, error)) (v T, err error) {
 	}()
 	return fn()
 }
+
+// witness sets the header the product sends on every answer, the one a
+// pinned GitHub or GitLab connection must find on its first answer.
+func witness(h http.Header, p spec.Product) {
+	switch p {
+	case spec.GitHub:
+		h.Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
+	case spec.GitLab:
+		h.Set("X-Gitlab-Meta", `{"correlation_id":"example-correlation-id","version":"1"}`)
+	case spec.Gitea, spec.Forgejo:
+	}
+}

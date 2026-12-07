@@ -38,6 +38,7 @@ func movedInstance(t *testing.T, f fixture, from, to string, resolved []byte) (*
 		path := r.URL.EscapedPath()
 		rec.record(sent{method: r.Method, path: path, query: r.URL.Query(), body: body})
 		w.Header().Set("Content-Type", "application/json")
+		witness(w.Header(), spec.GitHub)
 		if rest, ok := underRepository(path, from); ok {
 			location := to + rest
 			if r.URL.RawQuery != "" {

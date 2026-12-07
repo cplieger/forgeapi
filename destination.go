@@ -30,8 +30,8 @@ type BoundSource interface {
 // base, the API base, and a digest of the containment that reaches them (the
 // CA bundle, the client certificate and key, the proxy and its login, each
 // connection header, and the private-address and plaintext options). The API
-// base is explicit when the connection names APIBaseURL or pins a Family, and
-// derived otherwise; a derived destination never equals an explicit one. It is
+// base is explicit when the connection names APIBaseURL, pins a Family or
+// names a known [Instance], and derived otherwise; a derived destination never equals an explicit one. It is
 // comparable, and its fields are unexported, so a source builds it only from
 // a [Connection].
 type Destination struct {
@@ -53,6 +53,9 @@ func (d Destination) API() string { return d.api }
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func DestinationOf(conn Connection, opts ...Option) (Destination, error) {
+	if _, err := knownInstance(&conn, opts); err != nil {
+		return Destination{}, err
+	}
 	set := resolveOptions(&Connection{}, opts...)
 	web, err := transport.CanonicalBase(conn.WebBaseURL, &set)
 	if err != nil {
@@ -159,8 +162,8 @@ func checkBound(conn *Connection, opts []Option) error {
 // checkAppSource holds a source of kind [CredKindAppInstallation] to GitHub's
 // API root over HTTPS whatever [WithPlaintextHTTP] says, since the token acts
 // for the installation across its repositories: a plaintext base is
-// [CodePlaintextRefused], and a connection not pinned to [FamilyGitHub] or
-// naming another API base [CodeConnectionInvalid].
+// [CodePlaintextRefused], and a connection not pinned to [FamilyGitHub] (or
+// [GitHubDotCom]) or naming another API base [CodeConnectionInvalid].
 func checkAppSource(conn *Connection, opts []Option) error {
 	if conn.Credential == nil || conn.Credential.Kind() != CredKindAppInstallation {
 		return nil

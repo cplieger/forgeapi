@@ -188,6 +188,9 @@ type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here 
 	// established the family read it, never inferred. It is [ProductUnknown]
 	// only on a zero value.
 	Product Product
+	// Instance is the known instance the connection names, [InstanceOther]
+	// on every other connection.
+	Instance Instance
 	// Pacing is the secondary limits the product publishes, zero where it
 	// publishes none; Caps[CapPacing] is their standing. The figures are the
 	// forge's own and change with a release of this library.

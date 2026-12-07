@@ -39,6 +39,7 @@ func newAnswerServerWith(t *testing.T, e spec.Entry, status int, header http.Hea
 		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: raw})
 		w.Header().Set("Content-Type", "application/json")
+		witness(w.Header(), e.Product)
 		for i := range setup {
 			if setup[i].matches(r, raw) {
 				w.WriteHeader(setup[i].Status)

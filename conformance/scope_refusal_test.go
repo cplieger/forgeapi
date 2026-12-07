@@ -321,6 +321,7 @@ func grantServer(t *testing.T, refusedPath, permission string) (*httptest.Server
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query()})
 		w.Header().Set("Content-Type", "application/json")
+		witness(w.Header(), spec.GitLab)
 		if r.Method != http.MethodGet || r.URL.Path != refusedPath {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.WriteHeader(http.StatusInternalServerError)

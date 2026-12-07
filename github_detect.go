@@ -61,7 +61,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}
-	if transport.IsRefused(err) || transport.IsHeld(err) {
+	if transport.IsRefused(err) || transport.IsHeld(err) || transport.BodyRefused(err) {
 		return ConnectionCaps{}, err
 	}
 	if !c.sawWitness() {
@@ -102,7 +102,7 @@ func (c *githubClient) ensurePin(ctx context.Context, op string) error {
 	resp, err := c.rawJSON(ctx, op, "GET /versions", githubVersionsPath, nil, nil)
 	if err != nil {
 		fe, ok := errors.AsType[*transport.Failure](err)
-		if !ok || fe.Status < http.StatusMultipleChoices || fe.Kind == codes.KindRateLimited || fe.Kind == codes.KindUnauthorized {
+		if !ok || fe.Status < http.StatusMultipleChoices || fe.Kind == codes.KindRateLimited || fe.Kind == codes.KindUnauthorized || fe.Code == CodeFamilyMismatch {
 			return err
 		}
 		c.pinRead = true

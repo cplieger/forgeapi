@@ -129,6 +129,7 @@ func newRevalidatingServer(t *testing.T, product spec.Product, f fixture) (*http
 			body = nil
 		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: body})
+		witness(w.Header(), product)
 		if r.Method == http.MethodGet {
 			rec.get.Add(1)
 		}

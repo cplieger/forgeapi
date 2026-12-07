@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -249,6 +250,10 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	Needs      []Quoted
 	Refusal    error
 	Reading    limits.Reading
+	// BodyRefused marks an answer whose body [Decode] refused for a bound, a
+	// repeated member or trailing data: permanent, since a resend reads the
+	// same body.
+	BodyRefused bool
 }
 
 // Error renders the failure as the root Error renders it. A Failure reaches a
@@ -268,6 +273,12 @@ func (f *Failure) Error() string {
 
 // Unwrap answers the hook's or the source's refusal.
 func (f *Failure) Unwrap() error { return f.Refusal }
+
+// BodyRefused reports err a [Failure] whose body the bounded decode refused.
+func BodyRefused(err error) bool {
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && fe.BodyRefused
+}
 
 // Quotes is each of qs read as text.
 func Quotes(qs []Quoted) []string {

@@ -52,7 +52,7 @@ func requireEntry(t *testing.T, p spec.Product, method string) spec.Entry {
 // returned and the requests the list itself sent.
 func listAgainst(t *testing.T, e spec.Entry, f fixture, opts ...forgeapi.ListOption) (got any, requests []sent, err error) {
 	t.Helper()
-	srv, rec := newFixtureServer(t, f)
+	srv, rec := newFixtureServer(t, e.Product, f)
 	return listOn(t, e, srv, rec, opts...)
 }
 

@@ -108,7 +108,7 @@ func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, bool) 
 // no route answers is recorded and answered with a status the library maps to a
 // failure, so a family reaching an undocumented route fails the case and names the
 // route it reached rather than passing on a body it was not meant to see.
-func newFixtureServer(t *testing.T, f fixture) (*httptest.Server, *recorder) {
+func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server, *recorder) {
 	t.Helper()
 	rec := &recorder{spent: make([]int, len(f.Routes))}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +117,7 @@ func newFixtureServer(t *testing.T, f fixture) (*httptest.Server, *recorder) {
 			body = nil
 		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), pin: r.Header.Get("X-GitHub-Api-Version"), body: body})
+		witness(w.Header(), p)
 		route, ok := rec.take(f, r, body)
 		if !ok {
 			rec.miss(r.Method, r.URL.EscapedPath())
@@ -235,7 +236,7 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	srv, rec := newFixtureServer(t, f)
+	srv, rec := newFixtureServer(t, e.Product, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
 	attempts := &attemptLog{}
 	client, err := guard(func() (*forgeapi.Client, error) {
@@ -926,7 +927,7 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 					t.Fatalf("Setup: %v", err)
 				}
 				setRecordFlags(t, &f, test.flags)
-				srv, _ := newFixtureServer(t, f)
+				srv, _ := newFixtureServer(t, p, f)
 				conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p)}
 				client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(srv)...) })
 				if err != nil {

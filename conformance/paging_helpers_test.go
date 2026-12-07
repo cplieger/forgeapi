@@ -58,6 +58,7 @@ type pagedList struct {
 // states, which a conforming instance sets to the most rows it serves.
 type pagedInstance struct {
 	lists          map[string]pagedList
+	product        spec.Product
 	rec            *recorder
 	extras         []wire
 	settingsBody   string
@@ -72,6 +73,7 @@ func newPagedInstance(t *testing.T, p spec.Product, total, serves int) *pagedIns
 	t.Helper()
 	pi := &pagedInstance{
 		lists:          map[string]pagedList{},
+		product:        p,
 		rec:            &recorder{},
 		settingsBody:   settingsAnswer(serves),
 		settingsStatus: http.StatusOK,
@@ -178,6 +180,7 @@ func (pi *pagedInstance) handler(t *testing.T) http.Handler {
 		path := r.URL.EscapedPath()
 		pi.rec.record(sent{method: r.Method, path: path, query: r.URL.Query(), body: body})
 		w.Header().Set("Content-Type", "application/json")
+		witness(w.Header(), pi.product)
 		if r.Method == http.MethodGet && path == settingsRoute {
 			w.WriteHeader(pi.settingsStatus)
 			if _, err := io.WriteString(w, pi.settingsBody); err != nil {

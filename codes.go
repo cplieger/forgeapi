@@ -34,6 +34,9 @@ const (
 	// KindMoved is a repository that moved: the call was addressed to its old
 	// home, and Error.Moved names the new one where the answer did.
 	KindMoved = ErrorKind(codes.KindMoved)
+	// KindUnsupported is a product, plan, version or feature that does not
+	// serve the call; no retry and no other credential changes it.
+	KindUnsupported = ErrorKind(codes.KindUnsupported)
 )
 
 // The machine-readable codes. A code is issued where something proves it and
@@ -200,6 +203,12 @@ const (
 	// not establish. It carries the status where one arrived, and
 	// [FamilyUnknown] always. The remedy is a corrected instance URL.
 	CodeFamilyUndetected = codes.FamilyUndetected
+	// CodeFamilyMismatch is a connection whose pinned family or known instance
+	// the instance's answer does not witness: the first answer lacked the
+	// family's header, or the Gitea family's witness exchange named another
+	// product or none. Kind is [KindUnsupported]; the client sends nothing
+	// more. The remedy is a corrected family or instance URL.
+	CodeFamilyMismatch = codes.FamilyMismatch
 	// CodeReconnectRequired is a credential the client cannot use again until a
 	// human reconnects it; [CredReconnectRequired] is the source state it
 	// surfaces as.
@@ -248,6 +257,7 @@ func Codes() []string {
 		CodeReserveHeld,
 		CodePollIntervalHeld,
 		CodeFamilyUndetected,
+		CodeFamilyMismatch,
 		CodeReconnectRequired,
 		CodeSourceFailed,
 	}

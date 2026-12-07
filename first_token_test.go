@@ -51,6 +51,7 @@ func (r *tokenRecipient) serve(t *testing.T, src forgeapi.CredentialSource) (*fo
 		}
 		r.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Gitlab-Meta", `{"version":"1"}`)
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(`{"id":7,"username":"someone"}`))
 	}))

@@ -12,7 +12,8 @@ import (
 // operation is a method, and every product answers each one; [Client.ConnectionCaps]
 // says what a product supplies. A Client is safe for concurrent use.
 type Client struct {
-	d driver
+	d        driver
+	instance Instance
 }
 
 // driver is one family's implementation of the shared operations, answering
@@ -126,6 +127,9 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 //	RerunScope                     cannot supply  RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route
 func (c *Client) ConnectionCaps(ctx context.Context) (ConnectionCaps, error) {
 	v, err := c.d.connectionCaps(ctx)
+	if err == nil {
+		v.Instance = c.instance
+	}
 	return v, errOf(err)
 }
 
@@ -297,6 +301,15 @@ func repoOf(ref RepoRef) *transport.RepoRef {
 }
 
 // configOf is conn as the transport reaches it.
+// witnessOf is the header a connection pinned to family must see on its
+// first answer, empty on a connection detection establishes.
+func witnessOf(conn *Connection, family Family, header string) string {
+	if conn.Family != family {
+		return ""
+	}
+	return header
+}
+
 func configOf(conn *Connection) *transport.Config {
 	headers := make([]transport.Header, 0, len(conn.Headers))
 	for _, h := range conn.Headers {

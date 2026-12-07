@@ -38,12 +38,15 @@ func (s *v3Source) Discard(token string) bool {
 
 var _ forgeapi.CredentialSource = (*v3Source)(nil)
 
-// answering serves status to every request, counting them.
+// answering serves status to every request with the witness headers a pinned
+// GitHub or GitLab connection needs, counting them.
 func answering(t *testing.T, status int) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		n.Add(1)
+		w.Header().Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
+		w.Header().Set("X-Gitlab-Meta", `{"version":"1"}`)
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(srv.Close)

@@ -167,6 +167,7 @@ func (f *githubFake) serve(t *testing.T) *httptest.Server {
 		f.mu.Unlock()
 		h := w.Header()
 		h.Set("Content-Type", "application/json")
+		h.Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
 		if ok {
 			h.Set("X-RateLimit-Resource", pool)
 			h.Set("X-RateLimit-Remaining", strconv.Itoa(remaining))

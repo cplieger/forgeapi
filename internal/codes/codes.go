@@ -38,15 +38,20 @@ const (
 	// KindMoved is a repository that moved: the call was addressed to its old
 	// home, and Error.Moved names the new one where the answer did.
 	KindMoved
+	// KindUnsupported is a product, plan, version or feature that does not
+	// serve the call; no retry and no other credential changes it.
+	KindUnsupported
 )
 
 // String returns the member's spelling, which is what a log line carries:
 // "unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
-// "conflict", "rate_limited", "transient", "upstream" or "moved".
+// "conflict", "rate_limited", "transient", "upstream", "moved" or
+// "unsupported".
 func (k Kind) String() string {
 	names := [...]string{
 		"unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
 		"conflict", "rate_limited", "transient", "upstream", "moved",
+		"unsupported",
 	}
 	if k < 0 || int(k) >= len(names) {
 		return names[0]
@@ -230,6 +235,13 @@ const (
 	// not establish. It carries the status where one arrived, and
 	// [FamilyUnknown] always. The remedy is a corrected instance URL.
 	FamilyUndetected = "family_undetected"
+
+	// FamilyMismatch is a connection whose pinned family or known instance
+	// the instance's answer does not witness: the first answer lacked the
+	// family's header, or the Gitea family's witness exchange named another
+	// product or none. Kind is [KindUnsupported]; the client sends nothing
+	// more. The remedy is a corrected family or instance URL.
+	FamilyMismatch = "family_mismatch"
 
 	// ReconnectRequired is a credential the client cannot use again until a
 	// human reconnects it; [CredReconnectRequired] is the source state it

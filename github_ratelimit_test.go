@@ -44,6 +44,7 @@ func newStub(t *testing.T, status int, header http.Header, body []byte) *stub {
 		s.requests = append(s.requests, r.Method+" "+r.URL.Path)
 		s.mu.Unlock()
 		maps.Copy(w.Header(), header)
+		w.Header().Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
 		w.WriteHeader(status)
 		if _, err := w.Write(body); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)

@@ -90,6 +90,7 @@ const CodeBudgetInvalid = "budget_invalid"
 const CodeCapabilityUnsupported = "capability_unsupported"
 const CodeConnectionInvalid = "connection_invalid"
 const CodeCursorInvalid = "cursor_invalid"
+const CodeFamilyMismatch = "family_mismatch"
 const CodeFamilyUndetected = "family_undetected"
 const CodeHeaderReserved = "header_reserved"
 const CodeListOwnerInvalid = "list_owner_invalid"
@@ -140,6 +141,7 @@ type ConnectionCaps struct {
 	Ev map[Capability]Evidence
 	RerunScopeEv Evidence
 	Product Product
+	Instance Instance
 	Pacing Pacing
 	RerunScope RerunScope
 }
@@ -247,6 +249,8 @@ const FamilyGitHub Family = iota + 1
 const FamilyGitLab Family = iota + 2
 const FamilyGitea Family = iota + 3
 const FamilyUnknown Family = iota
+const GitHubDotCom Instance = iota + 1
+const GitLabDotCom Instance = iota + 2
 type GrantCaps struct {
 	Caps map[Capability]Support
 	Ev map[Capability]Evidence
@@ -255,6 +259,9 @@ type Header struct {
 	Name string
 	Value masked.Secret
 }
+type Instance int
+func (i Instance) String() string
+const InstanceOther Instance = iota
 const KindConflict = ErrorKind(5)
 const KindForbidden = ErrorKind(2)
 const KindMoved = ErrorKind(9)
@@ -264,6 +271,7 @@ const KindRateLimited = ErrorKind(6)
 const KindTransient = ErrorKind(7)
 const KindUnauthorized = ErrorKind(1)
 const KindUnknown = ErrorKind(0)
+const KindUnsupported = ErrorKind(10)
 const KindUpstream = ErrorKind(8)
 type Limit struct {
 	Reset time.Time

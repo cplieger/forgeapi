@@ -11,14 +11,17 @@ import (
 
 // Open builds conn's client, first refusing with nothing sent what
 // [Connection.Anonymous], [CredKindAppInstallation] and [BoundSource] state.
-// A pinned [Connection.Family] is built with no I/O; otherwise Open asks
-// GitLab, GitHub, then the Gitea family (at most 2, 3 and 5 requests),
-// answering the first it establishes or [CodeFamilyUndetected]; a context
-// end, a refusal, a deferral or a named product's failure ends the walk.
+// A pinned [Connection.Family] or a known [Instance] is built with no I/O;
+// otherwise Open asks GitLab, GitHub, then the Gitea family (at most 2, 3 and
+// 5 requests) and answers the first established or [CodeFamilyUndetected].
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) {
 	conn.snapshot()
+	instance, err := knownInstance(&conn, opts)
+	if err != nil {
+		return nil, err
+	}
 	if err := checkAppSource(&conn, opts); err != nil {
 		return nil, err
 	}
@@ -26,7 +29,7 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 		return nil, err
 	}
 	if conn.Family != FamilyUnknown {
-		return openPinned(&conn, opts)
+		return openPinned(&conn, instance, opts)
 	}
 	var refused error
 	for _, candidate := range detection {
@@ -63,15 +66,15 @@ func (c *Connection) snapshot() {
 	c.Headers = slices.Clone(c.Headers)
 }
 
-// openPinned builds the client of the family conn names.
-func openPinned(conn *Connection, opts []Option) (*Client, error) {
+// openPinned builds the client of the family conn names, on instance.
+func openPinned(conn *Connection, instance Instance, opts []Option) (*Client, error) {
 	for _, candidate := range detection {
 		if candidate.family == conn.Family {
 			d, err := candidate.open(conn, opts)
 			if err != nil {
 				return nil, err
 			}
-			return &Client{d: d}, nil
+			return &Client{d: d, instance: instance}, nil
 		}
 	}
 	return nil, localError(CodeConnectionInvalid, "the connection names a family this library does not serve")
@@ -138,8 +141,10 @@ func undetected(err error) error {
 }
 
 // refusedOrDeferred reports an attempt the hook refused or a read the governor
-// deferred: nothing was sent, so it says nothing of the instance's family.
+// deferred, which says nothing of the instance's family, or a body the bounded
+// decode refused, which no later family's read may stand in for.
 func refusedOrDeferred(err error) bool {
 	fe, ok := errors.AsType[*Error](err)
-	return ok && (fe.Code == CodeAttemptRefused || fe.Kind == KindRateLimited && fe.Status == 0)
+	return ok && (fe.Code == CodeAttemptRefused || fe.Kind == KindRateLimited && fe.Status == 0 ||
+		fe.origin != nil && fe.origin.BodyRefused)
 }
