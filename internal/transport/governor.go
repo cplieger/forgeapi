@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -26,12 +25,15 @@ import (
 type governor struct {
 	counters Counters
 	now      func() time.Time
-	// pools is each rate-limit pool's last reported figure, by the name the
-	// product gives it, less the requests counted against it by parent since;
-	// refined is the pool an answer moved a variant, or a rowless operation,
-	// onto ([governor.current]).
-	pools     map[string]poolFigure
-	refined   map[string]string
+	// pools is each rate-limit pool's ledger by the name the product gives
+	// it; refined is the pool an answer moved a variant, or a rowless
+	// operation, onto ([governor.current]).
+	pools   map[string]*pool
+	refined map[string]string
+	// marks counts the attempts in flight by the watermark each was admitted
+	// at: a late answer's figure is stamped there, so spend settled after it
+	// is kept until that answer arrives.
+	marks     map[uint64]int
 	parent    budgetParent
 	reset     time.Time
 	window    time.Time
@@ -46,7 +48,9 @@ type governor struct {
 	reserve   int
 	reads     int
 	folds     int
-	mu        sync.Mutex
+	// pos is the ledger's position: one more for each attempt settled.
+	pos uint64
+	mu  sync.Mutex
 }
 
 func newGovernor(set *Settings, counters *Counters, family Product, clock func() time.Time, parent budgetParent) *governor {
@@ -62,27 +66,30 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 		family:    family,
 		remaining: BudgetRemainingUnknown,
 		reserve:   set.MutationReserve,
-		pools:     map[string]poolFigure{},
+		pools:     map[string]*pool{},
+		marks:     map[uint64]int{},
 		refined:   map[string]string{},
 		parent:    parent,
 	}
 }
 
-// poolFigure is one rate-limit pool as its last response reported it; limit is
-// zero where the response stated none.
-type poolFigure struct {
-	reset     time.Time
-	remaining int
-	limit     int
+// reservation is one admitted attempt's estimate, held on each pool it
+// draws on from admission until [governor.settle] or [governor.release].
+type reservation struct {
+	sent      time.Time
+	giveback  func()
+	pools     []string
+	units     int
+	watermark uint64
 }
 
-// holds reports whether reads must leave reserve of p untouched: p is at or
-// under it, and its whole limit is above it. A pool whose whole limit is the
-// reserve or less, such as gitlab.com's per-minute burst limit of 100 on one
-// route (measured: RateLimit-Name burst_traffic_per_user_free_plan), would
-// otherwise defer its every read after the first of each window.
-func (p poolFigure) holds(reserve int) bool {
-	return p.remaining <= reserve && (p.limit == 0 || p.limit > reserve)
+// settlement is what an attempt's end establishes: whether its request left
+// and, where an answer arrived, its figures and the pool it names.
+type settlement struct {
+	name     string
+	reading  limits.Reading
+	wrote    bool
+	answered bool
 }
 
 // windowLength is the rolling interval's own LENGTH, held separately from the
@@ -109,10 +116,10 @@ func (g *governor) state() Budget {
 	now := g.now()
 	var pools []PoolState
 	for name, p := range g.pools {
-		if !p.reset.IsZero() && !now.Before(p.reset) {
+		if !p.known || (!p.reset.IsZero() && !now.Before(p.reset)) {
 			continue
 		}
-		pools = append(pools, PoolState{Name: name, Remaining: p.remaining, Limit: p.limit, Reset: p.reset})
+		pools = append(pools, PoolState{Name: name, Remaining: p.remaining(now), Limit: p.limit, Reset: p.reset})
 	}
 	slices.SortFunc(pools, func(a, b PoolState) int { return strings.Compare(a.Name, b.Name) })
 	return Budget{
@@ -121,29 +128,6 @@ func (g *governor) state() Budget {
 		LastCost:       g.lastCost,
 		RotationCursor: g.cursor,
 		Pools:          pools,
-	}
-}
-
-// observe records one answer's figures, r, against the pool it names, name,
-// for the exchange keyed by key whose row names row.
-func (g *governor) observe(key, row string, r limits.Reading, name string) {
-	if !r.Known {
-		return
-	}
-	remaining, reset, limit := r.Remaining, limits.ResetAt(r.Reset), r.Limit
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.remaining = remaining
-	g.reset = reset
-	g.pools[name] = poolFigure{remaining: remaining, reset: reset, limit: limit}
-	g.refine(key, row, name)
-	// The answer reports name alone, so the request's draw on its parent is
-	// counted here until an answer reports the parent again.
-	if parent := g.parentOf(name); parent != "" {
-		if p, ok := g.pools[parent]; ok && p.remaining > 0 {
-			p.remaining--
-			g.pools[parent] = p
-		}
 	}
 }
 
@@ -183,15 +167,49 @@ func (g *governor) parentOf(name string) string {
 	return ""
 }
 
-// expire forgets each observation whose reported window has renewed. Only a response
-// can report the new budget, so a stale figure left in place would defer every read
-// that could refresh it. The caller holds mu.
-func (g *governor) expire() {
-	now := g.now()
+// expire forgets each window whose reported reset has passed, and each pool
+// left holding nothing. Only a response can report the new budget, so a stale
+// figure left in place would defer every read that could refresh it. The
+// caller holds mu.
+func (g *governor) expire(now time.Time) {
 	if !g.reset.IsZero() && !now.Before(g.reset) {
 		g.remaining, g.reset = BudgetRemainingUnknown, time.Time{}
 	}
-	maps.DeleteFunc(g.pools, func(_ string, p poolFigure) bool { return !p.reset.IsZero() && !now.Before(p.reset) })
+	low := g.low()
+	for name, p := range g.pools {
+		p.expire(now, low)
+		if p.idle() {
+			delete(g.pools, name)
+		}
+	}
+}
+
+// chain is name and the known parent it overlaps.
+func (g *governor) chain(name string) []string {
+	if parent := g.parentOf(name); parent != "" {
+		return []string{name, parent}
+	}
+	return []string{name}
+}
+
+// low is the lowest watermark of an attempt in flight. The caller holds mu.
+func (g *governor) low() mark {
+	var m mark
+	for w := range g.marks {
+		if !m.set || w < m.at {
+			m = mark{at: w, set: true}
+		}
+	}
+	return m
+}
+
+func (g *governor) ledger(name string) *pool {
+	p, ok := g.pools[name]
+	if !ok {
+		p = &pool{}
+		g.pools[name] = p
+	}
+	return p
 }
 
 // price publishes what the call in flight has SENT so far, counted at the wire and
@@ -206,59 +224,138 @@ func (g *governor) price(cost int) {
 	g.lastCost = cost
 }
 
-// admit reports whether one further read of op charged to pool may be issued.
-// A read that would cross the mutation reserve is DEFERRED rather than issued,
-// so a cycle of reads never spends what the merge the user is about to click
-// will need. The pools held are pool and the parent it overlaps
-// (forgeapi.WithMutationReserve owns why). A deferral publishes the pool it
-// held, so the published figure is the budget that stopped the read, and
-// answers that pool.
-func (g *governor) admit(op, pool string) (heldPool, bool) {
-	return g.admitWithin(op, pool, g.reserve)
-}
-
-// heldPool is the pool a deferral held a read against, by name, with its figure.
+// heldPool is the pool an admission held an attempt against, by name, with
+// its figure and reset; spent where the attempt needed only room above zero.
 type heldPool struct {
-	name   string
-	figure poolFigure
+	reset     time.Time
+	name      string
+	remaining int
+	spent     bool
 }
 
-// admitWithin is [governor.admit] holding reserve of each pool rather than the
-// client's own reserve.
-func (g *governor) admitWithin(op, pool string, reserve int) (heldPool, bool) {
+// take admits one attempt of op charged to name: it reserves units on name
+// and its known parent where the whole estimate fits above each pool's
+// effective reserve of floor, and holds it otherwise. After an ambiguous
+// charge a pool admits one attempt at a time until a later figure bounds it.
+// A pool with no figure promises nothing, so it holds nothing.
+func (g *governor) take(op, name string, units, floor int) (*reservation, heldPool, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.expire()
-	held := []string{pool}
-	if parent := g.parentOf(held[0]); parent != "" {
-		held = append(held, parent)
+	now := g.now()
+	g.expire(now)
+	names := g.chain(name)
+	if held, ok := g.check(op, names, units, floor, now); !ok {
+		return nil, held, false
 	}
-	for _, name := range held {
-		p, ok := g.pools[name]
-		if !ok || p.remaining == BudgetRemainingUnknown || !p.holds(reserve) {
+	for _, n := range names {
+		g.ledger(n).outstanding += units
+	}
+	g.marks[g.pos]++
+	return &reservation{pools: names, units: units, watermark: g.pos, sent: now}, heldPool{}, true
+}
+
+// check is take's verdict with nothing reserved. The caller holds mu.
+func (g *governor) check(op string, names []string, units, floor int, now time.Time) (heldPool, bool) {
+	for _, n := range names {
+		p, ok := g.pools[n]
+		if !ok || !p.known {
 			continue
 		}
-		g.remaining, g.reset = p.remaining, p.reset
+		serial := p.conservative != 0 && p.outstanding > 0
+		if !serial && p.balance(now)-units >= p.reserveOf(floor) {
+			continue
+		}
+		g.remaining, g.reset = p.remaining(now), p.reset
 		if g.counters.ReadDeferred != nil {
 			g.counters.ReadDeferred(g.family, own(op))
 		}
-		return heldPool{name: name, figure: p}, false
+		return heldPool{name: n, remaining: g.remaining, reset: p.reset, spent: floor == 0}, false
 	}
 	return heldPool{}, true
+}
+
+// release rolls back an attempt [governor.take] admitted and that was not
+// sent, as a refusal by the attempt hook's Before is.
+func (g *governor) release(res *reservation) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.unreserve(res)
+}
+
+func (g *governor) unreserve(res *reservation) {
+	for _, n := range res.pools {
+		if p, ok := g.pools[n]; ok {
+			p.outstanding -= res.units
+		}
+	}
+	g.marks[res.watermark]--
+	if g.marks[res.watermark] <= 0 {
+		delete(g.marks, res.watermark)
+	}
+}
+
+// settle completes an admitted attempt of the exchange keyed by key, whose
+// row names row. An answer's figure replaces the estimate on the pool it
+// names, and its parent counts the estimate as spent. An answer with no
+// figure, or a request that left and was never answered, keeps the estimate
+// spent on every pool it reserved through the billing window, since the
+// forge may have billed it; an unanswered one also makes those pools
+// admit one attempt at a time. A request that never left spends nothing.
+func (g *governor) settle(res *reservation, key, row string, out settlement) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.unreserve(res)
+	if !out.answered && !out.wrote {
+		return
+	}
+	now := g.now()
+	g.pos++
+	pos := g.pos
+	if r := out.reading; out.answered && r.Known {
+		reset := limits.ResetAt(r.Reset)
+		g.remaining, g.reset = r.Remaining, reset
+		g.refine(key, row, out.name)
+		for _, n := range g.chain(out.name) {
+			p := g.ledger(n)
+			p.entries = append(p.entries, spend{pos: pos, units: res.units})
+		}
+		g.ledger(out.name).record(now, figure{remaining: r.Remaining, watermark: res.watermark, own: pos}, reset, r.Limit, g.low())
+		return
+	}
+	var until time.Time
+	if g.family == ProductGitHub {
+		// GitHub deducts a timed-out query's points "for the next hour"
+		// (GraphQL "Rate limits and query limits", "Timeouts").
+		until = res.sent.Add(time.Hour)
+	}
+	for _, n := range res.pools {
+		p, ok := g.pools[n]
+		if (!ok || !p.known) && until.IsZero() {
+			// With no window known the charge has no end but a figure, and
+			// the first figure read after it is the first to count it.
+			continue
+		}
+		p = g.ledger(n)
+		p.entries = append(p.entries, spend{pos: pos, units: res.units, until: until, retained: true})
+		if !out.answered {
+			p.conservative = pos
+		}
+	}
 }
 
 // admitFold reports whether one folded-status read may be issued inside the
 // current rolling interval, which is what the two per-interval knobs bound: how
 // MANY such reads it may issue and how much wall clock they may spend. A read past
 // either is not sent and its row is marked with the budget reason. reserve is what
-// the read must leave of its pool, as [governor.admitWithin] takes it.
+// the read must leave of its pool, as [governor.take] takes its floor.
 func (g *governor) admitFold(op, pool string, reserve int) (Partial, bool) {
-	if _, ok := g.admitWithin(op, pool, reserve); !ok {
-		return PartialRateLimited, false
-	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
+	g.expire(now)
+	if _, ok := g.check(op, g.chain(pool), 1, reserve, now); !ok {
+		return PartialRateLimited, false
+	}
 	if g.window.IsZero() || now.Sub(g.window) >= g.windowLen {
 		g.window, g.reads, g.spent = now, 0, 0
 	}

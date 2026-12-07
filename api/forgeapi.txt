@@ -26,6 +26,7 @@ type Attempt struct {
 	Family Family
 	Try int
 	Seq uint64
+	Estimate int
 	Write bool
 }
 type AttemptHook struct {

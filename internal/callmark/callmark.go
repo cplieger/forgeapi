@@ -50,6 +50,14 @@ func TakeActionRead(ctx context.Context) bool {
 	}
 }
 
+// ReturnActionRead gives back one read [TakeActionRead] spent on a request
+// that was never sent.
+func ReturnActionRead(ctx context.Context) {
+	if left := bound(ctx); left != nil {
+		left.Add(1)
+	}
+}
+
 func bound(ctx context.Context) *atomic.Int64 {
 	left, _ := ctx.Value(actionKey{}).(*atomic.Int64)
 	return left

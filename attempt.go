@@ -29,6 +29,9 @@ type Attempt struct {
 	// Seq is unique in the process; Before and After of one attempt carry
 	// the same Seq, so a gate completes the reservation it made.
 	Seq uint64
+	// Estimate is the units this attempt reserved in its pool before it was
+	// sent: 1 for a REST request, a document's predicted points.
+	Estimate int
 	// Write is true exactly on an attempt its row declares a write, never
 	// from the HTTP method or the call's context: a write operation's own
 	// reads and a credential source's mint are false.
@@ -130,7 +133,7 @@ func WithAttemptHook(h AttemptHook) Option {
 
 func attemptOf(a *transport.Attempt) Attempt {
 	return Attempt{
-		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Try: a.Try, Seq: a.Seq, Write: a.Write,
+		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Try: a.Try, Seq: a.Seq, Estimate: a.Estimate, Write: a.Write,
 	}
 }
 

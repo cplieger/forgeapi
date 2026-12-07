@@ -14,13 +14,14 @@ import (
 // Attempt is one physical attempt as the attempt hook is told of it. It is a
 // copy: nothing the hook writes to it reaches the exchange.
 type Attempt struct {
-	Op      string
-	Variant string
-	Pool    string
-	Family  Product
-	Try     int
-	Seq     uint64
-	Write   bool
+	Op       string
+	Variant  string
+	Pool     string
+	Family   Product
+	Try      int
+	Seq      uint64
+	Estimate int
+	Write    bool
 }
 
 // Answered is how one attempt ended, as [AttemptHook.After] is told of it: the
@@ -114,12 +115,13 @@ type exchangeKey struct{}
 // declared is what the attempt layer reads of a [Request]: its kind and the
 // statuses its row reads as answers.
 type declared struct {
-	answers []int
-	kind    ExchangeKind
+	answers  []int
+	kind     ExchangeKind
+	estimate int
 }
 
 func withExchange(ctx context.Context, req *Request) context.Context {
-	return context.WithValue(ctx, exchangeKey{}, declared{kind: req.Exchange, answers: req.Answers})
+	return context.WithValue(ctx, exchangeKey{}, declared{kind: req.Exchange, answers: req.Answers, estimate: max(req.Estimate, 1)})
 }
 
 func exchangeOf(ctx context.Context) declared {
@@ -138,22 +140,22 @@ type hooked struct {
 
 func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	ctx := r.Context()
-	decl, try := exchangeOf(ctx), nextTry(ctx)
-	// [Conn.permit] admitted the first attempt; a preflight's retry or 401
-	// replay spends its call's allowance again.
-	if decl.kind == ExchangePreflight && try > 1 {
-		if held, ok := h.conn.admitPreflight(ctx, opFrom(r)); !ok {
-			return nil, &heldAttemptError{failure: h.conn.deferred(opFrom(r), held)}
-		}
-	}
-	key, row := h.conn.charge(ctx, opFrom(r))
+	decl, try, op := exchangeOf(ctx), nextTry(ctx), opFrom(r)
+	key, row := h.conn.charge(ctx, op)
 	v, _ := ctx.Value(variantKey{}).(variant)
 	a := Attempt{
-		Op: opFrom(r), Variant: v.name, Pool: h.conn.gov.current(key, row), Family: h.conn.family,
-		Write: decl.kind == ExchangeWrite, Try: try, Seq: seq.Add(1),
+		Op: op, Variant: v.name, Pool: h.conn.gov.current(key, row), Family: h.conn.family,
+		Write: decl.kind == ExchangeWrite, Try: try, Estimate: decl.estimate,
 	}
+	res, held := h.conn.admit(ctx, decl, op, a.Pool)
+	if held != nil {
+		h.conn.rollback(ctx, nil)
+		return nil, &heldAttemptError{failure: held}
+	}
+	a.Seq = seq.Add(1)
 	if h.hook.Before != nil {
 		if err := h.hook.Before(ctx, a); err != nil {
+			h.conn.rollback(ctx, res)
 			return nil, &refusedAttemptError{err: err}
 		}
 	}
@@ -163,21 +165,23 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	}))
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)
+	out := settlement{wrote: wrote.Load(), answered: err == nil}
+	ans := Answered{Elapsed: time.Since(started), Dispatch: DispatchUnsent, Result: ResultUnsent}
+	if out.wrote {
+		ans.Dispatch, ans.Result = DispatchPossible, ResultLost
+	}
 	if err == nil {
 		bodyCheckOn(ctx).validate(resp)
+		var pool string
+		out.reading, pool = limits.Read(limits.Product(h.conn.family), resp.StatusCode, resp.Header, nil)
+		ans.Pool = h.conn.orAmbient(quoterOn(ctx)).quote(pool)
+		out.name = ans.Pool.String()
+		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
+		ans.Reading, ans.Dispatch = out.reading, DispatchAnswered
+		ans.Result = resultOf(decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).cause() != nil)
 	}
+	h.conn.gov.settle(res, key, row, out)
 	if h.hook.After != nil {
-		ans := Answered{Elapsed: time.Since(started), Dispatch: DispatchUnsent, Result: ResultUnsent}
-		if wrote.Load() {
-			ans.Dispatch, ans.Result = DispatchPossible, ResultLost
-		}
-		if err == nil {
-			ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
-			reading, pool := limits.Read(limits.Product(h.conn.family), resp.StatusCode, resp.Header, nil)
-			ans.Reading, ans.Pool = reading, h.conn.orAmbient(quoterOn(ctx)).quote(pool)
-			ans.Dispatch = DispatchAnswered
-			ans.Result = resultOf(decl, resp.StatusCode, reading.Limited, bodyCheckOn(ctx).cause() != nil)
-		}
 		h.hook.After(ctx, a, ans)
 	}
 	return resp, err
@@ -210,9 +214,8 @@ func (e *refusedAttemptError) Error() string { return e.err.Error() }
 
 func (e *refusedAttemptError) Unwrap() error { return e.err }
 
-// heldAttemptError is a preflight attempt past its call's allowance that the
-// governor held, sent nowhere and never retried; [Conn.transportError] answers
-// its [Failure].
+// heldAttemptError is an attempt the governor held, sent nowhere and never
+// retried; [Conn.transportError] answers its [Failure].
 type heldAttemptError struct{ failure *Failure }
 
 func (e *heldAttemptError) Error() string { return e.failure.Error() }

@@ -305,7 +305,6 @@ func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err 
 		q = quoterOn(req.Context())
 	}
 	q = c.orAmbient(q)
-	c.observeDropped(req, resp, q)
 	if req != nil {
 		requestSlot(req.Context()).retried(attempt, retriedOn(resp, err, q))
 	}
@@ -330,15 +329,6 @@ func retriedOn(resp *http.Response, err error, q *quoter) Quoted {
 // the client then wraps again.
 func causeText(err error, q *quoter) Quoted {
 	return q.quote(httpclient.LogSafeError(err).Error())
-}
-
-// observeDropped hands the governor the budget reported by an answer [Conn.answer]
-// never observes, a retried attempt's or a redirect hop's: each was a request the
-// instance counted, and [governor.observe] debits a parent per answer.
-func (c *Conn) observeDropped(req *http.Request, resp *http.Response, q *quoter) {
-	if resp != nil {
-		c.observe(req.Context(), opFrom(req), resp.Header, q)
-	}
 }
 
 // The values one operation's context carries for the machinery beneath it: the
@@ -500,6 +490,14 @@ func Preflights(ctx context.Context, n int) context.Context {
 	left := &atomic.Int64{}
 	left.Store(int64(max(n, 0)))
 	return context.WithValue(ctx, preflightsKey{}, left)
+}
+
+// returnPreflight gives back one preflight [takePreflight] spent on an attempt
+// that was never sent.
+func returnPreflight(ctx context.Context) {
+	if left, ok := ctx.Value(preflightsKey{}).(*atomic.Int64); ok {
+		left.Add(1)
+	}
 }
 
 // takePreflight spends one of ctx's preflight allowance, and reports false
@@ -984,7 +982,7 @@ func (c *Conn) UnderAPI(address string) (string, bool) {
 // AdmitFold asks the governor whether one folded-status read may be issued inside
 // the current rolling interval, and says why not when it may not. Under
 // forgeapi.ActionReads with its bound not spent it holds the read only against a
-// pool at zero, as [Conn.admitRead] does. Each read the fold issues spends one of
+// pool at zero, as [Conn.admit] does. Each read the fold issues spends one of
 // the bound through [Conn.Do], so a fold can take the bound's last read and leave
 // its next read governed as any read.
 func (c *Conn) AdmitFold(ctx context.Context, op string) (Partial, bool) {
@@ -1069,6 +1067,10 @@ type Request struct {
 	// Replay is the 401 resend policy its row declares; the zero value is
 	// refused as Exchange's is.
 	Replay Replay
+	// Estimate is the units one attempt spends in its pool at most, which
+	// admission reserves before sending: 1 for a REST request, a document's
+	// predicted points. Zero reads as 1.
+	Estimate int
 }
 
 // ExchangeKind is what one exchange does on the instance.
@@ -1208,7 +1210,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	defer c.release(req)
 
 	started = time.Now()
-	x := c.cache.Begin(c.readConfig(ctx, req))
+	x := c.cache.Begin(readConfig(req))
 	var token masked.Secret
 	//nolint:bodyclose // answer always reads the body through httpclient.ReadLimitedBody, which closes it
 	resp, err := x.Send(func(prepare func(*http.Request) *http.Request) (*http.Response, error) {
@@ -1247,7 +1249,6 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	if sendErr != nil {
 		return refusedHop(resp, q), c.transportError(ctx, req, sendErr, started, q)
 	}
-	c.observe(ctx, req.Op, resp.Header, q)
 	out := &Response{
 		Header: resp.Header, Status: resp.StatusCode, quote: q,
 		Redirected: followed(resp, target), Ended: ended(resp, target),
@@ -1292,14 +1293,13 @@ func bodyLimit(req *Request) int64 {
 }
 
 // readConfig is the read cache's view of req: a REST GET whose 304 nothing held
-// may serve is sent once more, and a discarded answer's rate headers reach the
-// governor.
-func (c *Conn) readConfig(ctx context.Context, req *Request) httpcache.ReadConfig {
+// may serve is sent once more. A discarded answer's figures reached the
+// governor at its attempt ([hooked]).
+func readConfig(req *Request) httpcache.ReadConfig {
 	return httpcache.ReadConfig{
-		Variant:   shapeOf(req.Into),
-		Store:     cacheable(req),
-		Resend:    req.Method == http.MethodGet && !req.Document,
-		Discarded: func(h http.Header) { c.observe(ctx, req.Op, h, c.ambient()) },
+		Variant: shapeOf(req.Into),
+		Store:   cacheable(req),
+		Resend:  req.Method == http.MethodGet && !req.Document,
 	}
 }
 
@@ -1337,34 +1337,17 @@ func ended(resp *http.Response, target string) string {
 }
 
 // permit is the refusals a request meets before anything is sent: a request
-// declaring no exchange or replay its kind allows, a write or preflight on a
-// client that refuses mutations, and a read or a preflight past its allowance
-// the governor holds back to keep the mutation reserve. Each carries a
-// diagnostic id, so each is recorded rather than returned with an id naming no
-// line.
-//
-// Every read passes the reserve, not only the folded-status reads: the reserve is a
-// floor under what a merge the user is about to click will need, so a cycle of
-// ordinary reads that crossed it would empty the budget the reserve exists to hold.
+// declaring no exchange or replay its kind allows, and a write or preflight on
+// a client that refuses mutations. Each carries a diagnostic id, so each is
+// recorded rather than returned with an id naming no line. The governor
+// admits each attempt beneath ([Conn.admit]).
 func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 	if fe := c.undeclared(req); fe != nil {
 		return c.refusal(ctx, req, fe)
 	}
-	if req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight {
-		if !c.mutations {
-			return c.refusal(ctx, req, c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0,
-				own("mutations are disabled on this client")))
-		}
-		if req.Exchange == ExchangeWrite {
-			return nil
-		}
-		if held, ok := c.admitPreflight(ctx, req.Op); !ok {
-			return c.refusal(ctx, req, c.deferred(req.Op, held))
-		}
-		return nil
-	}
-	if held, ok := c.admitRead(ctx, req); !ok {
-		return c.refusal(ctx, req, c.deferred(req.Op, held))
+	if (req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight) && !c.mutations {
+		return c.refusal(ctx, req, c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0,
+			own("mutations are disabled on this client")))
 	}
 	return nil
 }
@@ -1389,32 +1372,44 @@ func (c *Conn) undeclared(req *Request) *Failure {
 	return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
 }
 
-// admitPreflight admits one preflight attempt: past the reserve while its
-// call's allowance lasts, and held at the reserve like a read after it. It
-// never spends the caller's ActionReads.
-func (c *Conn) admitPreflight(ctx context.Context, op string) (heldPool, bool) {
-	if takePreflight(ctx) {
-		return heldPool{}, true
+// admit reserves one attempt's estimate on the pool it is charged to, or
+// answers the deferral that holds it. A write and a preflight within its
+// call's allowance must fit above zero; so must a read under
+// forgeapi.ActionReads while its bound lasts, spending one of it. Every other
+// read, and a mint, must leave the pool's effective reserve: the reserve is a
+// floor under what a merge the user is about to click will need. An allowance
+// spent on an attempt the governor then holds is given back, and so is one
+// whose attempt Before refuses ([Conn.rollback]).
+func (c *Conn) admit(ctx context.Context, d declared, op, pool string) (*reservation, *Failure) {
+	floor, giveback := c.gov.reserve, func() {}
+	switch {
+	case d.kind == ExchangeWrite:
+		floor = 0
+	case d.kind == ExchangePreflight && takePreflight(ctx):
+		floor, giveback = 0, func() { returnPreflight(ctx) }
+	case d.kind == ExchangeRead && c.mutations && callmark.TakeActionRead(ctx):
+		floor, giveback = 0, func() { callmark.ReturnActionRead(ctx) }
 	}
-	return c.gov.admit(op, c.poolOn(ctx, op))
+	res, held, ok := c.gov.take(op, pool, max(d.estimate, 1), floor)
+	if !ok {
+		giveback()
+		return nil, c.deferred(op, held)
+	}
+	res.giveback = giveback
+	return res, nil
 }
 
-// admitRead is the governor's verdict on one read. A read under
-// forgeapi.ActionReads with its bound not spent is held only against a pool at
-// zero and spends one of the bound when admitted, so a read deferred at zero
-// leaves it to the action's next read. A credential source's read is never the
-// action's, and a read-only client has no reserve to spend.
-func (c *Conn) admitRead(ctx context.Context, req *Request) (heldPool, bool) {
-	pool := c.poolOn(ctx, req.Op)
-	if c.mutations && req.Exchange != ExchangeMint && callmark.ActionReadsLeft(ctx) {
-		if held, ok := c.gov.admitWithin(req.Op, pool, 0); !ok {
-			return held, false
-		}
-		if callmark.TakeActionRead(ctx) {
-			return heldPool{}, true
-		}
+// rollback undoes an admission whose attempt was never sent: its
+// reservation and allowance where res is not nil, and its place in the
+// mutation interval.
+func (c *Conn) rollback(ctx context.Context, res *reservation) {
+	if res != nil {
+		c.gov.release(res)
+		res.giveback()
 	}
-	return c.gov.admit(req.Op, pool)
+	if p, ok := ctx.Value(pacedKey{}).(paced); ok {
+		c.unpace(p)
+	}
 }
 
 // replayWaits are the pauses before each resend of a request answered 401 whose
@@ -1440,8 +1435,6 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		if readErr != nil || !WaitFits(ctx, wait) {
 			return resp, nil
 		}
-		q := c.quoterFor(*token)
-		c.observeDropped(resp.Request, resp, q)
 		if err := sleep(ctx, wait); err != nil {
 			return nil, err
 		}
@@ -1547,9 +1540,11 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	client := c.read
 	switch {
 	case req.mutates():
-		if paceErr := c.pace(ctx); paceErr != nil {
+		p, paceErr := c.pace(ctx)
+		if paceErr != nil {
 			return nil, paceErr
 		}
+		r = r.WithContext(context.WithValue(r.Context(), pacedKey{}, p))
 		client = c.mutate
 	case req.Exchange == ExchangeMint:
 		client = c.mutate
@@ -1662,22 +1657,37 @@ func (c *Conn) release(req *Request) {
 // context deadline and a bound that cannot interrupt every blocking phase is not a
 // bound: a timer waited on alone holds the serialization lock past the deadline and
 // returns a cancellation the caller reads long after its own clock expired.
-func (c *Conn) pace(ctx context.Context) error {
+func (c *Conn) pace(ctx context.Context) (paced, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.budget.MutationInterval <= 0 {
-		c.lastMutate = time.Now()
-		return nil
-	}
-	if !c.lastMutate.IsZero() {
+	p := paced{prev: c.lastMutate}
+	if c.budget.MutationInterval > 0 && !c.lastMutate.IsZero() {
 		if wait := c.budget.MutationInterval - time.Since(c.lastMutate); wait > 0 {
 			if err := sleep(ctx, wait); err != nil {
-				return err
+				return paced{}, err
 			}
 		}
 	}
 	c.lastMutate = time.Now()
-	return nil
+	p.at = c.lastMutate
+	return p, nil
+}
+
+// pacedKey carries a write's place in the mutation interval to its attempt,
+// so an attempt Before refuses gives it back.
+type pacedKey struct{}
+
+// paced is the mutation interval's last write before and after one write
+// took its place.
+type paced struct{ prev, at time.Time }
+
+// unpace gives a refused write's place back, unless a later write took one.
+func (c *Conn) unpace(p paced) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lastMutate.Equal(p.at) {
+		c.lastMutate = p.prev
+	}
 }
 
 // marshal encodes a request body. It is a separate function because a mutation's
@@ -1949,13 +1959,20 @@ func (c *Conn) Refuse(ctx context.Context, op, capability string, support Suppor
 	return fe
 }
 
-// deferred is what a read the governor held back answers: [codes.ReserveHeld]
-// with no status, since nothing was sent, carrying the held pool's name and
-// figures. A caller that can carry a partial marker turns it into one.
+// deferred is what an attempt the governor held back answers:
+// [codes.ReserveHeld] with no status, since nothing was sent, carrying the
+// held pool's name and figures and the wait to its reset in RetryAfter. A
+// caller that can carry a partial marker turns it into one.
 func (c *Conn) deferred(op string, held heldPool) *Failure {
-	fe := c.fail(op, codes.ReserveHeld, codes.KindRateLimited, 0,
-		own("this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"))
-	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.figure.remaining, held.figure.reset
+	why := "this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"
+	if held.spent {
+		why = "this attempt was deferred: a rate-limit pool it draws on is spent"
+	}
+	fe := c.fail(op, codes.ReserveHeld, codes.KindRateLimited, 0, own(why))
+	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.remaining, held.reset
+	if !held.reset.IsZero() {
+		fe.RetryAfter = max(held.reset.Sub(c.gov.now()), 0)
+	}
 	return fe
 }
 

@@ -1042,8 +1042,8 @@ func TestAResentNotModifiedAnswerStillReportsItsBudget(t *testing.T) {
 		opts       []option
 		resendFail bool
 	}{
-		{name: "a_cacheable_read"},
-		{name: "an_uncached_read_whose_resend_fails", opts: []option{withReadCache(0)}, resendFail: true},
+		{name: "a_cacheable_read", opts: []option{withMutationReserve(0)}},
+		{name: "an_uncached_read_whose_resend_fails", opts: []option{withReadCache(0), withMutationReserve(0)}, resendFail: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var sent atomic.Int32

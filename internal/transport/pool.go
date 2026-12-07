@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
@@ -44,14 +43,6 @@ func (c *Conn) poolOn(ctx context.Context, op string) string {
 // PoolOf is the pool variant v, whose row names row, is charged to now: row,
 // or the pool constant an answer refined it to. No I/O.
 func (c *Conn) PoolOf(v, row string) string { return c.gov.current(v, row) }
-
-// observe records one answer's figures, its pool name quoted by q, against
-// the exchange of op on ctx.
-func (c *Conn) observe(ctx context.Context, op string, header http.Header, q *quoter) {
-	r, pool := limits.Read(limits.Product(c.family), 0, header, nil)
-	key, row := c.charge(ctx, op)
-	c.gov.observe(key, row, r, q.quote(pool).String())
-}
 
 // Product is the product family this connection serves.
 func (c *Conn) Product() Product { return c.family }

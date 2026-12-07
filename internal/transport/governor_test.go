@@ -426,8 +426,8 @@ func TestAReadIsHeldAgainstThePoolItsOperationDrewOn(t *testing.T) {
 
 // TestAPoolWhoseLimitIsUnderTheReserveIsNotHeld holds a pool too small to keep the
 // reserve, as gitlab.com's 100-a-minute pool on its project listings is beside a
-// reserve of 250: holding it would defer its every read after the first of each
-// window.
+// reserve of 250, to half its own limit: holding it at the client's reserve
+// would defer its every read after the first of each window.
 func TestAPoolWhoseLimitIsUnderTheReserveIsNotHeld(t *testing.T) {
 	c, sent := pooledConn(t, map[string][3]string{"/projects": {"burst", "99", "100"}}, 250, nil)
 	for read := 1; read <= 2; read++ {
@@ -574,27 +574,6 @@ func twiceAnsweredListing(t *testing.T, first func(w http.ResponseWriter), reser
 		t.Fatalf("Setup: the instance answered %d listing request(s), want 2", got)
 	}
 	return c, &prs
-}
-
-// TestANarrowPoolUnderTheReserveIsNotHeldBesideItsParent holds the exemption of a
-// pool too small to keep the reserve where it overlaps a parent with budget to spare:
-// its every read is sent.
-func TestANarrowPoolUnderTheReserveIsNotHeldBesideItsParent(t *testing.T) {
-	c, sent := pooledConn(t, map[string][3]string{
-		"/user":     {"api", "1990", "2000"},
-		"/projects": {"burst", "5", "100"},
-	}, 250, apiParent)
-	if err := readOp(t, c, "Whoami", "/user"); err != nil {
-		t.Fatalf("Setup: Whoami = %v, want nil", err)
-	}
-	for read := 1; read <= 5; read++ {
-		if err := readOp(t, c, "ListRepos", "/projects"); err != nil {
-			t.Fatalf("ListRepos %d of 5 from a pool of 100 at 5 with its parent at %d = %v, want it sent", read, 1991-read, err)
-		}
-	}
-	if got := sent("/projects"); got != 5 {
-		t.Errorf("the instance saw %d ListRepos request(s), want 5", got)
-	}
 }
 
 // TestTheDeferralNamesThePoolItHeld holds the governor's deferral to the

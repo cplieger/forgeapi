@@ -24,7 +24,6 @@ func (c *Conn) redirectPolicy(web *url.URL, set *Settings) func(*http.Request, [
 	policy := ssrf.NewURLPolicy(schemesOf(set)...)
 
 	return func(req *http.Request, via []*http.Request) error {
-		c.observeDropped(req, req.Response, c.orAmbient(quoterOn(req.Context())))
 		if fe := c.checkHop(req, via, set, ports, standard, policy); fe != nil {
 			return fe
 		}
