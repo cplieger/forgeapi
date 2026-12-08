@@ -97,7 +97,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	return Page[Repository]{
 		Items:   items,
 		Next:    next,
-		Partial: c.pagePartial(len(rows), next, walk.page),
+		Partial: c.listPartial(resp, len(rows), next, walk.page),
 	}, nil
 }
 

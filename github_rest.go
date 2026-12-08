@@ -312,6 +312,19 @@ func (c *githubClient) pagePartial(rows int, next Cursor, pages int) *Partial {
 	return c.partial(PartialPaginationCap, rows)
 }
 
+// listPartial is a REST list page's marker: [PartialSSOWithheld] where its
+// answer, a 304 included, says GitHub withheld organizations' rows, since a
+// withheld page also ends a walk the page cap would continue; else the page
+// cap's. The header counts organizations, so no row is counted as omitted.
+func (c *githubClient) listPartial(resp *transport.Response, rows int, next Cursor, pages int) *Partial {
+	if githubwire.SSOWithheld(resp.Header) {
+		p := c.partial(PartialSSOWithheld, rows)
+		p.OmittedAtLeast = 0
+		return p
+	}
+	return c.pagePartial(rows, next, pages)
+}
+
 // partial mints one partial marker and counts it, which is the one place this family
 // reports an incomplete result: the counter is what separates a partial the governor
 // chose from one upstream imposed, and a marker minted without it is a partial no

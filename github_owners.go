@@ -100,7 +100,7 @@ func (c *githubClient) memberOwners(ctx context.Context, op string, walk githubR
 	}
 	items = append(items, orgs...)
 	next := walk.nextAfter(resp, len(orgs))
-	return Page[Owner]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page)}, nil
+	return Page[Owner]{Items: items, Next: next, Partial: c.listPartial(resp, len(items), next, walk.page)}, nil
 }
 
 // githubOwnerWalk is where an App user token's owner walk stands: the list
@@ -202,7 +202,7 @@ func (c *githubClient) appUserOwners(ctx context.Context, op string, w *githubOw
 		w.page, w.installs = 1, true
 	}
 	next := w.mint()
-	return Page[Owner]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, page)}, nil
+	return Page[Owner]{Items: items, Next: next, Partial: c.listPartial(resp, len(items), next, page)}, nil
 }
 
 // installedOwners is one page of an App user token's second list.
@@ -237,6 +237,9 @@ func (c *githubClient) installedOwners(ctx context.Context, op string, w *github
 		}
 	}
 	if !githubMore(resp, len(page.Installations), min(size, githubRestPerPageMax)) {
+		if githubwire.SSOWithheld(resp.Header) {
+			return Page[Owner]{Items: items, Partial: c.listPartial(resp, len(items), "", w.page)}, nil
+		}
 		p := c.partial(PartialTokenScoped, len(items))
 		p.OmittedAtLeast = 0
 		return Page[Owner]{Items: items, Partial: p}, nil
@@ -244,7 +247,7 @@ func (c *githubClient) installedOwners(ctx context.Context, op string, w *github
 	current := w.page
 	w.page++
 	next := w.mint()
-	return Page[Owner]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, current)}, nil
+	return Page[Owner]{Items: items, Next: next, Partial: c.listPartial(resp, len(items), next, current)}, nil
 }
 
 // memberIDs reads GET /user/orgs to its end and answers the ids it names,
