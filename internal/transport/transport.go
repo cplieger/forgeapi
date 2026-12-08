@@ -87,19 +87,21 @@ const (
 // family that knows those cells supplies the function and this package owns
 // everything around it.
 //
-// member is what the body states in machine-readable members; the body's prose
-// never reaches a mapper.
+// member is what the body states; a mapper chooses the code from its
+// machine-readable members only.
 type errorMapper func(op string, status int, header http.Header, member Member) Verdict
 
 // Member is the machine-readable part of a refusal's body: RFC 6750's error code
 // and the scope it names, each empty where the body carries none, and Class, the
 // family's name for the message member as [Options.MessageClass] answers it.
-// Unread reports a body the decode refused ([DecodeRefused]), whose members are
-// unknown rather than absent.
+// Says is RFC 6750's description, else the message member, which a mapper reads
+// only for the requirement a code it chose names. Unread reports a body the
+// decode refused ([DecodeRefused]), whose members are unknown rather than absent.
 type Member struct {
 	Error  string
 	Scope  string
 	Class  string
+	Says   string
 	Unread bool
 }
 
@@ -139,6 +141,7 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	mapper          errorMapper
 	limit           limitReader
 	class           func(message string) string
+	refused         func(status int, member Member) bool
 	apiBase         *url.URL
 	web             *url.URL
 	wire            *http.Transport
@@ -187,6 +190,10 @@ type Options struct {
 	// space, that its mapper reads in [Member.Class], empty for a message it does
 	// not read; no other message text reaches the mapper. Nil reads none.
 	MessageClass func(message string) string
+	// Refused reports an answer the family maps as a refusal even at a status
+	// its request reads as an answer, before the request's own reading; nil
+	// reports none.
+	Refused func(status int, member Member) bool
 	// Witness is the header the connection's first answer must carry, set for
 	// a pinned family or known instance whose product names itself on every
 	// answer; empty checks nothing.
@@ -279,6 +286,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		mapper:     opts.Mapper,
 		limit:      opts.Limit,
 		class:      opts.MessageClass,
+		refused:    opts.Refused,
 		apiBase:    apiBase,
 		web:        web,
 		wire:       wire,
@@ -1478,7 +1486,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	switch {
 	case served:
 		out.Header, out.Body, out.Status, out.Revalidated = header, held, http.StatusOK, true
-	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out)):
+	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out) || c.refusedAnswer(out)):
 		return out, c.upstreamError(ctx, req, out, started)
 	}
 	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
@@ -2451,8 +2459,17 @@ func (c *Conn) verdict(op string, resp *Response, answer *refusal) Verdict {
 			return Verdict{Kind: codes.KindRateLimited, Secondary: secondary}
 		}
 	}
-	member := Member{Error: answer.Error, Scope: answer.Scope, Class: c.classOf(answer.instanceText()), Unread: answer.unread}
-	return c.mapper(op, resp.Status, resp.Header, member)
+	return c.mapper(op, resp.Status, resp.Header, answer.member(c.classOf))
+}
+
+// refusedAnswer reports an answer at a status req reads as an answer that the
+// family still maps as a refusal ([Options.Refused]).
+func (c *Conn) refusedAnswer(resp *Response) bool {
+	if c.refused == nil {
+		return false
+	}
+	answer := readRefusal(resp.Body)
+	return c.refused(resp.Status, answer.member(c.classOf))
 }
 
 // figures sets fe's Reading, Remaining, Reset and Pool from answer, as
@@ -2484,6 +2501,12 @@ type refusal struct {
 	Scope       string          `json:"scope"`
 	Message     json.RawMessage `json:"message"`
 	unread      bool
+}
+
+// member is what a mapper reads of r, its message classed by class.
+func (r *refusal) member(class func(string) string) Member {
+	instance := r.instanceText()
+	return Member{Error: r.Error, Scope: r.Scope, Class: class(instance), Says: cmp.Or(r.Description, instance), Unread: r.unread}
 }
 
 // readRefusal decodes what a refusal's body states, the zero refusal where the

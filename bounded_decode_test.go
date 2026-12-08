@@ -17,9 +17,9 @@ import (
 	"github.com/cplieger/forgeapi/v4"
 )
 
-// Expected values: the design's decode limits (§4.4), jsonx's default of
-// 100,000 elements and members, a member repeated case-folded and trailing
-// data refused; literal figures, never the transport's constant.
+// Expected values: jsonx's default of 100,000 elements and members, a member
+// repeated case-folded and trailing data refused; literal figures, never the
+// transport's constant.
 
 // boundedAnswer is one route's answer on a [boundedFake]: a status (200 where
 // zero), headers beside the family's witness, and a body.

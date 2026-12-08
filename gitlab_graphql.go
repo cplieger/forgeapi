@@ -56,6 +56,9 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Do
 	if !decoded {
 		return gitlabDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, decodeErr)
 	}
+	if fe := c.deniedDocument(ctx, op, resp, env.Errors); fe != nil {
+		return gitlabDocResult{}, fe
+	}
 	if len(env.Errors) > 0 && !env.CarriesData() {
 		var refused *transport.Failure
 		if gitlabAsForgeError(err, &refused) {
@@ -84,6 +87,27 @@ func gitlabResponseBody(resp *transport.Response) []byte {
 		return nil
 	}
 	return resp.Body
+}
+
+// deniedDocument is GitLab's fine-grained denial where an envelope entry is
+// one, with data beside it or without, and nil otherwise: the token lacks a
+// permission, so the data beside it is not the whole answer.
+func (c *gitlabClient) deniedDocument(ctx context.Context, op string, resp *transport.Response, errs []gitlabwire.DocError) *transport.Failure {
+	for _, e := range errs {
+		needs, ok := gitlabwire.Denied(e.Message)
+		if !ok {
+			continue
+		}
+		c.countEnvelope(resp, errs)
+		fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, codes.ScopeInsufficient, codes.KindForbidden, e.Message)
+		fe.Form = transport.FormGranular
+		for _, need := range needs {
+			fe.Needs = append(fe.Needs, resp.Quote(need))
+		}
+		c.rememberRefusal(fe)
+		return fe
+	}
+	return nil
 }
 
 // refuseDocument is the refusal an envelope carrying errors and no data earns on an

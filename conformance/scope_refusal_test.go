@@ -105,8 +105,8 @@ func TestAGitLabFineGrainedRefusalNamesThePermissionTheCredentialLacks(t *testin
 			err := refusedOn(t, spec.GitLab, method, http.StatusForbidden, fineGrainedRefusal(mergeRequestRead))
 			fe := forgeErrorOf(t, method, err)
 			checkScopeInsufficient(t, method, fe, mergeRequestRead)
-			if len(fe.Needs) != 0 {
-				t.Errorf("%s on GitLab refused by the granular refusal = Needs %q, want empty: that answer names no scope member", method, fe.Needs)
+			if want := []string{"Merge Request: Read"}; !slices.Equal(fe.Needs, want) {
+				t.Errorf("%s on GitLab refused by the granular refusal = Needs %q, want the bracketed permissions %q", method, fe.Needs, want)
 			}
 		})
 	}

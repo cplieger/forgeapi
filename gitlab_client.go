@@ -42,6 +42,7 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 	settings.Credential = credential
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        gitlabwire.Mapper,
+		Refused:       gitlabwire.Refused,
 		PoolParent:    gitlabwire.ParentPool,
 		DeriveAPIBase: gitlabwire.APIRoot,
 		Clock:         clock,

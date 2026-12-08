@@ -70,15 +70,56 @@ const (
 	errorScope         = "insufficient_scope"
 )
 
+// deniedPrefix opens every fine-grained denial GitLab writes, the REST body's
+// description and a GraphQL error entry's message alike
+// (app/services/authz/tokens/authorize_granular_scopes_service.rb).
+const deniedPrefix = "Access denied: "
+
+// Denied reports whether a GraphQL error entry's message is GitLab's
+// fine-grained denial, and the permissions it names.
+func Denied(message string) (needs []string, ok bool) {
+	if !strings.HasPrefix(message, deniedPrefix) {
+		return nil, false
+	}
+	return Bracketed(message), true
+}
+
+// Bracketed is the permission labels a denial names in its closing brackets,
+// "[Merge Request: Read, Project: Read].", and nil where they do not parse:
+// the two denials of a route no fine-grained token reaches yet name none.
+func Bracketed(text string) []string {
+	text = strings.TrimSuffix(strings.TrimSpace(text), ".")
+	inner, ok := strings.CutSuffix(text, "]")
+	open := strings.LastIndexByte(inner, '[')
+	if !ok || open < 0 || strings.ContainsAny(inner[open+1:], "[]") {
+		return nil
+	}
+	var labels []string
+	for label := range strings.SplitSeq(inner[open+1:], ",") {
+		label = strings.TrimSpace(label)
+		if label == "" {
+			return nil
+		}
+		labels = append(labels, label)
+	}
+	return labels
+}
+
+// Refused reports an answer that is GitLab's fine-grained denial, which is a
+// refusal on every request whatever statuses its row reads as answers.
+func Refused(status int, member transport.Member) bool {
+	return status == http.StatusForbidden && member.Error == errorGranularScope
+}
+
 // forbidden is the 403 cell. A refusal naming a scope the credential lacks is
 // the scope refusal, whose remedy is the credential's permission set and never a
-// project role. What it needs is the body's scope member, which RFC 6750's
-// refusal names and the granular one leaves out (lib/api/api_guard.rb,
-// InsufficientScopeForbidden), split on spaces per RFC 6750 §3.
+// project role. What it needs is RFC 6750's scope member split on spaces (§3),
+// and on the granular refusal, which has none, the permissions its text
+// brackets (lib/api/api_guard.rb).
 func forbidden(member transport.Member) transport.Verdict {
 	switch member.Error {
 	case errorGranularScope:
-		return transport.Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: strings.Fields(member.Scope), Form: transport.FormGranular}
+		return transport.Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: Bracketed(member.Says), Form: transport.FormGranular}
 	case errorScope:
 		return transport.Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: strings.Fields(member.Scope), Form: transport.FormLegacy}
 	}
