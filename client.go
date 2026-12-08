@@ -27,22 +27,23 @@ type driver interface {
 	connectionCaps(ctx context.Context) (ConnectionCaps, error)
 	heldCaps() ConnectionCaps
 	holder() *versionHolder
-	grantCaps(ctx context.Context) (GrantCaps, error)
+	grantCaps(ctx context.Context, probe grantProbe) (GrantCaps, error)
 	repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 	wire() *transport.Conn
 }
 
-// Whoami returns the authenticated account, and the granted scopes where
-// the family reports them.
+// Whoami returns the authenticated account, the kind of token it
+// authenticates with ([Account.Credential]), and the granted scopes where the
+// family reports them.
 //
-// It is one request on every family, whoever calls it: a poller's first call
-// of a cycle and a connect dialog's confirmation are the same read, and
-// nothing about it is counted or rotated.
+// Its identity read is one request on every family, whoever calls it: a
+// poller's first call of a cycle and a connect dialog's confirmation are the
+// same read, and nothing about it is counted or rotated.
 //
 // Per forge:
 //
-//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scopes; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
-//	GitLab   GET /api/v4/user, 1 request
+//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scopes, and the token's kind from its documented prefix with no request; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   GET /api/v4/user, and for a token carrying the glpat- prefix GET /api/v4/personal_access_tokens/self once per client, whose granular flag tells a fine-grained token, 1 to 2 requests
 //	Gitea    GET /api/v1/user, 1 request
 //	Forgejo  GET /api/v1/user, 1 request
 //
@@ -169,18 +170,26 @@ func (c *Client) Caps() ConnectionCaps {
 	return caps
 }
 
-// GrantCaps reports what this credential can do on it.
+// GrantCaps reports what this credential can do on it. The answer is held
+// for the client's life, since its token never changes.
+//
+// [WithProbe] also asks whether the credential reaches an owner and holds
+// each named permission. A token stating its scopes (GitHub's classic and
+// OAuth tokens, any GitLab personal token) answers from them with no probe:
+// a named scope is held, any other unknown. A GitHub fine-grained token is
+// probed with reads only, so a write or admin level is unknown. Gitea and
+// Forgejo state nothing and answer unknown.
 //
 // Per forge:
 //
-//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scope pair; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests
-//	GitLab   nothing: the merge-state grant answers from the default, or from the scope refusal the connection last met, no request
+//	GitHub   GET /user, whose X-OAuth-Scopes header carries the scope pair, once per client; on the connection's first REST request, GET /versions first, which decides the API version pin; WithProbe on a fine-grained token reads GET /users/{owner}, one page of the owner's private repositories, and one read route per probed permission against the first one, 0 to 4 requests plus one per probed permission
+//	GitLab   nothing: the merge-state grant answers from the default, or from the scope refusal the connection last met; WithProbe reads GET /api/v4/personal_access_tokens/self once per client, whose scopes or granular permissions answer it, 0 to 1 request
 //	Gitea    nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
 //	Forgejo  nothing: the merge state rides the pull-request record's mergeable flag, which every read of a pull request carries, no request
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	GrantCaps  GitHub core, estimate 1, 1 point
+//	GrantCaps  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1
 //
 // GitLab departs from the normalized contract:
 //
@@ -189,13 +198,17 @@ func (c *Client) Caps() ConnectionCaps {
 // Gitea and Forgejo depart from the normalized contract:
 //
 //	Support(CapReadMergeState).Evidence  cannot supply  no evidence object; body mergeable
-func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error) {
+func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error) {
 	// GitLab and the Gitea family answer it with no request, so the
 	// transport's refusal of an anonymous call never meets it.
 	if c.d.wire().Anonymous() {
 		return GrantCaps{}, localError(CodeAnonymousRefused, "an anonymous connection holds no grant")
 	}
-	v, err := c.d.grantCaps(ctx)
+	probe, err := resolveGrant(opts)
+	if err != nil {
+		return GrantCaps{}, err
+	}
+	v, err := c.d.grantCaps(ctx, probe)
 	return v, errOf(err)
 }
 

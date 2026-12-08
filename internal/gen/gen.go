@@ -331,9 +331,9 @@ func price(requests spec.Requests) string {
 	named := perName(requests)
 	if requests.Max == 0 && named != "" {
 		if strings.HasSuffix(named, "one") {
-			return named + " request per label name"
+			return named + " request per " + requests.Named
 		}
-		return named + " requests per label name"
+		return named + " requests per " + requests.Named
 	}
 	var out string
 	switch {
@@ -364,7 +364,7 @@ func price(requests spec.Requests) string {
 		out += fmt.Sprintf(" plus up to %d per row", requests.PerItemCeiling)
 	}
 	if named != "" {
-		out += " plus " + named + " per label name"
+		out += " plus " + named + " per " + requests.Named
 	}
 	return out
 }

@@ -66,16 +66,20 @@ const (
 // Revalidations. Min and Max are equal for one figure and differ for a range, whose
 // arms are a degradation path or a fold's pages rather than an estimate.
 type Requests struct {
-	Min int
-	Max int
+	// Named is what a name PerName counts is, "label name": set wherever
+	// PerName or PerNameCeiling is.
+	Named string
+	Min   int
+	Max   int
 	// PerItem counts the further requests each row costs: the Gitea family's
 	// folded status, one read per row.
 	PerItem int
 	// PerItemCeiling counts the further requests a row may cost beyond PerItem:
 	// GitLab's fork lookup on its cross-repository list, one per distinct fork.
 	PerItemCeiling int
-	// PerName counts the further requests each label name the call names costs:
-	// one removal per name where the product removes one label per request.
+	// PerName counts the further requests each name the call names costs:
+	// one removal per label name where the product removes one label per
+	// request, one read per permission a probe names. Named is the noun.
 	PerName int
 	// PerNameCeiling counts the further requests a name may cost beyond PerName:
 	// a removal sent only for a name the item carries.
@@ -302,7 +306,7 @@ const (
 // its own, so it has no variant: it sends nothing.
 var Local = []string{
 	"Client.Caps", "Client.BudgetState", "Client.PoolOf", "Client.Close",
-	"ActionReads", "WithAttemptHook", "Codes", "ReservedHeaders", "ReadLimit",
+	"ActionReads", "WithAttemptHook", "WithProbe", "Codes", "ReservedHeaders", "ReadLimit",
 	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages", "WithStatusReadsPerInterval",
 	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
 	"WithStatusTimePerInterval", "WithMutationInterval", "WithRotationCursor", "WithMutationReserve",
@@ -428,7 +432,7 @@ func Physical(p Product, op, name string) (Row, bool) {
 // its measured table and the same count on all four products. A rendering reads
 // it to tell a column that departs on every field from one that departs on most.
 var Fields = map[string]int{
-	"Client.Whoami":                  5,
+	"Client.Whoami":                  6,
 	"Client.ResolveOwner":            4,
 	"Client.ReadRepo":                19,
 	"Client.ListRepos":               17,
@@ -473,17 +477,20 @@ var Table = []Entry{
 			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scopes, and the token's kind from its documented prefix with no request; on the connection's first REST request, GET /versions first, which decides the API version pin",
 		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
 	},
 	{
-		Method:    "Client.Whoami",
-		Product:   GitLab,
-		Variants:  []Variant{{Name: "Whoami", Row: "GET /user"}},
-		Rows:      []Row{{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone}},
-		Exercises: "GET /api/v4/user",
-		Requests:  Requests{Min: 1, Max: 1},
+		Method:   "Client.Whoami",
+		Product:  GitLab,
+		Variants: []Variant{{Name: "Whoami", Row: "GET /user"}},
+		Rows: []Row{
+			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
+			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /api/v4/user, and for a token carrying the glpat- prefix GET /api/v4/personal_access_tokens/self once per client, whose granular flag tells a fine-grained token",
+		Requests:  Requests{Min: 1, Max: 2},
 		Support:   Supported,
 		Departures: []Departure{
 			{
@@ -859,16 +866,34 @@ var Table = []Entry{
 		Rows: []Row{
 			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: "GET /orgs/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"type", "per_page"}},
+			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"visibility", "affiliation", "per_page"}},
+			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: "GET /repos/{owner}/{repo}/actions/artifacts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/actions/permissions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/actions/secrets", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/branches", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/code-scanning/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/dependabot/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/dependabot/secrets", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/deployments", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/hooks", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/issues", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/pulls", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/secret-scanning/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 		},
-		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair; on the connection's first REST request, GET /versions first, which decides the API version pin",
-		Requests:  Requests{Max: 2},
+		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair, once per client; on the connection's first REST request, GET /versions first, which decides the API version pin; WithProbe on a fine-grained token reads GET /users/{owner}, one page of the owner's private repositories, and one read route per probed permission against the first one",
+		Requests:  Requests{Max: 4, PerName: 1, Named: "probed permission"},
 		Support:   Supported,
 	},
 	{
 		Method:    "Client.GrantCaps",
 		Product:   GitLab,
-		Exercises: "nothing: the merge-state grant answers from the default, or from the scope refusal the connection last met",
-		Requests:  Requests{},
+		Variants:  []Variant{{Name: "GrantCaps", Row: "GET /personal_access_tokens/self"}},
+		Rows:      []Row{{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone}},
+		Exercises: "nothing: the merge-state grant answers from the default, or from the scope refusal the connection last met; WithProbe reads GET /api/v4/personal_access_tokens/self once per client, whose scopes or granular permissions answer it",
+		Requests:  Requests{Max: 1},
 		Support:   Supported,
 		Departures: []Departure{
 			{

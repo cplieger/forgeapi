@@ -36,7 +36,7 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `Open` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
-| `GrantCaps` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `GrantCaps` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `RepoAffordances` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 
 ## Published pacing

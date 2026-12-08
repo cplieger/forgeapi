@@ -18,6 +18,10 @@ type gitlabClient struct {
 	// instance refused for a permission or scope the credential lacks, nil while
 	// none has been.
 	refused *Evidence
+	token   *gitlabHeldToken
+	// credential is the source the transport asks for each token, whose
+	// prefix tells whether Whoami reads the token route.
+	credential transport.Credential
 	// documentURL is where documents are posted, beside the API root; empty
 	// for a root not ending in /api/v4, refused once the family is witnessed.
 	documentURL string
@@ -34,7 +38,8 @@ func gitlabNew(conn *Connection, opts ...Option) (*gitlabClient, error) {
 // reaches this through New, on the real clock.
 func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitlabClient, error) {
 	settings := resolveOptions(conn, opts...)
-	settings.Credential = adapt(conn.Credential, transport.ProductGitLab)
+	credential := adapt(conn.Credential, transport.ProductGitLab)
+	settings.Credential = credential
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        gitlabwire.Mapper,
 		PoolParent:    gitlabwire.ParentPool,
@@ -52,7 +57,7 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 		core.Close()
 		return nil, errGitLabRoot()
 	}
-	c := &gitlabClient{core: core, documentURL: document}
+	c := &gitlabClient{core: core, credential: credential, documentURL: document}
 	c.versions = newVersionHolder(core, clock, c.readVersion)
 	return c, nil
 }

@@ -134,13 +134,11 @@ func (c *gitlabClient) cachedCaps() *ConnectionCaps {
 	return c.caps
 }
 
-// grantCaps answers at no request: yes by default, since
+// grantCaps answers at no request but a probe's: yes by default, since
 // any reader can read the merge state and only its recalculation is refusable by
 // role, and UNKNOWN after a [CodeScopeInsufficient] refusal, since this
 // product checks a token's own permissions before the owner's access.
-//
-//nolint:revive // unused-parameter: the context is the published signature's, and this accessor answers from what the connection holds, so it performs no I/O
-func (c *gitlabClient) grantCaps(ctx context.Context) (GrantCaps, error) {
+func (c *gitlabClient) grantCaps(ctx context.Context, probe grantProbe) (GrantCaps, error) {
 	support, ev := SupportYes, Evidence{
 		Source: EvidenceDefault,
 		Detail: "no refusal on this connection names a missing permission, and the recalculation a caller can ask for is refusable by project role",
@@ -148,9 +146,14 @@ func (c *gitlabClient) grantCaps(ctx context.Context) (GrantCaps, error) {
 	if refused, ok := c.heldRefusal(); ok {
 		support, ev = SupportUnknown, refused
 	}
-	return GrantCaps{
+	grant := GrantCaps{
 		caps: map[GrantCap]verdict{CapReadMergeState: {s: support, ev: ev}},
-	}, nil
+	}
+	if !probe.set {
+		return grant, nil
+	}
+	const op = "GrantCaps"
+	return c.probeGrant(call(ctx, c.core, op, op), op, grant, &probe)
 }
 
 // Two of its answers are three-valued for this product's sake: whether issues are

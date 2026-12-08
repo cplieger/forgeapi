@@ -75,6 +75,28 @@ func (a *sourceAdapter) keep(tok masked.Secret) (masked.Secret, error) {
 	return masked.Secret{}, errTokenChanged()
 }
 
+// tokenKindOf is classify applied to the first token cred answered: the only
+// token the client sends. It is unknown before cred answered one and for a
+// credential the root did not wrap.
+func tokenKindOf(cred transport.Credential, classify func(token string) TokenKind) TokenKind {
+	var a *sourceAdapter
+	switch c := cred.(type) {
+	case *sourceAdapter:
+		a = c
+	case discardingAdapter:
+		a = c.sourceAdapter
+	default:
+		return TokenUnknown
+	}
+	a.mu.Lock()
+	first := a.first
+	a.mu.Unlock()
+	if first.IsZero() {
+		return TokenUnknown
+	}
+	return classify(first.Reveal())
+}
+
 func (a *sourceAdapter) swapped() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()

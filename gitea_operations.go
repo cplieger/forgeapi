@@ -23,12 +23,13 @@ func (c *giteaClient) whoami(ctx context.Context) (Account, error) {
 	}
 	c.core.Bind(transport.QuotaAccount, user.ID)
 	return Account{
-		ID:     user.ID,
-		Login:  user.Login,
-		Name:   user.FullName,
-		Email:  user.Email,
-		WebURL: user.WebURL,
-		Scopes: user.Scopes,
+		ID:         user.ID,
+		Login:      user.Login,
+		Name:       user.FullName,
+		Email:      user.Email,
+		WebURL:     user.WebURL,
+		Scopes:     user.Scopes,
+		Credential: TokenClassic,
 	}, nil
 }
 

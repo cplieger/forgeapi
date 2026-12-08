@@ -27,6 +27,9 @@ type Account struct {
 	// ID is the account's numeric id on the instance, positive, which a
 	// rename does not change.
 	ID int64
+	// Credential is what the forge calls the token this connection
+	// authenticates with.
+	Credential TokenKind
 }
 
 // OwnerKind is what an owner is on its forge.

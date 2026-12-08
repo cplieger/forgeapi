@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded grant-caps response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject",
+  "//": "cut from a recorded grant-caps response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which WithProbe reads",
   "routes": [
     {
       "graphql": true,
@@ -57,6 +57,24 @@
             }
           }
         }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v4/personal_access_tokens/self",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 7,
+        "name": "example",
+        "scopes": [
+          "api"
+        ],
+        "granular": false,
+        "user_id": 42,
+        "active": true
       }
     }
   ]

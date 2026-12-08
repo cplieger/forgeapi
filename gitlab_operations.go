@@ -28,12 +28,17 @@ func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 		return Account{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
 	}
 	c.core.Bind(transport.QuotaAccount, user.ID)
+	kind, err := c.tokenKind(ctx, op)
+	if err != nil {
+		return Account{}, err
+	}
 	return Account{
-		ID:     user.ID,
-		Login:  user.Username,
-		Name:   user.Name,
-		Email:  user.Email,
-		WebURL: user.WebURL,
+		ID:         user.ID,
+		Login:      user.Username,
+		Name:       user.Name,
+		Email:      user.Email,
+		WebURL:     user.WebURL,
+		Credential: kind,
 	}, nil
 }
 

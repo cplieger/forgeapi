@@ -528,10 +528,18 @@ func giteaAsForgeError(err error, out **transport.Failure) bool {
 // on this surface, the merge state, rides the pull-request record's own mergeable
 // flag, which every read of a pull request already carries. So a credential that can read a pull
 // request can read its merge state, and there is nothing separate to probe.
-func (*giteaClient) grantCaps(context.Context) (GrantCaps, error) {
-	return GrantCaps{
+// A probe is answered unknown with no request: the token states no scopes.
+func (*giteaClient) grantCaps(_ context.Context, probe grantProbe) (GrantCaps, error) {
+	grant := GrantCaps{
 		caps: map[GrantCap]verdict{CapReadMergeState: {s: SupportYes}},
-	}, nil
+	}
+	if !probe.set {
+		return grant, nil
+	}
+	return unprobedGrant(grant, &probe, Evidence{
+		Source: EvidenceDefault,
+		Detail: "this product states no token's scopes or reach, and the probe reads a GitHub fine-grained token only",
+	}), nil
 }
 
 // A [RepoAffordances] carries no move, so a repository that moved answers

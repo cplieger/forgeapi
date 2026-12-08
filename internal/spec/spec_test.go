@@ -344,3 +344,14 @@ func TestTheVersionRowsShareOneRoute(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryPerNameFigureNamesItsNoun holds a per-name price to the noun its
+// rendering spells, so no figure reads "per " and nothing.
+func TestEveryPerNameFigureNamesItsNoun(t *testing.T) {
+	for _, e := range Table {
+		r := e.Requests
+		if (r.PerName != 0 || r.PerNameCeiling != 0) != (r.Named != "") {
+			t.Errorf("%s on %s: per-name figures %d and %d with noun %q, want a noun exactly where a figure is set", e.Method, e.Product, r.PerName, r.PerNameCeiling, r.Named)
+		}
+	}
+}

@@ -10,6 +10,7 @@ type Account struct {
 	WebURL string
 	Scopes []string
 	ID int64
+	Credential TokenKind
 }
 func ActionReads(ctx context.Context, n int) context.Context
 type Answer struct {
@@ -77,7 +78,7 @@ type Client struct {
 func (c *Client) BudgetState() BudgetState
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
-func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error)
+func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
@@ -271,6 +272,9 @@ type GrantCaps struct {
 func (g GrantCaps) Holds(permission string) (Support, Evidence)
 func (g GrantCaps) Reaches() (Support, Evidence)
 func (g GrantCaps) Support(k GrantCap) (Support, Evidence)
+type GrantOption interface {
+	// contains unexported members
+}
 type Header struct {
 	Name string
 	Value masked.Secret
@@ -457,6 +461,14 @@ func (s Support) String() string
 const SupportNo Support = iota + 2
 const SupportUnknown Support = iota
 const SupportYes Support = iota + 1
+const TokenAppInstallation TokenKind = iota + 5
+const TokenAppUser TokenKind = iota + 4
+const TokenClassic TokenKind = iota + 1
+const TokenFineGrained TokenKind = iota + 2
+type TokenKind int
+func (k TokenKind) String() string
+const TokenOAuth TokenKind = iota + 3
+const TokenUnknown TokenKind = iota
 func ValidateCursor(c Cursor) error
 func ValidateOwner(family Family, owner string) error
 func ValidateRef(ref string) error
@@ -485,6 +497,7 @@ func WithOwner(owner string) ListOption
 func WithPageBound(n int) ListOption
 func WithPlaintextHTTP(allowed bool) Option
 func WithPrivateAddresses(allowed bool) Option
+func WithProbe(owner string, needs ...string) GrantOption
 func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option

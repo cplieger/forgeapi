@@ -47,6 +47,16 @@ func (p *OwnerPayload) Complexity() int {
 
 // The REST wire shapes.
 type (
+	// RestToken is the token route's record of the token a request carries
+	// (lib/api/entities/personal_access_token.rb). Granular is absent before
+	// GitLab 19.0 and GranularScopes before 19.5.
+	RestToken struct {
+		Scopes         []string `json:"scopes"`
+		GranularScopes []struct {
+			Permissions []string `json:"permissions"`
+		} `json:"granular_scopes"`
+		Granular bool `json:"granular"`
+	}
 	// RestUser is a user record.
 	RestUser struct {
 		// Bot is absent on an issue row's author, measured on gitlab.com

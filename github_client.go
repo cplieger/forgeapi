@@ -17,7 +17,10 @@ type githubClient struct { //nolint:govet // fieldalignment: the field order is 
 	// than under them.
 	documentURL string
 	caps        *ConnectionCaps
-	grant       *GrantCaps
+	grant       *githubHeldGrant
+	// credential is the source the transport asks for each token, which
+	// [Account.Credential] reads the token's kind from.
+	credential transport.Credential
 	// witness records that a response on this connection named this product,
 	// which is the cheapest family evidence and rides traffic already sent.
 	witness bool
@@ -39,7 +42,8 @@ func githubNew(conn *Connection, opts ...Option) (*githubClient, error) {
 // reaches this through New, on the real clock.
 func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*githubClient, error) {
 	settings := resolveOptions(conn, opts...)
-	settings.Credential = adapt(conn.Credential, transport.ProductGitHub)
+	credential := adapt(conn.Credential, transport.ProductGitHub)
+	settings.Credential = credential
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        githubMapper,
 		Limit:         githubwire.Limit,
@@ -57,7 +61,7 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 	if err != nil {
 		return nil, errOf(err)
 	}
-	c := &githubClient{core: core, documentURL: githubwire.DocumentURL(core.APIBase()), pinGate: make(chan struct{}, 1)}
+	c := &githubClient{core: core, credential: credential, documentURL: githubwire.DocumentURL(core.APIBase()), pinGate: make(chan struct{}, 1)}
 	c.versions = newVersionHolder(core, clock, c.readVersion)
 	return c, nil
 }

@@ -197,31 +197,49 @@ func (c *githubClient) cachedCaps() *ConnectionCaps {
 // project role. What the scope header does add is the EVIDENCE, which names the scopes
 // the credential actually holds, and a fine-grained token reports an empty set there,
 // which is why the detail says what was read rather than inferring from it.
-func (c *githubClient) grantCaps(ctx context.Context) (GrantCaps, error) {
+func (c *githubClient) grantCaps(ctx context.Context, probe grantProbe) (GrantCaps, error) {
 	const op = "GrantCaps"
 	ctx = call(ctx, c.core, op, op)
-	if grant := c.cachedGrant(); grant != nil {
-		return *grant, nil
+	held, ok := c.cachedGrant()
+	if !ok {
+		user, resp, err := c.readUser(ctx, op)
+		if err != nil {
+			return GrantCaps{}, err
+		}
+		held = c.heldGrant(resp, githubScopesOf(resp.Header), user.Login)
 	}
-	_, resp, err := c.readUser(ctx, op)
-	if err != nil {
-		return GrantCaps{}, err
+	if !probe.set {
+		return held.grant, nil
 	}
-	return c.heldGrant(resp, githubScopesOf(resp.Header)), nil
+	return c.probeGrant(ctx, op, &held, &probe)
+}
+
+// githubHeldGrant is the grant the identity read answered, beside what the
+// probe reads from it: the scopes that read stated, its evidence, and the
+// account's login.
+type githubHeldGrant struct {
+	grant  GrantCaps
+	ev     Evidence
+	login  string
+	scopes []string
 }
 
 // heldGrant records the grant verdict and its evidence, scopes being what the
-// identity read resp carried, and returns it.
-func (c *githubClient) heldGrant(resp *transport.Response, scopes []string) GrantCaps {
-	detail := "the identity read's scope header carries " + githubScopeList(resp, scopes) +
-		", and the merge state this capability names is readable on this product whatever the grant"
-	grant := GrantCaps{
-		caps: map[GrantCap]verdict{CapReadMergeState: {s: SupportYes, ev: Evidence{Source: EvidenceResponseHeader, Detail: detail}}},
+// identity read resp carried for the account login, and returns it.
+func (c *githubClient) heldGrant(resp *transport.Response, scopes []string, login string) githubHeldGrant {
+	stated := "the identity read's scope header carries " + githubScopeList(resp, scopes)
+	detail := stated + ", and the merge state this capability names is readable on this product whatever the grant"
+	held := githubHeldGrant{
+		grant: GrantCaps{
+			caps: map[GrantCap]verdict{CapReadMergeState: {s: SupportYes, ev: Evidence{Source: EvidenceResponseHeader, Detail: detail}}},
+		},
+		ev:    Evidence{Source: EvidenceResponseHeader, Detail: stated},
+		login: login, scopes: scopes,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.grant = &grant
-	return grant
+	c.grant = &held
+	return held
 }
 
 // githubScopeList is the scope set as the evidence detail spells it, naming the empty case
@@ -235,10 +253,13 @@ func githubScopeList(resp *transport.Response, scopes []string) string {
 	return resp.Quote(strings.Join(scopes, ", ")).String()
 }
 
-func (c *githubClient) cachedGrant() *GrantCaps {
+func (c *githubClient) cachedGrant() (githubHeldGrant, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.grant
+	if c.grant == nil {
+		return githubHeldGrant{}, false
+	}
+	return *c.grant, true
 }
 
 // readUser is the identity read two operations share: the account body, whose email
