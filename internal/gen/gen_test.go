@@ -343,6 +343,16 @@ func TestEveryRowIsDeclared(t *testing.T) {
 	for _, key := range []string{"private_token", "access_token", "job_token", "sudo", "token"} {
 		refused["a_query_key_"+key] = spec.Entry{Rows: []spec.Row{with(func(r *spec.Row) { r.Query = []string{"page", key} })}}
 	}
+	list := func(name string, spans spec.Spans) spec.Row {
+		return with(func(r *spec.Row) { r.Name, r.Query, r.Spans = name, []string{"page", "per_page"}, spans })
+	}
+	refused["a_user_list_stating_no_reach"] = spec.Entry{Product: spec.GitHub, Rows: []spec.Row{list("GET /user/x", "")}}
+	refused["a_search_list_stating_no_reach"] = spec.Entry{Product: spec.GitHub, Rows: []spec.Row{list("GET /search/x", "")}}
+	refused["an_unknown_reach"] = spec.Entry{Product: spec.GitHub, Rows: []spec.Row{list("GET /user/x", "many")}}
+	refused["a_reach_on_another_product"] = spec.Entry{Product: spec.GitLab, Rows: []spec.Row{list("GET /user/x", spec.SpansOwners)}}
+	refused["a_reach_on_a_row_that_does_not_page"] = spec.Entry{Product: spec.GitHub, Rows: []spec.Row{with(func(r *spec.Row) {
+		r.Name, r.Spans = "GET /user/x", spec.SpansOne
+	})}}
 	for name, e := range refused {
 		t.Run(name, func(t *testing.T) {
 			if err := entryDeclared(&e); err == nil {
@@ -371,6 +381,18 @@ func TestEveryRowIsDeclared(t *testing.T) {
 			t.Errorf("entryDeclared = %v, want nil", err)
 		}
 	})
+	for name, e := range map[string]spec.Entry{
+		"a_user_list_spanning_owners":    {Product: spec.GitHub, Rows: []spec.Row{list("GET /user/x", spec.SpansOwners)}},
+		"a_user_list_reaching_one_owner": {Product: spec.GitHub, Rows: []spec.Row{list("GET /user/x", spec.SpansOne)}},
+		"an_owner_list_stating_no_reach": {Product: spec.GitHub, Rows: []spec.Row{list("GET /orgs/{owner}/x", "")}},
+		"a_user_list_on_another_product": {Product: spec.Gitea, Rows: []spec.Row{list("GET /user/x", "")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := entryDeclared(&e); err != nil {
+				t.Errorf("entryDeclared = %v, want nil", err)
+			}
+		})
+	}
 	t.Run("a_counted_preflight", func(t *testing.T) {
 		e := spec.Entry{Rows: []spec.Row{read, preflight}, Preflights: 1}
 		if err := entryDeclared(&e); err != nil {

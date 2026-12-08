@@ -76,11 +76,19 @@ func (c *githubClient) readJSON(ctx context.Context, op, row, path string, query
 }
 
 // rawJSON is readJSON with no versions read first, for the connection reads
-// that establish the family before it may run.
+// that establish the family before it may run. An owner-spanning page keeps
+// its revalidation on an App's token alone, which GitHub authorizes for every
+// organisation's SAML SSO ("Authenticating to the REST API", "Personal access
+// tokens and SAML SSO"); the token's kind is known once the source answered
+// one, which the versions read before every list asks for.
 func (c *githubClient) rawJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
-	resp, err := c.core.Do(ctx, declare(c.core, row, &transport.Request{
+	req := declare(c.core, row, &transport.Request{
 		Op: op, Method: http.MethodGet, Path: path, Query: query, Page: githubPageIn(query), Into: out,
-	}))
+	})
+	if kind := tokenKindOf(c.credential, githubTokenKind); kind == TokenAppUser || kind == TokenAppInstallation {
+		req.Unconditional = false
+	}
+	resp, err := c.core.Do(ctx, req)
 	c.noteResponse(resp)
 	return resp, err
 }

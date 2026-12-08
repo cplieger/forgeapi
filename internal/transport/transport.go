@@ -1247,6 +1247,10 @@ type Request struct {
 	// [codes.RedirectRefused] before it is sent. The zero value follows a hop
 	// inside the exchange's origin and endpoint root.
 	NoRedirect bool
+	// Unconditional says the read is sent with neither validator, and no
+	// held answer is consulted or kept for it: every answer is the
+	// instance's own 200, with the headers that answer carries.
+	Unconditional bool
 	// Exchange is what this exchange does on the instance, as its row declares;
 	// the mutation gate, the client, the interval, the read cache, the reserve
 	// and the hook's write mark read it, never the method or the context. The
@@ -2731,11 +2735,12 @@ func cacheNoted(ctx context.Context) string {
 }
 
 // cacheable reports whether a request is a read the cache may revalidate: a GET of
-// a REST route naming the value it decodes into, declared [ExchangeRead]: a
-// preflight is never served from the cache. A document is a POST; the cache
-// leaves a no-store request uncached, and keeps nothing when off.
+// a REST route naming the value it decodes into, declared [ExchangeRead] and not
+// [Request.Unconditional]: a preflight is never served from the cache. A
+// document is a POST; the cache leaves a no-store request uncached, and keeps
+// nothing when off.
 func cacheable(req *Request) bool {
-	return req.Exchange == ExchangeRead && req.Method == http.MethodGet && !req.Document && req.Into != nil
+	return req.Exchange == ExchangeRead && req.Method == http.MethodGet && !req.Document && req.Into != nil && !req.Unconditional
 }
 
 // isValidator reports whether name is If-None-Match or If-Modified-Since, however

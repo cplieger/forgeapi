@@ -249,6 +249,12 @@ type Row struct {
 	// boundary: none on every write and on the identity, witness and grant
 	// reads, whose answer must come from the approved endpoint itself.
 	Redirect Redirect
+	// Spans is, on a GitHub REST list row, whether one page can reach
+	// several owners. Such a page is sent unconditional on a token that is
+	// not an App's: GitHub leaves out an organisation SAML SSO withholds
+	// and its ETag covers the body alone, so a 304 cannot say whether that
+	// authorization changed.
+	Spans Spans
 	// Query is every query key the route takes; a redirect hop carrying
 	// another is refused.
 	Query []string
@@ -266,6 +272,16 @@ type Row struct {
 	Points   int
 	Document bool
 }
+
+// Spans is a GitHub REST list row's owner reach.
+type Spans string
+
+// The two owner reaches: one page can answer several owners' rows, or one
+// owner's alone.
+const (
+	SpansOwners Spans = "owners"
+	SpansOne    Spans = "one"
+)
 
 // Credential is a row's credential policy.
 type Credential string
@@ -606,8 +622,8 @@ var Table = []Entry{
 		Variants: []Variant{{Name: "ListOwners", Row: "GET /user"}},
 		Rows: []Row{
 			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
-			{Name: "GET /user/orgs", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}},
-			{Name: "GET /user/installations", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}},
+			{Name: "GET /user/orgs", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}, Spans: SpansOwners},
+			{Name: "GET /user/installations", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}, Spans: SpansOwners},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
 		Exercises: "GET /user for the own namespace on the first page alone, then by the token's kind: a fine-grained token, which GET /user/orgs answers an empty list, its own namespace alone; an App user token GET /user/orgs, then GET /user/installations, each of whose pages reads GET /user/orgs again to its end to drop the owners already answered; any other token GET /user/orgs; on the connection's first REST request, GET /versions first, which decides the API version pin",
@@ -737,7 +753,7 @@ var Table = []Entry{
 			{Name: "ListRepos:digitowner", Selects: selectsDigits, Row: "RepoOwned"},
 		},
 		Rows: []Row{
-			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}},
+			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}, Spans: SpansOwners},
 			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGraphQL, Document: true, Estimate: 1, Points: 1, Redirect: RedirectFollow},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
@@ -926,7 +942,7 @@ var Table = []Entry{
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /orgs/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"type", "per_page"}},
-			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"visibility", "affiliation", "per_page"}},
+			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"visibility", "affiliation", "per_page"}, Spans: SpansOne},
 			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /repos/{owner}/{repo}/actions/artifacts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/actions/permissions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
@@ -1389,7 +1405,8 @@ var Revalidations = []Revalidation{
 		Says: "a not-modified answer to a conditional request made with an `Authorization` header does not count against the primary rate limit " +
 			"([best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)); " +
 			"measured with an authorized request, the answer carries `ETag`, `Vary`, `Cache-Control` and the `x-ratelimit-*` headers but no `Link` and no `X-OAuth-Scopes`, and two answers with one body and different `Link` headers carried one `ETag`, which therefore covers the body alone: " +
-			"a revalidated page of a list whose body states no total continues wherever it is full, and the identity read, whose scopes ride that header, is never revalidated",
+			"a revalidated page of a list whose body states no total continues wherever it is full, and the identity read, whose scopes ride that header, is never revalidated; " +
+			"nor is a list page that can reach several organisations on a token that is not an App's, since a 304 cannot say whether SAML SSO still withholds an organisation ([SAML SSO](https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api#personal-access-tokens-and-saml-sso))",
 		NotModifiedPrice: 0,
 	},
 	{

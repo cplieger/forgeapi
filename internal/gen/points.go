@@ -52,7 +52,7 @@ func entryDeclared(e *spec.Entry) error {
 	preflights := false
 	for j := range e.Rows {
 		row := &e.Rows[j]
-		if err := errors.Join(declaredRow(e.Product, row), redirectDeclared(row)); err != nil {
+		if err := errors.Join(declaredRow(e.Product, row), redirectDeclared(row), spansDeclared(e.Product, row)); err != nil {
 			return fmt.Errorf("row %q: %w", row.Name, err)
 		}
 		preflights = preflights || row.Exchange == spec.ExchangePreflight
@@ -108,6 +108,24 @@ func redirectDeclared(row *spec.Row) error {
 		if slices.Contains(credentialKeys, key) {
 			return fmt.Errorf("declares query key %q, which a forge reads as a credential", key)
 		}
+	}
+	return nil
+}
+
+// spansDeclared refuses a GitHub REST list row under /user/ or /search/
+// that does not state whether its page spans owners, and a reach stated on
+// any other row: such a page is sent unconditional on a token that is not an
+// App's, so an unstated one would be revalidated where SAML SSO can withhold
+// an organisation's rows.
+func spansDeclared(p spec.Product, row *spec.Row) error {
+	list := p == spec.GitHub && !row.Document && slices.Contains(row.Query, "per_page")
+	switch {
+	case !list && row.Spans != "":
+		return fmt.Errorf("states owner reach %q on a row that is no GitHub REST list", row.Spans)
+	case row.Spans != "" && row.Spans != spec.SpansOwners && row.Spans != spec.SpansOne:
+		return fmt.Errorf("states owner reach %q, no reach", row.Spans)
+	case list && row.Spans == "" && (strings.HasPrefix(row.Name, "GET /user/") || strings.HasPrefix(row.Name, "GET /search/")):
+		return errors.New("a GitHub REST list under /user/ or /search/ states no owner reach")
 	}
 	return nil
 }

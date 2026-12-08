@@ -33,8 +33,9 @@ func choose(ctx context.Context, conn *transport.Conn, v string) context.Context
 
 // declare is req declared as row name of req.Op on conn's product: the
 // row's exchange kind, replay, credential and redirect policies, pool, price and query
-// keys. A row the spec does not declare leaves req undeclared, which the
-// transport refuses before anything is sent.
+// keys, and an owner-spanning page sent unconditional, which only the GitHub
+// client relaxes, for an App's token. A row the spec does not declare leaves
+// req undeclared, which the transport refuses before anything is sent.
 func declare(conn *transport.Conn, name string, req *transport.Request) *transport.Request {
 	row, ok := spec.Physical(specProduct(conn.Product()), req.Op, name)
 	if !ok {
@@ -42,6 +43,7 @@ func declare(conn *transport.Conn, name string, req *transport.Request) *transpo
 	}
 	req.Exchange, req.Replay, req.Row = exchanges[row.Exchange], replays[row.Replay], wireRow(&row)
 	req.NoRedirect, req.NoCredential = row.Redirect == spec.RedirectNone, row.Credential == spec.CredentialNever
+	req.Unconditional = row.Spans == spec.SpansOwners
 	return req
 }
 

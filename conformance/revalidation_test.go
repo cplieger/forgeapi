@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -86,8 +87,13 @@ func runRevalidated(t *testing.T, e spec.Entry, op operation) {
 
 // revalidates reports whether the table expects a cell's repeated GETs to be
 // revalidated: on a product whose 304 bills nothing, a cell priced from one request
-// is read unconditionally (GitHub's identity read, whose scopes its 304 omits).
+// is read unconditionally (GitHub's identity read, whose scopes its 304 omits), and
+// so is a cell with an owner-spanning row, which the offline token, no App's,
+// sends unconditional.
 func revalidates(e *spec.Entry) bool {
+	if slices.ContainsFunc(e.Rows, func(r spec.Row) bool { return r.Spans == spec.SpansOwners }) {
+		return false
+	}
 	return notModifiedPrice(e.Product) != 0 || e.Requests.Min == 0
 }
 
