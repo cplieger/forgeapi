@@ -38,7 +38,8 @@ type Attempt struct {
 	// Family is the connection's forge family.
 	Family Family
 	// Try is 1 for an exchange's first attempt and one more for each retry
-	// or 401 replay of that exchange.
+	// or 401 replay of that exchange; a followed redirect hop keeps the Try
+	// of the attempt answered with the redirect.
 	Try int
 	// Seq is unique in the process; Before and After of one attempt carry
 	// the same Seq, so a gate completes the reservation it made.
@@ -166,8 +167,10 @@ const (
 	ResultUnsent = Result(transport.ResultUnsent)
 )
 
-// AttemptHook sees every physical attempt a client sends, a retry and a 401
-// replay included, beneath the retry layer and above the read cache.
+// AttemptHook sees every physical attempt a client sends, a retry, a 401
+// replay and a followed redirect hop included, beneath the retry layer and
+// above the read cache. A hop the redirect policy refuses is never sent and
+// has no Before.
 type AttemptHook struct {
 	// Before is called before the attempt is sent. A non-nil error refuses
 	// it: it is not sent, has no After, and is never retried; the call

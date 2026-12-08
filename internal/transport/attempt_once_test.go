@@ -256,8 +256,15 @@ func TestARefusedRetryOrReplayAnswersThePreviousAttempt(t *testing.T) {
 			}
 			return jsonAnswer(r, http.StatusOK, `{}`), nil
 		})
+		var offered int
+		refuseTheHop := func(Attempt) error {
+			if offered++; offered > 1 {
+				return refusal
+			}
+			return nil
+		}
 		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
-			withAttemptHook((&attemptLog{refuse: refuseLater}).hook()))
+			withAttemptHook((&attemptLog{refuse: refuseTheHop}).hook()))
 		req := read
 		_, err := c.Do(Call(t.Context(), req.Op), &req)
 		checkRefused(t, err, req.Op, refusal)

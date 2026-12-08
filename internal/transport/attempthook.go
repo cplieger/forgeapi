@@ -108,10 +108,12 @@ var seq atomic.Uint64
 type triesKey struct{}
 
 // tries is one exchange's attempt count and how its latest admitted attempt
-// ended, nil where none did or it ended on a redirect.
+// ended, nil where none did or it ended on a redirect, which redirected
+// records.
 type tries struct {
-	last atomic.Pointer[ending]
-	n    atomic.Int32
+	last       atomic.Pointer[ending]
+	n          atomic.Int32
+	redirected atomic.Bool
 }
 
 type admittedKey struct{}
@@ -135,10 +137,16 @@ func triesOf(ctx context.Context) *tries {
 	return t
 }
 
+// nextTry is the attempt's Try: one more than the exchange's latest, or the
+// same after a redirect, since neither the retry layer nor a 401 replay
+// resends a 3xx and the next attempt is the hop net/http follows.
 func nextTry(ctx context.Context) int {
 	t := triesOf(ctx)
-	if t == nil {
+	switch {
+	case t == nil:
 		return 1
+	case t.redirected.Load():
+		return int(t.n.Load())
 	}
 	return int(t.n.Add(1))
 }
@@ -147,8 +155,11 @@ func nextTry(ctx context.Context) int {
 // retry or a 401 replay follows, so a refused hop answers
 // [codes.AttemptRefused].
 func (t *tries) ended(resp *http.Response, err error, body []byte, failed error, wrote bool) {
+	if t == nil {
+		return
+	}
+	t.redirected.Store(err == nil && resp.StatusCode/100 == 3)
 	switch {
-	case t == nil:
 	case err != nil:
 		t.last.Store(&ending{err: err, wrote: wrote})
 	case resp.StatusCode/100 == 3:
