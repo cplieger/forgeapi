@@ -186,6 +186,20 @@ func TestListAllAnswersAChangedList(t *testing.T) {
 			walkRefused(t, rows, err, CodeListChanged, KindConflict, true)
 		})
 	}
+	t.Run("one total integer reused across pages", func(t *testing.T) {
+		total := new(3)
+		calls := 0
+		list := func(_ context.Context, _ ...ListOption) (Page[int], error) {
+			calls++
+			if calls == 1 {
+				return Page[int]{Items: []int{1}, Next: "c2", Total: total}, nil
+			}
+			*total = 2
+			return Page[int]{Items: []int{2}, Total: total}, nil
+		}
+		rows, err := ListAll(t.Context(), list, identity)
+		walkRefused(t, rows, err, CodeListChanged, KindConflict, true)
+	})
 	rows, err := ListAll(t.Context(), (&pagedList{pages: []Page[int]{
 		{Items: []int{1}, Next: "c2", Total: new(2)}, {Items: []int{2}, Total: new(2)},
 	}}).list, identity)

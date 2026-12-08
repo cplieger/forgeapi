@@ -56,7 +56,9 @@ type RepoRef struct { //nolint:govet // fieldalignment: field order here is decl
 	// consumer convenience.
 	ID string
 	// Family is the family that owns Selector's spelling. It is not recoverable
-	// from ID, which encodes the selector alone.
+	// from ID, which encodes the selector alone. A client of another family
+	// refuses the reference with [CodeRepoRefInvalid] before any request; the
+	// zero value names no family and is read as the client's own.
 	Family Family
 	// Selector is family-private: the exact string that family's API takes in a
 	// path. Two families spell it "owner/repo"; one takes a full namespace path
@@ -109,8 +111,10 @@ func DecodeRepoRef(id string, family Family) (RepoRef, error) {
 // ValidateSelector refuses, with [CodeRepoRefInvalid] as [DecodeRepoRef]
 // does, a selector not safe to put in family's API path: over the byte cap,
 // outside the character class, with an empty, "." or ".." segment, a leading
-// or trailing separator, or more separators than the family's own (exactly
-// one on GitHub and Gitea). The segments are split on "/" here, never by a
+// or trailing separator, no separator (every family's repository lives under
+// an owner or namespace, and GitLab reads a bare number there as a project
+// id), or more separators than the family's own (exactly one on GitHub and
+// Gitea). The segments are split on "/" here, never by a
 // filesystem-path library, which splits on the platform's separator.
 func ValidateSelector(family Family, selector string) error {
 	if err := validatePathValue(selector, CodeRepoRefInvalid); err != nil {
@@ -123,10 +127,20 @@ func ValidateSelector(family Family, selector string) error {
 	if strings.Count(selector, "/") > want {
 		return localError(CodeRepoRefInvalid, "repository selector carries a separator this family's paths do not take")
 	}
-	if family != FamilyGitLab && !strings.Contains(selector, "/") {
+	if !strings.Contains(selector, "/") {
 		return localError(CodeRepoRefInvalid, "repository selector names no owner")
 	}
 	return nil
+}
+
+// checkRepo refuses repo on family's client before any request: a reference
+// another family minted, whose selector can name a same-named repository
+// here, and a selector [ValidateSelector] refuses.
+func checkRepo(family Family, repo RepoRef) error {
+	if repo.Family != FamilyUnknown && repo.Family != family {
+		return localError(CodeRepoRefInvalid, "repository reference belongs to another family")
+	}
+	return ValidateSelector(family, repo.Selector)
 }
 
 // maxSelectorSeparators bounds the namespace depth one family's selector may

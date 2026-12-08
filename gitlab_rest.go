@@ -45,7 +45,7 @@ func gitlabProjectRoute(repo RepoRef, rest string) []transport.Part {
 // its way into a URL. The separator bound is this family's own, because its
 // selector is a nested namespace path rather than an owner-and-name pair.
 func gitlabCheckRepo(repo RepoRef) error {
-	return ValidateSelector(FamilyGitLab, repo.Selector)
+	return checkRepo(FamilyGitLab, repo)
 }
 
 // unpagedList is the answer a list gives when its page bound admits no page at all:

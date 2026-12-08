@@ -35,7 +35,7 @@ const (
 // path, before any request: a derived identifier is consumer-controlled input on
 // its way into a URL.
 func giteaCheckRepo(repo RepoRef) error {
-	return ValidateSelector(FamilyGitea, repo.Selector)
+	return checkRepo(FamilyGitea, repo)
 }
 
 // unpagedList is the answer a list gives when its page bound admits no page at all:

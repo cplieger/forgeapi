@@ -3,6 +3,7 @@ package forgeapi_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -104,6 +105,10 @@ func TestAForgesRefusalOfThePresentedTokenIsNotMarkedSource(t *testing.T) {
 	}
 }
 
+// errSourceDeadline is a source's own backend deadline, the caller's context
+// still live.
+var errSourceDeadline = fmt.Errorf("token backend: %w", context.DeadlineExceeded)
+
 // failingOnce answers a token to every Token call but the at-th, which answers err.
 type failingOnce struct {
 	err   error
@@ -143,10 +148,12 @@ func TestASourceFailureAtDetectionIsTheSourcesFailure(t *testing.T) {
 		at     int32
 		code   string
 	}{
-		"gitlabs_metadata_read": {server: both, err: errBackend, at: 1, code: forgeapi.CodeSourceFailed},
-		"githubs_metadata_read": {server: gitHubOnly, err: errBackend, at: 2, code: forgeapi.CodeSourceFailed},
-		"githubs_versions_read": {server: gitHubOnly, err: unauthorized, at: 3, code: forgeapi.CodeReconnectRequired},
-		"a_refusing_instance":   {server: func(t *testing.T) *httptest.Server { srv, _ := answering(t, http.StatusUnauthorized); return srv }, err: errBackend, at: 1, code: forgeapi.CodeSourceFailed},
+		"gitlabs_metadata_read":                    {server: both, err: errBackend, at: 1, code: forgeapi.CodeSourceFailed},
+		"githubs_metadata_read":                    {server: gitHubOnly, err: errBackend, at: 2, code: forgeapi.CodeSourceFailed},
+		"githubs_versions_read":                    {server: gitHubOnly, err: unauthorized, at: 3, code: forgeapi.CodeReconnectRequired},
+		"a_refusing_instance":                      {server: func(t *testing.T) *httptest.Server { srv, _ := answering(t, http.StatusUnauthorized); return srv }, err: errBackend, at: 1, code: forgeapi.CodeSourceFailed},
+		"gitlabs_read_at_the_sources_own_deadline": {server: both, err: errSourceDeadline, at: 1, code: forgeapi.CodeSourceFailed},
+		"githubs_read_at_the_sources_own_deadline": {server: gitHubOnly, err: errSourceDeadline, at: 2, code: forgeapi.CodeSourceFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := test.server(t)

@@ -293,15 +293,18 @@ func TestReadRepoServesARenamedRepositoryFromItsNewPath(t *testing.T) {
 }
 
 func TestReadRepoRefusesABadSelectorUnsent(t *testing.T) {
+	other := map[Family]Family{FamilyGitHub: FamilyGitLab, FamilyGitLab: FamilyGitea, FamilyGitea: FamilyGitHub}
 	for _, family := range []Family{FamilyGitHub, FamilyGitLab, FamilyGitea} {
 		for name, test := range map[string]struct {
 			sel  RepoSelector
 			code string
 		}{
-			"zero_selector": {RepoSelector{}, CodeRepoRefInvalid},
-			"bad_path":      {ByRef(ref(family, "../x")), CodeRepoRefInvalid},
-			"zero_id":       {ByForgeID(0), CodeRequestInvalid},
-			"negative_id":   {ByForgeID(-1), CodeRequestInvalid},
+			"zero_selector":  {RepoSelector{}, CodeRepoRefInvalid},
+			"bad_path":       {ByRef(ref(family, "../x")), CodeRepoRefInvalid},
+			"no_owner":       {ByRef(ref(family, "123")), CodeRepoRefInvalid},
+			"another_family": {ByRef(ref(other[family], "example/a")), CodeRepoRefInvalid},
+			"zero_id":        {ByForgeID(0), CodeRequestInvalid},
+			"negative_id":    {ByForgeID(-1), CodeRequestInvalid},
 		} {
 			t.Run(family.String()+"/"+name, func(t *testing.T) {
 				client, sent := repoClient(t, family, "28.0.0", nil)
@@ -312,6 +315,22 @@ func TestReadRepoRefusesABadSelectorUnsent(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestRepoAffordancesRefusesAnotherFamilysRefUnsent holds that a reference
+// another family minted never addresses a same-named repository here.
+func TestRepoAffordancesRefusesAnotherFamilysRefUnsent(t *testing.T) {
+	other := map[Family]Family{FamilyGitHub: FamilyGitea, FamilyGitLab: FamilyGitHub, FamilyGitea: FamilyGitLab}
+	for _, family := range []Family{FamilyGitHub, FamilyGitLab, FamilyGitea} {
+		t.Run(family.String(), func(t *testing.T) {
+			client, sent := repoClient(t, family, "28.0.0", nil)
+			_, err := client.RepoAffordances(t.Context(), ref(other[family], "example/a"))
+			readRepoRefused(t, err, CodeRepoRefInvalid, KindUnknown)
+			if n := len(sent()); n != 0 {
+				t.Errorf("RepoAffordances sent %d requests, want none", n)
+			}
+		})
 	}
 }
 

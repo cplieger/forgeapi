@@ -55,7 +55,7 @@ const githubHeaderSunset = "Sunset"
 // into a URL, and this family's selector is an owner and a name, so one separator is
 // the bound.
 func githubCheckRepo(repo RepoRef) error {
-	return ValidateSelector(FamilyGitHub, repo.Selector)
+	return checkRepo(FamilyGitHub, repo)
 }
 
 // githubRepoRoute is the escaped path of one repository's own subtree.

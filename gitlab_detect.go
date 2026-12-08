@@ -30,11 +30,13 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	ctx = call(ctx, c.core, op, op)
 	var meta gitlabwire.RestMetadata
 	resp, err := c.readJSON(ctx, op, "GET /metadata", []transport.Part{transport.Literal("/metadata")}, &meta)
-	if sentinel := transport.ContextSentinel(err); sentinel != nil {
-		return ConnectionCaps{}, sentinel
-	}
+	// A source's failure may wrap a context sentinel of its own, and is still
+	// the source's, so it is read before the sentinel.
 	if transport.IsRefused(err) || transport.IsSource(err) || transport.IsDeferred(err) || transport.BodyRefused(err) {
 		return ConnectionCaps{}, err
+	}
+	if sentinel := transport.ContextSentinel(err); sentinel != nil {
+		return ConnectionCaps{}, sentinel
 	}
 	if gitlabHeaderOf(resp).Get(gitlabHeaderMeta) == "" {
 		return ConnectionCaps{}, c.undetected(ctx, op, resp, err)

@@ -135,6 +135,27 @@ func TestGitHubAClassicTokenAnswersTheProbeFromItsScopes(t *testing.T) {
 	}
 }
 
+func TestGitHubEditingWhoamisScopesLeavesTheHeldGrant(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubUserRoute: githubProbeUser})
+	h.instance.answerHeaders(githubUserRoute, http.Header{"X-Oauth-Scopes": []string{"repo"}})
+	githubReopen(t, h, tokens("ghp_placeholder"))
+	account, err := h.client.Whoami(t.Context())
+	if err != nil || len(account.Scopes) != 1 {
+		t.Fatalf("Whoami = %+v, %v, want the one stated scope", account, err)
+	}
+	account.Scopes[0] = "workflow"
+	grant, err := h.client.GrantCaps(t.Context(), WithProbe("example", "repo"))
+	if err != nil {
+		t.Fatalf("GrantCaps = %v", err)
+	}
+	if s, _ := grant.Holds("repo"); s != SupportYes {
+		t.Errorf("Holds(repo) after editing Whoami's scopes = %v, want yes", s)
+	}
+	if got := h.instance.arrived(); !slices.Equal(got, []string{githubVersionsRoute, githubUserRoute}) {
+		t.Errorf("Whoami and GrantCaps reached %v, want one identity read", got)
+	}
+}
+
 // TestGitHubAFineGrainedProbeReadsTheOwnerARepositoryAndEachPermission holds
 // the probe's reads and verdicts (FA §5.1): 2xx yes, a refusal no, a write
 // level or a permission outside the table unknown with nothing sent.

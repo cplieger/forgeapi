@@ -33,11 +33,13 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	ctx = call(ctx, c.core, op, op)
 	var meta githubwire.RestMeta
 	resp, err := c.rawJSON(ctx, op, "GET /meta", "/meta", nil, &meta)
-	if sentinel := transport.ContextSentinel(err); sentinel != nil {
-		return ConnectionCaps{}, sentinel
-	}
+	// A source's failure may wrap a context sentinel of its own, and is still
+	// the source's, so it is read before the sentinel.
 	if transport.IsRefused(err) || transport.IsSource(err) || transport.IsDeferred(err) || transport.BodyRefused(err) {
 		return ConnectionCaps{}, err
+	}
+	if sentinel := transport.ContextSentinel(err); sentinel != nil {
+		return ConnectionCaps{}, sentinel
 	}
 	if !c.sawWitness() {
 		return ConnectionCaps{}, c.undetected(ctx, op, resp, err)
@@ -234,7 +236,7 @@ func (c *githubClient) heldGrant(resp *transport.Response, scopes []string, logi
 			caps: map[GrantCap]verdict{CapReadMergeState: {s: SupportYes, ev: Evidence{Source: EvidenceResponseHeader, Detail: detail}}},
 		},
 		ev:    Evidence{Source: EvidenceResponseHeader, Detail: stated},
-		login: login, scopes: scopes,
+		login: login, scopes: slices.Clone(scopes),
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

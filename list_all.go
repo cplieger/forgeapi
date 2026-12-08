@@ -68,8 +68,11 @@ type walk[T any, K comparable] struct {
 	key   func(T) K
 	asked map[Cursor]struct{}
 	seen  map[K]struct{}
-	total *int
 	rows  []T
+	// total is copied from the first page that states one: a list may reuse
+	// one integer across its pages.
+	total    int
+	hasTotal bool
 }
 
 // take adds one page to the walk and answers the continuation to read next,
@@ -87,13 +90,13 @@ func (w *walk[T, K]) take(page *Page[T]) (Cursor, error) {
 		w.rows = append(w.rows, row)
 	}
 	if page.Total != nil {
-		if w.total != nil && *w.total != *page.Total {
+		if w.hasTotal && w.total != *page.Total {
 			return "", listChanged("two pages stated different totals")
 		}
-		w.total = page.Total
+		w.total, w.hasTotal = *page.Total, true
 	}
 	if page.Next == "" && page.Partial == nil {
-		if w.total != nil && *w.total != len(w.rows) {
+		if w.hasTotal && w.total != len(w.rows) {
 			return "", listChanged("the walk's count differs from the stated total")
 		}
 		return "", nil
