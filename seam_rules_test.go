@@ -643,7 +643,13 @@ func rowFindings(units []*unit, table []spec.Entry) []string {
 
 func TestEveryOpHasARowAndEveryRowAnOp(t *testing.T) {
 	units := moduleUnits(t)
-	for _, finding := range rowFindings(units, spec.Table) {
+	var table []spec.Entry
+	for _, e := range spec.Table {
+		if e.Package == "" || packagePresent(e.Package) {
+			table = append(table, e)
+		}
+	}
+	for _, finding := range rowFindings(units, table) {
 		t.Error(finding)
 	}
 	t.Run("the_rule_on_a_probe", func(t *testing.T) {

@@ -43,6 +43,7 @@ func TestExportedSurfaceMatchesGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: reading %s (regenerate with %s): %v", goldenPath, regenerate, err)
 	}
+	want = presentSections(want, modulePath)
 	if bytes.Equal(got, want) {
 		return
 	}

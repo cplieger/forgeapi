@@ -64,11 +64,19 @@ func presentSections(golden []byte, module string) []byte {
 		if rest, ok := strings.CutPrefix(dir, module); ok {
 			dir = "." + rest
 		}
-		if _, err := os.Stat(filepath.FromSlash(dir)); err == nil {
+		if packagePresent(dir) {
 			out = append(out, part)
 		}
 	}
 	return bytes.Join(out, []byte("\n## package "))
+}
+
+// packagePresent reports whether a package directory, relative to the module
+// root, is in this tree: the slice ships the base without its extensions, and
+// a rule over an extension holds only where the extension is.
+func packagePresent(dir string) bool {
+	_, err := os.Stat(filepath.FromSlash(dir))
+	return err == nil
 }
 
 // listedPackage is one module package as go list reports it.
