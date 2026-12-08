@@ -84,6 +84,15 @@ func (h *versionHolder) held() (string, VersionState) {
 	return h.version, h.state
 }
 
+// settled is the version and the state last held, with a copy of the
+// refusal or failure held beside it, nil for none.
+func (h *versionHolder) settled() (string, VersionState, *transport.Failure) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	fe, _ := heldCopy(h.failure).(*transport.Failure)
+	return h.version, h.state, fe
+}
+
 // need is the instance's version for a read that depends on it: the held one,
 // or the held refusal or failure inside its window, else a read of
 // [spec.VersionRead] it sends or joins. It answers ctx carrying the price the

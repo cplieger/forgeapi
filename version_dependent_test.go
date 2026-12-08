@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,30 +34,13 @@ func readAboveFloor(ctx context.Context, c *githubClient) (Account, error) {
 	if err != nil {
 		return Account{}, errOf(err)
 	}
-	if !versionAtLeast(version, ghesFloor) {
+	if !spec.VersionAtLeast(version, ghesFloor) {
 		return Account{}, errOf(c.core.Refuse(ctx, op, op, transport.SupportNo, transport.Evidence{
-			Source: string(EvidenceMetadata), Detail: transport.Own("served from " + ghesFloor), Floor: ghesFloor,
+			Source: string(EvidenceVersion), Detail: transport.Own("served from " + ghesFloor), Floor: ghesFloor,
 		}))
 	}
 	account, err := c.whoami(ctx)
 	return account, errOf(err)
-}
-
-// versionAtLeast reports whether the dotted version v is floor or later,
-// comparing numeric members in order.
-func versionAtLeast(v, floor string) bool {
-	have, want := strings.Split(v, "."), strings.Split(floor, ".")
-	for i, w := range want {
-		wn, _ := strconv.Atoi(w)
-		hn := 0
-		if i < len(have) {
-			hn, _ = strconv.Atoi(have[i])
-		}
-		if hn != wn {
-			return hn > wn
-		}
-	}
-	return true
 }
 
 // ghesFake answers as GHES: /meta from meta in arrival order (the last again

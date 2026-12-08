@@ -31,6 +31,9 @@ type driver interface {
 	grantCaps(ctx context.Context, probe grantProbe) (GrantCaps, error)
 	repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 	wire() *transport.Conn
+	// send sends req declared as its operation's row named row, as the
+	// family's own reads are sent.
+	send(ctx context.Context, row string, req *transport.Request) (*transport.Response, error)
 }
 
 // Whoami returns the authenticated account, the kind of token it

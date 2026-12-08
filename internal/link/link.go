@@ -2,7 +2,36 @@
 // root imports, which cannot import it back.
 package link
 
-import "github.com/cplieger/forgeapi/v4/internal/transport"
+import (
+	"context"
+
+	"github.com/cplieger/forgeapi/v4/internal/spec"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
+)
+
+// Conn is one client's connection as the seam sends on it. Only the root
+// implements it.
+type Conn interface {
+	// Wire is the client's transport.
+	Wire() *transport.Conn
+	// Product is the spec column whose rows the client sends.
+	Product() spec.Product
+	// Held is the instance version last held, whether a read answered it
+	// in the state held now, and a copy of the refusal or failure held
+	// beside it. It sends nothing.
+	Held() (version string, read bool, held *transport.Failure)
+	// Version is the instance's version for a read that depends on it, read
+	// first where the held state is due, with the context the caller opens
+	// its own call on.
+	Version(ctx context.Context) (context.Context, string, error)
+	// Send opens req.Op's call as variant and sends req declared as its row
+	// named row, as the client's own reads are sent: on GitHub, after the
+	// connection's versions read.
+	Send(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, error)
+}
+
+// ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.
+var ConnOf func(c any) Conn
 
 // ErrorOf turns a transport failure into the root's error: nil for nil, else
 // a *forgeapi.Error. The root sets it at init.

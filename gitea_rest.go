@@ -68,6 +68,10 @@ func (c *giteaClient) get(ctx context.Context, op, row, path string, query url.V
 	return resp, err
 }
 
+func (c *giteaClient) send(ctx context.Context, row string, req *transport.Request) (*transport.Response, error) {
+	return c.core.Do(ctx, declare(c.core, row, req))
+}
+
 // giteaPageIn is the page a read asks for, so the per-request record carries it. It reads
 // the query this family already built rather than taking a second parameter every
 // call site would have to keep in step with it.

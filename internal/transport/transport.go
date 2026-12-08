@@ -2166,7 +2166,11 @@ func (c *Conn) fail(op, code string, kind codes.Kind, status int, message Quoted
 // ([Conn.answered]), none where answer is nil because none arrived. message may
 // hold the instance's words: [Conn.quoterOf] quotes it.
 func (c *Conn) Fail(ctx context.Context, op string, ex Exchange, answer *Response, code string, kind codes.Kind, message string) *Failure {
-	said := c.quoterOf(answer).quote(message)
+	return c.FailQuoted(ctx, op, ex, answer, code, kind, c.quoterOf(answer).quote(message))
+}
+
+// FailQuoted is [Conn.Fail] for a message already quoted.
+func (c *Conn) FailQuoted(ctx context.Context, op string, ex Exchange, answer *Response, code string, kind codes.Kind, said Quoted) *Failure {
 	fe := c.answered(op, code, kind, answer, said)
 	c.record(ctx, op, ex, fe, said)
 	return fe

@@ -82,9 +82,22 @@ func (c *githubClient) readJSON(ctx context.Context, op, row, path string, query
 // tokens and SAML SSO"); the token's kind is known once the source answered
 // one, which the versions read before every list asks for.
 func (c *githubClient) rawJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
-	req := declare(c.core, row, &transport.Request{
+	return c.sendREST(ctx, row, &transport.Request{
 		Op: op, Method: http.MethodGet, Path: path, Query: query, Page: githubPageIn(query), Into: out,
 	})
+}
+
+// send is readJSON for a request already built: the versions read first.
+func (c *githubClient) send(ctx context.Context, row string, req *transport.Request) (*transport.Response, error) {
+	if err := c.ensurePin(ctx, req.Op); err != nil {
+		return nil, err
+	}
+	return c.sendREST(ctx, row, req)
+}
+
+// sendREST sends req declared as row, rawJSON's exchange.
+func (c *githubClient) sendREST(ctx context.Context, row string, req *transport.Request) (*transport.Response, error) {
+	req = declare(c.core, row, req)
 	if kind := tokenKindOf(c.credential, githubTokenKind); kind == TokenAppUser || kind == TokenAppInstallation {
 		req.Unconditional = false
 	}

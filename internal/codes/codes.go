@@ -277,3 +277,13 @@ const (
 	// error is never rendered, and errors.Is still reaches it.
 	SourceFailed = "source_failed"
 )
+
+// Answered is each code an extension may refuse an answer it read with, at
+// the one kind the code rides; a code whose kind depends on where it arose
+// is not one.
+var Answered = map[string]Kind{
+	OwnerUnresolved:    KindNotFound,
+	RepoOrPRNotVisible: KindNotFound,
+	AnswerMismatch:     KindUpstream,
+	ScopeInsufficient:  KindForbidden,
+}

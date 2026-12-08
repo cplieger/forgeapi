@@ -94,6 +94,10 @@ func (c *gitlabClient) readListed(ctx context.Context, op, row string, route []t
 	return c.do(ctx, req)
 }
 
+func (c *gitlabClient) send(ctx context.Context, row string, req *transport.Request) (*transport.Response, error) {
+	return c.do(ctx, declare(c.core, row, req))
+}
+
 // do sends one request through the core, REST and document alike, and records a
 // refusal for a permission or scope the credential lacks, which is where
 // [gitlabClient.GrantCaps] learns of one at no request of its own.

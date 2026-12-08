@@ -3,11 +3,8 @@ package forgeapi
 import (
 	"slices"
 
-	"github.com/cplieger/forgeapi/v4/internal/link"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
-
-func init() { link.ErrorOf = linkErrorOf }
 
 // errorOf is the only builder of an [Error] from a transport failure, and the
 // only root code turning a Quoted into an Error text field. to is the new home

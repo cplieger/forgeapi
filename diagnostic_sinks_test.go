@@ -3,7 +3,6 @@ package forgeapi_test
 import (
 	"go/ast"
 	"go/importer"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io"
@@ -20,6 +19,7 @@ const (
 	transportPath = modulePath + "/internal/transport"
 	limitsPath    = modulePath + "/internal/limits"
 	specPath      = modulePath + "/internal/spec"
+	seamPath      = modulePath + "/internal/seam"
 )
 
 // diagnosticFields are the fields, by [sinkTypeName], that carry text out of
@@ -54,6 +54,7 @@ var unquotedReads = map[string][]string{
 var transportSinks = map[string]map[int]string{
 	"transport.Local": {1: "Error.Message"},
 	"Conn.Fail":       {1: "Error.Op"},
+	"Conn.FailQuoted": {1: "Error.Op"},
 	"Conn.FailOn":     {1: "Error.Op"},
 	"Conn.FailBody":   {1: "Error.Op"},
 	"Conn.FailDecode": {1: "Error.Op"},
@@ -78,6 +79,7 @@ var libraryText = map[string]bool{
 	"net/http.StatusText":      true,
 	limitsPath + ".Constant":   true,
 	specPath + ".VersionNeeds": true,
+	specPath + ".Op":           true,
 }
 
 // carried is each function of another package whose result holds no text but
@@ -155,6 +157,8 @@ import (
 	"github.com/cplieger/forgeapi/v4"
 	kinds "github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/limits"
+	"github.com/cplieger/forgeapi/v4/internal/seam"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -211,7 +215,7 @@ func keptf(format string, args ...any) *transport.Failure {
 	return transport.Local(forgeapi.CodeValidation, fmt.Sprintf(format, args...))
 }
 
-func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error, tf *transport.Failure, counters forgeapi.Counters, log *slog.Logger, conn *transport.Conn, resp *transport.Response, err error, s fmt.Stringer, ans forgeapi.Answer, header http.Header, body []byte) []any {
+func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error, tf *transport.Failure, counters forgeapi.Counters, log *slog.Logger, conn *transport.Conn, resp *transport.Response, err error, s fmt.Stringer, ans forgeapi.Answer, header http.Header, body []byte, row *spec.Row) []any {
 	ans.Limit.Pool = a.Version
 	ans.Limit = forgeapi.ReadLimit(forgeapi.ProductGitHubCom, http.StatusOK, header, body)
 	_, pool := limits.Read(limits.ProductGitHub, http.StatusOK, nil, nil)
@@ -259,6 +263,11 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 		conn.FailDecode(ctx, raw(a.Kind), ex, resp, err),
 		conn.Refuse(ctx, lead+a.Kind, "", transport.SupportNo, transport.Evidence{}),
 		conn.Fail(ctx, lead, ex, resp, "", kinds.KindUpstream, a.Version),
+		conn.FailQuoted(ctx, a.Kind, ex, resp, "", kinds.KindUpstream, q),
+		conn.FailQuoted(ctx, lead, ex, resp, "", kinds.KindUpstream, q),
+		seam.Say(a.Version),
+		seam.Say(lead + "said"),
+		transport.Local(forgeapi.CodeValidation, row.Name),
 		&transport.Request{Op: a.Version, Path: a.Kind},
 		&transport.Request{Op: lead},
 		forgeapi.Evidence{Detail: looped(lead)},
@@ -308,6 +317,8 @@ func sinks(ctx context.Context, a answer, q transport.Quoted, fe *forgeapi.Error
 		"Error.Op through Conn.FailBody is built from shown(a)",
 		"Error.Op through Conn.FailDecode is built from raw(a.Kind)",
 		"Error.Op through Conn.Refuse is built from lead + a.Kind",
+		"Error.Op through Conn.FailQuoted is built from a.Kind",
+		"seam.Say's text a.Version is no constant expression",
 		"transport.Request.Op is built from a.Version",
 		"Evidence.Detail is built from looped(lead)",
 		"Evidence.Needs is built from []string{…}",
@@ -366,25 +377,8 @@ func moduleImporter(t *testing.T) types.Importer {
 // reported in reached where it was.
 func unquotedSinks(t *testing.T, imp types.Importer, path string, names []string, producer string) (findings, reached []string) {
 	t.Helper()
-	fset := token.NewFileSet()
-	var files []*ast.File
-	for _, name := range names {
-		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatalf("Setup: parsing %s: %v", name, err)
-		}
-		files = append(files, f)
-	}
-	info := &types.Info{
-		Types:      map[ast.Expr]types.TypeAndValue{},
-		Defs:       map[*ast.Ident]types.Object{},
-		Uses:       map[*ast.Ident]types.Object{},
-		Selections: map[*ast.SelectorExpr]*types.Selection{},
-	}
-	if _, err := (&types.Config{Importer: imp}).Check(path, fset, files, info); err != nil {
-		t.Fatalf("Setup: type-checking %s: %v", path, err)
-	}
-	c := newSinkCheck(fset, info, files)
+	u := typeCheck(t, imp, path, names)
+	c := newSinkCheck(u.fset, u.info, u.files)
 	c.producer = producer
 	c.walk()
 	return c.findings, slices.Sorted(maps.Keys(c.reached))
@@ -801,6 +795,10 @@ func (c *sinkCheck) call(call *ast.CallExpr) {
 				c.require(call.Args[index], field+" through "+who)
 			}
 		}
+	case seamPath:
+		if fn.Name() == "Say" && len(call.Args) == 1 && c.info.Types[call.Args[0]].Value == nil {
+			c.report(call.Args[0], "seam.Say's text "+types.ExprString(call.Args[0])+" is no constant expression; library words are constants, and forge text crosses Answer.Quote")
+		}
 	}
 }
 
@@ -883,11 +881,17 @@ func (c *sinkCheck) safe(e ast.Expr) bool {
 			if slices.Contains(unquotedReads[sinkTypeName(sel.Recv())], sel.Obj().Name()) {
 				return false
 			}
-			return sel.Kind() == types.FieldVal && (c.isDiagnosticField(e) || c.configuredName(selectedName(sel)) || c.safeVar(sel.Obj()))
+			return sel.Kind() == types.FieldVal && (c.isDiagnosticField(e) || c.configuredName(selectedName(sel)) || tableField(sel.Obj()) || c.safeVar(sel.Obj()))
 		}
 		return c.safeVar(c.info.Uses[e.Sel])
 	}
 	return false
+}
+
+// tableField reports a field of an internal/spec type, whose text is the
+// spec table's: a literal this library wrote.
+func tableField(field types.Object) bool {
+	return field.Pkg() != nil && field.Pkg().Path() == specPath
 }
 
 // safeElements reports whether lit is a slice or array literal of safe elements,

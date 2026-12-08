@@ -150,7 +150,10 @@ type Sent struct {
 
 // Entry is one operation on one product. Each field documents itself.
 type Entry struct {
-	Method  string
+	Method string
+	// Package is the module-relative path of the extension package that
+	// owns the operation, empty for the root's.
+	Package string
 	Product Product
 	// Exercises names the endpoint or document the call reaches; it is empty
 	// on a Pending entry, whose route is not settled yet, and on an
@@ -255,13 +258,21 @@ type Row struct {
 	// and its ETag covers the body alone, so a 304 cannot say whether that
 	// authorization changed.
 	Spans Spans
+	// Floor is the lowest version of a self-managed instance that serves
+	// the row, empty where every version does; a known instance runs its
+	// forge's newest release and holds none.
+	Floor string
 	// Query is every query key the route takes; a redirect hop carrying
 	// another is refused.
 	Query []string
 	// Needs is, on a version row, what a credential must carry to read the
 	// version, one entry per credential form, any one of which reads it:
 	// the requirement a refused read answers where the refusal named none.
+	// On an extension row it is what the row's own refusal of an answer
+	// names, where the forge's answer names nothing.
 	Needs []string
+	// Dropped is each answer field no decoder of the row may name.
+	Dropped []string
 	// Estimate is the primary units one exchange spends in Pool, reserved
 	// whole before it is sent: 1 for a request, and for a GitHub document the
 	// points GitHub's prediction rule gives its text.
@@ -395,6 +406,40 @@ func versionEntries() []Entry {
 func VersionNeeds(p Product) []string {
 	_, row, _ := Start(p, VersionRead)
 	return slices.Clone(row.Needs)
+}
+
+// VersionAtLeast reports whether the dotted version v is floor or later,
+// comparing each member's leading digits in order, so "17.11.0-ee" is
+// 17.11.0.
+func VersionAtLeast(v, floor string) bool {
+	have, want := members(v), members(floor)
+	for i, w := range want {
+		h := 0
+		if i < len(have) {
+			h = have[i]
+		}
+		if h != w {
+			return h > w
+		}
+	}
+	return true
+}
+
+// members is each dot-separated member's leading digits as a number.
+func members(v string) []int {
+	out := []int{0}
+	digits := true
+	for _, r := range v {
+		switch {
+		case r == '.':
+			out, digits = append(out, 0), true
+		case digits && r >= '0' && r <= '9' && out[len(out)-1] <= 1<<20:
+			out[len(out)-1] = out[len(out)-1]*10 + int(r-'0')
+		default:
+			digits = false
+		}
+	}
+	return out
 }
 
 // entries is every entry the drivers send: [Table]'s, then [Versions]'.

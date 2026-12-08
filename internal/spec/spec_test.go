@@ -338,8 +338,8 @@ func TestTheVersionRowsShareOneRoute(t *testing.T) {
 			continue
 		}
 		for _, row := range e.Rows {
-			if row.Needs != nil {
-				t.Errorf("%s on %s: row %q needs %q, a column only the version rows fill", e.Method, e.Product, row.Name, row.Needs)
+			if row.Needs != nil && e.Package == "" {
+				t.Errorf("%s on %s: row %q needs %q, a column only the version rows and extension rows fill", e.Method, e.Product, row.Name, row.Needs)
 			}
 		}
 	}
@@ -352,6 +352,31 @@ func TestEveryPerNameFigureNamesItsNoun(t *testing.T) {
 		r := e.Requests
 		if (r.PerName != 0 || r.PerNameCeiling != 0) != (r.Named != "") {
 			t.Errorf("%s on %s: per-name figures %d and %d with noun %q, want a noun exactly where a figure is set", e.Method, e.Product, r.PerName, r.PerNameCeiling, r.Named)
+		}
+	}
+}
+
+// TestVersionAtLeast holds the floor comparison to version order: numeric
+// members compared in order, a missing member zero, a suffix such as
+// GitLab's "-ee" ignored.
+func TestVersionAtLeast(t *testing.T) {
+	for _, c := range []struct {
+		v, floor string
+		want     bool
+	}{
+		{"3.9", "3.9", true},
+		{"3.9.2", "3.9", true},
+		{"3.10.0", "3.9", true},
+		{"4.0", "3.9", true},
+		{"3.8.9", "3.9", false},
+		{"3", "3.9", false},
+		{"2.99", "3.9", false},
+		{"17.11.0-ee", "17.11", true},
+		{"17.10.5-ee", "17.11", false},
+		{"", "3.9", false},
+	} {
+		if got := VersionAtLeast(c.v, c.floor); got != c.want {
+			t.Errorf("VersionAtLeast(%q, %q) = %v, want %v", c.v, c.floor, got, c.want)
 		}
 	}
 }
