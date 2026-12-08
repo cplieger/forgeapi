@@ -69,7 +69,7 @@ func (c *githubClient) probeReach(ctx context.Context, op, account, owner string
 	}))
 	c.noteResponse(resp)
 	var fe *transport.Failure
-	if githubAsForgeError(err, &fe) && fe.Code == CodeOwnerUnresolved {
+	if githubAsForgeError(err, &fe) && !fe.Source && fe.Code == CodeOwnerUnresolved {
 		return RepoRef{}, verdict{s: SupportNo, ev: Evidence{Source: EvidenceProbe, Detail: "GET /users/{owner} answered 404: the owner does not resolve"}}, nil
 	}
 	if err != nil {
@@ -112,9 +112,11 @@ func (c *githubClient) probeReach(ctx context.Context, op, account, owner string
 	}}, nil
 }
 
-// probeNeed reads need against repo: a 2xx holds it and a refusal does not.
-// A 404 or 410 is unknown, since a feature switched off on the repository
-// answers it too; any other failure ends the probe.
+// probeNeed reads need against repo: a 2xx holds it, and only a refusal
+// naming the permission the token lacks ([CodeScopeInsufficient]) does not.
+// Any other 403, a 404 or a 410 is unknown, since a feature switched off on
+// the repository or an organization policy answers them too; a source failure
+// or any other failure ends the probe.
 func (c *githubClient) probeNeed(ctx context.Context, op string, repo RepoRef, need string) (verdict, error) {
 	rest, ok := githubProbeRoute(need)
 	if !ok {
@@ -135,9 +137,12 @@ func (c *githubClient) probeNeed(ctx context.Context, op string, repo RepoRef, n
 	switch {
 	case err == nil:
 		return verdict{s: SupportYes, ev: Evidence{Source: EvidenceProbe, Detail: "the permission's read route answered"}}, nil
-	case githubAsForgeError(err, &fe) && fe.Kind == codes.KindForbidden:
-		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceProbe, Detail: "the permission's read route was refused"}}, nil
-	case githubAsForgeError(err, &fe) && fe.Kind == codes.KindNotFound:
+	case !githubAsForgeError(err, &fe) || fe.Source:
+	case fe.Code == codes.ScopeInsufficient:
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceProbe, Detail: "the permission's read route was refused for a permission the token lacks"}}, nil
+	case fe.Kind == codes.KindForbidden:
+		return verdict{s: SupportUnknown, ev: Evidence{Source: EvidenceProbe, Detail: "the permission's read route was refused without naming a permission the token lacks, which a repository feature or an organization policy answers too"}}, nil
+	case fe.Kind == codes.KindNotFound:
 		return verdict{s: SupportUnknown, ev: Evidence{Source: EvidenceProbe, Detail: "the permission's read route answered not found, which a feature switched off answers too"}}, nil
 	}
 	return verdict{}, err

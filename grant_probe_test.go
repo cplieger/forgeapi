@@ -144,6 +144,7 @@ func TestGitHubAFineGrainedProbeReadsTheOwnerARepositoryAndEachPermission(t *tes
 		githubProbePulls: `[]`, githubProbeIssues: `{"message":"Resource not accessible by personal access token"}`,
 	})
 	h.instance.status(githubProbeIssues, http.StatusForbidden)
+	h.instance.answerHeaders(githubProbeIssues, http.Header{"X-Accepted-Github-Permissions": {"issues=read"}})
 	githubReopen(t, h, tokens("github_pat_placeholder"))
 	grant, err := h.client.GrantCaps(t.Context(),
 		WithProbe("example", "pull_requests:read", "issues:read", "contents:write", "unlisted:read", "pull_requests:read"))
@@ -247,6 +248,94 @@ func TestGitHubAPermissionRouteAnsweringNotFoundIsUnknown(t *testing.T) {
 	}
 	if s, _ := grant.Holds("issues:read"); s != SupportUnknown {
 		t.Errorf("Holds(issues:read) after a 404 = %v, want unknown", s)
+	}
+}
+
+// A 403 is "no" only where GitHub names the permission the token lacks: code
+// scanning refuses a private repository without Advanced Security to a token
+// holding security_events:read, and a token that cannot read a permission
+// must never be told so from that refusal.
+func TestGitHubAPermissionRouteRefusedWithoutNamingAPermissionIsUnknown(t *testing.T) {
+	const scanning = "GET /api/v3/repos/example/example/code-scanning/alerts"
+	cases := []struct {
+		name   string
+		body   string
+		header http.Header
+		want   Support
+	}{
+		{
+			name: "a_feature_refusal", body: `{"message":"Advanced Security must be enabled for this repository to use code scanning."}`,
+			header: http.Header{"X-Accepted-Github-Permissions": {"security_events=read"}}, want: SupportUnknown,
+		},
+		{name: "a_refusal_naming_no_permission", body: `{"message":"Resource not accessible by personal access token"}`, want: SupportUnknown},
+		{
+			name: "a_refusal_naming_the_permission", body: `{"message":"Resource not accessible by personal access token"}`,
+			header: http.Header{"X-Accepted-Github-Permissions": {"security_events=read"}}, want: SupportNo,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{
+				githubUserRoute: githubProbeUser, githubOwnerRoute: githubProbeOrg, githubOrgReposRoute: githubProbeRepos, scanning: tc.body,
+			})
+			h.instance.status(scanning, http.StatusForbidden)
+			if tc.header != nil {
+				h.instance.answerHeaders(scanning, tc.header)
+			}
+			githubReopen(t, h, tokens("github_pat_placeholder"))
+			grant, err := h.client.GrantCaps(t.Context(), WithProbe("example", "security_events:read"))
+			if err != nil {
+				t.Fatalf("GrantCaps = %v", err)
+			}
+			if s, ev := grant.Holds("security_events:read"); s != tc.want || ev.Source != EvidenceProbe || ev.Detail == "" {
+				t.Errorf("Holds(security_events:read) = (%v, %+v), want %v from the probe with its reason", s, ev, tc.want)
+			}
+		})
+	}
+}
+
+// failingAfter answers its token for the first calls, then fails with err.
+type failingAfter struct {
+	err   error
+	calls atomic.Int32
+	after int32
+}
+
+func (s *failingAfter) Token(context.Context) (string, error) {
+	if s.calls.Add(1) > s.after {
+		return "", s.err
+	}
+	return "github_pat_placeholder", nil
+}
+func (*failingAfter) Kind() CredKind   { return CredKindStatic }
+func (*failingAfter) State() CredState { return CredValid }
+
+// A source's failure during the probe is the call's error, never the forge's
+// answer about the owner or the permission, whatever code the source states.
+func TestGitHubASourceFailureDuringTheProbeIsTheCallsError(t *testing.T) {
+	cases := []struct {
+		name  string
+		code  string
+		after int32
+		sent  []string
+	}{
+		{name: "on_the_owner_read", code: CodeOwnerUnresolved, after: 2, sent: []string{githubVersionsRoute, githubUserRoute}},
+		{name: "on_the_permission_read", code: CodeScopeInsufficient, after: 4, sent: []string{githubVersionsRoute, githubUserRoute, githubOwnerRoute, githubOrgReposRoute}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{
+				githubUserRoute: githubProbeUser, githubOwnerRoute: githubProbeOrg, githubOrgReposRoute: githubProbeRepos, githubProbeIssues: `[]`,
+			})
+			githubReopen(t, h, &failingAfter{err: &Error{Code: tc.code, Kind: KindForbidden}, after: tc.after})
+			_, err := h.client.GrantCaps(t.Context(), WithProbe("example", "issues:read"))
+			if fe, ok := errors.AsType[*Error](err); !ok || !fe.Source || fe.Code != tc.code || fe.Status != 0 {
+				t.Fatalf("GrantCaps = %#v, want the source's %s failure", err, tc.code)
+			}
+			if got := h.instance.arrived(); !slices.Equal(got, tc.sent) {
+				t.Errorf("the probe reached %v, want %v", got, tc.sent)
+			}
+		})
 	}
 }
 
