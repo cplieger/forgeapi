@@ -58,8 +58,7 @@ const (
 	// PartialUnknown is the zero value: a result marked partial for a reason
 	// nothing recorded, which is a defect rather than an outcome.
 	PartialUnknown PartialReason = iota
-	// PartialBudget means a per-operation bound, or one of the two per-interval
-	// bounds the client keeps over its own rolling window, stopped the work.
+	// PartialBudget means a per-operation bound stopped the work.
 	PartialBudget
 	// PartialRateLimited means the instance throttled a read the call needed,
 	// and the rows that read would have filled are marked. A hold the

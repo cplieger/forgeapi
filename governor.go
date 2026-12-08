@@ -10,38 +10,14 @@ import "time"
 // stop.
 const BudgetRemainingUnknown = -1
 
-// BudgetState is the governor's state for one connection: what the instance
-// last reported its remaining budget to be, when that budget renews and what
-// the last call cost.
-//
-// It is read through one accessor, [Client.BudgetState], which every family
-// client implements and [Core] carries, and never written from outside. The
-// governor paces the connection's attempts from it: it holds back the reserve
-// [WithMutationReserve] sets, so a cycle of reads or background writes never
-// spends what the [PersonAction] of a user about to click will need, and DEFERS an
-// attempt that would cross the reserve rather than issuing it. A deferred call answers [CodeReserveHeld], and a
-// deferred read inside a call that already has rows marks them
-// [PartialReserveHeld]; [Counters.ReadDeferred] counts both. The governor sits under the per-interval caps
-// [Budget] publishes rather than replacing them, so the work is bounded by
-// whichever it reaches first.
-//
-// The signal is per PRODUCT rather than per family. GitHub, GitLab and Forgejo
-// each report remaining and reset on every response, two of them from a
-// rate-limit header and GitLab's documents priced by their own complexity;
-// Gitea alone sends nothing, so there Remaining is [BudgetRemainingUnknown],
-// Reset is the zero time, and LastCost is this library's own per-call price, one
-// per request. That is the neutral value in the field rather than a field
-// omitted, so a consumer renders one shape for every family.
-//
-// What the budget belongs to is the USER rather than this library, and that is
-// the reading of the whole type. On GitHub and GitLab the quota a response
-// reports is the account's primary one, drawn on by every application acting for
-// that user, so Remaining moves when something else spends and this library's own
-// consumption is not recoverable from it. The reserve [WithMutationReserve] sets
-// is therefore measured against that SHARED pool, which is the useful direction:
-// the client backs off when anyone has drained the account rather than only when
-// it has drained it itself, and it costs nothing, because the number is already
-// in hand on every response.
+// BudgetState is the governor's state for one connection, read through
+// [Client.BudgetState]: the remaining budget the instance last reported, when
+// it renews and what the last call cost. The governor holds back the reserve
+// [WithMutationReserve] sets for a [PersonAction], deferring an attempt that
+// would cross it: [CodeReserveHeld] for a whole call, [PartialReserveHeld]
+// inside one, each counted by [Counters.ReadDeferred]. On GitHub and GitLab
+// the figures are the account's shared quota, which other applications spend
+// too; on Gitea, which reports none, Remaining is [BudgetRemainingUnknown].
 type BudgetState struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, remaining first
 	// Remaining is the budget left in the current window, in the instance's own units:
 	// requests on a REST endpoint, points on a document endpoint, and on a product with

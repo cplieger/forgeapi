@@ -384,15 +384,10 @@ func rowsOf(p spec.Product, op string) []spec.Row {
 	return nil
 }
 
-// checkSends holds the request this call put on the wire to what the table says it
-// sends, once per product.
-//
-// It is the cross-forge half of a property each family also tests: a merge that arms
-// auto-merge unasked, a creation sending label names where the product takes ids and a
-// re-run that drops the head pin are all request-shape defects, and an output
-// assertion cannot see any of them. A row naming an ABSENCE is asserted over EVERY
-// request of the call rather than one, because a field absent from the body and
-// present in the query is still sent.
+// checkSends holds the requests this call put on the wire to what the table says
+// it sends, once per product, since an output assertion cannot see a request-shape
+// defect. A row naming an absence is asserted over every request of the call,
+// because a field absent from the body and present in the query is still sent.
 func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
 	t.Helper()
 	for _, row := range e.Sends {
@@ -641,16 +636,10 @@ func checkPrice(t *testing.T, e spec.Entry, op operation, got any, spent int, ar
 	}
 }
 
-// checkRoute holds the first request the OPERATION sent, a prelude's excluded, to the
-// route the table names, PATH included: a fixture can serve a route the row does not
-// name, so comparing the method alone would leave the path claim the table publishes
-// held by nothing here.
-//
-// A table row naming a DOCUMENT names it by NAME rather than by a path, because the
-// design fixes no endpoint path for either GraphQL product. That name is what the
-// request's own operationName has to carry, so an operation wired to another of its
-// family's documents fails this case instead of being answered by a fixture that
-// accepts any document at all.
+// checkRoute holds the first request the operation sent, a prelude's excluded, to
+// the route the table names, path included, since a fixture can serve a route the
+// row does not name. A document row names its document, which the request's
+// operationName must carry, so an operation wired to another document fails here.
 func checkRoute(t *testing.T, e spec.Entry, f fixture, arrived []sent) {
 	t.Helper()
 	if len(arrived) == 0 {
@@ -730,15 +719,10 @@ func fieldFailures(e spec.Entry, op operation, got any) (failures, unmeasured []
 	return cellFailures(e, op.expect(e.Product, got))
 }
 
-// cellFailures compares each check against its cell, and it is the one comparison
-// both lanes apply, so a cell is asserted one way offline and live.
-//
-// The departure kind decides the comparison. A cell the table marks unmeasured is
-// not asserted at all and is returned as such, because nothing measured it and a
-// value here would be a guess. A field the product cannot supply is compared
-// against the value that product answers instead. A field that merely differs in
-// spelling or in shape is compared against the check's own value, since
-// normalizing it is the whole job.
+// cellFailures compares each check against its cell, one comparison for both
+// lanes. An unmeasured cell is returned unasserted; a field the product cannot
+// supply is compared against the value that product answers instead; a field
+// differing in spelling or shape is compared against the check's own value.
 func cellFailures(e spec.Entry, checks []check) (failures, unmeasured []string, positive int) {
 	for _, c := range checks {
 		d, departs := departureFor(&e, c.path)

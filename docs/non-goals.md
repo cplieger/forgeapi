@@ -8,11 +8,11 @@ It would make every route the caller's business, which is the coupling this libr
 
 ## Routes you add to a client
 
-The same reason applies. A route added from outside also cannot appear in the generated per-product tables, so its answer would carry facts nothing states.
+A route cannot be added from outside this module. Every route forgeapi sends is a row in one table, with its price, its credential, its secret fields and what each product answers, and the published tables and the test suite are generated from that table. A route a consumer needs is added to forgeapi itself: to the base when GitHub, GitLab, Gitea and Forgejo all serve it, otherwise to the extension package of each forge that does. [Extensions](extensions.md) gives the rule.
 
 ## A vendor SDK behind any client
 
-Each SDK's types would reach this library's signatures through the answers they return. That would put four other compatibility promises on this library's own. For the same reason, outside its tests forgeapi imports the eight modules it depends on only from packages under `internal/`. The one exception is `masked.Secret`, which holds the secrets of `forgeapi.Connection` and of `creds`. That type appears in their exported signatures, so a consumer passes a secret on still masked.
+Each SDK's types would reach this library's signatures through the answers they return. That would put several other compatibility promises on this library's own. For the same reason, outside its tests forgeapi imports the modules it depends on only from packages under `internal/`. The one exception is `masked.Secret`, which holds the secrets of `forgeapi.Connection` and the token `NewStaticSource` takes. That type appears in their exported signatures, so a consumer passes a secret on still masked.
 
 ## Receiving webhooks
 
@@ -34,10 +34,10 @@ The person connecting states a proxy on each connection. A proxy read from the e
 
 A polling cycle is one consumer's control flow. Putting it here would publish one tool's loop in an API that another tool could neither use nor remove.
 
-## Code scanning
+## Changing security findings
 
-forgeapi has no code-scanning operation. Adding one would create a product-specific API instead of an operation with one contract across products.
+forgeapi lists a repository's open security findings in two extension packages, which arrive in a later v4 dev tag: GitHub's code scanning (CodeQL and other tools), Dependabot and secret-scanning alerts in `github/security`, and GitLab's vulnerability findings in `gitlab/security`. It does not dismiss, reopen or resolve a finding, upload analysis results, or configure a scanner. Dismissing a finding is a judgement about the code, made where the code and the finding's history are shown, on the forge's own page.
 
 ## The OAuth authorization-code grant
 
-It needs a redirect route, which belongs to your own server. A tool that runs it implements `CredentialSource` itself. The device grant that `creds` runs needs no route.
+It needs a redirect route, which belongs to your own server. A tool that runs it implements `CredentialSource` itself.

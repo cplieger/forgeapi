@@ -183,14 +183,12 @@ func resolveOptions(conn *Connection, opts ...Option) transport.Settings {
 	return s
 }
 
-// WithMutations permits or refuses every mutating operation on this client.
-// WithMutations(false) is enforced at the operation boundary with
-// [CodeMutationsDisabled] on CreatePR, ClosePR, ReopenPR, MergePR, CreateIssue,
-// CloseIssue, CreateRelease and RerunFailedChecks, which mutates no forge object
-// but can carry deployment side effects. MergeStatus and ListRuns are reads.
+// WithMutations permits or refuses every write this client sends, an
+// extension's included. WithMutations(false) refuses each with
+// [CodeMutationsDisabled] before any request; reads are unaffected.
 //
-// Default: true. An embedding that never sets it holds a client that can merge
-// and close pull requests; read-only is the deliberate posture.
+// Default: true. An embedding that never sets it holds a client that can
+// write; read-only is the deliberate posture.
 func WithMutations(allowed bool) Option {
 	return optionFunc(func(s *transport.Settings) { s.Mutations = allowed })
 }
@@ -443,14 +441,13 @@ func WithAfter(c Cursor) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.After = transport.Cursor(c) })
 }
 
-// WithOwner scopes ListMyPRs and ListMyIssues to every OPEN
-// item under one owner, whoever authored it, and [Client.ListRepos] to the repositories
-// it owns: a login, or on GitLab a group's full path with its subgroups. An owner the
-// instance does not resolve answers [CodeOwnerUnresolved], or an empty page where the
-// per-forge block says so. Other lists, and an owner outside the form [ValidateOwner]
-// checks, are refused before any request with [CodeListOwnerInvalid].
+// WithOwner scopes [Client.ListRepos] to one owner's repositories: a login, or
+// on GitLab a group's full path. An unresolved owner answers
+// [CodeOwnerUnresolved], or an empty page where the per-forge block says so;
+// one outside [ValidateOwner]'s form is [CodeListOwnerInvalid] before any
+// request, and [Client.ListOwners] refuses the option [CodeRequestInvalid].
 //
-// Default: the credential's own authorship, and every repository it reaches.
+// Default: every repository the credential reaches.
 func WithOwner(owner string) ListOption {
 	return listOptionFunc(func(ls *transport.ListSettings) {
 		ls.Owner = owner

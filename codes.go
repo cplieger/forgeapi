@@ -76,10 +76,9 @@ const (
 	CodeAnswerMismatch = codes.AnswerMismatch
 	// CodeNotMergeable is a refusal whose cause upstream did not name.
 	CodeNotMergeable = codes.NotMergeable
-	// CodeValidation is a request upstream rejected as invalid, a response
-	// body this library could not decode, or a label name a creation or
-	// AddLabels could not resolve on a read that answered the whole
-	// label list. Kind and Status say which end the shape came from.
+	// CodeValidation is a request upstream rejected as invalid, or a response
+	// body this library could not decode. Kind and Status say which end the
+	// shape came from.
 	CodeValidation = codes.Validation
 	// CodeBranchCannotMerge is one product's refusal naming the branch rather
 	// than the request.

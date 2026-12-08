@@ -22,8 +22,8 @@ const pageSeparator = "."
 const callDigestBytes = 12
 
 // PageCall is one list call as every continuation it mints names it: the family, the
-// connection, the operation, the repository, the resolved state filter, the scope and
-// any since bound, folded into a fixed-length digest, and the page bound. A continuation that
+// connection, the operation, the repository, the owner scope and the visibility
+// filter, folded into a fixed-length digest, and the page bound. A continuation that
 // names another call names no position in this one, so both resume methods refuse it
 // before any request.
 type PageCall struct {
@@ -32,7 +32,7 @@ type PageCall struct {
 }
 
 // PageCall names the call one list operation is making on this connection. op is the
-// operation as its role method spells it; repo is the repository the call addresses,
+// operation as its client method spells it; repo is the repository the call addresses,
 // the zero reference on a list no repository addresses. The repository and an owner
 // fold as the derived repository identifier folds them, and the API base folds as
 // [connectionOf] states, so two spellings of one call name one call.

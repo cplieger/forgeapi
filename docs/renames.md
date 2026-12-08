@@ -6,8 +6,7 @@ This page covers what a call answers when the repository it addresses has a new 
 
 GitHub's REST API, GitLab, Gitea and Forgejo answer the old address of a renamed or transferred repository with a redirect. The library reads that redirect as the move rather than following it silently.
 
-- A call whose answer has no field for the move, `RepoAffordances` among them, refuses with `CodeRepoRefStale` under `KindMoved` and describes the move in `Error.Moved`. It never answers `KindNotFound` for a move it detected.
-- A list addressed to one repository answers from the new home and names the move in `Page.Moved`.
+- A read addressed by path, `ReadRepo` with `ByRef` and `RepoAffordances`, refuses with `CodeRepoRefStale` under `KindMoved` and describes the move in `Error.Moved`. It never answers `KindNotFound` for a move it detected. `ReadRepo` with `ByForgeID` never answers a move, because an id has no old address.
 - A write follows no redirect. Answered 301, 302, 303, 307 or 308, whatever its method and wherever the `Location` points, it refuses with `CodeRepoRefStale` under `KindMoved` before anything is sent to the new address. The write did not land there, so sending it once to the new home is safe.
 - Any read whose redirect leads to a refusal is refused the same way too.
 

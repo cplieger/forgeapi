@@ -4,7 +4,7 @@ Every client keeps a read cache in its own process memory. It is on by default, 
 
 ## Why reads are revalidated
 
-Releases before this one sent every read unconditionally. A poller that shares a user's quota then spends most of it re-reading lists that have not changed. Measured on one account with 77 repositories and a 15-minute scan, the run listing alone took about a third of GitHub's 5,000 requests an hour. GitHub does not count a conditional request answered `304 Not Modified` against the primary rate limit when the request carried an `Authorization` header, so the same scan can cost a fraction of that.
+A client that sends every read unconditionally spends a shared quota re-reading lists that have not changed. Measured on one account with 77 repositories and a 15-minute scan, one list read per repository took about a third of GitHub's 5,000 requests an hour. GitHub does not count a conditional request answered `304 Not Modified` against the primary rate limit when the request carried an `Authorization` header, so the same scan can cost a fraction of that.
 
 No answer is served on age alone. Every read reaches the instance, and only its `304` lets the client answer from the held copy.
 
@@ -35,7 +35,7 @@ Every list page is therefore read in full, and revalidated where the forge sends
 
 ## What is never cached
 
-- A write, and every read made inside a write, such as the read a merge makes before it merges.
+- A write, and every read made inside a write, such as a read of its target before it is sent.
 - A GraphQL document. Documents are POST requests, which conditional requests do not cover. On GitHub, documents also bill a separate points pool.
 - An error. Any answer that is not kept forgets the held answer for its request: a refusal, a failure in transit, a body that cannot be read or decoded, and every case below.
 - An answer with no validator, or one whose `Cache-Control` says `no-store`. A `304` that says `no-store` answers its call from the held copy, which is then forgotten. An `ETag` counts as a validator only when it is a single entity-tag, and a `Last-Modified` only when it is an HTTP date.
