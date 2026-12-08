@@ -208,14 +208,14 @@ func TestAPollIntervalHoldsTheNextReadOfThatRouteWhole(t *testing.T) {
 	clock.advance(time.Hour)
 	var fe *Failure
 	err := readOp(t, c, "ListEvents", events)
-	if !asError(err, &fe) || fe.Code != codes.PollIntervalHeld || fe.Kind != codes.KindRateLimited || fe.Status != 0 {
+	if !asError(err, &fe) || fe.Code != codes.PollIntervalHeld || fe.Kind != codes.KindDeferred || fe.Status != 0 {
 		t.Fatalf("the read an hour into a two-hour interval = %v, want CodePollIntervalHeld", err)
 	}
 	if fe.RetryAfter != time.Hour {
 		t.Errorf("RetryAfter = %v, want the hour left of the interval", fe.RetryAfter)
 	}
-	if IsDeferred(err) || !IsHeld(err) {
-		t.Errorf("IsDeferred = %v, IsHeld = %v, want false and true", IsDeferred(err), IsHeld(err))
+	if !IsDeferred(err) {
+		t.Errorf("IsDeferred = false, want true: the governor held the read")
 	}
 	if err := readOp(t, c, "ListEvents", other); err != nil {
 		t.Errorf("a read of another repository = %v, want nil", err)

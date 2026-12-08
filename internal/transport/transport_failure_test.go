@@ -33,7 +33,7 @@ func TestTheRetryableRuleFollowsKindAndStatus(t *testing.T) {
 	}{
 		{name: "a_transport_failure", kind: codes.KindTransient, want: true},
 		{name: "a_throttle", kind: codes.KindRateLimited, status: http.StatusForbidden, want: true},
-		{name: "a_deferral", kind: codes.KindRateLimited, want: true},
+		{name: "a_deferral", kind: codes.KindDeferred, want: true},
 		{name: "a_server_failure_mapped_upstream", kind: codes.KindUpstream, status: http.StatusInternalServerError, want: true},
 		{name: "a_timeout_status", kind: codes.KindUpstream, status: http.StatusRequestTimeout, want: true},
 		{name: "a_429_mapped_forbidden", kind: codes.KindForbidden, status: http.StatusTooManyRequests, want: true},

@@ -33,7 +33,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}
-	if transport.IsRefused(err) || transport.IsSource(err) || transport.IsHeld(err) || transport.BodyRefused(err) {
+	if transport.IsRefused(err) || transport.IsSource(err) || transport.IsDeferred(err) || transport.BodyRefused(err) {
 		return ConnectionCaps{}, err
 	}
 	if gitlabHeaderOf(resp).Get(gitlabHeaderMeta) == "" {

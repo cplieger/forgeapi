@@ -147,7 +147,7 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 }
 
 // TestTheDeferralRendersWithNoGapWhereACauseWouldBe holds the reserve hold's
-// own code and rendering: [codes.ReserveHeld], the rate-limited kind with no
+// own code and rendering: [codes.ReserveHeld], [codes.KindDeferred] with no
 // status, and the text a user reads beside the diagnostic id with the code in
 // its slot.
 func TestTheDeferralRendersWithNoGapWhereACauseWouldBe(t *testing.T) {
@@ -158,8 +158,8 @@ func TestTheDeferralRendersWithNoGapWhereACauseWouldBe(t *testing.T) {
 	if !asError(err, &fe) {
 		t.Fatalf("a read past the mutation reserve = %v, want a *forgeapi.Error", err)
 	}
-	if fe.Code != codes.ReserveHeld || fe.Kind != codes.KindRateLimited || fe.Status != 0 {
-		t.Fatalf("the deferral = code %q kind %v status %d, want %q, rate-limited, no status: a spent budget keeps the forge's status, a hold has its own code",
+	if fe.Code != codes.ReserveHeld || fe.Kind != codes.KindDeferred || fe.Status != 0 {
+		t.Fatalf("the deferral = code %q kind %v status %d, want %q, deferred, no status: a spent budget keeps the forge's status, a hold has its own code",
 			fe.Code, fe.Kind, fe.Status, codes.ReserveHeld)
 	}
 	if got, want := fe.Error(), "ListPRs: reserve_held: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {

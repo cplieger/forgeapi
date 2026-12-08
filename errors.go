@@ -14,7 +14,8 @@ type ErrorKind int
 
 // String returns the member's spelling, which is what a log line carries:
 // "unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
-// "conflict", "rate_limited", "transient" or "upstream".
+// "conflict", "rate_limited", "deferred", "transient", "upstream", "moved" or
+// "unsupported".
 func (k ErrorKind) String() string { return codes.Kind(k).String() }
 
 var _ fmt.Stringer = ErrorKind(0)
@@ -47,9 +48,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// throttle the instance answered, at the forge's Status (200 included, a
 	// GitHub document's limit), and a credential source's held throttle, with
 	// [Error.Source] true. A hold this library made always carries its code,
-	// [CodeReserveHeld] or [CodePollIntervalHeld]: read a local hold from the
-	// code alone, never from Status or an empty Code. [Codes] lists only the
-	// nonempty codes.
+	// [CodeReserveHeld] or [CodePollIntervalHeld], and [KindDeferred]: read a
+	// local hold from those, never from Status or an empty Code. [Codes] lists
+	// only the nonempty codes.
 	Code string
 	// Family is the family that answered, or [FamilyUnknown] where nothing
 	// answered or no family was in hand, [ValidateCursor]'s refusals among them.
@@ -69,9 +70,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	Kind ErrorKind
 	// Retryable reports whether another attempt may succeed, not that this
 	// library made one: a transport failure other than a TLS or
-	// address-policy refusal, a throttle, and a 408, 429 or 5xx status other
-	// than 501, 505, 506, 508, 510 and 511, whose answer repeats. Whether to
-	// try again, and when, is the caller's decision.
+	// address-policy refusal, a throttle, a deferral, and a 408, 429 or 5xx
+	// status other than 501, 505, 506, 508, 510 and 511, whose answer repeats.
+	// Whether to try again, and when, is the caller's decision.
 	Retryable bool
 	// Message is upstream's own message, with every secret the exchange carried
 	// (the request's credential, the connection's own header values and its

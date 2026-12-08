@@ -23,9 +23,13 @@ const (
 	// KindConflict is optimistic concurrency on two families and a content
 	// conflict on the third, which is why Code exists beside Kind.
 	KindConflict = ErrorKind(codes.KindConflict)
-	// KindRateLimited is a throttle refusal, failed fast rather than retried;
-	// RetryAfter carries the wait where upstream stated one.
+	// KindRateLimited is a throttle an instance answered, failed fast rather
+	// than retried; RetryAfter carries the wait where upstream stated one.
 	KindRateLimited = ErrorKind(codes.KindRateLimited)
+	// KindDeferred is a request this library's governor chose not to send,
+	// at status zero: no instance answered or refused it. RetryAfter is when
+	// the hold ends, and when to try again is the caller's own schedule.
+	KindDeferred = ErrorKind(codes.KindDeferred)
 	// KindTransient is a transport-level failure worth retrying.
 	KindTransient = ErrorKind(codes.KindTransient)
 	// KindUpstream is a failure whose family, operation, status and headers
@@ -202,16 +206,17 @@ const (
 	// is [KindUnknown] and Retryable false, since what the refusal means is the
 	// hook's to say.
 	CodeAttemptRefused = codes.AttemptRefused
-	// CodeReserveHeld is a read held back, with nothing sent, because a
+	// CodeReserveHeld is an attempt held back, with nothing sent, because a
 	// rate-limit pool it draws on is at or under the [WithMutationReserve]
-	// reserve. Kind is [KindRateLimited] and Status zero; [Error.Pool],
-	// [Error.Remaining] and [Error.Reset] are the held pool's figures, so the
-	// read may be tried again after Reset.
+	// reserve, is spent, or is held by a limit an earlier answer stated. Kind
+	// is [KindDeferred] and Status zero; [Error.Pool], [Error.Remaining] and
+	// [Error.Reset] are the held pool's figures, and [Error.RetryAfter] the
+	// wait to Reset.
 	CodeReserveHeld = codes.ReserveHeld
 	// CodePollIntervalHeld is a read held back, with nothing sent, because an
 	// earlier answer to the same operation on the same repository asked, in
 	// X-Poll-Interval, for a wait that has not passed. Kind is
-	// [KindRateLimited] and Status zero; [Error.RetryAfter] is what remains
+	// [KindDeferred] and Status zero; [Error.RetryAfter] is what remains
 	// of the interval.
 	CodePollIntervalHeld = codes.PollIntervalHeld
 	// CodeFamilyUndetected is a connection whose forge family detection could

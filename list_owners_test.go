@@ -560,9 +560,9 @@ func (*heldSource) State() CredState { return CredValid }
 func TestASourcesHoldAfterTheOwnNamespaceIsTheCallsError(t *testing.T) {
 	for name, held := range map[string]error{
 		"throttle": &Error{Kind: KindRateLimited, RetryAfter: time.Minute},
-		"reserve":  &Error{Code: CodeReserveHeld, Kind: KindRateLimited, Pool: "core"},
+		"reserve":  &Error{Code: CodeReserveHeld, Kind: KindDeferred, Pool: "core"},
 		"an_inner_clients_reserve": errorOf(&transport.Failure{
-			Code: codes.ReserveHeld, Kind: codes.KindRateLimited, Pool: transport.Own("core"), Message: transport.Own("held"),
+			Code: codes.ReserveHeld, Kind: codes.KindDeferred, Pool: transport.Own("core"), Message: transport.Own("held"),
 		}, nil),
 	} {
 		t.Run(name, func(t *testing.T) {

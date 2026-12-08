@@ -106,7 +106,7 @@ func tryGitea(t *testing.T, srv *httptest.Server, src forgeapi.CredentialSource,
 }
 
 // A read past the mutation reserve reaches the caller as CodeReserveHeld, the
-// rate-limited kind with no status, rendered with its code.
+// deferred kind with no status, rendered with its code.
 func TestAReserveHoldAnswersItsOwnCode(t *testing.T) {
 	srv, sent := giteaAnswering(t, 10, `{"id":42,"login":"octo"}`)
 	client := openGitea(t, srv, forgeapi.WithMutationReserve(50))
@@ -118,9 +118,9 @@ func TestAReserveHoldAnswersItsOwnCode(t *testing.T) {
 	if !errors.As(err, &fe) {
 		t.Fatalf("a Whoami past the reserve = %v, want a *forgeapi.Error", err)
 	}
-	if fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 || fe.Remaining != 10 || fe.Source {
+	if fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindDeferred || fe.Status != 0 || fe.Remaining != 10 || fe.Source {
 		t.Errorf("a Whoami past the reserve = code %q kind %v status %d remaining %d source %t, want %q, %v, 0, 10, false",
-			fe.Code, fe.Kind, fe.Status, fe.Remaining, fe.Source, forgeapi.CodeReserveHeld, forgeapi.KindRateLimited)
+			fe.Code, fe.Kind, fe.Status, fe.Remaining, fe.Source, forgeapi.CodeReserveHeld, forgeapi.KindDeferred)
 	}
 	if got, want := fe.Error(), "Whoami: reserve_held: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {
 		t.Errorf("the hold renders as %q, want %q", got, want)

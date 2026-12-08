@@ -180,6 +180,6 @@ func undetected(err error) error {
 // bounded decode refused.
 func endsDetection(err error) bool {
 	fe, ok := errors.AsType[*Error](err)
-	return ok && (fe.Code == CodeAttemptRefused || fe.Code == CodeReserveHeld || fe.Code == CodePollIntervalHeld ||
+	return ok && (fe.Code == CodeAttemptRefused || fe.Kind == KindDeferred ||
 		fe.Source || fe.origin != nil && fe.origin.BodyRefused)
 }

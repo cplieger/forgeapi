@@ -13,10 +13,14 @@ import (
 )
 
 // Retryable is the one rule behind [Failure.Retryable]: another attempt
-// may succeed after a transport failure or a throttle, and on a status
-// httpclient.IsRetryableStatus accepts.
+// may succeed after a transport failure, a throttle or a deferral, and on a
+// status httpclient.IsRetryableStatus accepts.
 func Retryable(kind codes.Kind, status int) bool {
-	return kind == codes.KindTransient || kind == codes.KindRateLimited || httpclient.IsRetryableStatus(status)
+	switch kind {
+	case codes.KindTransient, codes.KindRateLimited, codes.KindDeferred:
+		return true
+	}
+	return httpclient.IsRetryableStatus(status)
 }
 
 // failureOf classifies a failure that reached no status by what another attempt

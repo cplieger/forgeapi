@@ -2306,11 +2306,6 @@ func (c *Conn) Refuse(ctx context.Context, op, capability string, support Suppor
 	return fe
 }
 
-// HoldKind is the Kind of every hold the governor makes itself, the reserve's
-// and the poll interval's, whole-call or inside a call: one constant, so the
-// hold answered as an error and the hold marked on rows never part.
-const HoldKind = codes.KindRateLimited
-
 // deferred is what an attempt the governor held back answers:
 // [codes.ReserveHeld] with no status, since nothing was sent, carrying the
 // held pool's name and figures and the wait to its reset, or to the end of
@@ -2331,7 +2326,7 @@ func (c *Conn) deferred(op string, kind ExchangeKind, held *heldPool) *Failure {
 	if !held.until.IsZero() {
 		reset = held.until
 	}
-	fe := c.fail(op, codes.ReserveHeld, HoldKind, 0, own(why))
+	fe := c.fail(op, codes.ReserveHeld, codes.KindDeferred, 0, own(why))
 	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.remaining, reset
 	if !reset.IsZero() {
 		fe.RetryAfter = max(reset.Sub(c.gov.now()), 0)
@@ -2343,28 +2338,19 @@ func (c *Conn) deferred(op string, kind ExchangeKind, held *heldPool) *Failure {
 // [codes.PollIntervalHeld] with no status, and what remains of the interval
 // in RetryAfter.
 func (c *Conn) pollHeld(op string, until time.Time) *Failure {
-	fe := c.fail(op, codes.PollIntervalHeld, HoldKind, 0,
+	fe := c.fail(op, codes.PollIntervalHeld, codes.KindDeferred, 0,
 		own("this read was held: the forge asked for a longer interval between reads of it"))
 	fe.Reset, fe.RetryAfter = until, max(until.Sub(c.gov.now()), 0)
 	return fe
 }
 
-// IsHeld reports whether an error is an attempt the governor held with nothing
-// sent, by the reserve ([IsDeferred]) or by a poll interval, so it says nothing
-// about the instance. A credential source's own hold is the source's failure
-// ([IsSource]), not one.
-func IsHeld(err error) bool {
-	fe, ok := errors.AsType[*Failure](err)
-	return ok && !fe.Source && (fe.Code == codes.ReserveHeld || fe.Code == codes.PollIntervalHeld)
-}
-
-// IsDeferred reports whether an error is the governor's deferral rather than an
-// answer an instance gave, which is what lets a call that already has rows mark
-// them partial instead of failing. A credential source's own [codes.ReserveHeld]
-// is the source's failure ([IsSource]), not one.
+// IsDeferred reports whether an error is an attempt the governor held with
+// nothing sent, by the reserve or by a poll interval ([codes.KindDeferred]), so
+// it says nothing about the instance. A credential source's own hold is the
+// source's failure ([IsSource]), not one.
 func IsDeferred(err error) bool {
 	fe, ok := errors.AsType[*Failure](err)
-	return ok && !fe.Source && fe.Code == codes.ReserveHeld
+	return ok && !fe.Source && fe.Kind == codes.KindDeferred
 }
 
 // IsSource reports whether an error is the credential source's failure: the

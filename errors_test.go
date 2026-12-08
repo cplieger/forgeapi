@@ -23,9 +23,9 @@ func TestError_Error_renders_only_the_parts_present(t *testing.T) {
 			want: "MergePR: not_mergeable (status 405): not mergeable",
 		},
 		{
-			name: "deferral_without_a_code",
-			err:  forgeapi.Error{Op: "ListPRs", Message: "this read was deferred"},
-			want: "ListPRs: this read was deferred",
+			name: "a_failure_without_a_code",
+			err:  forgeapi.Error{Op: "ListPRs", Message: "the instance refused"},
+			want: "ListPRs: the instance refused",
 		},
 		{
 			name: "throttle_without_a_code_or_message",
@@ -38,5 +38,19 @@ func TestError_Error_renders_only_the_parts_present(t *testing.T) {
 				t.Errorf("(%+v).Error() = %q, want %q", test.err, got, test.want)
 			}
 		})
+	}
+}
+
+func TestEveryErrorKindSpellsItsName(t *testing.T) {
+	for kind, want := range map[forgeapi.ErrorKind]string{
+		forgeapi.KindUnknown: "unknown", forgeapi.KindUnauthorized: "unauthorized", forgeapi.KindForbidden: "forbidden",
+		forgeapi.KindNotFound: "not_found", forgeapi.KindNotMergeable: "not_mergeable", forgeapi.KindConflict: "conflict",
+		forgeapi.KindRateLimited: "rate_limited", forgeapi.KindDeferred: "deferred", forgeapi.KindTransient: "transient",
+		forgeapi.KindUpstream: "upstream", forgeapi.KindMoved: "moved", forgeapi.KindUnsupported: "unsupported",
+		forgeapi.KindUnsupported + 1: "unknown", -1: "unknown",
+	} {
+		if got := kind.String(); got != want {
+			t.Errorf("ErrorKind(%d).String() = %q, want %q", int(kind), got, want)
+		}
 	}
 }

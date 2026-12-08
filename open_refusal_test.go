@@ -111,9 +111,9 @@ func TestOpenAnswersADeferredReadUnchanged(t *testing.T) {
 	if !errors.As(err, &fe) {
 		t.Fatalf("Open with GitHub's versions read deferred = %v, want a *forgeapi.Error", err)
 	}
-	if fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindRateLimited || fe.Status != 0 {
+	if fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindDeferred || fe.Status != 0 {
 		t.Errorf("Open with GitHub's versions read deferred = code %q kind %v status %d, want %q, %v and no status",
-			fe.Code, fe.Kind, fe.Status, forgeapi.CodeReserveHeld, forgeapi.KindRateLimited)
+			fe.Code, fe.Kind, fe.Status, forgeapi.CodeReserveHeld, forgeapi.KindDeferred)
 	}
 	if fe.Pool != "core" || fe.Remaining != 200 || !fe.Reset.Equal(reset) {
 		t.Errorf("Open with GitHub's versions read deferred = pool %q remaining %d reset %v, want core, 200 and %v",

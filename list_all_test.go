@@ -13,8 +13,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // pagedList is a list answering its pages in turn, one per call, recording the
@@ -362,7 +360,7 @@ func TestListAllEndsWhereTheSourceChangesItsTokenBetweenPages(t *testing.T) {
 }
 
 func TestAListTheReserveHoldsWholeAnswersReserveHeld(t *testing.T) {
-	if got := heldCallKind(t); got != ErrorKind(transport.HoldKind) {
-		t.Errorf("a held call's kind = %v, want the governor's hold kind %v", got, ErrorKind(transport.HoldKind))
+	if got := heldCallKind(t); got != KindDeferred {
+		t.Errorf("a held call's kind = %v, want %v", got, KindDeferred)
 	}
 }

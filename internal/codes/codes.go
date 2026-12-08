@@ -27,9 +27,13 @@ const (
 	// KindConflict is optimistic concurrency on two families and a content
 	// conflict on the third, which is why Code exists beside Kind.
 	KindConflict
-	// KindRateLimited is a throttle refusal, failed fast rather than retried;
-	// RetryAfter carries the wait where upstream stated one.
+	// KindRateLimited is a throttle an instance answered, failed fast rather
+	// than retried; RetryAfter carries the wait where upstream stated one.
 	KindRateLimited
+	// KindDeferred is a request this library's governor chose not to send,
+	// at status zero: no instance answered or refused it. RetryAfter is when
+	// the hold ends, and when to try again is the caller's own schedule.
+	KindDeferred
 	// KindTransient is a transport-level failure worth retrying.
 	KindTransient
 	// KindUpstream is a failure whose family, operation, status and headers
@@ -43,21 +47,26 @@ const (
 	KindUnsupported
 )
 
+// kindNames holds each Kind member's spelling at the member's value.
+var kindNames = [...]string{
+	"unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
+	"conflict", "rate_limited", "deferred", "transient", "upstream", "moved",
+	"unsupported",
+}
+
 // String returns the member's spelling, which is what a log line carries:
 // "unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
-// "conflict", "rate_limited", "transient", "upstream", "moved" or
-// "unsupported".
+// "conflict", "rate_limited", "deferred", "transient", "upstream", "moved" or
+// "unsupported". A value no member holds is "unknown".
 func (k Kind) String() string {
-	names := [...]string{
-		"unknown", "unauthorized", "forbidden", "not_found", "not_mergeable",
-		"conflict", "rate_limited", "transient", "upstream", "moved",
-		"unsupported",
+	if !k.Known() {
+		return kindNames[0]
 	}
-	if k < 0 || int(k) >= len(names) {
-		return names[0]
-	}
-	return names[k]
+	return kindNames[k]
 }
+
+// Known reports whether k is one of the declared members.
+func (k Kind) Known() bool { return k >= 0 && int(k) < len(kindNames) }
 
 // The machine-readable codes. A code is issued where something proves it and
 // never where it would be inferred: two conditions a status cannot separate get
@@ -232,17 +241,18 @@ const (
 	// hook's to say.
 	AttemptRefused = "attempt_refused"
 
-	// ReserveHeld is a read held back, with nothing sent, because a
+	// ReserveHeld is an attempt held back, with nothing sent, because a
 	// rate-limit pool it draws on is at or under the [WithMutationReserve]
-	// reserve. Kind is [KindRateLimited] and Status zero; [Error.Pool],
-	// [Error.Remaining] and [Error.Reset] are the held pool's figures, so the
-	// read may be tried again after Reset.
+	// reserve, is spent, or is held by a limit an earlier answer stated. Kind
+	// is [KindDeferred] and Status zero; [Error.Pool], [Error.Remaining] and
+	// [Error.Reset] are the held pool's figures, and [Error.RetryAfter] the
+	// wait to Reset.
 	ReserveHeld = "reserve_held"
 
 	// PollIntervalHeld is a read held back, with nothing sent, because an
 	// earlier answer to the same operation on the same repository asked, in
 	// X-Poll-Interval, for a wait that has not passed. Kind is
-	// [KindRateLimited] and Status zero; [Error.RetryAfter] is what remains
+	// [KindDeferred] and Status zero; [Error.RetryAfter] is what remains
 	// of the interval.
 	PollIntervalHeld = "poll_interval_held"
 

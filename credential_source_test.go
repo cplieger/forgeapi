@@ -133,6 +133,25 @@ func TestAPlainSourceErrorReachesNoSink(t *testing.T) {
 	}
 }
 
+func TestAConsumersKindIsKeptOnlyWhereItIsDeclared(t *testing.T) {
+	srv, _ := answering(t, http.StatusOK)
+	for name, test := range map[string]struct{ kind, want forgeapi.ErrorKind }{
+		"deferred":    {forgeapi.KindDeferred, forgeapi.KindDeferred},
+		"moved":       {forgeapi.KindMoved, forgeapi.KindMoved},
+		"unsupported": {forgeapi.KindUnsupported, forgeapi.KindUnsupported},
+		"undeclared":  {forgeapi.KindUnsupported + 1, forgeapi.KindUnknown},
+		"negative":    {-1, forgeapi.KindUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := scriptedSource{err: &forgeapi.Error{Code: forgeapi.CodeReconnectRequired, Kind: test.kind}}
+			_, err := openGitHubWith(t, srv, src).Whoami(t.Context())
+			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Kind != test.want {
+				t.Fatalf("Whoami = %#v, want kind %v", err, test.want)
+			}
+		})
+	}
+}
+
 func TestAConsumersErrorKeepsItsValidatedFieldsWithAFreshID(t *testing.T) {
 	srv, _ := answering(t, http.StatusOK)
 	for name, test := range map[string]struct {
@@ -145,12 +164,12 @@ func TestAConsumersErrorKeepsItsValidatedFieldsWithAFreshID(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := scriptedSource{err: &forgeapi.Error{
-				Code: forgeapi.CodeReserveHeld, Kind: forgeapi.KindRateLimited, Message: plantedSecret,
+				Code: forgeapi.CodeReserveHeld, Kind: forgeapi.KindDeferred, Message: plantedSecret,
 				Pool: test.pool, DiagID: plantedSecret, Remaining: 3,
 			}}
 			_, err := openGitHubWith(t, srv, src).Whoami(t.Context())
 			fe, ok := errors.AsType[*forgeapi.Error](err)
-			if !ok || fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindRateLimited || fe.Remaining != 3 || fe.Pool != test.want {
+			if !ok || fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindDeferred || fe.Remaining != 3 || fe.Pool != test.want {
 				t.Fatalf("Whoami = %#v, want the code, kind and figures kept and Pool %q", err, test.want)
 			}
 			if fe.Message != "the credential source refused" || fe.DiagID == "" || fe.DiagID == plantedSecret || fe.Op != "Whoami" {

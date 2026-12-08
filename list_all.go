@@ -127,7 +127,7 @@ func pageVerdict[T any](page *Page[T]) error {
 	switch reason {
 	case PartialReserveHeld:
 		fe := transport.Local(CodeReserveHeld, message)
-		fe.Kind, fe.Retryable = transport.HoldKind, transport.Retryable(transport.HoldKind, 0)
+		fe.Kind, fe.Retryable = codes.KindDeferred, transport.Retryable(codes.KindDeferred, 0)
 		return errorOf(fe, nil)
 	case PartialRateLimited:
 		return listIncomplete(codes.KindRateLimited, true, message)

@@ -287,16 +287,17 @@ type Instance int
 func (i Instance) String() string
 const InstanceOther Instance = iota
 const KindConflict = ErrorKind(5)
+const KindDeferred = ErrorKind(7)
 const KindForbidden = ErrorKind(2)
-const KindMoved = ErrorKind(9)
+const KindMoved = ErrorKind(10)
 const KindNotFound = ErrorKind(3)
 const KindNotMergeable = ErrorKind(4)
 const KindRateLimited = ErrorKind(6)
-const KindTransient = ErrorKind(7)
+const KindTransient = ErrorKind(8)
 const KindUnauthorized = ErrorKind(1)
 const KindUnknown = ErrorKind(0)
-const KindUnsupported = ErrorKind(10)
-const KindUpstream = ErrorKind(8)
+const KindUnsupported = ErrorKind(11)
+const KindUpstream = ErrorKind(9)
 type Limit struct {
 	Reset time.Time
 	Pool string

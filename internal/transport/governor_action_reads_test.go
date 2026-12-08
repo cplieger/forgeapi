@@ -49,8 +49,8 @@ func TestAnActionsReadsPassTheReserveUpToTheirBound(t *testing.T) {
 	}
 	err := readUnder(action, c, "ReadPR")
 	var fe *Failure
-	if !asError(err, &fe) || !IsDeferred(err) || fe.Kind != codes.KindRateLimited {
-		t.Errorf("the third read under PersonAction(ctx, 2) at the reserve = %v, want the deferral of kind %v", err, codes.KindRateLimited)
+	if !asError(err, &fe) || !IsDeferred(err) || fe.Kind != codes.KindDeferred {
+		t.Errorf("the third read under PersonAction(ctx, 2) at the reserve = %v, want the deferral of kind %v", err, codes.KindDeferred)
 	}
 	if got := sent("/pulls"); got != 3 {
 		t.Errorf("the instance saw %d request(s), want 3: the setup read and the bound's two", got)

@@ -168,7 +168,7 @@ func sourceRefusal(err error, p limits.Product) *transport.SourceRefusal {
 			Secondary: fe.Secondary, Message: transport.Own(textSourceRefused),
 			Pool: transport.Own(limits.Constant(p, fe.Pool)),
 		}
-		if fe.Kind >= KindUnknown && fe.Kind <= KindUpstream {
+		if codes.Kind(fe.Kind).Known() {
 			f.Kind = codes.Kind(fe.Kind)
 		}
 		switch {

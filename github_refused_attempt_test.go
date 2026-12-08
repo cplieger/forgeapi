@@ -81,7 +81,7 @@ func TestGitHubConnectionCapsAnswersADeferredVersionsRead(t *testing.T) {
 	}
 	_, err := detect(t.Context(), h.client)
 	var fe *Error
-	if !githubAsError(err, &fe) || fe.Kind != KindRateLimited || fe.Status != 0 || fe.Pool != "core" {
+	if !githubAsError(err, &fe) || fe.Kind != KindDeferred || fe.Status != 0 || fe.Pool != "core" {
 		t.Fatalf("ConnectionCaps with its pool at the reserve = %v, want the governor's deferral of the core pool", err)
 	}
 	if got := h.instance.arrived(); slices.Contains(got, githubVersionsRoute) {
@@ -101,7 +101,7 @@ func TestGitHubConnectionCapsAnswersADeferredMetadataRead(t *testing.T) {
 		t.Fatalf("Setup: ConnectionCaps over an answer with no witness = %v, want code %q", err, CodeFamilyUndetected)
 	}
 	_, err := detect(t.Context(), h.client)
-	if !githubAsError(err, &fe) || fe.Kind != KindRateLimited || fe.Status != 0 || fe.Code != CodeReserveHeld {
+	if !githubAsError(err, &fe) || fe.Kind != KindDeferred || fe.Status != 0 || fe.Code != CodeReserveHeld {
 		t.Errorf("ConnectionCaps with its pool at the reserve = %v, want the governor's deferral", err)
 	}
 }
