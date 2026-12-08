@@ -36,7 +36,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
 		return ConnectionCaps{}, sentinel
 	}
-	if transport.IsRefused(err) || transport.IsHeld(err) || transport.BodyRefused(err) {
+	if transport.IsRefused(err) || transport.IsSource(err) || transport.IsHeld(err) || transport.BodyRefused(err) {
 		return ConnectionCaps{}, err
 	}
 	if !c.sawWitness() {
@@ -100,7 +100,7 @@ func (c *githubClient) ensurePin(ctx context.Context, op string) error {
 // established; the pin stays unread and the next REST call reads it again.
 func (c *githubClient) setupPin(ctx context.Context, op string) error {
 	err := c.ensurePin(ctx, op)
-	if fe, ok := errors.AsType[*transport.Failure](err); ok && fe.Kind == codes.KindUnauthorized {
+	if fe, ok := errors.AsType[*transport.Failure](err); ok && fe.Kind == codes.KindUnauthorized && !fe.Source {
 		return nil
 	}
 	return err

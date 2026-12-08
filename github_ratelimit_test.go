@@ -143,8 +143,11 @@ func checkError(t *testing.T, c *githubtest.LimitCase, err error) {
 	if !ok {
 		t.Fatalf("the read answered %v, want a *forgeapi.Error", err)
 	}
-	if fe.Kind != c.Kind || fe.Status != c.Status {
-		t.Errorf("the read = kind %v status %d, want %v, %d", fe.Kind, fe.Status, c.Kind, c.Status)
+	if fe.Kind != c.Kind || fe.Status != c.Status || fe.Source {
+		t.Errorf("the read = kind %v status %d source %t, want %v, %d and the forge's, Source false", fe.Kind, fe.Status, fe.Source, c.Kind, c.Status)
+	}
+	if c.Kind == forgeapi.KindRateLimited && fe.Code != "" {
+		t.Errorf("the read's throttle = code %q, want none: an instance's throttle carries no code", fe.Code)
 	}
 	if fe.Pool != c.Read.Pool || fe.Remaining != c.Read.Remaining || !fe.Reset.Equal(c.Read.Reset) ||
 		fe.Secondary != c.Read.Secondary || fe.RetryAfter != c.Read.RetryAfter {

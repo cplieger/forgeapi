@@ -222,6 +222,7 @@ type Error struct {
 	Code string
 	Family Family
 	Status int
+	Source bool
 	Kind ErrorKind
 	Retryable bool
 	Message string

@@ -43,9 +43,13 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// [ListAll] walk's own refusals.
 	Op string
 	// Code is the machine-readable cause, one of the Code* constants, which a
-	// consumer branches on. It is empty on one failure only: a read the
-	// governor deferred ([WithMutationReserve]), which answers
-	// [KindRateLimited] with no status.
+	// consumer branches on. It is empty on two failures and no other: a
+	// throttle the instance answered, at the forge's Status (200 included, a
+	// GitHub document's limit), and a credential source's held throttle, with
+	// [Error.Source] true. A hold this library made always carries its code,
+	// [CodeReserveHeld] or [CodePollIntervalHeld]: read a local hold from the
+	// code alone, never from Status or an empty Code. [Codes] lists only the
+	// nonempty codes.
 	Code string
 	// Family is the family that answered, or [FamilyUnknown] where nothing
 	// answered or no family was in hand, [ValidateCursor]'s refusals among them.
@@ -56,6 +60,11 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// zero exactly where it reports none. A document error arriving at HTTP 200
 	// keeps the 200.
 	Status int
+	// Source reports that the credential source answered this failure, with
+	// Status zero and nothing sent: the forge refused nothing. A forge's
+	// refusal of the token an attempt presented is the only [KindUnauthorized]
+	// with Source false, and it carries the forge's Status.
+	Source bool
 	// Kind is the class of failure.
 	Kind ErrorKind
 	// Retryable reports whether another attempt may succeed, not that this
@@ -129,8 +138,7 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 }
 
 // Error renders the operation, code, status and message. The separator after
-// the operation belongs to the code, so the governor's deferral, which carries
-// none, leaves no gap.
+// the operation belongs to the code, so a failure carrying none leaves no gap.
 func (e *Error) Error() string {
 	var b strings.Builder
 	if e.Op != "" {

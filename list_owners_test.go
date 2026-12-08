@@ -14,6 +14,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // ownerForge is a fake instance serving paged lists: each paged route answers
@@ -558,6 +561,9 @@ func TestASourcesHoldAfterTheOwnNamespaceIsTheCallsError(t *testing.T) {
 	for name, held := range map[string]error{
 		"throttle": &Error{Kind: KindRateLimited, RetryAfter: time.Minute},
 		"reserve":  &Error{Code: CodeReserveHeld, Kind: KindRateLimited, Pool: "core"},
+		"an_inner_clients_reserve": errorOf(&transport.Failure{
+			Code: codes.ReserveHeld, Kind: codes.KindRateLimited, Pool: transport.Own("core"), Message: transport.Own("held"),
+		}, nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := githubOwnerForge()

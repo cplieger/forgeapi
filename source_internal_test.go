@@ -32,7 +32,7 @@ func TestErrorOfCopiesEveryField(t *testing.T) {
 	reset := time.Unix(1_700_000_000, 0).UTC()
 	refusal := errors.New("hook")
 	f := &transport.Failure{
-		Op: "ListRepos", Code: codes.ScopeInsufficient, Family: transport.ProductGitLab, Status: 403,
+		Op: "ListRepos", Code: codes.ScopeInsufficient, Family: transport.ProductGitLab, Status: 403, Source: true,
 		Kind: codes.KindForbidden, Message: transport.Own("m"), RetryAfter: time.Second,
 		Pool: transport.Own("core"), Remaining: 4, Reset: reset, Secondary: true, DiagID: "d",
 		Moved:      &transport.Move{ForgeID: 7},
@@ -40,7 +40,7 @@ func TestErrorOfCopiesEveryField(t *testing.T) {
 		Needs: []transport.Quoted{transport.Own("read_api")}, Refusal: refusal,
 	}
 	e := errorOf(f, nil)
-	if e.Op != "ListRepos" || e.Code != CodeScopeInsufficient || e.Family != FamilyGitLab || e.Status != 403 ||
+	if e.Op != "ListRepos" || e.Code != CodeScopeInsufficient || e.Family != FamilyGitLab || e.Status != 403 || !e.Source ||
 		e.Kind != KindForbidden || e.Message != "m" || e.RetryAfter != time.Second || e.Pool != "core" ||
 		e.Remaining != 4 || !e.Reset.Equal(reset) || !e.Secondary || e.DiagID != "d" ||
 		e.Moved == nil || e.Moved.ForgeID != 7 || e.Moved.To != nil || e.Capability != "cap" ||

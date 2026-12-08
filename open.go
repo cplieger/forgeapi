@@ -69,7 +69,7 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 			return client, nil
 		}
 		client.Close()
-		if refusedOrDeferred(err) || caps.Product != ProductUnknown {
+		if endsDetection(err) || caps.Product != ProductUnknown {
 			return nil, err
 		}
 		refused = err
@@ -174,11 +174,12 @@ func undetected(err error) error {
 	}, nil)
 }
 
-// refusedOrDeferred reports an attempt the hook refused or a read the governor
-// deferred, which says nothing of the instance's family, or a body the bounded
-// decode refused, which no later family's read may stand in for.
-func refusedOrDeferred(err error) bool {
+// endsDetection reports a failure no later family's read may stand in for: an
+// attempt the hook refused, a hold this library made or the credential source's
+// failure, none of which says anything of the instance's family, and a body the
+// bounded decode refused.
+func endsDetection(err error) bool {
 	fe, ok := errors.AsType[*Error](err)
-	return ok && (fe.Code == CodeAttemptRefused || fe.Kind == KindRateLimited && fe.Status == 0 ||
-		fe.origin != nil && fe.origin.BodyRefused)
+	return ok && (fe.Code == CodeAttemptRefused || fe.Code == CodeReserveHeld || fe.Code == CodePollIntervalHeld ||
+		fe.Source || fe.origin != nil && fe.origin.BodyRefused)
 }

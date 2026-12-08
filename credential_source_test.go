@@ -92,8 +92,8 @@ func TestAZeroTokenFromASourceIsReconnectRequiredWithNothingSent(t *testing.T) {
 	client := openGitHubWith(t, srv, scriptedSource{})
 	before := sent.Load()
 	_, err := client.Whoami(t.Context())
-	if !isCode(err, forgeapi.CodeReconnectRequired) {
-		t.Errorf("Whoami = %v, want %q", err, forgeapi.CodeReconnectRequired)
+	if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReconnectRequired || !fe.Source || fe.Status != 0 {
+		t.Errorf("Whoami = %v, want the source's %q: Source true, Status 0", err, forgeapi.CodeReconnectRequired)
 	}
 	if n := sent.Load() - before; n != 0 {
 		t.Errorf("Whoami sent %d requests, want none: an authenticated call never goes out anonymous", n)

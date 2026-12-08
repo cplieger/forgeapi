@@ -65,6 +65,8 @@ type SourceFacts struct {
 
 // SourceRefusal is a credential source's failure as the root's adapter answers
 // it: Failure holds what may be rendered, Refusal what errors.Is may still reach.
+// The attempt's failure built from it carries Source true and Status 0, whatever
+// Failure says.
 type SourceRefusal struct { //nolint:errname // the root and its adapter name the type by its role, a source's refusal
 	Refusal error
 	Failure Failure
@@ -251,6 +253,7 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	Code       string
 	Family     Product
 	Status     int
+	Source     bool
 	Kind       codes.Kind
 	Retryable  bool
 	Message    Quoted

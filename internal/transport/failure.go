@@ -39,16 +39,14 @@ func failureOf(err error) (code string, kind codes.Kind) {
 	return codes.Unreachable, codes.KindTransient
 }
 
-// transportError maps a failure that never reached a status, its text quoted by
-// q, the connection's where q is nil ([causeText]). The operation's own context
-// having ended is returned unchanged; a live context's sentinel is a dial timeout,
-// classified as unreachable so its host is kept. A *Failure from below the call
-// (the redirect policy's, a credential source's) keeps its code and move and
-// is answered as a copy, since a source's may be a shared sentinel. A hook
-// refusal with no previous attempt to answer ([Conn.Do]) is answered first, in
-// library text, its error in Refusal. A write whose latest attempt was written
-// and read no answer is [codes.OutcomeUnknown], the context's error in Refusal
-// where the operation's context ended.
+// transportError maps a failure that never reached a status, its text quoted by q
+// (the connection's where nil, [causeText]). The operation's ended context answers
+// its sentinel; a live context's sentinel is a dial timeout, unreachable, its host
+// kept. A hook refusal with no previous attempt ([Conn.Do]) answers library text,
+// its error in Refusal. A *Failure from below the call (the redirect policy's) is
+// answered as a copy keeping its code and move; a [SourceRefusal] as the source's,
+// Source true and no status. A write whose latest attempt was written and read no
+// answer is [codes.OutcomeUnknown], the context's error in Refusal where it ended.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time, q *quoter) error {
 	q = c.orAmbient(q)
 	wrote := triesOf(ctx).lost()
@@ -73,6 +71,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	if refusal, ok := errors.AsType[*SourceRefusal](err); ok {
 		fe := refusal.Failure
 		fe.Op, fe.Refusal = req.Op, refusal.Refusal
+		fe.Source, fe.Status = true, 0
 		return c.below(ctx, req, &fe, started)
 	}
 	if below, ok := errors.AsType[*Failure](err); ok {

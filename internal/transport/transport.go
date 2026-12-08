@@ -1851,8 +1851,8 @@ func (c *Conn) authorize(r *http.Request, op string, decl *declared) (*http.Requ
 // ending answers its sentinel.
 func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Secret, error) {
 	if decl.kind == ExchangeWrite && preflighted(ctx) && !c.credential.Ready() {
-		return masked.Secret{}, &unsentAttemptError{err: c.fail(op, codes.SourceFailed, codes.KindTransient, 0,
-			own("the credential source is not ready to authorize a write"))}
+		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.SourceFailed, codes.KindTransient,
+			"the credential source is not ready to authorize a write")}
 	}
 	tok, err := c.credential.Token(ctx)
 	switch {
@@ -1861,10 +1861,18 @@ func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Sec
 	case err != nil:
 		return masked.Secret{}, &unsentAttemptError{err: credentialError(err)}
 	case tok.IsZero():
-		return masked.Secret{}, &unsentAttemptError{err: c.fail(op, codes.ReconnectRequired, codes.KindUnauthorized, 0,
-			own("the credential source answered no token"))}
+		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.ReconnectRequired, codes.KindUnauthorized,
+			"the credential source answered no token")}
 	}
 	return tok, nil
+}
+
+// sourceFail is the transport's own refusal of what the credential source
+// answered: the source's failure, as a [SourceRefusal] is.
+func (c *Conn) sourceFail(op, code string, kind codes.Kind, text string) *Failure {
+	fe := c.fail(op, code, kind, 0, own(text))
+	fe.Source = true
+	return fe
 }
 
 // credentialError is a credential source's failure as a [SourceRefusal], so it
@@ -2343,19 +2351,27 @@ func (c *Conn) pollHeld(op string, until time.Time) *Failure {
 
 // IsHeld reports whether an error is an attempt the governor held with nothing
 // sent, by the reserve ([IsDeferred]) or by a poll interval, so it says nothing
-// about the instance.
+// about the instance. A credential source's own hold is the source's failure
+// ([IsSource]), not one.
 func IsHeld(err error) bool {
 	fe, ok := errors.AsType[*Failure](err)
-	return ok && (fe.Code == codes.ReserveHeld || fe.Code == codes.PollIntervalHeld)
+	return ok && !fe.Source && (fe.Code == codes.ReserveHeld || fe.Code == codes.PollIntervalHeld)
 }
 
 // IsDeferred reports whether an error is the governor's deferral rather than an
 // answer an instance gave, which is what lets a call that already has rows mark
 // them partial instead of failing. A credential source's own [codes.ReserveHeld]
-// carries the source's error in Refusal and is not one.
+// is the source's failure ([IsSource]), not one.
 func IsDeferred(err error) bool {
 	fe, ok := errors.AsType[*Failure](err)
-	return ok && fe.Code == codes.ReserveHeld && fe.Refusal == nil
+	return ok && !fe.Source && fe.Code == codes.ReserveHeld
+}
+
+// IsSource reports whether an error is the credential source's failure: the
+// attempt was never sent, so it says nothing about the instance.
+func IsSource(err error) bool {
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && fe.Source
 }
 
 // IsRefused reports whether an error is an attempt the attempt hook refused

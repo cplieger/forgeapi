@@ -21,6 +21,7 @@ func errorOf(f *transport.Failure, to *Repository) *Error {
 		Code:       f.Code,
 		Family:     Family(f.Family),
 		Status:     f.Status,
+		Source:     f.Source,
 		Kind:       ErrorKind(f.Kind),
 		Retryable:  f.Retryable,
 		Message:    f.Message.String(),

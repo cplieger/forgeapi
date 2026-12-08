@@ -81,9 +81,9 @@ func (r *tokenRecipient) received() []string {
 func refusedForTheChange(t *testing.T, err error) {
 	t.Helper()
 	fe, ok := errors.AsType[*forgeapi.Error](err)
-	if !ok || fe.Code != forgeapi.CodeReconnectRequired || fe.Retryable ||
+	if !ok || fe.Code != forgeapi.CodeReconnectRequired || fe.Retryable || !fe.Source || fe.Status != 0 ||
 		fe.Message != "the credential source changed its token; open a new client" {
-		t.Errorf("Whoami = %v, want a final %q with the library's text", err, forgeapi.CodeReconnectRequired)
+		t.Errorf("Whoami = %v, want a final %q with the library's text, the source's: Source true, Status 0", err, forgeapi.CodeReconnectRequired)
 	}
 }
 
