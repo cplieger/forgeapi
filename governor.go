@@ -2,31 +2,6 @@ package forgeapi
 
 import "time"
 
-// RotationCursor is the opaque rotation cursor a consumer persists across client
-// lifetimes: where the library's rotation of the reads it pays one request each
-// for stopped, so the next client resumes at the row after the last one served
-// rather than at the first.
-//
-// Like [Cursor] it is this library's own encoding and is never interpreted. A
-// consumer hands the value it stored to [WithRotationCursor] unchanged, reads the
-// current one back from [BudgetState.RotationCursor], and validates it as opaque
-// rather than parsing it. The empty RotationCursor is a first run, and it is the
-// only value the two families with nothing to rotate ever report.
-//
-// The round trip exists because durable storage is the one thing a consumer has
-// and this library does not: the only store it ships is the credential store and
-// a cursor is not a credential. So the library holds the cursor for the life of
-// one client and the consumer holds it between two.
-//
-// It is a type of its own rather than a [Cursor] because the two are not
-// interchangeable: a page cursor resumes one list and this one resumes a rotation
-// across repositories, and handing one to the other's entry point is a compile
-// error here rather than a rotation resumed from garbage. The refusal spelling is
-// shared, [CodeCursorInvalid], because the remedy at a consumer is identical,
-// that something it stored is corrupt, and a second spelling would be wire
-// vocabulary a 1.0 freezes for no branch anyone takes.
-type RotationCursor string
-
 // BudgetRemainingUnknown is [BudgetState.Remaining] where the instance sends no
 // budget signal, which of the four products is Gitea alone: Forgejo sends a
 // structured `ratelimit` header the Gitea family parses like the other two
@@ -36,8 +11,8 @@ type RotationCursor string
 const BudgetRemainingUnknown = -1
 
 // BudgetState is the governor's state for one connection: what the instance
-// last reported its remaining budget to be, when that budget renews, what the
-// last call cost, and where the rotation stands.
+// last reported its remaining budget to be, when that budget renews and what
+// the last call cost.
 //
 // It is read through one accessor, [Client.BudgetState], which every family
 // client implements and [Core] carries, and never written from outside. The
@@ -86,15 +61,6 @@ type BudgetState struct { //nolint:govet // fieldalignment: field order is the r
 	// not-modified answer the product bills nothing for counts zero, so a call
 	// the read cache answered whole can cost nothing.
 	LastCost int
-	// RotationCursor is where the rotation stands now: the value to store and
-	// hand to the next client's [WithRotationCursor]. It is empty on a family
-	// with nothing to rotate, which is the neutral value every family answers
-	// rather than a special case.
-	//
-	// It is the one field here a consumer STORES rather than displays. The
-	// three above are facts about the connection a user interface renders; this
-	// one is an opaque token whose only reader is this library.
-	RotationCursor RotationCursor
 	// ReadCache is what this connection's read cache has done and holds now.
 	ReadCache ReadCacheState
 	// Pools is each rate-limit pool as its own last answer reported it, in name

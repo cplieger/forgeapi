@@ -114,7 +114,7 @@ const (
 	PartialUnknown Partial = iota
 	PartialBudget
 	PartialRateLimited
-	PartialReserveHeld Partial = 10
+	PartialReserveHeld Partial = 8
 )
 
 // BudgetRemainingUnknown is a pool's remaining figure where the instance reports none.
@@ -122,10 +122,6 @@ const BudgetRemainingUnknown = limits.RemainingUnknown
 
 // MaxRedirectHops caps one request's redirect chain.
 const MaxRedirectHops = 5
-
-// DefaultStatusTimePerInterval is the rolling interval a zero status-time allowance
-// falls back to.
-const DefaultStatusTimePerInterval = 60 * time.Second
 
 // Counters are the library's event counts, each label quoted or library text.
 // A nil function counts nothing.
@@ -142,17 +138,14 @@ type Counters struct {
 	ReadDeferred           func(family Product, op Quoted)
 }
 
-// Bounds are the per-operation and per-interval knobs, resolved.
+// Bounds are the per-operation knobs, resolved.
 type Bounds struct {
-	ListPages              int
-	StatusPages            int
-	StatusReadsPerInterval int
-	Retries                int
-	ReadConcurrency        int
-	MutationConcurrency    int
-	OperationTimeout       time.Duration
-	StatusTimePerInterval  time.Duration
-	MutationInterval       time.Duration
+	ListPages           int
+	Retries             int
+	ReadConcurrency     int
+	MutationConcurrency int
+	OperationTimeout    time.Duration
+	MutationInterval    time.Duration
 }
 
 // Settings is every option a client was opened with, resolved. Each root
@@ -166,7 +159,6 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 	Counters         Counters
 	Bounds           Bounds
 	MutationReserve  int
-	RotationCursor   string
 	Mutations        bool
 	PrivateAddresses bool
 	PlaintextHTTP    bool
@@ -175,12 +167,11 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 
 // Budget is the governor's state for one connection.
 type Budget struct {
-	Reset          time.Time
-	RotationCursor string
-	Pools          []PoolState
-	Remaining      int
-	LastCost       int
-	ReadCache      httpcache.State
+	Reset     time.Time
+	Pools     []PoolState
+	Remaining int
+	LastCost  int
+	ReadCache httpcache.State
 }
 
 // PoolState is one rate-limit pool as its last answer reported it.

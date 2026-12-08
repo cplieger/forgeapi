@@ -5,11 +5,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 )
 
 // admitted is every module this library's dependency set may contain: the six the
-// transport is assembled from, the file-backed credential store, the secret type every
-// secret is held in, and the transitive closure those bring with them.
+// transport is assembled from, the secret type every secret is held in, and the
+// transitive closure those bring with them.
 //
 // It is an ALLOWLIST with a reason per row, so a new module fails by name: a
 // dependency type on the exported surface ties this library's next major to that
@@ -74,6 +76,35 @@ func TestNoDependencyIsLinkedOutsideTheTransport(t *testing.T) {
 	for module, reason := range surfaceTypes {
 		if !named[module] {
 			t.Errorf("this library lets %q reach its surface for %q and no consumer-facing package imports it, so the row states a carve-out nothing uses", module, reason)
+		}
+	}
+}
+
+// TestTheBaseImportsNoExtension holds the import boundary in one direction: no
+// package outside an extension, nor its tests, imports one. A base that did
+// would not build without the extension, and the slice ships without them all.
+// The extensions are the packages the spec table's entries name, so one added
+// later is covered by its first row.
+func TestTheBaseImportsNoExtension(t *testing.T) {
+	const module = "github.com/cplieger/forgeapi/v4/"
+	extensions := map[string]bool{}
+	for i := range spec.Table {
+		if pkg := spec.Table[i].Package; pkg != "" {
+			extensions[module+pkg] = true
+		}
+	}
+	if len(extensions) == 0 {
+		t.Fatal("Setup: spec.Table names no extension package, so this rule would hold nothing")
+	}
+	for _, line := range run(t, "go", "list", "-f", `{{.ImportPath}}{{"\t"}}{{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}`, "./...") {
+		pkg, imports, _ := strings.Cut(line, "\t")
+		if extensions[pkg] {
+			continue
+		}
+		for dep := range strings.FieldsSeq(imports) {
+			if extensions[dep] {
+				t.Errorf("package %s or its tests import the extension %s, so the base does not build without it", pkg, dep)
+			}
 		}
 	}
 }

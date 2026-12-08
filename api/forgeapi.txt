@@ -47,13 +47,10 @@ type BoundSource interface {
 }
 type Budget struct {
 	ListPages int
-	StatusPages int
-	StatusReadsPerInterval int
 	Retries int
 	ReadConcurrency int
 	MutationConcurrency int
 	OperationTimeout time.Duration
-	StatusTimePerInterval time.Duration
 	MutationInterval time.Duration
 }
 const BudgetRemainingUnknown = -1
@@ -61,7 +58,6 @@ type BudgetState struct {
 	Remaining int
 	Reset time.Time
 	LastCost int
-	RotationCursor RotationCursor
 	ReadCache ReadCacheState
 	Pools []PoolState
 }
@@ -200,9 +196,6 @@ const DefaultPageBound = 100
 const DefaultReadCacheBytes = 32 << 20
 const DefaultReadConcurrency = 2
 const DefaultRetries = 2
-const DefaultStatusPages = 3
-const DefaultStatusReadsPerInterval = 20
-const DefaultStatusTimePerInterval = 60 * time.Second
 type Destination struct {
 	// contains unexported members
 }
@@ -347,7 +340,6 @@ type Page[T any] struct {
 	Next Cursor
 	Partial *Partial
 	Moved *Move
-	Indexed bool
 	Total *int
 }
 func ParseRemote(raw string) (Remote, bool)
@@ -358,17 +350,15 @@ type Partial struct {
 	OmittedAtLeast int
 }
 const PartialBudget PartialReason = iota + 1
-const PartialForbidden PartialReason = iota + 7
 const PartialGraphQLPartial PartialReason = iota + 3
-const PartialLabelsNotApplied PartialReason = iota + 5
 const PartialPaginationCap PartialReason = iota + 4
 const PartialRateLimited PartialReason = iota + 2
 type PartialReason int
 func (p PartialReason) String() string
-const PartialReserveHeld PartialReason = iota + 10
-const PartialResultWindow PartialReason = iota + 6
-const PartialSSOWithheld PartialReason = iota + 8
-const PartialTokenScoped PartialReason = iota + 9
+const PartialReserveHeld PartialReason = iota + 8
+const PartialResultWindow PartialReason = iota + 5
+const PartialSSOWithheld PartialReason = iota + 6
+const PartialTokenScoped PartialReason = iota + 7
 const PartialUnknown PartialReason = iota
 func PersonAction(ctx context.Context, reads int) context.Context
 const PoolService = "service"
@@ -457,7 +447,6 @@ const ResultLost = Result(4)
 const ResultOK = Result(1)
 const ResultUnknown = Result(0)
 const ResultUnsent = Result(5)
-type RotationCursor string
 type StaticSource struct {
 	// contains unexported members
 }
@@ -517,10 +506,6 @@ func WithProbe(owner string, needs ...string) GrantOption
 func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option
-func WithRotationCursor(c RotationCursor) Option
-func WithStatusPages(n int) Option
-func WithStatusReadsPerInterval(n int) Option
-func WithStatusTimePerInterval(d time.Duration) Option
 func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
 

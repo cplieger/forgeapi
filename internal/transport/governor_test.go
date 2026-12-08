@@ -217,18 +217,6 @@ func TestAZeroOperationTimeoutIsADeadlineAlreadyPassed(t *testing.T) {
 	}
 }
 
-// TestTheGovernorsWindowLengthIsNotTheClockAllowance holds the one coupling the two
-// per-interval knobs must not have, which is why the length is held separately from the
-// allowance spent inside it.
-func TestTheGovernorsWindowLengthIsNotTheClockAllowance(t *testing.T) {
-	if got := windowLength(0); got != DefaultStatusTimePerInterval {
-		t.Errorf("windowLength(0) = %v, want %v: a zero allowance admits no fold, and rolling the window on every call would switch the count cap off instead", got, DefaultStatusTimePerInterval)
-	}
-	if got := windowLength(time.Minute); got != time.Minute {
-		t.Errorf("windowLength(time.Minute) = %v, want %v", got, time.Minute)
-	}
-}
-
 // Swaps the package's random source, so it must not run beside a test that reads it.
 func TestADiagnosticIDRendersBitsFromTheRandomSource(t *testing.T) {
 	source := rand.Reader
@@ -256,16 +244,6 @@ func (c *fakeClock) advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
-}
-
-func foldConn(t *testing.T, clock *fakeClock, reads int) *Conn {
-	t.Helper()
-	opts := testOptions()
-	opts.Clock = clock.read
-	return openConnWith(t, Config{WebBaseURL: "http://forge.example"}, opts,
-		withStatusReadsPerInterval(reads),
-		withStatusTimePerInterval(time.Minute),
-	)
 }
 
 // TestADeferralEndsWhenTheReportedWindowRenews holds the reserve to the window the
@@ -306,53 +284,6 @@ func TestADeferralEndsWhenTheReportedWindowRenews(t *testing.T) {
 	}
 	if got, want := c.BudgetState(), clock.read().Add(time.Minute); got.Remaining != 1 || !got.Reset.Equal(want) {
 		t.Errorf("BudgetState after the read at Reset = (Remaining %d, Reset %v), want (1, %v): its response reports the renewed window", got.Remaining, got.Reset, want)
-	}
-}
-
-func TestAFoldedReadPastTheCountCapWaitsForTheNextInterval(t *testing.T) {
-	clock := newFakeClock()
-	c := foldConn(t, clock, 2)
-	for read := 1; read <= 2; read++ {
-		if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-			t.Fatalf("folded read %d of 2 = (%v, false), want it admitted", read, reason)
-		}
-	}
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); ok || reason != PartialBudget {
-		t.Fatalf("folded read 3 of 2 = (%v, %v), want (%v, false)", reason, ok, PartialBudget)
-	}
-	clock.advance(time.Minute)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-		t.Errorf("a folded read one minute into a one-minute interval = (%v, false), want it admitted: that minute began the next interval", reason)
-	}
-}
-
-func TestAFoldedReadIsNotSentOnceTheIntervalsClockIsSpent(t *testing.T) {
-	c := foldConn(t, newFakeClock(), 10)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-		t.Fatalf("the first folded read = (%v, false), want it admitted", reason)
-	}
-	c.SpendFold(time.Minute)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); ok || reason != PartialBudget {
-		t.Errorf("a folded read after one that took the whole minute = (%v, %v), want (%v, false)", reason, ok, PartialBudget)
-	}
-}
-
-func TestAFoldedReadIsAdmittedOnlyWhereItsMeasuredCostFitsTheIntervalLeft(t *testing.T) {
-	clock := newFakeClock()
-	c := foldConn(t, clock, 10)
-	for read := 1; read <= 2; read++ {
-		if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-			t.Fatalf("folded read %d = (%v, false), want it admitted", read, reason)
-		}
-		c.SpendFold(10 * time.Second)
-	}
-	clock.advance(50 * time.Second)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-		t.Errorf("a folded read costing 10s with 10s of the interval left = (%v, false), want it admitted: it fits exactly", reason)
-	}
-	clock.advance(time.Second)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); ok || reason != PartialBudget {
-		t.Errorf("a folded read costing 10s with 9s of the interval left = (%v, %v), want (%v, false)", reason, ok, PartialBudget)
 	}
 }
 

@@ -30,19 +30,12 @@ type governor struct {
 	refined   map[string]string
 	parent    budgetParent
 	reset     time.Time
-	window    time.Time
-	cursor    string
 	handoff   handoff
 	budget    Bounds
-	windowLen time.Duration
-	spent     time.Duration
-	foldCost  time.Duration
 	family    Product
 	remaining int
 	lastCost  int
 	reserve   int
-	reads     int
-	folds     int
 	// client keys this client's figures inside each shared pool.
 	client int64
 	mu     sync.Mutex
@@ -69,9 +62,7 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 	g := &governor{
 		counters:  *counters,
 		now:       clock,
-		cursor:    set.RotationCursor,
 		budget:    set.Bounds,
-		windowLen: windowLength(set.Bounds.StatusTimePerInterval),
 		family:    family,
 		remaining: BudgetRemainingUnknown,
 		reserve:   set.MutationReserve,
@@ -158,21 +149,6 @@ type settlement struct {
 	answered bool
 }
 
-// windowLength is the rolling interval's own LENGTH, held separately from the
-// wall-clock allowance spent inside it.
-//
-// A zero allowance is the case the two must not share a field for. Read as the
-// interval's length it rolls the window on every single call, which resets the COUNT
-// cap too, so a zero on one knob switches the other off; read as the allowance it
-// means what the option says it means, that no fold is admitted. So a zero takes the
-// library's own interval and states nothing about its length.
-func windowLength(clock time.Duration) time.Duration {
-	if clock > 0 {
-		return clock
-	}
-	return DefaultStatusTimePerInterval
-}
-
 // state is the read-only view: each pool this client holds a figure on, less
 // the spend the account counted against it. Remaining is what the FORGE
 // reported for the credential, which on two of the four products is the
@@ -193,11 +169,10 @@ func (g *governor) state() Budget {
 	}
 	slices.SortFunc(pools, func(a, b PoolState) int { return strings.Compare(a.Name, b.Name) })
 	return Budget{
-		Remaining:      g.remaining,
-		Reset:          g.reset,
-		LastCost:       g.lastCost,
-		RotationCursor: g.cursor,
-		Pools:          pools,
+		Remaining: g.remaining,
+		Reset:     g.reset,
+		LastCost:  g.lastCost,
+		Pools:     pools,
 	}
 }
 
@@ -433,70 +408,6 @@ func (g *governor) settle(res *reservation, key, row string, out settlement) {
 			p.conservative = pos
 		}
 	}
-}
-
-// admitFold reports whether one folded-status read may be issued inside the
-// current rolling interval, which is what the two per-interval knobs bound: how
-// MANY such reads it may issue and how much wall clock they may spend. A read past
-// either is not sent and its row is marked with the budget reason. reserve is what
-// the read must leave of its pool, as [governor.take] takes its floor.
-func (g *governor) admitFold(op, pool string, reserve int) (Partial, bool) {
-	a := g.lock()
-	defer a.mu.Unlock()
-	now := g.now()
-	g.expire(a, now)
-	if _, ok := g.check(a, op, g.chain(pool), 1, reserve, now); !ok {
-		return PartialReserveHeld, false
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.window.IsZero() || now.Sub(g.window) >= g.windowLen {
-		g.window, g.reads, g.spent = now, 0, 0
-	}
-	if g.reads >= g.budget.StatusReadsPerInterval || g.spent >= g.budget.StatusTimePerInterval {
-		return PartialBudget, false
-	}
-	// A read that does not FIT in the interval's remaining clock is not sent
-	// either, which is the bound as the option states it. What one costs is
-	// measured rather than assumed, so the first fold on a connection is admitted
-	// and every later one is held to what its predecessors took.
-	if cost := g.meanFoldCost(); cost > 0 && cost > g.windowLen-now.Sub(g.window) {
-		return PartialBudget, false
-	}
-	g.reads++
-	return PartialUnknown, true
-}
-
-// meanFoldCost is what one folded-status read has cost on this connection so far,
-// zero before the first one has been measured.
-func (g *governor) meanFoldCost() time.Duration {
-	if g.folds == 0 {
-		return 0
-	}
-	return g.foldCost / time.Duration(g.folds)
-}
-
-// spendFold charges one folded-status read's measured wall clock to the current
-// interval and to the running cost of such a read, which is the half of the clock
-// bound no cap can supply for itself: the knob is time SPENT, so something has to
-// report what was spent.
-func (g *governor) spendFold(d time.Duration) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.spent += d
-	g.foldCost += d
-	g.folds++
-}
-
-// rotate records the row the rotation reached, so the next interval starts after it
-// rather than at the first and no row starves under a poller that always presents
-// the same lists in the same order. Which LIST that row was in is the family's own
-// state, because this cursor is the one value that crosses the surface and a
-// consumer persists it across a restart where no list exists.
-func (g *governor) rotate(cursor string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.cursor = cursor
 }
 
 // diagID mints the diagnostic id one failed operation carries: 64 random bits

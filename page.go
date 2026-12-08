@@ -72,21 +72,8 @@ const (
 	// PartialPaginationCap means a page bound was reached. On [Page.Partial] it is
 	// the list's page cap and always arrives with a [Cursor]: ask for the next page.
 	// On an item or a single read a collection inside it stopped short, with no
-	// cursor: a list row's checks had a further page (read that pull request alone;
-	// ActionState.Checks states the verdict beside it per product); a complete fold
-	// on CommitChecks.Partial or a single read reached [Budget.StatusPages] (widen
-	// it); or a GitLab label connection named a further page, [Partial.Fetched]
-	// counting the labels held and [Partial.OmittedAtLeast] its count less them, at least one.
+	// cursor.
 	PartialPaginationCap
-	// PartialLabelsNotApplied means a creation made its object and the second
-	// request that applies the labels the call named did not succeed, so the
-	// object exists without them. It is set on the created object's own marker,
-	// which arrives beside the error naming what was not done, because an error
-	// alone would have the caller create a second object on the retry. Its
-	// [Partial.Fetched] is zero and its [Partial.OmittedAtLeast] is the number
-	// of labels the call named, since that request applies them all or none.
-	// Only a product whose creation route declares no labels produces it.
-	PartialLabelsNotApplied
 	// PartialResultWindow means the route stopped serving rows while its own stated
 	// total says more, and no continuation reaches them. It rides [Page.Partial] on
 	// the page where the walk ends, the one response-level reason that arrives
@@ -95,12 +82,6 @@ const (
 	// answer. A consumer renders it as a list holding more rows than the route
 	// serves, never as a complete one; docs/pagination.md names its lists.
 	PartialResultWindow
-	// PartialForbidden means the product refused part of an item to this
-	// credential and answered the rest of it. It rides the item's own marker,
-	// never a page's, so the list beside it is whole; the per-forge block of
-	// each operation that produces it names the field. A consumer renders that
-	// part as not readable with this credential, which a retry does not change.
-	PartialForbidden
 	// PartialSSOWithheld means GitHub left out the rows of organizations
 	// whose SAML single sign-on the token is not authorized for, as its
 	// X-GitHub-SSO header said on that page. The rows read and [Page.Next]
@@ -121,11 +102,10 @@ const (
 )
 
 // String returns the member's wire spelling: "unknown", "budget",
-// "rate_limited", "graphql_partial", "pagination_cap", "labels_not_applied",
-// "result_window", "forbidden", "sso_withheld", "token_scoped" or
-// "reserve_held".
+// "rate_limited", "graphql_partial", "pagination_cap", "result_window",
+// "sso_withheld", "token_scoped" or "reserve_held".
 func (p PartialReason) String() string {
-	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "labels_not_applied", "result_window", "forbidden", "sso_withheld", "token_scoped", "reserve_held"}, p)
+	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held"}, p)
 }
 
 var _ fmt.Stringer = PartialReason(0)
@@ -165,11 +145,6 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	// consumer re-points its stored reference to [Move.To]. It is nil on every
 	// ordinary read. It is the value [Error.Moved] carries on the refusal arm.
 	Moved *Move
-	// Indexed reports a page served from the forge's search index, true on
-	// every page of GitHub's ListMyPRs and ListMyIssues.
-	// The index can lag, so an item missing here is unconfirmed until
-	// ReadPR or ReadIssue reads it.
-	Indexed bool
 	// Total is the count of rows the forge states for the whole list, nil
 	// where it states none or the list answers other rows than it counts.
 	Total *int

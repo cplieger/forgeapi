@@ -1,0 +1,499 @@
+# forgeapi manifest: each name with the first declaration using it, rendered by internal/surface. Regenerate with:
+#   UPDATE_GOLDEN=1 go test . -run TestManifestNamesAUseForEveryName
+
+## package forgeapi (github.com/cplieger/forgeapi/v4)
+
+Account: forgeapi.Client.Whoami
+Account.Credential: forgeapi.giteaClient.whoami
+Account.Email: forgeapi.giteaClient.whoami
+Account.ID: forgeapi.giteaClient.whoami
+Account.Login: forgeapi.giteaClient.whoami
+Account.Name: forgeapi.giteaClient.whoami
+Account.Scopes: forgeapi.giteaClient.whoami
+Account.WebURL: forgeapi.giteaClient.whoami
+Answer: forgeapi.AttemptHook
+Answer.Billed: forgeapi.answerOf
+Answer.Cost: forgeapi.answerOf
+Answer.CostKnown: forgeapi.answerOf
+Answer.Dispatch: forgeapi.answerOf
+Answer.Elapsed: forgeapi.answerOf
+Answer.Limit: forgeapi.answerOf
+Answer.NotModified: forgeapi.answerOf
+Answer.Result: forgeapi.answerOf
+Answer.Status: forgeapi.answerOf
+Attempt: forgeapi.AttemptHook
+Attempt.Estimate: forgeapi.attemptOf
+Attempt.Family: forgeapi.attemptOf
+Attempt.Instance: forgeapi.attemptOf
+Attempt.Joined: forgeapi.attemptOf
+Attempt.Op: forgeapi.attemptOf
+Attempt.Person: forgeapi.attemptOf
+Attempt.Points: forgeapi.attemptOf
+Attempt.Pool: forgeapi.attemptOf
+Attempt.Quota: forgeapi.attemptOf
+Attempt.Seq: forgeapi.attemptOf
+Attempt.Try: forgeapi.attemptOf
+Attempt.Variant: forgeapi.attemptOf
+Attempt.Write: forgeapi.attemptOf
+AttemptHook: forgeapi.WithAttemptHook
+AttemptHook.After: forgeapi.WithAttemptHook
+AttemptHook.Before: forgeapi.WithAttemptHook
+BoundSource: forgeapi._
+BoundSource.Destination: forgeapi.checkBound
+Budget: forgeapi.DefaultBudget
+Budget.ListPages: forgeapi.DefaultBudget
+Budget.MutationConcurrency: forgeapi.DefaultBudget
+Budget.MutationInterval: forgeapi.DefaultBudget
+Budget.OperationTimeout: forgeapi.DefaultBudget
+Budget.ReadConcurrency: forgeapi.DefaultBudget
+Budget.Retries: forgeapi.DefaultBudget
+BudgetRemainingUnknown: conformance.operations (test)
+BudgetState: forgeapi.Client.BudgetState
+BudgetState.LastCost: forgeapi.budgetOf
+BudgetState.Pools: forgeapi.budgetOf
+BudgetState.ReadCache: forgeapi.budgetOf
+BudgetState.Remaining: forgeapi.budgetOf
+BudgetState.Reset: forgeapi.budgetOf
+ByForgeID: forgeapi.TestAnAnonymousGiteaFamilyReadRepoCountsItsRequests (test)
+ByRef: conformance.operations (test)
+CapCanPush: forgeapi.RepoCapabilities
+CapHasIssues: forgeapi.RepoCapabilities
+CapPacing: forgeapi.ConnectionCapabilities
+CapReadMergeState: forgeapi.GrantCapabilities
+CapRerunChecks: forgeapi.ConnectionCapabilities
+Client: forgeapi.Open
+Client.BudgetState: conformance.operations (test)
+Client.Caps: seam.Conn.floor
+Client.Close: forgeapi.Open
+Client.GrantCaps: conformance.grantOf (test)
+Client.ListOwners: conformance.operations (test)
+Client.ListRepos: conformance.lists (test)
+Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
+Client.ReadRepo: conformance.operations (test)
+Client.RepoAffordances: conformance.operations (test)
+Client.ResolveOwner: conformance.operations (test)
+Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
+CodeAPIVersionRetired: forgeapi.Codes
+CodeAnonymousRefused: forgeapi.Client.GrantCaps
+CodeAnswerMismatch: forgeapi.Codes
+CodeAttemptRefused: forgeapi.Codes
+CodeBranchCannotMerge: forgeapi.Codes
+CodeBudgetInvalid: forgeapi.Codes
+CodeCapabilityUnsupported: forgeapi.Codes
+CodeConnectionInvalid: forgeapi.Codes
+CodeCursorInvalid: forgeapi.Codes
+CodeFamilyMismatch: forgeapi.Codes
+CodeFamilyUndetected: forgeapi.Codes
+CodeHeaderReserved: forgeapi.Codes
+CodeListChanged: forgeapi.Codes
+CodeListIncomplete: forgeapi.Codes
+CodeListOwnerInvalid: forgeapi.Codes
+CodeMutationsDisabled: forgeapi.Codes
+CodeNotMergeable: forgeapi.Codes
+CodeOutcomeUnknown: forgeapi.Codes
+CodeOwnerUnresolved: forgeapi.Codes
+CodePageBoundInvalid: forgeapi.Codes
+CodePlaintextRefused: forgeapi.Codes
+CodePollIntervalHeld: forgeapi.Codes
+CodePrivateAddressRefused: forgeapi.Codes
+CodeReconnectRequired: forgeapi.Codes
+CodeRedirectHopCap: forgeapi.Codes
+CodeRedirectPortRefused: forgeapi.Codes
+CodeRedirectRefused: forgeapi.Codes
+CodeRefInvalid: forgeapi.Codes
+CodeRepoArchived: forgeapi.Codes
+CodeRepoOrPRNotVisible: forgeapi.Codes
+CodeRepoRefInvalid: forgeapi.Codes
+CodeRepoRefStale: forgeapi.Codes
+CodeRequestInvalid: forgeapi.Client.ReadRepo
+CodeReserveHeld: forgeapi.Codes
+CodeResponseTooLarge: forgeapi.Codes
+CodeScopeInsufficient: forgeapi.Codes
+CodeSourceFailed: forgeapi.Codes
+CodeTLSRefused: forgeapi.Codes
+CodeUnreachable: forgeapi.Codes
+CodeValidation: forgeapi.Codes
+Codeberg: forgeapi.knownInstances
+Codes: forgeapi.sourceRefusal
+Connection: forgeapi.DestinationOf
+Connection.APIBaseURL: forgeapi.Connection.view
+Connection.Anonymous: forgeapi.Connection.view
+Connection.CABytes: forgeapi.Connection.snapshot
+Connection.ClientCert: forgeapi.Connection.snapshot
+Connection.ClientKey: forgeapi.Connection.view
+Connection.Credential: forgeapi.Connection.view
+Connection.Family: forgeapi.Connection.view
+Connection.Format: the standard library's Format
+Connection.Headers: forgeapi.Connection.snapshot
+Connection.LogValue: the standard library's LogValue
+Connection.Proxy: forgeapi.Connection.view
+Connection.ProxyPassword: forgeapi.Connection.view
+Connection.ProxyUsername: forgeapi.Connection.view
+Connection.WebBaseURL: forgeapi.Connection.view
+ConnectionCap: forgeapi.CapRerunChecks
+ConnectionCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
+ConnectionCaps: forgeapi.Client.Caps
+ConnectionCaps.Family: forgeapi.giteaCaps
+ConnectionCaps.Field: forgeapi.TestAKeyWithNoVerdictIsUnknown (test)
+ConnectionCaps.Instance: forgeapi.Client.Caps
+ConnectionCaps.Pacing: forgeapi.Client.Caps
+ConnectionCaps.Product: forgeapi.Open
+ConnectionCaps.RerunScope: conformance.operations (test)
+ConnectionCaps.Support: conformance.operations (test)
+ConnectionCaps.Version: forgeapi.Client.Caps
+ConnectionCaps.VersionState: forgeapi.Client.Caps
+Counters: forgeapi.WithCounters
+Counters.AddressRefusal: forgeapi.Counters.transport
+Counters.EnvelopeError: forgeapi.Counters.transport
+Counters.PartialResult: forgeapi.Counters.transport
+Counters.RateLimited: forgeapi.Counters.transport
+Counters.ReadDeferred: forgeapi.Counters.transport
+Counters.RedirectHopCapExceeded: forgeapi.Counters.transport
+Counters.RedirectPortRefused: forgeapi.Counters.transport
+Counters.Retried: forgeapi.Counters.transport
+Counters.SunsetSeen: forgeapi.Counters.transport
+Counters.UnknownEnumValue: forgeapi.Counters.transport
+CredKind: forgeapi.CredKindUnknown
+CredKind.String: forgeapi.kindOf
+CredKindAppInstallation: forgeapi.checkAppSource
+CredKindRotatingOAuth: conformance.discardingCredential.Kind (test)
+CredKindStatic: forgeapi.StaticSource.Kind
+CredKindUnknown: forgeapi.TestCredKind_String_spells_each_member (test)
+CredReconnectRequired: forgeapi.sourceAdapter.Ready
+CredRefreshDue: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
+CredRefreshing: forgeapi.sourceAdapter.Ready
+CredState: forgeapi.CredUnknown
+CredState.String: the standard library's String
+CredUnknown: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
+CredValid: forgeapi.StaticSource.State
+CredentialSource: forgeapi.Connection
+CredentialSource.Kind: forgeapi.checkAppSource
+CredentialSource.State: forgeapi.sourceAdapter.Ready
+CredentialSource.Token: forgeapi.sourceAdapter.Token
+Cursor: forgeapi.ListAll
+DecodeRepoRef: conformance.checkMove (test)
+DefaultBudget: forgeapi.resolveOptions
+DefaultListPages: forgeapi.DefaultBudget
+DefaultMutationConcurrency: forgeapi.DefaultBudget
+DefaultMutationInterval: forgeapi.DefaultBudget
+DefaultMutationReserve: forgeapi.resolveOptions
+DefaultOperationTimeout: forgeapi.DefaultBudget
+DefaultPageBound: forgeapi.resolveList
+DefaultReadCacheBytes: forgeapi.resolveOptions
+DefaultReadConcurrency: forgeapi.DefaultBudget
+DefaultRetries: forgeapi.DefaultBudget
+Destination: forgeapi.BoundSource
+Destination.API: forgeapi.TestAKnownInstanceHasItsPinnedFamilysDestination (test)
+Destination.Web: forgeapi.kindOf
+DestinationOf: forgeapi.NewStaticSource
+DiagIDLength: forgeapi.TestAPlainSourceErrorReachesNoSink (test)
+Discarder: forgeapi.adapt
+Discarder.Discard: forgeapi.adapt
+Dispatch: forgeapi.Answer
+DispatchAnswered: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+DispatchPossible: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+DispatchUnsent: forgeapi.TestASourceChangingItsTokenSendsNothingMore (test)
+Error: forgeapi._
+Error.Capability: forgeapi.errorOf
+Error.Code: forgeapi.Error.Error
+Error.DiagID: forgeapi.errorOf
+Error.Error: conformance.TestARefusalEchoingTheCredentialCarriesNoneOfIt (test)
+Error.Evidence: forgeapi.errorOf
+Error.Family: forgeapi.errorOf
+Error.Kind: forgeapi.endsDetection
+Error.Message: forgeapi.Error.Error
+Error.Moved: forgeapi.errorOf
+Error.Needs: forgeapi.errorOf
+Error.Op: forgeapi.Error.Error
+Error.Pool: forgeapi.errorOf
+Error.Refusal: forgeapi.Error.Unwrap
+Error.Remaining: forgeapi.errorOf
+Error.Reset: forgeapi.errorOf
+Error.RetryAfter: forgeapi.errorOf
+Error.Retryable: forgeapi.errorOf
+Error.Secondary: forgeapi.errorOf
+Error.Source: forgeapi.endsDetection
+Error.Status: forgeapi.Error.Error
+Error.Unwrap: the standard library's Unwrap
+ErrorKind: forgeapi.Error
+ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
+Evidence: forgeapi.ConnectionCaps
+Evidence.Detail: forgeapi.errorOf
+Evidence.Floor: forgeapi.errorOf
+Evidence.Needs: forgeapi.errorOf
+Evidence.Source: forgeapi.errorOf
+EvidenceDefault: forgeapi.giteaClient.grantCaps
+EvidenceMetadata: forgeapi.githubClient.connectionCaps
+EvidenceProbe: forgeapi.githubClient.probeGrant
+EvidenceResponseBody: forgeapi.giteaClient.normalizeAffordances
+EvidenceResponseHeader: forgeapi.githubClient.connectionCaps
+EvidenceSource: forgeapi.Evidence
+EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spelling (test)
+EvidenceSwagger: forgeapi.giteaRerunCapability
+EvidenceUnknown: forgeapi.EvidenceSource.String
+EvidenceVersion: seam.Conn.verdict
+Family: forgeapi.Attempt
+Family.String: forgeapi.githubClient.unmapped
+FamilyGitHub: forgeapi.checkAppSource
+FamilyGitLab: forgeapi.DestinationOf
+FamilyGitea: forgeapi.detection
+FamilyUnknown: forgeapi.Open
+Field: forgeapi.ConnectionCaps
+GitHubDotCom: forgeapi.knownInstances
+GitLabDotCom: forgeapi.knownInstances
+GrantCap: forgeapi.CapReadMergeState
+GrantCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
+GrantCaps: forgeapi.Client.GrantCaps
+GrantCaps.Holds: forgeapi.TestAProbeAnswerNotAskedForIsUnknown (test)
+GrantCaps.Reaches: forgeapi.TestAProbeAnswerNotAskedForIsUnknown (test)
+GrantCaps.Support: conformance.TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence (test)
+GrantOption: forgeapi.Client.GrantCaps
+Header: forgeapi.Connection
+Header.Name: forgeapi.configOf
+Header.Value: forgeapi.configOf
+Instance: forgeapi.Client
+Instance.String: the standard library's String
+InstanceOther: forgeapi.knownInstance
+KindConflict: forgeapi.TestAnAppUserTokensOwnerWalkAnswersAChangedMembership (test)
+KindDeferred: forgeapi.endsDetection
+KindForbidden: githubtest.restCases
+KindMoved: conformance.staleCode (test)
+KindNotFound: githubtest.restCases
+KindNotMergeable: forgeapi.TestEveryErrorKindSpellsItsName (test)
+KindRateLimited: githubtest.documentCases
+KindTransient: forgeapi.sourceRefusal
+KindUnauthorized: forgeapi.errTokenChanged
+KindUnknown: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
+KindUnsupported: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
+KindUpstream: forgeapi.TestAVersionReadTheValidationRefusesIsHeldFailedForGood (test)
+Limit: forgeapi.Answer
+Limit.Limit: forgeapi.ReadLimit
+Limit.Limited: forgeapi.ReadLimit
+Limit.PollInterval: forgeapi.ReadLimit
+Limit.Pool: forgeapi.ReadLimit
+Limit.Remaining: forgeapi.ReadLimit
+Limit.Reset: forgeapi.ReadLimit
+Limit.RetryAfter: forgeapi.ReadLimit
+Limit.Secondary: forgeapi.ReadLimit
+ListAll: forgeapi.TestAnOwnerSpanningPageOnAnAppTokenKeepsItsRevalidation (test)
+ListOption: forgeapi.Client.ListOwners
+MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+Move: forgeapi.Error
+Move.ForgeID: forgeapi.errorOf
+Move.To: forgeapi.errorOf
+NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
+NewStaticSource: forgeapi.Example (test)
+Open: githubtest.Fake.Client
+Option: forgeapi.DestinationOf
+Owner: forgeapi.Client.ListOwners
+Owner.ForgeID: forgeapi.checkedOwner
+Owner.Kind: forgeapi.giteaClient.listOwners
+Owner.Login: forgeapi.checkedOwner
+Owner.WebURL: forgeapi.giteaClient.listOwners
+OwnerKind: forgeapi.Owner
+OwnerOrg: forgeapi.giteaClient.listOwners
+OwnerUnknown: forgeapi.giteaClient.recordOwnerKind
+OwnerUser: forgeapi.giteaClient.ownNamespace
+Pacing: forgeapi.ConnectionCaps
+Pacing.CPU: forgeapi.withPacing
+Pacing.CPUGraphQL: forgeapi.withPacing
+Pacing.CPUWindow: forgeapi.withPacing
+Pacing.Concurrent: forgeapi.withPacing
+Pacing.PointsGraph: forgeapi.withPacing
+Pacing.PointsREST: forgeapi.withPacing
+Pacing.Writes: forgeapi.Client.Caps
+Page: forgeapi.Client.ListOwners
+Page.Items: forgeapi.giteaClient.heldKinds
+Page.Moved: forgeapi.pageVerdict
+Page.Next: forgeapi.giteaClient.heldKinds
+Page.Partial: forgeapi.giteaClient.heldKinds
+Page.Total: forgeapi.giteaClient.listRepos
+ParseRemote: forgeapi.ExampleParseRemote (test)
+Partial: forgeapi.Page
+Partial.Fetched: forgeapi.giteaClient.partial
+Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
+Partial.Pool: forgeapi.giteaClient.heldKinds
+Partial.Reason: forgeapi.giteaClient.partial
+PartialBudget: forgeapi.TestListAllEndsOnAPagePartialForAnotherReason (test)
+PartialGraphQLPartial: forgeapi.githubClient.ownedRepos
+PartialPaginationCap: forgeapi.giteaClient.pagePartial
+PartialRateLimited: forgeapi.ownersHeld
+PartialReason: forgeapi.Counters
+PartialReason.String: forgeapi.pageVerdict
+PartialReserveHeld: forgeapi.ownersHeld
+PartialResultWindow: forgeapi.pageVerdict
+PartialSSOWithheld: forgeapi.githubClient.listPartial
+PartialTokenScoped: forgeapi.githubClient.installedOwners
+PartialUnknown: forgeapi.ownersHeld
+PersonAction: forgeapi.TestAttemptPersonReportsThePersonActionMark (test)
+PoolService: forgeapi.TestADriverRequestIsDeclaredByItsRow (test)
+PoolState: forgeapi.BudgetState
+PoolState.Limit: forgeapi.budgetOf
+PoolState.Name: forgeapi.budgetOf
+PoolState.Remaining: forgeapi.budgetOf
+PoolState.Reset: forgeapi.budgetOf
+Product: forgeapi.ConnectionCaps
+Product.String: forgeapi.TestProduct_String_renders_each_product (test)
+ProductForgejo: forgeapi.giteaCaps
+ProductGHES: forgeapi.githubClient.capsOf
+ProductGitHubCom: forgeapi.githubClient.capsOf
+ProductGitLab: forgeapi.gitlabCaps
+ProductGitea: forgeapi.giteaWitnessedProduct
+ProductUnknown: forgeapi.Open
+Quota: forgeapi.Attempt
+Quota.ID: forgeapi.quotaOf
+Quota.Instance: forgeapi.quotaOf
+Quota.Kind: forgeapi.quotaOf
+QuotaAccount: forgeapi.TestClientsOfOneAccountShareItsQuotaAfterWhoami (test)
+QuotaAnonymous: forgeapi.TestAnAnonymousConnectionSendsNoIdentityAndSpendsTheAnonymousQuota (test)
+QuotaApp: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+QuotaInstallation: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+QuotaKind: forgeapi.Quota
+QuotaPending: forgeapi.TestAWhoamiAnsweringNoIDIsRefused (test)
+ReadCacheState: forgeapi.BudgetState
+ReadCacheState.Bytes: forgeapi.budgetOf
+ReadCacheState.Hits: forgeapi.budgetOf
+ReadCacheState.Misses: forgeapi.budgetOf
+ReadCacheState.Saved: forgeapi.budgetOf
+ReadLimit: forgeapi.FuzzReadLimit (test)
+Remote: forgeapi.ParseRemote
+Remote.Host: forgeapi.ParseRemote
+Remote.Key: forgeapi.ExampleParseRemote (test)
+Remote.Name: forgeapi.ExampleParseRemote (test)
+Remote.Owner: forgeapi.ExampleParseRemote (test)
+Remote.Path: forgeapi.ParseRemote
+Remote.WebOrigin: forgeapi.ParseRemote
+RepoAffordances: forgeapi.Client.RepoAffordances
+RepoAffordances.DefaultBranch: forgeapi.giteaClient.normalizeAffordances
+RepoAffordances.MergeStrategies: forgeapi.giteaClient.normalizeAffordances
+RepoAffordances.Support: conformance.TestTheOwnerScopeListsTheOwnersRepositories (test)
+RepoCap: forgeapi.CapHasIssues
+RepoCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
+RepoIDPrefix: forgeapi.DecodeRepoRef
+RepoRef: forgeapi.ByRef
+RepoRef.DisplayPath: forgeapi.DecodeRepoRef
+RepoRef.Encode: forgeapi.DecodeRepoRef
+RepoRef.Family: forgeapi.DecodeRepoRef
+RepoRef.ID: forgeapi.DecodeRepoRef
+RepoRef.Selector: forgeapi.DecodeRepoRef
+RepoSelector: forgeapi.ByForgeID
+Repository: forgeapi.Client.ListRepos
+Repository.Affordances: forgeapi.giteaClient.normalizeRepo
+Repository.Archived: forgeapi.giteaClient.normalizeRepo
+Repository.CloneURL: forgeapi.giteaClient.normalizeRepo
+Repository.Description: forgeapi.giteaClient.normalizeRepo
+Repository.ForgeID: forgeapi.giteaClient.normalizeRepo
+Repository.Fork: forgeapi.giteaClient.normalizeRepo
+Repository.Owner: forgeapi.giteaClient.listedRepos
+Repository.Private: forgeapi.giteaClient.normalizeRepo
+Repository.Ref: forgeapi.giteaClient.normalizeRepo
+Repository.UpdatedAt: forgeapi.giteaClient.normalizeRepo
+Repository.WebURL: forgeapi.giteaClient.normalizeRepo
+RerunScope: forgeapi.ConnectionCaps
+RerunScope.String: forgeapi.TestRerunScope_String_renders_each_member (test)
+RerunScopeFailedJobs: forgeapi.giteaRerunScope
+RerunScopeUnknown: forgeapi.giteaRerunScope
+RerunScopeWholeRun: forgeapi.giteaRerunScope
+ReservedHeaders: forgeapi.TestOpenAnswersAConstructorsRefusalBeforeAnyRequest (test)
+Result: forgeapi.Answer
+ResultError: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultLimited: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultUnknown: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultUnsent: forgeapi.TestASourceChangingItsTokenSendsNothingMore (test)
+StaticSource: forgeapi.NewStaticSource
+StaticSource.Destination: an interface's Destination
+StaticSource.Format: the standard library's Format
+StaticSource.Kind: forgeapi.TestAStaticSourceSendsItsTokenAsABearerOnEveryForge (test)
+StaticSource.LogValue: the standard library's LogValue
+StaticSource.MarshalJSON: the standard library's MarshalJSON
+StaticSource.State: forgeapi.TestAStaticSourceSendsItsTokenAsABearerOnEveryForge (test)
+StaticSource.Token: an interface's Token
+Support: forgeapi.ConnectionCaps.Field
+Support.String: the standard library's String
+SupportNo: forgeapi.giteaRerunCapability
+SupportUnknown: forgeapi.GrantCaps.Holds
+SupportYes: forgeapi.giteaClient.grantCaps
+TokenAppInstallation: forgeapi.githubClient.sendREST
+TokenAppUser: forgeapi.githubClient.listOwners
+TokenClassic: forgeapi.giteaClient.whoami
+TokenFineGrained: forgeapi.githubClient.listOwners
+TokenKind: forgeapi.Account
+TokenKind.String: forgeapi.githubClient.probeGrant
+TokenOAuth: forgeapi.githubClient.probeGrant
+TokenUnknown: forgeapi.githubClient.probeGrant
+ValidateCursor: forgeapi.giteaPageWalkAt
+ValidateOwner: forgeapi.giteaClient.recordOwnerKind
+ValidateRef: forgeapi.FuzzValidateRef_accepts_only_values_that_interpolate_unchanged (test)
+ValidateSelector: forgeapi.DecodeRepoRef
+VersionFailed: forgeapi.versionHolder.answer
+VersionRead: forgeapi.seamConn.Held
+VersionRefused: forgeapi.versionHolder.answer
+VersionState: forgeapi.ConnectionCaps
+VersionState.String: forgeapi.TestVersionStateSpelling (test)
+VersionUnread: forgeapi.versionHolder.detected
+Visibility: forgeapi.VisibilityUnknown
+VisibilityPrivate: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
+VisibilityPublic: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
+VisibilityUnknown: forgeapi.TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList (test)
+Window: forgeapi.Pacing
+Window.Limit: forgeapi.withPacing
+Window.Per: forgeapi.withPacing
+WithAfter: forgeapi.ListAll
+WithAttemptHook: conformance.answerFigures (test)
+WithCounters: forgeapi.giteaNewHarnessOver (test)
+WithListPages: forgeapi.TestGiteaAListAtItsPageCapMarksTheAnswerPartialAndCountsIt (test)
+WithLogger: githubtest.Fake.Client
+WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
+WithMutationInterval: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
+WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
+WithMutations: conformance.callOn (test)
+WithOperationTimeout: forgeapi.TestAStalledVersionReadIsHeldFailed (test)
+WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
+WithPageBound: conformance.TestAPageNumberedContinuationHandedToAnotherFamilyIsRefused (test)
+WithPlaintextHTTP: githubtest.Fake.Client
+WithPrivateAddresses: githubtest.Fake.Client
+WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)
+WithReadCache: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
+WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
+WithRetries: githubtest.Fake.Client
+WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
+WithWireTransport: githubtest.Fake.Client
+adapt: forgeapi.giteaOpen
+declare: forgeapi.giteaClient.get
+errOf: forgeapi.Client.GrantCaps
+errorOf: forgeapi.errOf
+giteaAsForgeError: forgeapi.giteaClient.ownerOf
+giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
+giteaMajor: forgeapi.giteaClient.typedUsers
+giteaOpen: forgeapi.giteaNew
+githubClient.capsOf: forgeapi.githubClient.connectionCaps
+githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
+githubClient.holdCaps: forgeapi.githubClient.connectionCaps
+githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
+githubNew: forgeapi.detection
+githubNormalizeAffordances: forgeapi.githubClient.repoAffordances
+githubOpen: forgeapi.githubNew
+githubRepoRef: forgeapi.githubClient.normalizeOwnedRepo
+gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
+gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
+gitlabOpen: forgeapi.gitlabNew
+gitlabRepoRef: forgeapi.gitlabNormalizeRepo
+localError: forgeapi.Client.GrantCaps
+resolveList: forgeapi.ListAll
+versionHolder.fresh: forgeapi.TestAWriteReadsTheVersionFresh (test)
+versionHolder.held: forgeapi.Client.Caps
+versionHolder.need: forgeapi.seamConn.Version
+
+## package owners (github.com/cplieger/forgeapi/v4/github/owners)
+
+Feature: owners.FeatureUnknown
+FeatureByID: owners.Offered
+FeaturePlan: owners.Offered
+FeatureUnknown: owners.TestOfferedAnswersFromWhatTheClientHolds (test)
+Offered: owners.TestAVersionHeldAnswerCarriesItsState (test)
+Plan: owners.ReadPlan
+Plan.Name: owners.ReadPlan
+ReadByID: owners.TestAVersionHeldAnswerCarriesItsState (test)
+ReadPlan: owners.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)

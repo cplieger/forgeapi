@@ -179,3 +179,26 @@ func TestOpenAnswersAnIdentifiedProductsCapabilityFailureUnchanged(t *testing.T)
 		t.Errorf("Open sent %v, want the version read and the document read last: the refusal is the document's", got)
 	}
 }
+
+// A budget option no resolved budget can carry refuses Open with
+// CodeBudgetInvalid before any request: a zero concurrency admits nothing, and
+// a negative interval or cache bound is no bound.
+func TestOpenRefusesABudgetItCannotCarry(t *testing.T) {
+	for name, opt := range map[string]forgeapi.Option{
+		"zero_read_concurrency":      forgeapi.WithReadConcurrency(0),
+		"zero_mutation_concurrency":  forgeapi.WithMutationConcurrency(0),
+		"negative_mutation_interval": forgeapi.WithMutationInterval(-time.Second),
+		"negative_read_cache":        forgeapi.WithReadCache(-1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, sent := countingInstance(t, http.StatusOK, nil)
+			_, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, append(openOptions(srv), opt)...)
+			if problem := localRefusal(err, forgeapi.CodeBudgetInvalid); problem != nil {
+				t.Errorf("Open with %s: %v", name, problem)
+			}
+			if n := sent.Load(); n != 0 {
+				t.Errorf("Open with %s sent %d request(s), want 0", name, n)
+			}
+		})
+	}
+}

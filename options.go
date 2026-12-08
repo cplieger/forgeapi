@@ -21,17 +21,6 @@ const (
 	// DefaultListPages is the number of pages one list operation traverses
 	// before reporting [PartialPaginationCap].
 	DefaultListPages = 3
-	// DefaultStatusPages is the number of pages one folded commit status
-	// traverses. It is a bound of its own rather than the list bound, because
-	// the folded-status endpoint is paginated at the instance's own page size
-	// and neither its folded state nor its total reveals a truncation.
-	DefaultStatusPages = 3
-	// DefaultStatusReadsPerInterval is how many folded statuses one client reads
-	// per rolling interval of its own keeping, on the family that needs one
-	// request per pull request. The remainder is reported partial and reached in
-	// the next interval, which resumes from the [RotationCursor] the consumer
-	// stored, so no row starves.
-	DefaultStatusReadsPerInterval = 20
 	// DefaultMutationReserve is the budget the governor holds back from reads,
 	// in the instance's own units, when no [WithMutationReserve] is given. It is
 	// sized for a burst of mutations with their follow-up reads inside one
@@ -59,9 +48,6 @@ const (
 	// deadline, which is the only bound that can interrupt an attempt already
 	// in flight.
 	DefaultOperationTimeout = 20 * time.Second
-	// DefaultStatusTimePerInterval is the wall clock one client spends on
-	// folded-status reads per rolling interval of its own keeping.
-	DefaultStatusTimePerInterval = 60 * time.Second
 	// DefaultMutationInterval is the minimum gap between consecutive mutations
 	// on one instance, following the upstream instruction to pause between
 	// mutative requests. It is a library default rather than something a
@@ -80,23 +66,6 @@ const (
 type Budget struct {
 	// ListPages is the page cap per list operation. [WithListPages] sets it.
 	ListPages int
-	// StatusPages is the page cap per folded commit status.
-	// [WithStatusPages] sets it. It is a bound of its own rather than the list
-	// bound, because the folded-status endpoint is paginated at the instance's
-	// own page size and neither its folded state nor its total reveals a
-	// truncation; it is also what bounds the COMPLETE fold on
-	// ReadPR, and it prices no list path at all, since a list
-	// takes one page of the nested collection and marks the row.
-	StatusPages int
-	// StatusReadsPerInterval is the folded-status read cap per rolling interval,
-	// on the family whose folded status costs one request per pull request.
-	// [WithStatusReadsPerInterval] sets it. It is enforced: the read that would
-	// exceed it is not issued and its row is marked [PartialBudget], and the
-	// next interval starts each list at the row after the last one served there,
-	// so no row starves under a poller presenting the same lists in the same
-	// order. Each list rotates on its own; the [RotationCursor] the consumer
-	// stored carries the rotation across a restart.
-	StatusReadsPerInterval int
 	// Retries is the per-request retry cap, an upper bound rather than a
 	// behaviour for the reason [DefaultRetries] states. [WithRetries] sets it,
 	// and a zero there is no retries.
@@ -110,15 +79,6 @@ type Budget struct {
 	// OperationTimeout bounds one operation, applied as a context deadline.
 	// [WithOperationTimeout] sets it.
 	OperationTimeout time.Duration
-	// StatusTimePerInterval is the wall clock one rolling interval of
-	// folded-status work is allowed. [WithStatusTimePerInterval] sets it. It is
-	// enforced like StatusReadsPerInterval: a read that cannot be issued inside
-	// the interval's remaining clock is not sent and its row is marked
-	// [PartialBudget]. OperationTimeout bounds the operation each read belongs to,
-	// and a list whose folds reach it returns with the unread rows marked
-	// [PartialBudget]. A consumer that wants its whole polling cycle bounded brings
-	// its own context.
-	StatusTimePerInterval time.Duration
 	// MutationInterval is the minimum gap between mutations.
 	// [WithMutationInterval] sets it.
 	MutationInterval time.Duration
@@ -131,15 +91,12 @@ type Budget struct {
 // value.
 func DefaultBudget() Budget {
 	return Budget{
-		ListPages:              DefaultListPages,
-		StatusPages:            DefaultStatusPages,
-		StatusReadsPerInterval: DefaultStatusReadsPerInterval,
-		Retries:                DefaultRetries,
-		ReadConcurrency:        DefaultReadConcurrency,
-		MutationConcurrency:    DefaultMutationConcurrency,
-		OperationTimeout:       DefaultOperationTimeout,
-		StatusTimePerInterval:  DefaultStatusTimePerInterval,
-		MutationInterval:       DefaultMutationInterval,
+		ListPages:           DefaultListPages,
+		Retries:             DefaultRetries,
+		ReadConcurrency:     DefaultReadConcurrency,
+		MutationConcurrency: DefaultMutationConcurrency,
+		OperationTimeout:    DefaultOperationTimeout,
+		MutationInterval:    DefaultMutationInterval,
 	}
 }
 
@@ -255,28 +212,6 @@ func WithListPages(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.ListPages = n })
 }
 
-// WithStatusPages sets how many pages one folded commit status traverses. It is a
-// bound of its own rather than the list bound, for the reason
-// [Budget.StatusPages] states, and it is what bounds the complete fold on
-// ReadPR. Zero traverses none.
-//
-// Default: [DefaultStatusPages].
-func WithStatusPages(n int) Option {
-	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusPages = n })
-}
-
-// WithStatusReadsPerInterval sets the folded-status read cap per rolling
-// interval, on the family whose folded status costs one request per pull
-// request. Zero issues none, which leaves every such row partial with
-// [PartialBudget]. The rotation is fair within one list, not across lists: a
-// caller sweeping repositories through ListPRs gives the first
-// lists the folds, and ListMyPRs spends none of the cap.
-//
-// Default: [DefaultStatusReadsPerInterval].
-func WithStatusReadsPerInterval(n int) Option {
-	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusReadsPerInterval = n })
-}
-
 // WithRetries sets the per-request retry cap. Zero means no retries, which is a
 // posture rather than an absence: a caller that wants one attempt asks for zero
 // retries, and does not express it with a negative. A published price counts each
@@ -319,14 +254,6 @@ func WithOperationTimeout(d time.Duration) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.OperationTimeout = d })
 }
 
-// WithStatusTimePerInterval sets the wall clock one rolling interval of
-// folded-status work is allowed. Zero allows none.
-//
-// Default: [DefaultStatusTimePerInterval].
-func WithStatusTimePerInterval(d time.Duration) Option {
-	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusTimePerInterval = d })
-}
-
 // WithMutationInterval sets the minimum gap between consecutive mutations on one
 // instance. Zero leaves no gap, which is what a secondary rate limit answers a
 // burst for.
@@ -334,18 +261,6 @@ func WithStatusTimePerInterval(d time.Duration) Option {
 // Default: [DefaultMutationInterval].
 func WithMutationInterval(d time.Duration) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.MutationInterval = d })
-}
-
-// WithRotationCursor hands the library the [RotationCursor] a previous client
-// reported through [BudgetState.RotationCursor], so this client resumes the
-// rotation where that one stopped. It is checked as [ValidateCursor] checks a
-// page cursor, never parsed, and a family's constructor refuses a malformed one
-// with [CodeCursorInvalid]: something the consumer stored is corrupt.
-//
-// Default: the empty cursor, a first run. A family with nothing to rotate always
-// reports it, so replaying the stored value needs no per-family branch.
-func WithRotationCursor(c RotationCursor) Option {
-	return optionFunc(func(s *transport.Settings) { s.RotationCursor = string(c) })
 }
 
 // WithMutationReserve sets the budget kept for a person's action: while a pool an attempt draws

@@ -45,11 +45,9 @@ func giteaNew(conn *Connection, opts ...Option) (*giteaClient, error) {
 	return giteaOpen(conn, time.Now, opts...)
 }
 
-// giteaOpen is New with the governor's clock stated rather than taken, which is the one
-// thing a test of the rotation needs and no option may carry: the rolling interval
-// is a bound only the clock moves, so a case spanning several windows either waits
-// out a real one, making its verdict a race against the machine's load, or drives
-// time itself. Every consumer reaches this through New, on the real clock.
+// giteaOpen is New with the governor's clock stated rather than taken, which a test
+// of a hold or a version window needs and no option may carry. Every consumer
+// reaches this through New, on the real clock.
 func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*giteaClient, error) {
 	settings := resolveOptions(conn, opts...)
 	settings.Credential = adapt(conn.Credential, transport.ProductGitea)

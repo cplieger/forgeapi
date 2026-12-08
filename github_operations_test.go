@@ -67,9 +67,6 @@ func TestGitHubTheBudgetIsReadFromTheResponseAndNeverFromTheRateLimitEndpoint(t 
 	if got.LastCost != 1 {
 		t.Errorf("BudgetState = last cost %d, want 1: a REST call after the connection's versions read is one unit of this product's core resource", got.LastCost)
 	}
-	if got.RotationCursor != "" {
-		t.Errorf("BudgetState = rotation cursor %q, want empty: nothing on this family spends a per-row fold budget, so there is no position to keep", got.RotationCursor)
-	}
 	for _, arrived := range h.instance.arrived() {
 		if strings.Contains(arrived, "rate_limit") {
 			t.Errorf("an operation reached %q, want no read of the rate-limit endpoint: it is measured to report a full pool while the budget is gone", arrived)

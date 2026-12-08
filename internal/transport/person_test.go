@@ -137,16 +137,3 @@ func TestAPreflightOutsideAPersonsActionIsHeldAtTheReserve(t *testing.T) {
 		t.Errorf("the instance saw %d preflight(s), want 1", got)
 	}
 }
-
-func TestAFoldedReadAtTheReserveIsHeldUnlessAPersonsBoundLasts(t *testing.T) {
-	c, _ := placedAtReserve(t)
-	if reason, ok := c.AdmitFold(t.Context(), "ReadPR"); ok || reason != PartialReserveHeld {
-		t.Errorf("a folded read at the reserve with no mark = (%v, %v), want (%v, false): the governor held it, no instance throttled it", reason, ok, PartialReserveHeld)
-	}
-	if reason, ok := c.AdmitFold(callmark.WithPersonAction(t.Context(), 1), "ReadPR"); !ok {
-		t.Errorf("a folded read at the reserve inside PersonAction(ctx, 1) = (%v, false), want it admitted", reason)
-	}
-	if reason, ok := c.AdmitFold(callmark.WithPersonAction(t.Context(), 0), "ReadPR"); ok || reason != PartialReserveHeld {
-		t.Errorf("a folded read at the reserve inside PersonAction(ctx, 0) = (%v, %v), want (%v, false): the action has no read to pass it", reason, ok, PartialReserveHeld)
-	}
-}

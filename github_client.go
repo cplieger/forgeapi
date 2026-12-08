@@ -37,8 +37,8 @@ func githubNew(conn *Connection, opts ...Option) (*githubClient, error) {
 	return githubOpen(conn, time.Now, opts...)
 }
 
-// githubOpen is New with the governor's clock stated rather than taken, which is what a
-// test of the rolling interval needs and no option may carry. Every consumer
+// githubOpen is New with the governor's clock stated rather than taken, which a test
+// of a hold or a version window needs and no option may carry. Every consumer
 // reaches this through New, on the real clock.
 func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*githubClient, error) {
 	settings := resolveOptions(conn, opts...)

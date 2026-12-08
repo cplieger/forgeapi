@@ -144,10 +144,6 @@ func TestGitLabTheGovernorPublishesTheSignalThisProductSends(t *testing.T) {
 	if got.LastCost != 1 {
 		t.Errorf("BudgetState = last cost %d, want 1: a REST request costs one on this product, where a document costs its complexity", got.LastCost)
 	}
-	if got.RotationCursor != "" {
-		t.Errorf("BudgetState = rotation cursor %q, want empty: nothing rotates on this family, because the folded verdict is a scalar the list document already selected",
-			got.RotationCursor)
-	}
 }
 
 // TestGitLabTheCapabilityEvidenceCarriesNoPartOfTheCredential holds the re-run evidence,

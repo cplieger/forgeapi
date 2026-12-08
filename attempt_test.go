@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 // forgejoVersion is a Forgejo version body, whose marker witnesses a pinned
@@ -453,6 +454,35 @@ func TestAWhoamiAnsweringNoIDIsRefused(t *testing.T) {
 		_, _ = client.Whoami(t.Context())
 		if len(quotas) != 2 || quotas[1].Kind != forgeapi.QuotaPending {
 			t.Errorf("the quota after Whoami answered %s = %+v, want pending", body, quotas)
+		}
+	}
+}
+
+// The root converts the transport's attempt members by number, so each root
+// member must carry its transport member's value or a hook reads another.
+func TestTheAttemptMembersAreNumberedAsTheTransports(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		got, want int
+	}{
+		{"dispatch_possible", int(forgeapi.DispatchPossible), int(transport.DispatchPossible)},
+		{"dispatch_unsent", int(forgeapi.DispatchUnsent), int(transport.DispatchUnsent)},
+		{"dispatch_answered", int(forgeapi.DispatchAnswered), int(transport.DispatchAnswered)},
+		{"result_unknown", int(forgeapi.ResultUnknown), int(transport.ResultUnknown)},
+		{"result_ok", int(forgeapi.ResultOK), int(transport.ResultOK)},
+		{"result_error", int(forgeapi.ResultError), int(transport.ResultError)},
+		{"result_limited", int(forgeapi.ResultLimited), int(transport.ResultLimited)},
+		{"result_lost", int(forgeapi.ResultLost), int(transport.ResultLost)},
+		{"result_unsent", int(forgeapi.ResultUnsent), int(transport.ResultUnsent)},
+		{"quota_pending", int(forgeapi.QuotaPending), int(transport.QuotaPending)},
+		{"quota_account", int(forgeapi.QuotaAccount), int(transport.QuotaAccount)},
+		{"quota_installation", int(forgeapi.QuotaInstallation), int(transport.QuotaInstallation)},
+		{"quota_app", int(forgeapi.QuotaApp), int(transport.QuotaApp)},
+		{"quota_anonymous", int(forgeapi.QuotaAnonymous), int(transport.QuotaAnonymous)},
+		{"max_redirect_hops", forgeapi.MaxRedirectHops, transport.MaxRedirectHops},
+	} {
+		if test.got != test.want {
+			t.Errorf("the root's %s = %d, want the transport's %d", test.name, test.got, test.want)
 		}
 	}
 }

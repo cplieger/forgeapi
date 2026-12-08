@@ -292,12 +292,11 @@ func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAfforda
 	return v, errOf(err)
 }
 
-// BudgetState reports the remaining budget, when it renews, what the last call
-// cost, and where the rotation stands. It performs no I/O and is safe to call
+// BudgetState reports the remaining budget, when it renews and what the last call
+// cost. It performs no I/O and is safe to call
 // concurrently with operations. On GitHub and GitLab the budget is the USER's
 // quota, which every application acting for that user draws on, so it moves
-// while this client sends nothing ([BudgetState.Remaining]). The [RotationCursor]
-// a consumer persists is read back here, empty on a client that rotates nothing.
+// while this client sends nothing ([BudgetState.Remaining]).
 //
 // Per forge:
 //
@@ -308,13 +307,11 @@ func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAfforda
 //
 // GitHub departs from the normalized contract:
 //
-//	Remaining       differs in shape  the pool the last response drew on, which its X-RateLimit-Resource header names: core after a REST call, graphql after a document
-//	RotationCursor  cannot supply     empty: every response carries its budget
+//	Remaining  differs in shape  the pool the last response drew on, which its X-RateLimit-Resource header names: core after a REST call, graphql after a document
 //
 // GitLab departs from the normalized contract:
 //
-//	LastCost        differs in shape  queryComplexity.score; REST 1 per request
-//	RotationCursor  cannot supply     empty: nothing rotates
+//	LastCost  differs in shape  queryComplexity.score; REST 1 per request
 //
 // Gitea departs from the normalized contract:
 //
@@ -378,12 +375,11 @@ func budgetOf(b *transport.Budget) BudgetState {
 		pools = append(pools, PoolState{Reset: p.Reset, Name: p.Name, Remaining: p.Remaining, Limit: p.Limit})
 	}
 	return BudgetState{
-		Remaining:      b.Remaining,
-		Reset:          b.Reset,
-		LastCost:       b.LastCost,
-		RotationCursor: RotationCursor(b.RotationCursor),
-		ReadCache:      ReadCacheState(b.ReadCache),
-		Pools:          pools,
+		Remaining: b.Remaining,
+		Reset:     b.Reset,
+		LastCost:  b.LastCost,
+		ReadCache: ReadCacheState(b.ReadCache),
+		Pools:     pools,
 	}
 }
 

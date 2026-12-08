@@ -250,6 +250,20 @@ func TestADriverFindsEachRowByItsOperation(t *testing.T) {
 	}
 }
 
+// TestEveryFieldsRowNamesAnOperation holds Fields to the operations Table
+// declares, so a count outlives no operation the module carries.
+func TestEveryFieldsRowNamesAnOperation(t *testing.T) {
+	for method := range Fields {
+		declared := false
+		for i := range Table {
+			declared = declared || Table[i].Method == method
+		}
+		if !declared {
+			t.Errorf("Fields counts %q, which no Table entry declares", method)
+		}
+	}
+}
+
 // TestTheIdentityWitnessAndGrantReadsFollowNoRedirect holds the reads whose
 // answer vouches for the credential, the instance, its API versions or the grant to rows that
 // follow no redirect, so that answer comes from the approved endpoint itself,

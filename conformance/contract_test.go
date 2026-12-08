@@ -332,7 +332,6 @@ var operations = []operation{
 				// family beside the API settings read a pinned client's first
 				// list sends and the read of the row's owner kind.
 				absent("LastCost", g.LastCost, cost, cost),
-				eq("RotationCursor", g.RotationCursor, forgeapi.RotationCursor("")),
 			}
 		},
 	},

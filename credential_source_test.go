@@ -131,6 +131,9 @@ func TestAPlainSourceErrorReachesNoSink(t *testing.T) {
 	if !strings.Contains(log.String(), `"diag_id":"`+fe.DiagID+`"`) || fe.DiagID == "" {
 		t.Errorf("the log line %q does not carry the error's diagnostic id %q", log.String(), fe.DiagID)
 	}
+	if len(fe.DiagID) != forgeapi.DiagIDLength {
+		t.Errorf("DiagID %q has %d characters, want DiagIDLength, %d", fe.DiagID, len(fe.DiagID), forgeapi.DiagIDLength)
+	}
 }
 
 func TestAConsumersKindIsKeptOnlyWhereItIsDeclared(t *testing.T) {
