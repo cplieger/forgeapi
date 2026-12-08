@@ -60,11 +60,16 @@ const (
 	// CodeRepoOrPRNotVisible is the union answer where the status cannot tell a
 	// stale identifier, an invisible repository and a missing pull request apart.
 	CodeRepoOrPRNotVisible = codes.RepoOrPRNotVisible
-	// CodeOwnerUnresolved is a list scoped by [WithOwner] to an owner the
-	// instance does not resolve for this credential: absent, invisible, or of a
-	// kind with no owner route. A product that cannot tell no such owner from
-	// nothing open answers an empty page, as its per-forge block says.
+	// CodeOwnerUnresolved is an owner the instance does not resolve for this
+	// credential, named to [Client.ResolveOwner] or to a list scoped by
+	// [WithOwner]: absent, invisible, or of a kind with no owner route. A
+	// product that cannot tell no such owner from nothing open answers a list
+	// an empty page, as its per-forge block says.
 	CodeOwnerUnresolved = codes.OwnerUnresolved
+	// CodeAnswerMismatch is an answer that names another resource than the
+	// request selected, or none: an owner whose path or kind is not the one
+	// asked for. Kind is [KindUpstream] and it is never retryable.
+	CodeAnswerMismatch = codes.AnswerMismatch
 	// CodeNotMergeable is a refusal whose cause upstream did not name.
 	CodeNotMergeable = codes.NotMergeable
 	// CodeValidation is a request upstream rejected as invalid, a response
@@ -152,10 +157,10 @@ const (
 	// every list before any request, because one upstream answers a zero with an empty page that
 	// says there is more.
 	CodePageBoundInvalid = codes.PageBoundInvalid
-	// CodeListOwnerInvalid is a [WithOwner] scope that cannot be sent: an empty
-	// owner or one outside the shared form, refused by every list before any request, and an
-	// owner on a list with no owner scope, or a path where the family's owner is
-	// one name, refused by the list.
+	// CodeListOwnerInvalid is an owner that cannot be sent, under [WithOwner] or to
+	// [Client.ResolveOwner]: an empty owner or one outside the shared form,
+	// refused before any request, and an owner on a list with no owner scope,
+	// or a path where the family's owner is one name, refused by the list.
 	CodeListOwnerInvalid = codes.ListOwnerInvalid
 	// CodeCursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
@@ -227,6 +232,7 @@ func Codes() []string {
 		CodeRepoRefStale,
 		CodeRepoOrPRNotVisible,
 		CodeOwnerUnresolved,
+		CodeAnswerMismatch,
 		CodeNotMergeable,
 		CodeValidation,
 		CodeBranchCannotMerge,

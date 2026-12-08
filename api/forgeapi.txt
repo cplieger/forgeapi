@@ -79,9 +79,11 @@ func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
+func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
 func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CodeAPIVersionRetired = "api_version_retired"
 const CodeAnonymousRefused = "anonymous_refused"
+const CodeAnswerMismatch = "answer_mismatch"
 const CodeAttemptRefused = "attempt_refused"
 const CodeBranchCannotMerge = "branch_cannot_merge"
 const CodeBudgetInvalid = "budget_invalid"
@@ -308,6 +310,16 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
 	// contains unexported members
 }
+type Owner struct {
+	Login string
+	WebURL string
+	ForgeID int64
+	Kind OwnerKind
+}
+type OwnerKind int
+const OwnerOrg OwnerKind = iota + 2
+const OwnerUnknown OwnerKind = iota
+const OwnerUser OwnerKind = iota + 1
 type Pacing struct {
 	Writes []Window
 	CPU time.Duration

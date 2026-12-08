@@ -23,6 +23,12 @@ type (
 		ID     int64    `json:"id"`
 	}
 
+	// Org is an organization record, which carries no page URL.
+	Org struct {
+		Name string `json:"name"`
+		ID   int64  `json:"id"`
+	}
+
 	// Permissions is a repository record's permission object.
 	Permissions struct {
 		Push bool `json:"push"`

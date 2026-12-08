@@ -42,8 +42,8 @@ type Document struct {
 var OwnerLookup = Document{
 	Name: "OwnerLookup",
 	Text: `query OwnerLookup($fullPath: ID!, $username: String!) {
-  group(fullPath: $fullPath) { id }
-  user(username: $username) { id }
+  group(fullPath: $fullPath) { id fullPath webUrl }
+  user(username: $username) { id username webUrl }
   queryComplexity { score limit }
 }
 `,

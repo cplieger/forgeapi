@@ -1,0 +1,32 @@
+{
+  "//": "cut from the users response GitHub documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, ids and URLs replaced with the canonical subject; the record's type names the organization; the versions route is Open.json's, read before the connection's first REST request",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/users/example",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 7,
+        "login": "example",
+        "type": "Organization",
+        "html_url": "https://forge.example/example"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

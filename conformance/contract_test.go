@@ -154,6 +154,24 @@ var operations = []operation{
 		},
 	},
 	{
+		method: "Client.ResolveOwner",
+		zero:   forgeapi.Owner{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, _ subject) (any, error) {
+			return c.ResolveOwner(ctx, owner)
+		},
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.Owner)
+			return []check{
+				eq("ForgeID", g.ForgeID, int64(ownerID)),
+				eq("Login", g.Login, owner),
+				eq("Kind", g.Kind, forgeapi.OwnerOrg),
+				// The Gitea family's organization record carries no page
+				// URL, so its WebURL is the instance's own page of the login.
+				present("WebURL", g.WebURL, ""),
+			}
+		},
+	},
+	{
 		method:    "Client.ListRepos",
 		zero:      forgeapi.Page[forgeapi.Repository]{},
 		errorArms: []string{ownerUnresolved, cloneUnderOwner, canPushUnderGroup},

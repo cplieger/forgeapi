@@ -164,3 +164,24 @@ func githubDocumentNext(call transport.PageCall, info githubwire.DocPageInfo) Cu
 	}
 	return githubEncodeAfter(call, info.EndCursor)
 }
+
+func (c *githubClient) resolveOwner(ctx context.Context, login string) (Owner, error) {
+	const op = "ResolveOwner"
+	ctx = call(ctx, c.core, op, ownerVariant(login))
+	if err := ValidateOwner(FamilyGitHub, login); err != nil {
+		return Owner{}, err
+	}
+	if err := c.ensurePin(ctx, op); err != nil {
+		return Owner{}, err
+	}
+	var user githubwire.RestUser
+	resp, err := c.core.Do(ctx, declare(c.core, "GET /users/{owner}", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: "/users/" + login, Page: 1, OwnerStatus: http.StatusNotFound, Into: &user,
+	}))
+	c.noteResponse(resp)
+	if err != nil {
+		return Owner{}, err
+	}
+	return checkedOwner(ctx, c.core, op, transport.REST(http.MethodGet), resp, login,
+		Owner{ForgeID: user.ID, Login: user.Login, Kind: ownerKindOf(user.Type), WebURL: user.WebURL})
+}

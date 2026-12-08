@@ -82,3 +82,58 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 		Partial: c.pagePartial(len(rows), next, walk.page),
 	}, nil
 }
+
+// giteaTypedUsersRelease is the first Gitea major whose users route answers
+// an organization too with the record's type naming it; Forgejo's user
+// record carries no type.
+const giteaTypedUsersRelease = 28
+
+// On Forgejo and Gitea before 28 the organization route is read first, and
+// the users route only where it answers 404, so a user costs two requests.
+func (c *giteaClient) resolveOwner(ctx context.Context, login string) (Owner, error) {
+	const op = "ResolveOwner"
+	ctx = call(ctx, c.core, op, ownerVariant(login))
+	if err := ValidateOwner(FamilyGitea, login); err != nil {
+		return Owner{}, err
+	}
+	c.mu.Lock()
+	typed := !c.forgejo && giteaMajor(c.version) >= giteaTypedUsersRelease
+	c.mu.Unlock()
+	if !typed {
+		var org giteawire.Org
+		resp, err := c.get(ctx, op, "GET /orgs/{owner}", "/orgs/"+login, nil, http.StatusNotFound, &org)
+		var fe *transport.Failure
+		if !giteaAsForgeError(err, &fe) || fe.Code != CodeOwnerUnresolved {
+			if err != nil {
+				return Owner{}, err
+			}
+			return checkedOwner(ctx, c.core, op, transport.REST(http.MethodGet), resp, login,
+				Owner{ForgeID: org.ID, Login: org.Name, Kind: OwnerOrg, WebURL: c.core.WebBase().JoinPath(org.Name).String()})
+		}
+	}
+	var user giteawire.User
+	resp, err := c.get(ctx, op, "GET /users/{owner}", "/users/"+login, nil, http.StatusNotFound, &user)
+	if err != nil {
+		return Owner{}, err
+	}
+	kind := OwnerUser
+	if typed {
+		kind = ownerKindOf(user.Type)
+	}
+	return checkedOwner(ctx, c.core, op, transport.REST(http.MethodGet), resp, login,
+		Owner{ForgeID: user.ID, Login: user.Login, Kind: kind, WebURL: user.WebURL})
+}
+
+// giteaMajor is the major release a version body opens with, 0 where it
+// opens with no digit.
+func giteaMajor(version string) int {
+	end := 0
+	for end < len(version) && version[end] >= '0' && version[end] <= '9' {
+		end++
+	}
+	major, err := strconv.Atoi(version[:end])
+	if err != nil {
+		return 0
+	}
+	return major
+}

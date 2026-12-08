@@ -393,3 +393,50 @@ func TestOpenHoldsAnAppInstallationSourceToGitHubOverHTTPS(t *testing.T) {
 		t.Errorf("Open sent %d requests and asked %d tokens, want none", n, c)
 	}
 }
+
+// ResolveOwner is served anonymously where the forge serves its route so, and
+// GitLab's namespace route authenticates.
+func TestAnAnonymousConnectionResolvesAnOwnerWhereTheForgeServesIt(t *testing.T) {
+	f := newIdentityFake(t, nil, map[string]string{
+		"GET /api/v1/version":      `{"version":"1.22.0"}`,
+		"GET /swagger.v1.json":     giteaDocument,
+		"GET /api/v1/settings/api": `{"max_response_items":50}`,
+		"GET /api/v1/orgs/example": `{"id":7,"name":"example"}`,
+	})
+	conn := f.connection()
+	conn.Anonymous, conn.Family = true, forgeapi.FamilyGitea
+	client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithPrivateAddresses(true), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	if err != nil {
+		t.Fatalf("Open = %v, want a client", err)
+	}
+	defer client.Close()
+	sent := len(f.identities())
+	got, err := client.ResolveOwner(t.Context(), "example")
+	if err != nil || got.Kind != forgeapi.OwnerOrg || got.ForgeID != 7 {
+		t.Fatalf("ResolveOwner = %+v, %v, want the organization", got, err)
+	}
+	ids := f.identities()
+	if len(ids) != sent+1 {
+		t.Errorf("ResolveOwner sent %d requests, want 1", len(ids)-sent)
+	}
+	for i, id := range ids {
+		if len(id) != 0 {
+			t.Errorf("request %d arrived carrying %q, want no identity material", i, id)
+		}
+	}
+
+	srv, count := countingServer(t)
+	gitlab, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Anonymous: true, Family: forgeapi.FamilyGitLab}, fakeOpts(srv)...)
+	if err != nil {
+		t.Fatalf("Setup: Open(GitLab) = %v", err)
+	}
+	defer gitlab.Close()
+	for _, login := range []string{"example", "123"} {
+		if _, err := gitlab.ResolveOwner(t.Context(), login); !isCode(err, forgeapi.CodeAnonymousRefused) {
+			t.Errorf("GitLab ResolveOwner(%q) = %v, want %q", login, err, forgeapi.CodeAnonymousRefused)
+		}
+	}
+	if n := count.Load(); n != 0 {
+		t.Errorf("the refused calls sent %d requests, want none", n)
+	}
+}

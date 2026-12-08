@@ -19,17 +19,21 @@ type (
 		Score int `json:"score"`
 	}
 
-	// OwnerPayload is [OwnerLookup]'s answer: the global id of the group and of
-	// the user the name resolves to, each null where none holds it.
+	// OwnerPayload is [OwnerLookup]'s answer: the group and the user the name
+	// resolves to, each null where none holds it.
 	OwnerPayload struct {
-		Group           *DocGlobalID   `json:"group"`
-		User            *DocGlobalID   `json:"user"`
+		Group           *DocOwner      `json:"group"`
+		User            *DocOwner      `json:"user"`
 		QueryComplexity *DocComplexity `json:"queryComplexity"`
 	}
 
-	// DocGlobalID is a node selected for its global id alone.
-	DocGlobalID struct {
-		ID string `json:"id"`
+	// DocOwner is a group or user node: its global id, its path (a group's
+	// fullPath, a user's username) and its page.
+	DocOwner struct {
+		ID       string `json:"id"`
+		FullPath string `json:"fullPath"`
+		Username string `json:"username"`
+		WebURL   string `json:"webUrl"`
 	}
 )
 
@@ -51,6 +55,14 @@ type (
 		Username string `json:"username"`
 		Name     string `json:"name"`
 		Email    string `json:"email"`
+		WebURL   string `json:"web_url"`
+		ID       int64  `json:"id"`
+	}
+
+	// RestNamespace is a namespace record: a user's or a group's.
+	RestNamespace struct {
+		Kind     string `json:"kind"`
+		FullPath string `json:"full_path"`
 		WebURL   string `json:"web_url"`
 		ID       int64  `json:"id"`
 	}

@@ -51,6 +51,7 @@ const (
 	releaseBody   = "Example release notes."
 	releaseWebURL = "https://forge.example/example/example/releases/tag/v1.0.0"
 	accountID     = 42
+	ownerID       = 7
 	accountName   = "Example User"
 	accountEmail  = "example-user@forge.example"
 	accountWeb    = "https://forge.example/example-user"

@@ -292,6 +292,8 @@ const (
 	selectsNoOwner = "without WithOwner"
 	selectsOwner   = "WithOwner naming a login with a character other than a digit"
 	selectsDigits  = "WithOwner naming a login of digits alone"
+	selectsLogin   = "a login with a character other than a digit"
+	selectsNumeric = "a login of digits alone"
 )
 
 // Local is every exported function and Client method that is no operation of
@@ -425,6 +427,7 @@ func Physical(p Product, op, name string) (Row, bool) {
 // it to tell a column that departs on every field from one that departs on most.
 var Fields = map[string]int{
 	"Client.Whoami":                  5,
+	"Client.ResolveOwner":            4,
 	"Client.ListRepos":               17,
 	"PullRequests.ListPRs":           33,
 	"PullRequests.ListMyPRs":         33,
@@ -524,6 +527,66 @@ var Table = []Entry{
 				Says:  "nil: the user route carries no scope list and its response no scope header",
 			},
 		},
+	},
+	{
+		Method:  "Client.ResolveOwner",
+		Product: GitHub,
+		Variants: []Variant{
+			{Name: "ResolveOwner:login", Selects: selectsLogin, Row: "GET /users/{owner}"},
+			{Name: "ResolveOwner:digits", Selects: selectsNumeric, Row: "GET /users/{owner}"},
+		},
+		Rows: []Row{
+			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /users/{owner}, whose type names a user or an organization alike; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Min: 0, Max: 2},
+		Support:   Supported,
+	},
+	{
+		Method:  "Client.ResolveOwner",
+		Product: GitLab,
+		Variants: []Variant{
+			{Name: "ResolveOwner:login", Selects: selectsLogin, Row: "GET /namespaces/{owner}"},
+			{Name: "ResolveOwner:digits", Selects: selectsNumeric, Row: "OwnerLookup"},
+		},
+		Rows: []Row{
+			{Name: "GET /namespaces/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
+		},
+		Exercises: "GET /api/v4/namespaces/{owner}, whose kind names a user or a group; a login of digits alone, which that route reads as a numeric id, by name through the OwnerLookup document instead, the group or the user whose path is the login",
+		Requests:  Requests{Min: 1, Max: 1},
+		Support:   Supported,
+	},
+	{
+		Method:  "Client.ResolveOwner",
+		Product: Gitea,
+		Variants: []Variant{
+			{Name: "ResolveOwner:login", Selects: selectsLogin, Row: "GET /orgs/{owner}"},
+			{Name: "ResolveOwner:digits", Selects: selectsNumeric, Row: "GET /orgs/{owner}"},
+		},
+		Rows: []Row{
+			{Name: "GET /orgs/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+		},
+		Exercises: "GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404; from 28, GET /api/v1/users/{owner} alone, whose type names a user or an organization",
+		Requests:  Requests{Min: 1, Max: 2},
+		Support:   Supported,
+	},
+	{
+		Method:  "Client.ResolveOwner",
+		Product: Forgejo,
+		Variants: []Variant{
+			{Name: "ResolveOwner:login", Selects: selectsLogin, Row: "GET /orgs/{owner}"},
+			{Name: "ResolveOwner:digits", Selects: selectsNumeric, Row: "GET /orgs/{owner}"},
+		},
+		Rows: []Row{
+			{Name: "GET /orgs/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+		},
+		Exercises: "GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, since the user record carries no type",
+		Requests:  Requests{Min: 1, Max: 2},
+		Support:   Supported,
 	},
 	{
 		Method:  "Client.ListRepos",

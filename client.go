@@ -21,6 +21,7 @@ type Client struct {
 // transport failures that [Client] turns into [*Error] values.
 type driver interface {
 	whoami(ctx context.Context) (Account, error)
+	resolveOwner(ctx context.Context, login string) (Owner, error)
 	listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 	connectionCaps(ctx context.Context) (ConnectionCaps, error)
 	heldCaps() ConnectionCaps
@@ -58,6 +59,27 @@ type driver interface {
 //	Scopes  cannot supply  nil: the user route carries no scope list and its response no scope header
 func (c *Client) Whoami(ctx context.Context) (Account, error) {
 	v, err := c.d.whoami(ctx)
+	return v, errOf(err)
+}
+
+// ResolveOwner answers the owner login names: its kind, its forge id and its
+// page. An owner the credential cannot see answers [CodeOwnerUnresolved], an
+// answer naming another owner [CodeAnswerMismatch], and a login outside
+// [ValidateOwner]'s form [CodeListOwnerInvalid] with nothing sent.
+//
+// Per forge:
+//
+//	GitHub   GET /users/{owner}, whose type names a user or an organization alike; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests
+//	GitLab   GET /api/v4/namespaces/{owner}, whose kind names a user or a group; a login of digits alone, which that route reads as a numeric id, by name through the OwnerLookup document instead, the group or the user whose path is the login, 1 request
+//	Gitea    GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404; from 28, GET /api/v1/users/{owner} alone, whose type names a user or an organization, 1 to 2 requests
+//	Forgejo  GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, since the user record carries no type, 1 to 2 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ResolveOwner:login  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a login with a character other than a digit)
+//	ResolveOwner:digits  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a login of digits alone)
+func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) {
+	v, err := c.d.resolveOwner(ctx, login)
 	return v, errOf(err)
 }
 

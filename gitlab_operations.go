@@ -154,7 +154,7 @@ func (c *gitlabClient) ownerRoutes(ctx context.Context, op, owner string) (gitla
 
 // gitlabGlobalID is the numeric id a node's global id ends in ("gid://gitlab/Group/42"),
 // empty for a null node, and false for one that ends in no positive id.
-func gitlabGlobalID(n *gitlabwire.DocGlobalID) (string, bool) {
+func gitlabGlobalID(n *gitlabwire.DocOwner) (string, bool) {
 	if n == nil {
 		return "", true
 	}
@@ -181,7 +181,7 @@ func (c *gitlabClient) ownerUnresolved(ctx context.Context, op string, lookup *t
 	if lookup != nil {
 		ex = transport.Document(http.MethodPost)
 	}
-	return c.core.Fail(ctx, op, ex, lookup, CodeOwnerUnresolved, codes.KindNotFound, "no namespace this list reads holds that owner")
+	return c.core.Fail(ctx, op, ex, lookup, CodeOwnerUnresolved, codes.KindNotFound, "no namespace the route reads holds that owner")
 }
 
 // projectPage reads one page of a project listing route.
@@ -204,4 +204,70 @@ func (c *gitlabClient) projectPage(ctx context.Context, op, row string, route []
 		Next:    next,
 		Partial: c.pagePartial(len(rows), next, walk.page),
 	}, nil
+}
+
+// gitlabOwnerKinds is the owner kind each namespace kind names.
+var gitlabOwnerKinds = map[string]OwnerKind{"user": OwnerUser, "group": OwnerOrg}
+
+func (c *gitlabClient) resolveOwner(ctx context.Context, login string) (Owner, error) {
+	const op = "ResolveOwner"
+	ctx = call(ctx, c.core, op, ownerVariant(login))
+	if err := ValidateOwner(FamilyGitLab, login); err != nil {
+		return Owner{}, err
+	}
+	if strings.Trim(login, "0123456789") == "" {
+		return c.ownerByName(ctx, op, login)
+	}
+	path, err := transport.BuildPath(transport.Literal("/namespaces/"), transport.ProjectPath(login))
+	if err != nil {
+		return Owner{}, err
+	}
+	var ns gitlabwire.RestNamespace
+	resp, err := c.do(ctx, declare(c.core, "GET /namespaces/{owner}", &transport.Request{
+		Op: op, Method: http.MethodGet, Built: path, Page: 1, OwnerStatus: http.StatusNotFound, Into: &ns,
+	}))
+	if err != nil {
+		return Owner{}, err
+	}
+	kind, ok := gitlabOwnerKinds[ns.Kind]
+	if !ok {
+		return Owner{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the namespace record is neither a user nor a group")
+	}
+	return checkedOwner(ctx, c.core, op, transport.REST(http.MethodGet), resp, login,
+		Owner{ForgeID: ns.ID, Login: ns.FullPath, Kind: kind, WebURL: ns.WebURL})
+}
+
+// ownerByName resolves a login of digits alone through the OwnerLookup
+// document: the group whose full path, or the user whose username, it is.
+func (c *gitlabClient) ownerByName(ctx context.Context, op, login string) (Owner, error) {
+	var payload gitlabwire.OwnerPayload
+	result, err := c.execute(ctx, op, gitlabwire.OwnerLookup, map[string]any{gitlabwire.VarFullPath: login, "username": login}, &payload)
+	if err != nil {
+		return Owner{}, err
+	}
+	ex := transport.Document(http.MethodPost)
+	if result.Partial {
+		return Owner{}, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream,
+			"the OwnerLookup document answered in part: "+result.Refusal)
+	}
+	var o Owner
+	var node *gitlabwire.DocOwner
+	switch {
+	case payload.Group != nil && payload.User != nil:
+		return Owner{}, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
+			"the OwnerLookup document answered a group and a user for one path")
+	case payload.Group != nil:
+		node, o = payload.Group, Owner{Login: payload.Group.FullPath, Kind: OwnerOrg}
+	case payload.User != nil:
+		node, o = payload.User, Owner{Login: payload.User.Username, Kind: OwnerUser}
+	default:
+		return Owner{}, c.ownerUnresolved(ctx, op, result.Answer)
+	}
+	id, ok := gitlabGidNumber(node.ID)
+	if !ok {
+		return Owner{}, c.core.FailBody(ctx, op, ex, result.Answer, errGitLabGlobalIDUnreadable)
+	}
+	o.ForgeID, o.WebURL = id, node.WebURL
+	return checkedOwner(ctx, c.core, op, ex, result.Answer, login, o)
 }

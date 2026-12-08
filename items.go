@@ -29,6 +29,30 @@ type Account struct {
 	ID int64
 }
 
+// OwnerKind is what an owner is on its forge.
+type OwnerKind int
+
+// The owner kinds. OwnerOrg is a GitHub organization, a GitLab group or
+// subgroup, or a Gitea or Forgejo organization.
+const (
+	OwnerUnknown OwnerKind = iota
+	OwnerUser
+	OwnerOrg
+)
+
+// Owner is a user or an organization that owns repositories.
+type Owner struct {
+	// Login is the owner's name, on GitLab the namespace's full path
+	// ("group/subgroup").
+	Login string
+	// WebURL is the owner's page on the instance.
+	WebURL string
+	// ForgeID is the owner's numeric id on the instance, positive, which a
+	// rename does not change.
+	ForgeID int64
+	Kind    OwnerKind
+}
+
 // Repository is one repository a connection can reach.
 type Repository struct {
 	// Ref addresses it.
