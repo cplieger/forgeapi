@@ -446,7 +446,7 @@ func (g *governor) admitFold(op, pool string, reserve int) (Partial, bool) {
 	now := g.now()
 	g.expire(a, now)
 	if _, ok := g.check(a, op, g.chain(pool), 1, reserve, now); !ok {
-		return PartialRateLimited, false
+		return PartialReserveHeld, false
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

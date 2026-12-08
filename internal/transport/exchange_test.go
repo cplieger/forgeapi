@@ -91,7 +91,7 @@ func preflight(ctx context.Context, c *Conn, n int) error {
 
 func TestAPreflightPassesTheReserveOnlyWithinItsCallsAllowance(t *testing.T) {
 	c, sent := placedAtReserve(t)
-	action := callmark.WithActionReads(t.Context(), 1)
+	action := callmark.WithPersonAction(t.Context(), 1)
 	ctx := Preflights(Call(action, "MergePR"), 1)
 	req := Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangePreflight, Replay: ReplayRead, Path: "/pulls"}
 	first, second := req, req
@@ -102,7 +102,7 @@ func TestAPreflightPassesTheReserveOnlyWithinItsCallsAllowance(t *testing.T) {
 		t.Errorf("a preflight past its allowance at the reserve = %v, want the deferral a read meets", err)
 	}
 	if err := readUnder(action, c, "ReadPR"); err != nil {
-		t.Errorf("the action's read after its call's preflights = %v, want it sent: a preflight never spends ActionReads", err)
+		t.Errorf("the action's read after its call's preflights = %v, want it sent: a preflight never spends PersonAction's reads", err)
 	}
 	if got := sent("/pulls"); got != 3 {
 		t.Errorf("the instance saw %d request(s), want 3: the setup read, one preflight and the action's read", got)
@@ -134,7 +134,7 @@ func TestAPreflightsRetrySpendsItsAllowance(t *testing.T) {
 			if err := readUnder(t.Context(), c, "ReadPR"); err != nil {
 				t.Fatalf("Setup: the read placing the pool at the reserve = %v", err)
 			}
-			err := preflight(t.Context(), c, test.allowance)
+			err := preflight(callmark.WithPersonAction(t.Context(), 0), c, test.allowance)
 			if test.held != IsDeferred(err) || (!test.held && err != nil) {
 				t.Errorf("a preflight answered 502 then retried = %v, want deferred %t", err, test.held)
 			}

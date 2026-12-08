@@ -98,7 +98,7 @@ func TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared(t *testing.T)
 
 // TestASecondaryLimitHoldsEveryPool holds GitHub's rule: a secondary limit
 // holds every pool for its Retry-After, or to an exhausted pool's reset, or a
-// minute doubling within the hour up to an hour, writes and ActionReads too.
+// minute doubling within the hour up to an hour, a person's attempts too.
 func TestASecondaryLimitHoldsEveryPool(t *testing.T) {
 	secondary := func(r limits.Reading) settlement {
 		r.Limited, r.Secondary = true, true

@@ -54,6 +54,9 @@ type Attempt struct {
 	// from the HTTP method or the call's context: a write operation's own
 	// reads and a credential source's mint are false.
 	Write bool
+	// Person is true on every attempt sent under [PersonAction], whatever
+	// its exchange.
+	Person bool
 }
 
 // Quota names the account an attempt spends, comparable so a gate can key
@@ -198,6 +201,7 @@ func attemptOf(a *transport.Attempt) Attempt {
 	return Attempt{
 		Op: a.Op, Variant: a.Variant, Pool: a.Pool, Family: Family(a.Family), Instance: a.Instance,
 		Quota: quotaOf(a.Quota), Joined: quotaOf(a.Joined), Try: a.Try, Seq: a.Seq, Estimate: a.Estimate, Points: a.Points, Write: a.Write,
+		Person: a.Person,
 	}
 }
 

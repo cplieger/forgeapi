@@ -1,6 +1,7 @@
 // Package callmark holds the request-context mark the root package sets and the
-// transport spends: the bound of reads one action may pass the mutation reserve
-// with. The two packages cannot import each other, so the key lives here.
+// transport spends: a person's action, and the bound of plain reads that action
+// may pass the mutation reserve with. The two packages cannot import each other,
+// so the key lives here.
 package callmark
 
 import (
@@ -14,16 +15,22 @@ const maxActionReads = 20
 
 type actionKey struct{}
 
-// WithActionReads gives ctx a bound of n reads, clamped to 1..[maxActionReads],
-// shared by every request and goroutine under the returned context. A ctx that
-// already carries a bound is returned unchanged, so a nested call cannot raise it.
-func WithActionReads(ctx context.Context, n int) context.Context {
+// WithPersonAction marks ctx as a person's action with a bound of reads, clamped
+// to 0..[maxActionReads], shared by every request and goroutine under the
+// returned context. A ctx that already carries the mark is returned unchanged, so
+// a nested call cannot raise the bound.
+func WithPersonAction(ctx context.Context, reads int) context.Context {
 	if bound(ctx) != nil {
 		return ctx
 	}
 	left := &atomic.Int64{}
-	left.Store(int64(min(max(n, 1), maxActionReads)))
+	left.Store(int64(min(max(reads, 0), maxActionReads)))
 	return context.WithValue(ctx, actionKey{}, left)
+}
+
+// IsPerson reports whether ctx carries a person's action, spent bound or not.
+func IsPerson(ctx context.Context) bool {
+	return bound(ctx) != nil
 }
 
 // ActionReadsLeft reports whether ctx carries a bound with a read left in it.

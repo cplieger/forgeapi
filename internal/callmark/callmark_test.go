@@ -19,23 +19,26 @@ func taken(t *testing.T, take func() bool) int {
 	return n
 }
 
-func TestTheReadBoundIsClampedToOneThroughTwenty(t *testing.T) {
+func TestTheReadBoundIsClampedToZeroThroughTwenty(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		n    int
 		want int
 	}{
-		{name: "negative", n: -3, want: 1},
-		{name: "zero", n: 0, want: 1},
+		{name: "negative", n: -3, want: 0},
+		{name: "zero", n: 0, want: 0},
 		{name: "one", n: 1, want: 1},
 		{name: "two", n: 2, want: 2},
 		{name: "twenty", n: 20, want: 20},
 		{name: "fifty", n: 50, want: 20},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			ctx := WithActionReads(t.Context(), test.n)
+			ctx := WithPersonAction(t.Context(), test.n)
 			if got := taken(t, func() bool { return TakeActionRead(ctx) }); got != test.want {
-				t.Errorf("WithActionReads(ctx, %d) gave %d reads, want %d", test.n, got, test.want)
+				t.Errorf("WithPersonAction(ctx, %d) gave %d reads, want %d", test.n, got, test.want)
+			}
+			if !IsPerson(ctx) {
+				t.Errorf("IsPerson after WithPersonAction(ctx, %d) spent its bound = false, want the mark kept", test.n)
 			}
 			if ActionReadsLeft(ctx) {
 				t.Errorf("ActionReadsLeft after the bound of %d was spent = true, want false", test.n)
@@ -45,17 +48,20 @@ func TestTheReadBoundIsClampedToOneThroughTwenty(t *testing.T) {
 }
 
 func TestANestedBoundCannotRaiseTheOuterOne(t *testing.T) {
-	outer := WithActionReads(t.Context(), 2)
-	inner := WithActionReads(outer, 15)
+	outer := WithPersonAction(t.Context(), 2)
+	inner := WithPersonAction(outer, 15)
 	if got := taken(t, func() bool { return TakeActionRead(inner) }); got != 2 {
-		t.Errorf("WithActionReads(WithActionReads(ctx, 2), 15) gave %d reads, want 2", got)
+		t.Errorf("WithPersonAction(WithPersonAction(ctx, 2), 15) gave %d reads, want 2", got)
 	}
 	if TakeActionRead(outer) {
 		t.Error("the outer context gave a read after the nested one spent the bound, want one bound shared by both")
 	}
 }
 
-func TestAContextWithNoBoundGivesNoRead(t *testing.T) {
+func TestAContextWithNoMarkIsNoPersonAndGivesNoRead(t *testing.T) {
+	if IsPerson(t.Context()) {
+		t.Error("IsPerson on a context with no mark = true, want false")
+	}
 	if ActionReadsLeft(t.Context()) {
 		t.Error("ActionReadsLeft on a context with no bound = true, want false")
 	}
@@ -65,7 +71,7 @@ func TestAContextWithNoBoundGivesNoRead(t *testing.T) {
 }
 
 func TestTheReadBound_ConcurrentReadersShareIt(t *testing.T) {
-	ctx := WithActionReads(t.Context(), 5)
+	ctx := WithPersonAction(t.Context(), 5)
 	var given atomic.Int64
 	var wg sync.WaitGroup
 	for range 40 {

@@ -112,6 +112,7 @@ const (
 	PartialUnknown Partial = iota
 	PartialBudget
 	PartialRateLimited
+	PartialReserveHeld Partial = 10
 )
 
 // BudgetRemainingUnknown is a pool's remaining figure where the instance reports none.

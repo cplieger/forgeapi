@@ -41,10 +41,10 @@ const BudgetRemainingUnknown = -1
 //
 // It is read through one accessor, [Client.BudgetState], which every family
 // client implements and [Core] carries, and never written from outside. The
-// governor paces the connection's reads from it: it holds back the reserve
-// [WithMutationReserve] sets, so a cycle of reads never spends what the merge the
-// user is about to click will need, and DEFERS a read that would cross the
-// reserve rather than issuing it. A deferred call answers [CodeReserveHeld], and a
+// governor paces the connection's attempts from it: it holds back the reserve
+// [WithMutationReserve] sets, so a cycle of reads or background writes never
+// spends what the [PersonAction] of a user about to click will need, and DEFERS an
+// attempt that would cross the reserve rather than issuing it. A deferred call answers [CodeReserveHeld], and a
 // deferred read inside a call that already has rows marks them
 // [PartialReserveHeld]; [Counters.ReadDeferred] counts both. The governor sits under the per-interval caps
 // [Budget] publishes rather than replacing them, so the work is bounded by

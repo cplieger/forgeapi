@@ -1161,7 +1161,7 @@ func (c *Conn) ForgeIDIn(address string) int64 {
 
 // AdmitFold asks the governor whether one folded-status read may be issued inside
 // the current rolling interval, and says why not when it may not. Under
-// forgeapi.ActionReads with its bound not spent it holds the read only against a
+// forgeapi.PersonAction with its bound not spent it holds the read only against a
 // pool at zero, as [Conn.admit] does. Each read the fold issues spends one of
 // the bound through [Conn.Do], so a fold can take the bound's last read and leave
 // its next read governed as any read.
@@ -1643,19 +1643,20 @@ func (c *Conn) boundary(req *Request) []string {
 }
 
 // admit reserves one attempt's estimate on the pool it is charged to, or
-// answers the deferral that holds it. A write and a preflight within its
-// call's allowance must fit above zero; so must a read under
-// forgeapi.ActionReads while its bound lasts, spending one of it. Every other
-// read, and a mint, must leave the pool's effective reserve: the reserve is a
-// floor under what a merge the user is about to click will need. An allowance
+// answers the deferral that holds it. Under forgeapi.PersonAction a write and
+// a preflight within its call's allowance must fit above zero, and so must a
+// read while the action's bound lasts, spending one of it. Every other attempt
+// must leave the pool's effective reserve: the reserve is a floor under what
+// the action of a person about to click will need. An allowance
 // spent on an attempt the governor then holds is given back, and so is one
 // whose attempt Before refuses ([Conn.rollback]).
 func (c *Conn) admit(ctx context.Context, d *declared, op, pool string) (*reservation, *Failure) {
 	floor, giveback := c.gov.reserve, func() {}
+	person := callmark.IsPerson(ctx)
 	switch {
-	case d.kind == ExchangeWrite:
+	case d.kind == ExchangeWrite && person:
 		floor = 0
-	case d.kind == ExchangePreflight && takePreflight(ctx):
+	case d.kind == ExchangePreflight && person && takePreflight(ctx):
 		floor, giveback = 0, func() { returnPreflight(ctx) }
 	case d.kind == ExchangeRead && c.mutations && callmark.TakeActionRead(ctx):
 		floor, giveback = 0, func() { callmark.ReturnActionRead(ctx) }
@@ -1663,7 +1664,7 @@ func (c *Conn) admit(ctx context.Context, d *declared, op, pool string) (*reserv
 	res, held, ok := c.gov.take(op, pool, d.row.Estimate, floor)
 	if !ok {
 		giveback()
-		return nil, c.deferred(op, &held)
+		return nil, c.deferred(op, d.kind, &held)
 	}
 	res.giveback = giveback
 	return res, nil
@@ -2307,8 +2308,11 @@ const HoldKind = codes.KindRateLimited
 // held pool's name and figures and the wait to its reset, or to the end of
 // the hold an answer stated, in RetryAfter. A
 // caller that can carry a partial marker turns it into one.
-func (c *Conn) deferred(op string, held *heldPool) *Failure {
+func (c *Conn) deferred(op string, kind ExchangeKind, held *heldPool) *Failure {
 	why := "this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"
+	if kind == ExchangeWrite {
+		why = "this write was deferred: outside a person's action, a rate-limit pool it draws on is at or under the mutation reserve"
+	}
 	if held.spent {
 		why = "this attempt was deferred: a rate-limit pool it draws on is spent"
 	}

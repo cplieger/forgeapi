@@ -12,7 +12,6 @@ type Account struct {
 	ID int64
 	Credential TokenKind
 }
-func ActionReads(ctx context.Context, n int) context.Context
 type Answer struct {
 	Limit Limit
 	Elapsed time.Duration
@@ -37,6 +36,7 @@ type Attempt struct {
 	Estimate int
 	Points int
 	Write bool
+	Person bool
 }
 type AttemptHook struct {
 	Before func(ctx context.Context, a Attempt) error
@@ -368,6 +368,7 @@ const PartialResultWindow PartialReason = iota + 6
 const PartialSSOWithheld PartialReason = iota + 8
 const PartialTokenScoped PartialReason = iota + 9
 const PartialUnknown PartialReason = iota
+func PersonAction(ctx context.Context, reads int) context.Context
 const PoolService = "service"
 type PoolState struct {
 	Reset time.Time

@@ -205,7 +205,7 @@ func TestARefusedAttemptGivesItsAllowanceBack(t *testing.T) {
 		t.Fatalf("Setup: the first read = %v, want nil", err)
 	}
 	refused.Store(false)
-	ctx := callmark.WithActionReads(t.Context(), 1)
+	ctx := callmark.WithPersonAction(t.Context(), 1)
 	req := &Request{Op: "ListRepos", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"}
 	if _, err := c.Do(Call(ctx, "ListRepos"), req); !IsRefused(err) {
 		t.Fatalf("Setup: the refused read = %v, want the hook's refusal", err)

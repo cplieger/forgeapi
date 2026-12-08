@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/forgeapi/v4/internal/callmark"
 	"github.com/cplieger/forgeapi/v4/internal/limits"
 )
 
@@ -28,6 +29,7 @@ type Attempt struct {
 	Estimate int
 	Points   int
 	Write    bool
+	Person   bool
 }
 
 // Answered is how one attempt ended, as [AttemptHook.After] is told of it: the
@@ -262,7 +264,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	a := Attempt{
 		Op: op, Variant: variantOf(ctx), Pool: h.conn.gov.current(key, row), Family: h.conn.family,
 		Instance: h.conn.gov.quota().Instance,
-		Write:    decl.kind == ExchangeWrite, Try: try, Estimate: decl.row.Estimate, Points: decl.row.Points,
+		Write:    decl.kind == ExchangeWrite, Person: callmark.IsPerson(ctx), Try: try, Estimate: decl.row.Estimate, Points: decl.row.Points,
 	}
 	if until, ok := h.conn.gov.polled(op, r.URL.Path); ok && decl.kind == ExchangeRead {
 		h.conn.rollback(ctx, nil)

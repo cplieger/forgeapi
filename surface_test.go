@@ -87,7 +87,7 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"func ReadLimit(p Product, status int, h http.Header, body []byte) Limit",
 		"\tFamily Family\n",
 		"## package githubtest (./github/githubtest)",
-		"func ActionReads(ctx context.Context, n int) context.Context",
+		"func PersonAction(ctx context.Context, reads int) context.Context",
 		"func WithAttemptHook(h AttemptHook) Option",
 		"\tBefore func(ctx context.Context, a Attempt) error\n",
 		"\tIndexed bool\n",
