@@ -184,7 +184,7 @@ DefaultReadCacheBytes: forgeapi.resolveOptions
 DefaultReadConcurrency: forgeapi.DefaultBudget
 DefaultRetries: forgeapi.DefaultBudget
 Destination: forgeapi.BoundSource
-Destination.API: forgeapi.TestAKnownInstanceHasItsPinnedFamilysDestination (test)
+Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
 Destination.Web: forgeapi.kindOf
 DestinationOf: forgeapi.NewStaticSource
 DiagIDLength: forgeapi.TestAPlainSourceErrorReachesNoSink (test)

@@ -39,3 +39,35 @@ func TestTheDocumentEndpointIsDerivedPerProduct(t *testing.T) {
 		})
 	}
 }
+
+// TestOnlyGitHubsBareOriginDerivesThePublicAPI holds the bearer on the origin
+// the caller named: a port, a mount or plaintext under a github.com name is
+// another server, so its root sits under its own web base.
+func TestOnlyGitHubsBareOriginDerivesThePublicAPI(t *testing.T) {
+	for _, test := range []struct {
+		web, api string
+		dotcom   bool
+	}{
+		{web: "https://github.com", api: "https://api.github.com", dotcom: true},
+		{web: "https://github.com/", api: "https://api.github.com", dotcom: true},
+		{web: "https://GitHub.com:443", api: "https://api.github.com", dotcom: true},
+		{web: "https://api.github.com", api: "https://api.github.com", dotcom: true},
+		{web: "https://github.com:8443", api: "https://github.com:8443/api/v3"},
+		{web: "https://github.com/mount", api: "https://github.com/mount/api/v3"},
+		{web: "https://www.github.com:8443/mount", api: "https://www.github.com:8443/mount/api/v3"},
+		{web: "http://github.com", api: "http://github.com/api/v3"},
+	} {
+		t.Run(test.web, func(t *testing.T) {
+			web, err := url.Parse(test.web)
+			if err != nil {
+				t.Fatalf("Setup: parsing %q: %v", test.web, err)
+			}
+			if got := IsDotcom(web); got != test.dotcom {
+				t.Errorf("IsDotcom(%q) = %v, want %v", test.web, got, test.dotcom)
+			}
+			if got := APIRoot(web); got != test.api {
+				t.Errorf("APIRoot(%q) = %q, want %q", test.web, got, test.api)
+			}
+		})
+	}
+}

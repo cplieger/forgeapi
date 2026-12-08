@@ -30,9 +30,14 @@ func APIRoot(web *url.URL) string {
 	return strings.TrimSuffix(web.String(), "/") + applianceAPIPath
 }
 
-// IsDotcom reports whether a URL addresses github.com, by host, because the
-// answer decides where the first request goes and which published limits hold.
+// IsDotcom reports whether a URL is one of github.com's bare origins: https on
+// the default port with no path. The answer moves the bearer to api.github.com
+// and decides which published limits hold, so a port or a mount under one of
+// those names is some other server and derives like an Enterprise one.
 func IsDotcom(u *url.URL) bool {
+	if u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") || (u.Path != "" && u.Path != "/") {
+		return false
+	}
 	host := strings.ToLower(u.Hostname())
 	return host == dotcomHost || host == "www."+dotcomHost || host == "api."+dotcomHost
 }

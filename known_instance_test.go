@@ -140,6 +140,62 @@ func TestAnotherInstanceIsNamedOther(t *testing.T) {
 	}
 }
 
+// TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt holds a derived
+// root on the origin the caller named: a github.com name with a port or a mount
+// is no public instance, so neither detection nor a read reaches api.github.com.
+func TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt(t *testing.T) {
+	for _, tc := range []struct {
+		name, web, origin string
+		family            forgeapi.Family
+	}{
+		{name: "port_detected", web: "https://github.com:8443", origin: "github.com:8443/api/v3/"},
+		{name: "port_pinned", web: "https://github.com:8443", origin: "github.com:8443/api/v3/", family: forgeapi.FamilyGitHub},
+		{name: "mount_detected", web: "https://github.com/mount", origin: "github.com/mount/api/v3/"},
+		{name: "mount_pinned", web: "https://github.com/mount", origin: "github.com/mount/api/v3/", family: forgeapi.FamilyGitHub},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := "/" + strings.SplitN(tc.origin, "/", 2)[1]
+			wire := forgeFake(t, http.Header{githubWitness: {"EXAMPLE:REQUEST:ID"}}, map[string]string{
+				"GET " + root + "meta":     `{"installed_version":"3.19.0"}`,
+				"GET " + root + "versions": `["2026-03-10"]`,
+				"GET " + root + "user":     `{"id":7,"login":"someone"}`,
+			})
+			conn := pin(forgeapi.Connection{WebBaseURL: tc.web}, tc.family)
+			client, err := openOnWire(t, conn, wire)
+			if err != nil {
+				t.Fatalf("Open = %v, want a client", err)
+			}
+			if _, err := client.Whoami(t.Context()); err != nil {
+				t.Fatalf("Whoami = %v, want the account", err)
+			}
+			if got := client.Caps().Product; got != forgeapi.ProductGHES {
+				t.Errorf("Product = %v, want %v", got, forgeapi.ProductGHES)
+			}
+			sentRoot := false
+			for _, r := range wire.requests() {
+				target := strings.Fields(r)[1]
+				if strings.HasPrefix(target, "api.github.com") {
+					t.Errorf("sent %s to the public API, want only the named origin", r)
+				}
+				sentRoot = sentRoot || strings.HasPrefix(target, tc.origin)
+			}
+			if !sentRoot {
+				t.Errorf("requests = %q, want reads under %s", wire.requests(), tc.origin)
+			}
+			if tc.family != forgeapi.FamilyGitHub {
+				return
+			}
+			d, err := forgeapi.DestinationOf(conn)
+			if err != nil {
+				t.Fatalf("DestinationOf = %v", err)
+			}
+			if want := "https://" + strings.TrimSuffix(tc.origin, "/"); d.API() != want {
+				t.Errorf("DestinationOf.API() = %q, want %q", d.API(), want)
+			}
+		})
+	}
+}
+
 func TestAKnownInstancePinnedToAnotherFamilyIsRefusedBeforeAnyRequest(t *testing.T) {
 	for name, conn := range map[string]forgeapi.Connection{
 		"github.com_as_gitlab": pin(forgeapi.Connection{WebBaseURL: "https://github.com"}, forgeapi.FamilyGitLab),
