@@ -3,7 +3,9 @@ package forgeapi_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -104,6 +106,65 @@ func TestConnection_printers_show_none_of_its_secrets(t *testing.T) {
 				if !strings.Contains(got, shown) {
 					t.Errorf("%s of a %T = %q, want it to show %q: the printers keep every other field and the source's kind", printer, v, got, shown)
 				}
+			}
+		}
+	}
+}
+
+// TestConnection_printers_withhold_URL_credentials_and_a_bundled_key holds the
+// two secrets a connection can carry outside its masked fields before Open
+// refuses them: a URL's userinfo, query or fragment, and a private key in a
+// combined PEM file given as ClientCert or CABytes.
+func TestConnection_printers_withhold_URL_credentials_and_a_bundled_key(t *testing.T) {
+	keyBody := []byte("test-bundled-private-key-material")
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("test-certificate-body")})
+	key := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyBody})
+	conn := forgeapi.Connection{
+		WebBaseURL: "https://web-user:test-web-password@forge.example.com/?private_token=test-web-query",
+		APIBaseURL: "https://forge.example.com/api/v4#test-api-fragment",
+		CABytes:    slices.Concat(cert, key),
+		ClientCert: slices.Concat(key, cert),
+		Proxy:      "http://proxy-user:test-proxy-password@proxy.example.com:3128/?auth=test-proxy-query",
+		Credential: leakingSource{Held: "test-source-token-value"},
+	}
+	secrets := []string{
+		"test-web-password", "web-user", "test-web-query", "test-api-fragment",
+		"test-proxy-password", "proxy-user", "test-proxy-query",
+		"PRIVATE KEY", base64.StdEncoding.EncodeToString(keyBody), string(keyBody),
+	}
+	for _, v := range []any{conn, &conn} {
+		out := map[string]string{}
+		for _, verb := range []string{"%v", "%+v", "%s"} {
+			out[verb] = fmt.Sprintf(verb, v)
+		}
+		var text, structured bytes.Buffer
+		slog.New(slog.NewTextHandler(&text, nil)).Info("printed", "value", v)
+		slog.New(slog.NewJSONHandler(&structured, nil)).Info("printed", "value", v)
+		out["slog text"], out["slog JSON"] = text.String(), structured.String()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatalf("json.Marshal(%T) = %v", v, err)
+		}
+		var decoded struct{ CABytes, ClientCert []byte }
+		if err := json.Unmarshal(b, &decoded); err != nil {
+			t.Fatalf("json.Unmarshal(%s) = %v", b, err)
+		}
+		out["json.Marshal"] = string(b) + string(decoded.CABytes) + string(decoded.ClientCert)
+		for printer, got := range out {
+			for _, secret := range secrets {
+				if strings.Contains(got, secret) {
+					t.Errorf("%s of a %T carries %q: %q", printer, v, secret, got)
+				}
+			}
+		}
+		for _, field := range [][]byte{decoded.CABytes, decoded.ClientCert} {
+			if !bytes.Equal(field, cert) {
+				t.Errorf("json.Marshal(%T) encodes a bundle as %q, want its certificate alone %q", v, field, cert)
+			}
+		}
+		for _, shown := range []string{"https://redacted@forge.example.com/?redacted", "https://forge.example.com/api/v4", "http://redacted@proxy.example.com:3128/?redacted"} {
+			if !strings.Contains(out["json.Marshal"], shown) || !strings.Contains(out["%+v"], shown) {
+				t.Errorf("%T prints without %q: the URL keeps its origin and path, and shows that it carried what it withholds\njson: %s\n%%+v: %s", v, shown, out["json.Marshal"], out["%+v"])
 			}
 		}
 	}

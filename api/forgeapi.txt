@@ -140,6 +140,7 @@ type Connection struct {
 }
 func (c Connection) Format(f fmt.State, verb rune)
 func (c Connection) LogValue() slog.Value
+func (c Connection) MarshalJSON() ([]byte, error)
 type ConnectionCap string
 func ConnectionCapabilities() []ConnectionCap
 type ConnectionCaps struct {

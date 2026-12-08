@@ -2,8 +2,11 @@ package forgeapi
 
 import (
 	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/transport"
@@ -236,9 +239,9 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 	// reaches only the instance the connection names.
 	Headers []Header
 	// Credential is the source every request asks for a token. A Connection
-	// prints it only as the [CredKind] it answers, with a [BoundSource]'s web
-	// base, and encodes it as nothing, since the value may hold a token in a
-	// field of its own.
+	// prints and encodes it only as the [CredKind] it answers, with a
+	// [BoundSource]'s web base, since the value may hold a token in a field of
+	// its own.
 	Credential CredentialSource `json:"-"`
 	// Anonymous opens a connection with no credential, which [Open] requires
 	// so a forgotten Credential never reads as anonymous: neither or both is
@@ -256,21 +259,30 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 }
 
 // Format prints c as fmt prints a struct, each verb and flag kept, with
-// Credential rendered as its kind.
+// Credential rendered as its kind and the other secrets withheld as
+// [Connection.MarshalJSON] withholds them.
 //
 //nolint:gocritic // hugeParam: fmt.Formatter is implemented on the value, which a *Connection shares
 func (c Connection) Format(f fmt.State, verb rune) {
 	_, _ = fmt.Fprintf(f, fmt.FormatString(f, verb), c.view())
 }
 
-// LogValue renders c as slog renders a struct, Credential as its kind.
+// LogValue renders c as slog renders a struct, with the secrets withheld as
+// [Connection.MarshalJSON] withholds them.
 //
 //nolint:gocritic // hugeParam: slog.LogValuer is implemented on the value, which a *Connection shares
 func (c Connection) LogValue() slog.Value { return slog.AnyValue(c.view()) }
 
-// connectionView is a Connection with its source replaced by the kind it
-// answers. Its fields mirror Connection's in order; a field added there and
-// not here is never printed.
+// MarshalJSON encodes c with Credential as its kind, each URL's userinfo
+// and query replaced by "redacted" and its fragment dropped, and only the
+// CERTIFICATE blocks of CABytes and ClientCert: a combined PEM file holds
+// the private key beside the certificate.
+//
+//nolint:gocritic // hugeParam: json.Marshaler is implemented on the value, which a *Connection shares
+func (c Connection) MarshalJSON() ([]byte, error) { return json.Marshal(c.view()) }
+
+// connectionView is a Connection as it prints. Its fields mirror
+// Connection's in order; a field added there and not here is never printed.
 type connectionView struct { //nolint:govet // fieldalignment: the fields print in Connection's declared order
 	WebBaseURL    string
 	APIBaseURL    string
@@ -289,10 +301,51 @@ type connectionView struct { //nolint:govet // fieldalignment: the fields print 
 //nolint:gocritic // hugeParam: the printers are on the value
 func (c Connection) view() connectionView {
 	return connectionView{
-		WebBaseURL: c.WebBaseURL, APIBaseURL: c.APIBaseURL, CABytes: c.CABytes,
-		ClientCert: c.ClientCert, ClientKey: c.ClientKey, Proxy: c.Proxy,
+		WebBaseURL: printableURL(c.WebBaseURL), APIBaseURL: printableURL(c.APIBaseURL),
+		CABytes: certificatesOf(c.CABytes), ClientCert: certificatesOf(c.ClientCert),
+		ClientKey: c.ClientKey, Proxy: printableURL(c.Proxy),
 		ProxyUsername: c.ProxyUsername, ProxyPassword: c.ProxyPassword,
 		Headers: c.Headers, Credential: kindOf(c.Credential), Anonymous: c.Anonymous, Family: c.Family,
+	}
+}
+
+// redacted stands in for a printed URL's userinfo and query, and for a URL
+// that does not parse, any of which may hold a secret.
+const redacted = "redacted"
+
+// printableURL is raw with its userinfo and query replaced by [redacted]
+// and its fragment dropped. Open refuses all three, so a printed connection
+// still shows which it carried.
+func printableURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return redacted
+	}
+	if u.User != nil {
+		u.User = url.User(redacted)
+	}
+	if u.RawQuery != "" || u.ForceQuery {
+		u.RawQuery, u.ForceQuery = redacted, false
+	}
+	u.Fragment, u.RawFragment = "", ""
+	return u.String()
+}
+
+// certificatesOf is the CERTIFICATE blocks of a PEM bundle, re-encoded, and
+// nil where it holds none; every other block and byte is dropped.
+func certificatesOf(bundle []byte) []byte {
+	var out []byte
+	for rest := bundle; ; {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			return out
+		}
+		if block.Type == "CERTIFICATE" {
+			out = append(out, pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes})...)
+		}
 	}
 }
 

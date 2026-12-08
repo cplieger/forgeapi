@@ -126,6 +126,7 @@ Connection.Family: forgeapi.Connection.view
 Connection.Format: the standard library's Format
 Connection.Headers: forgeapi.Connection.snapshot
 Connection.LogValue: the standard library's LogValue
+Connection.MarshalJSON: the standard library's MarshalJSON
 Connection.Proxy: forgeapi.Connection.view
 Connection.ProxyPassword: forgeapi.Connection.view
 Connection.ProxyUsername: forgeapi.Connection.view
