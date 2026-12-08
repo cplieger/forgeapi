@@ -76,7 +76,8 @@ func (r *DocRateLimit) Charged() int {
 
 // The REST wire shapes.
 type (
-	// RestUser is the authenticated user's record.
+	// RestUser is a user record: the authenticated user's, an owner's, or a
+	// repository record's owner.
 	RestUser struct {
 		Login  string `json:"login"`
 		Name   string `json:"name"`
@@ -93,7 +94,9 @@ type (
 
 	// RestRepo is a repository record.
 	RestRepo struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+		ID            int64            `json:"id"`
 		FullName      string           `json:"full_name"`
+		Owner         RestUser         `json:"owner"`
 		Description   string           `json:"description"`
 		WebURL        string           `json:"html_url"`
 		CloneURL      string           `json:"clone_url"`

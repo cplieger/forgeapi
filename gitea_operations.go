@@ -88,17 +88,27 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 // record carries no type.
 const giteaTypedUsersRelease = 28
 
-// On Forgejo and Gitea before 28 the organization route is read first, and
-// the users route only where it answers 404, so a user costs two requests.
 func (c *giteaClient) resolveOwner(ctx context.Context, login string) (Owner, error) {
 	const op = "ResolveOwner"
 	ctx = call(ctx, c.core, op, ownerVariant(login))
 	if err := ValidateOwner(FamilyGitea, login); err != nil {
 		return Owner{}, err
 	}
+	return c.ownerOf(ctx, op, login, c.typedUsers())
+}
+
+// typedUsers reports whether this instance's users route answers an
+// organization too, with the record's type naming it.
+func (c *giteaClient) typedUsers() bool {
 	c.mu.Lock()
-	typed := !c.forgejo && giteaMajor(c.version) >= giteaTypedUsersRelease
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	return !c.forgejo && giteaMajor(c.version) >= giteaTypedUsersRelease
+}
+
+// ownerOf is the owner login names, read under op. On Forgejo and Gitea
+// before 28 the organization route is read first, and the users route only
+// where it answers 404, so a user costs two requests.
+func (c *giteaClient) ownerOf(ctx context.Context, op, login string, typed bool) (Owner, error) {
 	if !typed {
 		var org giteawire.Org
 		resp, err := c.get(ctx, op, "GET /orgs/{owner}", "/orgs/"+login, nil, http.StatusNotFound, &org)
@@ -122,6 +132,43 @@ func (c *giteaClient) resolveOwner(ctx context.Context, login string) (Owner, er
 	}
 	return checkedOwner(ctx, c.core, op, transport.REST(http.MethodGet), resp, login,
 		Owner{ForgeID: user.ID, Login: user.Login, Kind: kind, WebURL: user.WebURL})
+}
+
+// On Forgejo and Gitea before 28 the record's owner states no kind, so it is
+// read with [giteaClient.ownerOf], priced on the operation's own rows.
+func (c *giteaClient) readRepo(ctx context.Context, sel RepoSelector) (Repository, error) {
+	const op = "ReadRepo"
+	ctx = call(ctx, c.core, op, sel.variant())
+	row, path := "GET /repositories/{id}", "/repositories/"+strconv.FormatInt(sel.forgeID, 10)
+	if !sel.byID {
+		if err := giteaCheckRepo(sel.ref); err != nil {
+			return Repository{}, err
+		}
+		row, path = "GET /repos/{owner}/{repo}", "/repos/"+sel.ref.Selector
+	}
+	var record giteawire.Repo
+	resp, err := c.get(ctx, op, row, path, nil, 0, &record)
+	if err != nil {
+		return Repository{}, err
+	}
+	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
+		return Repository{}, err
+	}
+	repo := c.normalizeRepo(&record)
+	if typed := c.typedUsers(); typed {
+		repo.Owner.Kind = ownerKindOf(record.Owner.Type)
+	} else {
+		if ValidateOwner(FamilyGitea, record.Owner.Login) != nil {
+			return Repository{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+				"the repository record names an owner no login can address")
+		}
+		owner, err := c.ownerOf(ctx, op, record.Owner.Login, false)
+		if err != nil {
+			return Repository{}, err
+		}
+		repo.Owner.Kind = owner.Kind
+	}
+	return repo, nil
 }
 
 // giteaMajor is the major release a version body opens with, 0 where it

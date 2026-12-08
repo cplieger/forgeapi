@@ -71,6 +71,12 @@ type Repository struct {
 	// branch. It is the repository-scoped capability record and carries its own
 	// evidence semantics.
 	Affordances RepoAffordances
+	// Owner is the user or organization that owns it.
+	Owner Owner
+	// ForgeID is the repository's numeric id on the instance, positive, which
+	// a rename and a transfer keep while they change [RepoRef.ID]: it is the
+	// key that re-finds a repository through [ByForgeID].
+	ForgeID int64
 	// Private reports a private repository.
 	Private bool
 	// Archived reports an archived repository, where every mutation is refused

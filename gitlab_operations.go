@@ -271,3 +271,24 @@ func (c *gitlabClient) ownerByName(ctx context.Context, op, login string) (Owner
 	o.ForgeID, o.WebURL = id, node.WebURL
 	return checkedOwner(ctx, c.core, op, ex, result.Answer, login, o)
 }
+
+func (c *gitlabClient) readRepo(ctx context.Context, sel RepoSelector) (Repository, error) {
+	const op = "ReadRepo"
+	ctx = call(ctx, c.core, op, sel.variant())
+	route := []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(sel.forgeID, 10))}
+	if !sel.byID {
+		if err := gitlabCheckRepo(sel.ref); err != nil {
+			return Repository{}, err
+		}
+		route = gitlabProjectRoute(sel.ref, "")
+	}
+	var record gitlabwire.RestProject
+	resp, err := c.readJSON(ctx, op, "GET /projects/{id}", route, &record)
+	if err != nil {
+		return Repository{}, err
+	}
+	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
+		return Repository{}, err
+	}
+	return gitlabNormalizeRepo(&record), nil
+}

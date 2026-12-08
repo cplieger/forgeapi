@@ -9,9 +9,10 @@ import (
 	"github.com/cplieger/go/masked"
 )
 
-// Example lists the repositories a personal access token reaches. It is the
-// whole shape of a call against this library: open a connection's client and
-// close it when done, call the operation and branch on the error's code.
+// Example lists the repositories a personal access token reaches and reads
+// the first back by its reference. It is the whole shape of a call against
+// this library: open a connection's client and close it when done, call the
+// operation and branch on the error's code.
 //
 // The example carries no Output comment, so the toolchain compiles it and does not
 // run it. What it is here to prove is that the published surface holds together at
@@ -45,9 +46,20 @@ func Example() {
 		return
 	}
 
-	for _, repo := range repos.Items {
-		fmt.Println(repo.Ref.Selector)
+	if len(repos.Items) == 0 {
+		return
 	}
+
+	repo, err := client.ReadRepo(ctx, forgeapi.ByRef(repos.Items[0].Ref))
+	switch {
+	case errors.As(err, &ferr) && ferr.Code == forgeapi.CodeRepoOrPRNotVisible:
+		fmt.Println("the repository is gone or out of the token's sight")
+		return
+	case err != nil:
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(repo.Ref.Selector, repo.ForgeID, repo.Owner.Login)
 }
 
 // ExampleParseRemote keys two spellings of one repository alike; only the https

@@ -268,16 +268,18 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 }
 
 // TestOnlyTheAnonymousReadsAreServedAnonymously holds the anonymous rows to
-// the reads FA §4.2 serves an anonymous connection, by product: the
-// connection read Open's detection sends, and ResolveOwner where the forge
-// answers its route anonymously (GitLab's namespace route authenticates, so
-// not there). Every other operation answers an anonymous connection
-// CodeAnonymousRefused before any request, and the Gitea family's document
-// probe carries no credential on any connection.
+// the reads an anonymous connection is served, by product: the connection
+// read Open's detection sends, ResolveOwner where the forge answers its route
+// anonymously (GitLab's namespace route authenticates, so not there), and
+// ReadRepo, whose by-id route authenticates on the Gitea family. Every other
+// operation answers an anonymous connection CodeAnonymousRefused before any
+// request, and the Gitea family's document probe carries no credential on any
+// connection.
 func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 	anonymous := map[string][]Product{
 		"Open":                Products[:],
 		"Client.ResolveOwner": {GitHub, Gitea, Forgejo},
+		"Client.ReadRepo":     Products[:],
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {
@@ -285,6 +287,7 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 			switch {
 			case row.Name == "GET /swagger.v1.json":
 				want = CredentialNever
+			case e.Method == "Client.ReadRepo" && row.Name == "GET /repositories/{id}" && (e.Product == Gitea || e.Product == Forgejo):
 			case slices.Contains(anonymous[e.Method], e.Product):
 				want = CredentialOptional
 			}

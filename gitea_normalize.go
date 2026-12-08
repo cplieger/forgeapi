@@ -31,7 +31,8 @@ func giteaRepoRef(fullName string) RepoRef {
 	return ref
 }
 
-// normalizeRepo is the repository normalizer.
+// normalizeRepo is the repository normalizer. The owner's kind is left
+// unknown: only Gitea 28's record states it ([giteaClient.readRepo]).
 func (c *giteaClient) normalizeRepo(r *giteawire.Repo) Repository {
 	return Repository{
 		Ref:         giteaRepoRef(r.FullName),
@@ -39,7 +40,9 @@ func (c *giteaClient) normalizeRepo(r *giteawire.Repo) Repository {
 		WebURL:      r.WebURL,
 		CloneURL:    r.CloneURL,
 		UpdatedAt:   r.UpdatedAt,
+		Owner:       Owner{ForgeID: r.Owner.ID, Login: r.Owner.Login, WebURL: r.Owner.WebURL},
 		Affordances: c.normalizeAffordances(r),
+		ForgeID:     r.ID,
 		Private:     r.Private,
 		Archived:    r.Archived,
 		Fork:        r.Fork,

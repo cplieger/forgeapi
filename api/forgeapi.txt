@@ -64,6 +64,8 @@ type BudgetState struct {
 	ReadCache ReadCacheState
 	Pools []PoolState
 }
+func ByForgeID(id int64) RepoSelector
+func ByRef(repo RepoRef) RepoSelector
 const CapCanPush RepoCap = "can_push"
 const CapHasIssues RepoCap = "has_issues"
 const CapPacing ConnectionCap = "pacing"
@@ -78,6 +80,7 @@ func (c *Client) Close()
 func (c *Client) GrantCaps(ctx context.Context) (GrantCaps, error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
+func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
 func (c *Client) Whoami(ctx context.Context) (Account, error)
@@ -409,6 +412,9 @@ type RepoRef struct {
 	DisplayPath string
 }
 func (r RepoRef) Encode() string
+type RepoSelector struct {
+	// contains unexported members
+}
 type Repository struct {
 	Ref RepoRef
 	Description string
@@ -416,6 +422,8 @@ type Repository struct {
 	CloneURL string
 	UpdatedAt time.Time
 	Affordances RepoAffordances
+	Owner Owner
+	ForgeID int64
 	Private bool
 	Archived bool
 	Fork bool

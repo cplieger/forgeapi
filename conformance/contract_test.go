@@ -172,6 +172,31 @@ var operations = []operation{
 		},
 	},
 	{
+		method: "Client.ReadRepo",
+		zero:   forgeapi.Repository{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ReadRepo(ctx, forgeapi.ByRef(s.repo))
+		},
+		expect: func(p spec.Product, got any) []check {
+			g := got.(forgeapi.Repository)
+			return append(affordanceChecks("Affordances.", g.Affordances), []check{
+				eq("Ref", g.Ref, repoRef(p)),
+				eq("ForgeID", g.ForgeID, int64(repoForgeID)),
+				eq("Owner.ForgeID", g.Owner.ForgeID, int64(ownerID)),
+				eq("Owner.Login", g.Owner.Login, owner),
+				eq("Owner.Kind", g.Owner.Kind, forgeapi.OwnerOrg),
+				present("Owner.WebURL", g.Owner.WebURL, ""),
+				eq("Description", g.Description, repoDesc),
+				eq("WebURL", g.WebURL, repoWebURL),
+				eq("CloneURL", g.CloneURL, repoCloneURL),
+				eq("UpdatedAt", g.UpdatedAt, updatedAt),
+				eq("Private", g.Private, false),
+				eq("Archived", g.Archived, false),
+				eq("Fork", g.Fork, false),
+			}...)
+		},
+	},
+	{
 		method:    "Client.ListRepos",
 		zero:      forgeapi.Page[forgeapi.Repository]{},
 		errorArms: []string{ownerUnresolved, cloneUnderOwner, canPushUnderGroup},

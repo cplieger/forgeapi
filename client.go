@@ -22,6 +22,7 @@ type Client struct {
 type driver interface {
 	whoami(ctx context.Context) (Account, error)
 	resolveOwner(ctx context.Context, login string) (Owner, error)
+	readRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 	listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 	connectionCaps(ctx context.Context) (ConnectionCaps, error)
 	heldCaps() ConnectionCaps
@@ -80,6 +81,39 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 //	ResolveOwner:digits  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a login of digits alone)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) {
 	v, err := c.d.resolveOwner(ctx, login)
+	return v, errOf(err)
+}
+
+// ReadRepo reads the repository sel names, with its forge id, its owner and
+// its affordances. By forge id it never answers [KindMoved]: an id has no old
+// address. A repository deleted or out of the credential's sight answers
+// [KindNotFound], and an answer naming another repository than sel
+// [CodeAnswerMismatch] with no [Repository].
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}, whose owner.type names the owner's kind, and where the repository moved, the 301 to /repositories/{id} it answers, followed to the new home; by forge id GET /repositories/{id}; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests
+//	GitLab   GET /api/v4/projects/{id} by path or by forge id, whose namespace.kind names the owner's kind, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home, 1 to 2 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the 301 it answers, followed to the new home; by forge id GET /api/v1/repositories/{id}, which authenticates; from 28 the record's owner.type names the owner's kind, before 28 GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, 1 to 4 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the 301 it answers, followed to the new home; by forge id GET /api/v1/repositories/{id}, which authenticates; the record's owner states no kind, so GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, 1 to 4 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ReadRepo:path  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a ByRef selector)
+//	ReadRepo:id  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1; Forgejo service, estimate 1 (a ByForgeID selector)
+//
+// GitLab departs from the normalized contract:
+//
+//	Ref                                                                                   differs in spelling  namespace path selector
+//	Affordances.Support(CapHasIssues)                                                     differs in shape     varies by permission
+//	Affordances.Support(CapCanPush)                                                       differs in shape     from a role integer
+//	Affordances.Support(CapHasIssues).Evidence, Affordances.Support(CapCanPush).Evidence  cannot supply        no source on the row, anonymous
+//	Private                                                                               differs in shape     visibility string, no private key
+func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error) {
+	if sel.byID && sel.forgeID <= 0 {
+		return Repository{}, localError(CodeRequestInvalid, "a forge id is a positive number")
+	}
+	v, err := c.d.readRepo(ctx, sel)
 	return v, errOf(err)
 }
 

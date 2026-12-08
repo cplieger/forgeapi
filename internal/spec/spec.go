@@ -294,6 +294,8 @@ const (
 	selectsDigits  = "WithOwner naming a login of digits alone"
 	selectsLogin   = "a login with a character other than a digit"
 	selectsNumeric = "a login of digits alone"
+	selectsByRef   = "a ByRef selector"
+	selectsByID    = "a ByForgeID selector"
 )
 
 // Local is every exported function and Client method that is no operation of
@@ -307,7 +309,7 @@ var Local = []string{
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
 	"WithOwner", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
-	"DestinationOf", "NewStaticSource", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities",
+	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities",
 }
 
 // NeedSignIn is a version row's [Row.Needs] entry where the only requirement
@@ -428,6 +430,7 @@ func Physical(p Product, op, name string) (Row, bool) {
 var Fields = map[string]int{
 	"Client.Whoami":                  5,
 	"Client.ResolveOwner":            4,
+	"Client.ReadRepo":                19,
 	"Client.ListRepos":               17,
 	"PullRequests.ListPRs":           33,
 	"PullRequests.ListMyPRs":         33,
@@ -586,6 +589,78 @@ var Table = []Entry{
 		},
 		Exercises: "GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, since the user record carries no type",
 		Requests:  Requests{Min: 1, Max: 2},
+		Support:   Supported,
+	},
+	{
+		Method:  "Client.ReadRepo",
+		Product: GitHub,
+		Variants: []Variant{
+			{Name: "ReadRepo:path", Selects: selectsByRef, Row: "GET /repos/{owner}/{repo}"},
+			{Name: "ReadRepo:id", Selects: selectsByID, Row: "GET /repositories/{id}"},
+		},
+		Rows: []Row{
+			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /repos/{owner}/{repo}, whose owner.type names the owner's kind, and where the repository moved, the 301 to /repositories/{id} it answers, followed to the new home; by forge id GET /repositories/{id}; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Min: 0, Max: 3},
+		Support:   Supported,
+	},
+	{
+		Method:  "Client.ReadRepo",
+		Product: GitLab,
+		Variants: []Variant{
+			{Name: "ReadRepo:path", Selects: selectsByRef, Row: "GET /projects/{id}"},
+			{Name: "ReadRepo:id", Selects: selectsByID, Row: "GET /projects/{id}"},
+		},
+		Rows: []Row{
+			{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow},
+		},
+		Exercises: "GET /api/v4/projects/{id} by path or by forge id, whose namespace.kind names the owner's kind, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home",
+		Requests:  Requests{Min: 1, Max: 2},
+		Support:   Supported,
+		Departures: []Departure{
+			{Field: "Ref", Kind: DiffersInSpelling, Says: "namespace path selector"},
+			{Field: "Affordances.Support(CapHasIssues)", Kind: DiffersInShape, Says: "varies by permission"},
+			{Field: "Affordances.Support(CapCanPush)", Kind: DiffersInShape, Says: "from a role integer"},
+			{Field: "Affordances.Support(CapHasIssues).Evidence", Kind: CannotSupply, Says: "no source on the row, anonymous"},
+			{Field: "Affordances.Support(CapCanPush).Evidence", Kind: CannotSupply, Says: "no source on the row, anonymous"},
+			{Field: "Private", Kind: DiffersInShape, Says: "visibility string, no private key"},
+		},
+	},
+	{
+		Method:  "Client.ReadRepo",
+		Product: Gitea,
+		Variants: []Variant{
+			{Name: "ReadRepo:path", Selects: selectsByRef, Row: "GET /repos/{owner}/{repo}"},
+			{Name: "ReadRepo:id", Selects: selectsByID, Row: "GET /repositories/{id}"},
+		},
+		Rows: []Row{
+			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /orgs/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+		},
+		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the 301 it answers, followed to the new home; by forge id GET /api/v1/repositories/{id}, which authenticates; from 28 the record's owner.type names the owner's kind, before 28 GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404",
+		Requests:  Requests{Min: 1, Max: 4},
+		Support:   Supported,
+	},
+	{
+		Method:  "Client.ReadRepo",
+		Product: Forgejo,
+		Variants: []Variant{
+			{Name: "ReadRepo:path", Selects: selectsByRef, Row: "GET /repos/{owner}/{repo}"},
+			{Name: "ReadRepo:id", Selects: selectsByID, Row: "GET /repositories/{id}"},
+		},
+		Rows: []Row{
+			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /orgs/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+		},
+		Exercises: "GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the 301 it answers, followed to the new home; by forge id GET /api/v1/repositories/{id}, which authenticates; the record's owner states no kind, so GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404",
+		Requests:  Requests{Min: 1, Max: 4},
 		Support:   Supported,
 	},
 	{

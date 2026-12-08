@@ -440,3 +440,66 @@ func TestAnAnonymousConnectionResolvesAnOwnerWhereTheForgeServesIt(t *testing.T)
 		t.Errorf("the refused calls sent %d requests, want none", n)
 	}
 }
+
+// ReadRepo is served anonymously by path on every Gitea-family release, at
+// the price of the owner's kind where the record states none, and by forge id
+// refused unsent, since that route authenticates.
+func TestAnAnonymousGiteaFamilyReadRepoCountsItsRequests(t *testing.T) {
+	const (
+		typedRepo = `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example","type":"Organization"}}`
+		orgRepo   = `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example"}}`
+		userRepo  = `{"id":3,"full_name":"example/u","owner":{"id":9,"login":"someone"}}`
+	)
+	for _, test := range []struct {
+		name, version, document, selector, repo string
+		owner                                   map[string]string
+		want                                    int
+	}{
+		{"gitea_28", "28.0.0", giteaDocument, "example/a", typedRepo, nil, 1},
+		{"gitea_1.22_organization", "1.22.0", giteaDocument, "example/a", orgRepo, map[string]string{"GET /api/v1/orgs/example": `{"id":7,"name":"example"}`}, 2},
+		{"gitea_1.22_user", "1.22.0", giteaDocument, "example/u", userRepo, map[string]string{"GET /api/v1/users/someone": `{"id":9,"login":"someone"}`}, 3},
+		{"forgejo_organization", "16.0.5+gitea-1.22.0", forgejoDocument, "example/a", orgRepo, map[string]string{"GET /api/v1/orgs/example": `{"id":7,"name":"example"}`}, 2},
+		{"forgejo_user", "16.0.5+gitea-1.22.0", forgejoDocument, "example/u", userRepo, map[string]string{"GET /api/v1/users/someone": `{"id":9,"login":"someone"}`}, 3},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			routes := map[string]string{
+				"GET /api/v1/version":                `{"version":"` + test.version + `"}`,
+				"GET /swagger.v1.json":               test.document,
+				"GET /api/v1/settings/api":           `{"max_response_items":50}`,
+				"GET /api/v1/repos/" + test.selector: test.repo,
+			}
+			maps.Copy(routes, test.owner)
+			f := newIdentityFake(t, nil, routes)
+			conn := f.connection()
+			conn.Anonymous, conn.Family = true, forgeapi.FamilyGitea
+			client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithPrivateAddresses(true), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+			if err != nil {
+				t.Fatalf("Open = %v, want a client", err)
+			}
+			defer client.Close()
+
+			opened := len(f.identities())
+			if _, err := client.ReadRepo(t.Context(), forgeapi.ByForgeID(3)); !isCode(err, forgeapi.CodeAnonymousRefused) {
+				t.Errorf("ReadRepo(ByForgeID) = %v, want %q", err, forgeapi.CodeAnonymousRefused)
+			}
+			if n := len(f.identities()) - opened; n != 0 {
+				t.Errorf("ReadRepo(ByForgeID) sent %d requests, want none", n)
+			}
+			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: test.selector, DisplayPath: test.selector}
+			ref.ID = ref.Encode()
+			got, err := client.ReadRepo(t.Context(), forgeapi.ByRef(ref))
+			if err != nil || got.ForgeID != 3 || got.Owner.Kind == forgeapi.OwnerUnknown {
+				t.Fatalf("ReadRepo(ByRef) = %+v, %v, want the repository and its owner's kind", got, err)
+			}
+			ids := f.identities()
+			if n := len(ids) - opened; n != test.want {
+				t.Errorf("ReadRepo(ByRef) sent %d requests, want %d", n, test.want)
+			}
+			for i, id := range ids {
+				if len(id) != 0 {
+					t.Errorf("request %d arrived carrying %q, want no identity material", i, id)
+				}
+			}
+		})
+	}
+}

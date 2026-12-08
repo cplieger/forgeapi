@@ -38,6 +38,7 @@ type (
 	Repo struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
 		ID            int64        `json:"id"`
 		FullName      string       `json:"full_name"`
+		Owner         User         `json:"owner"`
 		Description   string       `json:"description"`
 		WebURL        string       `json:"html_url"`
 		CloneURL      string       `json:"clone_url"`

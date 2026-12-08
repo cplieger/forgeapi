@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/forgeapi/v4/internal/githubwire"
@@ -184,4 +185,25 @@ func (c *githubClient) resolveOwner(ctx context.Context, login string) (Owner, e
 	}
 	return checkedOwner(ctx, c.core, op, transport.REST(http.MethodGet), resp, login,
 		Owner{ForgeID: user.ID, Login: user.Login, Kind: ownerKindOf(user.Type), WebURL: user.WebURL})
+}
+
+func (c *githubClient) readRepo(ctx context.Context, sel RepoSelector) (Repository, error) {
+	const op = "ReadRepo"
+	ctx = call(ctx, c.core, op, sel.variant())
+	row, path := "GET /repositories/{id}", "/repositories/"+strconv.FormatInt(sel.forgeID, 10)
+	if !sel.byID {
+		if err := githubCheckRepo(sel.ref); err != nil {
+			return Repository{}, err
+		}
+		row, path = "GET /repos/{owner}/{repo}", githubRepoRoute(sel.ref, "")
+	}
+	var record githubwire.RestRepo
+	resp, err := c.readJSON(ctx, op, row, path, nil, &record)
+	if err != nil {
+		return Repository{}, err
+	}
+	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
+		return Repository{}, err
+	}
+	return githubNormalizeRepo(&record), nil
 }

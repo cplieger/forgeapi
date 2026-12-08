@@ -80,7 +80,9 @@ type (
 
 	// RestProject is a project record.
 	RestProject struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+		ID                int64            `json:"id"`
 		PathWithNamespace string           `json:"path_with_namespace"`
+		Namespace         RestNamespace    `json:"namespace"`
 		Description       string           `json:"description"`
 		WebURL            string           `json:"web_url"`
 		CloneURL          string           `json:"http_url_to_repo"`
