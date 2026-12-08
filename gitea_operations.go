@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -146,13 +147,19 @@ func (c *giteaClient) ownerKinds(ctx context.Context, op string, resp *transport
 // recordOwnerKind is the kind of o, the owner a repository record answered on
 // resp names, read with [giteaClient.ownerOf]. An owner whose login no route can
 // address, or whose read answers another id, is [CodeAnswerMismatch]: the kind
-// would be another owner's.
+// would be another owner's. A 403 on the owner read is [OwnerUnknown] with no
+// error: both products refuse the owner routes to a token without the
+// organization or user scope, which a token held to repositories never has, and
+// the record itself was authorized.
 func (c *giteaClient) recordOwnerKind(ctx context.Context, op string, resp *transport.Response, o Owner) (OwnerKind, error) {
 	if ValidateOwner(FamilyGitea, o.Login) != nil {
 		return OwnerUnknown, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
 			"the repository record names an owner no login can address")
 	}
 	owner, err := c.ownerOf(ctx, op, o.Login, false)
+	if fe, ok := errors.AsType[*transport.Failure](err); ok && fe.Kind == codes.KindForbidden && fe.Status == http.StatusForbidden {
+		return OwnerUnknown, nil
+	}
 	if err != nil {
 		return OwnerUnknown, err
 	}

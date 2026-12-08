@@ -36,7 +36,10 @@ type Account struct {
 type OwnerKind int
 
 // The owner kinds. OwnerOrg is a GitHub organization, a GitLab group or
-// subgroup, or a Gitea or Forgejo organization.
+// subgroup, or a Gitea or Forgejo organization. A repository's owner is
+// OwnerUnknown on Forgejo and on Gitea before 28 where the instance refuses the
+// token the owner read, as it does a token without the organization or user
+// scope; its ForgeID and Login are the record's.
 const (
 	OwnerUnknown OwnerKind = iota
 	OwnerUser

@@ -601,6 +601,72 @@ func TestAnOwnerReadThatCannotBeTheRowsOwnerIsAMismatch(t *testing.T) {
 	})
 }
 
+func TestAnOwnerReadTheTokenIsRefusedAnswersTheRecordsOwnerWithItsKindUnknown(t *testing.T) {
+	const refused = `{"message":"token does not have at least one of required scope(s), required=[read:organization], token scope=read:repository"}`
+	orgRead := repoListAnswer{status: http.StatusForbidden, body: refused}
+	org := Owner{ForgeID: 7, Login: "example", Kind: OwnerUnknown}
+	user := Owner{ForgeID: 9, Login: "someone", Kind: OwnerUnknown}
+	for _, product := range []struct {
+		name, version string
+		forgejo       bool
+	}{
+		{"gitea_1.22", "1.22.0", false},
+		{"forgejo", "16.0.5+gitea-1.22.0", true},
+	} {
+		client := func(t *testing.T, f *repoListForge) *Client {
+			t.Helper()
+			c := repoListClient(t, "gitea", f, product.version)
+			c.d.(*giteaClient).forgejo = product.forgejo
+			return c
+		}
+		t.Run(product.name+"_list_repos", func(t *testing.T) {
+			f := newRepoListForge(map[string]repoListAnswer{
+				repoListGitea: {body: repoRows(
+					`{"id":1,"full_name":"example/r1","owner":{"id":7,"login":"example"}}`,
+					`{"id":2,"full_name":"someone/r2","owner":{"id":9,"login":"someone"}}`,
+					`{"id":3,"full_name":"example/r3","owner":{"id":7,"login":"example"}}`,
+				)},
+				"GET /api/v1/orgs/example":  orgRead,
+				"GET /api/v1/orgs/someone":  {status: http.StatusNotFound, body: `{"message":"Not Found"}`},
+				"GET /api/v1/users/someone": {status: http.StatusForbidden, body: refused},
+			})
+			page, err := client(t, f).ListRepos(t.Context())
+			if err != nil {
+				t.Fatalf("ListRepos = %v, want the authorized rows with their owners' kinds unknown", err)
+			}
+			if page.Partial != nil || len(page.Items) != 3 {
+				t.Fatalf("ListRepos = %d rows (partial %+v), want 3 rows unmarked", len(page.Items), page.Partial)
+			}
+			for i, want := range []Owner{org, user, org} {
+				if got := page.Items[i].Owner; got != want {
+					t.Errorf("row %d owner = %+v, want %+v", i, got, want)
+				}
+			}
+			want := []string{repoListGitea, "GET /api/v1/orgs/example", "GET /api/v1/orgs/someone", "GET /api/v1/users/someone"}
+			if got := f.keys(); !slices.Equal(got, want) {
+				t.Errorf("ListRepos sent %v, want %v: one refused read per distinct owner", got, want)
+			}
+		})
+		t.Run(product.name+"_read_repo", func(t *testing.T) {
+			f := newRepoListForge(map[string]repoListAnswer{
+				"GET /api/v1/repos/example/a": {body: `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example"}}`},
+				"GET /api/v1/orgs/example":    orgRead,
+			})
+			repo, err := client(t, f).ReadRepo(t.Context(), ByRef(ref(FamilyGitea, "example/a")))
+			if err != nil || repo.ForgeID != 3 || repo.Owner != org {
+				t.Fatalf("ReadRepo = %+v, %v, want repository 3 owned by %+v", repo, err, org)
+			}
+		})
+		t.Run(product.name+"_resolve_owner", func(t *testing.T) {
+			f := newRepoListForge(map[string]repoListAnswer{"GET /api/v1/orgs/example": orgRead})
+			_, err := client(t, f).ResolveOwner(t.Context(), "example")
+			if fe, ok := errors.AsType[*Error](err); !ok || fe.Kind != KindForbidden || fe.Status != http.StatusForbidden {
+				t.Errorf("ResolveOwner = %v, want %v: the owner read is the call's own answer", err, KindForbidden)
+			}
+		})
+	}
+}
+
 func TestAThrottledOwnerReadMarksTheRowsAndResumesAtTheirPage(t *testing.T) {
 	f := newRepoListForge(map[string]repoListAnswer{
 		repoListGitea: {body: repoRows(`{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example"}}`)},
