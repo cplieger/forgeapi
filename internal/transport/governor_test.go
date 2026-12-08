@@ -540,6 +540,40 @@ func TestTheDeferralNamesThePoolItHeld(t *testing.T) {
 	}
 }
 
+// TestADeferralCounterMayReadTheBudget holds ReadDeferred outside the
+// account's lock: a metrics callback exporting the remaining budget on each
+// deferral reads BudgetState, which takes that lock.
+func TestADeferralCounterMayReadTheBudget(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		setPool(w.Header(), "core", "1", "5000", time.Now().Add(time.Minute))
+		if _, err := io.WriteString(w, `{}`); err != nil {
+			t.Errorf("Setup: writing the answer: %v", err)
+		}
+	}))
+	defer srv.Close()
+	var c *Conn
+	seen := make(chan int, 1)
+	counters := Counters{ReadDeferred: func(Product, Quoted) { seen <- c.BudgetState().Remaining }}
+	c = openConnWith(t, Config{WebBaseURL: srv.URL}, pooledOptions(), withMutationReserve(1), withCounters(counters))
+	if err := readOp(t, c, "ListPRs", "/x"); err != nil {
+		t.Fatalf("Setup: the first read = %v, want nil", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- readOp(t, c, "ListPRs", "/x") }()
+	select {
+	case err := <-done:
+		if !IsDeferred(err) {
+			t.Fatalf("a read at the reserve = %v, want the deferral", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the deferred read did not return within 5s: its ReadDeferred callback blocked on BudgetState")
+	}
+	if got := <-seen; got != 1 {
+		t.Errorf("BudgetState.Remaining read from the callback = %d, want 1", got)
+	}
+}
+
 // TestBudgetStatePools holds BudgetState.Pools to each pool's own last answer:
 // two pools answered keep their figures apart, in name order, and the slice a
 // caller holds is its own copy.

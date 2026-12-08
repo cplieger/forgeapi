@@ -278,24 +278,29 @@ type heldPool struct {
 // effective reserve of floor, and holds it otherwise. After an ambiguous
 // charge a pool admits one attempt at a time until a later figure bounds it.
 // A pool this client holds no figure on promises nothing, so it holds nothing.
+// The deferral counter fires after the account's lock is released: a
+// consumer's callback may read BudgetState, which takes that lock.
 func (g *governor) take(op, name string, units, floor int) (*reservation, heldPool, bool) {
 	a := g.lock()
-	defer a.mu.Unlock()
 	now := g.now()
 	g.expire(a, now)
 	names := g.chain(name)
-	if held, ok := g.check(a, op, names, units, floor, now); !ok {
+	if held, ok := g.check(a, names, units, floor, now); !ok {
+		a.mu.Unlock()
+		g.deferred(op)
 		return nil, held, false
 	}
 	for _, n := range names {
 		a.ledger(n).outstanding += units
 	}
 	a.marks[a.pos]++
-	return &reservation{acct: a, pools: names, units: units, watermark: a.pos, sent: now}, heldPool{}, true
+	res := &reservation{acct: a, pools: names, units: units, watermark: a.pos, sent: now}
+	a.mu.Unlock()
+	return res, heldPool{}, true
 }
 
 // check is take's verdict with nothing reserved. The caller holds a's lock.
-func (g *governor) check(a *quotaAccount, op string, names []string, units, floor int, now time.Time) (heldPool, bool) {
+func (g *governor) check(a *quotaAccount, names []string, units, floor int, now time.Time) (heldPool, bool) {
 	for _, n := range names {
 		until := a.holds[n]
 		if now.Before(a.every) && a.every.After(until) {
@@ -304,7 +309,6 @@ func (g *governor) check(a *quotaAccount, op string, names []string, units, floo
 		if !now.Before(until) {
 			continue
 		}
-		g.deferred(op)
 		return heldPool{name: n, remaining: BudgetRemainingUnknown, until: until, spent: true}, false
 	}
 	for _, n := range names {
@@ -324,7 +328,6 @@ func (g *governor) check(a *quotaAccount, op string, names []string, units, floo
 		g.mu.Lock()
 		g.remaining, g.reset = remaining, p.reset
 		g.mu.Unlock()
-		g.deferred(op)
 		return heldPool{name: n, remaining: remaining, reset: p.reset, spent: floor == 0}, false
 	}
 	return heldPool{}, true

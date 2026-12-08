@@ -105,7 +105,9 @@ func DefaultBudget() Budget {
 // signature and a consumer wires whatever it already has.
 //
 // Every field is optional; a nil function means that event is not counted. The
-// set is frozen at 1.0, so a new counter is a new field, which is additive.
+// set is frozen at 1.0, so a new counter is a new field, which is additive. A
+// counter runs on the calling goroutine with none of the library's locks held,
+// so it may call the client, [Client.BudgetState] included.
 type Counters struct {
 	// UnknownEnumValue fires for every upstream enumeration value outside a
 	// mapping table, beside the log line naming it, which is how a maintainer
