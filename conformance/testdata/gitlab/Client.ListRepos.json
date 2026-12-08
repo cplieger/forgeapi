@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded list-repos-bot response beside a recorded repo-flags-4d response, read 2026-10-01 and 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read as a bot account with a credential on 2026-10-01: a membership row carries the permission object, the issue access level, the merge method and the squash option; it carried no merge-train key on the projects read, so that key alone is this product's documented shape; read on 2026-10-02: every membership row carries archived, false on each the bot's memberships hold, which this row carries, and a fork's row its forked_from_project, which this row, no fork, omits; the row's id is the forge id, namespace.kind names the group, and X-Total states the one row, as Client.ReadRepo.json's record and GitLab's pagination headers state them",
+  "//": "cut from a recorded list-repos-bot response beside a recorded repo-flags-4d response, read 2026-10-01 and 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read as a bot account with a credential on 2026-10-01: a membership row carries the permission object, the issue access level, the merge method and the squash option; it carried no merge-train key on the projects read, so that key alone is this product's documented shape; read on 2026-10-02: every membership row carries archived, false on each the bot's memberships hold, which this row carries, and a fork's row its forked_from_project, which this row, no fork, omits; the row's id is the forge id, namespace.kind names the group, and X-Total states the one row, as Client.ReadRepo.json's record and GitLab's pagination headers state them; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which the push answer reads",
   "routes": [
     {
       "method": "GET",
@@ -40,6 +40,24 @@
           "archived": false
         }
       ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v4/personal_access_tokens/self",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 7,
+        "name": "example",
+        "scopes": [
+          "api"
+        ],
+        "granular": false,
+        "user_id": 42,
+        "active": true
+      }
     }
   ]
 }

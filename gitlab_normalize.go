@@ -10,9 +10,9 @@ import (
 // errGitLabGlobalIDUnreadable is the check an owner lookup's decoded body can fail.
 var errGitLabGlobalIDUnreadable = errors.New("group or user id is not a gid://gitlab/ id")
 
-// gitlabDeveloperAccess is the project role integer at which a credential may push, which
-// is what the push affordance reports. This product answers a role INTEGER rather
-// than a boolean, so no permission and no visibility are not the same answer.
+// gitlabDeveloperAccess is the project role integer at which an account may push. This
+// product answers a role INTEGER rather than a boolean, so no permission and no
+// visibility are not the same answer.
 const gitlabDeveloperAccess = 30
 
 // gitlabSupportOf turns a boolean this product did send into a three-valued answer.
@@ -52,15 +52,16 @@ func gitlabNormalizeRepo(r *gitlabwire.RestProject) Repository {
 
 // gitlabNormalizeAffordances reads one project's affordances off its own record.
 // Issues vary with the caller's permission and push is a role integer, so an
-// absent key is unknown rather than no. Each answer's evidence is zero because
-// the anonymously measured record carries none of the keys the capabilities
-// would name a source for.
+// absent key is unknown rather than no. The issues answer's evidence is zero
+// because the anonymously measured record carries neither of its keys. A push
+// the role allows is the account's, not yet the token's: [gitlabClient.narrowPush]
+// settles it.
 func gitlabNormalizeAffordances(r *gitlabwire.RestProject) RepoAffordances {
 	return RepoAffordances{
 		MergeStrategies: gitlabwire.ExposedStrategies(r),
 		caps: map[RepoCap]verdict{
 			CapHasIssues: {s: gitlabIssuesSupport(r)},
-			CapCanPush:   {s: gitlabPushSupport(r.Permissions)},
+			CapCanPush:   gitlabPushSupport(r),
 		},
 		DefaultBranch: r.DefaultBranch,
 	}
@@ -84,22 +85,24 @@ func gitlabIssuesSupport(r *gitlabwire.RestProject) Support {
 
 // gitlabPushSupport reads the push affordance off the role INTEGER this product answers,
 // taking the higher of the project and group grants, and reports unknown where the
-// record carries neither rather than a confident no.
-func gitlabPushSupport(p *gitlabwire.RestPermissions) Support {
-	if p == nil {
-		return SupportUnknown
+// record carries neither rather than a confident no. An archived project is
+// read-only to every role.
+func gitlabPushSupport(r *gitlabwire.RestProject) verdict {
+	body := Evidence{Source: EvidenceResponseBody, Detail: "the project record's own permissions"}
+	if r.Archived {
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceResponseBody, Detail: "the project record is archived, which no role pushes to"}}
 	}
-	level := 0
-	seen := false
-	for _, access := range []*gitlabwire.RestAccess{p.ProjectAccess, p.GroupAccess} {
-		if access == nil {
-			continue
+	level, seen := 0, false
+	if p := r.Permissions; p != nil {
+		for _, access := range []*gitlabwire.RestAccess{p.ProjectAccess, p.GroupAccess} {
+			if access != nil {
+				seen = true
+				level = max(level, access.AccessLevel)
+			}
 		}
-		seen = true
-		level = max(level, access.AccessLevel)
 	}
 	if !seen {
-		return SupportUnknown
+		return verdict{s: SupportUnknown, ev: Evidence{Source: EvidenceDefault, Detail: "the project record this call read carries no project or group access"}}
 	}
-	return gitlabSupportOf(level >= gitlabDeveloperAccess)
+	return verdict{s: gitlabSupportOf(level >= gitlabDeveloperAccess), ev: body}
 }

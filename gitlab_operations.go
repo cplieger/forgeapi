@@ -216,9 +216,13 @@ func (c *gitlabClient) projectPage(ctx context.Context, op, row string, route []
 		if !repoRowOK(&repo) {
 			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
 		}
-		if visible(set, &repo) {
-			items = append(items, repo)
+		if !visible(set, &repo) {
+			continue
 		}
+		if err := c.narrowPush(ctx, op, &repo.Affordances); err != nil {
+			return Page[Repository]{}, err
+		}
+		items = append(items, repo)
 	}
 	next := walk.next(gitlabHeaderOf(resp))
 	page := Page[Repository]{
@@ -326,5 +330,9 @@ func (c *gitlabClient) readRepo(ctx context.Context, sel RepoSelector) (Reposito
 	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
 		return Repository{}, err
 	}
-	return gitlabNormalizeRepo(&record), nil
+	repo := gitlabNormalizeRepo(&record)
+	if err := c.narrowPush(ctx, op, &repo.Affordances); err != nil {
+		return Repository{}, err
+	}
+	return repo, nil
 }

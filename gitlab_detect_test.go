@@ -123,7 +123,9 @@ func TestGitLabTheFamilyIsEstablishedFromAMarkerRatherThanFromAVersionKey(t *tes
 // answers after one ordinary read, which is what makes the figure cost-free: it rides
 // the response the operation already received.
 func TestGitLabTheGovernorPublishesTheSignalThisProductSends(t *testing.T) {
-	h := gitlabNewHarness(t, map[string]string{gitlabProjectsListRoute: "[" + gitlabProjectBody + "]"})
+	// A Reporter row reads no token route, so the call is one REST request.
+	reporter := strings.Replace(gitlabProjectBody, `"access_level": 40`, `"access_level": 20`, 1)
+	h := gitlabNewHarness(t, map[string]string{gitlabProjectsListRoute: "[" + reporter + "]"})
 	h.instance.answerHeader("RateLimit-Remaining", "4990")
 	h.instance.answerHeader("RateLimit-Reset", "1790000000")
 	before := h.client.BudgetState()

@@ -178,7 +178,11 @@ func (c *gitlabClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoA
 	if err != nil {
 		return RepoAffordances{}, err
 	}
-	return gitlabNormalizeAffordances(&record), nil
+	affordances := gitlabNormalizeAffordances(&record)
+	if err := c.narrowPush(ctx, op, &affordances); err != nil {
+		return RepoAffordances{}, err
+	}
+	return affordances, nil
 }
 
 // moved is the refusal of a repository-addressed read this product answered with a
@@ -190,6 +194,9 @@ func (c *gitlabClient) moved(ctx context.Context, op string, resp *transport.Res
 	var to *Repository
 	if err == nil && record.PathWithNamespace != "" {
 		home := gitlabNormalizeRepo(record)
+		if err := c.narrowPush(ctx, op, &home.Affordances); err != nil {
+			return err
+		}
 		to = &home
 		reason = "this project answered from another address, which on this product is a rename or a transfer; its new home is named here, so re-point the reference that was stored"
 	}

@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
@@ -114,4 +115,42 @@ func (c *gitlabClient) probeGrant(ctx context.Context, op string, grant GrantCap
 		return statedGrant(grant, p, permissions, ev), nil
 	}
 	return statedGrant(grant, p, held.record.Scopes, ev), nil
+}
+
+// gitlabPushScopes are the legacy scopes that let a token push over Git or the
+// API ("Use Git over HTTPS", https://docs.gitlab.com/user/profile/personal_access_tokens/).
+var gitlabPushScopes = []string{"api", "write_repository"}
+
+// narrowPush holds a push the project role allows to the token's own grant,
+// read once per client from the token route: yes only where the token states a
+// scope that pushes, else unknown, since the scope vocabulary grows and a
+// granular token's permissions name no push this library knows. A failed read
+// is the call's error.
+func (c *gitlabClient) narrowPush(ctx context.Context, op string, a *RepoAffordances) error {
+	if a.caps[CapCanPush].s != SupportYes {
+		return nil
+	}
+	held, err := c.readToken(ctx, op)
+	if err != nil {
+		return err
+	}
+	a.caps[CapCanPush] = gitlabTokenPush(&held)
+	return nil
+}
+
+// gitlabTokenPush is the push answer for a project whose role allows one.
+func gitlabTokenPush(held *gitlabHeldToken) verdict {
+	ev := Evidence{Source: EvidenceMetadata}
+	switch {
+	case !held.stated:
+		ev.Detail = "the project role allows a push, and GET /personal_access_tokens/self answered no record for this " + held.kind.String() + " token"
+	case held.kind == TokenFineGrained:
+		ev.Detail = "the project role allows a push, and no permission GET /personal_access_tokens/self states for this granular token is known to push"
+	case slices.ContainsFunc(held.record.Scopes, func(s string) bool { return slices.Contains(gitlabPushScopes, s) }):
+		ev.Detail = "the project role allows a push, and GET /personal_access_tokens/self states a scope that pushes"
+		return verdict{s: SupportYes, ev: ev}
+	default:
+		ev.Detail = "the project role allows a push, but GET /personal_access_tokens/self states neither api nor write_repository"
+	}
+	return verdict{s: SupportUnknown, ev: ev}
 }

@@ -274,7 +274,7 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 	for _, e := range Table {
 		for _, row := range e.Rows {
 			want := RedirectFollow
-			if slices.Contains(vouching, e.Method) || row.Exchange == ExchangeWrite || row.Name == "GET /versions" {
+			if slices.Contains(vouching, e.Method) || row.Exchange == ExchangeWrite || row.Name == "GET /versions" || row.Name == "GET /personal_access_tokens/self" {
 				want = RedirectNone
 			}
 			if row.Redirect != want {

@@ -127,7 +127,7 @@ func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner
 // Per forge:
 //
 //	GitHub   GET /repos/{owner}/{repo}, whose owner.type names the owner's kind, and where the repository moved, the 301 to /repositories/{id} it answers, followed to the new home; by forge id GET /repositories/{id}; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests
-//	GitLab   GET /api/v4/projects/{id} by path or by forge id, whose namespace.kind names the owner's kind, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home, 1 to 2 requests
+//	GitLab   GET /api/v4/projects/{id} by path or by forge id, whose namespace.kind names the owner's kind, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push, 1 to 3 requests
 //	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the 301 it answers, followed to the new home; by forge id GET /api/v1/repositories/{id}, which authenticates; from 28 the record's owner.type names the owner's kind, before 28 GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, 1 to 4 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the 301 it answers, followed to the new home; by forge id GET /api/v1/repositories/{id}, which authenticates; the record's owner states no kind, so GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, 1 to 4 requests
 //
@@ -138,11 +138,11 @@ func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner
 //
 // GitLab departs from the normalized contract:
 //
-//	Ref                                                                                   differs in spelling  namespace path selector
-//	Affordances.Support(CapHasIssues)                                                     differs in shape     varies by permission
-//	Affordances.Support(CapCanPush)                                                       differs in shape     from a role integer
-//	Affordances.Support(CapHasIssues).Evidence, Affordances.Support(CapCanPush).Evidence  cannot supply        no source on the row, anonymous
-//	Private                                                                               differs in shape     visibility string, no private key
+//	Ref                                         differs in spelling  namespace path selector
+//	Affordances.Support(CapHasIssues)           differs in shape     varies by permission
+//	Affordances.Support(CapCanPush)             differs in shape     from a role integer, held to the token's scopes
+//	Affordances.Support(CapHasIssues).Evidence  cannot supply        no source on the row, anonymous
+//	Private                                     differs in shape     visibility string, no private key
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error) {
 	if sel.byID && sel.forgeID <= 0 {
 		return Repository{}, localError(CodeRequestInvalid, "a forge id is a positive number")
@@ -170,7 +170,7 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 // Per forge:
 //
 //	GitHub   GET /user/repos, under WithVisibility with visibility=private or public; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, under WithVisibility with privacy PRIVATE or PUBLIC, PRIVATE counting an internal repository private; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests per page
-//	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility(VisibilityPublic) each route with visibility=public, and under WithVisibility(VisibilityPrivate) with no visibility, the public rows dropped after reading, since the parameter names one level and an internal project is private too; X-Total states the page's Total but under the private filter, 1 to 2 requests per page
+//	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility(VisibilityPublic) each route with visibility=public, and under WithVisibility(VisibilityPrivate) with no visibility, the public rows dropped after reading, since the parameter names one level and an internal project is private too; X-Total states the page's Total but under the private filter; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push, 1 to 3 requests per page
 //	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; on Gitea before 28, whose record's owner states no kind, GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, once per distinct owner on the page; from 28 the record's owner type; neither route filters by visibility, so WithVisibility drops rows after reading; X-Total-Count on GET /api/v1/user/repos states the page's Total but under WithVisibility, 1 to 2 requests per page plus up to 2 per distinct owner
 //	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the record's owner states no kind, so GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, once per distinct owner on the page; neither route filters by visibility, so WithVisibility drops rows after reading; X-Total-Count on GET /api/v1/user/repos states the page's Total but under WithVisibility, 1 to 2 requests per page plus one to 2 per distinct owner
 //
@@ -188,13 +188,13 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 //
 // GitLab departs from the normalized contract:
 //
-//	Items[].Ref                                                                                           differs in spelling  namespace path selector
-//	Items[].Affordances.Support(CapHasIssues)                                                             differs in shape     varies by permission
-//	Items[].Affordances.Support(CapCanPush)                                                               differs in shape     from a role integer
-//	Items[].Affordances.Support(CapCanPush), under a group owner scope                                    cannot supply        SupportUnknown: the group route answers its rows without the permissions object the other two routes carry
-//	Items[].Affordances.Support(CapHasIssues).Evidence, Items[].Affordances.Support(CapCanPush).Evidence  cannot supply        no source on the row, anonymous
-//	Items[].Private                                                                                       differs in shape     visibility string, no private key
-//	error, owner unresolved                                                                               cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, so such an owner reads as owning nothing
+//	Items[].Ref                                                         differs in spelling  namespace path selector
+//	Items[].Affordances.Support(CapHasIssues)                           differs in shape     varies by permission
+//	Items[].Affordances.Support(CapCanPush)                             differs in shape     from a role integer, held to the token's scopes
+//	Items[].Affordances.Support(CapCanPush), under a group owner scope  cannot supply        SupportUnknown: the group route answers its rows without the permissions object the other two routes carry
+//	Items[].Affordances.Support(CapHasIssues).Evidence                  cannot supply        no source on the row, anonymous
+//	Items[].Private                                                     differs in shape     visibility string, no private key
+//	error, owner unresolved                                             cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, so such an owner reads as owning nothing
 //
 // GitHub sends this, where a wrong default would change the request silently:
 //
@@ -273,7 +273,7 @@ func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps,
 // Per forge:
 //
 //	GitHub   GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 4 requests
-//	GitLab   GET /api/v4/projects/{id}, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home the moved refusal names, 1 to 2 requests
+//	GitLab   GET /api/v4/projects/{id}, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home the moved refusal names; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push, 1 to 3 requests
 //	Gitea    GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names, 1 to 2 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}, and where the repository moved, the one 301 its first read answers, followed to the new home the moved refusal names, 1 to 2 requests
 //
@@ -283,10 +283,10 @@ func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps,
 //
 // GitLab departs from the normalized contract:
 //
-//	Support(CapHasIssues)                                         differs in shape  varies by permission
-//	Support(CapCanPush)                                           differs in shape  from a role integer
-//	Support(CapHasIssues).Evidence, Support(CapCanPush).Evidence  cannot supply     no source on the row, anonymous
-//	error, scope insufficient                                     not measured      no refusal on a public project outside the token's group, which a fine-grained token reads without a permission and which answered 200 with its permission object; a private project outside it is unmeasured, needs a private project outside the token's group that the account can read
+//	Support(CapHasIssues)           differs in shape  varies by permission
+//	Support(CapCanPush)             differs in shape  from a role integer, held to the token's scopes
+//	Support(CapHasIssues).Evidence  cannot supply     no source on the row, anonymous
+//	error, scope insufficient       not measured      no refusal on a public project outside the token's group, which a fine-grained token reads without a permission and which answered 200 with its permission object; a private project outside it is unmeasured, needs a private project outside the token's group that the account can read
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error) {
 	v, err := c.d.repoAffordances(ctx, repo)
 	return v, errOf(err)

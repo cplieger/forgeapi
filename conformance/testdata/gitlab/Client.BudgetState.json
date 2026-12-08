@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded budget-state-cost response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the permission, issue-access, merge-method and train keys an anonymous capture cannot carry are this product's documented authenticated shape, which is what the table's credential-unmeasured rows on this product name; the row's id and namespace are Client.ListRepos.json's",
+  "//": "cut from a recorded budget-state-cost response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the permission, issue-access, merge-method and train keys an anonymous capture cannot carry are this product's documented authenticated shape, which is what the table's credential-unmeasured rows on this product name; the row's id and namespace are Client.ListRepos.json's; the row's role is Reporter, so the push answer reads no token route and the call is the one page the case prices",
   "routes": [
     {
       "method": "GET",
@@ -34,7 +34,7 @@
           "issues_access_level": "enabled",
           "permissions": {
             "project_access": {
-              "access_level": 40
+              "access_level": 20
             },
             "group_access": null
           },

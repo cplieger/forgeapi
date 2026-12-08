@@ -723,16 +723,16 @@ var Table = []Entry{
 		},
 		Rows: []Row{
 			{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /api/v4/projects/{id} by path or by forge id, whose namespace.kind names the owner's kind, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home",
-		Requests:  Requests{Min: 1, Max: 2},
+		Exercises: "GET /api/v4/projects/{id} by path or by forge id, whose namespace.kind names the owner's kind, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
+		Requests:  Requests{Min: 1, Max: 3},
 		Support:   Supported,
 		Departures: []Departure{
 			{Field: "Ref", Kind: DiffersInSpelling, Says: "namespace path selector"},
 			{Field: "Affordances.Support(CapHasIssues)", Kind: DiffersInShape, Says: "varies by permission"},
-			{Field: "Affordances.Support(CapCanPush)", Kind: DiffersInShape, Says: "from a role integer"},
+			{Field: "Affordances.Support(CapCanPush)", Kind: DiffersInShape, Says: "from a role integer, held to the token's scopes"},
 			{Field: "Affordances.Support(CapHasIssues).Evidence", Kind: CannotSupply, Says: "no source on the row, anonymous"},
-			{Field: "Affordances.Support(CapCanPush).Evidence", Kind: CannotSupply, Says: "no source on the row, anonymous"},
 			{Field: "Private", Kind: DiffersInShape, Says: "visibility string, no private key"},
 		},
 	},
@@ -820,9 +820,10 @@ var Table = []Entry{
 			{Name: "GET /groups/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "include_subgroups", "with_shared", "visibility"}},
 			{Name: "GET /users/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "visibility"}},
 			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility(VisibilityPublic) each route with visibility=public, and under WithVisibility(VisibilityPrivate) with no visibility, the public rows dropped after reading, since the parameter names one level and an internal project is private too; X-Total states the page's Total but under the private filter",
-		Requests:  Requests{Min: 1, Max: 2, Paged: true},
+		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility(VisibilityPublic) each route with visibility=public, and under WithVisibility(VisibilityPrivate) with no visibility, the public rows dropped after reading, since the parameter names one level and an internal project is private too; X-Total states the page's Total but under the private filter; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
+		Requests:  Requests{Min: 1, Max: 3, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{
 			{Field: "membership", Where: InQuery, Holds: HoldsLiteral, Value: "true", Says: "the projects the account is a member of, never every project the instance makes visible"},
@@ -842,7 +843,7 @@ var Table = []Entry{
 			{
 				Field: "Items[].Affordances.Support(CapCanPush)",
 				Kind:  DiffersInShape,
-				Says:  "from a role integer",
+				Says:  "from a role integer, held to the token's scopes",
 			},
 			{
 				Field: "Items[].Affordances.Support(CapCanPush), under a group owner scope",
@@ -851,11 +852,6 @@ var Table = []Entry{
 			},
 			{
 				Field: "Items[].Affordances.Support(CapHasIssues).Evidence",
-				Kind:  CannotSupply,
-				Says:  "no source on the row, anonymous",
-			},
-			{
-				Field: "Items[].Affordances.Support(CapCanPush).Evidence",
 				Kind:  CannotSupply,
 				Says:  "no source on the row, anonymous",
 			},
@@ -1061,12 +1057,15 @@ var Table = []Entry{
 		Support:   Supported,
 	},
 	{
-		Method:    "Client.RepoAffordances",
-		Product:   GitLab,
-		Variants:  []Variant{{Name: "RepoAffordances", Row: "GET /projects/{id}"}},
-		Rows:      []Row{{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow}},
-		Exercises: "GET /api/v4/projects/{id}, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home the moved refusal names",
-		Requests:  Requests{Min: 1, Max: 2},
+		Method:   "Client.RepoAffordances",
+		Product:  GitLab,
+		Variants: []Variant{{Name: "RepoAffordances", Row: "GET /projects/{id}"}},
+		Rows: []Row{
+			{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /api/v4/projects/{id}, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home the moved refusal names; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
+		Requests:  Requests{Min: 1, Max: 3},
 		Support:   Supported,
 		Departures: []Departure{
 			{
@@ -1077,15 +1076,10 @@ var Table = []Entry{
 			{
 				Field: "Support(CapCanPush)",
 				Kind:  DiffersInShape,
-				Says:  "from a role integer",
+				Says:  "from a role integer, held to the token's scopes",
 			},
 			{
 				Field: "Support(CapHasIssues).Evidence",
-				Kind:  CannotSupply,
-				Says:  "no source on the row, anonymous",
-			},
-			{
-				Field: "Support(CapCanPush).Evidence",
 				Kind:  CannotSupply,
 				Says:  "no source on the row, anonymous",
 			},
