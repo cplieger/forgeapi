@@ -35,9 +35,10 @@ func (c *giteaClient) whoami(ctx context.Context) (Account, error) {
 
 // Under an owner it reads the owner's own route, which both products resolve for a
 // user and an organization alike and which pages in SQL before dropping the rows the
-// caller has no unit access to, so its walk continues from the stated total. Its 404
-// is an owner the instance does not hold (services/context/user.go), so it carries
-// [CodeOwnerUnresolved].
+// caller has no unit access to, so its walk continues from the stated total, which
+// is then no count of the rows answered. Its 404 is an owner the instance does not
+// hold (services/context/user.go), so it carries [CodeOwnerUnresolved]. Neither
+// route filters by visibility, so the rows are filtered here.
 func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error) {
 	const op = "ListRepos"
 	ctx = transport.Call(ctx, op)
@@ -58,27 +59,108 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 	if err != nil {
 		return Page[Repository]{}, err
 	}
+	typed := c.typedUsers()
+	items, err := c.listedRepos(ctx, op, resp, &set, rows, typed)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	total, ok := statedTotal(resp.Header, "X-Total-Count")
+	if !ok || (set.OwnerSet && total == nil) {
+		return Page[Repository]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
+			codes.KindUpstream, "the repository list answered no X-Total-Count it can count by")
+	}
+	page := Page[Repository]{Next: walk.next(len(rows))}
+	switch {
+	case set.OwnerSet:
+		page.Next = walk.nextOfTotal(*total)
+	case !set.VisibilitySet:
+		page.Total = total
+	}
+	if !typed {
+		if items, err = c.ownerKinds(ctx, op, resp, items); err != nil {
+			return c.heldKinds(items, walk.here(), err)
+		}
+	}
+	page.Items = items
+	page.Partial = c.pagePartial(len(items), page.Next, walk.page)
+	return page, nil
+}
+
+// listedRepos is the rows of one repository list page set's visibility
+// keeps, each owner's kind read from the record where typed says it states
+// one.
+func (c *giteaClient) listedRepos(ctx context.Context, op string, resp *transport.Response, set *transport.ListSettings, rows []giteawire.Repo, typed bool) ([]Repository, error) {
 	items := make([]Repository, 0, len(rows))
 	for i := range rows {
 		if rows[i].FullName == "" {
-			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGiteaFullNameEmpty)
+			return nil, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGiteaFullNameEmpty)
 		}
-		items = append(items, c.normalizeRepo(&rows[i]))
-	}
-	next := walk.next(len(rows))
-	if set.OwnerSet {
-		total, err := strconv.Atoi(resp.Header.Get("X-Total-Count"))
-		if err != nil || total < 0 {
-			return Page[Repository]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
-				codes.KindUpstream, "the owner's repositories answered no X-Total-Count it can count by, which is what says whether a further page exists")
+		repo := c.normalizeRepo(&rows[i])
+		if !repoRowOK(&repo) {
+			return nil, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
 		}
-		next = walk.nextOfTotal(total)
+		if typed {
+			repo.Owner.Kind = ownerKindOf(rows[i].Owner.Type)
+		}
+		if visible(set, &repo) {
+			items = append(items, repo)
+		}
 	}
-	return Page[Repository]{
-		Items:   items,
-		Next:    next,
-		Partial: c.pagePartial(len(rows), next, walk.page),
-	}, nil
+	return items, nil
+}
+
+// heldKinds is the page an owner read that failed with err answers: where
+// the governor or the instance held it, the rows marked with its reason and
+// no row omitted, resuming at their own page, here, whose next read sends
+// the owner reads again; any other failure is err.
+func (c *giteaClient) heldKinds(items []Repository, here Cursor, err error) (Page[Repository], error) {
+	reason, pool, held := ownersHeld(err)
+	if !held {
+		return Page[Repository]{}, err
+	}
+	p := c.partial(reason, len(items))
+	p.Pool, p.OmittedAtLeast = pool, 0
+	return Page[Repository]{Items: items, Next: here, Partial: p}, nil
+}
+
+// ownerKinds fills the kind of each row's owner, one owner read per
+// distinct owner, on a product whose repository record states none. A read
+// that fails answers rows with the kinds read before it and the error.
+func (c *giteaClient) ownerKinds(ctx context.Context, op string, resp *transport.Response, rows []Repository) ([]Repository, error) {
+	kinds := make(map[int64]OwnerKind)
+	for i := range rows {
+		o := &rows[i].Owner
+		kind, ok := kinds[o.ForgeID]
+		if !ok {
+			var err error
+			if kind, err = c.recordOwnerKind(ctx, op, resp, *o); err != nil {
+				return rows, err
+			}
+			kinds[o.ForgeID] = kind
+		}
+		o.Kind = kind
+	}
+	return rows, nil
+}
+
+// recordOwnerKind is the kind of o, the owner a repository record answered on
+// resp names, read with [giteaClient.ownerOf]. An owner whose login no route can
+// address, or whose read answers another id, is [CodeAnswerMismatch]: the kind
+// would be another owner's.
+func (c *giteaClient) recordOwnerKind(ctx context.Context, op string, resp *transport.Response, o Owner) (OwnerKind, error) {
+	if ValidateOwner(FamilyGitea, o.Login) != nil {
+		return OwnerUnknown, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the repository record names an owner no login can address")
+	}
+	owner, err := c.ownerOf(ctx, op, o.Login, false)
+	if err != nil {
+		return OwnerUnknown, err
+	}
+	if owner.ForgeID != o.ForgeID {
+		return OwnerUnknown, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the owner read answers another id than the repository record's owner")
+	}
+	return owner.Kind, nil
 }
 
 // giteaTypedUsersRelease is the first Gitea major whose users route answers
@@ -156,15 +238,11 @@ func (c *giteaClient) readRepo(ctx context.Context, sel RepoSelector) (Repositor
 	if typed := c.typedUsers(); typed {
 		repo.Owner.Kind = ownerKindOf(record.Owner.Type)
 	} else {
-		if ValidateOwner(FamilyGitea, record.Owner.Login) != nil {
-			return Repository{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-				"the repository record names an owner no login can address")
-		}
-		owner, err := c.ownerOf(ctx, op, record.Owner.Login, false)
+		kind, err := c.recordOwnerKind(ctx, op, resp, repo.Owner)
 		if err != nil {
 			return Repository{}, err
 		}
-		repo.Owner.Kind = owner.Kind
+		repo.Owner.Kind = kind
 	}
 	return repo, nil
 }

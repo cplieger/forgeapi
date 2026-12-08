@@ -93,10 +93,11 @@ func githubNormalizeAffordances(r *githubwire.RestRepo) RepoAffordances {
 	}
 }
 
-// normalizeOwnedRepo is the owner-scoped listing's row. The document carries no HTTPS
-// clone field, so the clone URL is the repository URL with .git appended, the form
-// REST's clone_url takes.
-func (c *githubClient) normalizeOwnedRepo(r *githubwire.DocOwnedRepo) Repository {
+// normalizeOwnedRepo is the owner-scoped listing's row, owned by owner, the
+// document's own repositoryOwner. The document carries no HTTPS clone field, so
+// the clone URL is the repository URL with .git appended, the form REST's
+// clone_url takes.
+func (c *githubClient) normalizeOwnedRepo(r *githubwire.DocOwnedRepo, owner Owner) Repository {
 	var branch string
 	if r.DefaultBranchRef != nil {
 		branch = r.DefaultBranchRef.Name
@@ -118,6 +119,8 @@ func (c *githubClient) normalizeOwnedRepo(r *githubwire.DocOwnedRepo) Repository
 			},
 			DefaultBranch: branch,
 		},
+		Owner:    owner,
+		ForgeID:  r.DatabaseID,
 		Private:  r.IsPrivate,
 		Archived: r.IsArchived,
 		Fork:     r.IsFork,

@@ -488,6 +488,10 @@ const VersionRefused VersionState = iota + 2
 type VersionState int
 func (v VersionState) String() string
 const VersionUnread VersionState = iota
+type Visibility int
+const VisibilityPrivate Visibility = iota + 1
+const VisibilityPublic Visibility = iota + 2
+const VisibilityUnknown Visibility = iota
 type Window struct {
 	Limit int
 	Per time.Duration
@@ -514,6 +518,7 @@ func WithRotationCursor(c RotationCursor) Option
 func WithStatusPages(n int) Option
 func WithStatusReadsPerInterval(n int) Option
 func WithStatusTimePerInterval(d time.Duration) Option
+func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
 
 ## package githubtest (./github/githubtest)

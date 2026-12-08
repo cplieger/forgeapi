@@ -14,9 +14,15 @@ const (
 		`"statuses":[{"context":"example/build","status":"success"}]}`
 )
 
-// giteaRepoRow is one repository record, trimmed to what a listing case reads.
-const giteaRepoRow = `{"full_name":"example/example","name":"example","owner":{"login":"example"},` +
-	`"html_url":"https://forge.example/example/example","default_branch":"main"}`
+// giteaRepoRow is one repository record, trimmed to what a listing case reads,
+// and giteaOrgRoute and giteaOrgBody the organization read its owner's kind is
+// read from on a release whose record states none.
+const (
+	giteaRepoRow = `{"id":3,"full_name":"example/example","name":"example","owner":{"id":7,"login":"example"},` +
+		`"html_url":"https://forge.example/example/example","default_branch":"main"}`
+	giteaOrgRoute = "GET /api/v1/orgs/example"
+	giteaOrgBody  = `{"id":7,"name":"example"}`
+)
 
 // The API document detection reads, trimmed to the two fields it looks at: the title,
 // which is the product mark, and the paths, which settle the one capability nothing

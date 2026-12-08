@@ -294,11 +294,13 @@ func TestAListReposContinuationIsRefusedByListOwners(t *testing.T) {
 			f := p.forge()
 			repos := map[string]string{"github": "GET /api/v3/user/repos", "gitlab": "GET /api/v4/projects", "gitea": "GET /api/v1/user/repos"}[p.name]
 			f.set(repos, "["+giteaRepoNamed("one", 1)+"]", "["+giteaRepoNamed("two", 2)+"]")
+			f.fixed[giteaOrgRoute] = giteaOrgBody
 			if p.name == "gitlab" {
-				f.set(repos, `[{"id":1,"path_with_namespace":"example/one"}]`, `[{"id":2,"path_with_namespace":"example/two"}]`)
+				f.set(repos, `[{"id":1,"path_with_namespace":"example/one","namespace":{"id":7,"kind":"group","full_path":"example"}}]`,
+					`[{"id":2,"path_with_namespace":"example/two","namespace":{"id":7,"kind":"group","full_path":"example"}}]`)
 			}
 			if p.name == "github" {
-				f.set(repos, `[{"id":1,"full_name":"example/one"}]`, `[{"id":2,"full_name":"example/two"}]`)
+				f.set(repos, `[{"id":1,"full_name":"example/one","owner":{"id":7,"login":"example"}}]`, `[{"id":2,"full_name":"example/two","owner":{"id":7,"login":"example"}}]`)
 			}
 			srv := f.serve(t)
 			page, err := ownerClientOn(t, p.name, srv, tokens("unit-placeholder")).ListRepos(t.Context(), WithPageBound(1))

@@ -2669,6 +2669,7 @@ var familyFields = []httpcache.HeldField{
 	{Name: "Link"},
 	{Name: "X-Next-Page", Required: true},
 	{Name: "X-Total-Count", Required: true},
+	{Name: "X-Total", Required: true},
 	{Name: "X-Gitlab-Meta", Required: true},
 	{Name: "X-Gitea-Version", Required: true},
 	{Name: "X-Forgejo-Version", Required: true},

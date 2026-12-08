@@ -59,8 +59,8 @@ type operation struct {
 	// answer. A dedicated test asserts each one, and the departure-coverage gate
 	// reads them beside the fields expect declares.
 	errorArms []string
-	// names is how many label names the case's call names, which a per-name
-	// price counts.
+	// names is how many names a per-name price counts: the label names the
+	// case's call names, or the distinct owners its answer's rows name.
 	names int
 	// rowArms are row fields the recorded fixture was trimmed of, asserted by a
 	// dedicated test over the fixture's own row carrying the key the product's
@@ -224,6 +224,7 @@ var operations = []operation{
 	},
 	{
 		method:    "Client.ListRepos",
+		names:     1,
 		zero:      forgeapi.Page[forgeapi.Repository]{},
 		errorArms: []string{ownerUnresolved, cloneUnderOwner, canPushUnderGroup},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
@@ -236,6 +237,10 @@ var operations = []operation{
 			a := row.Affordances
 			return append(affordanceChecks("Items[].Affordances.", a), []check{
 				eq("Items[].Ref", row.Ref, repoRef(p)),
+				eq("Items[].ForgeID", row.ForgeID, int64(repoForgeID)),
+				eq("Items[].Owner.ForgeID", row.Owner.ForgeID, int64(ownerID)),
+				eq("Items[].Owner.Login", row.Owner.Login, owner),
+				eq("Items[].Owner.Kind", row.Owner.Kind, forgeapi.OwnerOrg),
 				eq("Items[].Description", row.Description, repoDesc),
 				eq("Items[].WebURL", row.WebURL, repoWebURL),
 				eq("Items[].CloneURL", row.CloneURL, repoCloneURL),
@@ -246,6 +251,7 @@ var operations = []operation{
 				eq("Next", g.Next, forgeapi.Cursor("")),
 				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
 				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("Total", g.Total, new(1)),
 			}...)
 		},
 	},
@@ -310,8 +316,11 @@ var operations = []operation{
 		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.BudgetState)
 			cost := lastCost
-			if p != spec.GitLab {
+			switch family(p) {
+			case forgeapi.FamilyGitHub:
 				cost++
+			case forgeapi.FamilyGitea:
+				cost += 2
 			}
 			return []check{
 				absent("Remaining", g.Remaining, remaining, forgeapi.BudgetRemainingUnknown),
@@ -321,7 +330,7 @@ var operations = []operation{
 				// this case runs first costs one request on every product, on
 				// GitHub beside the connection's versions read and on the Gitea
 				// family beside the API settings read a pinned client's first
-				// list sends.
+				// list sends and the read of the row's owner kind.
 				absent("LastCost", g.LastCost, cost, cost),
 				eq("RotationCursor", g.RotationCursor, forgeapi.RotationCursor("")),
 			}

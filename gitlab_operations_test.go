@@ -6,7 +6,8 @@ import (
 
 // The REST answers this file drives.
 const (
-	gitlabProjectBody = `{"path_with_namespace": "example/group/example", "description": "Example repository.",
+	gitlabProjectBody = `{"id": 3, "path_with_namespace": "example/group/example",
+  "namespace": {"id": 7, "kind": "group", "full_path": "example/group"}, "description": "Example repository.",
   "web_url": "https://forge.example/example/group/example",
   "http_url_to_repo": "https://forge.example/example/group/example.git",
   "last_activity_at": "2026-01-02T00:00:00Z", "visibility": "public", "default_branch": "main",
@@ -37,7 +38,7 @@ const (
 func TestGitLabTheVisibilityStringDecidesThePrivateFlag(t *testing.T) {
 	for visibility, want := range map[string]bool{"public": false, "internal": true, "private": true} {
 		h := gitlabNewHarness(t, map[string]string{
-			gitlabProjectsListRoute: `[{"path_with_namespace": "example/group/example", "visibility": "` + visibility + `"}]`,
+			gitlabProjectsListRoute: `[{"id": 3, "path_with_namespace": "example/group/example", "namespace": {"id": 7, "kind": "group", "full_path": "example/group"}, "visibility": "` + visibility + `"}]`,
 		})
 		page, err := h.client.ListRepos(t.Context())
 		if err != nil {

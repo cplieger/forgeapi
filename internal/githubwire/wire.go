@@ -28,6 +28,7 @@ type (
 	// DocOwnedRepo is one node of an owner's repositories connection, which
 	// carries the three merge flags the REST listing row omits.
 	DocOwnedRepo struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+		DatabaseID         int64       `json:"databaseId"`
 		NameWithOwner      string      `json:"nameWithOwner"`
 		Description        string      `json:"description"`
 		URL                string      `json:"url"`
@@ -54,9 +55,17 @@ type (
 	// or organization holds.
 	DocOwnerPayload struct {
 		RateLimit *DocRateLimit `json:"rateLimit"`
-		Owner     *struct {
-			Repositories *DocOwnedRepos `json:"repositories"`
-		} `json:"repositoryOwner"`
+		Owner     *DocRepoOwner `json:"repositoryOwner"`
+	}
+
+	// DocRepoOwner is the owner [RepoOwned] names, a User or an Organization
+	// by its typename.
+	DocRepoOwner struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+		Typename     string         `json:"__typename"`
+		Login        string         `json:"login"`
+		URL          string         `json:"url"`
+		DatabaseID   int64          `json:"databaseId"`
+		Repositories *DocOwnedRepos `json:"repositories"`
 	}
 )
 

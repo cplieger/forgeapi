@@ -1,17 +1,24 @@
 {
-  "//": "cut from a recorded list-repos-bot response beside a recorded repo-flags-4d response, read 2026-10-01 and 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read as a bot account with a credential on 2026-10-01: a membership row carries the permission object, the issue access level, the merge method and the squash option; it carried no merge-train key on the projects read, so that key alone is this product's documented shape; read on 2026-10-02: every membership row carries archived, false on each the bot's memberships hold, which this row carries, and a fork's row its forked_from_project, which this row, no fork, omits",
+  "//": "cut from a recorded list-repos-bot response beside a recorded repo-flags-4d response, read 2026-10-01 and 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read as a bot account with a credential on 2026-10-01: a membership row carries the permission object, the issue access level, the merge method and the squash option; it carried no merge-train key on the projects read, so that key alone is this product's documented shape; read on 2026-10-02: every membership row carries archived, false on each the bot's memberships hold, which this row carries, and a fork's row its forked_from_project, which this row, no fork, omits; the row's id is the forge id, namespace.kind names the group, and X-Total states the one row, as Client.ReadRepo.json's record and GitLab's pagination headers state them",
   "routes": [
     {
       "method": "GET",
       "path": "/api/v4/projects",
       "status": 200,
       "headers": {
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "X-Total": "1"
       },
       "body": [
         {
-          "id": 1,
+          "id": 3,
           "path_with_namespace": "example/example",
+          "namespace": {
+            "id": 7,
+            "kind": "group",
+            "full_path": "example",
+            "web_url": "https://forge.example/example"
+          },
           "name_with_namespace": "Example / Example",
           "description": "Example repository.",
           "web_url": "https://forge.example/example/example",

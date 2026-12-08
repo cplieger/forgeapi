@@ -68,7 +68,11 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 		// The owner's shared form is ASCII, so this is the derived identifier's fold.
 		scope = "owner:" + strings.ToLower(set.Owner)
 	}
-	fields := []string{family.String(), connection, op, repo, scope}
+	filter := ""
+	if set.Visibility != VisibilityAny {
+		filter = "visibility:" + strconv.Itoa(int(set.Visibility))
+	}
+	fields := []string{family.String(), connection, op, repo, scope, filter}
 	var named []byte
 	for _, field := range fields {
 		named = strconv.AppendInt(named, int64(len(field)), 10)

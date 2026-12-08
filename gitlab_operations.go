@@ -64,6 +64,7 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 		return Page[Repository]{}, err
 	}
 	query.Set("membership", "true")
+	gitlabVisibilityQuery(query, &set)
 	if bounded, ok := c.unpagedList[Repository](walk.here()); ok {
 		return bounded, nil
 	}
@@ -87,6 +88,7 @@ func (c *gitlabClient) ownedProjects(ctx context.Context, op string, set *transp
 		return Page[Repository]{}, err
 	}
 	query := url.Values{gitlabKeyPage: {strconv.Itoa(walk.page)}, gitlabKeyPerPage: {strconv.Itoa(set.PageBound)}}
+	gitlabVisibilityQuery(query, set)
 	if owner.group == "" && walk.page == 1 {
 		walk.prefix = gitlabUserCursorPrefix
 	}
@@ -104,7 +106,19 @@ func (c *gitlabClient) ownedProjects(ctx context.Context, op string, set *transp
 		return page, err
 	}
 	walk.prefix = gitlabUserCursorPrefix
-	return c.userProjects(ctx, op, owner, url.Values{gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(set.PageBound)}}, set, walk)
+	query = url.Values{gitlabKeyPage: {"1"}, gitlabKeyPerPage: {strconv.Itoa(set.PageBound)}}
+	gitlabVisibilityQuery(query, set)
+	return c.userProjects(ctx, op, owner, query, set, walk)
+}
+
+// gitlabVisibilityQuery sends the public filter as the route's own. GitLab's
+// visibility parameter names one level, and [Repository.Private] holds two of
+// its three, internal and private, so the private filter is applied to the
+// rows instead.
+func gitlabVisibilityQuery(query url.Values, set *transport.ListSettings) {
+	if set.Visibility == transport.VisibilityPublic {
+		query.Set("visibility", "public")
+	}
 }
 
 // userProjects reads one page of the owner's personal namespace.
@@ -198,14 +212,29 @@ func (c *gitlabClient) projectPage(ctx context.Context, op, row string, route []
 	}
 	items := make([]Repository, 0, len(rows))
 	for i := range rows {
-		items = append(items, gitlabNormalizeRepo(&rows[i]))
+		repo := gitlabNormalizeRepo(&rows[i])
+		if !repoRowOK(&repo) {
+			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
+		}
+		if visible(set, &repo) {
+			items = append(items, repo)
+		}
 	}
 	next := walk.next(gitlabHeaderOf(resp))
-	return Page[Repository]{
+	page := Page[Repository]{
 		Items:   items,
 		Next:    next,
-		Partial: c.pagePartial(len(rows), next, walk.page),
-	}, nil
+		Partial: c.pagePartial(len(items), next, walk.page),
+	}
+	if set.Visibility != transport.VisibilityPrivate {
+		total, ok := statedTotal(resp.Header, "X-Total")
+		if !ok {
+			return Page[Repository]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
+				codes.KindUpstream, "the project list answered an X-Total that is not a count")
+		}
+		page.Total = total
+	}
+	return page, nil
 }
 
 // gitlabOwnerKinds is the owner kind each namespace kind names.

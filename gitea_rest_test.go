@@ -11,7 +11,7 @@ const (
 )
 
 func TestGiteaAListResumesFromItsOwnContinuationAtTheNextPage(t *testing.T) {
-	h := giteaNewHarness(t, map[string]string{giteaUserReposRoute: "[" + giteaRepoRow + "]"})
+	h := giteaNewHarness(t, map[string]string{giteaUserReposRoute: "[" + giteaRepoRow + "]", giteaOrgRoute: giteaOrgBody})
 	first, err := h.client.ListRepos(t.Context(), WithPageBound(1))
 	if err != nil || first.Next == "" {
 		t.Fatalf("Setup: ListRepos over a full page = Next %q, %v, want a continuation", first.Next, err)
@@ -31,7 +31,7 @@ func TestGiteaAListResumesFromItsOwnContinuationAtTheNextPage(t *testing.T) {
 }
 
 func TestGiteaAListAtItsPageCapMarksTheAnswerPartialAndCountsIt(t *testing.T) {
-	capped := giteaNewHarness(t, map[string]string{giteaUserReposRoute: "[" + giteaRepoRow + "]"}, WithListPages(1))
+	capped := giteaNewHarness(t, map[string]string{giteaUserReposRoute: "[" + giteaRepoRow + "]", giteaOrgRoute: giteaOrgBody}, WithListPages(1))
 	page, err := capped.client.ListRepos(t.Context(), WithPageBound(1))
 	if err != nil {
 		t.Fatalf("ListRepos at its page cap = %v, want nil", err)
@@ -44,7 +44,7 @@ func TestGiteaAListAtItsPageCapMarksTheAnswerPartialAndCountsIt(t *testing.T) {
 		t.Errorf("the PartialResult counter fired %d time(s) for the page cap, want 1", got)
 	}
 
-	under := giteaNewHarness(t, map[string]string{giteaUserReposRoute: "[" + giteaRepoRow + "]"})
+	under := giteaNewHarness(t, map[string]string{giteaUserReposRoute: "[" + giteaRepoRow + "]", giteaOrgRoute: giteaOrgBody})
 	page, err = under.client.ListRepos(t.Context(), WithPageBound(1))
 	if err != nil {
 		t.Fatalf("ListRepos under its page cap = %v, want nil", err)

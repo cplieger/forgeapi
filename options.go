@@ -431,9 +431,11 @@ type ListOption interface {
 // resolveList applies defaults and then every list option in order, and refuses
 // rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound that
 // is not positive, [CodeListOwnerInvalid] for an owner outside the form [WithOwner]
-// states, and [CodeCursorInvalid] for a malformed [WithAfter] cursor. It is not told
-// which list it resolves for, so it records a named owner in OwnerSet, and the
-// family method refuses one its list cannot take.
+// states, [CodeRequestInvalid] for a visibility outside the two [WithVisibility]
+// takes, and [CodeCursorInvalid] for a malformed [WithAfter] cursor. It is not told
+// which list it resolves for, so it records a named owner in OwnerSet and a
+// visibility in VisibilitySet, and the family method refuses one its list cannot
+// take.
 func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 	s := transport.ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
@@ -446,6 +448,8 @@ func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 		return transport.ListSettings{}, localError(CodePageBoundInvalid, "page bound is not positive")
 	case s.OwnerSet && !ownerInForm(s.Owner):
 		return transport.ListSettings{}, localError(CodeListOwnerInvalid, "owner is outside the shared form")
+	case s.VisibilitySet && s.Visibility != transport.VisibilityPrivate && s.Visibility != transport.VisibilityPublic:
+		return transport.ListSettings{}, localError(CodeRequestInvalid, "visibility is neither private nor public")
 	}
 	if err := ValidateCursor(Cursor(s.After)); err != nil {
 		return transport.ListSettings{}, err
@@ -514,7 +518,7 @@ func WithPageBound(n int) ListOption {
 // WithAfter resumes a list from the opaque cursor a previous [Page] returned.
 // A malformed one is refused with [CodeCursorInvalid] before any request, the
 // check [ValidateCursor] makes. A call differing from the minting
-// one in family, API base, operation, repository, state filter, scope or since
+// one in family, API base, operation, repository, state filter, visibility, scope or since
 // bound refuses it with that code before any request. A page-numbered one is also refused at
 // another page bound; an upstream connection position resumes at any bound.
 //
@@ -535,5 +539,23 @@ func WithOwner(owner string) ListOption {
 	return listOptionFunc(func(ls *transport.ListSettings) {
 		ls.Owner = owner
 		ls.OwnerSet = true
+	})
+}
+
+// WithVisibility holds [Client.ListRepos] to the repositories of one
+// visibility: [VisibilityPrivate] answers each row whose [Repository.Private]
+// is true and [VisibilityPublic] each other. Where the forge filters a list
+// itself the filter is sent, and elsewhere the rows are dropped after they are
+// read, so a page can hold fewer rows than its bound, none included, with a
+// [Page.Next] still to follow, and states no [Page.Total]. [VisibilityUnknown]
+// or any other value is refused with [CodeRequestInvalid] before any request,
+// as is the option on any other list. A continuation names the filter it was
+// minted under, as [WithAfter] states.
+//
+// Default: every visibility.
+func WithVisibility(v Visibility) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.Visibility = transport.Visibility(v)
+		ls.VisibilitySet = true
 	})
 }

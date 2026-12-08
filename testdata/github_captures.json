@@ -348,10 +348,13 @@
     "allow_rebase_merge": true
   },
   "rest_repo_listing_row": {
+    "id": 3,
     "full_name": "example/example",
     "name": "example",
     "owner": {
-      "login": "example"
+      "id": 7,
+      "login": "example",
+      "type": "Organization"
     },
     "description": "Example repository.",
     "html_url": "https://forge.example/example/example",

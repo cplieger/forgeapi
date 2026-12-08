@@ -238,7 +238,8 @@ func TestListAllUnderNoPageBudgetSendsNothing(t *testing.T) {
 }
 
 // giteaPagedServer is a Gitea answering each route's pages by the page query,
-// counting X-Total-Count where total is set, and a page past the last as [].
+// counting X-Total-Count where total is set, and a page past the last as [];
+// the organization its rows' owner names answers as itself.
 func giteaPagedServer(t *testing.T, pages map[string][]string, total int) *giteaInstance {
 	t.Helper()
 	in := giteaNewInstance()
@@ -255,7 +256,10 @@ func giteaPagedServer(t *testing.T, pages map[string][]string, total int) *gitea
 		}
 		page, err := strconv.Atoi(r.URL.Query().Get(giteaKeyPage))
 		body := "[]"
-		if err == nil && page >= 1 && page <= len(pages[key]) {
+		switch {
+		case key == giteaOrgRoute:
+			body = giteaOrgBody
+		case err == nil && page >= 1 && page <= len(pages[key]):
 			body = pages[key][page-1]
 		}
 		if _, err := w.Write([]byte(body)); err != nil {
@@ -267,7 +271,7 @@ func giteaPagedServer(t *testing.T, pages map[string][]string, total int) *gitea
 }
 
 func giteaRepoNamed(name string, id int) string {
-	return `{"id":` + strconv.Itoa(id) + `,"full_name":"example/` + name + `","name":"` + name + `","owner":{"login":"example"},` +
+	return `{"id":` + strconv.Itoa(id) + `,"full_name":"example/` + name + `","name":"` + name + `","owner":{"id":7,"login":"example"},` +
 		`"html_url":"https://forge.example/example/` + name + `","default_branch":"main"}`
 }
 
@@ -279,8 +283,8 @@ func TestListAllFollowsAPageWithNoVisibleRows(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].ForgeID != 4 {
 		t.Fatalf("ListAll over a first page holding no visible row = %+v, %v, want the match on the second", rows, err)
 	}
-	if got := in.arrived(); len(got) != 2 {
-		t.Errorf("the instance received %q, want two pages", got)
+	if got := in.arrived(); !slices.Equal(got, []string{route, route, giteaOrgRoute}) {
+		t.Errorf("the instance received %q, want two pages and the second's owner read", got)
 	}
 }
 
@@ -306,8 +310,8 @@ func TestACursorRoundTripsThroughJSONToAnotherClient(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ForgeID != 2 {
 		t.Fatalf("ListRepos(WithAfter) on another client = %+v, %v, want page two", page.Items, err)
 	}
-	if n := len(in.arrived()) - before; n != 1 {
-		t.Errorf("page two took %d requests, want 1", n)
+	if got := in.arrived()[before:]; !slices.Equal(got, []string{route, giteaOrgRoute}) {
+		t.Errorf("page two sent %q, want the page and its row's owner read", got)
 	}
 
 	before = len(in.arrived())
@@ -352,8 +356,8 @@ func TestListAllEndsWhereTheSourceChangesItsTokenBetweenPages(t *testing.T) {
 	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeReconnectRequired || rows != nil {
 		t.Fatalf("ListAll after the source changed its token = %v, %v, want %q and no rows", rows, err, CodeReconnectRequired)
 	}
-	if got := in.arrived(); len(got) != 1 {
-		t.Errorf("the instance received %q, want page one alone", got)
+	if got := in.arrived(); !slices.Equal(got, []string{route, giteaOrgRoute}) {
+		t.Errorf("the instance received %q, want page one and its row's owner read alone", got)
 	}
 }
 

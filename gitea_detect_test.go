@@ -69,6 +69,7 @@ func TestGiteaAConnectionHoldingNoMaximumReadsTheInstancesOwnBeforeItsFirstPage(
 	h := giteaNewHarness(t, map[string]string{
 		giteaSettingsRoute:  `{"max_response_items":7}`,
 		giteaUserReposRoute: "[" + giteaRepoRow + "]",
+		giteaOrgRoute:       giteaOrgBody,
 	})
 	h.driver.maxItems = 0
 	// A bound on each call, so a resolution owner left held fails the case rather
@@ -83,7 +84,7 @@ func TestGiteaAConnectionHoldingNoMaximumReadsTheInstancesOwnBeforeItsFirstPage(
 			t.Fatalf("ListRepos call %d sent limit=%q, want %q: the instance serves at most 7 rows a page", call, got, "7")
 		}
 	}
-	want := []string{giteaSettingsRoute, giteaUserReposRoute, giteaUserReposRoute}
+	want := []string{giteaSettingsRoute, giteaUserReposRoute, giteaOrgRoute, giteaUserReposRoute, giteaOrgRoute}
 	if got := h.instance.arrived(); !slices.Equal(got, want) {
 		t.Errorf("two ListRepos calls sent %v, want %v: the maximum is read once per connection", got, want)
 	}

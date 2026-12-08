@@ -13,15 +13,23 @@ import (
 // The request-body fields several mutations share, and the two document variables every
 // repository-addressed document of this product takes.
 const (
-	githubKeyState  = "state"
-	githubKeyTitle  = "title"
-	githubKeyBody   = "body"
-	githubKeyLabels = "labels"
-	githubKeyDraft  = "draft"
-	githubVarOwner  = "owner"
-	githubVarName   = "name"
-	githubVarFirst  = "first"
-	githubVarAfter  = "after"
+	githubKeyState   = "state"
+	githubKeyTitle   = "title"
+	githubKeyBody    = "body"
+	githubKeyLabels  = "labels"
+	githubKeyDraft   = "draft"
+	githubVarOwner   = "owner"
+	githubVarName    = "name"
+	githubVarFirst   = "first"
+	githubVarAfter   = "after"
+	githubVarPrivacy = "privacy"
+)
+
+// githubVisibilities is the REST listing's visibility parameter for each
+// filter, and githubPrivacies the owner document's privacy argument.
+var (
+	githubVisibilities = map[transport.Visibility]string{transport.VisibilityPrivate: "private", transport.VisibilityPublic: "public"}
+	githubPrivacies    = map[transport.Visibility]string{transport.VisibilityPrivate: "PRIVATE", transport.VisibilityPublic: "PUBLIC"}
 )
 
 // This product reports the credential's
@@ -59,7 +67,8 @@ func (c *githubClient) whoami(ctx context.Context) (Account, error) {
 }
 
 // Without an owner scope it asks the identity-scoped route for the repositories the
-// CREDENTIAL can reach, with no affiliation or visibility filter. Each row carries its
+// CREDENTIAL can reach, with no affiliation filter and the visibility filter the call
+// names. Each row carries its
 // own affordances but the merge strategies: this product's minimal repository
 // representation omits all three flags, measured, so a row answers an empty set with
 // evidence saying why and a caller that needs them pays [githubClient.RepoAffordances].
@@ -81,6 +90,9 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if bounded, ok := c.unpagedList[Repository](walk.here()); ok {
 		return bounded, nil
 	}
+	if v, ok := githubVisibilities[set.Visibility]; ok {
+		query.Set("visibility", v)
+	}
 	var rows []githubwire.RestRepo
 	resp, err := c.readJSON(ctx, op, "GET /user/repos", "/user/repos", query, &rows)
 	if err != nil {
@@ -91,7 +103,11 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 		if rows[i].FullName == "" {
 			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
 		}
-		items = append(items, githubNormalizeRepo(&rows[i]))
+		repo := githubNormalizeRepo(&rows[i])
+		if !repoRowOK(&repo) {
+			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
+		}
+		items = append(items, repo)
 	}
 	next := walk.nextAfter(resp, len(rows))
 	return Page[Repository]{
@@ -115,11 +131,16 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 	if bounded, ok := c.unpagedList[Repository](Cursor(set.After)); ok {
 		return bounded, nil
 	}
+	var privacy any
+	if v, ok := githubPrivacies[set.Visibility]; ok {
+		privacy = v
+	}
 	var payload githubwire.DocOwnerPayload
 	result, err := c.execute(ctx, op, githubwire.RepoOwned, map[string]any{
-		githubVarOwner: set.Owner,
-		githubVarFirst: min(set.PageBound, githubwire.RepoOwnedPageCeiling),
-		githubVarAfter: githubNullableString(after),
+		githubVarOwner:   set.Owner,
+		githubVarFirst:   min(set.PageBound, githubwire.RepoOwnedPageCeiling),
+		githubVarAfter:   githubNullableString(after),
+		githubVarPrivacy: privacy,
 	}, &payload)
 	if err != nil {
 		return Page[Repository]{}, err
@@ -138,12 +159,17 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 	if rows == nil {
 		return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errGitHubRepositoriesNull)
 	}
+	owner := Owner{ForgeID: payload.Owner.DatabaseID, Login: payload.Owner.Login, Kind: ownerKindOf(payload.Owner.Typename), WebURL: payload.Owner.URL}
 	items := make([]Repository, 0, len(rows.Nodes))
 	for i := range rows.Nodes {
 		if rows.Nodes[i].NameWithOwner == "" {
 			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errGitHubNameWithOwnerEmpty)
 		}
-		items = append(items, c.normalizeOwnedRepo(&rows.Nodes[i]))
+		repo := c.normalizeOwnedRepo(&rows.Nodes[i], owner)
+		if !repoRowOK(&repo) {
+			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errRepoRowIncomplete)
+		}
+		items = append(items, repo)
 	}
 	page := Page[Repository]{Items: items, Next: githubDocumentNext(call, rows.PageInfo)}
 	if result.Partial {

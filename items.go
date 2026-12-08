@@ -56,6 +56,19 @@ type Owner struct {
 	Kind    OwnerKind
 }
 
+// Visibility is the filter [WithVisibility] holds a repository list to. Its
+// zero value is the unknown member, which no list takes.
+type Visibility int
+
+// The visibilities. VisibilityPrivate is every repository whose
+// [Repository.Private] is true, an internal one included, and
+// VisibilityPublic every other.
+const (
+	VisibilityUnknown Visibility = iota
+	VisibilityPrivate
+	VisibilityPublic
+)
+
 // Repository is one repository a connection can reach.
 type Repository struct {
 	// Ref addresses it.

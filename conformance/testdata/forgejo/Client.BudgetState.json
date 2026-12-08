@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded list_repos response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the last three routes are connection setup, which this case runs first because a page it reads asks for at most the instance's stated maximum page size: the version and the API document as the connection read's own fixture serves them, and that maximum, cut from a recorded settings_api response, the answer codeberg.org gave anonymously, read 2026-10-02",
+  "//": "cut from a recorded list_repos response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the last three routes are connection setup, which this case runs first because a page it reads asks for at most the instance's stated maximum page size: the version and the API document as the connection read's own fixture serves them, and that maximum, cut from a recorded settings_api response, the answer codeberg.org gave anonymously, read 2026-10-02; the row's id and owner, and the organization route its owner's kind is read from, are Client.ListRepos.json's",
   "routes": [
     {
       "method": "GET",
@@ -12,10 +12,13 @@
       },
       "body": [
         {
+          "id": 3,
           "full_name": "example/example",
           "name": "example",
           "owner": {
-            "login": "example"
+            "id": 7,
+            "login": "example",
+            "html_url": "https://forge.example/example"
           },
           "description": "Example repository.",
           "html_url": "https://forge.example/example/example",
@@ -40,6 +43,19 @@
           "default_merge_style": "merge"
         }
       ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/orgs/example",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 7,
+        "name": "example",
+        "username": "example"
+      }
     },
     {
       "method": "GET",

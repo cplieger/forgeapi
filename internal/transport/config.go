@@ -190,11 +190,24 @@ type PoolState struct {
 
 // ListSettings is one list call's paging settings.
 type ListSettings struct {
-	After     Cursor
-	Owner     string
-	PageBound int
-	OwnerSet  bool
+	After         Cursor
+	Owner         string
+	PageBound     int
+	Visibility    Visibility
+	OwnerSet      bool
+	VisibilitySet bool
 }
+
+// Visibility is a list's visibility filter, numbered as the root Visibility
+// is, its zero no filter.
+type Visibility int
+
+// The Visibility members.
+const (
+	VisibilityAny Visibility = iota
+	VisibilityPrivate
+	VisibilityPublic
+)
 
 // RepoRef is a repository reference as the transport carries one, the root
 // RepoRef's fields.

@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded budget-state-cost response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the permission, issue-access, merge-method and train keys an anonymous capture cannot carry are this product's documented authenticated shape, which is what the table's credential-unmeasured rows on this product name",
+  "//": "cut from a recorded budget-state-cost response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the permission, issue-access, merge-method and train keys an anonymous capture cannot carry are this product's documented authenticated shape, which is what the table's credential-unmeasured rows on this product name; the row's id and namespace are Client.ListRepos.json's",
   "routes": [
     {
       "method": "GET",
@@ -15,8 +15,14 @@
       },
       "body": [
         {
-          "id": 1,
+          "id": 3,
           "path_with_namespace": "example/example",
+          "namespace": {
+            "id": 7,
+            "kind": "group",
+            "full_path": "example",
+            "web_url": "https://forge.example/example"
+          },
           "name_with_namespace": "Example / Example",
           "description": "Example repository.",
           "web_url": "https://forge.example/example/example",

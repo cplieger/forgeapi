@@ -157,12 +157,19 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 // projects shared into it. An owner the instance does not resolve answers
 // [CodeOwnerUnresolved].
 //
+// [WithVisibility] holds the list to private or public repositories. Every row
+// carries its [Repository.ForgeID] and its [Repository.Owner], kind included,
+// and a row lacking either id or the owner's login fails the page with
+// [CodeValidation]. [Page.Total] is set where the forge states a count of the
+// rows it answers, and nil where it states none or rows are dropped after
+// reading.
+//
 // Per forge:
 //
-//	GitHub   GET /user/repos; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests per page
-//	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback, 1 to 2 requests per page
-//	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not, 1 to 2 requests per page
-//	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not, 1 to 2 requests per page
+//	GitHub   GET /user/repos, under WithVisibility with visibility=private or public; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, under WithVisibility with privacy PRIVATE or PUBLIC, PRIVATE counting an internal repository private; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests per page
+//	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility(VisibilityPublic) each route with visibility=public, and under WithVisibility(VisibilityPrivate) with no visibility, the public rows dropped after reading, since the parameter names one level and an internal project is private too; X-Total states the page's Total but under the private filter, 1 to 2 requests per page
+//	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; on Gitea before 28, whose record's owner states no kind, GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, once per distinct owner on the page; from 28 the record's owner type; neither route filters by visibility, so WithVisibility drops rows after reading; X-Total-Count on GET /api/v1/user/repos states the page's Total but under WithVisibility, 1 to 2 requests per page plus up to 2 per distinct owner
+//	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the record's owner states no kind, so GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, once per distinct owner on the page; neither route filters by visibility, so WithVisibility drops rows after reading; X-Total-Count on GET /api/v1/user/repos states the page's Total but under WithVisibility, 1 to 2 requests per page plus one to 2 per distinct owner
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -174,6 +181,7 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 //
 //	Items[].Affordances.MergeStrategies     cannot supply     empty: absent on a listing row without an owner scope
 //	Items[].CloneURL, under an owner scope  differs in shape  the document has no HTTPS clone field, so it is the repository url with .git appended
+//	Total                                   cannot supply     nil: neither the listing route nor the owner document states a total
 //
 // GitLab departs from the normalized contract:
 //
@@ -184,6 +192,15 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 //	Items[].Affordances.Support(CapHasIssues).Evidence, Items[].Affordances.Support(CapCanPush).Evidence  cannot supply        no source on the row, anonymous
 //	Items[].Private                                                                                       differs in shape     visibility string, no private key
 //	error, owner unresolved                                                                               cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, so such an owner reads as owning nothing
+//
+// GitHub sends this, where a wrong default would change the request silently:
+//
+//	visibility  query  every visibility the credential reaches, unless WithVisibility names one
+//
+// GitLab sends this, where a wrong default would change the request silently:
+//
+//	membership  query  the projects the account is a member of, never every project the instance makes visible
+//	visibility  query  every visibility, unless WithVisibility(VisibilityPublic) names the public one
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error) {
 	v, err := c.d.listRepos(ctx, opts...)
 	return v, errOf(err)

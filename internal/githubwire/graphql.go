@@ -24,15 +24,20 @@ type Document struct {
 // RepoOwned is one owner's repositories, decoded into [DocOwnerPayload].
 // repositoryOwner resolves a user and an organization alike, and
 // ownerAffiliations is sent because the schema defaults it to [OWNER, COLLABORATOR].
+// A null privacy filters nothing, and PRIVATE counts an internal repository
+// private, as isPrivate does (the schema's RepositoryOwner.repositories).
 var RepoOwned = Document{
 	Name:    "RepoOwned",
 	Absence: "repositoryOwner",
-	Text: `query RepoOwned($owner: String!, $first: Int!, $after: String) {` + rateLimitSelection + `
+	Text: `query RepoOwned($owner: String!, $first: Int!, $after: String, $privacy: RepositoryPrivacy) {` + rateLimitSelection + `
   repositoryOwner(login: $owner) {
-    repositories(first: $first, after: $after, ownerAffiliations: [OWNER]) {
+    __typename login url
+    ... on User { databaseId }
+    ... on Organization { databaseId }
+    repositories(first: $first, after: $after, ownerAffiliations: [OWNER], privacy: $privacy) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        nameWithOwner description url isPrivate isArchived isFork updatedAt
+        databaseId nameWithOwner description url isPrivate isArchived isFork updatedAt
         defaultBranchRef { name }
         hasIssuesEnabled viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
       }
