@@ -534,6 +534,21 @@ type Effect struct {
 	Refused bool
 	Attributed bool
 }
+type Fake struct {
+	Owners *Owners
+	// contains unexported members
+}
+func (f *Fake) APIURL() string
+func (f *Fake) AddRepo(r *Repo)
+func (f *Fake) Answer(route string, status int, body string)
+func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgeapi.Client
+func (f *Fake) Requests() []Request
+func (f *Fake) Sent(route string) int
+func (f *Fake) SetInstalledVersion(v string)
+func (f *Fake) SetMetaStatus(status int)
+func (f *Fake) SetRetiredPin(status int)
+func (f *Fake) SetUser(u *User)
+func (f *Fake) SetVersions(status int, served ...string)
 type LimitCase struct {
 	Header http.Header
 	Body []byte
@@ -545,6 +560,39 @@ type LimitCase struct {
 	Document bool
 }
 func LimitCases(now time.Time) []LimitCase
+func New(t testing.TB, p forgeapi.Product) *Fake
+type Owners struct {
+	// contains unexported members
+}
+func (o *Owners) Add(owner forgeapi.Owner)
+func (o *Owners) SetPlan(org, plan string)
+type Repo struct {
+	Name string
+	Description string
+	DefaultBranch string
+	UpdatedAt time.Time
+	Owner forgeapi.Owner
+	ID int64
+	Private bool
+	Archived bool
+	Fork bool
+	Push bool
+	HasIssues bool
+	MergeCommit bool
+	SquashMerge bool
+	RebaseMerge bool
+}
+type Request struct {
+	Route string
+	APIVersion string
+}
+type User struct {
+	Login string
+	Name string
+	Email string
+	Scopes []string
+	ID int64
+}
 
 ## package owners (./github/owners)
 

@@ -1,0 +1,362 @@
+package githubtest_test
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v4/github/githubtest"
+)
+
+const pin = "2026-03-10"
+
+var (
+	org  = forgeapi.Owner{ForgeID: 7, Login: "example", Kind: forgeapi.OwnerOrg}
+	user = githubtest.User{ID: 42, Login: "example-user", Name: "Example User", Email: "example-user@forge.example", Scopes: []string{"repo", "workflow"}}
+	repo = githubtest.Repo{
+		ID: 3, Owner: org, Name: "example", Description: "Example repository.", DefaultBranch: "main",
+		UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), Push: true, HasIssues: true, MergeCommit: true, SquashMerge: true,
+	}
+)
+
+// seeded is a fake answering as p with the canonical subject: the user, its
+// organization, and one repository the organization owns.
+func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
+	t.Helper()
+	f := githubtest.New(t, p)
+	f.SetUser(&user)
+	f.Owners.Add(org)
+	f.AddRepo(&repo)
+	return f
+}
+
+func asError(t *testing.T, err error) *forgeapi.Error {
+	t.Helper()
+	e, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok {
+		t.Fatalf("error = %v, want a *forgeapi.Error", err)
+	}
+	return e
+}
+
+func TestFakeServesTheBaseReads(t *testing.T) {
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitHubCom, forgeapi.ProductGHES} {
+		t.Run(p.String(), func(t *testing.T) {
+			f := seeded(t, p)
+			c := f.Client(t, "ghp_example")
+			ctx := t.Context()
+			if a, err := c.Whoami(ctx); err != nil || a.Login != user.Login || a.ID != user.ID || !slices.Equal(a.Scopes, user.Scopes) {
+				t.Errorf("Whoami = (%+v, %v), want %s with its scopes", a, err, user.Login)
+			}
+			if o, err := c.ResolveOwner(ctx, "example"); err != nil || o.ForgeID != org.ForgeID || o.Kind != forgeapi.OwnerOrg {
+				t.Errorf("ResolveOwner = (%+v, %v), want the organization", o, err)
+			}
+			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+			for name, sel := range map[string]forgeapi.RepoSelector{"by_ref": forgeapi.ByRef(ref), "by_forge_id": forgeapi.ByForgeID(3)} {
+				r, err := c.ReadRepo(ctx, sel)
+				if err != nil || r.ForgeID != 3 || r.Owner.ForgeID != org.ForgeID || r.Affordances.DefaultBranch != "main" {
+					t.Errorf("ReadRepo %s = (%+v, %v), want the repository", name, r, err)
+				}
+			}
+			if page, err := c.ListRepos(ctx); err != nil || len(page.Items) != 1 || page.Items[0].ForgeID != 3 {
+				t.Errorf("ListRepos = (%+v, %v), want the one repository", page, err)
+			}
+			if page, err := c.ListRepos(ctx, forgeapi.WithOwner("example")); err != nil || len(page.Items) != 1 || page.Items[0].ForgeID != 3 {
+				t.Errorf("ListRepos under the owner = (%+v, %v), want the one repository", page, err)
+			}
+			page, err := c.ListOwners(ctx)
+			if err != nil || len(page.Items) != 2 || page.Items[0].Login != user.Login || page.Items[1].Login != org.Login {
+				t.Errorf("ListOwners = (%+v, %v), want the user then the organization", page, err)
+			}
+		})
+	}
+}
+
+func TestFakePagesALongList(t *testing.T) {
+	f := githubtest.New(t, forgeapi.ProductGitHubCom)
+	f.SetUser(&user)
+	f.Owners.Add(org)
+	for i := range 5 {
+		r := repo
+		r.ID, r.Name = int64(10+i), "r"+string(rune('a'+i))
+		f.AddRepo(&r)
+	}
+	c := f.Client(t, "ghp_example")
+	got, err := forgeapi.ListAll(t.Context(), c.ListRepos, func(r forgeapi.Repository) int64 { return r.ForgeID }, forgeapi.WithPageBound(2))
+	if err != nil || len(got) != 5 {
+		t.Fatalf("ListAll = (%d rows, %v), want all 5", len(got), err)
+	}
+	if n := f.Sent("GET /user/repos"); n != 3 {
+		t.Errorf("sent %d list pages, want 3 at 2 a page", n)
+	}
+	docs, err := forgeapi.ListAll(t.Context(), c.ListRepos, func(r forgeapi.Repository) int64 { return r.ForgeID },
+		forgeapi.WithPageBound(2), forgeapi.WithOwner("example"))
+	if err != nil || len(docs) != 5 {
+		t.Fatalf("ListAll under the owner = (%d rows, %v), want all 5", len(docs), err)
+	}
+	if n := f.Sent("POST /graphql"); n != 3 {
+		t.Errorf("sent %d documents, want 3 at 2 a page", n)
+	}
+}
+
+func TestFakeRecordsTheVersionPin(t *testing.T) {
+	for _, c := range []struct {
+		set    func(*githubtest.Fake)
+		name   string
+		pinned bool
+	}{
+		{name: "a_set_holding_the_pin", set: func(*githubtest.Fake) {}, pinned: true},
+		{name: "a_set_lacking_it", set: func(f *githubtest.Fake) { f.SetVersions(http.StatusOK, "2022-11-28") }},
+		{name: "a_404", set: func(f *githubtest.Fake) { f.SetVersions(http.StatusNotFound, "2022-11-28", pin) }},
+		{name: "a_refusal", set: func(f *githubtest.Fake) { f.SetVersions(http.StatusForbidden, "2022-11-28", pin) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := seeded(t, forgeapi.ProductGitHubCom)
+			c.set(f)
+			client := f.Client(t, "ghp_example")
+			if _, err := client.Whoami(t.Context()); err != nil {
+				t.Fatalf("Whoami = %v", err)
+			}
+			if _, err := client.ListRepos(t.Context(), forgeapi.WithOwner("example")); err != nil {
+				t.Fatalf("ListRepos under the owner = %v", err)
+			}
+			want := ""
+			if c.pinned {
+				want = pin
+			}
+			for _, r := range f.Requests() {
+				got := r.APIVersion
+				switch r.Route {
+				case "GET /versions", "POST /graphql":
+					if got != "" {
+						t.Errorf("%s carried X-GitHub-Api-Version %q, want none", r.Route, got)
+					}
+				default:
+					if got != want {
+						t.Errorf("%s carried X-GitHub-Api-Version %q, want %q", r.Route, got, want)
+					}
+				}
+			}
+			if f.Sent("GET /versions") != 1 {
+				t.Errorf("sent %d version-set reads, want 1", f.Sent("GET /versions"))
+			}
+		})
+	}
+}
+
+// echoed is the X-GitHub-Api-Version-Selected f answers a request for path
+// pinned to the version.
+func echoed(t *testing.T, f *githubtest.Fake, path string) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+path, http.NoBody)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	req.Header.Set("X-GitHub-Api-Version", pin)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	return resp.Header.Get("X-GitHub-Api-Version-Selected")
+}
+
+func TestFakeEchoesAServedPin(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	for _, path := range []string{"/users/example", "/users/nobody"} {
+		if got := echoed(t, f, path); got != pin {
+			t.Errorf("GET %s echoed %q, want %q on an answer and a refusal alike", path, got, pin)
+		}
+	}
+	f.SetRetiredPin(http.StatusGone)
+	if got := echoed(t, f, "/users/example"); got != "" {
+		t.Errorf("a retired pin echoed %q, want none", got)
+	}
+}
+
+func TestFakeRefusesARetiredPin(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusGone} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			f := seeded(t, forgeapi.ProductGitHubCom)
+			f.SetRetiredPin(status)
+			_, err := f.Client(t, "ghp_example").Whoami(t.Context())
+			if e := asError(t, err); e.Code != forgeapi.CodeAPIVersionRetired || e.Status != status {
+				t.Errorf("Whoami = (%q, status %d), want %q at %d", e.Code, e.Status, forgeapi.CodeAPIVersionRetired, status)
+			}
+		})
+	}
+}
+
+func TestFakeAnswersGHESMeta(t *testing.T) {
+	f := githubtest.New(t, forgeapi.ProductGHES)
+	get := func() (int, string) {
+		t.Helper()
+		resp, err := http.Get(f.APIURL() + "/meta")
+		if err != nil {
+			t.Fatalf("GET /meta: %v", err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	f.SetInstalledVersion("3.9.2")
+	if status, body := get(); status != http.StatusOK || !strings.Contains(body, `"installed_version":"3.9.2"`) {
+		t.Errorf("GET /meta = %d %s, want 3.9.2", status, body)
+	}
+	for _, status := range []int{http.StatusUnauthorized, http.StatusServiceUnavailable} {
+		f.SetMetaStatus(status)
+		if got, _ := get(); got != status {
+			t.Errorf("GET /meta = %d, want %d", got, status)
+		}
+	}
+	if n := f.Sent("GET /meta"); n != 3 {
+		t.Errorf("recorded %d metadata reads, want 3", n)
+	}
+	dotCom := githubtest.New(t, forgeapi.ProductGitHubCom)
+	resp, err := http.Get(dotCom.APIURL() + "/meta")
+	if err != nil {
+		t.Fatalf("GET /meta: %v", err)
+	}
+	defer resp.Body.Close()
+	if b, _ := io.ReadAll(resp.Body); strings.Contains(string(b), "installed_version") {
+		t.Errorf("github.com's /meta = %s, want no installed_version", b)
+	}
+}
+
+func TestAnAnonymousClientReadsOnlyPublicState(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	secret := repo
+	secret.ID, secret.Name, secret.Private = 4, "secret", true
+	f.AddRepo(&secret)
+	c := f.Client(t, "")
+	if _, err := c.ReadRepo(t.Context(), forgeapi.ByForgeID(3)); err != nil {
+		t.Errorf("ReadRepo of the public repository = %v", err)
+	}
+	if e := asError(t, func() error { _, err := c.ReadRepo(t.Context(), forgeapi.ByForgeID(4)); return err }()); e.Kind != forgeapi.KindNotFound {
+		t.Errorf("ReadRepo of the private repository = %v, want not found", e.Kind)
+	}
+}
+
+// TestFakesAnswerAsRecorded holds every route the fake serves to the shape of
+// the conformance fixture recorded for it: each member a fixture's body holds,
+// the fake's answer holds with the same JSON type.
+func TestFakesAnswerAsRecorded(t *testing.T) {
+	dir := filepath.Join("..", "..", "conformance", "testdata", "github")
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("Setup: no fixtures under %s: %v", dir, err)
+	}
+	f := seeded(t, forgeapi.ProductGHES)
+	checked := 0
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		var fx struct {
+			Routes []struct {
+				Method  string          `json:"method"`
+				Path    string          `json:"path"`
+				Body    json.RawMessage `json:"body"`
+				GraphQL bool            `json:"graphql"`
+			} `json:"routes"`
+		}
+		if err := json.Unmarshal(b, &fx); err != nil {
+			t.Fatalf("Setup: decoding %s: %v", file, err)
+		}
+		for _, w := range fx.Routes {
+			if w.GraphQL || w.Method != http.MethodGet {
+				continue
+			}
+			t.Run(filepath.Base(file)+strings.ReplaceAll(w.Path, "/", "_"), func(t *testing.T) {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+w.Path, http.NoBody)
+				if err != nil {
+					t.Fatalf("Setup: %v", err)
+				}
+				req.Header.Set("Authorization", "Bearer ghp_example")
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatalf("GET %s: %v", w.Path, err)
+				}
+				defer resp.Body.Close()
+				got, _ := io.ReadAll(resp.Body)
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("GET %s = %d %s, want 200", w.Path, resp.StatusCode, got)
+				}
+				for _, d := range shapeDiff("", decode(t, w.Body), decode(t, got)) {
+					t.Errorf("GET %s: %s", w.Path, d)
+				}
+			})
+			checked++
+		}
+	}
+	if checked < 7 {
+		t.Errorf("checked %d recorded routes, want every GET route of the fixtures", checked)
+	}
+}
+
+func decode(t *testing.T, b []byte) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("decoding %s: %v", b, err)
+	}
+	return v
+}
+
+// shapeDiff is each member want holds that got lacks or holds at another
+// JSON type; a recorded null admits any type.
+func shapeDiff(at string, want, got any) []string {
+	switch w := want.(type) {
+	case nil:
+		return nil
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return []string{at + " is not an object"}
+		}
+		var out []string
+		for k, v := range w {
+			gv, ok := g[k]
+			if !ok {
+				out = append(out, at+"."+k+" is missing")
+				continue
+			}
+			out = append(out, shapeDiff(at+"."+k, v, gv)...)
+		}
+		return out
+	case []any:
+		g, ok := got.([]any)
+		if !ok {
+			return []string{at + " is not an array"}
+		}
+		if len(w) == 0 || len(g) == 0 {
+			return nil
+		}
+		return shapeDiff(at+"[0]", w[0], g[0])
+	}
+	if want != nil && got != nil && kindOf(want) != kindOf(got) {
+		return []string{at + " has another type"}
+	}
+	return nil
+}
+
+func kindOf(v any) string {
+	switch v.(type) {
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case bool:
+		return "bool"
+	}
+	return "other"
+}
