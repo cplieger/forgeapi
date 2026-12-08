@@ -32,7 +32,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/cplieger/forgeapi/v4/internal/callmark"
 	"github.com/cplieger/forgeapi/v4/internal/codes"
@@ -754,6 +753,9 @@ func parseBase(raw string, set *Settings) (*url.URL, error) {
 	if !originAndPath(u, raw) {
 		return nil, local(codes.ConnectionInvalid, "base URL carries userinfo, a query or a fragment: a base is an origin and a path")
 	}
+	if !asciiHost(u) {
+		return nil, local(codes.ConnectionInvalid, "base URL's host is not in its ASCII (punycode) form")
+	}
 	if _, fe := basePath(u); fe != nil {
 		return nil, local(codes.ConnectionInvalid, "base URL's path is ambiguous: "+fe.Message.String())
 	}
@@ -908,7 +910,7 @@ func proxyFor(conn *Config, set *Settings) (func(*http.Request) (*url.URL, error
 	}
 	// Go dials a non-ASCII host at its punycode form (canonicalAddr in
 	// net/http/transport.go), an address proxyTLS refuses as not the proxy's.
-	if u.Scheme == schemeHTTPS && strings.ContainsFunc(u.Hostname(), func(r rune) bool { return r > unicode.MaxASCII }) {
+	if u.Scheme == schemeHTTPS && !asciiHost(u) {
 		return nil, local(codes.ConnectionInvalid, "https proxy host is not in its ASCII (punycode) form")
 	}
 	if err := checkProxyCredentials(u.Scheme, conn.ProxyUsername, conn.ProxyPassword); err != nil {
@@ -1120,11 +1122,12 @@ func (c *Conn) APIBase() *url.URL { return c.apiBase }
 
 // UnderAPI is the path an absolute address names beneath this connection's API
 // root, as the one path comparison reads it ([pathSegments]), and whether it
-// names one: another origin, compared as the redirect policy compares origins, a
-// path outside the root, or a path the comparison refuses names nothing here.
+// names one: a host outside ASCII or another origin, compared as the redirect
+// policy compares them, a path outside the root, or a path the comparison
+// refuses names nothing here.
 func (c *Conn) UnderAPI(address string) (string, bool) {
 	u, err := url.Parse(address)
-	if err != nil || originOf(u) != originOf(c.apiBase) {
+	if err != nil || !asciiHost(u) || originOf(u) != originOf(c.apiBase) {
 		return "", false
 	}
 	root, rootFailed := basePath(c.apiBase)

@@ -68,6 +68,9 @@ func TestDestinationOfRefusesWhatOpenRefusesOnABase(t *testing.T) {
 	}{
 		{"no_web_base", forgeapi.Connection{}, forgeapi.CodeConnectionInvalid},
 		{"userinfo", forgeapi.Connection{WebBaseURL: "https://user@forge.example.com"}, forgeapi.CodeConnectionInvalid},
+		{"a_host_outside_ascii", forgeapi.Connection{WebBaseURL: "https://evİl.example"}, forgeapi.CodeConnectionInvalid},
+		{"an_escaped_host_outside_ascii", forgeapi.Connection{WebBaseURL: "https://ev%C4%B0l.example"}, forgeapi.CodeConnectionInvalid},
+		{"an_api_host_outside_ascii", forgeapi.Connection{WebBaseURL: "https://evil.example", APIBaseURL: "https://evİl.example/api/v1"}, forgeapi.CodeConnectionInvalid},
 		{"plaintext", forgeapi.Connection{WebBaseURL: "http://forge.example.com"}, forgeapi.CodePlaintextRefused},
 		{"private_web", forgeapi.Connection{WebBaseURL: "https://10.0.0.1"}, forgeapi.CodePrivateAddressRefused},
 		{"private_api", forgeapi.Connection{WebBaseURL: "https://forge.example.com", APIBaseURL: "https://forge"}, forgeapi.CodePrivateAddressRefused},
@@ -80,6 +83,27 @@ func TestDestinationOfRefusesWhatOpenRefusesOnABase(t *testing.T) {
 				t.Errorf("DestinationOf = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// TestABaseOutsideASCIIIsRefusedOnALANConnection holds a base's host to ASCII
+// where no address check refuses it first: "evİl.example" lowercases to
+// "evil.example" but is dialed at its IDNA form, so a source bound to one would
+// open on the other.
+func TestABaseOutsideASCIIIsRefusedOnALANConnection(t *testing.T) {
+	lan := forgeapi.WithPrivateAddresses(true)
+	bound := boundSource{dest: mustDestination(t, forgeapi.Connection{WebBaseURL: "https://evil.example"}, lan)}
+	for _, web := range []string{"https://evİl.example", "https://ev%C4%B0l.example"} {
+		if _, err := forgeapi.DestinationOf(forgeapi.Connection{WebBaseURL: web}, lan); !isCode(err, forgeapi.CodeConnectionInvalid) {
+			t.Errorf("DestinationOf(%q) = %v, want %q", web, err, forgeapi.CodeConnectionInvalid)
+		}
+		client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: web, Credential: bound}, lan)
+		if client != nil {
+			client.Close()
+		}
+		if !isCode(err, forgeapi.CodeConnectionInvalid) {
+			t.Errorf("Open(%q) with a source bound to evil.example = %v, want %q", web, err, forgeapi.CodeConnectionInvalid)
+		}
 	}
 }
 

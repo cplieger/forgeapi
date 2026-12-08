@@ -47,11 +47,11 @@ func (c *Conn) PageCall(op, repo string, set *ListSettings) PageCall {
 // connections.
 func connectionOf(base *url.URL) string { return instanceOf(base) }
 
-// originPart is base's scheme and host lowercased, with its port where it is
-// not the scheme's default.
+// originPart is base's scheme lowercased and its host folded ([foldHost]),
+// with its port where it is not the scheme's default.
 func originPart(base *url.URL) string {
 	scheme := strings.ToLower(base.Scheme)
-	host := strings.ToLower(base.Hostname())
+	host := foldHost(base.Hostname())
 	if port := base.Port(); port != "" && port != defaultPort(scheme) {
 		host = net.JoinHostPort(host, port)
 	} else if strings.Contains(host, ":") {

@@ -936,6 +936,7 @@ func TestUnderAPI_names_a_route_only_beneath_the_API_root_on_its_own_origin(t *t
 		{name: "the_default_port_spelled_out", web: "https://forge.example", address: "https://forge.example:443/api/v1/repos/o/n", want: "/repos/o/n", ok: true},
 		{name: "an_escaped_segment_kept_escaped", web: "https://forge.example", address: "https://forge.example/api/v1/repos/ex%20ample/n", want: "/repos/ex%20ample/n", ok: true},
 		{name: "another_host", web: "http://forge.example:3000/first", address: "http://other.example:3000/first/api/v1/repos/o/n"},
+		{name: "a_host_outside_ASCII_that_lowercases_to_it", web: "http://git.example:3000", address: "http://gİt.example:3000/api/v1/repos/o/n"},
 		{name: "another_scheme", web: "http://forge.example:3000/first", address: "https://forge.example:3000/first/api/v1/repos/o/n"},
 		{name: "another_port", web: "http://forge.example:3000/first", address: "http://forge.example:3001/first/api/v1/repos/o/n"},
 		{name: "beside_the_root", web: "http://forge.example:3000/first", address: "http://forge.example:3000/api/v1/repos/o/n"},

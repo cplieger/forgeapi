@@ -239,3 +239,64 @@ func TestAHopThatWouldDropARequestsBodyIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestAHopToAHostOutsideASCIIIsRefused holds a hop's host to ASCII before the
+// origin comparison: "evİl.example" lowercases to "evil.example", but Go dials
+// its IDNA form, another name, so following it sends the credential off the
+// connection's origin.
+func TestAHopToAHostOutsideASCIIIsRefused(t *testing.T) {
+	for name, location := range map[string]string{
+		"written":   "http://evİl.example/api/v1/user",
+		"escaped":   "http://ev%C4%B0l.example/api/v1/user",
+		"uppercase": "http://EVİL.example/api/v1/user",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			var hosts []string
+			wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				mu.Lock()
+				hosts = append(hosts, r.URL.Host)
+				mu.Unlock()
+				if r.URL.Host != "evil.example" {
+					return jsonAnswer(r, http.StatusOK, `{}`), nil
+				}
+				return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {location}}, Body: http.NoBody, Request: r}, nil
+			})
+			c := openTestConn(t, Config{WebBaseURL: "http://evil.example"}, withWireTransport(wire))
+			_, err := c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.RedirectRefused {
+				t.Errorf("the hop to %q = %v, want %q", location, err, codes.RedirectRefused)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(hosts) != 1 {
+				t.Errorf("the wire saw hosts %q, want the first request alone", hosts)
+			}
+		})
+	}
+}
+
+// TestOriginOfFoldsANameAndKeepsAZone holds the origin comparison to what is
+// dialed: a name's ASCII case and an address's spelling fold, and an IPv6
+// zone, which names an interface case-sensitively, does not.
+func TestOriginOfFoldsANameAndKeepsAZone(t *testing.T) {
+	for _, test := range []struct {
+		a, b string
+		same bool
+	}{
+		{"http://FORGE.example/", "http://forge.example:80/", true},
+		{"http://[FE80::0001]/", "http://[fe80::1]/", true},
+		{"http://[fe80::1%25eth0]/", "http://[fe80::1%25eth0]:80/", true},
+		{"http://[fe80::1%25eth0]/", "http://[fe80::1%25ETH0]/", false},
+	} {
+		a, errA := url.Parse(test.a)
+		b, errB := url.Parse(test.b)
+		if errA != nil || errB != nil {
+			t.Fatalf("Setup: parsing %q and %q: %v, %v", test.a, test.b, errA, errB)
+		}
+		if got := originOf(a) == originOf(b); got != test.same {
+			t.Errorf("originOf(%q) == originOf(%q) is %t (%q, %q), want %t", test.a, test.b, got, originOf(a), originOf(b), test.same)
+		}
+	}
+}

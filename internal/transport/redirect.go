@@ -3,10 +3,12 @@ package transport
 import (
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 	"github.com/cplieger/go/ssrf"
@@ -40,8 +42,9 @@ func (c *Conn) redirectPolicy(set *Settings) func(*http.Request, []*http.Request
 // a row that follows none; userinfo, which net/http turns into Basic
 // credentials the consumer never gave (go1.27.4 net/http/client.go:253-258); a
 // query key the row does not declare, a forge's query credential or
-// impersonation among them; or an address off the exchange's origin and
-// endpoint root under the one path comparison ([pathSegments]).
+// impersonation among them; a host outside ASCII ([asciiHost]); or an address
+// off the exchange's origin and endpoint root under the one path comparison
+// ([pathSegments]).
 func outsideBoundary(hop, first *url.URL, d *declared) string {
 	switch {
 	case d.noRedirect:
@@ -50,6 +53,8 @@ func outsideBoundary(hop, first *url.URL, d *declared) string {
 		return "redirect hop carries userinfo"
 	case !d.declares(hop.RawQuery):
 		return "redirect hop carries a query key the request's row does not declare"
+	case !asciiHost(hop):
+		return "redirect hop's host is not in its ASCII (punycode) form"
 	case originOf(hop) != originOf(first):
 		return "redirect hop leaves the request's origin"
 	case !d.under(hop):
@@ -163,7 +168,26 @@ func originOf(u *url.URL) string {
 	if port == "" {
 		port = defaultPort(u.Scheme)
 	}
-	return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port
+	return u.Scheme + "://" + foldHost(u.Hostname()) + ":" + port
+}
+
+// asciiHost reports whether u's host is ASCII, the one form whose fold
+// ([foldHost]) is the name Go dials: Go dials a non-ASCII name at its IDNA
+// form, which Unicode lowercasing does not give ("İ" lowercases to "i"), so a
+// non-ASCII host could compare equal to one name and reach another.
+func asciiHost(u *url.URL) bool {
+	return !strings.ContainsFunc(u.Hostname(), func(r rune) bool { return r > unicode.MaxASCII })
+}
+
+// foldHost is host as an origin comparison reads it: an IP literal in its
+// canonical form with its zone as written, since a zone names an interface
+// case-sensitively, and a name lowercased, which is its DNS fold once
+// [asciiHost] holds.
+func foldHost(host string) string {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.String()
+	}
+	return strings.ToLower(host)
 }
 
 func defaultPort(scheme string) string {
