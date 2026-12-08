@@ -452,7 +452,8 @@ func carried(req sent, row *spec.Sent) string {
 
 // decides are the operations whose REQUEST carries a decision: the merge, the two
 // creations and the label addition, the re-run, and the run listing, which reads the
-// re-run's own route and must leave off the head filter the re-run sends there. It is the gate over the
+// re-run's own route and must leave off the head filter the re-run sends there, and
+// the owner list, whose GitLab groups route takes a membership switch. It is the gate over the
 // table's own completeness, because a Sends row deleted from the table would
 // leave every case green while the property it held went unchecked, which is the
 // shape of defect this column was added for.
@@ -463,13 +464,20 @@ var decides = map[string]bool{
 	"PullRequests.RerunFailedChecks": true,
 	"Checks.ListRuns":                true,
 	"Labels.AddLabels":               true,
+	"Client.ListOwners":              true,
 }
 
 // decidesNowhere are the cells of an operation above whose request carries no
 // decision on that product: GitLab's re-run takes the pipeline GitLab matches to the
 // merge request's head rather than filtering a listing by the head, a pick
-// TestAGitLabReRunRetriesThePipelineGitLabMatchesToTheHead holds.
-var decidesNowhere = map[spec.Product]map[string]bool{spec.GitLab: {"PullRequests.RerunFailedChecks": true}}
+// TestAGitLabReRunRetriesThePipelineGitLabMatchesToTheHead holds; and the owner list
+// on every product but GitLab, whose routes take a page alone.
+var decidesNowhere = map[spec.Product]map[string]bool{
+	spec.GitLab:  {"PullRequests.RerunFailedChecks": true},
+	spec.GitHub:  {"Client.ListOwners": true},
+	spec.Gitea:   {"Client.ListOwners": true},
+	spec.Forgejo: {"Client.ListOwners": true},
+}
 
 // TestEveryRequestDecisionTheDesignNamesIsStated holds the table to the operations
 // above in both directions: each one states what it sends on every product whose

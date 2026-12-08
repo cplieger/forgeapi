@@ -262,7 +262,12 @@ func (c *gitlabClient) ownerByName(ctx context.Context, op, login string) (Owner
 	case payload.Group != nil:
 		node, o = payload.Group, Owner{Login: payload.Group.FullPath, Kind: OwnerOrg}
 	case payload.User != nil:
-		node, o = payload.User, Owner{Login: payload.User.Username, Kind: OwnerUser}
+		if payload.User.Namespace == nil {
+			return Owner{}, c.core.FailBody(ctx, op, ex, result.Answer, errGitLabGlobalIDUnreadable)
+		}
+		// A user's forge id is its namespace's, the id the login route answers.
+		node = &gitlabwire.DocOwner{ID: payload.User.Namespace.ID, WebURL: payload.User.WebURL}
+		o = Owner{Login: payload.User.Username, Kind: OwnerUser}
 	default:
 		return Owner{}, c.ownerUnresolved(ctx, op, result.Answer)
 	}

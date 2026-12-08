@@ -22,6 +22,7 @@ type Client struct {
 type driver interface {
 	whoami(ctx context.Context) (Account, error)
 	resolveOwner(ctx context.Context, login string) (Owner, error)
+	listOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 	readRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 	listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 	connectionCaps(ctx context.Context) (ConnectionCaps, error)
@@ -82,6 +83,35 @@ func (c *Client) Whoami(ctx context.Context) (Account, error) {
 //	ResolveOwner:digits  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a login of digits alone)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) {
 	v, err := c.d.resolveOwner(ctx, login)
+	return v, errOf(err)
+}
+
+// ListOwners answers the account's own namespace, first on the first page
+// alone, then every organization or group it belongs to. It takes [WithAfter]
+// and [WithPageBound] and refuses [WithOwner] with [CodeRequestInvalid]; at
+// bound 1 the first page is the own namespace alone. [PartialTokenScoped]
+// marks a page whose credential reaches only part of the account's owners,
+// an App user token's walk answers [CodeListChanged] where its organizations
+// change between its two lists, and a read held or throttled after the own
+// namespace marks it [PartialReserveHeld] or [PartialRateLimited].
+//
+// Per forge:
+//
+//	GitHub   GET /user for the own namespace on the first page alone, then by the token's kind: a fine-grained token, which GET /user/orgs answers an empty list, its own namespace alone; an App user token GET /user/orgs, then GET /user/installations, each of whose pages reads GET /user/orgs again to its end to drop the owners already answered; any other token GET /user/orgs; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page plus up to one per 100 organizations
+//	GitLab   the CurrentNamespace document for the own namespace on the first page alone, then GET /api/v4/groups with all_available=false, the groups the account belongs to at any level and their descendants and ancestors, never a public group it does not belong to, 1 to 2 requests per page
+//	Gitea    GET /api/v1/user for the own namespace on the first page alone, then GET /api/v1/user/orgs; before the first list page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not, 1 to 3 requests per page
+//	Forgejo  GET /api/v1/user for the own namespace on the first page alone, then GET /api/v1/user/orgs; before the first list page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not, 1 to 3 requests per page
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ListOwners  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitLab sends this, where a wrong default would change the request silently:
+//
+//	all_available     query  the groups the account belongs to, never every group an administrator can read
+//	min_access_level  query  no access floor, which would drop a Minimal Access membership and every group reached through a project or a subgroup
+func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error) {
+	v, err := c.d.listOwners(ctx, opts...)
 	return v, errOf(err)
 }
 

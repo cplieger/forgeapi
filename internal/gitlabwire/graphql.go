@@ -43,7 +43,20 @@ var OwnerLookup = Document{
 	Name: "OwnerLookup",
 	Text: `query OwnerLookup($fullPath: ID!, $username: String!) {
   group(fullPath: $fullPath) { id fullPath webUrl }
-  user(username: $username) { id username webUrl }
+  user(username: $username) { id username webUrl namespace { id } }
+  queryComplexity { score limit }
+}
+`,
+}
+
+// CurrentNamespace reads the authenticated user's personal namespace, whose
+// id is the one every namespace route and group shares, unlike the user's
+// own id; it decodes into [CurrentPayload]. No REST route answers it in one
+// request (lib/api/entities/user_public.rb exposes no namespace id).
+var CurrentNamespace = Document{
+	Name: "CurrentNamespace",
+	Text: `query CurrentNamespace {
+  currentUser { webUrl namespace { id fullPath } }
   queryComplexity { score limit }
 }
 `,

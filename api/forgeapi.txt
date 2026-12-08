@@ -79,6 +79,7 @@ func (c *Client) BudgetState() BudgetState
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
+func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)

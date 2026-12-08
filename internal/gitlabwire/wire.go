@@ -28,14 +28,40 @@ type (
 	}
 
 	// DocOwner is a group or user node: its global id, its path (a group's
-	// fullPath, a user's username) and its page.
+	// fullPath, a user's username), its page, and a user's personal
+	// namespace.
 	DocOwner struct {
+		Namespace *DocNamespace `json:"namespace"`
+		ID        string        `json:"id"`
+		FullPath  string        `json:"fullPath"`
+		Username  string        `json:"username"`
+		WebURL    string        `json:"webUrl"`
+	}
+
+	// DocNamespace is a namespace node: its global id and its full path.
+	DocNamespace struct {
 		ID       string `json:"id"`
 		FullPath string `json:"fullPath"`
-		Username string `json:"username"`
-		WebURL   string `json:"webUrl"`
+	}
+
+	// CurrentPayload is [CurrentNamespace]'s answer: the authenticated user,
+	// null where the request carried no credential the instance accepts.
+	CurrentPayload struct {
+		CurrentUser *struct {
+			Namespace *DocNamespace `json:"namespace"`
+			WebURL    string        `json:"webUrl"`
+		} `json:"currentUser"`
+		QueryComplexity *DocComplexity `json:"queryComplexity"`
 	}
 )
+
+// Complexity is what the endpoint charged for the namespace read.
+func (p *CurrentPayload) Complexity() int {
+	if p.QueryComplexity == nil {
+		return 0
+	}
+	return p.QueryComplexity.Score
+}
 
 // Complexity is what the endpoint charged for the owner lookup.
 func (p *OwnerPayload) Complexity() int {

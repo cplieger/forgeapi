@@ -136,8 +136,8 @@ func TestGitLabResolveOwnerNeverSendsADigitLoginAsAnID(t *testing.T) {
 		want       Owner
 	}{
 		{
-			"a_user_named_123", `{"data":{"group":null,"user":{"id":"gid://gitlab/User/9","username":"123","webUrl":"https://forge.example/123"}}}`,
-			Owner{ForgeID: 9, Login: "123", Kind: OwnerUser, WebURL: "https://forge.example/123"},
+			"a_user_named_123", `{"data":{"group":null,"user":{"id":"gid://gitlab/User/9","username":"123","webUrl":"https://forge.example/123","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/31"}}}}`,
+			Owner{ForgeID: 31, Login: "123", Kind: OwnerUser, WebURL: "https://forge.example/123"},
 		},
 		{
 			"a_group_named_123", `{"data":{"group":{"id":"gid://gitlab/Group/4","fullPath":"123","webUrl":"https://forge.example/groups/123"},"user":null}}`,

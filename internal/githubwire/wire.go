@@ -87,6 +87,34 @@ type (
 		ID     int64  `json:"id"`
 	}
 
+	// RestOrg is a row of the authenticated user's organizations, which
+	// carries no page URL.
+	RestOrg struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+	}
+
+	// RestInstallations is one page of the installations an App user token
+	// reaches.
+	RestInstallations struct {
+		Installations []RestInstallation `json:"installations"`
+	}
+
+	// RestInstallation is one installation; its account is a user, an
+	// organization, or an enterprise, which carries a slug and no login.
+	RestInstallation struct {
+		Account *RestAccount `json:"account"`
+	}
+
+	// RestAccount is an installation's account.
+	RestAccount struct {
+		Login  string `json:"login"`
+		Slug   string `json:"slug"`
+		WebURL string `json:"html_url"`
+		Type   string `json:"type"`
+		ID     int64  `json:"id"`
+	}
+
 	// RestPermissions is a repository record's permission object.
 	RestPermissions struct {
 		Push bool `json:"push"`

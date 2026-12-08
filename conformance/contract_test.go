@@ -197,6 +197,32 @@ var operations = []operation{
 		},
 	},
 	{
+		method: "Client.ListOwners",
+		zero:   forgeapi.Page[forgeapi.Owner]{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, _ subject) (any, error) {
+			return c.ListOwners(ctx)
+		},
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.Owner])
+			var own, org forgeapi.Owner
+			if len(g.Items) == 2 {
+				own, org = g.Items[0], g.Items[1]
+			}
+			return []check{
+				eq("Items[0].ForgeID", own.ForgeID, int64(accountID)),
+				eq("Items[0].Login", own.Login, author),
+				eq("Items[0].Kind", own.Kind, forgeapi.OwnerUser),
+				eq("Items[0].WebURL", own.WebURL, accountWeb),
+				eq("Items[1].ForgeID", org.ForgeID, int64(ownerID)),
+				eq("Items[1].Login", org.Login, owner),
+				eq("Items[1].Kind", org.Kind, forgeapi.OwnerOrg),
+				present("Items[1].WebURL", org.WebURL, ""),
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+			}
+		},
+	},
+	{
 		method:    "Client.ListRepos",
 		zero:      forgeapi.Page[forgeapi.Repository]{},
 		errorArms: []string{ownerUnresolved, cloneUnderOwner, canPushUnderGroup},

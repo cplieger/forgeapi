@@ -2343,10 +2343,11 @@ func IsHeld(err error) bool {
 
 // IsDeferred reports whether an error is the governor's deferral rather than an
 // answer an instance gave, which is what lets a call that already has rows mark
-// them partial instead of failing.
+// them partial instead of failing. A credential source's own [codes.ReserveHeld]
+// carries the source's error in Refusal and is not one.
 func IsDeferred(err error) bool {
 	fe, ok := errors.AsType[*Failure](err)
-	return ok && fe.Code == codes.ReserveHeld
+	return ok && fe.Code == codes.ReserveHeld && fe.Refusal == nil
 }
 
 // IsRefused reports whether an error is an attempt the attempt hook refused

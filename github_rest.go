@@ -252,26 +252,24 @@ func (w githubRestWalk) here() Cursor {
 	return Cursor(w.call.Mint(githubCursorPrefix, w.page))
 }
 
-// next is the continuation for the page after this one, empty where the list is
-// complete. The witness is this product's own link header, read for the presence of a
-// next relation rather than for the URL it carries.
-func (w githubRestWalk) next(header http.Header) Cursor {
-	if !githubHasNextLink(header) {
+// nextAfter is the continuation for the page after this one, empty where the list
+// is complete, given the rows the page answered before any was dropped. The witness
+// is this product's own link header, read for the presence of a next relation
+// rather than for the URL it carries. A revalidated page's link header is the held
+// one: this product's 304 omits it and its ETag covers the body alone (measured), so
+// rows added beyond an unchanged page leave both as they were. A full revalidated
+// page therefore continues too, and the next page's own read answers what follows.
+func (w githubRestWalk) nextAfter(resp *transport.Response, rows int) Cursor {
+	if !githubMore(resp, rows, w.size) {
 		return ""
 	}
 	return Cursor(w.call.Mint(githubCursorPrefix, w.page+1))
 }
 
-// nextAfter is next for a list whose body states no total, given the rows the page
-// answered before any was dropped. A revalidated page's link header is the held
-// one: this product's 304 omits it and its ETag covers the body alone (measured), so
-// rows added beyond an unchanged page leave both as they were. A full revalidated
-// page therefore continues too, and the next page's own read answers what follows.
-func (w githubRestWalk) nextAfter(resp *transport.Response, rows int) Cursor {
-	if resp.Revalidated && rows >= w.size {
-		return Cursor(w.call.Mint(githubCursorPrefix, w.page+1))
-	}
-	return w.next(resp.Header)
+// githubMore reports whether a REST list page of size rows, answered rows,
+// has a page after it: [githubRestWalk.nextAfter]'s reading.
+func githubMore(resp *transport.Response, rows, size int) bool {
+	return (resp.Revalidated && rows >= size) || githubHasNextLink(resp.Header)
 }
 
 // githubHasNextLink reports whether one response's link header offers a next page.

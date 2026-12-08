@@ -79,7 +79,8 @@ type Requests struct {
 	PerItemCeiling int
 	// PerName counts the further requests each name the call names costs:
 	// one removal per label name where the product removes one label per
-	// request, one read per permission a probe names. Named is the noun.
+	// request, one read per permission a probe names, or a re-read per 100
+	// organizations an owner walk's page reads again. Named is the noun.
 	PerName int
 	// PerNameCeiling counts the further requests a name may cost beyond PerName:
 	// a removal sent only for a name the item carries.
@@ -434,6 +435,7 @@ func Physical(p Product, op, name string) (Row, bool) {
 var Fields = map[string]int{
 	"Client.Whoami":                  6,
 	"Client.ResolveOwner":            4,
+	"Client.ListOwners":              4,
 	"Client.ReadRepo":                19,
 	"Client.ListRepos":               17,
 	"PullRequests.ListPRs":           33,
@@ -596,6 +598,62 @@ var Table = []Entry{
 		},
 		Exercises: "GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, since the user record carries no type",
 		Requests:  Requests{Min: 1, Max: 2},
+		Support:   Supported,
+	},
+	{
+		Method:   "Client.ListOwners",
+		Product:  GitHub,
+		Variants: []Variant{{Name: "ListOwners", Row: "GET /user"}},
+		Rows: []Row{
+			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /user/orgs", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}},
+			{Name: "GET /user/installations", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page"}},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /user for the own namespace on the first page alone, then by the token's kind: a fine-grained token, which GET /user/orgs answers an empty list, its own namespace alone; an App user token GET /user/orgs, then GET /user/installations, each of whose pages reads GET /user/orgs again to its end to drop the owners already answered; any other token GET /user/orgs; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Min: 0, Max: 3, Paged: true, PerNameCeiling: 1, Named: "100 organizations"},
+		Support:   Supported,
+	},
+	{
+		Method:   "Client.ListOwners",
+		Product:  GitLab,
+		Variants: []Variant{{Name: "ListOwners", Row: "CurrentNamespace"}},
+		Rows: []Row{
+			{Name: "CurrentNamespace", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /groups", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "all_available"}},
+		},
+		Exercises: "the CurrentNamespace document for the own namespace on the first page alone, then GET /api/v4/groups with all_available=false, the groups the account belongs to at any level and their descendants and ancestors, never a public group it does not belong to",
+		Requests:  Requests{Min: 1, Max: 2, Paged: true},
+		Support:   Supported,
+		Sends: []Sent{
+			{Field: "all_available", Where: InQuery, Holds: HoldsLiteral, Value: "false", Says: "the groups the account belongs to, never every group an administrator can read"},
+			{Field: "min_access_level", Where: InQuery, Holds: HoldsNothing, Says: "no access floor, which would drop a Minimal Access membership and every group reached through a project or a subgroup"},
+		},
+	},
+	{
+		Method:   "Client.ListOwners",
+		Product:  Gitea,
+		Variants: []Variant{{Name: "ListOwners", Row: "GET /user"}},
+		Rows: []Row{
+			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /user/orgs", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
+			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+		},
+		Exercises: "GET /api/v1/user for the own namespace on the first page alone, then GET /api/v1/user/orgs; before the first list page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not",
+		Requests:  Requests{Min: 1, Max: 3, Paged: true},
+		Support:   Supported,
+	},
+	{
+		Method:   "Client.ListOwners",
+		Product:  Forgejo,
+		Variants: []Variant{{Name: "ListOwners", Row: "GET /user"}},
+		Rows: []Row{
+			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /user/orgs", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "limit"}},
+			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow},
+		},
+		Exercises: "GET /api/v1/user for the own namespace on the first page alone, then GET /api/v1/user/orgs; before the first list page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not",
+		Requests:  Requests{Min: 1, Max: 3, Paged: true},
 		Support:   Supported,
 	},
 	{
