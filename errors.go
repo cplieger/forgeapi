@@ -39,7 +39,8 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// pinned family's witness. The set is closed because [Counters.Retried]
 	// and [Counters.ReadDeferred] take it as a label. It is empty where the
 	// library refused before any operation began, the local refusals, except
-	// for [CodeCapabilityUnsupported], whose operation began.
+	// for [CodeCapabilityUnsupported], whose operation began, and on a
+	// [ListAll] walk's own refusals.
 	Op string
 	// Code is the machine-readable cause, one of the Code* constants, which a
 	// consumer branches on. It is empty on one failure only: a read the

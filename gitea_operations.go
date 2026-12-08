@@ -56,9 +56,6 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 	var rows []giteawire.Repo
 	resp, err := c.readPageResponse(ctx, op, row, route, query, giteaOwnerStatus(&set, http.StatusNotFound), &walk, set.PageBound, &rows)
 	if err != nil {
-		if page, ok := c.deferredPage[Repository](err); ok {
-			return page, nil
-		}
 		return Page[Repository]{}, err
 	}
 	items := make([]Repository, 0, len(rows))

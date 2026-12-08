@@ -249,17 +249,6 @@ func (c *giteaClient) partial(reason PartialReason, fetched int) *Partial {
 	return &Partial{Reason: reason, Fetched: fetched, OmittedAtLeast: 1}
 }
 
-// deferredPage turns the governor's deferral into the empty page that carries the
-// rate-limited reason. A read held back to keep the mutation reserve is not a
-// failure: nothing was issued, so the list has no rows and says why, and a consumer
-// tells it from an upstream throttle by the remaining figure the governor reports.
-func (c *giteaClient) deferredPage[T any](err error) (Page[T], bool) {
-	if !transport.IsDeferred(err) {
-		return Page[T]{}, false
-	}
-	return Page[T]{Partial: c.partial(PartialRateLimited, 0)}, true
-}
-
 // giteaErrorf is the local shape for a refusal this family reaches with a formatted
 // reason.
 func giteaErrorf(code, format string, args ...any) *transport.Failure {

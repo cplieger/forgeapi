@@ -2293,6 +2293,11 @@ func (c *Conn) Refuse(ctx context.Context, op, capability string, support Suppor
 	return fe
 }
 
+// HoldKind is the Kind of every hold the governor makes itself, the reserve's
+// and the poll interval's, whole-call or inside a call: one constant, so the
+// hold answered as an error and the hold marked on rows never part.
+const HoldKind = codes.KindRateLimited
+
 // deferred is what an attempt the governor held back answers:
 // [codes.ReserveHeld] with no status, since nothing was sent, carrying the
 // held pool's name and figures and the wait to its reset, or to the end of
@@ -2310,7 +2315,7 @@ func (c *Conn) deferred(op string, held *heldPool) *Failure {
 	if !held.until.IsZero() {
 		reset = held.until
 	}
-	fe := c.fail(op, codes.ReserveHeld, codes.KindRateLimited, 0, own(why))
+	fe := c.fail(op, codes.ReserveHeld, HoldKind, 0, own(why))
 	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.remaining, reset
 	if !reset.IsZero() {
 		fe.RetryAfter = max(reset.Sub(c.gov.now()), 0)
@@ -2322,7 +2327,7 @@ func (c *Conn) deferred(op string, held *heldPool) *Failure {
 // [codes.PollIntervalHeld] with no status, and what remains of the interval
 // in RetryAfter.
 func (c *Conn) pollHeld(op string, until time.Time) *Failure {
-	fe := c.fail(op, codes.PollIntervalHeld, codes.KindRateLimited, 0,
+	fe := c.fail(op, codes.PollIntervalHeld, HoldKind, 0,
 		own("this read was held: the forge asked for a longer interval between reads of it"))
 	fe.Reset, fe.RetryAfter = until, max(until.Sub(c.gov.now()), 0)
 	return fe
@@ -2337,8 +2342,8 @@ func IsHeld(err error) bool {
 }
 
 // IsDeferred reports whether an error is the governor's deferral rather than an
-// answer an instance gave, which is what lets a list report the rows it did not
-// fetch as partial instead of failing the call.
+// answer an instance gave, which is what lets a call that already has rows mark
+// them partial instead of failing.
 func IsDeferred(err error) bool {
 	fe, ok := errors.AsType[*Failure](err)
 	return ok && fe.Code == codes.ReserveHeld

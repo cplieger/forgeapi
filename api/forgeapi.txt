@@ -97,6 +97,8 @@ const CodeCursorInvalid = "cursor_invalid"
 const CodeFamilyMismatch = "family_mismatch"
 const CodeFamilyUndetected = "family_undetected"
 const CodeHeaderReserved = "header_reserved"
+const CodeListChanged = "list_changed"
+const CodeListIncomplete = "list_incomplete"
 const CodeListOwnerInvalid = "list_owner_invalid"
 const CodeMutationsDisabled = "mutations_disabled"
 const CodeNotMergeable = "not_mergeable"
@@ -303,6 +305,7 @@ type Limit struct {
 	Limited bool
 	Secondary bool
 }
+func ListAll[T any, K comparable](ctx context.Context, list func(ctx context.Context, opts ...ListOption) (Page[T], error), key func(T) K, opts ...ListOption) ([]T, error)
 type ListOption interface {
 	// contains unexported members
 }
@@ -342,9 +345,11 @@ type Page[T any] struct {
 	Partial *Partial
 	Moved *Move
 	Indexed bool
+	Total *int
 }
 func ParseRemote(raw string) (Remote, bool)
 type Partial struct {
+	Pool string
 	Reason PartialReason
 	Fetched int
 	OmittedAtLeast int
@@ -357,7 +362,10 @@ const PartialPaginationCap PartialReason = iota + 4
 const PartialRateLimited PartialReason = iota + 2
 type PartialReason int
 func (p PartialReason) String() string
+const PartialReserveHeld PartialReason = iota + 10
 const PartialResultWindow PartialReason = iota + 6
+const PartialSSOWithheld PartialReason = iota + 8
+const PartialTokenScoped PartialReason = iota + 9
 const PartialUnknown PartialReason = iota
 const PoolService = "service"
 type PoolState struct {

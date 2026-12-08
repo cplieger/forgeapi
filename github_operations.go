@@ -84,9 +84,6 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	var rows []githubwire.RestRepo
 	resp, err := c.readJSON(ctx, op, "GET /user/repos", "/user/repos", query, &rows)
 	if err != nil {
-		if deferred, ok := c.deferredPage[Repository](err); ok {
-			return deferred, nil
-		}
 		return Page[Repository]{}, err
 	}
 	items := make([]Repository, 0, len(rows))
@@ -125,9 +122,6 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		githubVarAfter: githubNullableString(after),
 	}, &payload)
 	if err != nil {
-		if deferred, ok := c.deferredPage[Repository](err); ok {
-			return deferred, nil
-		}
 		return Page[Repository]{}, err
 	}
 	if payload.Owner == nil {

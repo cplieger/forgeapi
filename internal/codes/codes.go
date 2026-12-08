@@ -193,6 +193,16 @@ const (
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
 	CursorInvalid = "cursor_invalid"
+	// ListChanged is a list that changed under a [ListAll] walk: one key met
+	// twice, pages stating different totals, or a count other than the
+	// stated total. Kind is [KindConflict] and Retryable true: walk it again.
+	ListChanged = "list_changed"
+	// ListIncomplete is a [ListAll] walk that cannot answer the whole list:
+	// a page partial for a reason no continuation answers, named in the
+	// message, or a continuation that did not advance. Kind is
+	// [KindRateLimited] on a rate-limited page, [KindForbidden] on a page the
+	// credential reaches only in part, else [KindUpstream].
+	ListIncomplete = "list_incomplete"
 	// RefInvalid is a commit ref unsafe to interpolate into an API path,
 	// refused by [ValidateRef]. It checks traversal and form, not git's grammar,
 	// which the forge judges.

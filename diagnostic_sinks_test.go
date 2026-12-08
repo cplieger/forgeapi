@@ -32,6 +32,7 @@ var diagnosticFields = map[string][]string{
 	"ConnectionCaps":          {"Version"},
 	"Evidence":                {"Detail", "Needs"},
 	"Limit":                   {"Pool"},
+	"Partial":                 {"Pool"},
 	"transport.Attempt":       {"Op", "Pool", "Instance", "Quota", "Joined"},
 	"transport.Quota":         {"Instance"},
 	"transport.Failure":       {"Op", "Code", "Message", "Pool", "Needs"},

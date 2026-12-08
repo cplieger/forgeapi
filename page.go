@@ -61,14 +61,9 @@ const (
 	// PartialBudget means a per-operation bound, or one of the two per-interval
 	// bounds the client keeps over its own rolling window, stopped the work.
 	PartialBudget
-	// PartialRateLimited has two producers and one word, because the remedy at
-	// a consumer is the same wait. The instance refused further requests, which
-	// fails fast for that instance rather than consuming its retries; or the
-	// connection's governor DEFERRED the read rather than spend the mutation
-	// reserve [WithMutationReserve] holds back. A consumer that wants to tell
-	// them apart reads [BudgetState], where a deferral leaves the remaining
-	// budget above zero, and the two are counted apart by
-	// [Counters.RateLimited] and [Counters.ReadDeferred].
+	// PartialRateLimited means the instance throttled a read the call needed,
+	// and the rows that read would have filled are marked. A hold the
+	// library made itself is never this reason: it is [PartialReserveHeld].
 	PartialRateLimited
 	// PartialGraphQLPartial means a document answered with data AND errors, so
 	// the data is returned beside this marker rather than silently truncated or
@@ -106,13 +101,31 @@ const (
 	// each operation that produces it names the field. A consumer renders that
 	// part as not readable with this credential, which a retry does not change.
 	PartialForbidden
+	// PartialSSOWithheld means GitHub left out the rows of organizations
+	// whose SAML single sign-on the token is not authorized for, as its
+	// X-GitHub-SSO header said on that page. The rows read and [Page.Next]
+	// are kept; [Partial.Fetched] counts the page's rows and
+	// [Partial.OmittedAtLeast] is zero, since the header counts
+	// organizations, not rows. Authorizing the token is the remedy.
+	PartialSSOWithheld
+	// PartialTokenScoped means the credential reaches only part of what the
+	// account belongs to, so the list cannot be whole for it: a fine-grained
+	// token or an App's user token listing owners. A retry does not change it.
+	PartialTokenScoped
+	// PartialReserveHeld means the governor held a read inside a call that
+	// already had rows, rather than spend the reserve [WithMutationReserve]
+	// keeps, so nothing was sent for it and the rows it would have filled are
+	// marked. [Partial.Pool] names the held pool. A whole call held answers
+	// [CodeReserveHeld] instead.
+	PartialReserveHeld
 )
 
 // String returns the member's wire spelling: "unknown", "budget",
 // "rate_limited", "graphql_partial", "pagination_cap", "labels_not_applied",
-// "result_window" or "forbidden".
+// "result_window", "forbidden", "sso_withheld", "token_scoped" or
+// "reserve_held".
 func (p PartialReason) String() string {
-	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "labels_not_applied", "result_window", "forbidden"}, p)
+	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "labels_not_applied", "result_window", "forbidden", "sso_withheld", "token_scoped", "reserve_held"}, p)
 }
 
 var _ fmt.Stringer = PartialReason(0)
@@ -120,6 +133,9 @@ var _ fmt.Stringer = PartialReason(0)
 // Partial describes an incomplete result. A complete result carries no Partial
 // at all, which is why every field on it is meaningful only when it is present.
 type Partial struct {
+	// Pool is the held pool's name on [PartialReserveHeld], empty on every
+	// other reason.
+	Pool string
 	// Reason is why the result stopped short.
 	Reason PartialReason
 	// Fetched is how many items were actually read. On [PartialResultWindow]
@@ -154,4 +170,7 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	// The index can lag, so an item missing here is unconfirmed until
 	// ReadPR or ReadIssue reads it.
 	Indexed bool
+	// Total is the count of rows the forge states for the whole list, nil
+	// where it states none or the list answers other rows than it counts.
+	Total *int
 }

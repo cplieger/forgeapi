@@ -219,7 +219,9 @@ func TestEachListAlternativeIsAdmittedWhileTheOthersPoolIsHeld(t *testing.T) {
 				heldOpts = nil
 			}
 			if _, err := client.ListRepos(t.Context(), heldOpts...); err != nil {
-				t.Fatalf("Setup: the list putting %s at 5 = %v, want nil", c.held, err)
+				if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReserveHeld {
+					t.Fatalf("Setup: the list putting %s at 5 = %v, want a page or %q", c.held, err, forgeapi.CodeReserveHeld)
+				}
 			}
 			before := fake.count(c.route)
 			if _, err := client.ListRepos(t.Context(), c.opts...); err != nil {

@@ -194,9 +194,6 @@ func (c *gitlabClient) projectPage(ctx context.Context, op, row string, route []
 	var rows []gitlabwire.RestProject
 	resp, err := c.readListed(ctx, op, row, route, query, set, &rows)
 	if err != nil {
-		if page, ok := c.deferredPage[Repository](err); ok {
-			return page, nil
-		}
 		return Page[Repository]{}, err
 	}
 	items := make([]Repository, 0, len(rows))

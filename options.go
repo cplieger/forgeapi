@@ -189,9 +189,7 @@ type Counters struct {
 	// allowlist.
 	RedirectPortRefused func(family Family)
 	// ReadDeferred fires when the governor defers a read rather than issuing one
-	// that would cross the mutation reserve, by family and operation. It is what
-	// separates a [PartialRateLimited] the library chose from one upstream
-	// imposed, since both carry that one partial reason. It is dormant on Gitea,
+	// that would cross the mutation reserve, by family and operation. It is dormant on Gitea,
 	// the one product that sends no budget signal. The operation is spelled as
 	// [Error.Op] is, so its label set is closed with that field's.
 	ReadDeferred func(family Family, op string)
@@ -349,13 +347,13 @@ func WithRotationCursor(c RotationCursor) Option {
 	return optionFunc(func(s *transport.Settings) { s.RotationCursor = string(c) })
 }
 
-// WithMutationReserve sets the budget the governor holds back from reads, in the
-// instance's own units: a read is deferred, marked [PartialRateLimited] and counted
-// by [Counters.ReadDeferred] while a rate-limit pool it draws on reports n or less;
-// no mutation is deferred, nor an [ActionReads] read within its bound above zero.
-// A read is held against its operation's last-answered pool, and on GitLab the API
-// throttle too; a pool whose whole limit is n or less is not held, and Gitea reports
-// none. Zero holds nothing back, and a negative n is refused with [CodeBudgetInvalid].
+// WithMutationReserve sets the budget the governor holds back from reads: while a pool a
+// read draws on reports n or less, in the instance's units, the read is deferred
+// ([CodeReserveHeld], or [PartialReserveHeld] on rows its call has) and counted by
+// [Counters.ReadDeferred]. No mutation is deferred, nor an [ActionReads] read within its
+// bound above zero. A read is held against its operation's last-answered pool, and on
+// GitLab the API throttle too; a pool whose whole limit is n or less is not held, and Gitea
+// reports none. Zero holds nothing back, a negative n is refused with [CodeBudgetInvalid].
 // Default: [DefaultMutationReserve].
 func WithMutationReserve(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.MutationReserve = n })

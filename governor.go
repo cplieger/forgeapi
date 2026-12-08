@@ -44,10 +44,9 @@ const BudgetRemainingUnknown = -1
 // governor paces the connection's reads from it: it holds back the reserve
 // [WithMutationReserve] sets, so a cycle of reads never spends what the merge the
 // user is about to click will need, and DEFERS a read that would cross the
-// reserve rather than issuing it. A deferred read is marked partial with
-// [PartialRateLimited], the same word an upstream throttle carries; the two are
-// told apart here, where a deferral leaves Remaining above zero, and counted
-// apart by [Counters.ReadDeferred]. The governor sits under the per-interval caps
+// reserve rather than issuing it. A deferred call answers [CodeReserveHeld], and a
+// deferred read inside a call that already has rows marks them
+// [PartialReserveHeld]; [Counters.ReadDeferred] counts both. The governor sits under the per-interval caps
 // [Budget] publishes rather than replacing them, so the work is bounded by
 // whichever it reaches first.
 //
