@@ -97,7 +97,7 @@ jobs:
             echo "::error title=live lane::no FORGEAPI_LIVE_GITHUB_TOKEN in the live environment, so no GitHub case can run"
             exit 1
           fi
-          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/
+          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./github/owners/
 
   # The same cases through a fine-grained token. It runs after the classic job, never
   # beside it: both write to one sandbox, and each run's opening sweep removes every
@@ -139,7 +139,7 @@ jobs:
             echo "::error title=live lane::no FORGEAPI_LIVE_GITHUB_FG_TOKEN in the live environment, so no fine-grained GitHub case can run"
             exit 1
           fi
-          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/
+          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./github/owners/
 
   gitlab:
     name: live (GitLab)
