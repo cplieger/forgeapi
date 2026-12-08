@@ -166,7 +166,7 @@ func loopbackPlaintext(base string) bool {
 // asserts is the published price, the three-way error contract and each cell the
 // table says the product cannot supply.
 func TestLiveConformance(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok {
 			continue

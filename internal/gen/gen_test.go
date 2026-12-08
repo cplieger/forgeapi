@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -30,11 +31,9 @@ const modulePath = "github.com/cplieger/forgeapi/v4"
 // TestGeneratedFilesAreCurrent is the stale-output gate: it renders every output
 // into memory from its source and fails when one differs from the file on disk,
 // so a generated block edited by hand and a source changed without a
-// regeneration are the same failure. With -update it writes them instead.
-//
-// It is the whole of the byte-identity gate, rather than a test of its own beside
-// one: what a renderer-against-fixture gate compares is two renderings, and what this
-// compares is the published documentation against the table it comes from.
+// regeneration are the same failure. With -update it writes them instead. An
+// extension package whose directory is absent renders nothing: the root's
+// slice gate runs on a tree without it.
 func TestGeneratedFilesAreCurrent(t *testing.T) {
 	// An os.Root on the module keeps every read and write inside it.
 	root, err := os.OpenRoot(moduleDir)
@@ -51,6 +50,29 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		current[file] = src
 	}
 	outputs := map[string][]byte{supportFile: renderSupport()}
+	for _, pkg := range packages() {
+		files, err := fs.ReadDir(root.FS(), pkg)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatalf("Setup: reading %s: %v", pkg, err)
+		}
+		for _, f := range files {
+			name := f.Name()
+			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name == opsFile {
+				continue
+			}
+			if current[pkg+"/"+name], err = root.ReadFile(pkg + "/" + name); err != nil {
+				t.Fatalf("Setup: reading %s/%s: %v", pkg, name, err)
+			}
+		}
+		if rendered, err := renderOps(pkg); err != nil {
+			t.Errorf("renderOps(%s) = %v, want a rendered file", pkg, err)
+		} else {
+			outputs[pkg+"/"+opsFile] = rendered
+		}
+	}
 	codesSrc, err := root.ReadFile(codesSource)
 	if err != nil {
 		t.Fatalf("Setup: reading %s: %v", codesSource, err)

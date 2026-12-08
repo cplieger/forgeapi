@@ -180,8 +180,12 @@ type Entry struct {
 	Preflights int
 }
 
-// Op is the operation's name without its receiver.
+// Op is the operation's name: a root method's without its receiver, an
+// extension's whole, "owners.ReadByID", so two packages' names never meet.
 func (e *Entry) Op() string {
+	if e.Package != "" {
+		return e.Method
+	}
 	for i := range len(e.Method) {
 		if e.Method[i] == '.' {
 			return e.Method[i+1:]
@@ -203,7 +207,8 @@ func (e *Entry) Row(name string) (Row, bool) {
 // Variant is one alternative of an operation's first exchange. Name is the
 // operation's own name where it has one variant, and "<op>:<alternative>"
 // where its inputs choose between first rows; Selects says which inputs choose
-// it, empty on a sole variant. Row names the entry's row it starts on.
+// it, empty on a sole variant. An extension operation's variant carries its
+// package's name, "owners.ReadByID". Row names the entry's row it starts on.
 type Variant struct {
 	Name    string
 	Selects string
@@ -1209,6 +1214,68 @@ var Table = []Entry{
 				Says:  "own per-call price",
 			},
 		},
+	},
+	{
+		Method:   "owners.ReadByID",
+		Package:  "github/owners",
+		Product:  GitHub,
+		Variants: []Variant{{Name: "owners.ReadByID", Row: "GET /user/{account_id}"}},
+		Rows: []Row{
+			{Name: "GET /user/{account_id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Floor: "3.9"},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /user/{account_id}, which answers a user or an organization by its account id, on GHES from 3.9; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Min: 1, Max: 2},
+		Support:   Supported,
+	},
+	{
+		Method:  "owners.ReadByID",
+		Package: "github/owners",
+		Product: GitLab,
+		Support: Unsupported,
+	},
+	{
+		Method:  "owners.ReadByID",
+		Package: "github/owners",
+		Product: Gitea,
+		Support: Unsupported,
+	},
+	{
+		Method:  "owners.ReadByID",
+		Package: "github/owners",
+		Product: Forgejo,
+		Support: Unsupported,
+	},
+	{
+		Method:   "owners.ReadPlan",
+		Package:  "github/owners",
+		Product:  GitHub,
+		Variants: []Variant{{Name: "owners.ReadPlan", Row: "GET /orgs/{org}"}},
+		Rows: []Row{
+			{Name: "GET /orgs/{org}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Floor: "3.0", Needs: []string{"organization_plan"}},
+			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+		},
+		Exercises: "GET /orgs/{org}, whose plan object GitHub answers only to the organization's owner or an App holding the organization plan permission; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Requests:  Requests{Min: 1, Max: 2},
+		Support:   Supported,
+	},
+	{
+		Method:  "owners.ReadPlan",
+		Package: "github/owners",
+		Product: GitLab,
+		Support: Unsupported,
+	},
+	{
+		Method:  "owners.ReadPlan",
+		Package: "github/owners",
+		Product: Gitea,
+		Support: Unsupported,
+	},
+	{
+		Method:  "owners.ReadPlan",
+		Package: "github/owners",
+		Product: Forgejo,
+		Support: Unsupported,
 	},
 }
 

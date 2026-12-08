@@ -83,7 +83,7 @@ func TestEveryExportedFunctionIsAnOperationOrLocal(t *testing.T) {
 	exported := exportedFunctions(t)
 	operations := map[string]bool{}
 	for _, e := range spec.Table {
-		if len(e.Variants) > 0 {
+		if e.Package == "" && len(e.Variants) > 0 {
 			operations[e.Method] = true
 		}
 	}

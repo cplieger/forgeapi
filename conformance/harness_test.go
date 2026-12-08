@@ -510,3 +510,15 @@ func witness(h http.Header, p spec.Product) {
 	case spec.Gitea, spec.Forgejo:
 	}
 }
+
+// baseTable is the spec table's root entries; an extension's cases live in
+// its own package, which the root's slice gate runs without.
+func baseTable() []spec.Entry {
+	var out []spec.Entry
+	for i := range spec.Table {
+		if spec.Table[i].Package == "" {
+			out = append(out, spec.Table[i])
+		}
+	}
+	return out
+}

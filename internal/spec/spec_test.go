@@ -148,6 +148,9 @@ func TestEveryVariantNamesAKnownPool(t *testing.T) {
 	names := map[string][]string{}
 	for _, e := range Table {
 		op := strings.TrimPrefix(e.Method, "Client.")
+		if e.Package != "" {
+			op = e.Method
+		}
 		if e.Requests.Max > 0 && len(e.Variants) == 0 {
 			t.Errorf("%s on %s sends requests and maps no variant", e.Method, e.Product)
 		}
@@ -280,6 +283,7 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		"Open":                Products[:],
 		"Client.ResolveOwner": {GitHub, Gitea, Forgejo},
 		"Client.ReadRepo":     Products[:],
+		"owners.ReadByID":     {GitHub},
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {

@@ -249,8 +249,8 @@ func TestReadOfAnOperationTheProductLacksIsUnsupported(t *testing.T) {
 	f := githubFake(t, map[string]reply{"GET /api/v3/things/1": {body: `{}`}})
 	conn, before := open(t, f, forgeapi.FamilyGitHub)
 	for _, c := range []struct{ name, op, short string }{
-		{name: "no_entry_for_the_product", op: opGitLab, short: "ReadGitLabOnly"},
-		{name: "a_pending_entry", op: opPending, short: "ReadPending"},
+		{name: "no_entry_for_the_product", op: opGitLab, short: opGitLab},
+		{name: "a_pending_entry", op: opPending, short: opPending},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := conn.Read(t.Context(), seam.Lookup(c.op), seam.Call{Segments: []string{"1"}}, nil)
@@ -268,7 +268,7 @@ func TestAStatusTheCallDoesNotListIsTheBasesRefusal(t *testing.T) {
 	f := githubFake(t, map[string]reply{})
 	conn, _ := open(t, f, forgeapi.FamilyGitHub)
 	_, err := conn.Read(t.Context(), seam.Lookup(opReadThing), seam.Call{Segments: []string{"7"}}, nil)
-	if e := asError(t, err); e.Kind != forgeapi.KindNotFound || e.Status != http.StatusNotFound || e.Op != "ReadThing" {
+	if e := asError(t, err); e.Kind != forgeapi.KindNotFound || e.Status != http.StatusNotFound || e.Op != opReadThing {
 		t.Errorf("Read = (%v, status %d, op %q), want the base's 404 mapping on ReadThing", e.Kind, e.Status, e.Op)
 	}
 }
@@ -287,7 +287,7 @@ func TestRefuseCarriesTheRowsNeeds(t *testing.T) {
 		}
 		e := a.Refuse(forgeapi.CodeOwnerUnresolved, a.Quote(got.Message))
 		if e.Code != forgeapi.CodeOwnerUnresolved || e.Kind != forgeapi.KindNotFound || e.Status != http.StatusNotFound ||
-			e.Op != "ReadThing" || e.Retryable || e.DiagID == "" || e.Needs != nil {
+			e.Op != opReadThing || e.Retryable || e.DiagID == "" || e.Needs != nil {
 			t.Errorf("Refuse = %+v, want the code at its kind on the 404, with no Needs", e)
 		}
 		if strings.Contains(e.Message, seamToken) || !strings.Contains(e.Message, "no thing for") {

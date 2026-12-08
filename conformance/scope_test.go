@@ -28,7 +28,7 @@ var lists = map[string]listCall{
 
 // entryFor is one product's table entry for one operation.
 func entryFor(p spec.Product, method string) (spec.Entry, bool) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		if e.Product == p && e.Method == method {
 			return e, true
 		}

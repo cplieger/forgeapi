@@ -545,3 +545,16 @@ type LimitCase struct {
 	Document bool
 }
 func LimitCases(now time.Time) []LimitCase
+
+## package owners (./github/owners)
+
+type Feature int
+const FeatureByID Feature = iota + 1
+const FeaturePlan Feature = iota + 2
+const FeatureUnknown Feature = iota
+func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
+type Plan struct {
+	Name string
+}
+func ReadByID(ctx context.Context, c *forgeapi.Client, forgeID int64) (forgeapi.Owner, error)
+func ReadPlan(ctx context.Context, c *forgeapi.Client, org string) (Plan, error)

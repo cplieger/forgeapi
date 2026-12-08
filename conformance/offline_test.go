@@ -217,7 +217,7 @@ func caseName(e spec.Entry) string {
 // Every case FAILS against an implementation whose method bodies panic, and a
 // case that passed there would be a case asserting nothing.
 func TestOfflineConformance(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok {
 			t.Errorf("spec.Table carries method %q, which the conformance contract declares no case for", e.Method)
@@ -487,7 +487,7 @@ var decidesNowhere = map[spec.Product]map[string]bool{
 // family serves it, and no other operation states one, because a request carrying no
 // decision has nothing here to state.
 func TestEveryRequestDecisionTheDesignNamesIsStated(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		switch {
 		case !decides[e.Method] || decidesNowhere[e.Product][e.Method]:
 			if len(e.Sends) > 0 {
@@ -794,7 +794,7 @@ func statesAPresence(c check, d spec.Departure, departs bool) bool {
 // case whose field checks were vacuous would look exactly like one whose checks
 // were real.
 func TestEveryCaseRejectsAZeroAnswer(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok || op.zero == nil {
 			continue
@@ -822,7 +822,7 @@ func TestEveryCaseRejectsAZeroAnswer(t *testing.T) {
 // It runs against the contract alone rather than against a client, so it reports
 // the gap even on a tree whose operations panic.
 func TestEveryAssertableDepartureIsAsserted(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok {
 			continue
@@ -861,7 +861,7 @@ func TestEveryAssertableDepartureIsAsserted(t *testing.T) {
 // does not, and none the contract carries and the table does not.
 func TestEveryTableEntryHasOneCase(t *testing.T) {
 	seen := map[string]int{}
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		seen[e.Method]++
 	}
 	for _, op := range operations {
@@ -875,9 +875,9 @@ func TestEveryTableEntryHasOneCase(t *testing.T) {
 			t.Errorf("spec.Table carries %s, which the conformance contract declares no case for", method)
 		}
 	}
-	if len(spec.Table) != len(operations)*len(spec.Products) {
-		t.Errorf("spec.Table holds %d entries, want %d, one per operation per product",
-			len(spec.Table), len(operations)*len(spec.Products))
+	if n := len(baseTable()); n != len(operations)*len(spec.Products) {
+		t.Errorf("spec.Table holds %d root entries, want %d, one per operation per product",
+			n, len(operations)*len(spec.Products))
 	}
 }
 

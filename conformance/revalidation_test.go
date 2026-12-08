@@ -28,7 +28,7 @@ import (
 // section 13.1.2), whatever product recorded it. A GitHub 304 carries no Link and
 // no X-OAuth-Scopes, as spec.Revalidations measures.
 func TestARevalidatedReadAnswersWhatTheFirstReadAnswered(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok || op.open != nil || op.mutation || pending(e) || refuses(e) || e.Method == "Client.BudgetState" {
 			continue
