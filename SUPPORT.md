@@ -4,8 +4,6 @@
 
 This table has one row per operation and one column per forge product. Each operation returns the same types on every product, and what those types promise is the normalized contract.
 
-`pending` says the library claims no support on that product yet. Either no family implements the operation there, or the measured instance answered it in a way the normalized contract does not cover. In that second case, the operation's godoc states the difference field by field.
-
 `unsupported` says the product has no such operation, and no implementation can change that.
 
 Where a product departs from the normalized contract, the operation's own godoc on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v4) lists each departure, so this table holds only the status.

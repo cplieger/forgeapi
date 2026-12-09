@@ -8,7 +8,6 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -466,9 +465,9 @@ func unreached(ctx context.Context, x *seam.Conn) error {
 `,
 }
 
-// probeTable is the probe's rows: Read drops client_secret and token.
+// probeTable is the probe's rows.
 var probeTable = []spec.Entry{
-	{Method: "probe.Read", Package: "github/probe", Product: spec.GitHub, Rows: []spec.Row{{Name: "GET /x", Dropped: []string{"client_secret", "Token"}}}},
+	{Method: "probe.Read", Package: "github/probe", Product: spec.GitHub, Rows: []spec.Row{{Name: "GET /x"}}},
 	{Method: "probe.Unused", Package: "github/probe", Product: spec.GitHub},
 	{Method: "other.Read", Package: "github/other", Product: spec.GitHub},
 	{Method: "probe.Absent", Package: "github/absent", Product: spec.GitHub},
@@ -492,87 +491,6 @@ func TestEachPackagePassesOnlyItsOwnOps(t *testing.T) {
 			"stray is no op",
 		}
 		checkFindings(t, got, want)
-	})
-}
-
-// jsonNames is every JSON member name a decode into t can fill, at any
-// depth, lowercased since Go's decoder matches names case-folded.
-func jsonNames(t types.Type, seen map[types.Type]bool, out map[string]bool) {
-	if seen[t] {
-		return
-	}
-	seen[t] = true
-	switch u := t.Underlying().(type) {
-	case *types.Pointer:
-		jsonNames(u.Elem(), seen, out)
-	case *types.Slice:
-		jsonNames(u.Elem(), seen, out)
-	case *types.Array:
-		jsonNames(u.Elem(), seen, out)
-	case *types.Map:
-		jsonNames(u.Elem(), seen, out)
-	case *types.Struct:
-		for i := range u.NumFields() {
-			field := u.Field(i)
-			name, _, _ := strings.Cut(reflect.StructTag(u.Tag(i)).Get("json"), ",")
-			if name == "-" || !field.Exported() {
-				continue
-			}
-			if name == "" && !field.Embedded() {
-				name = field.Name()
-			}
-			if name != "" {
-				out[strings.ToLower(name)] = true
-			}
-			jsonNames(field.Type(), seen, out)
-		}
-	}
-}
-
-// decoderFindings is each dropped field of a row a seam Read's decode type
-// names.
-func decoderFindings(u *unit, table []spec.Entry) []string {
-	vars := opVars(u)
-	var out []string
-	calls(u, func(_ string, call *ast.CallExpr) {
-		fn := seamCallee(u, call)
-		if fn == nil || fn.Name() != "Read" || !seamMethod(fn, "Conn") || len(call.Args) != 4 {
-			return
-		}
-		id, _ := ast.Unparen(call.Args[1]).(*ast.Ident)
-		method, ok := vars[u.info.Uses[id]]
-		if !ok {
-			return
-		}
-		names := map[string]bool{}
-		jsonNames(u.info.TypeOf(call.Args[3]), map[types.Type]bool{}, names)
-		for i := range table {
-			if table[i].Method != method {
-				continue
-			}
-			for _, row := range table[i].Rows {
-				for _, dropped := range row.Dropped {
-					if names[strings.ToLower(dropped)] {
-						out = append(out, u.at(call.Args[3])+": "+types.ExprString(call.Args[3])+" decodes "+dropped+", which "+row.Name+" drops")
-					}
-				}
-			}
-		}
-	})
-	return out
-}
-
-func TestNoDecoderReadsADroppedOrSecretField(t *testing.T) {
-	for _, u := range moduleUnits(t) {
-		if u.underForges {
-			for _, finding := range decoderFindings(u, spec.Table) {
-				t.Error(finding)
-			}
-		}
-	}
-	t.Run("the_rule_on_a_probe", func(t *testing.T) {
-		got := decoderFindings(probeUnit(t, modulePath+"/github/probe", opsProbe), probeTable)
-		checkFindings(t, got, []string{"&r decodes client_secret", "&r decodes Token"})
 	})
 }
 

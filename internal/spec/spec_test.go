@@ -188,16 +188,16 @@ func TestEveryVariantNamesAKnownPool(t *testing.T) {
 	}
 }
 
-// TestAPoolIsAnsweredOnlyForAVariant holds PoolOf to variants: a bare name an
-// operation's inputs choose under and a name that is no operation answer no
-// pool.
-func TestAPoolIsAnsweredOnlyForAVariant(t *testing.T) {
-	if pool, ok := PoolOf(GitHub, "ListRepos:owner"); !ok || pool != PoolGraphQL {
-		t.Errorf("PoolOf(GitHub, ListRepos:owner) = (%q, %t), want (%q, true)", pool, ok, PoolGraphQL)
+// TestAStartRowIsAnsweredOnlyForAVariant holds Start to variants: a bare name
+// an operation's inputs choose under and a name that is no operation answer no
+// row.
+func TestAStartRowIsAnsweredOnlyForAVariant(t *testing.T) {
+	if _, row, ok := Start(GitHub, "ListRepos:owner"); !ok || row.Pool != poolGraphQL {
+		t.Errorf("Start(GitHub, ListRepos:owner) = row on pool %q, %t, want (%q, true)", row.Pool, ok, poolGraphQL)
 	}
 	for _, v := range []string{"ListRepos", "BudgetState", "NoSuchOperation", ""} {
-		if pool, ok := PoolOf(GitHub, v); ok || pool != "" {
-			t.Errorf("PoolOf(GitHub, %q) = (%q, %t), want no pool", v, pool, ok)
+		if _, row, ok := Start(GitHub, v); ok || row.Pool != "" {
+			t.Errorf("Start(GitHub, %q) = row on pool %q, %t, want no row", v, row.Pool, ok)
 		}
 	}
 }
@@ -214,7 +214,7 @@ func TestEveryRowStatesItsPrice(t *testing.T) {
 			if row.Estimate < 1 || ((!github || !row.Document) && row.Estimate != 1) {
 				t.Errorf("%s on %s: row %q estimates %d, want at least 1, and 1 on a request", e.Method, e.Product, row.Name, row.Estimate)
 			}
-			if github && row.Document != (row.Pool == PoolGraphQL) {
+			if github && row.Document != (row.Pool == poolGraphQL) {
 				t.Errorf("%s on %s: row %q is a document %t on pool %q, want a document exactly on graphql", e.Method, e.Product, row.Name, row.Document, row.Pool)
 			}
 			want := 0
@@ -344,8 +344,8 @@ func TestTheVersionRowsShareOneRoute(t *testing.T) {
 				t.Errorf("%s: %s row needs %q, want %q", p, row.Exchange, row.Needs, needs[p])
 			}
 		}
-		if pool, ok := PoolOf(p, VersionPreflight); !ok || pool != read.Pool {
-			t.Errorf("PoolOf(%s, %s) = (%q, %t), want (%q, true)", p, VersionPreflight, pool, ok, read.Pool)
+		if _, row, ok := Start(p, VersionPreflight); !ok || row.Pool != read.Pool {
+			t.Errorf("Start(%s, %s) = row on pool %q, %t, want (%q, true)", p, VersionPreflight, row.Pool, ok, read.Pool)
 		}
 	}
 	for e := range entries() {

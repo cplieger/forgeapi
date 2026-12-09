@@ -185,14 +185,9 @@ func runLiveEntry(t *testing.T, e spec.Entry, op operation) {
 
 func runLive(t *testing.T, e spec.Entry, op operation) {
 	t.Helper()
-	// The support status gates the live case exactly as it gates the offline one,
-	// and the gate sits ABOVE every environment branch: a pending entry has no
-	// family behind it, so it skips for the table's own reason rather than for a
-	// missing instance, a missing credential or a mutation it could never have
-	// reached.
-	if pending(e) {
-		t.Skip(pendingReason(e))
-	}
+	// The support status gates the live case above every environment branch, so an
+	// unsupported entry skips for the table's own reason rather than for a missing
+	// instance or a missing credential.
 	if refuses(e) {
 		t.Skipf("the table says %s carries no %s verb, so detection refuses the call before any request, which the offline case asserts without an instance", e.Product, e.Method)
 	}

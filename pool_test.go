@@ -67,7 +67,7 @@ func TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer(t *testing.T) {
 				}
 			}
 		}
-		for _, name := range append([]string{"ListRepos", "NoSuchOperation", ""}, spec.Local...) {
+		for _, name := range append([]string{"ListRepos", "NoSuchOperation", ""}, localNames...) {
 			if pool, ok := client.PoolOf(name); ok || pool != "" {
 				t.Errorf("PoolOf(%q) on %s = (%q, %t), want no pool", name, product, pool, ok)
 			}
@@ -75,10 +75,24 @@ func TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer(t *testing.T) {
 	}
 }
 
+// localNames is every exported function and Client method that is no operation of
+// its own, so it has no variant: it sends nothing.
+var localNames = []string{
+	"Client.Caps", "Client.BudgetState", "Client.PoolOf", "Client.Close",
+	"PersonAction", "WithAttemptHook", "WithProbe", "ListAll", "Codes", "ReservedHeaders", "ReadLimit",
+	"DefaultBudget", "WithMutations", "WithListPages",
+	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
+	"WithMutationInterval", "WithMutationReserve",
+	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
+	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
+	"WithOwner", "WithVisibility", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
+	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities",
+}
+
 // TestEveryExportedFunctionIsAnOperationOrLocal holds the pool mapping from
 // the exported API: each exported function of the root and each exported
 // Client method is an operation the spec maps a variant for, or a name of
-// spec.Local, and each name of either the API exports.
+// localNames, and each name of either the API exports.
 func TestEveryExportedFunctionIsAnOperationOrLocal(t *testing.T) {
 	exported := exportedFunctions(t)
 	operations := map[string]bool{}
@@ -88,8 +102,8 @@ func TestEveryExportedFunctionIsAnOperationOrLocal(t *testing.T) {
 		}
 	}
 	for _, name := range exported {
-		if !operations[name] && !slices.Contains(spec.Local, name) {
-			t.Errorf("%s is exported, and is neither an operation with a variant nor named in spec.Local", name)
+		if !operations[name] && !slices.Contains(localNames, name) {
+			t.Errorf("%s is exported, and is neither an operation with a variant nor named in localNames", name)
 		}
 	}
 	for name := range operations {
@@ -97,9 +111,9 @@ func TestEveryExportedFunctionIsAnOperationOrLocal(t *testing.T) {
 			t.Errorf("the spec maps operation %s, which the root does not export", name)
 		}
 	}
-	for _, name := range spec.Local {
+	for _, name := range localNames {
 		if !slices.Contains(exported, name) {
-			t.Errorf("spec.Local names %s, which the root does not export", name)
+			t.Errorf("localNames names %s, which the root does not export", name)
 		}
 	}
 }

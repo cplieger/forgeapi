@@ -42,7 +42,7 @@ func requireEntry(t *testing.T, p spec.Product, method string) spec.Entry {
 	t.Helper()
 	e, ok := entryFor(p, method)
 	if !ok {
-		t.Fatalf("spec.Table carries no %s entry for %s, want one: the operation is published on every product, measured or pending", method, p)
+		t.Fatalf("spec.Table carries no %s entry for %s, want one: the operation is published on every product", method, p)
 	}
 	return e
 }

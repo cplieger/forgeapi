@@ -155,9 +155,7 @@ type figureAnswer struct {
 
 func answerFigures(t *testing.T, p spec.Product, status int, header http.Header, body string) figureAnswer {
 	t.Helper()
-	if e := requireEntry(t, p, figureMethod); pending(e) {
-		t.Skip(pendingReason(e))
-	}
+	requireEntry(t, p, figureMethod)
 	var last atomic.Pointer[string]
 	observe := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
 		last.Store(&a.Variant)
@@ -196,9 +194,9 @@ func TestAPrimaryLimitCarriesTheFiguresTheTableNames(t *testing.T) {
 				t.Errorf("Error.Remaining = %d, want %d: %s", a.err.Remaining, want, rows["Remaining"].Says)
 			}
 			checkReset(t, "Error.Reset", rows, a.err.Reset, a.before, a.after)
-			row, _ := spec.PoolOf(p, a.attempt)
-			if got, ok := a.client.PoolOf(a.attempt); !ok || got != row {
-				t.Errorf("PoolOf(the attempt's variant %q) = (%q, %t), want (%q, true), its row's pool", a.attempt, got, ok, row)
+			_, start, _ := spec.Start(p, a.attempt)
+			if got, ok := a.client.PoolOf(a.attempt); !ok || got != start.Pool {
+				t.Errorf("PoolOf(the attempt's variant %q) = (%q, %t), want (%q, true), its row's pool", a.attempt, got, ok, start.Pool)
 			}
 			pools := a.client.BudgetState().Pools
 			if rows["Remaining"].Header == "" {

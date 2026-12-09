@@ -34,16 +34,13 @@ var Products = [...]Product{GitHub, GitLab, Gitea, Forgejo}
 // Support is how much of an operation a product serves.
 type Support string
 
-// The support statuses a matrix cell can carry. Pending claims no support on
-// that product yet: no family implements the operation there, or the instance
-// answered outside the normalized contract. Unsupported says the PRODUCT
+// The support statuses a matrix cell can carry. Unsupported says the PRODUCT
 // carries no such operation, so detection refuses the call on every instance.
 // No partly-supported status exists: a departure is per field, in the
 // generated godoc beside the field it qualifies.
 const (
 	Supported   Support = "supported"
 	Unsupported Support = "unsupported"
-	Pending     Support = "pending"
 )
 
 // Kind is why a product's field departs from the normalized contract.
@@ -51,9 +48,8 @@ type Kind string
 
 // The four departure kinds. The first three are a field the product cannot
 // supply, one that arrives in another structure, and one that arrives in another
-// form. The fourth is a cell no measurement lane could read,
-// which is a departure from a CONFIRMED contract rather than from the contract
-// itself, and its Evidence names the instrument that closes it.
+// form. The fourth is a cell no measurement lane could read, which is a
+// departure from a CONFIRMED contract rather than from the contract itself.
 const (
 	CannotSupply      Kind = "cannot supply"
 	DiffersInShape    Kind = "differs in shape"
@@ -94,28 +90,19 @@ type Requests struct {
 //
 // Says is the measurement's own words about that cell, kept verbatim so the
 // generated documentation states what was read rather than a paraphrase.
-// Evidence is empty on a measured departure and names the instrument on one that
-// is not measured: CREDENTIAL and HOST for a read nobody has taken, the SANDBOX
-// forms for an answer only a write could give, and a PARTLY prefix where one
-// half of the cell was read and the other was not.
 type Departure struct {
-	Field    string
-	Kind     Kind
-	Says     string
-	Evidence string
+	Field string
+	Kind  Kind
+	Says  string
 }
 
 // Where is the part of one request a [Sent] names.
 type Where string
 
-// The two parts of a request a decision can ride. A product that takes a filter
-// as a query parameter and one that takes the same fact in a body are stating the
-// same decision in two places, which is why the part is per product rather than
-// per operation.
-const (
-	InBody  Where = "body"
-	InQuery Where = "query"
-)
+// InQuery is the one part of a request a decision rides in this table, its
+// query. The part is per product rather than per operation, since a product
+// can state the same decision in another part of its request.
+const InQuery Where = "query"
 
 // Holds is what decides the value one [Sent] names, which is what lets the table
 // state a request fact without holding a fixture's own values: a literal is
@@ -156,8 +143,7 @@ type Entry struct {
 	Package string
 	Product Product
 	// Exercises names the endpoint or document the call reaches; it is empty
-	// on a Pending entry, whose route is not settled yet, and on an
-	// Unsupported one, whose product carries no such verb.
+	// on an Unsupported entry, whose product carries no such verb.
 	Exercises string
 	// Needs is the capability detection can refuse the call on, empty where
 	// none gates it.
@@ -276,8 +262,6 @@ type Row struct {
 	// On an extension row it is what the row's own refusal of an answer
 	// names, where the forge's answer names nothing.
 	Needs []string
-	// Dropped is each answer field no decoder of the row may name.
-	Dropped []string
 	// Estimate is the primary units one exchange spends in Pool, reserved
 	// whole before it is sent: 1 for a request, and for a GitHub document the
 	// points GitHub's prediction rule gives its text.
@@ -323,7 +307,7 @@ const (
 // The pool names the table's variants spell, each a constant of its product.
 const (
 	PoolCore       = "core"
-	PoolGraphQL    = "graphql"
+	poolGraphQL    = "graphql"
 	PoolGitLabAPI  = "throttle_authenticated_api"
 	PoolService    = "service"
 	selectsNoOwner = "without WithOwner"
@@ -334,20 +318,6 @@ const (
 	selectsByRef   = "a ByRef selector"
 	selectsByID    = "a ByForgeID selector"
 )
-
-// Local is every exported function and Client method that is no operation of
-// its own, so it has no variant: it sends nothing.
-var Local = []string{
-	"Client.Caps", "Client.BudgetState", "Client.PoolOf", "Client.Close",
-	"PersonAction", "WithAttemptHook", "WithProbe", "ListAll", "Codes", "ReservedHeaders", "ReadLimit",
-	"DefaultBudget", "WithMutations", "WithListPages",
-	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
-	"WithMutationInterval", "WithMutationReserve",
-	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
-	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
-	"WithOwner", "WithVisibility", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
-	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities",
-}
 
 // NeedSignIn is a version row's [Row.Needs] entry where the only requirement
 // is a credential the instance accepts.
@@ -460,13 +430,6 @@ func entries() iter.Seq[*Entry] {
 	}
 }
 
-// PoolOf is the pool variant v draws on for product p, and false where v is
-// no variant of an operation p sends.
-func PoolOf(p Product, v string) (string, bool) {
-	_, row, ok := Start(p, v)
-	return row.Pool, ok
-}
-
 // Start is the entry of variant v for product p and the row it starts on,
 // and false where v is no variant of an operation p sends.
 func Start(p Product, v string) (*Entry, Row, bool) {
@@ -543,10 +506,9 @@ var Table = []Entry{
 				Says:  "nil: the user route carries no scope list among its 41 keys, and the token route's scopes describe one token rather than the grant",
 			},
 			{
-				Field:    "error, scope insufficient",
-				Kind:     NotMeasured,
-				Says:     "unmeasured, needs a GitLab token holding no user read: the fine-grained token measured holds User: Read and the user route answered it 200",
-				Evidence: "CREDENTIAL",
+				Field: "error, scope insufficient",
+				Kind:  NotMeasured,
+				Says:  "unmeasured, needs a GitLab token holding no user read: the fine-grained token measured holds User: Read and the user route answered it 200",
 			},
 		},
 	},
@@ -780,7 +742,7 @@ var Table = []Entry{
 		},
 		Rows: []Row{
 			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "visibility"}, Spans: SpansOwners},
-			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGraphQL, Document: true, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 1, Points: 1, Redirect: RedirectFollow},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
 		Exercises: "GET /user/repos, under WithVisibility with visibility=private or public; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, under WithVisibility with privacy PRIVATE or PUBLIC, PRIVATE counting an internal repository private; on the connection's first REST request, GET /versions first, which decides the API version pin",
@@ -1084,10 +1046,9 @@ var Table = []Entry{
 				Says:  "no source on the row, anonymous",
 			},
 			{
-				Field:    "error, scope insufficient",
-				Kind:     NotMeasured,
-				Says:     "no refusal on a public project outside the token's group, which a fine-grained token reads without a permission and which answered 200 with its permission object; a private project outside it is unmeasured, needs a private project outside the token's group that the account can read",
-				Evidence: "PARTLY-CREDENTIAL",
+				Field: "error, scope insufficient",
+				Kind:  NotMeasured,
+				Says:  "no refusal on a public project outside the token's group, which a fine-grained token reads without a permission and which answered 200 with its permission object; a private project outside it is unmeasured, needs a private project outside the token's group that the account can read",
 			},
 		},
 	},

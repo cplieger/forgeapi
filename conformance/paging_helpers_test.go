@@ -145,7 +145,7 @@ func pageNumberedLists(t *testing.T, p spec.Product) []spec.Entry {
 	var out []spec.Entry
 	for _, method := range slices.Sorted(maps.Keys(lists)) {
 		e, ok := entryFor(p, method)
-		if !ok || pending(e) || refuses(e) {
+		if !ok || refuses(e) {
 			continue
 		}
 		f, err := loadFixture(p, method)

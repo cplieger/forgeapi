@@ -380,19 +380,14 @@ func sendVerb(count int) string {
 // exercises is one product's row: what the call reaches there, what it costs, and
 // the capability a detection can refuse it on.
 //
-// An entry with no route is one of two things and they read differently: a product
-// that carries no such verb, where the capability refuses the call and a departure
-// row of that entry says what is absent, and a route nothing has settled yet,
-// where the row says that rather than naming a plausible one.
+// An entry with no route is an unsupported one: the product carries no such verb,
+// so the capability refuses the call and a departure row of that entry says what
+// is absent.
 func exercises(entry *spec.Entry) string {
-	switch {
-	case entry.Exercises != "":
-		return entry.Exercises + ", " + price(entry.Requests) + needs(entry)
-	case entry.Support == spec.Unsupported:
+	if entry.Exercises == "" {
 		return "no route: this product carries no such verb, so the call is refused" + needs(entry)
-	default:
-		return "no route settled yet, so no price" + needs(entry)
 	}
+	return entry.Exercises + ", " + price(entry.Requests) + needs(entry)
 }
 
 // price states a call's requests. A range reads as one, because the arms are a
@@ -551,9 +546,6 @@ func renderSupport() []byte {
 	out.WriteString("<!-- Generated from internal/spec by internal/gen. Edit the table, then run go generate ./... -->\n\n")
 	out.WriteString("This table has one row per operation and one column per forge product. ")
 	out.WriteString("Each operation returns the same types on every product, and what those types promise is the normalized contract.\n\n")
-	out.WriteString("`pending` says the library claims no support on that product yet. ")
-	out.WriteString("Either no family implements the operation there, or the measured instance answered it in a way the normalized contract does not cover. ")
-	out.WriteString("In that second case, the operation's godoc states the difference field by field.\n\n")
 	out.WriteString("`unsupported` says the product has no such operation, and no implementation can change that.\n\n")
 	out.WriteString("Where a product departs from the normalized contract, the operation's own godoc on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v4) lists each departure, so this table holds only the status.\n\n")
 	renderMatrix(&out, "")

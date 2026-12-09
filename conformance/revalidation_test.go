@@ -30,7 +30,7 @@ import (
 func TestARevalidatedReadAnswersWhatTheFirstReadAnswered(t *testing.T) {
 	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
-		if !ok || op.open != nil || op.mutation || pending(e) || refuses(e) || e.Method == "Client.BudgetState" {
+		if !ok || op.open != nil || op.mutation || refuses(e) || e.Method == "Client.BudgetState" {
 			continue
 		}
 		t.Run(caseName(e), func(t *testing.T) {

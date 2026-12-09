@@ -232,13 +232,6 @@ func TestOfflineConformance(t *testing.T) {
 // runOffline drives one case.
 func runOffline(t *testing.T, e spec.Entry, op operation) {
 	t.Helper()
-	// The support status gates the case, and the gate sits ABOVE the setup: a
-	// pending entry has no family behind it, so its client cannot be built at all
-	// and a setup failure there would report the absence of an implementation as a
-	// defect in this case's own fixture.
-	if pending(e) {
-		t.Skip(pendingReason(e))
-	}
 	f, err := loadFixture(e.Product, e.Method)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
@@ -477,9 +470,8 @@ func TestEveryRequestDecisionTheDesignNamesIsStated(t *testing.T) {
 					e.Method, e.Product, len(e.Sends))
 			}
 		case e.Support != spec.Supported:
-			// A pending column has no code to send anything and an unsupported one
-			// is refused before any request, so neither owes a row: what each owes
-			// is the support status it already carries.
+			// An unsupported column is refused before any request, so it owes no
+			// row: what it owes is the support status it already carries.
 			continue
 		case len(e.Sends) == 0:
 			t.Errorf("%s on %s is supported and states no request fact, want the fields a wrong default would change silently",
@@ -534,28 +526,6 @@ func setupRoutes(t *testing.T, e spec.Entry) []wire {
 // departure row says what is absent.
 func refuses(e spec.Entry) bool {
 	return e.Support == spec.Unsupported
-}
-
-// pending reports whether the table claims no support for this entry yet, which is
-// what makes its case a claim about code that does not run. An entry flips to
-// supported only in the change that makes its case pass, so a green whole-module
-// run means the table is honest and a red one means a supported claim is false.
-func pending(e spec.Entry) bool {
-	return e.Support == spec.Pending
-}
-
-// pendingReason names the product and what owes the case, and it distinguishes the
-// two states a pending entry can be in: one whose route the table settles and whose
-// family nobody has implemented, and one whose route is not settled at all, which
-// spec.Entry's own godoc spells as an empty Exercises. Nothing about either is
-// assertable, and the second is the family implementer's own decision to settle.
-func pendingReason(e spec.Entry) string {
-	if e.Exercises == "" && e.Requests.Max == 0 {
-		return fmt.Sprintf("the table settles no route for %s on %s, so there is no price, route or refusal to hold it to; the phase that lands the %s family owes this case and settling that row is the same phase's own decision",
-			e.Method, e.Product, e.Product)
-	}
-	return fmt.Sprintf("%s on %s is pending: the table claims no support yet, so the phase that lands the %s family owes this case",
-		e.Method, e.Product, e.Product)
 }
 
 // checkCapabilityRefusal holds the refusal to its ruled code, payload and price: one
@@ -718,7 +688,7 @@ func cellFailures(e spec.Entry, checks []check) (failures, unmeasured []string, 
 		}
 		switch {
 		case departs && d.Kind == spec.NotMeasured:
-			unmeasured = append(unmeasured, c.path+" ("+d.Evidence+")")
+			unmeasured = append(unmeasured, c.path)
 			continue
 		case departs && d.Kind == spec.CannotSupply:
 			if !reflect.DeepEqual(c.got, c.none) {

@@ -107,9 +107,6 @@ func ownedRepoPath(p spec.Product, name string) string {
 func requireRepoOwnerArm(t *testing.T, p spec.Product) spec.Entry {
 	t.Helper()
 	e := requireEntry(t, p, "Client.ListRepos")
-	if pending(e) {
-		t.Skip(pendingReason(e))
-	}
 	requireOwnerArm(t, e)
 	return e
 }
