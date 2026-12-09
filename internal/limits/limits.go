@@ -131,7 +131,7 @@ func Read(p Product, status int, header http.Header, body []byte) (r Reading, po
 		pool = strings.TrimSpace(header.Get("X-RateLimit-Resource"))
 		said := false
 		if status == http.StatusForbidden || status == http.StatusTooManyRequests {
-			message, _ := Message(body)
+			message, _ := refusalMessage(body)
 			said = SecondaryMessage(message)
 		}
 		r.Limited, r.Secondary = isLimited(status, &r, header, said), isSecondary(status, header, said)
@@ -198,13 +198,13 @@ func ResetAt(sec int64) time.Time {
 	return time.Unix(sec, 0).UTC()
 }
 
-// Message is the message member of a GitHub refusal's JSON body, empty where
+// refusalMessage is the message member of a GitHub refusal's JSON body, empty where
 // the body carries none or is not JSON. It is GitHub's text, so a caller
 // quotes it before showing it. unread reports a body the decode refused for
 // a repeated member, a bound or data after the value, whose message is
 // unknown rather than absent: a 403 its status and header do not settle may
 // still be a secondary limit.
-func Message(body []byte) (message string, unread bool) {
+func refusalMessage(body []byte) (message string, unread bool) {
 	if len(body) == 0 {
 		return "", false
 	}

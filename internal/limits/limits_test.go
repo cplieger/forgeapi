@@ -148,23 +148,23 @@ func TestALimitIsClassifiedPerProduct(t *testing.T) {
 	}
 }
 
-// TestARefusedBodyIsUnreadNotAbsent holds Message to telling a body the
+// TestARefusedBodyIsUnreadNotAbsent holds refusalMessage to telling a body the
 // decode refused, whose message is unknown, from one carrying none.
 func TestARefusedBodyIsUnreadNotAbsent(t *testing.T) {
-	if m, unread := Message([]byte(`{"message":"a","message":"b"}`)); m != "" || !unread {
-		t.Errorf("Message(a repeated member) = %q, %t, want unread", m, unread)
+	if m, unread := refusalMessage([]byte(`{"message":"a","message":"b"}`)); m != "" || !unread {
+		t.Errorf("refusalMessage(a repeated member) = %q, %t, want unread", m, unread)
 	}
-	if m, unread := Message([]byte("[" + strings.Repeat("1,", 100_000) + "1]")); m != "" || !unread {
-		t.Errorf("Message(over the element bound) = %q, %t, want unread", m, unread)
+	if m, unread := refusalMessage([]byte("[" + strings.Repeat("1,", 100_000) + "1]")); m != "" || !unread {
+		t.Errorf("refusalMessage(over the element bound) = %q, %t, want unread", m, unread)
 	}
-	if m, unread := Message([]byte("not json")); m != "" || unread {
-		t.Errorf("Message(not JSON) = %q, %t, want absent", m, unread)
+	if m, unread := refusalMessage([]byte("not json")); m != "" || unread {
+		t.Errorf("refusalMessage(not JSON) = %q, %t, want absent", m, unread)
 	}
-	if m, unread := Message(nil); m != "" || unread {
-		t.Errorf("Message(nil) = %q, %t, want absent", m, unread)
+	if m, unread := refusalMessage(nil); m != "" || unread {
+		t.Errorf("refusalMessage(nil) = %q, %t, want absent", m, unread)
 	}
-	if m, _ := Message([]byte(`{"message":"Bad credentials"}`)); m != "Bad credentials" {
-		t.Errorf("Message = %q, want Bad credentials", m)
+	if m, _ := refusalMessage([]byte(`{"message":"Bad credentials"}`)); m != "Bad credentials" {
+		t.Errorf("refusalMessage = %q, want Bad credentials", m)
 	}
 }
 

@@ -71,12 +71,12 @@ type (
 
 // Cost is what the endpoint charged for the document.
 func (p *DocOwnerPayload) Cost() int {
-	return p.RateLimit.Charged()
+	return p.RateLimit.charged()
 }
 
-// Charged is the cost one budget object reports, zero where the document
+// charged is the cost one budget object reports, zero where the document
 // selected none.
-func (r *DocRateLimit) Charged() int {
+func (r *DocRateLimit) charged() int {
 	if r == nil {
 		return 0
 	}

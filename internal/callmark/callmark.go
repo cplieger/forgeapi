@@ -33,12 +33,6 @@ func IsPerson(ctx context.Context) bool {
 	return bound(ctx) != nil
 }
 
-// ActionReadsLeft reports whether ctx carries a bound with a read left in it.
-func ActionReadsLeft(ctx context.Context) bool {
-	left := bound(ctx)
-	return left != nil && left.Load() > 0
-}
-
 // TakeActionRead spends one read of ctx's bound, and reports false where ctx
 // carries none or it is spent.
 func TakeActionRead(ctx context.Context) bool {

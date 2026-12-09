@@ -61,25 +61,19 @@ type Call struct {
 	Answers []int
 }
 
-// Answer is one exchange's answer: its status, and the exchange's quoter
-// behind [Answer.Quote] and [Answer.Refuse].
+// Answer is one exchange's answer: its status, and the refusal
+// [Answer.Refuse] builds from it.
 type Answer struct {
-	resp   *transport.Response
 	refuse func(code string, said transport.Quoted) *transport.Failure
 	Status int
 }
 
-// Words is an error's text: library words ([Say]) or the forge's through
-// its exchange's quoter ([Answer.Quote]).
+// Words is an error's text, library words ([Say]).
 type Words struct{ q transport.Quoted }
 
 // Say is library words. text must be a constant expression, which the
 // module's sink guard holds.
 func Say(text string) Words { return Words{q: transport.Own(text)} }
-
-// Quote is text of this exchange's answer with the exchange's secrets
-// redacted, on one line and bounded.
-func (a Answer) Quote(text string) Words { return Words{q: a.resp.Quote(text)} }
 
 // Refuse is the extension's own refusal of a status it read as an answer:
 // code, which must be a root Code* constant [codes.Answered] gives a kind,
@@ -193,7 +187,7 @@ func (x *Conn) Read(ctx context.Context, op Op, call Call, into any) (Answer, er
 		return Answer{}, errorOf(err)
 	}
 	wire := x.base.Wire()
-	return Answer{Status: resp.Status, resp: resp, refuse: func(code string, said transport.Quoted) *transport.Failure {
+	return Answer{Status: resp.Status, refuse: func(code string, said transport.Quoted) *transport.Failure {
 		fe := wire.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, code, codes.Answered[code], said)
 		for _, need := range row.Needs {
 			fe.Needs = append(fe.Needs, transport.Own(need))

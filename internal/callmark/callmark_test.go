@@ -40,9 +40,6 @@ func TestTheReadBoundIsClampedToZeroThroughTwenty(t *testing.T) {
 			if !IsPerson(ctx) {
 				t.Errorf("IsPerson after WithPersonAction(ctx, %d) spent its bound = false, want the mark kept", test.n)
 			}
-			if ActionReadsLeft(ctx) {
-				t.Errorf("ActionReadsLeft after the bound of %d was spent = true, want false", test.n)
-			}
 		})
 	}
 }
@@ -61,9 +58,6 @@ func TestANestedBoundCannotRaiseTheOuterOne(t *testing.T) {
 func TestAContextWithNoMarkIsNoPersonAndGivesNoRead(t *testing.T) {
 	if IsPerson(t.Context()) {
 		t.Error("IsPerson on a context with no mark = true, want false")
-	}
-	if ActionReadsLeft(t.Context()) {
-		t.Error("ActionReadsLeft on a context with no bound = true, want false")
 	}
 	if TakeActionRead(t.Context()) {
 		t.Error("TakeActionRead on a context with no bound = true, want false")
