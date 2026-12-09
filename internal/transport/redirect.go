@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 // redirectPolicy is this library's own redirect policy, on the client. Go's
