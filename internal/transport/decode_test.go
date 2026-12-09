@@ -36,7 +36,7 @@ func TestDecodeRefusesABodyOverTheElementBound(t *testing.T) {
 	}
 
 	var got []int
-	if err := Decode(at, &got); err != nil {
+	if err := decode(at, &got); err != nil {
 		t.Fatalf("a body of 100,000 elements = %v, want nil", err)
 	}
 	if len(got) != 100_000 {
@@ -44,7 +44,7 @@ func TestDecodeRefusesABodyOverTheElementBound(t *testing.T) {
 	}
 
 	prior := []int{7}
-	err := Decode(over, &prior)
+	err := decode(over, &prior)
 	if !errors.Is(err, jsonx.ErrLimit) {
 		t.Fatalf("a body of 100,001 elements = %v, want the element bound", err)
 	}
@@ -77,9 +77,9 @@ func TestDecodeRefusesTrailingData(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var into any
-			err := Decode([]byte(test.body), &into)
+			err := decode([]byte(test.body), &into)
 			if !errors.Is(err, jsonx.ErrTrailingData) {
-				t.Fatalf("Decode(%q) = %v, want ErrTrailingData", test.body, err)
+				t.Fatalf("decode(%q) = %v, want ErrTrailingData", test.body, err)
 			}
 			if into != nil {
 				t.Errorf("the destination = %v, want it untouched", into)
@@ -95,9 +95,9 @@ func TestDecodeRefusesARepeatedKey(t *testing.T) {
 	var into struct {
 		ID int `json:"id"`
 	}
-	err := Decode([]byte(`{"id":1,"ID":2}`), &into)
+	err := decode([]byte(`{"id":1,"ID":2}`), &into)
 	if !errors.Is(err, jsonx.ErrDuplicateKey) {
-		t.Fatalf("Decode = %v, want ErrDuplicateKey", err)
+		t.Fatalf("decode = %v, want ErrDuplicateKey", err)
 	}
 	if into.ID != 0 {
 		t.Errorf("the destination = %+v, want it untouched", into)
@@ -105,7 +105,7 @@ func TestDecodeRefusesARepeatedKey(t *testing.T) {
 }
 
 // TestDecodeRefusedNamesTheDeterministicRefusals holds decodeRefused to
-// jsonx's sentinels over Decode's own outputs: a repeated member, data after
+// jsonx's sentinels over decode's own outputs: a repeated member, data after
 // the value and a bound are refused again on a resend, while a body that is
 // not JSON, or not the destination's shape, is not a refusal.
 func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
@@ -125,9 +125,9 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 		{"a_member_of_the_wrong_type", []byte(`{"a":"x"}`), func() any { return new(shaped) }, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := Decode(test.body, test.into())
+			err := decode(test.body, test.into())
 			if err == nil {
-				t.Fatal("Decode = nil, want an error")
+				t.Fatal("decode = nil, want an error")
 			}
 			if got := decodeRefused(err); got != test.want {
 				t.Errorf("decodeRefused(%v) = %t, want %t", err, got, test.want)

@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/forgeapi/v4/internal/codes"
 )
 
-// members is what an answer type can fill as [Decode]'s encoding/json matches
+// members is what an answer type can fill as [decode]'s encoding/json matches
 // a member: every name at any depth, or any name at all.
 type members struct {
 	names []string
@@ -32,31 +32,44 @@ var (
 )
 
 // readsDropped refuses a request whose answer type can fill a member name its
-// row drops: by encoding/json's case-folding match, at any depth, or as any
-// name a map, an interface or a [json.Unmarshaler] takes.
+// row drops ([droppedRead]).
 func (c *Conn) readsDropped(req *Request) *Failure {
-	if req.Into == nil || len(req.Row.Dropped) == 0 {
-		return nil
+	if why := droppedRead(&req.Row, req.Into); why != "" {
+		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
 	}
-	t := reflect.TypeOf(req.Into)
+	return nil
+}
+
+// readsDroppedError is [Decode]'s refusal of a destination that can fill a
+// member name its row drops, decoding nothing.
+type readsDroppedError struct{ why string }
+
+func (e *readsDroppedError) Error() string { return e.why }
+
+// droppedRead is why v's type can fill a member name row drops, empty where it
+// can fill none: by encoding/json's case-folding match, at any depth, or as
+// any name a map, an interface or a [json.Unmarshaler] takes.
+func droppedRead(row *Row, v any) string {
+	if v == nil || len(row.Dropped) == 0 {
+		return ""
+	}
+	t := reflect.TypeOf(v)
 	m, ok := walked.Load(t)
 	if !ok {
 		m, _ = walked.LoadOrStore(t, walk(t))
 	}
 	fills, _ := m.(*members)
-	for _, dropped := range req.Row.Dropped {
+	for _, dropped := range row.Dropped {
 		if fills.open {
-			return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0,
-				own("the request's answer type "+t.String()+" can read any member, and its row drops "+dropped))
+			return "the request's answer type " + t.String() + " can read any member, and its row drops " + dropped
 		}
 		for _, name := range fills.names {
 			if strings.EqualFold(name, dropped) {
-				return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0,
-					own("the request's answer type "+t.String()+" can read "+dropped+", which its row drops"))
+				return "the request's answer type " + t.String() + " can read " + dropped + ", which its row drops"
 			}
 		}
 	}
-	return nil
+	return ""
 }
 
 // walk is the members type t can fill.

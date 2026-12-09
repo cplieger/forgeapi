@@ -51,7 +51,7 @@ type githubDocResult struct {
 // a REST API version, so the pin belongs to the two REST helpers and sending it here
 // would name a REST version on a surface that has none.
 func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Document, vars map[string]any, out githubDocData) (githubDocResult, error) {
-	resp, err := c.core.Do(ctx, declare(c.core, doc.Name, &transport.Request{
+	req := declare(c.core, doc.Name, &transport.Request{
 		Op:     op,
 		Method: http.MethodPost,
 		Body: map[string]any{
@@ -61,11 +61,12 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 		},
 		Document:    true,
 		AbsoluteURL: c.documentURL,
-	}))
+	})
+	resp, err := c.core.Do(ctx, req)
 	c.noteResponse(resp)
 	body := githubResponseBody(resp)
 	var env githubwire.Envelope
-	decodeErr := transport.Decode(body, &env)
+	decodeErr := transport.Decode(&req.Row, body, &env)
 	decoded := decodeErr == nil
 	if err != nil && (!decoded || len(env.Errors) == 0 || transport.IsThrottled(err)) {
 		githubMarkSecondary(err, decoded, env.Errors)
@@ -78,7 +79,7 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 	if len(env.Errors) > 0 && !env.CarriesData() {
 		return c.noData(ctx, op, doc, resp, env.Errors, err, onlyNotFound)
 	}
-	if err := transport.Decode(env.Data, out); err != nil {
+	if err := transport.Decode(&req.Row, env.Data, out); err != nil {
 		return githubDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, err)
 	}
 	result := githubDocResult{Answer: resp, Cost: out.Cost(), Partial: len(env.Errors) > 0}

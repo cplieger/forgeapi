@@ -241,7 +241,7 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	Needs      []Quoted
 	Refusal    error
 	Reading    limits.Reading
-	// BodyRefused marks an answer whose body [Decode] refused for a bound, a
+	// BodyRefused marks an answer whose body [decode] refused for a bound, a
 	// repeated member or trailing data: permanent, since a resend reads the
 	// same body.
 	BodyRefused bool

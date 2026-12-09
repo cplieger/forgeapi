@@ -80,7 +80,8 @@ func (c *githubClient) ensurePin(ctx context.Context, op string) error {
 	if c.pinRead {
 		return nil
 	}
-	resp, err := c.rawJSON(ctx, op, "GET /versions", githubVersionsPath, nil, nil)
+	req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubVersionsPath, Page: 1}
+	resp, err := c.sendREST(ctx, "GET /versions", req)
 	if err != nil {
 		fe, ok := errors.AsType[*transport.Failure](err)
 		if !ok || fe.Status < http.StatusMultipleChoices || fe.Kind == codes.KindRateLimited || fe.Kind == codes.KindUnauthorized || fe.Code == CodeFamilyMismatch {
@@ -91,7 +92,7 @@ func (c *githubClient) ensurePin(ctx context.Context, op string) error {
 	}
 	c.pinRead = true
 	var served []string
-	if transport.Decode(resp.Body, &served) == nil && slices.Contains(served, githubwire.APIVersion) {
+	if transport.Decode(&req.Row, resp.Body, &served) == nil && slices.Contains(served, githubwire.APIVersion) {
 		c.core.Pin(transport.VersionPin{Header: githubwire.APIVersionHeader, Version: githubwire.APIVersion, Echo: githubwire.HeaderVersionSelected})
 	}
 	return nil
@@ -268,22 +269,21 @@ func (c *githubClient) cachedGrant() (githubHeldGrant, bool) {
 // is the PUBLIC profile one and null where the profile carries none, and the answer,
 // whose HEADER carries the scopes on this product ([githubScopesOf], measured on a classic
 // credential).
-// It names no [transport.Request.Into], so it is never revalidated: this product's
-// 304 omits that header (measured), and the cache holds no scopes to serve.
+// It is sent unconditional, so it is never revalidated: this product's 304 omits
+// that header (measured), and the cache holds no scopes to serve.
 func (c *githubClient) readUser(ctx context.Context, op string) (githubwire.RestUser, *transport.Response, error) {
 	if err := c.ensurePin(ctx, op); err != nil {
 		return githubwire.RestUser{}, nil, err
 	}
-	resp, err := c.core.Do(ctx, declare(c.core, "GET /user", &transport.Request{
-		Op: op, Method: http.MethodGet, Path: "/user", Page: 1,
-	}))
+	var user githubwire.RestUser
+	req := declare(c.core, "GET /user", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: "/user", Page: 1, Into: &user,
+	})
+	req.Unconditional = true
+	resp, err := c.core.Do(ctx, req)
 	c.noteResponse(resp)
 	if err != nil {
 		return githubwire.RestUser{}, nil, err
-	}
-	var user githubwire.RestUser
-	if err := transport.Decode(resp.Body, &user); err != nil {
-		return githubwire.RestUser{}, nil, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, err)
 	}
 	return user, resp, nil
 }

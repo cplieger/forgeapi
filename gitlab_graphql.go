@@ -35,7 +35,7 @@ type gitlabDocResult struct {
 // errors yields the data plus the partial marker rather than a silent truncation or
 // a hard failure.
 func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Document, vars map[string]any, out any) (gitlabDocResult, error) {
-	resp, err := c.do(ctx, declare(c.core, doc.Name, &transport.Request{
+	req := declare(c.core, doc.Name, &transport.Request{
 		Op:     op,
 		Method: http.MethodPost,
 		Body: map[string]any{
@@ -45,10 +45,11 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Do
 		},
 		Document:    true,
 		AbsoluteURL: c.documentURL,
-	}))
+	})
+	resp, err := c.do(ctx, req)
 	body := gitlabResponseBody(resp)
 	var env gitlabwire.Envelope
-	decodeErr := transport.Decode(body, &env)
+	decodeErr := transport.Decode(&req.Row, body, &env)
 	decoded := decodeErr == nil
 	if err != nil && (!decoded || len(env.Errors) == 0 || transport.IsThrottled(err)) {
 		return gitlabDocResult{}, err
@@ -66,7 +67,7 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Do
 		}
 		return gitlabDocResult{}, c.refuseDocument(ctx, op, doc, resp, env.Errors)
 	}
-	if err := transport.Decode(env.Data, out); err != nil {
+	if err := transport.Decode(&req.Row, env.Data, out); err != nil {
 		return gitlabDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, err)
 	}
 	result := gitlabDocResult{Answer: resp, Cost: gitlabComplexityOf(out), Partial: len(env.Errors) > 0}

@@ -397,10 +397,11 @@ func (c *giteaClient) resolveSwagger(ctx context.Context) (*giteaSwaggerDoc, err
 		return cached, nil
 	}
 	target := strings.TrimSuffix(c.core.WebBase().String(), "/") + "/swagger.v1.json"
-	resp, err := c.core.Do(ctx, declare(c.core, "GET /swagger.v1.json", &transport.Request{
+	req := declare(c.core, "GET /swagger.v1.json", &transport.Request{
 		Op: "Open", Method: http.MethodGet, AbsoluteURL: target,
 		MaxBytes: giteaMaxSwaggerBytes,
-	}))
+	})
+	resp, err := c.core.Do(ctx, req)
 	if err != nil {
 		var fe *transport.Failure
 		if ok := giteaAsForgeError(err, &fe); ok && fe.Kind == codes.KindNotFound {
@@ -409,7 +410,7 @@ func (c *giteaClient) resolveSwagger(ctx context.Context) (*giteaSwaggerDoc, err
 		return nil, err
 	}
 	var doc giteaSwaggerDoc
-	if err := transport.Decode(resp.Body, &doc.SwaggerDoc); err != nil {
+	if err := transport.Decode(&req.Row, resp.Body, &doc.SwaggerDoc); err != nil {
 		return nil, nil
 	}
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {

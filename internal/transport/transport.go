@@ -1482,7 +1482,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 		return out, &undecodable{cause: refused}
 	}
 	if req.Into != nil {
-		if err := Decode(out.Body, req.Into); err != nil {
+		if err := decode(out.Body, req.Into); err != nil {
 			return out, &undecodable{cause: err}
 		}
 	}
@@ -2011,11 +2011,22 @@ func marshal(v any) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-// Decode reads one response body under the decode bounds: the bytes, the
+// Decode reads body, or a part of it, from an answer to a request declared as
+// row into v, for a caller that decodes the answer itself. It refuses a v that
+// can fill a member row drops, as [Conn.Do] refuses such a [Request.Into], and
+// a body over the decode bounds ([decode]); a refusal leaves v as it was.
+func Decode(row *Row, body []byte, v any) error {
+	if why := droppedRead(row, v); why != "" {
+		return &readsDroppedError{why: why}
+	}
+	return decode(body, v)
+}
+
+// decode reads one response body under the decode bounds: the bytes, the
 // elements at every depth, the nesting depth and anything after the value.
 // Nothing is built into v unless the whole body passes, so a refusal leaves v
 // as it was.
-func Decode(body []byte, v any) error {
+func decode(body []byte, v any) error {
 	if len(body) == 0 {
 		return errors.New("empty response body")
 	}
@@ -2042,7 +2053,7 @@ func Decode(body []byte, v any) error {
 type bodyCheckKey struct{}
 
 // bodyCheck is the verdict on the latest attempt's body. Each attempt's answer is
-// read whole under the exchange's cap and validated under [Decode]'s bounds
+// read whole under the exchange's cap and validated under [decode]'s bounds
 // beneath the retry layer, so the hook's After, the retry check, the read cache
 // and every caller's own decode see a body already judged.
 type bodyCheck struct {
@@ -2099,7 +2110,7 @@ func (b *bodyCheck) failure() error {
 // the validation, over its cap or cut short.
 func (b *bodyCheck) unread() bool { return b.cause() != nil || b.failure() != nil }
 
-// validate reads resp's body whole, records whether [Decode] refuses it and
+// validate reads resp's body whole, records whether [decode] refuses it and
 // answers its bytes, nil where none were read. resp keeps a body answering
 // what the wire's did: its bytes, or the read's own failure, which
 // [Conn.answer] reports. A body that is not JSON at all is not refused here:
@@ -2114,7 +2125,7 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 		resp.Body = failedBody{err: err}
 	} else {
 		resp.Body = io.NopCloser(bytes.NewReader(data))
-		if derr := Decode(data, new(checked)); decodeRefused(derr) {
+		if derr := decode(data, new(checked)); decodeRefused(derr) {
 			refused = derr
 		}
 	}
@@ -2131,7 +2142,7 @@ func (f failedBody) Read([]byte) (int, error) { return 0, f.err }
 
 func (failedBody) Close() error { return nil }
 
-// decodeRefused reports whether err is [Decode] refusing a JSON body for a
+// decodeRefused reports whether err is [decode] refusing a JSON body for a
 // repeated member, a bound or data after the value: what a resend is answered
 // with again, and what a body that is not JSON, or not the destination's
 // shape, never reports.
@@ -2209,8 +2220,14 @@ func (c *Conn) FailBody(ctx context.Context, op string, ex Exchange, answer *Res
 // FailDecode is what a response body that did not decode earns, resp being the answer
 // whose body it is. The line carries the decode error through the exchange's quoter,
 // since a decode error can quote an instance string whole, and the body's content
-// type and length beside it, never the body.
+// type and length beside it, never the body. [Decode]'s refusal of a destination
+// reading a dropped member is [codes.RequestInvalid], as [Conn.Do]'s is.
 func (c *Conn) FailDecode(ctx context.Context, op string, ex Exchange, resp *Response, cause error) *Failure {
+	if rd, ok := errors.AsType[*readsDroppedError](cause); ok {
+		fe := c.fail(op, codes.RequestInvalid, codes.KindUnknown, 0, own(rd.why))
+		c.record(ctx, op, ex, fe, fe.Message)
+		return fe
+	}
 	fe := c.bodyFailure(op, resp)
 	e := familyEntry(ctx, ex, fe, decodeText(c.quoterOf(resp), cause))
 	e.answer, e.undecoded = resp, true
@@ -2505,7 +2522,7 @@ func (r *refusal) member(class func(string) string) Member {
 // body is not JSON, marked unread where the decode refused it.
 func readRefusal(body []byte) refusal {
 	var r refusal
-	if err := Decode(body, &r); err != nil {
+	if err := decode(body, &r); err != nil {
 		return refusal{unread: decodeRefused(err)}
 	}
 	return r
@@ -2699,21 +2716,21 @@ var familyFields = []httpcache.HeldField{
 // ownedBody encodes v for the cache and copies it out of the encoder's backing
 // array. A served 304 is decoded from this projection under the decode bounds,
 // which it can exceed where the wire did not, since every row gains each member
-// its type encodes; one [Decode] refuses is not kept, so the 304 is never
+// its type encodes; one [decode] refuses is not kept, so the 304 is never
 // refused where the 200 was answered.
 func ownedBody(v any) ([]byte, error) {
 	body, err := marshal(v)
 	if err != nil {
 		return nil, err
 	}
-	if err := Decode(body, new(checked)); err != nil {
+	if err := decode(body, new(checked)); err != nil {
 		return nil, err
 	}
 	return bytes.Clone(body), nil
 }
 
 // checked is a destination that builds nothing, for a body read only for
-// whether [Decode] accepts it.
+// whether [decode] accepts it.
 type checked struct{}
 
 func (*checked) UnmarshalJSON([]byte) error { return nil }

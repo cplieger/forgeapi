@@ -1,12 +1,15 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -185,5 +188,72 @@ func TestADroppedMemberVerdictIsTheRowsOnATypeAlreadyWalked(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestADecodeOutsideTheRequestRefusesADestinationThatCanReadADroppedMember
+// holds the decode a caller makes itself to its row's dropped members, as
+// [Conn.Do] holds [Request.Into]: nothing is built into the destination and the
+// refusal quotes nothing the body carries.
+func TestADecodeOutsideTheRequestRefusesADestinationThatCanReadADroppedMember(t *testing.T) {
+	const planted = "planted-dropped-value"
+	body := []byte(`{"temp_clone_token":"` + planted + `","secret":"` + planted + `","name":"a"}`)
+	type caseVariant struct {
+		Member string `json:"Temp_Clone_Token"`
+	}
+	for _, test := range []struct {
+		name    string
+		dropped []string
+		into    any
+		zero    any
+	}{
+		{name: "a_case_variant_name", dropped: []string{"temp_clone_token"}, into: new(caseVariant), zero: new(caseVariant)},
+		{name: "an_embedded_member", dropped: []string{"secret"}, into: new(droppedEmbedded), zero: new(droppedEmbedded)},
+		{name: "a_map", dropped: []string{"secret"}, into: new(map[string]string), zero: new(map[string]string)},
+		{name: "an_any", dropped: []string{"temp_clone_token"}, into: new(any), zero: new(any)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := Decode(&Row{Name: "GET /repos/{id}", Dropped: test.dropped}, body, test.into)
+			if _, ok := errors.AsType[*readsDroppedError](err); !ok {
+				t.Fatalf("Decode into %T = %v, want the dropped-member refusal", test.into, err)
+			}
+			if strings.Contains(err.Error(), planted) {
+				t.Errorf("the refusal = %q, want no text of the body", err)
+			}
+			if !reflect.DeepEqual(test.into, test.zero) {
+				t.Errorf("the destination = %v, want it untouched", reflect.ValueOf(test.into).Elem())
+			}
+		})
+	}
+	t.Run("a_row_dropping_none", func(t *testing.T) {
+		var got map[string]string
+		if err := Decode(&Row{Name: "GET /meta"}, body, &got); err != nil {
+			t.Fatalf("Decode = %v, want nil", err)
+		}
+		if got["name"] != "a" {
+			t.Errorf("the destination = %v, want name a", got)
+		}
+	})
+}
+
+// TestAFailDecodeOfADroppedMemberRefusalIsTheRequestRefusal reports the
+// refusal as [Conn.Do] reports its own: request_invalid, status 0, kind
+// unknown, never the answer's validation failure.
+func TestAFailDecodeOfADroppedMemberRefusalIsTheRequestRefusal(t *testing.T) {
+	var buf bytes.Buffer
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withLogger(recordingLogger(&buf)))
+	cause := Decode(&Row{Name: "GET /repos/{id}", Dropped: []string{"secret"}}, []byte(`{"secret":"x"}`), new(any))
+	resp := &Response{Status: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: []byte(`{"secret":"x"}`)}
+	fe := c.FailDecode(Call(t.Context(), "ReadRepo"), "ReadRepo", REST(http.MethodGet), resp, cause)
+	if fe.Code != codes.RequestInvalid || fe.Kind != codes.KindUnknown || fe.Status != 0 || fe.Retryable || fe.DiagID == "" {
+		t.Errorf("FailDecode = code %q, kind %v, status %d, retryable %t, diag %q, want request_invalid, unknown, 0, false and a diag id",
+			fe.Code, fe.Kind, fe.Status, fe.Retryable, fe.DiagID)
+	}
+	if want := "the request's answer type *interface {} can read any member, and its row drops secret"; fe.Message.String() != want {
+		t.Errorf("the message = %q, want %q", fe.Message, want)
+	}
+	line := onlyRecord(t, &buf)
+	if line["code"] != codes.RequestInvalid {
+		t.Errorf("the record = code %v, want %s", line["code"], codes.RequestInvalid)
 	}
 }
