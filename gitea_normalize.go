@@ -50,7 +50,7 @@ func (c *giteaClient) normalizeRepo(r *giteawire.Repo) Repository {
 }
 
 // normalizeAffordances reads one repository's affordances off its own record.
-func (c *giteaClient) normalizeAffordances(r *giteawire.Repo) RepoAffordances {
+func (*giteaClient) normalizeAffordances(r *giteawire.Repo) RepoAffordances {
 	body := Evidence{Source: EvidenceResponseBody, Detail: "repository record"}
 	return RepoAffordances{
 		MergeStrategies: giteawire.ExposedStrategies(r),

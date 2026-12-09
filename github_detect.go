@@ -316,7 +316,7 @@ func (c *githubClient) repoAffordances(ctx context.Context, repo RepoRef) (RepoA
 		return RepoAffordances{}, err
 	}
 	var record githubwire.RestRepo
-	if _, err := c.readRepoJSON(ctx, op, "GET /repos/{owner}/{repo}", githubRepoRoute(repo, ""), nil, &record); err != nil {
+	if err := c.readRepoJSON(ctx, op, "GET /repos/{owner}/{repo}", githubRepoRoute(repo, ""), nil, &record); err != nil {
 		return RepoAffordances{}, err
 	}
 	return githubNormalizeAffordances(&record), nil

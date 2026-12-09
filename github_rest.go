@@ -121,16 +121,16 @@ type githubRename struct {
 // readRepoJSON is readJSON for a REPOSITORY-addressed route whose own answer declares
 // no move carrier: a hop the transport followed is the rename witness, and here it
 // becomes the moved refusal carrying what the further read resolved.
-func (c *githubClient) readRepoJSON(ctx context.Context, op, row, path string, query url.Values, out any) (*transport.Response, error) {
+func (c *githubClient) readRepoJSON(ctx context.Context, op, row, path string, query url.Values, out any) error {
 	var moved githubRename
 	resp, err := c.readMovedJSON(ctx, op, row, path, query, out, &moved)
 	if err != nil {
-		return resp, err
+		return err
 	}
 	if moved.read {
-		return resp, c.stale(ctx, op, http.MethodGet, resp, &moved)
+		return c.stale(ctx, op, http.MethodGet, resp, &moved)
 	}
-	return resp, nil
+	return nil
 }
 
 // readMovedJSON is readJSON for a repository-addressed route on a call whose ANSWER

@@ -383,11 +383,6 @@ func budgetOf(b *transport.Budget) BudgetState {
 	}
 }
 
-// repoOf is ref as the transport carries it.
-func repoOf(ref RepoRef) *transport.RepoRef {
-	return &transport.RepoRef{ID: ref.ID, Family: transport.Product(ref.Family), Selector: ref.Selector, DisplayPath: ref.DisplayPath}
-}
-
 // configOf is conn as the transport reaches it.
 // witnessOf is the header a connection pinned to family must see on its
 // first answer, empty on a connection detection establishes.

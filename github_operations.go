@@ -10,16 +10,9 @@ import (
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
-// The request-body fields several mutations share, and the two document variables every
-// repository-addressed document of this product takes.
+// The variables the RepoOwned document takes.
 const (
-	githubKeyState   = "state"
-	githubKeyTitle   = "title"
-	githubKeyBody    = "body"
-	githubKeyLabels  = "labels"
-	githubKeyDraft   = "draft"
 	githubVarOwner   = "owner"
-	githubVarName    = "name"
 	githubVarFirst   = "first"
 	githubVarAfter   = "after"
 	githubVarPrivacy = "privacy"

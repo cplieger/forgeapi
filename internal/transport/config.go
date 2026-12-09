@@ -203,15 +203,6 @@ const (
 	VisibilityPublic
 )
 
-// RepoRef is a repository reference as the transport carries one, the root
-// RepoRef's fields.
-type RepoRef struct {
-	ID          string
-	Selector    string
-	DisplayPath string
-	Family      Product
-}
-
 // Move is a repository's move as the transport reads it from a Location: its
 // forge id, 0 where the address named none. The root adds the new home.
 type Move struct {

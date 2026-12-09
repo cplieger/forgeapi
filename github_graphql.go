@@ -30,9 +30,6 @@ type githubDocData interface {
 type githubDocResult struct {
 	// Answer is the answer the document came on.
 	Answer *transport.Response
-	// Refusal is the first envelope error's message, quoted, on a partial answer: a
-	// payload that is null beside an error is refused by that error.
-	Refusal string
 	// RootFailure is the quoted message of a non-NOT_FOUND error on the document's
 	// absence root, empty where none arrived: the root's null is then that failure.
 	RootFailure string
@@ -90,7 +87,6 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 	}
 	if result.Partial {
 		c.countEnvelope(resp, env.Errors)
-		result.Refusal = resp.Quote(env.Errors[0].Message).String()
 	}
 	if rootFailure != nil {
 		result.RootFailure = resp.Quote(rootFailure.Message).String()

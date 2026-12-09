@@ -253,7 +253,7 @@ func (h *versionHolder) outcome(ctx context.Context, op string, got versionAnswe
 
 // failed is fe held as a failed read: retryable, but for a body the bounded
 // decode refused, which comes again.
-func (h *versionHolder) failed(fe *transport.Failure) *transport.Failure {
+func (*versionHolder) failed(fe *transport.Failure) *transport.Failure {
 	held := withEvidence(fe, versionFailedDetail)
 	held.Retryable = !fe.BodyRefused
 	return held
