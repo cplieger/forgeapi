@@ -133,7 +133,7 @@ func githubOwnerWalkAt(call transport.PageCall, c Cursor) (githubOwnerWalk, erro
 	if err != nil {
 		return githubOwnerWalk{}, err
 	}
-	if position[0] < 1 || position[1] < 1 {
+	if position[0] < 1 || position[0] > math.MaxInt32 || position[1] < 1 {
 		return githubOwnerWalk{}, transport.Local(CodeCursorInvalid, "continuation names no page and no own namespace")
 	}
 	w.page, w.own = int(position[0]), position[1]
