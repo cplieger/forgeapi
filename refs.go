@@ -288,9 +288,10 @@ func (c Connection) Format(f fmt.State, verb rune) {
 func (c Connection) LogValue() slog.Value { return slog.AnyValue(c.view()) }
 
 // MarshalJSON encodes c with Credential as its kind, each URL's userinfo
-// and query replaced by "redacted" and its fragment dropped, and only the
-// CERTIFICATE blocks of CABytes and ClientCert: a combined PEM file holds
-// the private key beside the certificate.
+// and query replaced by "redacted" and its fragment dropped (a URL with no
+// host, or whose userinfo the parser does not separate, as "redacted"
+// whole), and only the CERTIFICATE blocks of CABytes and ClientCert: a
+// combined PEM file holds the private key beside the certificate.
 //
 //nolint:gocritic // hugeParam: json.Marshaler is implemented on the value, which a *Connection shares
 func (c Connection) MarshalJSON() ([]byte, error) { return json.Marshal(c.view()) }
@@ -329,13 +330,17 @@ const redacted = "redacted"
 
 // printableURL is raw with its userinfo and query replaced by [redacted]
 // and its fragment dropped. Open refuses all three, so a printed connection
-// still shows which it carried.
+// still shows which it carried. A value with no host, an opaque part, or an
+// '@' the parser did not read as the end of userinfo prints as [redacted]
+// whole: "user:pass@host" parses as scheme and opaque, and
+// "http://user:12#x@host" or "http://user:12/x@host" as host "user:12", so
+// each would print the password.
 func printableURL(raw string) string {
 	if raw == "" {
 		return ""
 	}
 	u, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || u.Host == "" || u.Opaque != "" || (u.User == nil && strings.Contains(raw, "@")) {
 		return redacted
 	}
 	if u.User != nil {

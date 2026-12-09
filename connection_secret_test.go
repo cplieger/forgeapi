@@ -169,3 +169,51 @@ func TestConnection_printers_withhold_URL_credentials_and_a_bundled_key(t *testi
 		}
 	}
 }
+
+// TestConnection_printers_withhold_userinfo_the_URL_parser_does_not_separate
+// holds the forms whose userinfo net/url reads as a scheme and an opaque
+// part, or as the host once a '#' or '/' in the password ends the authority:
+// each prints as "redacted" whole, on every URL field and printer.
+func TestConnection_printers_withhold_userinfo_the_URL_parser_does_not_separate(t *testing.T) {
+	cases := map[string]string{
+		"scheme-less":            "proxy-user:test-pass-word@proxy.example.com:3128",
+		"scheme then opaque":     "http:proxy-user:test-pass-word@proxy.example.com:3128",
+		"fragment-split":         "http://proxy-user:12#test-pass-word@proxy.example.com:3128",
+		"path-split":             "http://proxy-user:12/test-pass-word@proxy.example.com:3128",
+		"no host":                "http:///proxy-user:test-pass-word",
+		"fragment-split, https":  "https://proxy-user:12#test-pass-word@forge.example.com",
+		"scheme-less, a mount":   "proxy-user:test-pass-word@forge.example.com/gitlab",
+		"path-split, a username": "https://proxy-user:34/test-pass-word@forge.example.com",
+	}
+	for name, raw := range cases {
+		for field, conn := range map[string]forgeapi.Connection{
+			"WebBaseURL": {WebBaseURL: raw},
+			"APIBaseURL": {APIBaseURL: raw},
+			"Proxy":      {Proxy: raw},
+		} {
+			out := map[string]string{}
+			for _, verb := range []string{"%v", "%+v", "%s"} {
+				out[verb] = fmt.Sprintf(verb, conn)
+			}
+			var text, structured bytes.Buffer
+			slog.New(slog.NewTextHandler(&text, nil)).Info("printed", "value", conn)
+			slog.New(slog.NewJSONHandler(&structured, nil)).Info("printed", "value", conn)
+			out["slog text"], out["slog JSON"] = text.String(), structured.String()
+			b, err := json.Marshal(conn)
+			if err != nil {
+				t.Fatalf("%s: json.Marshal = %v", name, err)
+			}
+			out["json.Marshal"] = string(b)
+			for printer, got := range out {
+				for _, secret := range []string{"proxy-user", "test-pass-word", ":12", ":34"} {
+					if strings.Contains(got, secret) {
+						t.Errorf("%s in %s: %s carries %q: %q", name, field, printer, secret, got)
+					}
+				}
+			}
+			if want := `"` + field + `":"redacted"`; !strings.Contains(out["json.Marshal"], want) {
+				t.Errorf("%s in %s: json.Marshal = %s, want %s", name, field, out["json.Marshal"], want)
+			}
+		}
+	}
+}
