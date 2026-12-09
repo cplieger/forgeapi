@@ -185,6 +185,15 @@ func TestConnection_printers_withhold_userinfo_the_URL_parser_does_not_separate(
 		"scheme-less, a mount":   "proxy-user:test-pass-word@forge.example.com/gitlab",
 		"path-split, a username": "https://proxy-user:34/test-pass-word@forge.example.com",
 	}
+	// The needles ":12" and ":34" are port-like fragments of the withheld
+	// passwords; slog's timestamp must not be searched, as its minutes or
+	// seconds can read ":12" or ":34".
+	noClock := &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}}
 	for name, raw := range cases {
 		for field, conn := range map[string]forgeapi.Connection{
 			"WebBaseURL": {WebBaseURL: raw},
@@ -196,8 +205,8 @@ func TestConnection_printers_withhold_userinfo_the_URL_parser_does_not_separate(
 				out[verb] = fmt.Sprintf(verb, conn)
 			}
 			var text, structured bytes.Buffer
-			slog.New(slog.NewTextHandler(&text, nil)).Info("printed", "value", conn)
-			slog.New(slog.NewJSONHandler(&structured, nil)).Info("printed", "value", conn)
+			slog.New(slog.NewTextHandler(&text, noClock)).Info("printed", "value", conn)
+			slog.New(slog.NewJSONHandler(&structured, noClock)).Info("printed", "value", conn)
 			out["slog text"], out["slog JSON"] = text.String(), structured.String()
 			b, err := json.Marshal(conn)
 			if err != nil {
