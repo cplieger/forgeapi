@@ -38,7 +38,7 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// Op is the operation that failed, spelled as the method that names it,
 	// such as "Whoami" or "ListRepos", and "Open" for detection's reads and a
 	// pinned family's witness. The set is closed because [Counters.Retried]
-	// and [Counters.ReadDeferred] take it as a label. It is empty where the
+	// and [Counters.Deferred] take it as a label. It is empty where the
 	// library refused before any operation began, the local refusals, except
 	// for [CodeCapabilityUnsupported], whose operation began, and on a
 	// [ListAll] walk's own refusals.

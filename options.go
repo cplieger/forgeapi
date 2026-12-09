@@ -147,12 +147,12 @@ type Counters struct {
 	// RedirectPortRefused fires when a hop's port is outside the connection's
 	// allowlist.
 	RedirectPortRefused func(family Family)
-	// ReadDeferred fires when the governor defers an attempt rather than issuing
+	// Deferred fires when the governor defers an attempt rather than issuing
 	// one, a write included: one that would cross the mutation reserve, meet a
 	// spent pool or a stated hold, by family and operation. It is dormant on Gitea,
 	// the one product that sends no budget signal. The operation is spelled as
 	// [Error.Op] is, so its label set is closed with that field's.
-	ReadDeferred func(family Family, op string)
+	Deferred func(family Family, op string)
 }
 
 // Option configures a client. Every option takes a parameter and none signals by
@@ -266,7 +266,7 @@ func WithMutationInterval(d time.Duration) Option {
 // WithMutationReserve sets the budget kept for a person's action: while a pool an attempt draws
 // on reports n or less, in the instance's units, a read, and a write outside [PersonAction], is
 // deferred ([CodeReserveHeld], or [PartialReserveHeld] on rows its call has) and counted by
-// [Counters.ReadDeferred]; under PersonAction a write, its counted preflights and the action's
+// [Counters.Deferred]; under PersonAction a write, its counted preflights and the action's
 // bounded reads are held only at zero. An attempt is held against its operation's last-answered
 // pool, and on GitLab the API throttle too; a pool whose whole limit is n or less is not held,
 // and Gitea reports none. Zero holds nothing back, a negative n is refused [CodeBudgetInvalid].

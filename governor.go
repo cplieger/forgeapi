@@ -15,7 +15,7 @@ const BudgetRemainingUnknown = -1
 // it renews and what the last call cost. The governor holds back the reserve
 // [WithMutationReserve] sets for a [PersonAction], deferring an attempt that
 // would cross it: [CodeReserveHeld] for a whole call, [PartialReserveHeld]
-// inside one, each counted by [Counters.ReadDeferred]. On GitHub and GitLab
+// inside one, each counted by [Counters.Deferred]. On GitHub and GitLab
 // the figures are the account's shared quota, which other applications spend
 // too; on Gitea, which reports none, Remaining is [BudgetRemainingUnknown].
 type BudgetState struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, remaining first

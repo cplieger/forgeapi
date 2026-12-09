@@ -340,8 +340,8 @@ func (g *governor) check(a *quotaAccount, names []string, units, floor int, now 
 }
 
 func (g *governor) deferred(op string) {
-	if g.counters.ReadDeferred != nil {
-		g.counters.ReadDeferred(g.family, own(op))
+	if g.counters.Deferred != nil {
+		g.counters.Deferred(g.family, own(op))
 	}
 }
 

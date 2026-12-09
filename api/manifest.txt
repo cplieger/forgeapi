@@ -145,10 +145,10 @@ ConnectionCaps.Version: forgeapi.Client.Caps
 ConnectionCaps.VersionState: forgeapi.Client.Caps
 Counters: forgeapi.WithCounters
 Counters.AddressRefusal: forgeapi.Counters.transport
+Counters.Deferred: forgeapi.Counters.transport
 Counters.EnvelopeError: forgeapi.Counters.transport
 Counters.PartialResult: forgeapi.Counters.transport
 Counters.RateLimited: forgeapi.Counters.transport
-Counters.ReadDeferred: forgeapi.Counters.transport
 Counters.RedirectHopCapExceeded: forgeapi.Counters.transport
 Counters.RedirectPortRefused: forgeapi.Counters.transport
 Counters.Retried: forgeapi.Counters.transport

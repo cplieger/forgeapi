@@ -165,7 +165,7 @@ type Counters struct {
 	AddressRefusal func(family Family, kind string)
 	RedirectHopCapExceeded func(family Family)
 	RedirectPortRefused func(family Family)
-	ReadDeferred func(family Family, op string)
+	Deferred func(family Family, op string)
 }
 type CredKind int
 func (k CredKind) String() string

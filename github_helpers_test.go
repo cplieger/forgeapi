@@ -126,7 +126,7 @@ func (s *githubSpy) counters() Counters {
 		Retried:                func(Family, string) { s.fire("Retried") },
 		PartialResult:          func(_ Family, reason PartialReason) { s.fire("PartialResult:" + reason.String()) },
 		AddressRefusal:         func(_ Family, kind string) { s.fire("AddressRefusal:" + kind) },
-		ReadDeferred:           func(Family, string) { s.fire("ReadDeferred") },
+		Deferred:               func(Family, string) { s.fire("Deferred") },
 		EnvelopeError:          func(_ Family, kind string) { s.fire("EnvelopeError:" + kind) },
 		SunsetSeen:             func(Family) { s.fire("SunsetSeen") },
 		RedirectHopCapExceeded: func(Family) { s.fire("RedirectHopCapExceeded") },

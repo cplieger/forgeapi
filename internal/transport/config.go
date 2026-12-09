@@ -135,7 +135,7 @@ type Counters struct {
 	AddressRefusal         func(family Product, kind Quoted)
 	RedirectHopCapExceeded func(family Product)
 	RedirectPortRefused    func(family Product)
-	ReadDeferred           func(family Product, op Quoted)
+	Deferred               func(family Product, op Quoted)
 }
 
 // Bounds are the per-operation knobs, resolved.

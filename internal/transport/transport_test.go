@@ -65,7 +65,7 @@ func (s *counterSpy) counters() Counters {
 		AddressRefusal:         func(_ Product, kind Quoted) { s.fire("AddressRefusal:" + kind.String()) },
 		RedirectHopCapExceeded: func(Product) { s.fire("RedirectHopCapExceeded") },
 		RedirectPortRefused:    func(Product) { s.fire("RedirectPortRefused") },
-		ReadDeferred:           func(Product, Quoted) { s.fire("ReadDeferred") },
+		Deferred:               func(Product, Quoted) { s.fire("Deferred") },
 	}
 }
 

@@ -541,7 +541,7 @@ func TestTheDeferralNamesThePoolItHeld(t *testing.T) {
 	}
 }
 
-// TestADeferralCounterMayReadTheBudget holds ReadDeferred outside the
+// TestADeferralCounterMayReadTheBudget holds the Deferred counter outside the
 // account's lock: a metrics callback exporting the remaining budget on each
 // deferral reads BudgetState, which takes that lock.
 func TestADeferralCounterMayReadTheBudget(t *testing.T) {
@@ -555,7 +555,7 @@ func TestADeferralCounterMayReadTheBudget(t *testing.T) {
 	defer srv.Close()
 	var c *Conn
 	seen := make(chan int, 1)
-	counters := Counters{ReadDeferred: func(Product, Quoted) { seen <- c.BudgetState().Remaining }}
+	counters := Counters{Deferred: func(Product, Quoted) { seen <- c.BudgetState().Remaining }}
 	c = openConnWith(t, Config{WebBaseURL: srv.URL}, pooledOptions(), withMutationReserve(1), withCounters(counters))
 	if err := readOp(t, c, "ListPRs", "/x"); err != nil {
 		t.Fatalf("Setup: the first read = %v, want nil", err)
@@ -568,7 +568,7 @@ func TestADeferralCounterMayReadTheBudget(t *testing.T) {
 			t.Fatalf("a read at the reserve = %v, want the deferral", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the deferred read did not return within 5s: its ReadDeferred callback blocked on BudgetState")
+		t.Fatal("the deferred read did not return within 5s: its Deferred callback blocked on BudgetState")
 	}
 	if got := <-seen; got != 1 {
 		t.Errorf("BudgetState.Remaining read from the callback = %d, want 1", got)
