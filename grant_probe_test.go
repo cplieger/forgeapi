@@ -93,7 +93,7 @@ func TestGitHubWhoamiNamesTheTokenKindFromItsPrefix(t *testing.T) {
 		{name: "oauth", token: "gho_placeholder", want: TokenOAuth},
 		{name: "app_user", token: "ghu_placeholder", want: TokenAppUser},
 		{name: "app_installation", token: "ghs_placeholder", want: TokenAppInstallation},
-		{name: "no_known_prefix", token: "0123456789abcdef", want: TokenUnknown},
+		{name: "no_known_prefix", token: "placeholder", want: TokenUnknown},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

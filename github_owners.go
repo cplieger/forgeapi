@@ -133,10 +133,11 @@ func githubOwnerWalkAt(call transport.PageCall, c Cursor) (githubOwnerWalk, erro
 	if err != nil {
 		return githubOwnerWalk{}, err
 	}
-	if position[0] < 1 || position[0] > math.MaxInt32 || position[1] < 1 {
+	page := position[0]
+	if page < 1 || page > math.MaxInt32 || position[1] < 1 {
 		return githubOwnerWalk{}, transport.Local(CodeCursorInvalid, "continuation names no page and no own namespace")
 	}
-	w.page, w.own = int(position[0]), position[1]
+	w.page, w.own = int(page), position[1]
 	for i, n := range position[2:] {
 		if n < 0 || n > math.MaxUint32 {
 			return githubOwnerWalk{}, transport.Local(CodeCursorInvalid, "continuation names no digest")

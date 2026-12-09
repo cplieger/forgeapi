@@ -476,12 +476,14 @@ githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubNew: forgeapi.detection
 githubNormalizeAffordances: forgeapi.githubClient.repoAffordances
 githubOpen: forgeapi.githubNew
+githubOwnerWalkAt: forgeapi.githubClient.listOwners
 githubRepoRef: forgeapi.githubClient.normalizeOwnedRepo
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabNormalizeRepo
 localError: forgeapi.Client.GrantCaps
+ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version

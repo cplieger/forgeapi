@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -576,6 +577,42 @@ func TestASourcesHoldAfterTheOwnNamespaceIsTheCallsError(t *testing.T) {
 			}
 			if got := f.arrived(); !slices.Equal(got, []string{githubVersionsRoute, githubUserRoute}) {
 				t.Errorf("sent %v, want the versions and account reads before the source held", got)
+			}
+		})
+	}
+}
+
+func TestAnAppUserOwnerContinuationRefusesAPageAnIntMayNotHold(t *testing.T) {
+	c, err := githubOpen(&Connection{WebBaseURL: "https://forge.example", Credential: githubTestCredential{}}, time.Now)
+	if err != nil {
+		t.Fatalf("Setup: githubOpen: %v", err)
+	}
+	t.Cleanup(c.core.Close)
+	set, err := ownerListing(nil)
+	if err != nil {
+		t.Fatalf("Setup: ownerListing: %v", err)
+	}
+	call := c.core.PageCall("ListOwners", RepoRef{}.Encode(), &set)
+	for name, tc := range map[string]struct {
+		page int64
+		ok   bool
+	}{
+		"the first page":         {page: 1, ok: true},
+		"the largest int32 page": {page: math.MaxInt32, ok: true},
+		"page zero":              {page: 0},
+		"a page past int32":      {page: math.MaxInt32 + 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			position := append([]int64{tc.page, 42}, make([]int64, githubDigestWords)...)
+			walk, err := githubOwnerWalkAt(call, Cursor(call.MintWide(githubOrgsCursorPrefix, position...)))
+			if tc.ok {
+				if err != nil || int64(walk.page) != tc.page || walk.own != 42 {
+					t.Errorf("githubOwnerWalkAt = page %d own %d, %v; want page %d own 42", walk.page, walk.own, err, tc.page)
+				}
+				return
+			}
+			if f, ok := errors.AsType[*transport.Failure](err); !ok || f.Code != CodeCursorInvalid {
+				t.Errorf("githubOwnerWalkAt = %v, want %q", err, CodeCursorInvalid)
 			}
 		})
 	}
