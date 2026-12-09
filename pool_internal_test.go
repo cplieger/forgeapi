@@ -52,14 +52,14 @@ func TestADriverRequestIsDeclaredByItsRow(t *testing.T) {
 	}
 }
 
-// statedValue sets the Value of the literal op's GitLab entry states for
-// field to value until the test ends; the table is a package global, so the
-// test runs serially.
-func statedValue(t *testing.T, op, field, value string) {
+// statedValue sets the Value of the literal op's entry on product p states
+// for field to value until the test ends; the table is a package global, so
+// the test runs serially.
+func statedValue(t *testing.T, p spec.Product, op, field, value string) {
 	t.Helper()
 	for i := range spec.Table {
 		e := &spec.Table[i]
-		if e.Product != spec.GitLab || e.Op() != op {
+		if e.Product != p || e.Op() != op {
 			continue
 		}
 		for j := range e.Sends {
@@ -71,15 +71,15 @@ func statedValue(t *testing.T, op, field, value string) {
 			}
 		}
 	}
-	t.Fatalf("Setup: GitLab's %s states no literal %s", op, field)
+	t.Fatalf("Setup: %s's %s states no literal %s", p, op, field)
 }
 
-// TestAStatedRequestDefaultIsTheTablesValue holds GitLab's request builders
-// to the spec table's Sends column: a literal's Value changed in the table is
-// the value the request carries.
+// TestAStatedRequestDefaultIsTheTablesValue holds the request builders to the
+// spec table's Sends column: a literal's Value changed in the table is the
+// value the request carries, on the rows whose query takes it alone.
 func TestAStatedRequestDefaultIsTheTablesValue(t *testing.T) {
 	t.Run("list_owners_all_available", func(t *testing.T) {
-		statedValue(t, "ListOwners", "all_available", "true")
+		statedValue(t, spec.GitLab, "ListOwners", "all_available", "true")
 		var mu sync.Mutex
 		var asked url.Values
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -111,13 +111,36 @@ func TestAStatedRequestDefaultIsTheTablesValue(t *testing.T) {
 		}
 	})
 	t.Run("list_repos_membership", func(t *testing.T) {
-		statedValue(t, "ListRepos", "membership", "false")
+		statedValue(t, spec.GitLab, "ListRepos", "membership", "false")
 		f := newRepoListForge(map[string]repoListAnswer{repoListGitLab: {body: repoRows(gitlabListRow(3, "public"))}})
 		if _, err := repoListClient(t, "gitlab", f, "").ListRepos(t.Context()); err != nil {
 			t.Fatalf("ListRepos = %v", err)
 		}
 		if got := f.last(t, repoListGitLab).query.Get("membership"); got != "false" {
 			t.Errorf("ListRepos sent membership=%q, want the table's false", got)
+		}
+	})
+	t.Run("grant_probe_hide_secret", func(t *testing.T) {
+		statedValue(t, spec.GitHub, "GrantCaps", "hide_secret", "edited")
+		const scanning, hooks = "GET /api/v3/repos/example/example/secret-scanning/alerts", "GET /api/v3/repos/example/example/hooks"
+		h := githubNewHarness(t, map[string]string{
+			githubUserRoute: githubProbeUser, githubOwnerRoute: githubProbeOrg, githubOrgReposRoute: githubProbeRepos,
+			scanning: `[]`, hooks: `[]`,
+		})
+		githubReopen(t, h, tokens("github_pat_placeholder"))
+		if _, err := h.client.GrantCaps(t.Context(), WithProbe("example", "secret_scanning_alerts:read", "repository_hooks:read")); err != nil {
+			t.Fatalf("GrantCaps = %v", err)
+		}
+		h.instance.mu.Lock()
+		defer h.instance.mu.Unlock()
+		if got := h.instance.queries[scanning]; got.Get("hide_secret") != "edited" || got.Get("per_page") != "1" {
+			t.Errorf("the secret-scanning probe asked %v, want the table's hide_secret=edited and per_page=1", got)
+		}
+		if got := h.instance.queries[hooks]; got.Has("hide_secret") {
+			t.Errorf("the hooks probe asked %v, want no hide_secret: its row's query does not take it", got)
+		}
+		if got := h.instance.queries[githubOrgReposRoute]; got.Has("hide_secret") {
+			t.Errorf("the repository page asked %v, want no hide_secret: its row's query does not take it", got)
 		}
 	})
 }

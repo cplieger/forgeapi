@@ -51,7 +51,6 @@ func (c *gitlabClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 		gitlabKeyPage:    {strconv.Itoa(walk.page)},
 		gitlabKeyPerPage: {strconv.Itoa(ownersPerPage(set.PageBound))},
 	}
-	stated(c.core, op, query)
 	var rows []gitlabwire.RestNamespace
 	resp, err := c.readListed(ctx, op, "GET /groups", []transport.Part{transport.Literal("/groups")}, query, nil, &rows)
 	if err != nil {

@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/spec"
@@ -33,40 +34,49 @@ func choose(ctx context.Context, conn *transport.Conn, v string) context.Context
 }
 
 // declare is req declared as row name of req.Op on conn's product: the
-// row's exchange kind, replay, credential and redirect policies, pool, price and query
-// keys, and an owner-spanning page sent unconditional, which only the GitHub
-// client relaxes, for an App's token. A row the spec does not declare leaves
-// req undeclared, which the transport refuses before anything is sent.
+// row's exchange kind, replay, credential and redirect policies, pool, price,
+// query keys and stated literals, and an owner-spanning page sent
+// unconditional, which only the GitHub client relaxes, for an App's token. A
+// row the spec does not declare leaves req undeclared, which the transport
+// refuses before anything is sent.
 func declare(conn *transport.Conn, name string, req *transport.Request) *transport.Request {
-	row, ok := spec.Physical(specProduct(conn.Product()), req.Op, name)
+	p := specProduct(conn.Product())
+	row, ok := spec.Physical(p, req.Op, name)
 	if !ok {
 		return req
 	}
 	req.Exchange, req.Replay, req.Row = exchanges[row.Exchange], replays[row.Replay], wireRow(&row)
 	req.NoRedirect, req.NoCredential = row.Redirect == spec.RedirectNone, row.Credential == spec.CredentialNever
 	req.Unconditional = row.Spans == spec.SpansOwners
+	stated(p, &row, req)
 	return req
 }
 
-// stated sets on query each literal the spec table states operation op sends
-// on conn's product ([spec.Sent]), so the table is the one source of a
-// request default it documents and the conformance suite checks.
-func stated(conn *transport.Conn, op string, query url.Values) {
-	p := specProduct(conn.Product())
+// stated sets on req's query each literal the spec table states req's
+// operation sends on product p ([spec.Sent]) whose field row's query takes,
+// so the table is the one source of a request default it documents and the
+// conformance suite checks.
+func stated(p spec.Product, row *spec.Row, req *transport.Request) {
 	for i := range spec.Table {
-		if e := &spec.Table[i]; e.Product == p && e.Package == "" && e.Op() == op {
-			for _, s := range e.Sends {
-				if s.Holds == spec.HoldsLiteral {
-					query.Set(s.Field, s.Value)
-				}
+		e := &spec.Table[i]
+		if e.Product != p || e.Op() != req.Op {
+			continue
+		}
+		for _, s := range e.Sends {
+			if s.Holds != spec.HoldsLiteral || !slices.Contains(row.Query, s.Field) {
+				continue
 			}
+			if req.Query == nil {
+				req.Query = url.Values{}
+			}
+			req.Query.Set(s.Field, s.Value)
 		}
 	}
 }
 
 // wireRow is row as the transport charges and prices it.
 func wireRow(row *spec.Row) transport.Row {
-	return transport.Row{Name: row.Name, Pool: row.Pool, Query: row.Query, Estimate: row.Estimate, Points: row.Points}
+	return transport.Row{Name: row.Name, Pool: row.Pool, Query: row.Query, Dropped: row.Dropped, Estimate: row.Estimate, Points: row.Points}
 }
 
 var (

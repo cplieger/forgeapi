@@ -379,7 +379,8 @@ func rowsOf(p spec.Product, op string) []spec.Row {
 
 // checkSends holds the requests this call put on the wire to what the table says
 // it sends, once per product, since an output assertion cannot see a request-shape
-// defect. A row naming an absence is asserted over every request of the call.
+// defect. A row naming an absence is asserted over every request of the call, and
+// a literal wherever the call reached a row whose query takes its field.
 func checkSends(t *testing.T, e spec.Entry, requests []sent) {
 	t.Helper()
 	for _, row := range e.Sends {
@@ -388,6 +389,9 @@ func checkSends(t *testing.T, e spec.Entry, requests []sent) {
 				t.Errorf("%s on %s sent %s in the %s of %s, want it absent: %s",
 					e.Method, e.Product, row.Field, row.Where, req, row.Says)
 			}
+			continue
+		}
+		if !reachesTaker(&e, row.Field, requests) {
 			continue
 		}
 		req, found := carrier(requests, &row)
@@ -410,6 +414,29 @@ func checkSends(t *testing.T, e spec.Entry, requests []sent) {
 	}
 }
 
+// reachesTaker reports whether one of requests went to a row of e whose query
+// takes field, the requests a literal of e rides.
+func reachesTaker(e *spec.Entry, field string, requests []sent) bool {
+	for i := range e.Rows {
+		row := &e.Rows[i]
+		method, template, _ := strings.Cut(row.Name, " ")
+		if row.Document || !slices.Contains(row.Query, field) {
+			continue
+		}
+		segments := strings.Split(template, "/")
+		for j, seg := range segments {
+			if strings.HasPrefix(seg, "{") {
+				segments[j] = "{}"
+			}
+		}
+		route := apiRoot(e.Product) + strings.Join(segments, "/")
+		if slices.ContainsFunc(requests, func(req sent) bool { return req.method == method && pathMatches(route, req.path) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // carrier is the request one row's field arrived on, and whether it arrived at all.
 func carrier(requests []sent, row *spec.Sent) (sent, bool) {
 	for _, req := range requests {
@@ -428,8 +455,9 @@ func carried(req sent, row *spec.Sent) string {
 // decides are the operations whose REQUEST carries a decision: the merge, the two
 // creations and the label addition, the re-run, and the run listing, which reads the
 // re-run's own route and must leave off the head filter the re-run sends there,
-// the owner list, whose GitLab groups route takes a membership switch, and the
-// repository list, which sends no visibility filter unasked. It is the gate over the
+// the owner list, whose GitLab groups route takes a membership switch, the
+// repository list, which sends no visibility filter unasked, and the grant probe,
+// whose GitHub secret-scanning read asks for no alert's secret. It is the gate over the
 // table's own completeness, because a Sends row deleted from the table would
 // leave every case green while the property it held went unchecked, which is the
 // shape of defect this column was added for.
@@ -442,19 +470,21 @@ var decides = map[string]bool{
 	"Labels.AddLabels":               true,
 	"Client.ListOwners":              true,
 	"Client.ListRepos":               true,
+	"Client.GrantCaps":               true,
 }
 
 // decidesNowhere are the cells of an operation above whose request carries no
 // decision on that product: GitLab's re-run takes the pipeline GitLab matches to the
 // merge request's head rather than filtering a listing by the head, a pick
 // TestAGitLabReRunRetriesThePipelineGitLabMatchesToTheHead holds; the owner list on
-// every product but GitLab, and the repository list on the Gitea family, whose
-// routes take a page alone.
+// every product but GitLab, the repository list on the Gitea family, whose
+// routes take a page alone, and the grant on every product but GitHub, whose
+// reads carry no secret a parameter withholds.
 var decidesNowhere = map[spec.Product]map[string]bool{
-	spec.GitLab:  {"PullRequests.RerunFailedChecks": true},
+	spec.GitLab:  {"PullRequests.RerunFailedChecks": true, "Client.GrantCaps": true},
 	spec.GitHub:  {"Client.ListOwners": true},
-	spec.Gitea:   {"Client.ListOwners": true, "Client.ListRepos": true},
-	spec.Forgejo: {"Client.ListOwners": true, "Client.ListRepos": true},
+	spec.Gitea:   {"Client.ListOwners": true, "Client.ListRepos": true, "Client.GrantCaps": true},
+	spec.Forgejo: {"Client.ListOwners": true, "Client.ListRepos": true, "Client.GrantCaps": true},
 }
 
 // TestEveryRequestDecisionTheDesignNamesIsStated holds the table to the operations

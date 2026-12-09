@@ -124,7 +124,8 @@ const (
 // output assertion would notice.
 //
 // Field is the product's own wire spelling. Value is the JSON the field carries
-// and is read only where Holds is HoldsLiteral. Says states the decision the
+// and is read only where Holds is HoldsLiteral; a literal rides every request
+// of the call whose row's Query takes Field. Says states the decision the
 // field carries, and it is what the generated documentation publishes, so the
 // library says what it sends as well as what it answers.
 type Sent struct {
@@ -262,6 +263,9 @@ type Row struct {
 	// On an extension row it is what the row's own refusal of an answer
 	// names, where the forge's answer names nothing.
 	Needs []string
+	// Dropped is each member name of the row's answer, at any depth, that
+	// carries a credential the forge sends and no decoder of the row may name.
+	Dropped []string
 	// Estimate is the primary units one exchange spends in Pool, reserved
 	// whole before it is sent: 1 for a request, and for a GitHub document the
 	// points GitHub's prediction rule gives its text.
@@ -656,8 +660,8 @@ var Table = []Entry{
 			{Name: "ReadRepo:id", Selects: selectsByID, Row: "GET /repositories/{id}"},
 		},
 		Rows: []Row{
-			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
-			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Dropped: []string{"temp_clone_token"}},
+			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Dropped: []string{"temp_clone_token"}},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
 		Exercises: "GET /repos/{owner}/{repo}, whose owner.type names the owner's kind, and where the repository moved, the 301 to /repositories/{id} it answers, followed to the new home; by forge id GET /repositories/{id}; on the connection's first REST request, GET /versions first, which decides the API version pin",
@@ -672,7 +676,7 @@ var Table = []Entry{
 			{Name: "ReadRepo:id", Selects: selectsByID, Row: "GET /projects/{id}"},
 		},
 		Rows: []Row{
-			{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Dropped: []string{"runners_token"}},
 			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
 		},
 		Exercises: "GET /api/v4/projects/{id} by path or by forge id, whose namespace.kind names the owner's kind, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
@@ -729,7 +733,7 @@ var Table = []Entry{
 			{Name: "ListRepos:digitowner", Selects: selectsDigits, Row: "RepoOwned"},
 		},
 		Rows: []Row{
-			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "visibility"}, Spans: SpansOwners},
+			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "visibility"}, Spans: SpansOwners, Dropped: []string{"temp_clone_token"}},
 			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 1, Points: 1, Redirect: RedirectFollow},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
@@ -766,9 +770,9 @@ var Table = []Entry{
 			{Name: "ListRepos:digitowner", Selects: selectsDigits, Row: "OwnerLookup"},
 		},
 		Rows: []Row{
-			{Name: "GET /projects", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "membership", "visibility"}},
-			{Name: "GET /groups/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "include_subgroups", "with_shared", "visibility"}},
-			{Name: "GET /users/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "visibility"}},
+			{Name: "GET /projects", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "membership", "visibility"}, Dropped: []string{"runners_token"}},
+			{Name: "GET /groups/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "include_subgroups", "with_shared", "visibility"}, Dropped: []string{"runners_token"}},
+			{Name: "GET /users/{owner}/projects", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "visibility"}, Dropped: []string{"runners_token"}},
 			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
 			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
 		},
@@ -929,9 +933,9 @@ var Table = []Entry{
 			{Name: "GET /user", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 			{Name: "GET /users/{owner}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
-			{Name: "GET /orgs/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"type", "per_page"}},
-			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"visibility", "affiliation", "per_page"}, Spans: SpansOne},
-			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
+			{Name: "GET /orgs/{owner}/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"type", "per_page"}, Dropped: []string{"temp_clone_token"}},
+			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"visibility", "affiliation", "per_page"}, Spans: SpansOne, Dropped: []string{"temp_clone_token"}},
+			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Dropped: []string{"temp_clone_token"}},
 			{Name: "GET /repos/{owner}/{repo}/actions/artifacts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/actions/permissions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/actions/secrets", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
@@ -940,14 +944,17 @@ var Table = []Entry{
 			{Name: "GET /repos/{owner}/{repo}/dependabot/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/dependabot/secrets", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/deployments", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
-			{Name: "GET /repos/{owner}/{repo}/hooks", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
-			{Name: "GET /repos/{owner}/{repo}/issues", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
-			{Name: "GET /repos/{owner}/{repo}/pulls", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
-			{Name: "GET /repos/{owner}/{repo}/secret-scanning/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
+			{Name: "GET /repos/{owner}/{repo}/hooks", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: []string{"secret"}},
+			{Name: "GET /repos/{owner}/{repo}/issues", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: []string{"temp_clone_token"}},
+			{Name: "GET /repos/{owner}/{repo}/pulls", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: []string{"temp_clone_token"}},
+			{Name: "GET /repos/{owner}/{repo}/secret-scanning/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page", "hide_secret"}, Dropped: []string{"secret"}},
 		},
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair, once per client; on the connection's first REST request, GET /versions first, which decides the API version pin; WithProbe on a fine-grained token reads GET /users/{owner}, one page of the owner's private repositories, and one read route per probed permission against the first one",
 		Requests:  Requests{Max: 4, PerName: 1, Named: "probed permission"},
 		Support:   Supported,
+		Sends: []Sent{
+			{Field: "hide_secret", Where: inQuery, Holds: HoldsLiteral, Value: "true", Says: "the secret-scanning probe's alerts without the secret each one detected, which GitHub sends in clear by default"},
+		},
 	},
 	{
 		Method:    "Client.GrantCaps",
@@ -998,8 +1005,8 @@ var Table = []Entry{
 		Product:  GitHub,
 		Variants: []Variant{{Name: "RepoAffordances", Row: "GET /repos/{owner}/{repo}"}},
 		Rows: []Row{
-			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
-			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "GET /repos/{owner}/{repo}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Dropped: []string{"temp_clone_token"}},
+			{Name: "GET /repositories/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Dropped: []string{"temp_clone_token"}},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
 		Exercises: "GET /repos/{owner}/{repo}, then one read against the id-addressed location to resolve the new home where it answered from another address; on the connection's first REST request, GET /versions first, which decides the API version pin",
@@ -1011,7 +1018,7 @@ var Table = []Entry{
 		Product:  GitLab,
 		Variants: []Variant{{Name: "RepoAffordances", Row: "GET /projects/{id}"}},
 		Rows: []Row{
-			{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow},
+			{Name: "GET /projects/{id}", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectFollow, Dropped: []string{"runners_token"}},
 			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
 		},
 		Exercises: "GET /api/v4/projects/{id}, and where the project moved, the 301 to /projects/{id} it answers, followed to the new home the moved refusal names; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",

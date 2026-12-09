@@ -12,12 +12,14 @@ type variantKey struct{}
 
 // Row is the spec row an exchange sends: its name, the pool it names for this
 // product, the units one exchange reserves (zero reads as 1), its
-// secondary-point price and the query keys its route declares, which alone a
-// followed redirect hop may carry beside the keys the request sent.
+// secondary-point price, the query keys its route declares, which alone a
+// followed redirect hop may carry beside the keys the request sent, and the
+// answer member names its spec row drops.
 type Row struct {
 	Name     string
 	Pool     string
 	Query    []string
+	Dropped  []string
 	Estimate int
 	Points   int
 }
@@ -56,7 +58,7 @@ func variantOf(ctx context.Context) string {
 // charge is the refinement key and row pool of an exchange of op on row. An
 // exchange no row declares is keyed by op and starts on no pool, save on the
 // Gitea family, whose one pool is the whole service.
-func (c *Conn) charge(op string, row Row) (key, pool string) {
+func (c *Conn) charge(op string, row *Row) (key, pool string) {
 	key, pool = op, row.Pool
 	if row.Name != "" {
 		key = op + " " + row.Name
@@ -69,7 +71,7 @@ func (c *Conn) charge(op string, row Row) (key, pool string) {
 
 // PoolOf is the pool op's row is charged to now: the row's, or the pool
 // constant an answer refined it to. No I/O.
-func (c *Conn) PoolOf(op string, row Row) string { return c.gov.current(c.charge(op, row)) }
+func (c *Conn) PoolOf(op string, row *Row) string { return c.gov.current(c.charge(op, row)) }
 
 // Anonymous reports a connection opened with no credential.
 func (c *Conn) Anonymous() bool { return c.credential == nil }

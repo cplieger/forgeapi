@@ -248,6 +248,10 @@ func (c *Client) Caps() ConnectionCaps {
 // Gitea and Forgejo depart from the normalized contract:
 //
 //	Support(CapReadMergeState).Evidence  cannot supply  no evidence object; body mergeable
+//
+// GitHub sends this, where a wrong default would change the request silently:
+//
+//	hide_secret  query  the secret-scanning probe's alerts without the secret each one detected, which GitHub sends in clear by default
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error) {
 	// GitLab and the Gitea family answer it with no request, so the
 	// transport's refusal of an anonymous call never meets it.
@@ -344,7 +348,8 @@ func (c *Client) PoolOf(v string) (pool string, ok bool) {
 	if !ok {
 		return "", false
 	}
-	return conn.PoolOf(e.Op(), wireRow(&row)), true
+	wire := wireRow(&row)
+	return conn.PoolOf(e.Op(), &wire), true
 }
 
 // Close releases the client's pool, the idle connections of the transport the

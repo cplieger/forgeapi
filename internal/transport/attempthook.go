@@ -259,7 +259,7 @@ type hooked struct {
 func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	ctx := r.Context()
 	decl, try, op := exchangeOf(ctx), nextTry(ctx), opFrom(r)
-	key, row := h.conn.charge(op, decl.row)
+	key, row := h.conn.charge(op, &decl.row)
 	a := Attempt{
 		Op: op, Variant: variantOf(ctx), Pool: h.conn.gov.current(key, row), Family: h.conn.family,
 		Instance: h.conn.gov.quota().Instance,
