@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
@@ -83,9 +82,9 @@ type Cursor string
 // Product is the family a connection serves, its members in the root's order.
 type Product int
 
-// The Product members.
+// The Product members; the zero value is no product.
 const (
-	ProductUnknown Product = iota
+	_ Product = iota
 	ProductGitHub
 	ProductGitLab
 	ProductGitea
@@ -105,20 +104,11 @@ func (f Product) String() string {
 	return "unknown"
 }
 
-// Partial is why a page is partial, numbered as the root PartialReason is; the
-// transport names only the members it answers.
+// Partial is the root PartialReason as [Counters.PartialResult] carries it.
 type Partial int
 
-// The Partial members.
-const (
-	PartialUnknown Partial = iota
-	PartialBudget
-	PartialRateLimited
-	PartialReserveHeld Partial = 8
-)
-
-// BudgetRemainingUnknown is a pool's remaining figure where the instance reports none.
-const BudgetRemainingUnknown = limits.RemainingUnknown
+// budgetRemainingUnknown is a pool's remaining figure where the instance reports none.
+const budgetRemainingUnknown = limits.RemainingUnknown
 
 // MaxRedirectHops caps one request's redirect chain.
 const MaxRedirectHops = 5
@@ -198,7 +188,7 @@ type Visibility int
 
 // The Visibility members.
 const (
-	VisibilityAny Visibility = iota
+	visibilityAny Visibility = iota
 	VisibilityPrivate
 	VisibilityPublic
 )
@@ -266,10 +256,10 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 // Form is the credential form a scope refusal names.
 type Form int
 
-// The Form members: none named, a fine-grained token's permission, a legacy
-// token's scope.
+// The Form members: a fine-grained token's permission and a legacy token's
+// scope; the zero value names none.
 const (
-	FormUnnamed Form = iota
+	_ Form = iota
 	FormGranular
 	FormLegacy
 )
@@ -335,26 +325,6 @@ func ReservedHeaders() []string {
 		"Job-Token",
 		"Sudo",
 	}
-}
-
-// maxCursorBytes caps a continuation, as the root caps every path value.
-const maxCursorBytes = 512
-
-// ValidCursor reports whether c is empty or a well-formed continuation of this
-// library's encoding: under the byte cap, of letters, digits and "-_.=:".
-func ValidCursor(c Cursor) bool {
-	if len(c) > maxCursorBytes {
-		return false
-	}
-	for i := range len(c) {
-		b := c[i]
-		letter := 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
-		digit := '0' <= b && b <= '9'
-		if !letter && !digit && strings.IndexByte("-_.=:", b) < 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // Own is text this module wrote as a [Quoted], never redacted; text must be a

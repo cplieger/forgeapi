@@ -104,7 +104,7 @@ func TestDecodeRefusesARepeatedKey(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusedNamesTheDeterministicRefusals holds DecodeRefused to
+// TestDecodeRefusedNamesTheDeterministicRefusals holds decodeRefused to
 // jsonx's sentinels over Decode's own outputs: a repeated member, data after
 // the value and a bound are refused again on a resend, while a body that is
 // not JSON, or not the destination's shape, is not a refusal.
@@ -129,8 +129,8 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 			if err == nil {
 				t.Fatal("Decode = nil, want an error")
 			}
-			if got := DecodeRefused(err); got != test.want {
-				t.Errorf("DecodeRefused(%v) = %t, want %t", err, got, test.want)
+			if got := decodeRefused(err); got != test.want {
+				t.Errorf("decodeRefused(%v) = %t, want %t", err, got, test.want)
 			}
 		})
 	}

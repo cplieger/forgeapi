@@ -41,8 +41,8 @@ func resolveList(opts ...listOption) (ListSettings, error) {
 	for _, o := range opts {
 		o(&s)
 	}
-	if s.PageBound <= 0 || !ValidCursor(s.After) {
-		return ListSettings{}, local(codes.CursorInvalid, "list settings are not well formed")
+	if s.PageBound <= 0 {
+		return ListSettings{}, local(codes.PageBoundInvalid, "page bound is not positive")
 	}
 	return s, nil
 }

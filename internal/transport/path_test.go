@@ -29,19 +29,12 @@ func TestBuildPathChecksEachRawComponentBeforeEscaping(t *testing.T) {
 		{name: "a_project_path", part: ProjectPath("group/sub/repo"), want: "/x/group%2Fsub%2Frepo"},
 		{name: "a_ref", part: Ref("release/1.x"), want: "/x/release%2F1.x"},
 		{name: "a_segment", part: Segment("o-1.x"), want: "/x/o-1.x"},
-		{name: "a_name", part: Name("area/ui x"), want: "/x/area%2Fui%20x"},
-		{name: "a_name_with_a_lone_percent", part: Name("50%"), want: "/x/50%25"},
 		{name: "a_project_path_walking_up", part: ProjectPath("group/../repo"), code: codes.RepoRefInvalid},
 		{name: "a_project_path_with_an_escape", part: ProjectPath("group%2Frepo"), code: codes.RepoRefInvalid},
 		{name: "a_segment_with_a_separator", part: Segment("a/b"), code: codes.RepoRefInvalid},
 		{name: "a_ref_with_an_escaped_separator", part: Ref("release%2F1.x"), code: codes.RefInvalid},
 		{name: "a_ref_with_a_nested_escape", part: Ref("release%252F1.x"), code: codes.RefInvalid},
 		{name: "a_ref_with_a_backslash", part: Ref(`release\1.x`), code: codes.RefInvalid},
-		{name: "a_name_with_an_escaped_separator", part: Name("a%2Fb"), code: codes.RequestInvalid},
-		{name: "a_name_walking_up", part: Name("../x"), code: codes.RequestInvalid},
-		{name: "a_name_with_an_empty_component", part: Name("a//b"), code: codes.RequestInvalid},
-		{name: "a_name_with_a_backslash", part: Name(`a\b`), code: codes.RequestInvalid},
-		{name: "a_name_with_a_control_byte", part: Name("a\x01b"), code: codes.RequestInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got, err := BuildPath(Literal("/x/"), test.part)
@@ -51,11 +44,11 @@ func TestBuildPathChecksEachRawComponentBeforeEscaping(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got.String() != test.want {
-				t.Fatalf("BuildPath(%q) = %q, %v, want %q", test.part, got.String(), err, test.want)
+			if err != nil || got.text != test.want {
+				t.Fatalf("BuildPath(%q) = %q, %v, want %q", test.part, got.text, err, test.want)
 			}
 			if _, fe := pathSegments(got.text, got.slashes); fe != nil {
-				t.Errorf("the comparison refused the built path %q: %v", got.String(), fe)
+				t.Errorf("the comparison refused the built path %q: %v", got.text, fe)
 			}
 			var at []int
 			for i := 0; ; i++ {

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
 func TestValidateCursor_accepts_a_cursor_in_this_librarys_encoding(t *testing.T) {
@@ -43,25 +42,6 @@ func TestValidateCursor_refuses_a_byte_outside_this_librarys_encoding(t *testing
 		t.Run(name, func(t *testing.T) {
 			if problem := localRefusal(forgeapi.ValidateCursor(cursor), forgeapi.CodeCursorInvalid); problem != nil {
 				t.Errorf("ValidateCursor(%q): %v", cursor, problem)
-			}
-		})
-	}
-}
-
-func TestTheTransportsPartialReasonsAreNumberedAsTheRoots(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		got  transport.Partial
-		want forgeapi.PartialReason
-	}{
-		{name: "unknown", got: transport.PartialUnknown, want: forgeapi.PartialUnknown},
-		{name: "budget", got: transport.PartialBudget, want: forgeapi.PartialBudget},
-		{name: "rate_limited", got: transport.PartialRateLimited, want: forgeapi.PartialRateLimited},
-		{name: "reserve_held", got: transport.PartialReserveHeld, want: forgeapi.PartialReserveHeld},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if int(test.got) != int(test.want) {
-				t.Errorf("transport's %s = %d, want the root's %d", test.name, test.got, test.want)
 			}
 		})
 	}

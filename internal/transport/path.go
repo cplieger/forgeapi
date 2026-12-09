@@ -64,9 +64,6 @@ type Path struct {
 	slashes []int
 }
 
-// String is the escaped path as sent beneath the API root.
-func (p Path) String() string { return p.text }
-
 // Part is one piece of a route [BuildPath] joins: a [Literal], or a
 // placeholder holding a value the caller or the forge supplied.
 type Part interface {
@@ -88,11 +85,6 @@ type ProjectPath string
 // Ref is a branch, tag or commit ref, sent as one argument with its
 // separators encoded: [CheckPathValue]'s rule, refused [codes.RefInvalid].
 type Ref string
-
-// Name is free text sent as one argument, a label's name: any bytes but an
-// empty, "." or ".." component, a "\", a control byte, or a "%" before two hex
-// digits, refused [codes.RequestInvalid]. Its other bytes are escaped once.
-type Name string
 
 type pathBuilder struct {
 	text    strings.Builder
@@ -145,21 +137,6 @@ func (r Ref) write(b *pathBuilder) *Failure {
 	return nil
 }
 
-func (n Name) write(b *pathBuilder) *Failure {
-	for component := range strings.SplitSeq(string(n), "/") {
-		switch {
-		case component == "", component == ".", component == "..":
-			return local(codes.RequestInvalid, "name carries an empty, dot or dot-dot component")
-		case strings.ContainsFunc(component, func(r rune) bool { return r == '\\' || r < 0x20 || r == 0x7f }):
-			return local(codes.RequestInvalid, "name carries a backslash or a control byte")
-		case escapeIn(component):
-			return local(codes.RequestInvalid, "name carries a percent-encoded byte")
-		}
-	}
-	b.components(string(n))
-	return nil
-}
-
 // components writes value's "/"-separated components escaped, with a %2F
 // recorded between each two.
 func (b *pathBuilder) components(value string) {
@@ -170,16 +147,6 @@ func (b *pathBuilder) components(value string) {
 		}
 		b.text.WriteString(url.PathEscape(component))
 	}
-}
-
-// escapeIn reports whether s holds a "%" followed by two hex digits.
-func escapeIn(s string) bool {
-	for i := 0; i+2 < len(s); i++ {
-		if s[i] == '%' && isHex(s[i+1]) && isHex(s[i+2]) {
-			return true
-		}
-	}
-	return false
 }
 
 func isHex(c byte) bool {

@@ -634,8 +634,8 @@ func TestBudgetStatePools(t *testing.T) {
 		t.Errorf("Pools once search's window renewed = %v, want core alone: only an answer reports the renewed figure", renewed)
 	}
 	clock.advance(time.Hour)
-	if got := c.BudgetState(); len(got.Pools) != 0 || got.Remaining != BudgetRemainingUnknown || !got.Reset.IsZero() {
-		t.Errorf("BudgetState once core's window renewed = (Pools %v, Remaining %d, Reset %v), want (none, BudgetRemainingUnknown, the zero time)",
+	if got := c.BudgetState(); len(got.Pools) != 0 || got.Remaining != budgetRemainingUnknown || !got.Reset.IsZero() {
+		t.Errorf("BudgetState once core's window renewed = (Pools %v, Remaining %d, Reset %v), want (none, budgetRemainingUnknown, the zero time)",
 			got.Pools, got.Remaining, got.Reset)
 	}
 }

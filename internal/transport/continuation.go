@@ -69,7 +69,7 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 		scope = "owner:" + strings.ToLower(set.Owner)
 	}
 	filter := ""
-	if set.Visibility != VisibilityAny {
+	if set.Visibility != visibilityAny {
 		filter = "visibility:" + strconv.Itoa(int(set.Visibility))
 	}
 	fields := []string{family.String(), connection, op, repo, scope, filter}

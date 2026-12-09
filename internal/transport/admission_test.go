@@ -43,7 +43,7 @@ func coreRemaining(g *governor) int {
 			return p.Remaining
 		}
 	}
-	return BudgetRemainingUnknown
+	return budgetRemainingUnknown
 }
 
 // TestAdmissionReservesEachEstimateBeforeItSends holds admission to the whole

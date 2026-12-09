@@ -95,7 +95,7 @@ type errorMapper func(op string, status int, header http.Header, member Member) 
 // family's name for the message member as [Options.MessageClass] answers it.
 // Says is RFC 6750's description, else the message member, which a mapper reads
 // only for the requirement a code it chose names. Unread reports a body the
-// decode refused ([DecodeRefused]), whose members are unknown rather than absent.
+// decode refused ([decodeRefused]), whose members are unknown rather than absent.
 type Member struct {
 	Error  string
 	Scope  string
@@ -1418,7 +1418,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	}
 	if bad, ok := errors.AsType[*undecodable](err); ok {
 		fe := c.failDecode(ctx, req, out, bad.cause, started)
-		fe.BodyRefused = DecodeRefused(bad.cause)
+		fe.BodyRefused = decodeRefused(bad.cause)
 		return out, withRefusal(fe, refusal)
 	}
 	if err != nil {
@@ -1701,7 +1701,7 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		}
 		body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
 		resp.Body = heldBody(body, readErr)
-		if readErr != nil || !WaitFits(ctx, wait) {
+		if readErr != nil || !waitFits(ctx, wait) {
 			return resp, nil
 		}
 		if err := sleep(ctx, wait); err != nil {
@@ -1745,8 +1745,8 @@ type failedRead struct{ err error }
 
 func (r failedRead) Read([]byte) (int, error) { return 0, r.err }
 
-// WaitFits reports whether ctx's deadline, if any, is past a wait from now.
-func WaitFits(ctx context.Context, wait time.Duration) bool {
+// waitFits reports whether ctx's deadline, if any, is past a wait from now.
+func waitFits(ctx context.Context, wait time.Duration) bool {
 	deadline, ok := ctx.Deadline()
 	return !ok || time.Until(deadline) > wait
 }
@@ -1931,12 +1931,6 @@ func (c *Conn) withDeadline(ctx context.Context) (context.Context, context.Cance
 	return context.WithDeadline(ctx, start.Add(max(c.budget.OperationTimeout, 0)))
 }
 
-// Bound is ctx under the deadline [Conn.Do] gives the operation ctx belongs
-// to, for a caller that waits between that operation's requests.
-func (c *Conn) Bound(ctx context.Context) (context.Context, context.CancelFunc) {
-	return c.withDeadline(ctx)
-}
-
 // acquire bounds concurrency per instance, more for reads than for mutations.
 func (c *Conn) acquire(ctx context.Context, req *Request) error {
 	slots := c.readSlots
@@ -2115,7 +2109,7 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 		resp.Body = failedBody{err: err}
 	} else {
 		resp.Body = io.NopCloser(bytes.NewReader(data))
-		if derr := Decode(data, new(checked)); DecodeRefused(derr) {
+		if derr := Decode(data, new(checked)); decodeRefused(derr) {
 			refused = derr
 		}
 	}
@@ -2132,11 +2126,11 @@ func (f failedBody) Read([]byte) (int, error) { return 0, f.err }
 
 func (failedBody) Close() error { return nil }
 
-// DecodeRefused reports whether err is [Decode] refusing a JSON body for a
+// decodeRefused reports whether err is [Decode] refusing a JSON body for a
 // repeated member, a bound or data after the value: what a resend is answered
 // with again, and what a body that is not JSON, or not the destination's
 // shape, never reports.
-func DecodeRefused(err error) bool {
+func decodeRefused(err error) bool {
 	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) || errors.Is(err, jsonx.ErrTrailingData)
 }
 
@@ -2382,7 +2376,7 @@ func IsThrottled(err error) bool {
 // OperationExpired reports whether err is the operation's own bound
 // ([Conn.withDeadline]) running out while ctx, the context the operation was called
 // with, is still live. It is what lets a list reading row by row mark the rows it did
-// not reach [PartialBudget] rather than fail; the caller's own deadline or
+// not reach partial for the budget rather than fail; the caller's own deadline or
 // cancellation still fails it.
 func OperationExpired(ctx context.Context, err error) bool {
 	return ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
@@ -2507,7 +2501,7 @@ func (r *refusal) member(class func(string) string) Member {
 func readRefusal(body []byte) refusal {
 	var r refusal
 	if err := Decode(body, &r); err != nil {
-		return refusal{unread: DecodeRefused(err)}
+		return refusal{unread: decodeRefused(err)}
 	}
 	return r
 }

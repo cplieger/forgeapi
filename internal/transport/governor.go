@@ -31,7 +31,6 @@ type governor struct {
 	parent    budgetParent
 	reset     time.Time
 	handoff   handoff
-	budget    Bounds
 	family    Product
 	remaining int
 	lastCost  int
@@ -62,9 +61,8 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 	g := &governor{
 		counters:  *counters,
 		now:       clock,
-		budget:    set.Bounds,
 		family:    family,
-		remaining: BudgetRemainingUnknown,
+		remaining: budgetRemainingUnknown,
 		reserve:   set.MutationReserve,
 		refined:   map[string]string{},
 		parent:    parent,
@@ -172,7 +170,7 @@ func (g *governor) state() Budget {
 	slices.SortFunc(pools, func(a, b PoolState) int { return strings.Compare(a.Name, b.Name) })
 	remaining, reset := g.remaining, g.reset
 	if !reset.IsZero() && !now.Before(reset) {
-		remaining, reset = BudgetRemainingUnknown, time.Time{}
+		remaining, reset = budgetRemainingUnknown, time.Time{}
 	}
 	return Budget{
 		Remaining: remaining,
@@ -225,7 +223,7 @@ func (g *governor) parentOf(name string) string {
 func (g *governor) expire(a *quotaAccount, now time.Time) {
 	g.mu.Lock()
 	if !g.reset.IsZero() && !now.Before(g.reset) {
-		g.remaining, g.reset = BudgetRemainingUnknown, time.Time{}
+		g.remaining, g.reset = budgetRemainingUnknown, time.Time{}
 	}
 	g.mu.Unlock()
 	low := a.low()
@@ -315,7 +313,7 @@ func (g *governor) check(a *quotaAccount, names []string, units, floor int, now 
 		if !now.Before(until) {
 			continue
 		}
-		return heldPool{name: n, remaining: BudgetRemainingUnknown, until: until, spent: true}, false
+		return heldPool{name: n, remaining: budgetRemainingUnknown, until: until, spent: true}, false
 	}
 	for _, n := range names {
 		p, ok := a.pools[n]
