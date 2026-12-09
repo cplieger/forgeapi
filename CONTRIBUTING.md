@@ -9,6 +9,7 @@ A change that removes, renames or changes the signature of an entry in `api/forg
 ## Rules
 
 - `internal/spec/spec.go` states what each operation does on each forge. Change an entry only together with the measurement or upstream documentation behind it, and cite that source in the pull request.
+- A row whose answer carries a credential member at any depth, such as GitHub's `temp_clone_token` or GitLab's `runners_token`, names it in `Dropped`, and `TestADroppedMemberOfAnAnswerReachesNoOutput` needs a case that plants it. The transport then refuses any answer type that can decode that member, so read the route's response schema before adding a row.
 - `SUPPORT.md` and the `Per forge:` block ending each operation's doc comment, on a `Client` method, `Open` or an extension function, are generated from `spec.go`. Write above the marker, because `go generate ./...` rewrites from it to the comment's end.
 - A comment states a per-product route, price or departure only inside a generated block, because a second copy can disagree with `spec.go`.
 - The JSON files under `conformance/testdata` and `testdata` are trimmed recordings of real responses. Never edit one to make a case pass, or the offline case asserts an answer no forge sent. Report a stale one in an issue.
