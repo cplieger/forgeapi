@@ -14,7 +14,8 @@ type variantKey struct{}
 // product, the units one exchange reserves (zero reads as 1), its
 // secondary-point price, the query keys its route declares, which alone a
 // followed redirect hop may carry beside the keys the request sent, and the
-// answer member names its spec row drops.
+// answer member names its spec row drops, which [Conn.Do] refuses, before
+// sending, an answer type that can fill.
 type Row struct {
 	Name     string
 	Pool     string

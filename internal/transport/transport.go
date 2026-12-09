@@ -1543,13 +1543,18 @@ func ended(resp *http.Response, target string) string {
 }
 
 // permit is the refusals a request meets before anything is sent: a request
-// declaring no exchange or replay its kind allows, a call not served to an
+// declaring no exchange or replay its kind allows, an answer type that can
+// read a member its row drops, an address the path comparison refuses, any
+// request after an answer lacked the witness, a call not served to an
 // anonymous connection on one, and a write or preflight on a client that
-// refuses mutations. Each carries a diagnostic id, so each is
-// recorded rather than returned with an id naming no line. The governor
-// admits each attempt beneath ([Conn.admit]).
+// refuses mutations. Each carries a diagnostic id, so each is recorded rather
+// than returned with an id naming no line. The governor admits each attempt
+// beneath ([Conn.admit]).
 func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 	if fe := c.undeclared(req); fe != nil {
+		return c.refusal(ctx, req, fe)
+	}
+	if fe := c.readsDropped(req); fe != nil {
 		return c.refusal(ctx, req, fe)
 	}
 	if fe := c.unroutable(req); fe != nil {

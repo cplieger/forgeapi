@@ -120,14 +120,12 @@ const (
 )
 
 // Sent is one fact about what a call PUTS ON THE WIRE: a request field a consumer
-// relies on, where a wrong default would change the request silently and no
-// output assertion would notice.
+// relies on, where a wrong default would change the request silently.
 //
-// Field is the product's own wire spelling. Value is the JSON the field carries
-// and is read only where Holds is HoldsLiteral; a literal rides every request
-// of the call whose row's Query takes Field. Says states the decision the
-// field carries, and it is what the generated documentation publishes, so the
-// library says what it sends as well as what it answers.
+// Field is the product's own wire spelling. Value is the JSON the field carries,
+// read only where Holds is HoldsLiteral; a literal rides every request of the
+// call whose row's Query takes Field. Says states the decision the field
+// carries, which the generated documentation publishes.
 type Sent struct {
 	Field string
 	Where Where
@@ -264,7 +262,8 @@ type Row struct {
 	// names, where the forge's answer names nothing.
 	Needs []string
 	// Dropped is each member name of the row's answer, at any depth, that
-	// carries a credential the forge sends and no decoder of the row may name.
+	// carries a credential the forge sends and no decoder of the row may
+	// name: the transport refuses, before sending, an answer type that can.
 	Dropped []string
 	// Estimate is the primary units one exchange spends in Pool, reserved
 	// whole before it is sent: 1 for a request, and for a GitHub document the
