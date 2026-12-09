@@ -228,7 +228,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	if err != nil {
 		return nil, nil, err
 	}
-	if headerErr := checkHeaders(conn.Headers); headerErr != nil {
+	if headerErr := CheckHeaders(conn.Headers); headerErr != nil {
 		return nil, nil, headerErr
 	}
 	if fe := checkAnonymous(conn, set); fe != nil {
@@ -821,10 +821,10 @@ func resolveAPIBase(conn *Config, web *url.URL, set *Settings, opts *Options) (*
 	return u, nil
 }
 
-// checkHeaders refuses a malformed entry and a name something beneath the
+// CheckHeaders refuses a malformed entry and a name something beneath the
 // consumer writes, naming the header rather than dropping it: an operator whose
 // setting was ignored believes something false about their traffic.
-func checkHeaders(headers []Header) error {
+func CheckHeaders(headers []Header) error {
 	reserved := ReservedHeaders()
 	for _, h := range headers {
 		if h.Name == "" || !validFieldName(h.Name) || !validFieldValue(h.Value.Reveal()) {
@@ -839,8 +839,19 @@ func checkHeaders(headers []Header) error {
 	return nil
 }
 
+// validFieldName holds name to RFC 9110's token, so a mistyped name is refused
+// here rather than failing at the wire as if the instance were unreachable.
 func validFieldName(name string) bool {
-	return http.CanonicalHeaderKey(name) != "" && !strings.ContainsAny(name, " \t\r\n:")
+	for i := range len(name) {
+		if !tokenByte(name[i]) {
+			return false
+		}
+	}
+	return name != ""
+}
+
+func tokenByte(b byte) bool {
+	return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9' || strings.IndexByte("!#$%&'*+-.^_`|~", b) >= 0
 }
 
 func validFieldValue(value string) bool {

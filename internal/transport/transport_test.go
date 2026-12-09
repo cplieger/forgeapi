@@ -816,6 +816,47 @@ func TestAHeaderValueIsRefusedOnlyForAControlByte(t *testing.T) {
 	}
 }
 
+// RFC 9110 section 5.6.2: a field name is a token, so a name with any other byte
+// is refused at construction rather than failing at the wire.
+func TestAHeaderNameIsRefusedOutsideTheTokenAlphabet(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		field   string
+		refused bool
+	}{
+		{name: "letters_digits_and_a_hyphen", field: "X-Gateway-Secret-2"},
+		{name: "every_token_punctuation_byte", field: "X!#$%&'*+-.^_`|~"},
+		{name: "a_parenthesis", field: "X-Gateway(Secret)", refused: true},
+		{name: "an_at_sign", field: "X-Gateway@Secret", refused: true},
+		{name: "a_slash", field: "X-Gateway/Secret", refused: true},
+		{name: "a_quote", field: `X-"Gateway"`, refused: true},
+		{name: "a_non_ascii_letter", field: "X-Gat\u00e9way", refused: true},
+		{name: "a_space", field: "X Gateway", refused: true},
+		{name: "a_colon", field: "X-Gateway:", refused: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			conn := Config{
+				WebBaseURL: "https://forge.example.com",
+				Headers:    []Header{{Name: test.field, Value: masked.NewSecret("v")}},
+			}
+			_, err := Open(&conn, settingsFor(
+				withCredentialSource(stubCredential{}),
+				withLogger(discardLogger()),
+			), testOptions())
+			if !test.refused {
+				if err != nil {
+					t.Errorf("Open with header name %q = %v, want it accepted", test.field, err)
+				}
+				return
+			}
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.ConnectionInvalid {
+				t.Errorf("Open with header name %q = %v, want code %q", test.field, err, codes.ConnectionInvalid)
+			}
+		})
+	}
+}
+
 // TestAZeroConcurrencyLimitIsRefusedAtConstruction holds the two budget knobs
 // whose zero is refused rather than installed, against the doc comments that
 // publish that: a zero concurrency limit admits no request, so the named code at

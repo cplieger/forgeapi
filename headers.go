@@ -22,8 +22,9 @@ type Header struct { //nolint:govet // fieldalignment: a header reads name then 
 // ReservedHeaders returns the request header names a [Connection] may not set
 // through [Connection.Headers]: those this library writes (the credential, the
 // proxy credentials, the API-version pin, Accept, Content-Type, User-Agent, the
-// read cache's validators), those Go's HTTP stack owns, and the forges' own ways
-// in (Cookie, Private-Token and Job-Token authenticate, Sudo impersonates), so a
-// header never authenticates. Names compare case-insensitively, and each call
-// returns a fresh slice.
+// read cache's validators), those Go's HTTP stack owns, the idempotency keys on
+// which Go's transport resends a request it may have delivered, and the forges'
+// own ways in (Cookie, Private-Token and Job-Token authenticate, Sudo
+// impersonates), so a header never authenticates. Names compare
+// case-insensitively, and each call returns a fresh slice.
 func ReservedHeaders() []string { return transport.ReservedHeaders() }

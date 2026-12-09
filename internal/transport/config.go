@@ -320,8 +320,8 @@ func Quotes(qs []Quoted) []string {
 }
 
 // ReservedHeaders are the header names a connection may not set, because the
-// library or Go's HTTP stack writes them, or a forge reads them as a credential
-// or an impersonation.
+// library or Go's HTTP stack writes them, Go's transport resends a request
+// carrying them, or a forge reads them as a credential or an impersonation.
 func ReservedHeaders() []string {
 	return []string{
 		"Accept",
@@ -337,6 +337,8 @@ func ReservedHeaders() []string {
 		"Content-Length",
 		"Host",
 		"Transfer-Encoding",
+		"Idempotency-Key",
+		"X-Idempotency-Key",
 		"Cookie",
 		"Private-Token",
 		"Job-Token",

@@ -75,6 +75,11 @@ var (
 // userinfo, which [forgeapi.Connection.ProxyUsername] and ProxyPassword fill.
 var stackHeadersOnAProxiedRequest = []string{"Proxy-Authorization"}
 
+// stackHeadersThatMakeARequestReplayable are the names on which Go's transport
+// resends a request after a failure that may follow delivery (isReplayable in
+// net/http/request.go), so one set connection-wide would let a write be sent twice.
+var stackHeadersThatMakeARequestReplayable = []string{"Idempotency-Key", "X-Idempotency-Key"}
+
 // headersBothHalvesWrite is the OVERLAP between the library's names and the stack's,
 // because one name is written by both: net/http supplies a default User-Agent on a
 // request that carries none, and this library writes its own. So the slices are
@@ -132,6 +137,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 		stackHeadersThatArrive,
 		stackHeadersThatNeverStick,
 		stackHeadersOnAProxiedRequest,
+		stackHeadersThatMakeARequestReplayable,
 		forgeAuthenticationHeaders,
 	))
 	if !slices.Equal(reserved, union) {
@@ -357,7 +363,7 @@ func headersInBothHalves() []string {
 		libraryHeadersOnARequestWithABody,
 		libraryHeadersOneFamilySendsUnderItsOwnPrecondition,
 	))
-	stack := canonical(slices.Concat(stackHeadersThatArrive, stackHeadersThatNeverStick))
+	stack := canonical(slices.Concat(stackHeadersThatArrive, stackHeadersThatNeverStick, stackHeadersThatMakeARequestReplayable))
 	var both []string
 	for _, name := range library {
 		if slices.Contains(stack, name) {
@@ -398,35 +404,57 @@ func whoamiTwice(ctx context.Context, c *forgeapi.Client) error {
 	return err
 }
 
-// A header a forge reads as a credential or an impersonation is refused by name,
-// in any case, on every family and on detection, before any request.
-func TestTheForgesAuthenticationHeadersAreRefusedBeforeAnyRequest(t *testing.T) {
+// A header a forge reads as a credential or an impersonation, and one that makes
+// Go's transport resend a request, is refused by name, in any case, on every
+// family and on detection, by each constructor that takes a connection, before
+// any request.
+func TestTheForgesAuthenticationAndReplayHeadersAreRefusedBeforeAnyRequest(t *testing.T) {
 	var sent atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		sent.Add(1)
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(srv.Close)
-	for _, name := range forgeAuthenticationHeaders {
+	opts := []forgeapi.Option{
+		forgeapi.WithWireTransport(srv.Client().Transport),
+		forgeapi.WithPlaintextHTTP(true),
+		forgeapi.WithPrivateAddresses(true),
+		forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+	}
+	entries := []struct {
+		name string
+		call func(forgeapi.Connection) error
+	}{
+		{name: "Open", call: func(conn forgeapi.Connection) error {
+			conn.Credential = probeCredential{}
+			client, err := forgeapi.Open(t.Context(), conn, opts...)
+			if client != nil {
+				client.Close()
+			}
+			return err
+		}},
+		{name: "DestinationOf", call: func(conn forgeapi.Connection) error {
+			_, err := forgeapi.DestinationOf(conn, opts...)
+			return err
+		}},
+		{name: "NewStaticSource", call: func(conn forgeapi.Connection) error {
+			_, err := forgeapi.NewStaticSource(conn, masked.NewSecret("observation-placeholder"), opts...)
+			return err
+		}},
+	}
+	for _, name := range slices.Concat(forgeAuthenticationHeaders, stackHeadersThatMakeARequestReplayable) {
 		for _, spelling := range []string{strings.ToUpper(name), strings.ToLower(name)} {
 			for _, family := range []forgeapi.Family{forgeapi.FamilyUnknown, forgeapi.FamilyGitHub, forgeapi.FamilyGitLab, forgeapi.FamilyGitea} {
-				conn := forgeapi.Connection{
-					WebBaseURL: srv.URL,
-					Headers:    []forgeapi.Header{{Name: spelling, Value: masked.NewSecret("an-account")}},
-					Credential: probeCredential{},
-					Family:     family,
-				}
-				client, err := forgeapi.Open(t.Context(), conn,
-					forgeapi.WithWireTransport(srv.Client().Transport),
-					forgeapi.WithPlaintextHTTP(true),
-					forgeapi.WithPrivateAddresses(true),
-					forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
-				if client != nil {
-					client.Close()
-				}
-				fe, ok := errors.AsType[*forgeapi.Error](err)
-				if !ok || fe.Code != forgeapi.CodeHeaderReserved || !strings.Contains(fe.Message, spelling) {
-					t.Errorf("Open(%v) carrying %q = %v, want %q naming the header", family, spelling, err, forgeapi.CodeHeaderReserved)
+				for _, entry := range entries {
+					err := entry.call(forgeapi.Connection{
+						WebBaseURL: srv.URL,
+						Headers:    []forgeapi.Header{{Name: spelling, Value: masked.NewSecret("an-account")}},
+						Family:     family,
+					})
+					fe, ok := errors.AsType[*forgeapi.Error](err)
+					if !ok || fe.Code != forgeapi.CodeHeaderReserved || !strings.Contains(fe.Message, spelling) {
+						t.Errorf("%s(%v) carrying %q = %v, want %q naming the header", entry.name, family, spelling, err, forgeapi.CodeHeaderReserved)
+					}
 				}
 			}
 		}
