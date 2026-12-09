@@ -453,14 +453,12 @@ func carried(req sent, row *spec.Sent) string {
 }
 
 // decides are the operations whose REQUEST carries a decision: the merge, the two
-// creations and the label addition, the re-run, and the run listing, which reads the
-// re-run's own route and must leave off the head filter the re-run sends there,
-// the owner list, whose GitLab groups route takes a membership switch, the
-// repository list, which sends no visibility filter unasked, and the grant probe,
-// whose GitHub secret-scanning read asks for no alert's secret. It is the gate over the
-// table's own completeness, because a Sends row deleted from the table would
-// leave every case green while the property it held went unchecked, which is the
-// shape of defect this column was added for.
+// creations, the label addition, the re-run, the run listing (the re-run's route,
+// without the head filter the re-run sends), the owner list (GitLab's membership
+// switch), the repository list (no visibility filter unasked) and the grant probe
+// (no secret-scanning alert's secret). It gates the table's own completeness: a
+// Sends row deleted from the table would leave every case green while the property
+// it held went unchecked.
 var decides = map[string]bool{
 	"Merges.MergePR":                 true,
 	"PullRequests.CreatePR":          true,
