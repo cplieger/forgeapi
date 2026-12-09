@@ -443,7 +443,7 @@ Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
 WithAfter: forgeapi.ListAll
 WithAttemptHook: conformance.answerFigures (test)
-WithCounters: forgeapi.giteaNewHarnessOver (test)
+WithCounters: forgeapi.TestCountersDeferredForwardsTheHeldCallsFamilyAndOp (test)
 WithListPages: forgeapi.TestGiteaAListAtItsPageCapMarksTheAnswerPartialAndCountsIt (test)
 WithLogger: githubtest.Fake.Client
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
