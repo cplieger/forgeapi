@@ -44,11 +44,8 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// [ListAll] walk's own refusals.
 	Op string
 	// Code is the machine-readable cause, one of the Code* constants, which a
-	// consumer branches on, and empty where no code says more than Kind: a
-	// status mapped by kind alone (401, a 403 naming no permission, 409, 410,
-	// an unmapped status), a throttle at any Status, a credential source's held
-	// throttle or code-less error, a refused GraphQL document, an answer cut
-	// short. A hold this library made carries [CodeReserveHeld] or
+	// consumer branches on. Code is empty where no code says more than Kind.
+	// A hold this library made carries [CodeReserveHeld] or
 	// [CodePollIntervalHeld] and [KindDeferred]: read a local hold from those,
 	// never from Status or an empty Code. [Codes] lists only the nonempty codes.
 	Code string
