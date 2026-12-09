@@ -99,10 +99,10 @@ type Departure struct {
 // Where is the part of one request a [Sent] names.
 type Where string
 
-// InQuery is the one part of a request a decision rides in this table, its
+// inQuery is the one part of a request a decision rides in this table, its
 // query. The part is per product rather than per operation, since a product
 // can state the same decision in another part of its request.
-const InQuery Where = "query"
+const inQuery Where = "query"
 
 // Holds is what decides the value one [Sent] names, which is what lets the table
 // state a request fact without holding a fixture's own values: a literal is
@@ -630,8 +630,8 @@ var Table = []Entry{
 		Requests:  Requests{Min: 1, Max: 2, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{
-			{Field: "all_available", Where: InQuery, Holds: HoldsLiteral, Value: "false", Says: "the groups the account belongs to, never every group an administrator can read"},
-			{Field: "min_access_level", Where: InQuery, Holds: HoldsNothing, Says: "no access floor, which would drop a Minimal Access membership and every group reached through a project or a subgroup"},
+			{Field: "all_available", Where: inQuery, Holds: HoldsLiteral, Value: "false", Says: "the groups the account belongs to, never every group an administrator can read"},
+			{Field: "min_access_level", Where: inQuery, Holds: HoldsNothing, Says: "no access floor, which would drop a Minimal Access membership and every group reached through a project or a subgroup"},
 		},
 	},
 	{
@@ -749,7 +749,7 @@ var Table = []Entry{
 		Requests:  Requests{Min: 0, Max: 2, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{
-			{Field: "visibility", Where: InQuery, Holds: HoldsNothing, Says: "every visibility the credential reaches, unless WithVisibility names one"},
+			{Field: "visibility", Where: inQuery, Holds: HoldsNothing, Says: "every visibility the credential reaches, unless WithVisibility names one"},
 		},
 		Departures: []Departure{
 			{
@@ -788,8 +788,8 @@ var Table = []Entry{
 		Requests:  Requests{Min: 1, Max: 3, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{
-			{Field: "membership", Where: InQuery, Holds: HoldsLiteral, Value: "true", Says: "the projects the account is a member of, never every project the instance makes visible"},
-			{Field: "visibility", Where: InQuery, Holds: HoldsNothing, Says: "every visibility, unless WithVisibility(VisibilityPublic) names the public one"},
+			{Field: "membership", Where: inQuery, Holds: HoldsLiteral, Value: "true", Says: "the projects the account is a member of, never every project the instance makes visible"},
+			{Field: "visibility", Where: inQuery, Holds: HoldsNothing, Says: "every visibility, unless WithVisibility(VisibilityPublic) names the public one"},
 		},
 		Departures: []Departure{
 			{
