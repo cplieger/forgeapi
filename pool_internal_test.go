@@ -2,9 +2,14 @@ package forgeapi
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -45,4 +50,74 @@ func TestADriverRequestIsDeclaredByItsRow(t *testing.T) {
 	if got := h.instance.arrived(); len(got) != 0 {
 		t.Errorf("the instance saw %v, want nothing: an undeclared request is refused before it is sent", got)
 	}
+}
+
+// statedValue sets the Value of the literal op's GitLab entry states for
+// field to value until the test ends; the table is a package global, so the
+// test runs serially.
+func statedValue(t *testing.T, op, field, value string) {
+	t.Helper()
+	for i := range spec.Table {
+		e := &spec.Table[i]
+		if e.Product != spec.GitLab || e.Op() != op {
+			continue
+		}
+		for j := range e.Sends {
+			if s := &e.Sends[j]; s.Field == field && s.Holds == spec.HoldsLiteral {
+				was := s.Value
+				s.Value = value
+				t.Cleanup(func() { s.Value = was })
+				return
+			}
+		}
+	}
+	t.Fatalf("Setup: GitLab's %s states no literal %s", op, field)
+}
+
+// TestAStatedRequestDefaultIsTheTablesValue holds GitLab's request builders
+// to the spec table's Sends column: a literal's Value changed in the table is
+// the value the request carries.
+func TestAStatedRequestDefaultIsTheTablesValue(t *testing.T) {
+	t.Run("list_owners_all_available", func(t *testing.T) {
+		statedValue(t, "ListOwners", "all_available", "true")
+		var mu sync.Mutex
+		var asked url.Values
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			body := gitlabCurrentBody
+			if r.URL.Path == "/api/v4/groups" {
+				mu.Lock()
+				asked = r.URL.Query()
+				mu.Unlock()
+				body = gitlabGroups(7)
+			}
+			if _, err := w.Write([]byte(body)); err != nil {
+				t.Errorf("Setup: %v", err)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		d, err := gitlabOpen(&Connection{WebBaseURL: srv.URL, Credential: tokens("unit-placeholder")}, time.Now,
+			WithWireTransport(srv.Client().Transport), WithPlaintextHTTP(true), WithPrivateAddresses(true))
+		if err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		if _, err := (&Client{d: d}).ListOwners(t.Context()); err != nil {
+			t.Fatalf("ListOwners = %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if got := asked.Get("all_available"); got != "true" {
+			t.Errorf("the groups read sent all_available=%q, want the table's true", got)
+		}
+	})
+	t.Run("list_repos_membership", func(t *testing.T) {
+		statedValue(t, "ListRepos", "membership", "false")
+		f := newRepoListForge(map[string]repoListAnswer{repoListGitLab: {body: repoRows(gitlabListRow(3, "public"))}})
+		if _, err := repoListClient(t, "gitlab", f, "").ListRepos(t.Context()); err != nil {
+			t.Fatalf("ListRepos = %v", err)
+		}
+		if got := f.last(t, repoListGitLab).query.Get("membership"); got != "false" {
+			t.Errorf("ListRepos sent membership=%q, want the table's false", got)
+		}
+	})
 }

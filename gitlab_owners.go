@@ -16,12 +16,8 @@ import (
 // with no personal namespace.
 var errGitLabNoCurrentUser = errors.New("the namespace read answered no current user with a namespace")
 
-// gitlabKeyAllAvailable is the groups route's switch between every group the
-// account can read and the groups it belongs to.
-const gitlabKeyAllAvailable = "all_available"
-
-// listOwners reads GET /groups with all_available=false and no
-// min_access_level: the account's authorized groups, Minimal Access
+// listOwners reads GET /groups with the request defaults the spec table
+// states, all_available=false and no min_access_level: the account's authorized groups, Minimal Access
 // memberships among them (app/finders/groups_finder.rb), and never a public
 // group it does not belong to. The API defaults all_available to whether the
 // user can read every group (lib/api/groups.rb), so an administrator would
@@ -52,10 +48,10 @@ func (c *gitlabClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 		}
 	}
 	query := url.Values{
-		gitlabKeyPage:         {strconv.Itoa(walk.page)},
-		gitlabKeyPerPage:      {strconv.Itoa(ownersPerPage(set.PageBound))},
-		gitlabKeyAllAvailable: {"false"},
+		gitlabKeyPage:    {strconv.Itoa(walk.page)},
+		gitlabKeyPerPage: {strconv.Itoa(ownersPerPage(set.PageBound))},
 	}
+	stated(c.core, op, query)
 	var rows []gitlabwire.RestNamespace
 	resp, err := c.readListed(ctx, op, "GET /groups", []transport.Part{transport.Literal("/groups")}, query, nil, &rows)
 	if err != nil {

@@ -63,7 +63,7 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
-	query.Set("membership", "true")
+	stated(c.core, op, query)
 	gitlabVisibilityQuery(query, &set)
 	if bounded, ok := c.unpagedList[Repository](walk.here()); ok {
 		return bounded, nil

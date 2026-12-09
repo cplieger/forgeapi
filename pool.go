@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v4/internal/spec"
@@ -45,6 +46,22 @@ func declare(conn *transport.Conn, name string, req *transport.Request) *transpo
 	req.NoRedirect, req.NoCredential = row.Redirect == spec.RedirectNone, row.Credential == spec.CredentialNever
 	req.Unconditional = row.Spans == spec.SpansOwners
 	return req
+}
+
+// stated sets on query each literal the spec table states operation op sends
+// on conn's product ([spec.Sent]), so the table is the one source of a
+// request default it documents and the conformance suite checks.
+func stated(conn *transport.Conn, op string, query url.Values) {
+	p := specProduct(conn.Product())
+	for i := range spec.Table {
+		if e := &spec.Table[i]; e.Product == p && e.Package == "" && e.Op() == op {
+			for _, s := range e.Sends {
+				if s.Holds == spec.HoldsLiteral {
+					query.Set(s.Field, s.Value)
+				}
+			}
+		}
+	}
 }
 
 // wireRow is row as the transport charges and prices it.
