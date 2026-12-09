@@ -149,9 +149,10 @@ type Counters struct {
 	RedirectPortRefused func(family Family)
 	// Deferred fires when the governor defers an attempt rather than issuing
 	// one, a write included: one that would cross the mutation reserve, meet a
-	// spent pool or a stated hold, by family and operation. It is dormant on Gitea,
-	// the one product that sends no budget signal. The operation is spelled as
-	// [Error.Op] is, so its label set is closed with that field's.
+	// spent pool or a rate-limit hold an answer stated, by family and operation;
+	// a poll-interval hold ([CodePollIntervalHeld]) never fires it. It is dormant
+	// on Gitea, the one product that sends no budget signal. The operation is
+	// spelled as [Error.Op] is, so its label set is closed with that field's.
 	Deferred func(family Family, op string)
 }
 
