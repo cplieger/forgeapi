@@ -230,7 +230,7 @@ type Error struct {
 	Capability ConnectionCap
 	Evidence Evidence
 	Needs []string
-	Refusal error
+	Refusal error `json:"-"`
 	// contains unexported members
 }
 func (e *Error) Error() string

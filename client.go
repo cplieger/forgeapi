@@ -119,8 +119,8 @@ func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner
 }
 
 // ReadRepo reads the repository sel names, with its forge id, its owner and
-// its affordances. By forge id it never answers [KindMoved]: an id has no old
-// address. A repository deleted or out of the credential's sight answers
+// its affordances. It never answers [KindMoved]: a moved repository is read
+// from its new home, which [Repository.Ref] names. A repository deleted or out of the credential's sight answers
 // [KindNotFound], and an answer naming another repository than sel
 // [CodeAnswerMismatch] with no [Repository].
 //

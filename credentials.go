@@ -5,29 +5,27 @@ import (
 	"fmt"
 )
 
-// CredKind is what kind of credential a source holds, which decides whether it
-// can be refreshed at all.
+// CredKind is what kind of credential a source holds. Whatever the kind, a
+// client sends only the first token its source answers, so a source whose token
+// changes needs a new client ([CodeReconnectRequired]).
 type CredKind int
 
 // The CredKind members.
 const (
-	// CredKindUnknown is the zero value: the kind was not recorded. A
-	// zero-valued record must not read as a valid static token that never
-	// needs refreshing, which is the worst available default for a credential.
+	// CredKindUnknown is the zero value: the kind was not recorded, so a
+	// zero-valued record never reads as a valid static token.
 	CredKindUnknown CredKind = iota
 	// CredKindStatic is a token that does not rotate (a personal access
 	// token, a group or project token, or an OAuth token whose owner rebuilds
-	// the source to rotate it), so it is never refreshed and it fails
-	// terminally when revoked or expired.
+	// the source to rotate it); it fails terminally when revoked or expired.
 	CredKindStatic
-	// CredKindRotatingOAuth is an OAuth grant with an expiry, refreshed under
-	// a single owner per connection. One in-scope product issues no refresh
-	// token from its device flow at all, so a connection of this kind can
-	// still reach [CredReconnectRequired] by construction.
+	// CredKindRotatingOAuth is an OAuth grant with an expiry, which its source
+	// refreshes. A client keeps its first token: once the source answers a
+	// refreshed one, open a new client.
 	CredKindRotatingOAuth
-	// CredKindAppInstallation is a GitHub App installation token, minted from
-	// the App's key and renewed by minting again, so it needs a human only
-	// once the key or the installation goes away.
+	// CredKindAppInstallation is a GitHub App installation token, which its
+	// source mints from the App's key. [Open] holds it to GitHub's API root
+	// over HTTPS, and a client keeps its first token as for any kind.
 	CredKindAppInstallation
 )
 
@@ -39,29 +37,24 @@ func (k CredKind) String() string {
 
 var _ fmt.Stringer = CredKind(0)
 
-// CredState is where one credential sits in the refresh state machine.
+// CredState is where one credential sits, as its source reports it.
 type CredState int
 
-// The CredState members: the machine's four states plus the unknown zero.
+// The CredState members: four states plus the unknown zero.
 const (
-	// CredUnknown is the zero value: the state was not read. It is not a
-	// state of the machine, and it exists so that an unpopulated record does
-	// not read as valid.
+	// CredUnknown is the zero value: the state was not read. The client asks
+	// such a source for a token as it asks a valid one.
 	CredUnknown CredState = iota
 	// CredValid means the credential works and is not near expiry.
 	CredValid
-	// CredRefreshDue means expiry is inside the refresh lead time.
+	// CredRefreshDue means expiry is inside the source's refresh lead time.
 	CredRefreshDue
-	// CredRefreshing means a refresh is in flight under this connection's
-	// single owner. Concurrent callers wait bounded by their own contexts and
-	// then fail, rather than queueing indefinitely.
+	// CredRefreshing means the source is refreshing the credential. While a
+	// source reports it, a write that read its target first is not sent and
+	// answers [CodeSourceFailed]; every other request still asks for a token.
 	CredRefreshing
-	// CredReconnectRequired is terminal: the grant is gone and no further
-	// attempt is made. It surfaces on the connection, and the remedy is a
-	// human reconnecting rather than anything this library can retry. A
-	// GitHub App source is the one exception, because its fix is made on
-	// GitHub: it re-probes on a bounded schedule and leaves this state when a
-	// mint succeeds.
+	// CredReconnectRequired means the grant is gone and a human must
+	// reconnect it. The client holds a write as under [CredRefreshing].
 	CredReconnectRequired
 )
 
@@ -80,16 +73,15 @@ var _ fmt.Stringer = CredState(0)
 // A method added here breaks every implementer, so an optional one, such as
 // [Discarder], is found by type assertion.
 type CredentialSource interface {
-	// Token returns the token to authenticate with, refreshing first where
-	// that is this source's job. It is called per request rather than cached
-	// by the caller, so a rotation reaches the next request.
+	// Token returns the token to authenticate with. It is called per request;
+	// a client sends only the first token it answers, and another one ends
+	// the client's use of the source with [CodeReconnectRequired].
 	Token(ctx context.Context) (string, error)
 
-	// Kind reports whether this credential rotates.
+	// Kind reports what kind of credential this source holds.
 	Kind() CredKind
 
-	// State reports where the credential sits in the refresh machine, so a
-	// consumer can render a connection that needs reconnecting before a
+	// State reports where the credential sits, so a consumer can render a connection that needs reconnecting before a
 	// request fails.
 	State() CredState
 }

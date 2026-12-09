@@ -10,8 +10,8 @@ v4 offers no GitHub App key, OAuth device flow, installation token or stored-sou
 
 A `Connection` carries its credential in `Connection.Credential`, a `CredentialSource`:
 
-- `Token(ctx)` answers the token to send. The client calls it for each request whose route needs a credential, so a rotation reaches the next request. It must be safe for concurrent use.
-- `Kind()` answers the `CredKind`: `CredKindStatic` for a token that never rotates, `CredKindRotatingOAuth` for an OAuth grant your source refreshes, `CredKindAppInstallation` for a GitHub App installation token.
+- `Token(ctx)` answers the token to send. The client calls it for each request whose route needs a credential and sends only the first token it answers ([the first token](#what-the-client-holds-a-source-to)). It must be safe for concurrent use.
+- `Kind()` answers the `CredKind`: `CredKindStatic` for a token that never rotates, `CredKindRotatingOAuth` for an OAuth grant with an expiry, which your source refreshes and a new client takes, `CredKindAppInstallation` for a GitHub App installation token.
 - `State()` answers the `CredState`, so you can show a connection that needs reconnecting before a request fails.
 
 A connection with no credential sets `Anonymous: true` instead. `Open` refuses a connection that sets neither, or both, with `CodeConnectionInvalid`. [Connecting to a forge](connecting.md#the-connection) covers what an anonymous connection may call.

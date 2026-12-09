@@ -130,8 +130,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// refusal of an attempt, on [CodeAttemptRefused] or beside the previous
 	// attempt's answer it refused to retry; a credential source's own
 	// failure; on [CodeOutcomeUnknown], the context's error that ended the
-	// call after its write was sent. It is nil everywhere else.
-	Refusal error
+	// call after its write was sent. It is nil everywhere else. JSON encodes
+	// none of it, since the error is a hook's or a source's own.
+	Refusal error `json:"-"`
 
 	// origin is the failure errorOf built this error from, shared unedited by
 	// every copy; nil on an error the module did not build from the transport.

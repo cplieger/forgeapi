@@ -299,9 +299,8 @@ func WithWireTransport(rt http.RoundTripper) Option {
 }
 
 // WithLogger routes the library's own lines, the transport's address and port
-// refusals included. The library retries, refreshes credentials and follows
-// redirects, so it emits as part of its job rather than returning diagnostics and
-// staying silent.
+// refusals included. The library retries and follows redirects, so it emits as
+// part of its job rather than returning diagnostics and staying silent.
 //
 // Default: slog.Default.
 func WithLogger(l *slog.Logger) Option {

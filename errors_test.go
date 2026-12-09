@@ -1,6 +1,9 @@
 package forgeapi_test
 
 import (
+	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v4"
@@ -52,5 +55,22 @@ func TestEveryErrorKindSpellsItsName(t *testing.T) {
 		if got := kind.String(); got != want {
 			t.Errorf("ErrorKind(%d).String() = %q, want %q", int(kind), got, want)
 		}
+	}
+}
+
+// TestAnEncodedErrorCarriesNoneOfItsRefusal holds that JSON encodes no part of
+// Error.Refusal, a hook's or a source's own error, while errors.Is reaches it.
+func TestAnEncodedErrorCarriesNoneOfItsRefusal(t *testing.T) {
+	refusal := errors.New("quota service at https://user:hook-secret@quota.example refused")
+	err := &forgeapi.Error{Op: "Whoami", Code: forgeapi.CodeAttemptRefused, Refusal: refusal}
+	encoded, mErr := json.Marshal(err)
+	if mErr != nil {
+		t.Fatalf("json.Marshal = %v", mErr)
+	}
+	if strings.Contains(string(encoded), "hook-secret") || strings.Contains(string(encoded), "Refusal") {
+		t.Errorf("json.Marshal = %s, want no Refusal", encoded)
+	}
+	if !errors.Is(err, refusal) {
+		t.Error("errors.Is(err, refusal) = false, want the refusal still reached")
 	}
 }
