@@ -124,10 +124,13 @@ func readsREST(t *testing.T, c *githubtest.LimitCase) {
 	checkError(t, c, err)
 }
 
-// readsDocument holds a document case to the client's error on a document
-// read: the case's figures and one rate limit counted.
+// readsDocument holds a document case to ReadLimit and to the client's error
+// on a document read: the case's figures and one rate limit counted.
 func readsDocument(t *testing.T, c *githubtest.LimitCase) {
 	t.Helper()
+	if got := forgeapi.ReadLimit(forgeapi.ProductGitHubCom, c.Status, c.Header, c.Body); got != c.Read {
+		t.Errorf("ReadLimit = %+v, want %+v", got, c.Read)
+	}
 	s := newStub(t, c.Status, c.Header, c.Body)
 	_, err := s.client.ListRepos(t.Context(), forgeapi.WithOwner("example"))
 	checkError(t, c, err)

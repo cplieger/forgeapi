@@ -31,11 +31,12 @@ type Limit struct {
 	Limit int
 	// Limited reports a rate limit: a 429 on every product; on GitHub a 403
 	// carrying Retry-After, a remaining figure of 0 or the secondary-limit
-	// message; on the Gitea family a 403 at a remaining figure of 0.
+	// message, and a GraphQL document's limit, at 200 too ([ReadLimit]); on
+	// the Gitea family a 403 at a remaining figure of 0.
 	Limited bool
 	// Secondary reports a GitHub secondary limit: Limited, and the body's JSON
-	// message member names a secondary rate limit or the answer carries
-	// Retry-After.
+	// message member, or a GraphQL document's error, names a secondary rate
+	// limit or the answer carries Retry-After.
 	Secondary bool
 }
 
@@ -45,9 +46,17 @@ type Limit struct {
 // GitLab's RateLimit-*
 // (https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers),
 // Forgejo's RateLimit. A GitHub secondary-limit message is only the JSON
-// message member naming one. [ProductUnknown] reads nothing.
+// message member naming one. A GitHub answer naming the graphql pool whose
+// body is an envelope of errors and no data is read as a GraphQL document's,
+// which GitHub answers a limit with at 200 too
+// (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#exceeding-the-rate-limit).
+// [ProductUnknown] reads nothing.
 func ReadLimit(p Product, status int, h http.Header, body []byte) Limit {
-	r, pool := limits.Read(limitsProduct(p), status, h, body)
+	lp := limitsProduct(p)
+	r, pool := limits.Read(lp, status, h, body)
+	if lp == limits.ProductGitHub && pool == limits.PoolGraphQL {
+		limits.ReadDocument(&r, status, h, body)
+	}
 	return Limit{
 		Reset: limits.ResetAt(r.Reset), Pool: pool, RetryAfter: r.RetryAfter, PollInterval: r.PollInterval, Remaining: r.Remaining,
 		Limit: r.Limit, Limited: r.Limited, Secondary: r.Secondary,

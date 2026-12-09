@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -575,8 +576,9 @@ func TestADeferralCounterMayReadTheBudget(t *testing.T) {
 }
 
 // TestBudgetStatePools holds BudgetState.Pools to each pool's own last answer:
-// two pools answered keep their figures apart, in name order, and the slice a
-// caller holds is its own copy.
+// two pools answered keep their figures apart, in name order, the slice a
+// caller holds is its own copy, and once a window renews neither its pool nor
+// the scalar figure reports it.
 func TestBudgetStatePools(t *testing.T) {
 	clock := newFakeClock()
 	coreReset, searchReset := clock.read().Add(time.Hour), clock.read().Add(time.Minute)
@@ -630,5 +632,38 @@ func TestBudgetStatePools(t *testing.T) {
 	clock.advance(time.Minute)
 	if renewed := c.BudgetState().Pools; len(renewed) != 1 || renewed[0].Name != "core" {
 		t.Errorf("Pools once search's window renewed = %v, want core alone: only an answer reports the renewed figure", renewed)
+	}
+	clock.advance(time.Hour)
+	if got := c.BudgetState(); len(got.Pools) != 0 || got.Remaining != BudgetRemainingUnknown || !got.Reset.IsZero() {
+		t.Errorf("BudgetState once core's window renewed = (Pools %v, Remaining %d, Reset %v), want (none, BudgetRemainingUnknown, the zero time)",
+			got.Pools, got.Remaining, got.Reset)
+	}
+}
+
+// TestAFreeAnswerSpendsNothing holds settlement to what the forge billed: with
+// core at 52 and the reserve at 50, GitHub's 304s to an authorized
+// conditional read cost nothing, so every read after them is still sent.
+func TestAFreeAnswerSpendsNothing(t *testing.T) {
+	o := newOrigin(`{"login":"octo"}`, `"v1"`)
+	setPool(o.header, "core", "52", "5000", time.Now().Add(time.Hour))
+	opts := pooledOptions()
+	opts.FreeNotModified = true
+	c := openConnWith(t, Config{WebBaseURL: serveOrigin(t, o).URL}, opts, withMutationReserve(50))
+	req := func() *Request {
+		return &Request{Op: "ListRepos", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"}
+	}
+	for i := range 4 {
+		if _, _, err := read(t, c, req()); err != nil {
+			t.Fatalf("read %d = %v, want nil: a free 304 spends nothing", i+1, err)
+		}
+	}
+	o.mu.Lock()
+	got := slices.Clone(o.got)
+	o.mu.Unlock()
+	if len(got) != 4 || got[3].Get("If-None-Match") == "" {
+		t.Fatalf("Setup: the instance saw %d request(s), want 4, the last three conditional", len(got))
+	}
+	if pools := c.BudgetState().Pools; len(pools) != 1 || pools[0].Remaining != 52 {
+		t.Errorf("Pools after a 200 and three free 304s at 52 = %v, want core at 52", pools)
 	}
 }

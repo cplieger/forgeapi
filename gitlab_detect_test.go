@@ -127,7 +127,7 @@ func TestGitLabTheGovernorPublishesTheSignalThisProductSends(t *testing.T) {
 	reporter := strings.Replace(gitlabProjectBody, `"access_level": 40`, `"access_level": 20`, 1)
 	h := gitlabNewHarness(t, map[string]string{gitlabProjectsListRoute: "[" + reporter + "]"})
 	h.instance.answerHeader("RateLimit-Remaining", "4990")
-	h.instance.answerHeader("RateLimit-Reset", "1790000000")
+	h.instance.answerHeader("RateLimit-Reset", "4102444800")
 	before := h.client.BudgetState()
 	if before.Remaining != BudgetRemainingUnknown {
 		t.Errorf("BudgetState before any call = remaining %d, want %d: a connection that has sent nothing has no figure",

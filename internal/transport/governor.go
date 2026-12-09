@@ -141,12 +141,14 @@ func (res *reservation) lock(g *governor) *quotaAccount {
 }
 
 // settlement is what an attempt's end establishes: whether its request left
-// and, where an answer arrived, its figures and the pool it names.
+// and, where an answer arrived, its figures, the pool it names and whether
+// the forge billed it nothing (a free 304, [billed]).
 type settlement struct {
 	name     string
 	reading  limits.Reading
 	wrote    bool
 	answered bool
+	free     bool
 }
 
 // state is the read-only view: each pool this client holds a figure on, less
@@ -168,9 +170,13 @@ func (g *governor) state() Budget {
 		pools = append(pools, PoolState{Name: name, Remaining: p.remaining(now, h.fig), Limit: h.limit, Reset: p.reset})
 	}
 	slices.SortFunc(pools, func(a, b PoolState) int { return strings.Compare(a.Name, b.Name) })
+	remaining, reset := g.remaining, g.reset
+	if !reset.IsZero() && !now.Before(reset) {
+		remaining, reset = BudgetRemainingUnknown, time.Time{}
+	}
 	return Budget{
-		Remaining: g.remaining,
-		Reset:     g.reset,
+		Remaining: remaining,
+		Reset:     reset,
 		LastCost:  g.lastCost,
 		Pools:     pools,
 	}
@@ -365,7 +371,8 @@ func (a *quotaAccount) unreserve(res *reservation) {
 // figure, or a request that left and was never answered, keeps the estimate
 // spent on every pool it reserved through the billing window, since the
 // forge may have billed it; an unanswered one also makes those pools
-// admit one attempt at a time. A request that never left spends nothing.
+// admit one attempt at a time. A request that never left, and an answer the
+// forge billed nothing, spend nothing.
 func (g *governor) settle(res *reservation, key, row string, out settlement) {
 	a := res.lock(g)
 	defer a.mu.Unlock()
@@ -380,16 +387,10 @@ func (g *governor) settle(res *reservation, key, row string, out settlement) {
 		g.hold(a, res, out, now)
 	}
 	if r := out.reading; out.answered && r.Known && a.labelled(g.family, out.name) {
-		reset := limits.ResetAt(r.Reset)
-		g.mu.Lock()
-		g.remaining, g.reset = r.Remaining, reset
-		g.refine(key, row, out.name)
-		g.mu.Unlock()
-		for _, n := range g.chain(out.name) {
-			p := a.ledger(n)
-			p.entries = append(p.entries, spend{pos: pos, units: res.units})
-		}
-		a.ledger(out.name).record(now, g.client, figure{remaining: r.Remaining, watermark: res.watermark, own: pos}, reset, r.Limit, a.low())
+		g.figured(a, res, key, row, out, pos, now)
+		return
+	}
+	if out.free {
 		return
 	}
 	var until time.Time
@@ -411,6 +412,25 @@ func (g *governor) settle(res *reservation, key, row string, out settlement) {
 			p.conservative = pos
 		}
 	}
+}
+
+// figured settles an answer carrying a figure on a pool it names: the figure
+// replaces the estimate there, and the chain counts the estimate as spent
+// unless the forge billed the answer nothing. The caller holds a's lock.
+func (g *governor) figured(a *quotaAccount, res *reservation, key, row string, out settlement, pos uint64, now time.Time) {
+	r := out.reading
+	reset := limits.ResetAt(r.Reset)
+	g.mu.Lock()
+	g.remaining, g.reset = r.Remaining, reset
+	g.refine(key, row, out.name)
+	g.mu.Unlock()
+	if !out.free {
+		for _, n := range g.chain(out.name) {
+			p := a.ledger(n)
+			p.entries = append(p.entries, spend{pos: pos, units: res.units})
+		}
+	}
+	a.ledger(out.name).record(now, g.client, figure{remaining: r.Remaining, watermark: res.watermark, own: pos}, reset, r.Limit, a.low())
 }
 
 // diagID mints the diagnostic id one failed operation carries: 64 random bits

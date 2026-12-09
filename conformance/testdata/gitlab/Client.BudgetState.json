@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded budget-state-cost response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the permission, issue-access, merge-method and train keys an anonymous capture cannot carry are this product's documented authenticated shape, which is what the table's credential-unmeasured rows on this product name; the row's id and namespace are Client.ListRepos.json's; the row's role is Reporter, so the push answer reads no token route and the call is the one page the case prices",
+  "//": "cut from a recorded budget-state-cost response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the permission, issue-access, merge-method and train keys an anonymous capture cannot carry are this product's documented authenticated shape, which is what the table's credential-unmeasured rows on this product name; the row's id and namespace are Client.ListRepos.json's; the row's role is Reporter, so the push answer reads no token route and the call is the one page the case prices; the reset is moved past any run's clock, since BudgetState reads a passed reset as no figure",
   "routes": [
     {
       "method": "GET",
@@ -9,7 +9,7 @@
         "Content-Type": "application/json",
         "RateLimit-Limit": "5000",
         "RateLimit-Remaining": "4990",
-        "RateLimit-Reset": "1790000000",
+        "RateLimit-Reset": "4102444800",
         "RateLimit-Observed": "10",
         "RateLimit-Name": "throttle_authenticated_api"
       },

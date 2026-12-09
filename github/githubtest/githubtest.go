@@ -1,7 +1,6 @@
 // Package githubtest is a fake GitHub instance, [Fake], and GitHub's
 // rate-limit answers as cases a GitHub classifier runs: what
-// [forgeapi.ReadLimit], or the GitHub client's GraphQL document path, reads
-// from each, the kind a GitHub client's error answers it with, and the effect
+// [forgeapi.ReadLimit] reads from each, the kind a GitHub client's error answers it with, and the effect
 // a classifier answers its gate with
 // (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api,
 // https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api).
@@ -28,9 +27,8 @@ type LimitCase struct {
 	Name string
 	// Effect is what a GitHub classifier answers its gate with for the answer.
 	Effect Effect
-	// Read is what [forgeapi.ReadLimit] answers; on a Document case, the facts the
-	// document path puts on the client's *forgeapi.Error, since ReadLimit reads
-	// REST answers alone.
+	// Read is what [forgeapi.ReadLimit] answers and the facts the client's
+	// *forgeapi.Error carries.
 	Read forgeapi.Limit
 	// Status is the answer's HTTP status.
 	Status int

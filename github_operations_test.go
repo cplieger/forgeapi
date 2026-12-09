@@ -46,7 +46,7 @@ func TestGitHubTheBudgetIsReadFromTheResponseAndNeverFromTheRateLimitEndpoint(t 
 	h := githubNewHarness(t, map[string]string{githubReposRoute: `[` + recorded.raw(t, "rest_repo_listing_row") + `]`})
 	h.instance.answerHeaders(githubReposRoute, http.Header{
 		"X-Ratelimit-Remaining": []string{"4990"},
-		"X-Ratelimit-Reset":     []string{"1790000000"},
+		"X-Ratelimit-Reset":     []string{"4102444800"},
 		"X-Ratelimit-Resource":  []string{"core"},
 	})
 	if got := h.client.BudgetState().Remaining; got != BudgetRemainingUnknown {

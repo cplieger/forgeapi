@@ -325,6 +325,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		ans.Reading, ans.Dispatch = out.reading, DispatchAnswered
 		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).unread())
 		ans.Billed = billed(h.conn.freeNotModified, r, resp.StatusCode)
+		out.free = !ans.Billed
 		ans.Cost, ans.CostKnown = h.conn.costOf(&decl, ans.Billed, body)
 	}
 	h.conn.gov.settle(res, key, row, out)

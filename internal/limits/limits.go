@@ -37,6 +37,10 @@ const RemainingUnknown = -1
 // Forgejo's RateLimit or an instance proxy's, names none.
 const PoolService = "service"
 
+// PoolGraphQL is the pool every GitHub GraphQL answer names
+// (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#checking-the-status-of-your-primary-rate-limit).
+const PoolGraphQL = "graphql"
+
 // knownPools is each product's pool constants, the only names a row's pool
 // is refined to or an attempt is charged to. GitHub's are the categories of
 // GET /rate_limit
@@ -46,7 +50,7 @@ const PoolService = "service"
 // and gitlab.com's measured project-listing burst limit.
 var knownPools = map[Product][]string{
 	ProductGitHub: {
-		"core", "search", "code_search", "graphql", "integration_manifest", "source_import",
+		"core", "search", "code_search", PoolGraphQL, "integration_manifest", "source_import",
 		"code_scanning_upload", "code_scanning_autofix", "actions_runner_registration", "scim",
 		"dependency_snapshots", "dependency_sbom", "audit_log", "audit_log_streaming",
 	},
