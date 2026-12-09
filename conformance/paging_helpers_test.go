@@ -319,17 +319,16 @@ func callList(t *testing.T, e spec.Entry, client *forgeapi.Client, rec *recorder
 	return got, rec.since(before), err
 }
 
-// pageParts are one list answer's row count and continuation, read from whichever
-// item type the page carries.
-func pageParts(got any) (rows int, next forgeapi.Cursor, ok bool) {
+// pageNext is one list answer's continuation, read from whichever item type the
+// page carries.
+func pageNext(got any) (next forgeapi.Cursor, ok bool) {
 	v := reflect.ValueOf(got)
 	if v.Kind() != reflect.Struct {
-		return 0, "", false
+		return "", false
 	}
 	items, cursor := v.FieldByName("Items"), v.FieldByName("Next")
 	if !items.IsValid() || items.Kind() != reflect.Slice || !cursor.IsValid() {
-		return 0, "", false
+		return "", false
 	}
-	next, ok = reflect.TypeAssert[forgeapi.Cursor](cursor)
-	return items.Len(), next, ok
+	return reflect.TypeAssert[forgeapi.Cursor](cursor)
 }

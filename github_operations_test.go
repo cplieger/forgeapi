@@ -6,21 +6,9 @@ import (
 	"testing"
 )
 
-// The routes this family reaches on an instance whose API root is the appliance one,
-// which is what a connection naming only a web base derives.
-const (
-	githubRepoRouteBase  = "GET /api/v3/repos/example/example"
-	githubPullsRoute     = "GET /api/v3/repos/example/example/pulls/1"
-	githubIssuesRoute    = "GET /api/v3/repos/example/example/issues"
-	githubLabelsRoute    = "GET /api/v3/repos/example/example/labels"
-	githubReleasesRoute  = "GET /api/v3/repos/example/example/releases"
-	githubReposRoute     = "GET /api/v3/user/repos"
-	githubRunsRoute      = "GET /api/v3/repos/example/example/actions/runs"
-	githubRerunRoute     = "POST /api/v3/repos/example/example/actions/runs/1/rerun-failed-jobs"
-	githubMergeRoute     = "PUT /api/v3/repos/example/example/pulls/1/merge-async"
-	githubStatusRoute    = "GET /api/v3/repos/example/example/commits/" + githubTestHeadSHA + "/status"
-	githubCheckRunsRoute = "GET /api/v3/repos/example/example/commits/" + githubTestHeadSHA + "/check-runs"
-)
+// githubReposRoute is the listing route on an instance whose API root is the appliance
+// one, which is what a connection naming only a web base derives.
+const githubReposRoute = "GET /api/v3/user/repos"
 
 // TestGitHubAnAnnouncedWindowClosingIsCounted holds the one thing a library can do about a
 // dated pin at run time, which is to make it visible: the remedy is moving the constant

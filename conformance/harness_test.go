@@ -23,41 +23,25 @@ import (
 // the redaction rule names, and no value here is a real account, a real
 // repository or a credential.
 const (
-	owner         = "example"
-	repository    = "example"
-	selector      = owner + "/" + repository
-	prNumber      = 1
-	issueNumber   = 1
-	headSHA       = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
-	prTitle       = "Example pull request"
-	prBody        = "Example body."
-	author        = "example-user"
-	sourceBranch  = "example-feature"
-	targetBranch  = "main"
-	prWebURL      = "https://forge.example/example/example/pull/1"
-	issueTitle    = "Example issue"
-	issueBody     = "Example issue body."
-	issueWebURL   = "https://forge.example/example/example/issues/1"
-	labelName     = "example-label"
-	labelDesc     = "Example label."
-	commentCount  = 3
-	approvalCount = 2
-	changesCount  = 1
-	repoDesc      = "Example repository."
-	repoWebURL    = "https://forge.example/example/example"
-	repoCloneURL  = "https://forge.example/example/example.git"
-	tagName       = "v1.0.0"
-	releaseName   = "Example release"
-	releaseBody   = "Example release notes."
-	releaseWebURL = "https://forge.example/example/example/releases/tag/v1.0.0"
-	accountID     = 42
-	ownerID       = 7
-	repoForgeID   = 3
-	accountName   = "Example User"
-	accountEmail  = "example-user@forge.example"
-	accountWeb    = "https://forge.example/example-user"
-	remaining     = 4990
-	lastCost      = 1
+	owner        = "example"
+	repository   = "example"
+	selector     = owner + "/" + repository
+	prNumber     = 1
+	headSHA      = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+	author       = "example-user"
+	targetBranch = "main"
+	labelName    = "example-label"
+	repoDesc     = "Example repository."
+	repoWebURL   = "https://forge.example/example/example"
+	repoCloneURL = "https://forge.example/example/example.git"
+	accountID    = 42
+	ownerID      = 7
+	repoForgeID  = 3
+	accountName  = "Example User"
+	accountEmail = "example-user@forge.example"
+	accountWeb   = "https://forge.example/example-user"
+	remaining    = 4990
+	lastCost     = 1
 )
 
 // The canonical times, the instants the fixtures spell in their own products'
@@ -409,41 +393,14 @@ func price(e *spec.Entry, items, names int) (low, high int) {
 		r.Max + (r.PerItem+r.PerItemCeiling)*items + (r.PerName+r.PerNameCeiling)*names
 }
 
-// wanted is what one of the table's request facts expects on the wire, resolved
-// against the subject the case drove the call with: the JSON a body field must
-// carry, or the literal a query parameter must carry.
-//
-// The table states the KIND of value rather than the value, which is what keeps this
-// suite's own canonical subject out of it: a row saying the merge sends the head the
-// caller pinned is true of every subject, where a row spelling one SHA would be a
-// fact about this fixture.
-func wanted(s *spec.Sent, sub *subject) (string, bool) {
+// wanted is what one of the table's request facts expects on the wire: the literal
+// a query parameter must carry.
+func wanted(s *spec.Sent) (string, bool) {
 	switch s.Holds {
 	case spec.HoldsLiteral:
 		return s.Value, true
 	}
 	return "", false
-}
-
-// bodyField reads one member of a request body, reporting whether it was there at
-// all, which is what a row stating an ABSENCE turns on.
-//
-// The member name is matched case-insensitively, and that is the products' own
-// tolerance rather than this suite's laxity: the Gitea family's two documents declare
-// the merge strategy member as `do` and as `Do`, and both products decode a body
-// through the same library, which matches a member to a field without regard to case.
-// A name neither product would accept still fails here.
-func bodyField(body []byte, field string) (json.RawMessage, bool) {
-	var members map[string]json.RawMessage
-	if json.Unmarshal(body, &members) != nil {
-		return nil, false
-	}
-	for name, raw := range members {
-		if strings.EqualFold(name, field) {
-			return raw, true
-		}
-	}
-	return nil, false
 }
 
 // foreignDetection reports whether r is another family's detection read that

@@ -2,7 +2,6 @@ package conformance
 
 import (
 	"context"
-	"reflect"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4"
@@ -92,20 +91,11 @@ const scopeInsufficient = "error, scope insufficient"
 // lacks.
 const afterScopeRefusal = "Support(CapReadMergeState), after a scope refusal"
 
-// The table's fields for what a list answers under an option its default case does
-// not pass, or on an older release than the recorded one: the run listing's walk under
-// a since bound and its rows' times before v28, a repository listing row's clone URL
-// and push affordance under an owner scope, and the cross-repository lists' rows from
-// archived repositories.
+// The table's fields for what a repository listing row answers under an owner scope,
+// which its default case does not pass: its clone URL and its push affordance.
 const (
-	nextUnderSince       = "Next, under a since bound"
-	createdBeforeV28     = "Items[].CreatedAt, before v28"
-	updatedBeforeV28     = "Items[].UpdatedAt, before v28"
-	runStartedAt         = "Items[].StartedAt"
-	cloneUnderOwner      = "Items[].CloneURL, under an owner scope"
-	canPushUnderGroup    = "Items[].Affordances.Support(CapCanPush), under a group owner scope"
-	archivedRows         = "Items[], from an archived repository"
-	archivedRowsForOwner = "Items[], from an archived repository under an owner scope"
+	cloneUnderOwner   = "Items[].CloneURL, under an owner scope"
+	canPushUnderGroup = "Items[].Affordances.Support(CapCanPush), under a group owner scope"
 )
 
 // productOf is the product each column's connection names. A GitHub instance
@@ -354,20 +344,6 @@ func affordanceChecks(prefix string, g forgeapi.RepoAffordances) []check {
 		present(prefix+"Support(CapCanPush).Evidence", evidenceOf(g.Support(forgeapi.CapCanPush)).Source, forgeapi.EvidenceUnknown),
 		eq(prefix+"DefaultBranch", g.DefaultBranch, targetBranch),
 	}
-}
-
-// fieldValue is one named field of a reflected struct as the value it holds, nil
-// where the struct is absent or declares no such field, so a missing field fails
-// the comparison it was named in rather than the run.
-func fieldValue(v reflect.Value, name string) any {
-	if !v.IsValid() || v.Kind() != reflect.Struct {
-		return nil
-	}
-	f := v.FieldByName(name)
-	if !f.IsValid() {
-		return nil
-	}
-	return f.Interface()
 }
 
 // verdictOf is a support answer's first result, for an assertion on it alone.

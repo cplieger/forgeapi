@@ -116,36 +116,6 @@ func searchText(body []byte) string {
 	return strings.Join(out, "\n")
 }
 
-// checkLocalRefusal holds a refusal the library issues before any request to its
-// code and to the local group's reading of the four fields an upstream answer
-// writes: no operation, no family, no status and no diagnostic id.
-func checkLocalRefusal(t *testing.T, e spec.Entry, code string, err error, requests []sent) {
-	t.Helper()
-	if len(requests) != 0 {
-		t.Errorf("%s on %s sent %d request(s) %v, want 0: the refusal precedes any request", e.Method, e.Product, len(requests), requests)
-	}
-	var fe *forgeapi.Error
-	if !asForgeError(err, &fe) {
-		t.Errorf("%s on %s = error %v, want a *forgeapi.Error with code %q", e.Method, e.Product, err, code)
-		return
-	}
-	if fe.Code != code {
-		t.Errorf("%s on %s = code %q, want %q", e.Method, e.Product, fe.Code, code)
-	}
-	if fe.Op != "" {
-		t.Errorf("%s on %s = Op %q, want empty: a local refusal precedes the operation", e.Method, e.Product, fe.Op)
-	}
-	if fe.Family != forgeapi.FamilyUnknown {
-		t.Errorf("%s on %s = family %v, want the unknown member: a local refusal names no answering family", e.Method, e.Product, fe.Family)
-	}
-	if fe.Status != 0 {
-		t.Errorf("%s on %s = status %d, want 0: no request was sent", e.Method, e.Product, fe.Status)
-	}
-	if fe.DiagID != "" {
-		t.Errorf("%s on %s = DiagID %q, want empty: a local refusal mints no diagnostic id", e.Method, e.Product, fe.DiagID)
-	}
-}
-
 // describeRequests is a short rendering of what arrived, for a failure message.
 func describeRequests(requests []sent) string {
 	out := make([]string, 0, len(requests))

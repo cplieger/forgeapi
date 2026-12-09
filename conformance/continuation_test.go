@@ -24,7 +24,7 @@ func mintContinuation(t *testing.T, e spec.Entry, client *forgeapi.Client, pi *p
 	if err != nil {
 		t.Fatalf("Setup: %s on %s = error %v, want a first page", e.Method, e.Product, err)
 	}
-	_, next, ok := pageParts(got)
+	next, ok := pageNext(got)
 	if !ok || next == "" {
 		t.Fatalf("Setup: %s on %s over %d rows at a page bound of %d = (%v, Next %q), want a continuation", e.Method, e.Product, mintedRows, mintBound, got, next)
 	}

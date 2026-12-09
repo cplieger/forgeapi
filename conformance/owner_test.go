@@ -27,17 +27,16 @@ func requireOwnerArm(t *testing.T, e spec.Entry) {
 // answers below were measured on holds a namespace for.
 const unresolvableOwner = "no-such-owner"
 
-// newAnswerServerWith is newAnswerServer whose one answer also carries header.
-func newAnswerServerWith(t *testing.T, e spec.Entry, status int, header http.Header, body string) (*httptest.Server, *recorder) {
+// newAnswerServerWith is a fake serving e's connection reads from its setup routes
+// and answering every other request with status, header and body.
+func newAnswerServerWith(t *testing.T, e spec.Entry, status int, header http.Header, body string) *httptest.Server {
 	t.Helper()
-	rec := &recorder{}
 	setup := setupRoutes(t, e)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, maxFixtureBody))
 		if err != nil {
 			raw = nil
 		}
-		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: raw})
 		w.Header().Set("Content-Type", "application/json")
 		witness(w.Header(), e.Product)
 		for i := range setup {
@@ -59,7 +58,7 @@ func newAnswerServerWith(t *testing.T, e spec.Entry, status int, header http.Hea
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return srv, rec
+	return srv
 }
 
 // checkOwnerUnresolved holds the refusal of an owner the instance does not resolve.

@@ -37,7 +37,3 @@ func TestGitLabErrorSecondary(t *testing.T) {
 		t.Errorf("Error = kind %v, secondary %t, want kind %v, secondary false", fe.Kind, fe.Secondary, KindRateLimited)
 	}
 }
-
-type gitlabRoundTrip func(*http.Request) (*http.Response, error)
-
-func (f gitlabRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

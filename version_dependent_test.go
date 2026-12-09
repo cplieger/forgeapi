@@ -28,19 +28,19 @@ const (
 // readAboveFloor is a version-dependent row in the base's own tests: it
 // carries ReadByID's GHES floor and sends the user route as its own request,
 // so the version state's cases hold with no extension present.
-func readAboveFloor(ctx context.Context, c *githubClient) (Account, error) {
+func readAboveFloor(ctx context.Context, c *githubClient) error {
 	const op = "ReadAboveFloor"
 	ctx, version, err := c.versions.need(ctx)
 	if err != nil {
-		return Account{}, errOf(err)
+		return errOf(err)
 	}
 	if !spec.VersionAtLeast(version, ghesFloor) {
-		return Account{}, errOf(c.core.Refuse(ctx, op, op, transport.SupportNo, transport.Evidence{
+		return errOf(c.core.Refuse(ctx, op, op, transport.SupportNo, transport.Evidence{
 			Source: string(EvidenceVersion), Detail: transport.Own("served from " + ghesFloor), Floor: ghesFloor,
 		}))
 	}
-	account, err := c.whoami(ctx)
-	return account, errOf(err)
+	_, err = c.whoami(ctx)
+	return errOf(err)
 }
 
 // ghesFake answers as GHES: /meta from meta in arrival order (the last again
@@ -150,14 +150,14 @@ func TestAVersionBelowTheFloorRefusesTheRow(t *testing.T) {
 	f := newGHESFake(t, versionReply{body: `{"installed_version":"3.8.2"}`}, ghes39)
 	clock := newVersionClock()
 	c := ghesVersionClient(t, f, clock)
-	_, err := readAboveFloor(t.Context(), c)
+	err := readAboveFloor(t.Context(), c)
 	e := errorOfAnswer(t, err)
 	if e.Kind != KindUnsupported || e.Code != CodeCapabilityUnsupported || e.Evidence.Floor != ghesFloor || f.sent(ghesUserRoute) != 0 {
 		t.Errorf("below the floor = %v, %q, floor %q after %d user reads, want unsupported, %q, %q after none",
 			e.Kind, e.Code, e.Evidence.Floor, f.sent(ghesUserRoute), CodeCapabilityUnsupported, ghesFloor)
 	}
 	clock.advance(versionReadWindow)
-	if _, err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 || f.sent(ghesUserRoute) != 1 {
+	if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 || f.sent(ghesUserRoute) != 1 {
 		t.Errorf("a day later = %v after %d version reads and %d user reads, want nil after 2 and 1",
 			err, f.sent(ghesMetaRoute), f.sent(ghesUserRoute))
 	}
@@ -173,7 +173,7 @@ func TestAFailedDetectionHoldsTheRowTenMinutes(t *testing.T) {
 		t.Fatalf("Setup: connectionCaps = %v", err)
 	}
 	clock.advance(time.Second)
-	_, err := readAboveFloor(t.Context(), c)
+	err := readAboveFloor(t.Context(), c)
 	if e := errorOfAnswer(t, err); !e.Retryable || e.Evidence.Source != EvidenceMetadata || e.Evidence.Detail != versionFailedDetail {
 		t.Errorf("at t+1s = %+v, want the held retryable failure with its evidence", e)
 	}
@@ -181,7 +181,7 @@ func TestAFailedDetectionHoldsTheRowTenMinutes(t *testing.T) {
 		t.Errorf("at t+1s: %d version reads, %d user reads, want 1 and 0", f.sent(ghesMetaRoute), f.sent(ghesUserRoute))
 	}
 	clock.advance(versionHeldWindow - time.Second)
-	if _, err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 || f.sent(ghesUserRoute) != 1 {
+	if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 || f.sent(ghesUserRoute) != 1 {
 		t.Errorf("at t+10m = %v after %d version reads and %d user reads, want nil after 2 and 1",
 			err, f.sent(ghesMetaRoute), f.sent(ghesUserRoute))
 	}
@@ -203,7 +203,7 @@ func TestADeferredVersionReadHoldsNothing(t *testing.T) {
 			return errOf(err)
 		}},
 		{name: "row", send: func(ctx context.Context, c *githubClient) error {
-			_, err := readAboveFloor(ctx, c)
+			err := readAboveFloor(ctx, c)
 			return err
 		}},
 	} {
@@ -223,7 +223,7 @@ func TestADeferredVersionReadHoldsNothing(t *testing.T) {
 				t.Errorf("Caps().VersionState = %v, want unread", state)
 			}
 			clock.advance(time.Second)
-			if _, err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 1 {
+			if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 1 {
 				t.Errorf("after the reset = %v after %d version reads, want its own read's answer after 1", err, f.sent(ghesMetaRoute))
 			}
 		})
@@ -236,7 +236,7 @@ func TestARowRefreshesADayOldVersion(t *testing.T) {
 	f := newGHESFake(t, ghes39, versionReply{body: `{"message":"Bad Gateway"}`, status: http.StatusBadGateway})
 	clock := newVersionClock()
 	c := ghesVersionClient(t, f, clock)
-	if _, err := readAboveFloor(t.Context(), c); err != nil {
+	if err := readAboveFloor(t.Context(), c); err != nil {
 		t.Fatalf("Setup: readAboveFloor = %v", err)
 	}
 	for _, step := range []struct {
@@ -249,7 +249,7 @@ func TestARowRefreshesADayOldVersion(t *testing.T) {
 		{"inside_the_hold", time.Minute, 2, 3, VersionFailed},
 	} {
 		clock.advance(step.after)
-		if _, err := readAboveFloor(t.Context(), c); err != nil {
+		if err := readAboveFloor(t.Context(), c); err != nil {
 			t.Errorf("%s: readAboveFloor = %v, want the held version's answer", step.name, err)
 		}
 		if f.sent(ghesMetaRoute) != step.meta || f.sent(ghesUserRoute) != step.user {
@@ -274,7 +274,7 @@ func TestARefusedVersionReadRefusesTheRow(t *testing.T) {
 		meta  int
 	}{{"refused", 0, 1}, {"inside_the_window", versionHeldWindow - time.Second, 1}} {
 		clock.advance(step.after)
-		_, err := readAboveFloor(t.Context(), c)
+		err := readAboveFloor(t.Context(), c)
 		e := errorOfAnswer(t, err)
 		if e.Kind != KindUnauthorized || e.Needs != nil || !slices.Equal(e.Evidence.Needs, []string{NeedSignIn}) ||
 			e.Evidence.Source != EvidenceMetadata || e.Evidence.Detail != versionRefusedDetail {
@@ -289,7 +289,7 @@ func TestARefusedVersionReadRefusesTheRow(t *testing.T) {
 		}
 	}
 	clock.advance(time.Second)
-	if _, err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 {
+	if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 {
 		t.Errorf("after the window = %v after %d version reads, want nil after 2", err, f.sent(ghesMetaRoute))
 	}
 }
@@ -311,14 +311,14 @@ func TestARefusedVersionAttemptHoldsNothing(t *testing.T) {
 		return nil
 	}})
 	c := ghesVersionClient(t, f, newVersionClock(), hook)
-	_, err := readAboveFloor(t.Context(), c)
+	err := readAboveFloor(t.Context(), c)
 	if e := errorOfAnswer(t, err); e.Code != CodeAttemptRefused || !errors.Is(err, refusal) {
 		t.Errorf("readAboveFloor = %v, want %q carrying the hook's refusal", err, CodeAttemptRefused)
 	}
 	if state := ghesState(c); state != VersionUnread || f.sent(ghesMetaRoute) != 0 {
 		t.Errorf("Caps().VersionState = %v after %d version reads, want unread after none", state, f.sent(ghesMetaRoute))
 	}
-	if _, err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 1 {
+	if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 1 {
 		t.Errorf("the next row = %v after %d version reads, want its own read's answer after 1", err, f.sent(ghesMetaRoute))
 	}
 }
@@ -333,7 +333,7 @@ func TestAWaitingRowAnswersItsOwnContext(t *testing.T) {
 		c := ghesVersionClient(t, f, newVersionClock())
 		sent := make(chan error, 1)
 		go func() {
-			_, err := readAboveFloor(t.Context(), c)
+			err := readAboveFloor(t.Context(), c)
 			sent <- err
 		}()
 		<-f.arrived
@@ -341,7 +341,7 @@ func TestAWaitingRowAnswersItsOwnContext(t *testing.T) {
 		waiting := newJoinSignal(ctx)
 		waited := make(chan error, 1)
 		go func() {
-			_, err := readAboveFloor(waiting, c)
+			err := readAboveFloor(waiting, c)
 			waited <- err
 		}()
 		<-waiting.joined
@@ -363,14 +363,14 @@ func TestAWaitingRowAnswersItsOwnContext(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		sent := make(chan error, 1)
 		go func() {
-			_, err := readAboveFloor(ctx, c)
+			err := readAboveFloor(ctx, c)
 			sent <- err
 		}()
 		<-f.arrived
 		waiting := newJoinSignal(t.Context())
 		waited := make(chan error, 1)
 		go func() {
-			_, err := readAboveFloor(waiting, c)
+			err := readAboveFloor(waiting, c)
 			waited <- err
 		}()
 		<-waiting.joined
@@ -392,13 +392,13 @@ func TestASendersEndedContextHoldsNothing(t *testing.T) {
 		c := ghesVersionClient(t, f, newVersionClock())
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
-		if _, err := readAboveFloor(ctx, c); !errors.Is(err, context.DeadlineExceeded) || f.sent(ghesMetaRoute) != 1 {
+		if err := readAboveFloor(ctx, c); !errors.Is(err, context.DeadlineExceeded) || f.sent(ghesMetaRoute) != 1 {
 			t.Errorf("readAboveFloor = %v after %d version reads, want context.DeadlineExceeded after 1", err, f.sent(ghesMetaRoute))
 		}
 		if state := ghesState(c); state != VersionUnread {
 			t.Errorf("Caps().VersionState = %v, want unread", state)
 		}
-		if _, err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 {
+		if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 {
 			t.Errorf("the next row = %v after %d version reads, want its own read's answer after 2", err, f.sent(ghesMetaRoute))
 		}
 	})
@@ -414,13 +414,13 @@ func TestASendersEndedContextHoldsNothing(t *testing.T) {
 			once.Do(cancel)
 			return got, err
 		}
-		if _, err := readAboveFloor(ctx, c); !errors.Is(err, context.Canceled) {
+		if err := readAboveFloor(ctx, c); !errors.Is(err, context.Canceled) {
 			t.Errorf("readAboveFloor = %v, want context.Canceled", err)
 		}
 		if caps := (&Client{d: c}).Caps(); caps.VersionState != VersionUnread || caps.Version != "" {
 			t.Errorf("Caps() = %q, %v, want nothing held", caps.Version, caps.VersionState)
 		}
-		if _, err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 {
+		if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 {
 			t.Errorf("the next row = %v after %d version reads, want its own read's answer after 2", err, f.sent(ghesMetaRoute))
 		}
 	})
@@ -432,8 +432,8 @@ func TestASendersEndedContextHoldsNothing(t *testing.T) {
 func TestAStalledVersionReadIsHeldFailed(t *testing.T) {
 	f := newGHESFake(t, versionReply{body: ghes39.body, stall: make(chan struct{})})
 	c := ghesVersionClient(t, f, newVersionClock(), WithOperationTimeout(50*time.Millisecond))
-	_, first := readAboveFloor(t.Context(), c)
-	_, second := readAboveFloor(t.Context(), c)
+	first := readAboveFloor(t.Context(), c)
+	second := readAboveFloor(t.Context(), c)
 	for i, err := range []error{first, second} {
 		e := errorOfAnswer(t, err)
 		if e.Kind != KindTransient || e.Code != CodeUnreachable || !e.Retryable || errors.Is(err, context.DeadlineExceeded) {
@@ -455,10 +455,10 @@ func TestAStalledVersionReadIsHeldFailed(t *testing.T) {
 func TestAHeldErrorIsACopy(t *testing.T) {
 	f := newGHESFake(t, versionReply{body: `{"message":"Bad credentials"}`, status: http.StatusUnauthorized}, ghes39)
 	c := ghesVersionClient(t, f, newVersionClock())
-	_, err := readAboveFloor(t.Context(), c)
+	err := readAboveFloor(t.Context(), c)
 	first := errorOfAnswer(t, err)
 	first.Evidence.Needs[0] = "edited"
-	_, again := readAboveFloor(t.Context(), c)
+	again := readAboveFloor(t.Context(), c)
 	if next := errorOfAnswer(t, again); !slices.Equal(next.Evidence.Needs, []string{NeedSignIn}) {
 		t.Errorf("the second row's Evidence.Needs = %q, want [%q]", next.Evidence.Needs, NeedSignIn)
 	}

@@ -30,19 +30,15 @@ func (staticToken) State() forgeapi.CredState             { return forgeapi.Cred
 // stub is a GitHub answering every request with one status, header and body,
 // recording each request it receives and each rate limit the client counts.
 type stub struct {
-	client   *forgeapi.Client
-	requests []string
-	limited  int
-	mu       sync.Mutex
+	client  *forgeapi.Client
+	limited int
+	mu      sync.Mutex
 }
 
 func newStub(t *testing.T, status int, header http.Header, body []byte) *stub {
 	t.Helper()
 	s := &stub{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.mu.Lock()
-		s.requests = append(s.requests, r.Method+" "+r.URL.Path)
-		s.mu.Unlock()
 		maps.Copy(w.Header(), header)
 		w.Header().Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
 		w.WriteHeader(status)
@@ -69,12 +65,11 @@ func newStub(t *testing.T, status int, header http.Header, body []byte) *stub {
 	return s
 }
 
-// counted is the requests the stub received and the rate limits the client
-// counted so far.
-func (s *stub) counted() (requests []string, limited int) {
+// counted is the rate limits the client counted so far.
+func (s *stub) counted() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.requests), s.limited
+	return s.limited
 }
 
 // TestReadLimit runs every rate-limit case through the reading its surface
@@ -134,7 +129,7 @@ func readsDocument(t *testing.T, c *githubtest.LimitCase) {
 	s := newStub(t, c.Status, c.Header, c.Body)
 	_, err := s.client.ListRepos(t.Context(), forgeapi.WithOwner("example"))
 	checkError(t, c, err)
-	if _, limited := s.counted(); limited != 1 {
+	if limited := s.counted(); limited != 1 {
 		t.Errorf("the rate-limit counter fired %d time(s), want 1", limited)
 	}
 }

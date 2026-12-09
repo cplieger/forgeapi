@@ -53,7 +53,7 @@ func answeredOn(t *testing.T, p spec.Product, method string, status int, header 
 	if !ok {
 		t.Fatalf("Setup: the contract declares no case for %s", method)
 	}
-	srv, _ := newAnswerServerWith(t, requireEntry(t, p, method), status, header, body)
+	srv := newAnswerServerWith(t, requireEntry(t, p, method), status, header, body)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p)}
 	client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, append(offlineOptions(srv), opts...)...) })
 	if err != nil {

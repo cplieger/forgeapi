@@ -4,11 +4,7 @@ import (
 	"testing"
 )
 
-const (
-	giteaUserReposRoute = "GET /api/v1/user/repos"
-	giteaPullsRoute     = "GET /api/v1/repos/example/example/pulls"
-	giteaIssuesRoute    = "GET /api/v1/repos/example/example/issues"
-)
+const giteaUserReposRoute = "GET /api/v1/user/repos"
 
 func TestGiteaAListResumesFromItsOwnContinuationAtTheNextPage(t *testing.T) {
 	h := giteaNewHarness(t, map[string]string{giteaUserReposRoute: "[" + giteaRepoRow + "]", giteaOrgRoute: giteaOrgBody})

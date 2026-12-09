@@ -22,7 +22,6 @@ const (
 	giteaTestRepo     = "example"
 	giteaTestSelector = giteaTestOwner + "/" + giteaTestRepo
 	giteaTestToken    = "unit-placeholder"
-	giteaTestHeadSHA  = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
 )
 
 // giteaTestCredential is the source every client here is built with, because injection

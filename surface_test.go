@@ -97,22 +97,6 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 	}
 }
 
-// typeName returns the type name a rendered declaration line declares, and
-// reports whether the line declares one at all. It reads the identifier, not the
-// line, because a struct renders as "type Client struct{}" with no members and
-// "type Client struct {" with unexported ones.
-func typeName(line string) (string, bool) {
-	rest, ok := strings.CutPrefix(line, "type ")
-	if !ok {
-		return "", false
-	}
-	name := rest
-	if i := strings.IndexAny(name, " [{="); i >= 0 {
-		name = name[:i]
-	}
-	return name, name != ""
-}
-
 // TestNoExportedTypeEmbedsAnUnrenderedType closes the one drift class the golden
 // file cannot see: an embedded type promotes its exported methods onto the
 // embedding type while every rendered declaration stays the same. An unexported
@@ -130,20 +114,6 @@ func TestNoExportedTypeEmbedsAnUnrenderedType(t *testing.T) {
 			t.Errorf("surface.Generate(%q) renders %q: an exported type embeds a type whose own methods this generator does not render, so a method added to it promotes onto the surface with the golden unchanged", ".", trimmed)
 		}
 	}
-}
-
-// packageSection returns the rendered surface of one package, empty when the
-// rendering holds no section for it.
-func packageSection(rendered, pkg string) string {
-	head := "\n## package " + pkg + " (./" + pkg + ")\n"
-	_, rest, found := strings.Cut(rendered, head)
-	if !found {
-		return ""
-	}
-	if section, _, more := strings.Cut(rest, "\n## package "); more {
-		return section
-	}
-	return rest
 }
 
 // TestRuledDefaultsAreStated pins, for every option with a ruled default, what the

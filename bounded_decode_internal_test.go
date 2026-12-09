@@ -28,7 +28,7 @@ func TestAVersionReadTheValidationRefusesIsHeldFailedForGood(t *testing.T) {
 		f := newGHESFake(t, versionReply{body: over})
 		c := ghesVersionClient(t, f, newVersionClock())
 		for i := range 2 {
-			_, err := readAboveFloor(t.Context(), c)
+			err := readAboveFloor(t.Context(), c)
 			if e := errorOfAnswer(t, err); e.Code != CodeValidation || e.Kind != KindUpstream || e.Retryable {
 				t.Errorf("answer %d = %v, want %q, %v, not retryable", i, err, CodeValidation, KindUpstream)
 			}

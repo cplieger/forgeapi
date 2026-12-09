@@ -22,7 +22,6 @@ const (
 	gitlabTestSelector = "example/group/example"
 	gitlabTestEncoded  = "example%2Fgroup%2Fexample"
 	gitlabTestToken    = "unit-placeholder"
-	gitlabTestHeadSHA  = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
 )
 
 // gitlabTestCredential is the source every client here is built with, because injection

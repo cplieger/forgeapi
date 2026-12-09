@@ -20,14 +20,13 @@ import (
 )
 
 // The canonical subject these tests address. The selector is the owner-and-name pair
-// this product's paths and its documents' two variables both take, which is what a
-// nested reading of a selector silently gets wrong here.
+// this product's paths take, which is what a nested reading of a selector silently
+// gets wrong here.
 const (
 	githubTestOwner    = "example"
 	githubTestName     = "example"
 	githubTestSelector = githubTestOwner + "/" + githubTestName
 	githubTestToken    = "unit-placeholder"
-	githubTestHeadSHA  = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
 )
 
 // githubTestCredential is the source every client here is built with, because injection is

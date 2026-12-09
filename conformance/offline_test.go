@@ -286,7 +286,7 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	checkPrice(t, e, op, got, spent, rec.requests())
 	checkPin(t, e, rec.since(0))
 	checkRoute(t, e, f, rec.since(before))
-	checkSends(t, e, s, rec.since(before))
+	checkSends(t, e, rec.since(before))
 	checkFields(t, e, op, got)
 }
 
@@ -386,9 +386,8 @@ func rowsOf(p spec.Product, op string) []spec.Row {
 
 // checkSends holds the requests this call put on the wire to what the table says
 // it sends, once per product, since an output assertion cannot see a request-shape
-// defect. A row naming an absence is asserted over every request of the call,
-// because a field absent from the body and present in the query is still sent.
-func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
+// defect. A row naming an absence is asserted over every request of the call.
+func checkSends(t *testing.T, e spec.Entry, requests []sent) {
 	t.Helper()
 	for _, row := range e.Sends {
 		if row.Holds == spec.HoldsNothing {
@@ -405,7 +404,7 @@ func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
 			continue
 		}
 		got := carried(req, &row)
-		want, ok := wanted(&row, &s)
+		want, ok := wanted(&row)
 		if !ok {
 			t.Errorf("%s on %s names %s holding %q, which this suite resolves to no value",
 				e.Method, e.Product, row.Field, row.Holds)
@@ -421,28 +420,16 @@ func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
 // carrier is the request one row's field arrived on, and whether it arrived at all.
 func carrier(requests []sent, row *spec.Sent) (sent, bool) {
 	for _, req := range requests {
-		switch row.Where {
-		case spec.InQuery:
-			if req.query.Has(row.Field) {
-				return req, true
-			}
-		case spec.InBody:
-			if _, ok := bodyField(req.body, row.Field); ok {
-				return req, true
-			}
+		if req.query.Has(row.Field) {
+			return req, true
 		}
 	}
 	return sent{}, false
 }
 
-// carried is the value one row's field arrived with, as the JSON a body carries or
-// the literal a query carries.
+// carried is the literal one row's field arrived with in the query.
 func carried(req sent, row *spec.Sent) string {
-	if row.Where == spec.InQuery {
-		return req.query.Get(row.Field)
-	}
-	raw, _ := bodyField(req.body, row.Field)
-	return string(raw)
+	return req.query.Get(row.Field)
 }
 
 // decides are the operations whose REQUEST carries a decision: the merge, the two

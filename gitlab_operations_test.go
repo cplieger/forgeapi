@@ -18,17 +18,9 @@ const (
 	gitlabMetadataBody = `{"version": "18.4.0", "enterprise": false, "revision": "abcdef1"}`
 )
 
-// The routes this file's harnesses answer, spelled with the ENCODED selector: a family
-// that sent the decoded namespace path would arrive at three path segments and match
-// none of these.
+// The routes this file's harnesses answer.
 const (
-	// gitlabRerunDocRoute is the key the RerunHead document is answered and recorded under.
-	gitlabRerunDocRoute     = gitlabDocumentRoute + " RerunHead"
 	gitlabMetadataRoute     = "GET /api/v4/metadata"
-	gitlabMyMergeRoute      = "GET /api/v4/merge_requests"
-	gitlabMyIssuesRoute     = "GET /api/v4/issues"
-	gitlabGroupMergeRoute   = "GET /api/v4/groups/example%2Fgroup/merge_requests"
-	gitlabGroupIssuesRoute  = "GET /api/v4/groups/example%2Fgroup/issues"
 	gitlabProjectsListRoute = "GET /api/v4/projects"
 )
 
