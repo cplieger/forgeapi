@@ -797,7 +797,7 @@ func (c *sinkCheck) call(call *ast.CallExpr) {
 		}
 	case seamPath:
 		if fn.Name() == "Say" && len(call.Args) == 1 && c.info.Types[call.Args[0]].Value == nil {
-			c.report(call.Args[0], "seam.Say's text "+types.ExprString(call.Args[0])+" is no constant expression; library words are constants, and forge text crosses Answer.Quote")
+			c.report(call.Args[0], "seam.Say's text "+types.ExprString(call.Args[0])+" is no constant expression; library words are constants")
 		}
 	}
 }
