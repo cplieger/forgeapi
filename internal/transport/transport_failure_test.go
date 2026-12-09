@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/go/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 func TestTheRetryableRuleFollowsKindAndStatus(t *testing.T) {

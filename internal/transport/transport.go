@@ -39,7 +39,7 @@ import (
 	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 	"github.com/cplieger/go/urlform"
 )
 
