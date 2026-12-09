@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -65,9 +66,9 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 
 func (c *gitlabClient) holder() *versionHolder { return c.versions }
 
-// readVersion is the version read, GET /metadata's version, sent as the read or the preflight.
-func (c *gitlabClient) readVersion(ctx context.Context, preflight bool) (versionAnswer, error) {
-	op := versionOp(preflight)
+// readVersion is the version read, GET /metadata's version.
+func (c *gitlabClient) readVersion(ctx context.Context) (versionAnswer, error) {
+	op := spec.VersionRead
 	ctx = call(ctx, c.core, op, op)
 	var meta gitlabwire.RestMetadata
 	resp, err := c.readJSON(ctx, op, "GET /metadata", []transport.Part{transport.Literal("/metadata")}, &meta)

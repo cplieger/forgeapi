@@ -116,18 +116,6 @@ type tries struct {
 	redirected atomic.Bool
 }
 
-type admittedKey struct{}
-
-// Admitted is ctx with cell set to the admission number of the first attempt
-// the exchange sent on it admits, so a caller orders exchanges by when they
-// were admitted.
-func Admitted(ctx context.Context, cell *atomic.Uint64) context.Context {
-	return context.WithValue(ctx, admittedKey{}, cell)
-}
-
-// Admissions is the admission number of the latest admitted attempt.
-func Admissions() uint64 { return seq.Load() }
-
 func withTries(ctx context.Context) context.Context {
 	return context.WithValue(ctx, triesKey{}, new(tries))
 }
@@ -287,9 +275,6 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, &heldAttemptError{failure: held}
 	}
 	a.Seq, a.Quota = seq.Add(1), h.conn.gov.quota()
-	if cell, ok := ctx.Value(admittedKey{}).(*atomic.Uint64); ok {
-		cell.CompareAndSwap(0, a.Seq)
-	}
 	if err := h.gate(ctx, &a, res); err != nil {
 		return nil, err
 	}

@@ -409,8 +409,8 @@ func TestASendersEndedContextHoldsNothing(t *testing.T) {
 		c := ghesVersionClient(t, f, newVersionClock())
 		var once sync.Once
 		read := c.versions.read
-		c.versions.read = func(ctx context.Context, preflight bool) (versionAnswer, error) {
-			got, err := read(ctx, preflight)
+		c.versions.read = func(ctx context.Context) (versionAnswer, error) {
+			got, err := read(ctx)
 			once.Do(cancel)
 			return got, err
 		}

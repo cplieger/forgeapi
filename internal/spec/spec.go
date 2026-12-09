@@ -330,20 +330,14 @@ const (
 	NeedMetadataRead = "Metadata: Read"
 )
 
-// The two version operations: the read every version-dependent read sends,
-// and the preflight a write sends for its own fresh read.
-const (
-	VersionRead      = "instanceVersion"
-	VersionPreflight = "instanceVersionPreflight"
-)
+// VersionRead is the version operation every version-dependent read sends.
+const VersionRead = "instanceVersion"
 
-// Versions is the version rows beside [Table], one read and one preflight per
-// product over one route. They are no method of the root, so the generator
-// renders none of them.
+// Versions is the version rows beside [Table], one read per product. They are
+// no method of the root, so the generator renders none of them.
 var Versions = versionEntries()
 
-// versionEntries is each product's two version entries, which differ only in
-// their exchange kind and the preflight allowance the preflight counts.
+// versionEntries is each product's version entry.
 func versionEntries() []Entry {
 	routes := []struct {
 		product Product
@@ -357,22 +351,16 @@ func versionEntries() []Entry {
 		{Gitea, Row{Name: "GET /version", Pool: PoolService, Needs: []string{NeedSignIn}}},
 		{Forgejo, Row{Name: "GET /version", Pool: PoolService, Needs: []string{NeedSignIn}}},
 	}
-	out := make([]Entry, 0, 2*len(routes))
+	out := make([]Entry, 0, len(routes))
 	for i := range routes {
 		r := &routes[i]
-		for _, kind := range []struct {
-			method     string
-			exchange   Exchange
-			preflights int
-		}{{VersionRead, ExchangeRead, 0}, {VersionPreflight, ExchangePreflight, 1}} {
-			row := r.row
-			row.Exchange, row.Replay, row.Credential, row.Estimate, row.Redirect = kind.exchange, ReplayRead, CredentialOptional, 1, RedirectNone
-			out = append(out, Entry{
-				Method: kind.method, Product: r.product, Support: Supported,
-				Variants: []Variant{{Name: kind.method, Row: row.Name}}, Rows: []Row{row},
-				Requests: Requests{Max: 1}, Preflights: kind.preflights,
-			})
-		}
+		row := r.row
+		row.Exchange, row.Replay, row.Credential, row.Estimate, row.Redirect = ExchangeRead, ReplayRead, CredentialOptional, 1, RedirectNone
+		out = append(out, Entry{
+			Method: VersionRead, Product: r.product, Support: Supported,
+			Variants: []Variant{{Name: VersionRead, Row: row.Name}}, Rows: []Row{row},
+			Requests: Requests{Max: 1},
+		})
 	}
 	return out
 }

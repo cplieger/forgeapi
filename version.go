@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/codes"
@@ -35,46 +34,26 @@ type versionAnswer struct {
 	raw, shown string
 }
 
-// versionRead sends the family's version read as row ([spec.VersionRead] or
-// [spec.VersionPreflight]) on ctx.
-type versionRead func(ctx context.Context, preflight bool) (versionAnswer, error)
+// versionRead sends the family's version read, [spec.VersionRead], on ctx.
+type versionRead func(ctx context.Context) (versionAnswer, error)
 
 // versionHolder is a client's held instance version: its state, the window
-// that state answers for, and one read in flight per row.
+// that state answers for, and the one read in flight.
 type versionHolder struct {
 	at      time.Time
 	now     func() time.Time
 	read    versionRead
 	conn    *transport.Conn
 	failure *transport.Failure
-	flights map[string]*versionFlight
+	// flight closes when the read in flight ends; nil while none is.
+	flight  chan struct{}
 	version string
-	// order is the admission number of the flight last published, so an
-	// answer from a flight admitted earlier never replaces a later one's.
-	order uint64
-	state VersionState
-	mu    sync.Mutex
-}
-
-// versionFlight is one version read in flight. settled says it ended in a
-// state, so a joiner may take its answer; otherwise each joiner sends its own.
-type versionFlight struct {
-	failure *transport.Failure
-	done    chan struct{}
-	version string
-	settled bool
-}
-
-// versionOp is the version row a read or a preflight sends.
-func versionOp(preflight bool) string {
-	if preflight {
-		return spec.VersionPreflight
-	}
-	return spec.VersionRead
+	state   VersionState
+	mu      sync.Mutex
 }
 
 func newVersionHolder(conn *transport.Conn, now func() time.Time, read versionRead) *versionHolder {
-	return &versionHolder{conn: conn, now: now, read: read, flights: map[string]*versionFlight{}}
+	return &versionHolder{conn: conn, now: now, read: read}
 }
 
 // held is the version and the state last held, for [Client.Caps].
@@ -100,40 +79,28 @@ func (h *versionHolder) settled() (string, VersionState, *transport.Failure) {
 // read spends its own bound and the caller's starts when the read ends.
 func (h *versionHolder) need(ctx context.Context) (context.Context, string, error) {
 	ctx = transport.Priced(ctx)
-	version, err := h.await(ctx, spec.VersionRead)
+	version, err := h.await(ctx)
 	return ctx, version, err
 }
 
-// fresh is the version a write chooses its request from: never a held
-// version, only the answer of a [spec.VersionPreflight] read it sends or
-// joins, which it carries to its own request construction. A held refusal
-// or failure inside its window answers with nothing sent. ctx is as need's.
-func (h *versionHolder) fresh(ctx context.Context) (context.Context, string, error) {
-	ctx = transport.Priced(ctx)
-	version, err := h.await(ctx, spec.VersionPreflight)
-	return ctx, version, err
-}
-
-func (h *versionHolder) await(ctx context.Context, row string) (string, error) {
+// await answers from the held state, or sends the read, or waits for the one
+// in flight and then asks the held state again.
+func (h *versionHolder) await(ctx context.Context) (string, error) {
 	for {
 		h.mu.Lock()
-		if version, fe, ok := h.answer(row == spec.VersionRead); ok {
+		if version, fe, ok := h.answer(); ok {
 			h.mu.Unlock()
 			return version, heldCopy(fe)
 		}
-		f := h.flights[row]
-		if f == nil {
-			f = &versionFlight{done: make(chan struct{})}
-			h.flights[row] = f
+		done := h.flight
+		if done == nil {
+			h.flight = make(chan struct{})
 			h.mu.Unlock()
-			return h.send(ctx, row, f)
+			return h.send(ctx)
 		}
 		h.mu.Unlock()
 		select {
-		case <-f.done:
-			if f.settled && row == spec.VersionPreflight {
-				return f.version, heldCopy(f.failure)
-			}
+		case <-done:
 		case <-ctx.Done():
 			return "", ctx.Err()
 		}
@@ -141,21 +108,20 @@ func (h *versionHolder) await(ctx context.Context, row string) (string, error) {
 }
 
 // answer is what the held state answers inside its window, false once it
-// answers nothing; h.mu is held. A held version answers only a read, and a
-// refresh refused or failed beside one keeps answering it until the next
-// refresh is due.
-func (h *versionHolder) answer(read bool) (string, *transport.Failure, bool) {
+// answers nothing; h.mu is held. A refresh refused or failed beside a held
+// version keeps answering that version until the next refresh is due.
+func (h *versionHolder) answer() (string, *transport.Failure, bool) {
 	age := h.now().Sub(h.at)
 	switch h.state {
 	case VersionRead:
-		if read && age < versionReadWindow {
+		if age < versionReadWindow {
 			return h.version, nil, true
 		}
 	case VersionRefused, VersionFailed:
 		if age >= versionHeldWindow {
 			break
 		}
-		if read && h.version != "" {
+		if h.version != "" {
 			return h.version, nil, true
 		}
 		return "", h.failure, true
@@ -163,33 +129,28 @@ func (h *versionHolder) answer(read bool) (string, *transport.Failure, bool) {
 	return "", nil, false
 }
 
-// send runs f's read on a context derived from ctx under its own bound, then
-// publishes and answers its outcome.
-func (h *versionHolder) send(ctx context.Context, row string, f *versionFlight) (string, error) {
-	var admitted atomic.Uint64
-	order := transport.Admissions()
-	got, err := h.read(transport.Admitted(transport.Nested(ctx), &admitted), row == spec.VersionPreflight)
-	if n := admitted.Load(); n != 0 {
-		order = n
-	}
-	state, held, out := h.outcome(ctx, row, got, err)
+// send runs the read in flight on a context derived from ctx under its own
+// bound, then publishes and answers its outcome.
+func (h *versionHolder) send(ctx context.Context) (string, error) {
+	got, err := h.read(transport.Nested(ctx))
+	state, held, out := h.outcome(ctx, spec.VersionRead, got, err)
 	version := ""
 	if state == VersionRead {
 		version = got.shown
 	}
 	h.mu.Lock()
 	if state != VersionUnread {
-		h.publish(order, state, version, held)
+		h.publish(state, version, held)
 	}
-	f.settled, f.version, f.failure = state != VersionUnread, version, held
-	delete(h.flights, row)
+	done := h.flight
+	h.flight = nil
 	kept := h.version
 	h.mu.Unlock()
-	close(f.done)
+	close(done)
 	switch {
 	case state == VersionUnread:
 		return "", out
-	case state != VersionRead && row == spec.VersionRead && kept != "":
+	case state != VersionRead && kept != "":
 		return kept, nil
 	}
 	return version, heldCopy(held)
@@ -204,16 +165,13 @@ func (h *versionHolder) detected(ctx context.Context, op string, got versionAnsw
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.publish(transport.Admissions(), state, got.shown, held)
+	h.publish(state, got.shown, held)
 }
 
-// publish holds state unless a later-admitted flight's is held; h.mu is held.
-// A refusal or a failure keeps the version held before it.
-func (h *versionHolder) publish(order uint64, state VersionState, version string, held *transport.Failure) {
-	if order < h.order {
-		return
-	}
-	h.order, h.state, h.at, h.failure = order, state, h.now(), held
+// publish holds state; h.mu is held. A refusal or a failure keeps the version
+// held before it.
+func (h *versionHolder) publish(state VersionState, version string, held *transport.Failure) {
+	h.state, h.at, h.failure = state, h.now(), held
 	if state == VersionRead {
 		h.version = version
 	}

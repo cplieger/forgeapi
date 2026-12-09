@@ -332,8 +332,8 @@ func (c *Client) BudgetState() BudgetState {
 // of the product's known pools refines it until an answer names the row's own
 // again. v is a variant the operation's godoc lists with the inputs that select
 // it ("ListRepos:credential" without WithOwner, "ListRepos:owner" with it); an
-// operation with one variant is its own name, and the instance's version reads
-// are instanceVersion and instanceVersionPreflight. On the Gitea family it is
+// operation with one variant is its own name, and the instance's version read
+// is instanceVersion. On the Gitea family it is
 // [PoolService], the whole service. ok is false, and the pool empty, for
 // anything else: an operation's bare name where its inputs choose between
 // variants, a method that sends nothing (BudgetState, PoolOf, Close), or no

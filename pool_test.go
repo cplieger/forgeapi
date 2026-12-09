@@ -75,6 +75,30 @@ func TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer(t *testing.T) {
 	}
 }
 
+// TestPoolOfAnswersOneVersionVariant holds the instance's version reads to the
+// one variant the client sends: instanceVersion answers its row's pool on
+// every family, and instanceVersionPreflight, a write's fresh read no
+// operation sends, answers no pool.
+func TestPoolOfAnswersOneVersionVariant(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v4/version" {
+			_, _ = io.WriteString(w, forgejoVersion)
+			return
+		}
+		t.Errorf("PoolOf sent %s %s, want nothing", r.Method, r.URL.Path)
+	}))
+	t.Cleanup(srv.Close)
+	for _, family := range []forgeapi.Family{forgeapi.FamilyGitHub, forgeapi.FamilyGitLab, forgeapi.FamilyGitea} {
+		client := openOn(t, srv, family, "/api/v4")
+		if pool, ok := client.PoolOf("instanceVersion"); !ok || pool == "" {
+			t.Errorf("PoolOf(instanceVersion) on %v = (%q, %t), want a pool", family, pool, ok)
+		}
+		if pool, ok := client.PoolOf("instanceVersionPreflight"); ok || pool != "" {
+			t.Errorf("PoolOf(instanceVersionPreflight) on %v = (%q, %t), want no pool", family, pool, ok)
+		}
+	}
+}
+
 // localNames is every exported function and Client method that is no operation of
 // its own, so it has no variant: it sends nothing.
 var localNames = []string{

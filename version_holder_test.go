@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -530,92 +529,6 @@ func TestAVersionReadsBoundIsItsOwn(t *testing.T) {
 	})
 }
 
-// A read and a write's preflight overlapping each send their own row's read,
-// each answers its own, and the held version is the later-admitted flight's
-// whichever answer lands first.
-func TestTheHeldVersionIsTheLaterAdmittedFlights(t *testing.T) {
-	for _, tc := range []struct {
-		name           string
-		preflightFirst bool
-		releaseFirst   int
-	}{
-		{"preflight_admitted_first_answered_last", true, 1},
-		{"preflight_admitted_first_answered_first", true, 0},
-		{"read_admitted_first_answered_last", false, 1},
-		{"read_admitted_first_answered_first", false, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			stalls := []chan struct{}{make(chan struct{}), make(chan struct{})}
-			f := newVersionFake(t, gitlabVersionRoute,
-				versionReply{body: `{"version":"17.10.0"}`, stall: stalls[0]},
-				versionReply{body: `{"version":"17.11.0"}`, stall: stalls[1]})
-			var variants []string
-			var mu sync.Mutex
-			hook := WithAttemptHook(AttemptHook{Before: func(_ context.Context, a Attempt) error {
-				mu.Lock()
-				defer mu.Unlock()
-				variants = append(variants, a.Variant)
-				return nil
-			}})
-			c := gitlabVersionClient(t, f, newVersionClock(), hook)
-			type got struct {
-				version string
-				err     error
-			}
-			answers := make([]chan got, 2)
-			start := func(i int, preflight bool) {
-				answers[i] = make(chan got, 1)
-				go func() {
-					ask := c.versions.need
-					if preflight {
-						ask = c.versions.fresh
-					}
-					_, version, err := ask(t.Context())
-					answers[i] <- got{version, err}
-				}()
-				<-f.arrived
-			}
-			start(0, tc.preflightFirst)
-			start(1, !tc.preflightFirst)
-			close(stalls[tc.releaseFirst])
-			first := <-answers[tc.releaseFirst]
-			close(stalls[1-tc.releaseFirst])
-			second := <-answers[1-tc.releaseFirst]
-			byArrival := []got{first, second}
-			if tc.releaseFirst == 1 {
-				byArrival = []got{second, first}
-			}
-			for i, want := range []string{"17.10.0", "17.11.0"} {
-				if byArrival[i].version != want || byArrival[i].err != nil {
-					t.Errorf("flight %d = %q, %v, want its own answer %q", i, byArrival[i].version, byArrival[i].err, want)
-				}
-			}
-			if version, _ := c.versions.held(); version != "17.11.0" {
-				t.Errorf("held = %q, want the later-admitted flight's 17.11.0", version)
-			}
-			want := []string{spec.VersionPreflight, spec.VersionRead}
-			if !tc.preflightFirst {
-				want = []string{spec.VersionRead, spec.VersionPreflight}
-			}
-			if !slices.Equal(variants, want) {
-				t.Errorf("variants sent = %q, want %q", variants, want)
-			}
-		})
-	}
-}
-
-// A write's fresh read never answers from a held version.
-func TestAWriteReadsTheVersionFresh(t *testing.T) {
-	f := newVersionFake(t, gitlabVersionRoute, versionReply{body: `{"version":"17.10.0"}`}, versionReply{body: `{"version":"17.11.0"}`})
-	c := gitlabVersionClient(t, f, newVersionClock())
-	if _, _, err := c.versions.need(t.Context()); err != nil {
-		t.Fatalf("Setup: need = %v", err)
-	}
-	if _, version, err := c.versions.fresh(t.Context()); err != nil || version != "17.11.0" || f.count() != 2 {
-		t.Errorf("fresh = %q, %v after %d reads, want its own read's 17.11.0 after 2", version, err, f.count())
-	}
-}
-
 // Every held failure answered is a copy: a caller editing its slices changes
 // nothing the next caller reads.
 func TestAHeldVersionFailureIsACopy(t *testing.T) {
@@ -644,35 +557,5 @@ func TestDetectionPublishesIntoTheHolder(t *testing.T) {
 	_, _, err := c.versions.need(t.Context())
 	if fe := heldFailureOf(t, err); !fe.Retryable || f.count() != 1 {
 		t.Errorf("need = %v after %d reads, want the held failure after the detection read alone", err, f.count())
-	}
-}
-
-// A write's fresh read joins a preflight in flight on the same client and
-// takes its answer, so two overlapping writes send one read.
-func TestOverlappingPreflightsShareOneRead(t *testing.T) {
-	release := make(chan struct{})
-	f := newVersionFake(t, gitlabVersionRoute, versionReply{body: `{"version":"17.11.0"}`, stall: release})
-	c := gitlabVersionClient(t, f, newVersionClock())
-	answers := make(chan string, 2)
-	ask := func(ctx context.Context) {
-		_, version, err := c.versions.fresh(ctx)
-		if err != nil {
-			t.Errorf("fresh = %v, want nil", err)
-		}
-		answers <- version
-	}
-	go ask(t.Context())
-	<-f.arrived
-	joining := newJoinSignal(t.Context())
-	go ask(joining)
-	<-joining.joined
-	close(release)
-	for range 2 {
-		if version := <-answers; version != "17.11.0" {
-			t.Errorf("fresh = %q, want the shared read's 17.11.0", version)
-		}
-	}
-	if got := f.count(); got != 1 {
-		t.Errorf("version reads = %d, want 1", got)
 	}
 }

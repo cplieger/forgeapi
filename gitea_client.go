@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/giteawire"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -68,9 +69,9 @@ func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitea
 
 func (c *giteaClient) holder() *versionHolder { return c.versions }
 
-// readVersion is the version read, GET /version's body, sent as the read or the preflight.
-func (c *giteaClient) readVersion(ctx context.Context, preflight bool) (versionAnswer, error) {
-	op := versionOp(preflight)
+// readVersion is the version read, GET /version's body.
+func (c *giteaClient) readVersion(ctx context.Context) (versionAnswer, error) {
+	op := spec.VersionRead
 	ctx = call(ctx, c.core, op, op)
 	var body giteawire.Version
 	resp, err := c.core.Do(ctx, declare(c.core, "GET /version", &transport.Request{

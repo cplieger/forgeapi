@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v4/internal/githubwire"
+	"github.com/cplieger/forgeapi/v4/internal/spec"
 	"github.com/cplieger/forgeapi/v4/internal/transport"
 )
 
@@ -68,10 +69,9 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 
 func (c *githubClient) holder() *versionHolder { return c.versions }
 
-// readVersion is the version read, GET /meta's installed_version, sent as the
-// read or the preflight.
-func (c *githubClient) readVersion(ctx context.Context, preflight bool) (versionAnswer, error) {
-	op := versionOp(preflight)
+// readVersion is the version read, GET /meta's installed_version.
+func (c *githubClient) readVersion(ctx context.Context) (versionAnswer, error) {
+	op := spec.VersionRead
 	ctx = call(ctx, c.core, op, op)
 	var meta githubwire.RestMeta
 	resp, err := c.rawJSON(ctx, op, "GET /meta", "/meta", nil, &meta)

@@ -483,7 +483,6 @@ gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabNormalizeRepo
 localError: forgeapi.Client.GrantCaps
 resolveList: forgeapi.ListAll
-versionHolder.fresh: forgeapi.TestAWriteReadsTheVersionFresh (test)
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
 
