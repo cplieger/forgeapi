@@ -105,7 +105,7 @@ func TestABodyAtTheBoundIsAnsweredWhole(t *testing.T) {
 
 // TestARefusedBodyIsNotRetriedOnAGatewayStatus holds the retry check to the
 // verdict: a 502 whose body the bound refuses is answered again whatever is
-// resent, so it is attempted once, and its refusal keeps its status mapping.
+// resent, so it is attempted once, and its refusal keeps its status.
 func TestARefusedBodyIsNotRetriedOnAGatewayStatus(t *testing.T) {
 	srv, seen, _ := countingServer(t, http.StatusBadGateway, `{"message":"a","Message":"b"}`)
 	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(3))
@@ -123,19 +123,20 @@ func TestARefusedBodyIsNotRetriedOnAGatewayStatus(t *testing.T) {
 // draws: a gateway's HTML page is no refusal of the bound, so the family's
 // mapper reads its status with the members empty, never unread, and a 502 is
 // retried as before; a refusal whose JSON the bound refuses reaches the mapper
-// unread.
+// unread, and its status mapping gives way to the decode refusal.
 func TestABodyThatIsNotJSONKeepsItsStatusMapping(t *testing.T) {
 	const html = "<html><body>gateway</body></html>"
 	for _, test := range []struct {
 		name   string
 		body   string
+		code   string
 		status int
 		unread bool
 		sent   int64
 	}{
 		{name: "an_HTML_404", body: html, status: http.StatusNotFound, sent: 1},
 		{name: "an_HTML_502", body: html, status: http.StatusBadGateway, sent: 3},
-		{name: "a_404_repeating_a_member", body: `{"error":"a","Error":"b"}`, status: http.StatusNotFound, unread: true, sent: 1},
+		{name: "a_404_repeating_a_member", body: `{"error":"a","Error":"b"}`, code: codes.Validation, status: http.StatusNotFound, unread: true, sent: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv, seen, _ := countingServer(t, test.status, test.body)
@@ -148,8 +149,8 @@ func TestABodyThatIsNotJSONKeepsItsStatusMapping(t *testing.T) {
 			c := openConnWith(t, Config{WebBaseURL: srv.URL}, family, withRetries(2))
 			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 			var fe *Failure
-			if !asError(err, &fe) || fe.Code == codes.Validation || fe.Status != test.status {
-				t.Fatalf("a %d refusal = %v, want its status mapping", test.status, err)
+			if !asError(err, &fe) || fe.Code != test.code || fe.Status != test.status {
+				t.Fatalf("a %d refusal = %v, want code %q at its status", test.status, err, test.code)
 			}
 			if len(mapped) != 1 || mapped[0].Unread != test.unread {
 				t.Errorf("the mapper read %+v, want one refusal with Unread %v", mapped, test.unread)

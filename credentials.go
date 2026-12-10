@@ -91,7 +91,9 @@ type CredentialSource interface {
 // token, and while it answers true the request is sent again within the
 // operation's deadline: a read after 1 s and then 2 s, three sends at most; a
 // write whose operation permits the resend once, after 1 s, two sends at most.
-// Every other write is sent once and answers the 401.
+// Every other write is sent once and answers the 401. A 401 whose body the
+// decode refuses (not Unicode, a repeated member, past a bound) is not told and
+// answers [CodeValidation], sent once.
 type Discarder interface {
 	Discard(token string) (retry bool)
 }

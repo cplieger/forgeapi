@@ -1691,9 +1691,9 @@ func (c *Conn) rollback(ctx context.Context, res *reservation) {
 // token to replicate (octokit/auth-app.js, sendRequestWithRetries).
 var replayWaits = [...]time.Duration{time.Second, 2 * time.Second}
 
-// sendReplaying is [Conn.send], with every 401 reported to a source that has
-// Discard and the request resent after each of the waits its [Replay] allows
-// while Discard asks for it. The 401's body is read before the wait is judged, so a resend the
+// sendReplaying is [Conn.send], with every 401 whose body the decode did not
+// refuse reported to a source that has Discard and the request resent after
+// each of the waits its [Replay] allows while Discard asks for it. The 401's body is read before the wait is judged, so a resend the
 // operation's deadline cannot wait for is not made and the caller reads the 401
 // rather than a deadline; a body that cannot be read ends the request as it
 // would with no Discard.
@@ -1702,7 +1702,7 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 	hooked = hooked && !req.NoCredential
 	for _, wait := range replayWaits[:resends(req.Replay)] {
 		resp, err := c.send(ctx, req, target, prepare, token)
-		if !hooked || err != nil || resp.StatusCode != http.StatusUnauthorized || !source.Discard(*token) {
+		if !hooked || err != nil || resp.StatusCode != http.StatusUnauthorized || bodyCheckOn(ctx).cause() != nil || !source.Discard(*token) {
 			return resp, err
 		}
 		body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
@@ -1719,7 +1719,7 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		}
 	}
 	resp, err := c.send(ctx, req, target, prepare, token)
-	if hooked && err == nil && resp.StatusCode == http.StatusUnauthorized {
+	if hooked && err == nil && resp.StatusCode == http.StatusUnauthorized && bodyCheckOn(ctx).cause() == nil {
 		source.Discard(*token)
 	}
 	return resp, err
@@ -2252,9 +2252,16 @@ func (c *Conn) failDecode(ctx context.Context, req *Request, resp *Response, cau
 // status. Fabricating a 200 there would contradict the published invariant that the
 // status is the real one always, and it is immediately wrong on a creation, which
 // answers 201. The code is the validation one, so a consumer branching on it is
-// handed the class a response this library will not accept already carries.
+// handed the class a response this library will not accept already carries. The
+// same body fails the same way again, so it is never retryable whatever the
+// status; it keeps the answer's stated wait.
 func (c *Conn) bodyFailure(op string, answer *Response) *Failure {
-	return c.answered(op, codes.Validation, codes.KindUpstream, answer, own("response body did not decode"))
+	fe := c.answered(op, codes.Validation, codes.KindUpstream, answer, own("response body did not decode"))
+	fe.Retryable = false
+	if answer != nil {
+		fe.RetryAfter = fe.Reading.RetryAfter
+	}
+	return fe
 }
 
 // decodeText is a decode error as a line carries it, quoted by q. A nil cause is a
@@ -2426,8 +2433,11 @@ func contextSentinel(err error) error {
 }
 
 // upstreamError maps a non-2xx the instance answered, by family plus operation
-// plus status plus selected headers rather than by status alone.
-func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, started time.Time) *Failure {
+// plus status plus selected headers rather than by status alone. A body the
+// decode refused outranks every verdict its headers do not settle (a retired
+// pin, a rate limit, the scopes a credential lacks): the same body comes again,
+// so it answers the decode refusal ([undecodable]) beside its real status.
+func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, started time.Time) error {
 	answer := readRefusal(&req.Row, resp.Body)
 	verdict := Verdict{Kind: codes.KindNotFound, Code: codes.OwnerUnresolved}
 	switch {
@@ -2435,6 +2445,9 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 		verdict = retiredVerdict
 	case req.OwnerStatus == 0 || resp.Status != req.OwnerStatus:
 		verdict = c.verdict(req.Op, resp, &answer)
+	}
+	if refused := bodyCheckOn(ctx).cause(); refused != nil && verdict.Code != codes.APIVersionRetired && verdict.Kind != codes.KindRateLimited && len(verdict.Needs) == 0 {
+		return &undecodable{cause: refused}
 	}
 	kind, code := verdict.Kind, verdict.Code
 	q := c.quoterOf(resp)
