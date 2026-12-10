@@ -29,21 +29,21 @@ import (
 // the transport: a host no connection names, the requested repository, an
 // address no connection names, and the credential the exchange holds.
 const (
-	canaryHost   = "canary-peer.example.net"
-	canaryOwner  = "canary-owner"
-	canaryRepo   = "canary-private"
-	canaryIP     = "10.77.0.9"
-	canaryPort   = "47931"
-	canarySecret = "canary-secret-0123"
-	canaryID     = "req-canary-41"
+	canaryHost  = "canary-peer.example.net"
+	canaryOwner = "canary-owner"
+	canaryRepo  = "canary-private"
+	canaryIP    = "10.77.0.9"
+	canaryPort  = "47931"
+	canaryHeld  = "canary-held-0123"
+	canaryID    = "req-canary-41"
 )
 
 var (
 	canaryPath = "/repos/" + canaryOwner + "/" + canaryRepo
 	canaryAddr = net.JoinHostPort(canaryIP, canaryPort)
 	// canaryURL is every canary in one address, as a peer or a remote error names it.
-	canaryURL = "https://" + canaryHost + ":" + canaryPort + canaryPath + "?addr=" + canaryAddr + "&access_token=" + canarySecret
-	canaries  = []string{canaryHost, canaryOwner, canaryRepo, canaryIP, canaryPort, canarySecret}
+	canaryURL = "https://" + canaryHost + ":" + canaryPort + canaryPath + "?addr=" + canaryAddr + "&access_token=" + canaryHeld
+	canaries  = []string{canaryHost, canaryOwner, canaryRepo, canaryIP, canaryPort, canaryHeld}
 )
 
 // canaryText is peer text behind word naming every canary.
@@ -266,7 +266,7 @@ func TestNoCanaryReachesASinkOnAnyFailureClass(t *testing.T) {
 	}
 }
 
-// openCanaryConn opens a connection to web at peer's port holding canarySecret,
+// openCanaryConn opens a connection to web at peer's port holding canaryHeld,
 // every dial landing on peer, with one retry, the hooks and buf's logger.
 func openCanaryConn(t *testing.T, web string, peer canaryPeer, hook AttemptHook, buf *bytes.Buffer) *Conn {
 	t.Helper()
@@ -275,7 +275,7 @@ func openCanaryConn(t *testing.T, web string, peer canaryPeer, hook AttemptHook,
 	}
 	conn := Config{WebBaseURL: web, CABytes: peer.ca}
 	c, err := Open(&conn, settingsFor(
-		withCredentialSource(heldCredential(canarySecret)),
+		withCredentialSource(heldCredential(canaryHeld)),
 		withPlaintextHTTP(true),
 		withPrivateAddresses(peer.private),
 		withRetries(1),

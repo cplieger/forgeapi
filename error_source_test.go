@@ -80,7 +80,7 @@ func TestAPlainSourceErrorIsSourceFailedMarkedSource(t *testing.T) {
 // address it dialled; neither reaches a rendering, an error of the chain, the
 // log or a hook argument, and errors.Is still reaches the issuer's error.
 func TestASourcesRemoteFailureNamesNoneOfItsAddresses(t *testing.T) {
-	const host, path, addr, secret = "issuer.canary.example.net", "/tokens/canary-private", "10.77.0.9:47931", "canary-secret-0123"
+	const host, path, addr, secret = "issuer.canary.example.net", "/tokens/canary-private", "10.77.0.9:47931", "canary-held-0123"
 	remote := &url.Error{Op: "Post", URL: "https://" + host + path + "?key=" + secret, Err: &net.OpError{
 		Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.ParseIP("10.77.0.9"), Port: 47931}, Err: errBackend,
 	}}
