@@ -2,6 +2,18 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to the v3 dev tag after v3.0.0-dev.17
+
+This dev tag moves forgeapi's transport to `github.com/cplieger/go/httpclient/v2` and `github.com/cplieger/go/ssrf/v2`, whose errors keep the address dialled, the port and the bytes a peer sent behind accessors, so a transport failure's `Error.Message` no longer carries them. It also takes `jsonx` `v1.2.0-dev.3`, which refuses JSON text that is not Unicode. `Code`, `Kind`, `Retryable` and `Status` are unchanged for every failure that existed before; the API is unchanged.
+
+### Edits, in order
+
+1. Expect `CodeUnreachable` to read `cannot reach <host>: <reason>` in `Error.Message`, and in `Error()` after the code, where `<reason>` is `the host name did not resolve`, `nothing accepted the connection`, `the connection was closed or reset`, `the attempt timed out`, `malformed HTTP response`, `malformed response header` or `transport failure`, in place of the network library's text; a proxy that refuses the tunnel reads `transport failure`, without its reason phrase. A log or alert rule keyed on the old text, or on a resolver's address, a dialled IP or a peer's bytes in it, keys on `Code` and `Kind` instead.
+2. Expect `CodeTLSRefused` to read the certificate's class alone, `tls: certificate signed by unknown authority`, `tls: certificate is not valid for the host` or `tls: certificate is not valid`, or `transport failure` for a malformed record or an alert the peer sent, never a certificate's names; `CodePrivateAddressRefused` at dial to read `the address dialled is outside this connection's address policy`, `CodeRedirectPortRefused` at dial `the port dialled is outside this connection's allowlist`, and any other address check refusal `the address check refused the address dialled`, none naming the host, the IP or the port.
+3. Expect a body read cut short, and a write that was sent and got no answer (`CodeOutcomeUnknown`), to read `lost the answer from <host>: <reason>` with the same reasons, the `forgeapi request` log line's `error` and `retried_on` attributes to carry the same words, and the address check's own debug line through your logger to carry no `error` attribute.
+4. Expect an answer whose JSON holds invalid UTF-8 or an escaped surrogate with no partner, such as `"\ud800"`, in a string or a member name, to be refused with `CodeValidation`, `KindUpstream` and `Retryable` false, sent once, where v3.0.0-dev.17 decoded it with the bad text replaced by U+FFFD. A noncharacter such as U+FFFE is valid Unicode and still decodes.
+5. If your module also requires `github.com/cplieger/go/httpcache` or `github.com/cplieger/go/jsonx`, your build moves to `httpcache` `v1.2.0-dev.3` and `jsonx` `v1.2.0-dev.3` with this tag: read their upgrade pages, since `httpcache` with a nil next no longer follows `HTTP_PROXY` or `HTTPS_PROXY`, and `jsonx` decoding into a map or an `any` now refuses only an exact repeated key.
+
 ## Upgrading to the v3 dev tag that rebuilds the API (from v3.0.0-dev.16)
 
 This dev tag rebuilds forgeapi's API on the same module path, `github.com/cplieger/forgeapi/v3`, with no shim, alias or forwarding package. It carries the transport, the credential interface with a static token source, and the base reads on GitHub, GitLab, Gitea and Forgejo: owners and repositories, `Whoami`, `GrantCaps`, paging with `ListAll`, `ReadLimit` and the attempt hook, plus the `github/owners` extension.
