@@ -95,7 +95,8 @@ type errorMapper func(op string, status int, header http.Header, member Member) 
 // family's name for the message member as [Options.MessageClass] answers it.
 // Says is RFC 6750's description, else the message member, which a mapper reads
 // only for the requirement a code it chose names. Unread reports a body the
-// decode refused ([decodeRefused]), whose members are unknown rather than absent.
+// decode refused ([limits.DecodeRefused]), whose members are unknown rather
+// than absent.
 type Member struct {
 	Error  string
 	Scope  string
@@ -363,9 +364,10 @@ func retriedOn(resp *http.Response, err error, q *quoter) Quoted {
 	return own(strconv.Itoa(resp.StatusCode))
 }
 
-// causeText is a transport error as [reasonOf] words it, quoted by q.
+// causeText is a transport error as [failureOf] words it, quoted by q.
 func causeText(err error, q *quoter) Quoted {
-	return q.quote(reasonOf(err))
+	_, _, reason := failureOf(err)
+	return q.quote(reason)
 }
 
 // The values one operation's context carries for the machinery beneath it: the
@@ -673,7 +675,7 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		if contextSentinel(err) != nil {
 			return false, nil
 		}
-		_, kind := failureOf(err)
+		_, kind, _ := failureOf(err)
 		return Retryable(kind, 0), nil
 	}
 	if check := bodyCheckOn(ctx); check.cause() != nil || check.tooLarge() {
@@ -1417,7 +1419,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	}
 	if bad, ok := errors.AsType[*undecodable](err); ok {
 		fe := c.failDecode(ctx, req, out, bad.cause, started)
-		fe.BodyRefused = decodeRefused(bad.cause)
+		fe.BodyRefused = limits.DecodeRefused(bad.cause)
 		return out, withRefusal(fe, refusal)
 	}
 	if err != nil {
@@ -2126,7 +2128,7 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 		resp.Body = failedBody{err: err}
 	} else {
 		resp.Body = io.NopCloser(bytes.NewReader(data))
-		if derr := decode(data, new(checked)); decodeRefused(derr) {
+		if derr := decode(data, new(checked)); limits.DecodeRefused(derr) {
 			refused = derr
 		}
 	}
@@ -2142,15 +2144,6 @@ type failedBody struct{ err error }
 func (f failedBody) Read([]byte) (int, error) { return 0, f.err }
 
 func (failedBody) Close() error { return nil }
-
-// decodeRefused reports whether err is [decode] refusing a JSON body for a
-// repeated member, a bound, data after the value or text that is not Unicode:
-// what a resend is answered with again, and what a body that is not JSON, or
-// not the destination's shape, never reports.
-func decodeRefused(err error) bool {
-	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
-		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8)
-}
 
 // fail builds this library's own refusal for one operation: it names the
 // operation and the family, so it carries a diagnostic id.
@@ -2527,7 +2520,7 @@ func (r *refusal) member(class func(string) string) Member {
 func readRefusal(row *Row, body []byte) refusal {
 	var r refusal
 	if err := decode(body, &r); err != nil {
-		return refusal{unread: decodeRefused(err)}
+		return refusal{unread: limits.DecodeRefused(err)}
 	}
 	if len(row.Dropped) > 0 && !bytes.HasPrefix(bytes.TrimSpace(r.Message), []byte(`"`)) {
 		r.Message = nil

@@ -259,7 +259,7 @@ func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	if !strings.Contains(buf.String(), `"retried_on"`) {
 		t.Fatalf("the log = %s, want a line naming what the retry was on", buf.String())
 	}
-	assertNoProxyCredential(t, fe, &buf, "cannot reach forge.example.com: transport failure")
+	assertNoProxyCredential(t, fe, &buf, "cannot reach the forge: transport failure")
 }
 
 // TestALostAnswerCarriesNoSecretTheRequestHeld holds the failure of an answer
@@ -297,7 +297,7 @@ func TestALostAnswerCarriesNoSecretTheRequestHeld(t *testing.T) {
 	if !asError(err, &fe) {
 		t.Fatalf("Do against an answer with a malformed trailer = %v, want a *forgeapi.Error", err)
 	}
-	assertNoProxyCredential(t, fe, &buf, "lost the answer from forge.example.com: malformed response header")
+	assertNoProxyCredential(t, fe, &buf, "lost the answer from the forge: malformed response header")
 	assertAbsent(t, fe, &buf, token, gateway)
 }
 

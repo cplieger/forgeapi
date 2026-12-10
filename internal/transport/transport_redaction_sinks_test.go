@@ -122,14 +122,14 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 				return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
 					"2\r\n{}\r\n0\r\n" + planted("trailer") + "\r\n\r\n"
 			},
-			kept: []string{"lost the answer from forge.example.com: malformed response header"}, failure: true,
+			kept: []string{"lost the answer from the forge: malformed response header"}, failure: true,
 		},
 		{
 			name: "proxy_refusing_connect", web: "https://forge.example.com",
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 403 " + planted("reason") + "\r\nContent-Length: 0\r\n\r\n"
 			},
-			kept: []string{"cannot reach forge.example.com: transport failure", "retried_on"}, failure: true,
+			kept: []string{"cannot reach the forge: transport failure", "retried_on"}, failure: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

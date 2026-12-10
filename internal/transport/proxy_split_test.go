@@ -102,7 +102,7 @@ func TestADirectDialIsRefusedAtThePrivateAddressItDialed(t *testing.T) {
 		_ = conn.Close()
 		t.Fatal("a dial to a loopback address on a public connection = connected, want it refused")
 	}
-	if code, _ := failureOf(err); code != codes.PrivateAddressRefused {
+	if code, _, _ := failureOf(err); code != codes.PrivateAddressRefused {
 		t.Errorf("the refused dial = %v, read as %q, want %q", err, code, codes.PrivateAddressRefused)
 	}
 	if got := spy.times("AddressRefusal:dial"); got != 1 {

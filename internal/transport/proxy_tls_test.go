@@ -447,7 +447,7 @@ func TestAProxyHandshakeTimeoutIsATimeoutAndNoContextSentinel(t *testing.T) {
 	if got := httpclient.CauseOf(wrapped); got != httpclient.CauseTimeout {
 		t.Errorf("httpclient.CauseOf(the wrapped timeout) = %v, want CauseTimeout", got)
 	}
-	if code, kind := failureOf(wrapped); code != codes.Unreachable || kind != codes.KindTransient {
+	if code, kind, _ := failureOf(wrapped); code != codes.Unreachable || kind != codes.KindTransient {
 		t.Errorf("failureOf(the wrapped timeout) = %q, %v, want %q, transient", code, kind, codes.Unreachable)
 	}
 }

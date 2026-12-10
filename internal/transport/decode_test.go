@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/go/jsonx"
 )
 
@@ -152,8 +153,8 @@ func TestDecodeRefusesTextThatIsNotUnicode(t *testing.T) {
 			if !errors.Is(err, jsonx.ErrInvalidUTF8) {
 				t.Fatalf("Decode(%q) = %v, want ErrInvalidUTF8", test.body, err)
 			}
-			if !decodeRefused(err) {
-				t.Errorf("decodeRefused(%v) = false, want true", err)
+			if !limits.DecodeRefused(err) {
+				t.Errorf("limits.DecodeRefused(%v) = false, want true", err)
 			}
 			if strings.Contains(err.Error(), "secret") {
 				t.Errorf("error = %q, want none of the body in it", err)
@@ -175,7 +176,7 @@ func TestDecodeRefusesTextThatIsNotUnicode(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusedNamesTheDeterministicRefusals holds decodeRefused to
+// TestDecodeRefusedNamesTheDeterministicRefusals holds limits.DecodeRefused to
 // jsonx's sentinels over Decode's own outputs: a repeated member, data after
 // the value and a bound are refused again on a resend, while a body that is
 // not JSON, or not the destination's shape, is not a refusal.
@@ -201,8 +202,8 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 			if err == nil {
 				t.Fatal("Decode = nil, want an error")
 			}
-			if got := decodeRefused(err); got != test.want {
-				t.Errorf("decodeRefused(%v) = %t, want %t", err, got, test.want)
+			if got := limits.DecodeRefused(err); got != test.want {
+				t.Errorf("limits.DecodeRefused(%v) = %t, want %t", err, got, test.want)
 			}
 		})
 	}

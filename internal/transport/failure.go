@@ -3,7 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
-	"net/url"
+	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -25,32 +25,34 @@ func Retryable(kind codes.Kind, status int) bool {
 }
 
 // failureOf classifies a failure that reached no status by what another attempt
-// can change. A TLS verdict ([httpclient.CauseTLS]: a certificate, a fatal alert
-// or a plain-HTTP answer) and an address-policy refusal need a changed
-// connection; everything else the network did may pass on its own.
-func failureOf(err error) (code string, kind codes.Kind) {
+// can change, and words it as [reasonOf] does. A TLS verdict ([httpclient.CauseTLS]:
+// a certificate, a fatal alert or a plain-HTTP answer) and an address check's
+// refusal need a changed connection; everything else the network did may pass on
+// its own. A refusal's words come from its kind, never its text, which names the
+// host, address or port refused.
+func failureOf(err error) (code string, kind codes.Kind, reason string) {
 	if httpclient.CauseOf(err) == httpclient.CauseTLS {
-		return codes.TLSRefused, codes.KindUpstream
+		return codes.TLSRefused, codes.KindUpstream, reasonOf(err)
 	}
 	if se, ok := errors.AsType[*ssrf.Error](err); ok && se.Kind != ssrf.KindDNSFailed {
 		switch se.Kind {
 		case ssrf.KindNonPublicIP, ssrf.KindPolicyDenied:
-			return codes.PrivateAddressRefused, codes.KindUpstream
+			return codes.PrivateAddressRefused, codes.KindUpstream, "the address dialled is outside this connection's address policy"
 		case ssrf.KindBadPort:
-			return codes.RedirectPortRefused, codes.KindUpstream
+			return codes.RedirectPortRefused, codes.KindUpstream, "the port dialled is outside this connection's allowlist"
 		}
-		return "", codes.KindUpstream
+		return "", codes.KindUpstream, "the address check refused the address dialled"
 	}
-	return codes.Unreachable, codes.KindTransient
+	return codes.Unreachable, codes.KindTransient, reasonOf(err)
 }
 
 // transportError maps a failure that never reached a status, its text quoted by q
 // (the connection's where nil, [causeText]). The operation's ended context answers
-// its sentinel; a live context's sentinel is a dial timeout, unreachable, its host
-// kept. A hook refusal with no previous attempt ([Conn.Do]) answers library text,
-// its error in Refusal. A *Failure from below the call (the redirect policy's) is
-// answered as a copy keeping its code and move; a [SourceRefusal] as the source's,
-// Source true and no status. A write whose latest attempt was written and read no
+// its sentinel; a live context's sentinel is a dial timeout, unreachable. A hook
+// refusal with no previous attempt ([Conn.Do]) answers library text, its error in
+// Refusal. A *Failure from below the call (the redirect policy's) is answered as a
+// copy keeping its code and move; a [SourceRefusal] as the source's, Source true
+// and no status. A write whose latest attempt was written and read no
 // answer is [codes.OutcomeUnknown], the context's error in Refusal where it ended.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time, q *quoter) error {
 	q = c.orAmbient(q)
@@ -83,13 +85,12 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 		fe := *below
 		return c.below(ctx, req, &fe, started)
 	}
-	code, kind := failureOf(err)
-	cause := reasonOf(err)
+	code, kind, cause := failureOf(err)
 	switch {
 	case lost:
-		cause = "lost the answer from " + hostOf(c.urlFor(req), err) + ": " + cause
+		cause = "lost the answer from the forge: " + cause
 	case code == codes.Unreachable:
-		cause = "cannot reach " + hostOf(c.urlFor(req), err) + ": " + cause
+		cause = "cannot reach the forge: " + cause
 	}
 	said := q.quote(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
@@ -101,23 +102,14 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	return fe
 }
 
-// reasonOf is why a request reached no status, in this library's words: read
-// off an address refusal's kind and the class [httpclient.CauseOf] names, never
-// off either error's text, which carries the host, address or port the refusal
-// is about. A failure neither names is [httpclient.LogSafeError]'s class for it.
-// CauseOf reads the reduced error because a *url.Error above a cause that is not
-// a net.Error hides that cause's timeout from it.
+// reasonOf is why a request or a body read failed below HTTP, in words from a
+// closed set: the class [httpclient.CauseOf] names, else one of namedFailures,
+// else transportFailure. A rendering outside the set is never passed on, since a
+// reader's or a dialer's own error carries both socket addresses. CauseOf reads
+// the reduced error because a *url.Error above a cause that is not a net.Error
+// hides that cause's timeout from it.
 func reasonOf(err error) string {
 	reduced := httpclient.LogSafeError(err)
-	if se, ok := errors.AsType[*ssrf.Error](err); ok && se.Kind != ssrf.KindDNSFailed {
-		switch se.Kind {
-		case ssrf.KindNonPublicIP, ssrf.KindPolicyDenied:
-			return "the address dialled is outside this connection's address policy"
-		case ssrf.KindBadPort:
-			return "the port dialled is outside this connection's allowlist"
-		}
-		return "the address check refused the address dialled"
-	}
 	switch httpclient.CauseOf(reduced) {
 	case httpclient.CauseDNS:
 		return "the host name did not resolve"
@@ -128,8 +120,25 @@ func reasonOf(err error) string {
 	case httpclient.CauseTimeout:
 		return "the attempt timed out"
 	}
-	return reduced.Error()
+	if class := reduced.Error(); slices.Contains(namedFailures, class) {
+		return class
+	}
+	return transportFailure
 }
+
+// namedFailures are the renderings of [httpclient.LogSafeError] that reasonOf
+// passes on whole: fixed classes, each naming no operand.
+var namedFailures = []string{
+	"malformed HTTP response",
+	"malformed response header",
+	"tls: certificate signed by unknown authority",
+	"tls: certificate is not valid for the host",
+	"tls: certificate is not valid",
+	http.ErrSchemeMismatch.Error(),
+}
+
+// transportFailure is reasonOf's words for a failure no named class covers.
+const transportFailure = "transport failure"
 
 // outcomeUnknown marks fe a write the forge may have acted on, which the
 // library never sends again ([codes.OutcomeUnknown]).
@@ -168,7 +177,7 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 		c.log(ctx, req, exchange(req), answer.Status, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 		return ctxErr
 	}
-	code, kind, cause := "", codes.KindTransient, "lost the answer from "+hostOf(c.urlFor(req), err)+": "+reasonOf(err)
+	code, kind, cause := "", codes.KindTransient, "lost the answer from the forge: "+reasonOf(err)
 	if over, tooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err); tooLarge {
 		code, kind, cause = codes.ResponseTooLarge, codes.KindUpstream, "response body exceeds "+strconv.FormatInt(over.Limit(), 10)+" bytes"
 	}
@@ -183,18 +192,4 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 	}
 	c.log(ctx, req, exchange(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
 	return fe
-}
-
-// hostOf is the host a failed request went to: the one net/http names where the
-// failure carries a URL, which is the hop that failed, else target's.
-func hostOf(target string, err error) string {
-	if ue, ok := errors.AsType[*url.Error](err); ok {
-		if u, parseErr := url.Parse(ue.URL); parseErr == nil && u.Host != "" {
-			return u.Hostname()
-		}
-	}
-	if u, parseErr := url.Parse(target); parseErr == nil {
-		return u.Hostname()
-	}
-	return ""
 }
