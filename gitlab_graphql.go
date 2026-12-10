@@ -74,7 +74,7 @@ func (c *gitlabClient) execute(ctx context.Context, op string, doc gitlabwire.Do
 		c.core.Price(result.Cost)
 	}
 	if result.Partial {
-		c.countEnvelope(env.Errors)
+		c.countEnvelope(resp, env.Errors)
 	}
 	return result, nil
 }
@@ -97,8 +97,8 @@ func (c *gitlabClient) deniedDocument(ctx context.Context, op string, resp *tran
 		if !ok {
 			continue
 		}
-		c.countEnvelope(errs)
-		kept := transport.Needed(needs)
+		c.countEnvelope(resp, errs)
+		kept := c.core.Needed(resp, needs)
 		fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, codes.ScopeInsufficient, codes.KindForbidden, transport.ScopeText(kept))
 		fe.Form, fe.Needs = transport.FormGranular, kept
 		c.rememberRefusal(fe)
@@ -121,7 +121,7 @@ func (c *gitlabClient) deniedDocument(ctx context.Context, op string, resp *tran
 // reading does not cover is visible as that rather than as a bare upstream failure.
 // The envelope's message is the instance's text, which the message never carries.
 func (c *gitlabClient) refuseDocument(ctx context.Context, op string, doc gitlabwire.Document, resp *transport.Response, errs []gitlabwire.DocError) *transport.Failure {
-	c.countEnvelope(errs)
+	c.countEnvelope(resp, errs)
 	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindUpstream,
 		"the "+doc.Name+" document was refused")
 }
@@ -131,7 +131,7 @@ func (c *gitlabClient) refuseDocument(ctx context.Context, op string, doc gitlab
 // verdict stands, with its kind and code. The document route is untouched, since a refusal of the request is not the
 // document's failure and the next call would answer the document.
 func (c *gitlabClient) refuseRequest(ctx context.Context, op string, doc gitlabwire.Document, resp *transport.Response, errs []gitlabwire.DocError, refused *transport.Failure) *transport.Failure {
-	c.countEnvelope(errs)
+	c.countEnvelope(resp, errs)
 	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, refused.Code, refused.Kind,
 		"the "+doc.Name+" document was refused: "+transport.RefusedText(refused.Kind))
 	fe.RetryAfter, fe.Secondary = refused.RetryAfter, refused.Secondary
@@ -140,8 +140,8 @@ func (c *gitlabClient) refuseRequest(ctx context.Context, op string, doc gitlabw
 
 // countEnvelope records one document's envelope errors by the discriminator this
 // product sends, so a maintainer sees WHICH shape arrived rather than a count of
-// failures, in an enumeration member's shape ([transport.Enumerated]).
-func (c *gitlabClient) countEnvelope(errs []gitlabwire.DocError) {
+// failures, in an enumeration member's shape ([transport.Conn.Enumerated]).
+func (c *gitlabClient) countEnvelope(resp *transport.Response, errs []gitlabwire.DocError) {
 	counters := c.core.Counters()
 	if counters.EnvelopeError == nil {
 		return
@@ -149,7 +149,7 @@ func (c *gitlabClient) countEnvelope(errs []gitlabwire.DocError) {
 	for _, e := range errs {
 		kind := transport.Own("no-extensions")
 		if e.Extensions.Code != "" {
-			kind = transport.Enumerated(e.Extensions.Code)
+			kind = c.core.Enumerated(resp, e.Extensions.Code)
 		}
 		counters.EnvelopeError(transport.ProductGitLab, kind)
 	}

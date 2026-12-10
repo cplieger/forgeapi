@@ -31,7 +31,7 @@ func refusingConn(t *testing.T, status int, body string) *Conn {
 	return refusingConnWith(t, status, http.Header{}, body)
 }
 
-func refusingConnWith(t *testing.T, status int, header http.Header, body string) *Conn {
+func refusingConnWith(t *testing.T, status int, header http.Header, body string, extra ...option) *Conn {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		maps.Copy(w.Header(), header)
@@ -44,7 +44,7 @@ func refusingConnWith(t *testing.T, status int, header http.Header, body string)
 	t.Cleanup(srv.Close)
 	opts := testOptions()
 	opts.Mapper = statedMapper
-	return openConnWith(t, Config{WebBaseURL: srv.URL}, opts, withRetries(0))
+	return openConnWith(t, Config{WebBaseURL: srv.URL}, opts, append([]option{withRetries(0)}, extra...)...)
 }
 
 // TestARefusalCarriesTheLibrarysWordsForItsKind holds a refusal's message to the
@@ -170,6 +170,25 @@ func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 				t.Errorf("a read refused with %s = Needs %q, want %q", test.body, quotedJoin(fe.Needs), test.want)
 			}
 		})
+	}
+}
+
+// A label in a label's shape that holds the credential the exchange carried is
+// dropped from Needs and from the message, as a label of no shape is.
+func TestARefusalNamesNoNeedHoldingTheCredential(t *testing.T) {
+	const held = "held_scope_token"
+	c := refusingConnWith(t, http.StatusForbidden, http.Header{}, `{"error":"insufficient_scope","scope":"api `+held+`"}`,
+		withCredentialSource(heldCredential(held)))
+	_, err := c.Do(t.Context(), &Request{Op: "CreatePR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
+	if !asError(err, &fe) {
+		t.Fatalf("a read refused for a scope = %v, want a *forgeapi.Error", err)
+	}
+	if got := quotedJoin(fe.Needs); got != "api" {
+		t.Errorf("Needs = %q, want %q: the label holding the credential dropped", got, "api")
+	}
+	if strings.Contains(fe.Message.String(), held) {
+		t.Errorf("Message = %q, want no %q", fe.Message, held)
 	}
 }
 

@@ -23,13 +23,15 @@ var needForms = []*regexp.Regexp{
 	regexp.MustCompile(`^[A-Za-z]+( [A-Za-z]+)*: [A-Za-z]+( [A-Za-z]+)*$`),
 }
 
-// Needed is the labels of needs that have a label's shape ([needForms]), in
-// order; any other text a refusal named is dropped. A label is the forge's
-// name of a permission or scope, so it is kept as sent.
-func Needed(needs []string) []Quoted {
+// Needed is the labels of needs that have a label's shape ([needForms]) and
+// hold no secret answer's exchange carried ([Conn.quoterOf]), in order; any
+// other text a refusal named is dropped. A label is the forge's name of a
+// permission or scope, so it is kept as sent.
+func (c *Conn) Needed(answer *Response, needs []string) []Quoted {
+	q := c.quoterOf(answer)
 	var kept []Quoted
 	for _, need := range needs {
-		if len(need) <= maxNeedBytes && needShaped(need) {
+		if len(need) <= maxNeedBytes && needShaped(need) && !q.holds(need) {
 			kept = append(kept, own(need))
 		}
 	}
@@ -78,18 +80,20 @@ var (
 )
 
 // Enumerated is value where it has an enumeration member's shape (letters,
-// digits, "_" and "-", leading with a letter, at most [maxTokenBytes]), and
-// "other" for anything else, so a label or log value never carries free text.
-func Enumerated(value string) Quoted {
-	if len(value) <= maxTokenBytes && enumShape.MatchString(value) {
+// digits, "_" and "-", leading with a letter, at most [maxTokenBytes]) and holds
+// no secret answer's exchange carried ([Conn.quoterOf]), and "other" for
+// anything else, so a label or log value never carries free text or a token.
+func (c *Conn) Enumerated(answer *Response, value string) Quoted {
+	if len(value) <= maxTokenBytes && enumShape.MatchString(value) && !c.quoterOf(answer).holds(value) {
 		return own(value)
 	}
 	return own(tokenOther)
 }
 
-// requestID is id where it has a request id's shape, empty otherwise.
-func requestID(id string) Quoted {
-	if len(id) <= maxTokenBytes && requestIDShape.MatchString(id) {
+// requestID is id where it has a request id's shape and holds no secret q
+// redacts, empty otherwise.
+func requestID(q *quoter, id string) Quoted {
+	if len(id) <= maxTokenBytes && requestIDShape.MatchString(id) && !q.holds(id) {
 		return own(id)
 	}
 	return Quoted{}

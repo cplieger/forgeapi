@@ -84,7 +84,7 @@ func errGitLabRoot() *Error {
 
 // rememberRefusal records a request the instance refused for a permission or scope
 // the credential lacks, naming the operation and the labels of what is missing
-// ([transport.Needed]).
+// ([transport.Conn.Needed]).
 func (c *gitlabClient) rememberRefusal(fe *transport.Failure) {
 	detail := fe.Op + " was refused for a permission the credential lacks"
 	if len(fe.Needs) > 0 {

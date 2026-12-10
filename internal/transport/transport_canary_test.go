@@ -126,7 +126,7 @@ func onlyHTTP2(w http.ResponseWriter, r *http.Request) bool {
 // TestNoCanaryReachesASinkOnAnyFailureClass plants the canaries in every input a
 // peer, a hook or a credential source controls, the request's own path naming the
 // repository, and fails each class of failure the transport answers: a refusal, a
-// throttle, a decode, a compressed body that is not compressed, an HTTP/2 stream
+// refusal whose request id is the credential, a throttle, a decode, a compressed body that is not compressed, an HTTP/2 stream
 // reset, a certificate naming another host, a redirect off the origin, an address
 // the policy refuses, a stalled handshake, a hook's refusal and a source's failure.
 // No sink may carry one: each field of the failure, its renderings and JSON, each
@@ -161,6 +161,18 @@ func TestNoCanaryReachesASinkOnAnyFailureClass(t *testing.T) {
 			name: "throttle", id: canaryID,
 			peer: rawPeer(func(*http.Request) string {
 				return rawAnswer("429 Too Many Requests", append(figures("0"), "Retry-After: 1"), refusalBody)
+			}),
+		},
+		{
+			name: "request_id_holding_the_credential",
+			peer: rawPeer(func(*http.Request) string {
+				return rawAnswer("403 Forbidden", []string{"Content-Type: application/json", "X-Request-Id: " + canaryHeld}, refusalBody)
+			}),
+		},
+		{
+			name: "github_request_id_holding_the_credential",
+			peer: rawPeer(func(*http.Request) string {
+				return rawAnswer("403 Forbidden", []string{"Content-Type: application/json", "X-GitHub-Request-Id: " + canaryHeld}, refusalBody)
 			}),
 		},
 		{

@@ -2514,7 +2514,7 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 	}
 	kind, code := verdict.Kind, verdict.Code
 	said := own(RefusedText(kind))
-	needs := Needed(verdict.Needs)
+	needs := c.Needed(resp, verdict.Needs)
 	if code == codes.ScopeInsufficient {
 		said = own(ScopeText(needs))
 	}
@@ -2712,7 +2712,8 @@ type entry struct {
 }
 
 // emit writes the line. It never carries a token, a URL's userinfo, a header value
-// outside a closed shape ([requestID], [mediaType]) or an unbounded body. The transport and method are empty, and the attempt absent,
+// outside a closed shape and free of the exchange's secrets ([requestID],
+// [mediaType]) or an unbounded body. The transport and method are empty, and the attempt absent,
 // on a line that describes no exchange ([Exchange]). The diagnostic id is retained
 // only here, so it is on every failure line but a context sentinel's, which names no
 // operation. A success the retry seam retried is logged at Info, so the retry's
@@ -2747,7 +2748,7 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 		"page", max(req.Page, 1),
 		"duration_ms", e.sent.elapsed.Milliseconds(),
 		"cache", cacheNoted(ctx),
-		"upstream_request_id", requestID(upstreamRequestID(header)),
+		"upstream_request_id", requestID(c.quoterOf(e.answer), upstreamRequestID(header)),
 	)
 	if e.cause.String() != "" {
 		attrs = append(attrs, "error", e.cause)
