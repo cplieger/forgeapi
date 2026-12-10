@@ -70,10 +70,11 @@ var (
 	stackHeadersThatNeverStick = []string{"Connection", "Host", "Transfer-Encoding"}
 )
 
-// stackHeadersOnAProxiedRequest is what the stack adds to a plaintext request it
-// sends through a proxy: the Basic credentials it builds from the proxy URL's
-// userinfo, which [forgeapi.Connection.ProxyUsername] and ProxyPassword fill.
-var stackHeadersOnAProxiedRequest = []string{"Proxy-Authorization"}
+// libraryHeadersOnAProxyTunnel is what the transport writes on a proxy's tunnel
+// request alone, from [forgeapi.Connection.ProxyUsername] and ProxyPassword:
+// the observation below sees it arrive at no forge, and the transport's own
+// tests see it arrive at the proxy.
+var libraryHeadersOnAProxyTunnel = []string{"Proxy-Authorization"}
 
 // stackHeadersThatMakeARequestReplayable are the names on which Go's transport
 // resends a request after a failure that may follow delivery (isReplayable in
@@ -136,7 +137,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 		libraryHeadersOnARevalidatingRead,
 		stackHeadersThatArrive,
 		stackHeadersThatNeverStick,
-		stackHeadersOnAProxiedRequest,
+		libraryHeadersOnAProxyTunnel,
 		stackHeadersThatMakeARequestReplayable,
 		forgeAuthenticationHeaders,
 	))
@@ -151,8 +152,8 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 		name string
 		// validator is what the server answers with, so a second read revalidates.
 		validator string
-		// proxied sends the request through the server as a plaintext proxy,
-		// with proxy credentials.
+		// proxied sends the request through a tunnelling proxy, with proxy
+		// credentials.
 		proxied bool
 		call    func(context.Context, *forgeapi.Client) error
 		// wantArriving is the canonical header set the server must see, in
@@ -199,7 +200,6 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 			},
 			wantArriving: slices.Concat(
 				libraryHeadersOnEveryRequest,
-				stackHeadersOnAProxiedRequest,
 				headersWithout(stackHeadersThatArrive, "Content-Length"),
 			),
 		},
@@ -238,9 +238,11 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 				forgeapi.WithPrivateAddresses(true),
 				forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 			}
+			var proxy *connectProxy
 			if test.proxied {
+				proxy = startConnectProxy(t, srv.Listener.Addr().String())
 				conn = forgeapi.Connection{
-					WebBaseURL: "http://forge.example.com", Proxy: srv.URL,
+					WebBaseURL: srv.URL, Proxy: proxy.url,
 					ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("observation-placeholder"),
 					Credential: probeCredential{},
 				}
@@ -252,6 +254,9 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 			}
 			if err := test.call(t.Context(), client); err != nil {
 				t.Fatalf("Setup: driving one request through the library's own builder: %v", err)
+			}
+			if proxy != nil && len(proxy.targets()) == 0 {
+				t.Fatal("Setup: the proxied read reached the server with no tunnel through the proxy")
 			}
 
 			if !slices.Equal(arrived, canonical(test.wantArriving)) {
@@ -362,6 +367,7 @@ func headersInBothHalves() []string {
 		libraryHeadersOnEveryRequest,
 		libraryHeadersOnARequestWithABody,
 		libraryHeadersOneFamilySendsUnderItsOwnPrecondition,
+		libraryHeadersOnAProxyTunnel,
 	))
 	stack := canonical(slices.Concat(stackHeadersThatArrive, stackHeadersThatNeverStick, stackHeadersThatMakeARequestReplayable))
 	var both []string

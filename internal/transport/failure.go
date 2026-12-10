@@ -103,12 +103,19 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 }
 
 // reasonOf is why a request or a body read failed below HTTP, in words from a
-// closed set: the class [httpclient.CauseOf] names, else one of namedFailures,
-// else transportFailure. A rendering outside the set is never passed on, since a
+// closed set: a proxy failure's [proxyFailures] words, the class
+// [httpclient.CauseOf] names, else one of namedFailures, else transportFailure.
+// A rendering outside the set is never passed on, since a
 // reader's or a dialer's own error carries both socket addresses. CauseOf reads
 // the reduced error because a *url.Error above a cause that is not a net.Error
 // hides that cause's timeout from it.
 func reasonOf(err error) string {
+	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
+		if words, named := proxyFailures[pe.Reason]; named {
+			return words
+		}
+		return transportFailure
+	}
 	reduced := httpclient.LogSafeError(err)
 	switch httpclient.CauseOf(reduced) {
 	case httpclient.CauseDNS:
@@ -139,6 +146,20 @@ var namedFailures = []string{
 
 // transportFailure is reasonOf's words for a failure no named class covers.
 const transportFailure = "transport failure"
+
+// proxyFailures are reasonOf's words for a proxy's own failure, by its reason.
+// A reason missing here names a proxy URL the transport refused, and reads as
+// transportFailure.
+var proxyFailures = map[ssrf.ProxyReason]string{
+	ssrf.ProxyLookupFailed: "the proxy's host name did not resolve",
+	ssrf.ProxyDialFailed:   "nothing accepted the connection at the proxy",
+	ssrf.ProxyTLSFailed:    "the proxy's TLS handshake failed",
+	ssrf.ProxyTimeout:      "the proxy did not answer in time",
+	ssrf.ProxyAuthRequired: "the proxy refused the connection's proxy credentials",
+	ssrf.ProxyRefused:      "the proxy refused the tunnel",
+	ssrf.ProxyClosed:       "the proxy closed the connection",
+	ssrf.ProxyBadResponse:  "the proxy's answer to the tunnel request was malformed",
+}
 
 // outcomeUnknown marks fe a write the forge may have acted on, which the
 // library never sends again ([codes.OutcomeUnknown]).

@@ -240,26 +240,27 @@ const proxyPassword = "proxy-secret-0123"
 
 var proxyBasic = base64.StdEncoding.EncodeToString([]byte("forge-client:" + proxyPassword))
 
-// TestAProxysAnswerCarriesNoneOfTheProxyCredentials holds a plaintext request's
-// refusal free of the proxy password and of the Basic credentials net/http sends
-// the proxy, since a proxy answers such a request itself.
-func TestAProxysAnswerCarriesNoneOfTheProxyCredentials(t *testing.T) {
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// TestAForgesAnswerCarriesNoneOfTheProxyCredentials holds a refusal free of the
+// proxy password and of its Basic credentials where the forge inside the
+// tunnel quotes them.
+func TestAForgesAnswerCarriesNoneOfTheProxyCredentials(t *testing.T) {
+	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		body := `{"message":"refused ` + proxyPassword + ` sent as ` + r.Header.Get("Proxy-Authorization") + `"}`
+		body := `{"message":"refused ` + proxyPassword + ` sent as Basic ` + proxyBasic + `"}`
 		if _, err := io.WriteString(w, body); err != nil {
-			t.Errorf("Setup: writing the proxy's refusal: %v", err)
+			t.Errorf("Setup: writing the forge's refusal: %v", err)
 		}
 	}))
-	t.Cleanup(proxy.Close)
+	t.Cleanup(forge.Close)
+	proxy := startProxy(t, proxySpec{scheme: schemeHTTP, forge: forge.Listener.Addr().String()})
 	var buf bytes.Buffer
-	c := openProxiedConn(t, "http://forge.example.com", proxy.URL, &buf)
+	c := openProxiedConn(t, "http://forge.example.com", proxy.url(), &buf)
 
 	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 	var fe *Failure
 	if !asError(err, &fe) {
-		t.Fatalf("Do against a proxy's 400 = %v, want a *forgeapi.Error", err)
+		t.Fatalf("Do against a forge's 400 = %v, want a *forgeapi.Error", err)
 	}
 	assertNoProxyCredential(t, fe, &buf, "refused")
 }
@@ -267,8 +268,8 @@ func TestAProxysAnswerCarriesNoneOfTheProxyCredentials(t *testing.T) {
 // TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials holds the transport
 // error of a refused CONNECT free of the proxy password and its Basic
 // credentials, on the error and on every line logged for the request, its retry
-// included: net/http returns the proxy's reason phrase as the error's text, which
-// reaches the caller as its class alone.
+// included: the proxy's reason phrase reaches the caller as the refusal's class
+// alone.
 func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	proxy := rawListener(t, func(req *http.Request) string {
 		return "HTTP/1.1 403 refused " + proxyPassword + " sent as " + req.Header.Get("Proxy-Authorization") + "\r\nContent-Length: 0\r\n\r\n"
@@ -284,36 +285,36 @@ func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	if !strings.Contains(buf.String(), `"retried_on"`) {
 		t.Fatalf("the log = %s, want a line naming what the retry was on", buf.String())
 	}
-	assertNoProxyCredential(t, fe, &buf, "cannot reach the forge: transport failure")
+	assertNoProxyCredential(t, fe, &buf, "cannot reach the forge: the proxy refused the tunnel")
 }
 
 // TestALostAnswerCarriesNoSecretTheRequestHeld holds the failure of an answer
 // whose body could not be read free of every secret the request carried: net/http
-// quotes a malformed chunked trailer line in its error, and a proxy or an instance
-// may echo the proxy password, its Basic credentials, the credential or a
-// connection header value there; the caller reads the error's class alone.
+// quotes a malformed chunked trailer line in its error, and an instance may echo
+// the proxy password, its Basic credentials, the credential or a connection
+// header value there; the caller reads the error's class alone.
 func TestALostAnswerCarriesNoSecretTheRequestHeld(t *testing.T) {
 	const token, gateway = "token-secret-0123", "gateway-secret-0123"
-	proxy := rawListener(t, func(req *http.Request) string {
+	forge := rawListener(t, func(req *http.Request) string {
 		return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
-			"2\r\n{}\r\n0\r\nrefused " + proxyPassword + " " + req.Header.Get("Proxy-Authorization") + " " +
+			"2\r\n{}\r\n0\r\nrefused " + proxyPassword + " " + proxyBasic + " " +
 			req.Header.Get("Authorization") + " " + req.Header.Get("X-Gateway-Key") + "\r\n\r\n"
 	})
+	proxy := startProxy(t, proxySpec{scheme: schemeHTTP, forge: forge})
 	var buf bytes.Buffer
 	conn := Config{
-		WebBaseURL: "http://forge.example.com", Proxy: "http://" + proxy,
+		WebBaseURL: "http://forge.example.com", Proxy: proxy.url(),
 		ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(proxyPassword),
 		Headers: []Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(gateway)}},
 	}
 	c, err := Open(&conn, settingsFor(
 		withCredentialSource(heldCredential(token)),
 		withPlaintextHTTP(true),
-		withPrivateAddresses(true),
 		withRetries(0),
 		withLogger(recordingLogger(&buf)),
-	), testOptions())
+	), resolvedBy(testDNS()))
 	if err != nil {
-		t.Fatalf("Setup: Open over proxy %q: %v", proxy, err)
+		t.Fatalf("Setup: Open over proxy %q: %v", proxy.url(), err)
 	}
 	t.Cleanup(c.Close)
 
@@ -437,7 +438,7 @@ func openProxiedConn(t *testing.T, web, proxy string, buf *bytes.Buffer, extra .
 		withPlaintextHTTP(true),
 		withPrivateAddresses(true),
 		withLogger(recordingLogger(buf)),
-	}, extra...)...), testOptions())
+	}, extra...)...), resolvedBy(testDNS()))
 	if err != nil {
 		t.Fatalf("Setup: Open over proxy %q: %v", proxy, err)
 	}

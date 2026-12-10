@@ -48,9 +48,9 @@ func (d Destination) Web() string { return d.web }
 func (d Destination) API() string { return d.api }
 
 // DestinationOf answers conn's destination under opts, read after the options
-// are resolved, or the refusal [Open] would give the bases or the headers.
-// Credential and Family are not part of it, though a pinned Family fixes the
-// API base.
+// are resolved, or the refusal [Open] would give the bases, the headers or the
+// proxy. Credential and Family are not part of it, though a pinned Family
+// fixes the API base.
 //
 //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 func DestinationOf(conn Connection, opts ...Option) (Destination, error) {
@@ -62,7 +62,11 @@ func DestinationOf(conn Connection, opts ...Option) (Destination, error) {
 	if err != nil {
 		return Destination{}, errOf(err)
 	}
-	if err = transport.CheckHeaders(configOf(&conn).Headers); err != nil {
+	cfg := configOf(&conn)
+	if err = transport.CheckHeaders(cfg.Headers); err != nil {
+		return Destination{}, errOf(err)
+	}
+	if err = transport.CheckProxy(cfg, &set); err != nil {
 		return Destination{}, errOf(err)
 	}
 	d := Destination{web: web, policy: containmentOf(&conn, &set)}

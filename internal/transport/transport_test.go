@@ -250,35 +250,28 @@ func TestWirePingWindowFitsHeaderTimeout(t *testing.T) {
 }
 
 // TestAConnectionsOwnProxyIsTheOneThatIsUsed holds the other half of the proxy rule: the
-// proxy a connection STATES is dialled, and the destination sees no connection at all,
-// because the socket goes to the proxy and the proxy resolves the destination.
+// proxy a connection STATES is dialled, a plaintext request included, and the
+// destination is reached only through the tunnel it opens.
 func TestAConnectionsOwnProxyIsTheOneThatIsUsed(t *testing.T) {
-	proxied := &atomic.Int64{}
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		proxied.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		if _, err := io.WriteString(w, `{}`); err != nil {
-			t.Errorf("Setup: writing the proxy's answer: %v", err)
-		}
-	}))
-	defer proxy.Close()
-
-	destination := &atomic.Int64{}
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		destination.Add(1)
+	var hosts []string
+	var mu sync.Mutex
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hosts = append(hosts, r.Host)
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := io.WriteString(w, `{}`); err != nil {
 			t.Errorf("Setup: writing the destination's answer: %v", err)
 		}
 	}))
 	defer origin.Close()
+	proxy := startProxy(t, proxySpec{scheme: schemeHTTP, forge: origin.Listener.Addr().String()})
 
-	c, err := Open(&Config{WebBaseURL: origin.URL, Proxy: proxy.URL}, settingsFor(
+	c, err := Open(&Config{WebBaseURL: "http://forge.example.com", Proxy: proxy.url()}, settingsFor(
 		withCredentialSource(stubCredential{}),
 		withPlaintextHTTP(true),
-		withPrivateAddresses(true),
 		withLogger(discardLogger()),
-	), testOptions())
+	), resolvedBy(testDNS()))
 	if err != nil {
 		t.Fatalf("Setup: Open with a stated proxy: %v", err)
 	}
@@ -286,11 +279,13 @@ func TestAConnectionsOwnProxyIsTheOneThatIsUsed(t *testing.T) {
 	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 		t.Fatalf("a read over a stated proxy = %v, want nil", err)
 	}
-	if got := proxied.Load(); got != 1 {
-		t.Errorf("the stated proxy saw %d request(s), want 1", got)
+	if asks := proxy.observed(); len(asks) != 1 || asks[0].target != net.JoinHostPort(forgeIP.String(), "80") {
+		t.Errorf("the stated proxy was asked %+v, want one tunnel to %s:80", asks, forgeIP)
 	}
-	if got := destination.Load(); got != 0 {
-		t.Errorf("the destination saw %d request(s), want 0: a proxied connection's socket goes to the proxy", got)
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(hosts, []string{"forge.example.com"}) {
+		t.Errorf("the destination saw requests for %v, want one for forge.example.com", hosts)
 	}
 }
 
@@ -308,6 +303,12 @@ func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 		{name: "a_private_address_with_no_opt_in", proxy: "http://127.0.0.1:3128", code: codes.PrivateAddressRefused},
 		{name: "a_username_and_password_in_the_url", proxy: "http://user:proxy-secret@proxy.example.com:3128", code: codes.ConnectionInvalid},
 		{name: "a_username_alone_in_the_url", proxy: "http://user@proxy.example.com:3128", code: codes.ConnectionInvalid},
+		{name: "socks5h", proxy: "socks5h://proxy.example.com:1080", code: codes.ConnectionInvalid},
+		{name: "a_path", proxy: "http://proxy.example.com:3128/connect", code: codes.ConnectionInvalid},
+		{name: "a_query", proxy: "http://proxy.example.com:3128?via=1", code: codes.ConnectionInvalid},
+		{name: "a_fragment", proxy: "http://proxy.example.com:3128#top", code: codes.ConnectionInvalid},
+		{name: "port_zero", proxy: "http://proxy.example.com:0", code: codes.ConnectionInvalid},
+		{name: "a_port_past_65535", proxy: "http://proxy.example.com:65536", code: codes.ConnectionInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			conn := Config{WebBaseURL: "https://forge.example.com", Proxy: test.proxy}
@@ -330,45 +331,59 @@ func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 }
 
 // RFC 7617 section 2: Basic credentials are the base64 of the user-id, a colon
-// and the password.
-func TestAConnectionsProxyCredentialsReachTheProxyAsBasicAuthorization(t *testing.T) {
+// and the password, sent on the tunnel request alone (RFC 9110 section
+// 11.7.2), so the forge inside the tunnel never sees them. RFC 1929 carries a
+// SOCKS5 proxy's username and password as they are.
+func TestAConnectionsProxyCredentialsReachOnlyTheProxy(t *testing.T) {
+	ca := newTestCA(t)
 	for _, test := range []struct {
 		name     string
+		scheme   string
 		username string
 		password masked.Secret
 		want     string
 	}{
 		{
-			name: "a_username_and_password", username: "forge-client", password: masked.NewSecret("proxy-secret"),
+			name: "a_username_and_password", scheme: schemeHTTP, username: "forge-client", password: masked.NewSecret("proxy-secret"),
 			want: "Basic " + base64.StdEncoding.EncodeToString([]byte("forge-client:proxy-secret")),
 		},
 		{
-			name: "a_username_alone", username: "forge-client",
+			name: "a_username_alone", scheme: schemeHTTP, username: "forge-client",
 			want: "Basic " + base64.StdEncoding.EncodeToString([]byte("forge-client:")),
 		},
-		{name: "no_credentials"},
+		{name: "no_credentials", scheme: schemeHTTP},
+		{
+			name: "an_https_proxy", scheme: schemeHTTPS, username: "forge-client", password: masked.NewSecret("proxy-secret"),
+			want: "Basic " + base64.StdEncoding.EncodeToString([]byte("forge-client:proxy-secret")),
+		},
+		{name: "a_socks5_proxy", scheme: schemeSOCKS5, username: "forge-client", password: masked.NewSecret("proxy-secret"), want: "forge-client:proxy-secret"},
+		{name: "a_socks5_proxy_with_no_credentials", scheme: schemeSOCKS5},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var got atomic.Pointer[string]
-			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				auth := r.Header.Get("Proxy-Authorization")
-				got.Store(&auth)
+			var forgeSaw atomic.Pointer[http.Header]
+			forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				forgeSaw.Store(&r.Header)
 				w.Header().Set("Content-Type", "application/json")
 				if _, err := io.WriteString(w, `{}`); err != nil {
-					t.Errorf("Setup: writing the proxy's answer: %v", err)
+					t.Errorf("Setup: writing the forge's answer: %v", err)
 				}
 			}))
-			defer proxy.Close()
+			defer forge.Close()
+			spec := proxySpec{scheme: test.scheme, forge: forge.Listener.Addr().String()}
+			if test.scheme == schemeHTTPS {
+				leaf := ca.leaf(t, proxyName)
+				spec.leaf = &leaf
+			}
+			proxy := startProxy(t, spec)
 			conn := Config{
-				WebBaseURL: "http://forge.example.com", Proxy: proxy.URL,
+				WebBaseURL: "http://forge.example.com", Proxy: proxy.url(), CABytes: ca.pem,
 				ProxyUsername: test.username, ProxyPassword: test.password,
 			}
 			c, err := Open(&conn, settingsFor(
 				withCredentialSource(stubCredential{}),
 				withPlaintextHTTP(true),
-				withPrivateAddresses(true),
 				withLogger(discardLogger()),
-			), testOptions())
+			), resolvedBy(testDNS()))
 			if err != nil {
 				t.Fatalf("Setup: Open with proxy credentials: %v", err)
 			}
@@ -376,12 +391,15 @@ func TestAConnectionsProxyCredentialsReachTheProxyAsBasicAuthorization(t *testin
 			if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 				t.Fatalf("a read over a proxy with credentials = %v, want nil", err)
 			}
-			seen := got.Load()
-			if seen == nil {
-				t.Fatal("the proxy saw no request")
+			if asks := proxy.observed(); len(asks) != 1 || asks[0].auth != test.want {
+				t.Errorf("the proxy was asked %+v, want one tunnel carrying the login %q", asks, test.want)
 			}
-			if *seen != test.want {
-				t.Errorf("Proxy-Authorization arriving at the proxy = %q, want %q", *seen, test.want)
+			seen := forgeSaw.Load()
+			if seen == nil {
+				t.Fatal("the forge saw no request")
+			}
+			if got := seen.Values("Proxy-Authorization"); len(got) != 0 {
+				t.Errorf("the forge was sent Proxy-Authorization %q, want none", got)
 			}
 		})
 	}
@@ -395,7 +413,7 @@ func TestAConnectionsProxyCredentialsReachTheProxyAsBasicAuthorization(t *testin
 // (RFC 1929).
 func TestProxyCredentialsNoProxyCanReadAreRefused(t *testing.T) {
 	const httpProxy, httpsProxy = "http://proxy.example.com:3128", "https://proxy.example.com:3128"
-	const socks5Proxy, socks5hProxy = "socks5://proxy.example.com:1080", "socks5h://proxy.example.com:1080"
+	const socks5Proxy = "socks5://proxy.example.com:1080"
 	for _, test := range []struct {
 		name string
 		conn Config
@@ -409,7 +427,7 @@ func TestProxyCredentialsNoProxyCanReadAreRefused(t *testing.T) {
 		{name: "a_line_feed_in_the_password", conn: Config{Proxy: httpProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\nsecret")}},
 		{name: "a_delete_in_the_password_to_an_https_proxy", conn: Config{Proxy: httpsProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\x7fsecret")}},
 		{name: "a_socks5_username_over_255_octets", conn: Config{Proxy: socks5Proxy, ProxyUsername: strings.Repeat("u", 256)}},
-		{name: "a_socks5h_password_over_255_octets", conn: Config{Proxy: socks5hProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(strings.Repeat("p", 256))}},
+		{name: "a_socks5_password_over_255_octets", conn: Config{Proxy: socks5Proxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(strings.Repeat("p", 256))}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			test.conn.WebBaseURL = "https://forge.example.com"
@@ -439,8 +457,8 @@ func TestProxyCredentialsTheProxysProtocolCarriesAreAccepted(t *testing.T) {
 	}{
 		{name: "a_colon_in_a_socks5_username", conn: Config{Proxy: socks5Proxy, ProxyUsername: "forge:client", ProxyPassword: masked.NewSecret("proxy-secret")}},
 		{name: "a_control_character_in_a_socks5_password", conn: Config{Proxy: socks5Proxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\nsecret")}},
-		{name: "a_socks5h_username_and_password_of_255_octets", conn: Config{
-			Proxy: "socks5h://proxy.example.com:1080", ProxyUsername: strings.Repeat("u", 255), ProxyPassword: masked.NewSecret(strings.Repeat("p", 255)),
+		{name: "a_socks5_username_and_password_of_255_octets", conn: Config{
+			Proxy: socks5Proxy, ProxyUsername: strings.Repeat("u", 255), ProxyPassword: masked.NewSecret(strings.Repeat("p", 255)),
 		}},
 		{name: "a_colon_in_a_basic_password", conn: Config{Proxy: "http://proxy.example.com:3128", ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy:secret")}},
 	} {

@@ -59,6 +59,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 		answer  func(*http.Request) string
 		name    string
 		web     string
+		refuse  string
 		kept    []string
 		into    bool
 		failure bool
@@ -127,15 +128,17 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 		},
 		{
 			name: "proxy_refusing_connect", web: "https://forge.example.com",
-			answer: func(*http.Request) string {
-				return "HTTP/1.1 403 " + planted("reason") + "\r\nContent-Length: 0\r\n\r\n"
-			},
-			kept: []string{"cannot reach the forge: transport failure", "retried_on=transport failure"}, failure: true,
+			refuse: "HTTP/1.1 403 " + planted("reason") + "\r\nContent-Length: 0\r\n\r\n",
+			kept:   []string{"cannot reach the forge: the proxy refused the tunnel", "retried_on=the proxy refused the tunnel"}, failure: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			c := openSinkConn(t, cmpOr(test.web, "http://forge.example.com"), rawListener(t, test.answer), &buf)
+			spec := proxySpec{scheme: schemeHTTP, refuse: test.refuse}
+			if test.answer != nil {
+				spec.forge = rawListener(t, test.answer)
+			}
+			c := openSinkConn(t, cmpOr(test.web, "http://forge.example.com"), startProxy(t, spec), &buf)
 			req := &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}
 			if test.into {
 				req.Into = &struct{}{}
@@ -203,7 +206,7 @@ func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 			web := rawListener(t, func(*http.Request) string {
 				return rawAnswer("200 OK", []string{"Content-Type: application/json"}, `"`+planted("said")+`"`)
 			})
-			c := openSinkConn(t, "http://forge.example.com", web, &buf)
+			c := openSinkConn(t, "http://forge.example.com", startProxy(t, proxySpec{scheme: schemeHTTP, forge: web}), &buf)
 			answer, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 			if err != nil {
 				t.Fatalf("Setup: Do = %v, want nil", err)
@@ -261,26 +264,26 @@ func assertNoSinkCarries(t *testing.T, sinks map[string]string, kept ...string) 
 	}
 }
 
-// openSinkConn opens a connection to web over proxy, holding sinkToken, sending
+// openSinkConn opens a connection to web through proxy, holding sinkToken, sending
 // sinkGateway as its own header and the proxy credentials, with one retry, its
 // pool read from GitHub's resource header, logging every level to buf.
-func openSinkConn(t *testing.T, web, proxy string, buf *bytes.Buffer) *Conn {
+func openSinkConn(t *testing.T, web string, proxy *testProxy, buf *bytes.Buffer) *Conn {
 	t.Helper()
 	conn := Config{
-		WebBaseURL: web, Proxy: "http://" + proxy,
+		WebBaseURL: web, Proxy: proxy.url(),
 		ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(proxyPassword),
 		Headers: []Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(sinkGateway)}},
 	}
 	opts := pooledOptions()
+	opts.Resolver = testDNS()
 	c, err := Open(&conn, settingsFor(
 		withCredentialSource(heldCredential(sinkToken)),
 		withPlaintextHTTP(true),
-		withPrivateAddresses(true),
 		withRetries(1),
 		withLogger(recordingLogger(buf)),
 	), opts)
 	if err != nil {
-		t.Fatalf("Setup: Open over proxy %q: %v", proxy, err)
+		t.Fatalf("Setup: Open through proxy %q: %v", proxy.url(), err)
 	}
 	t.Cleanup(c.Close)
 	return c

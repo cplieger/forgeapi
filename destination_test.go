@@ -60,7 +60,7 @@ func TestDestinationOfAnswersTheCanonicalBases(t *testing.T) {
 	}
 }
 
-func TestDestinationOfRefusesWhatOpenRefusesOnABase(t *testing.T) {
+func TestDestinationOfRefusesWhatOpenRefusesOnABaseOrAProxy(t *testing.T) {
 	cases := []struct {
 		name string
 		conn forgeapi.Connection
@@ -75,6 +75,9 @@ func TestDestinationOfRefusesWhatOpenRefusesOnABase(t *testing.T) {
 		{"private_web", forgeapi.Connection{WebBaseURL: "https://10.0.0.1"}, forgeapi.CodePrivateAddressRefused},
 		{"private_api", forgeapi.Connection{WebBaseURL: "https://forge.example.com", APIBaseURL: "https://forge"}, forgeapi.CodePrivateAddressRefused},
 		{"unknown_family", forgeapi.Connection{WebBaseURL: "https://forge.example.com", Family: forgeapi.Family(99)}, forgeapi.CodeConnectionInvalid},
+		{"a_socks5h_proxy", forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: "socks5h://proxy.example.com"}, forgeapi.CodeConnectionInvalid},
+		{"a_proxy_login_with_no_proxy", forgeapi.Connection{WebBaseURL: "https://forge.example.com", ProxyUsername: "user"}, forgeapi.CodeConnectionInvalid},
+		{"a_private_proxy", forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: "http://10.0.0.1:3128"}, forgeapi.CodePrivateAddressRefused},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -119,8 +122,6 @@ func TestEveryContainmentSettingIsPartOfTheDestination(t *testing.T) {
 		"client_cert":      {conn: forgeapi.Connection{ClientCert: []byte("cert")}},
 		"client_key":       {conn: forgeapi.Connection{ClientKey: masked.NewSecret("key")}},
 		"proxy":            {conn: forgeapi.Connection{Proxy: "https://proxy.example.com"}},
-		"proxy_username":   {conn: forgeapi.Connection{ProxyUsername: "user"}},
-		"proxy_password":   {conn: forgeapi.Connection{ProxyPassword: masked.NewSecret("pw")}},
 		"header":           {conn: forgeapi.Connection{Headers: []forgeapi.Header{header}}},
 		"private_option":   {opts: []forgeapi.Option{forgeapi.WithPrivateAddresses(true)}},
 		"plaintext_option": {opts: []forgeapi.Option{forgeapi.WithPlaintextHTTP(true)}},
@@ -134,6 +135,19 @@ func TestEveryContainmentSettingIsPartOfTheDestination(t *testing.T) {
 			}
 		})
 	}
+	t.Run("proxy_login", func(t *testing.T) {
+		proxied := forgeapi.Connection{WebBaseURL: base.WebBaseURL, Proxy: "https://proxy.example.com"}
+		user := proxied
+		user.ProxyUsername = "user"
+		password := user
+		password.ProxyPassword = masked.NewSecret("pw")
+		if mustDestination(t, proxied) == mustDestination(t, user) {
+			t.Error("a proxy username changed nothing in the destination")
+		}
+		if mustDestination(t, user) == mustDestination(t, password) {
+			t.Error("a proxy password changed nothing in the destination")
+		}
+	})
 	t.Run("header_value", func(t *testing.T) {
 		one := forgeapi.Connection{WebBaseURL: base.WebBaseURL, Headers: []forgeapi.Header{header}}
 		two := one

@@ -2,6 +2,8 @@ package forgeapi
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -33,15 +35,37 @@ func (i Instance) String() string {
 
 var _ fmt.Stringer = Instance(0)
 
-// knownInstances are the instances [Instance] names, by canonical web base.
-var knownInstances = [...]struct {
+// knownBase is one known instance's bases, family and member.
+type knownBase struct {
 	web, api string
 	family   Family
 	instance Instance
-}{
+}
+
+// knownInstances are the instances [Instance] names, by canonical web base.
+var knownInstances = [...]knownBase{
 	{web: "https://github.com", api: "https://api.github.com", family: FamilyGitHub, instance: GitHubDotCom},
 	{web: "https://gitlab.com", api: "https://gitlab.com/api/v4", family: FamilyGitLab, instance: GitLabDotCom},
 	{web: "https://codeberg.org", api: "https://codeberg.org/api/v1", family: FamilyGitea, instance: Codeberg},
+}
+
+// knownHosts are the known instances' web and API hosts, which a proxy tunnel
+// names rather than a checked address.
+var knownHosts = hostsOf(knownInstances[:])
+
+// hostsOf is the hosts of every base of instances, each once. Every base is an
+// https origin, with a path at most.
+func hostsOf(instances []knownBase) []string {
+	var hosts []string
+	for _, known := range instances {
+		for _, base := range []string{known.web, known.api} {
+			host, _, _ := strings.Cut(strings.TrimPrefix(base, "https://"), "/")
+			if !slices.Contains(hosts, host) {
+				hosts = append(hosts, host)
+			}
+		}
+	}
+	return hosts
 }
 
 // knownInstance answers the known instance conn names and pins its family on

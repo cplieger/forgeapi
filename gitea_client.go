@@ -58,6 +58,7 @@ func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitea
 		Clock:         clock,
 		Registry:      accounts,
 		Family:        transport.ProductGitea,
+		FixedHosts:    knownHosts,
 	})
 	if err != nil {
 		return nil, errOf(err)
