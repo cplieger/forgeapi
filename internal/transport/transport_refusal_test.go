@@ -119,6 +119,31 @@ func TestARefusalOnARowDroppingAMemberReadsItsMessageAsAStringAlone(t *testing.T
 	}
 }
 
+// TestARefusalReadsATextPageAsNoJSONRatherThanUnread holds a mapper's Unread to
+// a body that is a JSON document in form: a text page reading as a number with
+// data after it, or as text that is not Unicode, is no refused JSON, so the
+// status maps it.
+func TestARefusalReadsATextPageAsNoJSONRatherThanUnread(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{name: "a_repeated_member", body: `{"message":"a","message":"b"}`, want: true},
+		{name: "a_json_document_not_unicode", body: " \n{\"message\":\"a\xffb\"}", want: true},
+		{name: "a_list_with_data_after_it", body: `[1] [2]`, want: true},
+		{name: "a_text_page_opening_with_a_number", body: "403 Forbidden\n"},
+		{name: "a_text_page_not_unicode", body: "403 acc\xe8s refus\xe9\n"},
+		{name: "a_text_page_opening_with_a_literal", body: "null pointer\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := readRefusal(&Row{}, []byte(test.body)).unread; got != test.want {
+				t.Errorf("unread(%q) = %t, want %t", test.body, got, test.want)
+			}
+		})
+	}
+}
+
 // What the mapper says the call needs reaches the caller from either half of the
 // refusal it reads, the body's scope member or a header, each label kept only
 // where it has a label's shape: a path, an address or the credential the

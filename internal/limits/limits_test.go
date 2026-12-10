@@ -171,6 +171,9 @@ func TestARefusedBodyIsUnreadNotAbsent(t *testing.T) {
 	if m, unread := refusalMessage([]byte("not json")); m != "" || unread {
 		t.Errorf("refusalMessage(not JSON) = %q, %t, want absent", m, unread)
 	}
+	if m, unread := refusalMessage([]byte("403 Forbidden\n")); m != "" || unread {
+		t.Errorf("refusalMessage(a text page opening with a number) = %q, %t, want absent", m, unread)
+	}
 	if m, unread := refusalMessage(nil); m != "" || unread {
 		t.Errorf("refusalMessage(nil) = %q, %t, want absent", m, unread)
 	}

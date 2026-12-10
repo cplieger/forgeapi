@@ -1419,7 +1419,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	}
 	if bad, ok := errors.AsType[*undecodable](err); ok {
 		fe := c.failDecode(ctx, req, out, bad.cause, started)
-		fe.BodyRefused = limits.DecodeRefused(bad.cause)
+		fe.BodyRefused = limits.DecodeRefused(out.Body, bad.cause)
 		return out, withRefusal(fe, refusal)
 	}
 	if err != nil {
@@ -2116,8 +2116,8 @@ func (b *bodyCheck) unread() bool { return b.cause() != nil || b.failure() != ni
 // validate reads resp's body whole, records whether [decode] refuses it and
 // answers its bytes, nil where none were read. resp keeps a body answering
 // what the wire's did: its bytes, or the read's own failure, which
-// [Conn.answer] reports. A body that is not JSON at all is not refused here:
-// its status is mapped as it was answered.
+// [Conn.answer] reports. [limits.DecodeRefused] owns which bodies are refused;
+// any other is mapped by its status as it was answered.
 func (b *bodyCheck) validate(resp *http.Response) []byte {
 	if b == nil || resp.Body == nil {
 		return nil
@@ -2128,7 +2128,7 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 		resp.Body = failedBody{err: err}
 	} else {
 		resp.Body = io.NopCloser(bytes.NewReader(data))
-		if derr := decode(data, new(checked)); limits.DecodeRefused(derr) {
+		if derr := decode(data, new(checked)); limits.DecodeRefused(data, derr) {
 			refused = derr
 		}
 	}
@@ -2627,7 +2627,7 @@ func (r *refusal) member(class func(string) string) Member {
 func readRefusal(row *Row, body []byte) refusal {
 	var r refusal
 	if err := decode(body, &r); err != nil {
-		return refusal{unread: limits.DecodeRefused(err)}
+		return refusal{unread: limits.DecodeRefused(body, err)}
 	}
 	if len(row.Dropped) > 0 && !bytes.HasPrefix(bytes.TrimSpace(r.Message), []byte(`"`)) {
 		r.Message = nil

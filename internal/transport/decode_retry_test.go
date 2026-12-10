@@ -108,17 +108,21 @@ func TestAMapDestinationIsJudgedCaseFolded(t *testing.T) {
 // before the status is mapped, retried or replayed: a gateway answer the retry
 // layer would resend is refused once as the decode refusal, beside its own
 // status and stated wait, while a throttle its headers settle keeps its
-// limit, sent once, and a 401 a credential source asks to replay is not.
+// limit, sent once, and a 401 a credential source asks to replay is not. A
+// text page is no JSON document, so its status maps and retries as answered
+// even where its text reads as a number with data after it.
 func TestARefusedBodyOutranksItsStatus(t *testing.T) {
 	const invalid = "{\"message\":\"a\xffb\"}"
 	for _, test := range []struct {
 		header      http.Header
 		name        string
+		body        string
 		code        string
 		kind        codes.Kind
 		status      int
 		retryAfter  time.Duration
 		limited     int
+		sent        int64
 		bodyRefused bool
 		retryable   bool
 	}{
@@ -131,22 +135,41 @@ func TestARefusedBodyOutranksItsStatus(t *testing.T) {
 			name: "a_throttle", status: http.StatusTooManyRequests, header: http.Header{"Retry-After": {"7"}},
 			kind: codes.KindRateLimited, retryAfter: 7 * time.Second, limited: 1, retryable: true,
 		},
+		{
+			name: "a_text_page_not_found", status: http.StatusNotFound, body: "404 page not found\n",
+			code: codes.RepoOrPRNotVisible, kind: codes.KindNotFound,
+		},
+		{
+			name: "a_text_page_unavailable", status: http.StatusServiceUnavailable, body: "503 Service Unavailable\n",
+			kind: codes.KindUpstream, sent: 2, retryable: true,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			seen := &atomic.Int64{}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				seen.Add(1)
 				maps.Copy(w.Header(), test.header)
-				w.Header().Set("Content-Type", "application/json")
+				body, media := invalid, "application/json"
+				if test.body != "" {
+					body, media = test.body, "text/plain; charset=utf-8"
+				}
+				w.Header().Set("Content-Type", media)
 				w.WriteHeader(test.status)
-				if _, err := io.WriteString(w, invalid); err != nil {
+				if _, err := io.WriteString(w, body); err != nil {
 					t.Errorf("Setup: writing the answer: %v", err)
 				}
 			}))
 			t.Cleanup(srv.Close)
 
 			spy := newCounterSpy()
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(3), withCounters(spy.counters()))
+			family := testOptions()
+			family.Mapper = func(op string, status int, header http.Header, member Member) Verdict {
+				if status == http.StatusNotFound {
+					return Verdict{Kind: codes.KindNotFound, Code: codes.RepoOrPRNotVisible}
+				}
+				return testMapper(op, status, header, member)
+			}
+			c := openConnWith(t, Config{WebBaseURL: srv.URL}, family, withRetries(1), withCounters(spy.counters()))
 			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 
 			var fe *Failure
@@ -165,8 +188,8 @@ func TestARefusedBodyOutranksItsStatus(t *testing.T) {
 			if got := spy.times("RateLimited"); got != test.limited {
 				t.Errorf("the RateLimited counter fired %d time(s), want %d", got, test.limited)
 			}
-			if got := seen.Load(); got != 1 {
-				t.Errorf("the instance saw %d requests, want 1", got)
+			if got, want := seen.Load(), max(test.sent, 1); got != want {
+				t.Errorf("the instance saw %d requests, want %d", got, want)
 			}
 		})
 	}

@@ -202,13 +202,22 @@ func ResetAt(sec int64) time.Time {
 	return time.Unix(sec, 0).UTC()
 }
 
-// DecodeRefused reports whether err is jsonx refusing a JSON body for a repeated
-// member, a bound, data after the value or text that is not Unicode: what a
-// resend is answered with again, and what a body that is not JSON, or not the
-// destination's shape, never reports.
-func DecodeRefused(err error) bool {
-	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
-		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8)
+// DecodeRefused reports whether err is jsonx refusing body, a JSON document in
+// form (an object or a list), for a repeated member, a bound, data after the
+// value or text that is not Unicode: what a resend is answered with again. A
+// body that is not the destination's shape is never refused, nor is a text
+// page, even one jsonx reads as a number with data after it ("404 page not
+// found"): its status says what it is.
+func DecodeRefused(body []byte, err error) bool {
+	return jsonForm(body) && (errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
+		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8))
+}
+
+// jsonForm reports whether body's first byte past JSON's whitespace opens an
+// object or a list.
+func jsonForm(body []byte) bool {
+	rest := bytes.TrimLeft(body, " \t\r\n")
+	return len(rest) > 0 && (rest[0] == '{' || rest[0] == '[')
 }
 
 // refusalMessage is the message member of a GitHub refusal's JSON body, empty where
@@ -224,7 +233,7 @@ func refusalMessage(body []byte) (message string, unread bool) {
 		Message string `json:"message"`
 	}
 	if err := jsonx.Unmarshal(body, &refusal, jsonx.Limits{}); err != nil {
-		return "", DecodeRefused(err)
+		return "", DecodeRefused(body, err)
 	}
 	return refusal.Message, false
 }
