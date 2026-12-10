@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/callmark"
-	"github.com/cplieger/forgeapi/v4/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/callmark"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 )
 
 // Attempt is one physical attempt as the attempt hook is told of it. It is a

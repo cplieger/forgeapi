@@ -9,10 +9,10 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/cplieger/forgeapi/v4/internal/giteawire"
-	"github.com/cplieger/forgeapi/v4/internal/githubwire"
-	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/giteawire"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // BoundSource is a [CredentialSource]'s optional method, found by type

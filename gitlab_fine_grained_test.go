@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // gitlabDenial is GitLab's fine-grained refusal text naming permissions

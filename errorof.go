@@ -3,7 +3,7 @@ package forgeapi
 import (
 	"slices"
 
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // errorOf is the only builder of an [Error] from a transport failure, and the

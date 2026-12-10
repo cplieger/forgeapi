@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // [Account.Scopes] is nil on this product and that is a cannot-supply rather

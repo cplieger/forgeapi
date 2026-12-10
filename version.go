@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // How long a held version state answers before the next operation that needs

@@ -7,9 +7,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/github/githubtest"
-	"github.com/cplieger/forgeapi/v4/github/owners"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/github/githubtest"
+	"github.com/cplieger/forgeapi/v3/github/owners"
 )
 
 // Expected values: FA §4.12 "The four states" (a refused version read held 10

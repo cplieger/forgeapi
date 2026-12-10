@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // giteaCursorPrefix opens this family's continuation encoding. The continuation is this

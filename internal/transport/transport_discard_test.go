@@ -13,7 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // discardingSource is a credential source with Discard, answering retry for

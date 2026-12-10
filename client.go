@@ -5,8 +5,8 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Client is one connection's client, which [Open] answers. Every shared

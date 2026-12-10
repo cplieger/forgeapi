@@ -51,7 +51,7 @@ func TestOnlyErrorOfBuildsAnErrorFromTheTransport(t *testing.T) {
 func TestTheBuilderCheckRefusesEveryOtherBuilder(t *testing.T) {
 	const probe = `package probe
 
-import "github.com/cplieger/forgeapi/v4"
+import "github.com/cplieger/forgeapi/v3"
 
 func errorOf() *forgeapi.Error { return &forgeapi.Error{Code: forgeapi.CodeValidation} }
 

@@ -3,7 +3,7 @@ package transport
 import (
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // A capability the product does not serve rides KindUnsupported, so a

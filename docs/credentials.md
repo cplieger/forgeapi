@@ -2,9 +2,9 @@
 
 This page covers how a client gets its token: the `CredentialSource` interface, the static source the library ships, and what a source of your own must do. Read it before you connect a client to an account.
 
-## What v4 provides
+## What the dev tags provide
 
-v4 offers no GitHub App key, OAuth device flow, installation token or stored-source authentication until its credential track lands in a later dev tag. A tool on a personal access token, a group or project token, or an OAuth token it obtains itself can build on v4 now with `NewStaticSource` or a source of its own. A tool that needs the library to sign a user in, refresh a token, mint an App installation token or keep credentials in a store stays on `forgeapi/v3` for that part until the credential track's tag.
+The current dev tags offer no GitHub App key, OAuth device flow, installation token or stored-source authentication until its credential track lands in a later dev tag. A tool on a personal access token, a group or project token, or an OAuth token it obtains itself can build on them now with `NewStaticSource` or a source of its own. A tool that needs the library to sign a user in, refresh a token, mint an App installation token or keep credentials in a store stays on `v3.0.0-dev.16` for that part until the credential track's tag.
 
 ## The interface
 

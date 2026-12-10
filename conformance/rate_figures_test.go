@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
 // figureMethod is a read every product serves with one REST request.

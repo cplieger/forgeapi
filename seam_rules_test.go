@@ -13,9 +13,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
 const linkPath = modulePath + "/internal/link"
@@ -266,7 +266,7 @@ func TestOnlyTheRootSetsTheLink(t *testing.T) {
 	t.Run("the_rule_on_a_probe", func(t *testing.T) {
 		u := probeUnit(t, modulePath+"/github/probe", map[string]string{"probe.go": `package probe
 
-import "github.com/cplieger/forgeapi/v4/internal/link"
+import "github.com/cplieger/forgeapi/v3/internal/link"
 
 func init() { link.ErrorOf = nil }
 
@@ -404,7 +404,7 @@ func opFindings(u *unit, table []spec.Entry) []string {
 var opsProbe = map[string]string{
 	"zz_ops.go": `package probe
 
-import "github.com/cplieger/forgeapi/v4/internal/seam"
+import "github.com/cplieger/forgeapi/v3/internal/seam"
 
 var (
 	opRead   = seam.Lookup("probe.Read")
@@ -417,8 +417,8 @@ var (
 import (
 	"context"
 
-	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/seam"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 type record struct {

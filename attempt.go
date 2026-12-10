@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/limits"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Attempt is one physical attempt a client is about to send, as

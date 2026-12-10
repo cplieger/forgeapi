@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	modulePath    = "github.com/cplieger/forgeapi/v4"
+	modulePath    = "github.com/cplieger/forgeapi/v3"
 	transportPath = modulePath + "/internal/transport"
 	limitsPath    = modulePath + "/internal/limits"
 	specPath      = modulePath + "/internal/spec"
@@ -154,12 +154,12 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/cplieger/forgeapi/v4"
-	kinds "github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/limits"
-	"github.com/cplieger/forgeapi/v4/internal/seam"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3"
+	kinds "github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 type answer struct{ Version, Kind string }

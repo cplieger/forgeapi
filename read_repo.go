@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // RepoSelector names the repository [Client.ReadRepo] reads: by its

@@ -3,8 +3,8 @@ package conformance
 import (
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
 // mintBound is the page bound every continuation below is minted at: small enough

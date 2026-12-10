@@ -6,9 +6,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/giteawire"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/giteawire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // giteaAddress is the repository one call addresses. Both products answer a moved

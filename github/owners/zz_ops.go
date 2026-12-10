@@ -2,7 +2,7 @@
 
 package owners
 
-import "github.com/cplieger/forgeapi/v4/internal/seam"
+import "github.com/cplieger/forgeapi/v3/internal/seam"
 
 var (
 	opReadByID = seam.Lookup("owners.ReadByID")

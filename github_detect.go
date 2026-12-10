@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/githubwire"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // githubVersionsPath is where this product publishes the REST API versions an instance

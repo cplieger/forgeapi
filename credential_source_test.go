@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // v3Source declares exactly v3's credential method set and its Discard, so a

@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/giteawire"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/giteawire"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // giteaClient is the Gitea-family driver, serving Gitea and Forgejo; which of the

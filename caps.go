@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
 // Support is a three-valued answer to "can this be done here?".

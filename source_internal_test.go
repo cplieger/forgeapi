@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/link"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/link"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 const planted = "planted-secret-0123"

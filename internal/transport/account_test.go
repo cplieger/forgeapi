@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 )
 
 // accountOf is a known account quota on instance with id.

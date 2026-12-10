@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // LimitCase is one answer GitHub gives and what each reader makes of it.

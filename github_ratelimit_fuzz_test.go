@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // FuzzReadLimit holds ReadLimit over any body to its contract: a secondary

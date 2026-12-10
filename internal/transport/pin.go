@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // VersionPin is a product's REST API version header: Header carrying Version

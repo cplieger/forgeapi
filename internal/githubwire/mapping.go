@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/limits"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // APIVersionHeader is the header that pins GitHub's REST API version.

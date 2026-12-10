@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 func TestError_Error_renders_only_the_parts_present(t *testing.T) {

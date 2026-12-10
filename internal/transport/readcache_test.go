@@ -17,7 +17,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/go/httpcache"
 	"github.com/cplieger/go/masked"
 )

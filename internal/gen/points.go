@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/githubwire"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
 // documents is the text of every GitHub document a row names.

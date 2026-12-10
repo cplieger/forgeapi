@@ -3,8 +3,8 @@ package forgeapi
 import (
 	"errors"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // errOwnerRowIncomplete is an owner list row answering no positive id or no

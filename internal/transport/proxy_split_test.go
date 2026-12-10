@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 var proxySchemes = []string{schemeHTTP, schemeSOCKS5, schemeSOCKS5H}

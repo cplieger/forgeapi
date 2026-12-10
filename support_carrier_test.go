@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // TestEverySupportAnswerCarriesEvidence type-checks the module and holds the

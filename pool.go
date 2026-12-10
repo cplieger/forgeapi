@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // PoolService is the Gitea family's one rate-limit pool, the whole service:

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 )
 
 // The expected values in this file are GitHub's API versions page

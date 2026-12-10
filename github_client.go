@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/githubwire"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // githubClient is the GitHub driver: github.com and Enterprise Server, served by the same code.

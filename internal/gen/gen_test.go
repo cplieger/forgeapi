@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
 // update is passed by the go:generate directive in doc.go.
@@ -26,7 +26,7 @@ var update = flag.Bool("update", false, "write the generated files instead of co
 // runs a test.
 const moduleDir = "../.."
 
-const modulePath = "github.com/cplieger/forgeapi/v4"
+const modulePath = "github.com/cplieger/forgeapi/v3"
 
 // TestGeneratedFilesAreCurrent is the stale-output gate: it renders every output
 // into memory from its source and fails when one differs from the file on disk,

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 )
 
 // The canonical subject these tests address. The selector is the owner-and-name pair

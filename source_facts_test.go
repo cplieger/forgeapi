@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // installationSource is a source of kind CredKindAppInstallation; facts, when

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/cplieger/forgeapi/v4/internal/callmark"
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/callmark"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 func TestARequestDeclaringNoExchangeOrReplayIsRefusedBeforeSending(t *testing.T) {

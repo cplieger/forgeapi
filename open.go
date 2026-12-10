@@ -5,8 +5,8 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Open builds conn's client, refusing with nothing sent what [Connection.Anonymous],

@@ -3,7 +3,7 @@ package forgeapi
 import (
 	"context"
 
-	"github.com/cplieger/forgeapi/v4/internal/callmark"
+	"github.com/cplieger/forgeapi/v3/internal/callmark"
 )
 
 // PersonAction marks ctx as one person's action, the only calls the

@@ -1,10 +1,10 @@
 # forgeapi
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/v4.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/v4) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi)](https://github.com/cplieger/forgeapi/blob/main/go.mod) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/forgeapi/badges/mutation.json)](https://github.com/cplieger/forgeapi/issues?q=label%3Agremlins-tracker)
+[![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/v3.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/v3) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi)](https://github.com/cplieger/forgeapi/blob/main/go.mod) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/forgeapi/badges/mutation.json)](https://github.com/cplieger/forgeapi/issues?q=label%3Agremlins-tracker)
 
 forgeapi lets your Go code read accounts, owners and repositories on GitHub, GitLab, Gitea and Forgejo through one client and one set of types.
 
-It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v4 is in development: its `v4.0.0-dev.N` tags carry the transport, the credential interface and the owner and repository reads, and the work-item operations and the merge arrive in later dev tags. It is licensed under Apache-2.0. It depends only on httpcache, httpclient, jsonx, masked, ssrf, textsafe and urlform, seven modules by the same author.
+It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v3 is in development: its `v3.0.0-dev.N` tags carry the transport, the credential interface and the owner and repository reads, and the work-item operations and the merge arrive in later dev tags. It is licensed under Apache-2.0. It depends only on httpcache, httpclient, jsonx, masked, ssrf, textsafe and urlform, seven modules by the same author.
 
 ## Why use it
 
@@ -21,7 +21,7 @@ Consider [go-github](https://github.com/google/go-github) if you target GitHub a
 ## Install
 
 ```sh
-go get github.com/cplieger/forgeapi/v4@latest
+go get github.com/cplieger/forgeapi/v3@latest
 ```
 
 ## Usage
@@ -50,7 +50,7 @@ repos, err := client.ListRepos(ctx, forgeapi.WithPageBound(1))
 - `Open` detects which forge a URL points at, unless the connection pins `Family` or names a known instance. [Connecting to a forge](docs/connecting.md) covers what detection costs.
 - An instance on a private network or on plain `http` is refused until you pass `forgeapi.WithPrivateAddresses(true)` or `forgeapi.WithPlaintextHTTP(true)`. Plain HTTP sends the token and every request in cleartext.
 - `forgeapi.WithMutations(false)` makes a client read-only. In tests, `forgeapi.WithWireTransport` takes an `http.RoundTripper` that answers requests without a network, and `github/githubtest` holds a fake GitHub instance.
-- A connection carries its credential as a `CredentialSource`, or sets `Anonymous: true`. `NewStaticSource` is the source for a token that never changes. [Credentials](docs/credentials.md) covers the interface and what v4 does not yet provide.
+- A connection carries its credential as a `CredentialSource`, or sets `Anonymous: true`. `NewStaticSource` is the source for a token that never changes. [Credentials](docs/credentials.md) covers the interface and what the dev tags do not yet provide.
 
 ## API
 
@@ -63,7 +63,7 @@ repos, err := client.ListRepos(ctx, forgeapi.WithPageBound(1))
 - `ParseRemote` reads a git remote, in its URL or scp form, as the `Remote` it names, so every spelling of one repository answers one `Remote.Key`. [Connecting to a forge](docs/connecting.md#repository-identifiers) covers it.
 - `github/owners` reads a GitHub owner by its account id and an organization's plan. [Extensions](docs/extensions.md) lists the extension packages.
 
-Per-symbol detail is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v4).
+Per-symbol detail is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v3).
 
 ## Base and extensions
 
@@ -98,7 +98,7 @@ forgeapi leaves these out on purpose. [Non-goals](docs/non-goals.md) gives the r
 ## Documentation
 
 - [Connecting to a forge](docs/connecting.md) covers connections, forge detection, options and capabilities.
-- [Credentials](docs/credentials.md) covers the credential interface, the static source and what v4 does not yet provide.
+- [Credentials](docs/credentials.md) covers the credential interface, the static source and what the dev tags do not yet provide.
 - [Pages and continuations](docs/pagination.md) explains paging, resuming a list and walking one whole.
 - [Renamed and moved repositories](docs/renames.md) says what a call answers after a move.
 - [Request prices and the budget](docs/request-prices.md) covers call costs and pacing.

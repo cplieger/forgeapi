@@ -3,7 +3,7 @@ package forgeapi
 import (
 	"fmt"
 
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Instance is a public instance this library knows by its web base. A

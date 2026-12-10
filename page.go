@@ -3,7 +3,7 @@ package forgeapi
 import (
 	"fmt"
 
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Cursor is an opaque forward continuation. It is the library's own encoding and

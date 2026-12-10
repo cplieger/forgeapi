@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/github/owners"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/github/owners"
 	"github.com/cplieger/go/masked"
 )
 

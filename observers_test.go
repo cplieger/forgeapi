@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // TestTheAttemptHookSeesEveryAttemptBeneathTheRetryLayer holds the hook's

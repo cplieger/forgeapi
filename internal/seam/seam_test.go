@@ -14,10 +14,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/link"
-	"github.com/cplieger/forgeapi/v4/internal/seam"
-	"github.com/cplieger/forgeapi/v4/internal/spec"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/link"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
 // Expected values: GitHub's REST answers and its API version pin

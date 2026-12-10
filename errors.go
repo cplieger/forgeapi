@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // ErrorKind is the class of a mapped failure: what a caller can do about it.

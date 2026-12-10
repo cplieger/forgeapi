@@ -1,6 +1,6 @@
 package forgeapi
 
-import "github.com/cplieger/forgeapi/v4/internal/transport"
+import "github.com/cplieger/forgeapi/v3/internal/transport"
 
 // optionFunc adapts a mutator to [Option]. One adapter serves every With*
 // function in this package, which is what keeps each option's whole content the

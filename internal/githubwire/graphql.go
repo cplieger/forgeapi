@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/cplieger/forgeapi/v4/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 )
 
 // rateLimitSelection is the budget object every query document selects, which

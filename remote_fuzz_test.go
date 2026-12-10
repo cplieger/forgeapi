@@ -3,7 +3,7 @@ package forgeapi_test
 import (
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // FuzzParseRemote holds the canonical form: a key read back through its https

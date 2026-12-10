@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 )
 
 // TestGitHubAListingRowAnswersNoMergeStrategiesAndTheFullRecordDoes is the measured departure

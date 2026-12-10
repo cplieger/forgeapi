@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 func TestAttemptPersonReportsThePersonActionMark(t *testing.T) {

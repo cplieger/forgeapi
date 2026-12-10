@@ -1,6 +1,6 @@
 package forgeapi
 
-import "github.com/cplieger/forgeapi/v4/internal/transport"
+import "github.com/cplieger/forgeapi/v3/internal/transport"
 
 // transport is c as the transport calls it, each label read from its Quoted.
 func (c *Counters) transport() transport.Counters {

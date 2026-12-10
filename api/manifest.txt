@@ -1,7 +1,7 @@
 # forgeapi manifest: each name with the first declaration using it, rendered by internal/surface. Regenerate with:
 #   UPDATE_GOLDEN=1 go test . -run TestManifestNamesAUseForEveryName
 
-## package forgeapi (github.com/cplieger/forgeapi/v4)
+## package forgeapi (github.com/cplieger/forgeapi/v3)
 
 Account: forgeapi.Client.Whoami
 Account.Credential: forgeapi.giteaClient.whoami
@@ -488,7 +488,7 @@ resolveList: forgeapi.ListAll
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
 
-## package owners (github.com/cplieger/forgeapi/v4/github/owners)
+## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 
 Feature: owners.FeatureUnknown
 FeatureByID: owners.Offered

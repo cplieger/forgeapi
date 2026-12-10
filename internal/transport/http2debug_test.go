@@ -20,7 +20,7 @@ import (
 	"sync"
 	"testing"
 
-	_ "github.com/cplieger/forgeapi/v4/internal/transport/internal/cleargodebug"
+	_ "github.com/cplieger/forgeapi/v3/internal/transport/internal/cleargodebug"
 	"github.com/cplieger/go/masked"
 )
 

@@ -3,7 +3,7 @@ package forgeapi_test
 import (
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // A kind's spelling is what a log line carries, so each member keeps the

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 )
 
 func TestEveryProductStatesItsConditionalReads(t *testing.T) {

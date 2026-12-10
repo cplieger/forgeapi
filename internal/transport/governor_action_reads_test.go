@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/callmark"
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/callmark"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // atReserve is a pool whose every answer reports 10 left of 5000, beside a reserve

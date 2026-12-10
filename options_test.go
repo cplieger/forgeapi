@@ -3,8 +3,8 @@ package forgeapi_test
 import (
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 func TestResolveList_answers_the_first_page_without_options(t *testing.T) {

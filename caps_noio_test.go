@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // capsFake answers each route in routes with its body and header, every other

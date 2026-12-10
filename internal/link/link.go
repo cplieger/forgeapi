@@ -5,8 +5,8 @@ package link
 import (
 	"context"
 
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Conn is one client's connection as the seam sends on it. Only the root

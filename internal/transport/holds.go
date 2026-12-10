@@ -3,7 +3,7 @@ package transport
 import (
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 )
 
 // maxLabels bounds the diagnostic entries: an answer naming a ninth pool that

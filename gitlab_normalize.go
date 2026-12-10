@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/cplieger/forgeapi/v4/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 )
 
 // errGitLabGlobalIDUnreadable is the check an owner lookup's decoded body can fail.

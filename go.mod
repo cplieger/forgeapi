@@ -1,4 +1,4 @@
-module github.com/cplieger/forgeapi/v4
+module github.com/cplieger/forgeapi/v3
 
 go 1.27.5
 

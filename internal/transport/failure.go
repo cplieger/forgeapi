@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/ssrf"
 )

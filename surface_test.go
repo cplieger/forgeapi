@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/surface"
+	"github.com/cplieger/forgeapi/v3/internal/surface"
 )
 
 const (

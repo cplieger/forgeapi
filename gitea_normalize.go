@@ -3,7 +3,7 @@ package forgeapi
 import (
 	"errors"
 
-	"github.com/cplieger/forgeapi/v4/internal/giteawire"
+	"github.com/cplieger/forgeapi/v3/internal/giteawire"
 )
 
 // errGiteaFullNameEmpty is the check a decoded repository record can fail.

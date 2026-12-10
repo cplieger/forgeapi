@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/cplieger/forgeapi/v4/internal/spec"
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // droppedConns is one connection per product a dropped row is sent on, over

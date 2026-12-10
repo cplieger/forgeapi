@@ -3,7 +3,7 @@ package transport
 import (
 	"context"
 
-	"github.com/cplieger/forgeapi/v4/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 )
 
 // variantKey carries the name of the variant a call's inputs selected, which

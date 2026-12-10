@@ -14,7 +14,7 @@ Gitea and Forgejo count as two forges. github.com and GitHub Enterprise Server a
 
 When the last of the four forges gains a capability and a consumer needs it on more than one, the capability moves: the base gains it as a shared operation, and the extension functions are removed in the same release. A base operation never moves back while all four forges serve it.
 
-Removing an exported function is a breaking change. During the `v4.0.0-dev.N` series a move ships in the next dev tag, and after `v4.0.0` in the next major. Its release note has one step per function, such as "replace `owners.ReadByID(ctx, c, id)` with `c.ReadOwnerByID(ctx, id)`". No function is kept behind a deprecation marker.
+Removing an exported function is a breaking change. During the `v3.0.0-dev.N` series a move ships in the next dev tag, and after `v3.0.0` in the next major. Its release note has one step per function, such as "replace `owners.ReadByID(ctx, c, id)` with `c.ReadOwnerByID(ctx, id)`". No function is kept behind a deprecation marker.
 
 ## The packages
 

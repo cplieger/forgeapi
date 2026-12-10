@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // TestAWriteAnsweredARedirectIsMovedNamingTheForgeIDItsLocationRoutes holds the write

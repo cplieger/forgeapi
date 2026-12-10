@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v4/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 )
 
 // The routes connection setup and the grant read reach, which are the only requests

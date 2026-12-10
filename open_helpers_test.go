@@ -3,7 +3,7 @@ package forgeapi_test
 import (
 	"context"
 
-	"github.com/cplieger/forgeapi/v4"
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // pin is conn naming family, which [forgeapi.Open] builds with no I/O.

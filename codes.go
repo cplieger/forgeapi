@@ -2,7 +2,7 @@
 
 package forgeapi
 
-import "github.com/cplieger/forgeapi/v4/internal/codes"
+import "github.com/cplieger/forgeapi/v3/internal/codes"
 
 // The ErrorKind members.
 const (

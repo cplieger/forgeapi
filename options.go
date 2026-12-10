@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/transport"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // The budget defaults. A standalone consumer must not have to invent page caps

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/cplieger/forgeapi/v4/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 )
 
 // Limit is what one answer says about its rate limits, read from that answer
