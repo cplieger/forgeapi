@@ -32,10 +32,10 @@ func githubHopInstance(t *testing.T, from, answer string, location func(*http.Re
 }
 
 // TestGitHubEachRowFollowsTheRedirectsItDeclares holds the rows' Redirect and
-// Query columns through the driver (FA §4.10 "Which rows follow a
-// redirect"): the identity read follows none, a list follows a hop inside its
-// boundary that carries only the keys its row declares, and refuses one
-// adding GitLab's query credential, each refused hop never sent.
+// Query columns through the driver: the identity read follows none, a list
+// follows a hop inside its boundary that carries only the keys its row
+// declares, and refuses one adding GitLab's query credential, each refused hop
+// never sent.
 func TestGitHubEachRowFollowsTheRedirectsItDeclares(t *testing.T) {
 	for _, test := range []struct {
 		name, from, answer string

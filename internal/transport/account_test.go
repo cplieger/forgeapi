@@ -28,9 +28,9 @@ func admittedAt(g *governor, floor int) bool {
 	return ok
 }
 
-// TestClientsOfOneQuotaShareItsLedger holds FA §4.5 "One account per quota":
-// every client of one account counts its spend against every other's figure,
-// each against its own reserve.
+// TestClientsOfOneQuotaShareItsLedger: a quota is one account on one
+// instance, and every client of it counts its spend against every other's
+// figure, each against its own reserve.
 func TestClientsOfOneQuotaShareItsLedger(t *testing.T) {
 	clock := newFakeClock()
 	reset := clock.read().Add(time.Hour)
@@ -87,9 +87,9 @@ func TestClientsOfOneQuotaShareItsLedger(t *testing.T) {
 	})
 }
 
-// TestAJoinMovesThePendingAccountIntoTheKnownOne holds FA §4.5 "How a client
-// learns its quota": everything a pending account counts moves into the
-// known account in one step, and nothing it spent goes uncounted.
+// TestAJoinMovesThePendingAccountIntoTheKnownOne: when a client learns its
+// account, everything its pending account counts moves into the known account
+// in one step, and nothing it spent goes uncounted.
 func TestAJoinMovesThePendingAccountIntoTheKnownOne(t *testing.T) {
 	clock := newFakeClock()
 	reset := clock.read().Add(time.Hour)

@@ -45,11 +45,10 @@ func quiet(t *testing.T, entered <-chan Attempt, why string) {
 	}
 }
 
-// TestTheHandoffCarriesJoinedUntilOneBeforeHasReturned holds FA §4.5 "How
-// a client learns its quota" (the external gate's bootstrap) and §4.6
-// Attempt.Joined: once the pending quota is known, Befores run one at a
-// time, and only after every Before on the pending quota returned, each
-// carrying the pending quota in Joined until one has returned.
+// TestTheHandoffCarriesJoinedUntilOneBeforeHasReturned holds the bootstrap an
+// external gate reads from Attempt.Joined: once the pending quota is known,
+// Befores run one at a time, and only after every Before on the pending quota
+// returned, each carrying the pending quota in Joined until one has returned.
 func TestTheHandoffCarriesJoinedUntilOneBeforeHasReturned(t *testing.T) {
 	t.Run("two_concurrent_first_admissions_the_second_waits", func(t *testing.T) {
 		entered, release := make(chan Attempt, 2), make(chan struct{})
@@ -189,9 +188,9 @@ func TestTheHandoffCarriesJoinedUntilOneBeforeHasReturned(t *testing.T) {
 	})
 }
 
-// TestAnAttemptAdmittedPendingWhoseBeforeRunsAfterTheJoin holds FA §4.5:
-// the attempt carries the known quota and Joined, and settles on the
-// account the join moved its reservation to.
+// TestAnAttemptAdmittedPendingWhoseBeforeRunsAfterTheJoin: the attempt carries
+// the known quota and Joined, and settles on the account the join moved its
+// reservation to.
 func TestAnAttemptAdmittedPendingWhoseBeforeRunsAfterTheJoin(t *testing.T) {
 	clock := newFakeClock()
 	reset := clock.read().Add(time.Hour)

@@ -19,10 +19,10 @@ import (
 	"github.com/cplieger/go/masked"
 )
 
-// TestTheForgesClientCertificateGoesOnlyToTheForge is FA §4.10's two-peer
-// case: through an https proxy asking for a client certificate, the proxy is
-// verified against the connection's anchors and shown none, its hello names
-// the proxy and offers no ALPN, and the forge is shown the connection's own.
+// TestTheForgesClientCertificateGoesOnlyToTheForge: through an https proxy
+// asking for a client certificate, the proxy is verified against the
+// connection's anchors and shown none, its hello names the proxy and offers no
+// ALPN, and the forge is shown the connection's own.
 func TestTheForgesClientCertificateGoesOnlyToTheForge(t *testing.T) {
 	ca := newTestCA(t)
 	certPEM, keyPEM := clientPair(t)
@@ -128,11 +128,10 @@ func stalledConn(t *testing.T, peer *stalledPeer, hook AttemptHook, extra ...opt
 	return c
 }
 
-// TestAStalledHandshakeIsUnreachableProxiedAsDirect holds FA §4.10's stalled
-// handshake: under Retries 1 and a 30-second budget the phase timer ends each
-// attempt, so a read takes two TLS attempts and a write one, each closed at
-// the 10-second handshake bound, nothing sent, answered unreachable and
-// retryable, never a context sentinel.
+// TestAStalledHandshakeIsUnreachable: under Retries 1 and a 30-second budget
+// the phase timer ends each attempt, so a read takes two TLS attempts and a
+// write one, each closed at the 10-second handshake bound, nothing sent,
+// answered unreachable and retryable, never a context sentinel.
 func TestAStalledHandshakeIsUnreachable(t *testing.T) {
 	for _, write := range []bool{false, true} {
 		name := map[bool]string{false: "read", true: "write"}[write]

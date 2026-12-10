@@ -37,7 +37,8 @@ func writeRequest() *Request {
 	return &Request{Op: "Write", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayOnce, Path: "/repos/a/b/comments", Body: map[string]string{"a": "b"}}
 }
 
-// checkOutcomeUnknown holds err to FA §4.9's CodeOutcomeUnknown carrying status.
+// checkOutcomeUnknown holds err to CodeOutcomeUnknown, transient and not
+// retryable, carrying status.
 func checkOutcomeUnknown(t *testing.T, err error, status int) *Failure {
 	t.Helper()
 	var fe *Failure

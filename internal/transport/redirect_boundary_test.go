@@ -54,8 +54,9 @@ func at(location string) func(*http.Request) string {
 	return func(*http.Request) string { return location }
 }
 
-// checkRefusedHop holds a refused hop to FA §4.9's row for its code: refused
-// before the hop is sent, so the instance saw the first request alone.
+// checkRefusedHop holds a refused hop to its code's failure, with no status,
+// not retryable and the code's kind, refused before the hop is sent, so the
+// instance saw the first request alone.
 func checkRefusedHop(t *testing.T, h *hopServer, err error, code string) {
 	t.Helper()
 	var fe *Failure
@@ -71,11 +72,11 @@ func checkRefusedHop(t *testing.T, h *hopServer, err error, code string) {
 	}
 }
 
-// TestAHopIsFollowedOnlyInsideItsExchangesBoundary holds FA §4.10's exchange
-// boundary on an instance mounted at /a: a REST read's hop is followed only to
-// a path under the API root /a/api/v1, and a document endpoint's only under
-// its own path; a sibling mount, the web base outside the root and every path
-// the one comparison finds ambiguous are refused.
+// TestAHopIsFollowedOnlyInsideItsExchangesBoundary: on an instance mounted at
+// /a, a REST read's hop is followed only to a path under the API root
+// /a/api/v1, and a document endpoint's only under its own path; a sibling
+// mount, the web base outside the root and every path the one comparison finds
+// ambiguous are refused.
 func TestAHopIsFollowedOnlyInsideItsExchangesBoundary(t *testing.T) {
 	for _, test := range []struct {
 		name, from, location string
@@ -113,13 +114,13 @@ func TestAHopIsFollowedOnlyInsideItsExchangesBoundary(t *testing.T) {
 	}
 }
 
-// TestALocationCarryingACredentialIsRefusedOnEveryConnection holds FA §4.10's
-// refused Location forms on an anonymous and a credentialed connection: a
-// same-boundary 302 to a Location with userinfo, which net/http would send as
-// Basic credentials, or with a query key the row does not declare (GitLab's
-// private_token, access_token, job_token and sudo, the Gitea family's token)
-// is refused with nothing sent to it, and one adding only a declared paging
-// key beside the keys the request sent is followed.
+// TestALocationCarryingACredentialIsRefusedOnEveryConnection: on an anonymous
+// and a credentialed connection, a same-boundary 302 to a Location with
+// userinfo, which net/http would send as Basic credentials, or with a query
+// key the row does not declare (GitLab's private_token, access_token,
+// job_token and sudo, the Gitea family's token) is refused with nothing sent
+// to it, and one adding only a declared paging key beside the keys the request
+// sent is followed.
 func TestALocationCarryingACredentialIsRefusedOnEveryConnection(t *testing.T) {
 	for name, mode := range map[string]option{"anonymous": anonymous(), "credentialed": withCredentialSource(stubCredential{})} {
 		t.Run(name, func(t *testing.T) {
@@ -159,9 +160,9 @@ func TestALocationCarryingACredentialIsRefusedOnEveryConnection(t *testing.T) {
 	}
 }
 
-// TestARowThatFollowsNoRedirectSendsNothingToItsLocation holds FA §4.10's
-// none rows: a hop inside the boundary is refused with nothing sent to it,
-// and the hop's form and address checks still answer first, so a hop to a
+// TestARowThatFollowsNoRedirectSendsNothingToItsLocation: on a request with
+// NoRedirect set, a hop inside the boundary is refused with nothing sent to
+// it, and the hop's form and address checks still answer first, so a hop to a
 // port outside the allowlist keeps its own code.
 func TestARowThatFollowsNoRedirectSendsNothingToItsLocation(t *testing.T) {
 	for _, test := range []struct {
@@ -188,9 +189,9 @@ func TestARowThatFollowsNoRedirectSendsNothingToItsLocation(t *testing.T) {
 	}
 }
 
-// TestAWriteIsRefusedAtAHopOfAnyStatusOnItsOwnOrigin holds FA §4.9's write
-// rule: a write answered 301, 302, 303, 307 or 308 follows none, even inside
-// its boundary, so the one target it addressed is the only one it reaches.
+// TestAWriteIsRefusedAtAHopOfAnyStatusOnItsOwnOrigin: a write answered 301,
+// 302, 303, 307 or 308 follows none, even inside its boundary, so the one
+// target it addressed is the only one it reaches.
 func TestAWriteIsRefusedAtAHopOfAnyStatusOnItsOwnOrigin(t *testing.T) {
 	for _, status := range []int{
 		http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,

@@ -16,9 +16,9 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
-// TestBuildPathChecksEachRawComponentBeforeEscaping holds the placeholder
-// builder to FA §4.10 and §6.2: each kind's rule on the raw value, the value
-// escaped once as one argument, and a %2F recorded only between components.
+// TestBuildPathChecksEachRawComponentBeforeEscaping: the placeholder builder
+// checks each kind's rule on the raw value, escapes the value once as one
+// argument, and records a %2F only between components.
 func TestBuildPathChecksEachRawComponentBeforeEscaping(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -65,8 +65,10 @@ func TestBuildPathChecksEachRawComponentBeforeEscaping(t *testing.T) {
 	}
 }
 
-// TestTheOnePathComparisonRefusesAnAmbiguousPath holds pathSegments to FA
-// §4.10 "One path comparison" (RFC 3986 §6.2.2.1, §6.2.2.2, §5.2.4).
+// TestTheOnePathComparisonRefusesAnAmbiguousPath: pathSegments normalizes
+// escapes (RFC 3986 §6.2.2.1, §6.2.2.2) and refuses every form a server in
+// front of the forge could resolve to another mount; pathUnder compares whole
+// segments, so a sibling mount is not under the root.
 func TestTheOnePathComparisonRefusesAnAmbiguousPath(t *testing.T) {
 	for _, test := range []struct {
 		name, path string
@@ -112,9 +114,9 @@ func TestTheOnePathComparisonRefusesAnAmbiguousPath(t *testing.T) {
 	}
 }
 
-// TestARequestWhosePathTheComparisonRefusesSendsNothing holds Conn.Do to FA
-// §4.10: a path named twice, or with a %2F the builder did not write, is
-// refused before any request.
+// TestARequestWhosePathTheComparisonRefusesSendsNothing: Conn.Do refuses a
+// path named twice, or with a %2F the builder did not write, before any
+// request.
 func TestARequestWhosePathTheComparisonRefusesSendsNothing(t *testing.T) {
 	built, err := BuildPath(Literal("/projects/"), ProjectPath("group/sub"))
 	if err != nil {
@@ -156,9 +158,9 @@ func checkRefusedUnsent(t *testing.T, req *Request, err error, reached string) {
 	}
 }
 
-// TestABaseWhosePathTheComparisonRefusesIsRefusedAtOpen holds parseBase to
-// FA §4.10: an encoded "/" or "\", a literal "\", a nested escape and a dot
-// segment in a base are CodeConnectionInvalid.
+// TestABaseWhosePathTheComparisonRefusesIsRefusedAtOpen: an encoded "/" or
+// "\", a literal "\", a nested escape, a dot segment and an empty segment in
+// a base make Open answer CodeConnectionInvalid.
 func TestABaseWhosePathTheComparisonRefusesIsRefusedAtOpen(t *testing.T) {
 	for _, base := range []string{
 		"https://forge.example.com/a%2Fb",
@@ -179,9 +181,9 @@ func TestABaseWhosePathTheComparisonRefusesIsRefusedAtOpen(t *testing.T) {
 	}
 }
 
-// TestUnderAPIReadsAnAddressThroughTheOneComparison holds Conn.UnderAPI to
-// FA §4.10: the normalized path beneath the API root, and nothing for a
-// sibling mount, the root itself or a path the comparison refuses.
+// TestUnderAPIReadsAnAddressThroughTheOneComparison: Conn.UnderAPI answers
+// the normalized path beneath the API root, and nothing for a sibling mount,
+// another host, the root itself or a path the comparison refuses.
 func TestUnderAPIReadsAnAddressThroughTheOneComparison(t *testing.T) {
 	c := openTestConn(t, Config{WebBaseURL: "https://forge.example.com/gitea", APIBaseURL: "https://forge.example.com/gitea/api/v1"})
 	for _, test := range []struct {
@@ -203,9 +205,9 @@ func TestUnderAPIReadsAnAddressThroughTheOneComparison(t *testing.T) {
 	}
 }
 
-// TestNoDriverEscapesItsOwnPath holds every request path outside this
-// package to the placeholder builder (FA §4.10): no non-test file calls
-// url.PathEscape or sets a request's EscapedPath.
+// TestNoDriverEscapesItsOwnPath holds every request path outside this package
+// to the placeholder builder: no non-test file calls url.PathEscape or sets a
+// request's EscapedPath.
 func TestNoDriverEscapesItsOwnPath(t *testing.T) {
 	t.Run("a_planted_site_is_found", func(t *testing.T) {
 		const planted = `package p

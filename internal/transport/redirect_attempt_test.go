@@ -42,10 +42,10 @@ func readUser(ctx context.Context, c *Conn) error {
 	return err
 }
 
-// TestAFollowedHopIsAnAttemptOfItsOwn holds FA §4.6: a read answered 302
-// inside its boundary, then 200, is two attempts, each with its own Before,
-// its own Seq and exactly one After, the hop carrying the exchange's Op,
-// Variant, Pool and Try.
+// TestAFollowedHopIsAnAttemptOfItsOwn: a read answered 302 inside its
+// boundary, then 200, is two attempts, each with its own Before, its own Seq
+// and exactly one After, the hop carrying the exchange's Op, Variant, Pool and
+// Try.
 func TestAFollowedHopIsAnAttemptOfItsOwn(t *testing.T) {
 	srv, sent := redirectingServer(t, "/api/v1/elsewhere", "4000")
 	log := &attemptLog{}
@@ -80,9 +80,9 @@ func TestAFollowedHopIsAnAttemptOfItsOwn(t *testing.T) {
 	}
 }
 
-// TestAHopToASiblingMountIsNeverAnAttempt holds FA §4.10's boundary with
-// §4.6: a 302 to a sibling mount is refused before it is sent, so the
-// exchange shows one Before and one After and answers CodeRedirectRefused.
+// TestAHopToASiblingMountIsNeverAnAttempt: a 302 to a sibling mount, outside
+// the exchange's boundary, is refused before it is sent, so the exchange shows
+// one Before and one After and answers CodeRedirectRefused.
 func TestAHopToASiblingMountIsNeverAnAttempt(t *testing.T) {
 	srv, sent := redirectingServer(t, "/b/api/v1/elsewhere", "4000")
 	log := &attemptLog{}
@@ -104,9 +104,9 @@ func TestAHopToASiblingMountIsNeverAnAttempt(t *testing.T) {
 	}
 }
 
-// TestAFollowedHopIsAdmittedAgainstItsPool holds FA §4.6's admission of a
-// hop: a 302 reporting its pool at 40 under a reserve of 50 holds the hop
-// it asks for, which is never sent and never offered to Before.
+// TestAFollowedHopIsAdmittedAgainstItsPool: a followed hop is admitted like
+// any attempt, so a 302 reporting its pool at 40 under a reserve of 50 holds
+// the hop it asks for, which is never sent and never offered to Before.
 func TestAFollowedHopIsAdmittedAgainstItsPool(t *testing.T) {
 	srv, sent := redirectingServer(t, "/api/v1/elsewhere", "40")
 	log := &attemptLog{}
