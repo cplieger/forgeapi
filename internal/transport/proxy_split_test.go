@@ -1,21 +1,17 @@
 package transport
 
 import (
-	"bufio"
-	"context"
-	"encoding/binary"
-	"errors"
-	"io"
 	"net"
 	"net/http"
-	"strconv"
+	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
-var proxySchemes = []string{schemeHTTP, schemeSOCKS5, schemeSOCKS5H}
+var proxySchemes = []string{schemeHTTP, schemeHTTPS, schemeSOCKS5}
 
 // TestABaseOutsideTheAddressPolicyIsRefusedAtOpen holds FA §4.10's base rules on
 // a direct connection and through each proxy mode: on a proxied connection the
@@ -115,123 +111,206 @@ func TestADirectDialIsRefusedAtThePrivateAddressItDialed(t *testing.T) {
 	}
 }
 
-// TestAProxyIsHandedTheDestinationsNameUnresolved holds the proxy's half of the
-// split: the socket goes to the proxy, and every mode, socks5 included, hands
-// the proxy the destination's name to resolve (Go's transport treats socks5 as
-// socks5h, net/http/transport.go Transport.Proxy, go1.27.4).
-func TestAProxyIsHandedTheDestinationsNameUnresolved(t *testing.T) {
+// proxiedConn opens a connection to web through p, its names answered by dns
+// and its anchors ca's, with retries off.
+func proxiedConn(t *testing.T, web string, p *testProxy, dns *fakeDNS, ca *testCA, extra ...option) *Conn {
+	t.Helper()
+	conn := Config{WebBaseURL: web, Proxy: p.url(), CABytes: ca.pem}
+	opts := append([]option{withCredentialSource(stubCredential{}), withRetries(0), withLogger(discardLogger())}, extra...)
+	c, err := Open(&conn, settingsFor(opts...), resolvedBy(dns))
+	if err != nil {
+		t.Fatalf("Setup: Open through %s: %v", p.url(), err)
+	}
+	t.Cleanup(c.Close)
+	return c
+}
+
+// refusingProxy starts a proxy of scheme that refuses every tunnel, an https
+// one presenting a leaf ca signed for proxyName.
+func refusingProxy(t *testing.T, scheme string, ca *testCA) *testProxy {
+	t.Helper()
+	spec := proxySpec{scheme: scheme, refuse: "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"}
+	if scheme == schemeHTTPS {
+		leaf := ca.leaf(t, proxyName)
+		spec.leaf = &leaf
+	}
+	return startProxy(t, spec)
+}
+
+func readRepo(t *testing.T, c *Conn) error {
+	t.Helper()
+	_, err := c.Do(Call(t.Context(), "ReadRepo"), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/o/r"})
+	return err
+}
+
+// TestAProxyIsAskedForTheAddressTheClientChecked holds the address check
+// through a proxy: the client resolves the forge's name itself and every mode
+// asks the proxy for a tunnel to the checked address, never to the name, so
+// the proxy resolves nothing.
+func TestAProxyIsAskedForTheAddressTheClientChecked(t *testing.T) {
+	ca := newTestCA(t)
 	for _, scheme := range proxySchemes {
 		t.Run(scheme, func(t *testing.T) {
-			l, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatalf("Setup: listening: %v", err)
-			}
-			targets := make(chan string, 4)
-			var served sync.WaitGroup
-			served.Go(func() {
-				for {
-					conn, err := l.Accept()
-					if err != nil {
-						return
-					}
-					targets <- refuseProxied(scheme, conn)
-				}
-			})
-			t.Cleanup(func() { _ = l.Close(); served.Wait() })
-			c, err := Open(&Config{WebBaseURL: "https://forge.example.com", Proxy: scheme + "://proxy.example.com:1080"},
-				settingsFor(withCredentialSource(stubCredential{}), withRetries(0), withLogger(discardLogger())), testOptions())
-			if err != nil {
-				t.Fatalf("Setup: Open: %v", err)
-			}
-			t.Cleanup(c.Close)
-			var mu sync.Mutex
-			var dialed []string
-			// The proxy's name stands for a public host; the dial is moved to the
-			// fake so the test sees what the client asks of a proxy.
-			c.wire.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				mu.Lock()
-				dialed = append(dialed, addr)
-				mu.Unlock()
-				return (&net.Dialer{}).DialContext(ctx, network, l.Addr().String())
-			}
-			if _, err := c.Do(Call(t.Context(), "ReadRepo"), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/o/r"}); err == nil {
+			p := refusingProxy(t, scheme, ca)
+			dns := testDNS()
+			c := proxiedConn(t, forgeURL, p, dns, ca)
+			if err := readRepo(t, c); err == nil {
 				t.Fatal("a read the proxy refused = nil, want its failure")
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			if len(dialed) != 1 || dialed[0] != "proxy.example.com:1080" {
-				t.Errorf("the client dialed %v, want only the proxy, proxy.example.com:1080", dialed)
+			asks := p.observed()
+			if len(asks) != 1 {
+				t.Fatalf("the proxy was asked %d time(s), want 1", len(asks))
 			}
-			if got := <-targets; got != "forge.example.com:443" {
-				t.Errorf("the proxy was asked for %q, want the destination's name forge.example.com:443", got)
+			if want := net.JoinHostPort(forgeIP.String(), "443"); asks[0].target != want || asks[0].named {
+				t.Errorf("the proxy was asked for %q (named %t), want the checked address %s", asks[0].target, asks[0].named, want)
+			}
+			if !slices.Contains(dns.lookups(), "forge.example.com") {
+				t.Errorf("the client resolved %v, want forge.example.com among them", dns.lookups())
 			}
 		})
 	}
 }
 
-// refuseProxied reads the target a client asks conn's proxy for, as the name
-// or address it was sent as, and refuses it.
-func refuseProxied(scheme string, conn net.Conn) string {
-	defer func() { _ = conn.Close() }()
-	r := bufio.NewReader(conn)
-	if scheme == schemeHTTP {
-		req, err := http.ReadRequest(r)
-		if err != nil || req.Method != http.MethodConnect {
-			return "not a CONNECT"
-		}
-		_, _ = io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
-		return req.Host
+// TestAPrivateForgeBehindAProxyIsRefusedBeforeTheProxy holds the address
+// verdict through a proxy: a forge whose name resolves privately is refused
+// and counted before any byte reaches the proxy, unless the connection opts
+// in to private addresses.
+func TestAPrivateForgeBehindAProxyIsRefusedBeforeTheProxy(t *testing.T) {
+	ca := newTestCA(t)
+	for _, scheme := range proxySchemes {
+		t.Run(scheme, func(t *testing.T) {
+			p := refusingProxy(t, scheme, ca)
+			dns := testDNS()
+			dns.names["forge.example.com"] = []netip.Addr{netip.MustParseAddr("10.0.0.5")}
+			spy := newCounterSpy()
+			c := proxiedConn(t, forgeURL, p, dns, ca, withCounters(spy.counters()))
+			err := readRepo(t, c)
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.PrivateAddressRefused {
+				t.Errorf("a read of a forge resolving to 10.0.0.5 = %v, want %q", err, codes.PrivateAddressRefused)
+			}
+			if got := spy.times("AddressRefusal:dial"); got != 1 {
+				t.Errorf("AddressRefusal fired %d time(s), want 1", got)
+			}
+			if got := p.accepted.Load(); got != 0 {
+				t.Errorf("the proxy accepted %d connection(s), want 0", got)
+			}
+			if got := dns.lookups(); !slices.Equal(got, []string{"forge.example.com"}) {
+				t.Errorf("the client resolved %v, want the forge's name alone, refused before the proxy's", got)
+			}
+		})
+		t.Run(scheme+"_under_the_opt_in", func(t *testing.T) {
+			p := refusingProxy(t, scheme, ca)
+			dns := testDNS()
+			dns.names["forge.example.com"] = []netip.Addr{netip.MustParseAddr("10.0.0.5")}
+			c := proxiedConn(t, forgeURL, p, dns, ca, withPrivateAddresses(true))
+			if err := readRepo(t, c); err == nil {
+				t.Fatal("a read the proxy refused = nil, want its failure")
+			}
+			if asks := p.observed(); len(asks) != 1 || asks[0].target != "10.0.0.5:443" {
+				t.Errorf("the proxy was asked %v, want one tunnel to 10.0.0.5:443", asks)
+			}
+		})
 	}
-	target, err := socksTarget(r, conn)
-	// RFC 1928 section 6: reply 0x02, connection not allowed by ruleset.
-	_, _ = conn.Write([]byte{5, 2, 0, 1, 0, 0, 0, 0, 0, 0})
-	if err != nil {
-		return err.Error()
-	}
-	return target
 }
 
-// socksTarget reads an RFC 1928 greeting, accepts no authentication, and
-// answers the request's destination: a name for ATYP 3, an address otherwise.
-func socksTarget(r *bufio.Reader, w io.Writer) (string, error) {
-	head := make([]byte, 2)
-	if _, err := io.ReadFull(r, head); err != nil || head[0] != 5 {
-		return "", errors.New("not a SOCKS5 greeting")
-	}
-	if _, err := io.ReadFull(r, make([]byte, head[1])); err != nil {
-		return "", err
-	}
-	if _, err := w.Write([]byte{5, 0}); err != nil {
-		return "", err
-	}
-	req := make([]byte, 4)
-	if _, err := io.ReadFull(r, req); err != nil {
-		return "", err
-	}
-	var host string
-	switch req[3] {
-	case 3:
-		n, err := r.ReadByte()
-		if err != nil {
-			return "", err
+// TestANameTheClientCannotResolveIsUnreachableThroughAProxy holds where a
+// proxied name is resolved: a forge's name only the proxy could resolve fails
+// before the proxy is reached, and a proxy's own name that does not resolve
+// says so.
+func TestANameTheClientCannotResolveIsUnreachableThroughAProxy(t *testing.T) {
+	ca := newTestCA(t)
+	for _, scheme := range proxySchemes {
+		for _, test := range []struct {
+			name, unresolved, said string
+		}{
+			{name: "the_forge", unresolved: "forge.example.com", said: "cannot reach the forge: the host name did not resolve"},
+			{name: "the_proxy", unresolved: proxyName, said: "cannot reach the forge: the proxy's host name did not resolve"},
+		} {
+			t.Run(scheme+"_"+test.name, func(t *testing.T) {
+				p := refusingProxy(t, scheme, ca)
+				dns := testDNS()
+				delete(dns.names, test.unresolved)
+				err := readRepo(t, proxiedConn(t, forgeURL, p, dns, ca))
+				var fe *Failure
+				if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Message.String() != test.said {
+					t.Errorf("a read with %s unresolved = %v, want %q saying %q", test.unresolved, err, codes.Unreachable, test.said)
+				}
+				if got := p.accepted.Load(); got != 0 {
+					t.Errorf("the proxy accepted %d connection(s), want 0", got)
+				}
+			})
 		}
-		name := make([]byte, n)
-		if _, err := io.ReadFull(r, name); err != nil {
-			return "", err
-		}
-		host = string(name)
-	case 1, 4:
-		addr := make([]byte, map[byte]int{1: 4, 4: 16}[req[3]])
-		if _, err := io.ReadFull(r, addr); err != nil {
-			return "", err
-		}
-		host = "address " + net.IP(addr).String()
-	default:
-		return "", errors.New("unknown address type")
 	}
-	port := make([]byte, 2)
-	if _, err := io.ReadFull(r, port); err != nil {
-		return "", err
+}
+
+// TestAFixedHostIsTunnelledByName holds the one exception to the checked
+// address: a host the family names as fixed reaches the proxy as its name,
+// unresolved, so a proxy allowing by name admits it.
+func TestAFixedHostIsTunnelledByName(t *testing.T) {
+	ca := newTestCA(t)
+	for _, scheme := range proxySchemes {
+		t.Run(scheme, func(t *testing.T) {
+			p := refusingProxy(t, scheme, ca)
+			dns := testDNS()
+			opts := resolvedBy(dns)
+			opts.FixedHosts = []string{"forge.example.com"}
+			c, err := Open(&Config{WebBaseURL: forgeURL, Proxy: p.url(), CABytes: ca.pem},
+				settingsFor(withCredentialSource(stubCredential{}), withRetries(0), withLogger(discardLogger())), opts)
+			if err != nil {
+				t.Fatalf("Setup: Open: %v", err)
+			}
+			t.Cleanup(c.Close)
+			if err := readRepo(t, c); err == nil {
+				t.Fatal("a read the proxy refused = nil, want its failure")
+			}
+			asks := p.observed()
+			if len(asks) != 1 || asks[0].target != forgeAddr || (scheme == schemeSOCKS5 && !asks[0].named) {
+				t.Errorf("the proxy was asked %+v, want one tunnel named %s", asks, forgeAddr)
+			}
+			if slices.Contains(dns.lookups(), "forge.example.com") {
+				t.Errorf("the client resolved %v, want the fixed host left to the proxy", dns.lookups())
+			}
+		})
 	}
-	return net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint16(port)))), nil
+}
+
+// TestAProxyRefusalReachesTheCallerAsItsReason holds each proxy failure's
+// words: the proxy's own text is dropped, and the reason says which part of
+// the tunnel failed.
+func TestAProxyRefusalReachesTheCallerAsItsReason(t *testing.T) {
+	ca := newTestCA(t)
+	for _, test := range []struct {
+		name, refuse, said string
+	}{
+		{name: "a_refused_tunnel", refuse: "HTTP/1.1 403 Forbidden\r\n\r\n", said: "cannot reach the forge: the proxy refused the tunnel"},
+		{name: "credentials_asked_for", refuse: "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", said: "cannot reach the forge: the proxy refused the connection's proxy credentials"},
+		{name: "a_malformed_answer", refuse: "SMTP ready\r\n\r\n", said: "cannot reach the forge: the proxy's answer to the tunnel request was malformed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p := startProxy(t, proxySpec{scheme: schemeHTTP, refuse: test.refuse})
+			err := readRepo(t, proxiedConn(t, forgeURL, p, testDNS(), ca))
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Message.String() != test.said {
+				t.Errorf("a read through the proxy = %v, want %q saying %q", err, codes.Unreachable, test.said)
+			}
+		})
+	}
+	t.Run("an_https_proxy_that_hangs_up", func(t *testing.T) {
+		p := startProxy(t, proxySpec{scheme: schemeHTTPS, hangUp: true})
+		err := readRepo(t, proxiedConn(t, forgeURL, p, testDNS(), ca))
+		var fe *Failure
+		if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Message.String() != "cannot reach the forge: the proxy closed the connection" {
+			t.Errorf("a read through an https proxy that closes before TLS = %v, want %q saying the proxy closed the connection", err, codes.Unreachable)
+		}
+	})
+	t.Run("an_untrusted_https_proxy", func(t *testing.T) {
+		leaf := newTestCA(t).leaf(t, proxyName)
+		p := startProxy(t, proxySpec{scheme: schemeHTTPS, leaf: &leaf})
+		err := readRepo(t, proxiedConn(t, forgeURL, p, testDNS(), ca))
+		var fe *Failure
+		if !asError(err, &fe) || fe.Code != codes.TLSRefused || fe.Message.String() != "the proxy's TLS handshake failed" {
+			t.Errorf("a read through a proxy signed by another CA = %v, want %q saying the proxy's TLS handshake failed", err, codes.TLSRefused)
+		}
+	})
 }

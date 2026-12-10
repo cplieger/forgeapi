@@ -334,7 +334,19 @@ func TestEachRequestsHTTP2FramesEndTheStreamAsDesigned(t *testing.T) {
 	}
 }
 
+// TestAnAttemptDialsNoThirdConnectionForAStreamGOAWAYDropped holds the dial
+// bound direct and through each proxy, where https dials reach the wire
+// through DialTLSContext rather than DialContext.
 func TestAnAttemptDialsNoThirdConnectionForAStreamGOAWAYDropped(t *testing.T) {
+	for _, via := range append([]string{"direct"}, proxySchemes...) {
+		t.Run(via, func(t *testing.T) {
+			checkNoThirdDial(t, via)
+		})
+	}
+}
+
+func checkNoThirdDial(t *testing.T, via string) {
+	t.Helper()
 	cert := httptest.NewUnstartedServer(nil)
 	cert.StartTLS()
 	cfg := cert.TLS.Clone()
@@ -352,9 +364,22 @@ func TestAnAttemptDialsNoThirdConnectionForAStreamGOAWAYDropped(t *testing.T) {
 			writeFrame(conn, 7, 0, 0, make([]byte, 8))
 		}, func(uint32) {})
 	})
+	conn := Config{WebBaseURL: "https://" + l.Addr().String(), CABytes: ca}
+	var proxy *testProxy
+	if via != "direct" {
+		spec := proxySpec{scheme: via, forge: l.Addr().String()}
+		if via == schemeHTTPS {
+			proxyCA := newTestCA(t)
+			leaf := proxyCA.leaf(t, proxyName)
+			spec.leaf = &leaf
+			conn.CABytes = append(conn.CABytes, proxyCA.pem...)
+		}
+		proxy = startProxy(t, spec)
+		conn.Proxy = proxy.url()
+	}
 	var befores, afters []Answered
 	var mu sync.Mutex
-	c, err := Open(&Config{WebBaseURL: "https://" + l.Addr().String(), CABytes: ca}, settingsFor(
+	c, err := Open(&conn, settingsFor(
 		withCredentialSource(stubCredential{}),
 		withPrivateAddresses(true),
 		withLogger(discardLogger()),
@@ -372,7 +397,7 @@ func TestAnAttemptDialsNoThirdConnectionForAStreamGOAWAYDropped(t *testing.T) {
 				afters = append(afters, ans)
 			},
 		}),
-	), testOptions())
+	), resolvedBy(testDNS()))
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}
@@ -386,6 +411,11 @@ func TestAnAttemptDialsNoThirdConnectionForAStreamGOAWAYDropped(t *testing.T) {
 	}
 	if got := streams.Load(); got != 2 {
 		t.Errorf("the forge saw %d streams, want 2: one per connection", got)
+	}
+	if proxy != nil {
+		if got := proxy.accepted.Load(); got != 2 {
+			t.Errorf("the proxy accepted %d connections, want 2", got)
+		}
 	}
 	mu.Lock()
 	defer mu.Unlock()

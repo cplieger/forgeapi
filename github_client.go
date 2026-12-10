@@ -52,6 +52,7 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 		Clock:         clock,
 		Registry:      accounts,
 		Family:        transport.ProductGitHub,
+		FixedHosts:    knownHosts,
 		MessageClass:  githubwire.MessageClass,
 		Witness:       witnessOf(conn, FamilyGitHub, githubHeaderRequestID),
 		// A not-modified answer to an authorized conditional request bills

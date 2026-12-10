@@ -337,3 +337,33 @@ func TestAPermanentDecodeRefusalEndsTheWalk(t *testing.T) {
 		})
 	}
 }
+
+// TestAKnownInstanceReachesAProxyByName holds the known instances' hosts as
+// the one name a proxy tunnel carries: a proxy allowing destinations by name
+// admits github.com's API, gitlab.com and codeberg.org, which the client
+// never resolves.
+func TestAKnownInstanceReachesAProxyByName(t *testing.T) {
+	for _, test := range []struct {
+		web, want string
+	}{
+		{web: "https://github.com", want: "api.github.com:443"},
+		{web: "https://gitlab.com", want: "gitlab.com:443"},
+		{web: "https://codeberg.org", want: "codeberg.org:443"},
+	} {
+		t.Run(test.want, func(t *testing.T) {
+			proxy := startConnectProxy(t, "")
+			client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: test.web, Proxy: proxy.url, Credential: probeCredential{}},
+				forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+			if err == nil {
+				_, err = client.Whoami(t.Context())
+				client.Close()
+			}
+			if err == nil {
+				t.Fatal("a read the proxy refused = nil, want its failure")
+			}
+			if got := proxy.targets(); !slices.Equal(got, []string{test.want}) {
+				t.Errorf("the proxy was asked for %v, want one tunnel named %s", got, test.want)
+			}
+		})
+	}
+}

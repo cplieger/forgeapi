@@ -75,8 +75,8 @@ const (
 	schemeHTTPS = "https"
 	schemeHTTP  = "http"
 
-	// schemeSOCKS5 and schemeSOCKS5H are the SOCKS schemes a proxy may speak
-	// besides those two.
+	// schemeSOCKS5 is the SOCKS scheme a proxy may speak besides those two;
+	// schemeSOCKS5H is refused by name, since its proxy resolves the forge.
 	schemeSOCKS5  = "socks5"
 	schemeSOCKS5H = "socks5h"
 )
@@ -194,11 +194,19 @@ type Options struct {
 	// its request reads as an answer, before the request's own reading; nil
 	// reports none.
 	Refused func(status int, member Member) bool
+	// Resolver answers the names the transport resolves, the system's where
+	// nil. Only a test sets it, to name a forge and a proxy no DNS holds.
+	Resolver ssrf.Resolver
 	// Witness is the header the connection's first answer must carry, set for
 	// a pinned family or known instance whose product names itself on every
 	// answer; empty checks nothing.
 	Witness string
-	Family  Product
+	// FixedHosts are the hosts a proxy tunnel names rather than a checked
+	// address, so a proxy allowing by name admits them. They are compiled in;
+	// a host from a setting, a request or an answer here would reach the
+	// proxy unchecked.
+	FixedHosts []string
+	Family     Product
 	// FreeNotModified says the product bills nothing for a not-modified answer to
 	// an authorized conditional request, as its spec.Revalidations row states.
 	FreeNotModified bool
@@ -248,22 +256,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		return nil, nil, err
 	}
 
-	wire := ssrf.SafeTransport(
-		ssrf.WithAddressPolicy(addressPolicy(set, &set.Counters, opts.Family)),
-		ssrf.WithAllowedPorts(dialablePorts(conn.Proxy, set, web, apiBase)...),
-		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
-		ssrf.WithLogger(set.Logger),
-	)
-	wire.TLSClientConfig = tlsCfg
-	wire.TLSHandshakeTimeout = handshakeTimeout
-	wire.ResponseHeaderTimeout = headerTimeout
-	wire.Proxy = proxy
-	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
-	if set.WireTransport == nil && secretBearing(conn, set) {
-		protectWire(wire, loggerOf(set))
-	}
-	wire.DialContext = boundDials(wire.DialContext)
-	wire.DialTLSContext = proxyDialTLS(conn.Proxy, tlsCfg, wire)
+	wire := newWire(conn, set, opts, allowedPorts(set, web, apiBase), tlsCfg, proxy)
 
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
@@ -888,13 +881,20 @@ func buildTLS(conn *Config) (*tls.Config, error) {
 	return cfg, nil
 }
 
+// CheckProxy refuses the proxy statement [Open] refuses.
+func CheckProxy(conn *Config, set *Settings) error {
+	_, err := proxyFor(conn, set)
+	return err
+}
+
 // proxyFor turns this connection's proxy statement into the transport's proxy
 // function. The environment's proxy variables are consulted nowhere in this
 // stack, so the connection record is the whole truth about where its traffic
-// goes, and a malformed URL is refused rather than dropped to a direct dial.
+// goes, and a URL the transport would refuse at every dial is refused here
+// rather than dropped to a direct dial.
 //
-// The credentials join the URL only inside the returned function, because
-// net/http reads a proxy's credentials from its URL's userinfo alone.
+// The credentials join the URL only inside the returned function, rebuilt at
+// each call, because the transport reads a proxy's login from its userinfo.
 func proxyFor(conn *Config, set *Settings) (func(*http.Request) (*url.URL, error), error) {
 	if conn.Proxy == "" {
 		if conn.ProxyUsername != "" || !conn.ProxyPassword.IsZero() {
@@ -910,31 +910,79 @@ func proxyFor(conn *Config, set *Settings) (func(*http.Request) (*url.URL, error
 		return nil, local(codes.ConnectionInvalid, "proxy URL carries userinfo, which ProxyUsername and ProxyPassword hold instead")
 	}
 	switch u.Scheme {
-	case schemeHTTP, schemeHTTPS, schemeSOCKS5, schemeSOCKS5H:
+	case schemeHTTP, schemeHTTPS, schemeSOCKS5:
+	case schemeSOCKS5H:
+		return nil, local(codes.ConnectionInvalid, "a socks5h proxy resolves the forge's name itself, past the address check; use socks5")
 	default:
 		return nil, local(codes.ConnectionInvalid, "proxy URL carries a scheme this library does not proxy over")
+	}
+	if fe := checkProxyForm(u); fe != nil {
+		return nil, fe
 	}
 	if !set.PrivateAddresses && !publicHost(u.Hostname()) {
 		return nil, local(codes.PrivateAddressRefused, "proxy host is private or single label and this connection did not opt in")
 	}
-	// Go dials a non-ASCII host at its punycode form (canonicalAddr in
-	// net/http/transport.go), an address proxyTLS refuses as not the proxy's.
-	if u.Scheme == schemeHTTPS && !asciiHost(u) {
-		return nil, local(codes.ConnectionInvalid, "https proxy host is not in its ASCII (punycode) form")
-	}
 	if err := checkProxyCredentials(u.Scheme, conn.ProxyUsername, conn.ProxyPassword); err != nil {
 		return nil, err
-	}
-	if conn.ProxyUsername == "" {
-		return http.ProxyURL(u), nil
 	}
 	username, password := conn.ProxyUsername, conn.ProxyPassword
 	return func(*http.Request) (*url.URL, error) {
 		withUser := *u
-		withUser.User = url.UserPassword(username, password.Reveal())
+		if username != "" {
+			withUser.User = url.UserPassword(username, password.Reveal())
+		}
 		return &withUser, nil
 	}, nil
 }
+
+// checkProxyForm refuses a proxy URL the transport refuses at every dial: one
+// with a path, query or fragment, a port outside 1 to 65535, a host outside its
+// ASCII (punycode) form, or a host [proxyHostForm] refuses.
+func checkProxyForm(u *url.URL) *Failure {
+	if u.Opaque != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return local(codes.ConnectionInvalid, "proxy URL carries a path, query or fragment")
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.ParseUint(p, 10, 16); err != nil || n == 0 {
+			return local(codes.ConnectionInvalid, "proxy URL carries a port outside 1 to 65535")
+		}
+	}
+	if !asciiHost(u) {
+		return local(codes.ConnectionInvalid, "proxy host is not in its ASCII (punycode) form")
+	}
+	if !proxyHostForm(u.Hostname()) {
+		return local(codes.ConnectionInvalid, "proxy host is neither an address without a zone nor a DNS name")
+	}
+	return nil
+}
+
+// proxyHostForm is the proxy host the transport dials, as ssrf v2's proxy dial
+// checks it: an IP literal with no zone, or a name of at most 253 bytes once one
+// trailing dot is dropped, in labels of 1 to 63 letters, digits, "-" or "_" with
+// no hyphen at either end, whose last label is not a number (WHATWG URL "ends in
+// a number": all digits, or "0x" and hex digits).
+func proxyHostForm(host string) bool {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Zone() == ""
+	}
+	name := strings.TrimSuffix(host, ".")
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	labels := strings.Split(name, ".")
+	for _, label := range labels {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' || strings.Trim(label, labelBytes) != "" {
+			return false
+		}
+	}
+	last := labels[len(labels)-1]
+	if len(last) >= 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') {
+		return strings.Trim(last[2:], "0123456789abcdefABCDEF") != ""
+	}
+	return strings.Trim(last, "0123456789") != ""
+}
+
+const labelBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
 // checkProxyCredentials refuses proxy credentials the proxy's own protocol cannot
 // carry, which would fail every dial: Basic credentials to an http or https proxy
@@ -956,7 +1004,7 @@ func checkProxyCredentials(scheme, username string, password masked.Secret) erro
 		if strings.ContainsFunc(username+text, isControl) {
 			return local(codes.ConnectionInvalid, "proxy username or password carries a control character, which Basic credentials cannot")
 		}
-	case schemeSOCKS5, schemeSOCKS5H:
+	case schemeSOCKS5:
 		if len(username) > 255 || len(text) > 255 {
 			return local(codes.ConnectionInvalid, "proxy username or password is over the 255 octets SOCKS5 carries")
 		}
@@ -989,14 +1037,52 @@ func addressPolicy(set *Settings, counters *Counters, family Product) ssrf.Addre
 	}
 }
 
+// newWire is the connection's http.Transport: ssrf's dial under this
+// connection's address policy and ports, through its proxy when one is set,
+// with the dial bound on every dial path.
+func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error)) *http.Transport {
+	dialOpts := []ssrf.TransportOption{
+		ssrf.WithAddressPolicy(addressPolicy(set, &set.Counters, opts.Family)),
+		ssrf.WithAllowedPorts(ports...),
+		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
+		ssrf.WithLogger(set.Logger),
+		ssrf.WithResolver(opts.Resolver),
+	}
+	if proxy != nil {
+		// The proxy is shown the connection's anchors and no client
+		// certificate, which is the forge's alone.
+		dialOpts = append(dialOpts,
+			ssrf.WithProxy(proxy),
+			ssrf.WithProxyTLS(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: tlsCfg.RootCAs}),
+			ssrf.WithFixedHosts(opts.FixedHosts...),
+		)
+	}
+	wire := ssrf.SafeTransport(dialOpts...)
+	wire.TLSClientConfig = tlsCfg
+	wire.TLSHandshakeTimeout = handshakeTimeout
+	wire.ResponseHeaderTimeout = headerTimeout
+	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
+	if set.WireTransport == nil && secretBearing(conn, set) {
+		protectWire(wire, loggerOf(set))
+	}
+	// Under a proxy net/http dials https through DialTLSContext alone, so the
+	// bound wraps both; each wrapper calls through to the transport's own dial,
+	// which carries the address and port checks.
+	wire.DialContext = boundDials(wire.DialContext)
+	if wire.DialTLSContext != nil {
+		wire.DialTLSContext = boundDials(wire.DialTLSContext)
+	}
+	return wire
+}
+
 // allowedPorts is this connection's port set: the explicit port each of its
 // bases carries, the API base's on a split-host connection too, plus the
 // default port of every scheme the connection permits, so a plaintext
 // instance answering a redirect to https can work at all.
 //
-// This is the set a redirect HOP is held to, so it deliberately excludes the proxy's
-// own port: a hop to another host at the port this connection's proxy happens to
-// listen on is not something the proxy statement permits.
+// The socket and every redirect hop are held to it. A proxy's own port is
+// outside it: the transport dials the proxy itself, unjudged by this set, so
+// adding that port would only open it to the forge and to a hop.
 func allowedPorts(set *Settings, bases ...*url.URL) []uint16 {
 	ports := []uint16{443}
 	if set.PlaintextHTTP {
@@ -1008,45 +1094,6 @@ func allowedPorts(set *Settings, bases ...*url.URL) []uint16 {
 		}
 	}
 	return ports
-}
-
-// dialablePorts is the set the SOCKET is held to, which is the set above plus the
-// stated proxy's own port: the one its URL states, or else its scheme's default, the
-// port net/http dials then (schemePort in net/http/transport.go). On a proxied
-// connection every socket goes to the proxy, so a port missing here refuses every
-// request the connection makes.
-func dialablePorts(proxy string, set *Settings, bases ...*url.URL) []uint16 {
-	ports := allowedPorts(set, bases...)
-	if proxy == "" {
-		return ports
-	}
-	u, err := url.Parse(proxy)
-	if err != nil {
-		return ports
-	}
-	p := u.Port()
-	if p == "" {
-		p = proxyDefaultPort(u.Scheme)
-	}
-	if n, parseErr := strconv.ParseUint(p, 10, 16); parseErr == nil {
-		ports = append(ports, uint16(n))
-	}
-	return ports
-}
-
-// proxyDefaultPort is the port net/http dials for a proxy URL of this scheme that
-// states none, "" for a scheme proxyFor refuses.
-func proxyDefaultPort(scheme string) string {
-	switch scheme {
-	case schemeHTTP:
-		return "80"
-	case schemeHTTPS:
-		return "443"
-	case schemeSOCKS5, schemeSOCKS5H:
-		return "1080"
-	default:
-		return ""
-	}
 }
 
 // checkMode refuses a client naming neither a credential nor an anonymous
