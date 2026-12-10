@@ -320,10 +320,11 @@ func WithCounters(c Counters) Option {
 	return optionFunc(func(s *transport.Settings) { s.Counters = c.transport() })
 }
 
-// WithPrivateAddresses permits this connection to reach a private-range address
-// or a single-label host, the ordinary case for a self-hosted forge. It contains
-// this library's own credentialed requests, not a process that can open a
-// socket for itself, and the per-hop redirect revalidation runs regardless.
+// WithPrivateAddresses lets this connection reach a forge at a private-range
+// address or a single-label host, the ordinary case for a self-hosted forge; a
+// [Connection.Proxy] needs no opt-in. It contains this library's own
+// credentialed requests, not a process that can open a socket for itself, and
+// the per-hop redirect revalidation runs regardless.
 //
 // Default: false. Reaching a private host is one deliberate statement per
 // instance, so an agent driven by untrusted content cannot open one unasked.

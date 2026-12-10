@@ -183,9 +183,9 @@ const (
 	// PlaintextRefused is a plaintext http connection built without
 	// [WithPlaintextHTTP], over which the token would travel in cleartext.
 	PlaintextRefused = "plaintext_refused"
-	// PrivateAddressRefused is a private-range or single-label host built
-	// without [WithPrivateAddresses], or a hop or a dial whose address the
-	// connection's address policy refused.
+	// PrivateAddressRefused is a web or API base on a private-range or
+	// single-label host built without [WithPrivateAddresses], or a hop or a
+	// dial whose address the connection's address policy refused.
 	PrivateAddressRefused = "private_address_refused"
 	// BudgetInvalid is a negative value passed to one of the budget
 	// options, [WithMutationReserve] and [WithReadCache] included. A zero is

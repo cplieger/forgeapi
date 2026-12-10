@@ -251,7 +251,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	if err != nil {
 		return nil, nil, err
 	}
-	proxy, err := proxyFor(conn, set)
+	proxy, err := proxyFor(conn)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -882,8 +882,8 @@ func buildTLS(conn *Config) (*tls.Config, error) {
 }
 
 // CheckProxy refuses the proxy statement [Open] refuses.
-func CheckProxy(conn *Config, set *Settings) error {
-	_, err := proxyFor(conn, set)
+func CheckProxy(conn *Config) error {
+	_, err := proxyFor(conn)
 	return err
 }
 
@@ -895,7 +895,7 @@ func CheckProxy(conn *Config, set *Settings) error {
 //
 // The credentials join the URL only inside the returned function, rebuilt at
 // each call, because the transport reads a proxy's login from its userinfo.
-func proxyFor(conn *Config, set *Settings) (func(*http.Request) (*url.URL, error), error) {
+func proxyFor(conn *Config) (func(*http.Request) (*url.URL, error), error) {
 	if conn.Proxy == "" {
 		if conn.ProxyUsername != "" || !conn.ProxyPassword.IsZero() {
 			return nil, local(codes.ConnectionInvalid, "proxy credentials are set with no proxy to send them to")
@@ -918,9 +918,6 @@ func proxyFor(conn *Config, set *Settings) (func(*http.Request) (*url.URL, error
 	}
 	if fe := checkProxyForm(u); fe != nil {
 		return nil, fe
-	}
-	if !set.PrivateAddresses && !publicHost(u.Hostname()) {
-		return nil, local(codes.PrivateAddressRefused, "proxy host is private or single label and this connection did not opt in")
 	}
 	if err := checkProxyCredentials(u.Scheme, conn.ProxyUsername, conn.ProxyPassword); err != nil {
 		return nil, err

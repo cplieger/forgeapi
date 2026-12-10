@@ -287,7 +287,7 @@ func TestAStalledHandshakeInATunnelIsUnreachable(t *testing.T) {
 func TestAProxyNamedOutsideASCIIIsRefusedAtOpen(t *testing.T) {
 	for _, scheme := range proxySchemes {
 		_, err := Open(&Config{WebBaseURL: forgeURL, Proxy: scheme + "://pröxy.example.com"},
-			settingsFor(withCredentialSource(stubCredential{}), withPrivateAddresses(true), withLogger(discardLogger())), testOptions())
+			settingsFor(withCredentialSource(stubCredential{}), withLogger(discardLogger())), testOptions())
 		var fe *Failure
 		if !asError(err, &fe) || fe.Code != codes.ConnectionInvalid {
 			t.Errorf("Open with a non-ASCII %s proxy host = %v, want %q", scheme, err, codes.ConnectionInvalid)

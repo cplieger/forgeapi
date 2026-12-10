@@ -1,8 +1,10 @@
 package transport
 
 import (
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"sync"
@@ -115,11 +117,17 @@ func TestADirectDialIsRefusedAtThePrivateAddressItDialed(t *testing.T) {
 // and its anchors ca's, with retries off.
 func proxiedConn(t *testing.T, web string, p *testProxy, dns *fakeDNS, ca *testCA, extra ...option) *Conn {
 	t.Helper()
-	conn := Config{WebBaseURL: web, Proxy: p.url(), CABytes: ca.pem}
+	return proxiedConnVia(t, web, p.url(), dns, ca, extra...)
+}
+
+// proxiedConnVia is proxiedConn through the proxy URL proxy.
+func proxiedConnVia(t *testing.T, web, proxy string, dns *fakeDNS, ca *testCA, extra ...option) *Conn {
+	t.Helper()
+	conn := Config{WebBaseURL: web, Proxy: proxy, CABytes: ca.pem}
 	opts := append([]option{withCredentialSource(stubCredential{}), withRetries(0), withLogger(discardLogger())}, extra...)
 	c, err := Open(&conn, settingsFor(opts...), resolvedBy(dns))
 	if err != nil {
-		t.Fatalf("Setup: Open through %s: %v", p.url(), err)
+		t.Fatalf("Setup: Open through %s: %v", proxy, err)
 	}
 	t.Cleanup(c.Close)
 	return c
@@ -211,6 +219,58 @@ func TestAPrivateForgeBehindAProxyIsRefusedBeforeTheProxy(t *testing.T) {
 				t.Errorf("the proxy was asked %v, want one tunnel to 10.0.0.5:443", asks)
 			}
 		})
+	}
+}
+
+// TestALANProxyNeedsNoPrivateAddressOptIn holds [WithPrivateAddresses] to the
+// forge's addresses: a proxy on a private literal or a single-label name
+// carries the connection without the opt-in, and a forge resolving to a
+// private address through that proxy is still refused before the proxy.
+func TestALANProxyNeedsNoPrivateAddressOptIn(t *testing.T) {
+	ca := newTestCA(t)
+	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(forge.Close)
+	lanDNS := func() *fakeDNS {
+		dns := testDNS()
+		dns.names["squid"] = []netip.Addr{netip.MustParseAddr("127.0.0.1")}
+		return dns
+	}
+	for _, scheme := range proxySchemes {
+		for _, host := range []string{"127.0.0.1", "squid"} {
+			spec := proxySpec{scheme: scheme, forge: forge.Listener.Addr().String()}
+			if scheme == schemeHTTPS {
+				leaf := ca.leaf(t, host)
+				spec.leaf = &leaf
+			}
+			t.Run(scheme+"_at_"+host+"_reaches_the_forge", func(t *testing.T) {
+				p := startProxy(t, spec)
+				c := proxiedConnVia(t, "http://forge.example.com", p.urlAt(host), lanDNS(), ca, withPlaintextHTTP(true))
+				if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
+					t.Fatalf("a read through a proxy at %s = %v, want nil", host, err)
+				}
+				if asks := p.observed(); len(asks) != 1 || asks[0].target != net.JoinHostPort(forgeIP.String(), "80") {
+					t.Errorf("the proxy at %s was asked %+v, want one tunnel to %s:80", host, asks, forgeIP)
+				}
+			})
+			t.Run(scheme+"_at_"+host+"_refuses_a_private_forge", func(t *testing.T) {
+				spec := spec
+				spec.refuse = "HTTP/1.1 403 Forbidden\r\n\r\n"
+				p := startProxy(t, spec)
+				dns := lanDNS()
+				dns.names["forge.example.com"] = []netip.Addr{netip.MustParseAddr("10.0.0.5")}
+				err := readRepo(t, proxiedConnVia(t, forgeURL, p.urlAt(host), dns, ca))
+				var fe *Failure
+				if !asError(err, &fe) || fe.Code != codes.PrivateAddressRefused {
+					t.Errorf("a read of a forge resolving to 10.0.0.5 through a proxy at %s = %v, want %q", host, err, codes.PrivateAddressRefused)
+				}
+				if got := p.accepted.Load(); got != 0 {
+					t.Errorf("the proxy at %s accepted %d connection(s), want 0", host, got)
+				}
+			})
+		}
 	}
 }
 

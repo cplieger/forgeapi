@@ -129,10 +129,14 @@ func (ca *testCA) leaf(t *testing.T, host string) tls.Certificate {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
 		Subject:      pkix.Name{CommonName: host},
-		DNSNames:     []string{host},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		template.IPAddresses = []net.IP{ip}
+	} else {
+		template.DNSNames = []string{host}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, ca.cert, &key.PublicKey, ca.key)
 	if err != nil {
@@ -204,9 +208,13 @@ func startProxy(t *testing.T, spec proxySpec) *testProxy {
 }
 
 // url is the proxy's URL under proxyName, which [testDNS] resolves to it.
-func (p *testProxy) url() string {
+func (p *testProxy) url() string { return p.urlAt(proxyName) }
+
+// urlAt is the proxy's URL under host, a name the test's resolver answers
+// with loopback or a loopback literal.
+func (p *testProxy) urlAt(host string) string {
 	_, port, _ := net.SplitHostPort(p.l.Addr().String())
-	return p.spec.scheme + "://" + proxyName + ":" + port
+	return p.spec.scheme + "://" + net.JoinHostPort(host, port)
 }
 
 func (p *testProxy) observed() []proxyAsk {

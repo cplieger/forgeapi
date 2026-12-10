@@ -66,7 +66,7 @@ func DestinationOf(conn Connection, opts ...Option) (Destination, error) {
 	if err = transport.CheckHeaders(cfg.Headers); err != nil {
 		return Destination{}, errOf(err)
 	}
-	if err = transport.CheckProxy(cfg, &set); err != nil {
+	if err = transport.CheckProxy(cfg); err != nil {
 		return Destination{}, errOf(err)
 	}
 	d := Destination{web: web, policy: containmentOf(&conn, &set)}

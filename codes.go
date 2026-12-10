@@ -151,9 +151,9 @@ const (
 	// CodePlaintextRefused is a plaintext http connection built without
 	// [WithPlaintextHTTP], over which the token would travel in cleartext.
 	CodePlaintextRefused = codes.PlaintextRefused
-	// CodePrivateAddressRefused is a private-range or single-label host built
-	// without [WithPrivateAddresses], or a hop or a dial whose address the
-	// connection's address policy refused.
+	// CodePrivateAddressRefused is a web or API base on a private-range or
+	// single-label host built without [WithPrivateAddresses], or a hop or a
+	// dial whose address the connection's address policy refused.
 	CodePrivateAddressRefused = codes.PrivateAddressRefused
 	// CodeBudgetInvalid is a negative value passed to one of the budget
 	// options, [WithMutationReserve] and [WithReadCache] included. A zero is
