@@ -189,9 +189,6 @@ func (c *githubClient) cachedCaps() *ConnectionCaps {
 	return c.caps
 }
 
-// It costs AT MOST one request, the identity read whose response header carries what
-// the credential is trusted with, and nothing on a connection that has already made it.
-//
 // The merge STATE is readable whatever the grant, measured: one document answered it
 // beside a viewer permission of READ that could not update the pull request, so an
 // unknown would disable a control for a reason that is not true. The scope header adds
