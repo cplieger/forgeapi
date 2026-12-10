@@ -6,11 +6,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 var proxySchemes = []string{schemeHTTP, schemeHTTPS, schemeSOCKS5}
@@ -123,11 +127,16 @@ func proxiedConn(t *testing.T, web string, p *testProxy, dns *fakeDNS, ca *testC
 // proxiedConnVia is proxiedConn through the proxy URL proxy.
 func proxiedConnVia(t *testing.T, web, proxy string, dns *fakeDNS, ca *testCA, extra ...option) *Conn {
 	t.Helper()
-	conn := Config{WebBaseURL: web, Proxy: proxy, CABytes: ca.pem}
+	return openProxied(t, Config{WebBaseURL: web, Proxy: proxy, CABytes: ca.pem}, dns, extra...)
+}
+
+// openProxied opens conn, a proxied connection, as proxiedConn does.
+func openProxied(t *testing.T, conn Config, dns *fakeDNS, extra ...option) *Conn {
+	t.Helper()
 	opts := append([]option{withCredentialSource(stubCredential{}), withRetries(0), withLogger(discardLogger())}, extra...)
 	c, err := Open(&conn, settingsFor(opts...), resolvedBy(dns))
 	if err != nil {
-		t.Fatalf("Setup: Open through %s: %v", proxy, err)
+		t.Fatalf("Setup: Open through %s: %v", conn.Proxy, err)
 	}
 	t.Cleanup(c.Close)
 	return c
@@ -335,42 +344,120 @@ func TestAFixedHostIsTunnelledByName(t *testing.T) {
 	}
 }
 
-// TestAProxyRefusalReachesTheCallerAsItsReason holds each proxy failure's
-// words: the proxy's own text is dropped, and the reason says which part of
-// the tunnel failed.
-func TestAProxyRefusalReachesTheCallerAsItsReason(t *testing.T) {
+// TestAProxyAnswerNoRetryChangesIsSentOnce holds each proxy answer a retry
+// cannot change to CodeProxyRefused, not retryable and sent once with
+// retries on, its words fixed per reason and the proxy's own text dropped.
+func TestAProxyAnswerNoRetryChangesIsSentOnce(t *testing.T) {
 	ca := newTestCA(t)
+	untrusted := newTestCA(t).leaf(t, proxyName)
+	const asked = "the proxy asked for credentials or refused the ones sent"
 	for _, test := range []struct {
-		name, refuse, said string
+		spec       proxySpec
+		name, said string
+		login      bool
 	}{
-		{name: "a_refused_tunnel", refuse: "HTTP/1.1 403 Forbidden\r\n\r\n", said: "cannot reach the forge: the proxy refused the tunnel"},
-		{name: "credentials_asked_for", refuse: "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", said: "cannot reach the forge: the proxy refused the connection's proxy credentials"},
-		{name: "a_malformed_answer", refuse: "SMTP ready\r\n\r\n", said: "cannot reach the forge: the proxy's answer to the tunnel request was malformed"},
+		{name: "an_http_proxy_refusing_the_tunnel", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 403 Forbidden\r\n\r\n"}, said: "the proxy refused the tunnel"},
+		{name: "an_http_proxy_asking_for_credentials", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"}, said: asked},
+		{name: "an_http_proxy_refusing_the_credentials_sent", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"}, said: asked, login: true},
+		{name: "an_http_proxy_answering_malformed", spec: proxySpec{scheme: schemeHTTP, refuse: "SMTP ready\r\n\r\n"}, said: "the proxy's answer to the tunnel request was malformed"},
+		{name: "an_https_proxy_signed_by_another_ca", spec: proxySpec{scheme: schemeHTTPS, leaf: &untrusted}, said: "the proxy's TLS handshake failed"},
+		{name: "a_socks5_proxy_refusing_the_tunnel", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused"}, said: "the proxy refused the tunnel"},
+		{name: "a_socks5_proxy_asking_for_credentials", spec: proxySpec{scheme: schemeSOCKS5, refuseLogin: true}, said: asked},
+		{name: "a_socks5_proxy_refusing_the_credentials_sent", spec: proxySpec{scheme: schemeSOCKS5, refuseLogin: true}, said: asked, login: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			p := startProxy(t, proxySpec{scheme: schemeHTTP, refuse: test.refuse})
-			err := readRepo(t, proxiedConn(t, forgeURL, p, testDNS(), ca))
+			p := startProxy(t, test.spec)
+			conn := Config{WebBaseURL: forgeURL, Proxy: p.url(), CABytes: ca.pem}
+			if test.login {
+				conn.ProxyUsername, conn.ProxyPassword = "forge-client", masked.NewSecret("proxy-secret")
+			}
+			err := readRepo(t, openProxied(t, conn, testDNS(), withRetries(2)))
 			var fe *Failure
-			if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Message.String() != test.said {
-				t.Errorf("a read through the proxy = %v, want %q saying %q", err, codes.Unreachable, test.said)
+			if !asError(err, &fe) {
+				t.Fatalf("a read through the proxy = %v, want a *Failure", err)
+			}
+			if fe.Code != codes.ProxyRefused || fe.Kind != codes.KindUpstream || fe.Retryable || fe.Message.String() != test.said {
+				t.Errorf("a read through the proxy = %q, %v, retryable %t, saying %q; want %q, %v, not retryable, saying %q",
+					fe.Code, fe.Kind, fe.Retryable, fe.Message, codes.ProxyRefused, codes.KindUpstream, test.said)
+			}
+			if got := p.accepted.Load(); got != 1 {
+				t.Errorf("the proxy took %d connection(s) with 2 retries allowed, want 1", got)
 			}
 		})
 	}
-	t.Run("an_https_proxy_that_hangs_up", func(t *testing.T) {
-		p := startProxy(t, proxySpec{scheme: schemeHTTPS, hangUp: true})
-		err := readRepo(t, proxiedConn(t, forgeURL, p, testDNS(), ca))
-		var fe *Failure
-		if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Message.String() != "cannot reach the forge: the proxy closed the connection" {
-			t.Errorf("a read through an https proxy that closes before TLS = %v, want %q saying the proxy closed the connection", err, codes.Unreachable)
+}
+
+// TestAProxyFailureARetryCanChangeIsRetried holds a proxy that hangs up to
+// CodeUnreachable, retryable and retried to the budget.
+func TestAProxyFailureARetryCanChangeIsRetried(t *testing.T) {
+	ca := newTestCA(t)
+	for _, scheme := range proxySchemes {
+		t.Run(scheme, func(t *testing.T) {
+			p := startProxy(t, proxySpec{scheme: scheme, hangUp: true})
+			err := readRepo(t, proxiedConn(t, forgeURL, p, testDNS(), ca, withRetries(2)))
+			var fe *Failure
+			if !asError(err, &fe) {
+				t.Fatalf("a read through a proxy that hangs up = %v, want a *Failure", err)
+			}
+			const said = "cannot reach the forge: the proxy closed the connection"
+			if fe.Code != codes.Unreachable || fe.Kind != codes.KindTransient || !fe.Retryable || fe.Message.String() != said {
+				t.Errorf("a read through a proxy that hangs up = %q, %v, retryable %t, saying %q; want %q, %v, retryable, saying %q",
+					fe.Code, fe.Kind, fe.Retryable, fe.Message, codes.Unreachable, codes.KindTransient, said)
+			}
+			if got := p.accepted.Load(); got != 3 {
+				t.Errorf("the proxy took %d connection(s) with 2 retries allowed, want 3", got)
+			}
+		})
+	}
+}
+
+// TestEachProxyReasonIsAnsweredByWhatARetryCanChange holds every reason ssrf
+// names to an entry of its own: a retry-proof one to CodeProxyRefused, the
+// rest, an unnamed reason included, to CodeUnreachable.
+func TestEachProxyReasonIsAnsweredByWhatARetryCanChange(t *testing.T) {
+	for _, test := range []struct {
+		name, code, said string
+		reason           ssrf.ProxyReason
+	}{
+		{name: "func_failed", reason: ssrf.ProxyFuncFailed, code: codes.ProxyRefused, said: "the proxy URL could not be built"},
+		{name: "invalid_url", reason: ssrf.ProxyInvalidURL, code: codes.ProxyRefused, said: "the proxy URL is malformed"},
+		{name: "scheme_refused", reason: ssrf.ProxySchemeRefused, code: codes.ProxyRefused, said: "the proxy URL's scheme is refused"},
+		{name: "fixed_host_invalid", reason: ssrf.ProxyFixedHostInvalid, code: codes.ProxyRefused, said: "a host the proxy is asked for by name is refused"},
+		{name: "auth_required", reason: ssrf.ProxyAuthRequired, code: codes.ProxyRefused, said: "the proxy asked for credentials or refused the ones sent"},
+		{name: "refused", reason: ssrf.ProxyRefused, code: codes.ProxyRefused, said: "the proxy refused the tunnel"},
+		{name: "bad_response", reason: ssrf.ProxyBadResponse, code: codes.ProxyRefused, said: "the proxy's answer to the tunnel request was malformed"},
+		{name: "lookup_failed", reason: ssrf.ProxyLookupFailed, code: codes.Unreachable, said: "the proxy's host name did not resolve"},
+		{name: "dial_failed", reason: ssrf.ProxyDialFailed, code: codes.Unreachable, said: "nothing accepted the connection at the proxy"},
+		{name: "timeout", reason: ssrf.ProxyTimeout, code: codes.Unreachable, said: "the proxy did not answer in time"},
+		{name: "closed", reason: ssrf.ProxyClosed, code: codes.Unreachable, said: "the proxy closed the connection"},
+		{name: "tls_failed_with_no_tls_verdict", reason: ssrf.ProxyTLSFailed, code: codes.Unreachable, said: "the proxy closed the connection"},
+		{name: "the_zero_reason", reason: 0, code: codes.Unreachable, said: transportFailure},
+		{name: "a_reason_ssrf_does_not_name", reason: 1 << 20, code: codes.Unreachable, said: transportFailure},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			code, kind, said := failureOf(&url.Error{Op: "Get", URL: forgeURL, Err: &ssrf.ProxyError{Reason: test.reason}})
+			wantKind := codes.KindUpstream
+			if test.code == codes.Unreachable {
+				wantKind = codes.KindTransient
+			}
+			if code != test.code || kind != wantKind || said != test.said {
+				t.Errorf("failureOf(%v) = %q, %v, %q; want %q, %v, %q", test.reason, code, kind, said, test.code, wantKind, test.said)
+			}
+			if got, want := Retryable(kind, 0), test.code == codes.Unreachable; got != want {
+				t.Errorf("Retryable(%v) = %t, want %t", kind, got, want)
+			}
+		})
+	}
+	t.Run("every_reason_ssrf_names_has_an_entry", func(t *testing.T) {
+		named := 0
+		for r := ssrf.ProxyReason(1); !strings.HasPrefix(r.String(), "ProxyReason("); r++ {
+			named++
+			if _, ok := proxyFailures[r]; !ok {
+				t.Errorf("proxyFailures has no entry for %v", r)
+			}
 		}
-	})
-	t.Run("an_untrusted_https_proxy", func(t *testing.T) {
-		leaf := newTestCA(t).leaf(t, proxyName)
-		p := startProxy(t, proxySpec{scheme: schemeHTTPS, leaf: &leaf})
-		err := readRepo(t, proxiedConn(t, forgeURL, p, testDNS(), ca))
-		var fe *Failure
-		if !asError(err, &fe) || fe.Code != codes.TLSRefused || fe.Message.String() != "the proxy's TLS handshake failed" {
-			t.Errorf("a read through a proxy signed by another CA = %v, want %q saying the proxy's TLS handshake failed", err, codes.TLSRefused)
+		if named == 0 {
+			t.Error("ssrf named no proxy reason, want the reasons from 1 up")
 		}
 	})
 }

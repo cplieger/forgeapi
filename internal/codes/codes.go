@@ -111,15 +111,14 @@ const (
 	// RepoArchived is a mutation against an archived repository: permanent
 	// until an operator unarchives it, so never retried or reported as a conflict.
 	RepoArchived = "repo_archived"
-	// ScopeInsufficient is a credential the instance authenticated and
-	// refused for a permission or scope the operation needs. It rides
-	// [KindForbidden], and its remedy is the credential's permission set, never a
-	// role or a reconnect. It is issued only where the product names the cause in
-	// a machine-readable form: GitLab's insufficient_scope member, GitHub's
-	// permission refusal message beside X-Accepted-GitHub-Permissions, or
-	// X-Accepted-OAuth-Scopes naming no scope X-OAuth-Scopes holds; [Error.Needs]
-	// carries each permission or scope label that form names, and [Error.Message]
-	// this library's words followed by those labels.
+	// ScopeInsufficient is a credential the instance authenticated and refused
+	// for a permission or scope the operation needs. It rides [KindForbidden],
+	// and its remedy is the credential's permission set, never a role or a
+	// reconnect. It is issued only where the product names the cause in a
+	// machine-readable form: GitLab's insufficient_scope member, GitHub's
+	// permission refusal beside X-Accepted-GitHub-Permissions, or
+	// X-Accepted-OAuth-Scopes naming no scope X-OAuth-Scopes holds. [Error.Needs]
+	// carries those labels, and [Error.Message] this library's words and them.
 	ScopeInsufficient = "scope_insufficient"
 	// APIVersionRetired is a pinned REST API version the instance does not
 	// serve, retired or not yet present. The remedy is a release of this library
@@ -140,14 +139,21 @@ const (
 	// does not declare, or that would drop the request's body. Kind is
 	// [KindUpstream] and Status zero.
 	RedirectRefused = "redirect_refused"
-	// TLSRefused is a handshake that cannot succeed as configured: the
+	// TLSRefused is a forge handshake that cannot succeed as configured: the
 	// certificate did not verify, the peer does not speak TLS, or it sent a
-	// fatal alert. It is not retryable.
+	// fatal alert. It is not retryable; a proxy's is [CodeProxyRefused].
 	TLSRefused = "tls_refused"
-	// Unreachable is an instance the request could not reach, or that
-	// dropped the connection before answering a read. It is retryable, and its
-	// message names the failure's class, never the host.
+	// Unreachable is an instance or proxy the request could not reach, or a
+	// peer that dropped the connection before answering a read. It is
+	// retryable, and its message names the failure's class, never the host.
 	Unreachable = "instance_unreachable"
+	// ProxyRefused is a [Connection.Proxy] answer no retry changes: credentials
+	// asked for or refused, a refused tunnel (a 502 for an unreachable forge
+	// included), a malformed answer, a failed TLS handshake or a refused proxy
+	// URL. Kind is [KindUpstream], Status zero and Retryable false: fix the
+	// proxy setting or the proxy. Its message never names the proxy's URL,
+	// host or login.
+	ProxyRefused = "proxy_refused"
 	// ResponseTooLarge is an answer whose body passed this library's bound
 	// for it. It carries the status the instance answered with.
 	ResponseTooLarge = "response_too_large"

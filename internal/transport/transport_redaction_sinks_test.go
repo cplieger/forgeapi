@@ -129,7 +129,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 		{
 			name: "proxy_refusing_connect", web: "https://forge.example.com",
 			refuse: "HTTP/1.1 403 " + planted("reason") + "\r\nContent-Length: 0\r\n\r\n",
-			kept:   []string{"cannot reach the forge: the proxy refused the tunnel", "retried_on=the proxy refused the tunnel"}, failure: true,
+			kept:   []string{"the proxy refused the tunnel"}, failure: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -26,17 +26,18 @@ A self-hosted forge is usually on a private network. A connection refuses a priv
 
 ## When an instance cannot be reached
 
-A request that never got an answer fails with one of four codes, and `Error.Retryable` says whether trying again can help.
+A request that never got an answer fails with one of five codes, and `Error.Retryable` says whether trying again can help.
 
 - `CodeUnreachable` is a failed lookup, a refused or unroutable connection, or a dial that timed out. Its message names the failure's class, such as `cannot reach the forge: the host name did not resolve`, never the host; the `forgeapi request` log line names the instance. It is retryable, and the library retries it itself where the budget allows, except a dial timeout, which it hands back at once so the caller reads `CodeUnreachable` rather than the operation's own deadline.
-- `CodeTLSRefused` is a certificate that did not verify, a peer that does not speak TLS, or a fatal alert from the peer during the handshake. It is not retryable. Every fatal alert counts, an `internal_error` from an overloaded peer included, because Go reports alerts only as text.
+- `CodeTLSRefused` is a certificate the forge presented that did not verify, a forge that does not speak TLS, or a fatal alert from the forge during the handshake. It is not retryable. Every fatal alert counts, an `internal_error` from an overloaded peer included, because Go reports alerts only as text.
 - `CodePrivateAddressRefused` and `CodeRedirectPortRefused` are a dial whose address or port the connection's policy refused, as they are for a redirect hop. Neither is retryable.
+- `CodeProxyRefused` is a `Proxy` answer no retry changes, so the remedy is the proxy setting or the proxy: credentials asked for or refused, a refused tunnel, a malformed answer, an `https` proxy's certificate that did not verify or its fatal alert, or a proxy URL the dialer refused. Its message names which, such as `the proxy refused the tunnel`, never the proxy's URL, host or login. It is not retryable, so a wrong proxy password is sent once. A proxy reports a forge it cannot reach as a refused tunnel (a 502 or 503, or a SOCKS5 refusal), and that answers `CodeProxyRefused` too.
 
 A write is the exception. Once its request was written, a lost connection, a timeout or a cancellation leaves the forge's side unknown, and so does an answer that can follow an executed write (a 2xx or 5xx, or a status the operation reads as its answer) whose body was cut short, over the bound or undecodable. Each fails with `CodeOutcomeUnknown`, `KindTransient` and `Retryable` false. The library never sends that write again, so read the object before you resend it.
 
 An attempt your own attempt hook refused was never sent, and fails with `CodeAttemptRefused` instead, as [Request prices and the budget](request-prices.md#refusing-an-attempt) describes.
 
-A proxy that refuses the tunnel, asks for other credentials, closes the connection or answers malformed reaches you as `CodeUnreachable`, its message naming which, such as `cannot reach the forge: the proxy refused the tunnel`. An `https` proxy whose certificate does not verify reaches you as `CodeTLSRefused`. A body over the library's bound fails with `CodeResponseTooLarge`, carrying the status the instance answered with.
+A proxy whose name does not resolve, that takes no connection, answers too late or closes the connection reaches you as `CodeUnreachable`, its message naming which, such as `cannot reach the forge: the proxy closed the connection`. A body over the library's bound fails with `CodeResponseTooLarge`, carrying the status the instance answered with.
 
 ## Detecting the family
 

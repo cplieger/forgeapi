@@ -96,6 +96,7 @@ CodePageBoundInvalid: forgeapi.Codes
 CodePlaintextRefused: forgeapi.Codes
 CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
+CodeProxyRefused: forgeapi.Codes
 CodeReconnectRequired: forgeapi.Codes
 CodeRedirectHopCap: forgeapi.Codes
 CodeRedirectPortRefused: forgeapi.Codes

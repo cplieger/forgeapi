@@ -25,12 +25,17 @@ func Retryable(kind codes.Kind, status int) bool {
 }
 
 // failureOf classifies a failure that reached no status by what another attempt
-// can change, and words it as [reasonOf] does. A TLS verdict ([httpclient.CauseTLS]:
-// a certificate, a fatal alert or a plain-HTTP answer) and an address check's
-// refusal need a changed connection; everything else the network did may pass on
-// its own. A refusal's words come from its kind, never its text, which names the
-// host, address or port refused.
+// can change, and words it as [reasonOf] does. A proxy's own failure is its
+// [proxyFailures] entry. A TLS verdict ([httpclient.CauseTLS]: a certificate, a
+// fatal alert or a plain-HTTP answer) and an address check's refusal need a
+// changed connection; everything else the network did may pass on its own. A
+// refusal's words come from its kind, never its text, which names the host,
+// address or port refused.
 func failureOf(err error) (code string, kind codes.Kind, reason string) {
+	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
+		pf := proxyFailureOf(pe, err)
+		return pf.code, pf.kind, pf.words
+	}
 	if httpclient.CauseOf(err) == httpclient.CauseTLS {
 		return codes.TLSRefused, codes.KindUpstream, reasonOf(err)
 	}
@@ -111,16 +116,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 // hides that cause's timeout from it.
 func reasonOf(err error) string {
 	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
-		reason := pe.Reason
-		// A proxy TLS handshake that ends with no TLS verdict is the proxy
-		// hanging up; the handshake's words belong to [codes.TLSRefused].
-		if reason == ssrf.ProxyTLSFailed && httpclient.CauseOf(err) != httpclient.CauseTLS {
-			reason = ssrf.ProxyClosed
-		}
-		if words, named := proxyFailures[reason]; named {
-			return words
-		}
-		return transportFailure
+		return proxyFailureOf(pe, err).words
 	}
 	reduced := httpclient.LogSafeError(err)
 	switch httpclient.CauseOf(reduced) {
@@ -153,18 +149,41 @@ var namedFailures = []string{
 // transportFailure is reasonOf's words for a failure no named class covers.
 const transportFailure = "transport failure"
 
-// proxyFailures are reasonOf's words for a proxy's own failure, by its reason.
-// A reason missing here (a refused proxy URL or scheme, the proxy function's
-// error, a refused fixed host) reads as transportFailure.
-var proxyFailures = map[ssrf.ProxyReason]string{
-	ssrf.ProxyLookupFailed: "the proxy's host name did not resolve",
-	ssrf.ProxyDialFailed:   "nothing accepted the connection at the proxy",
-	ssrf.ProxyTLSFailed:    "the proxy's TLS handshake failed",
-	ssrf.ProxyTimeout:      "the proxy did not answer in time",
-	ssrf.ProxyAuthRequired: "the proxy refused the connection's proxy credentials",
-	ssrf.ProxyRefused:      "the proxy refused the tunnel",
-	ssrf.ProxyClosed:       "the proxy closed the connection",
-	ssrf.ProxyBadResponse:  "the proxy's answer to the tunnel request was malformed",
+// proxyFailure is how a proxy's own failure is answered.
+type proxyFailure struct {
+	code, words string
+	kind        codes.Kind
+}
+
+// proxyFailures answers each reason ssrf names: what no retry changes, the
+// proxy's answer or the proxy setting, as [codes.ProxyRefused], and what may
+// pass on its own as [codes.Unreachable]. A reason missing here is the latter.
+var proxyFailures = map[ssrf.ProxyReason]proxyFailure{
+	ssrf.ProxyFuncFailed:       {codes.ProxyRefused, "the proxy URL could not be built", codes.KindUpstream},
+	ssrf.ProxyInvalidURL:       {codes.ProxyRefused, "the proxy URL is malformed", codes.KindUpstream},
+	ssrf.ProxySchemeRefused:    {codes.ProxyRefused, "the proxy URL's scheme is refused", codes.KindUpstream},
+	ssrf.ProxyFixedHostInvalid: {codes.ProxyRefused, "a host the proxy is asked for by name is refused", codes.KindUpstream},
+	ssrf.ProxyTLSFailed:        {codes.ProxyRefused, "the proxy's TLS handshake failed", codes.KindUpstream},
+	ssrf.ProxyAuthRequired:     {codes.ProxyRefused, "the proxy asked for credentials or refused the ones sent", codes.KindUpstream},
+	ssrf.ProxyRefused:          {codes.ProxyRefused, "the proxy refused the tunnel", codes.KindUpstream},
+	ssrf.ProxyBadResponse:      {codes.ProxyRefused, "the proxy's answer to the tunnel request was malformed", codes.KindUpstream},
+	ssrf.ProxyLookupFailed:     {codes.Unreachable, "the proxy's host name did not resolve", codes.KindTransient},
+	ssrf.ProxyDialFailed:       {codes.Unreachable, "nothing accepted the connection at the proxy", codes.KindTransient},
+	ssrf.ProxyTimeout:          {codes.Unreachable, "the proxy did not answer in time", codes.KindTransient},
+	ssrf.ProxyClosed:           {codes.Unreachable, "the proxy closed the connection", codes.KindTransient},
+}
+
+// proxyFailureOf is pe's [proxyFailures] entry, err the error holding it. A
+// proxy TLS handshake that ends with no TLS verdict is the proxy hanging up.
+func proxyFailureOf(pe *ssrf.ProxyError, err error) proxyFailure {
+	reason := pe.Reason
+	if reason == ssrf.ProxyTLSFailed && httpclient.CauseOf(err) != httpclient.CauseTLS {
+		reason = ssrf.ProxyClosed
+	}
+	if pf, named := proxyFailures[reason]; named {
+		return pf
+	}
+	return proxyFailure{codes.Unreachable, transportFailure, codes.KindTransient}
 }
 
 // outcomeUnknown marks fe a write the forge may have acted on, which the
