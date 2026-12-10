@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 func TestTheRetryableRuleFollowsKindAndStatus(t *testing.T) {
@@ -87,17 +87,17 @@ func failureCases(t *testing.T) []failureCase {
 	}
 	timedOut := unreachable("a_live_operations_dial_timeout", fmt.Errorf("dial %q: all 1 addresses failed: %w", "forge.example", dialTimeoutError(t)))
 	timedOut.notRetried = true
-	denied := &ssrf.Error{Kind: ssrf.KindPolicyDenied, Host: "forge.example", Msg: "SSRF dial: resolved IP 10.0.0.1 is not public"}
+	denied := ssrf.NewError(ssrf.KindPolicyDenied, "SSRF dial: resolved IP is not public", nil)
 	return []failureCase{
 		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH)),
 		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH)),
-		unreachable("a_failed_lookup", &ssrf.Error{Kind: ssrf.KindDNSFailed, Host: "forge.example", Msg: "dial: DNS lookup failed"}),
+		unreachable("a_failed_lookup", ssrf.NewError(ssrf.KindDNSFailed, "dial: DNS lookup failed", nil)),
 		timedOut,
 		refused("a_policy_refusal", denied, codes.PrivateAddressRefused),
 		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), codes.PrivateAddressRefused),
-		refused("a_non_public_address", &ssrf.Error{Kind: ssrf.KindNonPublicIP, Host: "forge.example"}, codes.PrivateAddressRefused),
-		refused("a_refused_port", &ssrf.Error{Kind: ssrf.KindBadPort, Host: "forge.example"}, codes.RedirectPortRefused),
-		refused("an_invalid_address", &ssrf.Error{Kind: ssrf.KindInvalidURL, Host: "forge.example"}, ""),
+		refused("a_non_public_address", ssrf.NewError(ssrf.KindNonPublicIP, "", nil), codes.PrivateAddressRefused),
+		refused("a_refused_port", ssrf.NewError(ssrf.KindBadPort, "", nil), codes.RedirectPortRefused),
+		refused("an_invalid_address", ssrf.NewError(ssrf.KindInvalidURL, "", nil), ""),
 		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused),
 		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused),
 		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused),
