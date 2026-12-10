@@ -6,11 +6,11 @@ import (
 )
 
 // handoff hands the consumer's gate its bootstrap once the client's pending
-// quota becomes known (FA §4.5 "How a client learns its quota"). A Before on
-// the known quota waits until no Before carrying the pending quota runs, so
-// every reservation a gate makes on the pending binding is recorded before
-// the merge; then Befores run one at a time, each carrying the pending quota
-// in [Attempt.Joined], until one has returned, whatever it answered.
+// quota becomes known. A Before on the known quota waits until no Before
+// carrying the pending quota runs, so every reservation a gate makes on the
+// pending binding is recorded before the merge; then Befores run one at a
+// time, each carrying the pending quota in [Attempt.Joined], until one has
+// returned, whatever it answered.
 type handoff struct {
 	changed chan struct{}
 	pending int

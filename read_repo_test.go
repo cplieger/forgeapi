@@ -208,10 +208,10 @@ func TestGiteaFamilyReadRepoReadsAUsersKindByRelease(t *testing.T) {
 	}
 }
 
-// TestReadRepoRefusesAnAnswerNamingAnotherRepository holds FA §5.1's check:
-// a 200 by id carrying another id, a followed in-boundary redirect whose final
-// answer is repository B, and a zero id each answer CodeAnswerMismatch with no
-// repository and no owner read sent.
+// TestReadRepoRefusesAnAnswerNamingAnotherRepository: a 200 by id carrying
+// another id, a followed in-boundary redirect whose final answer is repository
+// B, and a zero id each answer CodeAnswerMismatch with no repository and no
+// owner read sent.
 func TestReadRepoRefusesAnAnswerNamingAnotherRepository(t *testing.T) {
 	type family struct {
 		name, version, path, byID, repoB string

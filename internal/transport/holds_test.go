@@ -38,10 +38,9 @@ func admitted(g *governor, pool string, floor int) bool {
 
 const apiPool, filesPool = "throttle_authenticated_api", "throttle_authenticated_files_api"
 
-// TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared holds FA
-// §4.5 "The pool is the exchange's": a pool that is no constant holds the
-// attempt's own pool, no pool holds every pool, and the hold lasts the whole
-// stated wait.
+// TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared: a pool that
+// is no constant holds the attempt's own pool, no pool holds every pool, and
+// the hold lasts the whole stated wait.
 func TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared(t *testing.T) {
 	t.Run("an_unlisted_pool_holds_its_rows_pool_for_the_wait", func(t *testing.T) {
 		clock := newFakeClock()
@@ -178,9 +177,9 @@ func TestAPrimaryPoolAtZeroHoldsWritesToItsReset(t *testing.T) {
 	}
 }
 
-// TestAPollIntervalHoldsTheNextReadOfThatRouteWhole holds FA §4.5's
-// x-poll-interval rule: the next read of the same operation on the same
-// repository is held, nothing sent, for the whole interval however long, with
+// TestAPollIntervalHoldsTheNextReadOfThatRouteWhole: after an answer stating
+// X-Poll-Interval, the next read of the same operation on the same repository
+// is held, nothing sent, for the whole interval however long, with
 // CodePollIntervalHeld and RetryAfter; another repository is read.
 func TestAPollIntervalHoldsTheNextReadOfThatRouteWhole(t *testing.T) {
 	clock := newFakeClock()
@@ -223,10 +222,11 @@ func TestAPollIntervalHoldsTheNextReadOfThatRouteWhole(t *testing.T) {
 	}
 }
 
-// TestAGitHubDocumentLimitedAt200HoldsAsARESTLimitDoes holds FA §4.5 "A
-// throttle is classified": a document answered 200 with errors, no data and
-// the secondary message holds every pool, as a REST secondary limit does, and
-// reads ResultLimited; the same errors beside data hold nothing.
+// TestAGitHubDocumentLimitedAt200HoldsAsARESTLimitDoes: a throttle is
+// classified by what the answer says, whatever its status. A document answered
+// 200 with errors, no data and the secondary message holds every pool, as a
+// REST secondary limit does, and reads ResultLimited; the same errors beside
+// data hold nothing.
 func TestAGitHubDocumentLimitedAt200HoldsAsARESTLimitDoes(t *testing.T) {
 	for _, test := range []struct {
 		name, body string

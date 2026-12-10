@@ -13,9 +13,10 @@ import (
 
 var proxySchemes = []string{schemeHTTP, schemeHTTPS, schemeSOCKS5}
 
-// TestABaseOutsideTheAddressPolicyIsRefusedAtOpen holds FA §4.10's base rules on
-// a direct connection and through each proxy mode: on a proxied connection the
-// destination's host form is still the client's to check.
+// TestABaseOutsideTheAddressPolicyIsRefusedAtOpen holds Open's refusal of a
+// base outside the address policy on a direct connection and through each
+// proxy mode: on a proxied connection the destination's host form is still the
+// client's to check.
 func TestABaseOutsideTheAddressPolicyIsRefusedAtOpen(t *testing.T) {
 	cases := []struct {
 		name, base, code string

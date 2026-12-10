@@ -367,9 +367,9 @@ func TestEveryAttemptNamesTheQuotaItSpends(t *testing.T) {
 	}
 }
 
-// TestClientsOfOneAccountShareItsQuotaAfterWhoami holds FA §4.5 "How a
-// client learns its quota": a Whoami answering the account's id binds the
-// client to that account, and every client of it spends one ledger.
+// TestClientsOfOneAccountShareItsQuotaAfterWhoami: a Whoami answering the
+// account's id binds the client to that account, and every client of it
+// spends one ledger.
 func TestClientsOfOneAccountShareItsQuotaAfterWhoami(t *testing.T) {
 	t.Run("both_clients_name_the_account", func(t *testing.T) {
 		srv, _ := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)

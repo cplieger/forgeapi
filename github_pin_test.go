@@ -138,9 +138,9 @@ func TestGitHubAVersionsReadAnsweringTheCallIsReadAgain(t *testing.T) {
 	}
 }
 
-// The 100,000-element bound is jsonx's default, which the transport passes
-// (forgeapi design §4.4): a set one entry over it, or one repeating a member,
-// is refused for good and no business request is sent.
+// The 100,000-element bound is jsonx's default, which the transport passes: a
+// set one entry over it, or one repeating a member, is refused for good and no
+// business request is sent.
 func TestGitHubAVersionsReadTheValidationRefusesSendsNoBusinessRequest(t *testing.T) {
 	strs := func(n int) string { return `[` + strings.Repeat(`"x",`, n-1) + `"x"]` }
 	for _, test := range []struct {
