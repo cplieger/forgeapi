@@ -87,6 +87,22 @@ func TestDestinationOfRefusesWhatOpenRefusesOnABaseOrAProxy(t *testing.T) {
 			}
 		})
 	}
+	lanProxies := map[string]string{
+		"an_empty_proxy_host":         "http://:3128",
+		"a_zoned_proxy_address":       "http://[fe80::1%25eth0]:3128",
+		"an_empty_proxy_label":        "http://a..b:3128",
+		"a_hyphen_bounded_proxy_name": "socks5://-bad.example:1080",
+		"a_numeric_last_proxy_label":  "http://proxy.123:3128",
+		"a_hex_ipv4_proxy":            "http://0x7f000001:3128",
+	}
+	for name, proxy := range lanProxies {
+		t.Run(name+"_on_a_lan", func(t *testing.T) {
+			_, err := forgeapi.DestinationOf(forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: proxy}, forgeapi.WithPrivateAddresses(true))
+			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeConnectionInvalid {
+				t.Errorf("DestinationOf with proxy %q = %v, want %q", proxy, err, forgeapi.CodeConnectionInvalid)
+			}
+		})
+	}
 }
 
 // TestABaseOutsideASCIIIsRefusedOnALANConnection holds a base's host to ASCII

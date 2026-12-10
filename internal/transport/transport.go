@@ -936,8 +936,8 @@ func proxyFor(conn *Config, set *Settings) (func(*http.Request) (*url.URL, error
 }
 
 // checkProxyForm refuses a proxy URL the transport refuses at every dial: one
-// with a path, query or fragment, a port outside 1 to 65535, or a host outside
-// its ASCII (punycode) form.
+// with a path, query or fragment, a port outside 1 to 65535, a host outside its
+// ASCII (punycode) form, or a host [proxyHostForm] refuses.
 func checkProxyForm(u *url.URL) *Failure {
 	if u.Opaque != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return local(codes.ConnectionInvalid, "proxy URL carries a path, query or fragment")
@@ -950,8 +950,39 @@ func checkProxyForm(u *url.URL) *Failure {
 	if !asciiHost(u) {
 		return local(codes.ConnectionInvalid, "proxy host is not in its ASCII (punycode) form")
 	}
+	if !proxyHostForm(u.Hostname()) {
+		return local(codes.ConnectionInvalid, "proxy host is neither an address without a zone nor a DNS name")
+	}
 	return nil
 }
+
+// proxyHostForm is the proxy host the transport dials, as ssrf v2's proxy dial
+// checks it: an IP literal with no zone, or a name of at most 253 bytes once one
+// trailing dot is dropped, in labels of 1 to 63 letters, digits, "-" or "_" with
+// no hyphen at either end, whose last label is not a number (WHATWG URL "ends in
+// a number": all digits, or "0x" and hex digits).
+func proxyHostForm(host string) bool {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Zone() == ""
+	}
+	name := strings.TrimSuffix(host, ".")
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	labels := strings.Split(name, ".")
+	for _, label := range labels {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' || strings.Trim(label, labelBytes) != "" {
+			return false
+		}
+	}
+	last := labels[len(labels)-1]
+	if len(last) >= 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') {
+		return strings.Trim(last[2:], "0123456789abcdefABCDEF") != ""
+	}
+	return strings.Trim(last, "0123456789") != ""
+}
+
+const labelBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
 // checkProxyCredentials refuses proxy credentials the proxy's own protocol cannot
 // carry, which would fail every dial: Basic credentials to an http or https proxy

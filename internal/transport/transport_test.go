@@ -293,9 +293,10 @@ func TestAConnectionsOwnProxyIsTheOneThatIsUsed(t *testing.T) {
 // stated proxy from failing open.
 func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 	for _, test := range []struct {
-		name  string
-		proxy string
-		code  string
+		name    string
+		proxy   string
+		code    string
+		private bool
 	}{
 		{name: "no_scheme", proxy: "proxy.example.com:3128", code: codes.ConnectionInvalid},
 		{name: "unparseable", proxy: "http://[::1", code: codes.ConnectionInvalid},
@@ -309,11 +310,26 @@ func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 		{name: "a_fragment", proxy: "http://proxy.example.com:3128#top", code: codes.ConnectionInvalid},
 		{name: "port_zero", proxy: "http://proxy.example.com:0", code: codes.ConnectionInvalid},
 		{name: "a_port_past_65535", proxy: "http://proxy.example.com:65536", code: codes.ConnectionInvalid},
+		{name: "a_numeric_last_label", proxy: "http://127.1:3128", code: codes.ConnectionInvalid},
+		{name: "an_empty_host_on_a_lan", proxy: "http://:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_lone_dot_on_a_lan", proxy: "http://.:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_zoned_address_on_a_lan", proxy: "http://[fe80::1%25eth0]:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "an_empty_label_on_a_lan", proxy: "http://a..b:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_label_over_63_bytes_on_a_lan", proxy: "http://" + strings.Repeat("a", 64) + ".example:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_name_over_253_bytes_on_a_lan", proxy: "http://" + strings.Repeat("a.", 127) + "ab:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_leading_hyphen_on_a_lan", proxy: "socks5://-bad.example:1080", code: codes.ConnectionInvalid, private: true},
+		{name: "a_trailing_hyphen_on_a_lan", proxy: "http://bad-.example:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_character_outside_a_label_on_a_lan", proxy: "https://a~b.example:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_numeric_last_label_on_a_lan", proxy: "http://proxy.123:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_short_ipv4_on_a_lan", proxy: "http://127.1:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_decimal_ipv4_on_a_lan", proxy: "http://2130706433:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "a_hex_ipv4_on_a_lan", proxy: "http://0x7f000001:3128", code: codes.ConnectionInvalid, private: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			conn := Config{WebBaseURL: "https://forge.example.com", Proxy: test.proxy}
 			_, err := Open(&conn, settingsFor(
 				withCredentialSource(stubCredential{}),
+				withPrivateAddresses(test.private),
 				withLogger(discardLogger()),
 			), testOptions())
 			var fe *Failure
@@ -326,6 +342,32 @@ func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 			if strings.Contains(fe.Error(), "proxy-secret") {
 				t.Errorf("Open with proxy %q = %q, want a refusal that quotes no part of the URL's password", test.proxy, fe.Error())
 			}
+		})
+	}
+}
+
+// TestAProxyHostTheTransportDialsIsAccepted holds the proxy host form check to
+// the hosts the transport dials, so it refuses no proxy that would work.
+func TestAProxyHostTheTransportDialsIsAccepted(t *testing.T) {
+	for _, proxy := range []string{
+		"http://proxy:3128",
+		"http://proxy.example.com.:3128",
+		"http://proxy_1.lan:3128",
+		"http://proxy.0xg:3128",
+		"http://10.0.0.1:3128",
+		"http://[fd00::1]:3128",
+		"socks5://" + strings.Repeat("a", 63) + ".lan:1080",
+	} {
+		t.Run(proxy, func(t *testing.T) {
+			c, err := Open(&Config{WebBaseURL: "https://forge.example.com", Proxy: proxy}, settingsFor(
+				withCredentialSource(stubCredential{}),
+				withPrivateAddresses(true),
+				withLogger(discardLogger()),
+			), testOptions())
+			if err != nil {
+				t.Fatalf("Open with proxy %q = %v, want nil", proxy, err)
+			}
+			c.Close()
 		})
 	}
 }

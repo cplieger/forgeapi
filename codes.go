@@ -135,12 +135,14 @@ const (
 	CodeOutcomeUnknown = codes.OutcomeUnknown
 	// CodeConnectionInvalid is a [Connection] a client cannot serve: no web
 	// base URL, a half-present client-certificate pair, a [Connection.Proxy]
-	// that does not parse, carries userinfo or has no scheme this library
-	// proxies over, proxy credentials [Connection.ProxyUsername] or
-	// [Connection.ProxyPassword] refuses, or a [Header] entry outside
-	// net/http's field grammar, neither or both of [Connection.Credential]
-	// and [Connection.Anonymous], or an anonymous connection carrying a
-	// header, a client certificate or a proxy login.
+	// that does not parse, carries userinfo, a path, a query or a fragment,
+	// has a port outside 1 to 65535 or a host that is neither an IP literal
+	// without a zone nor an ASCII DNS name, or has no scheme this library
+	// proxies over (socks5h included), proxy credentials
+	// [Connection.ProxyUsername] or [Connection.ProxyPassword] refuses, or a
+	// [Header] entry outside net/http's field grammar, neither or both of
+	// [Connection.Credential] and [Connection.Anonymous], or an anonymous
+	// connection carrying a header, a client certificate or a proxy login.
 	CodeConnectionInvalid = codes.ConnectionInvalid
 	// CodeAnonymousRefused is an operation the forge does not serve to an
 	// [Connection.Anonymous] connection, refused before any request. The

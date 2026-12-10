@@ -296,6 +296,14 @@ func TestAProxyRefusalReachesTheCallerAsItsReason(t *testing.T) {
 			}
 		})
 	}
+	t.Run("an_https_proxy_that_hangs_up", func(t *testing.T) {
+		p := startProxy(t, proxySpec{scheme: schemeHTTPS, hangUp: true})
+		err := readRepo(t, proxiedConn(t, forgeURL, p, testDNS(), ca))
+		var fe *Failure
+		if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Message.String() != "cannot reach the forge: the proxy closed the connection" {
+			t.Errorf("a read through an https proxy that closes before TLS = %v, want %q saying the proxy closed the connection", err, codes.Unreachable)
+		}
+	})
 	t.Run("an_untrusted_https_proxy", func(t *testing.T) {
 		leaf := newTestCA(t).leaf(t, proxyName)
 		p := startProxy(t, proxySpec{scheme: schemeHTTPS, leaf: &leaf})

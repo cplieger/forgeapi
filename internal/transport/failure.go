@@ -111,7 +111,13 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 // hides that cause's timeout from it.
 func reasonOf(err error) string {
 	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
-		if words, named := proxyFailures[pe.Reason]; named {
+		reason := pe.Reason
+		// A proxy TLS handshake that ends with no TLS verdict is the proxy
+		// hanging up; the handshake's words belong to [codes.TLSRefused].
+		if reason == ssrf.ProxyTLSFailed && httpclient.CauseOf(err) != httpclient.CauseTLS {
+			reason = ssrf.ProxyClosed
+		}
+		if words, named := proxyFailures[reason]; named {
 			return words
 		}
 		return transportFailure
@@ -148,8 +154,8 @@ var namedFailures = []string{
 const transportFailure = "transport failure"
 
 // proxyFailures are reasonOf's words for a proxy's own failure, by its reason.
-// A reason missing here names a proxy URL the transport refused, and reads as
-// transportFailure.
+// A reason missing here (a refused proxy URL or scheme, the proxy function's
+// error, a refused fixed host) reads as transportFailure.
 var proxyFailures = map[ssrf.ProxyReason]string{
 	ssrf.ProxyLookupFailed: "the proxy's host name did not resolve",
 	ssrf.ProxyDialFailed:   "nothing accepted the connection at the proxy",

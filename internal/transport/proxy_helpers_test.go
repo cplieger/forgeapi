@@ -161,12 +161,14 @@ type proxyAsk struct {
 
 // proxySpec is a [testProxy]'s behaviour. leaf makes an http proxy an https
 // one; refuse, when set, answers every tunnel request instead of opening it,
-// as raw HTTP for http and https and as SOCKS5 reply 0x02 for socks5.
+// as raw HTTP for http and https and as SOCKS5 reply 0x02 for socks5; hangUp
+// closes every connection as soon as it is accepted.
 type proxySpec struct {
 	leaf   *tls.Certificate
 	scheme string
 	forge  string
 	refuse string
+	hangUp bool
 }
 
 // testProxy is an in-process http, https or socks5 proxy that opens every
@@ -215,6 +217,9 @@ func (p *testProxy) observed() []proxyAsk {
 
 func (p *testProxy) serve(raw net.Conn) {
 	defer func() { _ = raw.Close() }()
+	if p.spec.hangUp {
+		return
+	}
 	_ = raw.SetDeadline(time.Now().Add(10 * time.Second))
 	conn := raw
 	var ask proxyAsk
