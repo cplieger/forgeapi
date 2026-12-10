@@ -214,6 +214,36 @@ func TestAPrivateForgeBehindAProxyIsRefusedBeforeTheProxy(t *testing.T) {
 	}
 }
 
+// TestANameTheClientCannotResolveIsUnreachableThroughAProxy holds where a
+// proxied name is resolved: a forge's name only the proxy could resolve fails
+// before the proxy is reached, and a proxy's own name that does not resolve
+// says so.
+func TestANameTheClientCannotResolveIsUnreachableThroughAProxy(t *testing.T) {
+	ca := newTestCA(t)
+	for _, scheme := range proxySchemes {
+		for _, test := range []struct {
+			name, unresolved, said string
+		}{
+			{name: "the_forge", unresolved: "forge.example.com", said: "cannot reach the forge: the host name did not resolve"},
+			{name: "the_proxy", unresolved: proxyName, said: "cannot reach the forge: the proxy's host name did not resolve"},
+		} {
+			t.Run(scheme+"_"+test.name, func(t *testing.T) {
+				p := refusingProxy(t, scheme, ca)
+				dns := testDNS()
+				delete(dns.names, test.unresolved)
+				err := readRepo(t, proxiedConn(t, forgeURL, p, dns, ca))
+				var fe *Failure
+				if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Message.String() != test.said {
+					t.Errorf("a read with %s unresolved = %v, want %q saying %q", test.unresolved, err, codes.Unreachable, test.said)
+				}
+				if got := p.accepted.Load(); got != 0 {
+					t.Errorf("the proxy accepted %d connection(s), want 0", got)
+				}
+			})
+		}
+	}
+}
+
 // TestAFixedHostIsTunnelledByName holds the one exception to the checked
 // address: a host the family names as fixed reaches the proxy as its name,
 // unresolved, so a proxy allowing by name admits it.
