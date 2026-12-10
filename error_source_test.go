@@ -1,11 +1,17 @@
 package forgeapi_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,6 +73,64 @@ func TestAPlainSourceErrorIsSourceFailedMarkedSource(t *testing.T) {
 	_, err := client.Whoami(t.Context())
 	if fe := sourceFailure(t, err); fe.Code != forgeapi.CodeSourceFailed || fe.Kind != forgeapi.KindTransient {
 		t.Errorf("Whoami = %v, want %q, %v", err, forgeapi.CodeSourceFailed, forgeapi.KindTransient)
+	}
+}
+
+// A source whose remote issuer failed hands back that service's URL and the
+// address it dialled; neither reaches a rendering, an error of the chain, the
+// log or a hook argument, and errors.Is still reaches the issuer's error.
+func TestASourcesRemoteFailureNamesNoneOfItsAddresses(t *testing.T) {
+	const host, path, addr, secret = "issuer.canary.example.net", "/tokens/canary-private", "10.77.0.9:47931", "canary-secret-0123"
+	remote := &url.Error{Op: "Post", URL: "https://" + host + path + "?key=" + secret, Err: &net.OpError{
+		Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.ParseIP("10.77.0.9"), Port: 47931}, Err: errBackend,
+	}}
+	srv := gitHubOnly(t)
+	var logged bytes.Buffer
+	var mu sync.Mutex
+	var hooked []string
+	hook := forgeapi.AttemptHook{
+		Before: func(_ context.Context, a forgeapi.Attempt) error {
+			mu.Lock()
+			defer mu.Unlock()
+			hooked = append(hooked, fmt.Sprintf("%#v", a))
+			return nil
+		},
+		After: func(_ context.Context, a forgeapi.Attempt, ans forgeapi.Answer) {
+			mu.Lock()
+			defer mu.Unlock()
+			hooked = append(hooked, fmt.Sprintf("%#v %#v", a, ans))
+		},
+	}
+	conn := pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: scriptedSource{err: remote}}, forgeapi.FamilyGitHub)
+	client, err := forgeapi.Open(t.Context(), conn, append(fakeOpts(srv),
+		forgeapi.WithAttemptHook(hook), forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))))...)
+	if err != nil {
+		t.Fatalf("Setup: Open: %v", err)
+	}
+	t.Cleanup(client.Close)
+	_, err = client.Whoami(t.Context())
+	if fe := sourceFailure(t, err); fe.Code != forgeapi.CodeSourceFailed {
+		t.Errorf("Whoami = %v, want %q", err, forgeapi.CodeSourceFailed)
+	}
+	if !errors.Is(err, errBackend) {
+		t.Error("errors.Is(the source's failure, the issuer's error) = false, want true")
+	}
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		t.Error("errors.As reaches the issuer's *url.Error, want only the library's wrapper")
+	}
+	said := renderings(t, err, &logged)
+	for e := errors.Unwrap(err); e != nil; e = errors.Unwrap(e) {
+		said = append(said, fmt.Sprintf("%#v", e), e.Error())
+	}
+	mu.Lock()
+	said = append(said, hooked...)
+	mu.Unlock()
+	for _, text := range said {
+		for _, canary := range []string{host, path, addr, secret} {
+			if strings.Contains(text, canary) {
+				t.Errorf("a sink of the source's failure carries %q: %s", canary, text)
+			}
+		}
 	}
 }
 

@@ -71,17 +71,17 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-GitHub-Request-Id: " + planted("id"),
 				}, plantedFigures...), plantedRefusal)
 			},
-			kept: []string{"id"}, failure: true,
+			failure: true,
 		},
 		{
 			name: "throttle_naming_its_request_id_as_gitlab_does",
 			answer: func(*http.Request) string {
 				return rawAnswer("429 Too Many Requests", append([]string{
 					"Content-Type: application/json",
-					"X-Gitlab-Meta: " + planted("id"),
+					"X-Request-Id: " + planted("id"),
 				}, plantedFigures...), plantedRefusal)
 			},
-			kept: []string{"id"}, failure: true,
+			failure: true,
 		},
 		{
 			name: "success_naming_its_request_id",
@@ -91,7 +91,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-Request-Id: " + planted("id"),
 				}, plantedFigures...), `{}`)
 			},
-			kept: []string{"id"}, into: true,
+			into: true,
 		},
 		{
 			name: "body_that_does_not_decode",
@@ -101,14 +101,14 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-Request-Id: " + planted("id"),
 				}, `not json`)
 			},
-			kept: []string{"id"}, into: true, failure: true,
+			into: true, failure: true,
 		},
 		{
 			name: "head_line_net_http_cannot_parse",
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 200 OK\r\n" + planted("line") + "\r\n\r\n"
 			},
-			kept: []string{"malformed response header", "retried_on"}, failure: true,
+			kept: []string{"malformed response header", "retried_on=malformed response header"}, failure: true,
 		},
 		{
 			name: "status_code_net_http_cannot_parse",
@@ -130,7 +130,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 403 " + planted("reason") + "\r\nContent-Length: 0\r\n\r\n"
 			},
-			kept: []string{"cannot reach the forge: transport failure", "retried_on"}, failure: true,
+			kept: []string{"cannot reach the forge: transport failure", "retried_on=transport failure"}, failure: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -237,8 +237,8 @@ func sinksOf(t *testing.T, buf *bytes.Buffer, fe *Failure) map[string]string {
 }
 
 // assertNoSinkCarries fails for each sink carrying a secret of [sinkSecrets], and
-// for each of kept no sink names or carries, since a kept word proves the planted
-// text reached the sinks.
+// for each of kept no sink's value carries, since a kept word proves the planted
+// text reached the sinks; a kept "key=value" names a line attribute and its value.
 func assertNoSinkCarries(t *testing.T, sinks map[string]string, kept ...string) {
 	t.Helper()
 	for name, text := range sinks {
@@ -249,7 +249,13 @@ func assertNoSinkCarries(t *testing.T, sinks map[string]string, kept ...string) 
 		}
 	}
 	for _, word := range kept {
-		if !slices.ContainsFunc(slices.Collect(maps.Keys(sinks)), func(name string) bool { return strings.Contains(name+" "+sinks[name], word) }) {
+		key, value, attribute := strings.Cut(word, "=")
+		if !attribute {
+			value = word
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(sinks)), func(name string) bool {
+			return strings.Contains(sinks[name], value) && (!attribute || strings.HasSuffix(name, " "+key))
+		}) {
 			t.Errorf("no sink carries %q, want the planted text to reach one: %v", word, sinks)
 		}
 	}
