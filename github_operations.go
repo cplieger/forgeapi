@@ -40,7 +40,7 @@ func (c *githubClient) whoami(ctx context.Context) (Account, error) {
 		return Account{}, err
 	}
 	if user.ID <= 0 {
-		return Account{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
+		return Account{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
 	}
 	scopes := githubScopesOf(resp.Header)
 	// The scope header this read already carried is what the grant capability

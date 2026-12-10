@@ -159,21 +159,25 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 // TestAFamilysFailureCarriesNoSecretTheExchangeHeld holds each failure a family
 // builds from an answer free of the secrets the exchange carried, on the failure and
 // on its line, whatever text the family hands it: a family quotes the instance's
-// words in its message and its cause.
+// words in its message and its cause, and a decode cause reaches the line as its
+// class alone.
 func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 	ex := REST(http.MethodGet)
 	for _, test := range []struct {
 		fail func(c *Conn, answer *Response, said string) *Failure
 		name string
+		kept string
 	}{
 		{
 			name: "fail_on_an_answer",
+			kept: "said",
 			fail: func(c *Conn, answer *Response, said string) *Failure {
 				return c.Fail(t.Context(), "Whoami", ex, answer, codes.Validation, codes.KindUpstream, said)
 			},
 		},
 		{
 			name: "fail_on_an_earlier_failure",
+			kept: "said",
 			fail: func(c *Conn, answer *Response, said string) *Failure {
 				cause := c.Fail(t.Context(), "Whoami", ex, answer, codes.Validation, codes.KindUpstream, "no answer")
 				return c.FailOn(t.Context(), "Whoami", ex, cause, codes.FamilyUndetected, codes.KindUnknown, said)
@@ -181,12 +185,14 @@ func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 		},
 		{
 			name: "body_that_is_no_answer",
+			kept: "said",
 			fail: func(c *Conn, answer *Response, said string) *Failure {
 				return c.FailBody(t.Context(), "Whoami", ex, answer, errors.New(said))
 			},
 		},
 		{
 			name: "body_that_does_not_decode",
+			kept: "a value its type refused",
 			fail: func(c *Conn, answer *Response, said string) *Failure {
 				return c.FailDecode(t.Context(), "Whoami", ex, answer, errors.New(said))
 			},
@@ -204,7 +210,7 @@ func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 			}
 
 			fe := test.fail(c, answer, string(answer.Body))
-			assertNoSinkCarries(t, sinksOf(t, &buf, fe), "said")
+			assertNoSinkCarries(t, sinksOf(t, &buf, fe), test.kept)
 		})
 	}
 }

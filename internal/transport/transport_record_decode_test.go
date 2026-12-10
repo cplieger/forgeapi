@@ -2,10 +2,13 @@ package transport
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/go/jsonx"
 )
 
 // refusingThenServing answers its first request with a 502 and every later one with
@@ -73,31 +77,84 @@ func TestAnAnswerIntoThatDoesNotDecodeIsRecordedOnceWithItsCause(t *testing.T) {
 	}
 }
 
-func TestADecodeFailureRedactsTheCredentialItQuotes(t *testing.T) {
+// refusingDecoder fails its decode with the value it was handed, as a custom
+// unmarshaler's error can.
+type refusingDecoder struct{}
+
+func (*refusingDecoder) UnmarshalJSON(b []byte) error { return errors.New(string(b)) }
+
+func TestADecodeLineCarriesItsClassAndNoInput(t *testing.T) {
 	token := ("github_pat_" + strings.Repeat("A1b2c3D4", 12))[:93]
-	synctest.Test(t, func(t *testing.T) {
-		wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			time.Sleep(time.Second)
-			return jsonAnswer(r, http.StatusOK, `{"at":"`+token+`"}`), nil
+	const path = "/repos/acme/private"
+	for _, test := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "a_time_holding_the_credential", body: `{"at":"` + token + `"}`, want: `^decoding response: a value its type refused$`},
+		{name: "a_time_holding_a_path", body: `{"at":"` + path + `"}`, want: `^decoding response: a value its type refused$`},
+		{name: "a_custom_decoder_quoting_its_input", body: `{"custom":"` + path + `"}`, want: `^decoding response: a value its type refused$`},
+		{name: "a_string_into_a_number", body: `{"n":"` + path + `"}`, want: `^decoding response: a value of the wrong JSON type at byte \d+$`},
+		{name: "a_string_that_is_not_unicode", body: "{\"name\":\"" + path + "\xff\"}", want: `^decoding response: a string that is not Unicode text at byte \d+$`},
+		{name: "a_cut_document", body: `{"name":"` + path, want: `^decoding response: malformed JSON at byte \d+$`},
+		{name: "a_repeated_credential_name", body: `{"` + token + `":1,"` + token + `":2}`, want: `^decoding response: a member name repeated$`},
+		{name: "a_second_value", body: `{"name":"x"} "` + path + `"`, want: `^decoding response: data after the value$`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					time.Sleep(time.Second)
+					return jsonAnswer(r, http.StatusOK, test.body), nil
+				})
+				var buf bytes.Buffer
+				c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+					withCredentialSource(heldCredential(token)), withLogger(recordingLogger(&buf)))
+				var into struct {
+					At     time.Time       `json:"at"`
+					Custom refusingDecoder `json:"custom"`
+					Name   string          `json:"name"`
+					N      int             `json:"n"`
+				}
+				_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into})
+				if err == nil {
+					t.Fatal("Do = nil, want the decode failure")
+				}
+				if strings.Contains(err.Error(), token[:16]) || strings.Contains(err.Error(), path) {
+					t.Errorf("Do = %v, want no part of the body", err)
+				}
+				line := onlyRecord(t, &buf)
+				got, _ := line["error"].(string)
+				if !regexp.MustCompile(test.want).MatchString(got) {
+					t.Errorf("the record = error %q, want it to match %s", got, test.want)
+				}
+				if ms, _ := line["duration_ms"].(float64); ms <= 0 {
+					t.Errorf("the record = duration_ms %v, want the exchange's own time, above 0", line["duration_ms"])
+				}
+			})
 		})
-		var buf bytes.Buffer
-		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
-			withCredentialSource(heldCredential(token)), withLogger(recordingLogger(&buf)))
-		var into struct {
-			At time.Time `json:"at"`
-		}
-		if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into}); err == nil {
-			t.Fatal("a time field holding the credential = nil, want the decode failure")
-		}
-		line := onlyRecord(t, &buf)
-		got, _ := line["error"].(string)
-		if !strings.Contains(got, "[redacted]") || strings.Contains(got, token[:64]) {
-			t.Errorf("the record = error %q, want the credential redacted whole", got)
-		}
-		if ms, _ := line["duration_ms"].(float64); ms <= 0 {
-			t.Errorf("the record = duration_ms %v, want the exchange's own time, above 0", line["duration_ms"])
-		}
-	})
+	}
+}
+
+func TestADecodeBoundNamesItsBoundAndOffset(t *testing.T) {
+	for _, test := range []struct {
+		cause error
+		name  string
+		want  string
+	}{
+		{name: "the_body_length", cause: &jsonx.LimitError{Kind: jsonx.KindBytes, Limit: 10}, want: "decoding response: body length over 10"},
+		{name: "the_element_count", cause: fmt.Errorf("decoding response: %w", &jsonx.LimitError{Kind: jsonx.KindElements, Limit: 5, Offset: 42}), want: "decoding response: element count over 5 at byte 42"},
+		{name: "the_nesting_depth", cause: &jsonx.LimitError{Kind: jsonx.KindDepth, Limit: 3, Offset: 7}, want: "decoding response: nesting depth over 3 at byte 7"},
+		{name: "an_unnamed_bound", cause: &jsonx.LimitError{Limit: 1}, want: "decoding response: a decode bound over 1"},
+		{name: "an_empty_body", cause: errEmptyBody, want: "empty response body"},
+		{name: "a_syntax_error", cause: &json.SyntaxError{Offset: 9}, want: "decoding response: malformed JSON at byte 9"},
+		{name: "a_malformed_document_with_no_offset", cause: jsonx.ErrMalformed, want: "decoding response: malformed JSON"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := decodeText(test.cause).String(); got != test.want {
+				t.Errorf("decodeText(%v) = %q, want %q", test.cause, got, test.want)
+			}
+		})
+	}
 }
 
 func TestAFailDecodeWithNoCauseNamesTheMissingCause(t *testing.T) {
@@ -133,28 +190,5 @@ func TestABodyFailureCarriesTheCheckThatFailed(t *testing.T) {
 		if got, ok := line[key]; ok {
 			t.Errorf("the record = %s %v, want the attribute absent: the body decoded", key, got)
 		}
-	}
-}
-
-func TestADuplicateKeyFailureCarriesNoPartOfTheCredential(t *testing.T) {
-	token := ("github_pat_" + strings.Repeat("A1b2c3D4", 12))[:93]
-	wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		return jsonAnswer(r, http.StatusOK, `{"`+token+`":1,"`+token+`":2}`), nil
-	})
-	var buf bytes.Buffer
-	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
-		withCredentialSource(heldCredential(token)), withLogger(recordingLogger(&buf)))
-	var into map[string]int
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into})
-	if err == nil {
-		t.Fatal("a body repeating the credential as a name = nil, want the decode failure")
-	}
-	if strings.Contains(err.Error(), token[:16]) {
-		t.Errorf("Do = %v, want no part of the credential", err)
-	}
-	line := onlyRecord(t, &buf)
-	got, _ := line["error"].(string)
-	if !strings.Contains(got, "duplicate") || strings.Contains(got, token[:16]) {
-		t.Errorf("the record = error %q, want the duplicate-key refusal with no part of the credential", got)
 	}
 }

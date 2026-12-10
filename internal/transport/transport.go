@@ -2037,7 +2037,7 @@ func Decode(row *Row, body []byte, v any) error {
 // as it was.
 func decode(body []byte, v any) error {
 	if len(body) == 0 {
-		return errors.New("empty response body")
+		return errEmptyBody
 	}
 	// MaxDepth is left zero to take jsonx's own default: a forge response
 	// nests far below it, and a bound a later jsonx release adds is bounded
@@ -2046,12 +2046,6 @@ func decode(body []byte, v any) error {
 		MaxBytes:    maxBodyBytes,
 		MaxElements: maxDecodeElements,
 	})
-	if errors.Is(err, jsonx.ErrDuplicateKey) {
-		// jsonx quotes the repeated name cut to a bound, and the exchange's
-		// redactor matches a secret only whole, so a credential echoed as a
-		// member name would reach the line as a prefix nothing redacts.
-		err = jsonx.ErrDuplicateKey
-	}
 	if err != nil {
 		return fmt.Errorf("decoding response: %w", err)
 	}
@@ -2219,9 +2213,9 @@ func (c *Conn) FailBody(ctx context.Context, op string, ex Exchange, answer *Res
 }
 
 // FailDecode is what a response body that did not decode earns, resp being the answer
-// whose body it is. The line carries the decode error through the exchange's quoter,
-// since a decode error can quote an instance string whole, and the body's content
-// type and length beside it, never the body. [Decode]'s refusal of a destination
+// whose body it is and cause the error [Decode] answered. The line carries the
+// decode error's class ([decodeText]) and the body's content type and length,
+// never the body. [Decode]'s refusal of a destination
 // reading a dropped member is [codes.RequestInvalid], as [Conn.Do]'s is.
 func (c *Conn) FailDecode(ctx context.Context, op string, ex Exchange, resp *Response, cause error) *Failure {
 	if rd, ok := errors.AsType[*readsDroppedError](cause); ok {
@@ -2230,7 +2224,7 @@ func (c *Conn) FailDecode(ctx context.Context, op string, ex Exchange, resp *Res
 		return fe
 	}
 	fe := c.bodyFailure(op, resp)
-	e := familyEntry(ctx, ex, fe, decodeText(c.quoterOf(resp), cause))
+	e := familyEntry(ctx, ex, fe, decodeText(cause))
 	e.answer, e.undecoded = resp, true
 	c.emit(ctx, &Request{Op: op}, e)
 	return fe
@@ -2246,7 +2240,7 @@ func (c *Conn) failDecode(ctx context.Context, req *Request, resp *Response, cau
 	}
 	c.emit(ctx, req, &entry{
 		answer: resp, ex: exchange(req), code: fe.Code, diag: fe.DiagID,
-		cause: decodeText(c.quoterOf(resp), cause), sent: requestSlot(ctx).since(started),
+		cause: decodeText(cause), sent: requestSlot(ctx).since(started),
 		status: fe.Status, kind: fe.Kind, failed: true, operation: true, undecoded: true,
 	})
 	return fe
@@ -2270,13 +2264,76 @@ func (c *Conn) bodyFailure(op string, answer *Response) *Failure {
 	return fe
 }
 
-// decodeText is a decode error as a line carries it, quoted by q. A nil cause is a
-// caller's bug, named rather than left an empty attribute.
-func decodeText(q *quoter, cause error) Quoted {
-	if cause == nil {
+// errEmptyBody is [decode]'s refusal of a body with no bytes.
+var errEmptyBody = errors.New("empty response body")
+
+// decodeText is a decode error as a line carries it: its class and the byte
+// offset or bound the error holds, never its text, since a typed value's parse
+// error and a custom unmarshaler's error quote the input they refused. A nil
+// cause is a caller's bug, named rather than left an empty attribute.
+func decodeText(cause error) Quoted {
+	const prefix = "decoding response: "
+	switch {
+	case cause == nil:
 		return own("decode error missing")
+	case errors.Is(cause, errEmptyBody):
+		return own(errEmptyBody.Error())
 	}
-	return q.quote(cause.Error())
+	if bound, ok := errors.AsType[*jsonx.LimitError](cause); ok {
+		return own(prefix + boundWord(bound.Kind) + " over " + strconv.Itoa(bound.Limit) + atByte(int64(bound.Offset)))
+	}
+	if mistyped, ok := errors.AsType[*json.UnmarshalTypeError](cause); ok {
+		return own(prefix + "a value of the wrong JSON type" + atByte(mistyped.Offset))
+	}
+	if syntax, ok := errors.AsType[*json.SyntaxError](cause); ok {
+		return own(prefix + "malformed JSON" + atByte(syntax.Offset))
+	}
+	switch {
+	case errors.Is(cause, jsonx.ErrDuplicateKey):
+		return own(prefix + "a member name repeated")
+	case errors.Is(cause, jsonx.ErrTrailingData):
+		return own(prefix + "data after the value")
+	case errors.Is(cause, jsonx.ErrInvalidUTF8):
+		return own(prefix + "a string that is not Unicode text" + atByte(endingNumber(cause)))
+	case errors.Is(cause, jsonx.ErrMalformed):
+		return own(prefix + "malformed JSON" + atByte(endingNumber(cause)))
+	}
+	return own(prefix + "a value its type refused")
+}
+
+// boundWord names the decode bound kind names.
+func boundWord(kind jsonx.Kind) string {
+	switch kind {
+	case jsonx.KindBytes:
+		return "body length"
+	case jsonx.KindElements:
+		return "element count"
+	case jsonx.KindDepth:
+		return "nesting depth"
+	default:
+		return "a decode bound"
+	}
+}
+
+// atByte is the offset suffix of a decode line, empty for none.
+func atByte(offset int64) string {
+	if offset <= 0 {
+		return ""
+	}
+	return " at byte " + strconv.FormatInt(offset, 10)
+}
+
+// endingNumber is the number err's text ends with, 0 for none. jsonx states the
+// offset of an invalid string or a malformed document only in its error's
+// text, so the digits alone are read off it.
+func endingNumber(err error) int64 {
+	text := err.Error()
+	head := strings.TrimRightFunc(text, func(r rune) bool { return r >= '0' && r <= '9' })
+	n, parsed := strconv.ParseInt(text[len(head):], 10, 64)
+	if parsed != nil {
+		return 0
+	}
+	return n
 }
 
 // refusal records a failure this library produced instead of a request and returns it,
