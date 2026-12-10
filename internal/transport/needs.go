@@ -8,45 +8,48 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
-// maxNeedBytes bounds one label a refusal names; the longest in GitLab's
-// permission catalog, "Container Registry Protection Tag Rule: Create", is 46
-// bytes.
+// maxNeedBytes bounds one label a refusal names; the longest GitLab names,
+// "Container Registry Protection Tag Rule: Create", is 46 bytes, and every
+// pairing of [gitlabResources] and [gitlabActions] fits.
 const maxNeedBytes = 64
 
-// gitlabActions are the actions GitLab's granular permission labels name, each
-// a permission file's name titleized
-// (config/authz/permission_groups/assignable_permissions/*/*/<action>.yml,
-// app/services/authz/tokens/authorize_granular_scopes_service.rb
-// permission_labels), measured at gitlab-org/gitlab 1e54dc43. A label naming
-// another action is dropped, so the text after the colon is never the forge's
-// free text.
-var gitlabActions = []string{
-	"Activate", "Add", "Apply", "Approve", "Archive", "Assign", "Award", "Ban", "Block", "Cancel",
-	"Clear", "Create", "Deactivate", "Delete", "Deprovision", "Disable Two Factor", "Dismiss",
-	"Download", "Drop", "Enable", "Execute", "Follow", "Fork", "Increment", "Lock", "Log", "Mark",
-	"Merge", "Promote", "Protect", "Provision", "Publish", "Purge", "Push", "Read", "Read Email",
-	"Read Starred", "Refresh", "Reject", "Render", "Renew Secret", "Repair", "Replay", "Report",
-	"Resend", "Reset", "Resolve", "Restart", "Restore", "Resume", "Retry", "Revoke", "Rewrite",
-	"Rotate", "Run", "Share", "Start", "Stop", "Subscribe", "Test", "Track", "Transfer", "Trigger",
-	"Unban", "Unblock", "Unfollow", "Update", "Use", "Validate", "Verify", "Write",
-}
-
-// needForms are the shapes a label of what a credential lacks takes: a GitHub
-// or GitLab scope ("repo", "read:org", "read_api"), GitHub permissions
-// ("pull_requests=write", alternatives joined by ";"), and GitLab's granular
-// permission, a resource name and one of [gitlabActions] ("Merge Request:
-// Read"). None admits "/", ".", "@" or "%", so no path, host, address or
-// encoded secret reads as a label.
+// needForms are the shapes of a scope label: a GitHub or GitLab scope ("repo",
+// "read:org", "read_api") and GitHub permissions ("pull_requests=write",
+// alternatives joined by ";"). Neither admits "/", ".", "@" or "%", so no path,
+// host, address or encoded secret reads as one.
 var needForms = []*regexp.Regexp{
 	regexp.MustCompile(`^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$`),
 	regexp.MustCompile(`^[a-z][a-z0-9_]*=(read|write|admin)(; ?[a-z][a-z0-9_]*=(read|write|admin))*$`),
-	regexp.MustCompile(`^[A-Za-z]+( [A-Za-z]+)*: (` + strings.Join(gitlabActions, "|") + `)$`),
 }
 
-// Needed is the labels of needs that have a label's shape ([needForms]) and
-// hold no secret answer's exchange carried ([Conn.quoterOf]), in order; any
-// other text a refusal named is dropped. A label is the forge's name of a
-// permission or scope, so it is kept as sent.
+var (
+	gitlabResourceSet = setOf(gitlabResources)
+	gitlabActionSet   = setOf(gitlabActions)
+)
+
+func setOf(names []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		set[name] = struct{}{}
+	}
+	return set
+}
+
+// gitlabPermission reports whether need is a GitLab granular permission label,
+// a resource [gitlabResources] lists and an action [gitlabActions] lists joined
+// by ": " ("Merge Request: Read"), so a label kept is GitLab's catalog text and
+// never the forge's free text.
+func gitlabPermission(need string) bool {
+	resource, action, ok := strings.Cut(need, ": ")
+	_, knownResource := gitlabResourceSet[resource]
+	_, knownAction := gitlabActionSet[action]
+	return ok && knownResource && knownAction
+}
+
+// Needed is the labels of needs that are a scope label ([needForms]) or a GitLab
+// permission ([gitlabPermission]) and hold no secret answer's exchange carried
+// ([Conn.quoterOf]), in order; any other text a refusal named is dropped. A
+// label is the forge's name of a permission or scope, so it is kept as sent.
 func (c *Conn) Needed(answer *Response, needs []string) []Quoted {
 	q := c.quoterOf(answer)
 	var kept []Quoted
@@ -59,6 +62,9 @@ func (c *Conn) Needed(answer *Response, needs []string) []Quoted {
 }
 
 func needShaped(need string) bool {
+	if gitlabPermission(need) {
+		return true
+	}
 	for _, form := range needForms {
 		if form.MatchString(need) {
 			return true

@@ -173,7 +173,15 @@ func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 			body: `{}`, want: "Container Registry Protection Tag Rule: Disable Two Factor",
 		},
 		{
+			name: "a_granular_label_whose_resource_holds_a_hyphen", header: http.Header{"X-Needs": {"On-Demand DAST Scan: Create"}},
+			body: `{}`, want: "On-Demand DAST Scan: Create",
+		},
+		{
 			name: "not_a_granular_label_naming_no_action", header: http.Header{"X-Needs": {"Private project: Secretname"}},
+			body: `{}`, want: "", absent: "Secretname",
+		},
+		{
+			name: "not_a_granular_label_naming_no_resource", header: http.Header{"X-Needs": {"Secretname project: Read"}},
 			body: `{}`, want: "", absent: "Secretname",
 		},
 		{
@@ -207,6 +215,17 @@ func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 				t.Errorf("a read refused with %s = Message %q, want no %q", test.body, fe.Message, test.absent)
 			}
 		})
+	}
+}
+
+// Every label GitLab's catalog can name fits the bound a label is kept under.
+func TestEveryGitLabPermissionLabelFitsTheBound(t *testing.T) {
+	for _, resource := range gitlabResources {
+		for _, action := range gitlabActions {
+			if label := resource + ": " + action; len(label) > maxNeedBytes {
+				t.Errorf("label %q is %d bytes, over maxNeedBytes %d", label, len(label), maxNeedBytes)
+			}
+		}
 	}
 }
 

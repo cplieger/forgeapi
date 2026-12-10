@@ -37,7 +37,7 @@ const (
 	canaryHeld  = "canary-held-0123"
 	canaryID    = "req-canary-41"
 	// canaryWord is a name with a granular permission label's letters, planted
-	// where a label's action goes.
+	// where a label's resource and its action go.
 	canaryWord = "Canaryname"
 )
 
@@ -143,6 +143,7 @@ func TestNoCanaryReachesASinkOnAnyFailureClass(t *testing.T) {
 			"Content-Type: application/json", "X-RateLimit-Remaining: " + remaining, "X-RateLimit-Resource: " + canaryText("pool"),
 			"X-Accepted-OAuth-Scopes: repo, " + canaryText("scope"), "X-GitHub-Request-Id: " + canaryID,
 			"X-Needs: Private project: " + canaryWord,
+			"X-Needs: " + canaryWord + " project: Read",
 		}
 	}
 	for _, test := range []struct {

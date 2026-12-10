@@ -123,8 +123,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	Evidence Evidence
 	// Needs is what the forge says the call needs, one permission or scope
 	// label each, as the forge spells it: a scope ("repo", "read:org"), a
-	// GitHub permission ("pull_requests=write") or a GitLab permission
-	// ("Merge Request: Read"). Text of any other shape is dropped, so Needs is
+	// GitHub permission ("pull_requests=write") or a GitLab permission whose
+	// resource and action GitLab's catalog names ("Merge Request: Read"). Any
+	// other text is dropped, so Needs is
 	// empty where the answer names nothing a label can hold. It is carried on
 	// [CodeScopeInsufficient].
 	Needs []string
