@@ -12,21 +12,33 @@ import (
 
 // connectProxy is an in-process http proxy at the returned URL. It records each
 // tunnel request's authority and opens the tunnel to forge, or refuses it with
-// a 403 when forge is empty.
+// refusal's status line when forge is empty.
 type connectProxy struct {
-	url    string
-	mu     sync.Mutex
-	asked  []string
-	served sync.WaitGroup
+	url     string
+	refusal string
+	mu      sync.Mutex
+	asked   []string
+	served  sync.WaitGroup
 }
 
 func startConnectProxy(t *testing.T, forge string) *connectProxy {
+	t.Helper()
+	return serveConnectProxy(t, forge, "403 Forbidden")
+}
+
+// startRefusingProxy is a connectProxy answering every tunnel request with status.
+func startRefusingProxy(t *testing.T, status string) *connectProxy {
+	t.Helper()
+	return serveConnectProxy(t, "", status)
+}
+
+func serveConnectProxy(t *testing.T, forge, refusal string) *connectProxy {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Setup: listening: %v", err)
 	}
-	p := &connectProxy{url: "http://" + l.Addr().String()}
+	p := &connectProxy{url: "http://" + l.Addr().String(), refusal: refusal}
 	p.served.Go(func() {
 		for {
 			conn, err := l.Accept()
@@ -51,7 +63,7 @@ func (p *connectProxy) tunnel(conn net.Conn, forge string) {
 	p.asked = append(p.asked, req.Host)
 	p.mu.Unlock()
 	if forge == "" {
-		_, _ = io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+		_, _ = io.WriteString(conn, "HTTP/1.1 "+p.refusal+"\r\nContent-Length: 0\r\n\r\n")
 		return
 	}
 	up, err := net.Dial("tcp", forge)

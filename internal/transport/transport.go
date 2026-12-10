@@ -2292,13 +2292,10 @@ func (c *Conn) failDecode(ctx context.Context, req *Request, resp *Response, cau
 
 // bodyFailure is the returned error both for a body that decoded but is not an answer
 // and for a body that did not decode: the instance replied, so the failure is
-// upstream's shape rather than a local refusal, and it carries the response's OWN
-// status. Fabricating a 200 there would contradict the published invariant that the
-// status is the real one always, and it is immediately wrong on a creation, which
-// answers 201. The code is the validation one, so a consumer branching on it is
-// handed the class a response this library will not accept already carries. The
-// same body fails the same way again, so it is never retryable whatever the
-// status; it keeps the answer's stated wait.
+// upstream's, with the validation code, and it carries the response's OWN status,
+// never a fabricated 200 (a creation answers 201), because the status is published
+// as the real one always. The same body fails the same way again, so it is never
+// retryable whatever the status; it keeps the answer's stated wait.
 func (c *Conn) bodyFailure(op string, answer *Response) *Failure {
 	fe := c.answered(op, codes.Validation, codes.KindUpstream, answer, own("response body did not decode"))
 	fe.Retryable = false
@@ -2492,6 +2489,14 @@ func IsSource(err error) bool {
 func IsRefused(err error) bool {
 	fe, ok := errors.AsType[*Failure](err)
 	return ok && fe.Code == codes.AttemptRefused
+}
+
+// IsProxyRefused reports whether an error is the proxy's refusal
+// ([codes.ProxyRefused]). The forge never saw the attempt, so it says nothing
+// about the instance.
+func IsProxyRefused(err error) bool {
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && fe.Code == codes.ProxyRefused
 }
 
 // IsThrottled reports whether an error is a throttle the INSTANCE answered rather
