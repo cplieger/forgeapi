@@ -171,16 +171,14 @@ const (
 	// it got. [CodeCapabilityUnsupported] is here by remedy, but its remedy
 	// belongs to whoever wrote the call.
 
-	// ConnectionInvalid is a [Connection] a client cannot serve: no web
-	// base URL, a half-present client-certificate pair, a [Connection.Proxy]
-	// that does not parse, carries userinfo, a path, a query or a fragment,
-	// has a port outside 1 to 65535 or a host that is neither an IP literal
-	// without a zone nor an ASCII DNS name, or has no scheme this library
-	// proxies over (socks5h included), proxy credentials
-	// [Connection.ProxyUsername] or [Connection.ProxyPassword] refuses, or a
-	// [Header] entry outside net/http's field grammar, neither or both of
-	// [Connection.Credential] and [Connection.Anonymous], or an anonymous
-	// connection carrying a header, a client certificate or a proxy login.
+	// ConnectionInvalid is a [Connection], or a credential source built for
+	// one, that a client cannot serve, as the doc of the field or function at
+	// fault states: a base URL, Family, CA bundle or client-certificate pair,
+	// a [Connection.Proxy] (a host whose last label is a number, such as
+	// 127.1, among its refusals) or its login, a [Header] entry, the
+	// credential's binding or kind, neither or both of Credential and
+	// Anonymous, or an anonymous connection's header, client certificate or
+	// proxy login; also a redirect hop with no host or a refused scheme.
 	ConnectionInvalid = "connection_invalid"
 	// AnonymousRefused is an operation the forge does not serve to an
 	// [Connection.Anonymous] connection, refused before any request. The

@@ -224,14 +224,14 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 	// ClientKey is the matching PEM private key, revealed only to parse the
 	// pair at connect time.
 	ClientKey masked.Secret
-	// Proxy is the http, https or socks5 proxy URL this connection dials,
-	// empty for a direct dial, never read from the environment. One that does
-	// not parse, carries userinfo, a path, a query or a fragment, has a port
-	// outside 1 to 65535 or a host that is neither a zone-free IP literal nor
-	// an ASCII DNS name, or names another scheme (socks5h included) is refused
-	// [CodeConnectionInvalid]. Every connection, plain http too, tunnels to an
-	// address the policy checked, or by name to a known [Instance]'s host. The
-	// proxy's own host and address are outside [WithPrivateAddresses].
+	// Proxy is the http, https or socks5 proxy URL to dial, empty for a direct
+	// dial, never read from the environment, and refused [CodeConnectionInvalid]
+	// where it does not parse, carries userinfo, a path, a query or a fragment,
+	// names another scheme (socks5h included), or has a port outside 1 to 65535
+	// or a host neither a zone-free IP literal nor an ASCII DNS name whose last
+	// label is not a number, so 127.1 is refused. Every connection, plain http
+	// too, tunnels to an address the policy checked, or by name to a known
+	// [Instance]'s host. The proxy itself is outside [WithPrivateAddresses].
 	Proxy string
 	// ProxyUsername is the user-id the proxy authenticates, empty for none. A
 	// Proxy URL carrying userinfo is refused with [CodeConnectionInvalid], so the
