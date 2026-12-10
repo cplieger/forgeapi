@@ -78,11 +78,11 @@ func TestAPlainSourceErrorIsSourceFailedAndNeverRendered(t *testing.T) {
 		t.Errorf("plain error = %+v, want CodeSourceFailed, transient, retryable, fixed text", r.Failure)
 	}
 	if !errors.Is(r.Refusal, errSentinel) {
-		t.Error("errors.Is does not reach the source's sentinel through sourceCause")
+		t.Error("errors.Is does not reach the source's sentinel through the kept cause")
 	}
 	var unwrapped interface{ Unwrap() error }
 	if errors.As(r.Refusal, &unwrapped) {
-		t.Error("sourceCause answers Unwrap, which would reach the kept error")
+		t.Error("the kept cause answers Unwrap, which would reach the kept error")
 	}
 	js, _ := json.Marshal(r.Refusal)
 	var log strings.Builder
