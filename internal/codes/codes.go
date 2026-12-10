@@ -235,9 +235,8 @@ const (
 
 	// AttemptRefused is an attempt whose [AttemptHook.Before] answered an
 	// error: nothing was sent for it, and it is never retried. [Error.Refusal]
-	// holds the hook's error, which errors.As reaches through the *Error. Kind
-	// is [KindUnknown] and Retryable false, since what the refusal means is the
-	// hook's to say.
+	// holds the hook's error for errors.Is alone. Kind is [KindUnknown] and
+	// Retryable false, since what the refusal means is the hook's to say.
 	AttemptRefused = "attempt_refused"
 
 	// ReserveHeld is an attempt held back, with nothing sent, because a

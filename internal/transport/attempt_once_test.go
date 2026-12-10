@@ -88,9 +88,7 @@ func checkPrevious(t *testing.T, err error, status int, refusal error) {
 	if !asError(err, &fe) || fe.Status != status || fe.Code == codes.AttemptRefused {
 		t.Fatalf("the call refused on a later attempt = %v, want the previous attempt's %d", err, status)
 	}
-	if fe.Refusal != refusal || !errors.Is(err, refusal) {
-		t.Errorf("Error.Refusal = %v, want the hook's own error %v, reachable through errors.Is", fe.Refusal, refusal)
-	}
+	checkKept(t, err, fe, refusal)
 }
 
 // outstanding is the estimates the client's account still holds reserved.
@@ -216,9 +214,7 @@ func TestARefusedRetryOrReplayAnswersThePreviousAttempt(t *testing.T) {
 			if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Kind != codes.KindTransient || fe.Status != 0 {
 				t.Fatalf("a retry refused after a lost answer = %v, want the lost attempt's %q", err, codes.Unreachable)
 			}
-			if fe.Refusal != refusal || !errors.Is(err, refusal) {
-				t.Errorf("Error.Refusal = %v, want the hook's own error", fe.Refusal)
-			}
+			checkKept(t, err, fe, refusal)
 		})
 	})
 	for _, test := range []struct {

@@ -342,7 +342,7 @@ func (h hooked) gate(ctx context.Context, a *Attempt, res *reservation) error {
 	}
 	if err := h.before(ctx, a, leave); err != nil {
 		h.conn.rollback(ctx, res)
-		return &refusedAttemptError{err: err, previous: triesOf(ctx).latest()}
+		return &refusedAttemptError{err: KeepCause(err, textAttemptRefused), previous: triesOf(ctx).latest()}
 	}
 	return nil
 }
@@ -397,7 +397,11 @@ func (c *Conn) costOf(decl *declared, billed bool, body []byte) (int, bool) {
 	return 0, true
 }
 
-// refusedAttemptError is the attempt hook's own error for an attempt it sent nowhere,
+// textAttemptRefused is every rendering of an attempt hook's refusal, whose own
+// error is kept behind a [Cause], since its text may name the request.
+const textAttemptRefused = "the attempt hook refused this attempt"
+
+// refusedAttemptError is the attempt hook's refusal of an attempt it sent nowhere,
 // which [retryCheck] never retries. previous is how the exchange's last admitted
 // attempt ended, which [Conn.Do] answers in place of [codes.AttemptRefused] for a
 // refused retry or 401 replay, nil for a first attempt.

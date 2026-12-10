@@ -174,9 +174,9 @@ const (
 type AttemptHook struct {
 	// Before is called before the attempt is sent. A non-nil error refuses
 	// it: it is not sent, has no After, and is never retried; the call
-	// answers [CodeAttemptRefused] holding the error in [Error.Refusal], or,
-	// on a retry or a 401 replay, the previous attempt's error with
-	// [Error.Refusal] set.
+	// answers [CodeAttemptRefused], or, on a retry or a 401 replay, the
+	// previous attempt's error, with [Error.Refusal] set. errors.Is reaches
+	// the hook's error through Refusal; errors.As and every rendering do not.
 	Before func(ctx context.Context, a Attempt) error
 	// After is called exactly once for each attempt Before admitted, before
 	// any retry is judged.

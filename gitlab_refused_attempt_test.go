@@ -8,10 +8,12 @@ import (
 )
 
 // gitlabHeldRefusal stands in for a consumer's own refusal type, which the call's error
-// must reach through errors.As.
+// reaches through errors.Is alone.
 type gitlabHeldRefusal struct{}
 
 func (*gitlabHeldRefusal) Error() string { return "the pool is held" }
+
+var gitlabHeld = &gitlabHeldRefusal{}
 
 // gitlabRefuseFirst is a hook refusing the client's first n attempts, passing
 // every other attempt on.
@@ -19,7 +21,7 @@ func gitlabRefuseFirst(n int32) Option {
 	var refused atomic.Int32
 	return WithAttemptHook(AttemptHook{Before: func(context.Context, Attempt) error {
 		if refused.Add(1) <= n {
-			return &gitlabHeldRefusal{}
+			return gitlabHeld
 		}
 		return nil
 	}})
@@ -31,8 +33,11 @@ func gitlabCheckRefusedAttempt(t *testing.T, what string, err error) {
 	if !gitlabAsError(err, &fe) || fe.Code != CodeAttemptRefused {
 		t.Fatalf("%s = %v, want code %q", what, err, CodeAttemptRefused)
 	}
-	if _, ok := errors.AsType[*gitlabHeldRefusal](err); !ok {
-		t.Errorf("%s = %v, which does not reach the hook's own refusal through errors.As", what, err)
+	if !errors.Is(err, gitlabHeld) {
+		t.Errorf("%s = %v, which does not reach the hook's own refusal through errors.Is", what, err)
+	}
+	if _, ok := errors.AsType[*gitlabHeldRefusal](err); ok {
+		t.Errorf("%s = %v, which reaches the hook's own refusal through errors.As", what, err)
 	}
 }
 

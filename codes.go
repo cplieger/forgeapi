@@ -201,9 +201,8 @@ const (
 	CodeCapabilityUnsupported = codes.CapabilityUnsupported
 	// CodeAttemptRefused is an attempt whose [AttemptHook.Before] answered an
 	// error: nothing was sent for it, and it is never retried. [Error.Refusal]
-	// holds the hook's error, which errors.As reaches through the *Error. Kind
-	// is [KindUnknown] and Retryable false, since what the refusal means is the
-	// hook's to say.
+	// holds the hook's error for errors.Is alone. Kind is [KindUnknown] and
+	// Retryable false, since what the refusal means is the hook's to say.
 	CodeAttemptRefused = codes.AttemptRefused
 	// CodeReserveHeld is an attempt held back, with nothing sent, because a
 	// rate-limit pool it draws on is at or under the [WithMutationReserve]

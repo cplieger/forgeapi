@@ -41,9 +41,10 @@ func countingInstance(t *testing.T, status int, header http.Header) (*httptest.S
 func TestOpenAnswersARefusedAttemptUnchanged(t *testing.T) {
 	srv, sent := countingInstance(t, http.StatusInternalServerError, nil)
 	var attempts atomic.Int32
+	refusal := &heldRefusal{}
 	hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
 		attempts.Add(1)
-		return &heldRefusal{}
+		return refusal
 	}})
 	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, append(openOptions(srv), hook)...)
 	if core != nil || family != forgeapi.FamilyUnknown {
@@ -53,8 +54,11 @@ func TestOpenAnswersARefusedAttemptUnchanged(t *testing.T) {
 	if !errors.As(err, &fe) || fe.Code != forgeapi.CodeAttemptRefused {
 		t.Fatalf("Open with every attempt refused = %v, want code %q", err, forgeapi.CodeAttemptRefused)
 	}
-	if _, ok := errors.AsType[*heldRefusal](err); !ok {
-		t.Errorf("Open's error %v does not reach the hook's own refusal through errors.As", err)
+	if !errors.Is(err, refusal) {
+		t.Errorf("Open's error %v does not reach the hook's own refusal through errors.Is", err)
+	}
+	if _, ok := errors.AsType[*heldRefusal](err); ok {
+		t.Errorf("Open's error %v reaches the hook's own refusal through errors.As, which renders its text", err)
 	}
 	if n := attempts.Load(); n != 1 {
 		t.Errorf("the hook saw %d attempt(s), want 1: the walk stops at the first refusal", n)

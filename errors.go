@@ -125,8 +125,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// refusal of an attempt, on [CodeAttemptRefused] or beside the previous
 	// attempt's answer it refused to retry; a credential source's own
 	// failure; on [CodeOutcomeUnknown], the context's error that ended the
-	// call after its write was sent. It is nil everywhere else. JSON encodes
-	// none of it, since the error is a hook's or a source's own.
+	// call after its write was sent. It is nil everywhere else. A hook's or a
+	// source's error is kept for errors.Is alone, rendered as fixed text, and
+	// JSON encodes none of it.
 	Refusal error `json:"-"`
 
 	// origin is the failure errorOf built this error from, shared unedited by
@@ -155,8 +156,8 @@ func (e *Error) Error() string {
 	return b.String()
 }
 
-// Unwrap answers [Error.Refusal], so errors.Is and errors.As reach the error
-// it holds.
+// Unwrap answers [Error.Refusal], so errors.Is reaches the error it holds
+// and errors.As reaches the context's error on [CodeOutcomeUnknown].
 func (e *Error) Unwrap() error { return e.Refusal }
 
 // localError builds a refusal reached before any operation began: no
