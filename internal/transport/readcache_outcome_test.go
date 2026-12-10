@@ -160,7 +160,6 @@ type slowAccount struct {
 	account
 }
 
-//deadset:ignore DS1101 -- encoding/json calls it through json.Unmarshaler when the read decodes into a *slowAccount.
 func (a *slowAccount) UnmarshalJSON(b []byte) error {
 	time.Sleep(300 * time.Millisecond)
 	return json.Unmarshal(b, &a.account)

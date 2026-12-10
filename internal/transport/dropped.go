@@ -252,10 +252,12 @@ func dominantOf(all []field) []field {
 		for n < len(all) && all[n].name == all[0].name {
 			n++
 		}
-		if n == 1 || all[0].depth != all[1].depth || all[0].named != all[1].named {
-			dominant = append(dominant, all[0])
-		}
+		group := all[:n]
 		all = all[n:]
+		if len(group) > 1 && group[0].depth == group[1].depth && group[0].named == group[1].named {
+			continue
+		}
+		dominant = append(dominant, group[0])
 	}
 	return dominant
 }
