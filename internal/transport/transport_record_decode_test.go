@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -152,6 +153,29 @@ func TestADecodeBoundNamesItsBoundAndOffset(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if got := decodeText(test.cause).String(); got != test.want {
 				t.Errorf("decodeText(%v) = %q, want %q", test.cause, got, test.want)
+			}
+		})
+	}
+}
+
+func TestADecodeLineCarriesTheOffsetTheDecoderReports(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "a_string_that_is_not_unicode", body: "{\"name\":\"a\xff\"}", want: "decoding response: a string that is not Unicode text at byte " + strconv.Itoa(len(`{"name"`))},
+		{name: "a_later_string_that_is_not_unicode", body: "{\"id\":1,\"name\":\"a\xff\"}", want: "decoding response: a string that is not Unicode text at byte " + strconv.Itoa(len(`{"id":1,"name"`))},
+		{name: "a_trailing_comma", body: `{"name":"x",}`, want: "decoding response: malformed JSON at byte " + strconv.Itoa(len(`{"name":"x"`))},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var into struct {
+				Name string `json:"name"`
+				ID   int    `json:"id"`
+			}
+			err := decode([]byte(test.body), &into)
+			if got := decodeText(err).String(); got != test.want {
+				t.Errorf("decodeText(decode(%q)) = %q, want %q", test.body, got, test.want)
 			}
 		})
 	}
