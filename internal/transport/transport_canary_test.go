@@ -36,6 +36,9 @@ const (
 	canaryPort  = "47931"
 	canaryHeld  = "canary-held-0123"
 	canaryID    = "req-canary-41"
+	// canaryWord is a name with a granular permission label's letters, planted
+	// where a label's action goes.
+	canaryWord = "Canaryname"
 )
 
 var (
@@ -43,7 +46,7 @@ var (
 	canaryAddr = net.JoinHostPort(canaryIP, canaryPort)
 	// canaryURL is every canary in one address, as a peer or a remote error names it.
 	canaryURL = "https://" + canaryHost + ":" + canaryPort + canaryPath + "?addr=" + canaryAddr + "&access_token=" + canaryHeld
-	canaries  = []string{canaryHost, canaryOwner, canaryRepo, canaryIP, canaryPort, canaryHeld}
+	canaries  = []string{canaryHost, canaryOwner, canaryRepo, canaryIP, canaryPort, canaryHeld, canaryWord}
 )
 
 // canaryText is peer text behind word naming every canary.
@@ -139,6 +142,7 @@ func TestNoCanaryReachesASinkOnAnyFailureClass(t *testing.T) {
 		return []string{
 			"Content-Type: application/json", "X-RateLimit-Remaining: " + remaining, "X-RateLimit-Resource: " + canaryText("pool"),
 			"X-Accepted-OAuth-Scopes: repo, " + canaryText("scope"), "X-GitHub-Request-Id: " + canaryID,
+			"X-Needs: Private project: " + canaryWord,
 		}
 	}
 	for _, test := range []struct {
@@ -294,7 +298,7 @@ func openCanaryConn(t *testing.T, web string, peer canaryPeer, hook AttemptHook,
 		withOperationTimeout(time.Hour),
 		withAttemptHook(hook),
 		withLogger(recordingLogger(buf)),
-	), pooledOptions())
+	), canaryOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open(%q): %v", web, err)
 	}
@@ -309,6 +313,20 @@ func openCanaryConn(t *testing.T, web string, peer canaryPeer, hook AttemptHook,
 		return dial(ctx, network, cmpOr(peer.dial, peer.addr))
 	}
 	return c
+}
+
+// canaryOptions are pooledOptions whose mapping reads a scope refusal's labels
+// from its scope member and its X-Needs header, as a family's mapping reads them.
+func canaryOptions() *Options {
+	opts := pooledOptions()
+	opts.Mapper = func(op string, status int, header http.Header, member Member) Verdict {
+		if status == http.StatusForbidden && member.Error == "insufficient_scope" {
+			needs := append(strings.Fields(member.Scope), header.Values("X-Needs")...)
+			return Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: needs}
+		}
+		return testMapper(op, status, header, member)
+	}
+	return opts
 }
 
 // canarySinks is every sink a failed request wrote, by name: each field of the

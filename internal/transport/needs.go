@@ -8,19 +8,39 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
-// maxNeedBytes bounds one label a refusal names; the longest measured,
-// GitLab's "Personal Access Token: Read", is 27 bytes.
+// maxNeedBytes bounds one label a refusal names; the longest in GitLab's
+// permission catalog, "Container Registry Protection Tag Rule: Create", is 46
+// bytes.
 const maxNeedBytes = 64
+
+// gitlabActions are the actions GitLab's granular permission labels name, each
+// a permission file's name titleized
+// (config/authz/permission_groups/assignable_permissions/*/*/<action>.yml,
+// app/services/authz/tokens/authorize_granular_scopes_service.rb
+// permission_labels), measured at gitlab-org/gitlab 1e54dc43. A label naming
+// another action is dropped, so the text after the colon is never the forge's
+// free text.
+var gitlabActions = []string{
+	"Activate", "Add", "Apply", "Approve", "Archive", "Assign", "Award", "Ban", "Block", "Cancel",
+	"Clear", "Create", "Deactivate", "Delete", "Deprovision", "Disable Two Factor", "Dismiss",
+	"Download", "Drop", "Enable", "Execute", "Follow", "Fork", "Increment", "Lock", "Log", "Mark",
+	"Merge", "Promote", "Protect", "Provision", "Publish", "Purge", "Push", "Read", "Read Email",
+	"Read Starred", "Refresh", "Reject", "Render", "Renew Secret", "Repair", "Replay", "Report",
+	"Resend", "Reset", "Resolve", "Restart", "Restore", "Resume", "Retry", "Revoke", "Rewrite",
+	"Rotate", "Run", "Share", "Start", "Stop", "Subscribe", "Test", "Track", "Transfer", "Trigger",
+	"Unban", "Unblock", "Unfollow", "Update", "Use", "Validate", "Verify", "Write",
+}
 
 // needForms are the shapes a label of what a credential lacks takes: a GitHub
 // or GitLab scope ("repo", "read:org", "read_api"), GitHub permissions
 // ("pull_requests=write", alternatives joined by ";"), and GitLab's granular
-// permission ("Merge Request: Read"). None admits "/", ".", "@" or "%", so no
-// path, host, address or encoded secret reads as a label.
+// permission, a resource name and one of [gitlabActions] ("Merge Request:
+// Read"). None admits "/", ".", "@" or "%", so no path, host, address or
+// encoded secret reads as a label.
 var needForms = []*regexp.Regexp{
 	regexp.MustCompile(`^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$`),
 	regexp.MustCompile(`^[a-z][a-z0-9_]*=(read|write|admin)(; ?[a-z][a-z0-9_]*=(read|write|admin))*$`),
-	regexp.MustCompile(`^[A-Za-z]+( [A-Za-z]+)*: [A-Za-z]+( [A-Za-z]+)*$`),
+	regexp.MustCompile(`^[A-Za-z]+( [A-Za-z]+)*: (` + strings.Join(gitlabActions, "|") + `)$`),
 }
 
 // Needed is the labels of needs that have a label's shape ([needForms]) and

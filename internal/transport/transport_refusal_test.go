@@ -154,6 +154,7 @@ func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 		name   string
 		body   string
 		want   string
+		absent string
 	}{
 		{
 			name: "from_the_body", header: http.Header{},
@@ -166,6 +167,14 @@ func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 		{
 			name: "a_granular_label", header: http.Header{"X-Needs": {"Merge Request: Read"}},
 			body: `{}`, want: "Merge Request: Read",
+		},
+		{
+			name: "a_granular_label_of_another_action", header: http.Header{"X-Needs": {"Container Registry Protection Tag Rule: Disable Two Factor"}},
+			body: `{}`, want: "Container Registry Protection Tag Rule: Disable Two Factor",
+		},
+		{
+			name: "not_a_granular_label_naming_no_action", header: http.Header{"X-Needs": {"Private project: Secretname"}},
+			body: `{}`, want: "", absent: "Secretname",
 		},
 		{
 			name: "not_the_credential", header: http.Header{"X-Needs": {"transport-placeholder"}},
@@ -193,6 +202,9 @@ func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 			}
 			if quotedJoin(fe.Needs) != test.want {
 				t.Errorf("a read refused with %s = Needs %q, want %q", test.body, quotedJoin(fe.Needs), test.want)
+			}
+			if test.absent != "" && strings.Contains(fe.Message.String(), test.absent) {
+				t.Errorf("a read refused with %s = Message %q, want no %q", test.body, fe.Message, test.absent)
 			}
 		})
 	}
