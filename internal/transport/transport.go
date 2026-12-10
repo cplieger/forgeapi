@@ -75,8 +75,8 @@ const (
 	schemeHTTPS = "https"
 	schemeHTTP  = "http"
 
-	// schemeSOCKS5 and schemeSOCKS5H are the SOCKS schemes a proxy may speak
-	// besides those two.
+	// schemeSOCKS5 is the SOCKS scheme a proxy may speak besides those two;
+	// schemeSOCKS5H is refused by name, since its proxy resolves the forge.
 	schemeSOCKS5  = "socks5"
 	schemeSOCKS5H = "socks5h"
 )
@@ -256,31 +256,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		return nil, nil, err
 	}
 
-	dialOpts := []ssrf.TransportOption{
-		ssrf.WithAddressPolicy(addressPolicy(set, &set.Counters, opts.Family)),
-		ssrf.WithAllowedPorts(dialablePorts(conn.Proxy, set, web, apiBase)...),
-		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
-		ssrf.WithLogger(set.Logger),
-		ssrf.WithResolver(opts.Resolver),
-	}
-	if proxy != nil {
-		// The proxy is shown the connection's anchors and no client
-		// certificate, which is the forge's alone.
-		dialOpts = append(dialOpts,
-			ssrf.WithProxy(proxy),
-			ssrf.WithProxyTLS(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: tlsCfg.RootCAs}),
-			ssrf.WithFixedHosts(opts.FixedHosts...),
-		)
-	}
-	wire := ssrf.SafeTransport(dialOpts...)
-	wire.TLSClientConfig = tlsCfg
-	wire.TLSHandshakeTimeout = handshakeTimeout
-	wire.ResponseHeaderTimeout = headerTimeout
-	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
-	if set.WireTransport == nil && secretBearing(conn, set) {
-		protectWire(wire, loggerOf(set))
-	}
-	wire.DialContext = boundDials(wire.DialContext)
+	wire := newWire(conn, set, opts, allowedPorts(set, web, apiBase), tlsCfg, proxy)
 
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
@@ -1030,14 +1006,52 @@ func addressPolicy(set *Settings, counters *Counters, family Product) ssrf.Addre
 	}
 }
 
+// newWire is the connection's http.Transport: ssrf's dial under this
+// connection's address policy and ports, through its proxy when one is set,
+// with the dial bound on every dial path.
+func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error)) *http.Transport {
+	dialOpts := []ssrf.TransportOption{
+		ssrf.WithAddressPolicy(addressPolicy(set, &set.Counters, opts.Family)),
+		ssrf.WithAllowedPorts(ports...),
+		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
+		ssrf.WithLogger(set.Logger),
+		ssrf.WithResolver(opts.Resolver),
+	}
+	if proxy != nil {
+		// The proxy is shown the connection's anchors and no client
+		// certificate, which is the forge's alone.
+		dialOpts = append(dialOpts,
+			ssrf.WithProxy(proxy),
+			ssrf.WithProxyTLS(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: tlsCfg.RootCAs}),
+			ssrf.WithFixedHosts(opts.FixedHosts...),
+		)
+	}
+	wire := ssrf.SafeTransport(dialOpts...)
+	wire.TLSClientConfig = tlsCfg
+	wire.TLSHandshakeTimeout = handshakeTimeout
+	wire.ResponseHeaderTimeout = headerTimeout
+	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
+	if set.WireTransport == nil && secretBearing(conn, set) {
+		protectWire(wire, loggerOf(set))
+	}
+	// Under a proxy net/http dials https through DialTLSContext alone, so the
+	// bound wraps both; each wrapper calls through to the transport's own dial,
+	// which carries the address and port checks.
+	wire.DialContext = boundDials(wire.DialContext)
+	if wire.DialTLSContext != nil {
+		wire.DialTLSContext = boundDials(wire.DialTLSContext)
+	}
+	return wire
+}
+
 // allowedPorts is this connection's port set: the explicit port each of its
 // bases carries, the API base's on a split-host connection too, plus the
 // default port of every scheme the connection permits, so a plaintext
 // instance answering a redirect to https can work at all.
 //
-// This is the set a redirect HOP is held to, so it deliberately excludes the proxy's
-// own port: a hop to another host at the port this connection's proxy happens to
-// listen on is not something the proxy statement permits.
+// The socket and every redirect hop are held to it. A proxy's own port is
+// outside it: the transport dials the proxy itself, unjudged by this set, so
+// adding that port would only open it to the forge and to a hop.
 func allowedPorts(set *Settings, bases ...*url.URL) []uint16 {
 	ports := []uint16{443}
 	if set.PlaintextHTTP {
@@ -1049,45 +1063,6 @@ func allowedPorts(set *Settings, bases ...*url.URL) []uint16 {
 		}
 	}
 	return ports
-}
-
-// dialablePorts is the set the SOCKET is held to, which is the set above plus the
-// stated proxy's own port: the one its URL states, or else its scheme's default, the
-// port net/http dials then (schemePort in net/http/transport.go). On a proxied
-// connection every socket goes to the proxy, so a port missing here refuses every
-// request the connection makes.
-func dialablePorts(proxy string, set *Settings, bases ...*url.URL) []uint16 {
-	ports := allowedPorts(set, bases...)
-	if proxy == "" {
-		return ports
-	}
-	u, err := url.Parse(proxy)
-	if err != nil {
-		return ports
-	}
-	p := u.Port()
-	if p == "" {
-		p = proxyDefaultPort(u.Scheme)
-	}
-	if n, parseErr := strconv.ParseUint(p, 10, 16); parseErr == nil {
-		ports = append(ports, uint16(n))
-	}
-	return ports
-}
-
-// proxyDefaultPort is the port net/http dials for a proxy URL of this scheme that
-// states none, "" for a scheme proxyFor refuses.
-func proxyDefaultPort(scheme string) string {
-	switch scheme {
-	case schemeHTTP:
-		return "80"
-	case schemeHTTPS:
-		return "443"
-	case schemeSOCKS5, schemeSOCKS5H:
-		return "1080"
-	default:
-		return ""
-	}
 }
 
 // checkMode refuses a client naming neither a credential nor an anonymous

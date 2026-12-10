@@ -36,8 +36,9 @@ const (
 // sends every tunnel to its own forge listener.
 var forgeIP = netip.MustParseAddr("93.184.216.34")
 
-// fakeDNS answers each name from its table, any other as not found, and
-// records every name it was asked.
+// fakeDNS answers each name from its table, an IP literal as itself, as a
+// system resolver does, any other as not found, and records every name it
+// was asked.
 type fakeDNS struct {
 	names map[string][]netip.Addr
 	mu    sync.Mutex
@@ -56,8 +57,12 @@ func (d *fakeDNS) LookupNetIP(_ context.Context, network, host string) ([]netip.
 	d.mu.Lock()
 	d.asked = append(d.asked, host)
 	d.mu.Unlock()
+	answers := d.names[host]
+	if a, err := netip.ParseAddr(host); err == nil {
+		answers = []netip.Addr{a}
+	}
 	var out []netip.Addr
-	for _, a := range d.names[host] {
+	for _, a := range answers {
 		if network == "ip" || (network == "ip4") == a.Is4() {
 			out = append(out, a)
 		}
