@@ -43,8 +43,8 @@ func TestGitLabFineGrainedDenialOnEveryArm(t *testing.T) {
 		h := gitlabNewAnsweringHarness(t, http.StatusForbidden, nil, gitlabDeniedBody(gitlabDenial("Project: Read, Repository: Read")))
 		_, err := h.client.ReadRepo(t.Context(), ByRef(repo))
 		e := checkDenied(t, err, http.StatusForbidden, []string{"Project: Read", "Repository: Read"})
-		if !strings.Contains(e.Message, "[Project: Read, Repository: Read]") {
-			t.Errorf("denial Message = %q, want the instance's text", e.Message)
+		if !strings.HasSuffix(e.Message, "Project: Read, Repository: Read") || strings.Contains(e.Message, "Access denied") {
+			t.Errorf("denial Message = %q, want the library's words ending in the labels it needs", e.Message)
 		}
 	})
 	t.Run("a_request_reading_403_as_an_answer", func(t *testing.T) {
@@ -86,7 +86,7 @@ func TestGitLabFineGrainedDenialOnEveryArm(t *testing.T) {
 			h := gitlabNewHarness(t, map[string]string{gitlabLookupRoute: test.body})
 			_, err := h.client.ResolveOwner(t.Context(), "123")
 			checkDenied(t, err, http.StatusOK, []string{"Group: Read"})
-			if ev, ok := h.driver.heldRefusal(); !ok || !strings.Contains(ev.Detail, "[Group: Read]") {
+			if ev, ok := h.driver.heldRefusal(); !ok || !strings.HasSuffix(ev.Detail, ": Group: Read") {
 				t.Errorf("held refusal = (%+v, %v), want the denial as the grant's evidence", ev, ok)
 			}
 		})

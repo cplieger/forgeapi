@@ -118,7 +118,8 @@ const (
 	// a machine-readable form: GitLab's insufficient_scope member, GitHub's
 	// permission refusal message beside X-Accepted-GitHub-Permissions, or
 	// X-Accepted-OAuth-Scopes naming no scope X-OAuth-Scopes holds; [Error.Needs]
-	// carries what that form names and [Error.Message] its words.
+	// carries each permission or scope label that form names, and [Error.Message]
+	// this library's words followed by those labels.
 	ScopeInsufficient = "scope_insufficient"
 	// APIVersionRetired is a pinned REST API version the instance does not
 	// serve, retired or not yet present. The remedy is a release of this library

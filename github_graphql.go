@@ -30,11 +30,11 @@ type githubDocData interface {
 type githubDocResult struct {
 	// Answer is the answer the document came on.
 	Answer *transport.Response
-	// RootFailure is the quoted message of a non-NOT_FOUND error on the document's
-	// absence root, empty where none arrived: the root's null is then that failure.
-	RootFailure string
-	Cost        int
-	Partial     bool
+	Cost   int
+	// RootFailed reports a non-NOT_FOUND error on the document's absence root:
+	// the root's null is then that failure.
+	RootFailed bool
+	Partial    bool
 }
 
 // execute sends one document and decodes its data into out.
@@ -87,11 +87,9 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 		c.core.Price(result.Cost)
 	}
 	if result.Partial {
-		c.countEnvelope(resp, env.Errors)
+		c.countEnvelope(env.Errors)
 	}
-	if rootFailure != nil {
-		result.RootFailure = resp.Quote(rootFailure.Message).String()
-	}
+	result.RootFailed = rootFailure != nil
 	return result, nil
 }
 
@@ -116,7 +114,7 @@ func (c *githubClient) noData(ctx context.Context, op string, doc githubwire.Doc
 		return githubDocResult{}, limited
 	}
 	if onlyNotFound {
-		c.countEnvelope(resp, errs)
+		c.countEnvelope(errs)
 		return githubDocResult{Answer: resp}, nil
 	}
 	var refused *transport.Failure
@@ -137,24 +135,23 @@ func (c *githubClient) noData(ctx context.Context, op string, doc githubwire.Doc
 // cause, and mapping on the message text is the guess this library refuses. The
 // counter carries the envelope's own type where it sent one, so a shape this reading
 // does not cover is visible as that rather than as a bare upstream failure. The
-// envelope's message is the instance's text, so it is quoted as the response's.
+// envelope's message is the instance's text, which the message never carries.
 func (c *githubClient) refuseDocument(ctx context.Context, op string, doc githubwire.Document, resp *transport.Response, errs []githubwire.DocError) *transport.Failure {
-	c.countEnvelope(resp, errs)
+	c.countEnvelope(errs)
 	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindUpstream,
-		"the "+doc.Name+" document was refused: "+errs[0].Message)
+		"the "+doc.Name+" document was refused")
 }
 
 // refuseRequest is the refusal an envelope carrying errors and no data earns where the
 // instance refused the REQUEST, refused being the verdict its status earned. That
-// verdict stands, with its kind, code and what it says the credential lacks, and the
-// envelope's own text rides the message. The document route is untouched, since a
+// verdict stands, with its kind, code and what it says the credential lacks. The document route is untouched, since a
 // refusal of the request is not the document's failure: a 403 is the credential's
 // answer or a throttle's, and a 5xx is the instance's, and the next call would answer
 // the document.
 func (c *githubClient) refuseRequest(ctx context.Context, op string, doc githubwire.Document, resp *transport.Response, errs []githubwire.DocError, refused *transport.Failure) *transport.Failure {
-	c.countEnvelope(resp, errs)
+	c.countEnvelope(errs)
 	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, refused.Code, refused.Kind,
-		"the "+doc.Name+" document was refused: "+errs[0].Message)
+		"the "+doc.Name+" document was refused: "+transport.RefusedText(refused.Kind))
 	fe.Needs, fe.RetryAfter, fe.Secondary = refused.Needs, refused.RetryAfter, refused.Secondary
 	return fe
 }
@@ -167,12 +164,12 @@ func (c *githubClient) documentLimit(ctx context.Context, op string, doc githubw
 	if !limited {
 		return nil
 	}
-	c.countEnvelope(resp, errs)
+	c.countEnvelope(errs)
 	if counters := c.core.Counters(); counters.RateLimited != nil {
 		counters.RateLimited(transport.ProductGitHub)
 	}
 	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindRateLimited,
-		"the "+doc.Name+" document was rate-limited: "+errs[0].Message)
+		"the "+doc.Name+" document was rate-limited")
 	fe.Secondary, fe.RetryAfter = secondary, fe.Reading.RetryAfter
 	return fe
 }
@@ -190,8 +187,8 @@ func githubMarkSecondary(err error, decoded bool, errs []githubwire.DocError) {
 
 // countEnvelope records one document's envelope errors by the discriminator this
 // product sends, so a maintainer sees WHICH shape arrived rather than a count of
-// failures. The discriminator is the instance's text, so it is quoted as resp's.
-func (c *githubClient) countEnvelope(resp *transport.Response, errs []githubwire.DocError) {
+// failures, in an enumeration member's shape ([transport.Enumerated]).
+func (c *githubClient) countEnvelope(errs []githubwire.DocError) {
 	counters := c.core.Counters()
 	if counters.EnvelopeError == nil {
 		return
@@ -199,7 +196,7 @@ func (c *githubClient) countEnvelope(resp *transport.Response, errs []githubwire
 	for _, e := range errs {
 		kind := transport.Own("no-type")
 		if e.Type != "" {
-			kind = resp.Quote(e.Type)
+			kind = transport.Enumerated(e.Type)
 		}
 		counters.EnvelopeError(transport.ProductGitHub, kind)
 	}

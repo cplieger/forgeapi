@@ -276,8 +276,8 @@ func TestA401WhoseBodyUsesTheResendsTimeIsAnswered(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			wire, spy, buf, err := late(t, &discardingSource{retry: true})
 			var fe *Failure
-			if !asError(err, &fe) || fe.Status != want.Status || fe.Kind != want.Kind || fe.Message.String() != "Bad credentials" {
-				t.Fatalf("a 401 whose body took 1.5s of 2s = %v, want status %d, kind %v, \"Bad credentials\", as with no Discard", err, want.Status, want.Kind)
+			if !asError(err, &fe) || fe.Status != want.Status || fe.Kind != want.Kind || fe.Message != want.Message {
+				t.Fatalf("a 401 whose body took 1.5s of 2s = %v, want status %d, kind %v, %q, as with no Discard", err, want.Status, want.Kind, want.Message)
 			}
 			if got := wire.requests(); got != 1 {
 				t.Errorf("the wire saw %d request(s), want 1: 0.5s left cannot hold the 1s wait", got)

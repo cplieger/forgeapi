@@ -113,8 +113,9 @@ type Counters struct {
 	// mapping table, beside the log line naming it, which is how a maintainer
 	// learns an upstream enumeration grew. It carries the family and field and
 	// never the value, which is upstream-controlled and unbounded and would hand
-	// a labelled metric unbounded cardinality; the log line names the value,
-	// bounded, on one line and with the connection's secrets redacted.
+	// a labelled metric unbounded cardinality; the log line names the value
+	// where it has an enumeration member's shape (letters, digits, "_" and "-",
+	// at most 64 bytes), and "other" otherwise.
 	UnknownEnumValue func(family Family, field string)
 	// RateLimited fires on a throttle refusal.
 	RateLimited func(family Family)
@@ -123,7 +124,9 @@ type Counters struct {
 	// PartialResult fires per partial result, by reason.
 	PartialResult func(family Family, reason PartialReason)
 	// EnvelopeError fires per document-envelope error, by upstream's own error
-	// type, on one line, bounded and with the connection's secrets redacted.
+	// type where it has an enumeration member's shape (letters, digits, "_" and
+	// "-", at most 64 bytes), "other" for any other type, and "no-type" or
+	// "no-extensions" where the error names none.
 	EnvelopeError func(family Family, errType string)
 	// SunsetSeen fires when an instance announces that a pinned API version is
 	// closing down. It is DORMANT at 1.0: the version this library pins has no

@@ -52,8 +52,8 @@ func TestARecordCarriesTheCauseOfItsFailureAndOfItsRetry(t *testing.T) {
 			t.Fatalf("a read answered 404 = %v, want a *forgeapi.Error", err)
 		}
 		line := onlyRecord(t, &buf)
-		if got := line["error"]; got != "Not Found" || got != fe.Message.String() {
-			t.Errorf("the record of a 404 = error %v, want the returned message %q, which quotes the instance's Not Found", got, fe.Message.String())
+		if got := line["error"]; got != RefusedText(fe.Kind) || got != fe.Message.String() {
+			t.Errorf("the record of a 404 = error %v, want the returned message %q, the library's words for its kind", got, fe.Message.String())
 		}
 		if got, ok := line["retried_on"]; ok {
 			t.Errorf("the record of a request never retried = retried_on %v, want the attribute absent", got)

@@ -2,6 +2,7 @@ package transport
 
 import (
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -135,9 +136,7 @@ func TestARefusedBodyOutranksItsStatus(t *testing.T) {
 			seen := &atomic.Int64{}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				seen.Add(1)
-				for name, values := range test.header {
-					w.Header()[name] = values
-				}
+				maps.Copy(w.Header(), test.header)
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(test.status)
 				if _, err := io.WriteString(w, invalid); err != nil {

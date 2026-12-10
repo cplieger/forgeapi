@@ -15,7 +15,7 @@ import (
 func statedMapper(_ string, status int, header http.Header, member Member) Verdict {
 	switch {
 	case member.Error == "insufficient_scope":
-		return Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: []string{member.Scope}}
+		return Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: strings.Fields(member.Scope)}
 	case header.Get("X-Needs") != "":
 		return Verdict{Kind: codes.KindForbidden, Code: codes.ScopeInsufficient, Needs: []string{header.Get("X-Needs")}}
 	case status == http.StatusServiceUnavailable:
@@ -47,32 +47,40 @@ func refusingConnWith(t *testing.T, status int, header http.Header, body string)
 	return openConnWith(t, Config{WebBaseURL: srv.URL}, opts, withRetries(0))
 }
 
-// RFC 6750's error_description follows the instance's message, except on a scope
-// refusal, where it is the text naming what the credential lacks and so leads.
-func TestARefusalCarriesTheInstancesOwnWordsForWhatWentWrong(t *testing.T) {
+// TestARefusalCarriesTheLibrarysWordsForItsKind holds a refusal's message to the
+// library's words for the kind it maps to, whatever the instance's message, RFC
+// 6750 description or error code said, and a scope refusal's to those words and
+// the labels it needs.
+func TestARefusalCarriesTheLibrarysWordsForItsKind(t *testing.T) {
 	for _, test := range []struct {
-		name string
-		body string
-		want string
+		name   string
+		status int
+		body   string
+		want   string
 	}{
 		{
-			name: "a_scope_refusal",
-			body: `{"message":"Forbidden","error":"insufficient_scope","error_description":"the token lacks repo","scope":"repo"}`,
-			want: "(scope: repo) the token lacks repo",
+			name: "a_scope_refusal", status: http.StatusForbidden,
+			body: `{"message":"Forbidden /repos/acme/private","error":"insufficient_scope","error_description":"the token lacks repo","scope":"repo"}`,
+			want: ScopeText([]Quoted{own("repo")}),
 		},
 		{
-			name: "another_refusal_with_a_message",
-			body: `{"message":"Forbidden","error":"invalid_token","error_description":"the token expired"}`,
-			want: "Forbidden",
+			name: "another_refusal_with_a_message", status: http.StatusForbidden,
+			body: `{"message":"Forbidden /repos/acme/private","error":"invalid_token","error_description":"the token expired"}`,
+			want: RefusedText(codes.KindForbidden),
 		},
 		{
-			name: "another_refusal_with_only_a_description",
-			body: `{"error":"invalid_token","error_description":"the token expired"}`,
-			want: "the token expired",
+			name: "a_not_found_naming_its_path", status: http.StatusNotFound,
+			body: `{"message":"Cannot GET /repos/acme/private"}`,
+			want: RefusedText(codes.KindNotFound),
+		},
+		{
+			name: "a_gateway_naming_its_upstream", status: http.StatusServiceUnavailable,
+			body: `{"message":"upstream 10.0.0.7:8443 unreachable"}`,
+			want: RefusedText(codes.KindTransient),
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			c := refusingConn(t, http.StatusForbidden, test.body)
+			c := refusingConn(t, test.status, test.body)
 			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 			var fe *Failure
 			if !asError(err, &fe) {
@@ -85,10 +93,10 @@ func TestARefusalCarriesTheInstancesOwnWordsForWhatWentWrong(t *testing.T) {
 	}
 }
 
-// TestARefusalOnARowDroppingAMemberReadsItsMessageAsAStringAlone holds a
-// refusal on a row that drops a member to the message it can quote: a string
-// message as it came, and no other shape, whose members can be the answer's
-// own; a row dropping none keeps such a message as its JSON.
+// TestARefusalOnARowDroppingAMemberReadsItsMessageAsAStringAlone holds what a
+// mapper reads of a refusal on a row that drops a member: a string message as it
+// came, and no other shape, whose members can be the answer's own; a row dropping
+// none reads such a message as its JSON.
 func TestARefusalOnARowDroppingAMemberReadsItsMessageAsAStringAlone(t *testing.T) {
 	const object = `{"message":{"secret":"planted"},"error":"invalid_token","error_description":"the token expired"}`
 	for _, test := range []struct {
@@ -98,30 +106,23 @@ func TestARefusalOnARowDroppingAMemberReadsItsMessageAsAStringAlone(t *testing.T
 		want    string
 	}{
 		{name: "a_string_message", body: `{"message":"Forbidden","error_description":"the token expired"}`, dropped: []string{"secret"}, want: "Forbidden"},
-		{name: "an_object_message", body: object, dropped: []string{"secret"}, want: "the token expired"},
-		{name: "a_list_message", body: `{"message":[{"secret":"planted"}],"error":"invalid_token"}`, dropped: []string{"secret"}, want: "invalid_token"},
+		{name: "an_object_message", body: object, dropped: []string{"secret"}, want: ""},
+		{name: "a_list_message", body: `{"message":[{"secret":"planted"}],"error":"invalid_token"}`, dropped: []string{"secret"}, want: ""},
 		{name: "an_object_message_on_a_row_dropping_none", body: object, want: `{"secret":"planted"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			c := refusingConn(t, http.StatusForbidden, test.body)
-			_, err := c.Do(t.Context(), &Request{
-				Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/1",
-				Row: Row{Name: "GET /repos/{id}", Dropped: test.dropped},
-			})
-			var fe *Failure
-			if !asError(err, &fe) {
-				t.Fatalf("a read refused with %s = %v, want a *forgeapi.Error", test.body, err)
-			}
-			if fe.Message.String() != test.want {
-				t.Errorf("a read refused with %s = message %q, want %q", test.body, fe.Message.String(), test.want)
+			r := readRefusal(&Row{Name: "GET /repos/{id}", Dropped: test.dropped}, []byte(test.body))
+			if got := r.instanceText(); got != test.want {
+				t.Errorf("the message a mapper reads of %s = %q, want %q", test.body, got, test.want)
 			}
 		})
 	}
 }
 
 // What the mapper says the call needs reaches the caller from either half of the
-// refusal it reads, the body's scope member or a header, and as untrusted text it is
-// made safe as the message is: the credential the request carried is redacted.
+// refusal it reads, the body's scope member or a header, each label kept only
+// where it has a label's shape: a path, an address or the credential the
+// request carried is dropped.
 func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 	for _, test := range []struct {
 		header http.Header
@@ -138,8 +139,20 @@ func TestARefusalCarriesWhatTheMapperSaysTheCallNeeds(t *testing.T) {
 			body: `{"message":"Resource not accessible by personal access token"}`, want: "pull_requests=write",
 		},
 		{
-			name: "with_the_credential_redacted", header: http.Header{"X-Needs": {"transport-placeholder"}},
-			body: `{}`, want: "[redacted]",
+			name: "a_granular_label", header: http.Header{"X-Needs": {"Merge Request: Read"}},
+			body: `{}`, want: "Merge Request: Read",
+		},
+		{
+			name: "not_the_credential", header: http.Header{"X-Needs": {"transport-placeholder"}},
+			body: `{}`, want: "",
+		},
+		{
+			name: "not_a_path", header: http.Header{},
+			body: `{"error":"insufficient_scope","scope":"repo /repos/acme/private 10.0.0.7:8443 forge.example.com"}`, want: "repo",
+		},
+		{
+			name: "not_a_label_past_the_bound", header: http.Header{"X-Needs": {strings.Repeat("a", maxNeedBytes+1)}},
+			body: `{}`, want: "",
 		},
 		{
 			name: "nothing_where_the_mapper_names_nothing", header: http.Header{},

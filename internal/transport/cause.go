@@ -25,8 +25,11 @@ func (c Cause) Error() string { return c.text }
 // otherwise print the kept error through reflection.
 func (c Cause) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, c.text) }
 
+// MarshalJSON encodes the fixed text.
 func (c Cause) MarshalJSON() ([]byte, error) { return json.Marshal(c.text) }
 
+// LogValue is the fixed text.
 func (c Cause) LogValue() slog.Value { return slog.StringValue(c.text) }
 
+// Is reports whether the kept error is target, as errors.Is reads it.
 func (c Cause) Is(target error) bool { return errors.Is(c.kept, target) }

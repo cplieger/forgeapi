@@ -157,7 +157,7 @@ func (c *gitlabClient) ownerRoutes(ctx context.Context, op, owner string) (gitla
 	}
 	if result.Partial {
 		return gitlabOwnerRoutes{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost),
-			result.Answer, "", codes.KindUpstream, "the OwnerLookup document answered in part: "+result.Refusal)
+			result.Answer, "", codes.KindUpstream, "the OwnerLookup document answered in part")
 	}
 	group, groupRead := gitlabGlobalID(payload.Group)
 	user, userRead := gitlabGlobalID(payload.User)
@@ -283,7 +283,7 @@ func (c *gitlabClient) ownerByName(ctx context.Context, op, login string) (Owner
 	ex := transport.Document(http.MethodPost)
 	if result.Partial {
 		return Owner{}, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream,
-			"the OwnerLookup document answered in part: "+result.Refusal)
+			"the OwnerLookup document answered in part")
 	}
 	var o Owner
 	var node *gitlabwire.DocOwner

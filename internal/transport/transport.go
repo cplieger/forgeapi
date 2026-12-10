@@ -1702,7 +1702,7 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 	hooked = hooked && !req.NoCredential
 	for _, wait := range replayWaits[:resends(req.Replay)] {
 		resp, err := c.send(ctx, req, target, prepare, token)
-		if !hooked || err != nil || resp.StatusCode != http.StatusUnauthorized || bodyCheckOn(ctx).cause() != nil || !source.Discard(*token) {
+		if !hooked || err != nil || !replayable(ctx, resp) || !source.Discard(*token) {
 			return resp, err
 		}
 		body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
@@ -1719,10 +1719,16 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		}
 	}
 	resp, err := c.send(ctx, req, target, prepare, token)
-	if hooked && err == nil && resp.StatusCode == http.StatusUnauthorized && bodyCheckOn(ctx).cause() == nil {
+	if hooked && err == nil && replayable(ctx, resp) {
 		source.Discard(*token)
 	}
 	return resp, err
+}
+
+// replayable reports a 401 a credential source may be told of: one whose body
+// the decode did not refuse, since a refused body comes again on a resend.
+func replayable(ctx context.Context, resp *http.Response) bool {
+	return resp.StatusCode == http.StatusUnauthorized && bodyCheckOn(ctx).cause() == nil
 }
 
 // resends is how many times a request answered 401 may be resent: twice for
@@ -2450,13 +2456,13 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 		return &undecodable{cause: refused}
 	}
 	kind, code := verdict.Kind, verdict.Code
-	q := c.quoterOf(resp)
-	said := q.quote(answer.text(code))
-	fe := c.answered(req.Op, code, kind, resp, said)
-	fe.Form = verdict.Form
-	for _, need := range verdict.Needs {
-		fe.Needs = append(fe.Needs, q.quote(need))
+	said := own(RefusedText(kind))
+	needs := Needed(verdict.Needs)
+	if code == codes.ScopeInsufficient {
+		said = own(ScopeText(needs))
 	}
+	fe := c.answered(req.Op, code, kind, resp, said)
+	fe.Form, fe.Needs = verdict.Form, needs
 	fe.Secondary = kind == codes.KindRateLimited && verdict.Secondary
 	if kind == codes.KindRateLimited {
 		fe.RetryAfter = fe.Reading.RetryAfter
@@ -2466,6 +2472,36 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 	}
 	c.log(ctx, req, exchange(req), resp.Status, code, fe.DiagID, kind, resp, started, said, false)
 	return fe
+}
+
+// refusedWords is the library's words for a refusal the forge answered, at the
+// value of the kind it maps to.
+var refusedWords = [...]string{
+	codes.KindUnknown:      textRefused,
+	codes.KindUnauthorized: "the forge refused the credential",
+	codes.KindForbidden:    "the forge refused this operation to the credential",
+	codes.KindNotFound:     "the forge found nothing the credential can see there",
+	codes.KindNotMergeable: "the forge refused to merge",
+	codes.KindConflict:     "the forge refused a conflicting change",
+	codes.KindRateLimited:  "the forge rate-limited the request",
+	codes.KindDeferred:     textRefused,
+	codes.KindTransient:    "the forge could not answer the request now",
+	codes.KindUpstream:     textRefused,
+	codes.KindMoved:        "the forge answered that the repository moved",
+	codes.KindUnsupported:  "the forge does not serve this operation",
+}
+
+// textRefused is the words of a refusal no narrower kind describes.
+const textRefused = "the forge refused the request"
+
+// RefusedText is the message of a refusal the forge answered that kind maps
+// to. It never carries the forge's own text, which can name the request it
+// refused, so a consumer printing the message prints no request operand.
+func RefusedText(kind codes.Kind) string {
+	if !kind.Known() {
+		kind = codes.KindUnknown
+	}
+	return refusedWords[kind]
 }
 
 // verdict is the family's reading of a refusal: its limit reader's, else its
@@ -2505,8 +2541,9 @@ func (c *Conn) classOf(message string) string {
 	return c.class(strings.TrimSpace(message))
 }
 
-// refusal is the part of a refusal's body this package reads: the instance's own
-// message, and RFC 6750's error code, its description and the scope it names.
+// refusal is the part of a refusal's body a family's mapper reads: the instance's
+// own message, and RFC 6750's error code, its description and the scope it names.
+// None of it reaches a failure's message ([RefusedText]).
 //
 // The message is held as the raw value it arrived as, because GitLab answers it as
 // a string, a list of strings or an object of field errors depending on the route,
@@ -2541,22 +2578,6 @@ func readRefusal(row *Row, body []byte) refusal {
 	return r
 }
 
-// text is upstream's own words for a refusal mapped to code, which the caller
-// quotes at the emit site and nothing branches on.
-//
-// The instance's message member comes first, then RFC 6750's description, then
-// its bare error code. A scope refusal reads the description first instead, since
-// that is the text naming what the credential lacks and so the promise
-// [codes.ScopeInsufficient] makes: the instance's message stands in where no
-// description came, and the error code only where neither did.
-func (r *refusal) text(code string) string {
-	instance := r.instanceText()
-	if code == codes.ScopeInsufficient {
-		return r.scoped(cmp.Or(r.Description, instance, r.Error))
-	}
-	return cmp.Or(instance, r.scoped(cmp.Or(r.Description, r.Error)))
-}
-
 // instanceText is the message member as text: a string as it came, and any other
 // shape as its canonical JSON, which keeps a field error's field name beside its
 // complaint.
@@ -2582,15 +2603,6 @@ func (r *refusal) instanceText() string {
 		return ""
 	}
 	return text
-}
-
-// scoped is text led by the scope an RFC 6750 body names, so the bound the caller's
-// message is cut to can never cut the scope off behind a long description.
-func (r *refusal) scoped(text string) string {
-	if r.Scope == "" {
-		return text
-	}
-	return strings.TrimSpace("(scope: " + r.Scope + ") " + text)
 }
 
 // jsonForm is s as a JSON string's contents spell it in [canonicalJSON].
@@ -2625,7 +2637,7 @@ func (c *Conn) log(ctx context.Context, req *Request, ex Exchange, status int, c
 }
 
 // entry is one per-request line. answer is the answer it records, nil for none,
-// whose headers name the request id and whose quoter quotes them. operation adds
+// whose headers name the request id. operation adds
 // the operation's own elapsed time, and undecoded the size and type of a body that
 // did not decode.
 type entry struct {
@@ -2643,7 +2655,7 @@ type entry struct {
 }
 
 // emit writes the line. It never carries a token, a URL's userinfo, a header value
-// or an unbounded body. The transport and method are empty, and the attempt absent,
+// outside a closed shape ([requestID], [mediaType]) or an unbounded body. The transport and method are empty, and the attempt absent,
 // on a line that describes no exchange ([Exchange]). The diagnostic id is retained
 // only here, so it is on every failure line but a context sentinel's, which names no
 // operation. A success the retry seam retried is logged at Info, so the retry's
@@ -2656,10 +2668,9 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 	case e.sent.retriedOn.String() != "":
 		level = slog.LevelInfo
 	}
-	var q *quoter
 	var header http.Header
 	if e.answer != nil {
-		q, header = c.quoterOf(e.answer), e.answer.Header
+		header = e.answer.Header
 	}
 	attrs := []any{
 		"op", req.Op,
@@ -2679,7 +2690,7 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 		"page", max(req.Page, 1),
 		"duration_ms", e.sent.elapsed.Milliseconds(),
 		"cache", cacheNoted(ctx),
-		"upstream_request_id", q.quote(upstreamRequestID(header)),
+		"upstream_request_id", requestID(upstreamRequestID(header)),
 	)
 	if e.cause.String() != "" {
 		attrs = append(attrs, "error", e.cause)
@@ -2691,7 +2702,7 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 		attrs = append(attrs, "op_elapsed_ms", time.Since(start).Milliseconds())
 	}
 	if e.undecoded && e.answer != nil {
-		attrs = append(attrs, "content_type", q.quote(header.Get("Content-Type")), "body_bytes", len(e.answer.Body))
+		attrs = append(attrs, "content_type", mediaType(header.Get("Content-Type")), "body_bytes", len(e.answer.Body))
 	}
 	// A fresh context, because most of these lines describe a context that is
 	// already done, and a handler that honours cancellation would drop them.
@@ -2699,12 +2710,14 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 }
 
 // upstreamRequestIDHeaders is every name an in-scope product returns its own
-// request id under, in the order the evidence rule reads them. A product that
-// returns none leaves the attribute empty, which is not an omission.
-var upstreamRequestIDHeaders = []string{"X-Request-Id", "X-GitHub-Request-Id", "X-Gitlab-Meta"}
+// request id under, in the order the evidence rule reads them. GitLab answers
+// X-Request-Id on every response, so its X-Gitlab-Meta, a JSON object, is not
+// read. A product that returns none leaves the attribute empty.
+var upstreamRequestIDHeaders = []string{"X-Request-Id", "X-GitHub-Request-Id"}
 
 // upstreamRequestID is the id the instance named for this exchange, as it named
-// it, empty where it named none.
+// it, empty where it named none; the line carries it only in a request id's
+// shape ([requestID]).
 func upstreamRequestID(header http.Header) string {
 	for _, name := range upstreamRequestIDHeaders {
 		if v := header.Get(name); v != "" {

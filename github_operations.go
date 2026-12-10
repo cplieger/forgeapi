@@ -139,10 +139,9 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		return Page[Repository]{}, err
 	}
 	if payload.Owner == nil {
-		if result.RootFailure != "" {
+		if result.RootFailed {
 			return Page[Repository]{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer,
-				"", codes.KindUpstream,
-				"the RepoOwned document could not resolve the owner: "+result.RootFailure)
+				"", codes.KindUpstream, "the RepoOwned document could not resolve the owner")
 		}
 		return Page[Repository]{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer,
 			CodeOwnerUnresolved, codes.KindNotFound,

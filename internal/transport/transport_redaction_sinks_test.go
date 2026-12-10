@@ -71,7 +71,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-GitHub-Request-Id: " + planted("id"),
 				}, plantedFigures...), plantedRefusal)
 			},
-			kept: []string{"said", "id"}, failure: true,
+			kept: []string{"id"}, failure: true,
 		},
 		{
 			name: "throttle_naming_its_request_id_as_gitlab_does",
@@ -81,7 +81,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-Gitlab-Meta: " + planted("id"),
 				}, plantedFigures...), plantedRefusal)
 			},
-			kept: []string{"said", "id"}, failure: true,
+			kept: []string{"id"}, failure: true,
 		},
 		{
 			name: "success_naming_its_request_id",
@@ -101,7 +101,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-Request-Id: " + planted("id"),
 				}, `not json`)
 			},
-			kept: []string{"typed", "id"}, into: true, failure: true,
+			kept: []string{"id"}, into: true, failure: true,
 		},
 		{
 			name: "head_line_net_http_cannot_parse",

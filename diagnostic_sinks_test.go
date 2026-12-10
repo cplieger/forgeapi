@@ -74,23 +74,28 @@ var configured = map[string]string{
 const producer = modulePath + ".ReadLimit"
 
 // libraryText is each function of another package whose result is text its own
-// package wrote, never its argument's.
+// package wrote, or admitted only in a closed shape (Constant's pool names,
+// Needed's labels), never its argument's as given.
 var libraryText = map[string]bool{
-	"net/http.StatusText":      true,
-	limitsPath + ".Constant":   true,
-	specPath + ".VersionNeeds": true,
-	specPath + ".Op":           true,
+	"net/http.StatusText":          true,
+	limitsPath + ".Constant":       true,
+	transportPath + ".Needed":      true,
+	transportPath + ".RefusedText": true,
+	specPath + ".VersionNeeds":     true,
+	specPath + ".Op":               true,
 }
 
 // carried is each function of another package whose result holds no text but
 // its own and its arguments'.
 var carried = map[string]bool{
-	"errors.New":              true,
-	"fmt.Sprintf":             true,
-	"slices.Clone":            true,
-	limitsPath + ".Read":      true,
-	limitsPath + ".ResetAt":   true,
-	transportPath + ".Quotes": true,
+	"errors.New":                 true,
+	"fmt.Sprintf":                true,
+	"slices.Clone":               true,
+	limitsPath + ".Read":         true,
+	limitsPath + ".ResetAt":      true,
+	transportPath + ".Quotes":    true,
+	transportPath + ".ScopeText": true,
+	transportPath + ".Labels":    true,
 }
 
 // TestEveryDiagnosticIsBuiltFromQuotedOrLibraryText type-checks every package of

@@ -69,10 +69,13 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// status other than 501, 505, 506, 508, 510 and 511, whose answer repeats.
 	// Whether to try again, and when, is the caller's decision.
 	Retryable bool
-	// Message is upstream's own message where an answer carried one, otherwise
-	// this library's words, on one line and bounded, with every secret the
-	// exchange carried (the request's credential, the connection's own header
-	// values, its proxy password) redacted. Branch on Code and Kind, never on it.
+	// Message is this library's words for the failure, on one line and
+	// bounded. A refusal the forge answered is worded by its Kind, never in
+	// the forge's own text, which can name the request it refused; where the
+	// library quotes what an answer stated (a version it read), every secret
+	// the exchange carried (the request's credential, the connection's own
+	// header values, its proxy password) is redacted. Branch on Code and Kind,
+	// never on it.
 	Message string
 	// RetryAfter is the wait upstream asked for, zero when it named none.
 	RetryAfter time.Duration
@@ -118,9 +121,12 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// [CodeCapabilityUnsupported] and zero everywhere else: the value
 	// [Client.Caps] renders beside a disabled control.
 	Evidence Evidence
-	// Needs is what the forge says the call needs, such as a permission or a
-	// scope list, as the forge spells it and quoted as Message is; empty where
-	// its answer names nothing. It is carried on [CodeScopeInsufficient].
+	// Needs is what the forge says the call needs, one permission or scope
+	// label each, as the forge spells it: a scope ("repo", "read:org"), a
+	// GitHub permission ("pull_requests=write") or a GitLab permission
+	// ("Merge Request: Read"). Text of any other shape is dropped, so Needs is
+	// empty where the answer names nothing a label can hold. It is carried on
+	// [CodeScopeInsufficient].
 	Needs []string
 	// Refusal is the error [Error.Unwrap] answers: an [AttemptHook.Before]'s
 	// refusal of an attempt, on [CodeAttemptRefused] or beside the previous

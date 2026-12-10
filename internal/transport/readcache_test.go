@@ -259,7 +259,7 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 			t.Errorf("the instance saw %d request(s), want exactly 2", n)
 		}
 	})
-	t.Run("a_refused_304_quotes_its_body", func(t *testing.T) {
+	t.Run("a_refused_304_carries_the_librarys_words", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, "")
 		o.notModified = 1
 		withBody := answerRewrite(func(resp *http.Response) {
@@ -271,8 +271,8 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 		_, err := c.Do(Call(t.Context(), "UpdateIssue"),
 			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}})
 		var fe *Failure
-		if !asError(err, &fe) || !strings.Contains(fe.Message.String(), "held back") {
-			t.Errorf("a write answered 304 with a body = %v, want the refusal quoting that body", err)
+		if !asError(err, &fe) || fe.Status != http.StatusNotModified || strings.Contains(fe.Message.String(), "held back") {
+			t.Errorf("a write answered 304 with a body = %v, want the refusal at 304 in the library's words, never that body's", err)
 		}
 	})
 	t.Run("a_write_whose_304_fails_to_read", func(t *testing.T) {
