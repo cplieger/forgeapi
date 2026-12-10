@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"io"
 	"net"
 	"net/http"
@@ -382,6 +383,59 @@ func TestAProxyAnswerNoRetryChangesIsSentOnce(t *testing.T) {
 			}
 			if got := p.accepted.Load(); got != 1 {
 				t.Errorf("the proxy took %d connection(s) with 2 retries allowed, want 1", got)
+			}
+		})
+	}
+}
+
+// TestAShortConnectionSecretLeavesTheLibrarysWordsWhole holds a proxy failure's
+// message and its retry line to the library's fixed words when a proxy password
+// or a header value is one of those words: they carry no secret, so no
+// redaction may rewrite them.
+func TestAShortConnectionSecretLeavesTheLibrarysWordsWhole(t *testing.T) {
+	ca := newTestCA(t)
+	refuse := proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 403 Forbidden\r\n\r\n"}
+	hangUp := proxySpec{scheme: schemeHTTP, hangUp: true}
+	for _, test := range []struct {
+		spec           proxySpec
+		name, password string
+		header, said   string
+		retriedOn      string
+	}{
+		{name: "a_proxy_password_naming_the_proxy", spec: refuse, password: "proxy", said: "the proxy refused the tunnel"},
+		{name: "a_proxy_password_naming_the_tunnel", spec: refuse, password: "tunnel", said: "the proxy refused the tunnel"},
+		{name: "a_header_value_naming_the_proxy", spec: refuse, header: "proxy", said: "the proxy refused the tunnel"},
+		{
+			name: "a_proxy_password_naming_the_proxy_on_a_retried_failure", spec: hangUp, password: "proxy",
+			said: "cannot reach the forge: the proxy closed the connection", retriedOn: "the proxy closed the connection",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p := startProxy(t, test.spec)
+			conn := Config{WebBaseURL: forgeURL, Proxy: p.url(), CABytes: ca.pem}
+			if test.password != "" {
+				conn.ProxyUsername, conn.ProxyPassword = "forge-client", masked.NewSecret(test.password)
+			}
+			if test.header != "" {
+				conn.Headers = []Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret(test.header)}}
+			}
+			var buf bytes.Buffer
+			err := readRepo(t, openProxied(t, conn, testDNS(), withRetries(1), withLogger(recordingLogger(&buf))))
+			var fe *Failure
+			if !asError(err, &fe) {
+				t.Fatalf("a read through the proxy = %v, want a *Failure", err)
+			}
+			if fe.Message.String() != test.said {
+				t.Errorf("a read through the proxy says %q, want %q", fe.Message, test.said)
+			}
+			var retried []string
+			for _, line := range records(t, &buf) {
+				if on, ok := line["retried_on"].(string); ok {
+					retried = append(retried, on)
+				}
+			}
+			if test.retriedOn != "" && !slices.Equal(retried, []string{test.retriedOn}) {
+				t.Errorf("the retry lines read retried_on %q, want [%q]", retried, test.retriedOn)
 			}
 		})
 	}

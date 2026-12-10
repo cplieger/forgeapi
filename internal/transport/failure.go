@@ -51,16 +51,15 @@ func failureOf(err error) (code string, kind codes.Kind, reason string) {
 	return codes.Unreachable, codes.KindTransient, reasonOf(err)
 }
 
-// transportError maps a failure that never reached a status, its text quoted by q
-// (the connection's where nil, [causeText]). The operation's ended context answers
-// its sentinel; a live context's sentinel is a dial timeout, unreachable. A hook
-// refusal with no previous attempt ([Conn.Do]) answers library text, its error in
-// Refusal. A *Failure from below the call (the redirect policy's) is answered as a
-// copy keeping its code and move; a [SourceRefusal] as the source's, Source true
-// and no status. A write whose latest attempt was written and read no
-// answer is [codes.OutcomeUnknown], the context's error in Refusal where it ended.
-func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time, q *quoter) error {
-	q = c.orAmbient(q)
+// transportError maps a failure that never reached a status, in [failureOf]'s own
+// words. The operation's ended context answers its sentinel; a live context's
+// sentinel is a dial timeout, unreachable. A hook refusal with no previous attempt
+// ([Conn.Do]) answers library text, its error in Refusal. A *Failure from below the
+// call (the redirect policy's) is answered as a copy keeping its code and move; a
+// [SourceRefusal] as the source's, Source true and no status. A write whose latest
+// attempt was written and read no answer is [codes.OutcomeUnknown], the context's
+// error in Refusal where it ended.
+func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time) error {
 	wrote := triesOf(ctx).lost()
 	lost := req.mutates() && wrote
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
@@ -97,7 +96,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	case code == codes.Unreachable:
 		cause = "cannot reach the forge: " + cause
 	}
-	said := q.quote(cause)
+	said := own(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
 	fe.Wrote = wrote
 	if lost {
@@ -155,9 +154,11 @@ type proxyFailure struct {
 	kind        codes.Kind
 }
 
-// proxyFailures answers each reason ssrf names: what no retry changes, the
-// proxy's answer or the proxy setting, as [codes.ProxyRefused], and what may
-// pass on its own as [codes.Unreachable]. A reason missing here is the latter.
+// proxyFailures answers each reason ssrf names: the proxy's answer or the proxy
+// setting as [codes.ProxyRefused], and what may pass on its own as
+// [codes.Unreachable]. A reason missing here is the latter. ssrf files a proxy's
+// 502, 503 or 504 and a SOCKS5 unreachable reply under [ssrf.ProxyRefused] with
+// a 403 and no status to split them, so those are not retried either.
 var proxyFailures = map[ssrf.ProxyReason]proxyFailure{
 	ssrf.ProxyFuncFailed:       {codes.ProxyRefused, "the proxy URL could not be built", codes.KindUpstream},
 	ssrf.ProxyInvalidURL:       {codes.ProxyRefused, "the proxy URL is malformed", codes.KindUpstream},
@@ -218,7 +219,6 @@ func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started tim
 // again next time, so never retryable whatever the status, a body cut short is the
 // network's. Either is [codes.OutcomeUnknown] on a write the status may show acted.
 func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, err error, started time.Time) error {
-	q := c.quoterOf(answer)
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
 		c.log(ctx, req, exchange(req), answer.Status, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 		return ctxErr
@@ -227,7 +227,7 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 	if over, tooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err); tooLarge {
 		code, kind, cause = codes.ResponseTooLarge, codes.KindUpstream, "response body exceeds "+strconv.FormatInt(over.Limit(), 10)+" bytes"
 	}
-	said := q.quote(cause)
+	said := own(cause)
 	fe := c.answered(req.Op, code, kind, answer, said)
 	fe.RetryAfter = fe.Reading.RetryAfter
 	switch {

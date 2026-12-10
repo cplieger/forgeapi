@@ -63,6 +63,25 @@ func TestOpenAnswersAProxysRefusalUnchanged(t *testing.T) {
 	}
 }
 
+// GitHub's read ends the walk on a proxy's refusal as GitLab's does: a proxy that
+// drops GitLab's tunnel while it restarts and refuses GitHub's answers the
+// refusal after two tunnel requests, never asking for Gitea's.
+func TestOpenAnswersAProxysRefusalToGitHubsReadUnchanged(t *testing.T) {
+	proxy := startRestartingProxy(t, "407 Proxy Authentication Required")
+	conn := forgeapi.Connection{
+		WebBaseURL: "https://93.184.216.34", Credential: openCredential{}, Proxy: proxy.url,
+		ProxyUsername: "owner", ProxyPassword: masked.NewSecret("wrong"),
+	}
+	_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || fe.Code != forgeapi.CodeProxyRefused || fe.Retryable {
+		t.Fatalf("Open through a restarting proxy = %v, want code %q, not retryable", err, forgeapi.CodeProxyRefused)
+	}
+	if got := proxy.targets(); len(got) != 2 {
+		t.Errorf("the proxy was asked for %v, want two tunnels: GitLab's and GitHub's", got)
+	}
+}
+
 // An attempt the hook refused sent nothing, so it says nothing about any family: the
 // walk stops there and answers the refusal unchanged, where reading it as one family's
 // absence would tell the caller to correct the instance URL.

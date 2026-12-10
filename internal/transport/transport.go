@@ -335,13 +335,8 @@ func (c *Conn) retryClients(chain http.RoundTripper, set *Settings) {
 }
 
 func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err error) {
-	var q *quoter
 	if req != nil {
-		q = quoterOn(req.Context())
-	}
-	q = c.orAmbient(q)
-	if req != nil {
-		requestSlot(req.Context()).retried(attempt, retriedOn(resp, err, q))
+		requestSlot(req.Context()).retried(attempt, retriedOn(resp, err))
 	}
 	if c.counters.Retried != nil {
 		c.counters.Retried(c.family, own(opFrom(req)))
@@ -349,18 +344,13 @@ func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err 
 }
 
 // retriedOn names what an attempt the retry seam retried failed on: its status, or
-// its transport error as [causeText] spells it.
-func retriedOn(resp *http.Response, err error, q *quoter) Quoted {
+// its transport error in [failureOf]'s own words.
+func retriedOn(resp *http.Response, err error) Quoted {
 	if err != nil {
-		return causeText(err, q)
+		_, _, reason := failureOf(err)
+		return own(reason)
 	}
 	return own(strconv.Itoa(resp.StatusCode))
-}
-
-// causeText is a transport error as [failureOf] words it, quoted by q.
-func causeText(err error, q *quoter) Quoted {
-	_, _, reason := failureOf(err)
-	return q.quote(reason)
 }
 
 // The values one operation's context carries for the machinery beneath it: the
@@ -453,13 +443,10 @@ func requestSlot(ctx context.Context) *slot {
 type carriedKey struct{}
 
 // carried is one send's authentication, chosen before any token is asked for,
-// and what its latest attempt carried: the token and the quoter that redacts
-// it, which the retry seam reads off the request when it quotes an attempt's
-// failure ([Conn.onRetry]). Its attempts run one at a time on the caller's
-// goroutine, so it needs no lock.
+// and the token its latest attempt carried. Its attempts run one at a time on
+// the caller's goroutine, so it needs no lock.
 type carried struct {
 	prepare       func(*http.Request) *http.Request
-	quoter        *quoter
 	token         masked.Secret
 	authenticated bool
 }
@@ -471,14 +458,6 @@ func withCarried(ctx context.Context, c *carried) context.Context {
 func carriedOn(ctx context.Context) *carried {
 	c, _ := ctx.Value(carriedKey{}).(*carried)
 	return c
-}
-
-// quoterOn is the quoter of the exchange ctx belongs to, nil for none.
-func quoterOn(ctx context.Context) *quoter {
-	if c := carriedOn(ctx); c != nil {
-		return c.quoter
-	}
-	return nil
 }
 
 // lastSent is the tally of the last request of the operation a context belongs to,
@@ -1431,11 +1410,11 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	// concurrency gate, whose select would otherwise admit the request as often
 	// as not and send it on a context that is already done.
 	if ctx.Err() != nil {
-		return nil, c.transportError(ctx, req, ctx.Err(), time.Now(), nil)
+		return nil, c.transportError(ctx, req, ctx.Err(), time.Now())
 	}
 
 	if err := c.acquire(ctx, req); err != nil {
-		return nil, c.transportError(ctx, req, err, time.Now(), nil)
+		return nil, c.transportError(ctx, req, err, time.Now())
 	}
 	defer c.release(req)
 
@@ -1456,7 +1435,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	out, err := c.answer(ctx, req, target, resp, x, q, err, started)
 	hit, ended := x.Finish(ctx, err == nil)
 	if err == nil && req.Into != nil && ended != nil {
-		out, err = nil, c.transportError(ctx, req, ended, started, nil)
+		out, err = nil, c.transportError(ctx, req, ended, started)
 	}
 	if hit {
 		noteCache(ctx, cacheHit)
@@ -1495,7 +1474,7 @@ func (e *undecodable) Error() string { return "response body did not decode: " +
 // the cache, which [Conn.Do] finishes once for the whole exchange.
 func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *http.Response, x *httpcache.Read, q *quoter, sendErr error, started time.Time) (*Response, error) {
 	if sendErr != nil {
-		return refusedHop(resp, q), c.transportError(ctx, req, sendErr, started, q)
+		return refusedHop(resp, q), c.transportError(ctx, req, sendErr, started)
 	}
 	out := &Response{
 		Header: resp.Header, Status: resp.StatusCode, quote: q,
@@ -1833,7 +1812,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		}
 		payload = encoded
 	}
-	cell := &carried{prepare: prepare, quoter: c.quotes, authenticated: c.credential != nil && !req.NoCredential}
+	cell := &carried{prepare: prepare, authenticated: c.credential != nil && !req.NoCredential}
 	marked := withCarried(withPayload(withExchange(ctx, req, c.boundary(req)), req.Method, payload), cell)
 	r, err := http.NewRequestWithContext(marked, req.Method, target, nil) //nolint:gocritic // wireBody attaches the body; above it Body and GetBody stay nil
 	if err != nil {
@@ -1883,7 +1862,7 @@ func (c *Conn) authorize(r *http.Request, op string, decl *declared) (*http.Requ
 		if err != nil {
 			return nil, err
 		}
-		cell.token, cell.quoter = tok, c.quoterFor(tok)
+		cell.token = tok
 		c.recent.add(tok)
 		r = r.Clone(ctx)
 		// Bearer is the one scheme every product reads for every kind of token

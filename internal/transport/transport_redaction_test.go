@@ -283,7 +283,7 @@ func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 		t.Fatalf("Do through a proxy refusing CONNECT = %v, want a *forgeapi.Error", err)
 	}
 	if strings.Contains(buf.String(), `"retried_on"`) {
-		t.Errorf("the log = %s, want no retry of a refusal no retry changes", buf.String())
+		t.Errorf("the log = %s, want no retry of a proxy's refusal", buf.String())
 	}
 	assertNoProxyCredential(t, fe, &buf, "the proxy refused the tunnel")
 }
