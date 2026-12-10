@@ -363,13 +363,9 @@ func retriedOn(resp *http.Response, err error, q *quoter) Quoted {
 	return own(strconv.Itoa(resp.StatusCode))
 }
 
-// causeText is a transport error with every *url.Error in it reduced to its cause,
-// since each carries a full URL, and quoted by q: a proxy's refusal of CONNECT
-// reaches it as its reason phrase, and net/http quotes a response head's line it
-// cannot parse. A wire transport that wraps a client returns one of its own, which
-// the client then wraps again.
+// causeText is a transport error as [reasonOf] words it, quoted by q.
 func causeText(err error, q *quoter) Quoted {
-	return q.quote(httpclient.LogSafeError(err).Error())
+	return q.quote(reasonOf(err))
 }
 
 // The values one operation's context carries for the machinery beneath it: the

@@ -236,13 +236,14 @@ func TestAProxysAnswerCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	if !asError(err, &fe) {
 		t.Fatalf("Do against a proxy's 400 = %v, want a *forgeapi.Error", err)
 	}
-	assertNoProxyCredential(t, fe, &buf)
+	assertNoProxyCredential(t, fe, &buf, "refused")
 }
 
 // TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials holds the transport
 // error of a refused CONNECT free of the proxy password and its Basic
 // credentials, on the error and on every line logged for the request, its retry
-// included: net/http returns the proxy's reason phrase as the error's text.
+// included: net/http returns the proxy's reason phrase as the error's text, which
+// reaches the caller as its class alone.
 func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	proxy := rawListener(t, func(req *http.Request) string {
 		return "HTTP/1.1 403 refused " + proxyPassword + " sent as " + req.Header.Get("Proxy-Authorization") + "\r\nContent-Length: 0\r\n\r\n"
@@ -258,14 +259,14 @@ func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	if !strings.Contains(buf.String(), `"retried_on"`) {
 		t.Fatalf("the log = %s, want a line naming what the retry was on", buf.String())
 	}
-	assertNoProxyCredential(t, fe, &buf)
+	assertNoProxyCredential(t, fe, &buf, "cannot reach forge.example.com: transport failure")
 }
 
 // TestALostAnswerCarriesNoSecretTheRequestHeld holds the failure of an answer
 // whose body could not be read free of every secret the request carried: net/http
 // quotes a malformed chunked trailer line in its error, and a proxy or an instance
 // may echo the proxy password, its Basic credentials, the credential or a
-// connection header value there.
+// connection header value there; the caller reads the error's class alone.
 func TestALostAnswerCarriesNoSecretTheRequestHeld(t *testing.T) {
 	const token, gateway = "token-secret-0123", "gateway-secret-0123"
 	proxy := rawListener(t, func(req *http.Request) string {
@@ -296,7 +297,7 @@ func TestALostAnswerCarriesNoSecretTheRequestHeld(t *testing.T) {
 	if !asError(err, &fe) {
 		t.Fatalf("Do against an answer with a malformed trailer = %v, want a *forgeapi.Error", err)
 	}
-	assertNoProxyCredential(t, fe, &buf)
+	assertNoProxyCredential(t, fe, &buf, "lost the answer from forge.example.com: malformed response header")
 	assertAbsent(t, fe, &buf, token, gateway)
 }
 
@@ -304,7 +305,7 @@ func TestALostAnswerCarriesNoSecretTheRequestHeld(t *testing.T) {
 // answer whose head net/http cannot parse free of the credential and the
 // connection's header values, on the error and on every line logged for the
 // request, its retry included: net/http quotes the offending header line or
-// status code in its error.
+// status code in its error, which reaches the caller as its class alone.
 func TestAMalformedHeadCarriesNoSecretTheRequestHeld(t *testing.T) {
 	const token, gateway = "token-secret-0123", "gateway-secret-0123"
 	for _, test := range []struct {
@@ -318,12 +319,12 @@ func TestAMalformedHeadCarriesNoSecretTheRequestHeld(t *testing.T) {
 			head: func(req *http.Request) string {
 				return "HTTP/1.1 200 OK\r\nrefused " + req.Header.Get("Authorization") + " " + req.Header.Get("X-Gateway-Key") + "\r\n\r\n"
 			},
-			kept: "refused", absent: []string{token, gateway},
+			kept: "malformed response header", absent: []string{token, gateway},
 		},
 		{
 			name: "status_code_not_three_digits",
 			head: func(*http.Request) string { return "HTTP/1.1 " + token + "\r\n\r\n" },
-			kept: "malformed HTTP status code", absent: []string{token},
+			kept: "malformed HTTP response", absent: []string{token},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -420,8 +421,8 @@ func openProxiedConn(t *testing.T, web, proxy string, buf *bytes.Buffer, extra .
 }
 
 // assertNoProxyCredential fails when fe or the log in buf carries the proxy
-// password or its Basic credentials, or when fe lost the proxy's own words.
-func assertNoProxyCredential(t *testing.T, fe *Failure, buf *bytes.Buffer) {
+// password or its Basic credentials, or when fe's message is not said.
+func assertNoProxyCredential(t *testing.T, fe *Failure, buf *bytes.Buffer, said string) {
 	t.Helper()
 	for _, absent := range []string{proxyPassword, proxyBasic} {
 		if strings.Contains(fe.Error(), absent) {
@@ -431,8 +432,8 @@ func assertNoProxyCredential(t *testing.T, fe *Failure, buf *bytes.Buffer) {
 			t.Errorf("the log = %s, want no %q", buf.String(), absent)
 		}
 	}
-	if !strings.Contains(fe.Message.String(), "refused") {
-		t.Errorf("Do failed with message %q, want it to keep %q: the proxy's own words reach the caller", fe.Message.String(), "refused")
+	if !strings.Contains(fe.Message.String(), said) {
+		t.Errorf("Do failed with message %q, want it to say %q", fe.Message.String(), said)
 	}
 }
 

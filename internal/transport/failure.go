@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -83,7 +84,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 		return c.below(ctx, req, &fe, started)
 	}
 	code, kind := failureOf(err)
-	cause := httpclient.LogSafeError(err).Error()
+	cause := reasonOf(err)
 	switch {
 	case lost:
 		cause = "lost the answer from " + hostOf(c.urlFor(req), err) + ": " + cause
@@ -98,6 +99,36 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	}
 	c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
 	return fe
+}
+
+// reasonOf is why a request reached no status, in this library's words: read
+// off an address refusal's kind and the class [httpclient.CauseOf] names, never
+// off either error's text, which carries the host, address or port the refusal
+// is about. A failure neither names is [httpclient.LogSafeError]'s class for it.
+// CauseOf reads the reduced error because a *url.Error above a cause that is not
+// a net.Error hides that cause's timeout from it.
+func reasonOf(err error) string {
+	reduced := httpclient.LogSafeError(err)
+	if se, ok := errors.AsType[*ssrf.Error](err); ok && se.Kind != ssrf.KindDNSFailed {
+		switch se.Kind {
+		case ssrf.KindNonPublicIP, ssrf.KindPolicyDenied:
+			return "the address dialled is outside this connection's address policy"
+		case ssrf.KindBadPort:
+			return "the port dialled is outside this connection's allowlist"
+		}
+		return "the address check refused the address dialled"
+	}
+	switch httpclient.CauseOf(reduced) {
+	case httpclient.CauseDNS:
+		return "the host name did not resolve"
+	case httpclient.CauseRefused:
+		return "nothing accepted the connection"
+	case httpclient.CauseReset:
+		return "the connection was closed or reset"
+	case httpclient.CauseTimeout:
+		return "the attempt timed out"
+	}
+	return reduced.Error()
 }
 
 // outcomeUnknown marks fe a write the forge may have acted on, which the
@@ -137,9 +168,9 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 		c.log(ctx, req, exchange(req), answer.Status, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 		return ctxErr
 	}
-	code, kind, cause := codes.ResponseTooLarge, codes.KindUpstream, err.Error()
-	if _, tooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err); !tooLarge {
-		code, kind, cause = "", codes.KindTransient, "lost the answer from "+hostOf(c.urlFor(req), err)+": "+cause
+	code, kind, cause := "", codes.KindTransient, "lost the answer from "+hostOf(c.urlFor(req), err)+": "+reasonOf(err)
+	if over, tooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err); tooLarge {
+		code, kind, cause = codes.ResponseTooLarge, codes.KindUpstream, "response body exceeds "+strconv.FormatInt(over.Limit(), 10)+" bytes"
 	}
 	said := q.quote(cause)
 	fe := c.answered(req.Op, code, kind, answer, said)

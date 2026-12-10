@@ -96,7 +96,7 @@ func TestARecordCarriesTheCauseOfItsFailureAndOfItsRetry(t *testing.T) {
 
 func TestADeadlineThatCutsARetryIsRecordedBesideTheCauseOfTheRetry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		first := unroutable(syscall.EHOSTUNREACH)
+		first := unroutable(syscall.ECONNREFUSED)
 		seen := &atomic.Int64{}
 		wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if seen.Add(1) == 1 {
@@ -114,9 +114,10 @@ func TestADeadlineThatCutsARetryIsRecordedBesideTheCauseOfTheRetry(t *testing.T)
 			t.Errorf("a retry the operation deadline cut = %v, want the bare deadline sentinel", err)
 		}
 		line := onlyRecord(t, &buf)
-		if line["attempt"] != float64(2) || line["error"] != context.DeadlineExceeded.Error() || line["retried_on"] != first.Error() {
+		const refused = "nothing accepted the connection"
+		if line["attempt"] != float64(2) || line["error"] != context.DeadlineExceeded.Error() || line["retried_on"] != refused {
 			t.Errorf("the record of a retry the deadline cut = attempt %v, error %v, retried_on %v, want 2, %q, %q",
-				line["attempt"], line["error"], line["retried_on"], context.DeadlineExceeded.Error(), first.Error())
+				line["attempt"], line["error"], line["retried_on"], context.DeadlineExceeded.Error(), refused)
 		}
 	})
 }

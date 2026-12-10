@@ -62,15 +62,24 @@ func dialTimeoutError(t *testing.T) error {
 	return err
 }
 
+// dialFailed is ssrf's error for a dial no address answered: fixed text, the last
+// address's error beneath it.
+type dialFailed struct{ err error }
+
+func (*dialFailed) Error() string   { return "dial: all 1 addresses failed" }
+func (e *dialFailed) Unwrap() error { return e.err }
+
 func unroutable(errno syscall.Errno) error {
-	return fmt.Errorf("dial %q: all 1 addresses failed: %w", "forge.example",
-		&net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)})
+	return &dialFailed{err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)}}
 }
 
 type failureCase struct {
-	name      string
-	err       error
-	code      string
+	err  error
+	name string
+	code string
+	// reason is the message's words for the failure, after any "cannot reach
+	// <host>: " prefix.
+	reason    string
 	kind      codes.Kind
 	retryable bool
 	// notRetried is a retryable failure the library leaves to its caller.
@@ -79,32 +88,36 @@ type failureCase struct {
 
 func failureCases(t *testing.T) []failureCase {
 	t.Helper()
-	unreachable := func(name string, err error) failureCase {
-		return failureCase{name: name, err: err, code: codes.Unreachable, kind: codes.KindTransient, retryable: true}
+	unreachable := func(name string, err error, reason string) failureCase {
+		return failureCase{name: name, err: err, code: codes.Unreachable, reason: reason, kind: codes.KindTransient, retryable: true}
 	}
-	refused := func(name string, err error, code string) failureCase {
-		return failureCase{name: name, err: err, code: code, kind: codes.KindUpstream}
+	refused := func(name string, err error, code, reason string) failureCase {
+		return failureCase{name: name, err: err, code: code, reason: reason, kind: codes.KindUpstream}
 	}
-	timedOut := unreachable("a_live_operations_dial_timeout", fmt.Errorf("dial %q: all 1 addresses failed: %w", "forge.example", dialTimeoutError(t)))
+	timedOut := unreachable("a_live_operations_dial_timeout", &dialFailed{err: dialTimeoutError(t)}, "the attempt timed out")
 	timedOut.notRetried = true
+	lookup := &net.DNSError{Err: "no such host", Name: "forge.example", IsNotFound: true}
 	denied := ssrf.NewError(ssrf.KindPolicyDenied, "SSRF dial: resolved IP is not public", nil)
+	const outsidePolicy = "the address dialled is outside this connection's address policy"
 	return []failureCase{
-		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH)),
-		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH)),
-		unreachable("a_failed_lookup", ssrf.NewError(ssrf.KindDNSFailed, "dial: DNS lookup failed", nil)),
+		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH), "transport failure"),
+		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH), "transport failure"),
+		unreachable("nothing_listening", unroutable(syscall.ECONNREFUSED), "nothing accepted the connection"),
+		unreachable("a_reset_connection", unroutable(syscall.ECONNRESET), "the connection was closed or reset"),
+		unreachable("a_failed_lookup", ssrf.NewError(ssrf.KindDNSFailed, "dial: DNS lookup failed", lookup), "the host name did not resolve"),
 		timedOut,
-		refused("a_policy_refusal", denied, codes.PrivateAddressRefused),
-		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), codes.PrivateAddressRefused),
-		refused("a_non_public_address", ssrf.NewError(ssrf.KindNonPublicIP, "", nil), codes.PrivateAddressRefused),
-		refused("a_refused_port", ssrf.NewError(ssrf.KindBadPort, "", nil), codes.RedirectPortRefused),
-		refused("an_invalid_address", ssrf.NewError(ssrf.KindInvalidURL, "", nil), ""),
-		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused),
-		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused),
-		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused),
-		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, codes.TLSRefused),
-		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, codes.TLSRefused),
-		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, codes.TLSRefused),
-		refused("a_bare_invalid_certificate", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, codes.TLSRefused),
+		refused("a_policy_refusal", denied, codes.PrivateAddressRefused, outsidePolicy),
+		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), codes.PrivateAddressRefused, outsidePolicy),
+		refused("a_non_public_address", ssrf.NewError(ssrf.KindNonPublicIP, "", nil), codes.PrivateAddressRefused, outsidePolicy),
+		refused("a_refused_port", ssrf.NewError(ssrf.KindBadPort, "", nil), codes.RedirectPortRefused, "the port dialled is outside this connection's allowlist"),
+		refused("an_invalid_address", ssrf.NewError(ssrf.KindInvalidURL, "", nil), "", "the address check refused the address dialled"),
+		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused, "tls: certificate signed by unknown authority"),
+		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused, "transport failure"),
+		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused, http.ErrSchemeMismatch.Error()),
+		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, codes.TLSRefused, "transport failure"),
+		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, codes.TLSRefused, "tls: certificate signed by unknown authority"),
+		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, codes.TLSRefused, "tls: certificate is not valid for the host"),
+		refused("a_bare_invalid_certificate", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, codes.TLSRefused, "tls: certificate is not valid"),
 	}
 }
 
@@ -134,8 +147,12 @@ func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T
 				t.Errorf("Do over %v = (code %q, kind %v, status %d, retryable %v), want (%q, %v, 0, %v)",
 					test.err, fe.Code, fe.Kind, fe.Status, fe.Retryable, test.code, test.kind, test.retryable)
 			}
-			if test.code == codes.Unreachable && !strings.HasPrefix(fe.Message.String(), "cannot reach forge.example: ") {
-				t.Errorf("Do over %v = message %q, want it to name the host it could not reach", test.err, fe.Message.String())
+			want := test.reason
+			if test.code == codes.Unreachable {
+				want = "cannot reach forge.example: " + want
+			}
+			if got := fe.Message.String(); got != want {
+				t.Errorf("Do over %v = message %q, want %q", test.err, got, want)
 			}
 		})
 	}
@@ -266,8 +283,7 @@ func TestABlackholedDialAnswersUnreachableWithItsHost(t *testing.T) {
 			defer timer.Stop()
 			select {
 			case <-timer.C:
-				return nil, fmt.Errorf("dial %q: all 1 addresses failed: %w", "forge.example",
-					&net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded})
+				return nil, &dialFailed{err: &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}}
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
