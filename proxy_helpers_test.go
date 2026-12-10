@@ -7,26 +7,49 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
 // connectProxy is an in-process http proxy at the returned URL. It records each
-// tunnel request's authority and opens the tunnel to forge, or refuses it with
-// a 403 when forge is empty.
+// tunnel request's authority, closes the first drops of them unanswered, and
+// opens the tunnel to forge, or refuses it with refusal's status line when forge
+// is empty.
 type connectProxy struct {
-	url    string
-	mu     sync.Mutex
-	asked  []string
-	served sync.WaitGroup
+	url     string
+	refusal string
+	asked   []string
+	served  sync.WaitGroup
+	drops   atomic.Int32
+	mu      sync.Mutex
 }
 
 func startConnectProxy(t *testing.T, forge string) *connectProxy {
+	t.Helper()
+	return serveConnectProxy(t, forge, "403 Forbidden", 0)
+}
+
+// startRefusingProxy is a connectProxy answering every tunnel request with status.
+func startRefusingProxy(t *testing.T, status string) *connectProxy {
+	t.Helper()
+	return serveConnectProxy(t, "", status, 0)
+}
+
+// startRestartingProxy is a startRefusingProxy that closes its first tunnel
+// request unanswered, as a proxy does while it restarts.
+func startRestartingProxy(t *testing.T, status string) *connectProxy {
+	t.Helper()
+	return serveConnectProxy(t, "", status, 1)
+}
+
+func serveConnectProxy(t *testing.T, forge, refusal string, drops int32) *connectProxy {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("Setup: listening: %v", err)
 	}
-	p := &connectProxy{url: "http://" + l.Addr().String()}
+	p := &connectProxy{url: "http://" + l.Addr().String(), refusal: refusal}
+	p.drops.Store(drops)
 	p.served.Go(func() {
 		for {
 			conn, err := l.Accept()
@@ -50,8 +73,11 @@ func (p *connectProxy) tunnel(conn net.Conn, forge string) {
 	p.mu.Lock()
 	p.asked = append(p.asked, req.Host)
 	p.mu.Unlock()
+	if p.drops.Add(-1) >= 0 {
+		return
+	}
 	if forge == "" {
-		_, _ = io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+		_, _ = io.WriteString(conn, "HTTP/1.1 "+p.refusal+"\r\nContent-Length: 0\r\n\r\n")
 		return
 	}
 	up, err := net.Dial("tcp", forge)

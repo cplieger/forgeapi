@@ -267,9 +267,9 @@ func TestAForgesAnswerCarriesNoneOfTheProxyCredentials(t *testing.T) {
 
 // TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials holds the transport
 // error of a refused CONNECT free of the proxy password and its Basic
-// credentials, on the error and on every line logged for the request, its retry
-// included: the proxy's reason phrase reaches the caller as the refusal's class
-// alone.
+// credentials, on the error and on every line logged for the request, which is
+// sent once with a retry allowed: the proxy's reason phrase reaches the caller
+// as the refusal's class alone.
 func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	proxy := rawListener(t, func(req *http.Request) string {
 		return "HTTP/1.1 403 refused " + proxyPassword + " sent as " + req.Header.Get("Proxy-Authorization") + "\r\nContent-Length: 0\r\n\r\n"
@@ -282,10 +282,10 @@ func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	if !asError(err, &fe) {
 		t.Fatalf("Do through a proxy refusing CONNECT = %v, want a *forgeapi.Error", err)
 	}
-	if !strings.Contains(buf.String(), `"retried_on"`) {
-		t.Fatalf("the log = %s, want a line naming what the retry was on", buf.String())
+	if strings.Contains(buf.String(), `"retried_on"`) {
+		t.Errorf("the log = %s, want no retry of a proxy's refusal", buf.String())
 	}
-	assertNoProxyCredential(t, fe, &buf, "cannot reach the forge: the proxy refused the tunnel")
+	assertNoProxyCredential(t, fe, &buf, "the proxy refused the tunnel")
 }
 
 // TestALostAnswerCarriesNoSecretTheRequestHeld holds the failure of an answer

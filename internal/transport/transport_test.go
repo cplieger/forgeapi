@@ -293,15 +293,13 @@ func TestAConnectionsOwnProxyIsTheOneThatIsUsed(t *testing.T) {
 // stated proxy from failing open.
 func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		proxy   string
-		code    string
-		private bool
+		name  string
+		proxy string
+		code  string
 	}{
 		{name: "no_scheme", proxy: "proxy.example.com:3128", code: codes.ConnectionInvalid},
 		{name: "unparseable", proxy: "http://[::1", code: codes.ConnectionInvalid},
 		{name: "a_scheme_this_library_does_not_proxy_over", proxy: "ftp://proxy.example.com", code: codes.ConnectionInvalid},
-		{name: "a_private_address_with_no_opt_in", proxy: "http://127.0.0.1:3128", code: codes.PrivateAddressRefused},
 		{name: "a_username_and_password_in_the_url", proxy: "http://user:proxy-secret@proxy.example.com:3128", code: codes.ConnectionInvalid},
 		{name: "a_username_alone_in_the_url", proxy: "http://user@proxy.example.com:3128", code: codes.ConnectionInvalid},
 		{name: "socks5h", proxy: "socks5h://proxy.example.com:1080", code: codes.ConnectionInvalid},
@@ -310,26 +308,24 @@ func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 		{name: "a_fragment", proxy: "http://proxy.example.com:3128#top", code: codes.ConnectionInvalid},
 		{name: "port_zero", proxy: "http://proxy.example.com:0", code: codes.ConnectionInvalid},
 		{name: "a_port_past_65535", proxy: "http://proxy.example.com:65536", code: codes.ConnectionInvalid},
-		{name: "a_numeric_last_label", proxy: "http://127.1:3128", code: codes.ConnectionInvalid},
-		{name: "an_empty_host_on_a_lan", proxy: "http://:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_lone_dot_on_a_lan", proxy: "http://.:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_zoned_address_on_a_lan", proxy: "http://[fe80::1%25eth0]:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "an_empty_label_on_a_lan", proxy: "http://a..b:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_label_over_63_bytes_on_a_lan", proxy: "http://" + strings.Repeat("a", 64) + ".example:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_name_over_253_bytes_on_a_lan", proxy: "http://" + strings.Repeat("a.", 127) + "ab:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_leading_hyphen_on_a_lan", proxy: "socks5://-bad.example:1080", code: codes.ConnectionInvalid, private: true},
-		{name: "a_trailing_hyphen_on_a_lan", proxy: "http://bad-.example:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_character_outside_a_label_on_a_lan", proxy: "https://a~b.example:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_numeric_last_label_on_a_lan", proxy: "http://proxy.123:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_short_ipv4_on_a_lan", proxy: "http://127.1:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_decimal_ipv4_on_a_lan", proxy: "http://2130706433:3128", code: codes.ConnectionInvalid, private: true},
-		{name: "a_hex_ipv4_on_a_lan", proxy: "http://0x7f000001:3128", code: codes.ConnectionInvalid, private: true},
+		{name: "an_empty_host", proxy: "http://:3128", code: codes.ConnectionInvalid},
+		{name: "a_lone_dot", proxy: "http://.:3128", code: codes.ConnectionInvalid},
+		{name: "a_zoned_address", proxy: "http://[fe80::1%25eth0]:3128", code: codes.ConnectionInvalid},
+		{name: "an_empty_label", proxy: "http://a..b:3128", code: codes.ConnectionInvalid},
+		{name: "a_label_over_63_bytes", proxy: "http://" + strings.Repeat("a", 64) + ".example:3128", code: codes.ConnectionInvalid},
+		{name: "a_name_over_253_bytes", proxy: "http://" + strings.Repeat("a.", 127) + "ab:3128", code: codes.ConnectionInvalid},
+		{name: "a_leading_hyphen", proxy: "socks5://-bad.example:1080", code: codes.ConnectionInvalid},
+		{name: "a_trailing_hyphen", proxy: "http://bad-.example:3128", code: codes.ConnectionInvalid},
+		{name: "a_character_outside_a_label", proxy: "https://a~b.example:3128", code: codes.ConnectionInvalid},
+		{name: "a_numeric_last_label", proxy: "http://proxy.123:3128", code: codes.ConnectionInvalid},
+		{name: "a_short_ipv4", proxy: "http://127.1:3128", code: codes.ConnectionInvalid},
+		{name: "a_decimal_ipv4", proxy: "http://2130706433:3128", code: codes.ConnectionInvalid},
+		{name: "a_hex_ipv4", proxy: "http://0x7f000001:3128", code: codes.ConnectionInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			conn := Config{WebBaseURL: "https://forge.example.com", Proxy: test.proxy}
 			_, err := Open(&conn, settingsFor(
 				withCredentialSource(stubCredential{}),
-				withPrivateAddresses(test.private),
 				withLogger(discardLogger()),
 			), testOptions())
 			var fe *Failure
@@ -347,21 +343,23 @@ func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 }
 
 // TestAProxyHostTheTransportDialsIsAccepted holds the proxy host form check to
-// the hosts the transport dials, so it refuses no proxy that would work.
+// the hosts the transport dials, so it refuses no proxy that would work, a
+// private or single-label one included without the private-address opt-in.
 func TestAProxyHostTheTransportDialsIsAccepted(t *testing.T) {
-	for _, proxy := range []string{
-		"http://proxy:3128",
-		"http://proxy.example.com.:3128",
-		"http://proxy_1.lan:3128",
-		"http://proxy.0xg:3128",
-		"http://10.0.0.1:3128",
-		"http://[fd00::1]:3128",
-		"socks5://" + strings.Repeat("a", 63) + ".lan:1080",
+	for name, proxy := range map[string]string{
+		"a_single_label_name":    "http://proxy:3128",
+		"a_trailing_dot":         "http://proxy.example.com.:3128",
+		"an_underscore":          "http://proxy_1.lan:3128",
+		"a_last_label_not_hex":   "http://proxy.0xg:3128",
+		"a_private_ipv4_literal": "http://10.0.0.5:3128",
+		"a_private_ipv6_literal": "http://[fd00::1]:3128",
+		"a_single_label_socks5":  "socks5://squid:1080",
+		"a_loopback_https":       "https://127.0.0.1:3128",
+		"a_label_of_63_bytes":    "socks5://" + strings.Repeat("a", 63) + ".lan:1080",
 	} {
-		t.Run(proxy, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			c, err := Open(&Config{WebBaseURL: "https://forge.example.com", Proxy: proxy}, settingsFor(
 				withCredentialSource(stubCredential{}),
-				withPrivateAddresses(true),
 				withLogger(discardLogger()),
 			), testOptions())
 			if err != nil {

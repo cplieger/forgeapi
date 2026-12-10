@@ -129,10 +129,14 @@ func (ca *testCA) leaf(t *testing.T, host string) tls.Certificate {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
 		Subject:      pkix.Name{CommonName: host},
-		DNSNames:     []string{host},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		template.IPAddresses = []net.IP{ip}
+	} else {
+		template.DNSNames = []string{host}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, ca.cert, &key.PublicKey, ca.key)
 	if err != nil {
@@ -162,13 +166,15 @@ type proxyAsk struct {
 // proxySpec is a [testProxy]'s behaviour. leaf makes an http proxy an https
 // one; refuse, when set, answers every tunnel request instead of opening it,
 // as raw HTTP for http and https and as SOCKS5 reply 0x02 for socks5; hangUp
-// closes every connection as soon as it is accepted.
+// closes every connection as soon as it is accepted; refuseLogin has a socks5
+// proxy refuse the login sent, or offer no method to a client sending none.
 type proxySpec struct {
-	leaf   *tls.Certificate
-	scheme string
-	forge  string
-	refuse string
-	hangUp bool
+	leaf        *tls.Certificate
+	scheme      string
+	forge       string
+	refuse      string
+	hangUp      bool
+	refuseLogin bool
 }
 
 // testProxy is an in-process http, https or socks5 proxy that opens every
@@ -204,9 +210,13 @@ func startProxy(t *testing.T, spec proxySpec) *testProxy {
 }
 
 // url is the proxy's URL under proxyName, which [testDNS] resolves to it.
-func (p *testProxy) url() string {
+func (p *testProxy) url() string { return p.urlAt(proxyName) }
+
+// urlAt is the proxy's URL under host, a name the test's resolver answers
+// with loopback or a loopback literal.
+func (p *testProxy) urlAt(host string) string {
 	_, port, _ := net.SplitHostPort(p.l.Addr().String())
-	return p.spec.scheme + "://" + proxyName + ":" + port
+	return p.spec.scheme + "://" + net.JoinHostPort(host, port)
 }
 
 func (p *testProxy) observed() []proxyAsk {
@@ -239,7 +249,7 @@ func (p *testProxy) serve(raw net.Conn) {
 	r := bufio.NewReader(conn)
 	var opened, refused []byte
 	if p.spec.scheme == schemeSOCKS5 {
-		if err := readSocks(r, conn, &ask); err != nil {
+		if err := readSocks(r, conn, &ask, p.spec.refuseLogin); err != nil {
 			return
 		}
 		opened, refused = []byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0}, []byte{5, 2, 0, 1, 0, 0, 0, 0, 0, 0}
@@ -273,9 +283,13 @@ func (p *testProxy) serve(raw net.Conn) {
 	<-done
 }
 
+// errLoginRefused ends a SOCKS5 exchange whose login the proxy refused.
+var errLoginRefused = errors.New("login refused")
+
 // readSocks reads an RFC 1928 greeting and request into ask, running RFC
-// 1929's username and password method when the client offers it.
-func readSocks(r *bufio.Reader, w io.Writer, ask *proxyAsk) error {
+// 1929's username and password method when the client offers it; refuseLogin
+// refuses that login, or answers no acceptable method to a client offering none.
+func readSocks(r *bufio.Reader, w io.Writer, ask *proxyAsk, refuseLogin bool) error {
 	head := make([]byte, 2)
 	if _, err := io.ReadFull(r, head); err != nil || head[0] != 5 {
 		return errors.New("not a SOCKS5 greeting")
@@ -293,9 +307,16 @@ func readSocks(r *bufio.Reader, w io.Writer, ask *proxyAsk) error {
 			return err
 		}
 		ask.auth = user + ":" + pass
+		if refuseLogin {
+			_, _ = w.Write([]byte{1, 1})
+			return errLoginRefused
+		}
 		if _, err := w.Write([]byte{1, 0}); err != nil {
 			return err
 		}
+	} else if refuseLogin {
+		_, _ = w.Write([]byte{5, 0xff})
+		return errLoginRefused
 	} else if _, err := w.Write([]byte{5, 0}); err != nil {
 		return err
 	}

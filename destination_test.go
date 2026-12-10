@@ -77,7 +77,6 @@ func TestDestinationOfRefusesWhatOpenRefusesOnABaseOrAProxy(t *testing.T) {
 		{"unknown_family", forgeapi.Connection{WebBaseURL: "https://forge.example.com", Family: forgeapi.Family(99)}, forgeapi.CodeConnectionInvalid},
 		{"a_socks5h_proxy", forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: "socks5h://proxy.example.com"}, forgeapi.CodeConnectionInvalid},
 		{"a_proxy_login_with_no_proxy", forgeapi.Connection{WebBaseURL: "https://forge.example.com", ProxyUsername: "user"}, forgeapi.CodeConnectionInvalid},
-		{"a_private_proxy", forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: "http://10.0.0.1:3128"}, forgeapi.CodePrivateAddressRefused},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -87,7 +86,7 @@ func TestDestinationOfRefusesWhatOpenRefusesOnABaseOrAProxy(t *testing.T) {
 			}
 		})
 	}
-	lanProxies := map[string]string{
+	malformedProxies := map[string]string{
 		"an_empty_proxy_host":         "http://:3128",
 		"a_zoned_proxy_address":       "http://[fe80::1%25eth0]:3128",
 		"an_empty_proxy_label":        "http://a..b:3128",
@@ -95,11 +94,28 @@ func TestDestinationOfRefusesWhatOpenRefusesOnABaseOrAProxy(t *testing.T) {
 		"a_numeric_last_proxy_label":  "http://proxy.123:3128",
 		"a_hex_ipv4_proxy":            "http://0x7f000001:3128",
 	}
-	for name, proxy := range lanProxies {
-		t.Run(name+"_on_a_lan", func(t *testing.T) {
-			_, err := forgeapi.DestinationOf(forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: proxy}, forgeapi.WithPrivateAddresses(true))
+	for name, proxy := range malformedProxies {
+		t.Run(name, func(t *testing.T) {
+			_, err := forgeapi.DestinationOf(forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: proxy})
 			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeConnectionInvalid {
 				t.Errorf("DestinationOf with proxy %q = %v, want %q", proxy, err, forgeapi.CodeConnectionInvalid)
+			}
+		})
+	}
+}
+
+// TestDestinationOfAcceptsALANProxyWithoutThePrivateAddressOptIn holds
+// [forgeapi.WithPrivateAddresses] to the forge's addresses: a proxy on a
+// private literal or a single-label name is the operator's own setting.
+func TestDestinationOfAcceptsALANProxyWithoutThePrivateAddressOptIn(t *testing.T) {
+	for name, proxy := range map[string]string{
+		"a_private_ipv4_literal": "http://10.0.0.5:3128",
+		"a_private_ipv6_literal": "http://[fd00::1]:3128",
+		"a_single_label_name":    "http://squid:3128",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := forgeapi.DestinationOf(forgeapi.Connection{WebBaseURL: "https://forge.example.com", Proxy: proxy}); err != nil {
+				t.Errorf("DestinationOf with proxy %q = %v, want a destination", proxy, err)
 			}
 		})
 	}

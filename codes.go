@@ -86,15 +86,14 @@ const (
 	// CodeRepoArchived is a mutation against an archived repository: permanent
 	// until an operator unarchives it, so never retried or reported as a conflict.
 	CodeRepoArchived = codes.RepoArchived
-	// CodeScopeInsufficient is a credential the instance authenticated and
-	// refused for a permission or scope the operation needs. It rides
-	// [KindForbidden], and its remedy is the credential's permission set, never a
-	// role or a reconnect. It is issued only where the product names the cause in
-	// a machine-readable form: GitLab's insufficient_scope member, GitHub's
-	// permission refusal message beside X-Accepted-GitHub-Permissions, or
-	// X-Accepted-OAuth-Scopes naming no scope X-OAuth-Scopes holds; [Error.Needs]
-	// carries each permission or scope label that form names, and [Error.Message]
-	// this library's words followed by those labels.
+	// CodeScopeInsufficient is a credential the instance authenticated and refused
+	// for a permission or scope the operation needs. It rides [KindForbidden],
+	// and its remedy is the credential's permission set, never a role or a
+	// reconnect. It is issued only where the product names the cause in a
+	// machine-readable form: GitLab's insufficient_scope member, GitHub's
+	// permission refusal beside X-Accepted-GitHub-Permissions, or
+	// X-Accepted-OAuth-Scopes naming no scope X-OAuth-Scopes holds. [Error.Needs]
+	// carries those labels, and [Error.Message] this library's words and them.
 	CodeScopeInsufficient = codes.ScopeInsufficient
 	// CodeAPIVersionRetired is a pinned REST API version the instance does not
 	// serve, retired or not yet present. The remedy is a release of this library
@@ -115,14 +114,21 @@ const (
 	// does not declare, or that would drop the request's body. Kind is
 	// [KindUpstream] and Status zero.
 	CodeRedirectRefused = codes.RedirectRefused
-	// CodeTLSRefused is a handshake that cannot succeed as configured: the
+	// CodeTLSRefused is a forge handshake that cannot succeed as configured: the
 	// certificate did not verify, the peer does not speak TLS, or it sent a
-	// fatal alert. It is not retryable.
+	// fatal alert. It is not retryable; a proxy's is [CodeProxyRefused].
 	CodeTLSRefused = codes.TLSRefused
-	// CodeUnreachable is an instance the request could not reach, or that
-	// dropped the connection before answering a read. It is retryable, and its
-	// message names the failure's class, never the host.
+	// CodeUnreachable is an instance or proxy the request could not reach, or a
+	// peer that dropped the connection before answering a read. It is
+	// retryable, and its message names the failure's class, never the host.
 	CodeUnreachable = codes.Unreachable
+	// CodeProxyRefused is a [Connection.Proxy] answer whose remedy is the proxy
+	// setting or the proxy: credentials asked for or refused, a refused tunnel
+	// (any answer but 2xx and 407, so a 502 or 503 for a forge it cannot reach
+	// is not retried either), a malformed answer, a failed TLS handshake or a
+	// refused proxy URL. Kind is [KindUpstream], Status zero and Retryable
+	// false. Its message never names the proxy's URL, host or login.
+	CodeProxyRefused = codes.ProxyRefused
 	// CodeResponseTooLarge is an answer whose body passed this library's bound
 	// for it. It carries the status the instance answered with.
 	CodeResponseTooLarge = codes.ResponseTooLarge
@@ -133,16 +139,14 @@ const (
 	// never sends it again, so read the object before resending. Status is
 	// the answer's, zero where none arrived.
 	CodeOutcomeUnknown = codes.OutcomeUnknown
-	// CodeConnectionInvalid is a [Connection] a client cannot serve: no web
-	// base URL, a half-present client-certificate pair, a [Connection.Proxy]
-	// that does not parse, carries userinfo, a path, a query or a fragment,
-	// has a port outside 1 to 65535 or a host that is neither an IP literal
-	// without a zone nor an ASCII DNS name, or has no scheme this library
-	// proxies over (socks5h included), proxy credentials
-	// [Connection.ProxyUsername] or [Connection.ProxyPassword] refuses, or a
-	// [Header] entry outside net/http's field grammar, neither or both of
-	// [Connection.Credential] and [Connection.Anonymous], or an anonymous
-	// connection carrying a header, a client certificate or a proxy login.
+	// CodeConnectionInvalid is a [Connection], or a credential source built for
+	// one, that a client cannot serve, as the doc of the field or function at
+	// fault states: a base URL, Family, CA bundle or client-certificate pair,
+	// a [Connection.Proxy] (a host whose last label is a number, such as
+	// 127.1, among its refusals) or its login, a [Header] entry, the
+	// credential's binding or kind, neither or both of Credential and
+	// Anonymous, or an anonymous connection's header, client certificate or
+	// proxy login; also a redirect hop with no host or a refused scheme.
 	CodeConnectionInvalid = codes.ConnectionInvalid
 	// CodeAnonymousRefused is an operation the forge does not serve to an
 	// [Connection.Anonymous] connection, refused before any request. The
@@ -151,9 +155,9 @@ const (
 	// CodePlaintextRefused is a plaintext http connection built without
 	// [WithPlaintextHTTP], over which the token would travel in cleartext.
 	CodePlaintextRefused = codes.PlaintextRefused
-	// CodePrivateAddressRefused is a private-range or single-label host built
-	// without [WithPrivateAddresses], or a hop or a dial whose address the
-	// connection's address policy refused.
+	// CodePrivateAddressRefused is a web or API base on a private-range or
+	// single-label host built without [WithPrivateAddresses], or a hop or a
+	// dial whose address the connection's address policy refused.
 	CodePrivateAddressRefused = codes.PrivateAddressRefused
 	// CodeBudgetInvalid is a negative value passed to one of the budget
 	// options, [WithMutationReserve] and [WithReadCache] included. A zero is
@@ -261,6 +265,7 @@ func Codes() []string {
 		CodeRedirectRefused,
 		CodeTLSRefused,
 		CodeUnreachable,
+		CodeProxyRefused,
 		CodeResponseTooLarge,
 		CodeOutcomeUnknown,
 		CodeConnectionInvalid,

@@ -320,13 +320,14 @@ func WithCounters(c Counters) Option {
 	return optionFunc(func(s *transport.Settings) { s.Counters = c.transport() })
 }
 
-// WithPrivateAddresses permits this connection to reach a private-range address
-// or a single-label host, the ordinary case for a self-hosted forge. It contains
-// this library's own credentialed requests, not a process that can open a
-// socket for itself, and the per-hop redirect revalidation runs regardless.
+// WithPrivateAddresses lets this connection reach a forge at a private-range
+// address or a single-label host, the ordinary case for a self-hosted forge. It
+// contains this library's own credentialed requests, not a process that can
+// open a socket for itself, and the per-hop redirect revalidation runs regardless.
 //
-// Default: false. Reaching a private host is one deliberate statement per
-// instance, so an agent driven by untrusted content cannot open one unasked.
+// Default: false. Reaching a private forge is one deliberate statement per
+// instance, so an agent driven by untrusted content cannot open one unasked; a
+// [Connection.Proxy] is the caller's own setting and is dialled as given.
 func WithPrivateAddresses(allowed bool) Option {
 	return optionFunc(func(s *transport.Settings) { s.PrivateAddresses = allowed })
 }
@@ -460,15 +461,12 @@ func WithOwner(owner string) ListOption {
 	})
 }
 
-// WithVisibility holds [Client.ListRepos] to the repositories of one
-// visibility: [VisibilityPrivate] answers each row whose [Repository.Private]
-// is true and [VisibilityPublic] each other. Where the forge filters a list
-// itself the filter is sent, and elsewhere the rows are dropped after they are
-// read, so a page can hold fewer rows than its bound, none included, with a
-// [Page.Next] still to follow, and states no [Page.Total]. [VisibilityUnknown]
-// or any other value is refused with [CodeRequestInvalid] before any request,
-// as is the option on any other list. A continuation names the filter it was
-// minted under, as [WithAfter] states.
+// WithVisibility holds [Client.ListRepos] to one visibility: [VisibilityPrivate]
+// answers rows whose [Repository.Private] is true, [VisibilityPublic] the others.
+// Rows the forge does not filter are dropped after the read, so a page can hold
+// fewer rows than its bound, none included, with a [Page.Next] to follow and no
+// [Page.Total]. Any other value, or the option on another list, is refused with
+// [CodeRequestInvalid] before any request; a continuation names its filter ([WithAfter]).
 //
 // Default: every visibility.
 func WithVisibility(v Visibility) ListOption {

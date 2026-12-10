@@ -35,7 +35,8 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	resp, err := c.rawJSON(ctx, op, "GET /meta", "/meta", nil, &meta)
 	// A source's failure may wrap a context sentinel of its own, and is still
 	// the source's, so it is read before the sentinel.
-	if transport.IsRefused(err) || transport.IsSource(err) || transport.IsDeferred(err) || transport.BodyRefused(err) {
+	if transport.IsRefused(err) || transport.IsProxyRefused(err) || transport.IsSource(err) ||
+		transport.IsDeferred(err) || transport.BodyRefused(err) {
 		return ConnectionCaps{}, err
 	}
 	if sentinel := transport.ContextSentinel(err); sentinel != nil {
@@ -188,18 +189,11 @@ func (c *githubClient) cachedCaps() *ConnectionCaps {
 	return c.caps
 }
 
-// It costs AT MOST one request, the identity read whose response header carries what
-// the credential is trusted with, and nothing on a connection that has already made
-// that read.
-//
-// What it publishes is whether the merge STATE is readable, and on this product that
-// is yes whatever the grant, measured: one document answered the merge state beside a
-// viewer permission of READ and a viewer that could not update the pull request. So
-// routing it through an unknown would render a disabled control with a reason that is
-// not true, and the grant-scoped unknown belongs to the family whose recheck needs a
-// project role. What the scope header does add is the EVIDENCE, which names the scopes
-// the credential actually holds, and a fine-grained token reports an empty set there,
-// which is why the detail says what was read rather than inferring from it.
+// The merge STATE is readable whatever the grant, measured: one document answered it
+// beside a viewer permission of READ that could not update the pull request, so an
+// unknown would disable a control for a reason that is not true. The scope header adds
+// only the EVIDENCE, the scopes the credential holds; a fine-grained token reports an
+// empty set there, so the detail says what was read rather than inferring from it.
 func (c *githubClient) grantCaps(ctx context.Context, probe grantProbe) (GrantCaps, error) {
 	const op = "GrantCaps"
 	ctx = call(ctx, c.core, op, op)

@@ -25,12 +25,17 @@ func Retryable(kind codes.Kind, status int) bool {
 }
 
 // failureOf classifies a failure that reached no status by what another attempt
-// can change, and words it as [reasonOf] does. A TLS verdict ([httpclient.CauseTLS]:
-// a certificate, a fatal alert or a plain-HTTP answer) and an address check's
-// refusal need a changed connection; everything else the network did may pass on
-// its own. A refusal's words come from its kind, never its text, which names the
-// host, address or port refused.
+// can change, and words it as [reasonOf] does. A proxy's own failure is its
+// [proxyFailures] entry. A TLS verdict ([httpclient.CauseTLS]: a certificate, a
+// fatal alert or a plain-HTTP answer) and an address check's refusal need a
+// changed connection; everything else the network did may pass on its own. A
+// refusal's words come from its kind, never its text, which names the host,
+// address or port refused.
 func failureOf(err error) (code string, kind codes.Kind, reason string) {
+	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
+		pf := proxyFailureOf(pe, err)
+		return pf.code, pf.kind, pf.words
+	}
 	if httpclient.CauseOf(err) == httpclient.CauseTLS {
 		return codes.TLSRefused, codes.KindUpstream, reasonOf(err)
 	}
@@ -46,16 +51,15 @@ func failureOf(err error) (code string, kind codes.Kind, reason string) {
 	return codes.Unreachable, codes.KindTransient, reasonOf(err)
 }
 
-// transportError maps a failure that never reached a status, its text quoted by q
-// (the connection's where nil, [causeText]). The operation's ended context answers
-// its sentinel; a live context's sentinel is a dial timeout, unreachable. A hook
-// refusal with no previous attempt ([Conn.Do]) answers library text, its error in
-// Refusal. A *Failure from below the call (the redirect policy's) is answered as a
-// copy keeping its code and move; a [SourceRefusal] as the source's, Source true
-// and no status. A write whose latest attempt was written and read no
-// answer is [codes.OutcomeUnknown], the context's error in Refusal where it ended.
-func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time, q *quoter) error {
-	q = c.orAmbient(q)
+// transportError maps a failure that never reached a status, in [failureOf]'s own
+// words. The operation's ended context answers its sentinel; a live context's
+// sentinel is a dial timeout, unreachable. A hook refusal with no previous attempt
+// ([Conn.Do]) answers library text, its error in Refusal. A *Failure from below the
+// call (the redirect policy's) is answered as a copy keeping its code and move; a
+// [SourceRefusal] as the source's, Source true and no status. A write whose latest
+// attempt was written and read no answer is [codes.OutcomeUnknown], the context's
+// error in Refusal where it ended.
+func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time) error {
 	wrote := triesOf(ctx).lost()
 	lost := req.mutates() && wrote
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
@@ -92,7 +96,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	case code == codes.Unreachable:
 		cause = "cannot reach the forge: " + cause
 	}
-	said := q.quote(cause)
+	said := own(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
 	fe.Wrote = wrote
 	if lost {
@@ -111,16 +115,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 // hides that cause's timeout from it.
 func reasonOf(err error) string {
 	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
-		reason := pe.Reason
-		// A proxy TLS handshake that ends with no TLS verdict is the proxy
-		// hanging up; the handshake's words belong to [codes.TLSRefused].
-		if reason == ssrf.ProxyTLSFailed && httpclient.CauseOf(err) != httpclient.CauseTLS {
-			reason = ssrf.ProxyClosed
-		}
-		if words, named := proxyFailures[reason]; named {
-			return words
-		}
-		return transportFailure
+		return proxyFailureOf(pe, err).words
 	}
 	reduced := httpclient.LogSafeError(err)
 	switch httpclient.CauseOf(reduced) {
@@ -153,18 +148,43 @@ var namedFailures = []string{
 // transportFailure is reasonOf's words for a failure no named class covers.
 const transportFailure = "transport failure"
 
-// proxyFailures are reasonOf's words for a proxy's own failure, by its reason.
-// A reason missing here (a refused proxy URL or scheme, the proxy function's
-// error, a refused fixed host) reads as transportFailure.
-var proxyFailures = map[ssrf.ProxyReason]string{
-	ssrf.ProxyLookupFailed: "the proxy's host name did not resolve",
-	ssrf.ProxyDialFailed:   "nothing accepted the connection at the proxy",
-	ssrf.ProxyTLSFailed:    "the proxy's TLS handshake failed",
-	ssrf.ProxyTimeout:      "the proxy did not answer in time",
-	ssrf.ProxyAuthRequired: "the proxy refused the connection's proxy credentials",
-	ssrf.ProxyRefused:      "the proxy refused the tunnel",
-	ssrf.ProxyClosed:       "the proxy closed the connection",
-	ssrf.ProxyBadResponse:  "the proxy's answer to the tunnel request was malformed",
+// proxyFailure is how a proxy's own failure is answered.
+type proxyFailure struct {
+	code, words string
+	kind        codes.Kind
+}
+
+// proxyFailures answers each reason ssrf names: the proxy's answer or the proxy
+// setting as [codes.ProxyRefused], and what may pass on its own as
+// [codes.Unreachable]. A reason missing here is the latter. ssrf files a proxy's
+// 502, 503 or 504 and a SOCKS5 unreachable reply under [ssrf.ProxyRefused] with
+// a 403 and no status to split them, so those are not retried either.
+var proxyFailures = map[ssrf.ProxyReason]proxyFailure{
+	ssrf.ProxyFuncFailed:       {codes.ProxyRefused, "the proxy URL could not be built", codes.KindUpstream},
+	ssrf.ProxyInvalidURL:       {codes.ProxyRefused, "the proxy URL is malformed", codes.KindUpstream},
+	ssrf.ProxySchemeRefused:    {codes.ProxyRefused, "the proxy URL's scheme is refused", codes.KindUpstream},
+	ssrf.ProxyFixedHostInvalid: {codes.ProxyRefused, "a host the proxy is asked for by name is refused", codes.KindUpstream},
+	ssrf.ProxyTLSFailed:        {codes.ProxyRefused, "the proxy's TLS handshake failed", codes.KindUpstream},
+	ssrf.ProxyAuthRequired:     {codes.ProxyRefused, "the proxy asked for credentials or refused the ones sent", codes.KindUpstream},
+	ssrf.ProxyRefused:          {codes.ProxyRefused, "the proxy refused the tunnel", codes.KindUpstream},
+	ssrf.ProxyBadResponse:      {codes.ProxyRefused, "the proxy's answer to the tunnel request was malformed", codes.KindUpstream},
+	ssrf.ProxyLookupFailed:     {codes.Unreachable, "the proxy's host name did not resolve", codes.KindTransient},
+	ssrf.ProxyDialFailed:       {codes.Unreachable, "nothing accepted the connection at the proxy", codes.KindTransient},
+	ssrf.ProxyTimeout:          {codes.Unreachable, "the proxy did not answer in time", codes.KindTransient},
+	ssrf.ProxyClosed:           {codes.Unreachable, "the proxy closed the connection", codes.KindTransient},
+}
+
+// proxyFailureOf is pe's [proxyFailures] entry, err the error holding it. A
+// proxy TLS handshake that ends with no TLS verdict is the proxy hanging up.
+func proxyFailureOf(pe *ssrf.ProxyError, err error) proxyFailure {
+	reason := pe.Reason
+	if reason == ssrf.ProxyTLSFailed && httpclient.CauseOf(err) != httpclient.CauseTLS {
+		reason = ssrf.ProxyClosed
+	}
+	if pf, named := proxyFailures[reason]; named {
+		return pf
+	}
+	return proxyFailure{codes.Unreachable, transportFailure, codes.KindTransient}
 }
 
 // outcomeUnknown marks fe a write the forge may have acted on, which the
@@ -199,7 +219,6 @@ func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started tim
 // again next time, so never retryable whatever the status, a body cut short is the
 // network's. Either is [codes.OutcomeUnknown] on a write the status may show acted.
 func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, err error, started time.Time) error {
-	q := c.quoterOf(answer)
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
 		c.log(ctx, req, exchange(req), answer.Status, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 		return ctxErr
@@ -208,7 +227,7 @@ func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, er
 	if over, tooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err); tooLarge {
 		code, kind, cause = codes.ResponseTooLarge, codes.KindUpstream, "response body exceeds "+strconv.FormatInt(over.Limit(), 10)+" bytes"
 	}
-	said := q.quote(cause)
+	said := own(cause)
 	fe := c.answered(req.Op, code, kind, answer, said)
 	fe.RetryAfter = fe.Reading.RetryAfter
 	switch {

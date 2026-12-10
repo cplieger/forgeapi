@@ -3,6 +3,7 @@ package forgeapi_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/masked"
 )
 
 // heldRefusal stands in for a consumer's own refusal type, which the call's error
@@ -33,6 +35,51 @@ func countingInstance(t *testing.T, status int, header http.Header) (*httptest.S
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &sent
+}
+
+// A proxy's refusal says nothing about any family, and no later family's read
+// can pass that proxy: the walk stops there and answers the refusal, so a wrong
+// proxy password is sent once, where reading it as one family's absence would
+// send it to every family and answer family_undetected.
+func TestOpenAnswersAProxysRefusalUnchanged(t *testing.T) {
+	proxy := startRefusingProxy(t, "407 Proxy Authentication Required")
+	conn := forgeapi.Connection{
+		WebBaseURL: "https://93.184.216.34", Credential: openCredential{}, Proxy: proxy.url,
+		ProxyUsername: "owner", ProxyPassword: masked.NewSecret("wrong"),
+	}
+	core, family, err := openFamily(t.Context(), conn, forgeapi.WithRetries(2), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	if core != nil || family != forgeapi.FamilyUnknown {
+		t.Errorf("Open through a refusing proxy = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
+	}
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || fe.Code != forgeapi.CodeProxyRefused || fe.Kind != forgeapi.KindUpstream || fe.Retryable {
+		t.Fatalf("Open through a refusing proxy = %v, want code %q, %v, not retryable", err, forgeapi.CodeProxyRefused, forgeapi.KindUpstream)
+	}
+	if want := "the proxy asked for credentials or refused the ones sent"; fe.Message != want {
+		t.Errorf("Open through a refusing proxy says %q, want %q", fe.Message, want)
+	}
+	if got := proxy.targets(); !slices.Equal(got, []string{"93.184.216.34:443"}) {
+		t.Errorf("the proxy was asked for %v, want one tunnel: no later family's read", got)
+	}
+}
+
+// GitHub's read ends the walk on a proxy's refusal as GitLab's does: a proxy that
+// drops GitLab's tunnel while it restarts and refuses GitHub's answers the
+// refusal after two tunnel requests, never asking for Gitea's.
+func TestOpenAnswersAProxysRefusalToGitHubsReadUnchanged(t *testing.T) {
+	proxy := startRestartingProxy(t, "407 Proxy Authentication Required")
+	conn := forgeapi.Connection{
+		WebBaseURL: "https://93.184.216.34", Credential: openCredential{}, Proxy: proxy.url,
+		ProxyUsername: "owner", ProxyPassword: masked.NewSecret("wrong"),
+	}
+	_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || fe.Code != forgeapi.CodeProxyRefused || fe.Retryable {
+		t.Fatalf("Open through a restarting proxy = %v, want code %q, not retryable", err, forgeapi.CodeProxyRefused)
+	}
+	if got := proxy.targets(); len(got) != 2 {
+		t.Errorf("the proxy was asked for %v, want two tunnels: GitLab's and GitHub's", got)
+	}
 }
 
 // An attempt the hook refused sent nothing, so it says nothing about any family: the
