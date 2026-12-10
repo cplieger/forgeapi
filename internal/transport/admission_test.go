@@ -47,8 +47,8 @@ func coreRemaining(g *governor) int {
 }
 
 // TestAdmissionReservesEachEstimateBeforeItSends holds admission to the whole
-// estimate against the figure less every reservation (FA §4.5 "Admission
-// reserves before it sends").
+// estimate against the figure less every reservation, reserved before the
+// attempt is sent.
 func TestAdmissionReservesEachEstimateBeforeItSends(t *testing.T) {
 	clock := newFakeClock()
 	reset := clock.read().Add(time.Hour)

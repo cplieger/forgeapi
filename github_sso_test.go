@@ -14,8 +14,8 @@ const (
 		`{"id":2,"full_name":"example/two","owner":{"id":7,"login":"example","type":"Organization"}}]`
 )
 
-// ssoWithheld checks page carries GitHub's SSO marker as FA §4.8 states it:
-// the page's rows fetched, none counted as omitted.
+// ssoWithheld checks p is the Partial an X-GitHub-SSO partial-results header
+// marks: sso_withheld, the page's rows fetched, none counted as omitted.
 func ssoWithheld(t *testing.T, name string, p *Partial, rows int) {
 	t.Helper()
 	if p == nil || p.Reason != PartialSSOWithheld || p.Fetched != rows || p.OmittedAtLeast != 0 {

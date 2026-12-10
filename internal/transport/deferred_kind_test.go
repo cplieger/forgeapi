@@ -8,8 +8,8 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
-// TestAReserveHoldIsDeferredNeverRateLimited holds FA §4.9's row for the
-// reserve's hold: [codes.KindDeferred] at status zero, retryable, and never
+// TestAReserveHoldIsDeferredNeverRateLimited: the reserve's hold answers
+// [codes.KindDeferred] at status zero, retryable, and never
 // [codes.KindRateLimited], which only an instance's throttle answers.
 func TestAReserveHoldIsDeferredNeverRateLimited(t *testing.T) {
 	c := answeringConn(t, "ListPRs", "1", withMutationReserve(1))
@@ -17,8 +17,8 @@ func TestAReserveHoldIsDeferredNeverRateLimited(t *testing.T) {
 	checkDeferred(t, err, codes.ReserveHeld)
 }
 
-// TestAPollIntervalHoldIsDeferredNeverRateLimited holds the same row for the
-// poll interval's hold.
+// TestAPollIntervalHoldIsDeferredNeverRateLimited holds the poll interval's
+// hold to the same answer.
 func TestAPollIntervalHoldIsDeferredNeverRateLimited(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

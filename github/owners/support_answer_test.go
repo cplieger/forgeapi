@@ -12,9 +12,9 @@ import (
 	"github.com/cplieger/forgeapi/v3/github/owners"
 )
 
-// Expected values: FA §4.12 "The four states" (a refused version read held 10
-// minutes, its Evidence naming "the version endpoint refused this credential"
-// and its Needs never empty) and "The carrier".
+// Expected values: a refused version read is held 10 minutes, and each answer
+// it holds is SupportUnknown with Evidence naming "the version endpoint
+// refused this credential" and Needs never empty.
 
 const refusedDetail = "the version endpoint refused this credential"
 
@@ -66,9 +66,9 @@ func TestAVersionHeldAnswerCarriesItsState(t *testing.T) {
 	})
 }
 
-// TestEverySupportAnswerCarriesEvidenceOnTheFake holds the carrier's per-fake
-// half: every SupportUnknown a refused version read holds names what the read
-// needs, a sign-in for a 401 and the row's requirement for a 403.
+// TestEverySupportAnswerCarriesEvidenceOnTheFake: on the fake, every
+// SupportUnknown a refused version read holds names what the read needs, a
+// sign-in for a 401 and the row's requirement for a 403.
 func TestEverySupportAnswerCarriesEvidenceOnTheFake(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

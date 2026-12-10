@@ -157,8 +157,8 @@ func TestGitHubEditingWhoamisScopesLeavesTheHeldGrant(t *testing.T) {
 }
 
 // TestGitHubAFineGrainedProbeReadsTheOwnerARepositoryAndEachPermission holds
-// the probe's reads and verdicts (FA §5.1): 2xx yes, a refusal no, a write
-// level or a permission outside the table unknown with nothing sent.
+// the probe's reads and verdicts: 2xx yes, a refusal no, a write level or a
+// permission outside the table unknown with nothing sent.
 func TestGitHubAFineGrainedProbeReadsTheOwnerARepositoryAndEachPermission(t *testing.T) {
 	h := githubNewHarness(t, map[string]string{
 		githubUserRoute: githubProbeUser, githubOwnerRoute: githubProbeOrg, githubOrgReposRoute: githubProbeRepos,
@@ -360,10 +360,9 @@ func TestGitHubASourceFailureDuringTheProbeIsTheCallsError(t *testing.T) {
 	}
 }
 
-// TestTheGrantIsHeldForTheClientsLife holds FA §5.1's test: a GrantCaps on
-// one token, the source then answering another, the second call answering
-// the held grant with no request, and the next request-sending call
-// answering CodeReconnectRequired.
+// TestTheGrantIsHeldForTheClientsLife: after a GrantCaps on one token, the
+// source answers another; the second GrantCaps answers the held grant with no
+// request, and the next request-sending call answers CodeReconnectRequired.
 func TestTheGrantIsHeldForTheClientsLife(t *testing.T) {
 	h := githubNewHarness(t, map[string]string{githubUserRoute: githubProbeUser})
 	// The versions read and the identity read each ask for the first token.

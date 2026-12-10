@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// TestAnInstanceIsItsOriginAndMount holds Quota.Instance to FA §4.5 "How a
-// client learns its quota": one installation's spellings name one instance,
-// sibling mounts on one host name two.
+// TestAnInstanceIsItsOriginAndMount: Quota.Instance reads one installation's
+// spellings as one instance and sibling mounts on one host as two.
 func TestAnInstanceIsItsOriginAndMount(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw, want string

@@ -19,7 +19,7 @@ func checkCost(t *testing.T, got *Answered, billed bool, cost int, known bool) {
 	}
 }
 
-// TestEachAnswerStatesWhatItCost holds FA §4.6 Cost: measured, never an
+// TestEachAnswerStatesWhatItCost: the cost After is told is measured, never an
 // estimate; 1 for a billed REST request, 0 for a GitHub 304 to an authorized
 // conditional read, a gitlab.com or Gitea 304 still 1, a GitHub query its own
 // rateLimit.cost, and a mutation or an attempt no answer arrived for unknown.

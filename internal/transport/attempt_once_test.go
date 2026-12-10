@@ -164,10 +164,10 @@ func TestEveryAttemptIsAdmittedHookedAndCompletedOnce(t *testing.T) {
 	}
 }
 
-// TestARefusedRetryOrReplayAnswersThePreviousAttempt holds FA §4.6's
-// previous-error rule: a refused retry or 401 replay answers the exchange's
-// previous attempt with the hook's error in Refusal, so a write that was sent
-// never reads as unsent; a refused redirect hop answers CodeAttemptRefused.
+// TestARefusedRetryOrReplayAnswersThePreviousAttempt: a refused retry or 401
+// replay answers the exchange's previous attempt with the hook's error in
+// Refusal, so a write that was sent never reads as unsent; a refused redirect
+// hop answers CodeAttemptRefused.
 func TestARefusedRetryOrReplayAnswersThePreviousAttempt(t *testing.T) {
 	refusal := &heldRefusal{pool: "core"}
 	refuseLater := func(a Attempt) error {

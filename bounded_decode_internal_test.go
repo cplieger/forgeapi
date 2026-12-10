@@ -6,9 +6,9 @@ import (
 )
 
 // The instance's version read, answered 200 with a body over the 100,000
-// element bound (forgeapi design §4.4, §4.12 "failed"), holds VersionFailed
-// with the validation's refusal, not retryable, since the same body comes
-// again; the next read inside the window sends nothing.
+// element bound, holds VersionFailed with the validation's refusal, not
+// retryable, since the same body comes again; the next read inside the window
+// sends nothing.
 func TestAVersionReadTheValidationRefusesIsHeldFailedForGood(t *testing.T) {
 	over := `[` + strings.Repeat(`"x",`, 100_000) + `"x"]`
 	t.Run("gitlab", func(t *testing.T) {
