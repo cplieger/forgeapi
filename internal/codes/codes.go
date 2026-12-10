@@ -147,12 +147,12 @@ const (
 	// peer that dropped the connection before answering a read. It is
 	// retryable, and its message names the failure's class, never the host.
 	Unreachable = "instance_unreachable"
-	// ProxyRefused is a [Connection.Proxy] answer naming the proxy setting or the
-	// proxy: credentials asked for or refused, a refused tunnel (any answer but
-	// 2xx and 407, so a 502 or 503 for a forge it cannot reach is not retried
-	// either), a malformed answer, a failed TLS handshake or a refused proxy URL.
-	// Kind is [KindUpstream], Status zero and Retryable false. Its message never
-	// names the proxy's URL, host or login.
+	// ProxyRefused is a [Connection.Proxy] answer whose remedy is the proxy
+	// setting or the proxy: credentials asked for or refused, a refused tunnel
+	// (any answer but 2xx and 407, so a 502 or 503 for a forge it cannot reach
+	// is not retried either), a malformed answer, a failed TLS handshake or a
+	// refused proxy URL. Kind is [KindUpstream], Status zero and Retryable
+	// false. Its message never names the proxy's URL, host or login.
 	ProxyRefused = "proxy_refused"
 	// ResponseTooLarge is an answer whose body passed this library's bound
 	// for it. It carries the status the instance answered with.
