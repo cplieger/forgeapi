@@ -76,7 +76,13 @@ func (o *plantedOutputs) text() string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	var b strings.Builder
-	seen := map[uintptr]bool{}
+	// A pointer to a struct and one to its first field share an address, so
+	// the type keeps the one walked first from hiding the other.
+	type seenKey struct {
+		p uintptr
+		t reflect.Type
+	}
+	seen := map[seenKey]bool{}
 	errorText := func(v reflect.Value) {
 		if !v.CanInterface() {
 			return
@@ -91,10 +97,11 @@ func (o *plantedOutputs) text() string {
 		case reflect.String:
 			b.WriteString(v.String() + "\n")
 		case reflect.Pointer:
-			if v.IsNil() || seen[v.Pointer()] {
+			k := seenKey{v.Pointer(), v.Type()}
+			if v.IsNil() || seen[k] {
 				return
 			}
-			seen[v.Pointer()] = true
+			seen[k] = true
 			errorText(v)
 			walk(v.Elem())
 		case reflect.Interface:
@@ -198,6 +205,14 @@ type plantedCase struct {
 	moveFrom string
 	// kept is whether the operation's value carries the record's description.
 	kept bool
+	app  *plantedApp
+}
+
+// plantedApp is a credential on which an operation revalidates a row it
+// otherwise reads unconditionally, and the type the read cache then holds.
+type plantedApp struct {
+	cred CredentialSource
+	held *plantedHeld
 }
 
 // plantedHeld is the type an operation decodes a row's answer into, which the
@@ -286,7 +301,7 @@ func plantedCases(t *testing.T) []plantedCase {
 	return []plantedCase{
 		{product: spec.GitHub, op: "ReadRepo", row: "GET /repos/{owner}/{repo}", route: repos, body: plantedJSON(t, repo), replies: ghRead, call: read(ByRef(githubTestRef())), kept: true, held: held(oneRepo, "/repos/example/example")},
 		{product: spec.GitHub, op: "ReadRepo", row: "GET /repositories/{id}", route: "GET /api/v3/repositories/3", body: plantedJSON(t, repo), replies: ghRead, call: read(ByForgeID(3)), kept: true, held: held(oneRepo, "/repositories/3")},
-		{product: spec.GitHub, op: "ListRepos", row: "GET /user/repos", route: githubUserReposRoute, body: plantedJSON(t, []any{repo}), replies: ghRead, call: listed(), kept: true},
+		{product: spec.GitHub, op: "ListRepos", row: "GET /user/repos", route: githubUserReposRoute, body: plantedJSON(t, []any{repo}), replies: ghRead, call: listed(), kept: true, app: &plantedApp{cred: tokens("ghu_placeholder"), held: held(repoList, "/user/repos")}},
 		{product: spec.GitHub, op: "RepoAffordances", row: "GET /repos/{owner}/{repo}", route: repos, body: plantedJSON(t, repo), replies: ghRead, call: affordances(githubTestRef()), held: held(oneRepo, "/repos/example/example")},
 		{product: spec.GitHub, op: "RepoAffordances", row: "GET /repositories/{id}", route: "GET /api/v3/repositories/3", moveFrom: repos, body: plantedJSON(t, repo), replies: ghRead, call: affordances(githubTestRef()), kept: true, held: held(oneRepo, "/repositories/3")},
 		{product: spec.GitHub, op: "GrantCaps", row: "GET /orgs/{owner}/repos", route: githubOrgReposRoute, body: plantedJSON(t, []any{privateRepo}), replies: map[string]movedReply{
@@ -340,6 +355,39 @@ func plantedClient(t *testing.T, product spec.Product, srv *httptest.Server, cre
 	return &Client{d: c}, c.core
 }
 
+// plantedHeldEntry reads tc's row twice into held's type, the second served
+// from the read cache, and holds the cached entry to the decoded description
+// without the dropped member's value; asDeclared leaves the read as its row
+// declares it, else it is revalidated as an App token's read is.
+func plantedHeldEntry(t *testing.T, tc *plantedCase, cred CredentialSource, held *plantedHeld, asDeclared bool) {
+	t.Helper()
+	srv, sent := plantedInstance(t, map[string]movedReply{tc.route: {body: tc.body}})
+	_, conn := plantedClient(t, tc.product, srv, cred, &plantedOutputs{})
+	path, err := transport.BuildPath(held.at...)
+	if err != nil {
+		t.Fatalf("Setup: BuildPath = %v", err)
+	}
+	var resp *transport.Response
+	for range 2 {
+		into := held.into()
+		req := declare(conn, tc.row, &transport.Request{Op: tc.op, Method: http.MethodGet, Built: path, Into: into})
+		req.Unconditional = req.Unconditional && asDeclared
+		resp, err = conn.Do(t.Context(), req)
+		if err != nil {
+			t.Fatalf("reading %s into %T = %v", tc.route, into, err)
+		}
+	}
+	if got := sent(); !slices.Equal(got, []string{tc.route, tc.route + " If-None-Match"}) {
+		t.Fatalf("Setup: the reads sent %v, want %s, then revalidated", got, tc.route)
+	}
+	if !resp.Revalidated {
+		t.Fatalf("the second read of %s was not served from the read cache", tc.route)
+	}
+	if maskedtest.Leak(string(resp.Body), droppedValue) || !strings.Contains(string(resp.Body), keptText) {
+		t.Errorf("the held entry = %s, want the decoded description and no dropped member's value", resp.Body)
+	}
+}
+
 // TestADroppedMemberOfAnAnswerReachesNoOutput plants a known value in each
 // dropped member of every row's answer, nested copies included, and holds
 // every output to never carrying it: the operation's value or error, the read
@@ -375,6 +423,7 @@ func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 				}{
 					{name: "answered", reply: movedReply{body: tc.body}},
 					{name: "refused", reply: movedReply{status: http.StatusForbidden, body: tc.body}},
+					{name: "refused_with_the_answer_as_its_message", reply: movedReply{status: http.StatusForbidden, body: `{"error":"insufficient_scope","message":` + tc.body + `}`}},
 					{name: "cut_short", reply: movedReply{body: tc.body[:len(tc.body)-1]}},
 				} {
 					t.Run(v.name, func(t *testing.T) {
@@ -403,6 +452,26 @@ func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 						}
 					})
 				}
+				if tc.app != nil {
+					t.Run("held_on_an_app_token", func(t *testing.T) {
+						replies := maps.Clone(tc.replies)
+						replies[tc.route] = movedReply{body: tc.body}
+						srv, sent := plantedInstance(t, replies)
+						out := &plantedOutputs{}
+						client, _ := plantedClient(t, tc.product, srv, tc.app.cred, out)
+						for range 2 {
+							got, err := tc.call(t.Context(), client)
+							out.add(got, err)
+						}
+						if got := sent(); !slices.Contains(got, tc.route+" If-None-Match") {
+							t.Fatalf("Setup: %s twice sent %v, want the second revalidated", tc.op, got)
+						}
+						if text := out.text(); maskedtest.Leak(text, droppedValue) || !strings.Contains(text, keptText) {
+							t.Errorf("the outputs of the held answer = %s, want the decoded description and no dropped member's value", text)
+						}
+						plantedHeldEntry(t, &tc, tc.app.cred, tc.app.held, false)
+					})
+				}
 				t.Run("held", func(t *testing.T) {
 					if tc.held == nil {
 						replies := maps.Clone(tc.replies)
@@ -417,29 +486,7 @@ func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 						}
 						return
 					}
-					srv, sent := plantedInstance(t, map[string]movedReply{tc.route: {body: tc.body}})
-					_, conn := plantedClient(t, tc.product, srv, tc.cred, &plantedOutputs{})
-					path, err := transport.BuildPath(tc.held.at...)
-					if err != nil {
-						t.Fatalf("Setup: BuildPath = %v", err)
-					}
-					var resp *transport.Response
-					for range 2 {
-						into := tc.held.into()
-						resp, err = conn.Do(t.Context(), declare(conn, tc.row, &transport.Request{Op: tc.op, Method: http.MethodGet, Built: path, Into: into}))
-						if err != nil {
-							t.Fatalf("reading %s into %T = %v", tc.route, into, err)
-						}
-					}
-					if got := sent(); !slices.Equal(got, []string{tc.route, tc.route + " If-None-Match"}) {
-						t.Fatalf("Setup: the reads sent %v, want %s, then revalidated", got, tc.route)
-					}
-					if !resp.Revalidated {
-						t.Fatalf("the second read of %s was not served from the read cache", tc.route)
-					}
-					if maskedtest.Leak(string(resp.Body), droppedValue) || !strings.Contains(string(resp.Body), keptText) {
-						t.Errorf("the held entry = %s, want the decoded description and no dropped member's value", resp.Body)
-					}
+					plantedHeldEntry(t, &tc, tc.cred, tc.held, true)
 				})
 			})
 		}

@@ -157,6 +157,13 @@ func (t *tries) ended(resp *http.Response, err error, body []byte, failed error,
 	}
 }
 
+// forget drops how the latest attempt ended, its answer's body included.
+func (t *tries) forget() {
+	if t != nil {
+		t.last.Store(nil)
+	}
+}
+
 func (t *tries) latest() *ending {
 	if t == nil {
 		return nil

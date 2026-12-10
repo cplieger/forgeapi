@@ -25,6 +25,10 @@ func numberArray(n int) []byte {
 	return []byte(b.String())
 }
 
+// decodeRow is a row dropping a member none of these destinations names, so
+// [Decode] runs its dropped-member check and then the bounds.
+var decodeRow = &Row{Name: "GET /repos/{id}", Dropped: []string{"secret"}}
+
 // TestDecodeRefusesABodyOverTheElementBound is the statement the element bound
 // makes: 100,000 elements decode and 100,001 are refused, a body inside the byte
 // cap included. The figures are literal, so a bound raised past 100,000 fails.
@@ -36,7 +40,7 @@ func TestDecodeRefusesABodyOverTheElementBound(t *testing.T) {
 	}
 
 	var got []int
-	if err := decode(at, &got); err != nil {
+	if err := Decode(decodeRow, at, &got); err != nil {
 		t.Fatalf("a body of 100,000 elements = %v, want nil", err)
 	}
 	if len(got) != 100_000 {
@@ -44,7 +48,7 @@ func TestDecodeRefusesABodyOverTheElementBound(t *testing.T) {
 	}
 
 	prior := []int{7}
-	err := decode(over, &prior)
+	err := Decode(decodeRow, over, &prior)
 	if !errors.Is(err, jsonx.ErrLimit) {
 		t.Fatalf("a body of 100,001 elements = %v, want the element bound", err)
 	}
@@ -77,9 +81,9 @@ func TestDecodeRefusesTrailingData(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var into any
-			err := decode([]byte(test.body), &into)
+			err := Decode(&Row{Name: "GET /meta"}, []byte(test.body), &into)
 			if !errors.Is(err, jsonx.ErrTrailingData) {
-				t.Fatalf("decode(%q) = %v, want ErrTrailingData", test.body, err)
+				t.Fatalf("Decode(%q) = %v, want ErrTrailingData", test.body, err)
 			}
 			if into != nil {
 				t.Errorf("the destination = %v, want it untouched", into)
@@ -95,9 +99,9 @@ func TestDecodeRefusesARepeatedKey(t *testing.T) {
 	var into struct {
 		ID int `json:"id"`
 	}
-	err := decode([]byte(`{"id":1,"ID":2}`), &into)
+	err := Decode(decodeRow, []byte(`{"id":1,"ID":2}`), &into)
 	if !errors.Is(err, jsonx.ErrDuplicateKey) {
-		t.Fatalf("decode = %v, want ErrDuplicateKey", err)
+		t.Fatalf("Decode = %v, want ErrDuplicateKey", err)
 	}
 	if into.ID != 0 {
 		t.Errorf("the destination = %+v, want it untouched", into)
@@ -105,7 +109,7 @@ func TestDecodeRefusesARepeatedKey(t *testing.T) {
 }
 
 // TestDecodeRefusedNamesTheDeterministicRefusals holds decodeRefused to
-// jsonx's sentinels over decode's own outputs: a repeated member, data after
+// jsonx's sentinels over Decode's own outputs: a repeated member, data after
 // the value and a bound are refused again on a resend, while a body that is
 // not JSON, or not the destination's shape, is not a refusal.
 func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
@@ -125,9 +129,9 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 		{"a_member_of_the_wrong_type", []byte(`{"a":"x"}`), func() any { return new(shaped) }, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := decode(test.body, test.into())
+			err := Decode(&Row{Name: "GET /meta"}, test.body, test.into())
 			if err == nil {
-				t.Fatal("decode = nil, want an error")
+				t.Fatal("Decode = nil, want an error")
 			}
 			if got := decodeRefused(err); got != test.want {
 				t.Errorf("decodeRefused(%v) = %t, want %t", err, got, test.want)

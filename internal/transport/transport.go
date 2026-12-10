@@ -1377,6 +1377,9 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
 	ctx = withBodyCheck(withTries(withRecord(ctx, req.Op)), bodyLimit(req))
+	// An attempt hook may keep its context past the call, so the answer the
+	// exchange held to replay goes when the call does.
+	defer triesOf(ctx).forget()
 	ctx = c.withPin(withPrice(ctx), req)
 	defer func() { c.gov.price(price(ctx)) }()
 	var started time.Time
@@ -1475,7 +1478,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	switch {
 	case served:
 		out.Header, out.Body, out.Status, out.Revalidated = header, held, http.StatusOK, true
-	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out) || c.refusedAnswer(out)):
+	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out) || c.refusedAnswer(req, out)):
 		return out, c.upstreamError(ctx, req, out, started)
 	}
 	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
@@ -2433,7 +2436,7 @@ func contextSentinel(err error) error {
 // upstreamError maps a non-2xx the instance answered, by family plus operation
 // plus status plus selected headers rather than by status alone.
 func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, started time.Time) *Failure {
-	answer := readRefusal(resp.Body)
+	answer := readRefusal(&req.Row, resp.Body)
 	verdict := Verdict{Kind: codes.KindNotFound, Code: codes.OwnerUnresolved}
 	switch {
 	case retired(ctx, resp):
@@ -2473,11 +2476,11 @@ func (c *Conn) verdict(op string, resp *Response, answer *refusal) Verdict {
 
 // refusedAnswer reports an answer at a status req reads as an answer that the
 // family still maps as a refusal ([Options.Refused]).
-func (c *Conn) refusedAnswer(resp *Response) bool {
+func (c *Conn) refusedAnswer(req *Request, resp *Response) bool {
 	if c.refused == nil {
 		return false
 	}
-	answer := readRefusal(resp.Body)
+	answer := readRefusal(&req.Row, resp.Body)
 	return c.refused(resp.Status, answer.member(c.classOf))
 }
 
@@ -2519,11 +2522,16 @@ func (r *refusal) member(class func(string) string) Member {
 }
 
 // readRefusal decodes what a refusal's body states, the zero refusal where the
-// body is not JSON, marked unread where the decode refused it.
-func readRefusal(body []byte) refusal {
+// body is not JSON, marked unread where the decode refused it. On a row that
+// drops a member, a message that is not a string is left out before anything
+// reads it, since its members can be the answer's own.
+func readRefusal(row *Row, body []byte) refusal {
 	var r refusal
 	if err := decode(body, &r); err != nil {
 		return refusal{unread: decodeRefused(err)}
+	}
+	if len(row.Dropped) > 0 && !bytes.HasPrefix(bytes.TrimSpace(r.Message), []byte(`"`)) {
+		r.Message = nil
 	}
 	return r
 }

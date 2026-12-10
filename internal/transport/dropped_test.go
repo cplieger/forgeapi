@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"net/http"
@@ -71,7 +72,63 @@ type (
 		Parent *droppedCycleLeak `json:"parent"`
 		Secret string            `json:"secret"`
 	}
+	droppedTwin struct {
+		Secret string `json:"secret"`
+	}
+	droppedSkippedSubtree struct {
+		Inner droppedLeaf `json:"-"`
+	}
+	droppedUntaggedTwin struct {
+		Secret string
+	}
+	droppedConflict struct {
+		droppedUntagged
+		droppedUntaggedTwin
+	}
+	droppedQuotedName struct {
+		Member string `json:"'secret'"`
+	}
+	droppedStrict struct {
+		Member string `json:"Secret,case:strict"`
+	}
+	droppedEmbedOption struct {
+		Inner droppedLeaf `json:",embed"`
+	}
+	droppedEmbedConflict struct {
+		Inner droppedLeaf `json:",embed"`
+		Twin  droppedTwin `json:",embed"`
+	}
+	droppedPromotedFrom struct {
+		droppedFrom
+	}
+	droppedOtherFrom struct {
+		Name string `json:"name"`
+	}
 )
+
+// droppedFrom reads every member its value carries through the v2 method,
+// which the decoder hands the whole value.
+type droppedFrom struct{ raw jsontext.Value }
+
+func (r *droppedFrom) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	v, err := dec.ReadValue()
+	r.raw = v
+	return err
+}
+
+// droppedFromValue has the v2 method on its value, which the pointer's method
+// set holds too.
+type droppedFromValue struct {
+	Name string `json:"name"`
+}
+
+func (droppedFromValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	_, err := dec.ReadValue()
+	return err
+}
+
+// UnmarshalJSONFrom takes no decoder, so the decoder never calls it.
+func (*droppedOtherFrom) UnmarshalJSONFrom([]byte) error { return nil }
 
 // droppedReader reads every member its value carries by its own code.
 type droppedReader struct{ raw []byte }
@@ -105,9 +162,26 @@ func TestARequestWhoseAnswerTypeCanReadADroppedMemberIsRefusedBeforeSending(t *t
 		{name: "an_unmarshaler", into: new(droppedReader), dropped: []string{"secret"}, refused: true},
 		{name: "a_cycle_reaching_it", into: new(droppedCycleLeak), dropped: []string{"secret"}, refused: true},
 		{name: "a_second_dropped_name", into: new(droppedLeaf), dropped: []string{"temp_clone_token", "secret"}, refused: true},
+		{name: "a_v2_unmarshaler", into: new(droppedFrom), dropped: []string{"secret"}, refused: true},
+		{name: "a_v2_unmarshaler_on_the_value", into: new(droppedFromValue), dropped: []string{"secret"}, refused: true},
+		{name: "a_promoted_v2_unmarshaler", into: new(droppedPromotedFrom), dropped: []string{"secret"}, refused: true},
+		{name: "a_nested_v2_unmarshaler", into: new([]struct {
+			Config droppedFrom `json:"config"`
+		}), dropped: []string{"secret"}, refused: true},
+		{name: "a_tag_naming_it_before_a_quote", into: reflect.New(reflect.StructOf([]reflect.StructField{
+			{Name: "Member", Type: reflect.TypeFor[string](), Tag: `json:"secret'x"`},
+		})).Interface(), dropped: []string{"secret"}, refused: true},
+		{name: "a_strict_tag_of_the_same_case", into: new(droppedStrict), dropped: []string{"Secret"}, refused: true},
+		{name: "an_embed_option", into: new(droppedEmbedOption), dropped: []string{"secret"}, refused: true},
 		{name: "an_unexported_field", into: new(droppedHidden), dropped: []string{"secret"}},
 		{name: "a_field_json_skips", into: new(droppedSkipped), dropped: []string{"secret"}},
 		{name: "a_tag_renaming_the_field", into: new(droppedRenamed), dropped: []string{"secret"}},
+		{name: "a_skipped_field_s_members", into: new(droppedSkippedSubtree), dropped: []string{"secret"}},
+		{name: "two_promoted_names_at_one_depth", into: new(droppedConflict), dropped: []string{"secret"}},
+		{name: "two_embed_options_at_one_depth", into: new(droppedEmbedConflict), dropped: []string{"secret"}},
+		{name: "a_quoted_tag_name", into: new(droppedQuotedName), dropped: []string{"secret"}},
+		{name: "a_strict_tag_of_another_case", into: new(droppedStrict), dropped: []string{"secret"}},
+		{name: "another_method_of_the_v2_name", into: new(droppedOtherFrom), dropped: []string{"secret"}},
 		{name: "times", into: new(droppedTimes), dropped: []string{"secret"}},
 		{name: "a_cycle_naming_none", into: new(droppedCycle), dropped: []string{"secret"}},
 		{name: "a_row_dropping_another_name", into: new(droppedLeaf), dropped: []string{"runners_token"}},
@@ -211,6 +285,8 @@ func TestADecodeOutsideTheRequestRefusesADestinationThatCanReadADroppedMember(t 
 		{name: "an_embedded_member", dropped: []string{"secret"}, into: new(droppedEmbedded), zero: new(droppedEmbedded)},
 		{name: "a_map", dropped: []string{"secret"}, into: new(map[string]string), zero: new(map[string]string)},
 		{name: "an_any", dropped: []string{"temp_clone_token"}, into: new(any), zero: new(any)},
+		{name: "a_v2_unmarshaler", dropped: []string{"secret"}, into: new(droppedFrom), zero: new(droppedFrom)},
+		{name: "a_promoted_v2_unmarshaler", dropped: []string{"secret"}, into: new(droppedPromotedFrom), zero: new(droppedPromotedFrom)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := Decode(&Row{Name: "GET /repos/{id}", Dropped: test.dropped}, body, test.into)
@@ -255,5 +331,60 @@ func TestAFailDecodeOfADroppedMemberRefusalIsTheRequestRefusal(t *testing.T) {
 	line := onlyRecord(t, &buf)
 	if line["code"] != codes.RequestInvalid {
 		t.Errorf("the record = code %v, want %s", line["code"], codes.RequestInvalid)
+	}
+}
+
+// TestADroppedMemberRefusalNamesNoTagOfTheAnswerType holds the refusal to the
+// type's shape: a struct type's tags are text the transport never repeats.
+func TestADroppedMemberRefusalNamesNoTagOfTheAnswerType(t *testing.T) {
+	into := new([]struct {
+		Member string `json:"secret" note:"tag-text"`
+	})
+	err := Decode(&Row{Name: "GET /repos/{id}", Dropped: []string{"secret"}}, []byte(`[]`), into)
+	if err == nil {
+		t.Fatal("Decode = nil, want the dropped-member refusal")
+	}
+	if want := "the request's answer type *[]struct {...} can read secret, which its row drops"; err.Error() != want {
+		t.Errorf("the refusal = %q, want %q", err, want)
+	}
+}
+
+// TestAnAttemptHookContextHoldsNoAnswerPastTheCall holds the exchange's replay
+// storage to the call: a context an After hook keeps reaches no answer body
+// once the call has returned, answered or refused.
+func TestAnAttemptHookContextHoldsNoAnswerPastTheCall(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+	}{
+		{name: "answered", status: http.StatusOK},
+		{name: "refused", status: http.StatusForbidden},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(test.status)
+				_, _ = io.WriteString(w, `{"name":"a","secret":"planted"}`)
+			}))
+			t.Cleanup(srv.Close)
+			var kept []context.Context
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withAttemptHook(AttemptHook{
+				After: func(ctx context.Context, _ Attempt, _ Answered) { kept = append(kept, ctx) },
+			}))
+			_, _ = c.Do(Call(t.Context(), "ReadRepo"), &Request{
+				Op: "ReadRepo", Method: http.MethodGet, Path: "/repos/1", Exchange: ExchangeRead, Replay: ReplayRead,
+				Row: Row{Name: "GET /repos/{id}"}, Into: new(struct {
+					Name string `json:"name"`
+				}),
+			})
+			if len(kept) == 0 {
+				t.Fatal("Setup: After never ran")
+			}
+			for _, ctx := range kept {
+				if e := triesOf(ctx).latest(); e != nil {
+					t.Errorf("a kept hook context still holds the answer %q", e.body)
+				}
+			}
+		})
 	}
 }

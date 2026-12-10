@@ -120,6 +120,21 @@ func TestAStatedRequestDefaultIsTheTablesValue(t *testing.T) {
 			t.Errorf("ListRepos sent membership=%q, want the table's false", got)
 		}
 	})
+	t.Run("grant_probe_hide_secret_as_shipped", func(t *testing.T) {
+		const scanning = "GET /api/v3/repos/example/example/secret-scanning/alerts"
+		h := githubNewHarness(t, map[string]string{
+			githubUserRoute: githubProbeUser, githubOwnerRoute: githubProbeOrg, githubOrgReposRoute: githubProbeRepos, scanning: `[]`,
+		})
+		githubReopen(t, h, tokens("github_pat_placeholder"))
+		if _, err := h.client.GrantCaps(t.Context(), WithProbe("example", "secret_scanning_alerts:read")); err != nil {
+			t.Fatalf("GrantCaps = %v", err)
+		}
+		h.instance.mu.Lock()
+		defer h.instance.mu.Unlock()
+		if got := h.instance.queries[scanning]; got.Get("hide_secret") != "true" {
+			t.Errorf("the secret-scanning probe asked %v, want hide_secret=true", got)
+		}
+	})
 	t.Run("grant_probe_hide_secret", func(t *testing.T) {
 		statedValue(t, spec.GitHub, "GrantCaps", "hide_secret", "edited")
 		const scanning, hooks = "GET /api/v3/repos/example/example/secret-scanning/alerts", "GET /api/v3/repos/example/example/hooks"

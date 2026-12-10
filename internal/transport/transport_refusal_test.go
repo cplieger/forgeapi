@@ -85,6 +85,40 @@ func TestARefusalCarriesTheInstancesOwnWordsForWhatWentWrong(t *testing.T) {
 	}
 }
 
+// TestARefusalOnARowDroppingAMemberReadsItsMessageAsAStringAlone holds a
+// refusal on a row that drops a member to the message it can quote: a string
+// message as it came, and no other shape, whose members can be the answer's
+// own; a row dropping none keeps such a message as its JSON.
+func TestARefusalOnARowDroppingAMemberReadsItsMessageAsAStringAlone(t *testing.T) {
+	const object = `{"message":{"secret":"planted"},"error":"invalid_token","error_description":"the token expired"}`
+	for _, test := range []struct {
+		name    string
+		body    string
+		dropped []string
+		want    string
+	}{
+		{name: "a_string_message", body: `{"message":"Forbidden","error_description":"the token expired"}`, dropped: []string{"secret"}, want: "Forbidden"},
+		{name: "an_object_message", body: object, dropped: []string{"secret"}, want: "the token expired"},
+		{name: "a_list_message", body: `{"message":[{"secret":"planted"}],"error":"invalid_token"}`, dropped: []string{"secret"}, want: "invalid_token"},
+		{name: "an_object_message_on_a_row_dropping_none", body: object, want: `{"secret":"planted"}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			c := refusingConn(t, http.StatusForbidden, test.body)
+			_, err := c.Do(t.Context(), &Request{
+				Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/repos/1",
+				Row: Row{Name: "GET /repos/{id}", Dropped: test.dropped},
+			})
+			var fe *Failure
+			if !asError(err, &fe) {
+				t.Fatalf("a read refused with %s = %v, want a *forgeapi.Error", test.body, err)
+			}
+			if fe.Message.String() != test.want {
+				t.Errorf("a read refused with %s = message %q, want %q", test.body, fe.Message.String(), test.want)
+			}
+		})
+	}
+}
+
 // What the mapper says the call needs reaches the caller from either half of the
 // refusal it reads, the body's scope member or a header, and as untrusted text it is
 // made safe as the message is: the credential the request carried is redacted.

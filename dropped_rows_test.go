@@ -1,6 +1,8 @@
 package forgeapi
 
 import (
+	"encoding/json/jsontext"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,10 +40,20 @@ func droppedConns(t *testing.T) (map[spec.Product]*transport.Conn, *atomic.Int32
 	return map[spec.Product]*transport.Conn{spec.GitHub: gh.core, spec.GitLab: gl.core}, sent
 }
 
+// droppedFromAnswer reads its whole value through the v2 method, which the
+// decoder calls with every member name inside.
+type droppedFromAnswer struct{ raw jsontext.Value }
+
+func (r *droppedFromAnswer) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	v, err := dec.ReadValue()
+	r.raw = v
+	return err
+}
+
 // droppedTypes is each answer type that can fill member name as encoding/json
 // matches a member: by name behind a slice and a pointer, by a name differing
-// in case alone, through a promoted embedded struct, and as any member a map
-// or an interface takes.
+// in case alone, through a promoted embedded struct, and as any member a map,
+// an interface or a v2 unmarshaler takes.
 func droppedTypes(name string) []struct {
 	name string
 	into reflect.Type
@@ -62,6 +74,7 @@ func droppedTypes(name string) []struct {
 		{name: "embedded", into: reflect.StructOf([]reflect.StructField{{Name: "Promoted", Type: leaf(name), Anonymous: true}})},
 		{name: "a_map", into: reflect.TypeFor[map[string]any]()},
 		{name: "an_any", into: reflect.TypeFor[any]()},
+		{name: "a_v2_unmarshaler", into: reflect.TypeFor[droppedFromAnswer]()},
 	}
 }
 
@@ -101,8 +114,7 @@ func TestARowRefusesAnAnswerTypeThatCanReadItsDroppedMembers(t *testing.T) {
 					for _, test := range droppedTypes(name) {
 						t.Run(name+"_"+test.name, func(t *testing.T) {
 							n, err := do(test.into)
-							var fe *transport.Failure
-							if !giteaAsForgeError(err, &fe) || fe.Code != CodeRequestInvalid || n != 0 {
+							if fe, ok := errors.AsType[*transport.Failure](err); !ok || fe.Code != CodeRequestInvalid || n != 0 {
 								t.Errorf("an answer of %s = %v after %d send(s), want %s and none sent", test.into, err, n, CodeRequestInvalid)
 							}
 						})
