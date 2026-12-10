@@ -6,33 +6,13 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 )
 
-// maxLabels bounds the diagnostic entries: an answer naming a ninth pool that
-// is no constant of the product has its figure dropped, never its wait.
-const maxLabels = 8
-
-// labelled reports whether a figure under name is recorded: a product's pool
-// constant or no name always, another name while it holds a diagnostic entry
-// or one is free. The caller holds a's lock.
-func (a *quotaAccount) labelled(family Product, name string) bool {
-	if name == "" || limits.Known(limits.Product(family), name) {
-		return true
-	}
-	if _, ok := a.labels[name]; ok {
-		return true
-	}
-	if len(a.labels) >= maxLabels {
-		return false
-	}
-	a.labels[name] = struct{}{}
-	return true
-}
-
 // hold installs the wait an answer to res states, before the next admission:
 // a limited answer's Retry-After, or a remaining figure at zero with its
 // reset. A secondary limit, and on GitHub and GitLab an answer naming no
-// pool, holds every pool, since its scope is unknown; a label that is no pool
-// constant holds the pools res was charged to, the ones the forge refused; a
-// pool constant holds itself and its parent. The caller holds a's lock.
+// pool, holds every pool, since its scope is unknown; a pool that is none of
+// the product's constants ([limits.Reading.Unlisted]) holds the pools res was
+// charged to, the ones the forge refused; a pool constant holds itself and
+// its parent. The caller holds a's lock.
 func (g *governor) hold(a *quotaAccount, res *reservation, out settlement, now time.Time) {
 	r := out.reading
 	var until time.Time
@@ -49,10 +29,10 @@ func (g *governor) hold(a *quotaAccount, res *reservation, out settlement, now t
 	}
 	names := g.chain(out.name)
 	switch {
-	case r.Secondary, out.name == "" && g.family != ProductGitea:
+	case r.Secondary, out.name == "" && !r.Unlisted && g.family != ProductGitea:
 		a.every = later(a.every, until)
 		return
-	case out.name == "" || !limits.Known(limits.Product(g.family), out.name):
+	case out.name == "":
 		names = res.pools
 	}
 	for _, n := range names {

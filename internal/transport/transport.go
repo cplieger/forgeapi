@@ -2199,7 +2199,7 @@ func (c *Conn) answered(op, code string, kind codes.Kind, answer *Response, mess
 		return c.fail(op, code, kind, 0, message)
 	}
 	fe := c.fail(op, code, kind, answer.Status, message)
-	figures(fe, answer, c.quoterOf(answer), c.family)
+	figures(fe, answer, c.family)
 	return fe
 }
 
@@ -2490,10 +2490,10 @@ func (c *Conn) refusedAnswer(req *Request, resp *Response) bool {
 }
 
 // figures sets fe's Reading, Remaining, Reset and Pool from answer, as
-// [limits.Read] reads it for family, the pool's name quoted by q.
-func figures(fe *Failure, answer *Response, q *quoter, family Product) {
+// [limits.Read] reads it for family.
+func figures(fe *Failure, answer *Response, family Product) {
 	r, pool := limits.Read(limits.Product(family), answer.Status, answer.Header, answer.Body)
-	fe.Reading, fe.Remaining, fe.Reset, fe.Pool = r, r.Remaining, limits.ResetAt(r.Reset), q.quote(pool)
+	fe.Reading, fe.Remaining, fe.Reset, fe.Pool = r, r.Remaining, limits.ResetAt(r.Reset), own(pool)
 }
 
 // classOf is the family's class for a refusal's message member, empty where the

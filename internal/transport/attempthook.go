@@ -311,8 +311,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		if decl.document && h.conn.family == ProductGitHub {
 			limits.ReadDocument(&out.reading, resp.StatusCode, resp.Header, body)
 		}
-		ans.Pool = h.conn.orAmbient(quoterOn(ctx)).quote(pool)
-		out.name = ans.Pool.String()
+		ans.Pool, out.name = own(pool), pool
 		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
 		ans.Reading, ans.Dispatch = out.reading, DispatchAnswered
 		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).unread())

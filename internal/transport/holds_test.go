@@ -24,6 +24,13 @@ func limited(name string, wait time.Duration) settlement {
 	}
 }
 
+// unlisted is out as an answer naming a pool that is none of the product's
+// constants reads.
+func unlisted(out settlement) settlement {
+	out.reading.Unlisted = true
+	return out
+}
+
 func admitted(g *governor, pool string, floor int) bool {
 	_, _, ok := g.take("ListRepos", pool, 1, floor)
 	return ok
@@ -32,17 +39,18 @@ func admitted(g *governor, pool string, floor int) bool {
 const apiPool, filesPool = "throttle_authenticated_api", "throttle_authenticated_files_api"
 
 // TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared holds FA
-// §4.5 "The pool is the exchange's": an unknown label holds the attempt's own
-// pool, no label holds every pool, and the hold lasts the whole stated wait.
+// §4.5 "The pool is the exchange's": a pool that is no constant holds the
+// attempt's own pool, no pool holds every pool, and the hold lasts the whole
+// stated wait.
 func TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared(t *testing.T) {
-	t.Run("an_unknown_label_holds_its_rows_pool_for_the_wait", func(t *testing.T) {
+	t.Run("an_unlisted_pool_holds_its_rows_pool_for_the_wait", func(t *testing.T) {
 		clock := newFakeClock()
 		g := gitlabGovernor(clock)
 		res, _, _ := g.take("ListRepos", apiPool, 1, 50)
-		g.settle(res, "ListRepos", apiPool, limited("my_throttle", time.Minute))
+		g.settle(res, "ListRepos", apiPool, unlisted(limited("", time.Minute)))
 		_, held, ok := g.take("ListRepos", apiPool, 1, 0)
 		if ok || held.name != apiPool || held.until.Sub(clock.read()) != time.Minute {
-			t.Errorf("a write on %s after my_throttle's 429 = admitted %v, held on %q until +%v, want held on it for 60s", apiPool, ok, held.name, held.until.Sub(clock.read()))
+			t.Errorf("a write on %s after an unlisted pool's 429 = admitted %v, held on %q until +%v, want held on it for 60s", apiPool, ok, held.name, held.until.Sub(clock.read()))
 		}
 		if !admitted(g, filesPool, 50) {
 			t.Errorf("a read on %s, a pool the refused attempt did not draw on = held, want admitted", filesPool)
@@ -63,32 +71,18 @@ func TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared(t *testing.T)
 			}
 		}
 	})
-	t.Run("a_ninth_label_has_its_figure_dropped_and_its_wait_kept", func(t *testing.T) {
+	t.Run("an_unlisted_pool_has_its_figure_dropped_and_its_wait_kept", func(t *testing.T) {
 		clock := newFakeClock()
 		g := gitlabGovernor(clock)
-		reset := clock.read().Add(time.Hour)
-		for i := range maxLabels {
-			res, _, _ := g.take("ListRepos", apiPool, 1, 50)
-			figure := settlement{
-				name: "label" + strconv.Itoa(i), wrote: true, answered: true,
-				reading: limits.Reading{Remaining: 900, Limit: 1000, Reset: reset.Unix(), Known: true},
-			}
-			g.settle(res, "ListRepos", apiPool, figure)
-		}
 		res, _, _ := g.take("ListRepos", apiPool, 1, 50)
-		ninth := limited("label8", time.Minute)
-		ninth.reading.Remaining, ninth.reading.Known, ninth.reading.Reset = 0, true, reset.Unix()
-		g.settle(res, "ListRepos", apiPool, ninth)
-		if len(g.bound.Load().acct.labels) != maxLabels {
-			t.Errorf("diagnostic entries after a ninth label = %d, want %d", len(g.bound.Load().acct.labels), maxLabels)
-		}
-		for _, p := range g.state().Pools {
-			if p.Name == "label8" {
-				t.Errorf("the ninth label's figure was recorded as %+v, want it dropped", p)
-			}
+		out := unlisted(limited("", time.Minute))
+		out.reading.Remaining, out.reading.Known, out.reading.Reset = 0, true, clock.read().Add(time.Hour).Unix()
+		g.settle(res, "ListRepos", apiPool, out)
+		if pools := g.state().Pools; len(pools) != 0 {
+			t.Errorf("the unlisted pool's figure was recorded as %+v, want it dropped", pools)
 		}
 		if _, held, ok := g.take("ListRepos", apiPool, 1, 50); ok || held.name != apiPool {
-			t.Errorf("a read on %s after the ninth label's 429 = admitted %v on %q, want held on it", apiPool, ok, held.name)
+			t.Errorf("a read on %s after the unlisted pool's 429 = admitted %v on %q, want held on it", apiPool, ok, held.name)
 		}
 		if !admitted(g, filesPool, 50) {
 			t.Errorf("a read on %s = held, want admitted", filesPool)

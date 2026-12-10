@@ -76,10 +76,11 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	Message string
 	// RetryAfter is the wait upstream asked for, zero when it named none.
 	RetryAfter time.Duration
-	// Pool is the rate-limit pool the failing answer names, quoted as Message is:
-	// GitHub's X-RateLimit-Resource, GitLab's RateLimit-Name, the Gitea
-	// family's [PoolService] where the answer states a figure, empty where the
-	// answer names none. A secondary
+	// Pool is the rate-limit pool the failing answer names, always one of the
+	// product's own pool names ([Client.PoolOf]'s): GitHub's
+	// X-RateLimit-Resource or GitLab's RateLimit-Name where it is one, the
+	// Gitea family's [PoolService] where the answer states a figure, empty
+	// where the answer names none or a name the library does not list. A secondary
 	// limit names its pool too; that it holds every pool is [Error.Secondary]'s
 	// to say. The governor's deferral names the pool it held the read against.
 	Pool string

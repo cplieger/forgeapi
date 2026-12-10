@@ -43,7 +43,8 @@ func rawAnswer(status string, header []string, body string) string {
 var plantedRefusal = `{"message":"` + planted("said") + `","error":"insufficient_scope","error_description":"` +
 	planted("described") + `","scope":"` + planted("scoped") + `"}`
 
-// plantedFigures are the budget headers, the pool's name carrying the secrets.
+// plantedFigures are the budget headers, the pool's name carrying the secrets,
+// which no sink answers since it is none of the product's constants.
 var plantedFigures = []string{"X-RateLimit-Remaining: 3", "X-RateLimit-Resource: " + planted("pool"), "Retry-After: 1"}
 
 // TestNoSinkCarriesASecretAnExchangeHeld plants every secret an exchange carries in
@@ -70,7 +71,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-GitHub-Request-Id: " + planted("id"),
 				}, plantedFigures...), plantedRefusal)
 			},
-			kept: []string{"said", "id", "pool"}, failure: true,
+			kept: []string{"said", "id"}, failure: true,
 		},
 		{
 			name: "throttle_naming_its_request_id_as_gitlab_does",
@@ -80,7 +81,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-Gitlab-Meta: " + planted("id"),
 				}, plantedFigures...), plantedRefusal)
 			},
-			kept: []string{"said", "id", "pool"}, failure: true,
+			kept: []string{"said", "id"}, failure: true,
 		},
 		{
 			name: "success_naming_its_request_id",
@@ -90,7 +91,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-Request-Id: " + planted("id"),
 				}, plantedFigures...), `{}`)
 			},
-			kept: []string{"id", "pool"}, into: true,
+			kept: []string{"id"}, into: true,
 		},
 		{
 			name: "body_that_does_not_decode",

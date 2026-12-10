@@ -327,8 +327,8 @@ func readOp(t *testing.T, c *Conn, op, path string) error {
 // has budget to spare.
 func TestAReadIsHeldAgainstThePoolItsOperationDrewOn(t *testing.T) {
 	c, sent := pooledConn(t, map[string][3]string{
-		"/main":   {"main", "1990", "2000"},
-		"/narrow": {"narrow", "5", "1000"},
+		"/main":   {"core", "1990", "2000"},
+		"/narrow": {"search", "5", "1000"},
 	}, 10, nil)
 	if err := readOp(t, c, "ListPRs", "/main"); err != nil {
 		t.Fatalf("Setup: the first ListPRs = %v, want nil", err)
@@ -361,7 +361,7 @@ func TestAReadIsHeldAgainstThePoolItsOperationDrewOn(t *testing.T) {
 // reserve of 250, to half its own limit: holding it at the client's reserve
 // would defer its every read after the first of each window.
 func TestAPoolWhoseLimitIsUnderTheReserveIsNotHeld(t *testing.T) {
-	c, sent := pooledConn(t, map[string][3]string{"/projects": {"burst", "99", "100"}}, 250, nil)
+	c, sent := pooledConn(t, map[string][3]string{"/projects": {"code_search", "99", "100"}}, 250, nil)
 	for read := 1; read <= 2; read++ {
 		if err := readOp(t, c, "ListRepos", "/projects"); err != nil {
 			t.Fatalf("ListRepos %d of 2 from a pool of 100 under a reserve of 250 = %v, want it sent", read, err)
@@ -391,10 +391,10 @@ func TestAnUnnamedPoolHoldsEveryRead(t *testing.T) {
 // apiParent is a product whose burst pool overlaps its API-wide pool, which every
 // read, the burst pool's included, counts against.
 func apiParent(name string) string {
-	if name == "api" {
+	if name == "core" {
 		return ""
 	}
-	return "api"
+	return "core"
 }
 
 // TestAReadUnderANarrowerPoolSpendsTheParentItOverlaps holds the reserve to the
@@ -403,8 +403,8 @@ func apiParent(name string) string {
 // reserve every read is held, the narrower pool's own and one not answered yet.
 func TestAReadUnderANarrowerPoolSpendsTheParentItOverlaps(t *testing.T) {
 	c, sent := pooledConn(t, map[string][3]string{
-		"/user":     {"api", "252", "2000"},
-		"/projects": {"burst", "90", "100"},
+		"/user":     {"core", "252", "2000"},
+		"/projects": {"code_search", "90", "100"},
 	}, 250, apiParent)
 	if err := readOp(t, c, "Whoami", "/user"); err != nil {
 		t.Fatalf("Setup: Whoami = %v, want nil", err)
@@ -478,11 +478,11 @@ func twiceAnsweredListing(t *testing.T, first func(w http.ResponseWriter), reser
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/user":
-			setPool(w.Header(), "api", "252", "2000", time.Now().Add(time.Minute))
+			setPool(w.Header(), "core", "252", "2000", time.Now().Add(time.Minute))
 		case "/api/v1/prs":
 			prs.Add(1)
 		default:
-			setPool(w.Header(), "burst", strconv.Itoa(int(90-listings.Load())), "100", time.Now().Add(time.Minute))
+			setPool(w.Header(), "code_search", strconv.Itoa(int(90-listings.Load())), "100", time.Now().Add(time.Minute))
 			if listings.Add(1) == 1 {
 				first(w)
 				return

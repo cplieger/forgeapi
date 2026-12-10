@@ -73,10 +73,12 @@ func TestForgejoStatesItsWindowFromNow(t *testing.T) {
 	}
 }
 
-// TestOnlyAProductsOwnPoolConstantsAreKnown holds Known and Constant to each
+// TestOnlyAProductsOwnPoolConstantsAreRead holds Constant and Read to each
 // product's constants: a GitHub category is no GitLab throttle, and a label an
-// instance's operator chose is no constant at all.
-func TestOnlyAProductsOwnPoolConstantsAreKnown(t *testing.T) {
+// instance's operator chose is no constant at all, so Read answers no name
+// for it and marks the answer Unlisted.
+func TestOnlyAProductsOwnPoolConstantsAreRead(t *testing.T) {
+	named := map[Product]string{ProductGitHub: "X-Ratelimit-Resource", ProductGitLab: "Ratelimit-Name"}
 	for _, c := range []struct {
 		name string
 		p    Product
@@ -90,18 +92,24 @@ func TestOnlyAProductsOwnPoolConstantsAreKnown(t *testing.T) {
 		{"gitea_service", ProductGitea, PoolService, true},
 		{"core_on_gitlab", ProductGitLab, "core", false},
 		{"operator_label", ProductGitLab, "my_throttle", false},
+		{"a_path", ProductGitHub, "/repos/acme/private", false},
 		{"empty", ProductGitHub, "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := Known(c.p, c.pool); got != c.want {
-				t.Errorf("Known(%v, %q) = %t, want %t", c.p, c.pool, got, c.want)
-			}
 			want := ""
 			if c.want {
 				want = c.pool
 			}
 			if got := Constant(c.p, c.pool); got != want {
 				t.Errorf("Constant(%v, %q) = %q, want %q", c.p, c.pool, got, want)
+			}
+			header, ok := named[c.p]
+			if !ok {
+				return
+			}
+			r, pool := Read(c.p, http.StatusOK, http.Header{header: {c.pool}}, nil)
+			if pool != want || r.Unlisted != (c.pool != "" && !c.want) {
+				t.Errorf("Read(%s: %q) = %q, Unlisted %t, want %q, Unlisted %t", header, c.pool, pool, r.Unlisted, want, c.pool != "" && !c.want)
 			}
 		})
 	}

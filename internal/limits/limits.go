@@ -68,9 +68,6 @@ var knownPools = map[Product][]string{
 	ProductGitea: {PoolService},
 }
 
-// Known reports whether name is one of p's pool constants.
-func Known(p Product, name string) bool { return Constant(p, name) != "" }
-
 // Constant is p's pool constant spelled name, empty where p has none. It
 // answers the library's own string, never name.
 func Constant(p Product, name string) string {
@@ -110,12 +107,15 @@ type Reading struct {
 	Limited bool
 	// Secondary reports a GitHub secondary limit.
 	Secondary bool
+	// Unlisted reports an answer naming a pool that is none of the
+	// product's constants, whose name [Read] never answers.
+	Unlisted bool
 }
 
 // Read reads one answer's figures from its status, header and body, and the
-// name of the pool it drew on, empty where the answer names none, and
-// [PoolService] for a Gitea-family answer stating a figure; the name is the
-// answer's text, quoted before it is kept. GitHub states X-RateLimit-*
+// pool it drew on as the product's constant ([Constant]): empty where the
+// answer names none or names another ([Reading.Unlisted]), and [PoolService]
+// for a Gitea-family answer stating a figure. GitHub states X-RateLimit-*
 // (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api),
 // GitLab RateLimit-*
 // (https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers),
@@ -146,6 +146,10 @@ func Read(p Product, status int, header http.Header, body []byte) (r Reading, po
 			pool = PoolService
 		}
 	case ProductUnknown:
+	}
+	if named := pool; named != "" {
+		pool = Constant(p, named)
+		r.Unlisted = pool == ""
 	}
 	return r, pool
 }
