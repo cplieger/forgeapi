@@ -20,8 +20,12 @@ func fineGrainedRefusal(permission string) string {
 	return `{"error":"insufficient_granular_scope","error_description":"Access denied: This operation requires a fine-grained personal access token with the following user permissions: ` + permission + `."}`
 }
 
-// mergeRequestRead is the permission the captured refusal names.
-const mergeRequestRead = "[Merge Request: Read]"
+// mergeRequestRead is the permission the captured refusal names, as its text
+// brackets it, and mergeRequestNeed as Error.Needs carries it.
+const (
+	mergeRequestRead = "[Merge Request: Read]"
+	mergeRequestNeed = "Merge Request: Read"
+)
 
 // gitlabRESTReads are GitLab operations whose one request is a REST route, so a
 // refusal of that route is the answer the operation reads.
@@ -75,8 +79,9 @@ func forgeErrorOf(t *testing.T, method string, err error) *forgeapi.Error {
 }
 
 // checkScopeInsufficient holds a refusal to a permission refusal of the operation
-// that met it, carrying the text that names what the credential lacks.
-func checkScopeInsufficient(t *testing.T, method string, fe *forgeapi.Error, names string) {
+// that met it, carrying the labels of what the credential lacks in Needs and at
+// the end of its message.
+func checkScopeInsufficient(t *testing.T, method string, fe *forgeapi.Error, needs ...string) {
 	t.Helper()
 	if fe.Kind != forgeapi.KindForbidden || fe.Code != "scope_insufficient" {
 		t.Errorf("%s on GitLab refused for a missing permission = (%v, %q), want (%v, %q): the instance authenticated the credential and refused the operation",
@@ -94,8 +99,11 @@ func checkScopeInsufficient(t *testing.T, method string, fe *forgeapi.Error, nam
 	if fe.DiagID == "" {
 		t.Errorf("%s on GitLab refused for a missing permission = empty DiagID, want one: the operation failed", method)
 	}
-	if !strings.Contains(fe.Message, names) {
-		t.Errorf("%s on GitLab refused for a missing permission = message %q, want it to carry %q, the text naming what the credential lacks", method, fe.Message, names)
+	if !slices.Equal(fe.Needs, needs) {
+		t.Errorf("%s on GitLab refused for a missing permission = Needs %q, want %q", method, fe.Needs, needs)
+	}
+	if !strings.HasSuffix(fe.Message, strings.Join(needs, ", ")) {
+		t.Errorf("%s on GitLab refused for a missing permission = message %q, want it to end in %q, the labels of what the credential lacks", method, fe.Message, strings.Join(needs, ", "))
 	}
 }
 
@@ -104,9 +112,9 @@ func TestAGitLabFineGrainedRefusalNamesThePermissionTheCredentialLacks(t *testin
 		t.Run(method, func(t *testing.T) {
 			err := refusedOn(t, spec.GitLab, method, http.StatusForbidden, fineGrainedRefusal(mergeRequestRead))
 			fe := forgeErrorOf(t, method, err)
-			checkScopeInsufficient(t, method, fe, mergeRequestRead)
-			if want := []string{"Merge Request: Read"}; !slices.Equal(fe.Needs, want) {
-				t.Errorf("%s on GitLab refused by the granular refusal = Needs %q, want the bracketed permissions %q", method, fe.Needs, want)
+			checkScopeInsufficient(t, method, fe, mergeRequestNeed)
+			if strings.Contains(fe.Message, "Access denied") {
+				t.Errorf("%s on GitLab refused by the granular refusal = message %q, want none of the instance's text", method, fe.Message)
 			}
 		})
 	}
@@ -118,12 +126,9 @@ func TestAGitLabLegacyScopeRefusalNamesTheScopeTheCredentialLacks(t *testing.T) 
 	const body = `{"error":"insufficient_scope","error_description":"The request requires higher privileges than provided by the access token.","scope":"read_api api"}`
 	err := refusedOn(t, spec.GitLab, "Client.Whoami", http.StatusForbidden, body)
 	fe := forgeErrorOf(t, "Client.Whoami", err)
-	checkScopeInsufficient(t, "Client.Whoami", fe, "higher privileges")
-	if !strings.Contains(fe.Message, "read_api") {
-		t.Errorf("Whoami on GitLab refused for a missing scope = message %q, want it to carry the scope member %q", fe.Message, "read_api api")
-	}
-	if !slices.Equal(fe.Needs, []string{"read_api", "api"}) {
-		t.Errorf("Whoami on GitLab refused for a missing scope = Needs %q, want the scope member's scopes, %q", fe.Needs, []string{"read_api", "api"})
+	checkScopeInsufficient(t, "Client.Whoami", fe, "read_api", "api")
+	if strings.Contains(fe.Message, "higher privileges") {
+		t.Errorf("Whoami on GitLab refused for a missing scope = message %q, want none of the instance's description", fe.Message)
 	}
 }
 
@@ -146,9 +151,9 @@ func TestAGitLabForbiddenWithoutAScopeErrorCarriesNoCode(t *testing.T) {
 	}
 }
 
-// The description is the instance's text, so it reaches the caller sanitized and
-// bounded as every upstream message does.
-func TestAGitLabScopeRefusalMessageIsSanitizedAndBounded(t *testing.T) {
+// The description is the instance's text, so none of it reaches the message: no
+// terminal escape, no bidirectional override and none of its length.
+func TestAGitLabScopeRefusalMessageCarriesNoneOfTheInstancesText(t *testing.T) {
 	description := "Access denied: \x1b[31mthe following user permissions: [Project: Read]\u202e." + strings.Repeat(" padding", 1<<13)
 	raw, err := json.Marshal(map[string]string{"error": "insufficient_granular_scope", "error_description": description})
 	if err != nil {
@@ -156,8 +161,8 @@ func TestAGitLabScopeRefusalMessageIsSanitizedAndBounded(t *testing.T) {
 	}
 	fe := forgeErrorOf(t, "Client.Whoami", refusedOn(t, spec.GitLab, "Client.Whoami", http.StatusForbidden, string(raw)))
 
-	if !strings.Contains(fe.Message, "[Project: Read]") {
-		t.Errorf("the refusal's message = %q, want it to carry %q", fe.Message, "[Project: Read]")
+	if strings.Contains(fe.Message, "padding") || strings.Contains(fe.Message, "Access denied") {
+		t.Errorf("the refusal's message = %q, want none of the instance's description", fe.Message)
 	}
 	if strings.ContainsRune(fe.Message, '\x1b') || strings.ContainsRune(fe.Message, '\u202e') {
 		t.Errorf("the refusal's message = %q, want no terminal escape and no bidirectional override from the instance's text", fe.Message)
@@ -167,49 +172,48 @@ func TestAGitLabScopeRefusalMessageIsSanitizedAndBounded(t *testing.T) {
 	}
 }
 
-// The message a scope refusal carries is the text naming what the credential lacks,
-// so a generic message member beside it, an object in its place, or a description
-// long enough to reach the bound never costs the caller that text or the code.
+// A scope refusal carries the labels of what the credential lacks, so a generic
+// message member beside them, an object in its place, or a description long enough
+// to reach the bound never costs the caller those labels or the code.
 func TestAGitLabScopeRefusalKeepsWhatTheCredentialLacksWhateverElseTheBodySays(t *testing.T) {
 	longDescription := "The request requires higher privileges than provided by the access token." + strings.Repeat(" padding", 1<<8)
 	for _, test := range []struct {
 		name  string
 		body  string
-		names []string
+		needs []string
 	}{
 		{
 			name:  "beside_a_generic_message",
 			body:  `{"message":"403 Forbidden","error":"insufficient_granular_scope","error_description":"Access denied: This operation requires a fine-grained personal access token with the following user permissions: [Merge Request: Read]."}`,
-			names: []string{mergeRequestRead},
+			needs: []string{mergeRequestNeed},
 		},
 		{
 			name:  "beside_a_message_object",
 			body:  `{"message":{"base":["Identity verification is required in order to run CI jobs"]},"error":"insufficient_scope","error_description":"The request requires higher privileges than provided by the access token.","scope":"api"}`,
-			names: []string{"higher privileges", "api"},
+			needs: []string{"api"},
 		},
 		{
 			name:  "where_no_description_came",
 			body:  `{"message":"Access denied: this operation requires the permissions [Merge Request: Read].","error":"insufficient_granular_scope"}`,
-			names: []string{mergeRequestRead},
+			needs: []string{mergeRequestNeed},
 		},
 		{
 			name:  "behind_a_description_past_the_bound",
 			body:  `{"error":"insufficient_scope","error_description":"` + longDescription + `","scope":"read_api"}`,
-			names: []string{"read_api"},
+			needs: []string{"read_api"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fe := forgeErrorOf(t, "Client.Whoami", refusedOn(t, spec.GitLab, "Client.Whoami", http.StatusForbidden, test.body))
-			for _, names := range test.names {
-				checkScopeInsufficient(t, "Client.Whoami", fe, names)
-			}
+			checkScopeInsufficient(t, "Client.Whoami", fe, test.needs...)
 		})
 	}
 }
 
 // GitLab answers a refusal's message as a list of strings or an object of field
-// errors on some routes, and that text reaches the caller as the string form does.
-func TestAGitLabRefusalWhoseMessageIsNotAStringCarriesItsText(t *testing.T) {
+// errors on some routes, and none of that text reaches the caller, as none of the
+// string form does.
+func TestAGitLabRefusalWhoseMessageIsNotAStringCarriesNoneOfIt(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		body   string
@@ -221,8 +225,8 @@ func TestAGitLabRefusalWhoseMessageIsNotAStringCarriesItsText(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fe := forgeErrorOf(t, "Client.Whoami", refusedOn(t, spec.GitLab, "Client.Whoami", test.status, test.body))
-			if !strings.Contains(fe.Message, test.names) {
-				t.Errorf("Whoami on GitLab answered %d %s = message %q, want it to carry %q", test.status, test.body, fe.Message, test.names)
+			if fe.Message == "" || strings.Contains(fe.Message, test.names) {
+				t.Errorf("Whoami on GitLab answered %d %s = message %q, want the library's words and none of %q", test.status, test.body, fe.Message, test.names)
 			}
 		})
 	}
@@ -235,7 +239,8 @@ const githubResourceRefusal = `{"message":"Resource not accessible by personal a
 // GitHub names what a refused credential lacks in headers, the permissions a
 // fine-grained token or an app needs beside the permission refusal's message, and the
 // scopes a classic token's route accepts beside the ones it holds, so a 403 carrying
-// either is the scope refusal with that value as sent.
+// either is the scope refusal with that value as sent, in Needs and at the end of
+// the library's message.
 func TestAGitHubRefusalNamingWhatTheCredentialLacksIsTheScopeRefusal(t *testing.T) {
 	for _, test := range []struct {
 		header http.Header
@@ -262,8 +267,8 @@ func TestAGitHubRefusalNamingWhatTheCredentialLacksIsTheScopeRefusal(t *testing.
 				t.Errorf("%s on GitHub refused for a missing permission = (retryable %v, status %d, family %v), want (false, %d, %v)",
 					test.method, fe.Retryable, fe.Status, fe.Family, http.StatusForbidden, forgeapi.FamilyGitHub)
 			}
-			if !strings.Contains(fe.Message, "Resource not accessible") {
-				t.Errorf("%s on GitHub refused for a missing permission = message %q, want the instance's own words", test.method, fe.Message)
+			if strings.Contains(fe.Message, "Resource not accessible") || !strings.HasSuffix(fe.Message, strings.Join(test.needs, ", ")) {
+				t.Errorf("%s on GitHub refused for a missing permission = message %q, want the library's words ending in %q", test.method, fe.Message, test.needs)
 			}
 		})
 	}
@@ -297,7 +302,8 @@ func TestAGitHubRefusalNamingNothingLackingKeepsItsCell(t *testing.T) {
 }
 
 // Gitea and Forgejo name a missing scope in message text only (neither swagger's
-// APIError carries a machine-readable member), so their refusal names nothing needed.
+// APIError carries a machine-readable member), so their refusal names nothing needed,
+// and the message carries none of that text.
 // The message is Gitea's own (routers/api/v1/api.go, tokenRequiresScopes).
 func TestAGiteaFamilyRefusalNamesNothingNeeded(t *testing.T) {
 	const body = `{"message":"token does not have at least one of required scope(s), required=[write:repository], token scope=read:repository","url":"https://gitea.example/api/swagger"}`
@@ -307,8 +313,8 @@ func TestAGiteaFamilyRefusalNamesNothingNeeded(t *testing.T) {
 			if fe.Kind != forgeapi.KindForbidden || fe.Code != "" || len(fe.Needs) != 0 {
 				t.Errorf("Whoami on %s answered 403 = (%v, %q, Needs %q), want (%v, no code, nothing needed)", p, fe.Kind, fe.Code, fe.Needs, forgeapi.KindForbidden)
 			}
-			if !strings.Contains(fe.Message, "write:repository") {
-				t.Errorf("Whoami on %s answered 403 = message %q, want the instance's text naming the scope", p, fe.Message)
+			if fe.Message == "" || strings.Contains(fe.Message, "write:repository") {
+				t.Errorf("Whoami on %s answered 403 = message %q, want the library's words and none of the instance's text", p, fe.Message)
 			}
 		})
 	}
@@ -355,8 +361,9 @@ func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *tes
 		method     string
 		path       string
 		permission string
+		need       string
 	}{
-		{method: "Client.Whoami", path: "/api/v4/user", permission: "[User: Read]"},
+		{method: "Client.Whoami", path: "/api/v4/user", permission: "[User: Read]", need: "User: Read"},
 	}
 	for _, refusal := range refusals {
 		t.Run(refusal.method, func(t *testing.T) {
@@ -393,9 +400,9 @@ func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *tes
 			}
 			ev := evidenceOf(after.Support(forgeapi.CapReadMergeState))
 			_, name, _ := strings.Cut(refusal.method, ".")
-			if ev.Source != forgeapi.EvidenceResponseBody || !strings.Contains(ev.Detail, name) || !strings.Contains(ev.Detail, refusal.permission) {
+			if ev.Source != forgeapi.EvidenceResponseBody || !strings.Contains(ev.Detail, name) || !strings.Contains(ev.Detail, refusal.need) {
 				t.Errorf("GrantCaps after the refusal = evidence {%q, %q}, want source %q with a detail naming %s and %s",
-					ev.Source, ev.Detail, forgeapi.EvidenceResponseBody, name, refusal.permission)
+					ev.Source, ev.Detail, forgeapi.EvidenceResponseBody, name, refusal.need)
 			}
 			if misses := rec.misses(); len(misses) > 0 {
 				t.Errorf("the connection sent request(s) this case's server does not answer: %v", misses)
@@ -404,9 +411,9 @@ func TestAGitLabScopeRefusalMakesTheMergeStateGrantUnknownWithItsEvidence(t *tes
 	}
 }
 
-// A refusal's text is the instance's, and an instance can echo the credential the
-// request carried in any member of it, so on every product the refusal the caller
-// receives quotes the instance's words and carries none of the token.
+// An instance can echo the credential the request carried in any member of a
+// refusal, so on every product the refusal the caller receives carries none of the
+// instance's words and none of the token.
 func TestARefusalEchoingTheCredentialCarriesNoneOfIt(t *testing.T) {
 	const token = "conformance-placeholder"
 	body := `{"message":"echoed credential: ` + token + `","error":"insufficient_scope","error_description":"` + token + ` lacks read_user"}`
@@ -418,8 +425,8 @@ func TestARefusalEchoingTheCredentialCarriesNoneOfIt(t *testing.T) {
 					t.Errorf("Whoami on %s refused with %q, want none of the token the request carried", p, text)
 				}
 			}
-			if !strings.Contains(fe.Message, "[redacted]") {
-				t.Errorf("Whoami on %s refused with message %q, want the instance's words with the token redacted out of them", p, fe.Message)
+			if fe.Message == "" || strings.Contains(fe.Message, "echoed credential") || strings.Contains(fe.Message, "lacks read_user") {
+				t.Errorf("Whoami on %s refused with message %q, want the library's words and none of the instance's", p, fe.Message)
 			}
 		})
 	}

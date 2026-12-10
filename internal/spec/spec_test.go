@@ -155,7 +155,7 @@ func TestEveryVariantNamesAKnownPool(t *testing.T) {
 			t.Errorf("%s on %s sends requests and maps no variant", e.Method, e.Product)
 		}
 		for _, row := range e.Rows {
-			if !limits.Known(products[e.Product], row.Pool) {
+			if limits.Constant(products[e.Product], row.Pool) == "" {
 				t.Errorf("%s on %s: row %q names pool %q, no pool constant of the product", e.Method, e.Product, row.Name, row.Pool)
 			}
 			if (e.Product == Gitea || e.Product == Forgejo) && row.Pool != PoolService {

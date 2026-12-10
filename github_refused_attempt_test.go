@@ -9,10 +9,12 @@ import (
 )
 
 // githubHeldRefusal stands in for a consumer's own refusal type, which the call's error
-// must reach through errors.As.
+// reaches through errors.Is alone.
 type githubHeldRefusal struct{}
 
 func (*githubHeldRefusal) Error() string { return "the pool is held" }
+
+var githubHeld = &githubHeldRefusal{}
 
 // githubRefuseAttempt is a hook refusing the client's nth attempt alone, passing
 // every other attempt on.
@@ -20,7 +22,7 @@ func githubRefuseAttempt(nth int32) Option {
 	var seen atomic.Int32
 	return WithAttemptHook(AttemptHook{Before: func(context.Context, Attempt) error {
 		if seen.Add(1) == nth {
-			return &githubHeldRefusal{}
+			return githubHeld
 		}
 		return nil
 	}})
@@ -32,8 +34,11 @@ func githubCheckRefusedAttempt(t *testing.T, what string, err error) {
 	if !githubAsError(err, &fe) || fe.Code != CodeAttemptRefused {
 		t.Fatalf("%s = %v, want code %q", what, err, CodeAttemptRefused)
 	}
-	if _, ok := errors.AsType[*githubHeldRefusal](err); !ok {
-		t.Errorf("%s = %v, which does not reach the hook's own refusal through errors.As", what, err)
+	if !errors.Is(err, githubHeld) {
+		t.Errorf("%s = %v, which does not reach the hook's own refusal through errors.Is", what, err)
+	}
+	if _, ok := errors.AsType[*githubHeldRefusal](err); ok {
+		t.Errorf("%s = %v, which reaches the hook's own refusal through errors.As", what, err)
 	}
 }
 

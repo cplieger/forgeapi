@@ -153,7 +153,7 @@ func TestDecodeRefusesTextThatIsNotUnicode(t *testing.T) {
 			if !errors.Is(err, jsonx.ErrInvalidUTF8) {
 				t.Fatalf("Decode(%q) = %v, want ErrInvalidUTF8", test.body, err)
 			}
-			if !limits.DecodeRefused(err) {
+			if !limits.DecodeRefused([]byte(test.body), err) {
 				t.Errorf("limits.DecodeRefused(%v) = false, want true", err)
 			}
 			if strings.Contains(err.Error(), "secret") {
@@ -177,9 +177,10 @@ func TestDecodeRefusesTextThatIsNotUnicode(t *testing.T) {
 }
 
 // TestDecodeRefusedNamesTheDeterministicRefusals holds limits.DecodeRefused to
-// jsonx's sentinels over Decode's own outputs: a repeated member, data after
-// the value and a bound are refused again on a resend, while a body that is
-// not JSON, or not the destination's shape, is not a refusal.
+// jsonx's sentinels over Decode's own outputs on a JSON document: a repeated
+// member, data after the value and a bound are refused again on a resend,
+// while a body that is not JSON, a text page jsonx reads as a number, or a
+// body not the destination's shape, is not a refusal.
 func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 	type shaped struct {
 		A int `json:"a"`
@@ -195,6 +196,9 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 		{"elements_over_the_bound", numberArray(maxDecodeElements + 1), func() any { return new([]int) }, true},
 		{"text_that_is_not_unicode", []byte(`{"a":"\ud800"}`), func() any { return new(any) }, true},
 		{"a_body_that_is_not_json", []byte(`not json`), func() any { return new(any) }, false},
+		{"a_text_page_opening_with_a_number", []byte("404 page not found\n"), func() any { return new(any) }, false},
+		{"a_text_page_not_unicode", []byte("acc\xe8s refus\xe9"), func() any { return new(any) }, false},
+		{"a_document_past_whitespace", []byte(" \r\n\t[1] 2"), func() any { return new(any) }, true},
 		{"a_member_of_the_wrong_type", []byte(`{"a":"x"}`), func() any { return new(shaped) }, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -202,7 +206,7 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 			if err == nil {
 				t.Fatal("Decode = nil, want an error")
 			}
-			if got := limits.DecodeRefused(err); got != test.want {
+			if got := limits.DecodeRefused(test.body, err); got != test.want {
 				t.Errorf("limits.DecodeRefused(%v) = %t, want %t", err, got, test.want)
 			}
 		})

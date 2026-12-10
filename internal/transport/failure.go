@@ -70,7 +70,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 		return ctxErr
 	}
 	if refused, ok := errors.AsType[*refusedAttemptError](err); ok {
-		fe := c.fail(req.Op, codes.AttemptRefused, codes.KindUnknown, 0, own("the attempt hook refused this attempt"))
+		fe := c.fail(req.Op, codes.AttemptRefused, codes.KindUnknown, 0, own(textAttemptRefused))
 		fe.Refusal = refused.err
 		c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 		return fe

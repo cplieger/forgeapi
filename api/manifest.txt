@@ -215,7 +215,7 @@ Error.Retryable: forgeapi.errorOf
 Error.Secondary: forgeapi.errorOf
 Error.Source: forgeapi.endsDetection
 Error.Status: forgeapi.Error.Error
-Error.Unwrap: the standard library's Unwrap
+Error.Unwrap: an interface's Unwrap
 ErrorKind: forgeapi.Error
 ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
 Evidence: forgeapi.ConnectionCaps

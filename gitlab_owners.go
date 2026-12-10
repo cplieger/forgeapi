@@ -78,7 +78,7 @@ func (c *gitlabClient) ownNamespace(ctx context.Context, op string) (Owner, erro
 	ex := transport.Document(http.MethodPost)
 	if result.Partial {
 		return Owner{}, c.core.Fail(ctx, op, ex, result.Answer, "", codes.KindUpstream,
-			"the CurrentNamespace document answered in part: "+result.Refusal)
+			"the CurrentNamespace document answered in part")
 	}
 	user := payload.CurrentUser
 	if user == nil || user.Namespace == nil {

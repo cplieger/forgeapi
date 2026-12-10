@@ -7,16 +7,13 @@ import (
 )
 
 // quotaAccount is what every client spending one [Quota] shares: each pool's
-// ledger, the holds, the poll intervals, the diagnostic labels and the
+// ledger, the holds, the poll intervals and the
 // attempts in flight by watermark, under one lock. A client keeps its own
 // figures (inside each pool), reserve and bounds.
 type quotaAccount struct {
 	pools map[string]*pool
 	holds map[string]time.Time
 	polls map[string]time.Time
-	// labels is the diagnostic entries: pools an answer named that are no
-	// constant of the product, at most maxLabels.
-	labels map[string]struct{}
 	// marks counts the attempts in flight by the watermark each was admitted
 	// at: a late answer's figure is stamped there, so spend settled after it
 	// is kept until that answer arrives.
@@ -37,11 +34,10 @@ type quotaAccount struct {
 
 func newQuotaAccount() *quotaAccount {
 	return &quotaAccount{
-		pools:  map[string]*pool{},
-		holds:  map[string]time.Time{},
-		polls:  map[string]time.Time{},
-		labels: map[string]struct{}{},
-		marks:  map[uint64]int{},
+		pools: map[string]*pool{},
+		holds: map[string]time.Time{},
+		polls: map[string]time.Time{},
+		marks: map[uint64]int{},
 	}
 }
 
@@ -91,11 +87,6 @@ func (a *quotaAccount) absorb(p *quotaAccount) {
 	a.every = later(a.every, p.every)
 	for key, until := range p.polls {
 		a.polls[key] = later(a.polls[key], until)
-	}
-	for n := range p.labels {
-		if len(a.labels) < maxLabels {
-			a.labels[n] = struct{}{}
-		}
 	}
 	if p.stepped.After(a.stepped) {
 		a.step, a.stepped = p.step, p.stepped

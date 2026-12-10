@@ -20,7 +20,7 @@ func (c *giteaClient) whoami(ctx context.Context) (Account, error) {
 		return Account{}, err
 	}
 	if user.ID <= 0 {
-		return Account{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
+		return Account{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
 	}
 	c.core.Bind(transport.QuotaAccount, user.ID)
 	return Account{

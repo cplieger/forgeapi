@@ -223,9 +223,9 @@ func TestARefusedAttemptGivesItsAllowanceBack(t *testing.T) {
 // spare: a burst pool of 100 under a reserve of 250 holds at 50.
 func TestASmallPoolKeepsHalfItsLimitBesideItsParent(t *testing.T) {
 	c, sent := pooledConn(t, map[string][3]string{
-		"/user":     {"api", "1990", "2000"},
-		"/projects": {"burst", "51", "100"},
-		"/narrow":   {"narrow", "50", "100"},
+		"/user":     {"core", "1990", "2000"},
+		"/projects": {"code_search", "51", "100"},
+		"/narrow":   {"search", "50", "100"},
 	}, 250, apiParent)
 	if err := readOp(t, c, "Whoami", "/user"); err != nil {
 		t.Fatalf("Setup: Whoami = %v, want nil", err)

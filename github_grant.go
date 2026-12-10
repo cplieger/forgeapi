@@ -104,7 +104,7 @@ func (c *githubClient) probeReach(ctx context.Context, op, account, owner string
 	}
 	repo := githubRepoRef(rows[0].FullName)
 	if err := githubCheckRepo(repo); err != nil {
-		return RepoRef{}, verdict{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, err)
+		return RepoRef{}, verdict{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, err)
 	}
 	return repo, verdict{s: SupportYes, ev: Evidence{
 		Source: EvidenceProbe,

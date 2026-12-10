@@ -69,17 +69,21 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// status other than 501, 505, 506, 508, 510 and 511, whose answer repeats.
 	// Whether to try again, and when, is the caller's decision.
 	Retryable bool
-	// Message is upstream's own message where an answer carried one, otherwise
-	// this library's words, on one line and bounded, with every secret the
-	// exchange carried (the request's credential, the connection's own header
-	// values, its proxy password) redacted. Branch on Code and Kind, never on it.
+	// Message is this library's words for the failure, on one line and
+	// bounded. A refusal the forge answered is worded by its Kind, never in
+	// the forge's own text, which can name the request it refused; where the
+	// library quotes what an answer stated (a version it read), every secret
+	// the exchange carried (the request's credential, the connection's own
+	// header values, its proxy password) is redacted. Branch on Code and Kind,
+	// never on it.
 	Message string
 	// RetryAfter is the wait upstream asked for, zero when it named none.
 	RetryAfter time.Duration
-	// Pool is the rate-limit pool the failing answer names, quoted as Message is:
-	// GitHub's X-RateLimit-Resource, GitLab's RateLimit-Name, the Gitea
-	// family's [PoolService] where the answer states a figure, empty where the
-	// answer names none. A secondary
+	// Pool is the rate-limit pool the failing answer names, always one of the
+	// product's own pool names ([Client.PoolOf]'s): GitHub's
+	// X-RateLimit-Resource or GitLab's RateLimit-Name where it is one, the
+	// Gitea family's [PoolService] where the answer states a figure, empty
+	// where the answer names none or a name the library does not list. A secondary
 	// limit names its pool too; that it holds every pool is [Error.Secondary]'s
 	// to say. The governor's deferral names the pool it held the read against.
 	Pool string
@@ -117,16 +121,21 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// [CodeCapabilityUnsupported] and zero everywhere else: the value
 	// [Client.Caps] renders beside a disabled control.
 	Evidence Evidence
-	// Needs is what the forge says the call needs, such as a permission or a
-	// scope list, as the forge spells it and quoted as Message is; empty where
-	// its answer names nothing. It is carried on [CodeScopeInsufficient].
+	// Needs is what the forge says the call needs, one permission or scope
+	// label each, as the forge spells it: a scope ("repo", "read:org"), a
+	// GitHub permission ("pull_requests=write") or a GitLab permission whose
+	// resource and action GitLab's catalog names ("Merge Request: Read"). Any
+	// other text is dropped, so Needs is
+	// empty where the answer names nothing a label can hold. It is carried on
+	// [CodeScopeInsufficient].
 	Needs []string
 	// Refusal is the error [Error.Unwrap] answers: an [AttemptHook.Before]'s
 	// refusal of an attempt, on [CodeAttemptRefused] or beside the previous
 	// attempt's answer it refused to retry; a credential source's own
 	// failure; on [CodeOutcomeUnknown], the context's error that ended the
-	// call after its write was sent. It is nil everywhere else. JSON encodes
-	// none of it, since the error is a hook's or a source's own.
+	// call after its write was sent. It is nil everywhere else. A hook's or a
+	// source's error is kept for errors.Is alone, rendered as fixed text, and
+	// JSON encodes none of it.
 	Refusal error `json:"-"`
 
 	// origin is the failure errorOf built this error from, shared unedited by
@@ -155,8 +164,8 @@ func (e *Error) Error() string {
 	return b.String()
 }
 
-// Unwrap answers [Error.Refusal], so errors.Is and errors.As reach the error
-// it holds.
+// Unwrap answers [Error.Refusal], so errors.Is reaches the error it holds
+// and errors.As reaches the context's error on [CodeOutcomeUnknown].
 func (e *Error) Unwrap() error { return e.Refusal }
 
 // localError builds a refusal reached before any operation began: no

@@ -250,7 +250,9 @@ type Connection struct { //nolint:govet // fieldalignment: field order here is d
 	// id and secret. A name [ReservedHeaders] lists, Authorization among them,
 	// is refused at Open with [CodeHeaderReserved], never dropped. A redirect
 	// off the exchange's boundary is refused before it is sent, so a header
-	// reaches only the instance the connection names.
+	// reaches only the instance the connection names. Each value is redacted
+	// from text the forge answers, so a short value also drops a request id,
+	// need label or enumeration value that contains it.
 	Headers []Header
 	// Credential is the source every request asks for a token. A Connection
 	// prints and encodes it only as the [CredKind] it answers, with a

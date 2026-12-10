@@ -91,6 +91,10 @@ func (q *quoter) quote(text string) Quoted {
 	return Quoted{text: out}
 }
 
+// holds says whether text carries a secret q redacts. A value admitted by its
+// shape alone must not: a token has a request id's and an enumeration's shape.
+func (q *quoter) holds(text string) bool { return q.quote(text).text != text }
+
 // recentTokens is the last [recentTokenCount] distinct tokens a connection's
 // requests carried, least recently carried first, which [Conn.Quote] redacts from
 // text quoted with no exchange in hand.

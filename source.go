@@ -2,11 +2,7 @@ package forgeapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"log/slog"
 	"slices"
 	"sync"
 
@@ -149,7 +145,7 @@ const (
 // built is answered from its private copy, whatever the source edited; a
 // consumer's *Error keeps only the machine fields that validate, its Pool only
 // where it names one of p's pools; anything else is CodeSourceFailed. The
-// source's own error is kept only behind sourceCause.
+// source's own error is kept only behind a [transport.Cause].
 func sourceRefusal(err error, p limits.Product) *transport.SourceRefusal {
 	fe, ok := errors.AsType[*Error](err)
 	switch {
@@ -158,7 +154,7 @@ func sourceRefusal(err error, p limits.Product) *transport.SourceRefusal {
 		f.Needs = slices.Clone(f.Needs)
 		var kept error
 		if f.Refusal != nil {
-			kept = sourceCause{kept: f.Refusal, text: f.Message.String()}
+			kept = transport.KeepCause(f.Refusal, f.Message.String())
 		}
 		f.Refusal = nil
 		return &transport.SourceRefusal{Failure: f, Refusal: kept}
@@ -180,33 +176,13 @@ func sourceRefusal(err error, p limits.Product) *transport.SourceRefusal {
 		if !fe.Reset.IsZero() {
 			f.Reset = limits.ResetAt(fe.Reset.Unix())
 		}
-		return &transport.SourceRefusal{Failure: f, Refusal: sourceCause{kept: err, text: textSourceRefused}}
+		return &transport.SourceRefusal{Failure: f, Refusal: transport.KeepCause(err, textSourceRefused)}
 	}
 	return &transport.SourceRefusal{
 		Failure: transport.Failure{
 			Code: CodeSourceFailed, Kind: codes.Kind(KindTransient), Retryable: true,
 			Message: transport.Own(textSourceFailed),
 		},
-		Refusal: sourceCause{kept: err, text: textSourceFailed},
+		Refusal: transport.KeepCause(err, textSourceFailed),
 	}
 }
-
-// sourceCause keeps a source's error for errors.Is alone: every rendering
-// answers the outer error's fixed text, and no Unwrap or As reaches the kept
-// error, whose text may hold a secret no quoter saw.
-type sourceCause struct { //nolint:errname // the wrapper is named for what it keeps, the cause, and is never matched by type
-	kept error
-	text string
-}
-
-func (c sourceCause) Error() string { return c.text }
-
-// Format renders the fixed text for every verb, %#v included, which would
-// otherwise print the kept error through reflection.
-func (c sourceCause) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, c.text) }
-
-func (c sourceCause) MarshalJSON() ([]byte, error) { return json.Marshal(c.text) }
-
-func (c sourceCause) LogValue() slog.Value { return slog.StringValue(c.text) }
-
-func (c sourceCause) Is(target error) bool { return errors.Is(c.kept, target) }

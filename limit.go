@@ -13,9 +13,9 @@ type Limit struct {
 	// Reset is when the pool's window renews, whatever Remaining reads; the
 	// zero time where absent or unreadable.
 	Reset time.Time
-	// Pool is the pool the answer names: GitHub's X-RateLimit-Resource,
-	// GitLab's RateLimit-Name, the Gitea family's [PoolService] where the
-	// answer states a figure; empty where the answer names none.
+	// Pool is the pool the answer names, as [Error.Pool] reads it: one of the
+	// product's own pool names, empty where the answer names none or a name
+	// the library does not list.
 	Pool string
 	// RetryAfter is the wait Retry-After asks for, zero where absent.
 	RetryAfter time.Duration

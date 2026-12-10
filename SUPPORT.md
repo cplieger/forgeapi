@@ -84,7 +84,7 @@ Every operation reports these answers as `KindRateLimited`, with `RetryAfter` se
 
 ## Rate-limit figures
 
-A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. `BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.
+A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. `Pool` is always one of the product's own pool names: an answer naming a pool the library does not list reads as naming none, and its figures are not kept. `BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.
 
 | Product | Figure | Header | Answer |
 | --- | --- | --- | --- |

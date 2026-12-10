@@ -43,9 +43,10 @@ func (s *discardingSource) discarded() []string {
 }
 
 // scriptedWire answers its nth request with statuses[n], the last status for
-// every request past the list, and records each request's Authorization header
-// and the bubble's time it arrived.
+// every request past the list, with body where set, and records each
+// request's Authorization header and the bubble's time it arrived.
 type scriptedWire struct {
+	body     string
 	statuses []int
 	auth     []string
 	at       []time.Duration
@@ -63,7 +64,11 @@ func (w *scriptedWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	status := w.statuses[min(len(w.auth), len(w.statuses)-1)]
 	w.auth = append(w.auth, r.Header.Get("Authorization"))
 	w.at = append(w.at, time.Since(w.start))
-	return jsonAnswer(r, status, `{"message":"scripted"}`), nil
+	body := w.body
+	if body == "" {
+		body = `{"message":"scripted"}`
+	}
+	return jsonAnswer(r, status, body), nil
 }
 
 func (w *scriptedWire) sent() (auth []string, at []time.Duration) {
@@ -271,8 +276,8 @@ func TestA401WhoseBodyUsesTheResendsTimeIsAnswered(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			wire, spy, buf, err := late(t, &discardingSource{retry: true})
 			var fe *Failure
-			if !asError(err, &fe) || fe.Status != want.Status || fe.Kind != want.Kind || fe.Message.String() != "Bad credentials" {
-				t.Fatalf("a 401 whose body took 1.5s of 2s = %v, want status %d, kind %v, \"Bad credentials\", as with no Discard", err, want.Status, want.Kind)
+			if !asError(err, &fe) || fe.Status != want.Status || fe.Kind != want.Kind || fe.Message != want.Message {
+				t.Fatalf("a 401 whose body took 1.5s of 2s = %v, want status %d, kind %v, %q, as with no Discard", err, want.Status, want.Kind, want.Message)
 			}
 			if got := wire.requests(); got != 1 {
 				t.Errorf("the wire saw %d request(s), want 1: 0.5s left cannot hold the 1s wait", got)

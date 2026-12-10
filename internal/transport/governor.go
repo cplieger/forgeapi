@@ -180,19 +180,16 @@ func (g *governor) state() Budget {
 	}
 }
 
-// refine moves key's exchanges onto the pool an answer named: on a row, only
-// onto another of the product's pool constants, and back to the row's own
-// where the answer names it or none; with no row, onto whatever it named. The
-// caller holds mu.
+// refine moves key's exchanges onto the pool an answer named, one of the
+// product's constants or none ([limits.Read]): on a row, back to the row's
+// own where the answer names it or none; with no row, onto whatever it named.
+// The caller holds mu.
 func (g *governor) refine(key, row, name string) {
-	switch {
-	case row == "":
-		g.refined[key] = name
-	case name == "" || name == row:
+	if row != "" && (name == "" || name == row) {
 		delete(g.refined, key)
-	case limits.Known(limits.Product(g.family), name):
-		g.refined[key] = name
+		return
 	}
+	g.refined[key] = name
 }
 
 // current is the pool key's next exchange is charged to: its refinement, else
@@ -231,7 +228,6 @@ func (g *governor) expire(a *quotaAccount, now time.Time) {
 		p.expire(now, low)
 		if p.idle() {
 			delete(a.pools, name)
-			delete(a.labels, name)
 		}
 	}
 	for name, until := range a.holds {
@@ -384,7 +380,7 @@ func (g *governor) settle(res *reservation, key, row string, out settlement) {
 	if out.answered {
 		g.hold(a, res, out, now)
 	}
-	if r := out.reading; out.answered && r.Known && a.labelled(g.family, out.name) {
+	if r := out.reading; out.answered && r.Known && !r.Unlisted {
 		g.figured(a, res, key, row, out, pos, now)
 		return
 	}

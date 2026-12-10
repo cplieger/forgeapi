@@ -43,7 +43,8 @@ func rawAnswer(status string, header []string, body string) string {
 var plantedRefusal = `{"message":"` + planted("said") + `","error":"insufficient_scope","error_description":"` +
 	planted("described") + `","scope":"` + planted("scoped") + `"}`
 
-// plantedFigures are the budget headers, the pool's name carrying the secrets.
+// plantedFigures are the budget headers, the pool's name carrying the secrets,
+// which no sink answers since it is none of the product's constants.
 var plantedFigures = []string{"X-RateLimit-Remaining: 3", "X-RateLimit-Resource: " + planted("pool"), "Retry-After: 1"}
 
 // TestNoSinkCarriesASecretAnExchangeHeld plants every secret an exchange carries in
@@ -70,17 +71,17 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-GitHub-Request-Id: " + planted("id"),
 				}, plantedFigures...), plantedRefusal)
 			},
-			kept: []string{"said", "id", "pool"}, failure: true,
+			failure: true,
 		},
 		{
 			name: "throttle_naming_its_request_id_as_gitlab_does",
 			answer: func(*http.Request) string {
 				return rawAnswer("429 Too Many Requests", append([]string{
 					"Content-Type: application/json",
-					"X-Gitlab-Meta: " + planted("id"),
+					"X-Request-Id: " + planted("id"),
 				}, plantedFigures...), plantedRefusal)
 			},
-			kept: []string{"said", "id", "pool"}, failure: true,
+			failure: true,
 		},
 		{
 			name: "success_naming_its_request_id",
@@ -90,7 +91,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-Request-Id: " + planted("id"),
 				}, plantedFigures...), `{}`)
 			},
-			kept: []string{"id", "pool"}, into: true,
+			into: true,
 		},
 		{
 			name: "body_that_does_not_decode",
@@ -100,14 +101,14 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 					"X-Request-Id: " + planted("id"),
 				}, `not json`)
 			},
-			kept: []string{"typed", "id"}, into: true, failure: true,
+			into: true, failure: true,
 		},
 		{
 			name: "head_line_net_http_cannot_parse",
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 200 OK\r\n" + planted("line") + "\r\n\r\n"
 			},
-			kept: []string{"malformed response header", "retried_on"}, failure: true,
+			kept: []string{"malformed response header", "retried_on=malformed response header"}, failure: true,
 		},
 		{
 			name: "status_code_net_http_cannot_parse",
@@ -129,7 +130,7 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 403 " + planted("reason") + "\r\nContent-Length: 0\r\n\r\n"
 			},
-			kept: []string{"cannot reach the forge: transport failure", "retried_on"}, failure: true,
+			kept: []string{"cannot reach the forge: transport failure", "retried_on=transport failure"}, failure: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -158,21 +159,25 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 // TestAFamilysFailureCarriesNoSecretTheExchangeHeld holds each failure a family
 // builds from an answer free of the secrets the exchange carried, on the failure and
 // on its line, whatever text the family hands it: a family quotes the instance's
-// words in its message and its cause.
+// words in its message and its cause, and a decode cause reaches the line as its
+// class alone.
 func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 	ex := REST(http.MethodGet)
 	for _, test := range []struct {
 		fail func(c *Conn, answer *Response, said string) *Failure
 		name string
+		kept string
 	}{
 		{
 			name: "fail_on_an_answer",
+			kept: "said",
 			fail: func(c *Conn, answer *Response, said string) *Failure {
 				return c.Fail(t.Context(), "Whoami", ex, answer, codes.Validation, codes.KindUpstream, said)
 			},
 		},
 		{
 			name: "fail_on_an_earlier_failure",
+			kept: "said",
 			fail: func(c *Conn, answer *Response, said string) *Failure {
 				cause := c.Fail(t.Context(), "Whoami", ex, answer, codes.Validation, codes.KindUpstream, "no answer")
 				return c.FailOn(t.Context(), "Whoami", ex, cause, codes.FamilyUndetected, codes.KindUnknown, said)
@@ -180,12 +185,14 @@ func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 		},
 		{
 			name: "body_that_is_no_answer",
+			kept: "said",
 			fail: func(c *Conn, answer *Response, said string) *Failure {
 				return c.FailBody(t.Context(), "Whoami", ex, answer, errors.New(said))
 			},
 		},
 		{
 			name: "body_that_does_not_decode",
+			kept: "a value its type refused",
 			fail: func(c *Conn, answer *Response, said string) *Failure {
 				return c.FailDecode(t.Context(), "Whoami", ex, answer, errors.New(said))
 			},
@@ -203,7 +210,7 @@ func TestAFamilysFailureCarriesNoSecretTheExchangeHeld(t *testing.T) {
 			}
 
 			fe := test.fail(c, answer, string(answer.Body))
-			assertNoSinkCarries(t, sinksOf(t, &buf, fe), "said")
+			assertNoSinkCarries(t, sinksOf(t, &buf, fe), test.kept)
 		})
 	}
 }
@@ -230,8 +237,8 @@ func sinksOf(t *testing.T, buf *bytes.Buffer, fe *Failure) map[string]string {
 }
 
 // assertNoSinkCarries fails for each sink carrying a secret of [sinkSecrets], and
-// for each of kept no sink names or carries, since a kept word proves the planted
-// text reached the sinks.
+// for each of kept no sink's value carries, since a kept word proves the planted
+// text reached the sinks; a kept "key=value" names a line attribute and its value.
 func assertNoSinkCarries(t *testing.T, sinks map[string]string, kept ...string) {
 	t.Helper()
 	for name, text := range sinks {
@@ -242,7 +249,13 @@ func assertNoSinkCarries(t *testing.T, sinks map[string]string, kept ...string) 
 		}
 	}
 	for _, word := range kept {
-		if !slices.ContainsFunc(slices.Collect(maps.Keys(sinks)), func(name string) bool { return strings.Contains(name+" "+sinks[name], word) }) {
+		key, value, attribute := strings.Cut(word, "=")
+		if !attribute {
+			value = word
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(sinks)), func(name string) bool {
+			return strings.Contains(sinks[name], value) && (!attribute || strings.HasSuffix(name, " "+key))
+		}) {
 			t.Errorf("no sink carries %q, want the planted text to reach one: %v", word, sinks)
 		}
 	}

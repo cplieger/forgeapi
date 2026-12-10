@@ -93,7 +93,8 @@ const (
 	// a machine-readable form: GitLab's insufficient_scope member, GitHub's
 	// permission refusal message beside X-Accepted-GitHub-Permissions, or
 	// X-Accepted-OAuth-Scopes naming no scope X-OAuth-Scopes holds; [Error.Needs]
-	// carries what that form names and [Error.Message] its words.
+	// carries each permission or scope label that form names, and [Error.Message]
+	// this library's words followed by those labels.
 	CodeScopeInsufficient = codes.ScopeInsufficient
 	// CodeAPIVersionRetired is a pinned REST API version the instance does not
 	// serve, retired or not yet present. The remedy is a release of this library
@@ -201,9 +202,8 @@ const (
 	CodeCapabilityUnsupported = codes.CapabilityUnsupported
 	// CodeAttemptRefused is an attempt whose [AttemptHook.Before] answered an
 	// error: nothing was sent for it, and it is never retried. [Error.Refusal]
-	// holds the hook's error, which errors.As reaches through the *Error. Kind
-	// is [KindUnknown] and Retryable false, since what the refusal means is the
-	// hook's to say.
+	// holds the hook's error for errors.Is alone. Kind is [KindUnknown] and
+	// Retryable false, since what the refusal means is the hook's to say.
 	CodeAttemptRefused = codes.AttemptRefused
 	// CodeReserveHeld is an attempt held back, with nothing sent, because a
 	// rate-limit pool it draws on is at or under the [WithMutationReserve]

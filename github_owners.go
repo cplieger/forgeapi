@@ -286,7 +286,7 @@ func (c *githubClient) ownNamespace(ctx context.Context, op string) (Owner, erro
 	}
 	o := Owner{ForgeID: user.ID, Login: user.Login, Kind: OwnerUser, WebURL: user.WebURL}
 	if !ownerRowOK(&o) {
-		return Owner{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
+		return Owner{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
 	}
 	return o, nil
 }

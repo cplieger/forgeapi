@@ -28,14 +28,15 @@ func (c heldCredential) Token(context.Context) (string, error) { return string(c
 func (heldCredential) Kind() credKind                          { return credKindStatic }
 func (heldCredential) State() credState                        { return credValid }
 
-// TestARefusalCarriesNoSecretTheRequestHeld holds a refusal's text free of the
-// credential and of each connection header value, whichever member echoes them and
-// however the sanitizer rewrites the text around them.
+// TestAnAnswersQuotedTextCarriesNoSecretTheRequestHeld holds the text a family
+// quotes from an answer free of the credential and of each connection header
+// value, whichever member echoes them and however the sanitizer rewrites the text
+// around them, and the refusal of the same body free of the instance's words.
 //
 // The control-byte row's token is whole only once the sanitizer turns the control
 // into its space; the tab row's token is whole only as sent, since the sanitizer
 // rewrites its tab, and its tail is what would survive.
-func TestARefusalCarriesNoSecretTheRequestHeld(t *testing.T) {
+func TestAnAnswersQuotedTextCarriesNoSecretTheRequestHeld(t *testing.T) {
 	const gateway = "gateway-secret-0123"
 	for _, test := range []struct {
 		name   string
@@ -81,23 +82,24 @@ func TestARefusalCarriesNoSecretTheRequestHeld(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fe := echoedRefusal(t, test.token, gateway, test.body)
-			for _, text := range []string{fe.Message.String(), fe.Error()} {
-				if strings.Contains(text, test.absent) {
-					t.Errorf("Do refused with %q, want no %q: the instance's text echoed a secret the request carried", text, test.absent)
-				}
+			said := echoedText(t, test.token, gateway, test.body).String()
+			if strings.Contains(said, test.absent) {
+				t.Errorf("the quoted text = %q, want no %q: the instance's text echoed a secret the request carried", said, test.absent)
 			}
-			if !strings.Contains(fe.Message.String(), test.kept) {
-				t.Errorf("Do refused with message %q, want it to keep %q: the instance's own words reach the caller", fe.Message.String(), test.kept)
+			if !strings.Contains(said, test.kept) {
+				t.Errorf("the quoted text = %q, want it to keep %q: the instance's own words are quoted", said, test.kept)
+			}
+			if fe := echoedRefusal(t, test.token, gateway, test.body); fe.Message.String() != RefusedText(fe.Kind) {
+				t.Errorf("Do refused with message %q, want the library's words %q", fe.Message.String(), RefusedText(fe.Kind))
 			}
 		})
 	}
 }
 
-// TestARefusalRedactsEveryRuneASecretTouches holds a refusal's text to one mark over
+// TestQuotedTextRedactsEveryRuneASecretTouches holds an answer's quoted text to one mark over
 // every rune an occurrence of a secret covers, in the text as sent or as sanitized,
 // so no part of a secret survives beside the mark.
-func TestARefusalRedactsEveryRuneASecretTouches(t *testing.T) {
+func TestQuotedTextRedactsEveryRuneASecretTouches(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		token   string
@@ -117,18 +119,17 @@ func TestARefusalRedactsEveryRuneASecretTouches(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fe := echoedRefusal(t, test.token, test.gateway, test.body)
-			if fe.Message.String() != test.want {
-				t.Errorf("Do refused with message %q, want %q", fe.Message.String(), test.want)
+			if said := echoedText(t, test.token, test.gateway, test.body).String(); said != test.want {
+				t.Errorf("the quoted text = %q, want %q", said, test.want)
 			}
 		})
 	}
 }
 
-// TestARefusalCarriesNoSecretAsTheInstanceReceivedIt holds a refusal's text free of a
+// TestQuotedTextCarriesNoSecretAsTheInstanceReceivedIt holds an answer's quoted text free of a
 // secret echoed as it arrived, its edge whitespace trimmed off the field, and of a
 // secret an object message spells with any of JSON's escapes.
-func TestARefusalCarriesNoSecretAsTheInstanceReceivedIt(t *testing.T) {
+func TestQuotedTextCarriesNoSecretAsTheInstanceReceivedIt(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		token   string
@@ -163,14 +164,14 @@ func TestARefusalCarriesNoSecretAsTheInstanceReceivedIt(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fe := refusalTo(t, test.token, test.gateway, test.answer)
+			said := answerTo(t, test.token, test.gateway, http.StatusOK, test.answer).text
 			for _, absent := range test.absent {
-				if strings.Contains(fe.Message.String(), absent) {
-					t.Errorf("Do refused with message %q, want no %q: the instance's text echoed a secret the request carried", fe.Message.String(), absent)
+				if strings.Contains(said.String(), absent) {
+					t.Errorf("the quoted text = %q, want no %q: the instance's text echoed a secret the request carried", said, absent)
 				}
 			}
-			if !strings.Contains(fe.Message.String(), "refused") {
-				t.Errorf("Do refused with message %q, want it to keep %q: the instance's own words reach the caller", fe.Message.String(), "refused")
+			if !strings.Contains(said.String(), "refused") {
+				t.Errorf("the quoted text = %q, want it to keep %q: the instance's own words are quoted", said, "refused")
 			}
 		})
 	}
@@ -180,18 +181,37 @@ func TestARefusalCarriesNoSecretAsTheInstanceReceivedIt(t *testing.T) {
 // header value answers with when the instance refuses with body.
 func echoedRefusal(t *testing.T, token, gateway, body string) *Failure {
 	t.Helper()
-	return refusalTo(t, token, gateway, func(*http.Request) string { return body })
+	fe := answerTo(t, token, gateway, http.StatusBadRequest, func(*http.Request) string { return body }).failure
+	if fe == nil {
+		t.Fatal("Do against a 400 = nil, want a *forgeapi.Error")
+	}
+	return fe
 }
 
-// refusalTo is echoedRefusal with the refusal's body built from the request the
-// instance received.
-func refusalTo(t *testing.T, token, gateway string, answer func(*http.Request) string) *Failure {
+// echoedText is what a mapper reads body as saying ([Member.Says]), an answer at 200 to a connection
+// holding token and sending gateway as its own header value, quoted as a family
+// quotes an answer's text ([Conn.Fail]).
+func echoedText(t *testing.T, token, gateway, body string) Quoted {
+	t.Helper()
+	return answerTo(t, token, gateway, http.StatusOK, func(*http.Request) string { return body }).text
+}
+
+// answerRead is what [answerTo] read: the failure of a refusal, or the quoted
+// text of an answer.
+type answerRead struct {
+	failure *Failure
+	text    Quoted
+}
+
+// answerTo is one request to an instance answering status with a body built from
+// the request it received.
+func answerTo(t *testing.T, token, gateway string, status int, answer func(*http.Request) string) answerRead {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
+		w.WriteHeader(status)
 		if _, err := io.WriteString(w, answer(r)); err != nil {
-			t.Errorf("Setup: writing the refusal: %v", err)
+			t.Errorf("Setup: writing the answer: %v", err)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -200,12 +220,17 @@ func refusalTo(t *testing.T, token, gateway string, answer func(*http.Request) s
 		Headers:    []Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(gateway)}},
 	}, withCredentialSource(heldCredential(token)))
 
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	resp, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 	var fe *Failure
-	if !asError(err, &fe) {
-		t.Fatalf("Do against a 400 = %v, want a *forgeapi.Error", err)
+	if asError(err, &fe) {
+		return answerRead{failure: fe}
 	}
-	return fe
+	if err != nil {
+		t.Fatalf("Do = %v, want an answer or a *forgeapi.Error", err)
+	}
+	r := readRefusal(&Row{}, resp.Body)
+	said := r.member(func(string) string { return "" }).Says
+	return answerRead{text: c.Fail(t.Context(), "Whoami", REST(http.MethodGet), resp, "", codes.KindUpstream, said).Message}
 }
 
 // proxyPassword is the password the proxy tests below hand a connection, and

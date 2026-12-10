@@ -68,9 +68,6 @@ var knownPools = map[Product][]string{
 	ProductGitea: {PoolService},
 }
 
-// Known reports whether name is one of p's pool constants.
-func Known(p Product, name string) bool { return Constant(p, name) != "" }
-
 // Constant is p's pool constant spelled name, empty where p has none. It
 // answers the library's own string, never name.
 func Constant(p Product, name string) string {
@@ -110,12 +107,15 @@ type Reading struct {
 	Limited bool
 	// Secondary reports a GitHub secondary limit.
 	Secondary bool
+	// Unlisted reports an answer naming a pool that is none of the
+	// product's constants, whose name [Read] never answers.
+	Unlisted bool
 }
 
 // Read reads one answer's figures from its status, header and body, and the
-// name of the pool it drew on, empty where the answer names none, and
-// [PoolService] for a Gitea-family answer stating a figure; the name is the
-// answer's text, quoted before it is kept. GitHub states X-RateLimit-*
+// pool it drew on as the product's constant ([Constant]): empty where the
+// answer names none or names another ([Reading.Unlisted]), and [PoolService]
+// for a Gitea-family answer stating a figure. GitHub states X-RateLimit-*
 // (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api),
 // GitLab RateLimit-*
 // (https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers),
@@ -146,6 +146,10 @@ func Read(p Product, status int, header http.Header, body []byte) (r Reading, po
 			pool = PoolService
 		}
 	case ProductUnknown:
+	}
+	if named := pool; named != "" {
+		pool = Constant(p, named)
+		r.Unlisted = pool == ""
 	}
 	return r, pool
 }
@@ -198,13 +202,22 @@ func ResetAt(sec int64) time.Time {
 	return time.Unix(sec, 0).UTC()
 }
 
-// DecodeRefused reports whether err is jsonx refusing a JSON body for a repeated
-// member, a bound, data after the value or text that is not Unicode: what a
-// resend is answered with again, and what a body that is not JSON, or not the
-// destination's shape, never reports.
-func DecodeRefused(err error) bool {
-	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
-		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8)
+// DecodeRefused reports whether err is jsonx refusing body, a JSON document in
+// form (an object or a list), for a repeated member, a bound, data after the
+// value or text that is not Unicode: what a resend is answered with again. A
+// body that is not the destination's shape is never refused, nor is a text
+// page, even one jsonx reads as a number with data after it ("404 page not
+// found"): its status says what it is.
+func DecodeRefused(body []byte, err error) bool {
+	return jsonForm(body) && (errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
+		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8))
+}
+
+// jsonForm reports whether body's first byte past JSON's whitespace opens an
+// object or a list.
+func jsonForm(body []byte) bool {
+	rest := bytes.TrimLeft(body, " \t\r\n")
+	return len(rest) > 0 && (rest[0] == '{' || rest[0] == '[')
 }
 
 // refusalMessage is the message member of a GitHub refusal's JSON body, empty where
@@ -220,7 +233,7 @@ func refusalMessage(body []byte) (message string, unread bool) {
 		Message string `json:"message"`
 	}
 	if err := jsonx.Unmarshal(body, &refusal, jsonx.Limits{}); err != nil {
-		return "", DecodeRefused(err)
+		return "", DecodeRefused(body, err)
 	}
 	return refusal.Message, false
 }

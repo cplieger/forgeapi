@@ -3,7 +3,9 @@ package transport
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -68,8 +70,34 @@ func checkRefused(t *testing.T, err error, op string, refusal error) {
 	if fe.Op != op || fe.DiagID == "" {
 		t.Errorf("the refused call = op %q diag %q, want op %q and a diagnostic id", fe.Op, fe.DiagID, op)
 	}
-	if fe.Refusal != refusal || !errors.Is(err, refusal) {
-		t.Errorf("Error.Refusal = %v, want the hook's own error %v, reachable through errors.Is", fe.Refusal, refusal)
+	checkKept(t, err, fe, refusal)
+}
+
+// checkKept holds a refused attempt's Refusal to errors.Is alone: it renders
+// the library's words for every verb, and errors.As never reaches the hook's
+// own error.
+func checkKept(t *testing.T, err error, fe *Failure, refusal error) {
+	t.Helper()
+	if !errors.Is(err, refusal) {
+		t.Errorf("errors.Is(%v, the hook's own error) = false, want true", err)
+	}
+	if fe.Refusal == nil {
+		t.Fatal("Error.Refusal = nil, want the hook's refusal kept")
+	}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+		if rendered := fmt.Sprintf(verb, fe.Refusal); rendered != textAttemptRefused {
+			t.Errorf("Error.Refusal under %s renders %q, want only %q", verb, rendered, textAttemptRefused)
+		}
+	}
+	if js, jsErr := json.Marshal(fe.Refusal); jsErr != nil || string(js) != `"`+textAttemptRefused+`"` {
+		t.Errorf("json.Marshal(Error.Refusal) = %s, %v, want the library's words", js, jsErr)
+	}
+	var unwrapper interface{ Unwrap() error }
+	if errors.As(fe.Refusal, &unwrapper) {
+		t.Errorf("Error.Refusal %T answers Unwrap, which would reach the hook's own error", unwrapper)
+	}
+	if _, held := errors.AsType[*heldRefusal](err); held {
+		t.Error("errors.As reaches the hook's own *heldRefusal through the call's error")
 	}
 }
 
@@ -104,11 +132,6 @@ func TestAttemptHookRefusalSendsNothing(t *testing.T) {
 				checkRefused(t, err, req.Op, test.refusal)
 			} else {
 				checkPrevious(t, err, http.StatusBadGateway, test.refusal)
-			}
-			if want, held := test.refusal.(*heldRefusal); held {
-				if got, ok := errors.AsType[*heldRefusal](err); !ok || got != want {
-					t.Errorf("errors.As on the call's error = %p, %t, want the hook's own %p", got, ok, want)
-				}
 			}
 			if got := sent.Load(); got != test.sent {
 				t.Errorf("the instance saw %d request(s), want %d: a refused attempt sends nothing", got, test.sent)
@@ -165,7 +188,7 @@ func TestAFailureBelowTheAttemptHookIsNoRefusal(t *testing.T) {
 
 // TestARefusalCarriesLibraryTextNotTheHooks holds the refusal's rendering to the
 // library's own words, so the hook's error text never reaches Error(), a log line
-// or a wire encoder; errors.As still reaches the hook's error.
+// or a wire encoder.
 func TestARefusalCarriesLibraryTextNotTheHooks(t *testing.T) {
 	const planted = "planted-hook-secret-0123"
 	var buf bytes.Buffer
