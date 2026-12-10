@@ -659,8 +659,8 @@ func opFrom(req *http.Request) string {
 //     caller as a deadline rather than a rate-limited error with its duration;
 //   - a 408 or another 5xx, which the instance answered after reading the
 //     request, so the caller decides from Retryable;
-//   - a dial timeout: a second one ends as the operation's own deadline and
-//     loses the host the first one names.
+//   - a dial timeout: a second one ends as the operation's own deadline, so
+//     the caller would read that rather than CodeUnreachable.
 func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, error) {
 	if ctx.Err() != nil {
 		return false, ctx.Err()

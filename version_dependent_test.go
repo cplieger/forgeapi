@@ -439,6 +439,9 @@ func TestAStalledVersionReadIsHeldFailed(t *testing.T) {
 		if e.Kind != KindTransient || e.Code != CodeUnreachable || !e.Retryable || errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("answer %d = %v (%v, %q, retryable %v), want KindTransient, %q, retryable, no sentinel", i, err, e.Kind, e.Code, e.Retryable, CodeUnreachable)
 		}
+		if want := "cannot reach the forge: the version read outlived its bound of 50ms"; e.Message != want {
+			t.Errorf("answer %d message = %q, want %q", i, e.Message, want)
+		}
 	}
 	if e1, e2 := errorOfAnswer(t, first), errorOfAnswer(t, second); e1.Message != e2.Message || e1.DiagID != e2.DiagID {
 		t.Errorf("second answer = %q (%s), want the held %q (%s)", e2.Message, e2.DiagID, e1.Message, e1.DiagID)
