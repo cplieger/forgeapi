@@ -145,7 +145,7 @@ const (
 	TLSRefused = "tls_refused"
 	// Unreachable is an instance the request could not reach, or that
 	// dropped the connection before answering a read. It is retryable, and its
-	// message names the host.
+	// message names the failure's class, never the host.
 	Unreachable = "instance_unreachable"
 	// ResponseTooLarge is an answer whose body passed this library's bound
 	// for it. It carries the status the instance answered with.

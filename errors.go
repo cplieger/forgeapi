@@ -24,16 +24,14 @@ var _ fmt.Stringer = ErrorKind(0)
 // because base32 carries 5 bits per character and 64 random bits need 13.
 const DiagIDLength = 13
 
-// Error is one mapped failure, mapped by family, operation, status and selected
+// Error is one failure, mapped by family, operation, status and selected
 // headers, never by status alone, which is why Code exists beside Kind.
-//
-// Every operation answers nil, a *Error, or
-// context.Canceled or context.DeadlineExceeded unchanged where its context
-// ended, the library's own per-operation deadline included, except after a
-// write was sent: that is [CodeOutcomeUnknown] with the context's error in
-// [Error.Refusal]. Recover this type with errors.As on a *Error. It wraps only
-// [Error.Refusal], never a dependency's error; branch on Code and Kind, never
-// on Message.
+// Every operation answers nil, a *Error, or context.Canceled or
+// context.DeadlineExceeded unchanged where its context ended, the library's
+// own per-operation deadline included, except after a write was sent: that is
+// [CodeOutcomeUnknown] with the context's error in [Error.Refusal], the only
+// error it wraps, never a dependency's. Recover it with errors.As on a *Error
+// and branch on Code and Kind, never on Message.
 type Error struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
 	// Op is the operation that failed, spelled as the method that names it,
 	// such as "Whoami" or "ListRepos", and "Open" for detection's reads and a
@@ -71,10 +69,10 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// status other than 501, 505, 506, 508, 510 and 511, whose answer repeats.
 	// Whether to try again, and when, is the caller's decision.
 	Retryable bool
-	// Message is upstream's own message, with every secret the exchange carried
-	// (the request's credential, the connection's own header values and its
-	// proxy password) redacted out of it, on one line and bounded.
-	// It is never classified on: a caller branches on Code and Kind.
+	// Message is upstream's own message where an answer carried one, otherwise
+	// this library's words, on one line and bounded, with every secret the
+	// exchange carried (the request's credential, the connection's own header
+	// values, its proxy password) redacted. Branch on Code and Kind, never on it.
 	Message string
 	// RetryAfter is the wait upstream asked for, zero when it named none.
 	RetryAfter time.Duration

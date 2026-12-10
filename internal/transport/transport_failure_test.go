@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +23,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
-	"github.com/cplieger/go/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 func TestTheRetryableRuleFollowsKindAndStatus(t *testing.T) {
@@ -62,15 +64,24 @@ func dialTimeoutError(t *testing.T) error {
 	return err
 }
 
+// dialFailed is ssrf's error for a dial no address answered: fixed text, the last
+// address's error beneath it.
+type dialFailed struct{ err error }
+
+func (*dialFailed) Error() string   { return "dial: all 1 addresses failed" }
+func (e *dialFailed) Unwrap() error { return e.err }
+
 func unroutable(errno syscall.Errno) error {
-	return fmt.Errorf("dial %q: all 1 addresses failed: %w", "forge.example",
-		&net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)})
+	return &dialFailed{err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)}}
 }
 
 type failureCase struct {
-	name      string
-	err       error
-	code      string
+	err  error
+	name string
+	code string
+	// reason is the message's words for the failure, after any "cannot reach
+	// the forge: " prefix.
+	reason    string
 	kind      codes.Kind
 	retryable bool
 	// notRetried is a retryable failure the library leaves to its caller.
@@ -79,32 +90,36 @@ type failureCase struct {
 
 func failureCases(t *testing.T) []failureCase {
 	t.Helper()
-	unreachable := func(name string, err error) failureCase {
-		return failureCase{name: name, err: err, code: codes.Unreachable, kind: codes.KindTransient, retryable: true}
+	unreachable := func(name string, err error, reason string) failureCase {
+		return failureCase{name: name, err: err, code: codes.Unreachable, reason: reason, kind: codes.KindTransient, retryable: true}
 	}
-	refused := func(name string, err error, code string) failureCase {
-		return failureCase{name: name, err: err, code: code, kind: codes.KindUpstream}
+	refused := func(name string, err error, code, reason string) failureCase {
+		return failureCase{name: name, err: err, code: code, reason: reason, kind: codes.KindUpstream}
 	}
-	timedOut := unreachable("a_live_operations_dial_timeout", fmt.Errorf("dial %q: all 1 addresses failed: %w", "forge.example", dialTimeoutError(t)))
+	timedOut := unreachable("a_live_operations_dial_timeout", &dialFailed{err: dialTimeoutError(t)}, "the attempt timed out")
 	timedOut.notRetried = true
-	denied := &ssrf.Error{Kind: ssrf.KindPolicyDenied, Host: "forge.example", Msg: "SSRF dial: resolved IP 10.0.0.1 is not public"}
+	lookup := &net.DNSError{Err: "no such host", Name: "forge.example", IsNotFound: true}
+	denied := ssrf.NewError(ssrf.KindPolicyDenied, "SSRF dial: resolved IP is not public", nil)
+	const outsidePolicy = "the address dialled is outside this connection's address policy"
 	return []failureCase{
-		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH)),
-		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH)),
-		unreachable("a_failed_lookup", &ssrf.Error{Kind: ssrf.KindDNSFailed, Host: "forge.example", Msg: "dial: DNS lookup failed"}),
+		unreachable("no_route_to_host", unroutable(syscall.EHOSTUNREACH), "transport failure"),
+		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH), "transport failure"),
+		unreachable("nothing_listening", unroutable(syscall.ECONNREFUSED), "nothing accepted the connection"),
+		unreachable("a_reset_connection", unroutable(syscall.ECONNRESET), "the connection was closed or reset"),
+		unreachable("a_failed_lookup", ssrf.NewError(ssrf.KindDNSFailed, "dial: DNS lookup failed", lookup), "the host name did not resolve"),
 		timedOut,
-		refused("a_policy_refusal", denied, codes.PrivateAddressRefused),
-		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), codes.PrivateAddressRefused),
-		refused("a_non_public_address", &ssrf.Error{Kind: ssrf.KindNonPublicIP, Host: "forge.example"}, codes.PrivateAddressRefused),
-		refused("a_refused_port", &ssrf.Error{Kind: ssrf.KindBadPort, Host: "forge.example"}, codes.RedirectPortRefused),
-		refused("an_invalid_address", &ssrf.Error{Kind: ssrf.KindInvalidURL, Host: "forge.example"}, ""),
-		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused),
-		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused),
-		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused),
-		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, codes.TLSRefused),
-		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, codes.TLSRefused),
-		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, codes.TLSRefused),
-		refused("a_bare_invalid_certificate", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, codes.TLSRefused),
+		refused("a_policy_refusal", denied, codes.PrivateAddressRefused, outsidePolicy),
+		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), codes.PrivateAddressRefused, outsidePolicy),
+		refused("a_non_public_address", ssrf.NewError(ssrf.KindNonPublicIP, "", nil), codes.PrivateAddressRefused, outsidePolicy),
+		refused("a_refused_port", ssrf.NewError(ssrf.KindBadPort, "", nil), codes.RedirectPortRefused, "the port dialled is outside this connection's allowlist"),
+		refused("an_invalid_address", ssrf.NewError(ssrf.KindInvalidURL, "", nil), "", "the address check refused the address dialled"),
+		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused, "tls: certificate signed by unknown authority"),
+		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused, "transport failure"),
+		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused, http.ErrSchemeMismatch.Error()),
+		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, codes.TLSRefused, "transport failure"),
+		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, codes.TLSRefused, "tls: certificate signed by unknown authority"),
+		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, codes.TLSRefused, "tls: certificate is not valid for the host"),
+		refused("a_bare_invalid_certificate", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, codes.TLSRefused, "tls: certificate is not valid"),
 	}
 }
 
@@ -134,8 +149,12 @@ func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T
 				t.Errorf("Do over %v = (code %q, kind %v, status %d, retryable %v), want (%q, %v, 0, %v)",
 					test.err, fe.Code, fe.Kind, fe.Status, fe.Retryable, test.code, test.kind, test.retryable)
 			}
-			if test.code == codes.Unreachable && !strings.HasPrefix(fe.Message.String(), "cannot reach forge.example: ") {
-				t.Errorf("Do over %v = message %q, want it to name the host it could not reach", test.err, fe.Message.String())
+			want := test.reason
+			if test.code == codes.Unreachable {
+				want = "cannot reach the forge: " + want
+			}
+			if got := fe.Message.String(); got != want {
+				t.Errorf("Do over %v = message %q, want %q", test.err, got, want)
 			}
 		})
 	}
@@ -254,9 +273,9 @@ func TestAPeerThatRefusesTheHandshakeIsRefusedOnce(t *testing.T) {
 	}
 }
 
-// A dial that times out on every address while the operation has time left names
-// the instance, rather than ending as the operation's own deadline.
-func TestABlackholedDialAnswersUnreachableWithItsHost(t *testing.T) {
+// A dial that times out on every address while the operation has time left answers
+// unreachable, rather than ending as the operation's own deadline.
+func TestABlackholedDialAnswersUnreachable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := openPipedConn(t, "http://forge.example", drain, withRetries(2), withOperationTimeout(time.Hour))
 		dials := &atomic.Int64{}
@@ -266,8 +285,7 @@ func TestABlackholedDialAnswersUnreachableWithItsHost(t *testing.T) {
 			defer timer.Stop()
 			select {
 			case <-timer.C:
-				return nil, fmt.Errorf("dial %q: all 1 addresses failed: %w", "forge.example",
-					&net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded})
+				return nil, &dialFailed{err: &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}}
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
@@ -278,8 +296,8 @@ func TestABlackholedDialAnswersUnreachableWithItsHost(t *testing.T) {
 		if !asError(err, &fe) || fe.Code != codes.Unreachable || !fe.Retryable {
 			t.Fatalf("a read whose every dial timed out = %v, want code %q, retryable", err, codes.Unreachable)
 		}
-		if !strings.Contains(fe.Message.String(), "forge.example") {
-			t.Errorf("the failure = message %q, want it to name the host", fe.Message.String())
+		if got, want := fe.Message.String(), "cannot reach the forge: the attempt timed out"; got != want {
+			t.Errorf("the failure = message %q, want %q", got, want)
 		}
 		if got := dials.Load(); got != 1 {
 			t.Errorf("the read dialled %d time(s), want 1", got)
@@ -312,23 +330,43 @@ func bodyAnswer(status int, body func() io.ReadCloser) roundTripFunc {
 	}
 }
 
+// readCut is the error a body read meets when the route to the instance goes
+// mid-answer: net's own, naming both ends of the socket.
+var readCut = &net.OpError{
+	Op: "read", Net: "tcp",
+	Source: &net.TCPAddr{IP: net.IPv4(10, 9, 8, 7), Port: 41234},
+	Addr:   &net.TCPAddr{IP: net.IPv4(140, 82, 112, 3), Port: 443},
+	Err:    os.NewSyscallError("read", syscall.EHOSTUNREACH),
+}
+
+// failingBody answers its first read with err.
+type failingBody struct{ err error }
+
+func (b failingBody) Read([]byte) (int, error) { return 0, b.err }
+
+func (failingBody) Close() error { return nil }
+
 func TestABodyFailureIsClassifiedApartFromReachability(t *testing.T) {
 	over := func(n int) func() io.ReadCloser {
 		return func() io.ReadCloser { return io.NopCloser(strings.NewReader(strings.Repeat("a", n+1))) }
 	}
 	cut := func() io.ReadCloser { return &cutBody{} }
+	unrouted := func() io.ReadCloser { return failingBody{err: readCut} }
 	for _, test := range []struct {
 		name      string
 		wire      roundTripFunc
 		code      string
+		message   string
 		kind      codes.Kind
 		retryable bool
 	}{
-		{name: "an_api_answer_over_its_bound", wire: bodyAnswer(http.StatusOK, over(16)), code: codes.ResponseTooLarge, kind: codes.KindUpstream},
-		{name: "an_api_answer_cut_short", wire: bodyAnswer(http.StatusOK, cut), kind: codes.KindTransient, retryable: true},
+		{name: "an_api_answer_over_its_bound", wire: bodyAnswer(http.StatusOK, over(16)), code: codes.ResponseTooLarge, message: "response body exceeds 16 bytes", kind: codes.KindUpstream},
+		{name: "an_api_answer_cut_short", wire: bodyAnswer(http.StatusOK, cut), message: "lost the answer from the forge: the connection was closed or reset", kind: codes.KindTransient, retryable: true},
+		{name: "an_api_answer_whose_route_went", wire: bodyAnswer(http.StatusOK, unrouted), message: "lost the answer from the forge: transport failure", kind: codes.KindTransient, retryable: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(test.wire))
+			var buf bytes.Buffer
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(test.wire), withLogger(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", MaxBytes: 16})
 			var fe *Failure
 			if !asError(err, &fe) {
@@ -337,6 +375,17 @@ func TestABodyFailureIsClassifiedApartFromReachability(t *testing.T) {
 			if fe.Code != test.code || fe.Kind != test.kind || fe.Status != http.StatusOK || fe.Retryable != test.retryable {
 				t.Errorf("the read = (code %q, kind %v, status %d, retryable %v), want (%q, %v, 200, %v)",
 					fe.Code, fe.Kind, fe.Status, fe.Retryable, test.code, test.kind, test.retryable)
+			}
+			if got := fe.Message.String(); got != test.message {
+				t.Errorf("the read = message %q, want %q", got, test.message)
+			}
+			if !strings.Contains(buf.String(), test.message) {
+				t.Errorf("the log = %s, want a line carrying %q", buf.String(), test.message)
+			}
+			for _, end := range []string{"10.9.8.7", "41234", "140.82.112.3"} {
+				if strings.Contains(buf.String(), end) {
+					t.Errorf("the log = %s, want no %q", buf.String(), end)
+				}
 			}
 		})
 	}

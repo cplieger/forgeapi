@@ -28,7 +28,7 @@ A self-hosted forge is usually on a private network. A connection refuses a priv
 
 A request that never got an answer fails with one of four codes, and `Error.Retryable` says whether trying again can help.
 
-- `CodeUnreachable` is a failed lookup, a refused or unroutable connection, or a dial that timed out. Its message names the host. It is retryable, and the library retries it itself where the budget allows, except a dial timeout, which it hands back at once so the host is not lost to the operation's own deadline.
+- `CodeUnreachable` is a failed lookup, a refused or unroutable connection, or a dial that timed out. Its message names the failure's class, such as `cannot reach the forge: the host name did not resolve`, never the host; the `forgeapi request` log line names the instance. It is retryable, and the library retries it itself where the budget allows, except a dial timeout, which it hands back at once so the caller reads `CodeUnreachable` rather than the operation's own deadline.
 - `CodeTLSRefused` is a certificate that did not verify, a peer that does not speak TLS, or a fatal alert from the peer during the handshake. It is not retryable. Every fatal alert counts, an `internal_error` from an overloaded peer included, because Go reports alerts only as text.
 - `CodePrivateAddressRefused` and `CodeRedirectPortRefused` are a dial whose address or port the connection's policy refused, as they are for a redirect hop. Neither is retryable.
 

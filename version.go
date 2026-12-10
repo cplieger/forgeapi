@@ -194,7 +194,7 @@ func (h *versionHolder) outcome(ctx context.Context, op string, got versionAnswe
 	}
 	if transport.OperationExpired(ctx, err) {
 		fe := h.conn.Fail(ctx, op, transport.REST(http.MethodGet), nil, CodeUnreachable, codes.KindTransient,
-			"cannot reach "+h.conn.APIBase().Host+": the version read outlived its bound of "+h.conn.Budget().OperationTimeout.String())
+			"cannot reach the forge: the version read outlived its bound of "+h.conn.Budget().OperationTimeout.String())
 		return VersionFailed, h.failed(fe), nil
 	}
 	fe, ok := errors.AsType[*transport.Failure](err)

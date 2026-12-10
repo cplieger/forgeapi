@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/go/jsonx"
 )
 
@@ -28,6 +29,9 @@ func numberArray(n int) []byte {
 // decodeRow is a row dropping a member none of these destinations names, so
 // [Decode] runs its dropped-member check and then the bounds.
 var decodeRow = &Row{Name: "GET /repos/{id}", Dropped: []string{"secret"}}
+
+// metaRow drops nothing, so a map or an any may take its answer.
+var metaRow = &Row{Name: "GET /meta"}
 
 // TestDecodeRefusesABodyOverTheElementBound is the statement the element bound
 // makes: 100,000 elements decode and 100,001 are refused, a body inside the byte
@@ -108,7 +112,71 @@ func TestDecodeRefusesARepeatedKey(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusedNamesTheDeterministicRefusals holds decodeRefused to
+// TestDecodeIntoAMapRefusesOnlyAnExactRepeat holds a map destination to its
+// own key rule: names a map keeps apart are two members, so only an exact
+// repeat is refused, where a struct folds case as Go's decoder matches fields.
+func TestDecodeIntoAMapRefusesOnlyAnExactRepeat(t *testing.T) {
+	var kept map[string]int
+	if err := Decode(metaRow, []byte(`{"Bug":1,"bug":2}`), &kept); err != nil {
+		t.Fatalf("Decode(two names equal case-folded) = %v, want nil", err)
+	}
+	if len(kept) != 2 || kept["Bug"] != 1 || kept["bug"] != 2 {
+		t.Errorf("the map = %v, want both keys", kept)
+	}
+
+	prior := map[string]int{"x": 7}
+	err := Decode(metaRow, []byte(`{"bug":1,"bug":2}`), &prior)
+	if !errors.Is(err, jsonx.ErrDuplicateKey) {
+		t.Fatalf("Decode(an exact repeat) = %v, want ErrDuplicateKey", err)
+	}
+	if len(prior) != 1 || prior["x"] != 7 {
+		t.Errorf("the destination = %v, want the untouched map", prior)
+	}
+}
+
+// TestDecodeRefusesTextThatIsNotUnicode pins the text rule: invalid UTF-8 and
+// an escaped surrogate with no partner are refused, naming none of the body,
+// while a noncharacter is valid Unicode a forge answer may carry.
+func TestDecodeRefusesTextThatIsNotUnicode(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body string
+	}{
+		{name: "an_invalid_byte_in_a_value", body: "{\"name\":\"secret\xff\"}"},
+		{name: "an_invalid_byte_in_a_name", body: "{\"secret\xff\":\"a\"}"},
+		{name: "a_lone_high_surrogate", body: `{"name":"secret\ud800"}`},
+		{name: "a_lone_low_surrogate", body: `{"name":"secret\udc00"}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			into := map[string]string{"x": "y"}
+			err := Decode(metaRow, []byte(test.body), &into)
+			if !errors.Is(err, jsonx.ErrInvalidUTF8) {
+				t.Fatalf("Decode(%q) = %v, want ErrInvalidUTF8", test.body, err)
+			}
+			if !limits.DecodeRefused(err) {
+				t.Errorf("limits.DecodeRefused(%v) = false, want true", err)
+			}
+			if strings.Contains(err.Error(), "secret") {
+				t.Errorf("error = %q, want none of the body in it", err)
+			}
+			if len(into) != 1 || into["x"] != "y" {
+				t.Errorf("the destination = %v, want it untouched", into)
+			}
+		})
+	}
+
+	var into struct {
+		Name string `json:"name"`
+	}
+	if err := Decode(metaRow, []byte(`{"name":"a\ufffeb"}`), &into); err != nil {
+		t.Fatalf("Decode(a noncharacter) = %v, want nil", err)
+	}
+	if into.Name != "a\ufffeb" {
+		t.Errorf("Name = %q, want the noncharacter kept", into.Name)
+	}
+}
+
+// TestDecodeRefusedNamesTheDeterministicRefusals holds limits.DecodeRefused to
 // jsonx's sentinels over Decode's own outputs: a repeated member, data after
 // the value and a bound are refused again on a resend, while a body that is
 // not JSON, or not the destination's shape, is not a refusal.
@@ -125,6 +193,7 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 		{"a_repeated_member", []byte(`{"a":1,"a":2}`), func() any { return new(any) }, true},
 		{"data_after_the_value", []byte(`{} x`), func() any { return new(any) }, true},
 		{"elements_over_the_bound", numberArray(maxDecodeElements + 1), func() any { return new([]int) }, true},
+		{"text_that_is_not_unicode", []byte(`{"a":"\ud800"}`), func() any { return new(any) }, true},
 		{"a_body_that_is_not_json", []byte(`not json`), func() any { return new(any) }, false},
 		{"a_member_of_the_wrong_type", []byte(`{"a":"x"}`), func() any { return new(shaped) }, false},
 	} {
@@ -133,8 +202,8 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 			if err == nil {
 				t.Fatal("Decode = nil, want an error")
 			}
-			if got := decodeRefused(err); got != test.want {
-				t.Errorf("decodeRefused(%v) = %t, want %t", err, got, test.want)
+			if got := limits.DecodeRefused(err); got != test.want {
+				t.Errorf("limits.DecodeRefused(%v) = %t, want %t", err, got, test.want)
 			}
 		})
 	}

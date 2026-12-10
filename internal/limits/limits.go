@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx"
 )
 
@@ -198,12 +198,20 @@ func ResetAt(sec int64) time.Time {
 	return time.Unix(sec, 0).UTC()
 }
 
+// DecodeRefused reports whether err is jsonx refusing a JSON body for a repeated
+// member, a bound, data after the value or text that is not Unicode: what a
+// resend is answered with again, and what a body that is not JSON, or not the
+// destination's shape, never reports.
+func DecodeRefused(err error) bool {
+	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
+		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8)
+}
+
 // refusalMessage is the message member of a GitHub refusal's JSON body, empty where
 // the body carries none or is not JSON. It is GitHub's text, so a caller
-// quotes it before showing it. unread reports a body the decode refused for
-// a repeated member, a bound or data after the value, whose message is
-// unknown rather than absent: a 403 its status and header do not settle may
-// still be a secondary limit.
+// quotes it before showing it. unread reports a body [DecodeRefused] names,
+// whose message is unknown rather than absent: a 403 its status and header do
+// not settle may still be a secondary limit.
 func refusalMessage(body []byte) (message string, unread bool) {
 	if len(body) == 0 {
 		return "", false
@@ -212,7 +220,7 @@ func refusalMessage(body []byte) (message string, unread bool) {
 		Message string `json:"message"`
 	}
 	if err := jsonx.Unmarshal(body, &refusal, jsonx.Limits{}); err != nil {
-		return "", errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) || errors.Is(err, jsonx.ErrTrailingData)
+		return "", DecodeRefused(err)
 	}
 	return refusal.Message, false
 }

@@ -51,7 +51,8 @@ var plantedFigures = []string{"X-RateLimit-Remaining: 3", "X-RateLimit-Resource:
 // transport reads, the body, a head or a body net/http cannot parse) and holds every
 // sink the transport writes free of them: each field of the failure, its text, every
 // attribute of every line logged for the request, and the budget state. Each row's
-// kept words prove the planted text reached the sink it names.
+// kept words prove the planted text, or the class that stands in for text net/http
+// quoted, reached the sink it names.
 func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 	for _, test := range []struct {
 		answer  func(*http.Request) string
@@ -106,14 +107,14 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 200 OK\r\n" + planted("line") + "\r\n\r\n"
 			},
-			kept: []string{"line", "retried_on"}, failure: true,
+			kept: []string{"malformed response header", "retried_on"}, failure: true,
 		},
 		{
 			name: "status_code_net_http_cannot_parse",
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 " + sinkToken + "\r\n\r\n"
 			},
-			kept: []string{"malformed HTTP status code"}, failure: true,
+			kept: []string{"malformed HTTP response"}, failure: true,
 		},
 		{
 			name: "trailer_net_http_cannot_parse",
@@ -121,14 +122,14 @@ func TestNoSinkCarriesASecretAnExchangeHeld(t *testing.T) {
 				return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
 					"2\r\n{}\r\n0\r\n" + planted("trailer") + "\r\n\r\n"
 			},
-			kept: []string{"trailer"}, failure: true,
+			kept: []string{"lost the answer from the forge: malformed response header"}, failure: true,
 		},
 		{
 			name: "proxy_refusing_connect", web: "https://forge.example.com",
 			answer: func(*http.Request) string {
 				return "HTTP/1.1 403 " + planted("reason") + "\r\nContent-Length: 0\r\n\r\n"
 			},
-			kept: []string{"reason", "retried_on"}, failure: true,
+			kept: []string{"cannot reach the forge: transport failure", "retried_on"}, failure: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

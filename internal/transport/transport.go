@@ -37,10 +37,10 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/go/httpcache"
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/ssrf"
+	"github.com/cplieger/go/ssrf/v2"
 	"github.com/cplieger/go/urlform"
 )
 
@@ -95,7 +95,8 @@ type errorMapper func(op string, status int, header http.Header, member Member) 
 // family's name for the message member as [Options.MessageClass] answers it.
 // Says is RFC 6750's description, else the message member, which a mapper reads
 // only for the requirement a code it chose names. Unread reports a body the
-// decode refused ([decodeRefused]), whose members are unknown rather than absent.
+// decode refused ([limits.DecodeRefused]), whose members are unknown rather
+// than absent.
 type Member struct {
 	Error  string
 	Scope  string
@@ -363,13 +364,10 @@ func retriedOn(resp *http.Response, err error, q *quoter) Quoted {
 	return own(strconv.Itoa(resp.StatusCode))
 }
 
-// causeText is a transport error with every *url.Error in it reduced to its cause,
-// since each carries a full URL, and quoted by q: a proxy's refusal of CONNECT
-// reaches it as its reason phrase, and net/http quotes a response head's line it
-// cannot parse. A wire transport that wraps a client returns one of its own, which
-// the client then wraps again.
+// causeText is a transport error as [failureOf] words it, quoted by q.
 func causeText(err error, q *quoter) Quoted {
-	return q.quote(httpclient.LogSafeError(err).Error())
+	_, _, reason := failureOf(err)
+	return q.quote(reason)
 }
 
 // The values one operation's context carries for the machinery beneath it: the
@@ -661,8 +659,8 @@ func opFrom(req *http.Request) string {
 //     caller as a deadline rather than a rate-limited error with its duration;
 //   - a 408 or another 5xx, which the instance answered after reading the
 //     request, so the caller decides from Retryable;
-//   - a dial timeout: a second one ends as the operation's own deadline and
-//     loses the host the first one names.
+//   - a dial timeout: a second one ends as the operation's own deadline, so
+//     the caller would read that rather than CodeUnreachable.
 func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, error) {
 	if ctx.Err() != nil {
 		return false, ctx.Err()
@@ -677,7 +675,7 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		if contextSentinel(err) != nil {
 			return false, nil
 		}
-		_, kind := failureOf(err)
+		_, kind, _ := failureOf(err)
 		return Retryable(kind, 0), nil
 	}
 	if check := bodyCheckOn(ctx); check.cause() != nil || check.tooLarge() {
@@ -1421,7 +1419,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	}
 	if bad, ok := errors.AsType[*undecodable](err); ok {
 		fe := c.failDecode(ctx, req, out, bad.cause, started)
-		fe.BodyRefused = decodeRefused(bad.cause)
+		fe.BodyRefused = limits.DecodeRefused(bad.cause)
 		return out, withRefusal(fe, refusal)
 	}
 	if err != nil {
@@ -2026,7 +2024,9 @@ func Decode(row *Row, body []byte, v any) error {
 }
 
 // decode reads one response body under the decode bounds: the bytes, the
-// elements at every depth, the nesting depth and anything after the value.
+// elements at every depth, the nesting depth, anything after the value, a
+// string that is not Unicode text, and a member name repeated as v's type
+// compares names (case-folded for a struct, exactly for a map or an any).
 // Nothing is built into v unless the whole body passes, so a refusal leaves v
 // as it was.
 func decode(body []byte, v any) error {
@@ -2128,7 +2128,7 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 		resp.Body = failedBody{err: err}
 	} else {
 		resp.Body = io.NopCloser(bytes.NewReader(data))
-		if derr := decode(data, new(checked)); decodeRefused(derr) {
+		if derr := decode(data, new(checked)); limits.DecodeRefused(derr) {
 			refused = derr
 		}
 	}
@@ -2144,14 +2144,6 @@ type failedBody struct{ err error }
 func (f failedBody) Read([]byte) (int, error) { return 0, f.err }
 
 func (failedBody) Close() error { return nil }
-
-// decodeRefused reports whether err is [decode] refusing a JSON body for a
-// repeated member, a bound or data after the value: what a resend is answered
-// with again, and what a body that is not JSON, or not the destination's
-// shape, never reports.
-func decodeRefused(err error) bool {
-	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) || errors.Is(err, jsonx.ErrTrailingData)
-}
 
 // fail builds this library's own refusal for one operation: it names the
 // operation and the family, so it carries a diagnostic id.
@@ -2528,7 +2520,7 @@ func (r *refusal) member(class func(string) string) Member {
 func readRefusal(row *Row, body []byte) refusal {
 	var r refusal
 	if err := decode(body, &r); err != nil {
-		return refusal{unread: decodeRefused(err)}
+		return refusal{unread: limits.DecodeRefused(err)}
 	}
 	if len(row.Dropped) > 0 && !bytes.HasPrefix(bytes.TrimSpace(r.Message), []byte(`"`)) {
 		r.Message = nil
@@ -2738,7 +2730,10 @@ func ownedBody(v any) ([]byte, error) {
 }
 
 // checked is a destination that builds nothing, for a body read only for
-// whether [decode] accepts it.
+// whether [decode] accepts it. It decodes itself, so jsonx folds case in every
+// object's names, a map's too: the check runs before the destination is known,
+// and the folded rule refuses every repeat a struct, a string-keyed map or an
+// any refuses.
 type checked struct{}
 
 func (*checked) UnmarshalJSON([]byte) error { return nil }
