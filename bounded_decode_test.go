@@ -18,8 +18,8 @@ import (
 )
 
 // Expected values: jsonx's default of 100,000 elements and members, a member
-// repeated case-folded and trailing data refused; literal figures, never the
-// transport's constant.
+// repeated case-folded, a map's key included, trailing data and text that is
+// not Unicode refused; literal figures, never the transport's constant.
 
 // boundedAnswer is one route's answer on a [boundedFake]: a status (200 where
 // zero), headers beside the family's witness, and a body.
@@ -230,6 +230,11 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 			want:   walk,
 		},
 		{
+			name:   "the_gitea_familys_version_read_with_a_lone_surrogate",
+			routes: map[string]string{versionRoute: `{"version":"1.22.0\ud800"}`},
+			want:   walk,
+		},
+		{
 			name: "a_pinned_forgejo_version_read_over_the_bound", family: forgeapi.FamilyGitea,
 			routes: map[string]string{versionRoute: boundedStrings(100_001)},
 			want:   []string{versionRoute},
@@ -237,6 +242,11 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 		{
 			name: "a_pinned_gitea_document_repeating_a_member", family: forgeapi.FamilyGitea,
 			routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":"Gitea API","title":"Gitea API"},"paths":{}}`},
+			want:   []string{versionRoute, documentRoute},
+		},
+		{
+			name: "a_pinned_gitea_document_repeating_a_path_case_folded", family: forgeapi.FamilyGitea,
+			routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":"Gitea API"},"paths":{"/a":{},"/A":{}}}`},
 			want:   []string{versionRoute, documentRoute},
 		},
 	} {
@@ -388,6 +398,8 @@ func TestReadRepoRefusesABodyTheValidationRefusesOnEveryFamily(t *testing.T) {
 			{name: "a_repeated_member", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"id":3,`, 1), refused: true},
 			{name: "a_member_repeated_case_folded", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"ID":3,`, 1), refused: true},
 			{name: "trailing_data", body: plain + ` {}`, refused: true},
+			{name: "invalid_utf8", body: strings.Replace(plain, `{"id":3,`, "{\"id\":3,\"x\":\"\xff\",", 1), refused: true},
+			{name: "a_lone_surrogate", body: strings.Replace(plain, `{"id":3,`, `{"id":3,"x":"\udc00",`, 1), refused: true},
 		} {
 			t.Run(p.name+"/"+tc.name, func(t *testing.T) {
 				client, f := openProduct(t, p, boundedAnswer{body: tc.body, header: tag}, forgeapi.WithRetries(3))

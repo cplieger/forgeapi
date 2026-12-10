@@ -201,9 +201,9 @@ func ResetAt(sec int64) time.Time {
 // refusalMessage is the message member of a GitHub refusal's JSON body, empty where
 // the body carries none or is not JSON. It is GitHub's text, so a caller
 // quotes it before showing it. unread reports a body the decode refused for
-// a repeated member, a bound or data after the value, whose message is
-// unknown rather than absent: a 403 its status and header do not settle may
-// still be a secondary limit.
+// a repeated member, a bound, data after the value or text that is not
+// Unicode, whose message is unknown rather than absent: a 403 its status and
+// header do not settle may still be a secondary limit.
 func refusalMessage(body []byte) (message string, unread bool) {
 	if len(body) == 0 {
 		return "", false
@@ -212,7 +212,8 @@ func refusalMessage(body []byte) (message string, unread bool) {
 		Message string `json:"message"`
 	}
 	if err := jsonx.Unmarshal(body, &refusal, jsonx.Limits{}); err != nil {
-		return "", errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) || errors.Is(err, jsonx.ErrTrailingData)
+		return "", errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
+			errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8)
 	}
 	return refusal.Message, false
 }

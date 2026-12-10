@@ -157,6 +157,9 @@ func TestARefusedBodyIsUnreadNotAbsent(t *testing.T) {
 	if m, unread := refusalMessage([]byte("[" + strings.Repeat("1,", 100_000) + "1]")); m != "" || !unread {
 		t.Errorf("refusalMessage(over the element bound) = %q, %t, want unread", m, unread)
 	}
+	if m, unread := refusalMessage([]byte(`{"message":"\ud800"}`)); m != "" || !unread {
+		t.Errorf("refusalMessage(a lone surrogate) = %q, %t, want unread", m, unread)
+	}
 	if m, unread := refusalMessage([]byte("not json")); m != "" || unread {
 		t.Errorf("refusalMessage(not JSON) = %q, %t, want absent", m, unread)
 	}

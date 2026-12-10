@@ -2022,7 +2022,9 @@ func Decode(row *Row, body []byte, v any) error {
 }
 
 // decode reads one response body under the decode bounds: the bytes, the
-// elements at every depth, the nesting depth and anything after the value.
+// elements at every depth, the nesting depth, anything after the value, a
+// string that is not Unicode text, and a member name repeated as v's type
+// compares names (case-folded for a struct, exactly for a map or an any).
 // Nothing is built into v unless the whole body passes, so a refusal leaves v
 // as it was.
 func decode(body []byte, v any) error {
@@ -2142,11 +2144,12 @@ func (f failedBody) Read([]byte) (int, error) { return 0, f.err }
 func (failedBody) Close() error { return nil }
 
 // decodeRefused reports whether err is [decode] refusing a JSON body for a
-// repeated member, a bound or data after the value: what a resend is answered
-// with again, and what a body that is not JSON, or not the destination's
-// shape, never reports.
+// repeated member, a bound, data after the value or text that is not Unicode:
+// what a resend is answered with again, and what a body that is not JSON, or
+// not the destination's shape, never reports.
 func decodeRefused(err error) bool {
-	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) || errors.Is(err, jsonx.ErrTrailingData)
+	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) ||
+		errors.Is(err, jsonx.ErrTrailingData) || errors.Is(err, jsonx.ErrInvalidUTF8)
 }
 
 // fail builds this library's own refusal for one operation: it names the
@@ -2734,7 +2737,10 @@ func ownedBody(v any) ([]byte, error) {
 }
 
 // checked is a destination that builds nothing, for a body read only for
-// whether [decode] accepts it.
+// whether [decode] accepts it. It decodes itself, so jsonx folds case in every
+// object's names, a map's too: the check runs before the destination is known,
+// and the folded rule refuses every repeat a struct, a string-keyed map or an
+// any refuses.
 type checked struct{}
 
 func (*checked) UnmarshalJSON([]byte) error { return nil }
