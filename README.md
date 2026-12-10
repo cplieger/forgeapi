@@ -105,6 +105,7 @@ forgeapi leaves these out on purpose. [Non-goals](docs/non-goals.md) gives the r
 - [The read cache](docs/read-cache.md) covers revalidated reads and the memory bound.
 - [Extensions](docs/extensions.md) gives the rule between the base and the extension packages, and lists them.
 - [Tested against](docs/tested-against.md) lists the measured instances and versions.
+- [Upgrading](docs/migrating.md) lists, for each breaking release, what changed and the edits a consumer makes.
 - [Non-goals](docs/non-goals.md) explains what is left out and why.
 
 ## Contributing
