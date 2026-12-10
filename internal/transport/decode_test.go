@@ -25,35 +25,39 @@ func numberArray(n int) []byte {
 	return []byte(b.String())
 }
 
+// decodeRow is a row dropping a member none of these destinations names, so
+// [Decode] runs its dropped-member check and then the bounds.
+var decodeRow = &Row{Name: "GET /repos/{id}", Dropped: []string{"secret"}}
+
 // TestDecodeRefusesABodyOverTheElementBound is the statement the element bound
-// makes: the constant reaches the decode, so a body inside the byte cap is
-// still refused for carrying too many elements.
+// makes: 100,000 elements decode and 100,001 are refused, a body inside the byte
+// cap included. The figures are literal, so a bound raised past 100,000 fails.
 func TestDecodeRefusesABodyOverTheElementBound(t *testing.T) {
-	at := numberArray(maxDecodeElements)
-	over := numberArray(maxDecodeElements + 1)
+	at := numberArray(100_000)
+	over := numberArray(100_001)
 	if len(over) > maxBodyBytes {
 		t.Fatalf("Setup: the fixture is %d bytes, which the body cap of %d would refuse first", len(over), maxBodyBytes)
 	}
 
 	var got []int
-	if err := Decode(at, &got); err != nil {
-		t.Fatalf("a body of %d elements = %v, want nil", maxDecodeElements, err)
+	if err := Decode(decodeRow, at, &got); err != nil {
+		t.Fatalf("a body of 100,000 elements = %v, want nil", err)
 	}
-	if len(got) != maxDecodeElements {
-		t.Fatalf("decoded %d elements, want %d", len(got), maxDecodeElements)
+	if len(got) != 100_000 {
+		t.Fatalf("decoded %d elements, want 100,000", len(got))
 	}
 
 	prior := []int{7}
-	err := Decode(over, &prior)
+	err := Decode(decodeRow, over, &prior)
 	if !errors.Is(err, jsonx.ErrLimit) {
-		t.Fatalf("a body of %d elements = %v, want the element bound", maxDecodeElements+1, err)
+		t.Fatalf("a body of 100,001 elements = %v, want the element bound", err)
 	}
 	le, ok := errors.AsType[*jsonx.LimitError](err)
 	if !ok || le.Kind != jsonx.KindElements {
 		t.Errorf("error = %v, want a *jsonx.LimitError of KindElements", err)
 	}
-	if le != nil && le.Limit != maxDecodeElements {
-		t.Errorf("the bound reported = %d, want the constant %d", le.Limit, maxDecodeElements)
+	if le != nil && le.Limit != 100_000 {
+		t.Errorf("the bound reported = %d, want 100,000", le.Limit)
 	}
 	if !strings.HasPrefix(err.Error(), "decoding response: ") {
 		t.Errorf("error = %q, want it wrapped as a decode failure", err)
@@ -77,7 +81,7 @@ func TestDecodeRefusesTrailingData(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var into any
-			err := Decode([]byte(test.body), &into)
+			err := Decode(&Row{Name: "GET /meta"}, []byte(test.body), &into)
 			if !errors.Is(err, jsonx.ErrTrailingData) {
 				t.Fatalf("Decode(%q) = %v, want ErrTrailingData", test.body, err)
 			}
@@ -95,7 +99,7 @@ func TestDecodeRefusesARepeatedKey(t *testing.T) {
 	var into struct {
 		ID int `json:"id"`
 	}
-	err := Decode([]byte(`{"id":1,"ID":2}`), &into)
+	err := Decode(decodeRow, []byte(`{"id":1,"ID":2}`), &into)
 	if !errors.Is(err, jsonx.ErrDuplicateKey) {
 		t.Fatalf("Decode = %v, want ErrDuplicateKey", err)
 	}
@@ -104,7 +108,7 @@ func TestDecodeRefusesARepeatedKey(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusedNamesTheDeterministicRefusals holds DecodeRefused to
+// TestDecodeRefusedNamesTheDeterministicRefusals holds decodeRefused to
 // jsonx's sentinels over Decode's own outputs: a repeated member, data after
 // the value and a bound are refused again on a resend, while a body that is
 // not JSON, or not the destination's shape, is not a refusal.
@@ -125,12 +129,12 @@ func TestDecodeRefusedNamesTheDeterministicRefusals(t *testing.T) {
 		{"a_member_of_the_wrong_type", []byte(`{"a":"x"}`), func() any { return new(shaped) }, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := Decode(test.body, test.into())
+			err := Decode(&Row{Name: "GET /meta"}, test.body, test.into())
 			if err == nil {
 				t.Fatal("Decode = nil, want an error")
 			}
-			if got := DecodeRefused(err); got != test.want {
-				t.Errorf("DecodeRefused(%v) = %t, want %t", err, got, test.want)
+			if got := decodeRefused(err); got != test.want {
+				t.Errorf("decodeRefused(%v) = %t, want %t", err, got, test.want)
 			}
 		})
 	}

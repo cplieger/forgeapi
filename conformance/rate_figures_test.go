@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,17 +15,13 @@ import (
 )
 
 // figureMethod is a read every product serves with one REST request.
-const figureMethod = "Identity.Whoami"
+const figureMethod = "Client.Whoami"
 
 // figureClient is what every family's client reports of its rate-limit figures.
 type figureClient interface {
 	BudgetState() forgeapi.BudgetState
-	PoolOf(req *http.Request) string
+	PoolOf(v string) (string, bool)
 }
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // figureRows is p's spec.Figures rows by field.
 func figureRows(t *testing.T, p spec.Product) map[string]spec.Figure {
@@ -110,10 +107,7 @@ func paramOf(t *testing.T, f spec.Figure) int {
 
 // wantPool is the pool name an answer carrying rows' figures names.
 func wantPool(rows map[string]spec.Figure) string {
-	if f := rows["Pool"]; f.Header != "" {
-		return f.Value
-	}
-	return ""
+	return rows["Pool"].Value
 }
 
 // wantRemaining is the remaining figure an answer carrying rows' figures at
@@ -136,9 +130,11 @@ func checkReset(t *testing.T, what string, rows map[string]spec.Figure, got, bef
 			t.Errorf("%s = %v, want the zero time: %s", what, got, f.Says)
 		}
 	case f.Relative:
+		// A reset is held in whole seconds, a relative window rounded up.
 		in := time.Duration(paramOf(t, f)) * time.Second
-		if got.Before(before.Add(in)) || got.After(after.Add(in)) {
-			t.Errorf("%s = %v, want %v after the answer, between %v and %v: %s", what, got, in, before.Add(in), after.Add(in), f.Says)
+		latest := after.Add(in).Truncate(time.Second).Add(time.Second)
+		if got.Before(before.Add(in)) || got.After(latest) {
+			t.Errorf("%s = %v, want %v after the answer, between %v and %v: %s", what, got, in, before.Add(in), latest, f.Says)
 		}
 	default:
 		if want := time.Unix(int64(paramOf(t, f)), 0); !got.Equal(want) {
@@ -148,27 +144,23 @@ func checkReset(t *testing.T, what string, rows map[string]spec.Figure, got, bef
 }
 
 // figureAnswer is one figureMethod call against an answer of status, header
-// and body: its error, the client, the last attempt sent, and the instants
+// and body: its error, the client, the last attempt's operation, and the instants
 // bracketing the call.
 type figureAnswer struct {
 	before, after time.Time
 	err           *forgeapi.Error
 	client        figureClient
-	attempt       *http.Request
+	attempt       string
 }
 
 func answerFigures(t *testing.T, p spec.Product, status int, header http.Header, body string) figureAnswer {
 	t.Helper()
-	if e := requireEntry(t, p, figureMethod); pending(e) {
-		t.Skip(pendingReason(e))
-	}
-	var last atomic.Pointer[http.Request]
-	observe := forgeapi.WithAttemptObserver(func(next http.RoundTripper) http.RoundTripper {
-		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			last.Store(r)
-			return next.RoundTrip(r)
-		})
-	})
+	requireEntry(t, p, figureMethod)
+	var last atomic.Pointer[string]
+	observe := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
+		last.Store(&a.Variant)
+		return nil
+	}})
 	before := time.Now()
 	client, err := answeredOn(t, p, figureMethod, status, header, body, observe)
 	after := time.Now()
@@ -179,7 +171,7 @@ func answerFigures(t *testing.T, p spec.Product, status int, header http.Header,
 	if last.Load() == nil {
 		t.Fatalf("%s on %s sent no attempt, want one", figureMethod, p)
 	}
-	return figureAnswer{before: before, after: after, err: forgeErrorOf(t, figureMethod, err), client: fc, attempt: last.Load()}
+	return figureAnswer{before: before, after: after, err: forgeErrorOf(t, figureMethod, err), client: fc, attempt: *last.Load()}
 }
 
 // TestAPrimaryLimitCarriesTheFiguresTheTableNames holds every product's spent
@@ -202,8 +194,9 @@ func TestAPrimaryLimitCarriesTheFiguresTheTableNames(t *testing.T) {
 				t.Errorf("Error.Remaining = %d, want %d: %s", a.err.Remaining, want, rows["Remaining"].Says)
 			}
 			checkReset(t, "Error.Reset", rows, a.err.Reset, a.before, a.after)
-			if got := a.client.PoolOf(a.attempt); got != pool {
-				t.Errorf("PoolOf(the attempt) = %q, want %q: %s", got, pool, rows["Pool"].Says)
+			_, start, _ := spec.Start(p, a.attempt)
+			if got, ok := a.client.PoolOf(a.attempt); !ok || got != start.Pool {
+				t.Errorf("PoolOf(the attempt's variant %q) = (%q, %t), want (%q, true), its row's pool", a.attempt, got, ok, start.Pool)
 			}
 			pools := a.client.BudgetState().Pools
 			if rows["Remaining"].Header == "" {
@@ -212,11 +205,27 @@ func TestAPrimaryLimitCarriesTheFiguresTheTableNames(t *testing.T) {
 				}
 				return
 			}
+			checkHeldOn(t, p, a.client, pool)
 			if len(pools) != 1 || pools[0].Name != pool || pools[0].Remaining != 0 {
 				t.Fatalf("BudgetState().Pools = %+v, want one pool named %q at 0", pools, pool)
 			}
 			checkReset(t, "BudgetState().Pools[0].Reset", rows, pools[0].Reset, a.before, a.after)
 		})
+	}
+}
+
+// checkHeldOn holds a client whose pool answered at zero to that pool: its
+// next Whoami is deferred, sending nothing, naming the pool.
+func checkHeldOn(t *testing.T, p spec.Product, client figureClient, pool string) {
+	t.Helper()
+	c, ok := client.(*forgeapi.Client)
+	if !ok {
+		t.Fatalf("Setup: the %s client %T is no *forgeapi.Client", p, client)
+	}
+	_, err := c.Whoami(t.Context())
+	fe := forgeErrorOf(t, figureMethod, err)
+	if fe.Code != forgeapi.CodeReserveHeld || fe.Pool != pool {
+		t.Errorf("Whoami on %s after its pool answered 0 = code %q, pool %q, want %q on %q", p, fe.Code, fe.Pool, forgeapi.CodeReserveHeld, pool)
 	}
 }
 

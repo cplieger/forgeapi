@@ -7,9 +7,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // pageSeparator divides the fields of a continuation. No decimal and no character
@@ -23,8 +22,8 @@ const pageSeparator = "."
 const callDigestBytes = 12
 
 // PageCall is one list call as every continuation it mints names it: the family, the
-// connection, the operation, the repository, the resolved state filter, the scope and
-// any since bound, folded into a fixed-length digest, and the page bound. A continuation that
+// connection, the operation, the repository, the owner scope and the visibility
+// filter, folded into a fixed-length digest, and the page bound. A continuation that
 // names another call names no position in this one, so both resume methods refuse it
 // before any request.
 type PageCall struct {
@@ -33,43 +32,47 @@ type PageCall struct {
 }
 
 // PageCall names the call one list operation is making on this connection. op is the
-// operation as its role method spells it; repo is the repository the call addresses,
+// operation as its client method spells it; repo is the repository the call addresses,
 // the zero reference on a list no repository addresses. The repository and an owner
 // fold as the derived repository identifier folds them, and the API base folds as
 // [connectionOf] states, so two spellings of one call name one call.
-func (c *Conn) PageCall(op string, repo forgeapi.RepoRef, set *forgeapi.ListSettings) PageCall {
+func (c *Conn) PageCall(op, repo string, set *ListSettings) PageCall {
 	return newPageCall(c.family, connectionOf(c.apiBase), op, repo, set)
 }
 
 // connectionOf is the API base a continuation names: the scheme and the host
-// lowercased, the scheme's default port dropped and a trailing slash trimmed. The path
+// lowercased, the scheme's default port dropped, and the path as the one path
+// comparison reads it with a trailing slash trimmed ([instanceOf]). The path
 // stays, since two instances one host serves under two relative roots are two
 // connections.
-func connectionOf(base *url.URL) string {
+func connectionOf(base *url.URL) string { return instanceOf(base) }
+
+// originPart is base's scheme lowercased and its host folded ([foldHost]),
+// with its port where it is not the scheme's default.
+func originPart(base *url.URL) string {
 	scheme := strings.ToLower(base.Scheme)
-	host := strings.ToLower(base.Hostname())
+	host := foldHost(base.Hostname())
 	if port := base.Port(); port != "" && port != defaultPort(scheme) {
 		host = net.JoinHostPort(host, port)
 	} else if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
-	return scheme + "://" + host + strings.TrimSuffix(base.EscapedPath(), "/")
+	return scheme + "://" + host
 }
 
 // newPageCall hashes the call's fields, each length-prefixed so no two lists of
 // fields share an encoding.
-func newPageCall(family forgeapi.Family, connection, op string, repo forgeapi.RepoRef, set *forgeapi.ListSettings) PageCall {
+func newPageCall(family Product, connection, op, repo string, set *ListSettings) PageCall {
 	scope := "author"
 	if set.OwnerSet {
 		// The owner's shared form is ASCII, so this is the derived identifier's fold.
 		scope = "owner:" + strings.ToLower(set.Owner)
 	}
-	fields := []string{family.String(), connection, op, repo.Encode(), set.State.String(), scope}
-	if set.SinceSet {
-		// Appended only under a bound, so every continuation minted without one
-		// keeps the digest it had before the bound existed.
-		fields = append(fields, "since:"+set.Since.UTC().Format(time.RFC3339Nano))
+	filter := ""
+	if set.Visibility != visibilityAny {
+		filter = "visibility:" + strconv.Itoa(int(set.Visibility))
 	}
+	fields := []string{family.String(), connection, op, repo, scope, filter}
 	var named []byte
 	for _, field := range fields {
 		named = strconv.AppendInt(named, int64(len(field)), 10)
@@ -86,7 +89,7 @@ func newPageCall(family forgeapi.Family, connection, op string, repo forgeapi.Re
 // Mint is the page-numbered continuation resuming this call at position: prefix,
 // then the position's numbers in order, the page bound and the call's digest,
 // separated.
-func (p PageCall) Mint(prefix string, position ...int) forgeapi.Cursor {
+func (p PageCall) Mint(prefix string, position ...int) Cursor {
 	wide := make([]int64, len(position))
 	for i, n := range position {
 		wide[i] = int64(n)
@@ -96,7 +99,7 @@ func (p PageCall) Mint(prefix string, position ...int) forgeapi.Cursor {
 
 // MintWide is [PageCall.Mint] over 64-bit numbers, for a position naming a value an
 // int may not hold, such as a run id.
-func (p PageCall) MintWide(prefix string, position ...int64) forgeapi.Cursor {
+func (p PageCall) MintWide(prefix string, position ...int64) Cursor {
 	c := []byte(prefix)
 	for _, n := range position {
 		c = strconv.AppendInt(c, n, 10)
@@ -105,15 +108,15 @@ func (p PageCall) MintWide(prefix string, position ...int64) forgeapi.Cursor {
 	c = strconv.AppendInt(c, int64(p.bound), 10)
 	c = append(c, pageSeparator...)
 	c = append(c, p.digest...)
-	return forgeapi.Cursor(c)
+	return Cursor(c)
 }
 
 // Resume reads the count numbers of the position a continuation this call minted
-// under prefix names. It refuses, with [forgeapi.CodeCursorInvalid], another
+// under prefix names. It refuses, with [codes.CursorInvalid], another
 // encoding, another call's continuation, and one minted at another page bound, whose
 // message names the bound the walk began at, since that bound alone resumes it.
 // Whether each number is one the family mints is the family's to judge.
-func (p PageCall) Resume(c forgeapi.Cursor, prefix string, count int) ([]int, error) {
+func (p PageCall) Resume(c Cursor, prefix string, count int) ([]int, error) {
 	fields, err := p.positionFields(c, prefix, count)
 	if err != nil {
 		return nil, err
@@ -122,7 +125,7 @@ func (p PageCall) Resume(c forgeapi.Cursor, prefix string, count int) ([]int, er
 	for i := range count {
 		n, err := strconv.Atoi(fields[i])
 		if err != nil {
-			return nil, Local(forgeapi.CodeCursorInvalid, "continuation is not one of this library's own")
+			return nil, Local(codes.CursorInvalid, "continuation is not one of this library's own")
 		}
 		position[i] = n
 	}
@@ -131,7 +134,7 @@ func (p PageCall) Resume(c forgeapi.Cursor, prefix string, count int) ([]int, er
 
 // ResumeWide is [PageCall.Resume] over 64-bit numbers, reading what
 // [PageCall.MintWide] minted.
-func (p PageCall) ResumeWide(c forgeapi.Cursor, prefix string, count int) ([]int64, error) {
+func (p PageCall) ResumeWide(c Cursor, prefix string, count int) ([]int64, error) {
 	fields, err := p.positionFields(c, prefix, count)
 	if err != nil {
 		return nil, err
@@ -140,7 +143,7 @@ func (p PageCall) ResumeWide(c forgeapi.Cursor, prefix string, count int) ([]int
 	for i := range count {
 		n, err := strconv.ParseInt(fields[i], 10, 64)
 		if err != nil {
-			return nil, Local(forgeapi.CodeCursorInvalid, "continuation is not one of this library's own")
+			return nil, Local(codes.CursorInvalid, "continuation is not one of this library's own")
 		}
 		position[i] = n
 	}
@@ -149,17 +152,17 @@ func (p PageCall) ResumeWide(c forgeapi.Cursor, prefix string, count int) ([]int
 
 // positionFields is the count position fields of a page-numbered continuation this
 // call minted under prefix, once its page bound is the call's own.
-func (p PageCall) positionFields(c forgeapi.Cursor, prefix string, count int) ([]string, error) {
+func (p PageCall) positionFields(c Cursor, prefix string, count int) ([]string, error) {
 	fields, err := p.fields(c, prefix, count+1)
 	if err != nil {
 		return nil, err
 	}
 	bound, err := strconv.Atoi(fields[count])
 	if err != nil || bound < 1 {
-		return nil, Local(forgeapi.CodeCursorInvalid, "continuation names no page bound")
+		return nil, Local(codes.CursorInvalid, "continuation names no page bound")
 	}
 	if bound != p.bound {
-		return nil, Local(forgeapi.CodeCursorInvalid,
+		return nil, Local(codes.CursorInvalid,
 			"continuation was minted at a page bound of "+strconv.Itoa(bound)+
 				", and a page number counts pages of one size, so it resumes at that bound alone; a walk at another bound starts again from the first page")
 	}
@@ -171,34 +174,34 @@ func (p PageCall) positionFields(c forgeapi.Cursor, prefix string, count int) ([
 // separated. Each field is the family's own encoding and carries no separator. It
 // carries no page bound, since a connection position resumes at the row after the
 // last one served whatever page size the next call asks.
-func (p PageCall) MintPosition(prefix string, position ...string) forgeapi.Cursor {
+func (p PageCall) MintPosition(prefix string, position ...string) Cursor {
 	c := []byte(prefix)
 	for _, field := range position {
 		c = append(c, field...)
 		c = append(c, pageSeparator...)
 	}
 	c = append(c, p.digest...)
-	return forgeapi.Cursor(c)
+	return Cursor(c)
 }
 
 // ResumePosition reads the count fields of the position a continuation this call
 // minted with [PageCall.MintPosition] under prefix names, refusing another encoding
-// and another call's continuation with [forgeapi.CodeCursorInvalid]. Whether each
+// and another call's continuation with [codes.CursorInvalid]. Whether each
 // field is one the family mints is the family's to judge.
-func (p PageCall) ResumePosition(c forgeapi.Cursor, prefix string, count int) ([]string, error) {
+func (p PageCall) ResumePosition(c Cursor, prefix string, count int) ([]string, error) {
 	return p.fields(c, prefix, count)
 }
 
 // fields splits a continuation minted under prefix into the count fields before its
 // digest, refusing one of another shape or whose digest names another call.
-func (p PageCall) fields(c forgeapi.Cursor, prefix string, count int) ([]string, error) {
+func (p PageCall) fields(c Cursor, prefix string, count int) ([]string, error) {
 	rest, ok := strings.CutPrefix(string(c), prefix)
 	fields := strings.Split(rest, pageSeparator)
 	if !ok || len(fields) != count+1 {
-		return nil, Local(forgeapi.CodeCursorInvalid, "continuation is not one of this library's own")
+		return nil, Local(codes.CursorInvalid, "continuation is not one of this library's own")
 	}
 	if fields[count] != p.digest {
-		return nil, Local(forgeapi.CodeCursorInvalid,
+		return nil, Local(codes.CursorInvalid,
 			"continuation was minted by another list call, of another family, connection, operation, repository, state filter, scope or since bound, so it names no position in this one")
 	}
 	return fields[:count], nil

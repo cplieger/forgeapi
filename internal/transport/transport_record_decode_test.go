@@ -12,7 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // refusingThenServing answers its first request with a 502 and every later one with
@@ -45,13 +45,13 @@ func TestAnAnswerIntoThatDoesNotDecodeIsRecordedOnceWithItsCause(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			srv := refusingThenServing(t, test.body)
 			var buf bytes.Buffer
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(2), forgeapi.WithLogger(recordingLogger(&buf)))
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(2), withLogger(recordingLogger(&buf)))
 			var into struct {
 				Name string `json:"name"`
 			}
-			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &into})
-			var fe *forgeapi.Error
-			if !asError(err, &fe) || fe.Code != forgeapi.CodeValidation || fe.Kind != forgeapi.KindUpstream || fe.Message != "response body did not decode" {
+			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into})
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.Validation || fe.Kind != codes.KindUpstream || fe.Message.String() != "response body did not decode" {
 				t.Fatalf("a 200 that does not decode = %v, want the validation failure of kind upstream", err)
 			}
 			line := onlyRecord(t, &buf)
@@ -81,12 +81,12 @@ func TestADecodeFailureRedactsTheCredentialItQuotes(t *testing.T) {
 			return jsonAnswer(r, http.StatusOK, `{"at":"`+token+`"}`), nil
 		})
 		var buf bytes.Buffer
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(wire),
-			forgeapi.WithCredentialSource(heldCredential(token)), forgeapi.WithLogger(recordingLogger(&buf)))
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+			withCredentialSource(heldCredential(token)), withLogger(recordingLogger(&buf)))
 		var into struct {
 			At time.Time `json:"at"`
 		}
-		if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &into}); err == nil {
+		if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into}); err == nil {
 			t.Fatal("a time field holding the credential = nil, want the decode failure")
 		}
 		line := onlyRecord(t, &buf)
@@ -102,10 +102,10 @@ func TestADecodeFailureRedactsTheCredentialItQuotes(t *testing.T) {
 
 func TestAFailDecodeWithNoCauseNamesTheMissingCause(t *testing.T) {
 	var buf bytes.Buffer
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithLogger(recordingLogger(&buf)))
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withLogger(recordingLogger(&buf)))
 	resp := &Response{Status: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}}, Body: []byte("<html>")}
 	fe := c.FailDecode(Call(t.Context(), "ListThings"), "ListThings", REST(http.MethodGet), resp, nil)
-	if fe.Code != forgeapi.CodeValidation || fe.Kind != forgeapi.KindUpstream || fe.Status != http.StatusOK {
+	if fe.Code != codes.Validation || fe.Kind != codes.KindUpstream || fe.Status != http.StatusOK {
 		t.Errorf("FailDecode = code %q, kind %v, status %d, want validation, upstream, 200", fe.Code, fe.Kind, fe.Status)
 	}
 	line := onlyRecord(t, &buf)
@@ -119,11 +119,11 @@ func TestAFailDecodeWithNoCauseNamesTheMissingCause(t *testing.T) {
 
 func TestABodyFailureCarriesTheCheckThatFailed(t *testing.T) {
 	var buf bytes.Buffer
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithLogger(recordingLogger(&buf)))
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withLogger(recordingLogger(&buf)))
 	check := errors.New("rows are null")
 	fe := c.FailBody(Call(t.Context(), "ListThings"), "ListThings", REST(http.MethodGet), &Response{Status: http.StatusOK}, check)
-	if fe.Message != "response body did not decode" {
-		t.Errorf("FailBody = message %q, want response body did not decode", fe.Message)
+	if fe.Message.String() != "response body did not decode" {
+		t.Errorf("FailBody = message %q, want response body did not decode", fe.Message.String())
 	}
 	line := onlyRecord(t, &buf)
 	if line["error"] != check.Error() {
@@ -142,10 +142,10 @@ func TestADuplicateKeyFailureCarriesNoPartOfTheCredential(t *testing.T) {
 		return jsonAnswer(r, http.StatusOK, `{"`+token+`":1,"`+token+`":2}`), nil
 	})
 	var buf bytes.Buffer
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(wire),
-		forgeapi.WithCredentialSource(heldCredential(token)), forgeapi.WithLogger(recordingLogger(&buf)))
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+		withCredentialSource(heldCredential(token)), withLogger(recordingLogger(&buf)))
 	var into map[string]int
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &into})
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into})
 	if err == nil {
 		t.Fatal("a body repeating the credential as a name = nil, want the decode failure")
 	}

@@ -1,0 +1,223 @@
+package forgeapi
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
+)
+
+// The variables the RepoOwned document takes.
+const (
+	githubVarOwner   = "owner"
+	githubVarFirst   = "first"
+	githubVarAfter   = "after"
+	githubVarPrivacy = "privacy"
+)
+
+// githubVisibilities is the REST listing's visibility parameter for each
+// filter, and githubPrivacies the owner document's privacy argument.
+var (
+	githubVisibilities = map[transport.Visibility]string{transport.VisibilityPrivate: "private", transport.VisibilityPublic: "public"}
+	githubPrivacies    = map[transport.Visibility]string{transport.VisibilityPrivate: "PRIVATE", transport.VisibilityPublic: "PUBLIC"}
+)
+
+// This product reports the credential's
+// granted scopes in a response HEADER rather than in the account body, which
+// was measured on a classic OAuth token, so a grant capability rests on
+// evidence rather than on inference. A fine-grained token is documented to report
+// an empty set there and was not measured, so on that credential kind the same
+// capability degrades to unknown rather than to none. The account body's own
+// email is the PUBLIC profile one and is null where the profile carries none.
+func (c *githubClient) whoami(ctx context.Context) (Account, error) {
+	const op = "Whoami"
+	ctx = call(ctx, c.core, op, op)
+	user, resp, err := c.readUser(ctx, op)
+	if err != nil {
+		return Account{}, err
+	}
+	if user.ID <= 0 {
+		return Account{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
+	}
+	scopes := githubScopesOf(resp.Header)
+	// The scope header this read already carried is what the grant capability
+	// answers from, so recording it here is what prices that accessor at nothing
+	// on a connection whose identity has been read.
+	c.heldGrant(resp, scopes, user.Login)
+	c.core.Bind(transport.QuotaAccount, user.ID)
+	return Account{
+		ID:         user.ID,
+		Login:      user.Login,
+		Name:       user.Name,
+		Email:      user.Email,
+		WebURL:     user.WebURL,
+		Scopes:     scopes,
+		Credential: tokenKindOf(c.credential, githubTokenKind),
+	}, nil
+}
+
+// Without an owner scope it asks the identity-scoped route for the repositories the
+// CREDENTIAL can reach, with no affiliation filter and the visibility filter the call
+// names. Each row carries its
+// own affordances but the merge strategies: this product's minimal repository
+// representation omits all three flags, measured, so a row answers an empty set with
+// evidence saying why and a caller that needs them pays [githubClient.RepoAffordances].
+func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error) {
+	const op = "ListRepos"
+	ctx = transport.Call(ctx, op)
+	set, err := githubListOptions(opts)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	ctx = choose(ctx, c.core, listVariant(&set))
+	if set.OwnerSet {
+		return c.ownedRepos(ctx, op, &set)
+	}
+	query, walk, err := c.listQuery(op, RepoRef{}, &set)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	if bounded, ok := c.unpagedList[Repository](walk.here()); ok {
+		return bounded, nil
+	}
+	if v, ok := githubVisibilities[set.Visibility]; ok {
+		query.Set("visibility", v)
+	}
+	var rows []githubwire.RestRepo
+	resp, err := c.readJSON(ctx, op, "GET /user/repos", "/user/repos", query, &rows)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	items := make([]Repository, 0, len(rows))
+	for i := range rows {
+		if rows[i].FullName == "" {
+			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
+		}
+		repo := githubNormalizeRepo(&rows[i])
+		if !repoRowOK(&repo) {
+			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
+		}
+		items = append(items, repo)
+	}
+	next := walk.nextAfter(resp, len(rows))
+	return Page[Repository]{
+		Items:   items,
+		Next:    next,
+		Partial: c.listPartial(resp, len(rows), next, walk.page),
+	}, nil
+}
+
+// ownedRepos is the repository listing under an owner scope: one owner's repositories
+// through the document, because no REST route lists a user's private repositories and
+// an organization's alike in one request a page. A null owner is the schema's answer
+// for a login no user or organization holds, unless an error other than NOT_FOUND
+// nulled it.
+func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport.ListSettings) (Page[Repository], error) {
+	call := c.core.PageCall(op, RepoRef{}.Encode(), set)
+	after, err := githubDecodeAfter(call, Cursor(set.After))
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	if bounded, ok := c.unpagedList[Repository](Cursor(set.After)); ok {
+		return bounded, nil
+	}
+	var privacy any
+	if v, ok := githubPrivacies[set.Visibility]; ok {
+		privacy = v
+	}
+	var payload githubwire.DocOwnerPayload
+	result, err := c.execute(ctx, op, githubwire.RepoOwned, map[string]any{
+		githubVarOwner:   set.Owner,
+		githubVarFirst:   min(set.PageBound, githubwire.RepoOwnedPageCeiling),
+		githubVarAfter:   githubNullableString(after),
+		githubVarPrivacy: privacy,
+	}, &payload)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	if payload.Owner == nil {
+		if result.RootFailure != "" {
+			return Page[Repository]{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer,
+				"", codes.KindUpstream,
+				"the RepoOwned document could not resolve the owner: "+result.RootFailure)
+		}
+		return Page[Repository]{}, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer,
+			CodeOwnerUnresolved, codes.KindNotFound,
+			"the instance resolves no user or organization for this owner")
+	}
+	rows := payload.Owner.Repositories
+	if rows == nil {
+		return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errGitHubRepositoriesNull)
+	}
+	owner := Owner{ForgeID: payload.Owner.DatabaseID, Login: payload.Owner.Login, Kind: ownerKindOf(payload.Owner.Typename), WebURL: payload.Owner.URL}
+	items := make([]Repository, 0, len(rows.Nodes))
+	for i := range rows.Nodes {
+		if rows.Nodes[i].NameWithOwner == "" {
+			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errGitHubNameWithOwnerEmpty)
+		}
+		repo := c.normalizeOwnedRepo(&rows.Nodes[i], owner)
+		if !repoRowOK(&repo) {
+			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.Document(http.MethodPost), result.Answer, errRepoRowIncomplete)
+		}
+		items = append(items, repo)
+	}
+	page := Page[Repository]{Items: items, Next: githubDocumentNext(call, rows.PageInfo)}
+	if result.Partial {
+		page.Partial = c.partial(PartialGraphQLPartial, len(items))
+	}
+	return page, nil
+}
+
+// githubDocumentNext is the continuation one page of a document connection mints for call,
+// empty on its last page.
+func githubDocumentNext(call transport.PageCall, info githubwire.DocPageInfo) Cursor {
+	if !info.HasNextPage {
+		return ""
+	}
+	return githubEncodeAfter(call, info.EndCursor)
+}
+
+func (c *githubClient) resolveOwner(ctx context.Context, login string) (Owner, error) {
+	const op = "ResolveOwner"
+	ctx = call(ctx, c.core, op, ownerVariant(login))
+	if err := ValidateOwner(FamilyGitHub, login); err != nil {
+		return Owner{}, err
+	}
+	if err := c.ensurePin(ctx, op); err != nil {
+		return Owner{}, err
+	}
+	var user githubwire.RestUser
+	resp, err := c.core.Do(ctx, declare(c.core, "GET /users/{owner}", &transport.Request{
+		Op: op, Method: http.MethodGet, Path: "/users/" + login, Page: 1, OwnerStatus: http.StatusNotFound, Into: &user,
+	}))
+	c.noteResponse(resp)
+	if err != nil {
+		return Owner{}, err
+	}
+	return checkedOwner(ctx, c.core, op, transport.REST(http.MethodGet), resp, login,
+		Owner{ForgeID: user.ID, Login: user.Login, Kind: ownerKindOf(user.Type), WebURL: user.WebURL})
+}
+
+func (c *githubClient) readRepo(ctx context.Context, sel RepoSelector) (Repository, error) {
+	const op = "ReadRepo"
+	ctx = call(ctx, c.core, op, sel.variant())
+	row, path := "GET /repositories/{id}", "/repositories/"+strconv.FormatInt(sel.forgeID, 10)
+	if !sel.byID {
+		if err := githubCheckRepo(sel.ref); err != nil {
+			return Repository{}, err
+		}
+		row, path = "GET /repos/{owner}/{repo}", githubRepoRoute(sel.ref, "")
+	}
+	var record githubwire.RestRepo
+	resp, err := c.readJSON(ctx, op, row, path, nil, &record)
+	if err != nil {
+		return Repository{}, err
+	}
+	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
+		return Repository{}, err
+	}
+	return githubNormalizeRepo(&record), nil
+}

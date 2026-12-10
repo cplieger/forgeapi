@@ -1,0 +1,58 @@
+{
+  "//": "cut from a recorded BudgetState-headers response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; measured: this product's rate-limit ENDPOINT reported a full pool with a fresh window on three separate reads while the same credential's GraphQL budget was demonstrably drawn down, because that pool is materialized lazily, so the signal read here is the one riding the response below; the versions route is Open.json's, read before the connection's first REST request; the row's id and owner are Client.ListRepos.json's; the reset is moved past any run's clock, since BudgetState reads a passed reset as no figure",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/user/repos",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-RateLimit-Limit": "5000",
+        "X-RateLimit-Remaining": "4990",
+        "X-RateLimit-Reset": "4102444800",
+        "X-RateLimit-Used": "10",
+        "X-RateLimit-Resource": "core"
+      },
+      "body": [
+        {
+          "id": 3,
+          "full_name": "example/example",
+          "name": "example",
+          "owner": {
+            "id": 7,
+            "login": "example",
+            "type": "Organization",
+            "html_url": "https://forge.example/example"
+          },
+          "description": "Example repository.",
+          "html_url": "https://forge.example/example/example",
+          "clone_url": "https://forge.example/example/example.git",
+          "updated_at": "2026-01-02T00:00:00Z",
+          "private": false,
+          "archived": false,
+          "fork": false,
+          "default_branch": "main",
+          "has_issues": true,
+          "permissions": {
+            "admin": false,
+            "push": true,
+            "pull": true
+          }
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

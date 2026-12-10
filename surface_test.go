@@ -6,7 +6,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -44,6 +43,7 @@ func TestExportedSurfaceMatchesGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: reading %s (regenerate with %s): %v", goldenPath, regenerate, err)
 	}
+	want = presentSections(want, modulePath)
 	if bytes.Equal(got, want) {
 		return
 	}
@@ -65,107 +65,36 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 	rendered := string(got)
 	for _, want := range []string{
 		"## package forgeapi (./.)",
-		"## package creds (./creds)",
-		"## package families (./families)",
-		"## package gitcred (./gitcred)",
-		"## package gitea (./gitea)",
-		"## package github (./github)",
-		"## package gitlab (./gitlab)",
-		"type Core interface {",
 		"type Support int",
 		"const SupportUnknown Support = iota",
 		"const SupportNo Support = iota + 2",
 		"type Page[T any] struct {",
 		"func DecodeRepoRef(id string, family Family) (RepoRef, error)",
 		"func (r RepoRef) Encode() string",
-		"func WithRotationCursor(c RotationCursor) Option",
-		"\tRotationCursor RotationCursor\n",
 		// The two fields CodeCapabilityUnsupported's payload is made of. They
 		// are named here because that refusal is ruled to CARRY the
 		// capability and the evidence: a struct that lost them
 		// would still satisfy every other test on this surface, and the
 		// refusal would degrade to a bare code with the fact in prose.
-		"\tCapability Capability\n",
+		"\tCapability ConnectionCap\n",
 		"\tEvidence Evidence\n",
 		"func DefaultBudget() Budget",
 		"\tHeaders []Header\n",
 		"func ReservedHeaders() []string",
-		"MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error)",
-		"func Open(ctx context.Context, conn forgeapi.Connection, opts ...forgeapi.Option) (forgeapi.Core, forgeapi.Family, error)",
-		"func (c *Client) MergePR(ctx context.Context, repo forgeapi.RepoRef, pr forgeapi.PRRef, req forgeapi.MergeRequest) (forgeapi.MergeOutcome, error)",
-		"func NewStoredSource(store Store, key string, conn forgeapi.Connection, opts ...forgeapi.Option) (*StoredSource, error)",
-		"func New(store creds.Store, opts ...forgeapi.Option) *Helper",
-		"const CountUnknown = -1",
-		"func WithReviews(read bool) ReviewsOption",
-		"func ActionReads(ctx context.Context, n int) context.Context",
-		"func Mutates(r *http.Request) bool",
-		"type LabelTarget struct {",
-		"func (t LabelTarget) Validate() error",
-		"\tIndexed bool\n",
-		"\tNeeds string\n",
-		"type Backend interface {",
-		"func NewStore(b Backend) Store",
-		"func (r *Record) Equal(o *Record) bool",
-		"\tReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)\n",
-		"\tReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)\n",
-		"\tAddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error\n",
-		"\tRemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error\n",
-		"\tCancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef) error\n",
-		"\tRerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error\n",
-		"\tGovernor\n\tLabels\n\tClose()\n",
+		"func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)",
+		"func (c *Client) Close()",
+		"func ReadLimit(p Product, status int, h http.Header, body []byte) Limit",
+		"\tFamily Family\n",
+		"## package githubtest (./github/githubtest)",
+		"func PersonAction(ctx context.Context, reads int) context.Context",
+		"func WithAttemptHook(h AttemptHook) Option",
+		"\tBefore func(ctx context.Context, a Attempt) error\n",
+		"\tNeeds []string\n",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("surface.Generate(%q) does not render %q", ".", want)
 		}
 	}
-}
-
-// TestFamilyPackagesExportOnlyWhatTheirFunctionsAnswer holds a family's own types
-// inside it: the normalizers, the wire shapes and the family's vocabulary are facts
-// about one upstream API, and an exported one is something this library has to
-// keep. Each exported type is a package-level function's answer (New's Client,
-// ReadLimit's RateLimit).
-//
-// The complementary half needs no test: the root package cannot import a family
-// package without a cycle, so no family type can reach the root's surface at all.
-func TestFamilyPackagesExportOnlyWhatTheirFunctionsAnswer(t *testing.T) {
-	got, err := surface.Generate(".")
-	if err != nil {
-		t.Fatalf("Setup: surface.Generate(%q): %v", ".", err)
-	}
-	for _, pkg := range []string{"github", "gitlab", "gitea"} {
-		section := packageSection(string(got), pkg)
-		if section == "" {
-			t.Errorf("surface.Generate(%q) renders no section for package %s", ".", pkg)
-			continue
-		}
-		for line := range strings.SplitSeq(section, "\n") {
-			name, ok := typeName(line)
-			if !ok {
-				continue
-			}
-			answered := regexp.MustCompile(`(?m)^func [A-Z]\w*\(.*\) \(?\*?` + regexp.QuoteMeta(name) + `\b`)
-			if !answered.MatchString(section) {
-				t.Errorf("package %s declares exported type %q that none of its functions answers, want only a function's answer exported: a family's own types stay inside the family package", pkg, name)
-			}
-		}
-	}
-}
-
-// typeName returns the type name a rendered declaration line declares, and
-// reports whether the line declares one at all. It reads the identifier, not the
-// line, because a struct renders as "type Client struct{}" with no members and
-// "type Client struct {" with unexported ones.
-func typeName(line string) (string, bool) {
-	rest, ok := strings.CutPrefix(line, "type ")
-	if !ok {
-		return "", false
-	}
-	name := rest
-	if i := strings.IndexAny(name, " [{="); i >= 0 {
-		name = name[:i]
-	}
-	return name, name != ""
 }
 
 // TestNoExportedTypeEmbedsAnUnrenderedType closes the one drift class the golden
@@ -187,20 +116,6 @@ func TestNoExportedTypeEmbedsAnUnrenderedType(t *testing.T) {
 	}
 }
 
-// packageSection returns the rendered surface of one package, empty when the
-// rendering holds no section for it.
-func packageSection(rendered, pkg string) string {
-	head := "\n## package " + pkg + " (./" + pkg + ")\n"
-	_, rest, found := strings.Cut(rendered, head)
-	if !found {
-		return ""
-	}
-	if section, _, more := strings.Cut(rest, "\n## package "); more {
-		return section
-	}
-	return rest
-}
-
 // TestRuledDefaultsAreStated pins, for every option with a ruled default, what the
 // surface golden cannot see because it omits doc comments: the one operative
 // "Default:" line opening with the ruled value or constant, the ruled meaning of a
@@ -218,22 +133,13 @@ func TestRuledDefaultsAreStated(t *testing.T) {
 		{fn: "WithPrivateAddresses", defaultClause: "Default: false."},
 		{fn: "WithPlaintextHTTP", defaultClause: "Default: false."},
 		{fn: "WithListPages", defaultClause: "Default: [DefaultListPages].", zeroClause: "Zero traverses none."},
-		{fn: "WithStatusPages", defaultClause: "Default: [DefaultStatusPages].", zeroClause: "Zero traverses none."},
-		{fn: "WithStatusReadsPerInterval", defaultClause: "Default: [DefaultStatusReadsPerInterval].", zeroClause: "Zero issues none,"},
 		{fn: "WithRetries", defaultClause: "Default: [DefaultRetries].", zeroClause: "Zero means no retries,"},
 		{fn: "WithReadConcurrency", defaultClause: "Default: [DefaultReadConcurrency].", zeroClause: "Zero admits no read at all, so it is REFUSED", names: []string{"CodeBudgetInvalid"}},
 		{fn: "WithMutationConcurrency", defaultClause: "Default: [DefaultMutationConcurrency].", zeroClause: "Zero admits no mutation at all, so it is REFUSED", names: []string{"CodeBudgetInvalid"}},
 		{fn: "WithOperationTimeout", defaultClause: "Default: [DefaultOperationTimeout].", zeroClause: "Zero is a deadline that has already passed."},
-		{fn: "WithStatusTimePerInterval", defaultClause: "Default: [DefaultStatusTimePerInterval].", zeroClause: "Zero allows none."},
 		{fn: "WithMutationInterval", defaultClause: "Default: [DefaultMutationInterval].", zeroClause: "Zero leaves no gap,"},
 		{fn: "WithMutationReserve", defaultClause: "Default: [DefaultMutationReserve].", zeroClause: "Zero holds nothing back,", names: []string{"CodeBudgetInvalid"}},
-		{fn: "WithRotationCursor", defaultClause: "Default: the empty cursor,", names: []string{"CodeCursorInvalid"}},
-		{fn: "WithCredentialSource", defaultClause: "Default: none,"},
-		{fn: "WithRefreshLead", defaultClause: "Default: [DefaultRefreshLead].", zeroClause: "Zero refreshes a token only once it has expired.", names: []string{"CodeBudgetInvalid"}},
 		{fn: "WithPageBound", defaultClause: "Default: [DefaultPageBound].", names: []string{"CodePageBoundInvalid"}},
-		{fn: "WithSince", defaultClause: "Default: no bound,", names: []string{"CodeListSinceInvalid"}},
-		{fn: "WithMergeState", defaultClause: "Default: true.", names: []string{"CodeListMergeStateInvalid"}},
-		{fn: "WithReviews", defaultClause: "Default: true.", names: []string{"CodeListReviewsInvalid", "CountUnknown"}},
 		{fn: "WithReadCache", defaultClause: "Default: [DefaultReadCacheBytes].", zeroClause: "Zero holds nothing and sends every read unconditionally.", names: []string{"CodeBudgetInvalid"}},
 	} {
 		t.Run(test.fn, func(t *testing.T) {

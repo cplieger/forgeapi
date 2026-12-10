@@ -33,8 +33,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/go/httpcache"
 	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/jsonx"
@@ -52,7 +53,7 @@ const (
 	// against every array element and object member at every depth, so a body
 	// that is array-heavy or deeply nested is refused before the decode builds
 	// it.
-	maxDecodeElements = 500_000
+	maxDecodeElements = 100_000
 
 	// maxMessageBytes bounds the upstream message this library carries on an
 	// error after sanitizing it.
@@ -85,30 +86,33 @@ const (
 // family that knows those cells supplies the function and this package owns
 // everything around it.
 //
-// member is what the body states in machine-readable members; the body's prose
-// never reaches a mapper.
+// member is what the body states; a mapper chooses the code from its
+// machine-readable members only.
 type errorMapper func(op string, status int, header http.Header, member Member) Verdict
 
 // Member is the machine-readable part of a refusal's body: RFC 6750's error code
 // and the scope it names, each empty where the body carries none, and Class, the
 // family's name for the message member as [Options.MessageClass] answers it.
-// Unread reports a body the decode refused ([DecodeRefused]), whose members are
-// unknown rather than absent.
+// Says is RFC 6750's description, else the message member, which a mapper reads
+// only for the requirement a code it chose names. Unread reports a body the
+// decode refused ([decodeRefused]), whose members are unknown rather than absent.
 type Member struct {
 	Error  string
 	Scope  string
 	Class  string
+	Says   string
 	Unread bool
 }
 
 // Verdict is a family's reading of one refusal: the code and kind the caller
 // branches on, what the forge says the call needs, which becomes
-// [forgeapi.Error.Needs], and whether a rate limit is GitHub's secondary one,
-// which becomes [forgeapi.Error.Secondary].
+// [Failure.Needs], and whether a rate limit is GitHub's secondary one,
+// which becomes [Failure.Secondary].
 type Verdict struct {
 	Code      string
-	Needs     string
-	Kind      forgeapi.ErrorKind
+	Needs     []string
+	Kind      codes.Kind
+	Form      Form
 	Secondary bool
 }
 
@@ -116,18 +120,6 @@ type Verdict struct {
 // limit, and a secondary one, from the whole answer, where its body decides
 // that.
 type limitReader func(status int, header http.Header, body []byte) (limited, secondary bool)
-
-// budgetSignal is how a family reads its product's budget signal off a response. It
-// returns the remaining units, the reset instant the response states whatever ok
-// reads, and ok, whether the response carried a remaining figure; a family whose
-// product sends none returns false and the governor then reports the neutral value.
-type budgetSignal func(header http.Header) (remaining int, reset time.Time, ok bool)
-
-// budgetPool is how a family reads which of its product's rate-limit pools a
-// response drew on and that pool's whole limit, zero where the response states
-// none. A product answering every route from one pool has none: its family sets
-// no budgetPool.
-type budgetPool func(header http.Header) (name string, limit int)
 
 // budgetParent names the pool a request answered under the pool name also
 // counted against, empty for none, where a product's pools overlap and its
@@ -143,31 +135,35 @@ type budgetParent func(name string) string
 // and the mutation path takes exactly one attempt, because a replayed merge is a
 // duplicate no interval undoes.
 type Conn struct { //nolint:govet // fieldalignment: the field order is this type's own reading order, the logger and the credential first, and no value of it is allocated per request
-	logger     *slog.Logger
-	credential forgeapi.CredentialSource
-	mapper     errorMapper
-	limit      limitReader
-	class      func(message string) string
-	signal     budgetSignal
-	pool       budgetPool
-	apiBase    *url.URL
-	web        *url.URL
-	wire       *http.Transport
-	read       *http.Client
-	mutate     *http.Client
-	gov        *governor
-	cache      *httpcache.Cache
-	counters   forgeapi.Counters
-	headers    []forgeapi.Header
-	quotes     *quoter
-	recent     recentTokens
-	budget     forgeapi.Budget
-	readSlots  chan struct{}
-	writeSlots chan struct{}
-	family     forgeapi.Family
-	mutations  bool
-	mu         sync.Mutex
-	lastMutate time.Time
+	logger          *slog.Logger
+	credential      Credential
+	mapper          errorMapper
+	limit           limitReader
+	class           func(message string) string
+	refused         func(status int, member Member) bool
+	apiBase         *url.URL
+	web             *url.URL
+	wire            *http.Transport
+	read            *http.Client
+	mutate          *http.Client
+	gov             *governor
+	registry        *Registry
+	cache           *httpcache.Cache
+	counters        Counters
+	headers         []Header
+	pin             atomic.Pointer[VersionPin]
+	witness         atomic.Int32
+	witnessHeader   string
+	quotes          *quoter
+	recent          recentTokens
+	budget          Bounds
+	readSlots       chan struct{}
+	writeSlots      chan struct{}
+	family          Product
+	mutations       bool
+	freeNotModified bool
+	mu              sync.Mutex
+	lastMutate      time.Time
 }
 
 // Options is what a family hands [Open]: the connection, the resolved settings, the
@@ -182,17 +178,26 @@ type Options struct {
 	Mapper errorMapper
 	// Limit is asked before Mapper, which never sees a limit it reads; nil
 	// leaves every limit to Mapper.
-	Limit         limitReader
-	Signal        budgetSignal
-	Pool          budgetPool
-	PoolParent    budgetParent
+	Limit      limitReader
+	PoolParent budgetParent
+	// Registry is the process's accounts, which every client of one quota
+	// shares; nil gives the connection accounts of its own.
+	Registry      *Registry
 	DeriveAPIBase func(web *url.URL) string
 	Clock         func() time.Time
 	// MessageClass names the class of a refusal's message member, trimmed of
 	// space, that its mapper reads in [Member.Class], empty for a message it does
 	// not read; no other message text reaches the mapper. Nil reads none.
 	MessageClass func(message string) string
-	Family       forgeapi.Family
+	// Refused reports an answer the family maps as a refusal even at a status
+	// its request reads as an answer, before the request's own reading; nil
+	// reports none.
+	Refused func(status int, member Member) bool
+	// Witness is the header the connection's first answer must carry, set for
+	// a pinned family or known instance whose product names itself on every
+	// answer; empty checks nothing.
+	Witness string
+	Family  Product
 	// FreeNotModified says the product bills nothing for a not-modified answer to
 	// an authorized conditional request, as its spec.Revalidations row states.
 	FreeNotModified bool
@@ -201,39 +206,50 @@ type Options struct {
 // Open validates one connection and builds its request core. It performs no I/O:
 // what it refuses is a client it could not run honestly, and each refusal carries
 // its own code so a consumer names the remedy rather than showing a warning.
-func Open(conn *forgeapi.Connection, set *forgeapi.Settings, opts *Options) (*Conn, error) {
-	if set.Credential == nil {
-		return nil, local(forgeapi.CodeAnonymousRefused, "no credential source: this client would send anonymous requests")
-	}
-	if err := checkBudget(set); err != nil {
+func Open(conn *Config, set *Settings, opts *Options) (*Conn, error) {
+	c, chain, err := newConn(conn, set, opts)
+	if err != nil {
 		return nil, err
 	}
-	if err := forgeapi.ValidateCursor(forgeapi.Cursor(set.RotationCursor)); err != nil {
-		return nil, local(forgeapi.CodeCursorInvalid, "rotation cursor is not well formed")
+	c.retryClients(chain, set)
+	return c, nil
+}
+
+// newConn is [Open] up to the retry layer: the validated connection and the
+// per-attempt chain each retry client sends through.
+func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripper, error) {
+	if fe := checkMode(set); fe != nil {
+		return nil, nil, fe
+	}
+	if err := checkBudget(set); err != nil {
+		return nil, nil, err
 	}
 	web, err := parseBase(conn.WebBaseURL, set)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if headerErr := checkHeaders(conn.Headers); headerErr != nil {
-		return nil, headerErr
+	if headerErr := CheckHeaders(conn.Headers); headerErr != nil {
+		return nil, nil, headerErr
+	}
+	if fe := checkAnonymous(conn, set); fe != nil {
+		return nil, nil, fe
 	}
 	apiBase, err := resolveAPIBase(conn, web, set, opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tlsCfg, err := buildTLS(conn)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	proxy, err := proxyFor(conn, set)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	wire := ssrf.SafeTransport(
 		ssrf.WithAddressPolicy(addressPolicy(set, &set.Counters, opts.Family)),
-		ssrf.WithAllowedPorts(dialablePorts(web, conn.Proxy, set)...),
+		ssrf.WithAllowedPorts(dialablePorts(conn.Proxy, set, web, apiBase)...),
 		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
 		ssrf.WithLogger(set.Logger),
 	)
@@ -241,26 +257,24 @@ func Open(conn *forgeapi.Connection, set *forgeapi.Settings, opts *Options) (*Co
 	wire.TLSHandshakeTimeout = handshakeTimeout
 	wire.ResponseHeaderTimeout = headerTimeout
 	wire.Proxy = proxy
-	wire.MaxIdleConnsPerHost = set.Budget.ReadConcurrency + set.Budget.MutationConcurrency
+	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
+	if set.WireTransport == nil && secretBearing(conn, set) {
+		protectWire(wire, loggerOf(set))
+	}
+	wire.DialContext = boundDials(wire.DialContext)
+	wire.DialTLSContext = proxyDialTLS(conn.Proxy, tlsCfg, wire)
 
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
 		base = set.WireTransport
 	}
+	base = wireBody{next: base}
 	// The price counter sits at the wire, beneath the retry round tripper, which
 	// is the only position that sees what a call SENT rather than what it was
 	// answered: a repeated attempt spends the user's quota exactly as an answered
 	// one does.
 	base = pricedTransport{next: base, freeNotModified: opts.FreeNotModified}
 	base = httpcache.Guard(base)
-	// The attempt hook sits beneath the retry round tripper, so it sees one call
-	// per attempt. The request hook sits above it, installed on the client below,
-	// so it sees one call per logical request whatever the attempt count. Both sit
-	// above the cache guard ([httpcache.Guard]), which must see a request as
-	// either hook passes it on.
-	if set.AttemptObserver != nil {
-		base = hookAttempts(base, set.AttemptObserver)
-	}
 
 	c := &Conn{
 		logger:     loggerOf(set),
@@ -268,8 +282,7 @@ func Open(conn *forgeapi.Connection, set *forgeapi.Settings, opts *Options) (*Co
 		mapper:     opts.Mapper,
 		limit:      opts.Limit,
 		class:      opts.MessageClass,
-		signal:     opts.Signal,
-		pool:       opts.Pool,
+		refused:    opts.Refused,
 		apiBase:    apiBase,
 		web:        web,
 		wire:       wire,
@@ -279,43 +292,52 @@ func Open(conn *forgeapi.Connection, set *forgeapi.Settings, opts *Options) (*Co
 		// the backing array of the slice it passed, and an entry rewritten there
 		// would reach the wire with a name the constructor refuses, applied after
 		// the credential and therefore able to replace it.
-		headers:    slices.Clone(conn.Headers),
-		quotes:     connectionQuoter(conn.Headers, conn.ProxyUsername, conn.ProxyPassword),
-		budget:     set.Budget,
-		readSlots:  make(chan struct{}, set.Budget.ReadConcurrency),
-		writeSlots: make(chan struct{}, set.Budget.MutationConcurrency),
-		family:     opts.Family,
-		mutations:  set.Mutations,
+		headers:         slices.Clone(conn.Headers),
+		quotes:          connectionQuoter(conn.Headers, conn.ProxyUsername, conn.ProxyPassword),
+		budget:          set.Bounds,
+		readSlots:       make(chan struct{}, set.Bounds.ReadConcurrency),
+		writeSlots:      make(chan struct{}, set.Bounds.MutationConcurrency),
+		family:          opts.Family,
+		mutations:       set.Mutations,
+		registry:        opts.Registry,
+		freeNotModified: opts.FreeNotModified,
+		witnessHeader:   opts.Witness,
 	}
+	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
+	switch facts := c.Facts(); {
+	case set.Anonymous:
+		q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
+		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
+	case facts.Installation > 0:
+		q := Quota{Instance: instanceOf(web), Kind: QuotaInstallation, ID: facts.Installation}
+		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
+	default:
+		c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
+	}
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
 
-	policy := c.redirectPolicy(web, set)
-	c.read = httpclient.NewRetry(base, policy, httpclient.TransportConfig{
-		MaxAttempts:        set.Budget.Retries + 1,
+	// The attempt hook sits beneath the retry layer, so it sees one call per
+	// attempt, and above the cache guard, so a 304 the cache serves is still the
+	// wire's 304 to it.
+	return c, hooked{next: base, conn: c, hook: set.AttemptHook}, nil
+}
+
+// retryClients builds the read and write clients over chain, the per-attempt
+// round tripper [newConn] answered.
+func (c *Conn) retryClients(chain http.RoundTripper, set *Settings) {
+	policy := c.redirectPolicy(set)
+	c.read = httpclient.NewRetry(chain, policy, httpclient.TransportConfig{
+		MaxAttempts:        set.Bounds.Retries + 1,
 		RetryNonIdempotent: true,
 		CheckRetry:         retryCheck,
 		OnRetry:            c.onRetry,
 	})
-	c.mutate = httpclient.NewRetry(base, policy, httpclient.TransportConfig{
+	c.mutate = httpclient.NewRetry(chain, policy, httpclient.TransportConfig{
 		MaxAttempts: -1,
 		CheckRetry:  retryCheck,
 		OnRetry:     c.onRetry,
 	})
-	observe(c.read, set.RequestObserver)
-	observe(c.mutate, set.RequestObserver)
-	return c, nil
-}
-
-// observe installs the consumer's per-logical-request hook OUTSIDE the retry round
-// tripper, which is the position that sees one call per request rather than one per
-// attempt: the retry round tripper is the value the client constructor left in
-// Transport, so wrapping that value is what puts the hook above it.
-func observe(client *http.Client, wrap func(http.RoundTripper) http.RoundTripper) {
-	if wrap == nil {
-		return
-	}
-	client.Transport = wrap(client.Transport)
 }
 
 func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err error) {
@@ -324,12 +346,11 @@ func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err 
 		q = quoterOn(req.Context())
 	}
 	q = c.orAmbient(q)
-	c.observeDropped(req, resp, q)
 	if req != nil {
 		requestSlot(req.Context()).retried(attempt, retriedOn(resp, err, q))
 	}
 	if c.counters.Retried != nil {
-		c.counters.Retried(c.family, opFrom(req))
+		c.counters.Retried(c.family, own(opFrom(req)))
 	}
 }
 
@@ -349,15 +370,6 @@ func retriedOn(resp *http.Response, err error, q *quoter) Quoted {
 // the client then wraps again.
 func causeText(err error, q *quoter) Quoted {
 	return q.quote(httpclient.LogSafeError(err).Error())
-}
-
-// observeDropped hands the governor the budget reported by an answer [Conn.answer]
-// never observes, a retried attempt's or a redirect hop's: each was a request the
-// instance counted, and [governor.observe] debits a parent per answer.
-func (c *Conn) observeDropped(req *http.Request, resp *http.Response, q *quoter) {
-	if resp != nil {
-		c.gov.observe(opFrom(req), resp.Header, c.signal, c.quotedPool(q))
-	}
 }
 
 // The values one operation's context carries for the machinery beneath it: the
@@ -446,19 +458,36 @@ func requestSlot(ctx context.Context) *slot {
 	return s
 }
 
-// quoterKey carries the quoter of one request's exchange ([withQuoter]).
-type quoterKey struct{}
+// carriedKey carries one send's [carried] to every attempt beneath it.
+type carriedKey struct{}
 
-// withQuoter puts a request's quoter on its context, because the retry seam sees
-// only the request when it quotes an attempt's failure ([Conn.onRetry]).
-func withQuoter(ctx context.Context, q *quoter) context.Context {
-	return context.WithValue(ctx, quoterKey{}, q)
+// carried is one send's authentication, chosen before any token is asked for,
+// and what its latest attempt carried: the token and the quoter that redacts
+// it, which the retry seam reads off the request when it quotes an attempt's
+// failure ([Conn.onRetry]). Its attempts run one at a time on the caller's
+// goroutine, so it needs no lock.
+type carried struct {
+	prepare       func(*http.Request) *http.Request
+	quoter        *quoter
+	token         masked.Secret
+	authenticated bool
 }
 
-// quoterOn is the quoter [withQuoter] put on a request's context, nil for none.
+func withCarried(ctx context.Context, c *carried) context.Context {
+	return context.WithValue(ctx, carriedKey{}, c)
+}
+
+func carriedOn(ctx context.Context) *carried {
+	c, _ := ctx.Value(carriedKey{}).(*carried)
+	return c
+}
+
+// quoterOn is the quoter of the exchange ctx belongs to, nil for none.
 func quoterOn(ctx context.Context) *quoter {
-	q, _ := ctx.Value(quoterKey{}).(*quoter)
-	return q
+	if c := carriedOn(ctx); c != nil {
+		return c.quoter
+	}
+	return nil
 }
 
 // lastSent is the tally of the last request of the operation a context belongs to,
@@ -491,6 +520,17 @@ func Call(ctx context.Context, op string) context.Context {
 	return context.WithValue(ctx, opKey{}, op)
 }
 
+// Priced is ctx carrying a call's price, the one it already carries or a
+// new one, so a later [Call] on it and an operation [Nested] in it count in
+// one price.
+func Priced(ctx context.Context) context.Context { return withPrice(ctx) }
+
+// Nested is ctx starting an operation deadline of its own, so its bound is
+// spent by it alone; its price is ctx's.
+func Nested(ctx context.Context) context.Context {
+	return context.WithValue(ctx, startKey{}, time.Now())
+}
+
 // startKey carries the instant the operation a context belongs to began.
 type startKey struct{}
 
@@ -504,21 +544,54 @@ func withStart(ctx context.Context) context.Context {
 	return context.WithValue(ctx, startKey{}, time.Now())
 }
 
-// writeKey marks a call that belongs to a mutating operation.
-type writeKey struct{}
+// preflightsKey carries one call's preflight allowance.
+type preflightsKey struct{}
 
-// CallWrite is [Call] for a mutating operation whose call also reads: every read
-// it makes is part of its write, so a read-only client refuses it with
-// [forgeapi.CodeMutationsDisabled] before anything is sent, and the mutation reserve,
-// held back for a write and its follow-up reads, admits it.
-func CallWrite(ctx context.Context, op string) context.Context {
-	return context.WithValue(Call(ctx, op), writeKey{}, true)
+// Preflights gives the call under ctx an allowance of n preflight attempts, the
+// count its operation's row declares. Each [ExchangePreflight] attempt, a retry
+// or 401 replay included, spends one and passes the mutation reserve; one past
+// the allowance is held at the reserve like a read. A ctx already carrying an
+// allowance is returned unchanged, so a nested call cannot raise it.
+func Preflights(ctx context.Context, n int) context.Context {
+	if _, ok := ctx.Value(preflightsKey{}).(*atomic.Int64); ok {
+		return ctx
+	}
+	left := &atomic.Int64{}
+	left.Store(int64(max(n, 0)))
+	return context.WithValue(ctx, preflightsKey{}, left)
 }
 
-// writes reports whether ctx belongs to a call [CallWrite] opened.
-func writes(ctx context.Context) bool {
-	marked, _ := ctx.Value(writeKey{}).(bool)
-	return marked
+// returnPreflight gives back one preflight [takePreflight] spent on an attempt
+// that was never sent.
+func returnPreflight(ctx context.Context) {
+	if left, ok := ctx.Value(preflightsKey{}).(*atomic.Int64); ok {
+		left.Add(1)
+	}
+}
+
+// preflighted reports a call given a preflight allowance ([Preflights]),
+// whose writes rely on what its preflights read.
+func preflighted(ctx context.Context) bool {
+	_, ok := ctx.Value(preflightsKey{}).(*atomic.Int64)
+	return ok
+}
+
+// takePreflight spends one of ctx's preflight allowance, and reports false
+// where ctx carries none or it is spent.
+func takePreflight(ctx context.Context) bool {
+	left, ok := ctx.Value(preflightsKey{}).(*atomic.Int64)
+	if !ok {
+		return false
+	}
+	for {
+		n := left.Load()
+		if n <= 0 {
+			return false
+		}
+		if left.CompareAndSwap(n, n-1) {
+			return true
+		}
+	}
 }
 
 // withPrice puts a fresh price counter on a context that carries none, and leaves one
@@ -559,12 +632,17 @@ type pricedTransport struct {
 
 func (t pricedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(r)
-	free := t.freeNotModified && carriesValidator(r.Header) && r.Header.Get("Authorization") != "" && err == nil &&
-		resp.StatusCode == http.StatusNotModified
-	if counter := priceOf(r.Context()); counter != nil && !free {
+	if counter := priceOf(r.Context()); counter != nil && (err != nil || billed(t.freeNotModified, r, resp.StatusCode)) {
 		counter.Add(1)
 	}
 	return resp, err
+}
+
+// billed reports whether the product counts an answer of status to r against
+// its budget: every answer, save a not-modified answer to an authorized
+// conditional request on a product that bills none.
+func billed(freeNotModified bool, r *http.Request, status int) bool {
+	return !freeNotModified || status != http.StatusNotModified || !carriesValidator(r.Header) || r.Header.Get("Authorization") == ""
 }
 
 // opFrom reads the operation a request belongs to, empty where the request was not
@@ -590,10 +668,10 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		return false, ctx.Err()
 	}
 	if err != nil {
-		if _, refused := errors.AsType[*refusedAttemptError](err); refused {
+		if sentNowhere(err) {
 			return false, nil
 		}
-		if own, ok := errors.AsType[*forgeapi.Error](err); ok {
+		if own, ok := errors.AsType[*Failure](err); ok {
 			return own.Retryable, nil
 		}
 		if contextSentinel(err) != nil {
@@ -602,6 +680,11 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 		_, kind := failureOf(err)
 		return Retryable(kind, 0), nil
 	}
+	if check := bodyCheckOn(ctx); check.cause() != nil || check.tooLarge() {
+		return false, nil
+	} else if check.cutShort() {
+		return Retryable(codes.KindTransient, 0), nil
+	}
 	switch resp.StatusCode {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return true, nil
@@ -609,10 +692,19 @@ func retryCheck(ctx context.Context, resp *http.Response, err error) (bool, erro
 	return false, nil
 }
 
+// sentNowhere reports an attempt the hook refused, the governor held or its
+// credential refused, none of which another attempt would change.
+func sentNowhere(err error) bool {
+	_, refused := errors.AsType[*refusedAttemptError](err)
+	_, held := errors.AsType[*heldAttemptError](err)
+	_, unsent := errors.AsType[*unsentAttemptError](err)
+	return refused || held || unsent
+}
+
 // loggerOf is the injected logger with the documented fallback. This library
 // supervises rather than computes, so it emits, and a nil option means the
 // default sink rather than silence.
-func loggerOf(set *forgeapi.Settings) *slog.Logger {
+func loggerOf(set *Settings) *slog.Logger {
 	if set.Logger != nil {
 		return set.Logger
 	}
@@ -621,25 +713,25 @@ func loggerOf(set *forgeapi.Settings) *slog.Logger {
 
 // checkBudget refuses a negative value on any budget knob, which is the one
 // arithmetic a resolved budget cannot carry.
-func checkBudget(set *forgeapi.Settings) error {
-	b := set.Budget
-	negatives := []int{b.ListPages, b.StatusPages, b.StatusReadsPerInterval, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
+func checkBudget(set *Settings) error {
+	b := set.Bounds
+	negatives := []int{b.ListPages, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
 	for _, n := range negatives {
 		if n < 0 {
-			return local(forgeapi.CodeBudgetInvalid, "a budget option is negative")
+			return local(codes.BudgetInvalid, "a budget option is negative")
 		}
 	}
-	durations := []time.Duration{b.OperationTimeout, b.StatusTimePerInterval, b.MutationInterval}
+	durations := []time.Duration{b.OperationTimeout, b.MutationInterval}
 	for _, d := range durations {
 		if d < 0 {
-			return local(forgeapi.CodeBudgetInvalid, "a budget duration is negative")
+			return local(codes.BudgetInvalid, "a budget duration is negative")
 		}
 	}
 	if set.ReadCacheBytes < 0 {
-		return local(forgeapi.CodeBudgetInvalid, "the read cache bound is negative")
+		return local(codes.BudgetInvalid, "the read cache bound is negative")
 	}
 	if b.ReadConcurrency == 0 || b.MutationConcurrency == 0 {
-		return local(forgeapi.CodeBudgetInvalid, "a concurrency limit of zero admits no request")
+		return local(codes.BudgetInvalid, "a concurrency limit of zero admits no request")
 	}
 	return nil
 }
@@ -647,31 +739,37 @@ func checkBudget(set *forgeapi.Settings) error {
 // parseBase reads the connection's web base URL, refusing at entry the one form
 // whose browser reading differs from net/url's and any form but an origin and a
 // path, then the two postures a connection has to state for itself.
-func parseBase(raw string, set *forgeapi.Settings) (*url.URL, error) {
+func parseBase(raw string, set *Settings) (*url.URL, error) {
 	if raw == "" {
-		return nil, local(forgeapi.CodeConnectionInvalid, "no web base URL")
+		return nil, local(codes.ConnectionInvalid, "no web base URL")
 	}
 	if urlform.Classify(raw).Class != urlform.ClassAbsolute {
-		return nil, local(forgeapi.CodeConnectionInvalid, "web base URL is not an absolute scheme-and-host URL")
+		return nil, local(codes.ConnectionInvalid, "web base URL is not an absolute scheme-and-host URL")
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, local(forgeapi.CodeConnectionInvalid, "web base URL does not parse")
+		return nil, local(codes.ConnectionInvalid, "web base URL does not parse")
 	}
 	if !originAndPath(u, raw) {
-		return nil, local(forgeapi.CodeConnectionInvalid, "base URL carries userinfo, a query or a fragment: a base is an origin and a path")
+		return nil, local(codes.ConnectionInvalid, "base URL carries userinfo, a query or a fragment: a base is an origin and a path")
+	}
+	if !asciiHost(u) {
+		return nil, local(codes.ConnectionInvalid, "base URL's host is not in its ASCII (punycode) form")
+	}
+	if _, fe := basePath(u); fe != nil {
+		return nil, local(codes.ConnectionInvalid, "base URL's path is ambiguous: "+fe.Message.String())
 	}
 	switch u.Scheme {
 	case schemeHTTPS:
 	case schemeHTTP:
 		if !set.PlaintextHTTP {
-			return nil, local(forgeapi.CodePlaintextRefused, "instance URL is plaintext and this connection did not opt in")
+			return nil, local(codes.PlaintextRefused, "instance URL is plaintext and this connection did not opt in")
 		}
 	default:
-		return nil, local(forgeapi.CodeConnectionInvalid, "instance URL carries a scheme this library does not speak")
+		return nil, local(codes.ConnectionInvalid, "instance URL carries a scheme this library does not speak")
 	}
 	if !set.PrivateAddresses && !publicHost(u.Hostname()) {
-		return nil, local(forgeapi.CodePrivateAddressRefused, "instance host is private or single label and this connection did not opt in")
+		return nil, local(codes.PrivateAddressRefused, "instance host is private or single label and this connection did not opt in")
 	}
 	return u, nil
 }
@@ -707,13 +805,13 @@ func publicHost(host string) bool {
 
 // resolveAPIBase takes the connection's API base where it names one and derives
 // the family's own root where it does not.
-func resolveAPIBase(conn *forgeapi.Connection, web *url.URL, set *forgeapi.Settings, opts *Options) (*url.URL, error) {
+func resolveAPIBase(conn *Config, web *url.URL, set *Settings, opts *Options) (*url.URL, error) {
 	raw := conn.APIBaseURL
 	if raw == "" && opts.DeriveAPIBase != nil {
 		raw = opts.DeriveAPIBase(web)
 	}
 	if raw == "" {
-		return nil, local(forgeapi.CodeConnectionInvalid, "no API base URL and none could be derived")
+		return nil, local(codes.ConnectionInvalid, "no API base URL and none could be derived")
 	}
 	u, err := parseBase(raw, set)
 	if err != nil {
@@ -723,26 +821,37 @@ func resolveAPIBase(conn *forgeapi.Connection, web *url.URL, set *forgeapi.Setti
 	return u, nil
 }
 
-// checkHeaders refuses a malformed entry and a name something beneath the
+// CheckHeaders refuses a malformed entry and a name something beneath the
 // consumer writes, naming the header rather than dropping it: an operator whose
 // setting was ignored believes something false about their traffic.
-func checkHeaders(headers []forgeapi.Header) error {
-	reserved := forgeapi.ReservedHeaders()
+func CheckHeaders(headers []Header) error {
+	reserved := ReservedHeaders()
 	for _, h := range headers {
 		if h.Name == "" || !validFieldName(h.Name) || !validFieldValue(h.Value.Reveal()) {
-			return local(forgeapi.CodeConnectionInvalid, "a header entry is not a well-formed field name and value")
+			return local(codes.ConnectionInvalid, "a header entry is not a well-formed field name and value")
 		}
 		for _, r := range reserved {
 			if strings.EqualFold(h.Name, r) {
-				return &forgeapi.Error{Code: forgeapi.CodeHeaderReserved, Message: "header " + h.Name + " is written beneath the consumer"}
+				return &Failure{Code: codes.HeaderReserved, Message: own("header " + h.Name + " is written beneath the consumer")}
 			}
 		}
 	}
 	return nil
 }
 
+// validFieldName holds name to RFC 9110's token, so a mistyped name is refused
+// here rather than failing at the wire as if the instance were unreachable.
 func validFieldName(name string) bool {
-	return http.CanonicalHeaderKey(name) != "" && !strings.ContainsAny(name, " \t\r\n:")
+	for i := range len(name) {
+		if !tokenByte(name[i]) {
+			return false
+		}
+	}
+	return name != ""
+}
+
+func tokenByte(b byte) bool {
+	return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9' || strings.IndexByte("!#$%&'*+-.^_`|~", b) >= 0
 }
 
 func validFieldValue(value string) bool {
@@ -759,12 +868,12 @@ func validFieldValue(value string) bool {
 // to the system pool, because a self-hosted instance presenting a private CA is
 // the case this serves and accepting either is how a mis-issued public
 // certificate stays accepted.
-func buildTLS(conn *forgeapi.Connection) (*tls.Config, error) {
+func buildTLS(conn *Config) (*tls.Config, error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if len(conn.CABytes) > 0 {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(conn.CABytes) {
-			return nil, local(forgeapi.CodeConnectionInvalid, "CA bytes carry no PEM certificate")
+			return nil, local(codes.ConnectionInvalid, "CA bytes carry no PEM certificate")
 		}
 		cfg.RootCAs = pool
 	}
@@ -772,11 +881,11 @@ func buildTLS(conn *forgeapi.Connection) (*tls.Config, error) {
 	case len(conn.ClientCert) > 0 && !conn.ClientKey.IsZero():
 		pair, err := tls.X509KeyPair(conn.ClientCert, []byte(conn.ClientKey.Reveal()))
 		if err != nil {
-			return nil, local(forgeapi.CodeConnectionInvalid, "client certificate and key do not form a pair")
+			return nil, local(codes.ConnectionInvalid, "client certificate and key do not form a pair")
 		}
 		cfg.Certificates = []tls.Certificate{pair}
 	case len(conn.ClientCert) > 0 || !conn.ClientKey.IsZero():
-		return nil, local(forgeapi.CodeConnectionInvalid, "client certificate pair is half present")
+		return nil, local(codes.ConnectionInvalid, "client certificate pair is half present")
 	}
 	return cfg, nil
 }
@@ -788,27 +897,32 @@ func buildTLS(conn *forgeapi.Connection) (*tls.Config, error) {
 //
 // The credentials join the URL only inside the returned function, because
 // net/http reads a proxy's credentials from its URL's userinfo alone.
-func proxyFor(conn *forgeapi.Connection, set *forgeapi.Settings) (func(*http.Request) (*url.URL, error), error) {
+func proxyFor(conn *Config, set *Settings) (func(*http.Request) (*url.URL, error), error) {
 	if conn.Proxy == "" {
 		if conn.ProxyUsername != "" || !conn.ProxyPassword.IsZero() {
-			return nil, local(forgeapi.CodeConnectionInvalid, "proxy credentials are set with no proxy to send them to")
+			return nil, local(codes.ConnectionInvalid, "proxy credentials are set with no proxy to send them to")
 		}
 		return nil, nil
 	}
 	u, err := url.Parse(conn.Proxy)
 	if err != nil || u.Host == "" {
-		return nil, local(forgeapi.CodeConnectionInvalid, "proxy URL does not parse")
+		return nil, local(codes.ConnectionInvalid, "proxy URL does not parse")
 	}
 	if u.User != nil {
-		return nil, local(forgeapi.CodeConnectionInvalid, "proxy URL carries userinfo, which ProxyUsername and ProxyPassword hold instead")
+		return nil, local(codes.ConnectionInvalid, "proxy URL carries userinfo, which ProxyUsername and ProxyPassword hold instead")
 	}
 	switch u.Scheme {
 	case schemeHTTP, schemeHTTPS, schemeSOCKS5, schemeSOCKS5H:
 	default:
-		return nil, local(forgeapi.CodeConnectionInvalid, "proxy URL carries a scheme this library does not proxy over")
+		return nil, local(codes.ConnectionInvalid, "proxy URL carries a scheme this library does not proxy over")
 	}
 	if !set.PrivateAddresses && !publicHost(u.Hostname()) {
-		return nil, local(forgeapi.CodePrivateAddressRefused, "proxy host is private or single label and this connection did not opt in")
+		return nil, local(codes.PrivateAddressRefused, "proxy host is private or single label and this connection did not opt in")
+	}
+	// Go dials a non-ASCII host at its punycode form (canonicalAddr in
+	// net/http/transport.go), an address proxyTLS refuses as not the proxy's.
+	if u.Scheme == schemeHTTPS && !asciiHost(u) {
+		return nil, local(codes.ConnectionInvalid, "https proxy host is not in its ASCII (punycode) form")
 	}
 	if err := checkProxyCredentials(u.Scheme, conn.ProxyUsername, conn.ProxyPassword); err != nil {
 		return nil, err
@@ -831,7 +945,7 @@ func proxyFor(conn *forgeapi.Connection, set *forgeapi.Settings) (func(*http.Req
 func checkProxyCredentials(scheme, username string, password masked.Secret) error {
 	if username == "" {
 		if !password.IsZero() {
-			return local(forgeapi.CodeConnectionInvalid, "proxy password is set with no username")
+			return local(codes.ConnectionInvalid, "proxy password is set with no username")
 		}
 		return nil
 	}
@@ -839,14 +953,14 @@ func checkProxyCredentials(scheme, username string, password masked.Secret) erro
 	switch scheme {
 	case schemeHTTP, schemeHTTPS:
 		if strings.Contains(username, ":") {
-			return local(forgeapi.CodeConnectionInvalid, "proxy username carries a colon, which Basic credentials cannot")
+			return local(codes.ConnectionInvalid, "proxy username carries a colon, which Basic credentials cannot")
 		}
 		if strings.ContainsFunc(username+text, isControl) {
-			return local(forgeapi.CodeConnectionInvalid, "proxy username or password carries a control character, which Basic credentials cannot")
+			return local(codes.ConnectionInvalid, "proxy username or password carries a control character, which Basic credentials cannot")
 		}
 	case schemeSOCKS5, schemeSOCKS5H:
 		if len(username) > 255 || len(text) > 255 {
-			return local(forgeapi.CodeConnectionInvalid, "proxy username or password is over the 255 octets SOCKS5 carries")
+			return local(codes.ConnectionInvalid, "proxy username or password is over the 255 octets SOCKS5 carries")
 		}
 	}
 	return nil
@@ -860,7 +974,7 @@ func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 //
 // The layer beneath logs each refusal through the connection's logger; the policy
 // also counts it, so a consumer can alert on refusals without parsing lines.
-func addressPolicy(set *forgeapi.Settings, counters *forgeapi.Counters, family forgeapi.Family) ssrf.AddressPolicy {
+func addressPolicy(set *Settings, counters *Counters, family Product) ssrf.AddressPolicy {
 	if set.PrivateAddresses {
 		return func(netip.Addr) bool { return true }
 	}
@@ -871,26 +985,27 @@ func addressPolicy(set *forgeapi.Settings, counters *forgeapi.Counters, family f
 		if counters.AddressRefusal != nil {
 			// The kind is the position rather than the address, because a
 			// counter label is a dimension and an address is not one.
-			counters.AddressRefusal(family, "dial")
+			counters.AddressRefusal(family, own("dial"))
 		}
 		return false
 	}
 }
 
-// allowedPorts is this connection's port set: the explicit port where the URL
-// carries one, plus the default port of every scheme the connection permits, so a
-// plaintext instance answering a redirect to https can work at all.
+// allowedPorts is this connection's port set: the explicit port each of its
+// bases carries, the API base's on a split-host connection too, plus the
+// default port of every scheme the connection permits, so a plaintext
+// instance answering a redirect to https can work at all.
 //
 // This is the set a redirect HOP is held to, so it deliberately excludes the proxy's
 // own port: a hop to another host at the port this connection's proxy happens to
 // listen on is not something the proxy statement permits.
-func allowedPorts(web *url.URL, set *forgeapi.Settings) []uint16 {
+func allowedPorts(set *Settings, bases ...*url.URL) []uint16 {
 	ports := []uint16{443}
 	if set.PlaintextHTTP {
 		ports = append(ports, 80)
 	}
-	if p := web.Port(); p != "" {
-		if n, err := strconv.ParseUint(p, 10, 16); err == nil {
+	for _, base := range bases {
+		if n, err := strconv.ParseUint(base.Port(), 10, 16); err == nil && !slices.Contains(ports, uint16(n)) {
 			ports = append(ports, uint16(n))
 		}
 	}
@@ -902,8 +1017,8 @@ func allowedPorts(web *url.URL, set *forgeapi.Settings) []uint16 {
 // port net/http dials then (schemePort in net/http/transport.go). On a proxied
 // connection every socket goes to the proxy, so a port missing here refuses every
 // request the connection makes.
-func dialablePorts(web *url.URL, proxy string, set *forgeapi.Settings) []uint16 {
-	ports := allowedPorts(web, set)
+func dialablePorts(proxy string, set *Settings, bases ...*url.URL) []uint16 {
+	ports := allowedPorts(set, bases...)
 	if proxy == "" {
 		return ports
 	}
@@ -936,33 +1051,77 @@ func proxyDefaultPort(scheme string) string {
 	}
 }
 
+// checkMode refuses a client naming neither a credential nor an anonymous
+// connection, so a forgotten credential never reads as an anonymous one, and
+// a client naming both.
+func checkMode(set *Settings) *Failure {
+	switch {
+	case set.Credential == nil && !set.Anonymous:
+		return local(codes.ConnectionInvalid, "the connection sets neither Credential nor Anonymous")
+	case set.Credential != nil && set.Anonymous:
+		return local(codes.ConnectionInvalid, "the connection sets both Credential and Anonymous")
+	}
+	return nil
+}
+
+// checkAnonymous refuses an anonymous connection carrying a header, a client
+// certificate or a proxy login, naming the field: a gateway can map any of
+// them to an account, which would read as anonymous while it is not.
+func checkAnonymous(conn *Config, set *Settings) *Failure {
+	if !set.Anonymous {
+		return nil
+	}
+	var field string
+	switch {
+	case len(conn.Headers) > 0:
+		field = "Headers"
+	case len(conn.ClientCert) > 0:
+		field = "ClientCert"
+	case !conn.ClientKey.IsZero():
+		field = "ClientKey"
+	case conn.ProxyUsername != "":
+		field = "ProxyUsername"
+	case !conn.ProxyPassword.IsZero():
+		field = "ProxyPassword"
+	default:
+		return nil
+	}
+	return local(codes.ConnectionInvalid, "an anonymous connection carries no headers, client certificate or proxy login: "+field+" is set")
+}
+
 // BudgetState is the governor's state for this connection, read-only and never
 // written from outside.
-func (c *Conn) BudgetState() forgeapi.BudgetState {
+func (c *Conn) BudgetState() Budget {
 	state := c.gov.state()
-	state.ReadCache = forgeapi.ReadCacheState(c.cache.State())
+	state.ReadCache = c.cache.State()
 	return state
 }
 
-// PoolOf is the pool req's operation last drew on, by the name the product's
-// answer gave it: empty before an answer named one, on a product whose figure is
-// the whole service's, and for a request this library did not build.
-func (c *Conn) PoolOf(req *http.Request) string {
-	op := opFrom(req)
-	if op == "" {
-		return ""
+// Bind makes the client's quota known as the kind's account id on its
+// instance, joining the account the registry holds for it. A client whose
+// quota is already known keeps it.
+func (c *Conn) Bind(kind QuotaKind, id int64) {
+	q := Quota{Instance: c.gov.quota().Instance, Kind: kind, ID: id}
+	c.gov.join(q, c.registry.account(q))
+}
+
+// Facts is what the client's credential reports of its token, zero where it is
+// no [Described]. The installation inventory's reads need WholeGrant.
+func (c *Conn) Facts() SourceFacts {
+	if d, ok := c.credential.(Described); ok {
+		return d.Facts()
 	}
-	return c.gov.poolOf(op)
+	return SourceFacts{}
 }
 
 // Logger is the injected logger, for the family's own lines.
 func (c *Conn) Logger() *slog.Logger { return c.logger }
 
 // Counters is the consumer's counter set.
-func (c *Conn) Counters() forgeapi.Counters { return c.counters }
+func (c *Conn) Counters() Counters { return c.counters }
 
 // Budget is the resolved budget.
-func (c *Conn) Budget() forgeapi.Budget { return c.budget }
+func (c *Conn) Budget() Bounds { return c.budget }
 
 // WebBase is the connection's web base URL, which is where a document served at
 // the instance root rather than under the API root lives.
@@ -972,42 +1131,52 @@ func (c *Conn) WebBase() *url.URL { return c.web }
 // family derived, which is where a document served BESIDE the REST routes lives.
 func (c *Conn) APIBase() *url.URL { return c.apiBase }
 
-// UnderAPI is the escaped path an absolute address names beneath this connection's
-// API root, and whether it names one: another origin, compared as the redirect policy
-// compares origins, or a path outside the root names nothing on this connection.
+// UnderAPI is the path an absolute address names beneath this connection's API
+// root, as the one path comparison reads it ([pathSegments]), and whether it
+// names one: a host outside ASCII or another origin, compared as the redirect
+// policy compares them, a path outside the root, or a path the comparison
+// refuses names nothing here.
 func (c *Conn) UnderAPI(address string) (string, bool) {
 	u, err := url.Parse(address)
-	if err != nil || originOf(u) != originOf(c.apiBase) {
+	if err != nil || !asciiHost(u) || originOf(u) != originOf(c.apiBase) {
 		return "", false
 	}
-	rest, ok := strings.CutPrefix(u.EscapedPath(), strings.TrimSuffix(c.apiBase.EscapedPath(), "/"))
-	if !ok || !strings.HasPrefix(rest, "/") {
+	root, rootFailed := basePath(c.apiBase)
+	path, pathFailed := pathSegments(u.EscapedPath(), nil)
+	if rootFailed != nil || pathFailed != nil || len(path) == len(root) || !pathUnder(path, root) {
 		return "", false
 	}
-	return rest, true
+	return "/" + strings.Join(path[len(root):], "/"), true
 }
 
-// AdmitFold asks the governor whether one folded-status read may be issued inside
-// the current rolling interval, and says why not when it may not. Under
-// [forgeapi.ActionReads] with its bound not spent it holds the read only against a
-// pool at zero, as [Conn.admitRead] does. Each read the fold issues spends one of
-// the bound through [Conn.Do], so a fold can take the bound's last read and leave
-// its next read governed as any read.
-func (c *Conn) AdmitFold(ctx context.Context, op string) (forgeapi.PartialReason, bool) {
-	reserve := c.gov.reserve
-	if c.mutations && callmark.ActionReadsLeft(ctx) {
-		reserve = 0
+// ForgeIDIn is the repository forge id an address names, 0 where it names none:
+// only an instance route under the API root, as the one path comparison reads
+// it, names one (/repositories/{id} on GitHub, /projects/{id} on GitLab). The
+// id is positive digits, because it goes back into a request path.
+func (c *Conn) ForgeIDIn(address string) int64 {
+	var route string
+	switch c.family {
+	case ProductGitHub:
+		route = "repositories"
+	case ProductGitLab:
+		route = "projects"
+	default:
+		return 0
 	}
-	return c.gov.admitFold(op, reserve)
+	rest, ok := c.UnderAPI(address)
+	if !ok {
+		return 0
+	}
+	segments := strings.Split(strings.TrimPrefix(rest, "/"), "/")
+	if len(segments) < 2 || segments[0] != route || strings.TrimLeft(segments[1], "0123456789") != "" {
+		return 0
+	}
+	id, err := strconv.ParseInt(segments[1], 10, 64)
+	if err != nil || id <= 0 {
+		return 0
+	}
+	return id
 }
-
-// Rotate records how far the rotation of those reads got, so the next interval
-// starts after the row last served rather than at the first.
-func (c *Conn) Rotate(cursor forgeapi.RotationCursor) { c.gov.rotate(cursor) }
-
-// SpendFold charges one folded-status read's measured wall clock to the current
-// interval, which is what the wall-clock bound spends.
-func (c *Conn) SpendFold(d time.Duration) { c.gov.spendFold(d) }
 
 // Price replaces what the governor reports as the last call's cost, for the one
 // product that prices a call by a figure in its own RESPONSE rather than by the
@@ -1032,32 +1201,32 @@ type Request struct {
 	// the operation's deadline; an undecodable body is the call's error. On a GET,
 	// [Conn.Do] states which reads are revalidated; Into's type is part of the key,
 	// because the cache keeps the decoded projection rather than the body.
-	Into any
-	// Headers are the FAMILY's own request headers for this request, written
-	// after the credential and before the consumer's. They are per request
-	// because one family's API-version pin waits for a response proving the
-	// version; each name is on the reserved list, so no consumer entry collides.
-	Headers http.Header
-	Query   url.Values
-	Op      string
-	Method  string
-	Path    string
-	// EscapedPath is this request's path ALREADY percent-encoded, taken in place
-	// of Path where it is set: GitLab takes a namespace path as ONE segment with
-	// its separators encoded, and Path, the DECODED path, sends it as %252F or
-	// as extra segments, both of which gitlab.com answers 404.
+	Into   any
+	Query  url.Values
+	Op     string
+	Method string
+	Path   string
+	// Built is this request's path as [BuildPath] built it, taken in place of
+	// Path; the one arm whose encoded "/" is sent, at the offsets the builder
+	// wrote it.
+	Built Path
+	// EscapedPath is this request's path already percent-encoded, taken in
+	// place of Path. No encoded "/" or "\" passes in it.
 	EscapedPath string
 	AbsoluteURL string
 	// Answers are the non-2xx statuses this request reads as an ANSWER rather than
 	// a refusal: [Conn.Do] returns such a response with its body and no error, and
 	// the family decodes the outcome from it. A 304 is never one: the read cache
 	// settles every 304.
-	Answers  []int
+	Answers []int
+	// Row is the row the exchange sends, which names the pool it is charged
+	// to and its price; the zero row is charged to no pool at estimate 1.
+	Row      Row
 	MaxBytes int64
 	// OwnerStatus is the status this request's route answers for an owner
-	// [forgeapi.WithOwner] named and the instance does not resolve, zero on a
+	// forgeapi.WithOwner named and the instance does not resolve, zero on a
 	// request no owner scopes. [Conn] maps exactly that status to
-	// [forgeapi.CodeOwnerUnresolved] before the family's [Mapper] is asked.
+	// [codes.OwnerUnresolved] before the family's [Mapper] is asked.
 	OwnerStatus int
 	// Page is which page of a paged read this request asks for, so the
 	// per-request record carries it. One where the read is not paged.
@@ -1065,36 +1234,66 @@ type Request struct {
 	// Document says this request carries a GraphQL document rather than a REST
 	// route, which the per-request record's transport attribute names: one family
 	// degrades from the document arm to REST at runtime, and the line recording
-	// the refusal that degraded it must name the document arm. A document request
-	// is a read whatever verb carries it, unless Mutation says otherwise
-	// ([Request.mutates]).
+	// the refusal that degraded it must name the document arm.
 	Document bool
-	// Mutation says this document is a GraphQL mutation, which travels as the
-	// same POST a query does and changes the instance, so only the document's
-	// own kind tells the two apart.
-	Mutation bool
-	// Credential says this request is a credential source's own, a token mint
-	// or the lookup it needs, which changes no forge object: it meets neither
-	// the mutation gate, nor the write mark of the call that asked for the
-	// token, nor the interval. It takes one attempt: its source owns every
-	// retry, since only the source can read a malformed 2xx as worth another.
-	Credential bool
+	// NoCredential says its row never carries the connection's credential:
+	// no attempt asks the source for a token, sends Authorization or tells a
+	// [Discarder] of a 401.
+	NoCredential bool
+	// NoRedirect says its row follows no redirect: every hop is refused
+	// [codes.RedirectRefused] before it is sent. The zero value follows a hop
+	// inside the exchange's origin and endpoint root.
+	NoRedirect bool
+	// Unconditional says the read is sent with neither validator, and no
+	// held answer is consulted or kept for it: every answer is the
+	// instance's own 200, with the headers that answer carries.
+	Unconditional bool
+	// Exchange is what this exchange does on the instance, as its row declares;
+	// the mutation gate, the client, the interval, the read cache, the reserve
+	// and the hook's write mark read it, never the method or the context. The
+	// zero value is refused with [codes.RequestInvalid] before anything is sent.
+	Exchange ExchangeKind
+	// Replay is the 401 resend policy its row declares; the zero value is
+	// refused as Exchange's is.
+	Replay Replay
 }
 
-// mutates reports whether this request changes something on the instance, which is
-// what the mutation gate, the write slots, the inter-mutation interval and the
-// single-attempt client govern. A GraphQL query travels as a POST and changes
-// nothing, so the verb alone would refuse every document read on a read-only client
-// and pace it like a merge.
-func (r *Request) mutates() bool {
-	switch {
-	case r.Document:
-		return r.Mutation
-	case r.Credential:
-		return false
-	}
-	return r.Method != http.MethodGet
-}
+// ExchangeKind is what one exchange does on the instance.
+type ExchangeKind int
+
+// The ExchangeKind members. The zero value declares no kind.
+const (
+	// ExchangeRead changes nothing and is held at the reserve.
+	ExchangeRead ExchangeKind = iota + 1
+	// ExchangePreflight is a read a write operation sends and relies on: never
+	// served from the cache, refused on a read-only client, and past the
+	// reserve only within its call's [Preflights] allowance.
+	ExchangePreflight
+	// ExchangeWrite changes the instance: one attempt, paced, never held.
+	ExchangeWrite
+	// ExchangeMint is a credential source's own request: one attempt, no
+	// write mark and no interval, held at the reserve without spending any
+	// allowance.
+	ExchangeMint
+)
+
+// Replay is how a 401 answer may be resent with a fresh token.
+type Replay int
+
+// The Replay members. The zero value declares no policy.
+const (
+	// ReplayNone sends the request once; the only policy a mint takes.
+	ReplayNone Replay = iota + 1
+	// ReplayRead resends a read at most twice, three sends in all.
+	ReplayRead
+	// ReplayOnce resends at most once, two sends in all.
+	ReplayOnce
+)
+
+// mutates reports whether this request is declared a write, which is what the
+// mutation gate, the write slots, the inter-mutation interval and the
+// single-attempt client govern.
+func (r *Request) mutates() bool { return r.Exchange == ExchangeWrite }
 
 // Exchange is what one exchange with an instance was: the method it used and the
 // arm that carried it. The per-request record names both from here rather than
@@ -1132,14 +1331,14 @@ func exchange(req *Request) Exchange {
 // answers a renamed repository with a 301, and the final path cannot be the witness,
 // because the same product answers a repo-addressed list with an id-addressed link
 // header on repositories never renamed. Ended, where the last request went, is no
-// second witness: it resolves the successor once a hop is recorded.
+// second witness: it locates the new home once a hop is recorded.
 type Response struct {
 	Header http.Header
 	quote  *quoter
 	Ended  string
 	// Refused is the address of a hop the redirect policy refused, with the status
 	// and headers that asked for it: a write's hop is refused, so a family reads
-	// the successor here without sending the write again.
+	// the move here without sending the write again.
 	Refused    string
 	Body       []byte
 	Status     int
@@ -1161,9 +1360,8 @@ func (r *Response) Quote(text string) Quoted {
 }
 
 // Do issues one request, maps its outcome and records what it cost. While the read
-// cache is on, a REST GET outside [CallWrite] that names [Request.Into], carries no
-// no-store and is not changed by an observer ([httpcache.Guard]) is
-// revalidated, and a 304 the cache vouches for is served from the held answer
+// cache is on, an [ExchangeRead] REST GET that names [Request.Into] and carries
+// no no-store ([httpcache.Guard]) is revalidated, and a 304 the cache vouches for is served from the held answer
 // ([httpcache.Read.Serve], docs/read-cache.md).
 //
 // What the call spent is published on EVERY arm it leaves by, the two refusals that
@@ -1178,8 +1376,11 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	target := c.urlFor(req)
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
-	ctx = withRecord(ctx, req.Op)
-	ctx = withPrice(ctx)
+	ctx = withBodyCheck(withTries(withRecord(ctx, req.Op)), bodyLimit(req))
+	// An attempt hook may keep its context past the call, so the answer the
+	// exchange held to replay goes when the call does.
+	defer triesOf(ctx).forget()
+	ctx = c.withPin(withPrice(ctx), req)
 	defer func() { c.gov.price(price(ctx)) }()
 	var started time.Time
 	defer func() { last.store(requestSlot(ctx).since(started)) }()
@@ -1197,11 +1398,17 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	defer c.release(req)
 
 	started = time.Now()
-	x := c.cache.Begin(c.readConfig(ctx, req))
-	var token string
+	x := c.cache.Begin(readConfig(req))
+	var token masked.Secret
+	var refusal error
 	//nolint:bodyclose // answer always reads the body through httpclient.ReadLimitedBody, which closes it
 	resp, err := x.Send(func(prepare func(*http.Request) *http.Request) (*http.Response, error) {
-		return c.sendReplaying(ctx, req, target, prepare, &token)
+		resp, err := c.sendReplaying(ctx, req, target, prepare, &token)
+		if refused, ok := errors.AsType[*refusedAttemptError](err); ok && refused.previous != nil {
+			refusal = refused.err
+			return refused.previous.again()
+		}
+		return resp, err
 	})
 	q := c.quoterFor(token)
 	out, err := c.answer(ctx, req, target, resp, x, q, err, started)
@@ -1213,13 +1420,25 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 		noteCache(ctx, cacheHit)
 	}
 	if bad, ok := errors.AsType[*undecodable](err); ok {
-		return out, c.failDecode(ctx, req, out, bad.cause, started)
+		fe := c.failDecode(ctx, req, out, bad.cause, started)
+		fe.BodyRefused = decodeRefused(bad.cause)
+		return out, withRefusal(fe, refusal)
 	}
 	if err != nil {
-		return out, err
+		return out, withRefusal(err, refusal)
 	}
-	c.log(ctx, req, exchange(req), resp.StatusCode, "", "", forgeapi.KindUnknown, out, started, Quoted{}, false)
+	c.log(ctx, req, exchange(req), resp.StatusCode, "", "", codes.KindUnknown, out, started, Quoted{}, false)
 	return out, nil
+}
+
+// withRefusal puts the attempt hook's refusal of a retry or a 401 replay on
+// the failure the exchange's previous attempt answered, so errors.Is still
+// finds the hook's error beside that attempt's status, code and figures.
+func withRefusal(err, refusal error) error {
+	if fe, ok := errors.AsType[*Failure](err); ok && refusal != nil {
+		fe.Refusal = refusal
+	}
+	return err
 }
 
 // undecodable is [Conn.answer]'s report of a body [Request.Into] could not take,
@@ -1236,7 +1455,6 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	if sendErr != nil {
 		return refusedHop(resp, q), c.transportError(ctx, req, sendErr, started, q)
 	}
-	c.gov.observe(req.Op, resp.Header, c.signal, c.quotedPool(q))
 	out := &Response{
 		Header: resp.Header, Status: resp.StatusCode, quote: q,
 		Redirected: followed(resp, target), Ended: ended(resp, target),
@@ -1250,6 +1468,9 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 		return out, c.bodyError(ctx, req, out, readErr, started)
 	}
 	out.Body = body
+	if fe := c.witnessed(ctx, req, out, started); fe != nil {
+		return out, fe
+	}
 	if x.Answered() {
 		noteCache(ctx, cacheMissed)
 	}
@@ -1257,11 +1478,14 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	switch {
 	case served:
 		out.Header, out.Body, out.Status, out.Revalidated = header, held, http.StatusOK, true
-	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && !slices.Contains(req.Answers, resp.StatusCode):
+	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out) || c.refusedAnswer(req, out)):
 		return out, c.upstreamError(ctx, req, out, started)
 	}
+	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
+		return out, &undecodable{cause: refused}
+	}
 	if req.Into != nil {
-		if err := Decode(out.Body, req.Into); err != nil {
+		if err := decode(out.Body, req.Into); err != nil {
 			return out, &undecodable{cause: err}
 		}
 	}
@@ -1278,14 +1502,13 @@ func bodyLimit(req *Request) int64 {
 }
 
 // readConfig is the read cache's view of req: a REST GET whose 304 nothing held
-// may serve is sent once more, and a discarded answer's rate headers reach the
-// governor.
-func (c *Conn) readConfig(ctx context.Context, req *Request) httpcache.ReadConfig {
+// may serve is sent once more. A discarded answer's figures reached the
+// governor at its attempt ([hooked]).
+func readConfig(req *Request) httpcache.ReadConfig {
 	return httpcache.ReadConfig{
-		Variant:   shapeOf(req.Into),
-		Store:     cacheable(ctx, req),
-		Resend:    req.Method == http.MethodGet && !req.Document,
-		Discarded: func(h http.Header) { c.gov.observe(req.Op, h, c.signal, c.quotedPool(c.ambient())) },
+		Variant: shapeOf(req.Into),
+		Store:   cacheable(req),
+		Resend:  req.Method == http.MethodGet && !req.Document,
 	}
 }
 
@@ -1322,82 +1545,179 @@ func ended(resp *http.Response, target string) string {
 	return resp.Request.URL.String()
 }
 
-// permit is the pair of refusals a request meets before anything is sent: a mutation
-// on a client that refuses them, and a read the governor holds back to keep the
-// mutation reserve. Both carry a diagnostic id, so both are recorded rather than
-// returned with an id naming no line.
-//
-// Every read passes the reserve, not only the folded-status reads: the reserve is a
-// floor under what a merge the user is about to click will need, so a cycle of
-// ordinary reads that crossed it would empty the budget the reserve exists to hold.
-func (c *Conn) permit(ctx context.Context, req *Request) *forgeapi.Error {
-	if req.mutates() || (writes(ctx) && !req.Credential) {
-		if c.mutations {
-			return nil
-		}
-		return c.refusal(ctx, req, c.fail(req.Op, forgeapi.CodeMutationsDisabled, forgeapi.KindForbidden, 0,
-			own("mutations are disabled on this client")))
+// permit is the refusals a request meets before anything is sent: a request
+// declaring no exchange or replay its kind allows, an answer type that can
+// read a member its row drops, an address the path comparison refuses, any
+// request after an answer lacked the witness, a call not served to an
+// anonymous connection on one, and a write or preflight on a client that
+// refuses mutations. Each carries a diagnostic id, so each is recorded rather
+// than returned with an id naming no line. The governor admits each attempt
+// beneath ([Conn.admit]).
+func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
+	if fe := c.undeclared(req); fe != nil {
+		return c.refusal(ctx, req, fe)
 	}
-	if held, ok := c.admitRead(ctx, req); !ok {
-		return c.refusal(ctx, req, c.deferred(req.Op, held))
+	if fe := c.readsDropped(req); fe != nil {
+		return c.refusal(ctx, req, fe)
+	}
+	if fe := c.unroutable(req); fe != nil {
+		return c.refusal(ctx, req, fe)
+	}
+	if fe := c.unwitnessed(req); fe != nil {
+		return c.refusal(ctx, req, fe)
+	}
+	if c.credential == nil && !servedAnonymously(ctx) {
+		return c.refusal(ctx, req, c.fail(req.Op, codes.AnonymousRefused, codes.KindUnknown, 0,
+			own("the forge does not serve this operation to an anonymous connection")))
+	}
+	if (req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight) && !c.mutations {
+		return c.refusal(ctx, req, c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0,
+			own("mutations are disabled on this client")))
 	}
 	return nil
 }
 
-// admitRead is the governor's verdict on one read. A read under
-// [forgeapi.ActionReads] with its bound not spent is held only against a pool at
-// zero and spends one of the bound when admitted, so a read deferred at zero
-// leaves it to the action's next read. A credential source's read is never the
-// action's, and a read-only client has no reserve to spend.
-func (c *Conn) admitRead(ctx context.Context, req *Request) (heldPool, bool) {
-	if c.mutations && !req.Credential && callmark.ActionReadsLeft(ctx) {
-		if held, ok := c.gov.admitWithin(req.Op, 0); !ok {
-			return held, false
-		}
-		if callmark.TakeActionRead(ctx) {
-			return heldPool{}, true
-		}
+// undeclared refuses a request whose row declared no exchange kind or no replay
+// policy, or a replay its kind never takes: a write is resent at most once and
+// a mint never, by the transport.
+func (c *Conn) undeclared(req *Request) *Failure {
+	var why string
+	switch {
+	case req.Exchange < ExchangeRead || req.Exchange > ExchangeMint:
+		why = "the request declares no exchange kind"
+	case req.Replay < ReplayNone || req.Replay > ReplayOnce:
+		why = "the request declares no replay policy"
+	case req.Exchange == ExchangeMint && req.Replay != ReplayNone:
+		why = "a credential mint is never resent"
+	case req.Exchange == ExchangeWrite && req.Replay == ReplayRead:
+		why = "a write is resent at most once"
+	default:
+		return nil
 	}
-	return c.gov.admit(req.Op)
+	return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
 }
 
-// discarder is the optional method of a credential source that is told when the
-// instance answered 401 to a token it handed out ([forgeapi.CredentialSource]).
-type discarder interface {
-	Discard(token string) (retry bool)
+// unroutable refuses a request that names its path twice, or whose path the
+// one path comparison refuses ([pathSegments]).
+func (c *Conn) unroutable(req *Request) *Failure {
+	if req.Built.text != "" && (req.Path != "" || req.EscapedPath != "" || req.AbsoluteURL != "") {
+		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own("the request names its path twice"))
+	}
+	escaped, slashes, ok := c.escapedPath(req)
+	if !ok {
+		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own("the request's address does not parse"))
+	}
+	if _, fe := pathSegments(escaped, slashes); fe != nil {
+		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, fe.Message)
+	}
+	return nil
+}
+
+// escapedPath is the escaped path [Conn.urlFor] sends req to, with the offsets
+// of the %2F its builder wrote there.
+func (c *Conn) escapedPath(req *Request) (path string, slashes []int, ok bool) {
+	if req.AbsoluteURL != "" {
+		u, err := url.Parse(req.AbsoluteURL)
+		if err != nil {
+			return "", nil, false
+		}
+		return u.EscapedPath(), nil, true
+	}
+	base := strings.TrimSuffix(c.apiBase.EscapedPath(), "/")
+	if req.Built.text == "" && req.EscapedPath == "" {
+		u := url.URL{Path: c.apiBase.Path + req.Path}
+		return u.EscapedPath(), nil, true
+	}
+	slashes = make([]int, len(req.Built.slashes))
+	for i, at := range req.Built.slashes {
+		slashes[i] = len(base) + at
+	}
+	return base + req.Built.text + req.EscapedPath, slashes, true
+}
+
+// boundary is the root an exchange's redirect hops stay under: an absolute
+// address's own path, else the API root's. [parseBase] and [Conn.unroutable]
+// refused, before anything was sent, a path the one comparison cannot read.
+func (c *Conn) boundary(req *Request) []string {
+	root := c.apiBase
+	if req.AbsoluteURL != "" {
+		root, _ = url.Parse(req.AbsoluteURL)
+	}
+	segments, _ := basePath(root)
+	return segments
+}
+
+// admit reserves one attempt's estimate on the pool it is charged to, or
+// answers the deferral that holds it. Under forgeapi.PersonAction a write and
+// a preflight within its call's allowance must fit above zero, and so must a
+// read while the action's bound lasts, spending one of it. Every other attempt
+// must leave the pool's effective reserve: the reserve is a floor under what
+// the action of a person about to click will need. An allowance
+// spent on an attempt the governor then holds is given back, and so is one
+// whose attempt Before refuses ([Conn.rollback]).
+func (c *Conn) admit(ctx context.Context, d *declared, op, pool string) (*reservation, *Failure) {
+	floor, giveback := c.gov.reserve, func() {}
+	person := callmark.IsPerson(ctx)
+	switch {
+	case d.kind == ExchangeWrite && person:
+		floor = 0
+	case d.kind == ExchangePreflight && person && takePreflight(ctx):
+		floor, giveback = 0, func() { returnPreflight(ctx) }
+	case d.kind == ExchangeRead && c.mutations && callmark.TakeActionRead(ctx):
+		floor, giveback = 0, func() { callmark.ReturnActionRead(ctx) }
+	}
+	res, held, ok := c.gov.take(op, pool, d.row.Estimate, floor)
+	if !ok {
+		giveback()
+		return nil, c.deferred(op, d.kind, &held)
+	}
+	res.giveback = giveback
+	return res, nil
+}
+
+// rollback undoes an admission whose attempt was never sent: its
+// reservation and allowance where res is not nil, and its place in the
+// mutation interval.
+func (c *Conn) rollback(ctx context.Context, res *reservation) {
+	if res != nil {
+		c.gov.release(res)
+		res.giveback()
+	}
+	if p, ok := ctx.Value(pacedKey{}).(paced); ok {
+		c.unpace(p)
+	}
 }
 
 // replayWaits are the pauses before each resend of a request answered 401 whose
-// source asks for a retry. GitHub's SDK waits the same steps for a just-minted
+// source asks for a retry, as many as its [Replay] allows ([resends]). GitHub's SDK waits the same steps for a just-minted
 // token to replicate (octokit/auth-app.js, sendRequestWithRetries).
 var replayWaits = [...]time.Duration{time.Second, 2 * time.Second}
 
 // sendReplaying is [Conn.send], with every 401 reported to a source that has
-// Discard and the request resent after each of [replayWaits] while Discard asks
-// for it. The 401's body is read before the wait is judged, so a resend the
+// Discard and the request resent after each of the waits its [Replay] allows
+// while Discard asks for it. The 401's body is read before the wait is judged, so a resend the
 // operation's deadline cannot wait for is not made and the caller reads the 401
 // rather than a deadline; a body that cannot be read ends the request as it
 // would with no Discard.
-func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *string) (*http.Response, error) {
-	source, hooked := c.credential.(discarder)
-	for _, wait := range replayWaits {
+func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *masked.Secret) (*http.Response, error) {
+	source, hooked := c.credential.(Discarder)
+	hooked = hooked && !req.NoCredential
+	for _, wait := range replayWaits[:resends(req.Replay)] {
 		resp, err := c.send(ctx, req, target, prepare, token)
 		if !hooked || err != nil || resp.StatusCode != http.StatusUnauthorized || !source.Discard(*token) {
 			return resp, err
 		}
 		body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
 		resp.Body = heldBody(body, readErr)
-		if readErr != nil || !WaitFits(ctx, wait) {
+		if readErr != nil || !waitFits(ctx, wait) {
 			return resp, nil
 		}
-		q := c.quoterFor(*token)
-		c.observeDropped(resp.Request, resp, q)
 		if err := sleep(ctx, wait); err != nil {
 			return nil, err
 		}
 		requestSlot(ctx).replayed(own(strconv.Itoa(resp.StatusCode)))
 		if c.counters.Retried != nil {
-			c.counters.Retried(c.family, req.Op)
+			c.counters.Retried(c.family, own(req.Op))
 		}
 	}
 	resp, err := c.send(ctx, req, target, prepare, token)
@@ -1405,6 +1725,18 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		source.Discard(*token)
 	}
 	return resp, err
+}
+
+// resends is how many times a request answered 401 may be resent: twice for
+// [ReplayRead], once for [ReplayOnce], never otherwise.
+func resends(r Replay) int {
+	switch r {
+	case ReplayRead:
+		return len(replayWaits)
+	case ReplayOnce:
+		return 1
+	}
+	return 0
 }
 
 // heldBody answers a body already read as body, or as err where the read failed,
@@ -1421,8 +1753,8 @@ type failedRead struct{ err error }
 
 func (r failedRead) Read([]byte) (int, error) { return 0, r.err }
 
-// WaitFits reports whether ctx's deadline, if any, is past a wait from now.
-func WaitFits(ctx context.Context, wait time.Duration) bool {
+// waitFits reports whether ctx's deadline, if any, is past a wait from now.
+func waitFits(ctx context.Context, wait time.Duration) bool {
 	deadline, ok := ctx.Deadline()
 	return !ok || time.Until(deadline) > wait
 }
@@ -1440,10 +1772,11 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 // send builds and issues the request on the client [Request.mutates] chooses,
-// passing it through prepare, the read cache's, after every other header is set.
-// It writes the credential it carried to token, so the instance's text is
-// redacted of that attempt's token alone.
-func (c *Conn) send(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *string) (*http.Response, error) {
+// with no Authorization: each attempt beneath takes its token after its
+// admission and Before, then passes through prepare, the read cache's
+// ([hooked.authorize]). It writes the token the last attempt carried to token,
+// so the instance's text is redacted of that attempt's token alone.
+func (c *Conn) send(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *masked.Secret) (*http.Response, error) {
 	var payload []byte
 	if req.Body != nil {
 		encoded, marshalErr := marshal(req.Body)
@@ -1452,99 +1785,121 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		}
 		payload = encoded
 	}
-	// Only the request's own context carries the write mark: the credential source
-	// is asked on ctx, so a token it mints for this write is not read as one.
-	marked := ctx
-	if req.mutates() {
-		marked = callmark.WithWrite(ctx)
-	}
-	r, err := http.NewRequestWithContext(marked, req.Method, target, bodyReader(payload))
+	cell := &carried{prepare: prepare, quoter: c.quotes, authenticated: c.credential != nil && !req.NoCredential}
+	marked := withCarried(withPayload(withExchange(ctx, req, c.boundary(req)), req.Method, payload), cell)
+	r, err := http.NewRequestWithContext(marked, req.Method, target, nil) //nolint:gocritic // wireBody attaches the body; above it Body and GetBody stay nil
 	if err != nil {
 		return nil, err
 	}
 	if payload != nil {
-		r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(payload)), nil }
-		r.ContentLength = int64(len(payload))
 		r.Header.Set("Content-Type", "application/json")
 	}
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("User-Agent", userAgent)
-	tok, err := c.credential.Token(ctx)
-	if err != nil {
-		return nil, credentialError(ctx, tok, err)
-	}
-	*token = tok
-	c.recent.add(tok)
-	// Bearer is the one scheme every product reads for every kind of token it
-	// issues; gitlab.com refuses the token scheme the others also accept.
-	if tok != "" {
-		r.Header.Set("Authorization", "Bearer "+tok)
-	}
-	for name, values := range req.Headers {
-		r.Header[http.CanonicalHeaderKey(name)] = slices.Clone(values)
+	if p := pinOn(ctx); p != nil {
+		r.Header.Set(p.Header, p.Version)
 	}
 	for _, h := range c.headers {
 		r.Header.Set(h.Name, h.Value.Reveal())
 	}
-	r = prepare(r.WithContext(withQuoter(marked, c.quoterFor(tok))))
 	client := c.read
 	switch {
 	case req.mutates():
-		if paceErr := c.pace(ctx); paceErr != nil {
+		p, paceErr := c.pace(ctx)
+		if paceErr != nil {
 			return nil, paceErr
 		}
+		r = r.WithContext(context.WithValue(r.Context(), pacedKey{}, p))
 		client = c.mutate
-	case req.Credential:
+	case req.Exchange == ExchangeMint:
 		client = c.mutate
 	}
-	return client.Do(r)
+	resp, err := client.Do(r)
+	*token = cell.token
+	return resp, err
 }
 
-// credentialError marks a credential source's own failure as the source's
-// ([sourceError]) and keeps it from reading as an unreachable instance: the source
-// is the consumer's, so its error may be any type, and nothing was sent. A context
-// sentinel is returned as it is only where the operation's own context ended; the
-// source's own deadline on a live call is the source's failure. tok, answered
-// beside err, is kept for the quote alone. A *forgeapi.Error the source answered
-// is never written: [Conn.transportError] answers a copy of it.
-func credentialError(ctx context.Context, tok string, err error) error {
-	if ctx.Err() != nil && contextSentinel(err) != nil {
-		return err
+// authorize is r as its attempt sends it, asked for after the attempt's
+// admission and Before, so no attempt waits in Before holding a token its
+// source has since revoked: on an authenticated send, the source's token as a
+// bearer ([Conn.token]); then the read cache's keying, which the token is part
+// of, on all but a redirect hop, which no cache entry answers.
+func (c *Conn) authorize(r *http.Request, op string, decl *declared) (*http.Request, error) {
+	ctx := r.Context()
+	cell := carriedOn(ctx)
+	if cell == nil {
+		return r, nil
 	}
-	token := masked.NewSecret(tok)
-	if _, ok := errors.AsType[*forgeapi.Error](err); ok {
-		return &sourceError{err: err, token: token}
+	if cell.authenticated {
+		tok, err := c.token(ctx, op, decl)
+		if err != nil {
+			return nil, err
+		}
+		cell.token, cell.quoter = tok, c.quoterFor(tok)
+		c.recent.add(tok)
+		r = r.Clone(ctx)
+		// Bearer is the one scheme every product reads for every kind of token
+		// it issues; gitlab.com refuses the token scheme the others also accept.
+		r.Header.Set("Authorization", "Bearer "+tok.Reveal())
 	}
-	return &sourceError{token: token, err: &forgeapi.Error{
-		Kind: forgeapi.KindTransient, Retryable: true,
-		Message: "the credential source failed: " + err.Error(),
+	if r.Response == nil {
+		r = cell.prepare(r)
+	}
+	return r, nil
+}
+
+// token is the source's token for one attempt, or the refusal that sends it
+// nowhere: a write dispatched after its call's preflight whose source is not
+// ready, which would wait on a refresh between the last read and the write; a
+// source's failure; or a zero token with no error, which would otherwise send
+// an authenticated call as an anonymous one. The operation's own context
+// ending answers its sentinel.
+func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Secret, error) {
+	if decl.kind == ExchangeWrite && preflighted(ctx) && !c.credential.Ready() {
+		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.SourceFailed, codes.KindTransient,
+			"the credential source is not ready to authorize a write")}
+	}
+	tok, err := c.credential.Token(ctx)
+	switch {
+	case err != nil && ctx.Err() != nil && contextSentinel(err) != nil:
+		return masked.Secret{}, err
+	case err != nil:
+		return masked.Secret{}, &unsentAttemptError{err: credentialError(err)}
+	case tok.IsZero():
+		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.ReconnectRequired, codes.KindUnauthorized,
+			"the credential source answered no token")}
+	}
+	return tok, nil
+}
+
+// sourceFail is the transport's own refusal of what the credential source
+// answered: the source's failure, as a [SourceRefusal] is.
+func (c *Conn) sourceFail(op, code string, kind codes.Kind, text string) *Failure {
+	fe := c.fail(op, code, kind, 0, own(text))
+	fe.Source = true
+	return fe
+}
+
+// credentialError is a credential source's failure as a [SourceRefusal], so it
+// never reads as an unreachable instance; the source's own deadline on a live
+// call is the source's failure. An error of any other kind, which only a
+// credential the root did not wrap can answer, is kept unrendered behind fixed
+// text.
+func credentialError(err error) error {
+	if refusal, ok := errors.AsType[*SourceRefusal](err); ok {
+		return refusal
+	}
+	return &SourceRefusal{Refusal: err, Failure: Failure{
+		Code: codes.SourceFailed, Kind: codes.KindTransient, Retryable: true,
+		Message: own("the credential source failed"),
 	}}
-}
-
-// sourceError is a credential source's failure, whose text [Conn.transportError]
-// quotes with [Conn.ambient] and token, the one the source answered beside it: no
-// token was carried, and the source may name that one or one an earlier request or
-// attempt of this connection carried.
-type sourceError struct {
-	err   error
-	token masked.Secret
-}
-
-func (e *sourceError) Error() string { return e.err.Error() }
-func (e *sourceError) Unwrap() error { return e.err }
-
-func bodyReader(payload []byte) io.Reader {
-	if payload == nil {
-		return nil
-	}
-	return bytes.NewReader(payload)
 }
 
 // urlFor builds this request's absolute URL from the API base, the relative path
 // and the query. A path segment is escaped here rather than stored pre-escaped.
 //
-// [Request.EscapedPath] is the one arm that takes an already-encoded path, and it
-// is joined as TEXT rather than assigned to a URL field: assigning it to Path
+// [Request.Built] and [Request.EscapedPath] are already encoded, and are joined
+// as TEXT rather than assigned to a URL field: assigning one to Path
 // double-encodes it, because Path is the decoded path, and the return of this
 // function is parsed by net/http, which keeps a non-canonical escaping in RawPath
 // and sends it unchanged.
@@ -1552,8 +1907,8 @@ func (c *Conn) urlFor(req *Request) string {
 	if req.AbsoluteURL != "" {
 		return req.AbsoluteURL
 	}
-	if req.EscapedPath != "" {
-		target := strings.TrimSuffix(c.apiBase.String(), "/") + req.EscapedPath
+	if escaped := req.Built.text + req.EscapedPath; escaped != "" {
+		target := strings.TrimSuffix(c.apiBase.String(), "/") + escaped
 		if len(req.Query) > 0 {
 			target += "?" + req.Query.Encode()
 		}
@@ -1582,12 +1937,6 @@ func (c *Conn) withDeadline(ctx context.Context) (context.Context, context.Cance
 		start = time.Now()
 	}
 	return context.WithDeadline(ctx, start.Add(max(c.budget.OperationTimeout, 0)))
-}
-
-// Bound is ctx under the deadline [Conn.Do] gives the operation ctx belongs
-// to, for a caller that waits between that operation's requests.
-func (c *Conn) Bound(ctx context.Context) (context.Context, context.CancelFunc) {
-	return c.withDeadline(ctx)
 }
 
 // acquire bounds concurrency per instance, more for reads than for mutations.
@@ -1620,22 +1969,37 @@ func (c *Conn) release(req *Request) {
 // context deadline and a bound that cannot interrupt every blocking phase is not a
 // bound: a timer waited on alone holds the serialization lock past the deadline and
 // returns a cancellation the caller reads long after its own clock expired.
-func (c *Conn) pace(ctx context.Context) error {
+func (c *Conn) pace(ctx context.Context) (paced, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.budget.MutationInterval <= 0 {
-		c.lastMutate = time.Now()
-		return nil
-	}
-	if !c.lastMutate.IsZero() {
+	p := paced{prev: c.lastMutate}
+	if c.budget.MutationInterval > 0 && !c.lastMutate.IsZero() {
 		if wait := c.budget.MutationInterval - time.Since(c.lastMutate); wait > 0 {
 			if err := sleep(ctx, wait); err != nil {
-				return err
+				return paced{}, err
 			}
 		}
 	}
 	c.lastMutate = time.Now()
-	return nil
+	p.at = c.lastMutate
+	return p, nil
+}
+
+// pacedKey carries a write's place in the mutation interval to its attempt,
+// so an attempt Before refuses gives it back.
+type pacedKey struct{}
+
+// paced is the mutation interval's last write before and after one write
+// took its place.
+type paced struct{ prev, at time.Time }
+
+// unpace gives a refused write's place back, unless a later write took one.
+func (c *Conn) unpace(p paced) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lastMutate.Equal(p.at) {
+		c.lastMutate = p.prev
+	}
 }
 
 // marshal encodes a request body. It is a separate function because a mutation's
@@ -1650,11 +2014,22 @@ func marshal(v any) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-// Decode reads one response body under the decode bounds: the bytes, the
+// Decode reads body, or a part of it, from an answer to a request declared as
+// row into v, for a caller that decodes the answer itself. It refuses a v that
+// can fill a member row drops, as [Conn.Do] refuses such a [Request.Into], and
+// a body over the decode bounds ([decode]); a refusal leaves v as it was.
+func Decode(row *Row, body []byte, v any) error {
+	if why := droppedRead(row, v); why != "" {
+		return &readsDroppedError{why: why}
+	}
+	return decode(body, v)
+}
+
+// decode reads one response body under the decode bounds: the bytes, the
 // elements at every depth, the nesting depth and anything after the value.
 // Nothing is built into v unless the whole body passes, so a refusal leaves v
 // as it was.
-func Decode(body []byte, v any) error {
+func decode(body []byte, v any) error {
 	if len(body) == 0 {
 		return errors.New("empty response body")
 	}
@@ -1677,20 +2052,113 @@ func Decode(body []byte, v any) error {
 	return nil
 }
 
-// DecodeRefused reports whether err is [Decode] refusing a JSON body for a
+// bodyCheckKey carries one exchange's [bodyCheck], which [Conn.Do] opens.
+type bodyCheckKey struct{}
+
+// bodyCheck is the verdict on the latest attempt's body. Each attempt's answer is
+// read whole under the exchange's cap and validated under [decode]'s bounds
+// beneath the retry layer, so the hook's After, the retry check, the read cache
+// and every caller's own decode see a body already judged.
+type bodyCheck struct {
+	refused error
+	failed  error
+	limit   int64
+	mu      sync.Mutex
+}
+
+func withBodyCheck(ctx context.Context, limit int64) context.Context {
+	return context.WithValue(ctx, bodyCheckKey{}, &bodyCheck{limit: limit})
+}
+
+// bodyCheckOn is the exchange's check, nil outside [Conn.Do].
+func bodyCheckOn(ctx context.Context) *bodyCheck {
+	b, _ := ctx.Value(bodyCheckKey{}).(*bodyCheck)
+	return b
+}
+
+// cause is the decode refusal of the latest attempt's body, nil for none.
+func (b *bodyCheck) cause() error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.refused
+}
+
+// tooLarge says the latest attempt's body ran past the cap: the same answer
+// comes again, so it is never retried.
+func (b *bodyCheck) tooLarge() bool {
+	_, over := errors.AsType[*httpclient.ResponseTooLargeError](b.failure())
+	return over
+}
+
+// cutShort says the latest attempt's body read failed short of its end, a
+// transient failure the retry check judges as any other.
+func (b *bodyCheck) cutShort() bool {
+	f := b.failure()
+	return f != nil && !b.tooLarge() && contextSentinel(f) == nil
+}
+
+func (b *bodyCheck) failure() error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.failed
+}
+
+// unread says the latest attempt's body is not one a caller reads: refused by
+// the validation, over its cap or cut short.
+func (b *bodyCheck) unread() bool { return b.cause() != nil || b.failure() != nil }
+
+// validate reads resp's body whole, records whether [decode] refuses it and
+// answers its bytes, nil where none were read. resp keeps a body answering
+// what the wire's did: its bytes, or the read's own failure, which
+// [Conn.answer] reports. A body that is not JSON at all is not refused here:
+// its status is mapped as it was answered.
+func (b *bodyCheck) validate(resp *http.Response) []byte {
+	if b == nil || resp.Body == nil {
+		return nil
+	}
+	var refused error
+	data, err := httpclient.ReadLimitedBody(resp.Body, b.limit)
+	if err != nil {
+		resp.Body = failedBody{err: err}
+	} else {
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+		if derr := decode(data, new(checked)); decodeRefused(derr) {
+			refused = derr
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.refused, b.failed = refused, err
+	return data
+}
+
+// failedBody answers every read with the failure the attempt's own read met.
+type failedBody struct{ err error }
+
+func (f failedBody) Read([]byte) (int, error) { return 0, f.err }
+
+func (failedBody) Close() error { return nil }
+
+// decodeRefused reports whether err is [decode] refusing a JSON body for a
 // repeated member, a bound or data after the value: what a resend is answered
 // with again, and what a body that is not JSON, or not the destination's
 // shape, never reports.
-func DecodeRefused(err error) bool {
+func decodeRefused(err error) bool {
 	return errors.Is(err, jsonx.ErrDuplicateKey) || errors.Is(err, jsonx.ErrLimit) || errors.Is(err, jsonx.ErrTrailingData)
 }
 
 // fail builds this library's own refusal for one operation: it names the
 // operation and the family, so it carries a diagnostic id.
-func (c *Conn) fail(op, code string, kind forgeapi.ErrorKind, status int, message Quoted) *forgeapi.Error {
-	return &forgeapi.Error{
+func (c *Conn) fail(op, code string, kind codes.Kind, status int, message Quoted) *Failure {
+	return &Failure{
 		Op: op, Code: code, Family: c.family, Status: status, Kind: kind,
-		Retryable: Retryable(kind, status), Message: message.String(), DiagID: diagID(),
+		Retryable: Retryable(kind, status), Message: message, DiagID: diagID(),
 	}
 }
 
@@ -1699,8 +2167,12 @@ func (c *Conn) fail(op, code string, kind forgeapi.ErrorKind, status int, messag
 // id names is recorded here. It carries answer's status and figures
 // ([Conn.answered]), none where answer is nil because none arrived. message may
 // hold the instance's words: [Conn.quoterOf] quotes it.
-func (c *Conn) Fail(ctx context.Context, op string, ex Exchange, answer *Response, code string, kind forgeapi.ErrorKind, message string) *forgeapi.Error {
-	said := c.quoterOf(answer).quote(message)
+func (c *Conn) Fail(ctx context.Context, op string, ex Exchange, answer *Response, code string, kind codes.Kind, message string) *Failure {
+	return c.FailQuoted(ctx, op, ex, answer, code, kind, c.quoterOf(answer).quote(message))
+}
+
+// FailQuoted is [Conn.Fail] for a message already quoted.
+func (c *Conn) FailQuoted(ctx context.Context, op string, ex Exchange, answer *Response, code string, kind codes.Kind, said Quoted) *Failure {
 	fe := c.answered(op, code, kind, answer, said)
 	c.record(ctx, op, ex, fe, said)
 	return fe
@@ -1709,10 +2181,10 @@ func (c *Conn) Fail(ctx context.Context, op string, ex Exchange, answer *Respons
 // FailOn is [Conn.Fail] for a failure the family reached on cause, an earlier
 // failure of the same exchange: it carries cause's status and figures, which
 // cause took from its own answer where one arrived.
-func (c *Conn) FailOn(ctx context.Context, op string, ex Exchange, cause *forgeapi.Error, code string, kind forgeapi.ErrorKind, message string) *forgeapi.Error {
+func (c *Conn) FailOn(ctx context.Context, op string, ex Exchange, cause *Failure, code string, kind codes.Kind, message string) *Failure {
 	said := c.Quote(message)
 	fe := c.fail(op, code, kind, cause.Status, said)
-	fe.Pool, fe.Remaining, fe.Reset, fe.Secondary = cause.Pool, cause.Remaining, cause.Reset, cause.Secondary
+	fe.Pool, fe.Remaining, fe.Reset, fe.Secondary, fe.Reading = cause.Pool, cause.Remaining, cause.Reset, cause.Secondary, cause.Reading
 	c.record(ctx, op, ex, fe, said)
 	return fe
 }
@@ -1730,19 +2202,19 @@ func (c *Conn) quoterOf(answer *Response) *quoter {
 // it carries that answer's status and its own figures ([Conn.figures]), so no
 // failure built from an answer can carry a status without them. A nil answer is a
 // failure no answer reached, with no status.
-func (c *Conn) answered(op, code string, kind forgeapi.ErrorKind, answer *Response, message Quoted) *forgeapi.Error {
+func (c *Conn) answered(op, code string, kind codes.Kind, answer *Response, message Quoted) *Failure {
 	if answer == nil {
 		return c.fail(op, code, kind, 0, message)
 	}
 	fe := c.fail(op, code, kind, answer.Status, message)
-	figures(fe, answer.Header, c.signal, c.quotedPool(c.quoterOf(answer)))
+	figures(fe, answer, c.quoterOf(answer), c.family)
 	return fe
 }
 
 // FailBody is what a response body that decoded but is not an answer earns. cause is
 // the non-nil sentinel naming the check that failed, which the line carries as its
 // error; the returned message is [bodyFailure]'s whatever the check.
-func (c *Conn) FailBody(ctx context.Context, op string, ex Exchange, answer *Response, cause error) *forgeapi.Error {
+func (c *Conn) FailBody(ctx context.Context, op string, ex Exchange, answer *Response, cause error) *Failure {
 	fe := c.bodyFailure(op, answer)
 	c.emit(ctx, &Request{Op: op}, familyEntry(ctx, ex, fe, c.quoterOf(answer).quote(cause.Error())))
 	return fe
@@ -1751,8 +2223,14 @@ func (c *Conn) FailBody(ctx context.Context, op string, ex Exchange, answer *Res
 // FailDecode is what a response body that did not decode earns, resp being the answer
 // whose body it is. The line carries the decode error through the exchange's quoter,
 // since a decode error can quote an instance string whole, and the body's content
-// type and length beside it, never the body.
-func (c *Conn) FailDecode(ctx context.Context, op string, ex Exchange, resp *Response, cause error) *forgeapi.Error {
+// type and length beside it, never the body. [Decode]'s refusal of a destination
+// reading a dropped member is [codes.RequestInvalid], as [Conn.Do]'s is.
+func (c *Conn) FailDecode(ctx context.Context, op string, ex Exchange, resp *Response, cause error) *Failure {
+	if rd, ok := errors.AsType[*readsDroppedError](cause); ok {
+		fe := c.fail(op, codes.RequestInvalid, codes.KindUnknown, 0, own(rd.why))
+		c.record(ctx, op, ex, fe, fe.Message)
+		return fe
+	}
 	fe := c.bodyFailure(op, resp)
 	e := familyEntry(ctx, ex, fe, decodeText(c.quoterOf(resp), cause))
 	e.answer, e.undecoded = resp, true
@@ -1762,8 +2240,12 @@ func (c *Conn) FailDecode(ctx context.Context, op string, ex Exchange, resp *Res
 
 // failDecode is [Conn.FailDecode] for [Conn.Do]'s own decode into [Request.Into], whose
 // line is the exchange's one line, with that request's attempt, retry and duration.
-func (c *Conn) failDecode(ctx context.Context, req *Request, resp *Response, cause error, started time.Time) *forgeapi.Error {
+// It is [codes.OutcomeUnknown] on a write the status may show acted.
+func (c *Conn) failDecode(ctx context.Context, req *Request, resp *Response, cause error, started time.Time) *Failure {
 	fe := c.bodyFailure(req.Op, resp)
+	if mayHaveActed(req, resp.Status) {
+		outcomeUnknown(fe)
+	}
 	c.emit(ctx, req, &entry{
 		answer: resp, ex: exchange(req), code: fe.Code, diag: fe.DiagID,
 		cause: decodeText(c.quoterOf(resp), cause), sent: requestSlot(ctx).since(started),
@@ -1779,8 +2261,8 @@ func (c *Conn) failDecode(ctx context.Context, req *Request, resp *Response, cau
 // status is the real one always, and it is immediately wrong on a creation, which
 // answers 201. The code is the validation one, so a consumer branching on it is
 // handed the class a response this library will not accept already carries.
-func (c *Conn) bodyFailure(op string, answer *Response) *forgeapi.Error {
-	return c.answered(op, forgeapi.CodeValidation, forgeapi.KindUpstream, answer, own("response body did not decode"))
+func (c *Conn) bodyFailure(op string, answer *Response) *Failure {
+	return c.answered(op, codes.Validation, codes.KindUpstream, answer, own("response body did not decode"))
 }
 
 // decodeText is a decode error as a line carries it, quoted by q. A nil cause is a
@@ -1794,20 +2276,20 @@ func decodeText(q *quoter, cause error) Quoted {
 
 // refusal records a failure this library produced instead of a request and returns it,
 // so the diagnostic id the caller sees names a line here too.
-func (c *Conn) refusal(ctx context.Context, req *Request, fe *forgeapi.Error) *forgeapi.Error {
-	c.log(ctx, req, exchange(req), fe.Status, fe.Code, fe.DiagID, fe.Kind, nil, time.Now(), own(fe.Message), true)
+func (c *Conn) refusal(ctx context.Context, req *Request, fe *Failure) *Failure {
+	c.log(ctx, req, exchange(req), fe.Status, fe.Code, fe.DiagID, fe.Kind, nil, time.Now(), fe.Message, true)
 	return fe
 }
 
 // record is refusal for a failure reached with no request value in hand, which is the
 // shape a family's own post-response refusals take; said is fe's message.
-func (c *Conn) record(ctx context.Context, op string, ex Exchange, fe *forgeapi.Error, said Quoted) {
+func (c *Conn) record(ctx context.Context, op string, ex Exchange, fe *Failure, said Quoted) {
 	c.emit(ctx, &Request{Op: op}, familyEntry(ctx, ex, fe, said))
 }
 
 // familyEntry is a family's failure line, with cause as its error and, on a line
 // naming an exchange, its operation's last request ([lastSent]).
-func familyEntry(ctx context.Context, ex Exchange, fe *forgeapi.Error, cause Quoted) *entry {
+func familyEntry(ctx context.Context, ex Exchange, fe *Failure, cause Quoted) *entry {
 	var sent tally
 	if ex != (Exchange{}) {
 		sent = lastSent(ctx).load()
@@ -1823,57 +2305,87 @@ func familyEntry(ctx context.Context, ex Exchange, fe *forgeapi.Error, cause Quo
 // The message follows the support value, because a capability detected as absent
 // and one detection could not establish (an instance with its document switched
 // off) are different facts, and only the first says the forge lacks it.
-func (c *Conn) Refuse(ctx context.Context, op string, capability forgeapi.Capability, support forgeapi.Support, ev forgeapi.Evidence) *forgeapi.Error {
-	message := "no " + string(capability) + " capability could be established on this instance"
-	if support == forgeapi.SupportNo {
-		message = "this instance carries no " + string(capability) + " capability"
+func (c *Conn) Refuse(ctx context.Context, op, capability string, support Support, ev Evidence) *Failure {
+	message := "no " + capability + " capability could be established on this instance"
+	if support == SupportNo {
+		message = "this instance carries no " + capability + " capability"
 	}
-	said := own(message)
-	fe := &forgeapi.Error{
+	fe := &Failure{
 		Op:         op,
-		Code:       forgeapi.CodeCapabilityUnsupported,
+		Code:       codes.CapabilityUnsupported,
 		Family:     c.family,
-		Kind:       forgeapi.KindForbidden,
-		Message:    said.String(),
+		Kind:       codes.KindUnsupported,
+		Message:    own(message),
 		DiagID:     diagID(),
 		Capability: capability,
 		Evidence:   ev,
 	}
 	// No request was sent, so the record names no exchange: the zero value is
 	// what says that, and a method here would describe one that never happened.
-	c.record(ctx, op, Exchange{}, fe, said)
+	c.record(ctx, op, Exchange{}, fe, fe.Message)
 	return fe
 }
 
-// deferred is what a read the governor held back answers: the request was never
-// issued, so it carries no status, and its kind is the rate-limited one because
-// that is the reason a consumer renders. A caller that can carry a partial marker
-// turns this into one rather than into a failure; one that cannot reports it.
-// It carries the throttle kind with no code and no status, which is the same pair
-// this family's mapper answers an upstream throttle with minus the status: a
-// consumer tells the two apart by that status. It carries the held pool's name
-// and figures, as an answer's own would.
-func (c *Conn) deferred(op string, held heldPool) *forgeapi.Error {
-	fe := c.fail(op, "", forgeapi.KindRateLimited, 0,
-		own("this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"))
-	fe.Pool, fe.Remaining, fe.Reset = held.name, held.figure.remaining, held.figure.reset
+// deferred is what an attempt the governor held back answers:
+// [codes.ReserveHeld] with no status, since nothing was sent, carrying the
+// held pool's name and figures and the wait to its reset, or to the end of
+// the hold an answer stated, in RetryAfter. A
+// caller that can carry a partial marker turns it into one.
+func (c *Conn) deferred(op string, kind ExchangeKind, held *heldPool) *Failure {
+	why := "this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"
+	if kind == ExchangeWrite {
+		why = "this write was deferred: outside a person's action, a rate-limit pool it draws on is at or under the mutation reserve"
+	}
+	if held.spent {
+		why = "this attempt was deferred: a rate-limit pool it draws on is spent"
+	}
+	if !held.until.IsZero() {
+		why = "this attempt was deferred: a rate limit an answer stated holds a pool it draws on"
+	}
+	reset := held.reset
+	if !held.until.IsZero() {
+		reset = held.until
+	}
+	fe := c.fail(op, codes.ReserveHeld, codes.KindDeferred, 0, own(why))
+	fe.Pool, fe.Remaining, fe.Reset = own(held.name), held.remaining, reset
+	if !reset.IsZero() {
+		fe.RetryAfter = max(reset.Sub(c.gov.now()), 0)
+	}
 	return fe
 }
 
-// IsDeferred reports whether an error is the governor's deferral rather than an
-// answer an instance gave, which is what lets a list report the rows it did not
-// fetch as partial instead of failing the call.
+// pollHeld is what a read the poll interval holds answers:
+// [codes.PollIntervalHeld] with no status, and what remains of the interval
+// in RetryAfter.
+func (c *Conn) pollHeld(op string, until time.Time) *Failure {
+	fe := c.fail(op, codes.PollIntervalHeld, codes.KindDeferred, 0,
+		own("this read was held: the forge asked for a longer interval between reads of it"))
+	fe.Reset, fe.RetryAfter = until, max(until.Sub(c.gov.now()), 0)
+	return fe
+}
+
+// IsDeferred reports whether an error is an attempt the governor held with
+// nothing sent, by the reserve or by a poll interval ([codes.KindDeferred]), so
+// it says nothing about the instance. A credential source's own hold is the
+// source's failure ([IsSource]), not one.
 func IsDeferred(err error) bool {
-	fe, ok := errors.AsType[*forgeapi.Error](err)
-	return ok && fe.Kind == forgeapi.KindRateLimited && fe.Status == 0
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && !fe.Source && fe.Kind == codes.KindDeferred
+}
+
+// IsSource reports whether an error is the credential source's failure: the
+// attempt was never sent, so it says nothing about the instance.
+func IsSource(err error) bool {
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && fe.Source
 }
 
 // IsRefused reports whether an error is an attempt the attempt hook refused
-// ([forgeapi.CodeAttemptRefused]). Nothing was sent, so it says nothing about the
+// ([codes.AttemptRefused]). Nothing was sent, so it says nothing about the
 // instance: a caller returns it unchanged rather than reading it as an answer.
 func IsRefused(err error) bool {
-	fe, ok := errors.AsType[*forgeapi.Error](err)
-	return ok && fe.Code == forgeapi.CodeAttemptRefused
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && fe.Code == codes.AttemptRefused
 }
 
 // IsThrottled reports whether an error is a throttle the INSTANCE answered rather
@@ -1882,27 +2394,27 @@ func IsRefused(err error) bool {
 // its row with the reason the envelope assigns that refusal instead of failing the
 // list around it.
 func IsThrottled(err error) bool {
-	fe, ok := errors.AsType[*forgeapi.Error](err)
-	return ok && fe.Kind == forgeapi.KindRateLimited && fe.Status != 0
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && fe.Kind == codes.KindRateLimited && fe.Status != 0
 }
 
 // OperationExpired reports whether err is the operation's own bound
 // ([Conn.withDeadline]) running out while ctx, the context the operation was called
 // with, is still live. It is what lets a list reading row by row mark the rows it did
-// not reach [forgeapi.PartialBudget] rather than fail; the caller's own deadline or
+// not reach partial for the budget rather than fail; the caller's own deadline or
 // cancellation still fails it.
 func OperationExpired(ctx context.Context, err error) bool {
 	return ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
 }
 
 // Local re-exports the local-refusal shape for a family's own pre-request checks.
-func Local(code, message string) *forgeapi.Error { return local(code, message) }
+func Local(code, message string) *Failure { return local(code, message) }
 
 // local builds a refusal reached before any operation began: no operation, no
 // family, no status and no diagnostic id, because none of the four exists for a
 // validator to report.
-func local(code, message string) *forgeapi.Error {
-	return &forgeapi.Error{Code: code, Kind: forgeapi.KindUnknown, Message: message}
+func local(code, message string) *Failure {
+	return &Failure{Code: code, Kind: codes.KindUnknown, Message: own(message)}
 }
 
 // ContextSentinel re-exports the context-sentinel test for a package that reads a
@@ -1923,20 +2435,26 @@ func contextSentinel(err error) error {
 
 // upstreamError maps a non-2xx the instance answered, by family plus operation
 // plus status plus selected headers rather than by status alone.
-func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, started time.Time) *forgeapi.Error {
-	answer := readRefusal(resp.Body)
-	verdict := Verdict{Kind: forgeapi.KindNotFound, Code: forgeapi.CodeOwnerUnresolved}
-	if req.OwnerStatus == 0 || resp.Status != req.OwnerStatus {
+func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, started time.Time) *Failure {
+	answer := readRefusal(&req.Row, resp.Body)
+	verdict := Verdict{Kind: codes.KindNotFound, Code: codes.OwnerUnresolved}
+	switch {
+	case retired(ctx, resp):
+		verdict = retiredVerdict
+	case req.OwnerStatus == 0 || resp.Status != req.OwnerStatus:
 		verdict = c.verdict(req.Op, resp, &answer)
 	}
 	kind, code := verdict.Kind, verdict.Code
 	q := c.quoterOf(resp)
 	said := q.quote(answer.text(code))
 	fe := c.answered(req.Op, code, kind, resp, said)
-	fe.Needs = q.quote(verdict.Needs).String()
-	fe.Secondary = kind == forgeapi.KindRateLimited && verdict.Secondary
-	if kind == forgeapi.KindRateLimited {
-		fe.RetryAfter = RetryAfter(resp.Header)
+	fe.Form = verdict.Form
+	for _, need := range verdict.Needs {
+		fe.Needs = append(fe.Needs, q.quote(need))
+	}
+	fe.Secondary = kind == codes.KindRateLimited && verdict.Secondary
+	if kind == codes.KindRateLimited {
+		fe.RetryAfter = fe.Reading.RetryAfter
 		if c.counters.RateLimited != nil {
 			c.counters.RateLimited(c.family)
 		}
@@ -1950,40 +2468,27 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 func (c *Conn) verdict(op string, resp *Response, answer *refusal) Verdict {
 	if c.limit != nil {
 		if limited, secondary := c.limit(resp.Status, resp.Header, resp.Body); limited {
-			return Verdict{Kind: forgeapi.KindRateLimited, Secondary: secondary}
+			return Verdict{Kind: codes.KindRateLimited, Secondary: secondary}
 		}
 	}
-	member := Member{Error: answer.Error, Scope: answer.Scope, Class: c.classOf(answer.instanceText()), Unread: answer.unread}
-	return c.mapper(op, resp.Status, resp.Header, member)
+	return c.mapper(op, resp.Status, resp.Header, answer.member(c.classOf))
 }
 
-// AnswerFigures sets fe's Remaining, Reset and Pool from answer's own budget
-// signal and pool, as the governor reads them off every answer, raw, the pool's
-// name quoted by answer's quoter: what a limit holds is the consumer's to read
-// from them and Secondary.
-func AnswerFigures(fe *forgeapi.Error, answer *Response, signal budgetSignal, pool budgetPool) {
-	quoted := pool
-	if pool != nil {
-		quoted = func(header http.Header) (string, int) {
-			name, limit := pool(header)
-			return answer.Quote(name).String(), limit
-		}
+// refusedAnswer reports an answer at a status req reads as an answer that the
+// family still maps as a refusal ([Options.Refused]).
+func (c *Conn) refusedAnswer(req *Request, resp *Response) bool {
+	if c.refused == nil {
+		return false
 	}
-	figures(fe, answer.Header, signal, quoted)
+	answer := readRefusal(&req.Row, resp.Body)
+	return c.refused(resp.Status, answer.member(c.classOf))
 }
 
-// figures is [AnswerFigures] with pool's name already quoted.
-func figures(fe *forgeapi.Error, header http.Header, signal budgetSignal, pool budgetPool) {
-	fe.Remaining, fe.Reset = forgeapi.BudgetRemainingUnknown, time.Time{}
-	if signal != nil {
-		remaining, reset, ok := signal(header)
-		if fe.Reset = reset; ok {
-			fe.Remaining = remaining
-		}
-	}
-	if pool != nil {
-		fe.Pool, _ = pool(header)
-	}
+// figures sets fe's Reading, Remaining, Reset and Pool from answer, as
+// [limits.Read] reads it for family, the pool's name quoted by q.
+func figures(fe *Failure, answer *Response, q *quoter, family Product) {
+	r, pool := limits.Read(limits.Product(family), answer.Status, answer.Header, answer.Body)
+	fe.Reading, fe.Remaining, fe.Reset, fe.Pool = r, r.Remaining, limits.ResetAt(r.Reset), q.quote(pool)
 }
 
 // classOf is the family's class for a refusal's message member, empty where the
@@ -2010,12 +2515,23 @@ type refusal struct {
 	unread      bool
 }
 
+// member is what a mapper reads of r, its message classed by class.
+func (r *refusal) member(class func(string) string) Member {
+	instance := r.instanceText()
+	return Member{Error: r.Error, Scope: r.Scope, Class: class(instance), Says: cmp.Or(r.Description, instance), Unread: r.unread}
+}
+
 // readRefusal decodes what a refusal's body states, the zero refusal where the
-// body is not JSON, marked unread where the decode refused it.
-func readRefusal(body []byte) refusal {
+// body is not JSON, marked unread where the decode refused it. On a row that
+// drops a member, a message that is not a string is left out before anything
+// reads it, since its members can be the answer's own.
+func readRefusal(row *Row, body []byte) refusal {
 	var r refusal
-	if err := Decode(body, &r); err != nil {
-		return refusal{unread: DecodeRefused(err)}
+	if err := decode(body, &r); err != nil {
+		return refusal{unread: decodeRefused(err)}
+	}
+	if len(row.Dropped) > 0 && !bytes.HasPrefix(bytes.TrimSpace(r.Message), []byte(`"`)) {
+		r.Message = nil
 	}
 	return r
 }
@@ -2026,11 +2542,11 @@ func readRefusal(body []byte) refusal {
 // The instance's message member comes first, then RFC 6750's description, then
 // its bare error code. A scope refusal reads the description first instead, since
 // that is the text naming what the credential lacks and so the promise
-// [forgeapi.CodeScopeInsufficient] makes: the instance's message stands in where no
+// [codes.ScopeInsufficient] makes: the instance's message stands in where no
 // description came, and the error code only where neither did.
 func (r *refusal) text(code string) string {
 	instance := r.instanceText()
-	if code == forgeapi.CodeScopeInsufficient {
+	if code == codes.ScopeInsufficient {
 		return r.scoped(cmp.Or(r.Description, instance, r.Error))
 	}
 	return cmp.Or(instance, r.scoped(cmp.Or(r.Description, r.Error)))
@@ -2096,7 +2612,7 @@ func canonicalJSON(v any) (string, error) {
 // attempt, retry and duration of that request. cause is the line's error attribute,
 // never a raw error, whose *url.Error would carry the full URL; failed marks the line
 // a failure whatever its status.
-func (c *Conn) log(ctx context.Context, req *Request, ex Exchange, status int, code, diag string, kind forgeapi.ErrorKind, answer *Response, started time.Time, cause Quoted, failed bool) {
+func (c *Conn) log(ctx context.Context, req *Request, ex Exchange, status int, code, diag string, kind codes.Kind, answer *Response, started time.Time, cause Quoted, failed bool) {
 	c.emit(ctx, req, &entry{
 		answer: answer, ex: ex, code: code, diag: diag, cause: cause,
 		sent: requestSlot(ctx).since(started), status: status, kind: kind, failed: failed,
@@ -2115,7 +2631,7 @@ type entry struct {
 	cause     Quoted
 	sent      tally
 	status    int
-	kind      forgeapi.ErrorKind
+	kind      codes.Kind
 	failed    bool
 	operation bool
 	undecoded bool
@@ -2199,6 +2715,7 @@ var familyFields = []httpcache.HeldField{
 	{Name: "Link"},
 	{Name: "X-Next-Page", Required: true},
 	{Name: "X-Total-Count", Required: true},
+	{Name: "X-Total", Required: true},
 	{Name: "X-Gitlab-Meta", Required: true},
 	{Name: "X-Gitea-Version", Required: true},
 	{Name: "X-Forgejo-Version", Required: true},
@@ -2207,21 +2724,21 @@ var familyFields = []httpcache.HeldField{
 // ownedBody encodes v for the cache and copies it out of the encoder's backing
 // array. A served 304 is decoded from this projection under the decode bounds,
 // which it can exceed where the wire did not, since every row gains each member
-// its type encodes; one [Decode] refuses is not kept, so the 304 is never
+// its type encodes; one [decode] refuses is not kept, so the 304 is never
 // refused where the 200 was answered.
 func ownedBody(v any) ([]byte, error) {
 	body, err := marshal(v)
 	if err != nil {
 		return nil, err
 	}
-	if err := Decode(body, new(checked)); err != nil {
+	if err := decode(body, new(checked)); err != nil {
 		return nil, err
 	}
 	return bytes.Clone(body), nil
 }
 
 // checked is a destination that builds nothing, for a body read only for
-// whether [Decode] accepts it.
+// whether [decode] accepts it.
 type checked struct{}
 
 func (*checked) UnmarshalJSON([]byte) error { return nil }
@@ -2265,10 +2782,12 @@ func cacheNoted(ctx context.Context) string {
 }
 
 // cacheable reports whether a request is a read the cache may revalidate: a GET of
-// a REST route naming the value it decodes into, outside a write. A document is a
-// POST; the cache leaves a no-store request uncached, and keeps nothing when off.
-func cacheable(ctx context.Context, req *Request) bool {
-	return req.Method == http.MethodGet && !req.Document && !writes(ctx) && req.Into != nil
+// a REST route naming the value it decodes into, declared [ExchangeRead] and not
+// [Request.Unconditional]: a preflight is never served from the cache. A
+// document is a POST; the cache leaves a no-store request uncached, and keeps
+// nothing when off.
+func cacheable(req *Request) bool {
+	return req.Exchange == ExchangeRead && req.Method == http.MethodGet && !req.Document && req.Into != nil && !req.Unconditional
 }
 
 // isValidator reports whether name is If-None-Match or If-Modified-Since, however

@@ -1,0 +1,73 @@
+package githubwire
+
+import (
+	"net/url"
+	"testing"
+)
+
+// TestTheDocumentEndpointIsDerivedPerProduct holds the two addressings GitHub
+// has. The hosted instance serves its API on a host of its own, so the document sits
+// under that host; an appliance serves a versioned REST root under its own web base and
+// the document endpoint sits BESIDE that root rather than under it, so appending would
+// address a path no instance serves.
+func TestTheDocumentEndpointIsDerivedPerProduct(t *testing.T) {
+	for _, test := range []struct {
+		web  string
+		api  string
+		want string
+	}{
+		{web: "https://github.com", api: "https://api.github.com", want: "https://api.github.com/graphql"},
+		{web: "https://www.github.com", api: "https://api.github.com", want: "https://api.github.com/graphql"},
+		{web: "https://forge.example", api: "https://forge.example/api/v3", want: "https://forge.example/api/graphql"},
+		{web: "http://127.0.0.1:8080", api: "http://127.0.0.1:8080/api/v3", want: "http://127.0.0.1:8080/api/graphql"},
+	} {
+		t.Run(test.web, func(t *testing.T) {
+			web, err := url.Parse(test.web)
+			if err != nil {
+				t.Fatalf("Setup: parsing %q: %v", test.web, err)
+			}
+			if got := APIRoot(web); got != test.api {
+				t.Errorf("API(%q) = %q, want %q", test.web, got, test.api)
+			}
+			api, err := url.Parse(test.api)
+			if err != nil {
+				t.Fatalf("Setup: parsing %q: %v", test.api, err)
+			}
+			if got := DocumentURL(api); got != test.want {
+				t.Errorf("Document(%q) = %q, want %q", test.api, got, test.want)
+			}
+		})
+	}
+}
+
+// TestOnlyGitHubsBareOriginDerivesThePublicAPI holds the bearer on the origin
+// the caller named: a port, a mount or plaintext under a github.com name is
+// another server, so its root sits under its own web base.
+func TestOnlyGitHubsBareOriginDerivesThePublicAPI(t *testing.T) {
+	for _, test := range []struct {
+		web, api string
+		dotcom   bool
+	}{
+		{web: "https://github.com", api: "https://api.github.com", dotcom: true},
+		{web: "https://github.com/", api: "https://api.github.com", dotcom: true},
+		{web: "https://GitHub.com:443", api: "https://api.github.com", dotcom: true},
+		{web: "https://api.github.com", api: "https://api.github.com", dotcom: true},
+		{web: "https://github.com:8443", api: "https://github.com:8443/api/v3"},
+		{web: "https://github.com/mount", api: "https://github.com/mount/api/v3"},
+		{web: "https://www.github.com:8443/mount", api: "https://www.github.com:8443/mount/api/v3"},
+		{web: "http://github.com", api: "http://github.com/api/v3"},
+	} {
+		t.Run(test.web, func(t *testing.T) {
+			web, err := url.Parse(test.web)
+			if err != nil {
+				t.Fatalf("Setup: parsing %q: %v", test.web, err)
+			}
+			if got := IsDotcom(web); got != test.dotcom {
+				t.Errorf("IsDotcom(%q) = %v, want %v", test.web, got, test.dotcom)
+			}
+			if got := APIRoot(web); got != test.api {
+				t.Errorf("APIRoot(%q) = %q, want %q", test.web, got, test.api)
+			}
+		})
+	}
+}

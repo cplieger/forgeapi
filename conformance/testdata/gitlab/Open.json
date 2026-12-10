@@ -1,0 +1,19 @@
+{
+  "//": "cut from a recorded metadata-bot response, read 2026-10-01; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the metadata route answered 200 when read as a bot account with a credential on 2026-10-01",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v4/metadata",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "x-gitlab-meta": "{\"correlation_id\":\"example-correlation-id\",\"version\":\"1\"}"
+      },
+      "body": {
+        "version": "18.4.0",
+        "enterprise": false,
+        "revision": "abcdef1"
+      }
+    }
+  ]
+}

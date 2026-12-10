@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -27,9 +28,9 @@ import (
 // section 13.1.2), whatever product recorded it. A GitHub 304 carries no Link and
 // no X-OAuth-Scopes, as spec.Revalidations measures.
 func TestARevalidatedReadAnswersWhatTheFirstReadAnswered(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
-		if !ok || op.mutation || pending(e) || refuses(e) || e.Method == "Governor.BudgetState" {
+		if !ok || op.open != nil || op.mutation || refuses(e) || e.Method == "Client.BudgetState" {
 			continue
 		}
 		t.Run(caseName(e), func(t *testing.T) {
@@ -46,12 +47,12 @@ func runRevalidated(t *testing.T, e spec.Entry, op operation) {
 	}
 	srv, rec, notModified := newRevalidatingServer(t, e.Product, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
-	client, err := guard(func() (any, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
 	if err != nil {
 		t.Fatalf("Setup: %s client: %v", e.Product, err)
 	}
 	s := canonicalSubject(e.Product)
-	if prelude := preludeMethod(e, op); prelude != "" {
+	if prelude := op.prelude; prelude != "" {
 		runPrelude(t, e, prelude, client, s)
 	}
 	first, err := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
@@ -86,8 +87,13 @@ func runRevalidated(t *testing.T, e spec.Entry, op operation) {
 
 // revalidates reports whether the table expects a cell's repeated GETs to be
 // revalidated: on a product whose 304 bills nothing, a cell priced from one request
-// is read unconditionally (GitHub's identity read, whose scopes its 304 omits).
+// is read unconditionally (GitHub's identity read, whose scopes its 304 omits), and
+// so is a cell with an owner-spanning row, which the offline token, no App's,
+// sends unconditional.
 func revalidates(e *spec.Entry) bool {
+	if slices.ContainsFunc(e.Rows, func(r spec.Row) bool { return r.Spans == spec.SpansOwners }) {
+		return false
+	}
 	return notModifiedPrice(e.Product) != 0 || e.Requests.Min == 0
 }
 
@@ -129,10 +135,14 @@ func newRevalidatingServer(t *testing.T, product spec.Product, f fixture) (*http
 			body = nil
 		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: body})
+		witness(w.Header(), product)
 		if r.Method == http.MethodGet {
 			rec.get.Add(1)
 		}
 		route, ok := rec.take(f, r, body)
+		if !ok && answerWitness(w, r, product) {
+			return
+		}
 		if !ok {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.WriteHeader(http.StatusInternalServerError)

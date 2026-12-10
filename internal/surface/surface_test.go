@@ -97,6 +97,52 @@ var Start = 1
 	}
 }
 
+func TestGenerate_renders_an_internal_constant_by_its_value(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"go.mod": fixtureModule,
+		"internal/codes/codes.go": `package codes
+
+type Kind int
+
+const (
+	KindZero Kind = iota
+	KindOne
+	KindTwo
+)
+
+const Spelled = "spelled"
+`,
+		"root.go": `package fx
+
+import "example.com/fx/internal/codes"
+
+type Level int
+
+const (
+	LevelOne = Level(codes.KindOne)
+	LevelTwo = Level(codes.KindTwo)
+)
+
+const (
+	CodeSpelled = codes.Spelled
+	CodeMissing = codes.Missing
+)
+`,
+	})
+	want := surface.Header + `
+## package fx (./.)
+
+const CodeMissing = codes.Missing
+const CodeSpelled = "spelled"
+type Level int
+const LevelOne = Level(1)
+const LevelTwo = Level(2)
+`
+	if got := generate(t, dir); got != want {
+		t.Errorf("surface.Generate(internal constants fixture) =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestGenerate_renders_exported_members_and_marks_what_it_cannot_render(t *testing.T) {
 	dir := writeTree(t, map[string]string{
 		"go.mod": fixtureModule,

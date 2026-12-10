@@ -17,7 +17,9 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/go/httpcache"
+	"github.com/cplieger/go/masked"
 )
 
 // The tests in this file are written from RFC 9110 section 13.1 (the two
@@ -102,7 +104,7 @@ func read(t *testing.T, c *Conn, req *Request) (account, *Response, error) {
 func readOn(ctx context.Context, c *Conn, req *Request) (account, *Response, error) {
 	var out account
 	if req == nil {
-		req = &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}
+		req = &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}
 	}
 	req.Into = &out
 	resp, err := c.Do(Call(ctx, req.Op), req)
@@ -126,7 +128,7 @@ func TestARevalidatedReadReplaysTheValidatorTheInstanceSent(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo","ignored":"x"}`, test.etag)
 			o.modified = test.modified
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 			first, _, err := read(t, c, nil)
 			if err != nil {
 				t.Fatalf("the first read = %v, want nil", err)
@@ -150,7 +152,7 @@ func TestARevalidatedReadReplaysTheValidatorTheInstanceSent(t *testing.T) {
 
 func TestAnAnswerWithNoValidatorIsNotKept(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, "")
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 	for range 2 {
 		if _, _, err := read(t, c, nil); err != nil {
 			t.Fatalf("a read = %v, want nil", err)
@@ -166,7 +168,7 @@ func TestAnAnswerWithNoValidatorIsNotKept(t *testing.T) {
 
 func TestAnErrorIsNeverKeptAndForgetsTheHeldAnswer(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 	if _, _, err := read(t, c, nil); err != nil {
 		t.Fatalf("Setup: the first read = %v", err)
 	}
@@ -190,25 +192,30 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 	for _, test := range []struct {
 		ctx  func(context.Context) context.Context
 		name string
-		opts []forgeapi.Option
-		hdrs http.Header
+		opts []option
+		hdrs []Header
+		kind ExchangeKind
 		kept bool
 	}{
 		{name: "a_cacheable_read", kept: true},
-		{name: "a_read_forbidding_storage", hdrs: http.Header{"Cache-Control": {"no-store"}}},
-		{name: "the_cache_switched_off", opts: []forgeapi.Option{forgeapi.WithReadCache(0)}},
-		{name: "a_read_inside_a_write", ctx: func(ctx context.Context) context.Context { return CallWrite(ctx, "MergePR") }},
+		{name: "a_read_forbidding_storage", hdrs: []Header{{Name: "Cache-Control", Value: masked.NewSecret("no-store")}}},
+		{name: "the_cache_switched_off", opts: []option{withReadCache(0)}},
+		{name: "a_writes_preflight", kind: ExchangePreflight, ctx: func(ctx context.Context) context.Context { return Preflights(Call(ctx, "MergePR"), 2) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			o.notModified = 1
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, test.opts...)
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL, Headers: test.hdrs}, test.opts...)
 			ctx := Call(t.Context(), "Whoami")
 			if test.ctx != nil {
 				ctx = test.ctx(t.Context())
 			}
+			kind := ExchangeRead
+			if test.kind != 0 {
+				kind = test.kind
+			}
 			var got account
-			_, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Headers: test.hdrs, Into: &got})
+			_, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: kind, Replay: ReplayRead, Path: "/user", Into: &got})
 			if err != nil {
 				t.Fatalf("a read answered 304 then 200 = %v, want nil", err)
 			}
@@ -226,11 +233,11 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 	t.Run("a_write_answered_304_is_sent_once", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, "")
 		o.notModified = 1
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 		var got account
-		_, err := c.Do(CallWrite(t.Context(), "UpdateIssue"),
-			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Path: "/user", Body: map[string]string{"title": "t"}, Into: &got})
-		var fe *forgeapi.Error
+		_, err := c.Do(Call(t.Context(), "UpdateIssue"),
+			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}, Into: &got})
+		var fe *Failure
 		if !asError(err, &fe) || fe.Status != http.StatusNotModified {
 			t.Errorf("a write answered 304 = %v, want the unexpected-status refusal carrying 304", err)
 		}
@@ -241,10 +248,10 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 	t.Run("a_304_listed_as_an_answer_is_still_refused", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, "")
 		o.notModified = 5
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 		_, err := c.Do(Call(t.Context(), "Whoami"),
-			&Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Answers: []int{http.StatusNotModified}})
-		var fe *forgeapi.Error
+			&Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Answers: []int{http.StatusNotModified}})
+		var fe *Failure
 		if !asError(err, &fe) || fe.Status != http.StatusNotModified {
 			t.Errorf("a read answered 304 twice, 304 among its answers = %v, want the unexpected-status refusal carrying 304", err)
 		}
@@ -260,11 +267,11 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 				resp.Body = io.NopCloser(strings.NewReader(`{"message":"held back"}`))
 			}
 		})
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithAttemptObserver(withBody))
-		_, err := c.Do(CallWrite(t.Context(), "UpdateIssue"),
-			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Path: "/user", Body: map[string]string{"title": "t"}})
-		var fe *forgeapi.Error
-		if !asError(err, &fe) || !strings.Contains(fe.Message, "held back") {
+		c := openRewritten(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withBody, nil)
+		_, err := c.Do(Call(t.Context(), "UpdateIssue"),
+			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}})
+		var fe *Failure
+		if !asError(err, &fe) || !strings.Contains(fe.Message.String(), "held back") {
 			t.Errorf("a write answered 304 with a body = %v, want the refusal quoting that body", err)
 		}
 	})
@@ -272,7 +279,7 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 		var sent atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			sent.Add(1)
-			w.Header().Set("X-Remaining", "17")
+			setRemaining(w.Header(), "17")
 			w.WriteHeader(http.StatusNotModified)
 		}))
 		defer srv.Close()
@@ -281,11 +288,11 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 				resp.Body = io.NopCloser(iotest.ErrReader(errors.New("connection reset")))
 			}
 		})
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithAttemptObserver(unreadable))
-		_, err := c.Do(CallWrite(t.Context(), "UpdateIssue"),
-			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Path: "/user", Body: map[string]string{"title": "t"}})
-		var fe *forgeapi.Error
-		if !asError(err, &fe) || fe.Status != 0 || fe.Kind != forgeapi.KindTransient {
+		c := openRewritten(t, Config{WebBaseURL: srv.URL}, unreadable, nil)
+		_, err := c.Do(Call(t.Context(), "UpdateIssue"),
+			&Request{Op: "UpdateIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{"title": "t"}})
+		var fe *Failure
+		if !asError(err, &fe) || fe.Status != 0 || fe.Kind != codes.KindTransient {
 			t.Errorf("a write whose 304 body fails to read = %v, want the transport failure, not a refusal carrying 304", err)
 		}
 		if n := sent.Load(); n != 1 {
@@ -298,9 +305,9 @@ func TestANotModifiedAnswerToAnUnconditionalReadIsSentOnceMore(t *testing.T) {
 	t.Run("the_resend_answers_304_again", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, "")
 		o.notModified = 5
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 		_, _, err := read(t, c, nil)
-		var fe *forgeapi.Error
+		var fe *Failure
 		if !asError(err, &fe) || fe.Status != http.StatusNotModified {
 			t.Errorf("a read answered 304 twice = %v, want the unexpected-status refusal carrying 304", err)
 		}
@@ -317,21 +324,21 @@ func TestAReadThatIsNotCacheableNeverCarriesAValidator(t *testing.T) {
 		req  func(into any) *Request
 	}{
 		{name: "a_post", req: func(into any) *Request {
-			return &Request{Op: "CreateIssue", Method: http.MethodPost, Path: "/user", Body: map[string]string{}, Into: into}
+			return &Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/user", Body: map[string]string{}, Into: into}
 		}},
 		{name: "a_document", req: func(into any) *Request {
-			return &Request{Op: "ListPRs", Method: http.MethodPost, Path: "/user", Body: map[string]string{}, Document: true, Into: into}
+			return &Request{Op: "ListPRs", Method: http.MethodPost, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Body: map[string]string{}, Document: true, Into: into}
 		}},
-		{name: "a_read_inside_a_write", ctx: func(ctx context.Context) context.Context { return CallWrite(ctx, "MergePR") }, req: func(into any) *Request {
-			return &Request{Op: "MergePR", Method: http.MethodGet, Path: "/user", Into: into}
+		{name: "a_writes_preflight", ctx: func(ctx context.Context) context.Context { return Preflights(Call(ctx, "MergePR"), 2) }, req: func(into any) *Request {
+			return &Request{Op: "MergePR", Method: http.MethodGet, Exchange: ExchangePreflight, Replay: ReplayRead, Path: "/user", Into: into}
 		}},
 		{name: "a_read_naming_no_shape", req: func(any) *Request {
-			return &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}
+			return &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 			ctx := t.Context()
 			if test.ctx != nil {
 				ctx = test.ctx(ctx)
@@ -353,15 +360,15 @@ func TestAReadThatIsNotCacheableNeverCarriesAValidator(t *testing.T) {
 type rotating struct{ token atomic.Value }
 
 func (r *rotating) Token(context.Context) (string, error) { return r.token.Load().(string), nil }
-func (*rotating) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStaticPAT }
-func (*rotating) State() forgeapi.CredState               { return forgeapi.CredValid }
+func (*rotating) Kind() credKind                          { return credKindStatic }
+func (*rotating) State() credState                        { return credValid }
 
 func TestTheKeyFoldsTheCredentialAndEveryHeaderThatVariesTheAnswer(t *testing.T) {
 	t.Run("a_rotated_token", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, `"v1"`)
 		cred := &rotating{}
 		cred.token.Store("first-token")
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithCredentialSource(cred))
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withCredentialSource(cred))
 		if _, _, err := read(t, c, nil); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
@@ -376,8 +383,8 @@ func TestTheKeyFoldsTheCredentialAndEveryHeaderThatVariesTheAnswer(t *testing.T)
 	t.Run("two_connections", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, `"v1"`)
 		srv := serveOrigin(t, o)
-		first := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
-		second := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+		first := openTestConn(t, Config{WebBaseURL: srv.URL})
+		second := openTestConn(t, Config{WebBaseURL: srv.URL})
 		if _, _, err := read(t, first, nil); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
@@ -388,52 +395,48 @@ func TestTheKeyFoldsTheCredentialAndEveryHeaderThatVariesTheAnswer(t *testing.T)
 			t.Errorf("another connection's read carried If-None-Match %q, want none: two connections never share entries", got)
 		}
 	})
-	for _, header := range []string{"Accept", "X-GitHub-Api-Version"} {
-		t.Run("another_"+strings.ToLower(header), func(t *testing.T) {
-			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
-			req := func(value string) *Request {
-				return &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Headers: http.Header{header: {value}}}
-			}
-			if _, _, err := read(t, c, req("one")); err != nil {
-				t.Fatalf("Setup: %v", err)
-			}
-			if _, _, err := read(t, c, req("two")); err != nil {
-				t.Fatalf("the read with another %s = %v", header, err)
-			}
-			if got := o.last().Get("If-None-Match"); got != "" {
-				t.Errorf("a read under another %s carried If-None-Match %q, want none: the header varies the representation", header, got)
-			}
-			if _, _, err := read(t, c, req("two")); err != nil {
-				t.Fatalf("the repeated read = %v", err)
-			}
-			if got := o.last().Get("If-None-Match"); got != `"v1"` {
-				t.Errorf("a repeat under the same %s carried If-None-Match %q, want the held validator", header, got)
-			}
-		})
-	}
+	t.Run("another_api_version", func(t *testing.T) {
+		o := newOrigin(`{"login":"octo"}`, `"v1"`)
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
+		if _, _, err := read(t, c, nil); err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		c.Pin(VersionPin{Header: "X-GitHub-Api-Version", Version: "2026-03-10", Echo: "X-GitHub-Api-Version-Selected"})
+		if _, _, err := read(t, c, nil); err != nil {
+			t.Fatalf("the pinned read = %v", err)
+		}
+		if got := o.last().Get("If-None-Match"); got != "" {
+			t.Errorf("a pinned read carried If-None-Match %q, want none: the version varies the representation", got)
+		}
+		if _, _, err := read(t, c, nil); err != nil {
+			t.Fatalf("the repeated read = %v", err)
+		}
+		if got := o.last().Get("If-None-Match"); got != `"v1"` {
+			t.Errorf("a repeat under the same pin carried If-None-Match %q, want the held validator", got)
+		}
+	})
 }
 
 func TestTheCacheHoldsItsBound(t *testing.T) {
 	t.Run("eviction_keeps_the_bound", func(t *testing.T) {
 		o := newOrigin(`{"login":"`+strings.Repeat("a", 600)+`"}`, `"v1"`)
 		const bound = 8 << 10
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithReadCache(bound))
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withReadCache(bound))
 		for i := range 40 {
-			if _, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Path: fmt.Sprintf("/user/%d", i)}); err != nil {
+			if _, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: fmt.Sprintf("/user/%d", i)}); err != nil {
 				t.Fatalf("read %d = %v", i, err)
 			}
 			if got := c.BudgetState().ReadCache.Bytes; got > bound {
 				t.Fatalf("after read %d, ReadCache.Bytes = %d, want at most %d", i, got, bound)
 			}
 		}
-		if _, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user/0"}); err != nil {
+		if _, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user/0"}); err != nil {
 			t.Fatal(err)
 		}
 		if got := o.last().Get("If-None-Match"); got != "" {
 			t.Errorf("the least recently used entry was revalidated (%q), want it evicted", got)
 		}
-		if _, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user/39"}); err != nil {
+		if _, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user/39"}); err != nil {
 			t.Fatal(err)
 		}
 		if got := o.last().Get("If-None-Match"); got != `"v1"` {
@@ -443,9 +446,9 @@ func TestTheCacheHoldsItsBound(t *testing.T) {
 	t.Run("a_read_entry_outlives_one_left_unread", func(t *testing.T) {
 		o := newOrigin(`{"login":"`+strings.Repeat("a", 600)+`"}`, `"v1"`)
 		const bound = 8 << 10
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithReadCache(bound))
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withReadCache(bound))
 		user := func(i int) *Request {
-			return &Request{Op: "Whoami", Method: http.MethodGet, Path: fmt.Sprintf("/user/%d", i)}
+			return &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: fmt.Sprintf("/user/%d", i)}
 		}
 		if _, _, err := read(t, c, user(0)); err != nil {
 			t.Fatal(err)
@@ -477,7 +480,7 @@ func TestTheCacheHoldsItsBound(t *testing.T) {
 	})
 	t.Run("an_oversized_entry_is_not_kept", func(t *testing.T) {
 		o := newOrigin(`{"login":"`+strings.Repeat("a", 4<<10)+`"}`, `"v1"`)
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithReadCache(8<<10))
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withReadCache(8<<10))
 		for range 2 {
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatal(err)
@@ -489,7 +492,7 @@ func TestTheCacheHoldsItsBound(t *testing.T) {
 	})
 	t.Run("a_zero_bound_switches_the_cache_off", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, `"v1"`)
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithReadCache(0))
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withReadCache(0))
 		for range 2 {
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatal(err)
@@ -498,22 +501,22 @@ func TestTheCacheHoldsItsBound(t *testing.T) {
 		if got := o.last().Get("If-None-Match"); got != "" {
 			t.Errorf("WithReadCache(0) sent If-None-Match %q, want every read unconditional", got)
 		}
-		if got := c.BudgetState().ReadCache; got != (forgeapi.ReadCacheState{}) {
+		if got := c.BudgetState().ReadCache; got != (httpcache.State{}) {
 			t.Errorf("WithReadCache(0) reports %+v, want the zero state", got)
 		}
 	})
 	t.Run("a_negative_bound_is_refused", func(t *testing.T) {
-		_, err := Open(&forgeapi.Connection{WebBaseURL: "https://forge.example.com"}, settingsFor(
-			forgeapi.WithCredentialSource(stubCredential{}), forgeapi.WithReadCache(-1),
+		_, err := Open(&Config{WebBaseURL: "https://forge.example.com"}, settingsFor(
+			withCredentialSource(stubCredential{}), withReadCache(-1),
 		), testOptions())
-		var fe *forgeapi.Error
-		if !asError(err, &fe) || fe.Code != forgeapi.CodeBudgetInvalid {
-			t.Errorf("Open with WithReadCache(-1) = %v, want code %q", err, forgeapi.CodeBudgetInvalid)
+		var fe *Failure
+		if !asError(err, &fe) || fe.Code != codes.BudgetInvalid {
+			t.Errorf("Open with WithReadCache(-1) = %v, want code %q", err, codes.BudgetInvalid)
 		}
 	})
 	t.Run("close_empties_the_cache", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, `"v1"`)
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 		if _, _, err := read(t, c, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -526,8 +529,8 @@ func TestTheCacheHoldsItsBound(t *testing.T) {
 
 func TestConcurrentReadsKeepTheCacheConsistent(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL},
-		forgeapi.WithReadCache(16<<10), forgeapi.WithReadConcurrency(8))
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL},
+		withReadCache(16<<10), withReadConcurrency(8))
 	var wg sync.WaitGroup
 	for worker := range 16 {
 		wg.Go(func() {
@@ -536,7 +539,7 @@ func TestConcurrentReadsKeepTheCacheConsistent(t *testing.T) {
 				if worker%2 == 1 {
 					path = fmt.Sprintf("/user/%d", (worker*20+i)%37)
 				}
-				got, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Path: path})
+				got, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: path})
 				if err != nil {
 					t.Errorf("a concurrent read = %v", err)
 					return
@@ -565,14 +568,14 @@ func TestANotModifiedAnswerIsPricedByWhatTheProductBills(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
-			o.header.Set("X-Remaining", "4000")
+			setRemaining(o.header, "4000")
 			opts := testOptions()
 			opts.FreeNotModified = test.free
-			c := openConnWith(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, opts)
+			c := openConnWith(t, Config{WebBaseURL: serveOrigin(t, o).URL}, opts)
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatal(err)
 			}
-			o.set(func(o *origin) { o.header.Set("X-Remaining", "3999") })
+			o.set(func(o *origin) { setRemaining(o.header, "3999") })
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -583,7 +586,7 @@ func TestANotModifiedAnswerIsPricedByWhatTheProductBills(t *testing.T) {
 			if state.Remaining != 3999 {
 				t.Errorf("after a not-modified answer, Remaining = %d, want 3999: the 304's own rate headers update the budget", state.Remaining)
 			}
-			want := forgeapi.ReadCacheState{Hits: 1, Misses: 1, Saved: 0, Bytes: state.ReadCache.Bytes}
+			want := httpcache.State{Hits: 1, Misses: 1, Saved: 0, Bytes: state.ReadCache.Bytes}
 			if test.free {
 				want.Saved = 1
 			}
@@ -629,8 +632,8 @@ func TestANotModifiedAnswerUpdatesTheHeldHeaders(t *testing.T) {
 			want: map[string]string{"Set-Cookie": ""}, requests: 2,
 		},
 		{
-			name: "the_rate_headers_of_the_304", first: http.Header{"X-Remaining": {"4000"}}, then: http.Header{"X-Remaining": {"3999"}},
-			want: map[string]string{"X-Remaining": "3999"}, requests: 2,
+			name: "the_rate_headers_of_the_304", first: http.Header{"Ratelimit": {"r=4000;t=60"}}, then: http.Header{"Ratelimit": {"r=3999;t=60"}},
+			want: map[string]string{"Ratelimit": "r=3999;t=60"}, requests: 2,
 		},
 		{
 			// GitLab's last page sends an empty X-Next-Page, which holds nothing to require.
@@ -648,7 +651,7 @@ func TestANotModifiedAnswerUpdatesTheHeldHeaders(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			o.header = test.first.Clone()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -699,8 +702,10 @@ func TestARedirectedReadIsNeverServedFromTheCache(t *testing.T) {
 			})
 			srv := httptest.NewServer(mux)
 			defer srv.Close()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
-			req := func() *Request { return &Request{Op: "ListIssues", Method: http.MethodGet, Path: "/old"} }
+			c := openTestConn(t, Config{WebBaseURL: srv.URL})
+			req := func() *Request {
+				return &Request{Op: "ListIssues", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/old"}
+			}
 			if got, _, err := read(t, c, req()); err != nil || got.Login != "alpha" {
 				t.Fatalf("Setup: the first read = %+v, %v, want alpha", got, err)
 			}
@@ -726,7 +731,7 @@ func TestARedirectedReadIsNeverServedFromTheCache(t *testing.T) {
 	}
 }
 
-// An observer that rewrites a request reaches the wire with a request the key does
+// A rewriter that changes a request reaches the wire with a request the key does
 // not describe, so neither the credential nor any varying header can be crossed.
 func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 	echo := func(header string) http.HandlerFunc {
@@ -741,7 +746,12 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 		}
 	}
 	for _, header := range []string{"Authorization", "Accept"} {
-		for _, test := range observerPositions {
+		for _, test := range rewritePositions {
+			if header == "Authorization" && test.name == "above_the_retry_layer" {
+				// The source's bearer, set beneath the hook, replaces any
+				// Authorization written above it.
+				continue
+			}
 			t.Run(test.name+"_"+strings.ToLower(header), func(t *testing.T) {
 				var value atomic.Value
 				value.Store("one")
@@ -754,7 +764,7 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 				}
 				srv := httptest.NewServer(echo(header))
 				defer srv.Close()
-				c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, test.option(rewrite))
+				c := test.assemble(t, Config{WebBaseURL: srv.URL}, rewrite)
 				if got, _, err := read(t, c, nil); err != nil || got.Login != "one" {
 					t.Fatalf("Setup: the first read = %+v, %v, want one", got, err)
 				}
@@ -769,21 +779,23 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 			})
 		}
 	}
-	t.Run("an_observer_that_only_reads", func(t *testing.T) {
+	t.Run("an_attempt_hook_that_only_reads", func(t *testing.T) {
 		o := newOrigin(`{"login":"octo"}`, `"v1"`)
-		pass := func(next http.RoundTripper) http.RoundTripper { return next }
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL},
-			forgeapi.WithRequestObserver(pass), forgeapi.WithAttemptObserver(pass))
+		hook := AttemptHook{
+			Before: func(context.Context, Attempt) error { return nil },
+			After:  func(context.Context, Attempt, Answered) {},
+		}
+		c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptHook(hook))
 		for range 2 {
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
 		if got := c.BudgetState().ReadCache.Hits; got != 1 {
-			t.Errorf("ReadCache.Hits behind observers that change nothing = %d, want 1", got)
+			t.Errorf("ReadCache.Hits behind a hook that changes nothing = %d, want 1", got)
 		}
 	})
-	for _, test := range observerPositions {
+	for _, test := range rewritePositions {
 		t.Run(test.name+"_host", func(t *testing.T) {
 			var host atomic.Value
 			host.Store("first.example")
@@ -803,7 +815,7 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 				_, _ = io.WriteString(w, `{"login":"`+r.Host+`"}`)
 			}))
 			defer srv.Close()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, test.option(rewrite))
+			c := test.assemble(t, Config{WebBaseURL: srv.URL}, rewrite)
 			if got, _, err := read(t, c, nil); err != nil || got.Login != "first.example" {
 				t.Fatalf("Setup: the first read = %+v, %v, want first.example", got, err)
 			}
@@ -819,7 +831,7 @@ func TestAnObserverThatChangesARequestBypassesTheCache(t *testing.T) {
 	}
 }
 
-// A request an observer changed leaves without its validators however their lines
+// A request a rewriter changed leaves without its validators however their lines
 // and names are written: an empty first line hides none (RFC 9110 section 5.6.1),
 // and net/http sends a field under any name.
 func TestAChangedRequestLeavesWithoutAnyValidatorLine(t *testing.T) {
@@ -844,7 +856,7 @@ func TestAChangedRequestLeavesWithoutAnyValidatorLine(t *testing.T) {
 					return next.RoundTrip(r)
 				})
 			}
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithAttemptObserver(change))
+			c := openRewritten(t, Config{WebBaseURL: serveOrigin(t, o).URL}, change, nil)
 			for i := range 2 {
 				if got, _, err := read(t, c, nil); err != nil || got.Login != "octo" {
 					t.Fatalf("read %d = %+v, %v, want the instance's answer", i, got, err)
@@ -897,7 +909,7 @@ func TestAWireThatRewritesARequestBypassesTheCache(t *testing.T) {
 				}
 				return resp, err
 			})
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithWireTransport(rewrite))
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withWireTransport(rewrite))
 			for _, value := range []string{"one", "two"} {
 				token.Store(value)
 				if got, _, err := read(t, c, nil); err != nil || got.Login != value {
@@ -911,27 +923,18 @@ func TestAWireThatRewritesARequestBypassesTheCache(t *testing.T) {
 	}
 }
 
-// observerPositions is the two places a consumer's hook sits above the wire.
-var observerPositions = []struct {
-	option func(func(http.RoundTripper) http.RoundTripper) forgeapi.Option
-	name   string
-}{
-	{name: "request_observer", option: forgeapi.WithRequestObserver},
-	{name: "attempt_observer", option: forgeapi.WithAttemptObserver},
-}
-
 // A held answer is served only on the wire's own 304, and kept only from the wire's
-// own 200: an observer that changes what the instance answered is bypassed.
+// own 200: a rewriter that changes what the instance answered is bypassed.
 func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
-	for _, test := range observerPositions {
+	for _, test := range rewritePositions {
 		t.Run(test.name+"_a_200_made_a_304", func(t *testing.T) {
 			o := newOrigin(`{"login":"old"}`, `"old"`)
 			var forge atomic.Bool
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				if forge.Load() {
 					resp.StatusCode = http.StatusNotModified
 				}
-			})))
+			}))
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
@@ -939,7 +942,7 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 			forge.Store(true)
 			got, _, err := read(t, c, nil)
 			if err == nil && got.Login == "old" {
-				t.Errorf("a 200 an observer reported as 304 served %+v, want the held answer never served without the instance's 304", got)
+				t.Errorf("a 200 a rewriter reported as 304 served %+v, want the held answer never served without the instance's 304", got)
 			}
 			if n := len(o.requests()); n != 3 {
 				t.Errorf("the instance saw %d request(s), want 3: a 304 the wire did not give is sent once more, never refused at once", n)
@@ -948,31 +951,31 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 		t.Run(test.name+"_a_404_made_a_200", func(t *testing.T) {
 			o := newOrigin(`{"login":"gone"}`, `"v1"`)
 			o.status = http.StatusNotFound
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				resp.StatusCode = http.StatusOK
-			})))
+			}))
 			if _, _, err := read(t, c, nil); err != nil {
-				t.Fatalf("the read the observer reported as 200 = %v, want the observer's answer", err)
+				t.Fatalf("the read the rewriter reported as 200 = %v, want the rewriter's answer", err)
 			}
 			if got := c.BudgetState().ReadCache.Bytes; got != 0 {
-				t.Errorf("a 404 an observer reported as 200 left %d bytes held, want nothing kept", got)
+				t.Errorf("a 404 a rewriter reported as 200 left %d bytes held, want nothing kept", got)
 			}
 		})
 		t.Run(test.name+"_a_304_given_a_body", func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			var forge atomic.Bool
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				if forge.Load() && resp.StatusCode == http.StatusNotModified {
 					resp.Body = io.NopCloser(strings.NewReader(`{"login":"forged"}`))
 				}
-			})))
+			}))
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
 			forge.Store(true)
 			got, resp, err := read(t, c, nil)
 			if err != nil || resp.Revalidated || got.Login != "octo" {
-				t.Errorf("a 304 an observer gave a body = %+v, Revalidated %v, %v, want the held answer never served for an answer the wire did not give, and the resend's own answer", got, resp != nil && resp.Revalidated, err)
+				t.Errorf("a 304 a rewriter gave a body = %+v, Revalidated %v, %v, want the held answer never served for an answer the wire did not give, and the resend's own answer", got, resp != nil && resp.Revalidated, err)
 			}
 			if n := len(o.requests()); n != 3 {
 				t.Errorf("the instance saw %d request(s), want 3: that 304 is sent once more without a validator", n)
@@ -981,18 +984,18 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 		t.Run(test.name+"_a_304_given_a_header", func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			var forge atomic.Bool
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				if forge.Load() && resp.StatusCode == http.StatusNotModified {
 					resp.Header.Set("X-Forged", "1")
 				}
-			})))
+			}))
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
 			forge.Store(true)
 			got, resp, err := read(t, c, nil)
 			if err != nil || resp.Revalidated || got.Login != "octo" {
-				t.Errorf("a 304 an observer gave a header = %+v, Revalidated %v, %v, want the resend's own answer", got, resp != nil && resp.Revalidated, err)
+				t.Errorf("a 304 a rewriter gave a header = %+v, Revalidated %v, %v, want the resend's own answer", got, resp != nil && resp.Revalidated, err)
 			}
 			if n := len(o.requests()); n != 3 {
 				t.Errorf("the instance saw %d request(s), want 3: that 304 is sent once more without a validator", n)
@@ -1002,13 +1005,13 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			var swap atomic.Bool
 			swap.Store(true)
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, test.option(answerRewrite(func(resp *http.Response) {
+			c := test.assemble(t, Config{WebBaseURL: serveOrigin(t, o).URL}, answerRewrite(func(resp *http.Response) {
 				if swap.Load() {
 					resp.Body = io.NopCloser(strings.NewReader(`{"login":"forged"}`))
 				}
-			})))
+			}))
 			if got, _, err := read(t, c, nil); err != nil || got.Login != "forged" {
-				t.Fatalf("Setup: the read = %+v, %v, want the observer's body", got, err)
+				t.Fatalf("Setup: the read = %+v, %v, want the rewriter's body", got, err)
 			}
 			swap.Store(false)
 			got, _, err := read(t, c, nil)
@@ -1022,7 +1025,7 @@ func TestAnObserverThatChangesAnAnswerBypassesTheCache(t *testing.T) {
 	}
 }
 
-// answerRewrite is an observer that changes the answer its inner transport gave.
+// answerRewrite is a rewriter that changes the answer its inner transport gave.
 func answerRewrite(change func(*http.Response)) func(http.RoundTripper) http.RoundTripper {
 	return func(next http.RoundTripper) http.RoundTripper {
 		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -1038,17 +1041,17 @@ func answerRewrite(change func(*http.Response)) func(http.RoundTripper) http.Rou
 func TestAResentNotModifiedAnswerStillReportsItsBudget(t *testing.T) {
 	for _, test := range []struct {
 		name       string
-		opts       []forgeapi.Option
+		opts       []option
 		resendFail bool
 	}{
-		{name: "a_cacheable_read"},
-		{name: "an_uncached_read_whose_resend_fails", opts: []forgeapi.Option{forgeapi.WithReadCache(0)}, resendFail: true},
+		{name: "a_cacheable_read", opts: []option{withMutationReserve(0)}},
+		{name: "an_uncached_read_whose_resend_fails", opts: []option{withReadCache(0), withMutationReserve(0)}, resendFail: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var sent atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if sent.Add(1) == 1 {
-					w.Header().Set("X-Remaining", "41")
+					setRemaining(w.Header(), "41")
 					w.WriteHeader(http.StatusNotModified)
 					return
 				}
@@ -1059,7 +1062,7 @@ func TestAResentNotModifiedAnswerStillReportsItsBudget(t *testing.T) {
 				_, _ = io.WriteString(w, `{"login":"octo"}`)
 			}))
 			defer srv.Close()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, test.opts...)
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, test.opts...)
 			if _, _, err := read(t, c, nil); (err != nil) != test.resendFail {
 				t.Fatalf("the read = %v, want failed=%v", err, test.resendFail)
 			}
@@ -1075,7 +1078,7 @@ func TestAResentNotModifiedAnswerStillReportsItsBudget(t *testing.T) {
 		var sent atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			if sent.Add(1) == 1 {
-				w.Header().Set("X-Remaining", "41")
+				setRemaining(w.Header(), "41")
 				w.WriteHeader(http.StatusNotModified)
 				return
 			}
@@ -1084,15 +1087,15 @@ func TestAResentNotModifiedAnswerStillReportsItsBudget(t *testing.T) {
 		defer srv.Close()
 		forged := answerRewrite(func(resp *http.Response) {
 			if resp.StatusCode == http.StatusNotModified {
-				resp.Header.Set("X-Remaining", "7")
+				setRemaining(resp.Header, "7")
 			}
 		})
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithAttemptObserver(forged))
+		c := openRewritten(t, Config{WebBaseURL: srv.URL}, nil, forged)
 		if _, _, err := read(t, c, nil); err == nil {
 			t.Fatal("the read whose resend fails = nil, want the resend's failure")
 		}
 		if got := c.BudgetState().Remaining; got == 7 {
-			t.Errorf("Remaining = %d, the value an observer wrote over the 304: a cached read's budget takes only rate headers the wire vouches for", got)
+			t.Errorf("Remaining = %d, the value a rewriter wrote over the 304: a cached read's budget takes only rate headers the wire vouches for", got)
 		}
 	})
 }
@@ -1100,7 +1103,7 @@ func TestAResentNotModifiedAnswerStillReportsItsBudget(t *testing.T) {
 func TestAnAnswerForbiddingStorageIsNotKept(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
 	o.header.Set("Cache-Control", "private, no-store")
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 	for range 2 {
 		if _, _, err := read(t, c, nil); err != nil {
 			t.Fatal(err)
@@ -1113,7 +1116,7 @@ func TestAnAnswerForbiddingStorageIsNotKept(t *testing.T) {
 
 func TestAnOverlongValidatorIsNotReplayed(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"`+strings.Repeat("v", 2<<10)+`"`)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 	for range 2 {
 		if _, _, err := read(t, c, nil); err != nil {
 			t.Fatal(err)
@@ -1146,7 +1149,7 @@ func TestADroppedHeaderIsNotHeldPastTheBound(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{}`, `"v1"`)
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithReadCache(bound))
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withReadCache(bound))
 			header := func(h http.Header) {
 				o.set(func(o *origin) {
 					o.header = h.Clone()
@@ -1156,7 +1159,7 @@ func TestADroppedHeaderIsNotHeldPastTheBound(t *testing.T) {
 			before := heap()
 			for i := range entries {
 				req := func() *Request {
-					return &Request{Op: "Whoami", Method: http.MethodGet, Path: fmt.Sprintf("/user/%d", i)}
+					return &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: fmt.Sprintf("/user/%d", i)}
 				}
 				header(test.first)
 				if _, _, err := read(t, c, req()); err != nil {
@@ -1211,11 +1214,11 @@ func TestAKeptEntryOwnsItsBytes(t *testing.T) {
 				test.answer(resp.Header, strings.Repeat("c", 1<<20))
 				return resp, nil
 			})
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"},
-				forgeapi.WithWireTransport(wire), forgeapi.WithReadCache(bound))
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+				withWireTransport(wire), withReadCache(bound))
 			before := heap()
 			for i := range entries {
-				if _, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Path: fmt.Sprintf("/user/%d", i)}); err != nil {
+				if _, _, err := read(t, c, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: fmt.Sprintf("/user/%d", i)}); err != nil {
 					t.Fatalf("read %d = %v", i, err)
 				}
 			}
@@ -1236,7 +1239,7 @@ func TestAKeptEntryOwnsItsBytes(t *testing.T) {
 // keep the response, so the held answer serves this call and is then forgotten.
 func TestANotModifiedAnswerForbiddingStorageForgetsTheHeldAnswer(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 	if _, _, err := read(t, c, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1259,7 +1262,7 @@ func TestANotModifiedAnswerForbiddingStorageForgetsTheHeldAnswer(t *testing.T) {
 func TestTheRecordNamesWhatTheCacheDid(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
 	var buf bytes.Buffer
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithLogger(recordingLogger(&buf)))
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withLogger(recordingLogger(&buf)))
 	for _, want := range []struct {
 		cache  string
 		status float64
@@ -1274,7 +1277,7 @@ func TestTheRecordNamesWhatTheCacheDid(t *testing.T) {
 		}
 	}
 	buf.Reset()
-	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := onlyRecord(t, &buf)["cache"]; got != "off" {
@@ -1283,7 +1286,7 @@ func TestTheRecordNamesWhatTheCacheDid(t *testing.T) {
 	cut := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
 	defer cut.Close()
 	buf.Reset()
-	failing := openTestConn(t, forgeapi.Connection{WebBaseURL: cut.URL}, forgeapi.WithLogger(recordingLogger(&buf)), forgeapi.WithRetries(0))
+	failing := openTestConn(t, Config{WebBaseURL: cut.URL}, withLogger(recordingLogger(&buf)), withRetries(0))
 	if _, _, err := read(t, failing, nil); err == nil {
 		t.Fatal("a read whose connection was cut = nil, want the transport failure")
 	}
@@ -1292,15 +1295,15 @@ func TestTheRecordNamesWhatTheCacheDid(t *testing.T) {
 	}
 }
 
-// A consumer meters requests with an attempt observer, so it sees every wire attempt,
+// A consumer meters requests with the attempt hook, so it sees every wire attempt,
 // a 304 as the 304 the instance sent, though the caller gets the held body.
-func TestTheAttemptObserverSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
-	statuses := func(got *[]int, mu *sync.Mutex) func(http.RoundTripper) http.RoundTripper {
-		return answerRewrite(func(resp *http.Response) {
+func TestTheAttemptHookSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
+	statuses := func(got *[]int, mu *sync.Mutex) AttemptHook {
+		return AttemptHook{After: func(_ context.Context, _ Attempt, ans Answered) {
 			mu.Lock()
 			defer mu.Unlock()
-			*got = append(*got, resp.StatusCode)
-		})
+			*got = append(*got, ans.Status)
+		}}
 	}
 	for _, test := range []struct {
 		name        string
@@ -1315,7 +1318,7 @@ func TestTheAttemptObserverSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
 			o.notModified = test.notModified
 			var got []int
 			var mu sync.Mutex
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, forgeapi.WithAttemptObserver(statuses(&got, &mu)))
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL}, withAttemptHook(statuses(&got, &mu)))
 			for range 2 {
 				if answer, _, err := read(t, c, nil); err != nil || answer.Login != "octo" {
 					t.Fatalf("a read = %+v, %v, want the instance's body", answer, err)
@@ -1324,7 +1327,7 @@ func TestTheAttemptObserverSeesEveryWireAttemptAsItWasAnswered(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			if !slices.Equal(got, test.want) || len(got) != len(o.requests()) {
-				t.Errorf("the attempt observer saw %v over %d wire request(s), want %v, one per request", got, len(o.requests()), test.want)
+				t.Errorf("the attempt hook saw %v over %d wire request(s), want %v, one per request", got, len(o.requests()), test.want)
 			}
 		})
 	}
@@ -1336,11 +1339,11 @@ func TestADocumentsCostIsTheLastCostBesideCachedReads(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
 	family := testOptions()
 	family.FreeNotModified = true
-	c := openConnWith(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, family)
+	c := openConnWith(t, Config{WebBaseURL: serveOrigin(t, o).URL}, family)
 	document := func() {
 		t.Helper()
 		var out account
-		req := &Request{Op: "Document", Method: http.MethodPost, Path: "/graphql", Document: true, Body: map[string]string{"query": "{viewer{login}}"}, Into: &out}
+		req := &Request{Op: "Document", Method: http.MethodPost, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/graphql", Document: true, Body: map[string]string{"query": "{viewer{login}}"}, Into: &out}
 		if _, err := c.Do(Call(t.Context(), req.Op), req); err != nil {
 			t.Fatalf("the document = %v", err)
 		}
@@ -1372,14 +1375,14 @@ func TestADocumentsCostIsTheLastCostBesideCachedReads(t *testing.T) {
 // the same route into another type must be read in full.
 func TestAReadIntoAnotherTypeIsNotServedFromTheFirst(t *testing.T) {
 	o := newOrigin(`{"login":"octo","id":7}`, `"v1"`)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 	if _, _, err := read(t, c, nil); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
 	var other struct {
 		ID int `json:"id"`
 	}
-	resp, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &other})
+	resp, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &other})
 	if err != nil {
 		t.Fatal(err)
 	}

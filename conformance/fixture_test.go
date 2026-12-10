@@ -18,7 +18,7 @@ import (
 // It runs with no client, so it reports a fixture defect on a tree where every
 // operation panics, which is the tree this suite was written against.
 func TestEveryCaseHasALoadableFixture(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		t.Run(caseName(e), func(t *testing.T) {
 			f, err := loadFixture(e.Product, e.Method)
 			if err != nil {
@@ -50,7 +50,7 @@ func TestEveryCaseHasALoadableFixture(t *testing.T) {
 // one: GitHub's commit status names a document and a two-endpoint REST pair, and
 // the fixture serves the document, which is the arm the minimum prices.
 func TestEveryFixtureServesARouteTheTableNames(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		t.Run(caseName(e), func(t *testing.T) {
 			named := tablePaths(&e)
 			f, err := loadFixture(e.Product, e.Method)
@@ -116,8 +116,8 @@ var detectionHeaders = map[spec.Product]struct {
 // the products do not carry and pass here. Either way the table's own row names the
 // header, which is what keeps the rule and its referents in one place.
 func TestDetectionHeadersRideTheConnectionRead(t *testing.T) {
-	for _, e := range spec.Table {
-		if e.Method != "Capabilities.ConnectionCaps" {
+	for _, e := range baseTable() {
+		if e.Method != connectionRead {
 			continue
 		}
 		t.Run(string(e.Product), func(t *testing.T) {

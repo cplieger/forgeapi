@@ -6,25 +6,13 @@ import (
 	"fmt"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/github"
+	"github.com/cplieger/go/masked"
 )
 
-// staticPAT is the smallest credential source there is: one personal access token,
-// held for the life of the process. The client asks a source for its token on every
-// request it sends, so a rotating source, such as the one the creds package
-// builds, answers a fresh token from the same method. Kind and State report what
-// the source knows about itself, for the consumer to read.
-type staticPAT string
-
-func (p staticPAT) Token(context.Context) (string, error) { return string(p), nil }
-func (staticPAT) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStaticPAT }
-func (staticPAT) State() forgeapi.CredState               { return forgeapi.CredValid }
-
-// Example lists the open pull requests of the first repository a credential reaches.
-// It is the whole shape of a call against this library: construct one family's
-// client and close it when done, take a repository identifier from what the forge
-// answered rather than minting one, then call the operation and branch on the
-// error's code.
+// Example lists the repositories a personal access token reaches and reads
+// the first back by its reference. It is the whole shape of a call against
+// this library: open a connection's client and close it when done, call the
+// operation and branch on the error's code.
 //
 // The example carries no Output comment, so the toolchain compiles it and does not
 // run it. What it is here to prove is that the published surface holds together at
@@ -32,10 +20,14 @@ func (staticPAT) State() forgeapi.CredState               { return forgeapi.Cred
 func Example() {
 	ctx := context.Background()
 
-	client, err := github.New(
-		forgeapi.Connection{WebBaseURL: "https://github.com"},
-		forgeapi.WithCredentialSource(staticPAT("a-personal-access-token")),
-	)
+	conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
+	src, err := forgeapi.NewStaticSource(conn, masked.NewSecret("a-personal-access-token"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	conn.Credential = src
+	client, err := forgeapi.Open(ctx, conn)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -43,16 +35,6 @@ func Example() {
 	defer client.Close()
 
 	repos, err := client.ListRepos(ctx, forgeapi.WithPageBound(1))
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	if len(repos.Items) == 0 {
-		fmt.Println("this credential reaches no repository")
-		return
-	}
-
-	prs, err := client.ListPRs(ctx, repos.Items[0].Ref, forgeapi.WithState(forgeapi.ListStateOpen))
 	var ferr *forgeapi.Error
 	switch {
 	case errors.As(err, &ferr):
@@ -64,9 +46,20 @@ func Example() {
 		return
 	}
 
-	for _, pr := range prs.Items {
-		fmt.Printf("#%d %s\n", pr.Ref.Number, pr.Title)
+	if len(repos.Items) == 0 {
+		return
 	}
+
+	repo, err := client.ReadRepo(ctx, forgeapi.ByRef(repos.Items[0].Ref))
+	switch {
+	case errors.As(err, &ferr) && ferr.Code == forgeapi.CodeRepoOrPRNotVisible:
+		fmt.Println("the repository is gone or out of the token's sight")
+		return
+	case err != nil:
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(repo.Ref.Selector, repo.ForgeID, repo.Owner.Login)
 }
 
 // ExampleParseRemote keys two spellings of one repository alike; only the https

@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -21,28 +20,28 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/go/ssrf"
 )
 
 func TestTheRetryableRuleFollowsKindAndStatus(t *testing.T) {
 	for _, test := range []struct {
 		name   string
-		kind   forgeapi.ErrorKind
+		kind   codes.Kind
 		status int
 		want   bool
 	}{
-		{name: "a_transport_failure", kind: forgeapi.KindTransient, want: true},
-		{name: "a_throttle", kind: forgeapi.KindRateLimited, status: http.StatusForbidden, want: true},
-		{name: "a_deferral", kind: forgeapi.KindRateLimited, want: true},
-		{name: "a_server_failure_mapped_upstream", kind: forgeapi.KindUpstream, status: http.StatusInternalServerError, want: true},
-		{name: "a_timeout_status", kind: forgeapi.KindUpstream, status: http.StatusRequestTimeout, want: true},
-		{name: "a_429_mapped_forbidden", kind: forgeapi.KindForbidden, status: http.StatusTooManyRequests, want: true},
-		{name: "a_dead_credential", kind: forgeapi.KindUnauthorized, status: http.StatusUnauthorized},
-		{name: "a_missing_permission", kind: forgeapi.KindForbidden, status: http.StatusForbidden},
-		{name: "a_validation_refusal", kind: forgeapi.KindUpstream, status: http.StatusUnprocessableEntity},
-		{name: "a_local_refusal", kind: forgeapi.KindUnknown},
-		{name: "a_refused_handshake", kind: forgeapi.KindUpstream},
+		{name: "a_transport_failure", kind: codes.KindTransient, want: true},
+		{name: "a_throttle", kind: codes.KindRateLimited, status: http.StatusForbidden, want: true},
+		{name: "a_deferral", kind: codes.KindDeferred, want: true},
+		{name: "a_server_failure_mapped_upstream", kind: codes.KindUpstream, status: http.StatusInternalServerError, want: true},
+		{name: "a_timeout_status", kind: codes.KindUpstream, status: http.StatusRequestTimeout, want: true},
+		{name: "a_429_mapped_forbidden", kind: codes.KindForbidden, status: http.StatusTooManyRequests, want: true},
+		{name: "a_dead_credential", kind: codes.KindUnauthorized, status: http.StatusUnauthorized},
+		{name: "a_missing_permission", kind: codes.KindForbidden, status: http.StatusForbidden},
+		{name: "a_validation_refusal", kind: codes.KindUpstream, status: http.StatusUnprocessableEntity},
+		{name: "a_local_refusal", kind: codes.KindUnknown},
+		{name: "a_refused_handshake", kind: codes.KindUpstream},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := Retryable(test.kind, test.status); got != test.want {
@@ -72,7 +71,7 @@ type failureCase struct {
 	name      string
 	err       error
 	code      string
-	kind      forgeapi.ErrorKind
+	kind      codes.Kind
 	retryable bool
 	// notRetried is a retryable failure the library leaves to its caller.
 	notRetried bool
@@ -81,10 +80,10 @@ type failureCase struct {
 func failureCases(t *testing.T) []failureCase {
 	t.Helper()
 	unreachable := func(name string, err error) failureCase {
-		return failureCase{name: name, err: err, code: forgeapi.CodeUnreachable, kind: forgeapi.KindTransient, retryable: true}
+		return failureCase{name: name, err: err, code: codes.Unreachable, kind: codes.KindTransient, retryable: true}
 	}
 	refused := func(name string, err error, code string) failureCase {
-		return failureCase{name: name, err: err, code: code, kind: forgeapi.KindUpstream}
+		return failureCase{name: name, err: err, code: code, kind: codes.KindUpstream}
 	}
 	timedOut := unreachable("a_live_operations_dial_timeout", fmt.Errorf("dial %q: all 1 addresses failed: %w", "forge.example", dialTimeoutError(t)))
 	timedOut.notRetried = true
@@ -94,40 +93,40 @@ func failureCases(t *testing.T) []failureCase {
 		unreachable("network_unreachable", unroutable(syscall.ENETUNREACH)),
 		unreachable("a_failed_lookup", &ssrf.Error{Kind: ssrf.KindDNSFailed, Host: "forge.example", Msg: "dial: DNS lookup failed"}),
 		timedOut,
-		refused("a_policy_refusal", denied, forgeapi.CodePrivateAddressRefused),
-		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), forgeapi.CodePrivateAddressRefused),
-		refused("a_non_public_address", &ssrf.Error{Kind: ssrf.KindNonPublicIP, Host: "forge.example"}, forgeapi.CodePrivateAddressRefused),
-		refused("a_refused_port", &ssrf.Error{Kind: ssrf.KindBadPort, Host: "forge.example"}, forgeapi.CodeRedirectPortRefused),
+		refused("a_policy_refusal", denied, codes.PrivateAddressRefused),
+		refused("a_wrapped_policy_refusal", fmt.Errorf("proxy dial: %w", denied), codes.PrivateAddressRefused),
+		refused("a_non_public_address", &ssrf.Error{Kind: ssrf.KindNonPublicIP, Host: "forge.example"}, codes.PrivateAddressRefused),
+		refused("a_refused_port", &ssrf.Error{Kind: ssrf.KindBadPort, Host: "forge.example"}, codes.RedirectPortRefused),
 		refused("an_invalid_address", &ssrf.Error{Kind: ssrf.KindInvalidURL, Host: "forge.example"}, ""),
-		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, forgeapi.CodeTLSRefused),
-		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, forgeapi.CodeTLSRefused),
-		refused("a_plaintext_answer", http.ErrSchemeMismatch, forgeapi.CodeTLSRefused),
-		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, forgeapi.CodeTLSRefused),
-		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, forgeapi.CodeTLSRefused),
-		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, forgeapi.CodeTLSRefused),
-		refused("a_bare_invalid_certificate", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, forgeapi.CodeTLSRefused),
+		refused("an_untrusted_certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, codes.TLSRefused),
+		refused("a_peer_that_is_not_tls", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, codes.TLSRefused),
+		refused("a_plaintext_answer", http.ErrSchemeMismatch, codes.TLSRefused),
+		refused("a_peer_alert", &net.OpError{Op: "remote error", Err: errors.New("tls: certificate required")}, codes.TLSRefused),
+		refused("a_bare_unknown_authority", x509.UnknownAuthorityError{}, codes.TLSRefused),
+		refused("a_bare_hostname_mismatch", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "forge.example"}, codes.TLSRefused),
+		refused("a_bare_invalid_certificate", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, codes.TLSRefused),
 	}
 }
 
 // failingConn answers every attempt with err from beneath the retry layer, as the
 // wire would, and counts the attempts.
-func failingConn(t *testing.T, err error, extra ...forgeapi.Option) (*Conn, *atomic.Int64) {
+func failingConn(t *testing.T, err error, extra ...option) (*Conn, *atomic.Int64) {
 	t.Helper()
 	attempts := &atomic.Int64{}
 	wire := roundTripFunc(func(*http.Request) (*http.Response, error) {
 		attempts.Add(1)
 		return nil, err
 	})
-	opts := append([]forgeapi.Option{forgeapi.WithWireTransport(wire)}, extra...)
-	return openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, opts...), attempts
+	opts := append([]option{withWireTransport(wire)}, extra...)
+	return openTestConn(t, Config{WebBaseURL: "http://forge.example"}, opts...), attempts
 }
 
 func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T) {
 	for _, test := range failureCases(t) {
 		t.Run(test.name, func(t *testing.T) {
-			c, _ := failingConn(t, test.err, forgeapi.WithRetries(0))
-			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-			var fe *forgeapi.Error
+			c, _ := failingConn(t, test.err, withRetries(0))
+			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("Do over %v = %v, want a *forgeapi.Error", test.err, err)
 			}
@@ -135,8 +134,8 @@ func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T
 				t.Errorf("Do over %v = (code %q, kind %v, status %d, retryable %v), want (%q, %v, 0, %v)",
 					test.err, fe.Code, fe.Kind, fe.Status, fe.Retryable, test.code, test.kind, test.retryable)
 			}
-			if test.code == forgeapi.CodeUnreachable && !strings.HasPrefix(fe.Message, "cannot reach forge.example: ") {
-				t.Errorf("Do over %v = message %q, want it to name the host it could not reach", test.err, fe.Message)
+			if test.code == codes.Unreachable && !strings.HasPrefix(fe.Message.String(), "cannot reach forge.example: ") {
+				t.Errorf("Do over %v = message %q, want it to name the host it could not reach", test.err, fe.Message.String())
 			}
 		})
 	}
@@ -145,10 +144,10 @@ func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T
 			<-r.Context().Done()
 			return nil, r.Context().Err()
 		})
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"},
-			forgeapi.WithWireTransport(wire), forgeapi.WithRetries(0), forgeapi.WithOperationTimeout(10*time.Millisecond))
-		_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-		if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(*forgeapi.Error)) {
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+			withWireTransport(wire), withRetries(0), withOperationTimeout(10*time.Millisecond))
+		_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+		if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(*Failure)) {
 			t.Errorf("Do past the operation deadline = %v, want the bare deadline sentinel", err)
 		}
 	})
@@ -159,9 +158,9 @@ func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T
 			<-r.Context().Done()
 			return nil, r.Context().Err()
 		})
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(wire), forgeapi.WithRetries(0))
-		_, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-		if !errors.Is(err, context.Canceled) || errors.As(err, new(*forgeapi.Error)) {
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire), withRetries(0))
+		_, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+		if !errors.Is(err, context.Canceled) || errors.As(err, new(*Failure)) {
 			t.Errorf("Do after the caller cancelled = %v, want the bare cancellation sentinel", err)
 		}
 	})
@@ -171,13 +170,13 @@ func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T
 // as the operation's own deadline, which names no host.
 func TestTheLibraryRetriesExactlyTheTransportFailuresItCallsRetryable(t *testing.T) {
 	cases := append(failureCases(t),
-		failureCase{name: "its_own_refusal_from_beneath_the_call", err: &forgeapi.Error{Code: forgeapi.CodeRedirectHopCap, Kind: forgeapi.KindUpstream}},
+		failureCase{name: "its_own_refusal_from_beneath_the_call", err: &Failure{Code: codes.RedirectHopCap, Kind: codes.KindUpstream}},
 	)
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				c, attempts := failingConn(t, test.err, forgeapi.WithRetries(1), forgeapi.WithOperationTimeout(time.Hour))
-				_, _ = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
+				c, attempts := failingConn(t, test.err, withRetries(1), withOperationTimeout(time.Hour))
+				_, _ = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 				want := int64(1)
 				if test.retryable && !test.notRetried {
 					want = 2
@@ -211,13 +210,13 @@ func handshakeCounter(t *testing.T, cfg *tls.Config) (*httptest.Server, *atomic.
 	return srv, offered
 }
 
-func tlsConn(t *testing.T, conn *forgeapi.Connection) *Conn {
+func tlsConn(t *testing.T, conn *Config) *Conn {
 	t.Helper()
 	c, err := Open(conn, settingsFor(
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithRetries(2),
-		forgeapi.WithLogger(discardLogger()),
+		withCredentialSource(stubCredential{}),
+		withPrivateAddresses(true),
+		withRetries(2),
+		withLogger(discardLogger()),
 	), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open(%q): %v", conn.WebBaseURL, err)
@@ -228,11 +227,11 @@ func tlsConn(t *testing.T, conn *forgeapi.Connection) *Conn {
 
 func TestAnUntrustedCertificateIsRefusedOnce(t *testing.T) {
 	srv, offered := handshakeCounter(t, &tls.Config{MinVersion: tls.VersionTLS12})
-	c := tlsConn(t, &forgeapi.Connection{WebBaseURL: srv.URL})
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
-	if !asError(err, &fe) || fe.Code != forgeapi.CodeTLSRefused || fe.Retryable {
-		t.Fatalf("a read from an instance whose certificate no trusted CA signed = %v, want code %q, not retryable", err, forgeapi.CodeTLSRefused)
+	c := tlsConn(t, &Config{WebBaseURL: srv.URL})
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.TLSRefused || fe.Retryable {
+		t.Fatalf("a read from an instance whose certificate no trusted CA signed = %v, want code %q, not retryable", err, codes.TLSRefused)
 	}
 	if got := offered.Load(); got != 1 {
 		t.Errorf("the instance was offered %d handshake(s), want 1: another attempt meets the same certificate", got)
@@ -241,14 +240,14 @@ func TestAnUntrustedCertificateIsRefusedOnce(t *testing.T) {
 
 func TestAPeerThatRefusesTheHandshakeIsRefusedOnce(t *testing.T) {
 	srv, offered := handshakeCounter(t, &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert})
-	c := tlsConn(t, &forgeapi.Connection{
+	c := tlsConn(t, &Config{
 		WebBaseURL: srv.URL,
 		CABytes:    pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}),
 	})
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
-	if !asError(err, &fe) || fe.Code != forgeapi.CodeTLSRefused || fe.Retryable {
-		t.Fatalf("a read from an instance requiring a client certificate it was not given = %v, want code %q, not retryable", err, forgeapi.CodeTLSRefused)
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.TLSRefused || fe.Retryable {
+		t.Fatalf("a read from an instance requiring a client certificate it was not given = %v, want code %q, not retryable", err, codes.TLSRefused)
 	}
 	if got := offered.Load(); got != 1 {
 		t.Errorf("the instance was offered %d handshake(s), want 1: another attempt meets the same refusal", got)
@@ -259,7 +258,7 @@ func TestAPeerThatRefusesTheHandshakeIsRefusedOnce(t *testing.T) {
 // the instance, rather than ending as the operation's own deadline.
 func TestABlackholedDialAnswersUnreachableWithItsHost(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := openPipedConn(t, "http://forge.example", drain, forgeapi.WithRetries(2), forgeapi.WithOperationTimeout(time.Hour))
+		c := openPipedConn(t, "http://forge.example", drain, withRetries(2), withOperationTimeout(time.Hour))
 		dials := &atomic.Int64{}
 		c.wire.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 			dials.Add(1)
@@ -274,13 +273,13 @@ func TestABlackholedDialAnswersUnreachableWithItsHost(t *testing.T) {
 			}
 		}
 		started := time.Now()
-		_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-		var fe *forgeapi.Error
-		if !asError(err, &fe) || fe.Code != forgeapi.CodeUnreachable || !fe.Retryable {
-			t.Fatalf("a read whose every dial timed out = %v, want code %q, retryable", err, forgeapi.CodeUnreachable)
+		_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+		var fe *Failure
+		if !asError(err, &fe) || fe.Code != codes.Unreachable || !fe.Retryable {
+			t.Fatalf("a read whose every dial timed out = %v, want code %q, retryable", err, codes.Unreachable)
 		}
-		if !strings.Contains(fe.Message, "forge.example") {
-			t.Errorf("the failure = message %q, want it to name the host", fe.Message)
+		if !strings.Contains(fe.Message.String(), "forge.example") {
+			t.Errorf("the failure = message %q, want it to name the host", fe.Message.String())
 		}
 		if got := dials.Load(); got != 1 {
 			t.Errorf("the read dialled %d time(s), want 1", got)
@@ -321,33 +320,17 @@ func TestABodyFailureIsClassifiedApartFromReachability(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		wire      roundTripFunc
-		endpoint  bool
 		code      string
-		kind      forgeapi.ErrorKind
+		kind      codes.Kind
 		retryable bool
 	}{
-		{name: "an_api_answer_over_its_bound", wire: bodyAnswer(http.StatusOK, over(16)), code: forgeapi.CodeResponseTooLarge, kind: forgeapi.KindUpstream},
-		{name: "an_oauth_answer_over_its_bound", wire: bodyAnswer(http.StatusOK, over(maxEndpointBytes)), endpoint: true, code: forgeapi.CodeResponseTooLarge, kind: forgeapi.KindUpstream},
-		{name: "an_api_answer_cut_short", wire: bodyAnswer(http.StatusOK, cut), kind: forgeapi.KindTransient, retryable: true},
-		{name: "an_oauth_answer_cut_short", wire: bodyAnswer(http.StatusOK, cut), endpoint: true, kind: forgeapi.KindTransient, retryable: true},
+		{name: "an_api_answer_over_its_bound", wire: bodyAnswer(http.StatusOK, over(16)), code: codes.ResponseTooLarge, kind: codes.KindUpstream},
+		{name: "an_api_answer_cut_short", wire: bodyAnswer(http.StatusOK, cut), kind: codes.KindTransient, retryable: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var err error
-			if test.endpoint {
-				c, openErr := OpenEndpoint(&forgeapi.Connection{WebBaseURL: "http://forge.example"}, settingsFor(
-					forgeapi.WithWireTransport(test.wire), forgeapi.WithPlaintextHTTP(true),
-					forgeapi.WithCredentialSource(stubCredential{}), forgeapi.WithLogger(discardLogger()),
-				), forgeapi.FamilyGitHub)
-				if openErr != nil {
-					t.Fatalf("Setup: OpenEndpoint: %v", openErr)
-				}
-				t.Cleanup(c.Close)
-				_, err = c.PostForm(t.Context(), "Token", "/login/oauth/access_token", url.Values{"a": {"b"}})
-			} else {
-				c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(test.wire))
-				_, err = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", MaxBytes: 16})
-			}
-			var fe *forgeapi.Error
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(test.wire))
+			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", MaxBytes: 16})
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("the read = %v, want a *forgeapi.Error", err)
 			}
@@ -361,33 +344,21 @@ func TestABodyFailureIsClassifiedApartFromReachability(t *testing.T) {
 
 // A refusal whose body was not read still carries its answer's own figures, read off
 // the headers that arrived, so its remaining figure never reads a spent budget it did
-// not state; the endpoint core reads none and states the unknown figure.
+// not state.
 func TestABodyFailureCarriesItsAnswersFigures(t *testing.T) {
 	answering := func(body func() io.ReadCloser) roundTripFunc {
 		return func(r *http.Request) (*http.Response, error) {
 			return &http.Response{
-				StatusCode: http.StatusForbidden, Header: http.Header{"Content-Type": {"application/json"}, "X-Remaining": {"4000"}},
+				StatusCode: http.StatusForbidden, Header: http.Header{"Content-Type": {"application/json"}, "Ratelimit": {"r=4000;t=60"}},
 				Body: body(), Request: r,
 			}, nil
 		}
 	}
 	over := func() io.ReadCloser { return io.NopCloser(strings.NewReader(strings.Repeat("a", 17))) }
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(answering(over)))
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", MaxBytes: 16})
-	var fe *forgeapi.Error
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(answering(over)))
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", MaxBytes: 16})
+	var fe *Failure
 	if !asError(err, &fe) || fe.Status != http.StatusForbidden || fe.Remaining != 4000 || fe.Reset.IsZero() {
 		t.Errorf("a 403 over its bound = %v, want status 403 with the answer's remaining 4000 and its reset", err)
-	}
-	ep, openErr := OpenEndpoint(&forgeapi.Connection{WebBaseURL: "http://forge.example"}, settingsFor(
-		forgeapi.WithWireTransport(answering(func() io.ReadCloser { return &cutBody{} })), forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithCredentialSource(stubCredential{}), forgeapi.WithLogger(discardLogger()),
-	), forgeapi.FamilyGitHub)
-	if openErr != nil {
-		t.Fatalf("Setup: OpenEndpoint: %v", openErr)
-	}
-	t.Cleanup(ep.Close)
-	_, err = ep.PostForm(t.Context(), "Token", "/login/oauth/access_token", url.Values{"a": {"b"}})
-	if !asError(err, &fe) || fe.Status != http.StatusForbidden || fe.Remaining != forgeapi.BudgetRemainingUnknown {
-		t.Errorf("an OAuth 403 cut short = %v, want status 403 with remaining %d", err, forgeapi.BudgetRemainingUnknown)
 	}
 }

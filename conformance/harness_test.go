@@ -5,11 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -23,58 +23,32 @@ import (
 // the redaction rule names, and no value here is a real account, a real
 // repository or a credential.
 const (
-	owner         = "example"
-	repository    = "example"
-	selector      = owner + "/" + repository
-	prNumber      = 1
-	issueNumber   = 1
-	headSHA       = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
-	prTitle       = "Example pull request"
-	prBody        = "Example body."
-	author        = "example-user"
-	sourceBranch  = "example-feature"
-	targetBranch  = "main"
-	prWebURL      = "https://forge.example/example/example/pull/1"
-	issueTitle    = "Example issue"
-	issueBody     = "Example issue body."
-	issueWebURL   = "https://forge.example/example/example/issues/1"
-	labelName     = "example-label"
-	labelDesc     = "Example label."
-	commentCount  = 3
-	approvalCount = 2
-	changesCount  = 1
-	repoDesc      = "Example repository."
-	repoWebURL    = "https://forge.example/example/example"
-	repoCloneURL  = "https://forge.example/example/example.git"
-	tagName       = "v1.0.0"
-	releaseName   = "Example release"
-	releaseBody   = "Example release notes."
-	releaseWebURL = "https://forge.example/example/example/releases/tag/v1.0.0"
-	accountName   = "Example User"
-	accountEmail  = "example-user@forge.example"
-	accountWeb    = "https://forge.example/example-user"
-	remaining     = 4990
-	lastCost      = 1
+	owner        = "example"
+	repository   = "example"
+	selector     = owner + "/" + repository
+	prNumber     = 1
+	headSHA      = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+	author       = "example-user"
+	targetBranch = "main"
+	labelName    = "example-label"
+	repoDesc     = "Example repository."
+	repoWebURL   = "https://forge.example/example/example"
+	repoCloneURL = "https://forge.example/example/example.git"
+	accountID    = 42
+	ownerID      = 7
+	repoForgeID  = 3
+	accountName  = "Example User"
+	accountEmail = "example-user@forge.example"
+	accountWeb   = "https://forge.example/example-user"
+	remaining    = 4990
+	lastCost     = 1
 )
 
 // The canonical times, the instants the fixtures spell in their own products'
 // encodings.
 var (
-	createdAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	updatedAt = time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	published = time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
 )
-
-// contexts is the canonical check collection, both members passing, so the folded
-// verdict is CheckPassing and the merge block reason MergeBlockNone on every
-// product. A pending member would fold to one verdict on a product that counts
-// contexts and to another on a product whose single scalar cannot say which check
-// is running, and that difference is a per-product expectation the table does not
-// carry.
-var contexts = []forgeapi.CheckContext{
-	{Name: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", State: forgeapi.CheckPassing},
-	{Name: "example/test", Description: "Example test.", TargetURL: "https://ci.example/test/1", State: forgeapi.CheckPassing},
-}
 
 // family maps a product onto the family package that serves it, which is three
 // packages for four products: the Gitea family serves Gitea and Forgejo.
@@ -88,16 +62,6 @@ func family(p spec.Product) forgeapi.Family {
 		return forgeapi.FamilyGitea
 	}
 	return forgeapi.FamilyUnknown
-}
-
-// sigil is the pull-request sigil a product's family renders, "!" on GitLab and "#"
-// on the other two families, because a sigil is a rendering concern that never
-// enters a path.
-func sigil(p spec.Product) string {
-	if p == spec.GitLab {
-		return "!"
-	}
-	return "#"
 }
 
 // apiRoot is the path the API base URL adds under the test server, so that the path
@@ -126,42 +90,12 @@ func repoRef(p spec.Product) forgeapi.RepoRef {
 	}
 }
 
-// prRef is the canonical pull-request reference.
-func prRef(p spec.Product) forgeapi.PRRef {
-	return forgeapi.PRRef{Number: prNumber, Sigil: sigil(p)}
-}
-
 // subject is what one case addresses: the canonical one offline, and the one the
-// live lane's environment names live. The fields after ref are what a mutation
-// writes, which a live mutation's setup points at what it made in the sandbox.
-// prInvalid and prUnnamed say why a live subject holds no pull request a read may
-// address, a variable holding no number or a named repository with none named on
-// it; issueInvalid and issueUnnamed say the same of issue, which no default
-// subject names. All four are empty offline.
+// live lane's environment names live.
 type subject struct {
-	prInvalid    error
-	issueInvalid error
-	product      spec.Product
-	ref          string
-	prefix       string
-	label        string
-	source       string
-	target       string
-	tag          string
-	prUnnamed    string
-	// issueUnnamed is why a live subject names no issue, empty offline.
-	issueUnnamed string
-	// owner scopes the cross-repository lists to one owner's open items; empty is
-	// the viewer's own.
-	owner string
-	// since bounds the run listing to the runs created at or after it; the zero
-	// time is no bound.
-	since time.Time
-	repo  forgeapi.RepoRef
-	pr    forgeapi.PRRef
-	issue forgeapi.IssueRef
-	// run is the failed run a run's re-run addresses.
-	run forgeapi.RunRef
+	product spec.Product
+	ref     string
+	repo    forgeapi.RepoRef
 }
 
 // canonicalSubject is the subject every offline case addresses.
@@ -169,15 +103,7 @@ func canonicalSubject(p spec.Product) subject {
 	return subject{
 		product: p,
 		ref:     headSHA,
-		label:   labelName,
-		source:  sourceBranch,
-		target:  targetBranch,
-		tag:     tagName,
 		repo:    repoRef(p),
-		pr:      prRef(p),
-		issue:   forgeapi.IssueRef{Number: issueNumber},
-		run:     forgeapi.RunRef{ID: 1},
-		since:   createdAt.Add(-time.Hour),
 	}
 }
 
@@ -193,50 +119,7 @@ func liveSubject(p spec.Product) subject {
 		DisplayPath: sel,
 	}
 	s.ref = env(p, "REF", defaultLiveRef(p))
-	s.pr, s.prUnnamed, s.prInvalid = livePullRequest(p)
-	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
-	s.since = time.Time{}
 	return s
-}
-
-// livePullRequest is the pull request a live read of one pull request addresses:
-// the number the product's PR variable names; on the harness's own public subject,
-// where that variable is unset, the canonical number; and on a repository the lane
-// named without one, none, with the reason, because nobody said that repository
-// holds a pull request at any number. A variable that is set and holds no positive
-// number is an error rather than a reason to skip, since a lane that misnames its
-// subject would otherwise pass having read nothing.
-func livePullRequest(p spec.Product) (forgeapi.PRRef, string, error) {
-	prefix := "FORGEAPI_LIVE_" + strings.ToUpper(string(p)) + "_"
-	raw := os.Getenv(prefix + "PR")
-	if raw == "" {
-		if repo := env(p, "REPO", ""); repo != "" {
-			return forgeapi.PRRef{}, fmt.Sprintf("%sREPO names %s and %sPR is unset, so no pull request is known to exist there to read", prefix, repo, prefix), nil
-		}
-		return prRef(p), "", nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return forgeapi.PRRef{}, "", fmt.Errorf("%sPR = %q, want the positive number of the pull request the live reads address", prefix, raw)
-	}
-	return forgeapi.PRRef{Number: n, Sigil: sigil(p)}, "", nil
-}
-
-// liveIssue is the issue a live read of one issue addresses: the number the
-// product's ISSUE variable names, and none where it is unset, with the reason, since
-// no default project vouches for an issue at any number. A variable that is set and
-// holds no positive number is an error, as on [livePullRequest].
-func liveIssue(p spec.Product) (forgeapi.IssueRef, string, error) {
-	name := liveVar(p, "ISSUE")
-	raw := os.Getenv(name)
-	if raw == "" {
-		return forgeapi.IssueRef{}, name + " is unset, so no issue is known to exist on the live subject to read", nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return forgeapi.IssueRef{}, "", fmt.Errorf("%s = %q, want the positive number of the issue the live reads address", name, raw)
-	}
-	return forgeapi.IssueRef{Number: n}, "", nil
 }
 
 // env reads one of the live lane's per-product variables.
@@ -288,11 +171,7 @@ func defaultLiveRef(p spec.Product) string {
 	return ""
 }
 
-// credential is the credential source every case supplies, because injection is
-// mandatory and a client built with no source is refused with
-// [forgeapi.CodeAnonymousRefused]. An empty
-// token is how the anonymous live cases ask for an anonymous read: the refusal
-// names a missing SOURCE, and a source holding no token is not a missing one.
+// credential is the source every credentialed case supplies.
 type credential struct {
 	token string
 	kind  forgeapi.CredKind
@@ -306,13 +185,7 @@ func (c credential) State() forgeapi.CredState             { return c.state }
 // staticCredential is the offline and credentialed-live source: a static token,
 // valid, whose value is a placeholder rather than a secret.
 func staticCredential(token string) credential {
-	return credential{token: token, kind: forgeapi.CredKindStaticPAT, state: forgeapi.CredValid}
-}
-
-// anonymousCredential is the source the anonymous live cases supply: present, so
-// the client is not refused, and holding nothing, so no credential is sent.
-func anonymousCredential() credential {
-	return credential{kind: forgeapi.CredKindUnknown, state: forgeapi.CredUnknown}
+	return credential{token: token, kind: forgeapi.CredKindStatic, state: forgeapi.CredValid}
 }
 
 // fixture is one case's offline wire: the provenance line and the routes the server
@@ -321,6 +194,9 @@ type fixture struct {
 	Provenance string `json:"//"`
 	path       string
 	Routes     []wire `json:"routes"`
+	// detection is whether the fixture is Open's, whose walk sends the other
+	// families' reads first ([foreignDetection]).
+	detection bool
 }
 
 // wire is one recorded response, matched by method and path, or by being a GraphQL
@@ -358,7 +234,7 @@ func loadFixture(product spec.Product, method string) (fixture, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return fixture{}, fmt.Errorf("decoding %s: %w", path, err)
 	}
-	f.path = path
+	f.path, f.detection = path, method == connectionRead
 	if err := f.checkProvenance(); err != nil {
 		return fixture{}, err
 	}
@@ -517,139 +393,89 @@ func price(e *spec.Entry, items, names int) (low, high int) {
 		r.Max + (r.PerItem+r.PerItemCeiling)*items + (r.PerName+r.PerNameCeiling)*names
 }
 
-// wanted is what one of the table's request facts expects on the wire, resolved
-// against the subject the case drove the call with: the JSON a body field must
-// carry, or the literal a query parameter must carry.
-//
-// The table states the KIND of value rather than the value, which is what keeps this
-// suite's own canonical subject out of it: a row saying the merge sends the head the
-// caller pinned is true of every subject, where a row spelling one SHA would be a
-// fact about this fixture.
-func wanted(s *spec.Sent, sub *subject) (string, bool) {
+// wanted is what one of the table's request facts expects on the wire: the literal
+// a query parameter must carry.
+func wanted(s *spec.Sent) (string, bool) {
 	switch s.Holds {
 	case spec.HoldsLiteral:
 		return s.Value, true
-	case spec.HoldsHeadSHA:
-		if s.Where == spec.InQuery {
-			return sub.ref, true
-		}
-		return jsonOf(sub.ref), true
-	case spec.HoldsLabelNames:
-		return jsonOf([]string{labelName}), true
-	case spec.HoldsSinceBound:
-		return sinceOnTheWire(sub.product, sub.since)
 	}
 	return "", false
 }
 
-// sinceOnTheWire is a since bound as each product's run route takes it, which the
-// table's Says states: GitHub's created search syntax inclusive at whole seconds, and
-// GitLab's created_after, strictly after, one second early.
-func sinceOnTheWire(p spec.Product, since time.Time) (string, bool) {
-	floor := since.UTC().Truncate(time.Second)
+// foreignDetection reports whether r is another family's detection read that
+// Open's walk sends before product p's own: GitLab's metadata read on every
+// other product, and GitHub's on the Gitea family. Each is answered 404 with no
+// witness, which ends that family's read.
+func foreignDetection(r *http.Request, p spec.Product) bool {
+	path := r.URL.Path
 	switch p {
 	case spec.GitHub:
-		return ">=" + floor.Format("2006-01-02T15:04:05") + "+00:00", true
+		return strings.HasSuffix(path, "/metadata")
+	case spec.Gitea, spec.Forgejo:
+		return strings.HasSuffix(path, "/metadata") || strings.HasSuffix(path, "/meta")
 	case spec.GitLab:
-		return floor.Add(-time.Second).Format(time.RFC3339), true
 	}
-	return "", false
+	return false
 }
-
-// jsonOf is one value as the JSON a request body carries it as, which is what lets
-// a body field's arriving value be compared against the table's statement without
-// either side deciding how a string or a list is spelled.
-func jsonOf(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
-// bodyField reads one member of a request body, reporting whether it was there at
-// all, which is what a row stating an ABSENCE turns on.
-//
-// The member name is matched case-insensitively, and that is the products' own
-// tolerance rather than this suite's laxity: the Gitea family's two documents declare
-// the merge strategy member as `do` and as `Do`, and both products decode a body
-// through the same library, which matches a member to a field without regard to case.
-// A name neither product would accept still fails here.
-func bodyField(body []byte, field string) (json.RawMessage, bool) {
-	var members map[string]json.RawMessage
-	if json.Unmarshal(body, &members) != nil {
-		return nil, false
-	}
-	for name, raw := range members {
-		if strings.EqualFold(name, field) {
-			return raw, true
-		}
-	}
-	return nil, false
-}
-
-// numberList reports whether a body member is a non-empty list of numbers, which is
-// what a row stating that a product's creation takes label IDENTIFIERS as its own
-// numeric ids asserts: the names a sibling product takes would arrive here as
-// strings.
-func numberList(raw json.RawMessage) bool {
-	var rows []json.Number
-	if json.Unmarshal(raw, &rows) != nil {
-		return false
-	}
-	return len(rows) > 0
-}
-
-// preludeFor is the read a case runs first, so the operation is priced on a
-// connection already set up: the capability accessor of a call gated on a
-// capability, and on the Gitea family the connection read of an operation that pages
-// at the instance's stated maximum or whose route turns on the product, both of
-// which that read establishes and prices on its own row.
-func preludeFor(e *spec.Entry) string {
-	switch forgeapi.Capability(e.Needs) {
-	case forgeapi.CapRerunChecks:
-		return "Capabilities.ConnectionCaps"
-	case forgeapi.CapReadMergeState:
-		return "Capabilities.GrantCaps"
-	}
-	if family(e.Product) == forgeapi.FamilyGitea && (pagesAtTheStatedMaximum[e.Method] || readsTheProduct[e.Method]) {
-		return "Capabilities.ConnectionCaps"
-	}
-	return ""
-}
-
-// pagesAtTheStatedMaximum are the operations whose requests on the Gitea family ask
-// for at most the instance's stated maximum page size: every page-numbered list, the
-// folded status a pull-request read and a commit's status compute, and the label
-// resolution a creation naming labels makes.
-var pagesAtTheStatedMaximum = map[string]bool{
-	"Repos.ListRepos":        true,
-	"PullRequests.ListPRs":   true,
-	"PullRequests.ListMyPRs": true,
-	"PullRequests.ReadPR":    true,
-	"PullRequests.CreatePR":  true,
-	"Checks.CommitStatus":    true,
-	"Checks.ListRuns":        true,
-	"Issues.ListIssues":      true,
-	"Issues.ListMyIssues":    true,
-	"Issues.CreateIssue":     true,
-	"Releases.ListReleases":  true,
-	"Labels.ListLabels":      true,
-	"Labels.AddLabels":       true,
-}
-
-// readsTheProduct are the operations whose route on the Gitea family turns on which
-// of the two products answers, which the connection read establishes first.
-var readsTheProduct = map[string]bool{"Labels.RemoveLabels": true}
 
 // guard runs one operation and turns a panic into an error naming it, so an
 // implementation whose methods panic fails each case in turn rather than aborting
 // the whole suite at the first one.
-func guard(fn func() (any, error)) (v any, err error) {
+func guard[T any](fn func() (T, error)) (v T, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			v, err = nil, fmt.Errorf("panicked: %v", p)
+			var zero T
+			v, err = zero, fmt.Errorf("panicked: %v", p)
 		}
 	}()
 	return fn()
+}
+
+// answerWitness answers the Gitea family's witness exchange, which a pinned
+// client sends in Open, where a case's own routes do not: Forgejo's version
+// body, or Gitea's markerless body and its API document. It reports whether
+// it answered.
+func answerWitness(w http.ResponseWriter, r *http.Request, p spec.Product) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	var body string
+	switch path := r.URL.Path; {
+	case p == spec.Forgejo && strings.HasSuffix(path, "/api/v1/version"):
+		body = `{"version":"11.0.0+gitea-1.22.0"}`
+	case p == spec.Gitea && strings.HasSuffix(path, "/api/v1/version"):
+		body = `{"version":"1.22.0"}`
+	case p == spec.Gitea && strings.HasSuffix(path, "/swagger.v1.json"):
+		body = `{"info":{"title":"Gitea API"},"paths":{}}`
+	default:
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, body)
+	return true
+}
+
+// witness sets the header the product sends on every answer, the one a
+// pinned GitHub or GitLab connection must find on its first answer.
+func witness(h http.Header, p spec.Product) {
+	switch p {
+	case spec.GitHub:
+		h.Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
+	case spec.GitLab:
+		h.Set("X-Gitlab-Meta", `{"correlation_id":"example-correlation-id","version":"1"}`)
+	case spec.Gitea, spec.Forgejo:
+	}
+}
+
+// baseTable is the spec table's root entries; an extension's cases live in
+// its own package, which the root's slice gate runs without.
+func baseTable() []spec.Entry {
+	var out []spec.Entry
+	for i := range spec.Table {
+		if spec.Table[i].Package == "" {
+			out = append(out, spec.Table[i])
+		}
+	}
+	return out
 }

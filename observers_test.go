@@ -1,37 +1,27 @@
 package forgeapi_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/gitea"
 )
 
-// countingTransport counts the exchanges one hook position sees.
-type countingTransport struct {
-	next  http.RoundTripper
-	count *atomic.Int64
-}
-
-func (c countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	c.count.Add(1)
-	return c.next.RoundTrip(r)
-}
-
-// TestTheTwoObserversSitOnOppositeSidesOfTheRetryLayer holds the whole contract the
-// two hooks have, which is their POSITION: the attempt hook sees every exchange that
-// reached the wire and the request hook sees one call per logical request, so a
-// connection that retried once shows two against one. Nothing else separates them, so
-// a wiring swap between the two is invisible without this.
-func TestTheTwoObserversSitOnOppositeSidesOfTheRetryLayer(t *testing.T) {
+// TestTheAttemptHookSeesEveryAttemptBeneathTheRetryLayer holds the hook's
+// position: a read the retry layer sent twice reaches Before and After twice,
+// numbered by Try, with one Seq per attempt shared by its Before and After, and
+// After told the wire's own status of each.
+func TestTheAttemptHookSeesEveryAttemptBeneathTheRetryLayer(t *testing.T) {
 	var served atomic.Int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(answeringVersion(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if served.Add(1) == 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -40,28 +30,37 @@ func TestTheTwoObserversSitOnOppositeSidesOfTheRetryLayer(t *testing.T) {
 			}
 			return
 		}
-		if _, err := io.WriteString(w, `{"login":"observed"}`); err != nil {
+		if _, err := io.WriteString(w, `{"id":42,"login":"observed"}`); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)
 		}
 	}))
 	defer srv.Close()
 
-	var requests, attempts atomic.Int64
-	client, err := gitea.New(forgeapi.Connection{WebBaseURL: srv.URL},
+	var mu sync.Mutex
+	var before, after []forgeapi.Attempt
+	var statuses []int
+	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: probeCredential{}}, forgeapi.FamilyGitea),
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(probeCredential{}),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		forgeapi.WithRequestObserver(func(next http.RoundTripper) http.RoundTripper {
-			return countingTransport{next: next, count: &requests}
-		}),
-		forgeapi.WithAttemptObserver(func(next http.RoundTripper) http.RoundTripper {
-			return countingTransport{next: next, count: &attempts}
+		afterOpen(forgeapi.AttemptHook{
+			Before: func(_ context.Context, a forgeapi.Attempt) error {
+				mu.Lock()
+				defer mu.Unlock()
+				before = append(before, a)
+				return nil
+			},
+			After: func(_ context.Context, a forgeapi.Attempt, ans forgeapi.Answer) {
+				mu.Lock()
+				defer mu.Unlock()
+				after = append(after, a)
+				statuses = append(statuses, ans.Status)
+			},
 		}),
 	)
 	if err != nil {
-		t.Fatalf("Setup: gitea.New(%q): %v", srv.URL, err)
+		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 	}
 	if _, err := client.Whoami(t.Context()); err != nil {
 		t.Fatalf("Whoami over one retried request = %v, want the answer", err)
@@ -69,11 +68,24 @@ func TestTheTwoObserversSitOnOppositeSidesOfTheRetryLayer(t *testing.T) {
 	if got := served.Load(); got != 2 {
 		t.Fatalf("the instance served %d request(s), want 2: the unavailable answer and the one that followed it", got)
 	}
-	if got := attempts.Load(); got != 2 {
-		t.Errorf("the attempt observer saw %d exchange(s), want 2: it is installed INSIDE the retry layer, so it sees one per attempt", got)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(before) != 2 || len(after) != 2 {
+		t.Fatalf("the hook saw %d Before and %d After, want 2 of each: it sits beneath the retry layer", len(before), len(after))
 	}
-	if got := requests.Load(); got != 1 {
-		t.Errorf("the request observer saw %d exchange(s), want 1: it is installed OUTSIDE the retry layer, so it sees one per logical request", got)
+	for i, a := range before {
+		if a.Op != "Whoami" || a.Try != i+1 || a.Write || a.Family != forgeapi.FamilyGitea {
+			t.Errorf("Before %d = %+v, want Whoami, try %d, a read on %v", i, a, i+1, forgeapi.FamilyGitea)
+		}
+		if after[i].Seq != a.Seq {
+			t.Errorf("After %d carries Seq %d, want its Before's %d", i, after[i].Seq, a.Seq)
+		}
+	}
+	if before[0].Seq == before[1].Seq {
+		t.Errorf("both attempts carry Seq %d, want one each", before[0].Seq)
+	}
+	if !slices.Equal(statuses, []int{http.StatusServiceUnavailable, http.StatusOK}) {
+		t.Errorf("After was told statuses %v, want [503 200], each attempt's own", statuses)
 	}
 }
 

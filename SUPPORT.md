@@ -4,44 +4,61 @@
 
 This table has one row per operation and one column per forge product. Each operation returns the same types on every product, and what those types promise is the normalized contract.
 
-`pending` says the library claims no support on that product yet. Either no family implements the operation there, or the measured instance answered it in a way the normalized contract does not cover. In that second case, the operation's godoc states the difference field by field.
-
 `unsupported` says the product has no such operation, and no implementation can change that.
 
 Where a product departs from the normalized contract, the operation's own godoc on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v3) lists each departure, so this table holds only the status.
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
 | --- | --- | --- | --- | --- |
-| `Identity.Whoami` | supported | supported | supported | supported |
-| `Repos.ListRepos` | supported | supported | supported | supported |
-| `PullRequests.ListPRs` | supported | supported | supported | supported |
-| `PullRequests.ListMyPRs` | supported | supported | supported | supported |
-| `PullRequests.ReadPR` | supported | supported | supported | supported |
-| `PullRequests.CreatePR` | supported | supported | supported | supported |
-| `PullRequests.ClosePR` | supported | supported | supported | supported |
-| `PullRequests.ReopenPR` | supported | supported | supported | supported |
-| `PullRequests.RerunFailedChecks` | supported | supported | supported | supported |
-| `Merges.MergePR` | supported | supported | supported | supported |
-| `Merges.MergeStatus` | supported | supported | supported | supported |
-| `Merges.CancelAutoMerge` | supported | supported | supported | supported |
-| `Checks.CommitStatus` | supported | supported | supported | supported |
-| `Checks.ListRuns` | supported | supported | supported | supported |
-| `Checks.RerunFailedRun` | supported | supported | supported | supported |
-| `Issues.ListIssues` | supported | supported | supported | supported |
-| `Issues.ListMyIssues` | supported | supported | supported | supported |
-| `Issues.ReadIssue` | supported | supported | supported | supported |
-| `Issues.CreateIssue` | supported | supported | supported | supported |
-| `Issues.CloseIssue` | supported | supported | supported | supported |
-| `Issues.ReopenIssue` | supported | supported | supported | supported |
-| `Capabilities.ConnectionCaps` | supported | supported | supported | supported |
-| `Capabilities.GrantCaps` | supported | supported | supported | supported |
-| `Capabilities.RepoAffordances` | supported | supported | supported | supported |
-| `Governor.BudgetState` | supported | supported | supported | supported |
-| `Releases.ListReleases` | supported | supported | supported | supported |
-| `Releases.CreateRelease` | supported | supported | supported | supported |
-| `Labels.ListLabels` | supported | supported | supported | supported |
-| `Labels.AddLabels` | supported | supported | supported | supported |
-| `Labels.RemoveLabels` | supported | supported | supported | supported |
+| `Client.Whoami` | supported | supported | supported | supported |
+| `Client.ResolveOwner` | supported | supported | supported | supported |
+| `Client.ListOwners` | supported | supported | supported | supported |
+| `Client.ReadRepo` | supported | supported | supported | supported |
+| `Client.ListRepos` | supported | supported | supported | supported |
+| `Open` | supported | supported | supported | supported |
+| `Client.GrantCaps` | supported | supported | supported | supported |
+| `Client.RepoAffordances` | supported | supported | supported | supported |
+| `Client.BudgetState` | supported | supported | supported | supported |
+
+## Extension `github/owners`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `owners.ReadByID` | supported | unsupported | unsupported | unsupported |
+| `owners.ReadPlan` | supported | unsupported | unsupported | unsupported |
+
+## Rate-limit pools
+
+Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms. A cell marked served anonymously is one an `Anonymous` connection may call; on such a connection every other answers `CodeAnonymousRefused` before any request.
+
+| Variant | Selected by | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- | --- |
+| `Whoami` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ResolveOwner:login` | a login with a character other than a digit | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ResolveOwner:digits` | a login of digits alone | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ListOwners` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ReadRepo:path` | a ByRef selector | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ReadRepo:id` | a ByForgeID selector | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRepos:credential` | without WithOwner | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `Open` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `GrantCaps` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `RepoAffordances` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `owners.ReadByID` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
+| `owners.ReadPlan` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+
+## Published pacing
+
+`ConnectionCaps.Pacing` carries the secondary limits a product publishes, and `Support(CapPacing)` answers their standing: `yes` where they are published, `unknown` where the instance's administrator sets them, `no` where the product publishes none. Set a cap only from figures answered `yes`, and elsewhere pace from the holds and the answers' figures.
+
+| Product | Instances | Standing | Evidence |
+| --- | --- | --- | --- |
+| GitHub | `github.com` | the product publishes these secondary limits | the figures GitHub lists under "About secondary rate limits" ([REST rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits)): 80 content-generating requests a minute and 500 an hour, 90 seconds of CPU time per 60 seconds of which 60 for GraphQL, 900 points a minute on REST and 2,000 on GraphQL, and 100 concurrent requests across both |
+| GitHub | every other | set by the instance's administrator | rate limits are disabled by default on Enterprise Server, and its administrator may set primary and secondary limits ([Enterprise Server rate limits](https://docs.github.com/en/enterprise-server@3.19/rest/using-the-rest-api/rate-limits-for-the-rest-api)) |
+| GitLab | every | the product publishes no secondary limits of this kind | an instance's throttles are request counts its administrator sets, with no table of secondary limits ([rate limits](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/)) |
+| Gitea | every | the product publishes no secondary limits of this kind | its API documentation states no secondary limits ([API usage](https://docs.gitea.com/development/api-usage)) |
+| Forgejo | every | the product publishes no secondary limits of this kind | its API documentation states no secondary limits ([API usage](https://forgejo.org/docs/latest/user/api-usage/)) |
 
 ## Rate-limit answers
 
@@ -67,7 +84,7 @@ Every operation reports these answers as `KindRateLimited`, with `RetryAfter` se
 
 ## Rate-limit figures
 
-A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. Where the answer states none, `Pool` is empty, `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. `BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.
+A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. `BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.
 
 | Product | Figure | Header | Answer |
 | --- | --- | --- | --- |
@@ -79,11 +96,11 @@ A failed answer's `Error` carries the figures its answer states: `Pool`, `Remain
 | GitLab | `Remaining` | `RateLimit-Remaining` | the requests left in that throttle's window |
 | GitLab | `Reset` | `RateLimit-Reset` | the instant that window renews, in epoch seconds |
 | GitLab | `Secondary` | none | never set: every limit this product answers names its throttle |
-| Gitea | `Pool` | none | empty: the product sends no budget signal (measured on gitea.com) |
+| Gitea | `Pool` | none | empty: the product sends no budget signal (measured on gitea.com); `service`, the whole service, where an instance's proxy states a figure |
 | Gitea | `Remaining` | none | `BudgetRemainingUnknown`, since the product sends no budget signal |
 | Gitea | `Reset` | none | the zero time, since the product sends no budget signal |
 | Gitea | `Secondary` | none | never set: the product has no secondary limit |
-| Forgejo | `Pool` | none | empty: the header's one figure is the whole service's, reported under no name, though the header names its policy (`baseline` on codeberg.org, measured) |
+| Forgejo | `Pool` | none | `service`: the header's one figure is the whole service's, reported under no name, though the header names its policy (`baseline` on codeberg.org, measured) |
 | Forgejo | `Remaining` | `RateLimit`, its `r` parameter | the requests left in the window ([RateLimit header fields](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)) |
 | Forgejo | `Reset` | `RateLimit`, its `t` parameter | the instant the window renews, counted in seconds after the answer, and the zero time where the header has no `t` |
 | Forgejo | `Secondary` | none | never set: the product has no secondary limit |
@@ -94,7 +111,7 @@ The read cache revalidates a REST read whose earlier answer it holds, outside th
 
 | Product | Validators | Price of a 304 | Documents | Answer |
 | --- | --- | --- | --- | --- |
-| GitHub | `ETag` on most REST routes, weak on the lists measured, and `Last-Modified` on many ([best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)) | 0 | not revalidated: a document is a POST ([forming calls](https://docs.github.com/en/graphql/guides/forming-calls-with-graphql#communicating-with-graphql)), and conditional requests for unsafe methods are unsupported (best practices) | a not-modified answer to a conditional request made with an `Authorization` header does not count against the primary rate limit ([best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)); measured with an authorized request, the answer carries `ETag`, `Vary`, `Cache-Control` and the `x-ratelimit-*` headers but no `Link` and no `X-OAuth-Scopes`, and two answers with one body and different `Link` headers carried one `ETag`, which therefore covers the body alone: a revalidated page of a list whose body states no total continues wherever it is full, and the identity read, whose scopes ride that header, is never revalidated |
+| GitHub | `ETag` on most REST routes, weak on the lists measured, and `Last-Modified` on many ([best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)) | 0 | not revalidated: a document is a POST ([forming calls](https://docs.github.com/en/graphql/guides/forming-calls-with-graphql#communicating-with-graphql)), and conditional requests for unsafe methods are unsupported (best practices) | a not-modified answer to a conditional request made with an `Authorization` header does not count against the primary rate limit ([best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)); measured with an authorized request, the answer carries `ETag`, `Vary`, `Cache-Control` and the `x-ratelimit-*` headers but no `Link` and no `X-OAuth-Scopes`, and two answers with one body and different `Link` headers carried one `ETag`, which therefore covers the body alone: a revalidated page of a list whose body states no total continues wherever it is full, and the identity read, whose scopes ride that header, is never revalidated; nor is a list page that can reach several organisations on a token that is not an App's, since a 304 cannot say whether SAML SSO still withholds an organisation ([SAML SSO](https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api#personal-access-tokens-and-saml-sso)) |
 | GitLab | a weak `ETag` on every REST read answered 200 with a body that sets no validator of its own, computed by Rack's ETag middleware over the body ([rack/etag.rb](https://github.com/rack/rack/blob/v2.2.23/lib/rack/etag.rb#L26-L63)), and no `Last-Modified` on the routes measured | 1 | not revalidated: a document is a POST; the ETag polling GitLab documents serves its own frontend routes ([polling](https://docs.gitlab.com/ee/development/polling.html)) | a not-modified answer is billed like any request ([rate limits](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/)); measured with an authenticated request, `ratelimit-observed` rose across a 304 that carried `link`, `x-next-page`, `x-total` and `x-total-pages` as the 200 did, so revalidation saves the body's transfer, not the request |
 | Gitea | none on the JSON API: its writer sets only `Content-Type` ([services/context/base.go](https://github.com/go-gitea/gitea/blob/v28.1.0/services/context/base.go#L114-L120)); the raw, media and archive download routes send them ([routers/common/serve.go](https://github.com/go-gitea/gitea/blob/v28.1.0/routers/common/serve.go#L20-L21), [routers/api/v1/repo/file.go](https://github.com/go-gitea/gitea/blob/v28.1.0/routers/api/v1/repo/file.go#L141), [services/repository/archiver/archiver.go](https://github.com/go-gitea/gitea/blob/v28.1.0/services/repository/archiver/archiver.go#L355-L408)), and this library reads none of them; measured on gitea.com | 1 | no GraphQL API: the API is the REST surface its swagger describes ([API usage](https://docs.gitea.com/development/api-usage)), mounted at `/api/v1` with no GraphQL route beside it ([routers/init.go](https://github.com/go-gitea/gitea/blob/v28.1.0/routers/init.go#L183-L185)) | no validator rides a JSON answer, so no read is revalidated, no not-modified answer arises, and the cache stays inert; the price of 1 is this library's own for a product whose API documentation states no exemption ([API usage](https://docs.gitea.com/development/api-usage)), and the product sends no budget signal (measured) |
 | Forgejo | none on the JSON API: its writer sets only `Content-Type` ([services/context/base.go](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/services/context/base.go#L137-L148)); the raw, media and archive download routes send them ([routers/common/serve.go](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/routers/common/serve.go#L18-L19), [routers/api/v1/repo/file.go](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/routers/api/v1/repo/file.go#L147) and [#L371-L374](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/routers/api/v1/repo/file.go#L371-L374)), and this library reads none of them; measured on codeberg.org | 1 | no GraphQL API: the API is the REST surface its swagger describes ([API usage](https://forgejo.org/docs/latest/user/api-usage/)), mounted at `/api/v1` and `/api/forgejo/v1`, both REST ([routers/init.go](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/routers/init.go#L180-L181)) | no validator rides a JSON answer, so no read is revalidated, no not-modified answer arises, and the cache stays inert; the price of 1 is this library's own for a product whose API documentation states no exemption ([API usage](https://forgejo.org/docs/latest/user/api-usage/)), and codeberg.org meters every request (`ratelimit: "baseline";r=1999;t=600`, measured) |

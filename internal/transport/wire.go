@@ -1,0 +1,68 @@
+package transport
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"sync/atomic"
+)
+
+// payloadKey carries an exchange's encoded body past every layer above
+// [wireBody], so no request above the wire holds a body to replay or rewind.
+type payloadKey struct{}
+
+type payload struct {
+	method string
+	data   []byte
+}
+
+func withPayload(ctx context.Context, method string, data []byte) context.Context {
+	return context.WithValue(ctx, payloadKey{}, payload{method: method, data: data})
+}
+
+// wireBody is the last round tripper above Go's http.Transport. Every request
+// above it has Body and GetBody nil, so Go's client offers every 3xx to the
+// redirect policy (redirectBehavior in net/http/client.go). The private clone
+// it sends carries a one-shot body Go's transport cannot replay (isReplayable
+// in net/http/request.go), so each resend is a new attempt with its own Before.
+// A POST, PUT or PATCH with no payload keeps Body nil, which Go frames with
+// Content-Length: 0 (RFC 9110 §8.6); a one-shot empty body there goes chunked.
+type wireBody struct{ next http.RoundTripper }
+
+func (w wireBody) RoundTrip(r *http.Request) (*http.Response, error) {
+	out := r.WithContext(context.WithValue(r.Context(), dialsKey{}, new(atomic.Int32)))
+	p, _ := r.Context().Value(payloadKey{}).(payload)
+	switch {
+	case p.data != nil && r.Method == p.method:
+		// Go's client keeps the method on a 307 or 308 hop and turns it into
+		// a GET on 301, 302 and 303, so the method decides whether a hop
+		// carries the payload, as includeBody does in net/http/client.go.
+		out.Body, out.ContentLength = io.NopCloser(bytes.NewReader(p.data)), int64(len(p.data))
+	case r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodDelete:
+		out.Body = io.NopCloser(bytes.NewReader(nil))
+	}
+	return w.next.RoundTrip(out)
+}
+
+// dialsKey carries the count of connections one physical attempt dialed.
+type dialsKey struct{}
+
+// errThirdDial ends an attempt whose stream two connections dropped. Go's
+// HTTP/2 path resends a stream a GOAWAY placed above its last stream, and
+// http.Transport redials when the dead connection leaves the pool
+// (shouldRetryRequest in net/http/transport.go), with no bound of its own.
+var errThirdDial = errors.New("two connections dropped this attempt's request; a third is not dialed")
+
+// boundDials refuses a third dial for one attempt. A dial with no count on its
+// context is not one of this library's attempts and passes.
+func boundDials(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if n, ok := ctx.Value(dialsKey{}).(*atomic.Int32); ok && n.Add(1) > 2 {
+			return nil, errThirdDial
+		}
+		return dial(ctx, network, addr)
+	}
+}

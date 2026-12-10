@@ -5,8 +5,6 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-
-	"github.com/cplieger/forgeapi/v3"
 )
 
 // heldOrigin is an origin that, while hold is set, parks each request it receives
@@ -57,7 +55,7 @@ func TestAReadInFlightAcrossCloseKeepsNothing(t *testing.T) {
 	h := newHeldOrigin(`{"login":"octo"}`, `"v1"`)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+	c := openTestConn(t, Config{WebBaseURL: srv.URL})
 	got, err := readAcrossClose(t, c, h)
 	if err != nil || got.Login != "octo" {
 		t.Fatalf("the read in flight across Close = %+v, %v, want the instance's answer", got, err)
@@ -79,7 +77,7 @@ func TestANotModifiedAnswerAcrossCloseIsReadInFull(t *testing.T) {
 	h := newHeldOrigin(`{"login":"octo"}`, `"v1"`)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+	c := openTestConn(t, Config{WebBaseURL: srv.URL})
 	if _, _, err := read(t, c, nil); err != nil {
 		t.Fatal(err)
 	}

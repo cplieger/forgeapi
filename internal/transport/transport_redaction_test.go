@@ -11,14 +11,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/go/masked"
 )
 
@@ -26,8 +25,8 @@ import (
 type heldCredential string
 
 func (c heldCredential) Token(context.Context) (string, error) { return string(c), nil }
-func (heldCredential) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStaticPAT }
-func (heldCredential) State() forgeapi.CredState               { return forgeapi.CredValid }
+func (heldCredential) Kind() credKind                          { return credKindStatic }
+func (heldCredential) State() credState                        { return credValid }
 
 // TestARefusalCarriesNoSecretTheRequestHeld holds a refusal's text free of the
 // credential and of each connection header value, whichever member echoes them and
@@ -83,13 +82,13 @@ func TestARefusalCarriesNoSecretTheRequestHeld(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fe := echoedRefusal(t, test.token, gateway, test.body)
-			for _, text := range []string{fe.Message, fe.Error()} {
+			for _, text := range []string{fe.Message.String(), fe.Error()} {
 				if strings.Contains(text, test.absent) {
 					t.Errorf("Do refused with %q, want no %q: the instance's text echoed a secret the request carried", text, test.absent)
 				}
 			}
-			if !strings.Contains(fe.Message, test.kept) {
-				t.Errorf("Do refused with message %q, want it to keep %q: the instance's own words reach the caller", fe.Message, test.kept)
+			if !strings.Contains(fe.Message.String(), test.kept) {
+				t.Errorf("Do refused with message %q, want it to keep %q: the instance's own words reach the caller", fe.Message.String(), test.kept)
 			}
 		})
 	}
@@ -119,8 +118,8 @@ func TestARefusalRedactsEveryRuneASecretTouches(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fe := echoedRefusal(t, test.token, test.gateway, test.body)
-			if fe.Message != test.want {
-				t.Errorf("Do refused with message %q, want %q", fe.Message, test.want)
+			if fe.Message.String() != test.want {
+				t.Errorf("Do refused with message %q, want %q", fe.Message.String(), test.want)
 			}
 		})
 	}
@@ -166,12 +165,12 @@ func TestARefusalCarriesNoSecretAsTheInstanceReceivedIt(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			fe := refusalTo(t, test.token, test.gateway, test.answer)
 			for _, absent := range test.absent {
-				if strings.Contains(fe.Message, absent) {
-					t.Errorf("Do refused with message %q, want no %q: the instance's text echoed a secret the request carried", fe.Message, absent)
+				if strings.Contains(fe.Message.String(), absent) {
+					t.Errorf("Do refused with message %q, want no %q: the instance's text echoed a secret the request carried", fe.Message.String(), absent)
 				}
 			}
-			if !strings.Contains(fe.Message, "refused") {
-				t.Errorf("Do refused with message %q, want it to keep %q: the instance's own words reach the caller", fe.Message, "refused")
+			if !strings.Contains(fe.Message.String(), "refused") {
+				t.Errorf("Do refused with message %q, want it to keep %q: the instance's own words reach the caller", fe.Message.String(), "refused")
 			}
 		})
 	}
@@ -179,14 +178,14 @@ func TestARefusalCarriesNoSecretAsTheInstanceReceivedIt(t *testing.T) {
 
 // echoedRefusal is the error a connection holding token and sending gateway as its own
 // header value answers with when the instance refuses with body.
-func echoedRefusal(t *testing.T, token, gateway, body string) *forgeapi.Error {
+func echoedRefusal(t *testing.T, token, gateway, body string) *Failure {
 	t.Helper()
 	return refusalTo(t, token, gateway, func(*http.Request) string { return body })
 }
 
 // refusalTo is echoedRefusal with the refusal's body built from the request the
 // instance received.
-func refusalTo(t *testing.T, token, gateway string, answer func(*http.Request) string) *forgeapi.Error {
+func refusalTo(t *testing.T, token, gateway string, answer func(*http.Request) string) *Failure {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -196,13 +195,13 @@ func refusalTo(t *testing.T, token, gateway string, answer func(*http.Request) s
 		}
 	}))
 	t.Cleanup(srv.Close)
-	c := openTestConn(t, forgeapi.Connection{
+	c := openTestConn(t, Config{
 		WebBaseURL: srv.URL,
-		Headers:    []forgeapi.Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(gateway)}},
-	}, forgeapi.WithCredentialSource(heldCredential(token)))
+		Headers:    []Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(gateway)}},
+	}, withCredentialSource(heldCredential(token)))
 
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("Do against a 400 = %v, want a *forgeapi.Error", err)
 	}
@@ -232,8 +231,8 @@ func TestAProxysAnswerCarriesNoneOfTheProxyCredentials(t *testing.T) {
 	var buf bytes.Buffer
 	c := openProxiedConn(t, "http://forge.example.com", proxy.URL, &buf)
 
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("Do against a proxy's 400 = %v, want a *forgeapi.Error", err)
 	}
@@ -249,10 +248,10 @@ func TestAProxysConnectRefusalCarriesNoneOfTheProxyCredentials(t *testing.T) {
 		return "HTTP/1.1 403 refused " + proxyPassword + " sent as " + req.Header.Get("Proxy-Authorization") + "\r\nContent-Length: 0\r\n\r\n"
 	})
 	var buf bytes.Buffer
-	c := openProxiedConn(t, "https://forge.example.com", "http://"+proxy, &buf, forgeapi.WithRetries(1))
+	c := openProxiedConn(t, "https://forge.example.com", "http://"+proxy, &buf, withRetries(1))
 
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("Do through a proxy refusing CONNECT = %v, want a *forgeapi.Error", err)
 	}
@@ -275,73 +274,30 @@ func TestALostAnswerCarriesNoSecretTheRequestHeld(t *testing.T) {
 			req.Header.Get("Authorization") + " " + req.Header.Get("X-Gateway-Key") + "\r\n\r\n"
 	})
 	var buf bytes.Buffer
-	conn := forgeapi.Connection{
+	conn := Config{
 		WebBaseURL: "http://forge.example.com", Proxy: "http://" + proxy,
 		ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(proxyPassword),
-		Headers: []forgeapi.Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(gateway)}},
+		Headers: []Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(gateway)}},
 	}
 	c, err := Open(&conn, settingsFor(
-		forgeapi.WithCredentialSource(heldCredential(token)),
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithRetries(0),
-		forgeapi.WithLogger(recordingLogger(&buf)),
+		withCredentialSource(heldCredential(token)),
+		withPlaintextHTTP(true),
+		withPrivateAddresses(true),
+		withRetries(0),
+		withLogger(recordingLogger(&buf)),
 	), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open over proxy %q: %v", proxy, err)
 	}
 	t.Cleanup(c.Close)
 
-	_, err = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	_, err = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("Do against an answer with a malformed trailer = %v, want a *forgeapi.Error", err)
 	}
 	assertNoProxyCredential(t, fe, &buf)
 	assertAbsent(t, fe, &buf, token, gateway)
-}
-
-// TestALostEndpointAnswerCarriesNoValueTheFormHeld holds the failure of an OAuth
-// endpoint answer whose body could not be read free of the refresh token the form
-// carried, as sent and as form-encoded on the wire, and keeps the form's other
-// fields, which hold no secret.
-func TestALostEndpointAnswerCarriesNoValueTheFormHeld(t *testing.T) {
-	const refresh, clientID = "refresh+secret/0123=", "Iv1.client0123"
-	web := rawListener(t, func(req *http.Request) string {
-		raw, err := io.ReadAll(req.Body)
-		if err != nil {
-			return "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
-		}
-		sent, err := url.ParseQuery(string(raw))
-		if err != nil {
-			return "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
-		}
-		return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
-			"2\r\n{}\r\n0\r\nrefused " + string(raw) + " " + sent.Get("refresh_token") + "\r\n\r\n"
-	})
-	var buf bytes.Buffer
-	c, err := OpenEndpoint(&forgeapi.Connection{WebBaseURL: "http://" + web}, settingsFor(
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(recordingLogger(&buf)),
-	), forgeapi.FamilyGitHub)
-	if err != nil {
-		t.Fatalf("Setup: OpenEndpoint(%q): %v", web, err)
-	}
-	t.Cleanup(c.Close)
-
-	form := url.Values{"client_id": {clientID}, "grant_type": {"refresh_token"}, "refresh_token": {refresh}}
-	_, err = c.PostForm(t.Context(), "RefreshToken", "/login/oauth/access_token", form, masked.NewSecret(refresh))
-	var fe *forgeapi.Error
-	if !asError(err, &fe) {
-		t.Fatalf("PostForm against an answer with a malformed trailer = %v, want a *forgeapi.Error", err)
-	}
-	for _, kept := range []string{"refused", "grant_type=refresh_token", "client_id=" + clientID} {
-		if !strings.Contains(fe.Message, kept) {
-			t.Errorf("PostForm failed with message %q, want it to keep %q: words that hold no secret reach the caller", fe.Message, kept)
-		}
-	}
-	assertAbsent(t, fe, &buf, refresh, url.QueryEscape(refresh))
 }
 
 // TestAMalformedHeadCarriesNoSecretTheRequestHeld holds the transport error of an
@@ -373,76 +329,35 @@ func TestAMalformedHeadCarriesNoSecretTheRequestHeld(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			web := rawListener(t, test.head)
 			var buf bytes.Buffer
-			c, err := Open(&forgeapi.Connection{
+			c, err := Open(&Config{
 				WebBaseURL: "http://" + web,
-				Headers:    []forgeapi.Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(gateway)}},
+				Headers:    []Header{{Name: "X-Gateway-Key", Value: masked.NewSecret(gateway)}},
 			}, settingsFor(
-				forgeapi.WithCredentialSource(heldCredential(token)),
-				forgeapi.WithPlaintextHTTP(true),
-				forgeapi.WithPrivateAddresses(true),
-				forgeapi.WithRetries(1),
-				forgeapi.WithLogger(recordingLogger(&buf)),
+				withCredentialSource(heldCredential(token)),
+				withPlaintextHTTP(true),
+				withPrivateAddresses(true),
+				withRetries(1),
+				withLogger(recordingLogger(&buf)),
 			), testOptions())
 			if err != nil {
 				t.Fatalf("Setup: Open(%q): %v", web, err)
 			}
 			t.Cleanup(c.Close)
 
-			_, err = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-			var fe *forgeapi.Error
+			_, err = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("Do against a malformed head = %v, want a *forgeapi.Error", err)
 			}
 			if !strings.Contains(buf.String(), `"retried_on"`) {
 				t.Fatalf("the log = %s, want a line naming what the retry was on", buf.String())
 			}
-			if !strings.Contains(fe.Message, test.kept) {
-				t.Errorf("Do failed with message %q, want it to keep %q", fe.Message, test.kept)
+			if !strings.Contains(fe.Message.String(), test.kept) {
+				t.Errorf("Do failed with message %q, want it to keep %q", fe.Message.String(), test.kept)
 			}
 			assertAbsent(t, fe, &buf, test.absent...)
 		})
 	}
-}
-
-// TestAMalformedEndpointHeadCarriesNoValueTheFormHeld holds the transport error of
-// an OAuth endpoint answer whose head net/http cannot parse free of the values the
-// form carried, and its one attempt, which a retry budget does not extend, since
-// the lost answer may have spent the refresh token.
-func TestAMalformedEndpointHeadCarriesNoValueTheFormHeld(t *testing.T) {
-	const refresh = "refresh-secret-0123"
-	var attempts atomic.Int32
-	web := rawListener(t, func(req *http.Request) string {
-		attempts.Add(1)
-		if err := req.ParseForm(); err != nil {
-			return "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"
-		}
-		return "HTTP/1.1 200 OK\r\nrefused " + req.PostForm.Get("refresh_token") + "\r\n\r\n"
-	})
-	var buf bytes.Buffer
-	c, err := OpenEndpoint(&forgeapi.Connection{WebBaseURL: "http://" + web}, settingsFor(
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithRetries(1),
-		forgeapi.WithLogger(recordingLogger(&buf)),
-	), forgeapi.FamilyGitHub)
-	if err != nil {
-		t.Fatalf("Setup: OpenEndpoint(%q): %v", web, err)
-	}
-	t.Cleanup(c.Close)
-
-	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}}
-	_, err = c.PostForm(t.Context(), "RefreshToken", "/login/oauth/access_token", form, masked.NewSecret(refresh))
-	var fe *forgeapi.Error
-	if !asError(err, &fe) {
-		t.Fatalf("PostForm against a malformed head = %v, want a *forgeapi.Error", err)
-	}
-	if n := attempts.Load(); n != 1 {
-		t.Errorf("PostForm sent %d attempts, want 1", n)
-	}
-	if !strings.Contains(fe.Message, "refused") {
-		t.Errorf("PostForm failed with message %q, want it to keep %q: the instance's own words reach the caller", fe.Message, "refused")
-	}
-	assertAbsent(t, fe, &buf, refresh)
 }
 
 // rawListener answers every request on a fresh loopback address with the raw
@@ -471,7 +386,7 @@ func rawListener(t *testing.T, answer func(*http.Request) string) string {
 }
 
 // assertAbsent fails when fe or the log in buf carries any of secrets.
-func assertAbsent(t *testing.T, fe *forgeapi.Error, buf *bytes.Buffer, secrets ...string) {
+func assertAbsent(t *testing.T, fe *Failure, buf *bytes.Buffer, secrets ...string) {
 	t.Helper()
 	for _, secret := range secrets {
 		if strings.Contains(fe.Error(), secret) {
@@ -485,17 +400,17 @@ func assertAbsent(t *testing.T, fe *forgeapi.Error, buf *bytes.Buffer, secrets .
 
 // openProxiedConn opens a connection to web over proxy with the user-id
 // "forge-client" and proxyPassword, logging to buf.
-func openProxiedConn(t *testing.T, web, proxy string, buf *bytes.Buffer, extra ...forgeapi.Option) *Conn {
+func openProxiedConn(t *testing.T, web, proxy string, buf *bytes.Buffer, extra ...option) *Conn {
 	t.Helper()
-	conn := forgeapi.Connection{
+	conn := Config{
 		WebBaseURL: web, Proxy: proxy,
 		ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(proxyPassword),
 	}
-	c, err := Open(&conn, settingsFor(append([]forgeapi.Option{
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(recordingLogger(buf)),
+	c, err := Open(&conn, settingsFor(append([]option{
+		withCredentialSource(stubCredential{}),
+		withPlaintextHTTP(true),
+		withPrivateAddresses(true),
+		withLogger(recordingLogger(buf)),
 	}, extra...)...), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open over proxy %q: %v", proxy, err)
@@ -506,7 +421,7 @@ func openProxiedConn(t *testing.T, web, proxy string, buf *bytes.Buffer, extra .
 
 // assertNoProxyCredential fails when fe or the log in buf carries the proxy
 // password or its Basic credentials, or when fe lost the proxy's own words.
-func assertNoProxyCredential(t *testing.T, fe *forgeapi.Error, buf *bytes.Buffer) {
+func assertNoProxyCredential(t *testing.T, fe *Failure, buf *bytes.Buffer) {
 	t.Helper()
 	for _, absent := range []string{proxyPassword, proxyBasic} {
 		if strings.Contains(fe.Error(), absent) {
@@ -516,8 +431,8 @@ func assertNoProxyCredential(t *testing.T, fe *forgeapi.Error, buf *bytes.Buffer
 			t.Errorf("the log = %s, want no %q", buf.String(), absent)
 		}
 	}
-	if !strings.Contains(fe.Message, "refused") {
-		t.Errorf("Do failed with message %q, want it to keep %q: the proxy's own words reach the caller", fe.Message, "refused")
+	if !strings.Contains(fe.Message.String(), "refused") {
+		t.Errorf("Do failed with message %q, want it to keep %q: the proxy's own words reach the caller", fe.Message.String(), "refused")
 	}
 }
 
@@ -527,26 +442,26 @@ type failingCredential string
 
 func (c failingCredential) Token(context.Context) (string, error) { return "", errors.New(string(c)) }
 
-func (failingCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindStaticPAT }
-func (failingCredential) State() forgeapi.CredState { return forgeapi.CredValid }
+func (failingCredential) Kind() credKind   { return credKindStatic }
+func (failingCredential) State() credState { return credValid }
 
 // TestACredentialSourcesFailureCarriesNoConnectionSecret holds the error a failing
-// credential source becomes free of a connection header value its text quotes,
-// since that text is the consumer's, not this library's.
+// credential source becomes to the library's fixed text, so a connection header
+// value the source's own words quote never reaches it.
 func TestACredentialSourcesFailureCarriesNoConnectionSecret(t *testing.T) {
 	const gateway = "gateway-secret-0123"
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example", Headers: gatewayHeader(gateway)},
-		forgeapi.WithCredentialSource(failingCredential("store refused key "+gateway)))
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example", Headers: gatewayHeader(gateway)},
+		withCredentialSource(failingCredential("store refused key "+gateway)))
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("a read whose credential source failed = %v, want a *forgeapi.Error", err)
 	}
-	if strings.Contains(fe.Message, gateway) || strings.Contains(fe.Error(), gateway) {
-		t.Errorf("the failure = %q, want the connection header value redacted", fe.Message)
+	if strings.Contains(fe.Message.String(), gateway) || strings.Contains(fe.Error(), gateway) {
+		t.Errorf("the failure = %q, want the connection header value absent", fe.Message.String())
 	}
-	if !strings.Contains(fe.Message, "store refused key") {
-		t.Errorf("the failure = %q, want the source's own words kept", fe.Message)
+	if fe.Message.String() != textSourceFailed || fe.Code != codes.SourceFailed {
+		t.Errorf("the failure = code %q message %q, want %q with the fixed text %q", fe.Code, fe.Message.String(), codes.SourceFailed, textSourceFailed)
 	}
 }
 
@@ -565,9 +480,9 @@ func (s *spentCredential) Token(context.Context) (string, error) {
 	return "", errors.New("the store revoked " + s.token)
 }
 
-func (*spentCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindStaticPAT }
-func (*spentCredential) State() forgeapi.CredState { return forgeapi.CredValid }
-func (*spentCredential) Discard(string) bool       { return true }
+func (*spentCredential) Kind() credKind      { return credKindStatic }
+func (*spentCredential) State() credState    { return credValid }
+func (*spentCredential) Discard(string) bool { return true }
 
 // TestACredentialSourcesFailureCarriesNoTokenItAnsweredBefore holds the error a
 // credential source becomes free of a token the source answered earlier, on an
@@ -589,7 +504,7 @@ func TestACredentialSourcesFailureCarriesNoTokenItAnsweredBefore(t *testing.T) {
 				for range test.reads {
 					_, err = dc.conn.Do(t.Context(), whoami())
 				}
-				assertSourceFailureOmits(t, err, dc.buf, token, "the store revoked")
+				assertSourceFailureOmits(t, err, dc.buf, token)
 			})
 		})
 	}
@@ -603,8 +518,8 @@ func (c pairedCredential) Token(context.Context) (string, error) {
 	return string(c), errors.New("the store revoked " + string(c))
 }
 
-func (pairedCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindStaticPAT }
-func (pairedCredential) State() forgeapi.CredState { return forgeapi.CredValid }
+func (pairedCredential) Kind() credKind   { return credKindStatic }
+func (pairedCredential) State() credState { return credValid }
 
 // TestACredentialSourcesFailureCarriesNoTokenItAnsweredBesideIt holds the error a
 // credential source becomes free of the token it answered beside that error,
@@ -614,7 +529,7 @@ func TestACredentialSourcesFailureCarriesNoTokenItAnsweredBesideIt(t *testing.T)
 	synctest.Test(t, func(t *testing.T) {
 		dc := openDiscardCase(t, pairedCredential(token), newScriptedWire(http.StatusOK))
 		_, err := dc.conn.Do(t.Context(), whoami())
-		assertSourceFailureOmits(t, err, dc.buf, token, "the store revoked")
+		assertSourceFailureOmits(t, err, dc.buf, token)
 	})
 }
 
@@ -633,8 +548,8 @@ func (s *rotatingCredential) Token(context.Context) (string, error) {
 	return "", errors.New("the store revoked " + s.revoked)
 }
 
-func (*rotatingCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindStaticPAT }
-func (*rotatingCredential) State() forgeapi.CredState { return forgeapi.CredValid }
+func (*rotatingCredential) Kind() credKind   { return credKindStatic }
+func (*rotatingCredential) State() credState { return credValid }
 
 // TestATokenCarriedAgainOutlastsTheTokensCarriedBeforeIt holds a token the
 // connection's requests carried again as recently carried: after eight distinct
@@ -653,26 +568,31 @@ func TestATokenCarriedAgainOutlastsTheTokensCarriedBeforeIt(t *testing.T) {
 		for range len(tokens) + 1 {
 			_, err = dc.conn.Do(t.Context(), whoami())
 		}
-		assertSourceFailureOmits(t, err, dc.buf, reused, "the store revoked")
+		assertSourceFailureOmits(t, err, dc.buf, reused)
 	})
 }
 
-// assertSourceFailureOmits holds err, a read's credential source failure, to a
-// *forgeapi.Error whose Message, Error() and every logged error omit token, and
-// whose Message keeps words.
-func assertSourceFailureOmits(t *testing.T, err error, buf *bytes.Buffer, token, words string) *forgeapi.Error {
+// textSourceFailed is the fixed text a source's plain error is answered with.
+const textSourceFailed = "the credential source failed"
+
+// assertSourceFailureOmits holds err, a read's credential source failure, to
+// [codes.SourceFailed] with the fixed text, transient and retryable, whose
+// Message, Error() and every logged error omit token, and whose line carries
+// its diagnostic id.
+func assertSourceFailureOmits(t *testing.T, err error, buf *bytes.Buffer, token string) *Failure {
 	t.Helper()
-	var fe *forgeapi.Error
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("a read whose credential source failed = %v, want a *forgeapi.Error", err)
 	}
-	for _, said := range []string{fe.Message, fe.Error()} {
+	for _, said := range []string{fe.Message.String(), fe.Error()} {
 		if strings.Contains(said, token) {
 			t.Errorf("the failure = %q, want the token the source answered redacted", said)
 		}
 	}
-	if !strings.Contains(fe.Message, words) {
-		t.Errorf("the failure = %q, want the source's own words %q kept", fe.Message, words)
+	if fe.Message.String() != textSourceFailed || fe.Code != codes.SourceFailed || fe.Kind != codes.KindTransient || !fe.Retryable {
+		t.Errorf("the failure = code %q kind %v retryable %t message %q, want %q, transient, retryable, %q",
+			fe.Code, fe.Kind, fe.Retryable, fe.Message.String(), codes.SourceFailed, textSourceFailed)
 	}
 	carried := 0
 	for _, line := range records(t, buf) {
@@ -682,7 +602,10 @@ func assertSourceFailureOmits(t *testing.T, err error, buf *bytes.Buffer, token,
 		}
 		carried++
 		if strings.Contains(said, token) {
-			t.Errorf("the line's error = %q, want the token redacted", said)
+			t.Errorf("the line's error = %q, want the token absent", said)
+		}
+		if line["diag_id"] != fe.DiagID {
+			t.Errorf("the line's diag_id = %v, want the failure's %q", line["diag_id"], fe.DiagID)
 		}
 	}
 	if carried == 0 {
@@ -710,22 +633,20 @@ func (s *lapsedCredential) Token(context.Context) (string, error) {
 	return "", context.DeadlineExceeded
 }
 
-func (*lapsedCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindStaticPAT }
-func (*lapsedCredential) State() forgeapi.CredState { return forgeapi.CredValid }
+func (*lapsedCredential) Kind() credKind   { return credKindStatic }
+func (*lapsedCredential) State() credState { return credValid }
 
 // TestACredentialSourcesOwnTimeoutIsTheSourcesFailure holds a source's deadline
 // error on a live call as the source's failure: nothing was sent, so it is not an
-// unreachable instance, and a token the source answered before is redacted from
-// its words.
+// unreachable instance, and its fixed text carries none of the source's words.
 func TestACredentialSourcesOwnTimeoutIsTheSourcesFailure(t *testing.T) {
 	const token = "lapsed-token-0123"
 	for _, test := range []struct {
 		name  string
 		named bool
-		words string
 	}{
-		{name: "wrapped_in_words_naming_a_token", named: true, words: "refreshing"},
-		{name: "as_the_bare_sentinel", words: context.DeadlineExceeded.Error()},
+		{name: "wrapped_in_words_naming_a_token", named: true},
+		{name: "as_the_bare_sentinel"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -734,10 +655,12 @@ func TestACredentialSourcesOwnTimeoutIsTheSourcesFailure(t *testing.T) {
 				for range 2 {
 					_, err = dc.conn.Do(t.Context(), whoami())
 				}
-				fe := assertSourceFailureOmits(t, err, dc.buf, token, "the credential source failed: "+test.words)
-				if fe.Code == forgeapi.CodeUnreachable || fe.Kind != forgeapi.KindTransient || !fe.Retryable {
-					t.Errorf("the failure = code %q, kind %q, retryable %t, want the source's transient failure, not an unreachable instance",
-						fe.Code, fe.Kind, fe.Retryable)
+				fe := assertSourceFailureOmits(t, err, dc.buf, token)
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("errors.Is(the failure, context.DeadlineExceeded) = false, want the source's sentinel reachable")
+				}
+				if fe.Code == codes.Unreachable {
+					t.Errorf("the failure = code %q, want the source's failure, not an unreachable instance", fe.Code)
 				}
 			})
 		})
@@ -745,30 +668,35 @@ func TestACredentialSourcesOwnTimeoutIsTheSourcesFailure(t *testing.T) {
 }
 
 // sharingCredential is a credential source whose every failure is the one
-// refusal it holds, a sentinel its consumer shares.
-type sharingCredential struct{ refusal *forgeapi.Error }
+// refusal it holds, as the root's adapter answers a source's sentinel.
+type sharingCredential struct{ refusal *SourceRefusal }
 
 func (c sharingCredential) Token(context.Context) (string, error) { return "", c.refusal }
-func (sharingCredential) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStaticPAT }
-func (sharingCredential) State() forgeapi.CredState               { return forgeapi.CredValid }
+func (sharingCredential) Kind() credKind                          { return credKindStatic }
+func (sharingCredential) State() credState                        { return credValid }
 
-// TestACredentialSourcesRefusalIsAnsweredAsACopy holds a source's own
-// *forgeapi.Error unwritten across the reads it fails: each read answers a copy
-// carrying its own operation and diagnostic id, so a sentinel the consumer shares
-// keeps what the consumer put in it.
+// TestACredentialSourcesRefusalIsAnsweredAsACopy holds a source's refusal, as the
+// root's adapter hands it over, unwritten across the reads it fails: each read
+// answers a copy carrying its own operation and diagnostic id, and errors.Is
+// still reaches what the refusal keeps. The adapter's own rules for a consumer's
+// error are the root's tests (source_internal_test.go).
 func TestACredentialSourcesRefusalIsAnsweredAsACopy(t *testing.T) {
-	sentinel := &forgeapi.Error{Kind: forgeapi.KindUnauthorized, Message: "the store holds no token"}
+	kept := errors.New("the store holds no token")
+	sentinel := &SourceRefusal{Refusal: kept, Failure: Failure{
+		Code: codes.ReconnectRequired, Kind: codes.KindUnauthorized, Message: quotedForTest("the credential source refused"),
+	}}
 	want := *sentinel
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"},
-		forgeapi.WithCredentialSource(sharingCredential{refusal: sentinel}))
+	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+		withCredentialSource(sharingCredential{refusal: sentinel}))
 	var ids []string
 	for range 2 {
 		_, err := c.Do(t.Context(), whoami())
-		var fe *forgeapi.Error
-		if !asError(err, &fe) || fe == sentinel {
+		var fe *Failure
+		if !asError(err, &fe) || fe == &sentinel.Failure {
 			t.Fatalf("a read the source refused = %v, want a copy of the source's refusal", err)
 		}
-		if fe.Op != "Whoami" || fe.Kind != want.Kind || fe.Message != want.Message || fe.DiagID == "" {
+		if fe.Op != "Whoami" || fe.Code != want.Failure.Code || fe.Kind != want.Failure.Kind ||
+			fe.Message.String() != want.Failure.Message.String() || fe.DiagID == "" || !errors.Is(err, kept) {
 			t.Errorf("the answered refusal = %+v, want the source's kind and message with the read's operation and an id", fe)
 		}
 		ids = append(ids, fe.DiagID)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // TestTheLastCostIsTheCallsOwnPrice holds the three properties the published price
@@ -35,10 +36,10 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 			}
 		}))
 		defer srv.Close()
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+		c := openTestConn(t, Config{WebBaseURL: srv.URL})
 		for call := 1; call <= 3; call++ {
 			ctx := Call(t.Context(), "Whoami")
-			if _, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+			if _, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 				t.Fatalf("call %d = %v, want nil", call, err)
 			}
 			if got := c.BudgetState().LastCost; got != 1 {
@@ -62,9 +63,9 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 			}
 		}))
 		defer srv.Close()
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(2))
+		c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(2))
 		ctx := Call(t.Context(), "Whoami")
-		if _, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+		if _, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 			t.Fatalf("a read whose first attempt answered 502 = %v, want nil after the retry", err)
 		}
 		if got, want := c.BudgetState().LastCost, int(seen.Load()); got != want {
@@ -79,12 +80,12 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 			}
 		}))
 		defer srv.Close()
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+		c := openTestConn(t, Config{WebBaseURL: srv.URL})
 		var wg sync.WaitGroup
 		for range 2 {
 			wg.Go(func() {
 				ctx := Call(t.Context(), "Whoami")
-				if _, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+				if _, err := c.Do(ctx, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 					t.Errorf("a concurrent call = %v, want nil", err)
 				}
 			})
@@ -102,10 +103,10 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 			}
 		}))
 		defer srv.Close()
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+		c := openTestConn(t, Config{WebBaseURL: srv.URL})
 		ctx := Call(t.Context(), "ListPRs")
 		for range 3 {
-			if _, err := c.Do(ctx, &Request{Op: "ListPRs", Method: http.MethodGet, Path: "/x"}); err != nil {
+			if _, err := c.Do(ctx, &Request{Op: "ListPRs", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"}); err != nil {
 				t.Fatalf("a request of the call = %v, want nil", err)
 			}
 		}
@@ -124,7 +125,7 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 		c := answeringConn(t, "Whoami", "9999")
 		done, cancel := context.WithCancel(Call(t.Context(), "Whoami"))
 		cancel()
-		if _, err := c.Do(done, &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); !errors.Is(err, context.Canceled) {
+		if _, err := c.Do(done, &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); !errors.Is(err, context.Canceled) {
 			t.Fatalf("a read on a cancelled context = %v, want the context sentinel: this call is stopped by its own context rather than by the governor", err)
 		}
 		if got := c.BudgetState().LastCost; got != 0 {
@@ -132,12 +133,12 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 		}
 	})
 	t.Run("a_call_the_governor_deferred", func(t *testing.T) {
-		c := answeringConn(t, "ListPRs", "1", forgeapi.WithMutationReserve(1))
+		c := answeringConn(t, "ListPRs", "1", withMutationReserve(1))
 		if got := c.BudgetState().LastCost; got != 1 {
 			t.Fatalf("Setup: LastCost = %d, want 1: the first call is what reads the remaining signal", got)
 		}
 		ctx := Call(t.Context(), "ListPRs")
-		if _, err := c.Do(ctx, &Request{Op: "ListPRs", Method: http.MethodGet, Path: "/x"}); !IsDeferred(err) {
+		if _, err := c.Do(ctx, &Request{Op: "ListPRs", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"}); !IsDeferred(err) {
 			t.Fatalf("a read past the mutation reserve = %v, want the deferral", err)
 		}
 		if got := c.BudgetState().LastCost; got != 0 {
@@ -146,26 +147,24 @@ func TestTheLastCostIsTheCallsOwnPrice(t *testing.T) {
 	})
 }
 
-// TestTheDeferralRendersWithNoGapWhereACauseWouldBe holds the one failure this library
-// publishes with no code at all.
-//
-// A deferral is reported as the rate-limited KIND with no status, which is the pair an
-// upstream throttle carries minus the status, and it mints no code of its own. The
-// rendered string is what a user reads out beside the diagnostic id, so the absent
-// cause must not surface as an empty slot between the operation and the message.
+// TestTheDeferralRendersWithNoGapWhereACauseWouldBe holds the reserve hold's
+// own code and rendering: [codes.ReserveHeld], [codes.KindDeferred] with no
+// status, and the text a user reads beside the diagnostic id with the code in
+// its slot.
 func TestTheDeferralRendersWithNoGapWhereACauseWouldBe(t *testing.T) {
-	c := answeringConn(t, "ListPRs", "1", forgeapi.WithMutationReserve(1))
+	c := answeringConn(t, "ListPRs", "1", withMutationReserve(1))
 	ctx := Call(t.Context(), "ListPRs")
-	_, err := c.Do(ctx, &Request{Op: "ListPRs", Method: http.MethodGet, Path: "/x"})
-	var fe *forgeapi.Error
+	_, err := c.Do(ctx, &Request{Op: "ListPRs", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("a read past the mutation reserve = %v, want a *forgeapi.Error", err)
 	}
-	if fe.Code != "" {
-		t.Fatalf("the deferral = code %q, want none: this is the one failure with no code, and a code here would be a second spelling of the throttle", fe.Code)
+	if fe.Code != codes.ReserveHeld || fe.Kind != codes.KindDeferred || fe.Status != 0 {
+		t.Fatalf("the deferral = code %q kind %v status %d, want %q, deferred, no status: a spent budget keeps the forge's status, a hold has its own code",
+			fe.Code, fe.Kind, fe.Status, codes.ReserveHeld)
 	}
-	if got, want := fe.Error(), "ListPRs: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {
-		t.Errorf("the deferral renders as %q, want %q: the separator belongs to the cause, so a failure with no cause has no slot for one", got, want)
+	if got, want := fe.Error(), "ListPRs: reserve_held: this read was deferred: a rate-limit pool it draws on is at or under the mutation reserve"; got != want {
+		t.Errorf("the deferral renders as %q, want %q", got, want)
 	}
 }
 
@@ -174,19 +173,19 @@ func TestTheDeferralRendersWithNoGapWhereACauseWouldBe(t *testing.T) {
 // both sent-nothing cases need: a figure already published by an earlier call, so a
 // stale one is visible, and a remaining figure the case chooses, so the arm it means to
 // reach is the arm that stops the next call.
-func answeringConn(t *testing.T, op, remaining string, extra ...forgeapi.Option) *Conn {
+func answeringConn(t *testing.T, op, remaining string, extra ...option) *Conn {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Remaining", remaining)
+		setRemaining(w.Header(), remaining)
 		if _, err := io.WriteString(w, `{}`); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, extra...)
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, extra...)
 	ctx := Call(t.Context(), op)
-	if _, err := c.Do(ctx, &Request{Op: op, Method: http.MethodGet, Path: "/user"}); err != nil {
+	if _, err := c.Do(ctx, &Request{Op: op, Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 		t.Fatalf("Setup: the first call = %v, want nil", err)
 	}
 	return c
@@ -209,25 +208,13 @@ func TestAZeroOperationTimeoutIsADeadlineAlreadyPassed(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithOperationTimeout(0))
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withOperationTimeout(0))
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a read under a zero operation bound = %v, want the deadline sentinel: the bound has already passed", err)
 	}
 	if got := seen.Load(); got != 0 {
 		t.Errorf("the instance saw %d request(s), want 0: a deadline already passed admits none", got)
-	}
-}
-
-// TestTheGovernorsWindowLengthIsNotTheClockAllowance holds the one coupling the two
-// per-interval knobs must not have, which is why the length is held separately from the
-// allowance spent inside it.
-func TestTheGovernorsWindowLengthIsNotTheClockAllowance(t *testing.T) {
-	if got := windowLength(0); got != forgeapi.DefaultStatusTimePerInterval {
-		t.Errorf("windowLength(0) = %v, want %v: a zero allowance admits no fold, and rolling the window on every call would switch the count cap off instead", got, forgeapi.DefaultStatusTimePerInterval)
-	}
-	if got := windowLength(time.Minute); got != time.Minute {
-		t.Errorf("windowLength(time.Minute) = %v, want %v", got, time.Minute)
 	}
 }
 
@@ -260,16 +247,6 @@ func (c *fakeClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-func foldConn(t *testing.T, clock *fakeClock, reads int) *Conn {
-	t.Helper()
-	opts := testOptions()
-	opts.Clock = clock.read
-	return openConnWith(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, opts,
-		forgeapi.WithStatusReadsPerInterval(reads),
-		forgeapi.WithStatusTimePerInterval(time.Minute),
-	)
-}
-
 // TestADeferralEndsWhenTheReportedWindowRenews holds the reserve to the window the
 // instance named: a read deferred at the reserve stays deferred until Reset, and from
 // Reset on it is sent, because only a response can report the renewed budget.
@@ -279,17 +256,17 @@ func TestADeferralEndsWhenTheReportedWindowRenews(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		sent.Add(1)
 		w.Header().Set("Content-Type", "application/json")
+		setPool(w.Header(), "core", "1", "5000", clock.read().Add(time.Minute))
 		if _, err := io.WriteString(w, `{}`); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)
 		}
 	}))
 	defer srv.Close()
-	opts := testOptions()
+	opts := pooledOptions()
 	opts.Clock = clock.read
-	opts.Signal = func(http.Header) (int, time.Time, bool) { return 1, clock.read().Add(time.Minute), true }
-	c := openConnWith(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts, forgeapi.WithMutationReserve(1))
+	c := openConnWith(t, Config{WebBaseURL: srv.URL}, opts, withMutationReserve(1))
 	read := func() error {
-		_, err := c.Do(Call(t.Context(), "ListPRs"), &Request{Op: "ListPRs", Method: http.MethodGet, Path: "/x"})
+		_, err := c.Do(Call(t.Context(), "ListPRs"), &Request{Op: "ListPRs", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"})
 		return err
 	}
 	if err := read(); err != nil {
@@ -311,54 +288,7 @@ func TestADeferralEndsWhenTheReportedWindowRenews(t *testing.T) {
 	}
 }
 
-func TestAFoldedReadPastTheCountCapWaitsForTheNextInterval(t *testing.T) {
-	clock := newFakeClock()
-	c := foldConn(t, clock, 2)
-	for read := 1; read <= 2; read++ {
-		if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-			t.Fatalf("folded read %d of 2 = (%v, false), want it admitted", read, reason)
-		}
-	}
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); ok || reason != forgeapi.PartialBudget {
-		t.Fatalf("folded read 3 of 2 = (%v, %v), want (%v, false)", reason, ok, forgeapi.PartialBudget)
-	}
-	clock.advance(time.Minute)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-		t.Errorf("a folded read one minute into a one-minute interval = (%v, false), want it admitted: that minute began the next interval", reason)
-	}
-}
-
-func TestAFoldedReadIsNotSentOnceTheIntervalsClockIsSpent(t *testing.T) {
-	c := foldConn(t, newFakeClock(), 10)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-		t.Fatalf("the first folded read = (%v, false), want it admitted", reason)
-	}
-	c.SpendFold(time.Minute)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); ok || reason != forgeapi.PartialBudget {
-		t.Errorf("a folded read after one that took the whole minute = (%v, %v), want (%v, false)", reason, ok, forgeapi.PartialBudget)
-	}
-}
-
-func TestAFoldedReadIsAdmittedOnlyWhereItsMeasuredCostFitsTheIntervalLeft(t *testing.T) {
-	clock := newFakeClock()
-	c := foldConn(t, clock, 10)
-	for read := 1; read <= 2; read++ {
-		if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-			t.Fatalf("folded read %d = (%v, false), want it admitted", read, reason)
-		}
-		c.SpendFold(10 * time.Second)
-	}
-	clock.advance(50 * time.Second)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); !ok {
-		t.Errorf("a folded read costing 10s with 10s of the interval left = (%v, false), want it admitted: it fits exactly", reason)
-	}
-	clock.advance(time.Second)
-	if reason, ok := c.AdmitFold(t.Context(), "ListPRs"); ok || reason != forgeapi.PartialBudget {
-		t.Errorf("a folded read costing 10s with 9s of the interval left = (%v, %v), want (%v, false)", reason, ok, forgeapi.PartialBudget)
-	}
-}
-
-func pooledConn(t *testing.T, pools map[string][3]string, reserve int, parent budgetParent, extra ...forgeapi.Option) (*Conn, func(path string) int64) {
+func pooledConn(t *testing.T, pools map[string][3]string, reserve int, parent budgetParent, extra ...option) (*Conn, func(path string) int64) {
 	t.Helper()
 	var mu sync.Mutex
 	sent := map[string]int64{}
@@ -369,21 +299,15 @@ func pooledConn(t *testing.T, pools map[string][3]string, reserve int, parent bu
 		mu.Unlock()
 		p := pools[path]
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Pool", p[0])
-		w.Header().Set("X-Remaining", p[1])
-		w.Header().Set("X-Limit", p[2])
+		setPool(w.Header(), p[0], p[1], p[2], time.Now().Add(time.Minute))
 		if _, err := io.WriteString(w, `{}`); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	opts := testOptions()
-	opts.Pool = func(h http.Header) (string, int) {
-		limit, _ := strconv.Atoi(h.Get("X-Limit"))
-		return h.Get("X-Pool"), limit
-	}
+	opts := pooledOptions()
 	opts.PoolParent = parent
-	c := openConnWith(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts, append([]forgeapi.Option{forgeapi.WithMutationReserve(reserve)}, extra...)...)
+	c := openConnWith(t, Config{WebBaseURL: srv.URL}, opts, append([]option{withMutationReserve(reserve)}, extra...)...)
 	return c, func(path string) int64 {
 		mu.Lock()
 		defer mu.Unlock()
@@ -393,7 +317,7 @@ func pooledConn(t *testing.T, pools map[string][3]string, reserve int, parent bu
 
 func readOp(t *testing.T, c *Conn, op, path string) error {
 	t.Helper()
-	_, err := c.Do(Call(t.Context(), op), &Request{Op: op, Method: http.MethodGet, Path: path})
+	_, err := c.Do(Call(t.Context(), op), &Request{Op: op, Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: path})
 	return err
 }
 
@@ -434,8 +358,8 @@ func TestAReadIsHeldAgainstThePoolItsOperationDrewOn(t *testing.T) {
 
 // TestAPoolWhoseLimitIsUnderTheReserveIsNotHeld holds a pool too small to keep the
 // reserve, as gitlab.com's 100-a-minute pool on its project listings is beside a
-// reserve of 250: holding it would defer its every read after the first of each
-// window.
+// reserve of 250, to half its own limit: holding it at the client's reserve
+// would defer its every read after the first of each window.
 func TestAPoolWhoseLimitIsUnderTheReserveIsNotHeld(t *testing.T) {
 	c, sent := pooledConn(t, map[string][3]string{"/projects": {"burst", "99", "100"}}, 250, nil)
 	for read := 1; read <= 2; read++ {
@@ -554,15 +478,11 @@ func twiceAnsweredListing(t *testing.T, first func(w http.ResponseWriter), reser
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/user":
-			w.Header().Set("X-Pool", "api")
-			w.Header().Set("X-Remaining", "252")
-			w.Header().Set("X-Limit", "2000")
+			setPool(w.Header(), "api", "252", "2000", time.Now().Add(time.Minute))
 		case "/api/v1/prs":
 			prs.Add(1)
 		default:
-			w.Header().Set("X-Pool", "burst")
-			w.Header().Set("X-Remaining", strconv.Itoa(int(90-listings.Load())))
-			w.Header().Set("X-Limit", "100")
+			setPool(w.Header(), "burst", strconv.Itoa(int(90-listings.Load())), "100", time.Now().Add(time.Minute))
 			if listings.Add(1) == 1 {
 				first(w)
 				return
@@ -573,13 +493,9 @@ func twiceAnsweredListing(t *testing.T, first func(w http.ResponseWriter), reser
 		}
 	}))
 	t.Cleanup(srv.Close)
-	opts := testOptions()
-	opts.Pool = func(h http.Header) (string, int) {
-		limit, _ := strconv.Atoi(h.Get("X-Limit"))
-		return h.Get("X-Pool"), limit
-	}
+	opts := pooledOptions()
 	opts.PoolParent = apiParent
-	c := openConnWith(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts, forgeapi.WithMutationReserve(reserve))
+	c := openConnWith(t, Config{WebBaseURL: srv.URL}, opts, withMutationReserve(reserve))
 	if err := readOp(t, c, "Whoami", "/user"); err != nil {
 		t.Fatalf("Setup: Whoami = %v, want nil", err)
 	}
@@ -592,64 +508,77 @@ func twiceAnsweredListing(t *testing.T, first func(w http.ResponseWriter), reser
 	return c, &prs
 }
 
-// TestANarrowPoolUnderTheReserveIsNotHeldBesideItsParent holds the exemption of a
-// pool too small to keep the reserve where it overlaps a parent with budget to spare:
-// its every read is sent.
-func TestANarrowPoolUnderTheReserveIsNotHeldBesideItsParent(t *testing.T) {
-	c, sent := pooledConn(t, map[string][3]string{
-		"/user":     {"api", "1990", "2000"},
-		"/projects": {"burst", "5", "100"},
-	}, 250, apiParent)
-	if err := readOp(t, c, "Whoami", "/user"); err != nil {
-		t.Fatalf("Setup: Whoami = %v, want nil", err)
-	}
-	for read := 1; read <= 5; read++ {
-		if err := readOp(t, c, "ListRepos", "/projects"); err != nil {
-			t.Fatalf("ListRepos %d of 5 from a pool of 100 at 5 with its parent at %d = %v, want it sent", read, 1991-read, err)
-		}
-	}
-	if got := sent("/projects"); got != 5 {
-		t.Errorf("the instance saw %d ListRepos request(s), want 5", got)
-	}
-}
-
 // TestTheDeferralNamesThePoolItHeld holds the governor's deferral to the
 // figures of the pool it held the read against: Error.Pool, Error.Remaining
 // and Error.Reset are that pool's, as BudgetState then reports them.
 func TestTheDeferralNamesThePoolItHeld(t *testing.T) {
 	clock := newFakeClock()
+	reset := clock.read().Add(time.Minute)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		setPool(w.Header(), "core", "1", "5000", reset)
 		if _, err := io.WriteString(w, `{}`); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)
 		}
 	}))
 	defer srv.Close()
-	reset := clock.read().Add(time.Minute)
-	opts := testOptions()
+	opts := pooledOptions()
 	opts.Clock = clock.read
-	opts.Signal = func(http.Header) (int, time.Time, bool) { return 1, reset, true }
-	opts.Pool = func(http.Header) (string, int) { return "core", 5000 }
-	c := openConnWith(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts, forgeapi.WithMutationReserve(1))
+	c := openConnWith(t, Config{WebBaseURL: srv.URL}, opts, withMutationReserve(1))
 	read := func() error {
-		_, err := c.Do(Call(t.Context(), "ListPRs"), &Request{Op: "ListPRs", Method: http.MethodGet, Path: "/x"})
+		_, err := c.Do(Call(t.Context(), "ListPRs"), &Request{Op: "ListPRs", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"})
 		return err
 	}
 	if err := read(); err != nil {
 		t.Fatalf("Setup: the first read = %v, want nil", err)
 	}
-	var fe *forgeapi.Error
+	var fe *Failure
 	if err := read(); !IsDeferred(err) || !asError(err, &fe) {
 		t.Fatalf("a read at the reserve = %v, want the deferral", err)
 	}
-	if fe.Pool != "core" || fe.Remaining != 1 || !fe.Reset.Equal(reset) {
-		t.Errorf("the deferral = pool %q, remaining %d, reset %v, want pool core, remaining 1, reset %v", fe.Pool, fe.Remaining, fe.Reset, reset)
+	if fe.Pool.String() != "core" || fe.Remaining != 1 || !fe.Reset.Equal(reset) {
+		t.Errorf("the deferral = pool %q, remaining %d, reset %v, want pool core, remaining 1, reset %v", fe.Pool.String(), fe.Remaining, fe.Reset, reset)
+	}
+}
+
+// TestADeferralCounterMayReadTheBudget holds the Deferred counter outside the
+// account's lock: a metrics callback exporting the remaining budget on each
+// deferral reads BudgetState, which takes that lock.
+func TestADeferralCounterMayReadTheBudget(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		setPool(w.Header(), "core", "1", "5000", time.Now().Add(time.Minute))
+		if _, err := io.WriteString(w, `{}`); err != nil {
+			t.Errorf("Setup: writing the answer: %v", err)
+		}
+	}))
+	defer srv.Close()
+	var c *Conn
+	seen := make(chan int, 1)
+	counters := Counters{Deferred: func(Product, Quoted) { seen <- c.BudgetState().Remaining }}
+	c = openConnWith(t, Config{WebBaseURL: srv.URL}, pooledOptions(), withMutationReserve(1), withCounters(counters))
+	if err := readOp(t, c, "ListPRs", "/x"); err != nil {
+		t.Fatalf("Setup: the first read = %v, want nil", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- readOp(t, c, "ListPRs", "/x") }()
+	select {
+	case err := <-done:
+		if !IsDeferred(err) {
+			t.Fatalf("a read at the reserve = %v, want the deferral", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the deferred read did not return within 5s: its Deferred callback blocked on BudgetState")
+	}
+	if got := <-seen; got != 1 {
+		t.Errorf("BudgetState.Remaining read from the callback = %d, want 1", got)
 	}
 }
 
 // TestBudgetStatePools holds BudgetState.Pools to each pool's own last answer:
-// two pools answered keep their figures apart, in name order, and the slice a
-// caller holds is its own copy.
+// two pools answered keep their figures apart, in name order, the slice a
+// caller holds is its own copy, and once a window renews neither its pool nor
+// the scalar figure reports it.
 func TestBudgetStatePools(t *testing.T) {
 	clock := newFakeClock()
 	coreReset, searchReset := clock.read().Add(time.Hour), clock.read().Add(time.Minute)
@@ -660,27 +589,19 @@ func TestBudgetStatePools(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := answers[strings.TrimPrefix(r.URL.Path, "/api/v1")]
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Pool", a[0])
-		w.Header().Set("X-Remaining", a[1])
-		w.Header().Set("X-Limit", a[2])
-		w.Header().Set("X-Reset", a[3])
+		h := w.Header()
+		h.Set("X-RateLimit-Resource", a[0])
+		h.Set("X-RateLimit-Remaining", a[1])
+		h.Set("X-RateLimit-Limit", a[2])
+		h.Set("X-RateLimit-Reset", a[3])
 		if _, err := io.WriteString(w, `{}`); err != nil {
 			t.Errorf("Setup: writing the answer: %v", err)
 		}
 	}))
 	defer srv.Close()
-	opts := testOptions()
+	opts := pooledOptions()
 	opts.Clock = clock.read
-	opts.Signal = func(h http.Header) (int, time.Time, bool) {
-		remaining, _ := strconv.Atoi(h.Get("X-Remaining"))
-		seconds, _ := strconv.ParseInt(h.Get("X-Reset"), 10, 64)
-		return remaining, time.Unix(seconds, 0).UTC(), true
-	}
-	opts.Pool = func(h http.Header) (string, int) {
-		limit, _ := strconv.Atoi(h.Get("X-Limit"))
-		return h.Get("X-Pool"), limit
-	}
-	c := openConnWith(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts)
+	c := openConnWith(t, Config{WebBaseURL: srv.URL}, opts)
 	if got := c.BudgetState().Pools; len(got) != 0 {
 		t.Errorf("Pools before any answer = %v, want none", got)
 	}
@@ -691,7 +612,7 @@ func TestBudgetStatePools(t *testing.T) {
 		t.Fatalf("Setup: ListPRs = %v, want nil", err)
 	}
 	got := c.BudgetState().Pools
-	want := []forgeapi.PoolState{
+	want := []PoolState{
 		{Name: "core", Remaining: 4990, Limit: 5000, Reset: coreReset.UTC()},
 		{Name: "search", Remaining: 29, Limit: 30, Reset: searchReset.UTC()},
 	}
@@ -712,55 +633,37 @@ func TestBudgetStatePools(t *testing.T) {
 	if renewed := c.BudgetState().Pools; len(renewed) != 1 || renewed[0].Name != "core" {
 		t.Errorf("Pools once search's window renewed = %v, want core alone: only an answer reports the renewed figure", renewed)
 	}
+	clock.advance(time.Hour)
+	if got := c.BudgetState(); len(got.Pools) != 0 || got.Remaining != budgetRemainingUnknown || !got.Reset.IsZero() {
+		t.Errorf("BudgetState once core's window renewed = (Pools %v, Remaining %d, Reset %v), want (none, budgetRemainingUnknown, the zero time)",
+			got.Pools, got.Remaining, got.Reset)
+	}
 }
 
-// TestPoolOfAfterAnswer holds PoolOf to the pool a request's operation last drew
-// on: empty while its first attempt is in flight, the answer's pool after, kept
-// per operation, and empty for a request this library never built.
-func TestPoolOfAfterAnswer(t *testing.T) {
-	var c *Conn
-	var attempts []*http.Request
-	var during []string
-	observe := forgeapi.WithAttemptObserver(func(next http.RoundTripper) http.RoundTripper {
-		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			attempts = append(attempts, r)
-			during = append(during, c.PoolOf(r))
-			return next.RoundTrip(r)
-		})
-	})
-	c, _ = pooledConn(t, map[string][3]string{
-		"/main":   {"main", "1990", "2000"},
-		"/narrow": {"narrow", "500", "1000"},
-	}, 10, nil, observe)
-	if err := readOp(t, c, "ListPRs", "/main"); err != nil {
-		t.Fatalf("Setup: ListPRs = %v, want nil", err)
+// TestAFreeAnswerSpendsNothing holds settlement to what the forge billed: with
+// core at 52 and the reserve at 50, GitHub's 304s to an authorized
+// conditional read cost nothing, so every read after them is still sent.
+func TestAFreeAnswerSpendsNothing(t *testing.T) {
+	o := newOrigin(`{"login":"octo"}`, `"v1"`)
+	setPool(o.header, "core", "52", "5000", time.Now().Add(time.Hour))
+	opts := pooledOptions()
+	opts.FreeNotModified = true
+	c := openConnWith(t, Config{WebBaseURL: serveOrigin(t, o).URL}, opts, withMutationReserve(50))
+	req := func() *Request {
+		return &Request{Op: "ListRepos", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/x"}
 	}
-	if err := readOp(t, c, "ListRepos", "/narrow"); err != nil {
-		t.Fatalf("Setup: ListRepos = %v, want nil", err)
+	for i := range 4 {
+		if _, _, err := read(t, c, req()); err != nil {
+			t.Fatalf("read %d = %v, want nil: a free 304 spends nothing", i+1, err)
+		}
 	}
-	if len(attempts) != 2 {
-		t.Fatalf("Setup: %d attempts reached the hook, want 2", len(attempts))
+	o.mu.Lock()
+	got := slices.Clone(o.got)
+	o.mu.Unlock()
+	if len(got) != 4 || got[3].Get("If-None-Match") == "" {
+		t.Fatalf("Setup: the instance saw %d request(s), want 4, the last three conditional", len(got))
 	}
-	if during[0] != "" {
-		t.Errorf("PoolOf(ListPRs) before its first answer = %q, want empty", during[0])
-	}
-	if during[1] != "" {
-		t.Errorf("PoolOf(ListRepos) before its first answer = %q, want empty: another operation's answer places only that operation", during[1])
-	}
-	if got := c.PoolOf(attempts[0]); got != "main" {
-		t.Errorf("PoolOf(ListPRs) after its answer = %q, want main", got)
-	}
-	if got := c.PoolOf(attempts[1]); got != "narrow" {
-		t.Errorf("PoolOf(ListRepos) after its answer = %q, want narrow", got)
-	}
-	foreign, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://forge.example/main", http.NoBody)
-	if err != nil {
-		t.Fatalf("Setup: NewRequest = %v", err)
-	}
-	if got := c.PoolOf(foreign); got != "" {
-		t.Errorf("PoolOf(a request this library never built) = %q, want empty", got)
-	}
-	if got := c.PoolOf(nil); got != "" {
-		t.Errorf("PoolOf(nil) = %q, want empty", got)
+	if pools := c.BudgetState().Pools; len(pools) != 1 || pools[0].Remaining != 52 {
+		t.Errorf("Pools after a 200 and three free 304s at 52 = %v, want core at 52", pools)
 	}
 }

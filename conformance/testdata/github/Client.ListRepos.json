@@ -1,0 +1,53 @@
+{
+  "//": "cut from a recorded ListRepos response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the versions route is Open.json's, read before the connection's first REST request; the row's id is the forge id and owner.type names the organization, as Client.ReadRepo.json's record states them",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/user/repos",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "id": 3,
+          "full_name": "example/example",
+          "name": "example",
+          "owner": {
+            "id": 7,
+            "login": "example",
+            "type": "Organization",
+            "html_url": "https://forge.example/example"
+          },
+          "description": "Example repository.",
+          "html_url": "https://forge.example/example/example",
+          "clone_url": "https://forge.example/example/example.git",
+          "updated_at": "2026-01-02T00:00:00Z",
+          "private": false,
+          "archived": false,
+          "fork": false,
+          "default_branch": "main",
+          "has_issues": true,
+          "permissions": {
+            "admin": false,
+            "push": true,
+            "pull": true
+          }
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

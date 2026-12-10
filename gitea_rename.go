@@ -1,0 +1,119 @@
+package forgeapi
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/giteawire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
+)
+
+// giteaAddress is the repository one call addresses. Both products answer a moved
+// repository's old path with a 301 to its new path, so a followed hop names the
+// successor at no further request, and every later request of the call addresses it:
+// a move costs a call one request however many reads it makes.
+type giteaAddress struct {
+	// successor is the repository a followed hop named, nil while none has.
+	successor *RepoRef
+	// answer is the call's last answer read through this address, the one that
+	// named the successor where one has.
+	answer *transport.Response
+	// named is the repository the caller passed, the zero reference on a list whose
+	// rows each name their own.
+	named RepoRef
+}
+
+// current is the repository the call's next request addresses.
+func (a *giteaAddress) current() RepoRef {
+	if a.successor != nil {
+		return *a.successor
+	}
+	return a.named
+}
+
+// route is the path of one route under the repository the next request addresses.
+func (a *giteaAddress) route(rest string) string {
+	return "/repos/" + a.current().Selector + rest
+}
+
+// readAt is [giteaClient.get] for a route under the call's repository. A followed hop
+// naming no repository this family addresses is the moved refusal naming no new home,
+// since rows from an address the caller did not name are not an ordinary answer, and
+// so is a new home that refused the read or answered a body that did not decode; an
+// answer cut before its body arrived leaves no response to read the hop from, so it
+// is the transport failure, and a retry names the move.
+func (c *giteaClient) readAt(ctx context.Context, op, row string, a *giteaAddress, rest string, query url.Values, out any) error {
+	resp, err := c.get(ctx, op, row, a.route(rest), query, 0, out)
+	if a.successor == nil {
+		a.answer = resp
+	}
+	if resp == nil || !resp.Redirected || transport.ContextSentinel(err) != nil {
+		return err
+	}
+	to := c.repoAt(resp.Ended)
+	switch {
+	case to == nil:
+		return c.stale(ctx, op, resp, nil, 0)
+	case to.ID == a.current().Encode():
+		return err
+	case err != nil:
+		return c.stale(ctx, op, resp, nil, 0)
+	}
+	a.successor, a.answer = to, resp
+	return nil
+}
+
+// moved is the refusal of a call whose answer has no move carrier once its
+// repository moved, nil while it has not: a silent answer would be a stale bookmark.
+// record is the followed read's answer, the new home itself.
+func (c *giteaClient) moved(ctx context.Context, op string, a *giteaAddress, record *giteawire.Repo) error {
+	if a.successor == nil {
+		return nil
+	}
+	if record.FullName == "" {
+		return c.stale(ctx, op, a.answer, nil, record.ID)
+	}
+	home := c.normalizeRepo(record)
+	return c.stale(ctx, op, a.answer, &home, record.ID)
+}
+
+// repoAt is the repository an absolute address names on this connection, nil where it
+// names none the family's selector rule admits: a redirect's location is upstream
+// input on its way into a request path.
+func (c *giteaClient) repoAt(address string) *RepoRef {
+	rest, ok := c.core.UnderAPI(address)
+	if !ok {
+		return nil
+	}
+	tail, ok := strings.CutPrefix(rest, "/repos/")
+	if !ok {
+		return nil
+	}
+	owner, tail, _ := strings.Cut(tail, "/")
+	name, _, _ := strings.Cut(tail, "/")
+	owner, ownerErr := url.PathUnescape(owner)
+	name, nameErr := url.PathUnescape(name)
+	if ownerErr != nil || nameErr != nil {
+		return nil
+	}
+	selector := owner + "/" + name
+	if ValidateSelector(FamilyGitea, selector) != nil {
+		return nil
+	}
+	ref := giteaRepoRef(selector)
+	return &ref
+}
+
+// stale is the refusal of a read whose repository moved, naming the new home where the
+// followed read answered it; without one the remedy is relisting.
+func (c *giteaClient) stale(ctx context.Context, op string, answer *transport.Response, to *Repository, forgeID int64) error {
+	reason := "this repository answered from another address, which on this family is a rename or a transfer, and no readable repository answered there, so re-point by listing the repositories again"
+	if to != nil {
+		reason = "this repository answered from another address, which on this family is a rename or a transfer; its new home is named here, so re-point the reference that was stored"
+	}
+	fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeRepoRefStale, codes.KindMoved, reason)
+	return movedError(fe, forgeID, to)
+}

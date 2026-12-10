@@ -1,7 +1,7 @@
-// Package githubtest is GitHub's rate-limit answers as cases a GitHub
-// classifier runs: what [github.ReadLimit], or the github client's GraphQL
-// document path, reads from each, the kind the github client's error answers it
-// with, and the effect a classifier answers its gate with
+// Package githubtest is a fake GitHub instance, [Fake], and GitHub's
+// rate-limit answers as cases a GitHub classifier runs: what
+// [forgeapi.ReadLimit] reads from each, the kind a GitHub client's error answers it with, and the effect
+// a classifier answers its gate with
 // (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api,
 // https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api).
 package githubtest
@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/github"
 )
 
 // LimitCase is one answer GitHub gives and what each reader makes of it.
@@ -28,13 +27,12 @@ type LimitCase struct {
 	Name string
 	// Effect is what a GitHub classifier answers its gate with for the answer.
 	Effect Effect
-	// Read is what [github.ReadLimit] answers; on a Document case, the facts the
-	// document path puts on the client's *forgeapi.Error, since ReadLimit reads
-	// REST answers alone.
-	Read github.RateLimit
+	// Read is what [forgeapi.ReadLimit] answers and the facts the client's
+	// *forgeapi.Error carries.
+	Read forgeapi.Limit
 	// Status is the answer's HTTP status.
 	Status int
-	// Kind is what the github client's *forgeapi.Error answers.
+	// Kind is what a GitHub client's *forgeapi.Error answers.
 	Kind forgeapi.ErrorKind
 	// Document reports an answer to a GraphQL document: Body is its envelope.
 	Document bool
@@ -92,14 +90,13 @@ const (
 const poolLimit = 5000
 
 // LimitCases answers GitHub's rate-limit answers as of now, each reset whole
-// epoch seconds after now. On REST, at the core pool: a secondary limit by its
-// Retry-After, by its message at remaining 0 and alone at remaining 4000, the
-// retired abuse-detection wording with Retry-After, a primary limit, any other
-// 429, a 401, a 403 that is no limit, a 404, a proxy's non-JSON page carrying the
-// term, and a JSON 403 carrying it only in errors[].message with no top-level
-// message, each of the last four no limit. On a document, at the graphql pool: a primary limit at 200, secondary
-// limits at 200 by Retry-After and by the message, at 403 by the message, and at
-// 403 and 429 at remaining 0 with the message in the envelope's errors.
+// epoch seconds after now. On REST, at the core pool: a secondary limit by
+// Retry-After, by its message at remaining 0 and alone at 4000, the retired
+// abuse-detection wording, a primary limit, any other 429, and four answers
+// that are no limit (a 401, a plain 403, a 404, a proxy page carrying the term,
+// and a 403 carrying it only in errors[].message). On a document, at the
+// graphql pool: a primary limit at 200, secondary limits at 200 by Retry-After
+// and by message, at 403 by message, and at 403 and 429 at remaining 0.
 func LimitCases(now time.Time) []LimitCase {
 	return append(restCases(now), documentCases(now)...)
 }
@@ -234,8 +231,8 @@ func header(pool string, remaining int, reset time.Time, retryAfter int) http.He
 }
 
 // read is what an answer at pool reads as.
-func read(pool string, limited, secondary bool, remaining int, reset time.Time, retryAfter time.Duration) github.RateLimit {
-	return github.RateLimit{
+func read(pool string, limited, secondary bool, remaining int, reset time.Time, retryAfter time.Duration) forgeapi.Limit {
+	return forgeapi.Limit{
 		Limited: limited, Secondary: secondary, Remaining: remaining, Limit: poolLimit,
 		Reset: reset, Pool: pool, RetryAfter: retryAfter,
 	}

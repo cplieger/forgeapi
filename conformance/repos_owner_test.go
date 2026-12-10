@@ -13,7 +13,7 @@ import (
 // ownedRepoNode is the canonical repository as a node of the owner's repositories
 // connection the public GraphQL schema types for repositoryOwner.
 var ownedRepoNode = map[string]any{
-	"nameWithOwner": selector, "description": repoDesc, "url": repoWebURL,
+	"databaseId": repoForgeID, "nameWithOwner": selector, "description": repoDesc, "url": repoWebURL,
 	"isPrivate": false, "isArchived": false, "isFork": false, "updatedAt": updatedAt.Format("2006-01-02T15:04:05Z"),
 	"defaultBranchRef": map[string]any{"name": "main"}, "hasIssuesEnabled": true, "viewerPermission": "WRITE",
 	"mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": true,
@@ -41,10 +41,13 @@ func ownedRoutes(t *testing.T, e spec.Entry) []wire {
 	t.Helper()
 	routes := setupRoutes(t, e)
 	if e.Product == spec.GitHub {
-		return append(routes, ownerDocument(t, map[string]any{"repositories": map[string]any{
-			"pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil},
-			"nodes":    []any{ownedRepoNode},
-		}}))
+		return append(routes, ownerDocument(t, map[string]any{
+			"__typename": "Organization", "login": owner, "url": "https://forge.example/" + owner, "databaseId": ownerID,
+			"repositories": map[string]any{
+				"pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil},
+				"nodes":    []any{ownedRepoNode},
+			},
+		}))
 	}
 	f, err := loadFixture(e.Product, e.Method)
 	if err != nil {
@@ -56,7 +59,20 @@ func ownedRoutes(t *testing.T, e spec.Entry) []wire {
 	if e.Product == spec.GitLab {
 		rows.Body = withoutPermissions(t, rows.Body)
 	}
-	return append(routes, rows)
+	return append(append(routes, rows), ownerKindRoutes(f)...)
+}
+
+// ownerKindRoutes are the default case's routes its rows' owner kind is read
+// from, the organization read on a Gitea-family release whose record states no
+// owner type, and none on the other products.
+func ownerKindRoutes(f fixture) []wire {
+	var out []wire
+	for _, w := range f.Routes {
+		if strings.HasPrefix(w.Path, "/api/v1/orgs/") {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // withoutPermissions is GitLab's project rows as the group route presents them,
@@ -90,17 +106,15 @@ func ownedRepoPath(p spec.Product, name string) string {
 // requireRepoOwnerArm fails a case whose entry names no owner scope on the listing.
 func requireRepoOwnerArm(t *testing.T, p spec.Product) spec.Entry {
 	t.Helper()
-	e := requireEntry(t, p, "Repos.ListRepos")
-	if pending(e) {
-		t.Skip(pendingReason(e))
-	}
+	e := requireEntry(t, p, "Client.ListRepos")
 	requireOwnerArm(t, e)
 	return e
 }
 
 // TestTheOwnerScopeListsTheOwnersRepositories holds the repository listing's owner
-// scope to one request reaching the route the table names, and to the row the default
-// scope answers, with the clone URL on the table's terms.
+// scope to one request reaching the route the table names, plus the owner kind
+// reads the default case's fixture serves, and to the row the default scope
+// answers, with the clone URL on the table's terms.
 func TestTheOwnerScopeListsTheOwnersRepositories(t *testing.T) {
 	for _, p := range spec.Products {
 		t.Run(string(p), func(t *testing.T) {
@@ -109,8 +123,12 @@ func TestTheOwnerScopeListsTheOwnersRepositories(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListRepos(WithOwner(%q)) on %s = error %v, want the owner's repositories", owner, p, err)
 			}
-			if len(requests) != 1 {
-				t.Fatalf("ListRepos(WithOwner) on %s sent %d request(s) [%s], want 1", p, len(requests), describeRequests(requests))
+			f, err := loadFixture(p, e.Method)
+			if err != nil {
+				t.Fatalf("Setup: %v", err)
+			}
+			if want := 1 + len(ownerKindRoutes(f)); len(requests) != want {
+				t.Fatalf("ListRepos(WithOwner) on %s sent %d request(s) [%s], want %d", p, len(requests), describeRequests(requests), want)
 			}
 			if p == spec.GitHub {
 				if body := searchText(requests[0].body); !strings.Contains(body, "RepoOwned") || !strings.Contains(body, owner) {
@@ -136,7 +154,7 @@ func TestTheOwnerScopeListsTheOwnersRepositories(t *testing.T) {
 			if _, departs := departureFor(&e, canPushUnderGroup); departs {
 				push = forgeapi.SupportUnknown
 			}
-			if got := row.Affordances.CanPush; got != push {
+			if got, _ := row.Affordances.Support(forgeapi.CapCanPush); got != push {
 				t.Errorf("ListRepos(WithOwner) on %s row CanPush = %v, want %v", p, got, push)
 			}
 			if got := row.Affordances.DefaultBranch; got != targetBranch {
@@ -187,36 +205,4 @@ func TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates(t *testi
 			t.Errorf("ListRepos(WithOwner(a private-profile user)) on GitLab = %v, error %v, want an empty page and no error: %s", got, err, d.Says)
 		}
 	})
-}
-
-// TestTheCrossRepositoryListsLeaveTheArchivedDefaultToTheProduct holds what decides
-// whether an archived repository's rows are listed: no request sends an archived
-// filter, so each product's own default answers, which the table states per product.
-func TestTheCrossRepositoryListsLeaveTheArchivedDefaultToTheProduct(t *testing.T) {
-	for _, method := range crossRepositoryLists {
-		for _, p := range spec.Products {
-			for scope, opts := range map[string][]forgeapi.ListOption{"viewer": nil, "owner": {forgeapi.WithOwner(owner)}} {
-				t.Run(string(p)+"_"+method+"_"+scope, func(t *testing.T) {
-					e := requireEntry(t, p, method)
-					if pending(e) {
-						t.Skip(pendingReason(e))
-					}
-					_, requests, err := listFixture(t, e, opts...)
-					if err != nil {
-						t.Fatalf("%s on %s under the %s scope = error %v, want the page", method, p, scope, err)
-					}
-					for _, req := range requests {
-						for _, name := range []string{"archived", "non_archived"} {
-							if req.query.Has(name) {
-								t.Errorf("%s on %s sent %s=%q, want no archived filter: the product's default is what the table states", method, p, name, req.query.Get(name))
-							}
-						}
-						if strings.Contains(searchText(req.body), "archived:") {
-							t.Errorf("%s on %s sent a search carrying an archived qualifier, want none", method, p)
-						}
-					}
-				})
-			}
-		}
-	}
 }

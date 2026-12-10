@@ -1,6 +1,10 @@
 package forgeapi
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
+)
 
 // Cursor is an opaque forward continuation. It is the library's own encoding and
 // a consumer never interprets it: it is handed back to the next call unchanged,
@@ -17,7 +21,7 @@ type Cursor string
 // [Cursor]'s contract a consumer cannot write for itself: a cursor comes back
 // from a client as untrusted input on its way into an upstream request, the
 // library owns the encoding, and a consumer that validated by parsing would be
-// interpreting a value this type says it must not. [ResolveList] performs the
+// interpreting a value this type says it must not. Every list performs the
 // same check on [WithAfter].
 //
 // The empty Cursor is valid and means the first page.
@@ -25,7 +29,7 @@ func ValidateCursor(c Cursor) error {
 	if c == "" {
 		return nil
 	}
-	if len(c) > maxPathValueBytes {
+	if len(c) > transport.MaxPathValueBytes {
 		return localError(CodeCursorInvalid, "continuation is over the byte cap")
 	}
 	for i := range len(c) {
@@ -54,17 +58,11 @@ const (
 	// PartialUnknown is the zero value: a result marked partial for a reason
 	// nothing recorded, which is a defect rather than an outcome.
 	PartialUnknown PartialReason = iota
-	// PartialBudget means a per-operation bound, or one of the two per-interval
-	// bounds the client keeps over its own rolling window, stopped the work.
+	// PartialBudget means a per-operation bound stopped the work.
 	PartialBudget
-	// PartialRateLimited has two producers and one word, because the remedy at
-	// a consumer is the same wait. The instance refused further requests, which
-	// fails fast for that instance rather than consuming its retries; or the
-	// connection's governor DEFERRED the read rather than spend the mutation
-	// reserve [WithMutationReserve] holds back. A consumer that wants to tell
-	// them apart reads [BudgetState], where a deferral leaves the remaining
-	// budget above zero, and the two are counted apart by
-	// [Counters.RateLimited] and [Counters.ReadDeferred].
+	// PartialRateLimited means the instance throttled a read the call needed,
+	// and the rows that read would have filled are marked. A hold the
+	// library made itself is never this reason: it is [PartialReserveHeld].
 	PartialRateLimited
 	// PartialGraphQLPartial means a document answered with data AND errors, so
 	// the data is returned beside this marker rather than silently truncated or
@@ -73,21 +71,8 @@ const (
 	// PartialPaginationCap means a page bound was reached. On [Page.Partial] it is
 	// the list's page cap and always arrives with a [Cursor]: ask for the next page.
 	// On an item or a single read a collection inside it stopped short, with no
-	// cursor: a list row's checks had a further page (read that pull request alone;
-	// [ActionState.Checks] states the verdict beside it per product); a complete fold
-	// on [CommitChecks.Partial] or a single read reached [Budget.StatusPages] (widen
-	// it); or a GitLab label connection named a further page, [Partial.Fetched]
-	// counting the labels held and [Partial.OmittedAtLeast] its count less them, at least one.
+	// cursor.
 	PartialPaginationCap
-	// PartialLabelsNotApplied means a creation made its object and the second
-	// request that applies the labels the call named did not succeed, so the
-	// object exists without them. It is set on the created object's own marker,
-	// which arrives beside the error naming what was not done, because an error
-	// alone would have the caller create a second object on the retry. Its
-	// [Partial.Fetched] is zero and its [Partial.OmittedAtLeast] is the number
-	// of labels the call named, since that request applies them all or none.
-	// Only a product whose creation route declares no labels produces it.
-	PartialLabelsNotApplied
 	// PartialResultWindow means the route stopped serving rows while its own stated
 	// total says more, and no continuation reaches them. It rides [Page.Partial] on
 	// the page where the walk ends, the one response-level reason that arrives
@@ -96,19 +81,30 @@ const (
 	// answer. A consumer renders it as a list holding more rows than the route
 	// serves, never as a complete one; docs/pagination.md names its lists.
 	PartialResultWindow
-	// PartialForbidden means the product refused part of an item to this
-	// credential and answered the rest of it. It rides the item's own marker,
-	// never a page's, so the list beside it is whole; the per-forge block of
-	// each operation that produces it names the field. A consumer renders that
-	// part as not readable with this credential, which a retry does not change.
-	PartialForbidden
+	// PartialSSOWithheld means GitHub left out the rows of organizations
+	// whose SAML single sign-on the token is not authorized for, as its
+	// X-GitHub-SSO header said on that page. The rows read and [Page.Next]
+	// are kept; [Partial.Fetched] counts the page's rows and
+	// [Partial.OmittedAtLeast] is zero, since the header counts
+	// organizations, not rows. Authorizing the token is the remedy.
+	PartialSSOWithheld
+	// PartialTokenScoped means the credential reaches only part of what the
+	// account belongs to, so the list cannot be whole for it: a fine-grained
+	// token or an App's user token listing owners. A retry does not change it.
+	PartialTokenScoped
+	// PartialReserveHeld means the governor held a read inside a call that
+	// already had rows, rather than spend the reserve [WithMutationReserve]
+	// keeps, so nothing was sent for it and the rows it would have filled are
+	// marked. [Partial.Pool] names the held pool. A whole call held answers
+	// [CodeReserveHeld] instead.
+	PartialReserveHeld
 )
 
 // String returns the member's wire spelling: "unknown", "budget",
-// "rate_limited", "graphql_partial", "pagination_cap", "labels_not_applied",
-// "result_window" or "forbidden".
+// "rate_limited", "graphql_partial", "pagination_cap", "result_window",
+// "sso_withheld", "token_scoped" or "reserve_held".
 func (p PartialReason) String() string {
-	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "labels_not_applied", "result_window", "forbidden"}, p)
+	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held"}, p)
 }
 
 var _ fmt.Stringer = PartialReason(0)
@@ -116,6 +112,9 @@ var _ fmt.Stringer = PartialReason(0)
 // Partial describes an incomplete result. A complete result carries no Partial
 // at all, which is why every field on it is meaningful only when it is present.
 type Partial struct {
+	// Pool is the held pool's name on [PartialReserveHeld], empty on every
+	// other reason.
+	Pool string
 	// Reason is why the result stopped short.
 	Reason PartialReason
 	// Fetched is how many items were actually read. On [PartialResultWindow]
@@ -132,7 +131,7 @@ type Partial struct {
 // No list operation returns a bare slice. A caller told "there is a remainder"
 // with no way to ask for it has only one recourse, which is to re-run the same
 // capped call, and adding the continuation after the tag would mean a second
-// role interface for an operation that already has one.
+// method for an operation that already has one.
 type Page[T any] struct { //nolint:govet // fieldalignment: the items come first because that is the reading order this type documents
 	// Items are the rows read, in the order upstream returned them.
 	Items []T
@@ -140,22 +139,12 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	Next Cursor
 	// Partial is nil when the page is everything that was asked for.
 	Partial *Partial
-	// Successor addresses the repository the one this list addressed had moved
-	// to, where the read followed the redirect. The rows are the successor's
-	// and they are
-	// returned rather than refused, because following is right and following
-	// SILENTLY is not: a consumer re-points its stored identifier to this
-	// reference. It is nil on every ordinary read, and nil too where the move
-	// was detected but the successor could not be resolved, which reaches the
-	// caller as [CodeRepoRefStale] instead.
-	//
-	// It is spelled as [Error.Successor] is, because it is the same value
-	// answering the same question on the success arm: one concept carries one
-	// name, and nil is the one absence test on every carrier.
-	Successor *RepoRef
-	// Indexed reports a page served from the forge's search index, true on
-	// every page of GitHub's [PullRequests.ListMyPRs] and [Issues.ListMyIssues].
-	// The index can lag, so an item missing here is unconfirmed until
-	// [PullRequests.ReadPR] or [Issues.ReadIssue] reads it.
-	Indexed bool
+	// Moved names the repository the one this list addressed had moved to,
+	// where the read followed the redirect: the rows are the new home's, and a
+	// consumer re-points its stored reference to [Move.To]. It is nil on every
+	// ordinary read. It is the value [Error.Moved] carries on the refusal arm.
+	Moved *Move
+	// Total is the count of rows the forge states for the whole list, nil
+	// where it states none or the list answers other rows than it counts.
+	Total *int
 }

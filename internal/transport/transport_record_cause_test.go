@@ -15,7 +15,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // refusingThenAnswering answers its first refusals requests with a 502 and every
@@ -45,15 +45,15 @@ func TestARecordCarriesTheCauseOfItsFailureAndOfItsRetry(t *testing.T) {
 		}))
 		defer srv.Close()
 		var buf bytes.Buffer
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithLogger(recordingLogger(&buf)))
-		_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-		var fe *forgeapi.Error
+		c := openTestConn(t, Config{WebBaseURL: srv.URL}, withLogger(recordingLogger(&buf)))
+		_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+		var fe *Failure
 		if !asError(err, &fe) {
 			t.Fatalf("a read answered 404 = %v, want a *forgeapi.Error", err)
 		}
 		line := onlyRecord(t, &buf)
-		if got := line["error"]; got != "Not Found" || got != fe.Message {
-			t.Errorf("the record of a 404 = error %v, want the returned message %q, which quotes the instance's Not Found", got, fe.Message)
+		if got := line["error"]; got != "Not Found" || got != fe.Message.String() {
+			t.Errorf("the record of a 404 = error %v, want the returned message %q, which quotes the instance's Not Found", got, fe.Message.String())
 		}
 		if got, ok := line["retried_on"]; ok {
 			t.Errorf("the record of a request never retried = retried_on %v, want the attribute absent", got)
@@ -62,8 +62,8 @@ func TestARecordCarriesTheCauseOfItsFailureAndOfItsRetry(t *testing.T) {
 	t.Run("an_answer_at_the_first_attempt", func(t *testing.T) {
 		srv := refusingThenAnswering(t, 0)
 		var buf bytes.Buffer
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithLogger(recordingLogger(&buf)))
-		if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+		c := openTestConn(t, Config{WebBaseURL: srv.URL}, withLogger(recordingLogger(&buf)))
+		if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 			t.Fatalf("a read = %v, want nil", err)
 		}
 		line := onlyRecord(t, &buf)
@@ -79,8 +79,8 @@ func TestARecordCarriesTheCauseOfItsFailureAndOfItsRetry(t *testing.T) {
 	t.Run("an_answer_after_one_retry", func(t *testing.T) {
 		srv := refusingThenAnswering(t, 1)
 		var buf bytes.Buffer
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(2), forgeapi.WithLogger(recordingLogger(&buf)))
-		if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+		c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(2), withLogger(recordingLogger(&buf)))
+		if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 			t.Fatalf("a read answered after one 502 = %v, want nil", err)
 		}
 		line := onlyRecord(t, &buf)
@@ -106,11 +106,11 @@ func TestADeadlineThatCutsARetryIsRecordedBesideTheCauseOfTheRetry(t *testing.T)
 			return nil, r.Context().Err()
 		})
 		var buf bytes.Buffer
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(wire),
-			forgeapi.WithRetries(1), forgeapi.WithOperationTimeout(20*time.Second), forgeapi.WithLogger(recordingLogger(&buf)))
-		_, err := c.Do(t.Context(), &Request{Op: "ListRuns", Method: http.MethodGet, Path: "/runs"})
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+			withRetries(1), withOperationTimeout(20*time.Second), withLogger(recordingLogger(&buf)))
+		_, err := c.Do(t.Context(), &Request{Op: "ListRuns", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/runs"})
 		// Identity, not errors.Is: the contract is the sentinel unwrapped.
-		if err != context.DeadlineExceeded || errors.As(err, new(*forgeapi.Error)) {
+		if err != context.DeadlineExceeded || errors.As(err, new(*Failure)) {
 			t.Errorf("a retry the operation deadline cut = %v, want the bare deadline sentinel", err)
 		}
 		line := onlyRecord(t, &buf)
@@ -136,11 +136,11 @@ func TestARecordNeverCarriesTheURLATransportErrorNames(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				wire := roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, test.err })
 				var buf bytes.Buffer
-				c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(wire),
-					forgeapi.WithRetries(1), forgeapi.WithOperationTimeout(time.Hour), forgeapi.WithLogger(recordingLogger(&buf)))
-				_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", AbsoluteURL: test.target})
-				var fe *forgeapi.Error
-				if !asError(err, &fe) || strings.Contains(fe.Message, secret) || strings.Contains(fe.Message, "private_token") {
+				c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+					withRetries(1), withOperationTimeout(time.Hour), withLogger(recordingLogger(&buf)))
+				_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", AbsoluteURL: test.target})
+				var fe *Failure
+				if !asError(err, &fe) || strings.Contains(fe.Message.String(), secret) || strings.Contains(fe.Message.String(), "private_token") {
 					t.Errorf("a transport failure naming a URL = %v, want a failure whose message leaves the URL out", err)
 				}
 				line := onlyRecord(t, &buf)
@@ -161,14 +161,14 @@ func TestARecordNeverCarriesTheURLATransportErrorNames(t *testing.T) {
 func TestARefusalThatSentNothingNamesNoAttempt(t *testing.T) {
 	t.Run("with_no_request_before_it", func(t *testing.T) {
 		var buf bytes.Buffer
-		c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithLogger(recordingLogger(&buf)))
-		fe := c.Refuse(t.Context(), "RerunFailedChecks", forgeapi.CapRerunChecks, forgeapi.SupportNo, forgeapi.Evidence{})
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withLogger(recordingLogger(&buf)))
+		fe := c.Refuse(t.Context(), "RerunFailedChecks", CapRerunChecks, SupportNo, Evidence{})
 		line := onlyRecord(t, &buf)
 		if got, ok := line["attempt"]; ok {
 			t.Errorf("the record of a capability refusal = attempt %v, want the attribute absent: nothing was sent", got)
 		}
-		if got := line["error"]; got != fe.Message {
-			t.Errorf("the record of a capability refusal = error %v, want the returned message %q", got, fe.Message)
+		if got := line["error"]; got != fe.Message.String() {
+			t.Errorf("the record of a capability refusal = error %v, want the returned message %q", got, fe.Message.String())
 		}
 	})
 	t.Run("after_a_retried_request_of_its_operation", func(t *testing.T) {
@@ -186,13 +186,13 @@ func TestARefusalThatSentNothingNamesNoAttempt(t *testing.T) {
 				}, nil
 			})
 			var buf bytes.Buffer
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, forgeapi.WithWireTransport(wire),
-				forgeapi.WithRetries(2), forgeapi.WithOperationTimeout(time.Hour), forgeapi.WithLogger(recordingLogger(&buf)))
-			ctx := CallWrite(t.Context(), "RerunFailedChecks")
-			if _, err := c.Do(Call(ctx, "ConnectionCaps"), &Request{Op: "ConnectionCaps", Method: http.MethodGet, Path: "/version"}); err != nil {
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+				withRetries(2), withOperationTimeout(time.Hour), withLogger(recordingLogger(&buf)))
+			ctx := Call(t.Context(), "RerunFailedChecks")
+			if _, err := c.Do(Call(ctx, "ConnectionCaps"), &Request{Op: "ConnectionCaps", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/version"}); err != nil {
 				t.Fatalf("the capability read, answered after one 502 = %v, want nil", err)
 			}
-			c.Refuse(ctx, "RerunFailedChecks", forgeapi.CapRerunChecks, forgeapi.SupportNo, forgeapi.Evidence{})
+			c.Refuse(ctx, "RerunFailedChecks", CapRerunChecks, SupportNo, Evidence{})
 			lines := records(t, &buf)
 			if len(lines) != 2 {
 				t.Fatalf("the operation recorded %d line(s), want 2 (the read, the refusal): %v", len(lines), lines)
@@ -213,14 +213,14 @@ func TestARefusalThatSentNothingNamesNoAttempt(t *testing.T) {
 func TestAFamilyFailureReadsTheLastRequestOfItsOperation(t *testing.T) {
 	srv := refusingThenAnswering(t, 1)
 	var buf bytes.Buffer
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(2), forgeapi.WithLogger(recordingLogger(&buf)))
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(2), withLogger(recordingLogger(&buf)))
 	ctx := Call(t.Context(), "ListThings")
-	first, err := c.Do(ctx, &Request{Op: "ListThings", Method: http.MethodGet, Path: "/things"})
+	first, err := c.Do(ctx, &Request{Op: "ListThings", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/things"})
 	if err != nil {
 		t.Fatalf("the first request, answered after one 502 = %v, want nil", err)
 	}
-	c.Fail(ctx, "ListThings", REST(http.MethodGet), first, forgeapi.CodeValidation, forgeapi.KindUpstream, "rows are null")
-	second, err := c.Do(ctx, &Request{Op: "ListThings", Method: http.MethodGet, Path: "/things", Page: 2})
+	c.Fail(ctx, "ListThings", REST(http.MethodGet), first, codes.Validation, codes.KindUpstream, "rows are null")
+	second, err := c.Do(ctx, &Request{Op: "ListThings", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/things", Page: 2})
 	if err != nil {
 		t.Fatalf("the second request = %v, want nil", err)
 	}

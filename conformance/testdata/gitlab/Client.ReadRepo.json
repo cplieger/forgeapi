@@ -1,0 +1,59 @@
+{
+  "//": "cut from the project response GitLab documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, repository, ids and URLs replaced with the canonical subject; the record's id is the forge id and namespace.kind names the group; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which the push answer reads",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v4/projects/example%2Fexample",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 3,
+        "path_with_namespace": "example/example",
+        "name_with_namespace": "Example / Example",
+        "description": "Example repository.",
+        "web_url": "https://forge.example/example/example",
+        "http_url_to_repo": "https://forge.example/example/example.git",
+        "last_activity_at": "2026-01-02T00:00:00Z",
+        "visibility": "public",
+        "default_branch": "main",
+        "issues_enabled": true,
+        "issues_access_level": "enabled",
+        "permissions": {
+          "project_access": {
+            "access_level": 40
+          },
+          "group_access": null
+        },
+        "merge_trains_enabled": true,
+        "merge_method": "merge",
+        "squash_option": "default_off",
+        "namespace": {
+          "id": 7,
+          "kind": "group",
+          "full_path": "example",
+          "web_url": "https://forge.example/groups/example"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v4/personal_access_tokens/self",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 7,
+        "name": "example",
+        "scopes": [
+          "api"
+        ],
+        "granular": false,
+        "user_id": 42,
+        "active": true
+      }
+    }
+  ]
+}

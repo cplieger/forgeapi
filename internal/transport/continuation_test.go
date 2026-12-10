@@ -1,29 +1,30 @@
 package transport
 
 import (
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // pageSettings resolves one list call's options for these cases.
-func pageSettings(t *testing.T, opts ...forgeapi.ListOption) *forgeapi.ListSettings {
+func pageSettings(t *testing.T, opts ...listOption) *ListSettings {
 	t.Helper()
-	set, err := forgeapi.ResolveList(opts...)
+	set, err := resolveList(opts...)
 	if err != nil {
 		t.Fatalf("Setup: ResolveList(%v) = %v", opts, err)
 	}
 	return &set
 }
 
-// pageRepo is one repository reference spelled as a caller wrote it.
-func pageRepo(selector string) forgeapi.RepoRef {
-	return forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: selector, DisplayPath: selector}
+// pageRepo is the derived identifier of a repository spelled as a caller wrote
+// it, as the root's RepoRef.Encode derives it: the selector folded to lower case.
+func pageRepo(selector string) string {
+	return "v1." + hex.EncodeToString([]byte(strings.ToLower(selector)))
 }
 
 // pageConnection is the connection every call below is made on.
@@ -34,12 +35,12 @@ const pageConnection = "https://forge.example/api/v1"
 func TestPageCall_resumes_a_continuation_of_the_same_call_spelled_in_another_case(t *testing.T) {
 	for name, pair := range map[string][2]PageCall{
 		"repository": {
-			newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListIssues", pageRepo("Example/Repo"), pageSettings(t)),
-			newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListIssues", pageRepo("example/repo"), pageSettings(t)),
+			newPageCall(ProductGitHub, pageConnection, "ListIssues", pageRepo("Example/Repo"), pageSettings(t)),
+			newPageCall(ProductGitHub, pageConnection, "ListIssues", pageRepo("example/repo"), pageSettings(t)),
 		},
 		"owner": {
-			newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListMyPRs", forgeapi.RepoRef{}, pageSettings(t, forgeapi.WithOwner("Example-Org"))),
-			newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListMyPRs", forgeapi.RepoRef{}, pageSettings(t, forgeapi.WithOwner("example-org"))),
+			newPageCall(ProductGitHub, pageConnection, "ListMyPRs", pageRepo(""), pageSettings(t, withOwner("Example-Org"))),
+			newPageCall(ProductGitHub, pageConnection, "ListMyPRs", pageRepo(""), pageSettings(t, withOwner("example-org"))),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -55,11 +56,11 @@ func TestPageCall_resumes_a_continuation_of_the_same_call_spelled_in_another_cas
 // The bound a walk began at rides the refusal, since it is the one bound that
 // resumes the walk.
 func TestPageCall_refuses_another_bound_naming_the_one_the_walk_began_at(t *testing.T) {
-	minted := newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t, forgeapi.WithPageBound(7))).Mint("p", 2)
-	_, err := newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t, forgeapi.WithPageBound(8))).Resume(minted, "p", 1)
-	var fe *forgeapi.Error
-	if !errors.As(err, &fe) || fe.Code != forgeapi.CodeCursorInvalid || !strings.Contains(fe.Message, "page bound of 7") {
-		t.Errorf("Resume(%q) under a bound of 8 = %v, want code %q naming the bound of 7", minted, err, forgeapi.CodeCursorInvalid)
+	minted := newPageCall(ProductGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t, withPageBound(7))).Mint("p", 2)
+	_, err := newPageCall(ProductGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t, withPageBound(8))).Resume(minted, "p", 1)
+	var fe *Failure
+	if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid || !strings.Contains(fe.Message.String(), "page bound of 7") {
+		t.Errorf("Resume(%q) under a bound of 8 = %v, want code %q naming the bound of 7", minted, err, codes.CursorInvalid)
 	}
 }
 
@@ -96,18 +97,18 @@ func TestPageCall_names_one_connection_under_every_spelling_of_its_API_base(t *t
 // Another scheme, host, port or root is another connection, so a call on it names
 // another call and refuses the continuation the first minted.
 func TestPageCall_refuses_a_continuation_minted_on_another_connection(t *testing.T) {
-	minted := newPageCall(forgeapi.FamilyGitea, connectionNamed(t, "https://forge.example/api/v1"), "ListLabels", pageRepo("example/repo"), pageSettings(t)).Mint("p", 2)
+	minted := newPageCall(ProductGitea, connectionNamed(t, "https://forge.example/api/v1"), "ListLabels", pageRepo("example/repo"), pageSettings(t)).Mint("p", 2)
 	for _, other := range []string{
 		"http://forge.example/api/v1",
 		"https://other.example/api/v1",
 		"https://forge.example:8443/api/v1",
 		"https://forge.example/second/api/v1",
 	} {
-		call := newPageCall(forgeapi.FamilyGitea, connectionNamed(t, other), "ListLabels", pageRepo("example/repo"), pageSettings(t))
+		call := newPageCall(ProductGitea, connectionNamed(t, other), "ListLabels", pageRepo("example/repo"), pageSettings(t))
 		_, err := call.Resume(minted, "p", 1)
-		var fe *forgeapi.Error
-		if !errors.As(err, &fe) || fe.Code != forgeapi.CodeCursorInvalid {
-			t.Errorf("Resume(%q) on %s = %v, want code %q", minted, other, err, forgeapi.CodeCursorInvalid)
+		var fe *Failure
+		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
+			t.Errorf("Resume(%q) on %s = %v, want code %q", minted, other, err, codes.CursorInvalid)
 		}
 	}
 }
@@ -116,25 +117,25 @@ func TestPageCall_refuses_a_continuation_minted_on_another_connection(t *testing
 // for the same API base refuses the continuation, although both spell the repository
 // and the page the same way.
 func TestPageCall_refuses_a_continuation_another_family_minted_on_its_connection(t *testing.T) {
-	minted := newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t)).Mint("p", 2)
-	_, err := newPageCall(forgeapi.FamilyGitLab, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t)).Resume(minted, "p", 1)
-	var fe *forgeapi.Error
-	if !errors.As(err, &fe) || fe.Code != forgeapi.CodeCursorInvalid {
-		t.Errorf("Resume(%q) on a %s call = %v, want code %q", minted, forgeapi.FamilyGitLab, err, forgeapi.CodeCursorInvalid)
+	minted := newPageCall(ProductGitHub, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t)).Mint("p", 2)
+	_, err := newPageCall(ProductGitLab, pageConnection, "ListLabels", pageRepo("example/repo"), pageSettings(t)).Resume(minted, "p", 1)
+	var fe *Failure
+	if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
+		t.Errorf("Resume(%q) on a %s call = %v, want code %q", minted, ProductGitLab, err, codes.CursorInvalid)
 	}
 }
 
 // positionMinted is a position continuation the list below mints at a bound of 7.
-func positionMinted(t *testing.T) forgeapi.Cursor {
+func positionMinted(t *testing.T) Cursor {
 	t.Helper()
-	return newPageCall(forgeapi.FamilyGitLab, pageConnection, "ListPRs", pageRepo("example/repo"), pageSettings(t, forgeapi.WithPageBound(7))).MintPosition("g", "Y3Vyc29y")
+	return newPageCall(ProductGitLab, pageConnection, "ListPRs", pageRepo("example/repo"), pageSettings(t, withPageBound(7))).MintPosition("g", "Y3Vyc29y")
 }
 
 // A position continuation carries no bound, since an upstream position resumes at any
 // page size, so the call that minted it resumes it under another bound.
 func TestPageCall_resumes_a_position_under_any_bound(t *testing.T) {
 	minted := positionMinted(t)
-	resumer := newPageCall(forgeapi.FamilyGitLab, pageConnection, "ListPRs", pageRepo("example/repo"), pageSettings(t, forgeapi.WithPageBound(1)))
+	resumer := newPageCall(ProductGitLab, pageConnection, "ListPRs", pageRepo("example/repo"), pageSettings(t, withPageBound(1)))
 	if got, err := resumer.ResumePosition(minted, "g", 1); err != nil || !slices.Equal(got, []string{"Y3Vyc29y"}) {
 		t.Errorf("ResumePosition(%q) under a bound of 1 = %v, %v, want [Y3Vyc29y]", minted, got, err)
 	}
@@ -144,49 +145,18 @@ func TestPageCall_resumes_a_position_under_any_bound(t *testing.T) {
 // refuses it.
 func TestPageCall_refuses_a_position_another_call_minted(t *testing.T) {
 	minted := positionMinted(t)
-	other := newPageCall(forgeapi.FamilyGitLab, pageConnection, "ListPRs", pageRepo("example/other"), pageSettings(t, forgeapi.WithPageBound(7)))
+	other := newPageCall(ProductGitLab, pageConnection, "ListPRs", pageRepo("example/other"), pageSettings(t, withPageBound(7)))
 	_, err := other.ResumePosition(minted, "g", 1)
-	var fe *forgeapi.Error
-	if !errors.As(err, &fe) || fe.Code != forgeapi.CodeCursorInvalid {
-		t.Errorf("ResumePosition(%q) on another repository = %v, want code %q", minted, err, forgeapi.CodeCursorInvalid)
-	}
-}
-
-// A since bound is part of the call a continuation names, and a call with no bound
-// keeps the digest it had before the bound existed, so a stored cursor still resumes.
-func TestPageCall_names_the_since_bound_and_keeps_the_unbounded_digest(t *testing.T) {
-	repo := pageRepo("example/repo")
-	call := func(opts ...forgeapi.ListOption) PageCall {
-		return newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListRuns", repo, pageSettings(t, append([]forgeapi.ListOption{forgeapi.WithPageBound(30)}, opts...)...))
-	}
-	const unbounded = forgeapi.Cursor("p2.30.5vHJH7OPCULiGKMB")
-	if got := call().Mint("p", 2); got != unbounded {
-		t.Errorf("Mint under no bound = %q, want %q, the continuation minted before the bound existed", got, unbounded)
-	}
-	monday := time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)
-	bounded := call(forgeapi.WithSince(monday)).Mint("p", 2)
-	for name, other := range map[string]PageCall{
-		"no_bound":      call(),
-		"another_bound": call(forgeapi.WithSince(monday.Add(time.Second))),
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := other.Resume(bounded, "p", 1)
-			var fe *forgeapi.Error
-			if !errors.As(err, &fe) || fe.Code != forgeapi.CodeCursorInvalid || !strings.Contains(fe.Message, "since bound") {
-				t.Errorf("Resume(a continuation minted under %v) = %v, want code %q naming the since bound", monday, err, forgeapi.CodeCursorInvalid)
-			}
-		})
-	}
-	same := call(forgeapi.WithSince(monday.In(time.FixedZone("UTC+2", 7200)).Add(500 * time.Millisecond)))
-	if got, err := same.Resume(bounded, "p", 1); err != nil || !slices.Equal(got, []int{2}) {
-		t.Errorf("Resume under the same second in another zone = %v, %v, want [2]: the bound is read at whole seconds", got, err)
+	var fe *Failure
+	if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
+		t.Errorf("ResumePosition(%q) on another repository = %v, want code %q", minted, err, codes.CursorInvalid)
 	}
 }
 
 // A position may name a value no 32-bit int holds, such as a run id, and resumes as
 // the same 64-bit numbers it was minted with, negatives included.
 func TestPageCall_resumes_a_wide_position_as_it_was_minted(t *testing.T) {
-	call := newPageCall(forgeapi.FamilyGitHub, pageConnection, "ListRuns", pageRepo("example/repo"), pageSettings(t))
+	call := newPageCall(ProductGitHub, pageConnection, "ListRuns", pageRepo("example/repo"), pageSettings(t))
 	want := []int64{38_104_061_176, -1, 0, 1 << 62}
 	got, err := call.ResumeWide(call.MintWide("w", want...), "w", len(want))
 	if err != nil || !slices.Equal(got, want) {

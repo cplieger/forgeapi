@@ -25,7 +25,7 @@ type discardingCredential struct {
 func (*discardingCredential) Token(context.Context) (string, error) {
 	return "discard-placeholder", nil
 }
-func (*discardingCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindAppInstallation }
+func (*discardingCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindRotatingOAuth }
 func (*discardingCredential) State() forgeapi.CredState { return forgeapi.CredValid }
 
 func (c *discardingCredential) Discard(token string) bool {
@@ -48,6 +48,12 @@ type statusWire struct {
 }
 
 func (w *statusWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == "/api/v1/version" {
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"version":"11.0.0+gitea-1.22.0"}`)), Request: r,
+		}, nil
+	}
 	w.sent.Add(1)
 	return &http.Response{
 		StatusCode: w.status, Header: http.Header{"Content-Type": {"application/json"}},
@@ -58,15 +64,14 @@ func (w *statusWire) RoundTrip(r *http.Request) (*http.Response, error) {
 // whoamiOver calls Whoami on p's client over wire with source as its credential.
 func whoamiOver(t *testing.T, p spec.Product, wire http.RoundTripper, source forgeapi.CredentialSource) error {
 	t.Helper()
-	client, err := newClient(p, forgeapi.Connection{WebBaseURL: "https://forge.example"},
+	client, err := newClient(p, forgeapi.Connection{WebBaseURL: "https://forge.example", Credential: source},
 		forgeapi.WithWireTransport(wire),
-		forgeapi.WithCredentialSource(source),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	)
 	if err != nil {
 		t.Fatalf("Setup: the %s client: %v", p, err)
 	}
-	_, err = client.(forgeapi.Identity).Whoami(t.Context())
+	_, err = client.Whoami(t.Context())
 	return err
 }
 

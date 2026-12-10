@@ -1,6 +1,12 @@
 package forgeapi
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+)
 
 // Support is a three-valued answer to "can this be done here?".
 //
@@ -33,46 +39,81 @@ func (s Support) String() string {
 
 var _ fmt.Stringer = Support(0)
 
-// Capability names one thing a connection, a credential grant or a repository
-// may be able to do. It is the key of all three capability maps.
-//
-// The set is deliberately left open: nothing licenses a family to add a member,
-// and nothing closes the set either, so a new member is additive.
-type Capability string
+// ConnectionCap names one thing a connection may be able to do, whoever is
+// asking. Each scope has its own key type, so a key asked of another scope
+// does not compile.
+type ConnectionCap string
 
-// The capabilities named so far.
+// The connection capabilities, which [ConnectionCapabilities] lists.
 const (
-	// CapRerunChecks is connection-scoped and sits behind
-	// [PullRequests.RerunFailedChecks] and [Checks.RerunFailedRun]: an instance
-	// too old to serve a re-run verb, a Forgejo before 17, reports it no, and
-	// one whose evidence is unreadable reports it unknown, with its evidence.
-	CapRerunChecks Capability = "rerun_checks"
-	// CapReadMergeState is grant-scoped: the merge state a Merge control reads
-	// needs push permission on one product, so a token without it makes the
-	// field unknown rather than the feature absent. Reporting this as
-	// unsupported would tell a user their instance lacks a feature their token
-	// merely cannot see.
-	CapReadMergeState Capability = "read_merge_state"
-	// CapHasIssues keys [RepoAffordances.HasIssues] in
-	// [RepoAffordances.Ev].
-	CapHasIssues Capability = "has_issues"
-	// CapCanPush keys [RepoAffordances.CanPush] in [RepoAffordances.Ev].
-	CapCanPush Capability = "can_push"
-	// CapMergeTrain keys [RepoAffordances.MergeTrain] in
-	// [RepoAffordances.Ev].
-	CapMergeTrain Capability = "merge_train"
+	// CapRerunChecks sits behind RerunFailedChecks and RerunFailedRun: an
+	// instance too old to serve a re-run verb, a Forgejo before 17, reports it
+	// no, and one whose evidence is unreadable reports it unknown, with its
+	// evidence.
+	CapRerunChecks ConnectionCap = "rerun_checks"
+	// CapPacing is whether the product publishes the secondary limits
+	// [ConnectionCaps.Pacing] carries. github.com answers yes, an Enterprise
+	// Server unknown, its administrator setting them, and GitLab, Gitea and
+	// Forgejo no. Set a cap only from a yes.
+	CapPacing ConnectionCap = "pacing"
 )
 
+// Field names one field an operation's answer may or may not carry on this
+// product at this version. Each key lands with the operation whose answer it
+// describes.
+type Field string
+
+// GrantCap names one thing a credential may be able to do on its instance.
+type GrantCap string
+
+// The grant capabilities, which [GrantCapabilities] lists.
+const (
+	// CapReadMergeState is the merge state a Merge control reads, which needs
+	// push permission on one product, so a token without it makes the field
+	// unknown rather than the feature absent.
+	CapReadMergeState GrantCap = "read_merge_state"
+)
+
+// RepoCap names one thing a repository may allow.
+type RepoCap string
+
+// The repository capabilities, which [RepoCapabilities] lists.
+const (
+	// CapHasIssues is whether the repository has issues. One product varies
+	// it by permission, so "no issues" and "cannot see" are different answers.
+	CapHasIssues RepoCap = "has_issues"
+	// CapCanPush is whether this credential may push here. One product reports
+	// a role integer, from which absence of push and absence of visibility are
+	// not the same.
+	CapCanPush RepoCap = "can_push"
+)
+
+// verdict is one support answer held beside the evidence behind it, so the two
+// cannot drift.
+type verdict struct {
+	ev Evidence
+	s  Support
+}
+
+// answerAt hands out m's verdict on k with fresh slices: a verdict is shared by
+// every caller of the connection, so an answer a caller edits must change
+// nothing the next caller reads.
+func answerAt[K comparable](m map[K]verdict, k K) (Support, Evidence) {
+	v := m[k]
+	return v.s, evidenceCopy(&v.ev)
+}
+
+func evidenceCopy(ev *Evidence) Evidence {
+	out := *ev
+	out.Needs = slices.Clone(ev.Needs)
+	return out
+}
+
 // EvidenceSource is the step of the resolution order that answered a
-// capability.
-//
-// It is a defined type rather than a bare string because the membership is
-// closed: there are seven steps, one per Evidence* constant below, and a family
-// cannot add an eighth. Its zero value is [EvidenceUnknown], no step at all,
-// under the same rule every enumeration here follows: an [Evidence] nobody
-// populated reads as unknown rather than as one of the steps. Its underlying
-// type is string because a step's member IS the wire spelling, so no separate
-// rendering is needed for the seven.
+// capability: one of the seven Evidence* constants, a closed set no family
+// adds to, each spelled as it crosses the wire. Its zero value is
+// [EvidenceUnknown], so an [Evidence] nobody populated reads as unknown
+// rather than as one of the steps.
 type EvidenceSource string
 
 // EvidenceUnknown is the zero EvidenceSource: no step of the resolution order
@@ -105,7 +146,19 @@ type Evidence struct {
 	// Detail is the version, the endpoint, or why the answer is unknown. Text it
 	// quotes from an answer has the exchange's secrets redacted.
 	Detail string
+	// Floor is, on a SupportNo below a version floor, the lowest version
+	// that serves the answer, with Source [EvidenceVersion]; "" otherwise.
+	Floor string
+	// Needs is, on a SupportUnknown held from a refused version read, what
+	// that read needs: each entry one credential form's need, any of which
+	// reads the version. It is never empty on a refused read and nil on
+	// every other answer, so a consumer tells a refusal from a wait here.
+	Needs []string
 }
+
+// NeedSignIn is the [Evidence.Needs] entry where the only requirement is a
+// credential the instance accepts.
+const NeedSignIn = spec.NeedSignIn
 
 // The seven evidence sources, in resolution order: cheapest first.
 //
@@ -118,9 +171,7 @@ const (
 	// made.
 	EvidenceResponseHeader EvidenceSource = "response-header"
 	// EvidenceResponseBody is a field in the resource's own authenticated
-	// response body, which is where a RepoAffordances value normally comes
-	// from; the exception is [RepoAffordances.MergeTrain] on the Gitea family,
-	// a fixed product property answered from the version body.
+	// response body, which is where a RepoAffordances value comes from.
 	EvidenceResponseBody EvidenceSource = "response-body"
 	// EvidenceMetadata is an authenticated metadata endpoint.
 	EvidenceMetadata EvidenceSource = "metadata"
@@ -147,8 +198,13 @@ type Product int
 const (
 	// ProductUnknown is the zero value, which no successful detection answers.
 	ProductUnknown Product = iota
-	// ProductGitHub is github.com or GitHub Enterprise Server.
-	ProductGitHub
+	// ProductGitHubCom is github.com, the instance whose API base is
+	// https://api.github.com.
+	ProductGitHubCom
+	// ProductGHES is GitHub Enterprise Server, every other instance of the
+	// GitHub family. It answers routes github.com does not, and lacks some it
+	// serves.
+	ProductGHES
 	// ProductGitLab is gitlab.com or a self-managed GitLab.
 	ProductGitLab
 	// ProductGitea is Gitea.
@@ -157,10 +213,10 @@ const (
 	ProductForgejo
 )
 
-// String returns the member's spelling: "unknown", "github", "gitlab", "gitea"
-// or "forgejo".
+// String returns the member's spelling: "unknown", "github.com", "ghes",
+// "gitlab", "gitea" or "forgejo".
 func (p Product) String() string {
-	return nameOf([]string{nameUnknown, "github", "gitlab", "gitea", "forgejo"}, p)
+	return nameOf([]string{nameUnknown, nameGitHubDotCom, "ghes", "gitlab", "gitea", "forgejo"}, p)
 }
 
 var _ fmt.Stringer = Product(0)
@@ -170,25 +226,145 @@ var _ fmt.Stringer = Product(0)
 // It is a separate scope from GrantCaps and RepoAffordances because the three
 // answer differently: a capability can be disabled per repository on three of
 // the four products, unauthorized per credential, or unknown for want of a safe
-// probe. One boolean map conflated all of them.
-type ConnectionCaps struct {
-	// Caps is the verdict per capability. A missing key reads as
-	// SupportUnknown.
-	Caps map[Capability]Support
-	// Ev is the evidence behind each verdict, keyed the same way.
-	Ev map[Capability]Evidence
-	// RerunScopeEv is the evidence behind RerunScope.
-	RerunScopeEv Evidence
-	// Product is the product this instance runs, as the detection that
-	// established the family read it, never inferred. It is [ProductUnknown]
-	// only on a zero value.
+// probe.
+type ConnectionCaps struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
+	// Family is the family the client serves. It is [FamilyUnknown] only on
+	// a zero value.
+	Family Family
+	// Product is the product this instance runs: on the GitHub family
+	// [ProductGitHubCom] where the API base is github.com's, else
+	// [ProductGHES]; on the Gitea family the product its witness named. It is
+	// [ProductUnknown] only on a zero value.
 	Product Product
-	// RerunScope is what [PullRequests.RerunFailedChecks] and
-	// [Checks.RerunFailedRun] start again on this connection, read from the
-	// route the connection re-runs through rather than from Product, so a
-	// release adding a route changes it. It is [RerunScopeUnknown] wherever
-	// the connection sends no re-run.
-	RerunScope RerunScope
+	// Version is the instance's version as its version read answered it,
+	// "" where none was read. github.com holds none.
+	Version string
+	// VersionState is how the last version read ended.
+	VersionState VersionState
+	// Instance is the known instance the connection names, [InstanceOther]
+	// on every other connection.
+	Instance Instance
+	// Pacing is the secondary limits the product publishes, zero where it
+	// publishes none; Support(CapPacing) is their standing. The figures are
+	// the forge's own and change with a release of this library.
+	Pacing     Pacing
+	fields     map[Field]verdict
+	caps       map[ConnectionCap]verdict
+	rerunScope RerunScope
+	rerunEv    Evidence
+}
+
+// Support answers whether this instance serves k, and the evidence behind
+// the answer. A key the connection holds no verdict for is SupportUnknown
+// with zero evidence.
+//
+//nolint:gocritic // hugeParam: on the value, so c.Caps().Support(k) compiles
+func (c ConnectionCaps) Support(k ConnectionCap) (Support, Evidence) {
+	return answerAt(c.caps, k)
+}
+
+// Field answers whether this product, at this version, fills f, and the
+// evidence behind the answer. A field the connection holds no verdict for is
+// SupportUnknown with zero evidence.
+//
+//nolint:gocritic // hugeParam: on the value, so c.Caps().Field(f) compiles
+func (c ConnectionCaps) Field(f Field) (Support, Evidence) {
+	return answerAt(c.fields, f)
+}
+
+// RerunScope answers what RerunFailedChecks and RerunFailedRun start again on
+// this connection, read from the route the connection re-runs through rather
+// than from Product, so a release adding a route changes it, and its own
+// evidence, which need not be [CapRerunChecks]'s. It is [RerunScopeUnknown]
+// wherever the connection sends no re-run.
+//
+//nolint:gocritic // hugeParam: on the value, so c.Caps().RerunScope() compiles
+func (c ConnectionCaps) RerunScope() (RerunScope, Evidence) {
+	return c.rerunScope, evidenceCopy(&c.rerunEv)
+}
+
+// VersionState is how the client's last version read ended.
+type VersionState int
+
+// The VersionState members.
+const (
+	// VersionUnread is the zero value: no read ended in one of the other
+	// states, or the client holds no version read at all.
+	VersionUnread VersionState = iota
+	// VersionRead means a read answered a version, held 24 hours.
+	VersionRead
+	// VersionRefused means the instance refused the credential the read,
+	// held 10 minutes.
+	VersionRefused
+	// VersionFailed means a read was sent and no usable answer came, held
+	// 10 minutes.
+	VersionFailed
+)
+
+// String returns the member's wire spelling: "unread", "read", "refused" or
+// "failed".
+func (v VersionState) String() string {
+	return nameOf([]string{"unread", "read", "refused", "failed"}, v)
+}
+
+var _ fmt.Stringer = VersionState(0)
+
+// Pacing is a product's published secondary limits: content-generating
+// requests per window, server CPU time per CPUWindow (CPUGraphQL of it for
+// GraphQL), secondary points a minute on REST and GraphQL, and concurrent
+// requests across both.
+type Pacing struct {
+	Writes      []Window
+	CPU         time.Duration
+	CPUGraphQL  time.Duration
+	CPUWindow   time.Duration
+	PointsREST  int
+	PointsGraph int
+	Concurrent  int
+}
+
+// Window is Limit requests allowed per Per.
+type Window struct {
+	Limit int
+	Per   time.Duration
+}
+
+// withPacing sets caps' published pacing for product p on the instance at
+// host, and its standing under [CapPacing].
+func withPacing(caps *ConnectionCaps, p spec.Product, host string) {
+	row := spec.PacingOf(p, host)
+	writes := make([]Window, 0, len(row.Writes))
+	for _, w := range row.Writes {
+		writes = append(writes, Window{Limit: w.Limit, Per: w.Per})
+	}
+	if len(writes) == 0 {
+		writes = nil
+	}
+	caps.Pacing = Pacing{
+		Writes: writes, CPU: row.CPU, CPUGraphQL: row.CPUGraphQL, CPUWindow: row.CPUWindow,
+		PointsREST: row.PointsREST, PointsGraph: row.PointsGraph, Concurrent: row.Concurrent,
+	}
+	s, ev := pacingSupport(row.Standing)
+	caps.hold(CapPacing, s, ev)
+}
+
+// hold sets caps' verdict on k.
+func (c *ConnectionCaps) hold(k ConnectionCap, s Support, ev Evidence) {
+	if c.caps == nil {
+		c.caps = map[ConnectionCap]verdict{}
+	}
+	c.caps[k] = verdict{s: s, ev: ev}
+}
+
+// pacingSupport is the CapPacing answer a standing reads as.
+func pacingSupport(s spec.Standing) (Support, Evidence) {
+	switch s {
+	case spec.Published:
+		return SupportYes, Evidence{Source: EvidenceDefault, Detail: string(spec.Published)}
+	case spec.AdministratorSet:
+		return SupportUnknown, Evidence{Source: EvidenceDefault, Detail: string(spec.AdministratorSet)}
+	}
+	return SupportNo, Evidence{Source: EvidenceDefault, Detail: string(spec.Unpublished)}
 }
 
 // RerunScope is what a re-run starts again, which is what a consumer words its
@@ -220,249 +396,58 @@ var _ fmt.Stringer = RerunScope(0)
 // GrantCaps is what this credential can do on this instance. A capability the
 // token cannot see is a grant fact, not a software fact.
 type GrantCaps struct {
-	// Caps is the verdict per capability. A missing key reads as
-	// SupportUnknown.
-	Caps map[Capability]Support
-	// Ev is the evidence behind each verdict, keyed the same way.
-	Ev map[Capability]Evidence
+	caps    map[GrantCap]verdict
+	holds   map[string]verdict
+	reaches *verdict
 }
+
+// Support answers whether this credential holds k, and the evidence behind
+// the answer. A key the grant holds no verdict for is SupportUnknown with
+// zero evidence.
+func (g GrantCaps) Support(k GrantCap) (Support, Evidence) {
+	return answerAt(g.caps, k)
+}
+
+// Reaches answers whether the credential reaches the owner WithProbe named,
+// and why: SupportUnknown where no probe ran.
+func (g GrantCaps) Reaches() (Support, Evidence) {
+	if g.reaches == nil {
+		return SupportUnknown, notProbed
+	}
+	return g.reaches.s, evidenceCopy(&g.reaches.ev)
+}
+
+// Holds answers whether the credential holds the permission WithProbe named,
+// and why: SupportUnknown for a permission not probed.
+func (g GrantCaps) Holds(permission string) (Support, Evidence) {
+	if _, ok := g.holds[permission]; !ok {
+		return SupportUnknown, notProbed
+	}
+	return answerAt(g.holds, permission)
+}
+
+// notProbed is the evidence of a probe answer GrantCaps was not asked for.
+var notProbed = Evidence{Source: EvidenceDefault, Detail: "not probed: GrantCaps was not called WithProbe naming it"}
 
 // RepoAffordances is what this repository allows, read from its own
 // authenticated record wherever the record answers.
-//
-// One field is not read from it and the exception is named rather than left to
-// the table: on the Gitea family [RepoAffordances.MergeTrain] is fixed by the
-// PRODUCT rather than configured per repository, so it is answered from the
-// instance's version body under [EvidenceVersion]. A fixed product property
-// carries the evidence that proves it, which is why [RepoAffordances.Ev] is
-// keyed per field rather than stated once for the struct.
-type RepoAffordances struct { //nolint:govet // fieldalignment: field order here is declared order, Ev included, which sits beside the fields it explains
+type RepoAffordances struct {
+	// DefaultBranch is the repository's default branch.
+	DefaultBranch string
+	caps          map[RepoCap]verdict
 	// MergeStrategies is the merge strategies this repository allows, in the
 	// family's own spellings: a style the repository record switches on, never
 	// one it disables. On a family whose merge takes no strategy (GitLab), it is
 	// the project's merge method and whether squash is allowed, display text no
-	// [MergeRequest.Strategy] takes; squash is expressed there through
-	// [MergeRequest.Intent]. [MergeRequest.Strategy] is checked locally against the
+	// MergeRequest.Strategy takes; squash is expressed there through
+	// MergeRequest.Intent. MergeRequest.Strategy is checked locally against the
 	// family's closed set rather than this list, so a strategy the repository
 	// disables comes back as the forge's own refusal.
 	MergeStrategies []string
-	// HasIssues is not a bool: one product varies the field by permission, so
-	// "no issues" and "cannot see" are different answers.
-	HasIssues Support
-	// CanPush is not a bool: one product reports a role integer, from which
-	// absence of push and absence of visibility are not the same.
-	CanPush Support
-	// MergeTrain reports whether merging here goes through a queue or train,
-	// never inferred from a refusal. What answered it is what [Ev] records:
-	// the project's own setting on the family that configures it per
-	// repository, and the instance's version body on the family where it is a
-	// fixed product property, per the exception this struct's own doc names.
-	MergeTrain Support
-	// Ev is the evidence behind each Support-typed field above, keyed by
-	// [CapHasIssues], [CapCanPush] and [CapMergeTrain] exactly as the two
-	// sibling scopes are keyed, so an unknown affordance arrives with a reason
-	// to render in the same {support, source, detail} shape a connection or
-	// grant capability gives it, rather than as a silent absence. The fields
-	// that are not Support carry their own values and have no entry here.
-	//
-	// It sits beside the fields it explains rather than appended after them,
-	// which is why the directive on this struct names it: moving it last, so
-	// that the other fields read as a prefix, gives this struct a leading run
-	// of pointer data that costs [Repository] eight bytes of it and a
-	// fieldalignment finding of its own.
-	Ev map[Capability]Evidence
-	// DefaultBranch is the repository's default branch.
-	DefaultBranch string
 }
 
-// CheckState is the folded CI verdict for one commit.
-type CheckState int
-
-// The CheckState members. Each has a count of its own in ActionState, because
-// the fold is policy and a consumer may want to parameterize it.
-const (
-	// CheckUnknown is the zero value: no check state was read, which includes
-	// the case where a paginated status endpoint was truncated.
-	CheckUnknown CheckState = iota
-	// CheckPassing means every check that reported succeeded.
-	CheckPassing
-	// CheckFailing means at least one check finished with a conclusion that
-	// needs attention: a failure, a timeout, a startup failure, or a check's
-	// request that a person act on its result. Whether it blocks a merge is the
-	// repository's rule.
-	CheckFailing
-	// CheckPending means at least one check is still running or has not started,
-	// a run waiting for a person to approve it included, and none failed.
-	CheckPending
-	// CheckNeutral means the checks that reported were neutral or skipped. It
-	// is unreachable through one product's rollup field and only visible per
-	// check run, which is why a document selects the runs.
-	CheckNeutral
-)
-
-// String returns the member's wire spelling: "unknown", "passing", "failing",
-// "pending" or "neutral".
-func (c CheckState) String() string {
-	return nameOf([]string{nameUnknown, "passing", "failing", "pending", "neutral"}, c)
-}
-
-var _ fmt.Stringer = CheckState(0)
-
-// MergeBlockReason is why a forge refuses to merge one pull request.
-//
-// It is not a Support: a three-valued type cannot tell "behind" from "conflicts"
-// from "blocked", and that reason is what a Merge control renders.
-type MergeBlockReason int
-
-// The MergeBlockReason members: seven refusal causes plus MergeBlockNone.
-const (
-	// MergeBlockUnknown is the zero value: the cause could not be read. It is
-	// what a degraded read reports rather than claiming the merge is clear.
-	MergeBlockUnknown MergeBlockReason = iota
-	// MergeBlockNone means nothing blocks this merge.
-	MergeBlockNone
-	// MergeBlockDraft means the pull request is still a draft.
-	MergeBlockDraft
-	// MergeBlockConflicts means the branches conflict.
-	MergeBlockConflicts
-	// MergeBlockChecksFailing means a required check failed.
-	MergeBlockChecksFailing
-	// MergeBlockChecksRunning means a required check has not finished.
-	MergeBlockChecksRunning
-	// MergeBlockBehind means the branch is behind its target and the
-	// repository requires it to be current.
-	MergeBlockBehind
-	// MergeBlockBlocked means a rule other than the above refuses the merge, a
-	// missing review among them.
-	MergeBlockBlocked
-)
-
-// String returns the member's wire spelling: "unknown", "none", "draft",
-// "conflicts", "checks_failing", "checks_running", "behind" or "blocked".
-//
-// Seven of the eight are the spellings a consumer's current wire already
-// carries; "none" replaces an empty string, which is a consumer-visible change
-// because a consumer that fails closed on an unrecognised cause would otherwise
-// disable Merge on every mergeable pull request.
-func (m MergeBlockReason) String() string {
-	return nameOf([]string{
-		nameUnknown, "none", "draft", "conflicts",
-		"checks_failing", "checks_running", "behind", "blocked",
-	}, m)
-}
-
-var _ fmt.Stringer = MergeBlockReason(0)
-
-// QueueState is a merge queue's verdict on one pull request.
-//
-// It is a defined type rather than a bare string so that an unmapped upstream
-// value, a product with no merge queue, and a field a document failed to select
-// cannot collapse to one value on the wire.
-type QueueState int
-
-// The QueueState members: the five a merge queue reports, plus unknown and the
-// no-queue case.
-const (
-	// QueueUnknown is the zero value: the queue state was not read.
-	QueueUnknown QueueState = iota
-	// QueueNone means this repository merges without a queue.
-	QueueNone
-	// QueueQueued means the pull request is in the queue.
-	QueueQueued
-	// QueueAwaitingChecks means the queue is waiting on its checks.
-	QueueAwaitingChecks
-	// QueueMergeable means the queue considers the entry ready.
-	QueueMergeable
-	// QueueUnmergeable means the queue considers the entry unmergeable.
-	QueueUnmergeable
-	// QueueLocked means the queue has locked the entry.
-	QueueLocked
-)
-
-// String returns the member's wire spelling, which is the member name lowercased
-// with underscores: "unknown", "none", "queued", "awaiting_checks", "mergeable",
-// "unmergeable" or "locked".
-func (q QueueState) String() string {
-	return nameOf([]string{
-		nameUnknown, "none", "queued", "awaiting_checks",
-		"mergeable", "unmergeable", "locked",
-	}, q)
-}
-
-var _ fmt.Stringer = QueueState(0)
-
-// ActionState is what one pull request's own controls need: whether it can be
-// merged, what its checks say, and what is in the way.
-//
-// It is the fourth capability scope and it rides each item rather than the
-// response, because mergeability, folded checks and armed auto-merge are
-// properties of one pull request. A response-level slot could only describe one
-// of the rows it was returned with.
-type ActionState struct {
-	// Mergeable is not a bool, for the same reason CanPush is not: one
-	// product's list omits the field entirely and another can serve a stale
-	// one.
-	Mergeable Support
-	// Checks is the folded verdict over the counts below.
-	//
-	// Whether that fold is COMPLETE depends on the operation that filled it,
-	// which is why the same field can be a verdict on one call and
-	// [CheckUnknown] on another. A single-pull-request read follows the checks
-	// collection to its end and answers a real verdict; a LIST takes one page of
-	// each row's collection, rather than paying a fetch per row for a confident
-	// green.
-	//
-	// What that bound COSTS the field is per PRODUCT, and this sentence claimed
-	// [CheckUnknown] on all four until the measurement took two of them. The Gitea
-	// family pays it as written: a row whose folded status had more answers
-	// [CheckUnknown] with [PartialPaginationCap] on [PullRequest.Partial].
-	// GitHub's first page carries per-state counts over the WHOLE collection, so
-	// its verdict stays exact and the marker means the check NAMES truncated.
-	// GitLab serves one scalar head-pipeline status with no collection under it,
-	// so there is nothing to truncate and nothing to mark. Each operation's own
-	// per-product table states which of the three a call answers.
-	Checks CheckState
-	// ChecksPassing is the number of checks in the CheckPassing state.
-	ChecksPassing int
-	// ChecksFailing is the number in CheckFailing.
-	ChecksFailing int
-	// ChecksPending is the number in CheckPending.
-	ChecksPending int
-	// ChecksNeutral is the number in CheckNeutral.
-	ChecksNeutral int
-	// ChecksUnknown is the number whose upstream value did not map.
-	ChecksUnknown int
-	// ChecksTotal is the number of checks the fold read. It is not the
-	// upstream's own total where that total is page-scoped.
-	//
-	// One count per CheckState member plus this total, rather than passing,
-	// failing and total: a remainder computed from three ints conflates
-	// pending, neutral and unknown, and the two production fold policies this
-	// vocabulary has to serve both turn on exactly those. A count added after
-	// the tag would mean the published set was wrong at 1.0.
-	ChecksTotal int
-	// AutoMergeArmed reports that the forge will merge this pull request
-	// itself once its requirements are met. Not a bool: a degraded read leaves
-	// it unknown, and a consumer must not read that as disarmed.
-	AutoMergeArmed Support
-	// QueueState is the merge queue's verdict, or QueueNone where the
-	// repository has no queue.
-	QueueState QueueState
-	// QueuePosition is the position in that queue, or [QueuePositionUnknown]
-	// when none was read. It is not fetched inside a mutation: a merge reports
-	// the enqueue without one, and the position arrives with the next list read,
-	// on that row's action state, which is why [MergeOutcome.QueuePosition] and
-	// this field carry the same sentinel.
-	QueuePosition int
-	// MergeBlocked is the cause a merge is refused, or MergeBlockNone.
-	MergeBlocked MergeBlockReason
-	// Approvals is the number of reviewers whose latest opinionated review, the
-	// latest one that approves or requests changes, approves; [CountUnknown]
-	// where the read does not carry it or [WithReviews] left it unread. It is a
-	// fact for the person deciding: whether the forge lets the merge through is
-	// MergeBlocked's.
-	Approvals int
-	// ChangesRequested is the number of reviewers whose latest opinionated
-	// review requests changes, on the same terms as Approvals.
-	ChangesRequested int
+// Support answers whether this repository allows k, and the evidence behind
+// the answer. A key the record answered nothing for is SupportUnknown.
+func (a RepoAffordances) Support(k RepoCap) (Support, Evidence) {
+	return answerAt(a.caps, k)
 }

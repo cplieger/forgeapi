@@ -1,7 +1,7 @@
-// Package callmark holds the request-context marks the root package sets or reads
-// and the transport spends or sets: the write mark on a request that changes forge
-// state, and the bound of reads one action may pass the mutation reserve with. The
-// two packages cannot import each other, so the keys live here.
+// Package callmark holds the request-context mark the root package sets and the
+// transport spends: a person's action, and the bound of plain reads that action
+// may pass the mutation reserve with. The two packages cannot import each other,
+// so the key lives here.
 package callmark
 
 import (
@@ -13,37 +13,24 @@ import (
 // one long-lived marked context cannot spend the reserve its writes need.
 const maxActionReads = 20
 
-type writeKey struct{}
-
 type actionKey struct{}
 
-// WithWrite marks ctx as the context of a request that changes forge state.
-func WithWrite(ctx context.Context) context.Context {
-	return context.WithValue(ctx, writeKey{}, true)
-}
-
-// IsWrite reports whether ctx carries [WithWrite]'s mark.
-func IsWrite(ctx context.Context) bool {
-	marked, _ := ctx.Value(writeKey{}).(bool)
-	return marked
-}
-
-// WithActionReads gives ctx a bound of n reads, clamped to 1..[maxActionReads],
-// shared by every request and goroutine under the returned context. A ctx that
-// already carries a bound is returned unchanged, so a nested call cannot raise it.
-func WithActionReads(ctx context.Context, n int) context.Context {
+// WithPersonAction marks ctx as a person's action with a bound of reads, clamped
+// to 0..[maxActionReads], shared by every request and goroutine under the
+// returned context. A ctx that already carries the mark is returned unchanged, so
+// a nested call cannot raise the bound.
+func WithPersonAction(ctx context.Context, reads int) context.Context {
 	if bound(ctx) != nil {
 		return ctx
 	}
 	left := &atomic.Int64{}
-	left.Store(int64(min(max(n, 1), maxActionReads)))
+	left.Store(int64(min(max(reads, 0), maxActionReads)))
 	return context.WithValue(ctx, actionKey{}, left)
 }
 
-// ActionReadsLeft reports whether ctx carries a bound with a read left in it.
-func ActionReadsLeft(ctx context.Context) bool {
-	left := bound(ctx)
-	return left != nil && left.Load() > 0
+// IsPerson reports whether ctx carries a person's action, spent bound or not.
+func IsPerson(ctx context.Context) bool {
+	return bound(ctx) != nil
 }
 
 // TakeActionRead spends one read of ctx's bound, and reports false where ctx
@@ -61,6 +48,14 @@ func TakeActionRead(ctx context.Context) bool {
 		if left.CompareAndSwap(n, n-1) {
 			return true
 		}
+	}
+}
+
+// ReturnActionRead gives back one read [TakeActionRead] spent on a request
+// that was never sent.
+func ReturnActionRead(ctx context.Context) {
+	if left := bound(ctx); left != nil {
+		left.Add(1)
 	}
 }
 

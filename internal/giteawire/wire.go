@@ -1,0 +1,118 @@
+// Package giteawire holds the Gitea family's wire layer, Gitea's and Forgejo's
+// alike: the JSON shapes their API answers, the error mapping and the API-root
+// derivation. It needs no type of the root package.
+package giteawire
+
+import (
+	"net/url"
+	"strings"
+	"time"
+)
+
+// The wire shapes the Gitea family's driver reads.
+type (
+	// User is a user record.
+	User struct {
+		Login    string `json:"login"`
+		FullName string `json:"full_name"`
+		Email    string `json:"email"`
+		WebURL   string `json:"html_url"`
+		// Type is absent on Forgejo, measured on codeberg.org 2026-10-11.
+		Type   string   `json:"type"`
+		Scopes []string `json:"scopes"`
+		ID     int64    `json:"id"`
+	}
+
+	// Org is an organization record, which carries no page URL.
+	Org struct {
+		Name string `json:"name"`
+		ID   int64  `json:"id"`
+	}
+
+	// Permissions is a repository record's permission object.
+	Permissions struct {
+		Push bool `json:"push"`
+	}
+
+	// Repo is a repository record.
+	Repo struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+		ID            int64        `json:"id"`
+		FullName      string       `json:"full_name"`
+		Owner         User         `json:"owner"`
+		Description   string       `json:"description"`
+		WebURL        string       `json:"html_url"`
+		CloneURL      string       `json:"clone_url"`
+		UpdatedAt     time.Time    `json:"updated_at"`
+		DefaultBranch string       `json:"default_branch"`
+		Permissions   *Permissions `json:"permissions"`
+		HasIssues     *bool        `json:"has_issues"`
+		Private       bool         `json:"private"`
+		Archived      bool         `json:"archived"`
+		Fork          bool         `json:"fork"`
+
+		// The merge-strategy flags. An absent flag reads false, which is its
+		// meaning: a product whose record does not carry a style's flag does not
+		// offer that style.
+		AllowMerge          bool `json:"allow_merge_commits"`
+		AllowSquash         bool `json:"allow_squash_merge"`
+		AllowRebase         bool `json:"allow_rebase"`
+		AllowRebaseExplicit bool `json:"allow_rebase_explicit"`
+		AllowFastForward    bool `json:"allow_fast_forward_only_merge"`
+		// DefaultMergeStyle is the style the repository's settings name as its
+		// default merge, empty where the record carries none.
+		DefaultMergeStyle string `json:"default_merge_style"`
+	}
+
+	// Version is the version endpoint's answer.
+	Version struct {
+		Version string `json:"version"`
+	}
+
+	// Settings is the part of the instance's API settings the driver reads: the
+	// most rows one page of a list serves.
+	Settings struct {
+		MaxResponseItems int `json:"max_response_items"`
+	}
+
+	// SwaggerDoc is the part of the instance's swagger document the driver
+	// reads: the paths, which settle a capability by whether its verb exists,
+	// and the title, the product mark detection reads. Everything else is
+	// skipped, which keeps a near-megabyte read bounded.
+	SwaggerDoc struct {
+		Paths map[string]map[string]struct{} `json:"paths"`
+		Info  struct {
+			Title string `json:"title"`
+		} `json:"info"`
+	}
+)
+
+// strategyFlags pairs each merge-option spelling with the repository-record flag
+// that switches it on, in the order a record lists them.
+var strategyFlags = []struct { //nolint:govet // fieldalignment: the spelling leads because the pair reads as a name and how to read it
+	name string
+	read func(*Repo) bool
+}{
+	{"merge", func(r *Repo) bool { return r.AllowMerge }},
+	{"squash", func(r *Repo) bool { return r.AllowSquash }},
+	{"rebase", func(r *Repo) bool { return r.AllowRebase }},
+	{"rebase-merge", func(r *Repo) bool { return r.AllowRebaseExplicit }},
+	{"fast-forward-only", func(r *Repo) bool { return r.AllowFastForward }},
+}
+
+// ExposedStrategies is the merge-option spellings a repository allows, in the
+// record's own order.
+func ExposedStrategies(r *Repo) []string {
+	var out []string
+	for _, f := range strategyFlags {
+		if f.read(r) {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
+
+// APIRoot is the family's API root under a web base, used where the connection
+// names no API base of its own.
+func APIRoot(web *url.URL) string {
+	return strings.TrimSuffix(web.String(), "/") + "/api/v1"
+}

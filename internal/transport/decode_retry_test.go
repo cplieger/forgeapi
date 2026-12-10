@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // TestADuplicateKeyBodyIsAttemptedOnce holds the classification a permanent
@@ -25,20 +25,20 @@ func TestADuplicateKeyBodyIsAttemptedOnce(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(3))
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(3))
 	var into struct {
 		ID int `json:"id"`
 	}
-	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &into})
+	_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into})
 
-	var fe *forgeapi.Error
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("a duplicate-key body = %v, want a *forgeapi.Error", err)
 	}
 	if fe.Retryable {
 		t.Errorf("Retryable = true, want false: a decode refusal is permanent")
 	}
-	if fe.Code != forgeapi.CodeValidation || fe.Kind != forgeapi.KindUpstream {
+	if fe.Code != codes.Validation || fe.Kind != codes.KindUpstream {
 		t.Errorf("code %q, kind %v, want validation, upstream", fe.Code, fe.Kind)
 	}
 	if got := seen.Load(); got != 1 {

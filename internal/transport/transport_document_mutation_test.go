@@ -4,14 +4,14 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
 
 // documentWrite is a GraphQL mutation, which travels as the same POST a query does
 // and changes something on the instance.
 func documentWrite() *Request {
 	return &Request{
-		Op: "MergePR", Method: http.MethodPost, Document: true, Mutation: true,
+		Op: "MergePR", Method: http.MethodPost, Document: true, Exchange: ExchangeWrite, Replay: ReplayNone,
 		Body: map[string]any{"query": `mutation Example { addStar(input: {starrableId: "x"}) { clientMutationId } }`},
 	}
 }
@@ -22,13 +22,13 @@ func documentWrite() *Request {
 // as a REST write does, so it is refused before anything is sent.
 func TestADocumentMutationIsRefusedOnAClientThatRefusesMutations(t *testing.T) {
 	srv, seen := answering(t)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithMutations(false))
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withMutations(false))
 	write := documentWrite()
 	write.AbsoluteURL = srv.URL + "/graphql"
 	_, err := c.Do(t.Context(), write)
-	var fe *forgeapi.Error
-	if !asError(err, &fe) || fe.Code != forgeapi.CodeMutationsDisabled {
-		t.Errorf("Do(a document mutation) on a read-only client = %v, want code %q", err, forgeapi.CodeMutationsDisabled)
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.MutationsDisabled {
+		t.Errorf("Do(a document mutation) on a read-only client = %v, want code %q", err, codes.MutationsDisabled)
 	}
 	if got := seen.Load(); got != 0 {
 		t.Errorf("the instance saw %d request(s) for a refused document mutation, want 0", got)
@@ -40,7 +40,7 @@ func TestADocumentMutationIsRefusedOnAClientThatRefusesMutations(t *testing.T) {
 // undo, so a gateway answer to the first attempt is the answer rather than a retry.
 func TestADocumentMutationIsSentOnce(t *testing.T) {
 	srv, seen := answering(t, http.StatusBadGateway)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(1))
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(1))
 	write := documentWrite()
 	write.AbsoluteURL = srv.URL + "/graphql"
 	if _, err := c.Do(t.Context(), write); err == nil {

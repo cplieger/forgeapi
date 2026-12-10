@@ -1,0 +1,45 @@
+{
+  "//": "cut from the currentUser query and the groups-list response GitLab documents in its API and GraphQL references, read 2026-12-08; trimmed to the fields the case asserts; login, ids and URLs replaced with the canonical subject; the own namespace's id is its personal namespace's, the groups route answers the group the account belongs to",
+  "routes": [
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "currentUser": {
+            "webUrl": "https://forge.example/example-user",
+            "namespace": {
+              "id": "gid://gitlab/Namespaces::UserNamespace/42",
+              "fullPath": "example-user"
+            }
+          },
+          "queryComplexity": {
+            "score": 3,
+            "limit": 200
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v4/groups",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "id": 7,
+          "name": "example",
+          "path": "example",
+          "full_path": "example",
+          "kind": "group",
+          "web_url": "https://forge.example/groups/example"
+        }
+      ]
+    }
+  ]
+}

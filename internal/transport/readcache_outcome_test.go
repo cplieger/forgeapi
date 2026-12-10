@@ -11,8 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/cplieger/forgeapi/v3"
 )
 
 // scriptedCredential answers a fixed token, except that its third token, the one
@@ -28,13 +26,13 @@ func (s *scriptedCredential) Token(ctx context.Context) (string, error) {
 	}
 	return "test-token", nil
 }
-func (*scriptedCredential) Kind() forgeapi.CredKind   { return forgeapi.CredKindStaticPAT }
-func (*scriptedCredential) State() forgeapi.CredState { return forgeapi.CredValid }
+func (*scriptedCredential) Kind() credKind   { return credKindStatic }
+func (*scriptedCredential) State() credState { return credValid }
 
 // TestEveryCacheableExchangeEndsInOneOutcome holds every way a cacheable read can
 // leave [Conn.Do] to one of two final states: the answer the exchange vouched for
 // is kept, or the key is forgotten. Each case starts from an answer the connection
-// holds, then changes the instance, or switches on an observer, a cut connection or
+// holds, then changes the instance, or switches on a rewriter, a cut connection or
 // a failing resend, before the second read.
 func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 	type setup struct {
@@ -81,8 +79,8 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 		{name: "an_undecodable_body", change: func(s *setup) {
 			s.origin.body, s.origin.etag = `not json`, `"v2"`
 		}},
-		{name: "an_answer_an_observer_changed", change: func(s *setup) { s.changeAnswer.Store(true) }},
-		{name: "a_request_an_observer_changed", change: func(s *setup) { s.changeRequest.Store(true) }},
+		{name: "an_answer_a_rewriter_changed", change: func(s *setup) { s.changeAnswer.Store(true) }},
+		{name: "a_request_a_rewriter_changed", change: func(s *setup) { s.changeRequest.Store(true) }},
 		{name: "a_transport_failure", change: func(s *setup) { s.abort.Store(true) }},
 		{name: "a_resend_answered_304_again", change: func(s *setup) {
 			s.origin.etag, s.origin.notModified = `"v2"`, 2
@@ -105,7 +103,7 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := &setup{
-				origin: newOrigin(`{"login":"octo"}`, `"v1"`), req: &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"},
+				origin: newOrigin(`{"login":"octo"}`, `"v1"`), req: &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"},
 				cred: &scriptedCredential{},
 			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -129,14 +127,12 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 					resp.Header.Set("X-Forged", "1")
 				}
 			})
-			opts := []forgeapi.Option{
-				forgeapi.WithRetries(0), forgeapi.WithCredentialSource(s.cred),
-				forgeapi.WithRequestObserver(changeRequest), forgeapi.WithAttemptObserver(changeAnswer),
-			}
+			opts := []option{withRetries(0), withCredentialSource(s.cred)}
 			if test.timeout > 0 {
-				opts = append(opts, forgeapi.WithOperationTimeout(test.timeout))
+				opts = append(opts, withOperationTimeout(test.timeout))
 			}
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...)
+			perAttempt := func(next http.RoundTripper) http.RoundTripper { return changeAnswer(changeRequest(next)) }
+			c := openRewritten(t, Config{WebBaseURL: srv.URL}, perAttempt, nil, opts...)
 			if _, _, err := read(t, c, nil); err != nil || c.BudgetState().ReadCache.Bytes == 0 {
 				t.Fatalf("Setup: the first read = %v, holding %d bytes, want its answer kept", err, c.BudgetState().ReadCache.Bytes)
 			}
@@ -164,7 +160,6 @@ type slowAccount struct {
 	account
 }
 
-//deadset:ignore DS1101 -- encoding/json calls it through json.Unmarshaler when the read decodes into a *slowAccount.
 func (a *slowAccount) UnmarshalJSON(b []byte) error {
 	time.Sleep(300 * time.Millisecond)
 	return json.Unmarshal(b, &a.account)
@@ -198,9 +193,9 @@ func TestAnOperationNeverOutlivesItsTimeout(t *testing.T) {
 				_, _ = w.Write([]byte(`{"login":"octo"}`))
 			}))
 			defer srv.Close()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithOperationTimeout(bound), forgeapi.WithRetries(0))
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withOperationTimeout(bound), withRetries(0))
 			started := time.Now()
-			_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: test.into()})
+			_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: test.into()})
 			elapsed := time.Since(started)
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("a read whose phases outlast its %v bound = %v, want context.DeadlineExceeded", bound, err)
@@ -251,8 +246,8 @@ func TestAWriteReadInFullIsReportedAsAnswered(t *testing.T) {
 			return resp, err
 		})
 	}
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRequestObserver(cutAtEOF), forgeapi.WithRetries(0))
-	resp, err := c.Do(Call(ctx, "CreateIssue"), &Request{Op: "CreateIssue", Method: http.MethodPost, Path: "/repos/o/r/issues", Body: map[string]string{"title": "x"}})
+	c := openRewritten(t, Config{WebBaseURL: srv.URL}, nil, cutAtEOF, withRetries(0))
+	resp, err := c.Do(Call(ctx, "CreateIssue"), &Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/repos/o/r/issues", Body: map[string]string{"title": "x"}})
 	if err != nil || resp == nil || resp.Status != http.StatusCreated {
 		t.Errorf("a write answered 201 and read in full before its context ended = %v, %v, want the 201", resp, err)
 	}

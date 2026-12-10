@@ -3,13 +3,11 @@ package transport
 import (
 	"encoding/base64"
 	"log/slog"
-	"net/http"
 	"net/textproto"
 	"net/url"
 	"slices"
 	"sync"
 
-	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/textsafe"
 )
@@ -37,7 +35,7 @@ type quoter struct{ secrets []masked.Secret }
 // connectionQuoter holds the secrets every exchange of a connection carries: each
 // value of its own headers, and its proxy password with the Basic credentials
 // net/http builds from it.
-func connectionQuoter(headers []forgeapi.Header, proxyUser string, proxyPass masked.Secret) *quoter {
+func connectionQuoter(headers []Header, proxyUser string, proxyPass masked.Secret) *quoter {
 	given := make([]masked.Secret, 0, len(headers)+3)
 	for _, h := range headers {
 		given = append(given, h.Value)
@@ -105,11 +103,10 @@ const recentTokenCount = 8
 
 // add makes token the most recently carried, so the next eviction takes the least
 // recently carried token, never one a request carried again.
-func (r *recentTokens) add(token string) {
-	if token == "" {
+func (r *recentTokens) add(secret masked.Secret) {
+	if secret.IsZero() {
 		return
 	}
-	secret := masked.NewSecret(token)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.held = append(slices.DeleteFunc(r.held, secret.Equal), secret)
@@ -125,7 +122,7 @@ func (r *recentTokens) all() []masked.Secret {
 }
 
 // quoterFor is the quoter of an exchange carrying token.
-func (c *Conn) quoterFor(token string) *quoter { return c.quotes.with(masked.NewSecret(token)) }
+func (c *Conn) quoterFor(token masked.Secret) *quoter { return c.quotes.with(token) }
 
 // ambient is the quoter of text no exchange is in hand for: the connection's own
 // secrets and the tokens its requests carried lately.
@@ -142,15 +139,3 @@ func (c *Conn) orAmbient(q *quoter) *quoter {
 // Quote is text with no exchange in hand made safe to carry, as [Conn.ambient]
 // quotes it: a family's value from an answer it no longer holds.
 func (c *Conn) Quote(text string) Quoted { return c.ambient().quote(text) }
-
-// quotedPool is the family's pool reader with the pool's name quoted by q, nil
-// where the family reads no pool.
-func (c *Conn) quotedPool(q *quoter) budgetPool {
-	if c.pool == nil {
-		return nil
-	}
-	return func(header http.Header) (string, int) {
-		name, limit := c.pool(header)
-		return q.quote(name).String(), limit
-	}
-}

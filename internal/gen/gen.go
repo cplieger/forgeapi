@@ -1,10 +1,14 @@
-// Package gen renders the per-product parts of roles.go and SUPPORT.md from the
-// expectation table in internal/spec.
+// Package gen renders the generated parts of the root package from their
+// sources: the per-product block of every Client method's godoc in client.go, of
+// Open's in open.go and of every extension function's in its package,
+// SUPPORT.md, the operation-by-product support matrix, and each extension
+// package's zz_ops.go, the operations it passes to internal/seam, from the
+// expectation table in internal/spec; codes.go, the root's Code* constants, Codes and ErrorKind
+// members, from internal/codes; and capabilities.go, each support scope's key
+// list, from caps.go.
 //
-// Two outputs. It replaces the per-forge block of every role method's godoc in
-// roles.go, and it renders SUPPORT.md, the operation-by-product support matrix.
-// TestGeneratedFilesAreCurrent owns both files: go generate runs it with -update
-// to write them, and a plain run fails when either would move, which is the
+// TestGeneratedFilesAreCurrent owns every output: go generate runs it with
+// -update to write them, and a plain run fails when one would move, which is the
 // stale-output gate.
 //
 // A method's block is the span from the "Per forge:" line to the end of that doc
@@ -13,7 +17,11 @@
 package gen
 
 import (
+	"cmp"
 	"fmt"
+	"go/format"
+	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -23,50 +31,110 @@ import (
 )
 
 const (
-	rolesFile   = "roles.go"
+	clientFile  = "client.go"
+	openFile    = "open.go"
 	supportFile = "SUPPORT.md"
 
 	// marker opens the generated span of a method's doc comment. It is matched
 	// on a whole line, so a mention of it in prose above cannot open a span.
-	marker = "\t// Per forge:"
+	marker = "// Per forge:"
 
-	// comment is the prefix of every line of an interface method's doc comment,
-	// which is what ends the span: the first line without it is the signature.
-	comment = "\t//"
+	// comment is the prefix of every line of a method's doc comment, which is
+	// what ends the span: the first line without it is the signature.
+	comment = "//"
 )
 
-// interfaceLine and signature read roles.go's shape. A role is one interface
-// declaration and every method of it sits at one tab.
-var (
-	interfaceLine = regexp.MustCompile(`^type ([A-Z]\w*) interface \{$`)
-	signature     = regexp.MustCompile(`^\t(\w+)\(`)
-)
+// methodFiles are the root's files whose doc comments carry a generated span.
+// An extension package's are every production file of its directory.
+var methodFiles = []string{clientFile, openFile}
 
-// renderRoles replaces every method's generated span in src and returns the file.
+// opsFile is the file of an extension package that declares its operations.
+const opsFile = "zz_ops.go"
+
+// signature reads a Client method's or a function's declaration line.
+var signature = regexp.MustCompile(`^func (\(c \*Client\) )?(\w+)\(`)
+
+// renderMethods replaces every operation's generated span in files, each
+// module-relative path to its content: [methodFiles] and the production files
+// of each extension package present, and returns the files.
 //
-// It fails rather than skipping when the file and the table disagree about which
-// methods exist, in either direction: a method the table does not cover would
-// publish nothing about its products, and an entry no method carries would be a
+// It fails rather than skipping when the files and the table disagree about which
+// operations exist, in either direction: an operation the table does not cover would
+// publish nothing about its products, and an entry no declaration carries would be a
 // row nobody reads.
-func renderRoles(src []byte) ([]byte, error) {
+func renderMethods(files map[string][]byte) (map[string][]byte, error) {
+	if err := declarations(); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	present := map[string]bool{"": true}
+	out := make(map[string][]byte, len(files))
+	for _, file := range slices.Sorted(maps.Keys(files)) {
+		rendered, err := renderFile(file, files[file], seen)
+		if err != nil {
+			return nil, err
+		}
+		out[file] = rendered
+		present[packageOf(file)] = true
+	}
+	for pkg := range present {
+		if err := covered(pkg, seen); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// packageOf is the module-relative package of file, "" for the root's.
+func packageOf(file string) string {
+	if dir := path.Dir(file); dir != "." {
+		return dir
+	}
+	return ""
+}
+
+// packages is every extension package the table names, in table order.
+func packages() []string {
+	var out []string
+	for i := range spec.Table {
+		if pkg := spec.Table[i].Package; pkg != "" && !slices.Contains(out, pkg) {
+			out = append(out, pkg)
+		}
+	}
+	return out
+}
+
+// renderOps is pkg's zz_ops.go: one unexported variable per operation the
+// table gives the package, looked up from the seam by its method name.
+func renderOps(pkg string) ([]byte, error) {
+	var out strings.Builder
+	out.WriteString("// Code generated by internal/gen from internal/spec. DO NOT EDIT.\n\n")
+	out.WriteString("package " + path.Base(pkg) + "\n\n")
+	out.WriteString("import \"github.com/cplieger/forgeapi/v3/internal/seam\"\n\n")
+	out.WriteString("var (\n")
+	for _, method := range methodsOf(pkg) {
+		_, op, _ := strings.Cut(method, ".")
+		fmt.Fprintf(&out, "\top%s = seam.Lookup(%q)\n", op, method)
+	}
+	out.WriteString(")\n")
+	return format.Source([]byte(out.String()))
+}
+
+// renderFile replaces every generated span in src, the content of file, and
+// marks each operation it renders in seen.
+func renderFile(file string, src []byte, seen map[string]bool) ([]byte, error) {
 	lines := strings.SplitAfter(string(src), "\n")
 	var out strings.Builder
-	role := ""
-	seen := map[string]bool{}
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSuffix(lines[i], "\n")
-		if found := interfaceLine.FindStringSubmatch(line); found != nil {
-			role = found[1]
-		}
 		if line != marker {
 			out.WriteString(lines[i])
 			continue
 		}
-		end, name, err := span(lines, i)
+		end, method, err := span(file, lines, i)
 		if err != nil {
 			return nil, err
 		}
-		method := role + "." + name
 		rendered, err := block(method)
 		if err != nil {
 			return nil, err
@@ -75,34 +143,40 @@ func renderRoles(src []byte) ([]byte, error) {
 		seen[method] = true
 		i = end - 1
 	}
-	if err := covered(seen); err != nil {
-		return nil, err
-	}
 	return []byte(out.String()), nil
 }
 
-// span finds the end of the generated span opening at lines[start]: the index of
-// the signature line that closes it, and the name of the method it declares.
-func span(lines []string, start int) (end int, name string, err error) {
+// span finds the end of the generated span opening at lines[start] in file: the
+// index of the signature line that closes it, and the operation it declares,
+// "Client.<name>" for a method and "<package>.<name>" for an extension's
+// function.
+func span(file string, lines []string, start int) (end int, method string, err error) {
 	end = start
 	for end < len(lines) && strings.HasPrefix(lines[end], comment) {
 		end++
 	}
 	if end >= len(lines) {
-		return 0, "", fmt.Errorf("%s: a %q block at the end of the file", rolesFile, marker)
+		return 0, "", fmt.Errorf("%s: a %q block at the end of the file", file, marker)
 	}
 	found := signature.FindStringSubmatch(lines[end])
 	if found == nil {
-		return 0, "", fmt.Errorf("%s: the block above %q opens no method", rolesFile, strings.TrimSpace(lines[end]))
+		return 0, "", fmt.Errorf("%s: the block above %q opens no operation", file, strings.TrimSpace(lines[end]))
 	}
-	return end, found[1], nil
+	switch pkg := packageOf(file); {
+	case pkg != "":
+		return end, path.Base(pkg) + "." + found[2], nil
+	case found[1] != "":
+		return end, "Client." + found[2], nil
+	}
+	return end, found[2], nil
 }
 
-// covered fails on the first table method roles.go carries no block for.
-func covered(seen map[string]bool) error {
-	for _, method := range methods() {
+// covered fails on the first operation of pkg, "" for the root, no file
+// carries a block for.
+func covered(pkg string, seen map[string]bool) error {
+	for _, method := range methodsOf(pkg) {
 		if !seen[method] {
-			return fmt.Errorf("%s: no %q block for %s", rolesFile, marker, method)
+			return fmt.Errorf("%s: no %q block for %s", cmp.Or(pkg, "the root"), marker, method)
 		}
 	}
 	return nil
@@ -113,6 +187,17 @@ func methods() []string {
 	var out []string
 	for i := range spec.Table {
 		if method := spec.Table[i].Method; !slices.Contains(out, method) {
+			out = append(out, method)
+		}
+	}
+	return out
+}
+
+// methodsOf is [methods] of package pkg alone, "" for the root's.
+func methodsOf(pkg string) []string {
+	var out []string
+	for _, method := range methods() {
+		if lookup(method, spec.Products[0]).Package == pkg {
 			out = append(out, method)
 		}
 	}
@@ -161,6 +246,7 @@ func block(method string) (string, error) {
 	for i := range found {
 		fmt.Fprintf(&out, "%s\t%-*s  %s\n", comment, width, found[i].Product, exercises(&found[i]))
 	}
+	variants(&out, found, poolOf(found))
 	group(&out, found, departures, func(names []string) string {
 		return fmt.Sprintf("%s %s %s from the normalized contract:\n", comment, join(names), verb(len(names)))
 	})
@@ -169,6 +255,71 @@ func block(method string) (string, error) {
 			comment, join(names), sendVerb(len(names)))
 	})
 	return out.String(), nil
+}
+
+// poolOf is the doc link to PoolOf from the package found's operation is in.
+func poolOf(found []spec.Entry) string {
+	if found[0].Package != "" {
+		return "[forgeapi.Client.PoolOf]"
+	}
+	return "[Client.PoolOf]"
+}
+
+// variants writes the variants a call can start on and each product's pool and
+// price for them, the names link, a doc link to PoolOf, takes, where any
+// product sends the call.
+func variants(out *strings.Builder, found []spec.Entry, link string) {
+	names := variantsOf(found)
+	if len(names) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "%s\n%s Pools and prices, by the variant %s takes:\n%s\n", comment, comment, link, comment)
+	for _, v := range names {
+		line := v.Name + "  " + strings.Join(variantPools(found, v.Name), "; ")
+		if v.Selects != "" {
+			line += " (" + v.Selects + ")"
+		}
+		fmt.Fprintf(out, "%s\t%s\n", comment, line)
+	}
+}
+
+// variantsOf is the variants of the first product that sends the operation;
+// every product that does maps the same ones.
+func variantsOf(found []spec.Entry) []spec.Variant {
+	for i := range found {
+		if len(found[i].Variants) > 0 {
+			return found[i].Variants
+		}
+	}
+	return nil
+}
+
+// variantPools is each product's pool and price for variant name, as
+// "GitHub core, estimate 1, 1 point".
+func variantPools(found []spec.Entry, name string) []string {
+	var pools []string
+	for i := range found {
+		if _, row, ok := spec.Start(found[i].Product, name); ok {
+			pools = append(pools, string(found[i].Product)+" "+row.Pool+priced(&row))
+		}
+	}
+	return pools
+}
+
+// priced is a row's estimate, where its product publishes one its
+// secondary-point price, and whether an anonymous connection is served.
+func priced(row *spec.Row) string {
+	out := fmt.Sprintf(", estimate %d", row.Estimate)
+	switch {
+	case row.Points == 1:
+		out += ", 1 point"
+	case row.Points > 1:
+		out += fmt.Sprintf(", %d points", row.Points)
+	}
+	if row.Credential != spec.CredentialRequired {
+		out += ", served anonymously"
+	}
+	return out
 }
 
 // group writes one section per run of products whose rows are identical, so a fact
@@ -229,19 +380,14 @@ func sendVerb(count int) string {
 // exercises is one product's row: what the call reaches there, what it costs, and
 // the capability a detection can refuse it on.
 //
-// An entry with no route is one of two things and they read differently: a product
-// that carries no such verb, where the capability refuses the call and a departure
-// row of that entry says what is absent, and a route nothing has settled yet,
-// where the row says that rather than naming a plausible one.
+// An entry with no route is an unsupported one: the product carries no such verb,
+// so the capability refuses the call and a departure row of that entry says what
+// is absent.
 func exercises(entry *spec.Entry) string {
-	switch {
-	case entry.Exercises != "":
-		return entry.Exercises + ", " + price(entry.Requests) + needs(entry)
-	case entry.Support == spec.Unsupported:
+	if entry.Exercises == "" {
 		return "no route: this product carries no such verb, so the call is refused" + needs(entry)
-	default:
-		return "no route settled yet, so no price" + needs(entry)
 	}
+	return entry.Exercises + ", " + price(entry.Requests) + needs(entry)
 }
 
 // price states a call's requests. A range reads as one, because the arms are a
@@ -251,9 +397,9 @@ func price(requests spec.Requests) string {
 	named := perName(requests)
 	if requests.Max == 0 && named != "" {
 		if strings.HasSuffix(named, "one") {
-			return named + " request per label name"
+			return named + " request per " + requests.Named
 		}
-		return named + " requests per label name"
+		return named + " requests per " + requests.Named
 	}
 	var out string
 	switch {
@@ -284,7 +430,7 @@ func price(requests spec.Requests) string {
 		out += fmt.Sprintf(" plus up to %d per row", requests.PerItemCeiling)
 	}
 	if named != "" {
-		out += " plus " + named + " per label name"
+		out += " plus " + named + " per " + requests.Named
 	}
 	return out
 }
@@ -400,11 +546,24 @@ func renderSupport() []byte {
 	out.WriteString("<!-- Generated from internal/spec by internal/gen. Edit the table, then run go generate ./... -->\n\n")
 	out.WriteString("This table has one row per operation and one column per forge product. ")
 	out.WriteString("Each operation returns the same types on every product, and what those types promise is the normalized contract.\n\n")
-	out.WriteString("`pending` says the library claims no support on that product yet. ")
-	out.WriteString("Either no family implements the operation there, or the measured instance answered it in a way the normalized contract does not cover. ")
-	out.WriteString("In that second case, the operation's godoc states the difference field by field.\n\n")
 	out.WriteString("`unsupported` says the product has no such operation, and no implementation can change that.\n\n")
 	out.WriteString("Where a product departs from the normalized contract, the operation's own godoc on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v3) lists each departure, so this table holds only the status.\n\n")
+	renderMatrix(&out, "")
+	for _, pkg := range packages() {
+		fmt.Fprintf(&out, "\n## Extension `%s`\n\n", pkg)
+		renderMatrix(&out, pkg)
+	}
+	renderPools(&out)
+	renderPacing(&out)
+	renderThrottles(&out)
+	renderFigures(&out)
+	renderRevalidations(&out)
+	return []byte(out.String())
+}
+
+// renderMatrix writes the support matrix of pkg's operations, "" for the
+// root's.
+func renderMatrix(out *strings.Builder, pkg string) {
 	out.WriteString("| Operation |")
 	for _, product := range spec.Products {
 		out.WriteString(" " + string(product) + " |")
@@ -417,7 +576,7 @@ func renderSupport() []byte {
 		out.WriteString(" --- |")
 	}
 	out.WriteString("\n")
-	for _, method := range methods() {
+	for _, method := range methodsOf(pkg) {
 		out.WriteString("| `" + method + "` |")
 		for _, product := range spec.Products {
 			cell := ""
@@ -430,10 +589,74 @@ func renderSupport() []byte {
 		}
 		out.WriteString("\n")
 	}
-	renderThrottles(&out)
-	renderFigures(&out)
-	renderRevalidations(&out)
-	return []byte(out.String())
+}
+
+// renderPools writes the pool every variant of every operation is charged to
+// on each product, which [Client.PoolOf] answers before any answer.
+func renderPools(out *strings.Builder) {
+	out.WriteString("\n## Rate-limit pools\n\n")
+	out.WriteString("Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. ")
+	out.WriteString("An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. ")
+	out.WriteString("Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. ")
+	out.WriteString("Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), ")
+	out.WriteString("and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms. ")
+	out.WriteString("A cell marked served anonymously is one an `Anonymous` connection may call; on such a connection every other answers `CodeAnonymousRefused` before any request.\n\n")
+	out.WriteString("| Variant | Selected by |")
+	for _, product := range spec.Products {
+		out.WriteString(" " + string(product) + " |")
+	}
+	out.WriteString("\n| --- | --- |")
+	for range spec.Products {
+		out.WriteString(" --- |")
+	}
+	out.WriteString("\n")
+	for _, method := range methods() {
+		found, err := entries(method)
+		if err != nil {
+			continue
+		}
+		for _, v := range variantsOf(found) {
+			fmt.Fprintf(out, "| `%s` | %s |", v.Name, cmp.Or(v.Selects, "every call"))
+			for i := range found {
+				cell := "sends nothing"
+				if _, row, ok := spec.Start(found[i].Product, v.Name); ok {
+					cell = "`" + row.Pool + "`" + priced(&row)
+				}
+				fmt.Fprintf(out, " %s |", cell)
+			}
+			out.WriteString("\n")
+		}
+	}
+}
+
+// renderPacing writes the secondary limits each product publishes, which
+// ConnectionCaps.Pacing carries and Support(CapPacing) answers the standing of.
+func renderPacing(out *strings.Builder) {
+	out.WriteString("\n## Published pacing\n\n")
+	out.WriteString("`ConnectionCaps.Pacing` carries the secondary limits a product publishes, and `Support(CapPacing)` answers their standing: ")
+	out.WriteString("`yes` where they are published, `unknown` where the instance's administrator sets them, `no` where the product publishes none. ")
+	out.WriteString("Set a cap only from figures answered `yes`, and elsewhere pace from the holds and the answers' figures.\n\n")
+	out.WriteString("| Product | Instances | Standing | Evidence |\n| --- | --- | --- | --- |\n")
+	for _, product := range spec.Products {
+		for i := range spec.Pacings {
+			if p := &spec.Pacings[i]; p.Product == product {
+				fmt.Fprintf(out, "| %s | %s | %s | %s |\n", product, instances(p), p.Standing, p.Says)
+			}
+		}
+	}
+}
+
+// instances is the Instances cell of one pacing row.
+func instances(p *spec.Pacing) string {
+	if p.Instance != "" {
+		return "`" + p.Instance + "`"
+	}
+	for i := range spec.Pacings {
+		if spec.Pacings[i].Product == p.Product && spec.Pacings[i].Instance != "" {
+			return "every other"
+		}
+	}
+	return "every"
 }
 
 // renderFigures writes where each product's answers carry the rate-limit
@@ -441,7 +664,7 @@ func renderSupport() []byte {
 func renderFigures(out *strings.Builder) {
 	out.WriteString("\n## Rate-limit figures\n\n")
 	out.WriteString("A failed answer's `Error` carries the figures its answer states: `Pool`, `Remaining`, `Reset` and `Secondary`. ")
-	out.WriteString("Where the answer states none, `Pool` is empty, `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. ")
+	out.WriteString("Where the answer states none, `Pool` is empty (on the Gitea family a stated figure names `service`, the whole service), `Remaining` reads `BudgetRemainingUnknown` and `Reset` is the zero time. ")
 	out.WriteString("`BudgetState().Pools` and each client's `PoolOf` read the pool and its figures from every answer.\n\n")
 	out.WriteString("| Product | Figure | Header | Answer |\n| --- | --- | --- | --- |\n")
 	for _, product := range spec.Products {

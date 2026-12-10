@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/httpcache"
 	"github.com/cplieger/go/masked"
 )
 
@@ -42,7 +42,7 @@ func TestANotModifiedAnswerNamingAnotherRepresentationIsReadInFull(t *testing.T)
 			} else {
 				o.modified = dayOne
 			}
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: the first read = %v", err)
 			}
@@ -88,7 +88,7 @@ func TestOnlyAWellFormedValidatorIsReplayed(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, test.etag)
 			o.modified = test.modified
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL})
+			c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL})
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: the first read = %v", err)
 			}
@@ -115,9 +115,9 @@ func TestOnlyAWellFormedValidatorIsReplayed(t *testing.T) {
 // its exchange.
 func TestARequestForbiddingStorageIsNeverKept(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
-	c := openTestConn(t, forgeapi.Connection{
+	c := openTestConn(t, Config{
 		WebBaseURL: serveOrigin(t, o).URL,
-		Headers:    []forgeapi.Header{{Name: "Cache-Control", Value: masked.NewSecret("max-age=0, no-store")}},
+		Headers:    []Header{{Name: "Cache-Control", Value: masked.NewSecret("max-age=0, no-store")}},
 	})
 	for range 2 {
 		if _, _, err := read(t, c, nil); err != nil {
@@ -127,7 +127,7 @@ func TestARequestForbiddingStorageIsNeverKept(t *testing.T) {
 	if got := o.last().Get("If-None-Match"); got != "" {
 		t.Errorf("a no-store request was sent with If-None-Match %q, want none", got)
 	}
-	if state := c.BudgetState().ReadCache; state != (forgeapi.ReadCacheState{}) {
+	if state := c.BudgetState().ReadCache; state != (httpcache.State{}) {
 		t.Errorf("ReadCache = %+v after no-store reads, want nothing held or counted", state)
 	}
 }
@@ -150,7 +150,7 @@ func TestOnlyAConditionalNotModifiedAnswerIsFree(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			opts := testOptions()
 			opts.FreeNotModified = true
-			c := openConnWith(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL}, opts)
+			c := openConnWith(t, Config{WebBaseURL: serveOrigin(t, o).URL}, opts)
 			if test.primed {
 				if _, _, err := read(t, c, nil); err != nil {
 					t.Fatalf("Setup: the first read = %v", err)
@@ -178,29 +178,27 @@ func TestEveryAnsweredCacheableReadCountsOnce(t *testing.T) {
 	for _, test := range []struct {
 		change func(*origin)
 		name   string
-		want   forgeapi.ReadCacheState
+		want   httpcache.State
 		abort  bool
 	}{
-		{name: "a_404", want: forgeapi.ReadCacheState{Misses: 2}, change: func(o *origin) { o.status = http.StatusNotFound }},
-		{name: "a_500", want: forgeapi.ReadCacheState{Misses: 2}, change: func(o *origin) {
+		{name: "a_404", want: httpcache.State{Misses: 2}, change: func(o *origin) { o.status = http.StatusNotFound }},
+		{name: "a_500", want: httpcache.State{Misses: 2}, change: func(o *origin) {
 			o.status = http.StatusInternalServerError
 		}},
-		{name: "a_304_served", want: forgeapi.ReadCacheState{Hits: 1, Misses: 1}, change: func(*origin) {}},
-		{name: "a_transport_failure", want: forgeapi.ReadCacheState{Misses: 1}, abort: true, change: func(*origin) {}},
+		{name: "a_304_served", want: httpcache.State{Hits: 1, Misses: 1}, change: func(*origin) {}},
+		{name: "a_transport_failure", want: httpcache.State{Misses: 1}, abort: true, change: func(*origin) {}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			o := newOrigin(`{"login":"octo"}`, `"v1"`)
 			var abort atomic.Bool
 			srv := serveOrigin(t, o)
-			cut := func(next http.RoundTripper) http.RoundTripper {
-				return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					if abort.Load() {
-						return nil, errCut
-					}
-					return next.RoundTrip(r)
-				})
-			}
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(0), forgeapi.WithAttemptObserver(cut))
+			cut := AttemptHook{Before: func(context.Context, Attempt) error {
+				if abort.Load() {
+					return errCut
+				}
+				return nil
+			}}
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(0), withAttemptHook(cut))
 			if _, _, err := read(t, c, nil); err != nil {
 				t.Fatalf("Setup: the first read = %v", err)
 			}
@@ -237,11 +235,11 @@ func (a *gatedAccount) UnmarshalJSON(b []byte) error {
 // it counts as a miss, not a hit.
 func TestAServedReadThatFailsIsNoHit(t *testing.T) {
 	o := newOrigin(`{"login":"octo"}`, `"v1"`)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL},
-		forgeapi.WithOperationTimeout(200*time.Millisecond), forgeapi.WithRetries(0))
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL},
+		withOperationTimeout(200*time.Millisecond), withRetries(0))
 	t.Cleanup(func() { slowDecode.Store(false) })
 	get := func() error {
-		_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &gatedAccount{}})
+		_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &gatedAccount{}})
 		return err
 	}
 	if err := get(); err != nil {
@@ -267,20 +265,20 @@ type widened struct {
 }
 
 // A kept answer is replayed from its type's projection, which here is 5
-// elements a row where the wire was 2: at 100,001 rows the wire fits the
-// 500,000-element decode bound and the projection does not. The unchanged
+// elements a row where the wire was 2: at 40,000 rows the wire fits the
+// 100,000-element decode bound and the projection does not. The unchanged
 // answer must read as the first one did. The operation bound is raised for the
-// fixture, whose two decodes and one re-encode of 100,001 rows outrun the
+// fixture, whose two decodes and one re-encode of 40,000 rows outrun the
 // default bound under the race detector.
 func TestAnUnchangedAnswerWhoseProjectionExceedsTheDecodeBoundStillReads(t *testing.T) {
-	const rows = 100_001
+	const rows = 40_000
 	body := "[" + strings.TrimSuffix(strings.Repeat(`{"name":"x"},`, rows), ",") + "]"
 	o := newOrigin(body, `"v1"`)
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: serveOrigin(t, o).URL},
-		forgeapi.WithOperationTimeout(5*time.Minute))
+	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL},
+		withOperationTimeout(5*time.Minute))
 	get := func() ([]widened, error) {
 		var out []widened
-		_, err := c.Do(Call(t.Context(), "ListLabels"), &Request{Op: "ListLabels", Method: http.MethodGet, Path: "/labels", Into: &out})
+		_, err := c.Do(Call(t.Context(), "ListLabels"), &Request{Op: "ListLabels", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/labels", Into: &out})
 		return out, err
 	}
 	if got, err := get(); err != nil || len(got) != rows {

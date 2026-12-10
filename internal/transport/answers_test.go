@@ -5,8 +5,6 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
-
-	"github.com/cplieger/forgeapi/v3"
 )
 
 // TestAStatusARequestReadsAsAnAnswerReachesTheCallerWithItsBody holds what
@@ -21,9 +19,9 @@ func TestAStatusARequestReadsAsAnAnswerReachesTheCallerWithItsBody(t *testing.T)
 		}
 	}))
 	defer srv.Close()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+	c := openTestConn(t, Config{WebBaseURL: srv.URL})
 	resp, err := c.Do(t.Context(), &Request{
-		Op: "MergePR", Method: http.MethodPut, Path: "/merge", Answers: []int{http.StatusConflict},
+		Op: "MergePR", Method: http.MethodPut, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/merge", Answers: []int{http.StatusConflict},
 	})
 	if err != nil {
 		t.Fatalf("Do of a request naming 409 as an answer = %v, want no error", err)
@@ -40,11 +38,11 @@ func TestAStatusARequestDoesNotNameIsStillARefusal(t *testing.T) {
 				w.WriteHeader(status)
 			}))
 			defer srv.Close()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+			c := openTestConn(t, Config{WebBaseURL: srv.URL})
 			_, err := c.Do(t.Context(), &Request{
-				Op: "MergePR", Method: http.MethodPut, Path: "/merge", Answers: []int{http.StatusAccepted},
+				Op: "MergePR", Method: http.MethodPut, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/merge", Answers: []int{http.StatusAccepted},
 			})
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("Do of a %d the request does not name = %v, want a *forgeapi.Error", status, err)
 			}

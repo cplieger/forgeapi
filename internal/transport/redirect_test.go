@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/go/masked"
 )
 
@@ -108,10 +108,12 @@ func readBody(t *testing.T, r *http.Request) string {
 	return string(body)
 }
 
-// TestCredentialsAndConsumerHeadersAreDroppedOffOrigin holds the drop Go's own
-// default policy does not make: its same-host test is the hostname alone, so a
-// subdomain change, a scheme downgrade and a port change all forward every sensitive
-// header. This policy compares scheme, host and port together.
+// TestCredentialsAndConsumerHeadersAreDroppedOffOrigin holds what Go's own
+// default policy does not: its same-host test is the hostname alone, so a
+// subdomain, scheme or port change forwards every sensitive header. This policy
+// compares scheme, host and port together and refuses the hop, so neither the
+// credential nor a consumer header reaches the other origin, and no answer of
+// its reads as the instance's.
 func TestCredentialsAndConsumerHeadersAreDroppedOffOrigin(t *testing.T) {
 	o := twoOrigins(t, func(saw *record) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -121,18 +123,16 @@ func TestCredentialsAndConsumerHeadersAreDroppedOffOrigin(t *testing.T) {
 	})
 	conn := connWithHeaders(o.named.URL)
 	c := openTestConn(t, conn)
-	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
-		t.Fatalf("a read across an off-origin hop = %v, want nil", err)
+	_, err := c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.RedirectRefused || fe.Kind != codes.KindUpstream || fe.Status != 0 {
+		t.Fatalf("a read across an off-origin hop = %v, want %q, upstream, no status", err, codes.RedirectRefused)
 	}
 	if auth, custom, _ := o.namedSaw.last(); auth == "" || custom == "" {
 		t.Errorf("the named instance saw Authorization %q and X-Gateway-Secret %q, want both: a header only reaches the instance the connection names", auth, custom)
 	}
-	auth, custom, _ := o.otherSaw.last()
-	if auth != "" {
-		t.Errorf("the other origin saw Authorization %q, want none", auth)
-	}
-	if custom != "" {
-		t.Errorf("the other origin saw X-Gateway-Secret %q, want none: a consumer header is dropped on a differing hop exactly as the credential is", custom)
+	if n := o.otherSaw.count(); n != 0 {
+		t.Errorf("the other origin saw %d request(s), want none: the hop is refused before it is sent", n)
 	}
 }
 
@@ -154,15 +154,15 @@ func TestAMutatingRequestIsNotReplayedOffOrigin(t *testing.T) {
 			})
 			c := openTestConn(t, connWithHeaders(o.named.URL))
 			_, err := c.Do(t.Context(), &Request{
-				Op: "CreateIssue", Method: http.MethodPost,
+				Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone,
 				Path: "/repos/example/example/issues", Body: map[string]any{"title": "t"},
 			})
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("a mutation across an off-origin %d = %v, want a refusal", status, err)
 			}
-			if fe.Code != forgeapi.CodeRepoRefStale {
-				t.Errorf("the refusal = code %q, want %q", fe.Code, forgeapi.CodeRepoRefStale)
+			if fe.Code != codes.RepoRefStale {
+				t.Errorf("the refusal = code %q, want %q", fe.Code, codes.RepoRefStale)
 			}
 			if o.otherSaw.count() != 0 {
 				_, _, body := o.otherSaw.last()
@@ -187,15 +187,15 @@ func TestARewritableHopIsRefused(t *testing.T) {
 			})
 			c := openTestConn(t, connWithHeaders(o.named.URL))
 			_, err := c.Do(t.Context(), &Request{
-				Op: "CreateIssue", Method: http.MethodPost,
+				Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone,
 				Path: "/repos/example/example/issues", Body: map[string]any{"title": "t"},
 			})
-			var fe *forgeapi.Error
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("a mutation across a %d = %v, want a refusal", status, err)
 			}
-			if fe.Code != forgeapi.CodeRepoRefStale {
-				t.Errorf("the refusal = code %q, want %q", fe.Code, forgeapi.CodeRepoRefStale)
+			if fe.Code != codes.RepoRefStale {
+				t.Errorf("the refusal = code %q, want %q", fe.Code, codes.RepoRefStale)
 			}
 		})
 	}
@@ -210,16 +210,16 @@ func TestARefusedHopIsAnsweredBesideItsRefusalWithWhereItWouldHaveGone(t *testin
 		http.Redirect(w, r, "/api/v1/repos/example/example-moved/issues/1", http.StatusMovedPermanently)
 	}))
 	defer srv.Close()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithMutations(true), forgeapi.WithRetries(0))
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withMutations(true), withRetries(0))
 
 	resp, err := c.Do(t.Context(), &Request{
-		Op: "CloseIssue", Method: http.MethodPatch,
+		Op: "CloseIssue", Method: http.MethodPatch, Exchange: ExchangeWrite, Replay: ReplayNone,
 		Path: "/repos/example/example/issues/1", Body: map[string]any{"state": "closed"},
 	})
 
-	var fe *forgeapi.Error
-	if !asError(err, &fe) || fe.Code != forgeapi.CodeRepoRefStale {
-		t.Fatalf("Do(PATCH) across a 301 = error %v, want code %q", err, forgeapi.CodeRepoRefStale)
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.RepoRefStale {
+		t.Fatalf("Do(PATCH) across a 301 = error %v, want code %q", err, codes.RepoRefStale)
 	}
 	if resp == nil {
 		t.Fatal("Do(PATCH) across a 301 = no response, want the answer that asked for the refused hop")
@@ -232,7 +232,7 @@ func TestARefusedHopIsAnsweredBesideItsRefusalWithWhereItWouldHaveGone(t *testin
 	}
 
 	srv.Close()
-	resp, err = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
+	resp, err = c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 	if err == nil || resp != nil {
 		t.Errorf("Do(GET) on a closed listener = (%+v, %v), want a failure and no response: no answer arrived", resp, err)
 	}
@@ -256,7 +256,7 @@ func TestEveryRedirectRefusalCarriesItsOwnCode(t *testing.T) {
 		{
 			name:     "a_chain_over_the_hop_cap",
 			location: func(r *http.Request) string { return "http://" + r.Host + "/api/v1/user" },
-			code:     forgeapi.CodeRedirectHopCap,
+			code:     codes.RedirectHopCap,
 			counter:  "RedirectHopCapExceeded",
 		},
 		{
@@ -264,13 +264,13 @@ func TestEveryRedirectRefusalCarriesItsOwnCode(t *testing.T) {
 			location: func(r *http.Request) string {
 				return "http://" + net.JoinHostPort(hostOnly(r.Host), "9") + "/api/v1/user"
 			},
-			code:    forgeapi.CodeRedirectPortRefused,
+			code:    codes.RedirectPortRefused,
 			counter: "RedirectPortRefused",
 		},
 		{
 			name:     "a_hop_with_no_host",
 			location: func(*http.Request) string { return "http:///api/v1/user" },
-			code:     forgeapi.CodeConnectionInvalid,
+			code:     codes.ConnectionInvalid,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -279,9 +279,9 @@ func TestEveryRedirectRefusalCarriesItsOwnCode(t *testing.T) {
 			}))
 			defer srv.Close()
 			spy := newCounterSpy()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithCounters(spy.counters()))
-			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-			var fe *forgeapi.Error
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withCounters(spy.counters()))
+			_, err := c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+			var fe *Failure
 			if !asError(err, &fe) {
 				t.Fatalf("the refused chain = %v, want a *forgeapi.Error", err)
 			}
@@ -291,11 +291,11 @@ func TestEveryRedirectRefusalCarriesItsOwnCode(t *testing.T) {
 			if fe.Retryable {
 				t.Error("the refusal = retryable true, want false: a containment refusal is permanent, and reporting it as transient tells the caller to retry it")
 			}
-			if fe.Kind == forgeapi.KindTransient {
+			if fe.Kind == codes.KindTransient {
 				t.Errorf("the refusal = kind %v, want a kind that is not transient", fe.Kind)
 			}
-			if fe.Op != "Whoami" {
-				t.Errorf("the refusal = op %q, want %q: the operation is filled in by the request that made it", fe.Op, "Whoami")
+			if fe.Op != "ReadRepo" {
+				t.Errorf("the refusal = op %q, want %q: the operation is filled in by the request that made it", fe.Op, "ReadRepo")
 			}
 			if test.counter != "" && spy.times(test.counter) != 1 {
 				t.Errorf("the refusal fired %s %d time(s), want 1: a containment refusal is counted where it is reached", test.counter, spy.times(test.counter))
@@ -312,23 +312,23 @@ func TestADowngradeIsRefusedWhateverThePlaintextStatement(t *testing.T) {
 		http.Redirect(w, r, "http://"+r.Host+"/api/v1/user", http.StatusFound)
 	}))
 	defer srv.Close()
-	c, err := Open(&forgeapi.Connection{WebBaseURL: srv.URL}, settingsFor(
-		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(discardLogger()),
+	c, err := Open(&Config{WebBaseURL: srv.URL}, settingsFor(
+		withWireTransport(srv.Client().Transport),
+		withCredentialSource(stubCredential{}),
+		withPlaintextHTTP(true),
+		withPrivateAddresses(true),
+		withLogger(discardLogger()),
 	), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open(%q): %v", srv.URL, err)
 	}
-	_, err = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
-	var fe *forgeapi.Error
+	_, err = c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
 	if !asError(err, &fe) {
 		t.Fatalf("a downgrade hop = %v, want a refusal", err)
 	}
-	if fe.Code != forgeapi.CodePlaintextRefused {
-		t.Errorf("the refusal = code %q, want %q", fe.Code, forgeapi.CodePlaintextRefused)
+	if fe.Code != codes.PlaintextRefused {
+		t.Errorf("the refusal = code %q, want %q", fe.Code, codes.PlaintextRefused)
 	}
 }
 
@@ -344,7 +344,7 @@ func TestAFollowedHopIsRecordedWithWhereTheExchangeEnded(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL})
+	c := openTestConn(t, Config{WebBaseURL: srv.URL})
 	for _, test := range []struct {
 		name       string
 		path       string
@@ -355,7 +355,7 @@ func TestAFollowedHopIsRecordedWithWhereTheExchangeEnded(t *testing.T) {
 		{name: "a_repository_in_place", path: "/repos/example/new", ended: srv.URL + "/api/v1/repos/example/new"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			resp, err := c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Path: test.path})
+			resp, err := c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: test.path})
 			if err != nil {
 				t.Fatalf("Do(GET %s) = %v, want nil", test.path, err)
 			}
@@ -364,41 +364,6 @@ func TestAFollowedHopIsRecordedWithWhereTheExchangeEnded(t *testing.T) {
 			}
 			if resp.Ended != test.ended {
 				t.Errorf("Do(GET %s) = Ended %q, want %q", test.path, resp.Ended, test.ended)
-			}
-		})
-	}
-}
-
-func TestAMutationIsFollowedAcrossAMethodPreservingHopOnItsOwnOrigin(t *testing.T) {
-	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
-		t.Run(strconv.Itoa(status), func(t *testing.T) {
-			saw := &record{}
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/api/v1/repos/example/old/issues" {
-					http.Redirect(w, r, "/api/v1/repos/example/new/issues", status)
-					return
-				}
-				saw.see(r, readBody(t, r))
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusCreated)
-				if _, err := io.WriteString(w, `{}`); err != nil {
-					t.Errorf("Setup: writing the answer: %v", err)
-				}
-			}))
-			defer srv.Close()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithMutations(true))
-			resp, err := c.Do(t.Context(), &Request{
-				Op: "CreateIssue", Method: http.MethodPost,
-				Path: "/repos/example/old/issues", Body: map[string]any{"title": "t"},
-			})
-			if err != nil {
-				t.Fatalf("a mutation across a same-origin %d = %v, want nil", status, err)
-			}
-			if resp.Status != http.StatusCreated {
-				t.Errorf("a mutation across a same-origin %d = status %d, want %d", status, resp.Status, http.StatusCreated)
-			}
-			if _, _, body := saw.last(); body != `{"title":"t"}` {
-				t.Errorf("the hop's destination saw body %q, want the mutation's own", body)
 			}
 		})
 	}
@@ -418,17 +383,17 @@ func hopUnderTheDefaultPosture(t *testing.T, spy *counterSpy, location string) (
 		}
 		return jsonAnswer(r, http.StatusOK, `{}`), nil
 	})
-	c, err := Open(&forgeapi.Connection{WebBaseURL: "https://forge.example.com"}, settingsFor(
-		forgeapi.WithWireTransport(wire),
-		forgeapi.WithCredentialSource(stubCredential{}),
-		forgeapi.WithCounters(spy.counters()),
-		forgeapi.WithLogger(discardLogger()),
+	c, err := Open(&Config{WebBaseURL: "https://forge.example.com"}, settingsFor(
+		withWireTransport(wire),
+		withCredentialSource(stubCredential{}),
+		withCounters(spy.counters()),
+		withLogger(discardLogger()),
 	), testOptions())
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}
 	t.Cleanup(c.Close)
-	_, err = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
+	_, err = c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 	mu.Lock()
 	defer mu.Unlock()
 	return slices.Clone(reached), err
@@ -437,9 +402,9 @@ func hopUnderTheDefaultPosture(t *testing.T, spy *counterSpy, location string) (
 func TestAHopToAPrivateAddressIsRefusedUnderTheDefaultPosture(t *testing.T) {
 	spy := newCounterSpy()
 	reached, err := hopUnderTheDefaultPosture(t, spy, "https://127.0.0.1/api/v1/user")
-	var fe *forgeapi.Error
-	if !asError(err, &fe) || fe.Code != forgeapi.CodePrivateAddressRefused {
-		t.Fatalf("a read across a hop to a loopback literal = %v, want code %q", err, forgeapi.CodePrivateAddressRefused)
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.PrivateAddressRefused {
+		t.Fatalf("a read across a hop to a loopback literal = %v, want code %q", err, codes.PrivateAddressRefused)
 	}
 	if !slices.Equal(reached, []string{"forge.example.com"}) {
 		t.Errorf("a read across a refused hop reached %v, want nothing past the named instance", reached)
@@ -449,13 +414,16 @@ func TestAHopToAPrivateAddressIsRefusedUnderTheDefaultPosture(t *testing.T) {
 	}
 }
 
+// A hop to another public host passes the address policy and is still refused:
+// it leaves the request's origin.
 func TestAHopToAnotherPublicHostIsFollowedUnderTheDefaultPosture(t *testing.T) {
 	reached, err := hopUnderTheDefaultPosture(t, newCounterSpy(), "https://mirror.example.com/api/v1/user")
-	if err != nil {
-		t.Fatalf("a read across a hop to another public host = %v, want nil", err)
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.RedirectRefused {
+		t.Fatalf("a read across a hop to another public host = %v, want %q", err, codes.RedirectRefused)
 	}
-	if !slices.Equal(reached, []string{"forge.example.com", "mirror.example.com"}) {
-		t.Errorf("a read across a hop to another public host reached %v, want the hop followed", reached)
+	if !slices.Equal(reached, []string{"forge.example.com"}) {
+		t.Errorf("a read across a hop to another public host reached %v, want nothing past the named instance", reached)
 	}
 }
 
@@ -482,10 +450,10 @@ func hostOnly(hostport string) string {
 
 // connWithHeaders is a connection carrying one consumer header, so a hop's drop is
 // observable on a name this library does not write itself.
-func connWithHeaders(base string) forgeapi.Connection {
-	return forgeapi.Connection{
+func connWithHeaders(base string) Config {
+	return Config{
 		WebBaseURL: base,
-		Headers:    []forgeapi.Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret("gateway-literal")}},
+		Headers:    []Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret("gateway-literal")}},
 	}
 }
 
@@ -493,16 +461,16 @@ func connWithHeaders(base string) forgeapi.Connection {
 type stubCredential struct{}
 
 func (stubCredential) Token(context.Context) (string, error) { return "transport-placeholder", nil }
-func (stubCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStaticPAT }
-func (stubCredential) State() forgeapi.CredState             { return forgeapi.CredValid }
+func (stubCredential) Kind() credKind                        { return credKindStatic }
+func (stubCredential) State() credState                      { return credValid }
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
 // asError reports whether err is this library's own error type.
-func asError(err error, out **forgeapi.Error) bool {
-	fe, ok := err.(*forgeapi.Error)
+func asError(err error, out **Failure) bool {
+	fe, ok := err.(*Failure)
 	if !ok {
 		return false
 	}
@@ -533,8 +501,8 @@ func TestAChainOfFiveHopsIsFollowedAndASixthIsRefused(t *testing.T) {
 			}))
 			defer srv.Close()
 			spy := newCounterSpy()
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithCounters(spy.counters()))
-			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"})
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withCounters(spy.counters()))
+			_, err := c.Do(t.Context(), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
 			if test.hops == 5 {
 				if err != nil {
 					t.Fatalf("a chain of 5 hops = %v, want nil", err)
@@ -544,9 +512,9 @@ func TestAChainOfFiveHopsIsFollowedAndASixthIsRefused(t *testing.T) {
 				}
 				return
 			}
-			var fe *forgeapi.Error
-			if !asError(err, &fe) || fe.Code != forgeapi.CodeRedirectHopCap {
-				t.Fatalf("a chain of 6 hops = %v, want code %q", err, forgeapi.CodeRedirectHopCap)
+			var fe *Failure
+			if !asError(err, &fe) || fe.Code != codes.RedirectHopCap {
+				t.Fatalf("a chain of 6 hops = %v, want code %q", err, codes.RedirectHopCap)
 			}
 			if saw.count() != 6 {
 				t.Errorf("a chain of 6 hops reached the instance %d time(s), want 6", saw.count())

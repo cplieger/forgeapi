@@ -22,7 +22,7 @@ func FuzzValidateOwner_accepts_only_owners_that_escape_unchanged(f *testing.F) {
 		nameErr := forgeapi.ValidateOwner(forgeapi.FamilyGitHub, owner)
 		_, listErr := forgeapi.ResolveList(forgeapi.WithOwner(owner))
 		if (pathErr == nil) != (listErr == nil) {
-			t.Fatalf("ValidateOwner(gitlab, %q) = %v but ResolveList(WithOwner) = %v, want one verdict", owner, pathErr, listErr)
+			t.Fatalf("ValidateOwner(gitlab, %q) = %v but resolveList(WithOwner) = %v, want one verdict", owner, pathErr, listErr)
 		}
 		if pathErr != nil {
 			if nameErr == nil {

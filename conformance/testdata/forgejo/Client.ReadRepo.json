@@ -1,0 +1,57 @@
+{
+  "//": "cut from the repository and organization responses Forgejo documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, repository, ids and URLs replaced with the canonical subject; the instance is before Gitea 28, whose repository record states no owner type, so the organization route is read for the owner's kind and answers it",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "full_name": "example/example",
+        "name": "example",
+        "owner": {
+          "id": 7,
+          "login": "example",
+          "html_url": "https://forge.example/example"
+        },
+        "description": "Example repository.",
+        "html_url": "https://forge.example/example/example",
+        "clone_url": "https://forge.example/example/example.git",
+        "updated_at": "2026-01-02T00:00:00Z",
+        "private": false,
+        "archived": false,
+        "fork": false,
+        "default_branch": "main",
+        "has_issues": true,
+        "has_pull_requests": true,
+        "permissions": {
+          "admin": false,
+          "push": true,
+          "pull": true
+        },
+        "allow_merge_commits": true,
+        "allow_squash_merge": true,
+        "allow_rebase": false,
+        "allow_rebase_explicit": false,
+        "allow_fast_forward_only_merge": false,
+        "default_merge_style": "merge",
+        "id": 3
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/orgs/example",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 7,
+        "name": "example",
+        "username": "example"
+      }
+    }
+  ]
+}

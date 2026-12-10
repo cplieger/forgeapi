@@ -1,0 +1,87 @@
+package gitlabwire
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+)
+
+// GitLab serves its GraphQL endpoint beside the versioned REST root, on the
+// same origin: https://docs.gitlab.com/api/graphql/ and /api/rest/.
+const (
+	restPath     = "/api/v4"
+	documentPath = "/api/graphql"
+)
+
+// DocumentURL is where a connection whose REST root is api posts its GraphQL
+// documents: api with its final /api/v4 replaced by /api/graphql. ok is false
+// for a root not ending in /api/v4, which names no document endpoint.
+func DocumentURL(api *url.URL) (string, bool) {
+	mount, ok := strings.CutSuffix(strings.TrimSuffix(api.Path, "/"), restPath)
+	if !ok {
+		return "", false
+	}
+	u := url.URL{Scheme: api.Scheme, Host: api.Host, Path: mount + documentPath}
+	return u.String(), true
+}
+
+// VarFullPath is the variable every document addresses its project or namespace by.
+const VarFullPath = "fullPath"
+
+// Document is one named GraphQL document: its operation name and its text.
+type Document struct {
+	Name string
+	Text string
+}
+
+// OwnerLookup resolves an owner named by digits alone, which every namespace
+// route reads as a numeric id (lib/api/helpers.rb find_group,
+// app/finders/user_finder.rb), to the ids those routes take; it decodes into
+// [OwnerPayload]. Groups and users share one namespace of paths, so at most one
+// member answers. No REST route resolves such a name.
+var OwnerLookup = Document{
+	Name: "OwnerLookup",
+	Text: `query OwnerLookup($fullPath: ID!, $username: String!) {
+  group(fullPath: $fullPath) { id fullPath webUrl }
+  user(username: $username) { id username webUrl namespace { id } }
+  queryComplexity { score limit }
+}
+`,
+}
+
+// CurrentNamespace reads the authenticated user's personal namespace, whose
+// id is the one every namespace route and group shares, unlike the user's
+// own id; it decodes into [CurrentPayload]. No REST route answers it in one
+// request (lib/api/entities/user_public.rb exposes no namespace id).
+var CurrentNamespace = Document{
+	Name: "CurrentNamespace",
+	Text: `query CurrentNamespace {
+  currentUser { webUrl namespace { id fullPath } }
+  queryComplexity { score limit }
+}
+`,
+}
+
+// Envelope is the GraphQL response envelope, decoded whatever the status: an
+// unknown field, an unresolvable selection and a complexity refusal all arrive
+// at HTTP 200.
+type Envelope struct {
+	Data   json.RawMessage `json:"data"`
+	Errors []DocError      `json:"errors"`
+}
+
+// CarriesData reports whether the envelope answered a payload beside its
+// errors. An omitted data member leaves Data empty and one spelled null holds
+// the four bytes of that literal; both are no data.
+func (e *Envelope) CarriesData() bool {
+	return len(e.Data) > 0 && string(e.Data) != "null"
+}
+
+// DocError is one envelope error. Extensions carry GitLab's own discriminator
+// where it sends one.
+type DocError struct {
+	Message    string `json:"message"`
+	Extensions struct {
+		Code string `json:"code"`
+	} `json:"extensions"`
+}

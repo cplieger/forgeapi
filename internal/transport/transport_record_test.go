@@ -10,8 +10,6 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-
-	"github.com/cplieger/forgeapi/v3"
 )
 
 func recordingLogger(buf *bytes.Buffer) *slog.Logger {
@@ -65,8 +63,8 @@ func TestTheRecordNamesTheAttemptARequestReached(t *testing.T) {
 			}))
 			defer srv.Close()
 			var buf bytes.Buffer
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithRetries(2), forgeapi.WithLogger(recordingLogger(&buf)))
-			if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withRetries(2), withLogger(recordingLogger(&buf)))
+			if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 				t.Fatalf("a read answered after %d refusal(s) = %v, want nil", test.refusals, err)
 			}
 			if got := onlyRecord(t, &buf)["attempt"]; got != test.want {
@@ -97,9 +95,9 @@ func TestTheRecordDescribesTheStatusTheInstanceAnswered(t *testing.T) {
 			}))
 			defer srv.Close()
 			var buf bytes.Buffer
-			c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithLogger(recordingLogger(&buf)))
+			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withLogger(recordingLogger(&buf)))
 			var into map[string]any
-			_, _ = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user", Into: &into})
+			_, _ = c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &into})
 			line := onlyRecord(t, &buf)
 			if got := line["level"]; got != test.level {
 				t.Errorf("the record of a %d = level %v, want %s", test.status, got, test.level)
@@ -122,8 +120,8 @@ func TestTheRecordCarriesTheRequestIDTheInstanceNamed(t *testing.T) {
 	}))
 	defer srv.Close()
 	var buf bytes.Buffer
-	c := openTestConn(t, forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.WithLogger(recordingLogger(&buf)))
-	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Path: "/user"}); err != nil {
+	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withLogger(recordingLogger(&buf)))
+	if _, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"}); err != nil {
 		t.Fatalf("a read = %v, want nil", err)
 	}
 	if got := onlyRecord(t, &buf)["upstream_request_id"]; got != id {

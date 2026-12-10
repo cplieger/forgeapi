@@ -1,39 +1,26 @@
 package forgeapi
 
+import "github.com/cplieger/forgeapi/v3/internal/transport"
+
 // optionFunc adapts a mutator to [Option]. One adapter serves every With*
 // function in this package, which is what keeps each option's whole content the
 // clause it sets.
-type optionFunc func(*Settings)
+type optionFunc func(*transport.Settings)
 
-func (f optionFunc) applyOption(s *Settings) { f(s) }
+func (f optionFunc) applyOption(s *transport.Settings) { f(s) }
 
 // listOptionFunc adapts a mutator to [ListOption].
-type listOptionFunc func(*ListSettings)
+type listOptionFunc func(*transport.ListSettings)
 
-func (f listOptionFunc) applyListOption(s *ListSettings) { f(s) }
-
-// reviewsOption is [WithReviews]'s value, a list option and a read option at once.
-type reviewsOption bool
-
-func (r reviewsOption) applyListOption(s *ListSettings) {
-	s.Reviews = bool(r)
-	s.ReviewsSet = true
-}
-
-func (r reviewsOption) applyReadOption(s *ReadSettings) { s.Reviews = bool(r) }
+func (f listOptionFunc) applyListOption(s *transport.ListSettings) { f(s) }
 
 // nameUnknown is the spelling every enumeration's zero member renders as, which is
 // the honest answer for an unpopulated field rather than a wrong one.
 const nameUnknown = "unknown"
 
-// stateOpenName, stateClosedName and stateMergedName are the spellings three of this
-// library's state enumerations share, so one word is declared once rather than per
-// enumeration.
-const (
-	stateOpenName   = "open"
-	stateClosedName = "closed"
-	stateMergedName = "merged"
-)
+// nameGitHubDotCom is github.com's spelling as a product, an instance and a
+// pacing row's host.
+const nameGitHubDotCom = "github.com"
 
 // nameOf returns the member's spelling from a table, and the table's first entry
 // for a value outside it, which is every enumeration's unknown member: a value

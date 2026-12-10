@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,10 +17,6 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/families"
-	"github.com/cplieger/forgeapi/v3/gitea"
-	"github.com/cplieger/forgeapi/v3/github"
-	"github.com/cplieger/forgeapi/v3/gitlab"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
@@ -33,6 +30,7 @@ type sent struct {
 	query  url.Values
 	method string
 	path   string
+	pin    string
 	body   []byte
 }
 
@@ -110,7 +108,7 @@ func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, bool) 
 // no route answers is recorded and answered with a status the library maps to a
 // failure, so a family reaching an undocumented route fails the case and names the
 // route it reached rather than passing on a body it was not meant to see.
-func newFixtureServer(t *testing.T, f fixture) (*httptest.Server, *recorder) {
+func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server, *recorder) {
 	t.Helper()
 	rec := &recorder{spent: make([]int, len(f.Routes))}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -118,8 +116,16 @@ func newFixtureServer(t *testing.T, f fixture) (*httptest.Server, *recorder) {
 		if err != nil {
 			body = nil
 		}
-		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), body: body})
+		if f.detection && foreignDetection(r, p) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), pin: r.Header.Get("X-GitHub-Api-Version"), body: body})
+		witness(w.Header(), p)
 		route, ok := rec.take(f, r, body)
+		if !ok && answerWitness(w, r, p) {
+			return
+		}
 		if !ok {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.Header().Set("Content-Type", "application/json")
@@ -141,23 +147,27 @@ func newFixtureServer(t *testing.T, f fixture) (*httptest.Server, *recorder) {
 
 // newClient builds the family client that serves one product. Gitea and Forgejo
 // take the same package, which is the family-versus-product distinction: what
-// tells them apart is the instance, and offline that is the fixture.
-func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option) (any, error) {
+// tells them apart is the instance, and offline that is the fixture. A conn
+// with no Credential gets the offline placeholder.
+func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option) (*forgeapi.Client, error) {
+	if conn.Credential == nil {
+		conn.Credential = offlineCredential
+	}
 	switch p {
 	case spec.GitHub:
-		c, err := github.New(conn, opts...)
+		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitHub), opts...)
 		if err != nil {
 			return nil, err
 		}
 		return c, nil
 	case spec.GitLab:
-		c, err := gitlab.New(conn, opts...)
+		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitLab), opts...)
 		if err != nil {
 			return nil, err
 		}
 		return c, nil
 	case spec.Gitea, spec.Forgejo:
-		c, err := gitea.New(conn, opts...)
+		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea), opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -166,14 +176,16 @@ func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option
 	return nil, fmt.Errorf("no family serves product %q", p)
 }
 
+// offlineCredential is the source every offline connection carries.
+var offlineCredential = staticCredential("conformance-placeholder")
+
 // offlineOptions is the option set every offline case passes. Transport injection
-// is mandatory and never falls back to the default client, the credential source
-// is mandatory too, and the two per-connection statements are what let a case
-// address a loopback server over plaintext at all.
+// is mandatory and never falls back to the default client, and the two
+// per-connection statements are what let a case address a loopback server over
+// plaintext at all.
 func offlineOptions(srv *httptest.Server) []forgeapi.Option {
 	return []forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport),
-		forgeapi.WithCredentialSource(staticCredential("conformance-placeholder")),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
@@ -205,7 +217,7 @@ func caseName(e spec.Entry) string {
 // Every case FAILS against an implementation whose method bodies panic, and a
 // case that passed there would be a case asserting nothing.
 func TestOfflineConformance(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok {
 			t.Errorf("spec.Table carries method %q, which the conformance contract declares no case for", e.Method)
@@ -220,32 +232,37 @@ func TestOfflineConformance(t *testing.T) {
 // runOffline drives one case.
 func runOffline(t *testing.T, e spec.Entry, op operation) {
 	t.Helper()
-	// The support status gates the case, and the gate sits ABOVE the setup: a
-	// pending entry has no family behind it, so its client cannot be built at all
-	// and a setup failure there would report the absence of an implementation as a
-	// defect in this case's own fixture.
-	if pending(e) {
-		t.Skip(pendingReason(e))
-	}
 	f, err := loadFixture(e.Product, e.Method)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	srv, rec := newFixtureServer(t, f)
+	srv, rec := newFixtureServer(t, e.Product, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
-	client, err := guard(func() (any, error) { return newClient(e.Product, conn, offlineOptions(srv)...) })
-	if err != nil {
-		t.Fatalf("Setup: %s client: %v", e.Product, err)
-	}
-
+	attempts := &attemptLog{}
 	s := canonicalSubject(e.Product)
-	if prelude := preludeMethod(e, op); prelude != "" {
-		runPrelude(t, e, prelude, client, s)
+	var got any
+	var callErr error
+	before, first := 0, 0
+	if op.open != nil {
+		conn.Credential = offlineCredential
+		got, callErr = guard(func() (any, error) {
+			return op.open(t.Context(), conn, append(offlineOptions(srv), attempts.hook()))
+		})
+	} else {
+		client, err := guard(func() (*forgeapi.Client, error) {
+			return newClient(e.Product, conn, append(offlineOptions(srv), attempts.hook())...)
+		})
+		if err != nil {
+			t.Fatalf("Setup: %s client: %v", e.Product, err)
+		}
+		if prelude := op.prelude; prelude != "" {
+			runPrelude(t, e, prelude, client, s)
+		}
+		before, first = rec.count(), attempts.len()
+		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
 	}
-	before := rec.count()
-
-	got, callErr := guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
 	spent := rec.count() - before
+	checkAttempts(t, e, ownAttempts(e.Product, attempts.since(first)))
 
 	if misses := rec.misses(); len(misses) > 0 {
 		t.Errorf("%s on %s reached %d route(s) no fixture answers: %v; the fixture serves %s",
@@ -260,28 +277,121 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 		return
 	}
 	checkPrice(t, e, op, got, spent, rec.requests())
+	checkPin(t, e, rec.since(0))
 	checkRoute(t, e, f, rec.since(before))
-	checkSends(t, e, s, rec.since(before))
+	checkSends(t, e, rec.since(before))
 	checkFields(t, e, op, got)
 }
 
-// checkSends holds the request this call put on the wire to what the table says it
-// sends, once per product.
-//
-// It is the cross-forge half of a property each family also tests: a merge that arms
-// auto-merge unasked, a creation sending label names where the product takes ids and a
-// re-run that drops the head pin are all request-shape defects, and an output
-// assertion cannot see any of them. A row naming an ABSENCE is asserted over EVERY
-// request of the call rather than one, because a field absent from the body and
-// present in the query is still sent.
-func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
+// checkPin holds GitHub's version pin to the versions read the fixture
+// records: none on that read or on a document, 2026-03-10 on every REST
+// request after it, since the set holds that version.
+func checkPin(t *testing.T, e spec.Entry, sends []sent) {
+	t.Helper()
+	if e.Product != spec.GitHub {
+		return
+	}
+	read := false
+	for _, s := range sends {
+		want := ""
+		if read && s.path != "/graphql" {
+			want = "2026-03-10"
+		}
+		if s.pin != want {
+			t.Errorf("%s on GitHub: %s carried the pin %q, want %q", e.Method, s, s.pin, want)
+		}
+		read = read || strings.HasSuffix(s.path, "/versions")
+	}
+	if !read && len(sends) > 0 {
+		t.Errorf("%s on GitHub sent %v with no versions read, want it before the first REST request", e.Method, sends)
+	}
+}
+
+// attemptLog records every attempt a client's hook sees.
+type attemptLog struct {
+	seen []forgeapi.Attempt
+	mu   sync.Mutex
+}
+
+func (l *attemptLog) hook() forgeapi.Option {
+	return forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.seen = append(l.seen, a)
+		return nil
+	}})
+}
+
+func (l *attemptLog) len() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.seen)
+}
+
+func (l *attemptLog) since(n int) []forgeapi.Attempt {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.seen[n:])
+}
+
+// checkAttempts is the wire half of the pool mapping (6497): every attempt of
+// the call carries one of its entry's variants, the first the pool and price
+// of the row that variant starts on, and every one the pool and price of a
+// row its operation declares on the product; an entry mapping no variant
+// sends no attempt.
+func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
+	t.Helper()
+	if len(e.Variants) == 0 && len(attempts) > 0 {
+		t.Errorf("%s on %s maps no variant and sent %d attempt(s): %+v", e.Method, e.Product, len(attempts), attempts)
+	}
+	for i, a := range attempts {
+		_, start, ok := spec.Start(e.Product, a.Variant)
+		if !ok || !slices.ContainsFunc(e.Variants, func(v spec.Variant) bool { return v.Name == a.Variant }) {
+			t.Errorf("%s on %s: attempt %d (%s) carries variant %q, none of the entry's %+v", e.Method, e.Product, a.Seq, a.Op, a.Variant, e.Variants)
+			continue
+		}
+		if a.Pool == "" {
+			t.Errorf("%s on %s: attempt %d (%s, %s) carries no pool", e.Method, e.Product, a.Seq, a.Op, a.Variant)
+		}
+		if i == 0 && !charged(&start, a) {
+			t.Errorf("%s on %s: first attempt %+v, want its variant's row %+v", e.Method, e.Product, a, start)
+		}
+		if !slices.ContainsFunc(rowsOf(e.Product, a.Op), func(r spec.Row) bool { return charged(&r, a) }) {
+			t.Errorf("%s on %s: attempt %+v matches no row %s declares", e.Method, e.Product, a, a.Op)
+		}
+	}
+}
+
+// charged reports whether attempt a carries row's pool and price.
+func charged(row *spec.Row, a forgeapi.Attempt) bool {
+	return a.Pool == row.Pool && a.Estimate == row.Estimate && a.Points == row.Points
+}
+
+// rowsOf is every row operation op declares on product p.
+func rowsOf(p spec.Product, op string) []spec.Row {
+	for i := range spec.Table {
+		if e := &spec.Table[i]; e.Product == p && e.Op() == op {
+			return e.Rows
+		}
+	}
+	return nil
+}
+
+// checkSends holds the requests this call put on the wire to what the table says
+// it sends, once per product, since an output assertion cannot see a request-shape
+// defect. A row naming an absence is asserted over every request of the call, and
+// a literal wherever the call reached a row whose query takes its field.
+func checkSends(t *testing.T, e spec.Entry, requests []sent) {
 	t.Helper()
 	for _, row := range e.Sends {
-		if row.Holds == spec.HoldsNothing || (row.Holds == spec.HoldsSinceBound && s.since.IsZero()) {
+		if row.Holds == spec.HoldsNothing {
 			if req, found := carrier(requests, &row); found {
 				t.Errorf("%s on %s sent %s in the %s of %s, want it absent: %s",
 					e.Method, e.Product, row.Field, row.Where, req, row.Says)
 			}
+			continue
+		}
+		if !reachesTaker(&e, row.Field, requests) {
 			continue
 		}
 		req, found := carrier(requests, &row)
@@ -291,14 +401,7 @@ func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
 			continue
 		}
 		got := carried(req, &row)
-		if row.Holds == spec.HoldsLabelIDs {
-			if !numberList(json.RawMessage(got)) {
-				t.Errorf("%s on %s sent %s = %s, want a non-empty list of this product's own numeric ids: %s",
-					e.Method, e.Product, row.Field, got, row.Says)
-			}
-			continue
-		}
-		want, ok := wanted(&row, &s)
+		want, ok := wanted(&row)
 		if !ok {
 			t.Errorf("%s on %s names %s holding %q, which this suite resolves to no value",
 				e.Method, e.Product, row.Field, row.Holds)
@@ -311,39 +414,51 @@ func checkSends(t *testing.T, e spec.Entry, s subject, requests []sent) {
 	}
 }
 
+// reachesTaker reports whether one of requests went to a row of e whose query
+// takes field, the requests a literal of e rides.
+func reachesTaker(e *spec.Entry, field string, requests []sent) bool {
+	for i := range e.Rows {
+		row := &e.Rows[i]
+		method, template, _ := strings.Cut(row.Name, " ")
+		if row.Document || !slices.Contains(row.Query, field) {
+			continue
+		}
+		segments := strings.Split(template, "/")
+		for j, seg := range segments {
+			if strings.HasPrefix(seg, "{") {
+				segments[j] = "{}"
+			}
+		}
+		route := apiRoot(e.Product) + strings.Join(segments, "/")
+		if slices.ContainsFunc(requests, func(req sent) bool { return req.method == method && pathMatches(route, req.path) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // carrier is the request one row's field arrived on, and whether it arrived at all.
 func carrier(requests []sent, row *spec.Sent) (sent, bool) {
 	for _, req := range requests {
-		switch row.Where {
-		case spec.InQuery:
-			if req.query.Has(row.Field) {
-				return req, true
-			}
-		case spec.InBody:
-			if _, ok := bodyField(req.body, row.Field); ok {
-				return req, true
-			}
+		if req.query.Has(row.Field) {
+			return req, true
 		}
 	}
 	return sent{}, false
 }
 
-// carried is the value one row's field arrived with, as the JSON a body carries or
-// the literal a query carries.
+// carried is the literal one row's field arrived with in the query.
 func carried(req sent, row *spec.Sent) string {
-	if row.Where == spec.InQuery {
-		return req.query.Get(row.Field)
-	}
-	raw, _ := bodyField(req.body, row.Field)
-	return string(raw)
+	return req.query.Get(row.Field)
 }
 
 // decides are the operations whose REQUEST carries a decision: the merge, the two
-// creations and the label addition, the re-run, and the run listing, which reads the
-// re-run's own route and must leave off the head filter the re-run sends there. It is the gate over the
-// table's own completeness, because a Sends row deleted from the table would
-// leave every case green while the property it held went unchecked, which is the
-// shape of defect this column was added for.
+// creations, the label addition, the re-run, the run listing (the re-run's route,
+// without the head filter the re-run sends), the owner list (GitLab's membership
+// switch), the repository list (no visibility filter unasked) and the grant probe
+// (no secret-scanning alert's secret). It gates the table's own completeness: a
+// Sends row deleted from the table would leave every case green while the property
+// it held went unchecked.
 var decides = map[string]bool{
 	"Merges.MergePR":                 true,
 	"PullRequests.CreatePR":          true,
@@ -351,20 +466,31 @@ var decides = map[string]bool{
 	"PullRequests.RerunFailedChecks": true,
 	"Checks.ListRuns":                true,
 	"Labels.AddLabels":               true,
+	"Client.ListOwners":              true,
+	"Client.ListRepos":               true,
+	"Client.GrantCaps":               true,
 }
 
 // decidesNowhere are the cells of an operation above whose request carries no
 // decision on that product: GitLab's re-run takes the pipeline GitLab matches to the
 // merge request's head rather than filtering a listing by the head, a pick
-// TestAGitLabReRunRetriesThePipelineGitLabMatchesToTheHead holds.
-var decidesNowhere = map[spec.Product]map[string]bool{spec.GitLab: {"PullRequests.RerunFailedChecks": true}}
+// TestAGitLabReRunRetriesThePipelineGitLabMatchesToTheHead holds; the owner list on
+// every product but GitLab, the repository list on the Gitea family, whose
+// routes take a page alone, and the grant on every product but GitHub, whose
+// reads carry no secret a parameter withholds.
+var decidesNowhere = map[spec.Product]map[string]bool{
+	spec.GitLab:  {"PullRequests.RerunFailedChecks": true, "Client.GrantCaps": true},
+	spec.GitHub:  {"Client.ListOwners": true},
+	spec.Gitea:   {"Client.ListOwners": true, "Client.ListRepos": true, "Client.GrantCaps": true},
+	spec.Forgejo: {"Client.ListOwners": true, "Client.ListRepos": true, "Client.GrantCaps": true},
+}
 
 // TestEveryRequestDecisionTheDesignNamesIsStated holds the table to the operations
 // above in both directions: each one states what it sends on every product whose
 // family serves it, and no other operation states one, because a request carrying no
 // decision has nothing here to state.
 func TestEveryRequestDecisionTheDesignNamesIsStated(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		switch {
 		case !decides[e.Method] || decidesNowhere[e.Product][e.Method]:
 			if len(e.Sends) > 0 {
@@ -372,9 +498,8 @@ func TestEveryRequestDecisionTheDesignNamesIsStated(t *testing.T) {
 					e.Method, e.Product, len(e.Sends))
 			}
 		case e.Support != spec.Supported:
-			// A pending column has no code to send anything and an unsupported one
-			// is refused before any request, so neither owes a row: what each owes
-			// is the support status it already carries.
+			// An unsupported column is refused before any request, so it owes no
+			// row: what it owes is the support status it already carries.
 			continue
 		case len(e.Sends) == 0:
 			t.Errorf("%s on %s is supported and states no request fact, want the fields a wrong default would change silently",
@@ -383,63 +508,36 @@ func TestEveryRequestDecisionTheDesignNamesIsStated(t *testing.T) {
 	}
 }
 
-// preludeMethod is the operation a case runs before its own, either the capability
-// accessor the entry's capability implies or the read the operation declares.
-func preludeMethod(e spec.Entry, op operation) string {
-	if op.prelude != "" {
-		return op.prelude
-	}
-	return preludeFor(&e)
-}
-
 // runPrelude runs the preceding operation whose answer the case's own operation
 // needs: a resolved capability, or a response carrying the budget signal the
 // governor reports. Its failure is reported as a setup failure, because a case
 // whose prelude did not run is asserting nothing about its own operation.
-//
-// A prelude whose own case runs on a connection already set up runs after that
-// setup, so it costs what its own case prices it at: a governor read reporting the
-// price of the list it ran first reports that list's published figure only then.
-func runPrelude(t *testing.T, e spec.Entry, method string, client any, s subject) {
+func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) {
 	t.Helper()
 	pre, ok := operationFor(method)
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
-	}
-	if inner := innerPrelude(e.Product, method, pre); inner != "" {
-		runPrelude(t, e, inner, client, s)
 	}
 	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
 	}
 }
 
-// innerPrelude is the connection read where a case's prelude runs on a connection
-// already set up in its own case, and empty otherwise. Only that setup runs ahead of
-// a prelude: it changes no answer a case reads, only what a page asks for and so
-// what the prelude costs, where another accessor's answer is itself what a case
-// reads.
-func innerPrelude(p spec.Product, method string, pre operation) string {
-	inner, ok := entryFor(p, method)
-	if !ok {
-		return ""
-	}
-	if prelude := preludeMethod(inner, pre); prelude == connectionRead {
-		return prelude
-	}
-	return ""
+// ownAttempts are the attempts of product p's family, which drop the reads
+// Open's walk sent to the families asked before it.
+func ownAttempts(p spec.Product, attempts []forgeapi.Attempt) []forgeapi.Attempt {
+	return slices.DeleteFunc(attempts, func(a forgeapi.Attempt) bool { return a.Family != family(p) })
 }
 
-// connectionRead is the operation every connection's setup is.
-const connectionRead = "Capabilities.ConnectionCaps"
+// connectionRead is the operation every connection's setup is: Open's walk.
+const connectionRead = "Open"
 
-// setupRoutes are the routes of the connection read one case runs first, from that
-// read's own fixture, for an instance the case stands up itself rather than from the
-// case's fixture; empty where the case runs no connection read.
+// setupRoutes are the routes of Open's fixture a case's own instance serves
+// beside the case's routes on the Gitea family: the witness exchange a pinned
+// client sends in Open, and the API settings its first page-numbered list reads.
 func setupRoutes(t *testing.T, e spec.Entry) []wire {
 	t.Helper()
-	op, ok := operationFor(e.Method)
-	if !ok || preludeMethod(e, op) != connectionRead {
+	if family(e.Product) != forgeapi.FamilyGitea {
 		return nil
 	}
 	f, err := loadFixture(e.Product, connectionRead)
@@ -458,28 +556,6 @@ func refuses(e spec.Entry) bool {
 	return e.Support == spec.Unsupported
 }
 
-// pending reports whether the table claims no support for this entry yet, which is
-// what makes its case a claim about code that does not run. An entry flips to
-// supported only in the change that makes its case pass, so a green whole-module
-// run means the table is honest and a red one means a supported claim is false.
-func pending(e spec.Entry) bool {
-	return e.Support == spec.Pending
-}
-
-// pendingReason names the product and what owes the case, and it distinguishes the
-// two states a pending entry can be in: one whose route the table settles and whose
-// family nobody has implemented, and one whose route is not settled at all, which
-// spec.Entry's own godoc spells as an empty Exercises. Nothing about either is
-// assertable, and the second is the family implementer's own decision to settle.
-func pendingReason(e spec.Entry) string {
-	if e.Exercises == "" && e.Requests.Max == 0 {
-		return fmt.Sprintf("the table settles no route for %s on %s, so there is no price, route or refusal to hold it to; the phase that lands the %s family owes this case and settling that row is the same phase's own decision",
-			e.Method, e.Product, e.Product)
-	}
-	return fmt.Sprintf("%s on %s is pending: the table claims no support yet, so the phase that lands the %s family owes this case",
-		e.Method, e.Product, e.Product)
-}
-
 // checkCapabilityRefusal holds the refusal to its ruled code, payload and price: one
 // dedicated code carrying the operation, the capability and the evidence, with no
 // request on the wire.
@@ -496,7 +572,7 @@ func checkCapabilityRefusal(t *testing.T, e spec.Entry, err error, spent int) {
 	if fe.Code != forgeapi.CodeCapabilityUnsupported {
 		t.Errorf("%s on %s = code %q, want %q", e.Method, e.Product, fe.Code, forgeapi.CodeCapabilityUnsupported)
 	}
-	if want := forgeapi.Capability(e.Needs); fe.Capability != want {
+	if want := forgeapi.ConnectionCap(e.Needs); fe.Capability != want {
 		t.Errorf("%s on %s = capability %q, want %q", e.Method, e.Product, fe.Capability, want)
 	}
 	if want := family(e.Product); fe.Family != want {
@@ -506,7 +582,7 @@ func checkCapabilityRefusal(t *testing.T, e spec.Entry, err error, spent int) {
 		t.Errorf("%s on %s = status %d, want 0: no request was sent", e.Method, e.Product, fe.Status)
 	}
 	if fe.Op == "" {
-		t.Errorf("%s on %s = empty Op, want the role method's own spelling: this refusal names its operation", e.Method, e.Product)
+		t.Errorf("%s on %s = empty Op, want the Client method's own spelling: this refusal names its operation", e.Method, e.Product)
 	}
 	if fe.DiagID == "" {
 		t.Errorf("%s on %s = empty DiagID, want one: this refusal names an operation, so it carries a diagnostic id", e.Method, e.Product)
@@ -545,16 +621,10 @@ func checkPrice(t *testing.T, e spec.Entry, op operation, got any, spent int, ar
 	}
 }
 
-// checkRoute holds the first request the OPERATION sent, a prelude's excluded, to the
-// route the table names, PATH included: a fixture can serve a route the row does not
-// name, so comparing the method alone would leave the path claim the table publishes
-// held by nothing here.
-//
-// A table row naming a DOCUMENT names it by NAME rather than by a path, because the
-// design fixes no endpoint path for either GraphQL product. That name is what the
-// request's own operationName has to carry, so an operation wired to another of its
-// family's documents fails this case instead of being answered by a fixture that
-// accepts any document at all.
+// checkRoute holds the first request the operation sent, a prelude's excluded, to
+// the route the table names, path included, since a fixture can serve a route the
+// row does not name. A document row names its document, which the request's
+// operationName must carry, so an operation wired to another document fails here.
 func checkRoute(t *testing.T, e spec.Entry, f fixture, arrived []sent) {
 	t.Helper()
 	if len(arrived) == 0 {
@@ -634,33 +704,24 @@ func fieldFailures(e spec.Entry, op operation, got any) (failures, unmeasured []
 	return cellFailures(e, op.expect(e.Product, got))
 }
 
-// cellFailures compares each check against its cell, and it is the one comparison
-// both lanes apply, so a cell is asserted one way offline and live.
-//
-// The departure kind decides the comparison. A cell the table marks unmeasured is
-// not asserted at all and is returned as such, because nothing measured it and a
-// value here would be a guess. A field the product cannot supply is compared
-// against the value that product answers instead. A field that merely differs in
-// spelling or in shape is compared against the check's own value, since
-// normalizing it is the whole job.
+// cellFailures compares each check against its cell, one comparison for both
+// lanes. An unmeasured cell is returned unasserted; a field the product cannot
+// supply is compared against the value that product answers instead; a field
+// differing in spelling or shape is compared against the check's own value.
 func cellFailures(e spec.Entry, checks []check) (failures, unmeasured []string, positive int) {
 	for _, c := range checks {
 		d, departs := departureFor(&e, c.path)
-		if statesAPresence(c, d, departs, e.Product) {
+		if statesAPresence(c, d, departs) {
 			positive++
 		}
 		switch {
 		case departs && d.Kind == spec.NotMeasured:
-			unmeasured = append(unmeasured, c.path+" ("+d.Evidence+")")
+			unmeasured = append(unmeasured, c.path)
 			continue
 		case departs && d.Kind == spec.CannotSupply:
-			want := c.none
-			if by, ok := c.noneBy[e.Product]; ok {
-				want = by
-			}
-			if !reflect.DeepEqual(c.got, want) {
+			if !reflect.DeepEqual(c.got, c.none) {
 				failures = append(failures, fmt.Sprintf("%s on %s: %s = %v, want %v: the table says this product cannot supply it, %q",
-					e.Method, e.Product, c.path, c.got, want, d.Says))
+					e.Method, e.Product, c.path, c.got, c.none, d.Says))
 			}
 		case c.nonZero:
 			if isZero(c.got) {
@@ -681,16 +742,12 @@ func cellFailures(e spec.Entry, checks []check) (failures, unmeasured []string, 
 // expects an ABSENCE is satisfied by a zero answer however wrong the answer is, so
 // counting those as assertions would let a case read as red-checked when nothing
 // about it can go red.
-func statesAPresence(c check, d spec.Departure, departs bool, p spec.Product) bool {
+func statesAPresence(c check, d spec.Departure, departs bool) bool {
 	switch {
 	case departs && d.Kind == spec.NotMeasured:
 		return false
 	case departs && d.Kind == spec.CannotSupply:
-		want := c.none
-		if by, ok := c.noneBy[p]; ok {
-			want = by
-		}
-		return !isZero(want)
+		return !isZero(c.none)
 	case c.nonZero:
 		return true
 	}
@@ -706,7 +763,7 @@ func statesAPresence(c check, d spec.Departure, departs bool, p spec.Product) bo
 // case whose field checks were vacuous would look exactly like one whose checks
 // were real.
 func TestEveryCaseRejectsAZeroAnswer(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok || op.zero == nil {
 			continue
@@ -734,7 +791,7 @@ func TestEveryCaseRejectsAZeroAnswer(t *testing.T) {
 // It runs against the contract alone rather than against a client, so it reports
 // the gap even on a tree whose operations panic.
 func TestEveryAssertableDepartureIsAsserted(t *testing.T) {
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok {
 			continue
@@ -773,7 +830,7 @@ func TestEveryAssertableDepartureIsAsserted(t *testing.T) {
 // does not, and none the contract carries and the table does not.
 func TestEveryTableEntryHasOneCase(t *testing.T) {
 	seen := map[string]int{}
-	for _, e := range spec.Table {
+	for _, e := range baseTable() {
 		seen[e.Method]++
 	}
 	for _, op := range operations {
@@ -787,9 +844,9 @@ func TestEveryTableEntryHasOneCase(t *testing.T) {
 			t.Errorf("spec.Table carries %s, which the conformance contract declares no case for", method)
 		}
 	}
-	if len(spec.Table) != len(operations)*len(spec.Products) {
-		t.Errorf("spec.Table holds %d entries, want %d, one per operation per product",
-			len(spec.Table), len(operations)*len(spec.Products))
+	if n := len(baseTable()); n != len(operations)*len(spec.Products) {
+		t.Errorf("spec.Table holds %d root entries, want %d, one per operation per product",
+			n, len(operations)*len(spec.Products))
 	}
 }
 
@@ -798,13 +855,13 @@ func TestEveryTableEntryHasOneCase(t *testing.T) {
 // family whose record carries one flag per merge style: a style is listed when its
 // flag is true and never when it is false or absent, and the manually-merged style,
 // which records a merge made outside the forge and takes a commit
-// [forgeapi.MergeRequest] does not carry, is not a strategy whatever its flag says.
+// MergeRequest does not carry, is not a strategy whatever its flag says.
 // The flag-to-style pairs are Gitea's swagger's (`Repository` and
 // `MergePullRequestOption`).
 func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
-	op, ok := operationFor("Capabilities.RepoAffordances")
+	op, ok := operationFor("Client.RepoAffordances")
 	if !ok {
-		t.Fatal("Setup: the contract declares no case for Capabilities.RepoAffordances")
+		t.Fatal("Setup: the contract declares no case for Client.RepoAffordances")
 	}
 	allOn := map[string]bool{
 		"allow_merge_commits": true, "allow_squash_merge": true, "allow_rebase": true,
@@ -830,9 +887,9 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 					t.Fatalf("Setup: %v", err)
 				}
 				setRecordFlags(t, &f, test.flags)
-				srv, _ := newFixtureServer(t, f)
+				srv, _ := newFixtureServer(t, p, f)
 				conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p)}
-				client, err := guard(func() (any, error) { return newClient(p, conn, offlineOptions(srv)...) })
+				client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(srv)...) })
 				if err != nil {
 					t.Fatalf("Setup: %s client: %v", p, err)
 				}
@@ -879,34 +936,6 @@ func setRecordFlags(t *testing.T, f *fixture, flags map[string]bool) {
 	}
 }
 
-// TestFamiliesOpenReturnsTheCoreRole holds the one aggregate the factory publishes:
-// a consumer that opens a connection receives the Core role, and the two optional
-// roles are reached by a type assertion rather than by a product name.
-func TestFamiliesOpenReturnsTheCoreRole(t *testing.T) {
-	f, err := loadFixture(spec.Gitea, "Capabilities.ConnectionCaps")
-	if err != nil {
-		t.Fatalf("Setup: %v", err)
-	}
-	srv, _ := newFixtureServer(t, f)
-	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(spec.Gitea)}
-	got, err := guard(func() (any, error) {
-		core, fam, openErr := families.Open(t.Context(), conn, offlineOptions(srv)...)
-		if openErr != nil {
-			return nil, openErr
-		}
-		if fam != forgeapi.FamilyGitea {
-			return nil, fmt.Errorf("families.Open = family %v, want %v", fam, forgeapi.FamilyGitea)
-		}
-		return core, nil
-	})
-	if err != nil {
-		t.Fatalf("families.Open = error %v, want a Core", err)
-	}
-	if _, ok := got.(forgeapi.Core); !ok {
-		t.Errorf("families.Open returned %T, want a value satisfying forgeapi.Core", got)
-	}
-}
-
 // zeroLike is the zero value of whatever type its argument carries, which is the
 // default answer for a field a product cannot supply: the unknown member is the
 // zero of every enum in this library.
@@ -941,4 +970,10 @@ func routeSummary(f fixture) string {
 		out = append(out, w.Method+" "+paths)
 	}
 	return strings.Join(out, ", ")
+}
+
+// pin is conn naming family, which [forgeapi.Open] builds with no I/O.
+func pin(conn forgeapi.Connection, family forgeapi.Family) forgeapi.Connection {
+	conn.Family = family
+	return conn
 }

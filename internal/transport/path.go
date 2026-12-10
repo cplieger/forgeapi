@@ -1,0 +1,242 @@
+package transport
+
+import (
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+)
+
+// MaxPathValueBytes bounds a selector, a ref or a cursor. It is well above every
+// name a forge issues and well below what an interpolated path should carry.
+const MaxPathValueBytes = 512
+
+// CheckPathValue holds a value that gets interpolated into a request path to
+// its form, refusing it with code: a byte cap, the bytes A-Z, a-z, 0-9 and
+// "-_./+~", no empty, "." or ".." segment, and no leading or trailing
+// separator. It is spelled over slash-delimited fragments rather than borrowed
+// from a filesystem-path library, which would rewrite "owner/repo" wherever the
+// platform separator is not "/".
+func CheckPathValue(value, code string) *Failure {
+	switch {
+	case value == "":
+		return local(code, "value is empty")
+	case len(value) > MaxPathValueBytes:
+		return local(code, "value is over the byte cap")
+	case strings.HasPrefix(value, "/") || strings.HasSuffix(value, "/"):
+		return local(code, "value carries a leading or trailing separator")
+	}
+	for segment := range strings.SplitSeq(value, "/") {
+		switch segment {
+		case "":
+			return local(code, "value carries an empty segment")
+		case ".", "..":
+			return local(code, "value carries a dot or dot-dot segment")
+		}
+	}
+	for i := range len(value) {
+		if !pathValueBytes[value[i]] {
+			return local(code, "value carries a byte outside the allowed class")
+		}
+	}
+	return nil
+}
+
+var pathValueBytes = func() (class [256]bool) {
+	for _, span := range [...][2]byte{{'a', 'z'}, {'A', 'Z'}, {'0', '9'}} {
+		for b := span[0]; b <= span[1]; b++ {
+			class[b] = true
+		}
+	}
+	for _, b := range []byte("-_./+~") {
+		class[b] = true
+	}
+	return class
+}()
+
+// Path is a request path [BuildPath] built: its escaped text and the offset
+// of every %2F it wrote between the components of a placeholder. Only
+// BuildPath makes one, and only its offsets admit an encoded "/".
+type Path struct {
+	text    string
+	slashes []int
+}
+
+// Part is one piece of a route [BuildPath] joins: a [Literal], or a
+// placeholder holding a value the caller or the forge supplied.
+type Part interface {
+	write(b *pathBuilder) *Failure
+}
+
+// Literal is the route's own text, written as is.
+type Literal string
+
+// Segment is one path segment: [CheckPathValue]'s rule with no "/", refused
+// [codes.RepoRefInvalid].
+type Segment string
+
+// ProjectPath is a project's or a group's namespace path, sent as one argument
+// with its separators encoded (GitLab REST API "Namespaced paths"): each
+// component under [CheckPathValue]'s rule, refused [codes.RepoRefInvalid].
+type ProjectPath string
+
+// Ref is a branch, tag or commit ref, sent as one argument with its
+// separators encoded: [CheckPathValue]'s rule, refused [codes.RefInvalid].
+type Ref string
+
+type pathBuilder struct {
+	text    strings.Builder
+	slashes []int
+}
+
+// BuildPath joins a route's parts into the escaped path a [Request] carries
+// in Built, or refuses a placeholder before any request. Each placeholder's
+// raw value is checked before anything is escaped, then escaped once as one
+// argument.
+func BuildPath(parts ...Part) (Path, error) {
+	var b pathBuilder
+	for _, part := range parts {
+		if fe := part.write(&b); fe != nil {
+			return Path{}, fe
+		}
+	}
+	return Path{text: b.text.String(), slashes: b.slashes}, nil
+}
+
+func (l Literal) write(b *pathBuilder) *Failure {
+	b.text.WriteString(string(l))
+	return nil
+}
+
+func (s Segment) write(b *pathBuilder) *Failure {
+	if fe := CheckPathValue(string(s), codes.RepoRefInvalid); fe != nil {
+		return fe
+	}
+	if strings.Contains(string(s), "/") {
+		return local(codes.RepoRefInvalid, "path segment carries a separator")
+	}
+	b.text.WriteString(string(s))
+	return nil
+}
+
+func (p ProjectPath) write(b *pathBuilder) *Failure {
+	if fe := CheckPathValue(string(p), codes.RepoRefInvalid); fe != nil {
+		return fe
+	}
+	b.components(string(p))
+	return nil
+}
+
+func (r Ref) write(b *pathBuilder) *Failure {
+	if fe := CheckPathValue(string(r), codes.RefInvalid); fe != nil {
+		return fe
+	}
+	b.components(string(r))
+	return nil
+}
+
+// components writes value's "/"-separated components escaped, with a %2F
+// recorded between each two.
+func (b *pathBuilder) components(value string) {
+	for i, component := range strings.Split(value, "/") {
+		if i > 0 {
+			b.slashes = append(b.slashes, b.text.Len())
+			b.text.WriteString("%2F")
+		}
+		b.text.WriteString(url.PathEscape(component))
+	}
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+// pathSegments is the one path comparison's reading of an escaped path: its
+// segments on "/", unreserved escapes decoded and other hex upper-cased (RFC
+// 3986 §6.2.2.1, §6.2.2.2). It refuses what a server or proxy in front of the
+// forge could resolve to another mount: an empty segment, a dot segment in any
+// encoding (§5.2.4 removes only the plain form), a literal "\", an encoded "\"
+// or "/", and a "%25" before two hex digits. An encoded "/" passes only at an
+// offset in slashes, between components that are neither empty nor dots.
+func pathSegments(escaped string, slashes []int) ([]string, *Failure) {
+	if escaped == "" {
+		return nil, nil
+	}
+	rest, ok := strings.CutPrefix(escaped, "/")
+	if !ok {
+		return nil, local(codes.RequestInvalid, "path is not absolute")
+	}
+	var segments []string
+	start := 1
+	for raw := range strings.SplitSeq(rest, "/") {
+		segment, fe := normalSegment(raw, start, slashes)
+		if fe != nil {
+			return nil, fe
+		}
+		segments = append(segments, segment)
+		start += len(raw) + 1
+	}
+	return segments, nil
+}
+
+// normalSegment is one raw segment, starting at byte offset start of the
+// path, read as [pathSegments] states.
+func normalSegment(raw string, start int, slashes []int) (string, *Failure) {
+	var b strings.Builder
+	for i := 0; i < len(raw); i++ {
+		switch c := raw[i]; c {
+		case '\\':
+			return "", local(codes.RequestInvalid, "path carries a backslash")
+		case '%':
+			if fe := writeEscape(&b, raw[i:], slices.Contains(slashes, start+i)); fe != nil {
+				return "", fe
+			}
+			i += 2
+		default:
+			b.WriteByte(c)
+		}
+	}
+	segment := b.String()
+	for component := range strings.SplitSeq(segment, "%2F") {
+		if component == "" || component == "." || component == ".." {
+			return "", local(codes.RequestInvalid, "path carries an empty, dot or dot-dot segment")
+		}
+	}
+	return segment, nil
+}
+
+// writeEscape writes the escape escaped opens with in its normal form: an
+// unreserved byte decoded, any other hex upper-cased, an encoded "/" only
+// where built says the builder wrote it.
+func writeEscape(b *strings.Builder, escaped string, built bool) *Failure {
+	if len(escaped) < 3 || !isHex(escaped[1]) || !isHex(escaped[2]) {
+		return local(codes.RequestInvalid, "path carries a malformed escape")
+	}
+	d, _ := strconv.ParseUint(escaped[1:3], 16, 8)
+	switch {
+	case unreserved(byte(d)):
+		b.WriteByte(byte(d))
+	case d == '/' && built:
+		b.WriteString("%2F")
+	case d == '/' || d == '\\':
+		return local(codes.RequestInvalid, "path carries an encoded separator")
+	case d == '%' && len(escaped) >= 5 && isHex(escaped[3]) && isHex(escaped[4]):
+		return local(codes.RequestInvalid, "path carries a nested escape")
+	default:
+		b.WriteString("%" + strings.ToUpper(escaped[1:3]))
+	}
+	return nil
+}
+
+// pathUnder reports whether a path's segments start with root's.
+func pathUnder(path, root []string) bool {
+	return len(path) >= len(root) && slices.Equal(path[:len(root)], root)
+}
+
+// basePath is a base URL's path under the one comparison, a trailing "/"
+// trimmed.
+func basePath(u *url.URL) ([]string, *Failure) {
+	return pathSegments(strings.TrimSuffix(u.EscapedPath(), "/"), nil)
+}

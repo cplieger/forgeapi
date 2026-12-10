@@ -2,19 +2,19 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/v3.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/v3) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi)](https://github.com/cplieger/forgeapi/blob/main/go.mod) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/forgeapi/badges/mutation.json)](https://github.com/cplieger/forgeapi/issues?q=label%3Agremlins-tracker)
 
-forgeapi lets your Go code read and write pull requests, issues, merges, checks, releases and labels on GitHub, GitLab, Gitea and Forgejo through one set of types.
+forgeapi lets your Go code read accounts, owners and repositories on GitHub, GitLab, Gitea and Forgejo through one client and one set of types.
 
-It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. It reads no file contents and writes no comments or reviews, only counting them. It is at v3 and is licensed under Apache-2.0. It depends only on filesafe, httpcache, httpclient, jsonx, masked, textsafe, ssrf and urlform, eight modules by the same author.
+It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v3 is in development: its `v3.0.0-dev.N` tags carry the transport, the credential interface and the owner and repository reads, and the work-item operations and the merge arrive in later dev tags. It is licensed under Apache-2.0. It depends only on httpcache, httpclient, jsonx, masked, ssrf, textsafe and urlform, seven modules by the same author.
 
 ## Why use it
 
 forgeapi is built for Go tools that span several forges.
 
-- Each operation is one method with the same result types on all four products. A field a product does not supply keeps its zero value, the unknown member for an enumeration.
-- Each operation's godoc lists its route, request cost and differing fields per product, and [SUPPORT.md](SUPPORT.md) maps operations to products.
+- Each operation is one method on `*forgeapi.Client` with the same result types on all four products. A field a product does not supply keeps its zero value, the unknown member for an enumeration.
+- Each operation's godoc lists its route, request cost, rate-limit pool and differing fields per product, and [SUPPORT.md](SUPPORT.md) maps operations to products.
 - It serves github.com, gitlab.com, and Gitea and Forgejo instances. GitHub Enterprise Server and self-managed GitLab run the same code but were not [measured](docs/tested-against.md).
-- A client [paces itself to the rate limit](docs/request-prices.md), [revalidates what it read before](docs/read-cache.md) where the forge sends validators, so an unchanged REST list on GitHub costs no request when the request carries an `Authorization` header (GraphQL documents are never cached), and [reports a repository that moved](docs/renames.md).
-- `creds` runs the OAuth device flow on GitHub and GitLab and refreshes tokens, and mints GitHub App installation tokens from the App's key. `gitcred` hands stored tokens to git.
+- A client [paces itself to the rate limit](docs/request-prices.md), [revalidates what it read before](docs/read-cache.md) where the forge sends validators, so an unchanged REST read on GitHub costs no request when the request carries an `Authorization` header, and [reports a repository that moved](docs/renames.md).
+- Every request crosses one transport, which holds the address and redirect policy, redacts every secret out of what it reports, and bounds every answer it reads.
 
 Consider [go-github](https://github.com/google/go-github) if you target GitHub alone and want services that mirror its API documentation. Consider [go-scm](https://github.com/drone/go-scm) if you need Bitbucket, Gitee or Gogs, or comment and file endpoints. Consider [git-pkgs/forge](https://github.com/git-pkgs/forge) if you need reviews, branches, Bitbucket Cloud or Gerrit, or a command-line tool.
 
@@ -27,84 +27,85 @@ go get github.com/cplieger/forgeapi/v3@latest
 ## Usage
 
 ```go
-client, err := github.New(
-    forgeapi.Connection{WebBaseURL: "https://github.com"},
-    forgeapi.WithCredentialSource(cred),
-)
+conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
+src, err := forgeapi.NewStaticSource(conn, masked.NewSecret(token))
+if err != nil {
+    return err
+}
+conn.Credential = src
+
+client, err := forgeapi.Open(ctx, conn)
 if err != nil {
     return err
 }
 defer client.Close()
 
 repos, err := client.ListRepos(ctx, forgeapi.WithPageBound(1))
-if err != nil {
-    return err
-}
-
-prs, err := client.ListPRs(ctx, repos.Items[0].Ref, forgeapi.WithState(forgeapi.ListStateOpen))
 ```
 
-[example_test.go](example_test.go) holds the compiling form, with a credential source and error handling.
+[example_test.go](example_test.go) holds the compiling form, with error handling.
 
-The `github`, `gitlab` and `gitea` packages each hold one client, and `gitea` serves Forgejo too. A client asks its `CredentialSource` for a token on every request, so a rotating token and a static one use the same code. Take each `RepoRef` from a call such as `ListRepos` rather than building one, because it carries its family's own spelling of the repository path. Call `Close` when you are done, to release the client's connection pool.
+`forgeapi.Open` answers one `*forgeapi.Client` for every family, and one driver serves Gitea and Forgejo. Take each `RepoRef` from a call such as `ListRepos` rather than building one, because it carries its family's own spelling of the repository path. Call `Close` when you are done, to release the client's connection pool.
 
-- `families.Open` detects which forge a URL points at and returns a `forgeapi.Core`. [Connecting to a forge](docs/connecting.md) covers what detection costs.
+- `Open` detects which forge a URL points at, unless the connection pins `Family` or names a known instance. [Connecting to a forge](docs/connecting.md) covers what detection costs.
 - An instance on a private network or on plain `http` is refused until you pass `forgeapi.WithPrivateAddresses(true)` or `forgeapi.WithPlaintextHTTP(true)`. Plain HTTP sends the token and every request in cleartext.
-- `forgeapi.WithMutations(false)` makes a client read-only. In tests, `forgeapi.WithWireTransport` takes an `http.RoundTripper` that answers requests without a network.
-- The `creds` package `Example` signs a user in and builds a client on the stored credential. Let only one process refresh tokens from a store, because two can lose a rotated token and force the user to sign in again. [Credentials](docs/credentials.md) covers the store, the git credential helper and GitHub App credentials.
+- `forgeapi.WithMutations(false)` makes a client read-only. In tests, `forgeapi.WithWireTransport` takes an `http.RoundTripper` that answers requests without a network, and `github/githubtest` holds a fake GitHub instance.
+- A connection carries its credential as a `CredentialSource`, or sets `Anonymous: true`. `NewStaticSource` is the source for a token that never changes. [Credentials](docs/credentials.md) covers the interface and what the dev tags do not yet provide.
 
 ## API
 
-- `Core` is what every client satisfies. It joins nine interfaces, `Identity`, `Repos`, `PullRequests`, `Merges`, `Checks`, `Issues`, `Capabilities`, `Governor` and `Labels`, plus `Close`. Declare the narrowest one your code uses.
-- `Releases` sits outside `Core`, and all three clients implement it. Reach it from a `Core` with a type assertion such as `rel, ok := client.(forgeapi.Releases)`.
-- The writes are `CreatePR`, `ClosePR`, `ReopenPR`, `MergePR`, `CancelAutoMerge`, `RerunFailedChecks`, `RerunFailedRun`, `CreateIssue`, `CloseIssue`, `ReopenIssue`, `AddLabels`, `RemoveLabels` and `CreateRelease`. Every other operation reads.
-- `Checks.CommitStatus` returns a commit's combined check verdict. `Checks.ListRuns` lists GitHub Actions runs, GitLab pipelines, and Gitea and Forgejo Actions runs.
-- `Connection` describes an instance, `RepoRef` and `PRRef` address a repository and a pull request, and `Option`, `ListOption` and `ReadOption` configure a client, a list call and a single read.
-- Every list answers a `Page` with a `Next` cursor, and [Pages and continuations](docs/pagination.md) covers short pages and resuming.
-- `ActionReads` lets the reads around one of your own writes pass the mutation reserve, and `Mutates` tells an attempt observer which request is a write. An attempt observer can also refuse an attempt before it is sent. `BudgetState.Pools` and each client's `PoolOf` report the rate-limit pools a client draws on. [Request prices and the budget](docs/request-prices.md) covers all of these.
-- `github.ReadLimit` reads a GitHub answer's rate-limit facts, its figures and whether it is a limit and a secondary one, the same way the `github` client's `Error` and the GitHub App mint read them, for a caller with its own wire. `github/githubtest` holds GitHub's rate-limit answers, on REST and on GraphQL documents, as cases to run a classifier against, each with the `Effect` the classifier should answer. [Request prices and the budget](docs/request-prices.md#reading-a-github-rate-limit) covers both.
+- `Client` holds every shared operation: `Whoami`, `ResolveOwner`, `ListOwners`, `ReadRepo`, `ListRepos`, `GrantCaps`, `RepoAffordances`, `Caps`, `BudgetState` and `PoolOf`. Every one of them reads.
+- `Connection` describes an instance, `RepoRef` and `RepoSelector` address a repository, and `Option`, `ListOption` and `GrantOption` configure a client, a list call and a grant read.
+- Every list answers a `Page` with a `Next` cursor, and `ListAll` walks a list whole or answers an error. [Pages and continuations](docs/pagination.md) covers both.
+- `Client.Caps`, `GrantCaps` and `RepoAffordances` answer what an instance, a credential and a repository support, each answer as a `Support` with the `Evidence` behind it.
+- `PersonAction` marks a call as a person's action: its writes, and the reads around them, pass the mutation reserve. `WithAttemptHook` sees every attempt a client sends, with `Attempt.Write` marking a write and `Attempt.Person` the mark, and may refuse one before it is sent. `BudgetState.Pools` and `Client.PoolOf` report the rate-limit pools a client draws on. [Request prices and the budget](docs/request-prices.md) covers all of these.
+- `forgeapi.ReadLimit` reads a forge answer's rate-limit facts the way the client's `Error` reads them, for a caller with its own wire. `github/githubtest.LimitCases` holds GitHub's rate-limit answers as cases to run a classifier against. [Request prices and the budget](docs/request-prices.md#reading-a-rate-limit) covers both.
 - `ParseRemote` reads a git remote, in its URL or scp form, as the `Remote` it names, so every spelling of one repository answers one `Remote.Key`. [Connecting to a forge](docs/connecting.md#repository-identifiers) covers it.
-- `creds` holds the device flow, `StoredSource` over the file store or over your own `Backend` through `NewStore`, and `AppKey` and `AppSource` for GitHub App credentials. `gitcred` holds the git credential helper.
+- `github/owners` reads a GitHub owner by its account id and an organization's plan. [Extensions](docs/extensions.md) lists the extension packages.
 
 Per-symbol detail is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v3).
 
+## Base and extensions
+
+The base package, `forgeapi`, holds credentials, the transport, rate limits, errors, and the operations that GitHub, GitLab, Gitea and Forgejo all serve, each answered on every product with what each product supplies stated as data. A feature fewer than all four forges have is a package of its own under each forge's directory that has it, such as `github/actions`, `github/security` or `gitlab/merge`. Where two forges' packages do one job, such as security findings or merge queues, each keeps its own types and the pair promises one row: each field's meaning and scale, and which field of each package fills it, so you can show both in one list. An extension sends every request through the base's transport, so it carries the same address policy, redaction, rate-limit handling and published prices. A feature moves into the base when all four forges have it. [Extensions](docs/extensions.md) gives the rule and the packages.
+
 ## Every call answers nil, an Error or a context error
 
-A caller can branch on these three outcomes completely. Every operation of a client, and `families.Open`, returns a forge or library failure as the `*forgeapi.Error` pointer, so recover it with `errors.As` and branch on its code:
+A caller can branch on these three outcomes completely. Every operation of a client, `Open` and every extension function return a forge or library failure as the `*forgeapi.Error` pointer, so recover it with `errors.As` and branch on its code:
 
 ```go
 var ferr *forgeapi.Error
 if errors.As(err, &ferr) && ferr.Code == forgeapi.CodeRepoRefStale { ... }
 ```
 
-`Error` carries an `ErrorKind` and a `Code`, because one HTTP status means different things per product and per operation. `Error.Retryable` says whether another attempt may succeed: a network failure other than a TLS or address-policy refusal (see [Connecting to a forge](docs/connecting.md)), a throttle, and a 408, 429 or 5xx status other than 501, 505, 506, 508, 510 and 511, whose answer repeats. `Error.Message` is the forge's own text, so never branch on it. Every error carrying a `Status` carries its answer's own figures in `Error.Pool`, `Error.Remaining`, `Error.Reset` and `Error.Secondary`, read per product as [SUPPORT.md](SUPPORT.md#rate-limit-figures) lists, and the governor's deferral carries the figures of the pool it held. A GitHub rate limit on a GraphQL document can arrive at `Status` 200, so branch on `Kind` and the figures, never the status. `Error` wraps no other error except `Error.Refusal`, the error your own attempt observer answered in place of sending an attempt, and the library declares no sentinel errors of its own.
+`Error` carries an `ErrorKind` and a `Code`, because one HTTP status means different things per product and per operation. `Error.Retryable` says whether another attempt may succeed: a network failure other than a TLS or address-policy refusal (see [Connecting to a forge](docs/connecting.md)), a throttle, a deferral, and a 408, 429 or 5xx status other than 501, 505, 506, 508, 510 and 511, whose answer repeats. `KindDeferred` is a request the library itself chose not to send, `CodeReserveHeld` or `CodePollIntervalHeld`, which you may retry on your own schedule. `KindRateLimited` is a throttle the instance answered, which you retry only once the instance's stated wait has passed. `Error.Message` is the forge's own text, so never branch on it. Every error carrying a `Status` carries its answer's own figures in `Error.Pool`, `Error.Remaining`, `Error.Reset` and `Error.Secondary`, read per product as [SUPPORT.md](SUPPORT.md) lists, and a deferral carries the figures of the pool it held. A GitHub rate limit on a GraphQL document can arrive at `Status` 200, so branch on `Kind` and the figures, never the status. `Error.Source` marks a failure your credential source answered, with nothing sent. `Error` wraps no other error except `Error.Refusal`: the error your own attempt hook answered in place of sending an attempt, your credential source's own failure, which `errors.Is` reaches and which prints only as the library's fixed text, or the context's error that ended a call after its write was sent. The library declares no sentinel errors of its own.
 
-A cancelled or expired context returns Go's own `context.Canceled` or `context.DeadlineExceeded` unchanged, so `errors.Is` works on it. Each operation also runs under its own deadline, `Budget.OperationTimeout`, 20 seconds by default, which expires as `context.DeadlineExceeded` too. A list that makes a further read per row, the checks and reviews on a Gitea or Forgejo pull-request list or the forks on a GitLab `ListMyPRs`, returns its rows instead when that deadline ends those reads, each row left unread marked `PartialBudget`. To tell whether your own context ended, check `ctx.Err()`. The `creds` file store and the `gitcred` helper return ordinary Go errors when a read or write fails.
+A cancelled or expired context returns Go's own `context.Canceled` or `context.DeadlineExceeded` unchanged, so `errors.Is` works on it. A write is the exception once it was sent: the forge may have acted, so the call answers `CodeOutcomeUnknown` with the context's error in `Error.Refusal`, which `errors.Is` still finds. Each operation also runs under its own deadline, `Budget.OperationTimeout`, 20 seconds by default, which expires as `context.DeadlineExceeded` too. To tell whether your own context ended, check `ctx.Err()`.
 
 ## Unsupported by design
 
 forgeapi leaves these out on purpose. [Non-goals](docs/non-goals.md) gives the reason for each.
 
-- A generic request method, or routes you add to a client
+- A generic request method, or routes added from outside this module
 - A vendor SDK behind any of the clients
 - Receiving webhooks
 - Git operations such as clone, fetch and push
 - A "partly supported" mark in [SUPPORT.md](SUPPORT.md). A difference between products is stated on the field it affects
 - Reading a proxy from the environment
 - A polling loop in the API
-- Code scanning
 - The OAuth authorization-code grant. To use it, implement `CredentialSource` yourself.
 
 ## Documentation
 
 - [Connecting to a forge](docs/connecting.md) covers connections, forge detection, options and capabilities.
-- [Pages and continuations](docs/pagination.md) explains paging and resuming a list.
-- [Lists across repositories](docs/cross-repository-lists.md) covers `ListMyPRs` and `ListMyIssues`.
+- [Credentials](docs/credentials.md) covers the credential interface, the static source and what the dev tags do not yet provide.
+- [Pages and continuations](docs/pagination.md) explains paging, resuming a list and walking one whole.
 - [Renamed and moved repositories](docs/renames.md) says what a call answers after a move.
 - [Request prices and the budget](docs/request-prices.md) covers call costs and pacing.
 - [The read cache](docs/read-cache.md) covers revalidated reads and the memory bound.
-- [Credentials](docs/credentials.md) covers sign-in, token refresh, the store, the git credential helper and GitHub App installation tokens.
+- [Extensions](docs/extensions.md) gives the rule between the base and the extension packages, and lists them.
 - [Tested against](docs/tested-against.md) lists the measured instances and versions.
+- [Upgrading](docs/migrating.md) lists, for each breaking release, what changed and the edits a consumer makes.
 - [Non-goals](docs/non-goals.md) explains what is left out and why.
 
 ## Contributing

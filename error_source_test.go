@@ -1,0 +1,171 @@
+package forgeapi_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+)
+
+// sourceFailure is err as a *forgeapi.Error marked as the credential source's,
+// with no status and nothing sent.
+func sourceFailure(t *testing.T, err error) *forgeapi.Error {
+	t.Helper()
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok {
+		t.Fatalf("the call answered %v, want a *forgeapi.Error", err)
+	}
+	if !fe.Source || fe.Status != 0 {
+		t.Errorf("the call = Source %t, Status %d, want the source's failure: Source true, Status 0", fe.Source, fe.Status)
+	}
+	return fe
+}
+
+func TestASourcesUnauthorizedIsMarkedSourceWithNoStatus(t *testing.T) {
+	r := &tokenRecipient{}
+	client, answers := r.serve(t, scriptedSource{err: &forgeapi.Error{
+		Code: forgeapi.CodeReconnectRequired, Kind: forgeapi.KindUnauthorized, Status: http.StatusUnauthorized,
+	}})
+	_, err := client.Whoami(t.Context())
+	if fe := sourceFailure(t, err); fe.Kind != forgeapi.KindUnauthorized || fe.Code != forgeapi.CodeReconnectRequired {
+		t.Errorf("Whoami = %v, want the source's %v, %q", err, forgeapi.KindUnauthorized, forgeapi.CodeReconnectRequired)
+	}
+	if got := r.received(); len(got) != 0 {
+		t.Errorf("the instance saw %d request(s), want none", len(got))
+	}
+	if got := *answers; len(got) != 1 || got[0].Result != forgeapi.ResultUnsent || got[0].Dispatch != forgeapi.DispatchUnsent {
+		t.Errorf("After saw %+v, want the one attempt completed unsent", got)
+	}
+}
+
+func TestAnInnerClientsRefusalASourcePassesOnIsMarkedSourceWithNoStatus(t *testing.T) {
+	inner, _ := answering(t, http.StatusUnauthorized)
+	_, refused := openGitHubWith(t, inner, &v3Source{}).Whoami(t.Context())
+	if fe, ok := errors.AsType[*forgeapi.Error](refused); !ok || fe.Status != http.StatusUnauthorized || fe.Source {
+		t.Fatalf("Setup: the inner Whoami = %v, want the forge's 401 with Source false", refused)
+	}
+	r := &tokenRecipient{}
+	client, _ := r.serve(t, scriptedSource{err: refused})
+	_, err := client.Whoami(t.Context())
+	if fe := sourceFailure(t, err); fe.Kind != forgeapi.KindUnauthorized {
+		t.Errorf("Whoami = %v, want the inner client's %v", err, forgeapi.KindUnauthorized)
+	}
+	if got := r.received(); len(got) != 0 {
+		t.Errorf("the instance saw %d request(s), want none", len(got))
+	}
+}
+
+func TestAPlainSourceErrorIsSourceFailedMarkedSource(t *testing.T) {
+	r := &tokenRecipient{}
+	client, _ := r.serve(t, scriptedSource{err: errBackend})
+	_, err := client.Whoami(t.Context())
+	if fe := sourceFailure(t, err); fe.Code != forgeapi.CodeSourceFailed || fe.Kind != forgeapi.KindTransient {
+		t.Errorf("Whoami = %v, want %q, %v", err, forgeapi.CodeSourceFailed, forgeapi.KindTransient)
+	}
+}
+
+func TestASourcesHeldThrottleKeepsItsEmptyCodeMarkedSource(t *testing.T) {
+	r := &tokenRecipient{}
+	client, _ := r.serve(t, scriptedSource{err: &forgeapi.Error{
+		Kind: forgeapi.KindRateLimited, RetryAfter: time.Minute, Status: http.StatusTooManyRequests,
+	}})
+	_, err := client.Whoami(t.Context())
+	if fe := sourceFailure(t, err); fe.Code != "" || fe.Kind != forgeapi.KindRateLimited || fe.RetryAfter != time.Minute {
+		t.Errorf("Whoami = %v, want the source's %v with no code and its minute's wait", err, forgeapi.KindRateLimited)
+	}
+}
+
+func TestAForgesRefusalOfThePresentedTokenIsNotMarkedSource(t *testing.T) {
+	for _, family := range []forgeapi.Family{forgeapi.FamilyGitHub, forgeapi.FamilyGitLab} {
+		t.Run(family.String(), func(t *testing.T) {
+			srv, sent := answering(t, http.StatusUnauthorized)
+			conn := pin(forgeapi.Connection{WebBaseURL: srv.URL}, family)
+			conn.Credential = mustStatic(t, conn, fakeOpts(srv)...)
+			client, err := forgeapi.Open(t.Context(), conn, fakeOpts(srv)...)
+			if err != nil {
+				t.Fatalf("Setup: Open: %v", err)
+			}
+			t.Cleanup(client.Close)
+			before := sent.Load()
+			_, err = client.Whoami(t.Context())
+			fe, ok := errors.AsType[*forgeapi.Error](err)
+			if !ok || fe.Kind != forgeapi.KindUnauthorized || fe.Status != http.StatusUnauthorized || fe.Source {
+				t.Errorf("Whoami = %#v, want the forge's 401: %v, Status 401, Source false", err, forgeapi.KindUnauthorized)
+			}
+			if n := sent.Load() - before; n == 0 {
+				t.Error("Whoami sent nothing, want the token presented")
+			}
+		})
+	}
+}
+
+// errSourceDeadline is a source's own backend deadline, the caller's context
+// still live.
+var errSourceDeadline = fmt.Errorf("token backend: %w", context.DeadlineExceeded)
+
+// failingOnce answers a token to every Token call but the at-th, which answers err.
+type failingOnce struct {
+	err   error
+	calls *atomic.Int32
+	at    int32
+}
+
+func (s failingOnce) Token(context.Context) (string, error) {
+	if s.calls.Add(1) == s.at {
+		return "", s.err
+	}
+	return "fixture-token", nil
+}
+func (failingOnce) Kind() forgeapi.CredKind   { return forgeapi.CredKindStatic }
+func (failingOnce) State() forgeapi.CredState { return forgeapi.CredValid }
+
+// gitHubOnly answers 200 with an empty object and GitHub's witness header alone.
+func gitHubOnly(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// A source's failure says nothing of the instance's family, so detection
+// answers it rather than asking the next family or reading it as no family.
+func TestASourceFailureAtDetectionIsTheSourcesFailure(t *testing.T) {
+	unauthorized := &forgeapi.Error{Code: forgeapi.CodeReconnectRequired, Kind: forgeapi.KindUnauthorized, Status: http.StatusUnauthorized}
+	both := func(t *testing.T) *httptest.Server { srv, _ := answering(t, http.StatusOK); return srv }
+	for name, test := range map[string]struct {
+		server func(*testing.T) *httptest.Server
+		err    error
+		at     int32
+		code   string
+	}{
+		"gitlabs_metadata_read":                    {server: both, err: errBackend, at: 1, code: forgeapi.CodeSourceFailed},
+		"githubs_metadata_read":                    {server: gitHubOnly, err: errBackend, at: 2, code: forgeapi.CodeSourceFailed},
+		"githubs_versions_read":                    {server: gitHubOnly, err: unauthorized, at: 3, code: forgeapi.CodeReconnectRequired},
+		"a_refusing_instance":                      {server: func(t *testing.T) *httptest.Server { srv, _ := answering(t, http.StatusUnauthorized); return srv }, err: errBackend, at: 1, code: forgeapi.CodeSourceFailed},
+		"gitlabs_read_at_the_sources_own_deadline": {server: both, err: errSourceDeadline, at: 1, code: forgeapi.CodeSourceFailed},
+		"githubs_read_at_the_sources_own_deadline": {server: gitHubOnly, err: errSourceDeadline, at: 2, code: forgeapi.CodeSourceFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := test.server(t)
+			src := failingOnce{err: test.err, at: test.at, calls: new(atomic.Int32)}
+			client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: src}, fakeOpts(srv)...)
+			if err == nil {
+				client.Close()
+				t.Fatal("Open = a client, want the source's failure")
+			}
+			if fe := sourceFailure(t, err); fe.Code != test.code {
+				t.Errorf("Open = %v, want the source's %q", err, test.code)
+			}
+		})
+	}
+}
