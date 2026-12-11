@@ -43,6 +43,8 @@ type Conn interface {
 	// Repo is w as the root decodes a GitHub repository record, a
 	// forgeapi.Repository, and whether the record names one it answers.
 	Repo(w *githubwire.RestRepo) (any, bool)
+	// Owner is w as the root decodes a GitHub account: a forgeapi.Owner.
+	Owner(w *githubwire.RestAccount) any
 	// Unmapped counts and logs value, read in field, as an enumeration
 	// member outside its mapping table.
 	Unmapped(field transport.Quoted, value string)

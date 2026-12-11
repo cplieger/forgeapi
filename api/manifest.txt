@@ -86,9 +86,9 @@ Client.ResolveOwner: conformance.operations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
-CodeAnswerMismatch: forgeapi.Codes
+CodeAnswerMismatch: apps.ConvertManifest
 CodeAppGrantInvalid: creds.AppSource.minted
-CodeAppKeyInvalid: creds.appKeyInvalid
+CodeAppKeyInvalid: apps.ConvertManifest
 CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
@@ -314,7 +314,7 @@ NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
 NewStaticSource: actions.ExampleListWorkflowRuns (test)
 Open: githubtest.Fake.Client
 Option: creds.AppSource
-Owner: forgeapi.Client.ListOwners
+Owner: apps.App
 Owner.ForgeID: forgeapi.checkedOwner
 Owner.Kind: forgeapi.giteaClient.listOwners
 Owner.Login: forgeapi.checkedOwner
@@ -362,7 +362,7 @@ PoolState.Name: forgeapi.budgetOf
 PoolState.Remaining: forgeapi.budgetOf
 PoolState.Reset: forgeapi.budgetOf
 Product: forgeapi.ConnectionCaps
-Product.String: forgeapi.TestProduct_String_renders_each_product (test)
+Product.String: apps.TestConvertManifestAnswersTheAppAndItsKeyAlone (test)
 ProductForgejo: forgeapi.giteaCaps
 ProductGHES: forgeapi.githubClient.capsOf
 ProductGitHubCom: forgeapi.githubClient.capsOf
@@ -411,7 +411,7 @@ Repository.Affordances: forgeapi.giteaClient.normalizeRepo
 Repository.Archived: forgeapi.giteaClient.normalizeRepo
 Repository.CloneURL: forgeapi.giteaClient.normalizeRepo
 Repository.Description: forgeapi.giteaClient.normalizeRepo
-Repository.ForgeID: forgeapi.giteaClient.normalizeRepo
+Repository.ForgeID: apps.ReadInstallationRepo
 Repository.Fork: forgeapi.giteaClient.normalizeRepo
 Repository.Owner: forgeapi.giteaClient.listedRepos
 Repository.Private: forgeapi.giteaClient.normalizeRepo
@@ -689,7 +689,7 @@ GrantRequest.ClientID: creds.StartDeviceGrant
 GrantRequest.Scopes: creds.start
 Installation: creds.AppSource
 Installation.check: creds.NewAppSource
-InstallationByID: creds.TestAFailedAcquireAnswersNoAcquisition (test)
+InstallationByID: apps.installationClient (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
 InstallationOfRepo: creds.ExampleAppSource (test)
@@ -708,8 +708,8 @@ Mark.Digest: creds.markOf
 Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
 NewAppJWTSource: creds.TestAppIdentityCoversIssuerInstallationGrantAndDestination (test)
-NewAppKey: creds.TestAFreshJWTClientSendsEveryRead (test)
-NewAppSource: creds.ExampleAppSource (test)
+NewAppKey: apps.installationClient (test)
+NewAppSource: apps.installationClient (test)
 NewSettings: creds.Record.setField
 NewStoredSource: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
@@ -717,7 +717,7 @@ OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
 OpenFileStore: creds.resealIn
 OpenFileStoreReadOnly: creds.pendingIn
 Option: creds.OpenFileStore
-ParseAppKeyPEM: creds.ExampleAppSource (test)
+ParseAppKeyPEM: seam.AppKeyValid
 ReadOnlyFileStore: creds.OpenFileStoreReadOnly
 ReadOnlyFileStore.Close: creds.pendingIn
 ReadOnlyFileStore.Snapshot: creds.pendingIn

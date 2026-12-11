@@ -550,8 +550,16 @@ func SetRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, 
 	return err
 }
 
-// AddRunnerGroupRunner moves runner runnerID of organization org into
-// runner group id.
+// GroupRunner names one runner of one runner group.
+type GroupRunner struct {
+	// Group is the runner group's id.
+	Group int64
+	// Runner is the runner's id.
+	Runner int64
+}
+
+// AddRunnerGroupRunner moves runner r.Runner of organization org into
+// runner group r.Group.
 //
 // Per forge:
 //
@@ -563,8 +571,8 @@ func SetRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, 
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.AddRunnerGroupRunner  GitHub core, estimate 1, 5 points
-func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, id, runnerID int64) error {
-	call, err := groupRunnerCall(org, id, runnerID)
+func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) error {
+	call, err := groupRunnerCall(org, r)
 	if err != nil {
 		return err
 	}
@@ -572,8 +580,8 @@ func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, i
 	return err
 }
 
-// RemoveRunnerGroupRunner moves runner runnerID of organization org out of
-// runner group id, into the default group.
+// RemoveRunnerGroupRunner moves runner r.Runner of organization org out of
+// runner group r.Group, into the default group.
 //
 // Per forge:
 //
@@ -585,8 +593,8 @@ func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, i
 // Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
 //
 //	actions.RemoveRunnerGroupRunner  GitHub core, estimate 1, 5 points
-func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, id, runnerID int64) error {
-	call, err := groupRunnerCall(org, id, runnerID)
+func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) error {
+	call, err := groupRunnerCall(org, r)
 	if err != nil {
 		return err
 	}
@@ -594,11 +602,12 @@ func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string
 	return err
 }
 
-// groupRunnerCall is the call naming runner runnerID in group n of org.
-func groupRunnerCall(org string, n, runnerID int64) (*seam.Call, error) {
-	member, err := id(runnerID)
+// groupRunnerCall is the call naming runner r.Runner in group r.Group of
+// org.
+func groupRunnerCall(org string, r GroupRunner) (*seam.Call, error) {
+	member, err := id(r.Runner)
 	if err != nil {
 		return nil, err
 	}
-	return groupCall(org, n, member)
+	return groupCall(org, r.Group, member)
 }

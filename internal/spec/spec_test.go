@@ -305,7 +305,7 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		for _, row := range e.Rows {
 			want := CredentialRequired
 			switch {
-			case row.Name == "GET /swagger.v1.json":
+			case row.Name == "GET /swagger.v1.json", e.Method == "apps.ConvertManifest" && e.Product == GitHub:
 				want = CredentialNever
 			case e.Method == "Client.ReadRepo" && row.Name == "GET /repositories/{id}" && (e.Product == Gitea || e.Product == Forgejo):
 			case slices.Contains(anonymous[e.Method], e.Product):

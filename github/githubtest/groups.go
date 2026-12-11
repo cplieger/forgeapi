@@ -337,7 +337,7 @@ func (f *Fake) sendRepos(w http.ResponseWriter, r *http.Request, repoIDs []int64
 		}
 	}
 	f.mu.Unlock()
-	send(w, map[string]any{keyTotal: len(rows), "repositories": append([]map[string]any{}, paged(w, r, rows)...)})
+	send(w, map[string]any{keyTotal: len(rows), keyRepositories: append([]map[string]any{}, paged(w, r, rows)...)})
 }
 
 func (a *Actions) groupRunners(w http.ResponseWriter, r *http.Request) {

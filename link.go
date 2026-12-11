@@ -143,6 +143,10 @@ func (s seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
 	return repo, ok
 }
 
+func (seamConn) Owner(w *githubwire.RestAccount) any {
+	return Owner{ForgeID: w.ID, Login: w.Login, Kind: ownerKindOf(w.Type), WebURL: w.WebURL}
+}
+
 func (s seamConn) Unmapped(field transport.Quoted, value string) {
 	s.github().unmappedQuoted(field, value)
 }

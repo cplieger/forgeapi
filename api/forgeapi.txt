@@ -874,7 +874,7 @@ func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper
 
 ## package actions (./github/actions)
 
-func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, id, runnerID int64) error
+func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) error
 func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error)
 func AddSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error
 type Attempts int
@@ -918,6 +918,10 @@ const FeatureUnknown Feature = iota
 const FeatureVariables Feature = iota + 6
 const FeatureWorkflowUsage Feature = iota + 8
 const FeatureWorkflows Feature = iota + 7
+type GroupRunner struct {
+	Group int64
+	Runner int64
+}
 func InboundDomains(ctx context.Context, c *forgeapi.Client) (Domains, error)
 type Job struct {
 	CreatedAt time.Time
@@ -993,7 +997,7 @@ func ReadRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int
 func ReadVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) (v Variable, found bool, err error)
 func ReadWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (Workflow, error)
 func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) ([]Label, error)
-func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, id, runnerID int64) error
+func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) error
 func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) ([]Label, error)
 func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error
 func RepoScope(repo forgeapi.RepoRef) Scope
@@ -1098,6 +1102,76 @@ func (s WorkflowState) String() string
 const WorkflowStateUnknown WorkflowState = iota
 func WorkflowUsage(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (Usage, error)
 
+## package apps (./github/apps)
+
+func AddUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) error
+type App struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Permissions map[string]string
+	Events []string
+	Slug string
+	Name string
+	ClientID string
+	Description string
+	ExternalURL string
+	WebURL string
+	InstallURL string
+	Owner forgeapi.Owner
+	ID int64
+	InstallationsCount int
+	Enterprise bool
+}
+func ConvertManifest(ctx context.Context, c *forgeapi.Client, code masked.Secret) (Manifest, error)
+func DeleteInstallation(ctx context.Context, c *forgeapi.Client, id int64) error
+type Feature int
+const FeatureApp Feature = iota + 1
+const FeatureInstallations Feature = iota + 2
+const FeatureManifestConversion Feature = iota + 4
+const FeatureUnknown Feature = iota
+const FeatureUserInstallations Feature = iota + 3
+type Installation struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	SuspendedAt time.Time
+	Permissions map[string]string
+	SuspendedBy forgeapi.Owner
+	Events []string
+	SingleFilePaths []string
+	AppSlug string
+	ClientID string
+	WebURL string
+	TargetType string
+	SingleFileName string
+	ContactEmail string
+	Owner forgeapi.Owner
+	ID int64
+	AppID int64
+	TargetID int64
+	AllRepositories bool
+	Enterprise bool
+	HasMultipleSingleFiles bool
+}
+type InstallationRepo struct {
+	Installation int64
+	Repo int64
+}
+func ListInstallationRepos(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
+func ListInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (forgeapi.Page[Installation], error)
+func ListUserInstallationRepos(ctx context.Context, c *forgeapi.Client, id int64, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
+func ListUserInstallations(ctx context.Context, c *forgeapi.Client, opts ...forgeapi.ListOption) (forgeapi.Page[Installation], error)
+type Manifest struct {
+	Key masked.Secret
+	App App
+}
+func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
+func ReadApp(ctx context.Context, c *forgeapi.Client) (App, error)
+func ReadInstallation(ctx context.Context, c *forgeapi.Client, id int64) (Installation, error)
+func ReadInstallationRepo(ctx context.Context, c *forgeapi.Client, id int64) (forgeapi.Repository, error)
+func RemoveUserInstallationRepo(ctx context.Context, c *forgeapi.Client, r InstallationRepo) error
+func SuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) error
+func UnsuspendInstallation(ctx context.Context, c *forgeapi.Client, id int64) error
+
 ## package githubtest (./github/githubtest)
 
 type Actions struct {
@@ -1118,11 +1192,27 @@ func (a *Actions) SetSelfHostedPolicy(org, enabled string, repoIDs ...int64)
 func (a *Actions) SetVariable(scope string, v *Variable)
 func (a *Actions) Variable(scope, name string) (Variable, bool)
 func (a *Actions) Workflow(repo string, id int64) (Workflow, bool)
+type App struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Permissions map[string]string
+	Events []string
+	Slug string
+	Name string
+	ClientID string
+	Description string
+	ExternalURL string
+	Owner forgeapi.Owner
+	ID int64
+}
 type Apps struct {
 	// contains unexported members
 }
 func (a *Apps) AddInstallation(in *Installation)
+func (a *Apps) AddManifest(code string, m *Manifest)
+func (a *Apps) Installation(id int64) (Installation, bool)
 func (a *Apps) Minted() int
+func (a *Apps) SetApp(app *App)
 type Dispatch struct {
 	Inputs map[string]any
 	Ref string
@@ -1157,8 +1247,11 @@ func (f *Fake) SetRetiredPin(status int)
 func (f *Fake) SetUser(u *User)
 func (f *Fake) SetVersions(status int, served ...string)
 type Installation struct {
+	CreatedAt time.Time
+	SuspendedAt time.Time
 	Permissions map[string]string
 	Repos []int64
+	Events []string
 	Account forgeapi.Owner
 	ID int64
 	Selected bool
@@ -1195,6 +1288,12 @@ type LimitCase struct {
 	Document bool
 }
 func LimitCases(now time.Time) []LimitCase
+type Manifest struct {
+	PEM string
+	ClientSecret string
+	WebhookSecret string
+	App App
+}
 func New(t testing.TB, p forgeapi.Product) *Fake
 func NewTLS(t testing.TB, p forgeapi.Product) *Fake
 type Owners struct {
@@ -1223,6 +1322,8 @@ type Request struct {
 	APIVersion string
 	Query string
 	Body string
+	Proto string
+	Authorized bool
 }
 type Runner struct {
 	Name string

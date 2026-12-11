@@ -210,7 +210,7 @@ func TestTheRunnerGroupFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 		},
 		"set_repos_bad_id": func() error { return actions.SetRunnerGroupRepos(t.Context(), c, "octo-org", 2, []int64{0}) },
 		"add_runner_bad_id": func() error {
-			return actions.AddRunnerGroupRunner(t.Context(), c, "octo-org", 2, 0)
+			return actions.AddRunnerGroupRunner(t.Context(), c, "octo-org", actions.GroupRunner{Group: 2})
 		},
 		"delete_no_org": func() error { return actions.DeleteRunnerGroup(t.Context(), c, "", 2) },
 	} {
@@ -296,10 +296,10 @@ func TestARunnerGroupsRunnersAreReadSetAddedAndRemoved(t *testing.T) {
 	if got := members(); !slices.Equal(got, []int64{23, 24}) {
 		t.Errorf("after set, group holds %v, want [23 24]", got)
 	}
-	if err := actions.AddRunnerGroupRunner(t.Context(), c, "octo-org", 2, 25); err != nil {
+	if err := actions.AddRunnerGroupRunner(t.Context(), c, "octo-org", actions.GroupRunner{Group: 2, Runner: 25}); err != nil {
 		t.Fatalf("AddRunnerGroupRunner = %v", err)
 	}
-	if err := actions.RemoveRunnerGroupRunner(t.Context(), c, "octo-org", 2, 23); err != nil {
+	if err := actions.RemoveRunnerGroupRunner(t.Context(), c, "octo-org", actions.GroupRunner{Group: 2, Runner: 23}); err != nil {
 		t.Fatalf("RemoveRunnerGroupRunner = %v", err)
 	}
 	if got := members(); !slices.Equal(got, []int64{24, 25}) {

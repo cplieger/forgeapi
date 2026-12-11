@@ -24,17 +24,20 @@ const (
 // githubOnly is a GitHub extension operation's four entries: g on GitHub,
 // with the connection's GET /versions row beside its own at the credential
 // policy of its first variant's row, and the operation unsupported on every
-// other product.
+// other product. A versions row sending no credential has no 401 to replay.
 func githubOnly(pkg, method string, g *Entry) []Entry {
 	e := *g
 	e.Method, e.Package, e.Product, e.Support = method, pkg, GitHub, Supported
 	e.Exercises += pinFirst
-	credential := CredentialRequired
+	credential, replay := CredentialRequired, ReplayRead
 	if row, ok := e.Row(e.Variants[0].Row); ok {
 		credential = row.Credential
 	}
+	if credential == CredentialNever {
+		replay = ReplayNone
+	}
 	e.Rows = append(e.Rows, Row{
-		Name: versionsRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: credential,
+		Name: versionsRow, Exchange: ExchangeRead, Replay: replay, Credential: credential,
 		Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone,
 	})
 	out := make([]Entry, 0, len(Products))
@@ -168,6 +171,10 @@ func actionsEntries() []Entry {
 	entry := func(method string, requests Requests, row Row, more string) extensionOp {
 		return extensionOp{method, single(method, row.Name+more, requests, &row)}
 	}
+	repoList := func(r Row) Row {
+		r.Dropped = droppedRepo
+		return r
+	}
 	varList := func(name string) Row {
 		r := githubRead(name, floorEvery, "page", "per_page")
 		r.PageMax = variablesPageMax
@@ -246,7 +253,7 @@ func actionsEntries() []Entry {
 		entry("actions.CreateRunnerGroup", one, write("POST "+groups), ""),
 		entry("actions.UpdateRunnerGroup", one, write("PATCH "+group), ", the group's name sent on every change"),
 		entry("actions.DeleteRunnerGroup", one, write("DELETE "+group), ", a 404 read as already deleted"),
-		entry("actions.ListRunnerGroupRepos", list, paged("GET "+group+"/repositories"), ""),
+		entry("actions.ListRunnerGroupRepos", list, repoList(paged("GET "+group+"/repositories")), ""),
 		entry("actions.SetRunnerGroupRepos", one, write("PUT "+group+"/repositories"), ", the whole set of repository ids"),
 		entry("actions.ListRunnerGroupRunners", list, paged("GET "+group+"/runners"), ""),
 		entry("actions.SetRunnerGroupRunners", one, write("PUT "+group+"/runners"), ", the whole set of runner ids"),
@@ -254,7 +261,7 @@ func actionsEntries() []Entry {
 		entry("actions.RemoveRunnerGroupRunner", one, write("DELETE "+group+"/runners/{runner_id}"), ""),
 		entry("actions.SelfHostedPolicy", one, githubRead("GET "+policy, floorSelfHostedPolicy), ""),
 		entry("actions.SetSelfHostedPolicy", one, policyWrite("PUT "+policy), ""),
-		entry("actions.ListSelfHostedRepos", list, policyRead("GET "+policyRepos), ""),
+		entry("actions.ListSelfHostedRepos", list, repoList(policyRead("GET "+policyRepos)), ""),
 		entry("actions.SetSelfHostedRepos", one, policyWrite("PUT "+policyRepos), ", the whole set of repository ids"),
 		entry("actions.AddSelfHostedRepo", one, policyWrite("PUT "+policyRepos+"/{repository_id}"), ""),
 		entry("actions.RemoveSelfHostedRepo", one, policyWrite("DELETE "+policyRepos+"/{repository_id}"), ""),
@@ -269,7 +276,7 @@ func actionsEntries() []Entry {
 		{"actions.SetVariable", setVariable},
 		{"actions.DeleteVariable", variableEntry("actions.DeleteVariable", "DELETE", "/{name}",
 			variableExercises("DELETE", "/{name}")+", a 404 read as already deleted", one, write)},
-		entry("actions.ListVariableRepos", list, paged("GET "+orgVariable+"/repositories"), ""),
+		entry("actions.ListVariableRepos", list, repoList(paged("GET "+orgVariable+"/repositories")), ""),
 		entry("actions.SetVariableRepos", one, write("PUT "+orgVariable+"/repositories"), ", the whole set of repository ids"),
 		entry("actions.ListWorkflows", list, paged("GET "+workflows), ""),
 		entry("actions.ReadWorkflow", one, read()("GET "+workflow), ", the workflow named by its id or its file name"),

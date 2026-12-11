@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
@@ -384,6 +385,9 @@ type (
 	GitHubRuns = githubwire.WorkflowRuns
 	// GitHubRepoRecord is one repository record.
 	GitHubRepoRecord = githubwire.RestRepo
+	// GitHubAccount is a user, an organization or an enterprise: an App's
+	// owner or an installation's account.
+	GitHubAccount = githubwire.RestAccount
 )
 
 // DecodeGitHubRun is w as the base decodes a GitHub workflow run, an unknown
@@ -400,6 +404,21 @@ func (x *Conn) DecodeGitHubRepo(w *GitHubRepoRecord) (forgeapi.Repository, bool)
 	held, ok := x.base.Repo(w)
 	repo, _ := held.(forgeapi.Repository)
 	return repo, ok
+}
+
+// DecodeGitHubOwner is w as the base decodes a GitHub account. An
+// enterprise, which carries a slug and no login, answers no login and
+// [forgeapi.OwnerUnknown].
+func (x *Conn) DecodeGitHubOwner(w *GitHubAccount) forgeapi.Owner {
+	owner, _ := x.base.Owner(w).(forgeapi.Owner)
+	return owner
+}
+
+// AppKeyValid reports whether pem is a private key the App GitHub names
+// issuer can sign with, by the rules [creds.ParseAppKeyPEM] holds.
+func AppKeyValid(issuer string, pem masked.Secret) bool {
+	_, err := creds.ParseAppKeyPEM(issuer, []byte(pem.Reveal()))
+	return err == nil
 }
 
 // Unmapped counts and logs value, read in field, as a member outside the
