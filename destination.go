@@ -235,6 +235,12 @@ func checkAppSource(conn *Connection, opts []Option) error {
 	if k := conn.Credential.Kind(); k != CredKindAppInstallation && k != CredKindAppJWT {
 		return nil
 	}
+	return checkAppConnection(conn, opts)
+}
+
+// checkAppConnection is checkAppSource's rule for conn whatever its
+// credential.
+func checkAppConnection(conn *Connection, opts []Option) error {
 	set := resolveOptions(conn, opts...)
 	set.PlaintextHTTP = false
 	if _, err := transport.CanonicalBase(conn.WebBaseURL, &set); err != nil {
