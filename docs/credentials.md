@@ -123,7 +123,7 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 
 ## GitHub App sources
 
-`creds.ParseAppKeyPEM(issuer, pem)` or `creds.NewAppKey(issuer, signer)` holds an App's private key, the issuer being its numeric App id or its client id. `(*AppKey).JWT(ctx)` answers a fresh JWT as a `masked.Secret`.
+`creds.ParseAppKeyPEM(issuer, pem)` or `creds.NewAppKey(issuer, signer)` holds an App's private key, the issuer being its numeric App id or its client id. `(*AppKey).JWT(ctx)` answers a fresh JWT as a `masked.Secret`. An `AppKey` prints and logs as the fixed text `creds.AppKey{[redacted]}`, naming neither its key nor its issuer.
 
 `creds.NewAppSource(conn, key, cfg, opts...)` is the source of one installation for its life. `cfg.Installation` names it by id (`InstallationByID`), by account (`InstallationOfUser`, `InstallationOfOrg`, `InstallationOfRepo`), by GitHub Enterprise Cloud enterprise (`InstallationOfEnterprise`, refused on GitHub Enterprise Server and beside any grant but `FullGrant`), or as the only one (`OnlyInstallation`). `cfg.Grant` is `FullGrant()` or an `AppGrant` of permissions over at most 500 repositories named by `Repositories` and `RepositoryIDs` together.
 

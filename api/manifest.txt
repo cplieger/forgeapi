@@ -532,7 +532,9 @@ AppJWTSource.State: creds.TestAFreshJWTClientSendsEveryRead (test)
 AppJWTSource.Token: creds.TestTheJWTSourcesFailuresAreTheSources (test)
 AppJWTSource.facts: creds.AppJWTSource.Acquire
 AppKey: creds.AppJWTSource
+AppKey.Format: the standard library's Format
 AppKey.JWT: creds.TestAJWTCarriesTheIssuerAndItsWindow (test)
+AppKey.LogValue: creds.TestAnAppKeyRendersOneFixedText (test)
 AppSource: creds.NewAppSource
 AppSource.Acquire: creds.TestAFailedAcquireAnswersNoAcquisition (test)
 AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)

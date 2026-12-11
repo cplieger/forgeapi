@@ -137,6 +137,38 @@ func TestAJWTPrintsNothingOfTheKey(t *testing.T) {
 	}
 }
 
+func TestAnAppKeyRendersOneFixedText(t *testing.T) {
+	const want = "creds.AppKey{[redacted]}"
+	key := appPrivateKey(t)
+	parsed, err := creds.ParseAppKeyPEM("Iv23liQUAL1F13R", pkcs1PEM(key))
+	if err != nil {
+		t.Fatalf("Setup: ParseAppKeyPEM = %v", err)
+	}
+	signing, err := creds.NewAppKey("Iv23liQUAL1F13R", key)
+	if err != nil {
+		t.Fatalf("Setup: NewAppKey = %v", err)
+	}
+	for name, k := range map[string]*creds.AppKey{"parsed": parsed, "signer": signing} {
+		t.Run(name, func(t *testing.T) {
+			for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
+				if got := fmt.Sprintf(verb, k); got != want {
+					t.Errorf("Sprintf(%q) = %q, want %q", verb, got, want)
+				}
+			}
+			if got := k.LogValue(); got.Kind() != slog.KindString || got.String() != want {
+				t.Errorf("LogValue = %v, want the string %q", got, want)
+			}
+		})
+	}
+	var none *creds.AppKey
+	if got := fmt.Sprintf("%v", none); got != "<nil>" {
+		t.Errorf("Sprintf of a nil key = %q, want <nil>", got)
+	}
+	if got := none.LogValue().String(); got != "<nil>" {
+		t.Errorf("LogValue of a nil key = %q, want <nil>", got)
+	}
+}
+
 func TestAJWTFailsWithoutQuotingItsSigner(t *testing.T) {
 	key := appPrivateKey(t)
 	t.Run("an_ended_context", func(t *testing.T) {

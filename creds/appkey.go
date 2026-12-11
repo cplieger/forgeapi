@@ -10,6 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
+	"log/slog"
 	"reflect"
 	"strings"
 	"time"
@@ -53,6 +55,28 @@ type AppKey struct {
 	// for each signature so no field holds the key's numbers in clear.
 	private masked.Secret
 	issuer  string
+}
+
+// appKeyRendering is every AppKey's text through fmt and slog. It names no
+// issuer, since the key's identity is the caller's to log beside it.
+const appKeyRendering = "creds.AppKey{[redacted]}"
+
+// Format writes one fixed text for every verb, naming neither the issuer nor
+// the key, and "<nil>" for a nil key.
+func (k *AppKey) Format(f fmt.State, _ rune) {
+	if k == nil {
+		_, _ = f.Write([]byte("<nil>"))
+		return
+	}
+	_, _ = f.Write([]byte(appKeyRendering))
+}
+
+// LogValue answers the same fixed text as Format.
+func (k *AppKey) LogValue() slog.Value {
+	if k == nil {
+		return slog.StringValue("<nil>")
+	}
+	return slog.StringValue(appKeyRendering)
 }
 
 // NewAppKey builds the key of the App GitHub names issuer, its client ID or
