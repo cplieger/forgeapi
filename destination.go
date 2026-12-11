@@ -130,10 +130,19 @@ var destinationKey = func() []byte {
 // share an encoding.
 func containmentOf(conn *Connection, set *transport.Settings) [sha256.Size]byte {
 	mac := hmac.New(sha256.New, destinationKey)
-	field := func(b []byte) {
+	containmentFields(conn, set, func(b []byte) {
 		_, _ = mac.Write(binary.AppendUvarint(nil, uint64(len(b))))
 		_, _ = mac.Write(b)
-	}
+	})
+	var sum [sha256.Size]byte
+	copy(sum[:], mac.Sum(nil))
+	return sum
+}
+
+// containmentFields hands field every containment setting in one fixed order;
+// every digest of a destination walks it, so a setting added here reaches all
+// of them.
+func containmentFields(conn *Connection, set *transport.Settings, field func([]byte)) {
 	field(conn.CABytes)
 	field(conn.ClientCert)
 	field([]byte(conn.ClientKey.Reveal()))
@@ -146,9 +155,6 @@ func containmentOf(conn *Connection, set *transport.Settings) [sha256.Size]byte 
 		field([]byte(h.Value.Reveal()))
 	}
 	field([]byte(strconv.FormatBool(set.PrivateAddresses) + strconv.FormatBool(set.PlaintextHTTP)))
-	var sum [sha256.Size]byte
-	copy(sum[:], mac.Sum(nil))
-	return sum
 }
 
 // checkBound refuses a bound source built for another destination than conn's.
