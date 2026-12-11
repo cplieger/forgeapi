@@ -125,11 +125,23 @@ func (d *Dir) Same() bool {
 	return err == nil && os.SameFile(here, there)
 }
 
+// readRetries bounds the opens Read tries while a writer's rename keeps
+// replacing the file between filesafe's check and its open.
+const readRetries = 16
+
 // Read answers name's bytes, at most maxBytes, and false with no error where
 // the directory holds no such file. A symlink at name is refused, never
-// followed, and a FIFO never blocks the open.
+// followed, and a FIFO never blocks the open. A rename landing between the
+// check and the open is opened again, so a reader beside a committing writer
+// reads one of the files it published.
 func (d *Dir) Read(ctx context.Context, name string, maxBytes int64) (data []byte, found bool, err error) {
 	f, _, err := filesafe.OpenRegularInRootNoFollow(d.root, name)
+	for range readRetries {
+		if !errors.Is(err, filesafe.ErrRaced) || ctx.Err() != nil {
+			break
+		}
+		f, _, err = filesafe.OpenRegularInRootNoFollow(d.root, name)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}

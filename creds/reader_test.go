@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,6 +143,45 @@ func TestASnapshotAnswersOneState(t *testing.T) {
 	keys[0] = "changed"
 	if again := snap.Keys(); !slices.Equal(again, []string{"k"}) {
 		t.Errorf("after changing Keys' answer, Keys answers %v", again)
+	}
+}
+
+// TestAReaderReadsBesideACommittingWriter reads while the writer replaces
+// the file as fast as it can: every Snapshot answers one published record,
+// never a refusal because the rename landed inside the reader's open.
+func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
+	dir := storeDir(t)
+	s := openStore(t, dir)
+	cur := mustCreate(t, s, "k", 0, storeRecord(t, "token-0"))
+	r := openReader(t, dir)
+	ctx, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	done := make(chan int, 1)
+	go func() {
+		n := 0
+		for ; ctx.Err() == nil; n++ {
+			next := storeRecord(t, "token-"+strconv.Itoa(n+1))
+			rec, ok, err := s.Replace("k", cur, next)
+			if err != nil || !ok {
+				t.Errorf("Replace = %v, %v", ok, err)
+				break
+			}
+			cur = rec
+		}
+		done <- n
+	}()
+	reads := 0
+	for ; ctx.Err() == nil; reads++ {
+		snap, err := r.Snapshot(t.Context())
+		if err != nil {
+			t.Fatalf("Snapshot beside a committing writer = %v, want one published state", err)
+		}
+		if tok := snap.Load("k").Record.Token.Reveal(); !strings.HasPrefix(tok, "token-") {
+			t.Fatalf("Snapshot answers token %q, want one the writer committed", tok)
+		}
+	}
+	if n := <-done; n < 10 || reads < 10 {
+		t.Errorf("the writer committed %d times and the reader read %d times, want both to have raced", n, reads)
 	}
 }
 
