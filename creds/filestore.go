@@ -592,11 +592,17 @@ func (s *fileStore) draw(st *fileState) uint64 {
 }
 
 // state answers the file as this store last committed it, read inside the
+// caller's hold of mu, as served does.
+func (s *fileStore) state(settle bool, key string) (*fileState, error) {
+	return s.served(settle, key)
+}
+
+// served answers the file as this store last committed it, read inside the
 // caller's hold of mu, finishing first an unacknowledged write where settle
 // is set or the write is on key. A file or directory that is not that state
 // latches ErrWriterLost: no credential is served from a state this writer
 // did not commit.
-func (s *fileStore) state(settle bool, key string) (*fileState, error) {
+func (s *fileStore) served(settle bool, key string) (*fileState, error) {
 	if s.closed {
 		return nil, ErrClosed
 	}
