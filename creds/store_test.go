@@ -533,6 +533,16 @@ func TestTheServingInvariantRefusesARestoredRow(t *testing.T) {
 	putFile(t, dir, earlier)
 
 	assertLost(t, s)
+	src, err := NewStoredSource(forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}, s, "k", 1)
+	if err != nil {
+		t.Fatalf("Setup: NewStoredSource = %v", err)
+	}
+	if tok, err := src.Token(t.Context()); tok != "" || !errors.Is(err, ErrWriterLost) || codeOf(err) != forgeapi.CodeStoreFailed {
+		t.Errorf("a stored source's Token = %q, %v, want no token and CodeStoreFailed carrying ErrWriterLost", tok, err)
+	}
+	if tok, _, err := src.StoredToken(); !tok.IsZero() || !errors.Is(err, ErrWriterLost) {
+		t.Errorf("a stored source's StoredToken = %v, %v, want no token and ErrWriterLost", tok, err)
+	}
 	putFile(t, dir, current)
 	if _, err := s.Load("k"); !errors.Is(err, ErrWriterLost) {
 		t.Errorf("Load after the file was put back = %v, want ErrWriterLost latched", err)

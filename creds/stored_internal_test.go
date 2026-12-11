@@ -545,3 +545,35 @@ func TestAShortLivedTokenIsDueOnlyPastHalfItsLife(t *testing.T) {
 		t.Errorf("Token = %q, %v, want the stored token with no refresh", tok, err)
 	}
 }
+
+func TestASupersededRotationIsDroppedAndNotRevoked(t *testing.T) {
+	var logged strings.Builder
+	s := openStore(t, storeDir(t), WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
+	removed := make(chan error, 1)
+	f := newFakeIssuer(t, func(w http.ResponseWriter, r *http.Request) {
+		e, err := s.Load("k")
+		if err == nil {
+			_, err = s.Remove("k", e.Record)
+		}
+		removed <- err
+		answerJSON(http.StatusOK, rotation("bearer"))(w, r)
+	})
+	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
+	made := mustCreate(t, s, "k", 0, dueRecord(t, conn, opts))
+	tok, err := mustSource(t, conn, s, "k", made.Binding, opts).Token(t.Context())
+	if err := <-removed; err != nil {
+		t.Fatalf("Setup: the Remove during the refresh = %v", err)
+	}
+	if tok != "" || codeOf(err) != forgeapi.CodeReconnectRequired {
+		t.Errorf("Token = %q, %v, want no token and CodeReconnectRequired for the removed record", tok, err)
+	}
+	if n := len(f.requests()); n != 1 {
+		t.Errorf("the issuer saw %d request(s), want the refresh alone and no revocation", n)
+	}
+	if out := logged.String(); !strings.Contains(out, "refreshed credential dropped") || strings.Contains(out, "access-2") || strings.Contains(out, "refresh-2") {
+		t.Errorf("the log = %q, want the dropped line and no token", out)
+	}
+	if e := mustLoad(t, s, "k"); e.Present {
+		t.Errorf("the record = %+v, want the removal kept", e.Record)
+	}
+}
