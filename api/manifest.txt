@@ -205,7 +205,7 @@ Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOn
 Destination.Digest: creds.NewStoredSource
 Destination.Web: creds.StoredSource.check
 DestinationOf: creds.NewStoredSource
-DiagIDLength: forgeapi.TestAPlainSourceErrorReachesNoSink (test)
+DiagIDLength: creds.TestEveryStoredSourceFailureIsTheSources (test)
 Discarder: forgeapi.adapt
 Discarder.Discard: forgeapi.adapt
 Dispatch: forgeapi.Answer
@@ -610,7 +610,7 @@ Mark.Digest: creds.markOf
 Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
 NewSettings: creds.Record.setField
-NewStoredSource: creds.mustSource (test)
+NewStoredSource: creds.TestNewStoredSourceRefuses (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
 OpenFileStore: creds.resealIn
@@ -675,9 +675,9 @@ Store.Replace: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 Store.Scope: creds.TestADeferredViewIsTheSameStore (test)
 Store.Sync: creds.TestADeferredViewIsTheSameStore (test)
 StoredSource: creds.CommittedSource
-StoredSource.Acquire: an interface's Acquire
-StoredSource.Committed: creds.TestStoredIdentityCoversScopeKeyBindingAndDestination (test)
-StoredSource.Destination: an interface's Destination
+StoredSource.Acquire: creds.TestAStoredSourceReadsThroughTheCustody (test)
+StoredSource.Committed: creds.TestACommittedSourcePassesTheBoundaryAcrossARefresh (test)
+StoredSource.Destination: creds.bound.Destination (test)
 StoredSource.Kind: creds.CommittedSource.Kind
 StoredSource.State: creds.CommittedSource.State
 StoredSource.StoredToken: creds.CommittedSource.Acquire
