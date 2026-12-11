@@ -157,11 +157,11 @@ ConnectionCaps.RerunScope: conformance.operations (test)
 ConnectionCaps.Support: conformance.operations (test)
 ConnectionCaps.Version: forgeapi.Client.Caps
 ConnectionCaps.VersionState: forgeapi.Client.Caps
-Counters: creds.FileStore
+Counters: creds.WithCounters
 Counters.AddressRefusal: forgeapi.Counters.transport
 Counters.Deferred: forgeapi.Counters.transport
 Counters.EnvelopeError: forgeapi.Counters.transport
-Counters.NonDurableCredentialWrite: creds.FileStore.reportNotDurable
+Counters.NonDurableCredentialWrite: creds.fileStore.reportNotDurable
 Counters.PartialResult: forgeapi.Counters.transport
 Counters.RateLimited: forgeapi.Counters.transport
 Counters.RedirectHopCapExceeded: forgeapi.Counters.transport
@@ -250,8 +250,8 @@ EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spell
 EvidenceSwagger: forgeapi.giteaRerunCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: seam.Conn.verdict
-Family: creds.FileStore.acknowledge
-Family.String: creds.FileStore.reportNotDurable
+Family: creds.Record
+Family.String: creds.fileStore.reportNotDurable
 FamilyGitHub: creds.Installation.check
 FamilyGitLab: creds.families
 FamilyGitea: creds.families
@@ -526,24 +526,24 @@ DestinationDigest.MarshalJSON: the standard library's MarshalJSON
 DigestDestination: creds.TestDigestDestinationIsStableAndMasked (test)
 DigestGrant: creds.TestDigestGrantCoversEveryPart (test)
 Entry: creds.FileStore.Load
-Entry.AbsentAt: creds.FileStore.entry
-Entry.Present: creds.FileStore.entry
-Entry.Record: creds.FileStore.entry
+Entry.AbsentAt: creds.Snapshot.Load
+Entry.Present: creds.Snapshot.Load
+Entry.Record: creds.Snapshot.Load
 ErrClosed: creds.FileFloor.Close
 ErrDirNotPrivate: creds.custodyFailure
-ErrFileInvalid: creds.FileStore.open
+ErrFileInvalid: creds.ReadOnlyFileStore.Snapshot
 ErrFloorFailed: creds.FileFloor.Reserve
 ErrFloorSuperseded: creds.FileFloor.Abandon
 ErrNoSealer: creds.OpenFileStore
-ErrNotAcknowledged: creds.FileStore.Create
+ErrNotAcknowledged: creds.fileStore.acknowledge
 ErrNotDurable: creds.FileFloor.prove
-ErrRecordInvalid: creds.FileStore.Create
-ErrRolledBack: creds.FileStore.openFloor
+ErrRecordInvalid: creds.NewSettings
+ErrRolledBack: creds.fileStore.openFloor
 ErrStorageFailed: creds.FileFloor.Close
-ErrStoreExhausted: creds.FileStore.commit
+ErrStoreExhausted: creds.fileStore.commit
 ErrStoreFull: creds.FileFloor.Reserve
-ErrWriterHeld: creds.FileStore.takeLease
-ErrWriterLost: creds.FileStore.floorRefused
+ErrWriterHeld: creds.fileStore.takeLease
+ErrWriterLost: creds.fileStore.floorRefused
 FileFloor: creds.OpenFileFloor
 FileFloor.Abandon: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileFloor.Close: creds.TestAFloorWriteIsDurableOrRefused (test)
@@ -563,11 +563,11 @@ FileStore.Remove: creds.TestACloseEndsTheStore (test)
 FileStore.Replace: creds.TestACloseEndsTheStore (test)
 FileStore.Scope: creds.TestAFlooredStoreSettlesEveryCommit (test)
 FileStore.Sync: creds.TestAFailedStagingPublishesNothing (test)
-Floor: creds.FileStore
-Floor.Abandon: creds.FileStore.openSettled
-Floor.Load: creds.FileStore.openFloor
-Floor.Reserve: creds.FileStore.commit
-Floor.Settle: creds.FileStore.openPending
+Floor: creds.ResetFileStore
+Floor.Abandon: creds.fileStore.openSettled
+Floor.Load: creds.ResetFileStore
+Floor.Reserve: creds.fileStore.commit
+Floor.Settle: creds.fileStore.openPending
 FloorState: creds.FileFloor.Abandon
 FloorState.Pending: creds.FileFloor.Abandon
 FloorState.Settled: creds.FileFloor.Abandon
@@ -577,13 +577,13 @@ Gen.Absent: creds.Gen.valid
 Gen.Binding: creds.Gen.valid
 Gen.Digest: creds.floorReader.gen
 Gen.Revision: creds.Gen.valid
-Generations: creds.FileStore
+Generations: creds.FloorState
 Generations.Keys: creds.FileFloor.Reserve
-Generations.NextBinding: creds.FileStore.commit
+Generations.NextBinding: creds.Generations.applied
 Generations.Store: creds.Generations.applied
 Generations.apply: creds.FileFloor.Settle
-Generations.empty: creds.FileStore.openFloor
-Generations.equal: creds.FileStore.openFloor
+Generations.empty: creds.Generations.valid
+Generations.equal: creds.fileStore.openFloor
 Installation: creds.DigestGrant
 Installation.check: creds.TestInstallationRefusals (test)
 InstallationByID: creds.TestDigestGrantCoversEveryPart (test)
@@ -591,7 +591,7 @@ InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestDigestGrantCoversEveryPart (test)
 InstallationOfRepo: creds.TestDigestGrantVectors (test)
 InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
-Mark: creds.FileStore
+Mark: creds.FileStore.Mark
 Mark.Digest: creds.markOf
 Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
@@ -606,22 +606,22 @@ ReadOnlyFileStore.Close: creds.TestACloseEndsTheReader (test)
 ReadOnlyFileStore.Snapshot: creds.TestACloseEndsTheReader (test)
 Record: creds.Entry
 Record.Account: creds.Record.Equal
-Record.Binding: creds.FileStore.Create
+Record.Binding: creds.Record.sameStoredState
 Record.ClientID: creds.Record.Equal
 Record.Destination: creds.Record.sameStoredState
-Record.Equal: creds.FileStore.Remove
+Record.Equal: creds.fileStore.remove
 Record.Expiry: creds.Record.sameTimes
-Record.Family: creds.FileStore.Create
+Record.Family: creds.Record.Equal
 Record.GrantDigest: creds.Record.sameStoredState
 Record.Issued: creds.Record.sameTimes
 Record.IssuerCreated: creds.Record.sameTimes
 Record.Kind: creds.Record.Equal
 Record.RefreshExpiry: creds.Record.sameTimes
 Record.RefreshToken: creds.Record.Equal
-Record.Revision: creds.FileStore.Create
-Record.Scopes: creds.FileStore.Create
+Record.Revision: creds.Record.sameStoredState
+Record.Scopes: creds.Record.Equal
 Record.Settings: creds.Record.sameStoredState
-Record.SettingsRevision: creds.FileStore.Create
+Record.SettingsRevision: creds.Record.sameStoredState
 Record.Token: creds.Record.Equal
 Record.Usability: creds.Record.Equal
 Record.WebBaseURL: creds.Record.Equal
@@ -639,12 +639,12 @@ Snapshot.Keys: creds.TestAReaderNeverWrites (test)
 Snapshot.Load: creds.TestAReaderChecksTheDirectoryIsPrivate (test)
 Snapshot.Mark: creds.TestAReaderNeverWrites (test)
 Step: creds.FileFloor.Abandon
-Step.Gen: creds.FileStore.commit
+Step.Gen: creds.Generations.applied
 Step.Key: creds.FileFloor.Reserve
-Step.NextBinding: creds.FileStore.commit
+Step.NextBinding: creds.Generations.applied
 Step.Over: creds.FileFloor.Reserve
 Step.Reset: creds.FileFloor.Reserve
-Step.Store: creds.FileStore.commit
+Step.Store: creds.Generations.applied
 Usability: creds.Record
 Usability.String: creds.fileWriter.record
 UsabilityReconnectRequired: creds.marks
@@ -656,8 +656,8 @@ WithFloor: creds.openFloored (test)
 WithLogger: creds.TestAMediumThatNeverFlushesIsRefusedAtOpen (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
 WithSealer: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
-decodeFile: creds.FileStore.open
-encodeFile: creds.FileStore.reset
+decodeFile: creds.ReadOnlyFileStore.Snapshot
+encodeFile: creds.fileStore.reset
 encodeFloor: creds.FileFloor.prove
 newAcquisition: creds.scripted.Acquire (test)
 overOf: creds.FileFloor.Reserve
