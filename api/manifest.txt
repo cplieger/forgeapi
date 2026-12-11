@@ -64,7 +64,7 @@ CapRerunChecks: forgeapi.ConnectionCapabilities
 Client: forgeapi.Open
 Client.BudgetState: conformance.operations (test)
 Client.Caps: seam.Conn.floor
-Client.Close: forgeapi.Open
+Client.Close: forgeapi.openPinned
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListOwners: conformance.operations (test)
 Client.ListRepos: conformance.lists (test)
@@ -139,7 +139,7 @@ ConnectionCaps.Family: forgeapi.giteaCaps
 ConnectionCaps.Field: forgeapi.TestAKeyWithNoVerdictIsUnknown (test)
 ConnectionCaps.Instance: forgeapi.Client.Caps
 ConnectionCaps.Pacing: forgeapi.Client.Caps
-ConnectionCaps.Product: forgeapi.Open
+ConnectionCaps.Product: forgeapi.giteaCaps
 ConnectionCaps.RerunScope: conformance.operations (test)
 ConnectionCaps.Support: conformance.operations (test)
 ConnectionCaps.Version: forgeapi.Client.Caps
@@ -341,7 +341,7 @@ ProductGHES: forgeapi.githubClient.capsOf
 ProductGitHubCom: forgeapi.githubClient.capsOf
 ProductGitLab: forgeapi.gitlabCaps
 ProductGitea: forgeapi.giteaWitnessedProduct
-ProductUnknown: forgeapi.Open
+ProductUnknown: forgeapi.giteaClient.establishFamily
 Quota: forgeapi.Attempt
 Quota.ID: forgeapi.quotaOf
 Quota.Instance: forgeapi.quotaOf

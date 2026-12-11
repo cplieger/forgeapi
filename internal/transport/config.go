@@ -247,6 +247,11 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	// Wrote marks a failure with no answer whose latest attempt was written,
 	// in part or whole, before it failed: the instance may have received it.
 	Wrote bool
+	// Unsent marks a failure before any of the request reached the
+	// instance's HTTP layer (a lookup, dial, connect timeout, refused TLS
+	// handshake or address refusal, or a proxy's lookup, dial, timeout or
+	// unavailable answer), which every path would meet the same way.
+	Unsent bool
 	// Form is the credential form the refusal's body named, where the
 	// family's mapper read one.
 	Form Form
