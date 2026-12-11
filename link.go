@@ -120,11 +120,7 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, opts any
 }
 
 func (s seamConn) Run(w *githubwire.WorkflowRun) any {
-	gh, ok := s.c.d.(*githubClient)
-	if !ok {
-		panic("forgeapi: link.Conn.Run on a client of another family")
-	}
-	return gh.normalizeRun(w, githubRepoRef(w.Repository.FullName))
+	return s.github().normalizeRun(w, githubRepoRef(w.Repository.FullName))
 }
 
 func (s seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
@@ -134,6 +130,24 @@ func (s seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
 	repo := githubNormalizeRepo(w)
 	ok := repoRowOK(&repo)
 	return repo, ok
+}
+
+func (s seamConn) Unmapped(field transport.Quoted, value string) {
+	s.github().unmappedQuoted(field, value)
+}
+
+func (s seamConn) Partial(reason, fetched int) any {
+	return s.github().partial(PartialReason(reason), fetched)
+}
+
+// github is the client's GitHub driver; the seam reaches these conversions
+// only from a GitHub extension's served row.
+func (s seamConn) github() *githubClient {
+	gh, ok := s.c.d.(*githubClient)
+	if !ok {
+		panic("forgeapi: a GitHub conversion on a client of another family")
+	}
+	return gh
 }
 
 var _ link.Conn = seamConn{}

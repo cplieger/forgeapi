@@ -5,6 +5,7 @@
 package seam
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -60,6 +61,11 @@ type Call struct {
 	// variant starts on; a name the entry lacks is refused
 	// [forgeapi.CodeRequestInvalid] with nothing sent.
 	Row string
+	// Variant is the alternative of the entry's variant the call takes,
+	// "org" for "actions.ReadRunner:org", empty for the entry's first; one
+	// the entry lacks is refused [forgeapi.CodeRequestInvalid] with nothing
+	// sent.
+	Variant string
 	// Segments fill the row's route placeholders in order, each checked and
 	// escaped as one path segment; a count other than the route's is
 	// refused [forgeapi.CodeRequestInvalid] with nothing sent.
@@ -93,6 +99,15 @@ func Say(text string) Words { return Words{q: transport.Own(text)} }
 func (a Answer) Refuse(code string, words Words) *forgeapi.Error {
 	e, _ := link.ErrorOf(a.refuse(code, words.q)).(*forgeapi.Error)
 	return e
+}
+
+// Invalid is the local refusal of an input an extension cannot send, before
+// any request: [forgeapi.CodeRequestInvalid] with words as its message and,
+// as every local refusal, no operation.
+func Invalid(words Words) error {
+	fe := transport.Local(codes.RequestInvalid, "")
+	fe.Message = words.q
+	return link.ErrorOf(fe)
 }
 
 // Support is op's verdict on this client and the evidence behind it, from
@@ -204,11 +219,11 @@ func (k kind) admits(row *spec.Row) bool {
 }
 
 func (x *Conn) exchange(ctx context.Context, op Op, call *Call, into any, k kind) (Answer, error) {
-	ctx, e, row, req, err := x.prepare(ctx, op, call, into, k)
+	ctx, variant, row, req, err := x.prepare(ctx, op, call, into, k)
 	if err != nil {
 		return Answer{}, err
 	}
-	resp, err := x.base.Send(ctx, e.Variants[0].Name, row.Name, req)
+	resp, err := x.base.Send(ctx, variant, row.Name, req)
 	if err != nil {
 		return Answer{}, errorOf(err)
 	}
@@ -216,37 +231,52 @@ func (x *Conn) exchange(ctx context.Context, op Op, call *Call, into any, k kind
 }
 
 // prepare is the request call makes of op's row on this client, with the
-// context its exchange is sent on, or the refusal of a call the row does not
-// admit, of a row that is not of kind k, or of a version under the row's
-// floor, each with nothing of the row's own sent.
-func (x *Conn) prepare(ctx context.Context, op Op, call *Call, into any, k kind) (context.Context, *spec.Entry, spec.Row, *transport.Request, error) {
-	e, row, ok := x.served(op)
+// context its exchange is sent on and the variant it is sent as, or the
+// refusal of a call the row does not admit, of a row that is not of kind k,
+// or of a version under the row's floor, each with nothing of the row's own
+// sent.
+func (x *Conn) prepare(ctx context.Context, op Op, call *Call, into any, k kind) (context.Context, string, spec.Row, *transport.Request, error) {
+	e, _, ok := x.served(op)
 	if !ok {
-		return ctx, nil, spec.Row{}, nil, x.Require(ctx, op)
+		return ctx, "", spec.Row{}, nil, x.Require(ctx, op)
 	}
-	if call.Row != "" {
-		if row, ok = e.Row(call.Row); !ok {
-			return ctx, nil, spec.Row{}, nil, link.ErrorOf(local(e.Op(), "this operation declares no such row"))
-		}
+	variant, row, ok := chosen(e, call)
+	if !ok {
+		return ctx, "", spec.Row{}, nil, link.ErrorOf(local(e.Op(), "this operation declares no such variant or row"))
 	}
 	if !k.admits(&row) {
-		return ctx, nil, spec.Row{}, nil, link.ErrorOf(local(e.Op(), "this operation's row is not a REST exchange of this kind"))
+		return ctx, "", spec.Row{}, nil, link.ErrorOf(local(e.Op(), "this operation's row is not a REST exchange of this kind"))
 	}
 	req, fe := request(e.Op(), &row, call, into)
 	if fe != nil {
-		return ctx, nil, spec.Row{}, nil, link.ErrorOf(fe)
+		return ctx, "", spec.Row{}, nil, link.ErrorOf(fe)
 	}
 	if floor := x.floor(&row); floor != "" {
 		var version string
 		var err error
 		if ctx, version, err = x.base.Version(ctx); err != nil {
-			return ctx, nil, spec.Row{}, nil, errorOf(err)
+			return ctx, "", spec.Row{}, nil, errorOf(err)
 		}
 		if !spec.VersionAtLeast(version, floor) {
-			return ctx, nil, spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, below(floor))
+			return ctx, "", spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, below(floor))
 		}
 	}
-	return ctx, e, row, req, nil
+	return ctx, variant, row, req, nil
+}
+
+// chosen is the variant call takes of e and the row it sends: call's Row, or
+// the variant's start row where it names none.
+func chosen(e *spec.Entry, call *Call) (string, spec.Row, bool) {
+	v := e.Variants[0]
+	if call.Variant != "" {
+		i := slices.IndexFunc(e.Variants, func(v spec.Variant) bool { return v.Name == e.Method+":"+call.Variant })
+		if i < 0 {
+			return "", spec.Row{}, false
+		}
+		v = e.Variants[i]
+	}
+	row, ok := e.Row(cmp.Or(call.Row, v.Row))
+	return v.Name, row, ok
 }
 
 // answer is resp as req's [Answer], its refusal carrying row's Needs.
@@ -283,12 +313,12 @@ type Rows[T any] struct {
 // declare page and per_page.
 func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forgeapi.ListOption, rows func(Answer, *W) (Rows[T], error)) (forgeapi.Page[T], error) {
 	var held W
-	ctx, e, row, req, err := x.prepare(ctx, op, call, &held, reads)
+	ctx, variant, row, req, err := x.prepare(ctx, op, call, &held, reads)
 	if err != nil {
 		return forgeapi.Page[T]{}, err
 	}
 	var got Rows[T]
-	next, partial, err := x.base.List(ctx, e.Variants[0].Name, row.Name, strings.Join(call.Segments, "/"), opts, req,
+	next, partial, err := x.base.List(ctx, variant, row.Name, strings.Join(call.Segments, "/"), opts, req,
 		func(resp *transport.Response) (int, error) {
 			var decoded error
 			got, decoded = rows(x.answer(ctx, &row, req, resp), &held)
@@ -302,20 +332,59 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 	return page, nil
 }
 
-// GitHubRun is w as the base decodes a GitHub workflow run, an unknown
+// The GitHub wire shapes the base decodes for an extension, named here
+// because an extension may import no internal package but this one
+// (https://docs.github.com/en/rest/actions/workflow-runs).
+type (
+	// GitHubRun is one workflow run.
+	GitHubRun = githubwire.WorkflowRun
+	// GitHubRuns is one page of a workflow run list.
+	GitHubRuns = githubwire.WorkflowRuns
+	// GitHubRepoRecord is one repository record.
+	GitHubRepoRecord = githubwire.RestRepo
+)
+
+// DecodeGitHubRun is w as the base decodes a GitHub workflow run, an unknown
 // status, conclusion or event counted as the base counts its own.
-func (x *Conn) GitHubRun(w *githubwire.WorkflowRun) forgeapi.Run {
+func (x *Conn) DecodeGitHubRun(w *GitHubRun) forgeapi.Run {
 	run, _ := x.base.Run(w).(forgeapi.Run)
 	return run
 }
 
-// GitHubRepo is w as the base decodes a GitHub repository record, false
+// DecodeGitHubRepo is w as the base decodes a GitHub repository record, false
 // where the record names no repository the base answers: an empty full
 // name, no positive id or no addressable owner.
-func (x *Conn) GitHubRepo(w *githubwire.RestRepo) (forgeapi.Repository, bool) {
+func (x *Conn) DecodeGitHubRepo(w *GitHubRepoRecord) (forgeapi.Repository, bool) {
 	held, ok := x.base.Repo(w)
 	repo, _ := held.(forgeapi.Repository)
 	return repo, ok
+}
+
+// Unmapped counts and logs value, read in field, as a member outside the
+// mapping table of an enumeration the extension decodes, as the base counts
+// its own.
+func (x *Conn) Unmapped(field Words, value string) { x.base.Unmapped(field.q, value) }
+
+// Partial is a list's partial marker for reason, counted as the base counts
+// its own: fetched rows read and at least omitted left.
+func (x *Conn) Partial(reason forgeapi.PartialReason, fetched, omitted int) *forgeapi.Partial {
+	p, _ := x.base.Partial(int(reason), fetched).(*forgeapi.Partial)
+	p.OmittedAtLeast = omitted
+	return p
+}
+
+// RepoSegments is repo's owner and name as two route segments, or the
+// refusal [forgeapi.CodeRepoRefInvalid] of a reference that is not a GitHub
+// repository's, with nothing sent.
+func RepoSegments(repo forgeapi.RepoRef) ([]string, error) {
+	if repo.Family != forgeapi.FamilyUnknown && repo.Family != forgeapi.FamilyGitHub {
+		return nil, link.ErrorOf(transport.Local(codes.RepoRefInvalid, "repository reference belongs to another family"))
+	}
+	if err := forgeapi.ValidateSelector(forgeapi.FamilyGitHub, repo.Selector); err != nil {
+		return nil, err
+	}
+	owner, name, _ := strings.Cut(repo.Selector, "/")
+	return []string{owner, name}, nil
 }
 
 // served is op's entry on this client's product and the row its variant

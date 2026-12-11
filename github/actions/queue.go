@@ -1,0 +1,167 @@
+package actions
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
+)
+
+// QueuedRun is one run of a repository that has not finished.
+type QueuedRun struct {
+	// ReferencedOwners are the owners of the reusable workflows the run
+	// calls, lowercased, each once, in the order GitHub lists them.
+	ReferencedOwners []string
+	// Run is the run as the base decodes it. Its State is [forgeapi.RunQueued],
+	// [forgeapi.RunInProgress] or [forgeapi.RunWaiting], or
+	// [forgeapi.RunUnknown] where GitHub sent a status this library does not
+	// map.
+	Run forgeapi.Run
+	// RepoID is the repository's id, which a rename keeps.
+	RepoID int64
+}
+
+// unfinished is each status a run that has not finished holds, as the runs
+// route's status filter spells it, each in the run state its rows decode to
+// (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository):
+// action_required is the conclusion of a run from a fork waiting for
+// approval, which reads [forgeapi.RunWaiting].
+var unfinished = []string{queued, requested, pending, inProgress, waiting, "action_required"}
+
+// runsPerPage is the page size every walk asks for, GitHub's largest.
+const runsPerPage = 100
+
+// ListQueuedRuns is every run of repo that has not finished, as one page with
+// no continuation: one walk of the runs route per status such a run holds,
+// each to its end, a run met in two walks answered once with the later
+// answer, and a run that finished between two walks left out. GitHub serves
+// at most 1,000 runs per status; a walk that stops short of its stated count
+// marks the page [forgeapi.PartialResultWindow], and a walk the client's list
+// page bound ([forgeapi.WithListPages]) cut marks it
+// [forgeapi.PartialBudget].
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/actions/runs, one walk of 100-row pages per status a run that has not finished holds (queued, requested, pending, in_progress, waiting, action_required), each to its end, the union answered as one page; on the connection's first REST request, GET /versions first, which decides the API version pin, 6 to 7 requests per page
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [forgeapi.Client.PoolOf] takes:
+//
+//	actions.ListQueuedRuns  GitHub core, estimate 1, 1 point
+func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef) (forgeapi.Page[QueuedRun], error) {
+	segments, err := seam.RepoSegments(repo)
+	if err != nil {
+		return forgeapi.Page[QueuedRun]{}, err
+	}
+	x := seam.Of(c)
+	var u union
+	for _, status := range unfinished {
+		if err := u.walk(ctx, x, segments, status); err != nil {
+			return forgeapi.Page[QueuedRun]{}, err
+		}
+	}
+	return forgeapi.Page[QueuedRun]{Items: u.rows, Partial: u.partial(x)}, nil
+}
+
+// union is the runs the walks answered and how complete they were.
+type union struct {
+	// held is a page's own marker other than its page cap, the first met.
+	held *forgeapi.Partial
+	rows []QueuedRun
+	// omitted is the stated runs the walks that ended did not answer.
+	omitted int
+	cut     bool
+}
+
+// walk adds every run of one status to the union, page by page.
+func (u *union) walk(ctx context.Context, x *seam.Conn, segments []string, status string) error {
+	var after forgeapi.Cursor
+	read := 0
+	for {
+		page, total, err := runsPage(ctx, x, segments, status, after)
+		if err != nil {
+			return err
+		}
+		read += len(page.Items)
+		u.add(page.Items)
+		switch {
+		case page.Partial != nil && page.Partial.Reason == forgeapi.PartialPaginationCap:
+			u.cut = true
+			return nil
+		case page.Partial != nil && u.held == nil:
+			u.held = page.Partial
+		}
+		if page.Next == "" {
+			u.omitted += max(total-read, 0)
+			return nil
+		}
+		after = page.Next
+	}
+}
+
+// runsPage is one page of status's walk, resumed at after, and the count
+// GitHub states for the whole walk.
+func runsPage(ctx context.Context, x *seam.Conn, segments []string, status string, after forgeapi.Cursor) (forgeapi.Page[QueuedRun], int, error) {
+	opts := []forgeapi.ListOption{forgeapi.WithPageBound(runsPerPage)}
+	if after != "" {
+		opts = append(opts, forgeapi.WithAfter(after))
+	}
+	total := 0
+	page, err := seam.List(ctx, x, opListQueuedRuns, &seam.Call{Segments: segments, Query: url.Values{"status": {status}}}, opts,
+		func(_ seam.Answer, w *seam.GitHubRuns) (seam.Rows[QueuedRun], error) {
+			rows := make([]QueuedRun, 0, len(w.WorkflowRuns))
+			for i := range w.WorkflowRuns {
+				rows = append(rows, queuedRun(x, &w.WorkflowRuns[i]))
+			}
+			total = w.TotalCount
+			return seam.Rows[QueuedRun]{Items: rows, Answered: len(w.WorkflowRuns), Total: &w.TotalCount}, nil
+		})
+	return page, total, err
+}
+
+// add keeps each run once, a run already held replaced by its later answer,
+// and drops one that finished.
+func (u *union) add(rows []QueuedRun) {
+	for i := range rows {
+		at := slices.IndexFunc(u.rows, func(r QueuedRun) bool { return r.Run.Ref.ID == rows[i].Run.Ref.ID })
+		switch {
+		case at >= 0 && rows[i].Run.State == forgeapi.RunCompleted:
+			u.rows = slices.Delete(u.rows, at, at+1)
+		case at >= 0:
+			u.rows[at] = rows[i]
+		case rows[i].Run.State != forgeapi.RunCompleted:
+			u.rows = append(u.rows, rows[i])
+		}
+	}
+}
+
+// partial is the union's marker: a page's own first, then a walk the page
+// bound cut, then a walk GitHub's result window stopped.
+func (u *union) partial(x *seam.Conn) *forgeapi.Partial {
+	switch {
+	case u.held != nil:
+		return u.held
+	case u.cut:
+		return x.Partial(forgeapi.PartialBudget, len(u.rows), 1)
+	case u.omitted > 0:
+		return x.Partial(forgeapi.PartialResultWindow, len(u.rows), u.omitted)
+	}
+	return nil
+}
+
+// queuedRun is w as a queued run.
+func queuedRun(x *seam.Conn, w *seam.GitHubRun) QueuedRun {
+	var owners []string
+	for _, ref := range w.ReferencedWorkflows {
+		owner, _, found := strings.Cut(ref.Path, "/")
+		if owner = strings.ToLower(owner); found && owner != "" && !slices.Contains(owners, owner) {
+			owners = append(owners, owner)
+		}
+	}
+	return QueuedRun{Run: x.DecodeGitHubRun(w), RepoID: w.Repository.ID, ReferencedOwners: owners}
+}

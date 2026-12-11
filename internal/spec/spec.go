@@ -472,7 +472,7 @@ var Fields = map[string]int{
 
 // Table is the expectation table: one entry per operation per product, in the
 // operation order client.go declares and the product order every rendering uses.
-var Table = []Entry{
+var Table = slices.Concat([]Entry{
 	{
 		Method:   "Client.Whoami",
 		Product:  GitHub,
@@ -1198,7 +1198,7 @@ var Table = []Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}
+}, actionsEntries())
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

@@ -1,0 +1,245 @@
+package actions_test
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/github/actions"
+	"github.com/cplieger/forgeapi/v3/github/githubtest"
+)
+
+// Expected values: GitHub's REST pages "Workflow runs", "Workflow jobs" and
+// "Self-hosted runners" and the examples GitHub's REST description gives
+// them (https://docs.github.com/en/rest/actions/workflow-runs,
+// https://docs.github.com/en/rest/actions/workflow-jobs,
+// https://docs.github.com/en/rest/actions/self-hosted-runners).
+
+const (
+	token    = "actions-test-token"
+	runsPath = "GET /repos/octocat/Hello-World/actions/runs"
+)
+
+var helloWorld = forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "octocat/Hello-World"}
+
+// dotCom is a github.com fake and a client on it with opts.
+func dotCom(t *testing.T, opts ...forgeapi.Option) (*forgeapi.Client, *githubtest.Fake) {
+	t.Helper()
+	f := githubtest.New(t, forgeapi.ProductGitHubCom)
+	return f.Client(t, token, opts...), f
+}
+
+func asError(t *testing.T, err error) *forgeapi.Error {
+	t.Helper()
+	e, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok {
+		t.Fatalf("error = %v, want a *forgeapi.Error", err)
+	}
+	return e
+}
+
+// unknowns records each field an unmapped value was counted in.
+type unknowns struct {
+	fields []string
+	mu     sync.Mutex
+}
+
+func (u *unknowns) counters() forgeapi.Counters {
+	return forgeapi.Counters{UnknownEnumValue: func(_ forgeapi.Family, field string) {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		u.fields = append(u.fields, field)
+	}}
+}
+
+func (u *unknowns) seen() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return slices.Clone(u.fields)
+}
+
+// documented is the run of GitHub's "Get a workflow run" example.
+func documented() *githubtest.WorkflowRun {
+	at := time.Date(2020, 1, 22, 19, 33, 8, 0, time.UTC)
+	return &githubtest.WorkflowRun{
+		Repo: "octocat/Hello-World", RepoID: 1296269, ID: 30433642, RunNumber: 562, Name: "Build",
+		DisplayTitle: "Update README.md", Path: ".github/workflows/build.yml@main", HeadBranch: "main",
+		HeadSHA: "acb5820ced9479c074f688cc328bf03f341a511d", Event: "push", Status: "queued",
+		CreatedAt: at, UpdatedAt: at, StartedAt: at,
+		ReferencedWorkflows: []string{
+			"octocat/Hello-World/.github/workflows/deploy.yml@main",
+			"octo-org/octo-repo/.github/workflows/report.yml@v2",
+			"octo-org/octo-repo/.github/workflows/secure.yml@1595d4b6de6a9e9751fb270a41019ce507d4099e",
+		},
+	}
+}
+
+func run(id int64, status, conclusion string) *githubtest.WorkflowRun {
+	return &githubtest.WorkflowRun{Repo: "octocat/Hello-World", RepoID: 1296269, ID: id, Status: status, Conclusion: conclusion, Event: "push"}
+}
+
+// statuses is the status filter of each runs request sent, in order.
+func statuses(f *githubtest.Fake) []string {
+	var out []string
+	for _, r := range f.Requests() {
+		if r.Route == runsPath {
+			q, _ := url.ParseQuery(r.Query)
+			out = append(out, q.Get("status")+" per_page="+q.Get("per_page"))
+		}
+	}
+	return out
+}
+
+func TestListQueuedRunsAnswersEveryRunThatHasNotFinished(t *testing.T) {
+	c, f := dotCom(t)
+	f.Actions.AddRun(documented())
+	for _, r := range []*githubtest.WorkflowRun{
+		run(2, "in_progress", ""), run(3, "waiting", ""), run(4, "completed", "action_required"),
+		run(5, "completed", "success"), run(6, "requested", ""), run(7, "pending", ""),
+	} {
+		f.Actions.AddRun(r)
+	}
+	page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+	if err != nil {
+		t.Fatalf("ListQueuedRuns = %v", err)
+	}
+	want := map[int64][2]any{
+		30433642: {forgeapi.RunQueued, forgeapi.WaitUnknown},
+		6:        {forgeapi.RunQueued, forgeapi.WaitUnknown},
+		7:        {forgeapi.RunQueued, forgeapi.WaitUnknown},
+		2:        {forgeapi.RunInProgress, forgeapi.WaitUnknown},
+		3:        {forgeapi.RunWaiting, forgeapi.WaitApproval},
+		4:        {forgeapi.RunWaiting, forgeapi.WaitForkApproval},
+	}
+	if len(page.Items) != len(want) || page.Next != "" || page.Partial != nil {
+		t.Fatalf("ListQueuedRuns = %d rows, next %q, partial %+v; want %d rows, one whole page", len(page.Items), page.Next, page.Partial, len(want))
+	}
+	for _, r := range page.Items {
+		if got := [2]any{r.Run.State, r.Run.WaitingOn}; got != want[r.Run.Ref.ID] {
+			t.Errorf("run %d = %v, want %v", r.Run.Ref.ID, got, want[r.Run.Ref.ID])
+		}
+	}
+	first := page.Items[0]
+	if first.Run.Ref.ID != 30433642 || first.RepoID != 1296269 || first.Run.WorkflowPath != ".github/workflows/build.yml" ||
+		!slices.Equal(first.ReferencedOwners, []string{"octocat", "octo-org"}) || first.Run.Repo.Selector != "octocat/Hello-World" {
+		t.Errorf("the documented run = %+v, want its id, repository id, workflow path and the two referenced owners", first)
+	}
+	wantSent := []string{
+		"queued per_page=100", "requested per_page=100", "pending per_page=100",
+		"in_progress per_page=100", "waiting per_page=100", "action_required per_page=100",
+	}
+	if got := statuses(f); !slices.Equal(got, wantSent) {
+		t.Errorf("sent %q, want one walk per unfinished status %q", got, wantSent)
+	}
+}
+
+func TestListQueuedRunsAnswersARunEveryWalkMeetsOnce(t *testing.T) {
+	body := func(status, conclusion string) string {
+		return `{"total_count":1,"workflow_runs":[{"id":9,"status":"` + status + `","conclusion":` + conclusion +
+			`,"event":"push","repository":{"id":1296269,"full_name":"octocat/Hello-World"}}]}`
+	}
+	t.Run("an_unfinished_run", func(t *testing.T) {
+		c, f := dotCom(t)
+		f.Answer(runsPath, http.StatusOK, body("in_progress", "null"))
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+		if err != nil || len(page.Items) != 1 || page.Items[0].Run.State != forgeapi.RunInProgress {
+			t.Errorf("ListQueuedRuns = (%+v, %v), want the run once, in progress", page.Items, err)
+		}
+		if n := f.Sent(runsPath); n != 6 {
+			t.Errorf("sent %d run reads, want 6", n)
+		}
+	})
+	t.Run("a_run_that_finished", func(t *testing.T) {
+		c, f := dotCom(t)
+		f.Answer(runsPath, http.StatusOK, body("completed", `"success"`))
+		if page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld); err != nil || len(page.Items) != 0 {
+			t.Errorf("ListQueuedRuns = (%+v, %v), want no row: the run finished", page.Items, err)
+		}
+	})
+	t.Run("an_unknown_status_counted", func(t *testing.T) {
+		var u unknowns
+		c, f := dotCom(t, forgeapi.WithCounters(u.counters()))
+		f.Answer(runsPath, http.StatusOK, body("brand_new", "null"))
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+		if err != nil || len(page.Items) != 1 || page.Items[0].Run.State != forgeapi.RunUnknown {
+			t.Errorf("ListQueuedRuns = (%+v, %v), want the run once, unknown", page.Items, err)
+		}
+		if got := u.seen(); len(got) == 0 || got[0] != "workflow run status (rest)" {
+			t.Errorf("counted %q, want the run status field", got)
+		}
+	})
+}
+
+func TestListQueuedRunsMarksAWalkThatStoppedShort(t *testing.T) {
+	t.Run("github's_result_window", func(t *testing.T) {
+		c, f := dotCom(t)
+		f.Actions.SetRunWindow(1)
+		f.Actions.AddRun(run(1, "queued", ""))
+		f.Actions.AddRun(run(2, "queued", ""))
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+		if err != nil || page.Partial == nil || page.Next != "" {
+			t.Fatalf("ListQueuedRuns = (%+v, %v), want a partial page with no continuation", page, err)
+		}
+		if p := *page.Partial; p.Reason != forgeapi.PartialResultWindow || p.Fetched != 1 || p.OmittedAtLeast != 1 {
+			t.Errorf("Partial = %+v, want the result window, 1 fetched, at least 1 omitted", p)
+		}
+	})
+	t.Run("the_client's_page_bound", func(t *testing.T) {
+		c, f := dotCom(t, forgeapi.WithListPages(1))
+		for i := range int64(101) {
+			f.Actions.AddRun(run(i+1, "queued", ""))
+		}
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+		if err != nil || page.Partial == nil || page.Next != "" {
+			t.Fatalf("ListQueuedRuns = (%+v, %v), want a partial page with no continuation", page.Partial, err)
+		}
+		if p := *page.Partial; p.Reason != forgeapi.PartialBudget || p.Fetched != 100 {
+			t.Errorf("Partial = %+v, want the budget, 100 fetched", p)
+		}
+	})
+	t.Run("no_page_at_all", func(t *testing.T) {
+		c, f := dotCom(t, forgeapi.WithListPages(0))
+		f.Actions.AddRun(run(1, "queued", ""))
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+		if err != nil || page.Partial == nil || page.Partial.Reason != forgeapi.PartialBudget || len(page.Items) != 0 {
+			t.Errorf("ListQueuedRuns = (%+v, %v), want no rows marked the budget", page, err)
+		}
+		if n := f.Sent(runsPath); n != 0 {
+			t.Errorf("sent %d run reads, want none", n)
+		}
+	})
+}
+
+func TestListQueuedRunsRefusesAReferenceThatIsNoGitHubRepository(t *testing.T) {
+	c, f := dotCom(t)
+	for _, repo := range []forgeapi.RepoRef{{Selector: "a/b/c"}, {Family: forgeapi.FamilyGitLab, Selector: "a/b"}, {}} {
+		_, err := actions.ListQueuedRuns(t.Context(), c, repo)
+		if e := asError(t, err); e.Code != forgeapi.CodeRepoRefInvalid {
+			t.Errorf("ListQueuedRuns(%+v) = %q, want %q", repo, e.Code, forgeapi.CodeRepoRefInvalid)
+		}
+	}
+	if n := len(f.Requests()); n != 0 {
+		t.Errorf("sent %d requests, want none", n)
+	}
+}
+
+func TestOfferedAnswersEachFeatureFromWhatTheClientHolds(t *testing.T) {
+	c, f := dotCom(t)
+	for _, feature := range []actions.Feature{actions.FeatureQueue, actions.FeatureRunners} {
+		if s, _ := actions.Offered(c, feature); s != forgeapi.SupportYes {
+			t.Errorf("Offered(%d) = %v, want yes", feature, s)
+		}
+	}
+	if s, ev := actions.Offered(c, actions.FeatureUnknown); s != forgeapi.SupportUnknown || !strings.Contains(ev.Detail, "no feature named") {
+		t.Errorf("Offered(FeatureUnknown) = (%v, %+v), want unknown, no feature named", s, ev)
+	}
+	if n := len(f.Requests()); n != 0 {
+		t.Errorf("Offered sent %d requests, want none", n)
+	}
+}

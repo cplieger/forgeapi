@@ -42,6 +42,12 @@ type Conn interface {
 	// Repo is w as the root decodes a GitHub repository record, a
 	// forgeapi.Repository, and whether the record names one it answers.
 	Repo(w *githubwire.RestRepo) (any, bool)
+	// Unmapped counts and logs value, read in field, as an enumeration
+	// member outside its mapping table.
+	Unmapped(field transport.Quoted, value string)
+	// Partial is a counted *forgeapi.Partial for reason, a
+	// forgeapi.PartialReason, with fetched rows read.
+	Partial(reason, fetched int) any
 }
 
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.

@@ -43,6 +43,10 @@ type Request struct {
 	Route string
 	// APIVersion is the request's X-GitHub-Api-Version, empty for none.
 	APIVersion string
+	// Query is the request's raw query.
+	Query string
+	// Body is the request's body, empty for none.
+	Body string
 }
 
 // User is the account a token authenticates as on a [Fake].
@@ -77,13 +81,15 @@ type Repo struct {
 
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
 // [forgeapi.Product], answering the base's reads (Whoami, ResolveOwner,
-// ReadRepo, ListRepos, ListOwners) from the state a test sets, in GitHub's
-// wire shapes and limit headers, and recording each request. Its setters may
-// be called while a client uses it.
+// ReadRepo, ListRepos, ListOwners) and the Actions routes [Actions] serves
+// from the state a test sets, in GitHub's wire shapes and limit headers, and
+// recording each request. Its setters may be called while a client uses it.
 type Fake struct {
 	// Owners is the accounts the fake answers by login and by account id,
 	// and the organizations' plans.
 	Owners *Owners
+	// Actions is the GitHub Actions runs, jobs and runners the fake serves.
+	Actions *Actions
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -141,7 +147,7 @@ func New(t testing.TB, p forgeapi.Product) *Fake {
 		reset:     time.Unix(time.Now().Add(time.Hour).Unix(), 0).UTC(),
 		web:       dotComWeb,
 	}
-	f.Owners = &Owners{f: f}
+	f.Owners, f.Actions = &Owners{f: f}, &Actions{}
 	f.routes()
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -325,8 +331,10 @@ func (f *Fake) relative(r *http.Request) (string, bool) {
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	route, ok := f.relative(r)
 	pinned := r.Header.Get(versionHeader)
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(&replayed{body: body})
 	f.mu.Lock()
-	f.requests = append(f.requests, Request{Route: route, APIVersion: pinned})
+	f.requests = append(f.requests, Request{Route: route, APIVersion: pinned, Query: r.URL.RawQuery, Body: string(body)})
 	over, overridden := f.overrides[route]
 	retired, served := f.retired, slices.Clone(f.served)
 	f.mu.Unlock()
@@ -362,6 +370,19 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mux.ServeHTTP(w, in)
 }
 
+// replayed is a request body read once for the record and again by its
+// route; this package imports no bytes, which its match test holds.
+type replayed struct{ body []byte }
+
+func (r *replayed) Read(p []byte) (int, error) {
+	if len(r.body) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, r.body)
+	r.body = r.body[n:]
+	return n, nil
+}
+
 func (f *Fake) routes() {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /meta", f.meta)
@@ -376,6 +397,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("GET /user/orgs", authed(f.userOrgs))
 	m.HandleFunc("GET /user/installations", authed(f.installations))
 	m.HandleFunc(documentRoute, authed(f.document))
+	f.Actions.routes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
 	f.mux = m
 }
@@ -669,7 +691,7 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]any{
 			"data": map[string]any{keyRateLimit: rateLimit, keyRepositoryOwner: nil},
 			"errors": []any{map[string]any{
-				keyType: "NOT_FOUND", "path": []string{keyRepositoryOwner},
+				keyType: "NOT_FOUND", keyPath: []string{keyRepositoryOwner},
 				"message": "Could not resolve to a RepositoryOwner with the login of '" + v.Owner + "'.",
 			}},
 		})

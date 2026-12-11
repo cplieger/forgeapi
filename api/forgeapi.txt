@@ -872,8 +872,108 @@ type Helper struct {
 func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer) error
 func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper
 
+## package actions (./github/actions)
+
+func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error)
+type Attempts int
+func (a Attempts) String() string
+const AttemptsAll Attempts = iota + 2
+const AttemptsLatest Attempts = iota + 1
+const AttemptsUnknown Attempts = iota
+func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) error
+type Feature int
+const FeatureQueue Feature = iota + 1
+const FeatureRunners Feature = iota + 2
+const FeatureUnknown Feature = iota
+type Job struct {
+	CreatedAt time.Time
+	StartedAt time.Time
+	CompletedAt time.Time
+	Name string
+	RunnerName string
+	RunnerGroupName string
+	WorkflowName string
+	HeadBranch string
+	HeadSHA string
+	WebURL string
+	Labels []string
+	Steps []Step
+	ID int64
+	RunID int64
+	RunnerID int64
+	RunnerGroupID int64
+	RunAttempt int
+	Status JobStatus
+	Conclusion forgeapi.CheckState
+}
+const JobCompleted JobStatus = iota + 3
+const JobInProgress JobStatus = iota + 2
+const JobPending JobStatus = iota + 6
+const JobQueued JobStatus = iota + 1
+const JobRequested JobStatus = iota + 5
+type JobStatus int
+func (s JobStatus) String() string
+const JobUnknown JobStatus = iota
+const JobWaiting JobStatus = iota + 4
+type Label struct {
+	Name string
+	ID int64
+	Kind LabelKind
+}
+const LabelCustom LabelKind = iota + 2
+type LabelKind int
+func (k LabelKind) String() string
+const LabelReadOnly LabelKind = iota + 1
+const LabelUnknown LabelKind = iota
+func ListJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, attempts Attempts, opts ...forgeapi.ListOption) (forgeapi.Page[Job], error)
+func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef) (forgeapi.Page[QueuedRun], error)
+func ListRunners(ctx context.Context, c *forgeapi.Client, s Scope, opts ...forgeapi.ListOption) (forgeapi.Page[Runner], error)
+func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
+func OrgScope(org string) Scope
+type QueuedRun struct {
+	ReferencedOwners []string
+	Run forgeapi.Run
+	RepoID int64
+}
+func ReadRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (Runner, error)
+func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) ([]Label, error)
+func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) ([]Label, error)
+func RepoScope(repo forgeapi.RepoRef) Scope
+type Runner struct {
+	Name string
+	OS string
+	Version string
+	Status string
+	Labels []Label
+	ID int64
+	GroupID int64
+	Online bool
+	Busy bool
+	Ephemeral bool
+}
+type Scope struct {
+	// contains unexported members
+}
+func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error)
+type Step struct {
+	StartedAt time.Time
+	CompletedAt time.Time
+	Name string
+	Number int
+	Status JobStatus
+	Conclusion forgeapi.CheckState
+}
+
 ## package githubtest (./github/githubtest)
 
+type Actions struct {
+	// contains unexported members
+}
+func (a *Actions) AddJob(j *Job)
+func (a *Actions) AddRun(r *WorkflowRun)
+func (a *Actions) AddRunner(scope string, r *Runner)
+func (a *Actions) Runner(scope string, id int64) (Runner, bool)
+func (a *Actions) SetRunWindow(n int)
 type Effect struct {
 	Reset time.Time
 	Pool string
@@ -884,6 +984,7 @@ type Effect struct {
 }
 type Fake struct {
 	Owners *Owners
+	Actions *Actions
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -897,6 +998,27 @@ func (f *Fake) SetMetaStatus(status int)
 func (f *Fake) SetRetiredPin(status int)
 func (f *Fake) SetUser(u *User)
 func (f *Fake) SetVersions(status int, served ...string)
+type Job struct {
+	CreatedAt time.Time
+	StartedAt time.Time
+	CompletedAt time.Time
+	Repo string
+	Name string
+	Status string
+	Conclusion string
+	RunnerName string
+	RunnerGroupName string
+	WorkflowName string
+	HeadBranch string
+	HeadSHA string
+	Labels []string
+	Steps []Step
+	ID int64
+	RunID int64
+	RunnerID int64
+	RunnerGroupID int64
+	RunAttempt int
+}
 type LimitCase struct {
 	Header http.Header
 	Body []byte
@@ -933,6 +1055,32 @@ type Repo struct {
 type Request struct {
 	Route string
 	APIVersion string
+	Query string
+	Body string
+}
+type Runner struct {
+	Name string
+	OS string
+	Status string
+	Version string
+	Labels []RunnerLabel
+	ID int64
+	GroupID int64
+	Busy bool
+	Ephemeral bool
+}
+type RunnerLabel struct {
+	Name string
+	Type string
+	ID int64
+}
+type Step struct {
+	StartedAt time.Time
+	CompletedAt time.Time
+	Name string
+	Status string
+	Conclusion string
+	Number int
 }
 type User struct {
 	Login string
@@ -940,6 +1088,24 @@ type User struct {
 	Email string
 	Scopes []string
 	ID int64
+}
+type WorkflowRun struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	StartedAt time.Time
+	Repo string
+	Name string
+	DisplayTitle string
+	Path string
+	HeadBranch string
+	HeadSHA string
+	Event string
+	Status string
+	Conclusion string
+	ReferencedWorkflows []string
+	ID int64
+	RunNumber int64
+	RepoID int64
 }
 
 ## package owners (./github/owners)

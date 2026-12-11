@@ -66,13 +66,13 @@ CapHasIssues: forgeapi.RepoCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
 CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
-CheckFailing: forgeapi.githubConclusions
-CheckNeutral: forgeapi.githubConclusions
-CheckPassing: forgeapi.githubConclusions
-CheckState: forgeapi.CheckUnknown
+CheckFailing: actions.jobConclusions
+CheckNeutral: actions.jobConclusions
+CheckPassing: actions.jobConclusions
+CheckState: actions.Job
 CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
-CheckUnknown: forgeapi.githubClient.conclusion
-Client: forgeapi.Open
+CheckUnknown: actions.conclusion
+Client: actions.AddRunnerLabels
 Client.BudgetState: conformance.operations (test)
 Client.Caps: seam.Conn.floor
 Client.Close: forgeapi.openPinned
@@ -98,7 +98,7 @@ CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
 CodeFamilyUndetected: forgeapi.Codes
-CodeGone: forgeapi.Codes
+CodeGone: actions.ReadRunner
 CodeGrantConsumed: creds.grant.stoppedLocked
 CodeGrantDenied: creds.grant.member
 CodeGrantExpired: creds.grant.member
@@ -129,7 +129,7 @@ CodeRequestInvalid: forgeapi.Client.ReadRepo
 CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: creds.heldCode
 CodeScopeInsufficient: forgeapi.Codes
-CodeScopeNotVisible: forgeapi.Codes
+CodeScopeNotVisible: actions.ReadRunner
 CodeSourceFailed: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
@@ -198,7 +198,7 @@ CredentialSource: creds._
 CredentialSource.Kind: forgeapi.checkAppSource
 CredentialSource.State: forgeapi.sourceAdapter.Ready
 CredentialSource.Token: forgeapi.sourceAdapter.Token
-Cursor: forgeapi.ListAll
+Cursor: actions.runsPage
 DecodeRepoRef: conformance.checkMove (test)
 DefaultBudget: forgeapi.resolveOptions
 DefaultListPages: forgeapi.DefaultBudget
@@ -246,12 +246,12 @@ Error.Status: forgeapi.Error.Error
 Error.Unwrap: an interface's Unwrap
 ErrorKind: forgeapi.Error
 ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
-Evidence: forgeapi.ConnectionCaps
-Evidence.Detail: forgeapi.errorOf
+Evidence: actions.Offered
+Evidence.Detail: actions.Offered
 Evidence.Floor: forgeapi.errorOf
 Evidence.Needs: forgeapi.errorOf
-Evidence.Source: forgeapi.errorOf
-EvidenceDefault: forgeapi.giteaClient.grantCaps
+Evidence.Source: actions.Offered
+EvidenceDefault: actions.Offered
 EvidenceMetadata: forgeapi.githubClient.connectionCaps
 EvidenceProbe: forgeapi.githubClient.probeGrant
 EvidenceResponseBody: forgeapi.giteaClient.normalizeAffordances
@@ -294,7 +294,7 @@ KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
 KindUnknown: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
 KindUnsupported: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
-KindUpstream: creds.TestAnAnswerAResendWouldMeetIsHeld (test)
+KindUpstream: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
 Limit.Limited: forgeapi.ReadLimit
@@ -304,8 +304,8 @@ Limit.Remaining: forgeapi.ReadLimit
 Limit.Reset: forgeapi.ReadLimit
 Limit.RetryAfter: forgeapi.ReadLimit
 Limit.Secondary: forgeapi.ReadLimit
-ListAll: creds.TestATokenChangeInsideOneIdentityKeepsTheQuota (test)
-ListOption: forgeapi.Client.ListOwners
+ListAll: actions.TestListJobsPagesUnderTheBasesContinuation (test)
+ListOption: actions.ListJobs
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
@@ -331,26 +331,26 @@ Pacing.Concurrent: forgeapi.withPacing
 Pacing.PointsGraph: forgeapi.withPacing
 Pacing.PointsREST: forgeapi.withPacing
 Pacing.Writes: forgeapi.Client.Caps
-Page: forgeapi.Client.ListOwners
-Page.Items: forgeapi.giteaClient.heldKinds
+Page: actions.ListJobs
+Page.Items: actions.ListQueuedRuns
 Page.Moved: forgeapi.pageVerdict
-Page.Next: forgeapi.giteaClient.heldKinds
-Page.Partial: forgeapi.giteaClient.heldKinds
+Page.Next: actions.union.walk
+Page.Partial: actions.ListQueuedRuns
 Page.Total: forgeapi.giteaClient.listRepos
 ParseRemote: forgeapi.ExampleParseRemote (test)
-Partial: forgeapi.Page
+Partial: actions.union
 Partial.Fetched: forgeapi.giteaClient.partial
 Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
-Partial.Reason: forgeapi.giteaClient.partial
-PartialBudget: forgeapi.TestListAllEndsOnAPagePartialForAnotherReason (test)
+Partial.Reason: actions.union.walk
+PartialBudget: actions.union.partial
 PartialGraphQLPartial: forgeapi.githubClient.ownedRepos
-PartialPaginationCap: forgeapi.giteaClient.pagePartial
+PartialPaginationCap: actions.union.walk
 PartialRateLimited: forgeapi.ownersHeld
 PartialReason: forgeapi.Counters
 PartialReason.String: forgeapi.pageVerdict
 PartialReserveHeld: forgeapi.ownersHeld
-PartialResultWindow: forgeapi.pageVerdict
+PartialResultWindow: actions.union.partial
 PartialSSOWithheld: forgeapi.githubClient.listPartial
 PartialTokenScoped: forgeapi.githubClient.installedOwners
 PartialUnknown: forgeapi.ownersHeld
@@ -399,12 +399,12 @@ RepoAffordances.Support: conformance.TestTheOwnerScopeListsTheOwnersRepositories
 RepoCap: forgeapi.CapHasIssues
 RepoCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
 RepoIDPrefix: forgeapi.DecodeRepoRef
-RepoRef: forgeapi.ByRef
+RepoRef: actions.ListJobs
 RepoRef.DisplayPath: forgeapi.DecodeRepoRef
 RepoRef.Encode: forgeapi.DecodeRepoRef
 RepoRef.Family: forgeapi.DecodeRepoRef
 RepoRef.ID: forgeapi.DecodeRepoRef
-RepoRef.Selector: forgeapi.DecodeRepoRef
+RepoRef.Selector: actions.Scope.call
 RepoSelector: forgeapi.ByForgeID
 Repository: forgeapi.Client.ListRepos
 Repository.Affordances: forgeapi.giteaClient.normalizeRepo
@@ -429,29 +429,29 @@ ResultError: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultLimited: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-ResultUnknown: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultUnknown: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 ResultUnsent: creds.TestAFreshJWTClientSendsEveryRead (test)
-Run: forgeapi.githubClient.normalizeRun
+Run: actions.QueuedRun
 Run.Branch: forgeapi.githubClient.normalizeRun
 Run.Conclusion: forgeapi.githubClient.normalizeRun
 Run.CreatedAt: forgeapi.githubClient.normalizeRun
 Run.HeadSHA: forgeapi.githubClient.normalizeRun
 Run.Name: forgeapi.githubClient.normalizeRun
-Run.Ref: forgeapi.githubClient.normalizeRun
+Run.Ref: actions.union.add
 Run.Repo: forgeapi.githubClient.normalizeRun
 Run.StartedAt: forgeapi.githubClient.normalizeRun
-Run.State: forgeapi.githubClient.normalizeRun
+Run.State: actions.union.add
 Run.Title: forgeapi.githubClient.normalizeRun
 Run.Trigger: forgeapi.githubClient.normalizeRun
 Run.UpdatedAt: forgeapi.githubClient.normalizeRun
 Run.WaitingOn: forgeapi.githubClient.normalizeRun
 Run.WebURL: forgeapi.githubClient.normalizeRun
 Run.WorkflowPath: forgeapi.githubClient.normalizeRun
-RunCompleted: forgeapi.githubClient.runState
+RunCompleted: actions.union.add
 RunInProgress: forgeapi.githubRunStatuses
 RunQueued: forgeapi.githubRunStatuses
 RunRef: forgeapi.Run
-RunRef.ID: forgeapi.githubClient.normalizeRun
+RunRef.ID: actions.union.add
 RunRef.Number: forgeapi.githubClient.normalizeRun
 RunState: forgeapi.Run
 RunState.String: forgeapi.TestResolveList_records_each_run_state_a_run_list_takes (test)
@@ -473,11 +473,11 @@ StaticSource.LogValue: the standard library's LogValue
 StaticSource.MarshalJSON: the standard library's MarshalJSON
 StaticSource.State: forgeapi.TestAStaticSourceSendsItsTokenAsABearerOnEveryForge (test)
 StaticSource.Token: an interface's Token
-Support: forgeapi.ConnectionCaps.Field
+Support: actions.Offered
 Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
-SupportUnknown: forgeapi.GrantCaps.Holds
-SupportYes: forgeapi.giteaClient.grantCaps
+SupportUnknown: actions.Offered
+SupportYes: actions.every
 TokenAppInstallation: forgeapi.githubClient.sendREST
 TokenAppUser: forgeapi.githubClient.listOwners
 TokenClassic: forgeapi.giteaClient.whoami
@@ -515,18 +515,18 @@ WaitUnknown: forgeapi.githubClient.runState
 Window: forgeapi.Pacing
 Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
-WithAfter: forgeapi.ListAll
-WithAttemptHook: conformance.answerFigures (test)
-WithCounters: creds.TestAMintsObserversRunAfterItsLock (test)
-WithListPages: forgeapi.TestGiteaAListAtItsPageCapMarksTheAnswerPartialAndCountsIt (test)
+WithAfter: actions.runsPage
+WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
+WithCounters: actions.TestListJobsCountsAValueOutsideItsTable (test)
+WithListPages: actions.TestListQueuedRunsMarksAWalkThatStoppedShort (test)
 WithLogger: githubtest.Fake.Client
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
-WithMutationInterval: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
+WithMutationInterval: actions.TestDeleteRunnerReadsARunnerAlreadyRemovedAsRemoved (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
 WithMutations: conformance.callOn (test)
 WithOperationTimeout: forgeapi.TestAStalledVersionReadIsHeldFailed (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
-WithPageBound: conformance.TestAPageNumberedContinuationHandedToAnotherFamilyIsRefused (test)
+WithPageBound: actions.runsPage
 WithPlaintextHTTP: githubtest.Fake.Client
 WithPrivateAddresses: githubtest.Fake.Client
 WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)

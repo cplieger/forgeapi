@@ -23,12 +23,16 @@ var (
 // enumeration member's shape ([transport.Conn.Enumerated]). The field names the TRANSPORT as well as the enumeration, because
 // the two send the same members in two cases and which one grew is the first thing a
 // maintainer needs.
-func (c *githubClient) unmapped(field, value string) {
+func (c *githubClient) unmapped(field, value string) { c.unmappedQuoted(transport.Own(field), value) }
+
+// unmappedQuoted is [githubClient.unmapped] for a field named in library
+// words.
+func (c *githubClient) unmappedQuoted(field transport.Quoted, value string) {
 	if counters := c.core.Counters(); counters.UnknownEnumValue != nil {
-		counters.UnknownEnumValue(transport.ProductGitHub, transport.Own(field))
+		counters.UnknownEnumValue(transport.ProductGitHub, field)
 	}
 	c.core.Logger().Warn("forgeapi unmapped enumeration value",
-		"family", FamilyGitHub.String(), "field", field, "value", c.core.Enumerated(nil, value))
+		"family", FamilyGitHub.String(), "field", field.String(), "value", c.core.Enumerated(nil, value))
 }
 
 // githubMember folds an enumeration value onto the spelling the tables are keyed on, which

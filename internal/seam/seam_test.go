@@ -40,6 +40,7 @@ var (
 	opFloored     = "seamtest.ReadFloored"
 	opSet         = "seamtest.SetThing"
 	opList        = "seamtest.ListThings"
+	opScoped      = "seamtest.ScopedThing"
 )
 
 func init() {
@@ -72,6 +73,11 @@ func init() {
 	list.Query = []string{"page", "per_page"}
 	floored := read("GET /floored/{id}", spec.PoolCore, 1)
 	floored.Floor = "3.9"
+	scoped := entry(opScoped, spec.GitHub, thing, plan, versions)
+	scoped.Variants = []spec.Variant{
+		{Name: opScoped + ":thing", Selects: "a thing", Row: thing.Name},
+		{Name: opScoped + ":plan", Selects: "a plan", Row: plan.Name},
+	}
 	unsupported := entry(opUnsupported, spec.GitHub, thing, versions)
 	unsupported.Support = spec.Unsupported
 	spec.Table = append(spec.Table,
@@ -84,6 +90,7 @@ func init() {
 		entry(opFloored, spec.GitHub, floored, versions),
 		entry(opSet, spec.GitHub, patch, write, versions),
 		entry(opList, spec.GitHub, list, versions),
+		scoped,
 	)
 }
 
@@ -554,6 +561,37 @@ func TestACallsRowNamesTheEntrysRowItSends(t *testing.T) {
 	}
 }
 
+func TestACallsVariantNamesTheRowItStartsOn(t *testing.T) {
+	f := githubFake(t, map[string]reply{
+		"GET /api/v3/things/1":   {status: http.StatusOK, body: `{"name":"x"}`},
+		"GET /api/v3/plans/acme": {status: http.StatusOK, body: `{"name":"x"}`},
+	})
+	conn, before := open(t, f, forgeapi.FamilyGitHub)
+	for _, c := range []struct{ variant, segment string }{{"", "1"}, {"plan", "acme"}} {
+		if _, err := conn.Read(t.Context(), seam.Lookup(opScoped), &seam.Call{Variant: c.variant, Segments: []string{c.segment}}, &thing{}); err != nil {
+			t.Fatalf("Read(variant %q) = %v", c.variant, err)
+		}
+	}
+	_, err := conn.Read(t.Context(), seam.Lookup(opScoped), &seam.Call{Variant: "other", Segments: []string{"1"}}, &thing{})
+	if e := asError(t, err); e.Code != forgeapi.CodeRequestInvalid || e.Status != 0 {
+		t.Errorf("Read on a variant the entry lacks = (%q, status %d), want %q with nothing sent", e.Code, e.Status, forgeapi.CodeRequestInvalid)
+	}
+	routes := []string{}
+	for _, s := range f.arrivals()[before:] {
+		routes = append(routes, s.route)
+	}
+	if want := []string{"GET /api/v3/versions", "GET /api/v3/things/1", "GET /api/v3/plans/acme"}; !slices.Equal(routes, want) {
+		t.Errorf("sent %q, want %q", routes, want)
+	}
+}
+
+func TestInvalidRefusesBeforeAnyRequest(t *testing.T) {
+	e := asError(t, seam.Invalid(seam.Say("no such input")))
+	if e.Code != forgeapi.CodeRequestInvalid || e.Message != "no such input" || e.Op != "" || e.Status != 0 {
+		t.Errorf("Invalid = (%q, %q, op %q, status %d), want a local refusal in its own words, naming no operation", e.Code, e.Message, e.Op, e.Status)
+	}
+}
+
 // listed is one test list page's wire shape.
 type listed struct {
 	Things     []thing `json:"things"`
@@ -652,7 +690,7 @@ func TestRefuseAnswersAnExtensionsNotFoundCodes(t *testing.T) {
 func TestTheBaseDecodesGitHubRunsAndRepositoriesForAnExtension(t *testing.T) {
 	f := githubFake(t, map[string]reply{})
 	conn, _ := open(t, f, forgeapi.FamilyGitHub)
-	run := conn.GitHubRun(&githubwire.WorkflowRun{
+	run := conn.DecodeGitHubRun(&githubwire.WorkflowRun{
 		ID: 30433642, Name: "Build", HeadBranch: "master", HeadSHA: "acb5820ced9479c074f688cc328bf03f341a511d",
 		Path: ".github/workflows/build.yml@main", DisplayTitle: "Update README.md", RunNumber: 562, Event: "push",
 		Status: "queued", Repository: githubwire.RunRepository{FullName: "octocat/Hello-World", ID: 1296269},
@@ -662,7 +700,7 @@ func TestTheBaseDecodesGitHubRunsAndRepositoriesForAnExtension(t *testing.T) {
 		t.Errorf("GitHubRun = %+v, want the documented run", run)
 	}
 	record := githubwire.RestRepo{ID: 1296269, FullName: "octocat/Hello-World", Owner: githubwire.RestUser{Login: "octocat", ID: 1, Type: "User"}}
-	if repo, ok := conn.GitHubRepo(&record); !ok || repo.ForgeID != 1296269 || repo.Ref.Selector != "octocat/Hello-World" || repo.Owner.Login != "octocat" {
+	if repo, ok := conn.DecodeGitHubRepo(&record); !ok || repo.ForgeID != 1296269 || repo.Ref.Selector != "octocat/Hello-World" || repo.Owner.Login != "octocat" {
 		t.Errorf("GitHubRepo = (%+v, %v), want the documented repository", repo, ok)
 	}
 	for name, bad := range map[string]githubwire.RestRepo{
@@ -670,8 +708,8 @@ func TestTheBaseDecodesGitHubRunsAndRepositoriesForAnExtension(t *testing.T) {
 		"no_id":        {FullName: "octocat/Hello-World", Owner: record.Owner},
 		"no_owner":     {ID: 1296269, FullName: "octocat/Hello-World"},
 	} {
-		if _, ok := conn.GitHubRepo(&bad); ok {
-			t.Errorf("GitHubRepo(%s) answered a repository, want none", name)
+		if _, ok := conn.DecodeGitHubRepo(&bad); ok {
+			t.Errorf("DecodeGitHubRepo(%s) answered a repository, want none", name)
 		}
 	}
 }
