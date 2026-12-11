@@ -201,9 +201,9 @@ func WithListPages(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.ListPages = n })
 }
 
-// WithRetries sets the per-request retry cap; zero is one attempt. A published
-// price counts each request once; every attempt is sent, so a retried request
-// adds up to n to the call's [BudgetState.LastCost].
+// WithRetries sets the per-request retry cap. Zero means no retries, one
+// attempt. A published price counts each request once; every attempt is sent,
+// so a retried request adds up to n to the call's [BudgetState.LastCost].
 //
 // Default: [DefaultRetries].
 func WithRetries(n int) Option {
@@ -211,7 +211,8 @@ func WithRetries(n int) Option {
 }
 
 // WithReadConcurrency sets the concurrent-read limit per instance. Zero admits
-// no read, so a family's constructor refuses it with [CodeBudgetInvalid].
+// no read at all, so it is REFUSED by a family's constructor with
+// [CodeBudgetInvalid].
 //
 // Default: [DefaultReadConcurrency].
 func WithReadConcurrency(n int) Option {
@@ -219,7 +220,7 @@ func WithReadConcurrency(n int) Option {
 }
 
 // WithMutationConcurrency sets the concurrent-mutation limit per instance. Zero
-// admits no mutation, so a family's constructor refuses it with
+// admits no mutation at all, so it is REFUSED by a family's constructor with
 // [CodeBudgetInvalid]; a read-only client is [WithMutations](false).
 //
 // Default: [DefaultMutationConcurrency].
@@ -238,8 +239,7 @@ func WithOperationTimeout(d time.Duration) Option {
 }
 
 // WithMutationInterval sets the minimum gap between consecutive mutations on one
-// instance. Zero leaves no gap, which is what a secondary rate limit answers a
-// burst for.
+// instance. Zero leaves no gap, the burst a secondary rate limit answers.
 //
 // Default: [DefaultMutationInterval].
 func WithMutationInterval(d time.Duration) Option {
@@ -299,12 +299,12 @@ func WithCounters(c Counters) Option {
 }
 
 // WithPrivateAddresses lets this connection reach a forge at a private-range
-// address or a single-label host, the ordinary case for a self-hosted forge.
-// It contains this library's own requests only, and every redirect hop is still
-// checked.
+// address or a single-label host, the ordinary case for a self-hosted forge,
+// for this library's own requests only; every redirect hop is still checked.
 //
-// Default: false, so content driving an agent cannot open a private forge
-// unasked; a [Connection.Proxy] is the caller's own and is dialled as given.
+// Default: false. Each private forge is one deliberate statement, so content
+// driving an agent cannot open one unasked; a [Connection.Proxy] is the
+// caller's own and is dialled as given.
 func WithPrivateAddresses(allowed bool) Option {
 	return optionFunc(func(s *transport.Settings) { s.PrivateAddresses = allowed })
 }
