@@ -226,8 +226,8 @@ func githubListOptions(opts []ListOption) (transport.ListSettings, error) {
 }
 
 // listQuery is listing over options already resolved.
-func (c *githubClient) listQuery(op string, repo RepoRef, set *transport.ListSettings) (url.Values, githubRestWalk, error) {
-	walk, err := githubRestWalkAt(c.core.PageCall(op, repo.Encode(), set), Cursor(set.After))
+func (c *githubClient) listQuery(op, scope string, set *transport.ListSettings) (url.Values, githubRestWalk, error) {
+	walk, err := githubRestWalkAt(c.core.PageCall(op, scope, set), Cursor(set.After))
 	if err != nil {
 		return nil, githubRestWalk{}, err
 	}
@@ -240,13 +240,14 @@ func (c *githubClient) listQuery(op string, repo RepoRef, set *transport.ListSet
 }
 
 // restList sends req as one page of a REST list declared as row: the page
-// and bound set's continuation and options name, added to req's query, and
-// the answer handed to decode, which answers the rows it accepted. The
-// continuation and the partial marker are read only from a page decode
-// accepted. A bound admitting no page answers [githubClient.unpagedList]'s
-// continuation and marker with nothing sent.
-func (c *githubClient) restList(ctx context.Context, row string, repo RepoRef, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (int, error)) (Cursor, *Partial, error) {
-	query, walk, err := c.listQuery(req.Op, repo, set)
+// set's continuation names, added to req's query, its continuations naming
+// scope and set's options, and the answer handed to decode, which answers
+// how many rows the forge's page held. The continuation and the partial
+// marker are read only from a page decode accepted. A bound admitting no
+// page answers [githubClient.unpagedList]'s continuation and marker with
+// nothing sent.
+func (c *githubClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (int, error)) (Cursor, *Partial, error) {
+	query, walk, err := c.listQuery(req.Op, scope, set)
 	if err != nil {
 		return "", nil, err
 	}

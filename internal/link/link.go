@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -29,6 +30,18 @@ type Conn interface {
 	// named row, as the client's own reads are sent: on GitHub, after the
 	// connection's versions read.
 	Send(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, error)
+	// List opens req.Op's call as variant and sends req as one page of a
+	// REST list declared as its row named row, under opts, a
+	// []forgeapi.ListOption, its continuation naming scope beside the
+	// operation and the options. decode reads a page's answer and answers
+	// how many rows the forge's page held. It answers the continuation and
+	// the page's partial marker, a *forgeapi.Partial or nil.
+	List(ctx context.Context, variant, row, scope string, opts any, req *transport.Request, decode func(*transport.Response) (int, error)) (next string, partial any, err error)
+	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
+	Run(w *githubwire.WorkflowRun) any
+	// Repo is w as the root decodes a GitHub repository record, a
+	// forgeapi.Repository, and whether the record names one it answers.
+	Repo(w *githubwire.RestRepo) (any, bool)
 }
 
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.

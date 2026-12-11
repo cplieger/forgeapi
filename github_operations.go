@@ -88,7 +88,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	var rows []githubwire.RestRepo
 	var items []Repository
 	req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubPathUserRepos, Query: query, Into: &rows}
-	next, partial, err := c.restList(ctx, "GET /user/repos", RepoRef{}, &set, req, func(resp *transport.Response) (int, error) {
+	next, partial, err := c.restList(ctx, "GET /user/repos", RepoRef{}.Encode(), &set, req, func(resp *transport.Response) (int, error) {
 		items = make([]Repository, 0, len(rows))
 		for i := range rows {
 			if rows[i].FullName == "" {

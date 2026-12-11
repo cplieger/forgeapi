@@ -98,6 +98,7 @@ CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
 CodeFamilyUndetected: forgeapi.Codes
+CodeGone: forgeapi.Codes
 CodeGrantConsumed: creds.grant.stoppedLocked
 CodeGrantDenied: creds.grant.member
 CodeGrantExpired: creds.grant.member
@@ -128,6 +129,7 @@ CodeRequestInvalid: forgeapi.Client.ReadRepo
 CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: creds.heldCode
 CodeScopeInsufficient: forgeapi.Codes
+CodeScopeNotVisible: forgeapi.Codes
 CodeSourceFailed: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
@@ -545,7 +547,7 @@ giteaOpen: forgeapi.giteaNew
 githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubClient.holdCaps: forgeapi.githubClient.connectionCaps
-githubClient.normalizeRun: forgeapi.TestGitHubTheDocumentedRunDecodesEveryField (test)
+githubClient.normalizeRun: forgeapi.seamConn.Run
 githubClient.runState: forgeapi.githubClient.normalizeRun
 githubClient.runTrigger: forgeapi.githubClient.normalizeRun
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)

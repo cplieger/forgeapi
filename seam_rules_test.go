@@ -434,7 +434,7 @@ const notACode = "gone"
 func Read(ctx context.Context, c *forgeapi.Client) error {
 	x := seam.Of(c)
 	var r record
-	a, err := x.Read(ctx, opRead, seam.Call{}, &r)
+	a, err := x.Read(ctx, opRead, &seam.Call{}, &r)
 	if err != nil {
 		return err
 	}
@@ -452,14 +452,14 @@ func Read(ctx context.Context, c *forgeapi.Client) error {
 
 func other(ctx context.Context, x *seam.Conn) error {
 	local := seam.Lookup("probe.Read")
-	_, err := x.Read(ctx, local, seam.Call{}, nil)
-	_, _ = x.Read(ctx, stray, seam.Call{}, nil)
-	_, _ = x.Read(ctx, opOther, seam.Call{}, nil)
+	_, err := x.Read(ctx, local, &seam.Call{}, nil)
+	_, _ = x.Read(ctx, stray, &seam.Call{}, nil)
+	_, _ = x.Read(ctx, opOther, &seam.Call{}, nil)
 	return err
 }
 
 func unreached(ctx context.Context, x *seam.Conn) error {
-	_, err := x.Read(ctx, opUnused, seam.Call{}, nil)
+	_, err := x.Read(ctx, opUnused, &seam.Call{}, nil)
 	return err
 }
 `,

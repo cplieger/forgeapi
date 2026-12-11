@@ -291,6 +291,15 @@ const (
 	// A narrowed grant for an installation a lookup answered as an enterprise
 	// one is refused at the mint, nothing sent.
 	CodeAppGrantInvalid = codes.AppGrantInvalid
+	// CodeGone is a 404 on an object whose scope the credential is shown to see,
+	// so the object itself is gone: deleted, or replaced under a new id. Kind
+	// is [KindNotFound] and Retryable false.
+	CodeGone = codes.Gone
+	// CodeScopeNotVisible is a 404 the credential's reach explains rather than
+	// the object's absence: the scope it was asked under answered 404 too.
+	// Kind is [KindNotFound] and Retryable false; the remedy is a credential
+	// that sees the scope.
+	CodeScopeNotVisible = codes.ScopeNotVisible
 )
 
 // Codes returns every declared Code constant's string, in declaration order. A
@@ -346,5 +355,7 @@ func Codes() []string {
 		CodeGrantExpired,
 		CodeAppKeyInvalid,
 		CodeAppGrantInvalid,
+		CodeGone,
+		CodeScopeNotVisible,
 	}
 }

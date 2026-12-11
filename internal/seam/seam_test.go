@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -37,6 +38,8 @@ var (
 	opGitLab      = "seamtest.ReadGitLabOnly"
 	opUnsupported = "seamtest.ReadUnsupported"
 	opFloored     = "seamtest.ReadFloored"
+	opSet         = "seamtest.SetThing"
+	opList        = "seamtest.ListThings"
 )
 
 func init() {
@@ -63,6 +66,10 @@ func init() {
 			Variants: []spec.Variant{{Name: op, Row: rows[0].Name}}, Rows: rows, Requests: spec.Requests{Min: 1, Max: 2},
 		}
 	}
+	patch := write
+	patch.Name = "PATCH /things/{id}"
+	list := read("GET /lists/{id}/things", spec.PoolCore, 1)
+	list.Query = []string{"page", "per_page"}
 	floored := read("GET /floored/{id}", spec.PoolCore, 1)
 	floored.Floor = "3.9"
 	unsupported := entry(opUnsupported, spec.GitHub, thing, versions)
@@ -75,6 +82,8 @@ func init() {
 		entry(opGitLab, spec.GitLab, read("GET /things/{id}", spec.PoolGitLabAPI, 0)),
 		unsupported,
 		entry(opFloored, spec.GitHub, floored, versions),
+		entry(opSet, spec.GitHub, patch, write, versions),
+		entry(opList, spec.GitHub, list, versions),
 	)
 }
 
@@ -82,10 +91,12 @@ type reply struct {
 	header http.Header
 	body   string
 	status int
+	// lost closes the connection with no answer once the request is read.
+	lost bool
 }
 
 type arrival struct {
-	route, pin, auth string
+	route, pin, auth, body, contentType string
 }
 
 // fake answers each "METHOD /path" from routes, 404 elsewhere, each answer
@@ -106,10 +117,21 @@ func newFake(t *testing.T, witness http.Header, routes map[string]reply) *fake {
 		if r.URL.RawQuery != "" {
 			route += "?" + r.URL.RawQuery
 		}
+		body, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
-		f.got = append(f.got, arrival{route: route, pin: r.Header.Get("X-GitHub-Api-Version"), auth: r.Header.Get("Authorization")})
+		f.got = append(f.got, arrival{
+			route: route, pin: r.Header.Get("X-GitHub-Api-Version"), auth: r.Header.Get("Authorization"),
+			body: string(body), contentType: r.Header.Get("Content-Type"),
+		})
 		a, ok := f.routes[route]
 		f.mu.Unlock()
+		if a.lost {
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
 		if !ok {
 			a = reply{status: http.StatusNotFound, body: `{"message":"Not Found"}`}
 		}
@@ -145,9 +167,15 @@ var (
 // open is a pinned client on f with no retry, and the requests Open sent.
 func open(t *testing.T, f *fake, family forgeapi.Family) (*seam.Conn, int) {
 	t.Helper()
+	return openRetrying(t, f, family, 0)
+}
+
+// openRetrying is open with retries retries of a read.
+func openRetrying(t *testing.T, f *fake, family forgeapi.Family, retries int) (*seam.Conn, int) {
+	t.Helper()
 	client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: f.srv.URL, Family: family, Credential: credential{}},
 		forgeapi.WithWireTransport(f.srv.Client().Transport), forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+		forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(retries), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}
@@ -200,7 +228,7 @@ func TestReadSendsTheRowsRouteThroughTheClient(t *testing.T) {
 	f := githubFake(t, map[string]reply{"GET /api/v3/things/42?detail=1": {body: `{"name":"x"}`}})
 	conn, before := open(t, f, forgeapi.FamilyGitHub)
 	var got thing
-	a, err := conn.Read(t.Context(), seam.Lookup(opReadThing), seam.Call{Segments: []string{"42"}, Query: url.Values{"detail": {"1"}}}, &got)
+	a, err := conn.Read(t.Context(), seam.Lookup(opReadThing), &seam.Call{Segments: []string{"42"}, Query: url.Values{"detail": {"1"}}}, &got)
 	if err != nil || a.Status != http.StatusOK || got.Name != "x" {
 		t.Fatalf("Read = (%d, %v), decoded %+v, want 200 and the thing", a.Status, err, got)
 	}
@@ -234,7 +262,7 @@ func TestReadRefusesACallItsRowDoesNotAdmit(t *testing.T) {
 		{name: "an_encoded_separator", op: opReadThing, code: forgeapi.CodeRepoRefInvalid, call: seam.Call{Segments: []string{"a%2Fb"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := conn.Read(t.Context(), seam.Lookup(c.op), c.call, nil)
+			_, err := conn.Read(t.Context(), seam.Lookup(c.op), &c.call, nil)
 			if e := asError(t, err); e.Code != c.code || e.Status != 0 {
 				t.Errorf("Read = (%q, status %d), want %q with nothing sent", e.Code, e.Status, c.code)
 			}
@@ -253,7 +281,7 @@ func TestReadOfAnOperationTheProductLacksIsUnsupported(t *testing.T) {
 		{name: "an_unsupported_entry", op: opUnsupported, short: opUnsupported},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := conn.Read(t.Context(), seam.Lookup(c.op), seam.Call{Segments: []string{"1"}}, nil)
+			_, err := conn.Read(t.Context(), seam.Lookup(c.op), &seam.Call{Segments: []string{"1"}}, nil)
 			if e := asError(t, err); e.Kind != forgeapi.KindUnsupported || e.Code != forgeapi.CodeCapabilityUnsupported || e.Retryable || e.Op != c.short {
 				t.Errorf("Read = (%v, %q, retryable %v, op %q), want unsupported on %s", e.Kind, e.Code, e.Retryable, e.Op, c.short)
 			}
@@ -267,7 +295,7 @@ func TestReadOfAnOperationTheProductLacksIsUnsupported(t *testing.T) {
 func TestAStatusTheCallDoesNotListIsTheBasesRefusal(t *testing.T) {
 	f := githubFake(t, map[string]reply{})
 	conn, _ := open(t, f, forgeapi.FamilyGitHub)
-	_, err := conn.Read(t.Context(), seam.Lookup(opReadThing), seam.Call{Segments: []string{"7"}}, nil)
+	_, err := conn.Read(t.Context(), seam.Lookup(opReadThing), &seam.Call{Segments: []string{"7"}}, nil)
 	if e := asError(t, err); e.Kind != forgeapi.KindNotFound || e.Status != http.StatusNotFound || e.Op != opReadThing {
 		t.Errorf("Read = (%v, status %d, op %q), want the base's 404 mapping on ReadThing", e.Kind, e.Status, e.Op)
 	}
@@ -281,7 +309,7 @@ func TestRefuseCarriesTheRowsNeeds(t *testing.T) {
 	conn, _ := open(t, f, forgeapi.FamilyGitHub)
 	t.Run("a_row_declaring_none", func(t *testing.T) {
 		var got thing
-		a, err := conn.Read(t.Context(), seam.Lookup(opReadThing), seam.Call{Segments: []string{"7"}, Answers: []int{http.StatusNotFound}}, &got)
+		a, err := conn.Read(t.Context(), seam.Lookup(opReadThing), &seam.Call{Segments: []string{"7"}, Answers: []int{http.StatusNotFound}}, &got)
 		if err != nil || a.Status != http.StatusNotFound {
 			t.Fatalf("Read = (%d, %v), want the listed 404 as the answer", a.Status, err)
 		}
@@ -292,7 +320,7 @@ func TestRefuseCarriesTheRowsNeeds(t *testing.T) {
 		}
 	})
 	t.Run("a_row_declaring_a_need", func(t *testing.T) {
-		a, err := conn.Read(t.Context(), seam.Lookup(opReadPlan), seam.Call{Segments: []string{"org"}}, &thing{})
+		a, err := conn.Read(t.Context(), seam.Lookup(opReadPlan), &seam.Call{Segments: []string{"org"}}, &thing{})
 		if err != nil {
 			t.Fatalf("Read: %v", err)
 		}
@@ -312,11 +340,11 @@ func TestAPinnedRefusalOnASeamRowIsTheRetiredVersion(t *testing.T) {
 	})
 	conn, _ := open(t, f, forgeapi.FamilyGitHub)
 	answers := []int{http.StatusBadRequest}
-	_, err := conn.Read(t.Context(), seam.Lookup(opReadThing), seam.Call{Segments: []string{"1"}, Answers: answers}, nil)
+	_, err := conn.Read(t.Context(), seam.Lookup(opReadThing), &seam.Call{Segments: []string{"1"}, Answers: answers}, nil)
 	if e := asError(t, err); e.Code != forgeapi.CodeAPIVersionRetired || e.Kind != forgeapi.KindUpstream {
 		t.Errorf("Read without the echo = (%v, %q), want the retired version before the row's own 400", e.Kind, e.Code)
 	}
-	a, err := conn.Read(t.Context(), seam.Lookup(opReadThing), seam.Call{Segments: []string{"2"}, Answers: answers}, nil)
+	a, err := conn.Read(t.Context(), seam.Lookup(opReadThing), &seam.Call{Segments: []string{"2"}, Answers: answers}, nil)
 	if err != nil || a.Status != http.StatusBadRequest {
 		t.Errorf("Read echoing the pin = (%d, %v), want the row's 400 as its answer", a.Status, err)
 	}
@@ -329,7 +357,7 @@ func TestGitLabFineGrainedDenialOnEveryArm(t *testing.T) {
 			"GET /api/v4/things/1": {status: http.StatusForbidden, body: `{"error":"insufficient_granular_scope","error_description":"` + denial + `"}`},
 		})
 		conn, _ := open(t, f, forgeapi.FamilyGitLab)
-		_, err := conn.Read(t.Context(), seam.Lookup(opReadThing), seam.Call{Segments: []string{"1"}, Answers: []int{http.StatusForbidden}}, nil)
+		_, err := conn.Read(t.Context(), seam.Lookup(opReadThing), &seam.Call{Segments: []string{"1"}, Answers: []int{http.StatusForbidden}}, nil)
 		e := asError(t, err)
 		if e.Kind != forgeapi.KindForbidden || e.Code != forgeapi.CodeScopeInsufficient || e.Status != http.StatusForbidden ||
 			!slices.Equal(e.Needs, []string{"Project: Read"}) {
@@ -377,7 +405,7 @@ func TestAFlooredRowAnswersFromTheInstancesVersion(t *testing.T) {
 		conn, _ := open(t, f, forgeapi.FamilyGitHub)
 		return f, conn
 	}
-	call := seam.Call{Segments: []string{"1"}}
+	call := &seam.Call{Segments: []string{"1"}}
 	t.Run("unread", func(t *testing.T) {
 		f, conn := ghes(t, reply{body: `{"installed_version":"3.10.0"}`})
 		s, ev := conn.Support(seam.Lookup(opFloored))
@@ -459,4 +487,191 @@ func TestAFlooredRowAnswersFromTheInstancesVersion(t *testing.T) {
 			t.Errorf("sent %v, want the row's request and no version read", f.arrivals())
 		}
 	})
+}
+
+func TestWriteSendsItsBodyOnTheWriteRow(t *testing.T) {
+	f := githubFake(t, map[string]reply{"POST /api/v3/things": {status: http.StatusCreated, body: `{"name":"x"}`}})
+	conn, before := open(t, f, forgeapi.FamilyGitHub)
+	var got thing
+	a, err := conn.Write(t.Context(), seam.Lookup(opWrite), &seam.Call{Body: map[string]string{"name": "x"}}, &got)
+	if err != nil || a.Status != http.StatusCreated || got.Name != "x" {
+		t.Fatalf("Write = (%d, %v), decoded %+v, want 201 and the thing", a.Status, err, got)
+	}
+	sent := f.arrivals()[before:]
+	last := sent[len(sent)-1]
+	if last.route != "POST /api/v3/things" || last.body != `{"name":"x"}` || last.contentType != "application/json" || last.pin != pinVersion || last.auth == "" {
+		t.Errorf("sent %+v, want the JSON body on the write row with the pin and the credential", last)
+	}
+}
+
+func TestWriteRefusesARowThatIsNotAWrite(t *testing.T) {
+	f := githubFake(t, map[string]reply{})
+	conn, before := open(t, f, forgeapi.FamilyGitHub)
+	_, err := conn.Write(t.Context(), seam.Lookup(opReadThing), &seam.Call{Segments: []string{"1"}}, nil)
+	if e := asError(t, err); e.Code != forgeapi.CodeRequestInvalid || e.Status != 0 {
+		t.Errorf("Write = (%q, status %d), want %q with nothing sent", e.Code, e.Status, forgeapi.CodeRequestInvalid)
+	}
+	if sent := f.arrivals()[before:]; len(sent) != 0 {
+		t.Errorf("sent %v, want nothing", sent)
+	}
+}
+
+func TestAWriteWhoseAnswerIsLostIsSentOnceWithItsOutcomeUnknown(t *testing.T) {
+	f := githubFake(t, map[string]reply{"POST /api/v3/things": {lost: true}})
+	conn, _ := openRetrying(t, f, forgeapi.FamilyGitHub, 3)
+	_, err := conn.Write(t.Context(), seam.Lookup(opWrite), &seam.Call{Body: map[string]string{"name": "x"}}, nil)
+	if e := asError(t, err); e.Code != forgeapi.CodeOutcomeUnknown || e.Retryable {
+		t.Errorf("Write = (%q, retryable %v), want %q, not retryable", e.Code, e.Retryable, forgeapi.CodeOutcomeUnknown)
+	}
+	if n := f.sent("POST /api/v3/things"); n != 1 {
+		t.Errorf("the write was sent %d times, want once", n)
+	}
+}
+
+func TestACallsRowNamesTheEntrysRowItSends(t *testing.T) {
+	f := githubFake(t, map[string]reply{
+		"PATCH /api/v3/things/1": {status: http.StatusNotFound, body: `{"message":"Not Found"}`},
+		"POST /api/v3/things":    {status: http.StatusCreated, body: `{"name":"x"}`},
+	})
+	conn, before := open(t, f, forgeapi.FamilyGitHub)
+	a, err := conn.Write(t.Context(), seam.Lookup(opSet), &seam.Call{Segments: []string{"1"}, Answers: []int{http.StatusNotFound}}, nil)
+	if err != nil || a.Status != http.StatusNotFound {
+		t.Fatalf("Write on the first row = (%d, %v), want the listed 404", a.Status, err)
+	}
+	if a, err = conn.Write(t.Context(), seam.Lookup(opSet), &seam.Call{Row: "POST /things"}, nil); err != nil || a.Status != http.StatusCreated {
+		t.Fatalf("Write on the named row = (%d, %v), want 201", a.Status, err)
+	}
+	_, err = conn.Write(t.Context(), seam.Lookup(opSet), &seam.Call{Row: "DELETE /things/{id}", Segments: []string{"1"}}, nil)
+	if e := asError(t, err); e.Code != forgeapi.CodeRequestInvalid || e.Status != 0 {
+		t.Errorf("Write on a row the entry lacks = (%q, status %d), want %q with nothing sent", e.Code, e.Status, forgeapi.CodeRequestInvalid)
+	}
+	routes := []string{}
+	for _, s := range f.arrivals()[before:] {
+		routes = append(routes, s.route)
+	}
+	if want := []string{"GET /api/v3/versions", "PATCH /api/v3/things/1", "POST /api/v3/things"}; !slices.Equal(routes, want) {
+		t.Errorf("sent %q, want %q", routes, want)
+	}
+}
+
+// listed is one test list page's wire shape.
+type listed struct {
+	Things     []thing `json:"things"`
+	TotalCount int     `json:"total_count"`
+}
+
+func listThings(ctx context.Context, conn *seam.Conn, id string, opts ...forgeapi.ListOption) (forgeapi.Page[string], error) {
+	return seam.List(ctx, conn, seam.Lookup(opList), &seam.Call{Segments: []string{id}}, opts,
+		func(_ seam.Answer, w *listed) (seam.Rows[string], error) {
+			rows := seam.Rows[string]{Answered: len(w.Things), Total: &w.TotalCount}
+			for _, x := range w.Things {
+				rows.Items = append(rows.Items, x.Name)
+			}
+			return rows, nil
+		})
+}
+
+// The paging witness is GitHub's Link header
+// (https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api).
+func TestListWalksThePagesUnderTheBasesContinuation(t *testing.T) {
+	f := githubFake(t, map[string]reply{
+		"GET /api/v3/lists/a/things?page=1&per_page=2": {
+			body:   `{"total_count":3,"things":[{"name":"one"},{"name":"two"}]}`,
+			header: http.Header{"Link": {`<https://example.test/lists/a/things?page=2>; rel="next"`}},
+		},
+		"GET /api/v3/lists/a/things?page=2&per_page=2": {body: `{"total_count":3,"things":[{"name":"three"}]}`},
+	})
+	conn, before := open(t, f, forgeapi.FamilyGitHub)
+	first, err := listThings(t.Context(), conn, "a", forgeapi.WithPageBound(2))
+	if err != nil || !slices.Equal(first.Items, []string{"one", "two"}) || first.Next == "" || first.Total == nil || *first.Total != 3 || first.Partial != nil {
+		t.Fatalf("first page = (%+v, %v), want two rows, a continuation and the total", first, err)
+	}
+	second, err := listThings(t.Context(), conn, "a", forgeapi.WithPageBound(2), forgeapi.WithAfter(first.Next))
+	if err != nil || !slices.Equal(second.Items, []string{"three"}) || second.Next != "" {
+		t.Fatalf("second page = (%+v, %v), want the last row and no continuation", second, err)
+	}
+	all, err := forgeapi.ListAll(t.Context(), func(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[string], error) {
+		return listThings(ctx, conn, "a", opts...)
+	}, func(s string) string { return s }, forgeapi.WithPageBound(2))
+	if err != nil || !slices.Equal(all, []string{"one", "two", "three"}) {
+		t.Errorf("ListAll = (%q, %v), want every row", all, err)
+	}
+	sent := len(f.arrivals())
+	_, err = listThings(t.Context(), conn, "b", forgeapi.WithPageBound(2), forgeapi.WithAfter(first.Next))
+	if e := asError(t, err); e.Code != forgeapi.CodeCursorInvalid {
+		t.Errorf("another scope's continuation = %q, want %q", e.Code, forgeapi.CodeCursorInvalid)
+	}
+	if got := f.arrivals()[sent:]; len(got) != 0 {
+		t.Errorf("sent %v on another scope's continuation, want nothing", got)
+	}
+	if got := f.arrivals()[before:]; got[0].route != "GET /api/v3/versions" {
+		t.Errorf("first request %q, want the versions read", got[0].route)
+	}
+}
+
+func TestListRefusesTheOptionsNoExtensionListTakes(t *testing.T) {
+	f := githubFake(t, map[string]reply{})
+	conn, before := open(t, f, forgeapi.FamilyGitHub)
+	for _, c := range []struct {
+		name string
+		opt  forgeapi.ListOption
+	}{
+		{name: "owner", opt: forgeapi.WithOwner("octocat")},
+		{name: "visibility", opt: forgeapi.WithVisibility(forgeapi.VisibilityPublic)},
+		{name: "run_state", opt: forgeapi.WithRunState(forgeapi.RunQueued)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := listThings(t.Context(), conn, "a", c.opt)
+			if e := asError(t, err); e.Code != forgeapi.CodeRequestInvalid || e.Status != 0 {
+				t.Errorf("List = (%q, status %d), want %q with nothing sent", e.Code, e.Status, forgeapi.CodeRequestInvalid)
+			}
+		})
+	}
+	if sent := f.arrivals()[before:]; len(sent) != 0 {
+		t.Errorf("sent %v, want nothing", sent)
+	}
+}
+
+func TestRefuseAnswersAnExtensionsNotFoundCodes(t *testing.T) {
+	f := githubFake(t, map[string]reply{})
+	conn, _ := open(t, f, forgeapi.FamilyGitHub)
+	a, err := conn.Read(t.Context(), seam.Lookup(opReadThing), &seam.Call{Segments: []string{"7"}, Answers: []int{http.StatusNotFound}}, nil)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	for _, code := range []string{forgeapi.CodeGone, forgeapi.CodeScopeNotVisible} {
+		if e := a.Refuse(code, seam.Say("absent")); e.Code != code || e.Kind != forgeapi.KindNotFound || e.Retryable || e.Status != http.StatusNotFound {
+			t.Errorf("Refuse(%q) = (%q, %v, retryable %v, status %d), want not found on the 404", code, e.Code, e.Kind, e.Retryable, e.Status)
+		}
+	}
+}
+
+// The run and repository records are the examples of GitHub's "Get a
+// workflow run" (https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run)
+// and "Get a repository" (https://docs.github.com/en/rest/repos/repos#get-a-repository).
+func TestTheBaseDecodesGitHubRunsAndRepositoriesForAnExtension(t *testing.T) {
+	f := githubFake(t, map[string]reply{})
+	conn, _ := open(t, f, forgeapi.FamilyGitHub)
+	run := conn.GitHubRun(&githubwire.WorkflowRun{
+		ID: 30433642, Name: "Build", HeadBranch: "master", HeadSHA: "acb5820ced9479c074f688cc328bf03f341a511d",
+		Path: ".github/workflows/build.yml@main", DisplayTitle: "Update README.md", RunNumber: 562, Event: "push",
+		Status: "queued", Repository: githubwire.RunRepository{FullName: "octocat/Hello-World", ID: 1296269},
+	})
+	if run.Ref.ID != 30433642 || run.Ref.Number != 562 || run.Repo.Selector != "octocat/Hello-World" || run.State != forgeapi.RunQueued ||
+		run.Conclusion != forgeapi.CheckUnknown || run.Trigger != forgeapi.TriggerPush || run.WorkflowPath != ".github/workflows/build.yml" {
+		t.Errorf("GitHubRun = %+v, want the documented run", run)
+	}
+	record := githubwire.RestRepo{ID: 1296269, FullName: "octocat/Hello-World", Owner: githubwire.RestUser{Login: "octocat", ID: 1, Type: "User"}}
+	if repo, ok := conn.GitHubRepo(&record); !ok || repo.ForgeID != 1296269 || repo.Ref.Selector != "octocat/Hello-World" || repo.Owner.Login != "octocat" {
+		t.Errorf("GitHubRepo = (%+v, %v), want the documented repository", repo, ok)
+	}
+	for name, bad := range map[string]githubwire.RestRepo{
+		"no_full_name": {ID: 1296269, Owner: record.Owner},
+		"no_id":        {FullName: "octocat/Hello-World", Owner: record.Owner},
+		"no_owner":     {ID: 1296269, FullName: "octocat/Hello-World"},
+	} {
+		if _, ok := conn.GitHubRepo(&bad); ok {
+			t.Errorf("GitHubRepo(%s) answered a repository, want none", name)
+		}
+	}
 }

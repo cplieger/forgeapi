@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -84,6 +85,55 @@ func (s seamConn) Version(ctx context.Context) (context.Context, string, error) 
 
 func (s seamConn) Send(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, error) {
 	return s.c.d.send(call(ctx, s.c.d.wire(), req.Op, variant), row, req)
+}
+
+// List is one page of a REST list on a GitHub client; extension lists are
+// served on GitHub alone, so on any other family it is refused with nothing
+// sent.
+func (s seamConn) List(ctx context.Context, variant, row, scope string, opts any, req *transport.Request, decode func(*transport.Response) (int, error)) (next string, partial any, err error) {
+	o, ok := opts.([]ListOption)
+	if !ok {
+		panic("forgeapi: link.Conn.List takes a []ListOption")
+	}
+	gh, ok := s.c.d.(*githubClient)
+	if !ok {
+		return "", nil, localError(CodeRequestInvalid, "this family serves no extension list")
+	}
+	set, err := githubListOptions(o)
+	if err == nil {
+		err = takesNoRunState(&set, req.Op)
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	switch {
+	case set.OwnerSet:
+		return "", nil, localError(CodeRequestInvalid, req.Op+" lists under its own scope and takes no WithOwner")
+	case set.VisibilitySet:
+		return "", nil, localError(CodeRequestInvalid, req.Op+" takes no WithVisibility")
+	}
+	cursor, held, err := gh.restList(call(ctx, s.c.d.wire(), req.Op, variant), row, scope, &set, req, decode)
+	if held != nil {
+		partial = held
+	}
+	return string(cursor), partial, err
+}
+
+func (s seamConn) Run(w *githubwire.WorkflowRun) any {
+	gh, ok := s.c.d.(*githubClient)
+	if !ok {
+		panic("forgeapi: link.Conn.Run on a client of another family")
+	}
+	return gh.normalizeRun(w, githubRepoRef(w.Repository.FullName))
+}
+
+func (s seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
+	if w.FullName == "" {
+		return Repository{}, false
+	}
+	repo := githubNormalizeRepo(w)
+	ok := repoRowOK(&repo)
+	return repo, ok
 }
 
 var _ link.Conn = seamConn{}
