@@ -1,6 +1,7 @@
 package creds
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
@@ -34,7 +35,9 @@ var publish = (*credfile.Dir).Write
 
 // readFile reads the store's file, a seam for the tests of a read the
 // operating system refuses.
-var readFile = (*credfile.Dir).Read
+var readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+	return d.Read(ctx, name, maxBytes)
+}
 
 // lstatOld looks for the earlier release's file, a seam so a test sees
 // whether it ran.
@@ -116,7 +119,7 @@ func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 
 func (s *FileStore) open(oldDir string) error {
 	s.dir.Sweep()
-	data, found, err := readFile(s.dir, fileName, maxFileBytes)
+	data, found, err := readFile(context.Background(), s.dir, fileName, maxFileBytes)
 	if err != nil {
 		if credfile.TooLarge(err) {
 			return ErrFileInvalid
@@ -531,7 +534,7 @@ func (s *FileStore) state(settle bool, key string) (*fileState, error) {
 	if err := s.dir.Private(); err != nil {
 		return nil, custodyFailure(err)
 	}
-	data, found, err := readFile(s.dir, fileName, maxFileBytes)
+	data, found, err := readFile(context.Background(), s.dir, fileName, maxFileBytes)
 	st, read := s.emptyState(), Mark{}
 	switch {
 	case credfile.Replaced(err):

@@ -4,6 +4,7 @@ package creds
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -69,6 +70,29 @@ func TestAWriterReopensAfterClose(t *testing.T) {
 	r := openStore(t, dir)
 	if e := mustLoad(t, r, "k"); !e.Record.Equal(&made) {
 		t.Error("the reopened writer does not answer the committed record")
+	}
+}
+
+func TestAReaderOpensBesideTheWriter(t *testing.T) {
+	dir := storeDir(t)
+	s := openStore(t, dir)
+	made := mustCreate(t, s, "k", 0, storeRecord(t, "token"))
+	r := openReader(t, dir)
+	if e := snapshotOf(t, r).Load("k"); !e.Record.Equal(&made) {
+		t.Errorf("the reader answers %+v, want the writer's last commit", e.Record)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("Close = %v", err)
+	}
+	if w, err := OpenFileStore(dir, WithSealer(codecSealer())); !errors.Is(err, ErrWriterHeld) {
+		t.Errorf("a second writer after the reader = %v, %v, want ErrWriterHeld: the reader took or released the lease", w, err)
+	}
+	next, ok, err := s.Replace("k", made, withSettings(t, made, `{"slot":2}`))
+	if err != nil || !ok {
+		t.Errorf("the writer's Replace beside the reader = %v, %v", ok, err)
+	}
+	if e := snapshotOf(t, openReader(t, dir)).Load("k"); !e.Record.Equal(&next) {
+		t.Errorf("a new reader answers %+v, want the writer's Replace", e.Record)
 	}
 }
 
@@ -191,13 +215,13 @@ func TestTheLeaseIsTakenBeforeTheFirstRead(t *testing.T) {
 	dir := storeDir(t)
 	free := false
 	real := readFile
-	readFile = func(d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+	readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
 		readFile = real
 		if l, err := filesafe.TryLease(filepath.Join(dir, lockName)); err == nil {
 			free = true
 			_ = l.Close()
 		}
-		return real(d, name, maxBytes)
+		return real(ctx, d, name, maxBytes)
 	}
 	t.Cleanup(func() { readFile = real })
 	openStore(t, dir)

@@ -634,9 +634,15 @@ func NewSettings(data []byte) (Settings, error)
 func OnlyInstallation() Installation
 func OpenFileFloor(dir string) (*FileFloor, error)
 func OpenFileStore(dir string, opts ...Option) (*FileStore, error)
+func OpenFileStoreReadOnly(dir string, opts ...Option) (*ReadOnlyFileStore, error)
 type Option interface {
 	// contains unexported members
 }
+type ReadOnlyFileStore struct {
+	// contains unexported members
+}
+func (r *ReadOnlyFileStore) Close() error
+func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error)
 type Record struct {
 	Family forgeapi.Family
 	WebBaseURL string
@@ -670,6 +676,12 @@ func (s Settings) LogValue() slog.Value
 func (s Settings) MarshalJSON() ([]byte, error)
 func (s Settings) Reveal() []byte
 func (s *Settings) UnmarshalJSON([]byte) error
+type Snapshot struct {
+	// contains unexported members
+}
+func (s Snapshot) Keys() []string
+func (s Snapshot) Load(key string) Entry
+func (s Snapshot) Mark() Mark
 type Step struct {
 	Key string
 	Gen Gen

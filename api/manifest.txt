@@ -599,7 +599,11 @@ NewSettings: creds.Record.setField
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
 OpenFileStore: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
+OpenFileStoreReadOnly: creds.TestAReaderChecksTheDirectoryIsPrivate (test)
 Option: creds.OpenFileStore
+ReadOnlyFileStore: creds.OpenFileStoreReadOnly
+ReadOnlyFileStore.Close: creds.TestACloseEndsTheReader (test)
+ReadOnlyFileStore.Snapshot: creds.TestACloseEndsTheReader (test)
 Record: creds.Entry
 Record.Account: creds.Record.Equal
 Record.Binding: creds.FileStore.Create
@@ -630,6 +634,10 @@ Settings.LogValue: the standard library's LogValue
 Settings.MarshalJSON: the standard library's MarshalJSON
 Settings.Reveal: creds.Record.setField
 Settings.UnmarshalJSON: the standard library's UnmarshalJSON
+Snapshot: creds.ReadOnlyFileStore.Snapshot
+Snapshot.Keys: creds.TestAReaderNeverWrites (test)
+Snapshot.Load: creds.TestAReaderChecksTheDirectoryIsPrivate (test)
+Snapshot.Mark: creds.TestAReaderNeverWrites (test)
 Step: creds.FileFloor.Abandon
 Step.Gen: creds.FileStore.commit
 Step.Key: creds.FileFloor.Reserve

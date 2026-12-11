@@ -84,6 +84,19 @@ func Open(path string) (*Dir, error) {
 	if _, err := filesafe.EnsurePrivateDir(path, filesafe.WithLogger(discard)); err != nil {
 		return nil, err
 	}
+	return hold(path)
+}
+
+// OpenExisting establishes custody of the absolute path as Open does, and
+// creates nothing: a missing directory matches fs.ErrNotExist.
+func OpenExisting(path string) (*Dir, error) {
+	if err := filesafe.CheckPrivateDir(path); err != nil {
+		return nil, err
+	}
+	return hold(path)
+}
+
+func hold(path string) (*Dir, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
@@ -114,8 +127,8 @@ func (d *Dir) Same() bool {
 
 // Read answers name's bytes, at most maxBytes, and false with no error where
 // the directory holds no such file. A symlink at name is refused, never
-// followed.
-func (d *Dir) Read(name string, maxBytes int64) (data []byte, found bool, err error) {
+// followed, and a FIFO never blocks the open.
+func (d *Dir) Read(ctx context.Context, name string, maxBytes int64) (data []byte, found bool, err error) {
 	f, _, err := filesafe.OpenRegularInRootNoFollow(d.root, name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
@@ -124,7 +137,7 @@ func (d *Dir) Read(name string, maxBytes int64) (data []byte, found bool, err er
 		return nil, false, err
 	}
 	defer f.Close()
-	data, err = filesafe.ReadBoundedFile(context.Background(), f, maxBytes)
+	data, err = filesafe.ReadBoundedFile(ctx, f, maxBytes)
 	return data, err == nil, err
 }
 

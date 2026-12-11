@@ -347,6 +347,14 @@ func entriesOf(t *testing.T, dir string) map[string]os.FileInfo {
 
 func assertEntriesKept(t *testing.T, dir string, want map[string]os.FileInfo) {
 	t.Helper()
+	assertInfosKept(t, dir, want)
+	if data, err := os.ReadFile(filepath.Join(dir, oldFileName)); err != nil || !strings.Contains(string(data), "ghp_old") {
+		t.Errorf("the earlier release's file reads %q, %v", data, err)
+	}
+}
+
+func assertInfosKept(t *testing.T, dir string, want map[string]os.FileInfo) {
+	t.Helper()
 	got := entriesOf(t, dir)
 	for name, w := range want {
 		g, ok := got[name]
@@ -356,9 +364,6 @@ func assertEntriesKept(t *testing.T, dir string, want map[string]os.FileInfo) {
 		case g.Mode() != w.Mode() || !g.ModTime().Equal(w.ModTime()) || g.Size() != w.Size():
 			t.Errorf("%s changed: mode %v, time %v, size %d", name, g.Mode(), g.ModTime(), g.Size())
 		}
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, oldFileName)); err != nil || !strings.Contains(string(data), "ghp_old") {
-		t.Errorf("the earlier release's file reads %q, %v", data, err)
 	}
 }
 

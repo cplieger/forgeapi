@@ -3,6 +3,7 @@
 package creds
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -194,7 +195,7 @@ func TestAFailedStagingPublishesNothing(t *testing.T) {
 func TestAnUnreadableFileIsStorageFailed(t *testing.T) {
 	refuse := func(t *testing.T) {
 		real := readFile
-		readFile = func(*credfile.Dir, string, int64) ([]byte, bool, error) {
+		readFile = func(context.Context, *credfile.Dir, string, int64) ([]byte, bool, error) {
 			return nil, false, &fs.PathError{Op: "open", Path: "x", Err: fs.ErrPermission}
 		}
 		t.Cleanup(func() { readFile = real })

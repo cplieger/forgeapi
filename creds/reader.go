@@ -1,0 +1,149 @@
+package creds
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"maps"
+	"path/filepath"
+	"slices"
+	"sync"
+
+	"github.com/cplieger/forgeapi/v3/internal/credfile"
+	"github.com/cplieger/go/sealed/v2"
+)
+
+// ReadOnlyFileStore reads a credential directory another process writes,
+// as git's credential helper does. It has no write method, takes no lock
+// and is never refused because a writer exists or does not. It is safe for
+// concurrent use.
+type ReadOnlyFileStore struct {
+	dir    *credfile.Dir
+	sealer *sealed.Sealer
+	path   string
+	mu     sync.Mutex
+	closed bool
+}
+
+// OpenFileStoreReadOnly opens a reader on dir with the writer's
+// [WithSealer], the one option it takes; it creates, sweeps and locks
+// nothing, and a missing directory or file reads as no record. It reads the
+// directory it first finds at dir: one moved there later is not followed.
+// A reader cannot tell a file restored from an earlier state from the
+// current one and serves whatever file is committed, until the writer
+// replaces or removes each record or [ResetFileStore] replaces the file.
+func OpenFileStoreReadOnly(dir string, opts ...Option) (*ReadOnlyFileStore, error) {
+	o := resolve(opts)
+	if !sealerHolds(o.sealer) {
+		return nil, ErrNoSealer
+	}
+	path, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, ErrStorageFailed
+	}
+	r := &ReadOnlyFileStore{sealer: o.sealer, path: path}
+	if err := r.pin(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// pin holds the directory at the reader's path once one is there.
+func (r *ReadOnlyFileStore) pin() error {
+	if r.dir != nil {
+		return nil
+	}
+	d, err := credfile.OpenExisting(r.path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return custodyFailure(err)
+	}
+	r.dir = d
+	return nil
+}
+
+// Snapshot reads the file once and answers the state the writer last
+// published: one whole commit, every answer of the Snapshot from it. A
+// directory with group or other access or another owner is
+// [ErrDirNotPrivate], a file that does not decode [ErrFileInvalid], a read
+// the operating system refuses [ErrStorageFailed].
+func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return Snapshot{}, ErrClosed
+	}
+	if err := r.pin(); err != nil || r.dir == nil {
+		return Snapshot{}, err
+	}
+	if err := r.dir.Private(); err != nil {
+		return Snapshot{}, custodyFailure(err)
+	}
+	data, found, err := readFile(ctx, r.dir, fileName, maxFileBytes)
+	switch {
+	case ctx.Err() != nil:
+		return Snapshot{}, ctx.Err()
+	case credfile.TooLarge(err):
+		return Snapshot{}, ErrFileInvalid
+	case err != nil:
+		return Snapshot{}, failure(ErrStorageFailed, err)
+	case !found:
+		return Snapshot{}, nil
+	}
+	st, err := decodeFile(r.sealer, data)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{st: st, mark: markOf(st, data)}, nil
+}
+
+// Close releases the directory. Every later call answers [ErrClosed].
+func (r *ReadOnlyFileStore) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return ErrClosed
+	}
+	r.closed = true
+	if r.dir == nil {
+		return nil
+	}
+	if err := r.dir.Close(); err != nil {
+		return failure(ErrStorageFailed, err)
+	}
+	return nil
+}
+
+// Snapshot is one committed state as a reader read it; the zero Snapshot is
+// a store with no file. Every answer comes from the same decode.
+type Snapshot struct {
+	st   *fileState
+	mark Mark
+}
+
+// Load answers key's entry: its record, with a slice of its own, or the
+// absence its last removal left.
+func (s Snapshot) Load(key string) Entry {
+	if s.st == nil {
+		return Entry{}
+	}
+	if r, ok := s.st.records[key]; ok {
+		rec := r.rec
+		rec.Scopes = slices.Clone(rec.Scopes)
+		return Entry{Record: rec, Present: true}
+	}
+	return Entry{AbsentAt: s.st.absent[key]}
+}
+
+// Keys answers the keys holding a record, sorted.
+func (s Snapshot) Keys() []string {
+	if s.st == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(s.st.records))
+}
+
+// Mark answers the mark of the state read, the zero Mark for no file.
+func (s Snapshot) Mark() Mark { return s.mark }

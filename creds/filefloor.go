@@ -2,6 +2,7 @@ package creds
 
 import (
 	"bytes"
+	"context"
 	"path/filepath"
 	"sync"
 
@@ -47,7 +48,7 @@ func OpenFileFloor(dir string) (*FileFloor, error) {
 }
 
 func (f *FileFloor) prove() error {
-	data, found, err := readFile(f.dir, floorFileName, maxFloorBytes)
+	data, found, err := readFile(context.Background(), f.dir, floorFileName, maxFloorBytes)
 	switch {
 	case credfile.TooLarge(err):
 		return ErrFloorFailed
@@ -157,7 +158,7 @@ func (f *FileFloor) state() (FloorState, []byte, error) {
 	if f.closed {
 		return FloorState{}, nil, ErrClosed
 	}
-	data, found, err := readFile(f.dir, floorFileName, maxFloorBytes)
+	data, found, err := readFile(context.Background(), f.dir, floorFileName, maxFloorBytes)
 	if err != nil || !found {
 		return FloorState{}, nil, ErrFloorFailed
 	}
@@ -173,7 +174,7 @@ func (f *FileFloor) write(state *FloorState) error { return f.put(encodeFloor(st
 func (f *FileFloor) put(data []byte) error {
 	durable, err := publish(f.dir, floorFileName, data, maxFloorBytes)
 	if credfile.RenameUnknown(err) {
-		back, found, readErr := readFile(f.dir, floorFileName, maxFloorBytes)
+		back, found, readErr := readFile(context.Background(), f.dir, floorFileName, maxFloorBytes)
 		if readErr != nil || !found || !bytes.Equal(back, data) {
 			return ErrFloorFailed
 		}
