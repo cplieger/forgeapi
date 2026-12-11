@@ -1,6 +1,11 @@
 package creds
 
-import "github.com/cplieger/go/sealed/v2"
+import (
+	"log/slog"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/sealed/v2"
+)
 
 // Option configures a store as it opens.
 type Option interface{ applyOption(*options) }
@@ -10,8 +15,10 @@ type optionFunc func(*options)
 func (f optionFunc) applyOption(o *options) { f(o) }
 
 type options struct {
-	sealer *sealed.Sealer
-	oldDir string
+	counters forgeapi.Counters
+	sealer   *sealed.Sealer
+	logger   *slog.Logger
+	oldDir   string
 }
 
 func resolve(opts []Option) options {
@@ -37,6 +44,22 @@ func WithSealer(s *sealed.Sealer) Option {
 // deletes it. An empty dir asks for no check, as does leaving the option out.
 func WithOldRecordDir(dir string) Option {
 	return optionFunc(func(o *options) { o.oldDir = dir })
+}
+
+// WithLogger receives the store's one log line: a Warn, once per store, the
+// first time a write could not be proved durable. It names the family and no
+// key or path. A nil logger, or leaving the option out, logs to
+// [slog.Default].
+func WithLogger(l *slog.Logger) Option {
+	return optionFunc(func(o *options) { o.logger = l })
+}
+
+// WithCounters receives the store's event counts: of the counters, the store
+// calls NonDurableCredentialWrite alone.
+//
+//nolint:gocritic // hugeParam: the counter set is the published signature's own parameter
+func WithCounters(c forgeapi.Counters) Option {
+	return optionFunc(func(o *options) { o.counters = c })
 }
 
 // sealerHolds reports whether s can seal.

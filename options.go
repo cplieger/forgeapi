@@ -157,6 +157,10 @@ type Counters struct {
 	// on Gitea, the one product that sends no budget signal. The operation is
 	// spelled as [Error.Op] is, so its label set is closed with that field's.
 	Deferred func(family Family, op string)
+	// NonDurableCredentialWrite fires for each credential store write a power
+	// loss may take back, its publication not proved durable. It runs after
+	// the store released its locks, so it may call the store.
+	NonDurableCredentialWrite func(family Family)
 }
 
 // Option configures a client. Every option takes a parameter and none signals by

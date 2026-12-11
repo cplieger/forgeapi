@@ -182,6 +182,7 @@ type Counters struct {
 	RedirectHopCapExceeded func(family Family)
 	RedirectPortRefused func(family Family)
 	Deferred func(family Family, op string)
+	NonDurableCredentialWrite func(family Family)
 }
 type CredKind int
 func (k CredKind) String() string
@@ -561,8 +562,11 @@ var ErrClosed = errors.New("creds: store closed")
 var ErrDirNotPrivate = errors.New("creds: credential directory not private")
 var ErrFileInvalid = errors.New("creds: credential file invalid")
 var ErrNoSealer = errors.New("creds: no sealing key")
+var ErrNotAcknowledged = errors.New("creds: write not acknowledged")
 var ErrRecordInvalid = errors.New("creds: record invalid")
 var ErrStorageFailed = errors.New("creds: storage failed")
+var ErrStoreExhausted = errors.New("creds: store exhausted")
+var ErrStoreFull = errors.New("creds: store full")
 var ErrWriterLost = errors.New("creds: writer lost")
 type FileStore struct {
 	// contains unexported members
@@ -572,11 +576,13 @@ func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, boo
 func (s *FileStore) ID() [16]byte
 func (s *FileStore) Keys() ([]string, error)
 func (s *FileStore) Load(key string) (Entry, error)
+func (s *FileStore) LoadSettled(key string) (Entry, error)
 func (s *FileStore) Mark() Mark
 func (s *FileStore) OldRecordFile() (path string, present bool)
 func (s *FileStore) Remove(key string, prev Record) (bool, error)
 func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
 func (s *FileStore) Scope() [16]byte
+func (s *FileStore) Sync() error
 func FullGrant() AppGrant
 type Installation struct {
 	// contains unexported members
@@ -635,6 +641,8 @@ const UsabilityReconnectRequired Usability = iota + 1
 const UsabilityRefreshing Usability = iota + 3
 const UsabilitySpent Usability = iota + 2
 const UsabilityUnmarked Usability = iota
+func WithCounters(c forgeapi.Counters) Option
+func WithLogger(l *slog.Logger) Option
 func WithOldRecordDir(dir string) Option
 func WithSealer(s *sealed.Sealer) Option
 

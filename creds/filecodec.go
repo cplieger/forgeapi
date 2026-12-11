@@ -111,9 +111,9 @@ var families = []forgeapi.Family{forgeapi.FamilyGitHub, forgeapi.FamilyGitLab, f
 
 var marks = []Usability{UsabilityReconnectRequired, UsabilitySpent, UsabilityRefreshing}
 
-// encodeFile answers st as the file's bytes, or ErrRecordInvalid where the
-// decoder would refuse them, so a writer never publishes a file its next
-// read refuses.
+// encodeFile answers st as the file's bytes, ErrStoreFull past the file's
+// bound, or ErrRecordInvalid where the decoder would refuse them, so a
+// writer never publishes a file its next read refuses.
 func encodeFile(s *sealed.Sealer, st *fileState) ([]byte, error) {
 	var buf bytes.Buffer
 	w := fileWriter{enc: jsontext.NewEncoder(&buf), sealer: s}
@@ -123,6 +123,9 @@ func encodeFile(s *sealed.Sealer, st *fileState) ([]byte, error) {
 			return nil, ErrNoSealer
 		}
 		return nil, ErrRecordInvalid
+	}
+	if buf.Len() > maxFileBytes {
+		return nil, ErrStoreFull
 	}
 	if _, err := decodeFile(s, buf.Bytes()); err != nil {
 		if errors.Is(err, ErrFileInvalid) {

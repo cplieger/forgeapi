@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/cplieger/go/filesafe"
 )
@@ -43,6 +44,31 @@ func Cause(err error) error {
 func NotPrivate(err error) bool {
 	return errors.Is(err, filesafe.ErrModeTooOpen) || errors.Is(err, filesafe.ErrNotOwned)
 }
+
+// RenameUnknown reports whether err is a write's replace whose outcome is
+// unknown: the rename can fail after it took effect, so the file may hold
+// the new bytes or the old.
+func RenameUnknown(err error) bool {
+	we, ok := errors.AsType[*filesafe.WriteError](err)
+	return ok && we.Phase == filesafe.PhaseRename
+}
+
+// Replaced reports whether err refuses what is at the name itself, a symlink
+// or something other than a regular file, before a write staged anything.
+func Replaced(err error) bool {
+	if _, staged := errors.AsType[*filesafe.WriteError](err); staged {
+		return false
+	}
+	return errors.Is(err, filesafe.ErrSymlinkTarget) || errors.Is(err, filesafe.ErrNotRegular)
+}
+
+// TooLarge reports whether err is a file or write over its size bound.
+func TooLarge(err error) bool { return errors.Is(err, filesafe.ErrFileTooLarge) }
+
+// staleTempAge is how old a temp must be before a sweep removes it: filesafe
+// stages a missing lock file under the temp name shape too, so a younger one
+// may be another open creating its lock file now.
+const staleTempAge = 10 * time.Minute
 
 // Dir is one private directory under a retained root handle.
 type Dir struct {
@@ -87,13 +113,26 @@ func (d *Dir) Same() bool {
 }
 
 // Read answers name's bytes, at most maxBytes, and false with no error where
-// the directory holds no such file.
+// the directory holds no such file. A symlink at name is refused, never
+// followed.
 func (d *Dir) Read(name string, maxBytes int64) (data []byte, found bool, err error) {
-	data, err = filesafe.ReadBoundedInRoot(context.Background(), d.root, name, maxBytes)
+	f, _, err := filesafe.OpenRegularInRootNoFollow(d.root, name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	data, err = filesafe.ReadBoundedFile(context.Background(), f, maxBytes)
 	return data, err == nil, err
+}
+
+// Sweep removes the temps an interrupted write left in the directory, each
+// a full copy of the file it was staging. A sweep that fails is left for the
+// next one.
+func (d *Dir) Sweep() {
+	_, _ = filesafe.CleanupStaleTempsInRoot(context.Background(), d.root, staleTempAge, filesafe.WithLogger(discard))
 }
 
 // Write replaces name with data atomically at mode 0600 and reports whether

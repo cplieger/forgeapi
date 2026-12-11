@@ -34,6 +34,24 @@ var ErrDirNotPrivate = errors.New("creds: credential directory not private")
 // call tries again.
 var ErrStorageFailed = errors.New("creds: storage failed")
 
+// ErrNotAcknowledged is a write that may have published and was not
+// acknowledged: the operating system could not say whether the file was
+// replaced, and readers may already see the change. Create, Replace and
+// Remove answer it with true and the record as published. The store's next
+// call learns whether it landed before it reads or writes anything else; a
+// caller that must know calls [FileStore.LoadSettled].
+var ErrNotAcknowledged = errors.New("creds: write not acknowledged")
+
+// ErrStoreFull is a write whose file would pass its size bound: 3 MiB for a
+// Create or Replace, 4 MiB for a Remove. Nothing is written. Removing
+// connections makes room; a store filled by removed keys needs a reset.
+var ErrStoreFull = errors.New("creds: store full")
+
+// ErrStoreExhausted is a write whose commit sequence, binding or revision
+// would pass 2^53 - 1, the largest the file holds exactly. Nothing is
+// written; the store needs a reset.
+var ErrStoreExhausted = errors.New("creds: store exhausted")
+
 // ErrClosed is a call made on a store after its Close.
 var ErrClosed = errors.New("creds: store closed")
 
