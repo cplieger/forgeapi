@@ -166,6 +166,16 @@ type Counters struct {
 	// the state the credential reached. It runs after the source and the
 	// store released their locks, so it may call either.
 	RefreshOutcome func(family Family, state CredState)
+	// HelperDecline fires for each get the git credential helper declines,
+	// by reason: unowned_origin, input_invalid, path_required,
+	// ambiguous_owner, expired, refreshing, reconnect_required, spent,
+	// no_account or store_unreadable. It names no family: the commonest
+	// decline is a remote no record owns, where there is none to name.
+	HelperDecline func(reason string)
+	// HelperErase fires for each erase git sends the credential helper for a
+	// remote a record owns, by that record's family. git sends one after any
+	// authentication failure; the helper writes nothing, so the record stays.
+	HelperErase func(family Family)
 }
 
 // Option configures a client. Every option takes a parameter and none signals by

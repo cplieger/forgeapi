@@ -37,6 +37,12 @@ func (c *Counters) transport() transport.Counters {
 	if c.RefreshOutcome != nil {
 		t.RefreshOutcome = func(fam transport.Product, state int) { c.RefreshOutcome(Family(fam), CredState(state)) }
 	}
+	if c.HelperDecline != nil {
+		t.HelperDecline = func(reason transport.Quoted) { c.HelperDecline(reason.String()) }
+	}
+	if c.HelperErase != nil {
+		t.HelperErase = func(fam transport.Product) { c.HelperErase(Family(fam)) }
+	}
 	if c.Deferred != nil {
 		t.Deferred = func(fam transport.Product, op transport.Quoted) { c.Deferred(Family(fam), op.String()) }
 	}

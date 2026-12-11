@@ -4,6 +4,7 @@ package link
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -69,3 +70,8 @@ const (
 // setting Credential or Anonymous, and one whose family is unknown, with
 // nothing sent. The caller closes the answer. The root sets it at init.
 var Core func(conn, opts any, cred transport.Credential, at CoreAt) (*transport.Conn, error)
+
+// Observers answers the logger and the counters opts, a []forgeapi.Option,
+// resolve to, the logger [slog.Default] where none is set, for a package
+// that opens no connection. The root sets it at init.
+var Observers func(opts any) (*slog.Logger, transport.Counters)

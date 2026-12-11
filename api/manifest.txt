@@ -161,6 +161,8 @@ Counters: creds.WithCounters
 Counters.AddressRefusal: forgeapi.Counters.transport
 Counters.Deferred: forgeapi.Counters.transport
 Counters.EnvelopeError: forgeapi.Counters.transport
+Counters.HelperDecline: forgeapi.Counters.transport
+Counters.HelperErase: forgeapi.Counters.transport
 Counters.NonDurableCredentialWrite: creds.fileStore.reportNotDurable
 Counters.PartialResult: forgeapi.Counters.transport
 Counters.RateLimited: forgeapi.Counters.transport
@@ -704,8 +706,8 @@ Settings.MarshalJSON: the standard library's MarshalJSON
 Settings.Reveal: creds.Record.setField
 Settings.UnmarshalJSON: the standard library's UnmarshalJSON
 Snapshot: creds.ReadOnlyFileStore.Snapshot
-Snapshot.Keys: creds.TestAReaderNeverWrites (test)
-Snapshot.Load: creds.TestAReaderAnswersAStaleValueAndCountsIt (test)
+Snapshot.Keys: gitcred.ownerOf
+Snapshot.Load: gitcred.ownerOf
 Snapshot.Mark: creds.TestAReaderNeverWrites (test)
 Snapshot.Stale: creds.TestAReaderAnswersAStaleValueAndCountsIt (test)
 StartDeviceGrant: creds.TestAPlaintextBaseIsRefusedBeforeTheEndpoint (test)
@@ -769,6 +771,12 @@ overOf: creds.FileFloor.Reserve
 purposeOf: creds.fileReader.openField
 storedIdentity: creds.NewStoredSource
 worstFloorBytes: creds.FileFloor.Reserve
+
+## package gitcred (github.com/cplieger/forgeapi/v3/gitcred)
+
+Helper: gitcred.New
+Helper.Serve: creds.gitGet (test)
+New: creds.gitGet (test)
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 

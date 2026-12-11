@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -14,6 +15,21 @@ func init() {
 	link.DestinationAtRest = linkDestinationAtRest
 	link.Core = linkCore
 	link.AppConnection = linkAppConnection
+	link.Observers = linkObservers
+}
+
+// linkObservers is the logger and the counters opts, a []Option, resolve to.
+// Any other opts is a bug in this module.
+func linkObservers(opts any) (*slog.Logger, transport.Counters) {
+	o, ok := opts.([]Option)
+	if !ok {
+		panic("forgeapi: link.Observers takes a []Option")
+	}
+	set := resolveOptions(&Connection{}, o...)
+	if set.Logger == nil {
+		return slog.Default(), set.Counters
+	}
+	return set.Logger, set.Counters
 }
 
 // linkAppConnection is checkAppConnection behind link.AppConnection's type.

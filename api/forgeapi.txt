@@ -184,6 +184,8 @@ type Counters struct {
 	Deferred func(family Family, op string)
 	NonDurableCredentialWrite func(family Family)
 	RefreshOutcome func(family Family, state CredState)
+	HelperDecline func(reason string)
+	HelperErase func(family Family)
 }
 type CredKind int
 func (k CredKind) String() string
@@ -810,6 +812,14 @@ func WithFloor(f Floor) Option
 func WithLogger(l *slog.Logger) Option
 func WithOldRecordDir(dir string) Option
 func WithSealer(s *sealed.Sealer) Option
+
+## package gitcred (./gitcred)
+
+type Helper struct {
+	// contains unexported members
+}
+func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer) error
+func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper
 
 ## package githubtest (./github/githubtest)
 

@@ -21,10 +21,10 @@ const manifestPath = "api/manifest.txt"
 
 // manifestSubjects are the packages whose names the manifest holds: the root
 // and the packages this tag ships beside it.
-var manifestSubjects = []string{modulePath, modulePath + "/creds", modulePath + "/github/owners"}
+var manifestSubjects = []string{modulePath, modulePath + "/creds", modulePath + "/gitcred", modulePath + "/github/owners"}
 
-// TestManifestNamesAUseForEveryName renders each exported name of the root and
-// github/owners, and each of their unexported functions a test calls, with the
+// TestManifestNamesAUseForEveryName renders each exported name of the
+// manifest's packages, and each of their unexported functions a test calls, with the
 // first declaration using it, and fails on a name nothing uses: an exported
 // name only its own declaration names, or a helper only a test keeps.
 func TestManifestNamesAUseForEveryName(t *testing.T) {
