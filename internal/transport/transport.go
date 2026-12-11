@@ -1218,6 +1218,14 @@ func (c *Conn) Close() {
 // Request is one call this package makes for a family.
 type Request struct {
 	Body any
+	// Form is an application/x-www-form-urlencoded body, sent only on a
+	// [Request.NoCredential] request with no Body; [Conn.Do] refuses either
+	// other pairing before anything is sent.
+	Form url.Values
+	// Secrets are values the request carries beyond the connection's own, a
+	// form's refresh token or device code: every text quoted from its answer
+	// ([Response.Quote], the failure's message) redacts each.
+	Secrets []masked.Secret
 	// Into is the value [Conn.Do] decodes a successful answer's body into, inside
 	// the operation's deadline; an undecodable body is the call's error. On a GET,
 	// [Conn.Do] states which reads are revalidated; Into's type is part of the key,
@@ -1387,11 +1395,17 @@ func (r *Response) Quote(text string) Quoted {
 //
 // What the call spent is published on EVERY arm it leaves by, the two refusals that
 // send nothing included: it is the last CALL's price, so one that sent nothing is 0.
+//
+// A *Response answers an attempt whose status line was read ([DispatchAnswered]);
+// a *Failure carries its latest attempt's [Failure.Dispatch]. An ended context
+// answers its bare sentinel only where nothing the call sent may have acted: a
+// read, a preflight, or a write or mint whose latest attempt left nothing.
 func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	last := lastSent(ctx)
 	if fe := c.permit(ctx, req); fe != nil {
 		last.store(tally{attempt: 1})
 		c.gov.price(price(ctx))
+		fe.Dispatch = DispatchUnsent
 		return nil, fe
 	}
 	target := c.urlFor(req)
@@ -1410,11 +1424,11 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	// concurrency gate, whose select would otherwise admit the request as often
 	// as not and send it on a context that is already done.
 	if ctx.Err() != nil {
-		return nil, c.transportError(ctx, req, ctx.Err(), time.Now())
+		return nil, dispatched(ctx, c.transportError(ctx, req, ctx.Err(), time.Now()))
 	}
 
 	if err := c.acquire(ctx, req); err != nil {
-		return nil, c.transportError(ctx, req, err, time.Now())
+		return nil, dispatched(ctx, c.transportError(ctx, req, err, time.Now()))
 	}
 	defer c.release(req)
 
@@ -1431,7 +1445,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 		}
 		return resp, err
 	})
-	q := c.quoterFor(token)
+	q := c.quoterFor(append([]masked.Secret{token}, req.Secrets...)...)
 	out, err := c.answer(ctx, req, target, resp, x, q, err, started)
 	hit, ended := x.Finish(ctx, err == nil)
 	if err == nil && req.Into != nil && ended != nil {
@@ -1443,13 +1457,22 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	if bad, ok := errors.AsType[*undecodable](err); ok {
 		fe := c.failDecode(ctx, req, out, bad.cause, started)
 		fe.BodyRefused = limits.DecodeRefused(out.Body, bad.cause)
-		return out, withRefusal(fe, refusal)
+		return out, dispatched(ctx, withRefusal(fe, refusal))
 	}
 	if err != nil {
-		return out, withRefusal(err, refusal)
+		return out, dispatched(ctx, withRefusal(err, refusal))
 	}
 	c.log(ctx, req, exchange(req), resp.StatusCode, "", "", codes.KindUnknown, out, started, Quoted{}, false)
 	return out, nil
+}
+
+// dispatched puts the exchange's latest dispatch on err's [Failure]; a
+// failure built before any attempt carries [DispatchUnsent].
+func dispatched(ctx context.Context, err error) error {
+	if fe, ok := errors.AsType[*Failure](err); ok {
+		fe.Dispatch = triesOf(ctx).dispatched()
+	}
+	return err
 }
 
 // withRefusal puts the attempt hook's refusal of a retry or a 401 replay on
@@ -1600,7 +1623,8 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 
 // undeclared refuses a request whose row declared no exchange kind or no replay
 // policy, or a replay its kind never takes: a write is resent at most once and
-// a mint never, by the transport.
+// a mint never, by the transport. It refuses a form body beside a JSON body or
+// on a request carrying the credential, which a form's own secrets replace.
 func (c *Conn) undeclared(req *Request) *Failure {
 	var why string
 	switch {
@@ -1612,6 +1636,10 @@ func (c *Conn) undeclared(req *Request) *Failure {
 		why = "a credential mint is never resent"
 	case req.Exchange == ExchangeWrite && req.Replay == ReplayRead:
 		why = "a write is resent at most once"
+	case len(req.Form) > 0 && req.Body != nil:
+		why = "the request names a JSON body and a form body"
+	case len(req.Form) > 0 && !req.NoCredential:
+		why = "a form body is never sent with the connection's credential"
 	default:
 		return nil
 	}
@@ -1805,7 +1833,11 @@ func sleep(ctx context.Context, d time.Duration) error {
 // so the instance's text is redacted of that attempt's token alone.
 func (c *Conn) send(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *masked.Secret) (*http.Response, error) {
 	var payload []byte
-	if req.Body != nil {
+	contentType := "application/json"
+	switch {
+	case len(req.Form) > 0:
+		payload, contentType = []byte(req.Form.Encode()), "application/x-www-form-urlencoded"
+	case req.Body != nil:
 		encoded, marshalErr := marshal(req.Body)
 		if marshalErr != nil {
 			return nil, marshalErr
@@ -1819,7 +1851,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		return nil, err
 	}
 	if payload != nil {
-		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Content-Type", contentType)
 	}
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("User-Agent", userAgent)

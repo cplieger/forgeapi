@@ -107,17 +107,36 @@ var seq atomic.Uint64
 // and a 401 replay of the exchange number on from its first attempt.
 type triesKey struct{}
 
-// tries is one exchange's attempt count and how its latest admitted attempt
+// tries is one exchange's attempt count, how its latest admitted attempt
 // ended, nil where none did or it ended on a redirect, which redirected
-// records.
+// records, and its latest attempt's [Dispatch].
 type tries struct {
 	last       atomic.Pointer[ending]
+	dispatch   atomic.Int64
 	n          atomic.Int32
 	redirected atomic.Bool
 }
 
 func withTries(ctx context.Context) context.Context {
-	return context.WithValue(ctx, triesKey{}, new(tries))
+	t := new(tries)
+	t.dispatch.Store(int64(DispatchUnsent))
+	return context.WithValue(ctx, triesKey{}, t)
+}
+
+// sent records d as the exchange's latest attempt's dispatch.
+func (t *tries) sent(d Dispatch) {
+	if t != nil {
+		t.dispatch.Store(int64(d))
+	}
+}
+
+// dispatched is the exchange's latest attempt's dispatch, [DispatchUnsent]
+// where no attempt was sent.
+func (t *tries) dispatched() Dispatch {
+	if t == nil {
+		return DispatchUnsent
+	}
+	return Dispatch(t.dispatch.Load())
 }
 
 func triesOf(ctx context.Context) *tries {
@@ -265,6 +284,9 @@ type hooked struct {
 
 func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	ctx := r.Context()
+	// An attempt the governor or Before refuses leaves nothing, whatever an
+	// earlier attempt of the exchange did.
+	triesOf(ctx).sent(DispatchUnsent)
 	decl, try, op := exchangeOf(ctx), nextTry(ctx), opFrom(r)
 	key, row := h.conn.charge(op, &decl.row)
 	a := Attempt{
@@ -322,6 +344,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	h.conn.gov.settle(res, key, row, out)
 	h.conn.gov.poll(op, r.URL.Path, out.reading.PollInterval)
 	triesOf(ctx).ended(resp, err, body, bodyCheckOn(ctx).failure(), out.wrote)
+	triesOf(ctx).sent(ans.Dispatch)
 	if h.hook.After != nil {
 		h.hook.After(ctx, a, ans)
 	}

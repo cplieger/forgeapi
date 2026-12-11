@@ -158,11 +158,12 @@ const (
 	// for it. It carries the status the instance answered with.
 	ResponseTooLarge = "response_too_large"
 	// OutcomeUnknown is a write the forge may have acted on: it was sent and
-	// no answer arrived, its call ended after the send, or its answer's status
-	// can follow an executed write and its body was cut short, over its bound
-	// or undecodable. Kind is [KindTransient] and Retryable false: the library
-	// never sends it again, so read the object before resending. Status is
-	// the answer's, zero where none arrived.
+	// no answer arrived, its call ended after the send or while its answer
+	// was read, or its answer's status can follow an executed write and its
+	// body was cut short, over its bound or undecodable. Kind is
+	// [KindTransient] and Retryable false: the library never sends it again,
+	// so read the object before resending. Status is the answer's, zero where
+	// none arrived.
 	OutcomeUnknown = "outcome_unknown"
 
 	// The codes below are this library's own refusals, answered before any

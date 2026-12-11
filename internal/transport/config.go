@@ -244,9 +244,11 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	// BodyRefused marks an answer whose body [limits.DecodeRefused] refuses:
 	// permanent, since a resend reads the same body.
 	BodyRefused bool
-	// Wrote marks a failure with no answer whose latest attempt was written,
-	// in part or whole, before it failed: the instance may have received it.
-	Wrote bool
+	// Dispatch is whether the exchange's latest attempt left, the value the
+	// attempt hook's [Answered] carried for it: [DispatchUnsent] where no
+	// attempt was sent, a refusal before any included. [Conn.Do] sets it on
+	// every failure it answers.
+	Dispatch Dispatch
 	// Form is the credential form the refusal's body named, where the
 	// family's mapper read one.
 	Form Form

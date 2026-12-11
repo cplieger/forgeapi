@@ -125,8 +125,9 @@ func (r *recentTokens) all() []masked.Secret {
 	return slices.Clone(r.held)
 }
 
-// quoterFor is the quoter of an exchange carrying token.
-func (c *Conn) quoterFor(token masked.Secret) *quoter { return c.quotes.with(token) }
+// quoterFor is the quoter of an exchange carrying carried, its token and its
+// form's secrets.
+func (c *Conn) quoterFor(carried ...masked.Secret) *quoter { return c.quotes.with(carried...) }
 
 // ambient is the quoter of text no exchange is in hand for: the connection's own
 // secrets and the tokens its requests carried lately.

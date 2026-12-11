@@ -58,13 +58,15 @@ func failureOf(err error) (code string, kind codes.Kind, reason string) {
 // call (the redirect policy's) is answered as a copy keeping its code and move; a
 // [SourceRefusal] as the source's, Source true and no status. A write whose latest
 // attempt was written and read no answer is [codes.OutcomeUnknown], the context's
-// error in Refusal where it ended.
+// error in Refusal where it ended, and so is a mint whose call ended after its
+// latest attempt was written.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time) error {
 	wrote := triesOf(ctx).lost()
 	lost := req.mutates() && wrote
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
-		if lost {
-			fe := c.fail(req.Op, codes.OutcomeUnknown, codes.KindTransient, 0, own("the call ended after the write was sent: "+ctxErr.Error()))
+		// A bare sentinel carries no dispatch, which a mint's caller decides by.
+		if lost || wrote && req.Exchange == ExchangeMint {
+			fe := c.fail(req.Op, codes.OutcomeUnknown, codes.KindTransient, 0, own("the call ended after the request was sent: "+ctxErr.Error()))
 			outcomeUnknown(fe)
 			fe.Refusal = ctxErr
 			c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
@@ -98,7 +100,6 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	}
 	said := own(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
-	fe.Wrote = wrote
 	if lost {
 		outcomeUnknown(fe)
 	}
@@ -217,11 +218,20 @@ func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started tim
 // so the failure carries its status and figures, its stated wait included, read
 // off answer's header; a body over the bound is the instance's answer and the same
 // again next time, so never retryable whatever the status, a body cut short is the
-// network's. Either is [codes.OutcomeUnknown] on a write the status may show acted.
+// network's. Either is [codes.OutcomeUnknown] on a write the status may show acted,
+// and so is the call's context ending during the read of a mint's answer or of
+// such a write's, the context's error in Refusal.
 func (c *Conn) bodyError(ctx context.Context, req *Request, answer *Response, err error, started time.Time) error {
 	if ctxErr := ctx.Err(); ctxErr != nil && contextSentinel(err) != nil {
-		c.log(ctx, req, exchange(req), answer.Status, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
-		return ctxErr
+		if !mayHaveActed(req, answer.Status) && req.Exchange != ExchangeMint {
+			c.log(ctx, req, exchange(req), answer.Status, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
+			return ctxErr
+		}
+		fe := c.answered(req.Op, codes.OutcomeUnknown, codes.KindTransient, answer, own("the call ended while the answer was read: "+ctxErr.Error()))
+		outcomeUnknown(fe)
+		fe.Refusal = ctxErr
+		c.log(ctx, req, exchange(req), answer.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
+		return fe
 	}
 	code, kind, cause := "", codes.KindTransient, "lost the answer from the forge: "+reasonOf(err)
 	if over, tooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err); tooLarge {

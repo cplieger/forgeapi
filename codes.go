@@ -133,11 +133,12 @@ const (
 	// for it. It carries the status the instance answered with.
 	CodeResponseTooLarge = codes.ResponseTooLarge
 	// CodeOutcomeUnknown is a write the forge may have acted on: it was sent and
-	// no answer arrived, its call ended after the send, or its answer's status
-	// can follow an executed write and its body was cut short, over its bound
-	// or undecodable. Kind is [KindTransient] and Retryable false: the library
-	// never sends it again, so read the object before resending. Status is
-	// the answer's, zero where none arrived.
+	// no answer arrived, its call ended after the send or while its answer
+	// was read, or its answer's status can follow an executed write and its
+	// body was cut short, over its bound or undecodable. Kind is
+	// [KindTransient] and Retryable false: the library never sends it again,
+	// so read the object before resending. Status is the answer's, zero where
+	// none arrived.
 	CodeOutcomeUnknown = codes.OutcomeUnknown
 	// CodeConnectionInvalid is a [Connection], or a credential source built for
 	// one, that a client cannot serve, as the doc of the field or function at
