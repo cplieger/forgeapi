@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"maps"
@@ -365,6 +366,49 @@ func TestARefusalFromBeneathTheCallIsCarriedWithTheCallsOperationAndAnID(t *test
 	}
 	if fe.DiagID == "" {
 		t.Error("the refusal carries no diagnostic id, want one: the line it names is recorded beside it")
+	}
+}
+
+// A source's refusal keeps the status of the forge's answer to the source's
+// own request, while the read's line logs none, since the read was not sent,
+// and no throttle among them reads as one the instance answered the read.
+func TestASourceRefusalKeepsTheStatusOfTheSourcesRequest(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		kind      codes.Kind
+		status    int
+		retryable bool
+	}{
+		{name: "a_401", kind: codes.KindUnauthorized, status: http.StatusUnauthorized},
+		{name: "a_403", kind: codes.KindForbidden, status: http.StatusForbidden},
+		{name: "a_404", kind: codes.KindNotFound, status: http.StatusNotFound},
+		{name: "a_422", kind: codes.KindUpstream, status: http.StatusUnprocessableEntity},
+		{name: "a_429", kind: codes.KindRateLimited, status: http.StatusTooManyRequests, retryable: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			refusal := &SourceRefusal{Failure: Failure{
+				Code: codes.ReconnectRequired, Status: test.status, Source: true, Kind: test.kind,
+				Retryable: test.retryable, Message: own("the forge refused the source's request"),
+			}}
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+				withCredentialSource(sharingCredential{refusal: refusal}), withLogger(recordingLogger(&buf)))
+			_, err := c.Do(t.Context(), whoami())
+			var fe *Failure
+			if !asError(err, &fe) {
+				t.Fatalf("a read the source refused = %v, want a *Failure", err)
+			}
+			if !fe.Source || fe.Status != test.status || fe.Kind != test.kind || fe.Code != codes.ReconnectRequired || fe.Retryable != test.retryable {
+				t.Errorf("the refusal = Source %t, Status %d, Kind %v, Code %q, Retryable %t, want Source true, Status %d, Kind %v, Code %q, Retryable %t",
+					fe.Source, fe.Status, fe.Kind, fe.Code, fe.Retryable, test.status, test.kind, codes.ReconnectRequired, test.retryable)
+			}
+			if IsThrottled(err) {
+				t.Error("IsThrottled = true, want false: the instance answered the read nothing")
+			}
+			if line := onlyRecord(t, &buf); line["status"] != float64(0) {
+				t.Errorf("the read's line logged status %v, want 0: the read was not sent", line["status"])
+			}
+		})
 	}
 }
 

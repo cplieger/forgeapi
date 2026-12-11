@@ -255,9 +255,10 @@ const (
 	CodeStoreFailed = codes.StoreFailed
 	// CodeCredentialChanged is a source whose credential's identity would change,
 	// such as a GitHub App installed again under another installation id. Kind
-	// is [KindConflict], Retryable false and Status zero; every later call of
-	// the source answers it with nothing sent. The remedy is a new source,
-	// which code builds with no person involved.
+	// is [KindConflict] and Retryable false. Status is that of the answer that
+	// named the other identity, and zero on every later call of the source,
+	// which answers it with nothing sent. The remedy is a new source, which
+	// code builds with no person involved.
 	CodeCredentialChanged = codes.CredentialChanged
 	// CodeGrantUnsupported is a device grant this library cannot run for the
 	// connection: a family that offers none, refused before any request, or a

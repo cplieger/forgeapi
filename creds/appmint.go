@@ -122,7 +122,7 @@ func (s *AppSource) minted(ctx context.Context, op string) (mintedToken, *appFai
 		return mintedToken{}, f
 	}
 	if s.narrowedEnterprise() {
-		g := appRefusal(forgeapi.CodeAppGrantInvalid, codes.KindUnknown, textEnterpriseGrant)
+		g := appRefusal(forgeapi.CodeAppGrantInvalid, codes.KindUnknown, heard{}, textEnterpriseGrant)
 		g.Op = op
 		return mintedToken{}, &appFailure{refusal: &g, class: failEnded, text: textEnterpriseGrant}
 	}
@@ -221,7 +221,7 @@ func (s *AppSource) mintOnce(ctx context.Context, op string, id int64) (mintedTo
 	answered := time.Now()
 	var a mintAnswer
 	if err := transport.Decode(&transport.Row{}, resp.Body, &a); err != nil {
-		return mintedToken{}, malformed(op, resp.Status, textUnreadMint)
+		return mintedToken{}, malformed(op, heardOn(resp), textUnreadMint)
 	}
 	if a.Token != nil && !a.Token.IsZero() {
 		if expiry, err := time.Parse(time.RFC3339, a.ExpiresAt); err == nil && expiry.After(answered) {
@@ -230,7 +230,7 @@ func (s *AppSource) mintOnce(ctx context.Context, op string, id int64) (mintedTo
 			}, nil
 		}
 	}
-	return mintedToken{}, malformed(op, resp.Status, textUnreadMint)
+	return mintedToken{}, malformed(op, heardOn(resp), textUnreadMint)
 }
 
 // installationAnswer is the members of an installation object a lookup reads.
@@ -265,7 +265,7 @@ func (s *AppSource) installation(ctx context.Context, op string) (int64, *appFai
 		return 0, f
 	}
 	if held != 0 && one.ID != held {
-		g := appRefusal(forgeapi.CodeCredentialChanged, codes.KindConflict, textReinstalled)
+		g := appRefusal(forgeapi.CodeCredentialChanged, codes.KindConflict, heardOn(resp), textReinstalled)
 		g.Op = op
 		return 0, &appFailure{refusal: &g, status: resp.Status, class: failChanged, text: textReinstalled, held: held, found: one.ID}
 	}
@@ -285,26 +285,26 @@ func (s *AppSource) installationIn(op string, resp *transport.Response) (install
 	if s.install.by != selectOnly {
 		var one installationAnswer
 		if err := transport.Decode(&transport.Row{}, resp.Body, &one); err != nil || one.ID <= 0 {
-			return installationAnswer{}, malformed(op, resp.Status, textNoInstallationID)
+			return installationAnswer{}, malformed(op, heardOn(resp), textNoInstallationID)
 		}
 		return one, nil
 	}
 	var list []installationAnswer
 	if err := transport.Decode(&transport.Row{}, resp.Body, &list); err != nil {
-		return installationAnswer{}, malformed(op, resp.Status, textNoInstallationID)
+		return installationAnswer{}, malformed(op, heardOn(resp), textNoInstallationID)
 	}
 	switch n := len(list); {
 	case n == 0:
-		return installationAnswer{}, ended(op, resp.Status, codes.KindNotFound, textNoInstallation)
+		return installationAnswer{}, ended(op, heardOn(resp), codes.KindNotFound, textNoInstallation)
 	case n == 1 && list[0].ID > 0:
 		return list[0], nil
 	case n == 1:
-		return installationAnswer{}, malformed(op, resp.Status, textNoInstallationID)
+		return installationAnswer{}, malformed(op, heardOn(resp), textNoInstallationID)
 	case n >= maxListedInstallations:
-		return installationAnswer{}, ended(op, resp.Status, codes.KindNotFound,
+		return installationAnswer{}, ended(op, heardOn(resp), codes.KindNotFound,
 			fmt.Sprintf("the GitHub App has at least %d installations, so OnlyInstallation names none", n))
 	default:
-		return installationAnswer{}, ended(op, resp.Status, codes.KindNotFound,
+		return installationAnswer{}, ended(op, heardOn(resp), codes.KindNotFound,
 			fmt.Sprintf("the GitHub App has %d installations, so OnlyInstallation names none", n))
 	}
 }
@@ -341,28 +341,28 @@ func (*AppSource) failed(op string, resp *transport.Response, err error) *appFai
 
 // answeredFailure classifies a failure whose status line was read.
 func answeredFailure(op string, resp *transport.Response, fe *transport.Failure) *appFailure {
-	status, header, body := answerOf(resp, fe)
-	reading, _ := limits.Read(limits.ProductGitHub, status, header, body)
+	h, body := answerOf(limits.ProductGitHub, resp, fe)
+	status := h.status
 	switch {
-	case reading.Limited:
+	case h.reading.Limited:
 		f := asSource(fe)
 		f.Kind, f.Retryable, f.Message = codes.KindRateLimited, true, transport.Own(textLimited)
-		return &appFailure{refusal: f, wait: min(waitOf(&reading, time.Now()), statedCeiling), status: status, class: failLimited, text: textLimited}
+		return &appFailure{refusal: f, wait: min(waitOf(&h.reading, time.Now()), statedCeiling), status: status, class: failLimited, text: textLimited}
 	case status == http.StatusUnauthorized:
-		return ended(op, status, codes.KindUnauthorized, "GitHub rejected the App JWT: the key is not this App's, or this host's clock is beyond GitHub's skew limit")
+		return ended(op, h, codes.KindUnauthorized, "GitHub rejected the App JWT: the key is not this App's, or this host's clock is beyond GitHub's skew limit")
 	case status == http.StatusNotFound:
-		return ended(op, status, codes.KindNotFound, "GitHub found no installation of the App for the source's selector")
+		return ended(op, h, codes.KindNotFound, "GitHub found no installation of the App for the source's selector")
 	case status == http.StatusUnprocessableEntity:
 		// GitHub documents one description for a 422 from the token
 		// endpoint whatever its cause, so no text of it is matched:
 		// https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app
-		return ended(op, status, codes.KindUpstream, "GitHub refused the request as invalid: the grant's repositories or permissions are the likely cause")
+		return ended(op, h, codes.KindUpstream, "GitHub refused the request as invalid: the grant's repositories or permissions are the likely cause")
 	case status == http.StatusForbidden && unreadBody(body):
-		return repeats(op, status, heldCode(fe), textUnread403)
+		return repeats(op, h, heldCode(fe), textUnread403)
 	case status == http.StatusForbidden:
-		return ended(op, status, codes.KindForbidden, textForbidden)
+		return ended(op, h, codes.KindForbidden, textForbidden)
 	case status >= 200 && status < 300 && (fe.BodyRefused || fe.Code == codes.ResponseTooLarge):
-		return repeats(op, status, heldCode(fe), textRepeats)
+		return repeats(op, h, heldCode(fe), textRepeats)
 	}
 	return lost(fe, status)
 }
@@ -399,29 +399,38 @@ func lost(fe *transport.Failure, status int) *appFailure {
 // malformed is a 2xx answer the source cannot read and no person repairs. A
 // body the bounded decode refuses never reaches it: the transport's whole-body
 // check refuses every repeat this package's decode does, as BodyRefused.
-func malformed(op string, status int, text string) *appFailure {
-	f := appRefusal(forgeapi.CodeValidation, codes.KindTransient, text)
+func malformed(op string, h heard, text string) *appFailure {
+	f := appRefusal(forgeapi.CodeValidation, codes.KindTransient, h, text)
 	f.Op = op
-	return &appFailure{refusal: &f, status: status, class: failTransient, text: text}
+	return &appFailure{refusal: &f, status: h.status, class: failTransient, text: text}
 }
 
-func repeats(op string, status int, code, text string) *appFailure {
-	f := appRefusal(code, codes.KindUpstream, text)
+func repeats(op string, h heard, code, text string) *appFailure {
+	f := appRefusal(code, codes.KindUpstream, h, text)
 	f.Op = op
-	return &appFailure{refusal: &f, status: status, class: failRefused, text: text}
+	return &appFailure{refusal: &f, status: h.status, class: failRefused, text: text}
 }
 
-func ended(op string, status int, kind codes.Kind, text string) *appFailure {
-	f := appRefusal(forgeapi.CodeReconnectRequired, kind, text)
+func ended(op string, h heard, kind codes.Kind, text string) *appFailure {
+	f := appRefusal(forgeapi.CodeReconnectRequired, kind, h, text)
 	f.Op = op
-	return &appFailure{refusal: &f, status: status, class: failEnded, text: text}
+	return &appFailure{refusal: &f, status: h.status, class: failEnded, text: text}
 }
 
-func appRefusal(code string, kind codes.Kind, text string) transport.Failure {
-	return transport.Failure{
+// appRefusal is the source's refusal, carrying h, GitHub's answer to the
+// source's own request, the zero heard where it sent none.
+func appRefusal(code string, kind codes.Kind, h heard, text string) transport.Failure {
+	f := transport.Failure{
 		Code: code, Family: transport.ProductGitHub, Source: true, Kind: kind,
-		Retryable: transport.Retryable(kind, 0), Message: transport.Own(text),
+		Retryable: transport.Retryable(kind, h.status), Message: transport.Own(text),
 	}
+	return *h.on(&f)
+}
+
+// heardOn is resp as a refusal of GitHub's answer reports it.
+func heardOn(resp *transport.Response) heard {
+	h, _ := answerOf(limits.ProductGitHub, resp, nil)
+	return h
 }
 
 // settle applies f to the source's standing and answers the state it reached

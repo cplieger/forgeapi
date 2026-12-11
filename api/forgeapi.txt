@@ -609,7 +609,9 @@ func (s *AppJWTSource) Token(ctx context.Context) (string, error)
 type AppKey struct {
 	// contains unexported members
 }
+func (k *AppKey) Format(f fmt.State, _ rune)
 func (k *AppKey) JWT(ctx context.Context) (masked.Secret, error)
+func (k *AppKey) LogValue() slog.Value
 type AppSource struct {
 	// contains unexported members
 }

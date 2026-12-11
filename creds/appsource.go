@@ -436,7 +436,7 @@ func (s *AppSource) Discard(token string) (retry bool) {
 	if age < earlyRejection {
 		s.extend(&hold{
 			until:   now.Add(doubling(reprobeFirst, reprobeCeiling, s.discardN)),
-			refusal: appRefusal("", codes.KindUnauthorized, textEarlyRejection),
+			refusal: appRefusal("", codes.KindUnauthorized, heard{}, textEarlyRejection),
 		})
 		s.discardN++
 	}
@@ -537,12 +537,13 @@ func (s *AppSource) known() (int64, bool) {
 
 // held answers the refusal in force before the hold's instant, a refusal
 // only a person repairs while one stands, with the time left, and nil once
-// that instant has passed. A reinstall's refusal never passes.
+// that instant has passed. A reinstall's refusal never passes. Each carries
+// no status or figures, since the call sent nothing.
 func (s *AppSource) held(op string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.changed {
-		f := s.endedBy
+		f := unheard(&s.endedBy)
 		f.Op = op
 		return link.ErrorOf(&f)
 	}
@@ -553,6 +554,7 @@ func (s *AppSource) held(op string, now time.Time) error {
 	if s.ended {
 		f = s.endedBy
 	}
+	f = unheard(&f)
 	f.Op, f.RetryAfter = op, s.wait.until.Sub(now)
 	return link.ErrorOf(&f)
 }
