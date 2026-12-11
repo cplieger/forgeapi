@@ -1,6 +1,8 @@
 // Package actions reads and changes GitHub Actions state the base does not
-// carry: the runs a repository has not finished and their jobs, and the
-// self-hosted runners of a repository or an organization with their labels.
+// carry: the runs a repository has not finished and their jobs, the
+// self-hosted runners of a repository or an organization with their labels,
+// an organization's runner groups and self-hosted runner policy, and the
+// domains a runner reaches Actions on.
 // It answers github.com and GHES; on any other product every function
 // answers [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported]
 // before any request.
@@ -28,6 +30,14 @@ const (
 	// FeatureRunners is [ReadRunner], [ListRunners], [DeleteRunner] and the
 	// runner label writes.
 	FeatureRunners
+	// FeatureRunnerGroups is an organization's runner groups, their
+	// repositories and their runners.
+	FeatureRunnerGroups
+	// FeatureSelfHostedPolicy is [SelfHostedPolicy], its repositories and
+	// their writes.
+	FeatureSelfHostedPolicy
+	// FeatureInboundDomains is [InboundDomains].
+	FeatureInboundDomains
 )
 
 // Offered is whether c serves every function of f, and why, from what c
@@ -35,15 +45,31 @@ const (
 // until a read of the instance's version answered.
 func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence) {
 	x := seam.Of(c)
+	v := func(s forgeapi.Support, ev forgeapi.Evidence) support { return support{s: s, ev: ev} }
 	switch f {
 	case FeatureQueue:
-		return every(verdict(x.Support(opListQueuedRuns)), verdict(x.Support(opListJobs)))
+		return every(v(x.Support(opListQueuedRuns)), v(x.Support(opListJobs)))
 	case FeatureRunners:
 		return every(
-			verdict(x.Support(opReadRunner)), verdict(x.Support(opListRunners)), verdict(x.Support(opDeleteRunner)),
-			verdict(x.Support(opAddRunnerLabels)), verdict(x.Support(opSetRunnerLabels)),
-			verdict(x.Support(opRemoveCustomRunnerLabels)), verdict(x.Support(opRemoveRunnerLabel)),
+			v(x.Support(opReadRunner)), v(x.Support(opListRunners)), v(x.Support(opDeleteRunner)),
+			v(x.Support(opAddRunnerLabels)), v(x.Support(opSetRunnerLabels)),
+			v(x.Support(opRemoveCustomRunnerLabels)), v(x.Support(opRemoveRunnerLabel)),
 		)
+	case FeatureRunnerGroups:
+		return every(
+			v(x.Support(opListRunnerGroups)), v(x.Support(opReadRunnerGroup)), v(x.Support(opCreateRunnerGroup)),
+			v(x.Support(opUpdateRunnerGroup)), v(x.Support(opDeleteRunnerGroup)), v(x.Support(opListRunnerGroupRepos)),
+			v(x.Support(opSetRunnerGroupRepos)), v(x.Support(opListRunnerGroupRunners)),
+			v(x.Support(opSetRunnerGroupRunners)), v(x.Support(opAddRunnerGroupRunner)),
+			v(x.Support(opRemoveRunnerGroupRunner)),
+		)
+	case FeatureSelfHostedPolicy:
+		return every(
+			v(x.Support(opSelfHostedPolicy)), v(x.Support(opSetSelfHostedPolicy)), v(x.Support(opListSelfHostedRepos)),
+			v(x.Support(opSetSelfHostedRepos)), v(x.Support(opAddSelfHostedRepo)), v(x.Support(opRemoveSelfHostedRepo)),
+		)
+	case FeatureInboundDomains:
+		return x.Support(opInboundDomains)
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}
 }
@@ -53,8 +79,6 @@ type support struct {
 	ev forgeapi.Evidence
 	s  forgeapi.Support
 }
-
-func verdict(s forgeapi.Support, ev forgeapi.Evidence) support { return support{s: s, ev: ev} }
 
 // every is the first verdict that is not yes, or the last.
 func every(verdicts ...support) (forgeapi.Support, forgeapi.Evidence) {

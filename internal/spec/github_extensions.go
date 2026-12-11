@@ -7,12 +7,18 @@ package spec
 // serves: the route is on the oldest edition GitHub's documentation serves.
 const floorEvery = "3.0"
 
+// floorSelfHostedPolicy is the first GHES release whose description lists
+// the organization's self-hosted runner policy routes
+// (https://docs.github.com/en/enterprise-server@3.19/rest/actions/permissions).
+const floorSelfHostedPolicy = "3.19"
+
 // pinFirst is the clause every GitHub extension row's Exercises ends on.
 const pinFirst = "; on the connection's first REST request, GET /versions first, which decides the API version pin"
 
 const (
 	pkgActions  = "github/actions"
 	versionsRow = "GET /versions"
+	metaRow     = "GET /meta"
 )
 
 // githubOnly is a GitHub extension operation's four entries: g on GitHub,
@@ -88,15 +94,39 @@ func runnerExercises(verb, rest string) string {
 	return verb + " /repos/{owner}/{repo}" + rest + " or " + verb + " /orgs/{org}" + rest
 }
 
+// extensionOp is one extension operation's method name and its GitHub
+// entry.
+type extensionOp struct {
+	method string
+	entry  Entry
+}
+
+// single is a one-variant entry starting on row's route.
+func single(method, exercises string, requests Requests, row *Row) Entry {
+	return Entry{
+		Variants:  []Variant{{Name: method, Row: row.Name}},
+		Rows:      []Row{*row},
+		Exercises: exercises,
+		Requests:  requests,
+	}
+}
+
 func actionsEntries() []Entry {
 	list := Requests{Min: 1, Max: 2, Paged: true}
 	one := Requests{Min: 1, Max: 2}
 	runner := "/actions/runners/{runner_id}"
 	labels := runner + "/labels"
-	ops := []struct {
-		method string
-		entry  Entry
-	}{
+	groups := orgScope + "/actions/runner-groups"
+	group := groups + "/{runner_group_id}"
+	policy := orgScope + "/actions/permissions/self-hosted-runners"
+	policyRepos := policy + "/repositories"
+	paged := read("page", "per_page")
+	policyRead := func(name string) Row { return githubRead(name, floorSelfHostedPolicy, "page", "per_page") }
+	policyWrite := func(name string) Row { return githubWrite(name, floorSelfHostedPolicy) }
+	entry := func(method string, requests Requests, row Row, more string) extensionOp {
+		return extensionOp{method, single(method, row.Name+more, requests, &row)}
+	}
+	ops := []extensionOp{
 		{"actions.ListQueuedRuns", Entry{
 			Variants: []Variant{{Name: "actions.ListQueuedRuns", Row: "GET /repos/{owner}/{repo}/actions/runs"}},
 			Rows:     []Row{githubRead("GET /repos/{owner}/{repo}/actions/runs", floorEvery, "status", "page", "per_page")},
@@ -153,6 +183,27 @@ func actionsEntries() []Entry {
 			Exercises: runnerExercises("DELETE", labels+"/{name}"),
 			Requests:  one,
 		}},
+		entry("actions.ListRunnerGroups", list, paged("GET "+groups), ""),
+		entry("actions.ReadRunnerGroup", one, read()("GET "+group), ""),
+		entry("actions.CreateRunnerGroup", one, write("POST "+groups), ""),
+		entry("actions.UpdateRunnerGroup", one, write("PATCH "+group), ", the group's name sent on every change"),
+		entry("actions.DeleteRunnerGroup", one, write("DELETE "+group), ", a 404 read as already deleted"),
+		entry("actions.ListRunnerGroupRepos", list, paged("GET "+group+"/repositories"), ""),
+		entry("actions.SetRunnerGroupRepos", one, write("PUT "+group+"/repositories"), ", the whole set of repository ids"),
+		entry("actions.ListRunnerGroupRunners", list, paged("GET "+group+"/runners"), ""),
+		entry("actions.SetRunnerGroupRunners", one, write("PUT "+group+"/runners"), ", the whole set of runner ids"),
+		entry("actions.AddRunnerGroupRunner", one, write("PUT "+group+"/runners/{runner_id}"), ""),
+		entry("actions.RemoveRunnerGroupRunner", one, write("DELETE "+group+"/runners/{runner_id}"), ""),
+		entry("actions.SelfHostedPolicy", one, githubRead("GET "+policy, floorSelfHostedPolicy), ""),
+		entry("actions.SetSelfHostedPolicy", one, policyWrite("PUT "+policy), ""),
+		entry("actions.ListSelfHostedRepos", list, policyRead("GET "+policyRepos), ""),
+		entry("actions.SetSelfHostedRepos", one, policyWrite("PUT "+policyRepos), ", the whole set of repository ids"),
+		entry("actions.AddSelfHostedRepo", one, policyWrite("PUT "+policyRepos+"/{repository_id}"), ""),
+		entry("actions.RemoveSelfHostedRepo", one, policyWrite("DELETE "+policyRepos+"/{repository_id}"), ""),
+		entry("actions.InboundDomains", one, Row{
+			Name: metaRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional,
+			Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow,
+		}, ", the domains.actions_inbound lists of the instance's metadata, answered to an anonymous client too"),
 	}
 	out := make([]Entry, 0, len(ops)*len(Products))
 	for i := range ops {

@@ -231,7 +231,9 @@ func TestListQueuedRunsRefusesAReferenceThatIsNoGitHubRepository(t *testing.T) {
 
 func TestOfferedAnswersEachFeatureFromWhatTheClientHolds(t *testing.T) {
 	c, f := dotCom(t)
-	for _, feature := range []actions.Feature{actions.FeatureQueue, actions.FeatureRunners} {
+	for _, feature := range []actions.Feature{
+		actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups, actions.FeatureSelfHostedPolicy, actions.FeatureInboundDomains,
+	} {
 		if s, _ := actions.Offered(c, feature); s != forgeapi.SupportYes {
 			t.Errorf("Offered(%d) = %v, want yes", feature, s)
 		}

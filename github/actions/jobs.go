@@ -97,7 +97,7 @@ func (a Attempts) String() string {
 	case AttemptsLatest:
 		return "latest"
 	case AttemptsAll:
-		return "all"
+		return spellAll
 	}
 	return nameUnknown
 }

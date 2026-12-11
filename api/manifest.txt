@@ -72,7 +72,7 @@ CheckPassing: actions.jobConclusions
 CheckState: actions.Job
 CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
-Client: actions.AddRunnerLabels
+Client: actions.AddRunnerGroupRunner
 Client.BudgetState: conformance.operations (test)
 Client.Caps: seam.Conn.floor
 Client.Close: forgeapi.openPinned
@@ -92,7 +92,7 @@ CodeAppKeyInvalid: creds.appKeyInvalid
 CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
-CodeCapabilityUnsupported: forgeapi.Codes
+CodeCapabilityUnsupported: actions.InboundDomains
 CodeConnectionInvalid: creds.NewAppJWTSource
 CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
@@ -293,7 +293,7 @@ KindRateLimited: githubtest.documentCases
 KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
 KindUnknown: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
-KindUnsupported: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
+KindUnsupported: actions.TestInboundDomainsRefusesMetadataNamingNeither (test)
 KindUpstream: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
@@ -304,7 +304,7 @@ Limit.Remaining: forgeapi.ReadLimit
 Limit.Reset: forgeapi.ReadLimit
 Limit.RetryAfter: forgeapi.ReadLimit
 Limit.Secondary: forgeapi.ReadLimit
-ListAll: actions.TestListJobsPagesUnderTheBasesContinuation (test)
+ListAll: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 ListOption: actions.ListJobs
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 Move: forgeapi.Error
@@ -406,7 +406,7 @@ RepoRef.Family: forgeapi.DecodeRepoRef
 RepoRef.ID: forgeapi.DecodeRepoRef
 RepoRef.Selector: actions.Scope.call
 RepoSelector: forgeapi.ByForgeID
-Repository: forgeapi.Client.ListRepos
+Repository: actions.ListRunnerGroupRepos
 Repository.Affordances: forgeapi.giteaClient.normalizeRepo
 Repository.Archived: forgeapi.giteaClient.normalizeRepo
 Repository.CloneURL: forgeapi.giteaClient.normalizeRepo
@@ -517,11 +517,11 @@ Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
 WithAfter: actions.runsPage
 WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
-WithCounters: actions.TestListJobsCountsAValueOutsideItsTable (test)
+WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithListPages: actions.TestListQueuedRunsMarksAWalkThatStoppedShort (test)
 WithLogger: githubtest.Fake.Client
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
-WithMutationInterval: actions.TestDeleteRunnerReadsARunnerAlreadyRemovedAsRemoved (test)
+WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
 WithMutations: conformance.callOn (test)
 WithOperationTimeout: forgeapi.TestAStalledVersionReadIsHeldFailed (test)

@@ -217,13 +217,18 @@ func ListRunners(ctx context.Context, c *forgeapi.Client, s Scope, opts ...forge
 		return forgeapi.Page[Runner]{}, err
 	}
 	x := seam.Of(c)
-	return seam.List(ctx, x, opListRunners, call, opts, func(_ seam.Answer, w *wireRunners) (seam.Rows[Runner], error) {
+	return seam.List(ctx, x, opListRunners, call, opts, runnerRows(x))
+}
+
+// runnerRows decodes a runner list page.
+func runnerRows(x *seam.Conn) func(seam.Answer, *wireRunners) (seam.Rows[Runner], error) {
+	return func(_ seam.Answer, w *wireRunners) (seam.Rows[Runner], error) {
 		rows := make([]Runner, 0, len(w.Runners))
 		for i := range w.Runners {
 			rows = append(rows, runner(x, &w.Runners[i]))
 		}
 		return seam.Rows[Runner]{Items: rows, Answered: len(w.Runners), Total: &w.TotalCount}, nil
-	})
+	}
 }
 
 // DeleteRunner removes runner id from scope s. A runner GitHub answers 404

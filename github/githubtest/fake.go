@@ -88,7 +88,7 @@ type Fake struct {
 	// Owners is the accounts the fake answers by login and by account id,
 	// and the organizations' plans.
 	Owners *Owners
-	// Actions is the GitHub Actions runs, jobs and runners the fake serves.
+	// Actions is the GitHub Actions state the fake serves.
 	Actions *Actions
 
 	srv        *httptest.Server
@@ -147,7 +147,7 @@ func New(t testing.TB, p forgeapi.Product) *Fake {
 		reset:     time.Unix(time.Now().Add(time.Hour).Unix(), 0).UTC(),
 		web:       dotComWeb,
 	}
-	f.Owners, f.Actions = &Owners{f: f}, &Actions{}
+	f.Owners, f.Actions = &Owners{f: f}, &Actions{f: f}
 	f.routes()
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -452,6 +452,9 @@ func (f *Fake) meta(w http.ResponseWriter, _ *http.Request) {
 	if f.product == forgeapi.ProductGHES {
 		rec["installed_version"] = installed
 	}
+	if inbound := f.Actions.inboundRecord(); inbound != nil {
+		rec["domains"] = map[string]any{"actions_inbound": inbound}
+	}
 	send(w, rec)
 }
 
@@ -581,7 +584,7 @@ func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 		"owner":       f.ownerRecord(&r.Owner),
 		"description": r.Description, keyWebURL: page, "clone_url": page + ".git",
 		"updated_at": r.UpdatedAt.UTC().Format(time.RFC3339),
-		"private":    r.Private, "archived": r.Archived, "fork": r.Fork,
+		valuePrivate: r.Private, "archived": r.Archived, "fork": r.Fork,
 		"default_branch": r.DefaultBranch, "has_issues": r.HasIssues,
 		"permissions": map[string]any{"admin": false, "push": r.Push, "pull": true},
 	}
@@ -638,7 +641,7 @@ func (f *Fake) userRepos(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	var rows []map[string]any
 	for i := range f.repos {
-		if visibility == "private" && !f.repos[i].Private || visibility == "public" && f.repos[i].Private {
+		if visibility == valuePrivate && !f.repos[i].Private || visibility == "public" && f.repos[i].Private {
 			continue
 		}
 		rows = append(rows, f.repoRecord(&f.repos[i], false))

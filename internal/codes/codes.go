@@ -360,4 +360,7 @@ var Answered = map[string]Kind{
 	AppKeyInvalid:      KindUnknown,
 	Gone:               KindNotFound,
 	ScopeNotVisible:    KindNotFound,
+	// An answer that lacks what the operation reads says the instance does
+	// not serve it, where no status tells that.
+	CapabilityUnsupported: KindUnsupported,
 }

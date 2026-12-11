@@ -874,17 +874,35 @@ func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper
 
 ## package actions (./github/actions)
 
+func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, id, runnerID int64) error
 func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error)
+func AddSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error
 type Attempts int
 func (a Attempts) String() string
 const AttemptsAll Attempts = iota + 2
 const AttemptsLatest Attempts = iota + 1
 const AttemptsUnknown Attempts = iota
+func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *NewRunnerGroup) (RunnerGroup, error)
 func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) error
+func DeleteRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) error
+type Domains struct {
+	Full []string
+	Wildcard []string
+}
+type Enabled int
+func (e Enabled) String() string
+const EnabledAll Enabled = iota + 1
+const EnabledNone Enabled = iota + 3
+const EnabledSelected Enabled = iota + 2
+const EnabledUnknown Enabled = iota
 type Feature int
+const FeatureInboundDomains Feature = iota + 5
 const FeatureQueue Feature = iota + 1
+const FeatureRunnerGroups Feature = iota + 3
 const FeatureRunners Feature = iota + 2
+const FeatureSelfHostedPolicy Feature = iota + 4
 const FeatureUnknown Feature = iota
+func InboundDomains(ctx context.Context, c *forgeapi.Client) (Domains, error)
 type Job struct {
 	CreatedAt time.Time
 	StartedAt time.Time
@@ -927,7 +945,21 @@ const LabelReadOnly LabelKind = iota + 1
 const LabelUnknown LabelKind = iota
 func ListJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, attempts Attempts, opts ...forgeapi.ListOption) (forgeapi.Page[Job], error)
 func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef) (forgeapi.Page[QueuedRun], error)
+func ListRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
+func ListRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, opts ...forgeapi.ListOption) (forgeapi.Page[Runner], error)
+func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (forgeapi.Page[RunnerGroup], error)
 func ListRunners(ctx context.Context, c *forgeapi.Client, s Scope, opts ...forgeapi.ListOption) (forgeapi.Page[Runner], error)
+func ListSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
+type NewRunnerGroup struct {
+	Name string
+	NetworkConfigurationID string
+	RepoIDs []int64
+	RunnerIDs []int64
+	SelectedWorkflows []string
+	Visibility Visibility
+	AllowsPublicRepos bool
+	RestrictedToWorkflows bool
+}
 func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
 func OrgScope(org string) Scope
 type QueuedRun struct {
@@ -936,8 +968,11 @@ type QueuedRun struct {
 	RepoID int64
 }
 func ReadRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (Runner, error)
+func ReadRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (RunnerGroup, error)
 func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) ([]Label, error)
+func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, id, runnerID int64) error
 func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) ([]Label, error)
+func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error
 func RepoScope(repo forgeapi.RepoRef) Scope
 type Runner struct {
 	Name string
@@ -951,10 +986,37 @@ type Runner struct {
 	Busy bool
 	Ephemeral bool
 }
+type RunnerGroup struct {
+	Name string
+	NetworkConfigurationID string
+	HostedRunnersURL string
+	SelectedWorkflows []string
+	ID int64
+	Visibility Visibility
+	Default bool
+	Inherited bool
+	AllowsPublicRepos bool
+	InheritedAllowsPublicRepos bool
+	RestrictedToWorkflows bool
+	WorkflowRestrictionsReadOnly bool
+}
+type RunnerGroupChange struct {
+	Visibility *Visibility
+	AllowsPublicRepos *bool
+	RestrictedToWorkflows *bool
+	SelectedWorkflows *[]string
+	NetworkConfigurationID *string
+	Name string
+}
 type Scope struct {
 	// contains unexported members
 }
+func SelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string) (Enabled, error)
+func SetRunnerGroupRepos(ctx context.Context, c *forgeapi.Client, org string, id int64, repoIDs []int64) error
+func SetRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, id int64, runnerIDs []int64) error
 func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error)
+func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e Enabled) error
+func SetSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, repoIDs []int64) error
 type Step struct {
 	StartedAt time.Time
 	CompletedAt time.Time
@@ -963,6 +1025,13 @@ type Step struct {
 	Status JobStatus
 	Conclusion forgeapi.CheckState
 }
+func UpdateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64, ch *RunnerGroupChange) (RunnerGroup, error)
+type Visibility int
+func (v Visibility) String() string
+const VisibilityAll Visibility = iota + 1
+const VisibilityPrivate Visibility = iota + 3
+const VisibilitySelected Visibility = iota + 2
+const VisibilityUnknown Visibility = iota
 
 ## package githubtest (./github/githubtest)
 
@@ -972,8 +1041,13 @@ type Actions struct {
 func (a *Actions) AddJob(j *Job)
 func (a *Actions) AddRun(r *WorkflowRun)
 func (a *Actions) AddRunner(scope string, r *Runner)
+func (a *Actions) AddRunnerGroup(org string, g *RunnerGroup)
 func (a *Actions) Runner(scope string, id int64) (Runner, bool)
+func (a *Actions) RunnerGroup(org string, id int64) (RunnerGroup, bool)
+func (a *Actions) SelfHostedPolicy(org string) (enabled string, repoIDs []int64)
+func (a *Actions) SetInboundDomains(full, wildcard []string)
 func (a *Actions) SetRunWindow(n int)
+func (a *Actions) SetSelfHostedPolicy(org, enabled string, repoIDs ...int64)
 type Effect struct {
 	Reset time.Time
 	Pool string
@@ -1068,6 +1142,21 @@ type Runner struct {
 	GroupID int64
 	Busy bool
 	Ephemeral bool
+}
+type RunnerGroup struct {
+	Name string
+	Visibility string
+	NetworkConfigurationID string
+	HostedRunnersURL string
+	SelectedWorkflows []string
+	RepoIDs []int64
+	ID int64
+	Default bool
+	Inherited bool
+	AllowsPublicRepos bool
+	InheritedAllowsPublicRepos bool
+	RestrictedToWorkflows bool
+	WorkflowRestrictionsReadOnly bool
 }
 type RunnerLabel struct {
 	Name string

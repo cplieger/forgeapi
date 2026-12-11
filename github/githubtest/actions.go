@@ -10,18 +10,21 @@ import (
 )
 
 // Actions is a [Fake]'s GitHub Actions state: workflow runs, their jobs,
-// and the self-hosted runners of repositories and organizations, in the
-// shapes GitHub's REST pages document
-// (https://docs.github.com/en/rest/actions/workflow-runs,
-// https://docs.github.com/en/rest/actions/workflow-jobs,
-// https://docs.github.com/en/rest/actions/self-hosted-runners).
+// the self-hosted runners of repositories and organizations, organizations'
+// runner groups and self-hosted runner policies, and the Actions inbound
+// domains, in the shapes GitHub's REST pages document
+// (https://docs.github.com/en/rest/actions).
 type Actions struct {
-	runners map[string][]Runner
-	runs    []WorkflowRun
-	jobs    []Job
-	mu      sync.Mutex
-	window  int
-	labelID int64
+	f        *Fake
+	runners  map[string][]Runner
+	groups   map[string][]RunnerGroup
+	policies map[string]*policy
+	inbound  *inbound
+	runs     []WorkflowRun
+	jobs     []Job
+	mu       sync.Mutex
+	window   int
+	labelID  int64
 }
 
 // WorkflowRun is one workflow run an [Actions] serves.
@@ -177,6 +180,8 @@ func (a *Actions) runnerAt(scope string, id int64) int {
 }
 
 func (a *Actions) routes(m *http.ServeMux) {
+	a.groupRoutes(m)
+	a.policyRoutes(m)
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", authed(a.listRuns))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", authed(a.listJobs))
 	for _, prefix := range []string{"/repos/{owner}/{repo}", "/orgs/{org}"} {
@@ -254,7 +259,7 @@ func stamp(t time.Time) any {
 func (a *Actions) listJobs(w http.ResponseWriter, r *http.Request) {
 	repo := repoOf(r)
 	runID, err := strconv.ParseInt(r.PathValue("run_id"), 10, 64)
-	all := r.URL.Query().Get("filter") == "all"
+	all := r.URL.Query().Get("filter") == valueAll
 	a.mu.Lock()
 	latest := 0
 	for i := range a.jobs {

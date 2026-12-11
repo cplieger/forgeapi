@@ -40,6 +40,24 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `actions.SetRunnerLabels` | supported | unsupported | unsupported | unsupported |
 | `actions.RemoveCustomRunnerLabels` | supported | unsupported | unsupported | unsupported |
 | `actions.RemoveRunnerLabel` | supported | unsupported | unsupported | unsupported |
+| `actions.ListRunnerGroups` | supported | unsupported | unsupported | unsupported |
+| `actions.ReadRunnerGroup` | supported | unsupported | unsupported | unsupported |
+| `actions.CreateRunnerGroup` | supported | unsupported | unsupported | unsupported |
+| `actions.UpdateRunnerGroup` | supported | unsupported | unsupported | unsupported |
+| `actions.DeleteRunnerGroup` | supported | unsupported | unsupported | unsupported |
+| `actions.ListRunnerGroupRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.SetRunnerGroupRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.ListRunnerGroupRunners` | supported | unsupported | unsupported | unsupported |
+| `actions.SetRunnerGroupRunners` | supported | unsupported | unsupported | unsupported |
+| `actions.AddRunnerGroupRunner` | supported | unsupported | unsupported | unsupported |
+| `actions.RemoveRunnerGroupRunner` | supported | unsupported | unsupported | unsupported |
+| `actions.SelfHostedPolicy` | supported | unsupported | unsupported | unsupported |
+| `actions.SetSelfHostedPolicy` | supported | unsupported | unsupported | unsupported |
+| `actions.ListSelfHostedRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.SetSelfHostedRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.AddSelfHostedRepo` | supported | unsupported | unsupported | unsupported |
+| `actions.RemoveSelfHostedRepo` | supported | unsupported | unsupported | unsupported |
+| `actions.InboundDomains` | supported | unsupported | unsupported | unsupported |
 
 ## Rate-limit pools
 
@@ -77,6 +95,24 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `actions.RemoveCustomRunnerLabels:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `actions.RemoveRunnerLabel:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `actions.RemoveRunnerLabel:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListRunnerGroups` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadRunnerGroup` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.CreateRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.UpdateRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListRunnerGroupRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetRunnerGroupRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListRunnerGroupRunners` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetRunnerGroupRunners` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.AddRunnerGroupRunner` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.RemoveRunnerGroupRunner` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.SelfHostedPolicy` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetSelfHostedPolicy` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListSelfHostedRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetSelfHostedRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.AddSelfHostedRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.RemoveSelfHostedRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.InboundDomains` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
 
 ## Published pacing
 
