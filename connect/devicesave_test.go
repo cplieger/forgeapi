@@ -369,7 +369,7 @@ func TestASignInEndedDuringItsSaveStaysEnded(t *testing.T) {
 			if !first {
 				return fn(ctx)
 			}
-			if err := c.Remove(ctx, person, "forge", c.VersionOf(saved)); err != nil {
+			if _, err := c.Remove(ctx, person, "forge", c.VersionOf(saved)); err != nil {
 				t.Errorf("Remove inside the save's Commit = %v", err)
 			}
 			return errors.New("the consumer's lock timed out")

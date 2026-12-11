@@ -523,7 +523,7 @@ func TestAMovedEntryEndsTheSignIn(t *testing.T) {
 			c, w, store := inBubble(t, codesOf(dotCom+"/login/device", 5, 900))
 			rec := saveToken(t, store, "forge", deviceDraft("forge").Connection, w.options(), "ghp_saved")
 			dev := mustStart(t, c, person, deviceDraft("forge"))
-			if err := c.Remove(t.Context(), person, "forge", c.VersionOf(rec)); err != nil {
+			if _, err := c.Remove(t.Context(), person, "forge", c.VersionOf(rec)); err != nil {
 				t.Fatalf("Remove = %v", err)
 			}
 			synctest.Wait()

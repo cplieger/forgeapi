@@ -32,10 +32,15 @@ type Config struct {
 	Omit []string
 	// ClientOptions are passed to every client the Connector opens.
 	ClientOptions []forgeapi.Option
-	// Logger receives connect's own lines: a store failure or an unknown
-	// outcome at Warn and a misused Commit at Error, each naming the
-	// operation, the family and a DiagID, never a key, token or setting. nil
-	// logs to slog.Default.
+	// Connection answers the connection a removed record was saved for, from
+	// its Settings, so Remove can revoke its token there. nil uses the
+	// record's web base and family alone, which match a connection carrying no
+	// header, certificate or proxy.
+	Connection func(ctx context.Context, rec *creds.Record) (forgeapi.Connection, error)
+	// Logger receives connect's own lines: a store failure, an unknown outcome
+	// or a failed revoke at Warn and a misused Commit at Error, each naming the
+	// operation, the family and a DiagID, never a key, token, host or setting.
+	// nil logs to slog.Default.
 	Logger *slog.Logger
 	// Require is the grant the consumer's job needs: a save whose check reads
 	// any of them as forgeapi.SupportNo is refused before anything is stored.
