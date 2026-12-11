@@ -120,7 +120,7 @@ func TestAFileRoundTrips(t *testing.T) {
 		for f := range fieldCount {
 			wantOpen := openCurrent
 			if f == fieldRefreshToken && key == "a" {
-				wantOpen = openNone
+				wantOpen = 0
 			}
 			if r.open[f] != wantOpen {
 				t.Errorf("record %s field %s opened %d, want %d", key, fieldNames[f], r.open[f], wantOpen)

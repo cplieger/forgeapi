@@ -19,7 +19,7 @@ import (
 // countingHandler counts the records it is handed.
 type countingHandler struct{ n *atomic.Int64 }
 
-func (h countingHandler) Enabled(context.Context, slog.Level) bool  { return true }
+func (countingHandler) Enabled(context.Context, slog.Level) bool    { return true }
 func (h countingHandler) Handle(context.Context, slog.Record) error { h.n.Add(1); return nil }
 func (h countingHandler) WithAttrs([]slog.Attr) slog.Handler        { return h }
 func (h countingHandler) WithGroup(string) slog.Handler             { return h }

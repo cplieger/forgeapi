@@ -760,7 +760,7 @@ func (s Settings) IsZero() bool
 func (s Settings) LogValue() slog.Value
 func (s Settings) MarshalJSON() ([]byte, error)
 func (s Settings) Reveal() []byte
-func (s *Settings) UnmarshalJSON([]byte) error
+func (*Settings) UnmarshalJSON([]byte) error
 type Snapshot struct {
 	// contains unexported members
 }

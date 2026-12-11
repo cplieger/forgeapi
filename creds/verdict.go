@@ -123,7 +123,7 @@ func (i *issuer) refusal(claim *Record, status int, member string, wait time.Dur
 }
 
 // released is a verdict that releases the claim, answering err.
-func (i *issuer) released(claim *Record, v verdict, status int, err error) refreshed {
+func (*issuer) released(claim *Record, v verdict, status int, err error) refreshed {
 	owed := *claim
 	owed.Usability = UsabilityUnmarked
 	return refreshed{verdict: v, owed: owed, status: status, err: err}

@@ -163,4 +163,4 @@ func (s Settings) MarshalJSON() ([]byte, error) { return s.canonical.MarshalJSON
 
 // UnmarshalJSON always answers an error, so a struct holding Settings fails
 // to decode rather than holding the zero value: only a store reads settings.
-func (s *Settings) UnmarshalJSON([]byte) error { return errSettingsDecode }
+func (*Settings) UnmarshalJSON([]byte) error { return errSettingsDecode }

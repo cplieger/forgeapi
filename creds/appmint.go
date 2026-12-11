@@ -315,7 +315,7 @@ func (s *AppSource) installationIn(op string, resp *transport.Response) (install
 // throttle, then the refusals only a person repairs. A body a resend would
 // meet again is held; everything else is transient and not sent again in the
 // call, since a mint that may have reached GitHub may have mintedToken a token.
-func (s *AppSource) failed(op string, resp *transport.Response, err error) *appFailure {
+func (*AppSource) failed(op string, resp *transport.Response, err error) *appFailure {
 	fe, ok := errors.AsType[*transport.Failure](err)
 	switch {
 	case !ok:

@@ -46,7 +46,7 @@ func TestStaleAndUnopenableValuesAreReported(t *testing.T) {
 
 	a, b := got.records["a"], got.records["b"]
 	want := map[string][fieldCount]openState{
-		"a": {openStale, openNone, openStale, openUnopenable},
+		"a": {openStale, 0, openStale, openUnopenable},
 		"b": {openCurrent, openCurrent, openCurrent, openCurrent},
 	}
 	if a.open != want["a"] {

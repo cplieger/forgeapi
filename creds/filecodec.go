@@ -31,12 +31,12 @@ const (
 
 var b64 = base64.RawURLEncoding.Strict()
 
-// openState is how a field's sealed value opened when the file was read.
+// openState is how a field's sealed value opened when the file was read;
+// the zero value is a field the record holds no value for.
 type openState uint8
 
 const (
-	// openNone is a field the record holds no value for.
-	openNone openState = iota
+	_ openState = iota
 	openCurrent
 	// openStale opened under the previous key only.
 	openStale

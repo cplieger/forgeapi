@@ -114,10 +114,11 @@ type DeviceGrant struct {
 	events *Events
 }
 
+// grantState is how far a grant got; the zero value is a pending grant.
 type grantState int
 
 const (
-	grantPending grantState = iota
+	_ grantState = iota
 	grantConsumed
 	grantEnded
 )
