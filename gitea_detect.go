@@ -315,7 +315,7 @@ func (c *giteaClient) witness(ctx context.Context, want Product) error {
 	ctx = call(ctx, c.core, op, op)
 	if err := c.resolveVersion(ctx); err != nil {
 		var fe *transport.Failure
-		if giteaAsForgeError(err, &fe) && (fe.Code == CodeFamilyUndetected || fe.Kind == codes.KindNotFound) {
+		if giteaAsForgeError(err, &fe) && !fe.Source && (fe.Code == CodeFamilyUndetected || fe.Kind == codes.KindNotFound) {
 			return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, CodeFamilyMismatch, codes.KindUnsupported,
 				"the instance's version route answered no release of Gitea or Forgejo, which the connection's family names")
 		}

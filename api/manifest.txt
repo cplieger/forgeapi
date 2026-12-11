@@ -284,7 +284,7 @@ KindNotMergeable: forgeapi.TestEveryErrorKindSpellsItsName (test)
 KindRateLimited: githubtest.documentCases
 KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
-KindUnknown: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
+KindUnknown: creds.TestEveryGrantFailureIsTheSources (test)
 KindUnsupported: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
 KindUpstream: creds.TestAnAnswerAResendWouldMeetIsHeld (test)
 Limit: forgeapi.Answer
@@ -493,10 +493,12 @@ errOf: forgeapi.Client.GrantCaps
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
+giteaClient.witness: forgeapi.openPinned
 giteaMajor: forgeapi.giteaClient.typedUsers
 giteaOpen: forgeapi.giteaNew
 githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
+githubClient.ensurePin: forgeapi.githubClient.listOwners
 githubClient.holdCaps: forgeapi.githubClient.connectionCaps
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubNew: forgeapi.detection
@@ -513,6 +515,7 @@ ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
+versionHolder.outcome: forgeapi.versionHolder.detected
 
 ## package creds (github.com/cplieger/forgeapi/v3/creds)
 
@@ -529,7 +532,9 @@ AppJWTSource.State: creds.TestAFreshJWTClientSendsEveryRead (test)
 AppJWTSource.Token: creds.TestTheJWTSourcesFailuresAreTheSources (test)
 AppJWTSource.facts: creds.AppJWTSource.Acquire
 AppKey: creds.AppJWTSource
+AppKey.Format: the standard library's Format
 AppKey.JWT: creds.TestAJWTCarriesTheIssuerAndItsWindow (test)
+AppKey.LogValue: creds.TestAnAppKeyRendersOneFixedText (test)
 AppSource: creds.NewAppSource
 AppSource.Acquire: creds.TestAFailedAcquireAnswersNoAcquisition (test)
 AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
@@ -636,7 +641,7 @@ GrantRequest.ClientID: creds.StartDeviceGrant
 GrantRequest.Scopes: creds.start
 Installation: creds.AppSource
 Installation.check: creds.NewAppSource
-InstallationByID: creds.TestAFailedAcquireAnswersNoAcquisition (test)
+InstallationByID: creds.TestAClientAnswersTheMintRefusalsStatus (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
 InstallationOfRepo: creds.ExampleAppSource (test)

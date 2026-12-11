@@ -3,7 +3,6 @@ package forgeapi
 import (
 	"errors"
 
-	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -43,7 +42,7 @@ func ownersHeld(err error) (PartialReason, string, bool) {
 		return PartialUnknown, "", false
 	case transport.IsDeferred(err) && fe.Code == CodeReserveHeld:
 		return PartialReserveHeld, fe.Pool.String(), true
-	case fe.Kind == codes.KindRateLimited && fe.Status != 0:
+	case transport.IsThrottled(err):
 		return PartialRateLimited, "", true
 	}
 	return PartialUnknown, "", false

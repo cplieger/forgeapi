@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
@@ -32,7 +33,8 @@ const (
 // with no refresh token or client id ([ErrRecordInvalid]), one saved for
 // another destination than conn's and a connection StartDeviceGrant refuses.
 // A 200 answers nil, a lost answer is retryable, and every failure of the
-// exchange has Source true and Status 0. Removing the record is the caller's.
+// exchange has Source true and the status the issuer answered, zero where none
+// was read. Removing the record is the caller's.
 //
 //nolint:gocritic // hugeParam: the connection and the record by value are the published signature's own parameters
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error {
@@ -83,10 +85,11 @@ func revokeAnswer(resp *transport.Response, err error) error {
 	if err != nil && fe == nil {
 		return err
 	}
-	status, header, body := answerOf(resp, fe)
+	h, body := answerOf(limits.ProductGitLab, resp, fe)
+	status := h.status
 	switch {
 	case err != nil && status == 0 && fe.Dispatch == transport.DispatchPossible:
-		return grantFailure(revokeOp, forgeapi.FamilyGitLab, forgeapi.CodeUnreachable, codes.KindTransient, textRevokeLost, 0, true)
+		return grantFailure(revokeOp, forgeapi.FamilyGitLab, forgeapi.CodeUnreachable, codes.KindTransient, heard{}, textRevokeLost, 0, true)
 	case err != nil && status == 0:
 		return sourced(fe)
 	case status == http.StatusOK:
@@ -96,5 +99,5 @@ func revokeAnswer(resp *transport.Response, err error) error {
 		Error *string `json:"error"`
 	}
 	_ = transport.Decode(&transport.Row{}, body, &a)
-	return refusedAnswer(revokeOp, forgeapi.FamilyGitLab, status, header, body, a.Error, time.Now(), textRevokeRefused)
+	return refusedAnswer(revokeOp, forgeapi.FamilyGitLab, h, a.Error, time.Now(), textRevokeRefused)
 }

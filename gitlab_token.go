@@ -46,9 +46,9 @@ func (c *gitlabClient) readToken(ctx context.Context, op string) (gitlabHeldToke
 	var fe *transport.Failure
 	switch {
 	case err == nil:
-	case gitlabAsForgeError(err, &fe) && fe.Status == http.StatusForbidden:
+	case gitlabAsForgeError(err, &fe) && !fe.Source && fe.Status == http.StatusForbidden:
 		held = gitlabHeldToken{kind: TokenFineGrained}
-	case gitlabAsForgeError(err, &fe) && (fe.Status == http.StatusBadRequest || fe.Status == http.StatusNotFound):
+	case gitlabAsForgeError(err, &fe) && !fe.Source && (fe.Status == http.StatusBadRequest || fe.Status == http.StatusNotFound):
 		held = gitlabHeldToken{kind: TokenUnknown}
 	default:
 		return gitlabHeldToken{}, err
