@@ -268,6 +268,9 @@ func TestGenerate_renders_only_the_packages_a_consumer_can_import(t *testing.T) 
 		".hidden/h.go":         "package hidden\n\nfunc Hidden() {}\n",
 		"zeta/zeta_test.go":    "package zeta\n\nfunc TestZ() {}\n",
 		"zeta/notes/notes.txt": "not Go\n",
+		"nested/go.mod":        "module example.com/fx/nested\n\ngo 1.27\n",
+		"nested/n.go":          "package nested\n\nfunc N() {}\n",
+		"nested/sub/s.go":      "package sub\n\nfunc S() {}\n",
 	})
 	want := surface.Header +
 		"\n## package fx (./.)\n\nfunc Root()\n" +
