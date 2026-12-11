@@ -152,11 +152,10 @@ const (
 	// setting or the proxy: credentials asked for or refused, a refused tunnel
 	// (an answer other than 2xx, 407 and 5xx, or a SOCKS5 failure reply other
 	// than 1, 3, 4, 5 and 6), a malformed answer, a failed TLS handshake or a
-	// refused proxy URL. A proxy's 5xx, or a SOCKS5 general failure, network or
-	// host unreachable, connection refused or TTL expired reply, is
-	// [CodeUnreachable], since a retry may pass.
-	// Kind is [KindUpstream], Status zero and Retryable false. Its message
-	// never names the proxy's URL, host or login.
+	// refused proxy URL. A proxy's 5xx or one of those SOCKS5 replies is
+	// [CodeUnreachable], since a retry may pass. Kind is [KindUpstream],
+	// Status zero and Retryable false, and its message never names the
+	// proxy's URL, host or login.
 	ProxyRefused = "proxy_refused"
 	// ResponseTooLarge is an answer whose body passed this library's bound
 	// for it. It carries the status the instance answered with.
@@ -326,14 +325,14 @@ const (
 	// character, PEM that is not one RSA private key, or a key under 2048
 	// bits.
 	AppKeyInvalid = "app_key_invalid"
-	// AppGrantInvalid is a GitHub App source's config refused at
-	// construction: an installation selector that names none, a grant naming
-	// no permission, a permission name or level GitHub does not define, a
-	// repository that is not one name or an id below 1, more than 500
-	// repositories by name and id together, or an enterprise selector on an
-	// Enterprise Server or beside a narrowed grant. A narrowed grant for an
-	// installation a lookup answered as an enterprise one is refused at the
-	// mint, nothing sent.
+	// AppGrantInvalid is a GitHub App source's config refused at construction:
+	// an installation selector that names none, a grant naming no permission, a
+	// permission name outside lowercase letters, digits and underscores or a
+	// level other than read, write or admin, a repository that is not one name
+	// or an id below 1, more than 500 repositories by name and id together, or
+	// an enterprise selector on an Enterprise Server or beside a narrowed grant.
+	// A narrowed grant for an installation a lookup answered as an enterprise
+	// one is refused at the mint, nothing sent.
 	AppGrantInvalid = "app_grant_invalid"
 )
 

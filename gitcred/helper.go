@@ -59,14 +59,14 @@ func New(r *creds.ReadOnlyFileStore, opts ...forgeapi.Option) *Helper {
 	return &Helper{store: r, logger: logger, counters: counters}
 }
 
-// Serve answers one git invocation: action is git's operation argument, in
-// its attribute block, out what git reads back, diag one line for a person.
-// A get answers username, password and, where the record expires,
-// password_expiry_utc. A decline writes no password, is counted through
-// [forgeapi.Counters.HelperDecline] and, unless no record owns the remote or
-// the input was refused, writes quit=1. An erase is counted through
-// [forgeapi.Counters.HelperErase]. Serve fails only where in exceeds 64 KiB
-// or cannot be read, ctx is done, or out or diag cannot be written.
+// Serve answers one git invocation: action is git's operation argument, in its
+// attribute block, out what git reads back, diag one line for a person. A get
+// answers username, password and, where the record expires, password_expiry_utc.
+// A decline writes no password, is counted through
+// [forgeapi.Counters.HelperDecline] and writes quit=1 unless the input was
+// refused or a store it could read has no record owning the remote. An erase is
+// counted through [forgeapi.Counters.HelperErase]. Serve fails only where in
+// exceeds 64 KiB or cannot be read, ctx is done, or a write to out or diag fails.
 func (h *Helper) Serve(ctx context.Context, action string, in io.Reader, out, diag io.Writer) error {
 	if err := ctx.Err(); err != nil {
 		return err

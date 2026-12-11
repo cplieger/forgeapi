@@ -531,6 +531,12 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 				t.Fatalf("Setup: %v", err)
 			}
 		}},
+		{name: "an unreadable store for a remote no record owns", reason: "store_unreadable", setup: func(t *testing.T, s *store) {
+			s.save(t, "k", "https://other.example", "token-1")
+			if err := os.WriteFile(filepath.Join(s.dir, "credentials.sealed.json"), []byte("{not a store"), 0o600); err != nil {
+				t.Fatalf("Setup: %v", err)
+			}
+		}},
 		{name: "a directory others can read", reason: "store_unreadable", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1")
 		}, opened: func(t *testing.T, s *store) {
