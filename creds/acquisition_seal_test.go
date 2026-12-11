@@ -11,10 +11,10 @@ import (
 	"testing"
 )
 
-// probeModule writes testdata/sealprobe as module path in a fresh directory,
+// probeModule writes testdata/<probe> as module path in a fresh directory,
 // requiring this module through a replace, with this module's go.sum so
 // nothing is fetched.
-func probeModule(t *testing.T, path string) string {
+func probeModule(t *testing.T, probe, path string) string {
 	t.Helper()
 	root, err := filepath.Abs("..")
 	if err != nil {
@@ -32,7 +32,7 @@ func probeModule(t *testing.T, path string) string {
 		}
 	}
 	dir := t.TempDir()
-	err = os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "sealprobe")))
+	err = os.CopyFS(dir, os.DirFS(filepath.Join("testdata", probe)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestNoOtherModuleBuildsTheAcquisition(t *testing.T) {
 	}
 	for _, path := range []string{"github.com/cplieger/forgeapi/v3/sealprobe", "example.com/consumer"} {
 		t.Run(strings.ReplaceAll(path, "/", "_"), func(t *testing.T) {
-			dir := probeModule(t, path)
+			dir := probeModule(t, "sealprobe", path)
 			out, err := goIn(t, dir, "build", "./build")
 			for _, want := range []string{"undefined: creds.acquisition", "undefined: creds.newAcquisition"} {
 				if err == nil || !strings.Contains(out, want) {

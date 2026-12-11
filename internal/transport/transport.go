@@ -1106,12 +1106,15 @@ func (c *Conn) APIBase() *url.URL { return c.apiBase }
 // names one: a host outside ASCII or another origin, compared as the redirect
 // policy compares them, a path outside the root, or a path the comparison
 // refuses names nothing here.
-func (c *Conn) UnderAPI(address string) (string, bool) {
+func (c *Conn) UnderAPI(address string) (string, bool) { return under(c.apiBase, address) }
+
+// under is the path address names beneath base, as [Conn.UnderAPI] reads it.
+func under(base *url.URL, address string) (string, bool) {
 	u, err := url.Parse(address)
-	if err != nil || !asciiHost(u) || originOf(u) != originOf(c.apiBase) {
+	if err != nil || !asciiHost(u) || originOf(u) != originOf(base) {
 		return "", false
 	}
-	root, rootFailed := basePath(c.apiBase)
+	root, rootFailed := basePath(base)
 	path, pathFailed := pathSegments(u.EscapedPath(), nil)
 	if rootFailed != nil || pathFailed != nil || len(path) == len(root) || !pathUnder(path, root) {
 		return "", false

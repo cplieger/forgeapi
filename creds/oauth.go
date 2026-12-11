@@ -56,26 +56,38 @@ type issuer struct {
 }
 
 // newIssuer opens conn's token endpoint under opts. It refuses a family with
-// no refresh grant (CodeGrantUnsupported) and a web base that is not https
-// (CodePlaintextRefused), whatever opts allow, since every form it sends
-// carries a refresh token; and what [link.Core] refuses. Nothing is sent.
+// no refresh grant (CodeGrantUnsupported) and what [formCore] refuses.
+// Nothing is sent.
 func newIssuer(conn *forgeapi.Connection, opts []forgeapi.Option) (*issuer, error) {
 	path, ok := tokenPath(conn.Family)
 	if !ok {
 		return nil, link.ErrorOf(transport.Local(forgeapi.CodeGrantUnsupported, textNoGrant))
 	}
-	d, err := forgeapi.DestinationOf(*conn, opts...)
-	if err != nil {
-		return nil, err
-	}
-	if u, parseErr := url.Parse(d.Web()); parseErr != nil || u.Scheme != "https" {
-		return nil, link.ErrorOf(transport.Local(forgeapi.CodePlaintextRefused, textPlaintext))
-	}
-	core, err := link.Core(*conn, opts, nil, link.CoreWeb)
+	core, _, err := formCore(conn, opts, textPlaintext)
 	if err != nil {
 		return nil, err
 	}
 	return &issuer{core: core, path: path, family: conn.Family}, nil
+}
+
+// formCore opens conn's form endpoint under opts, a core with no credential
+// at its web base, and answers the destination it reaches. It refuses a web
+// base that is not https (CodePlaintextRefused, plaintext its text) whatever
+// opts allow, since every form it sends carries a secret; and what
+// [forgeapi.DestinationOf] and [link.Core] refuse. Nothing is sent.
+func formCore(conn *forgeapi.Connection, opts []forgeapi.Option, plaintext string) (*transport.Conn, forgeapi.Destination, error) {
+	d, err := forgeapi.DestinationOf(*conn, opts...)
+	if err != nil {
+		return nil, forgeapi.Destination{}, err
+	}
+	if u, parseErr := url.Parse(d.Web()); parseErr != nil || u.Scheme != "https" {
+		return nil, forgeapi.Destination{}, link.ErrorOf(transport.Local(forgeapi.CodePlaintextRefused, plaintext))
+	}
+	core, err := link.Core(*conn, opts, nil, link.CoreWeb)
+	if err != nil {
+		return nil, forgeapi.Destination{}, err
+	}
+	return core, d, nil
 }
 
 func (i *issuer) Close() { i.core.Close() }
@@ -177,15 +189,22 @@ func successor(claim *Record, a *tokenAnswer, now time.Time) Record {
 	if a.RefreshTokenExpiresIn != nil {
 		next.RefreshExpiry = now.Add(seconds(*a.RefreshTokenExpiresIn))
 	}
-	if c := a.CreatedAt; c != nil && *c > 0 && *c <= lastInstant {
-		next.IssuerCreated = time.Unix(*c, 0).UTC()
-	}
+	next.IssuerCreated = a.created()
 	next.Scopes = slices.Clone(claim.Scopes)
 	if scopes := a.scopes(); len(scopes) > 0 {
 		next.Scopes = scopes
 	}
 	next.Usability = UsabilityUnmarked
 	return next
+}
+
+// created is the issuer's own minting instant, GitLab's created_at, and the
+// zero time where the answer states none the file can spell.
+func (a *tokenAnswer) created() time.Time {
+	if c := a.CreatedAt; c != nil && *c > 0 && *c <= lastInstant {
+		return time.Unix(*c, 0).UTC()
+	}
+	return time.Time{}
 }
 
 // seconds is an issuer's count of seconds as a duration, capped where the
