@@ -150,9 +150,11 @@ const (
 	Unreachable = "instance_unreachable"
 	// ProxyRefused is a [Connection.Proxy] answer whose remedy is the proxy
 	// setting or the proxy: credentials asked for or refused, a refused tunnel
-	// (a 4xx other than 407, or a SOCKS5 "not allowed" reply), a malformed
-	// answer, a failed TLS handshake or a refused proxy URL. A proxy's 5xx or
-	// other SOCKS5 failure reply is [CodeUnreachable], since a retry may pass.
+	// (an answer other than 2xx, 407 and 5xx, or a SOCKS5 failure reply other
+	// than 1, 3, 4, 5 and 6), a malformed answer, a failed TLS handshake or a
+	// refused proxy URL. A proxy's 5xx, or a SOCKS5 general failure, network or
+	// host unreachable, connection refused or TTL expired reply, is
+	// [CodeUnreachable], since a retry may pass.
 	// Kind is [KindUpstream], Status zero and Retryable false. Its message
 	// never names the proxy's URL, host or login.
 	ProxyRefused = "proxy_refused"

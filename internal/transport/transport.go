@@ -918,12 +918,12 @@ func proxyURLRefusal(scheme string) *Failure {
 	}
 }
 
-// checkProxyCredentials refuses proxy credentials the proxy's own protocol cannot
-// carry, which would fail every dial: a password with no username, a control
-// character in Basic credentials to an http or https proxy (RFC 7617 section 2),
-// and whatever [ssrf.CheckProxyURL] refuses of the URL the dial will send, with
-// its userinfo: a colon in a Basic user-id, or a SOCKS5 username or password
-// over 255 octets (RFC 1929).
+// checkProxyCredentials refuses proxy credentials the transport will not send: a
+// password with no username, which the dial would drop; a control character in
+// Basic credentials to an http or https proxy (RFC 7617 section 2); and what
+// [ssrf.CheckProxyURL] refuses of the URL the dial will send, with its userinfo:
+// a colon in a Basic user-id, or a SOCKS5 username or password over 255 octets
+// (RFC 1929).
 func checkProxyCredentials(u *url.URL, username string, password masked.Secret) error {
 	if username == "" {
 		if !password.IsZero() {

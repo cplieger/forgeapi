@@ -155,9 +155,8 @@ type proxyFailure struct {
 }
 
 // proxyFailures answers each reason ssrf names: the proxy's answer or the proxy
-// setting as [codes.ProxyRefused], and what may pass on its own, a proxy's 5xx
-// or SOCKS5 failure reply among it, as [codes.Unreachable]. A reason missing
-// here is the latter.
+// setting as [codes.ProxyRefused], and what may pass on its own as
+// [codes.Unreachable]. A reason missing here is the latter.
 var proxyFailures = map[ssrf.ProxyReason]proxyFailure{
 	ssrf.ProxyFuncFailed:       {codes.ProxyRefused, "the proxy URL could not be built", codes.KindUpstream},
 	ssrf.ProxyInvalidURL:       {codes.ProxyRefused, "the proxy URL is malformed", codes.KindUpstream},
