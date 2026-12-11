@@ -3,12 +3,12 @@ package githubtest
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -81,15 +81,18 @@ type Repo struct {
 
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
 // [forgeapi.Product], answering the base's reads (Whoami, ResolveOwner,
-// ReadRepo, ListRepos, ListOwners) and the Actions routes [Actions] serves
-// from the state a test sets, in GitHub's wire shapes and limit headers, and
-// recording each request. Its setters may be called while a client uses it.
+// ReadRepo, ListRepos, ListOwners), the Actions routes [Actions] serves and
+// the App routes [Apps] serves from the state a test sets, in GitHub's wire
+// shapes and limit headers, and recording each request. Its setters may be
+// called while a client uses it.
 type Fake struct {
 	// Owners is the accounts the fake answers by login and by account id,
 	// and the organizations' plans.
 	Owners *Owners
 	// Actions is the GitHub Actions state the fake serves.
 	Actions *Actions
+	// Apps is the GitHub App state the fake serves.
+	Apps *Apps
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -108,6 +111,7 @@ type Fake struct {
 	versions   int
 	retired    int
 	metaStatus int
+	tls        bool
 }
 
 // The members GitHub's records share.
@@ -121,6 +125,7 @@ const (
 	keyRepositoryOwner = "repositoryOwner"
 	keyCreatedAt       = "created_at"
 	keyUpdatedAt       = "updated_at"
+	keyFullName        = "full_name"
 )
 
 type reply struct {
@@ -131,10 +136,23 @@ type reply struct {
 // Owners is a [Fake]'s accounts and plans.
 type Owners struct{ f *Fake }
 
-// New is a fake answering as product p, ProductGitHubCom or ProductGHES. It
-// serves GET /versions with 2022-11-28 and 2026-03-10, and as GHES
-// installed_version 3.20.0 on GET /meta.
+// New is a fake answering as product p, ProductGitHubCom or ProductGHES, over
+// plaintext HTTP. It serves GET /versions with 2022-11-28 and 2026-03-10,
+// and as GHES installed_version 3.20.0 on GET /meta.
 func New(t testing.TB, p forgeapi.Product) *Fake {
+	t.Helper()
+	return newFake(t, p, false)
+}
+
+// NewTLS is [New] served over HTTPS under the server's own certificate,
+// which [Fake.Connection] hands over, for a GitHub App source: one refuses a
+// plaintext connection.
+func NewTLS(t testing.TB, p forgeapi.Product) *Fake {
+	t.Helper()
+	return newFake(t, p, true)
+}
+
+func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 	t.Helper()
 	if p != forgeapi.ProductGitHubCom && p != forgeapi.ProductGHES {
 		t.Fatalf("githubtest.New(%v): want ProductGitHubCom or ProductGHES", p)
@@ -148,10 +166,15 @@ func New(t testing.TB, p forgeapi.Product) *Fake {
 		installed: "3.20.0",
 		reset:     time.Unix(time.Now().Add(time.Hour).Unix(), 0).UTC(),
 		web:       dotComWeb,
+		tls:       tls,
 	}
-	f.Owners, f.Actions = &Owners{f: f}, &Actions{f: f}
+	f.Owners, f.Actions, f.Apps = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}
 	f.routes()
-	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	if tls {
+		f.srv = httptest.NewTLSServer(http.HandlerFunc(f.serve))
+	} else {
+		f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	}
 	t.Cleanup(f.srv.Close)
 	if p == forgeapi.ProductGHES {
 		f.web = f.srv.URL
@@ -160,24 +183,12 @@ func New(t testing.TB, p forgeapi.Product) *Fake {
 }
 
 // Client is a client on f, authenticating with tok, or anonymous where tok
-// is empty, with no retry and opts applied last. A GHES client names
-// [forgeapi.FamilyGitHub], so Open sends nothing; a github.com client opens
-// on https://github.com, every request reaching f. It closes at t's end.
+// is empty, with no retry, on [Fake.Connection] and its options, opts
+// applied last. It closes at t's end.
 func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
-	conn := forgeapi.Connection{WebBaseURL: dotComWeb}
-	base := []forgeapi.Option{forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
-	if f.product == forgeapi.ProductGHES {
-		conn = forgeapi.Connection{WebBaseURL: f.srv.URL, Family: forgeapi.FamilyGitHub}
-		base = append(base, forgeapi.WithWireTransport(f.srv.Client().Transport),
-			forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true))
-	} else {
-		target, err := url.Parse(f.srv.URL)
-		if err != nil {
-			t.Fatalf("githubtest: the server URL %q: %v", f.srv.URL, err)
-		}
-		base = append(base, forgeapi.WithWireTransport(rerouted{host: target.Host, rt: f.srv.Client().Transport}))
-	}
+	conn, reach := f.Connection()
+	base := append([]forgeapi.Option{forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}, reach...)
 	if tok == "" {
 		conn.Anonymous = true
 	} else {
@@ -191,6 +202,32 @@ func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgea
 	return c
 }
 
+// Connection is the connection reaching f, pinned to [forgeapi.FamilyGitHub]
+// so Open sends nothing, and the options it needs, for a credential source
+// or a client built outside [Fake.Client]; the caller sets its Credential or
+// Anonymous. A GHES connection names the server's address, with its
+// certificate as CABytes on a [NewTLS] fake; a github.com one names
+// https://github.com, its wire sending every request to f.
+func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
+	scheme := "http"
+	if f.tls {
+		scheme = "https"
+	}
+	if f.product == forgeapi.ProductGitHubCom {
+		return forgeapi.Connection{WebBaseURL: dotComWeb, Family: forgeapi.FamilyGitHub},
+			[]forgeapi.Option{forgeapi.WithWireTransport(rerouted{scheme: scheme, host: f.srv.Listener.Addr().String(), rt: f.srv.Client().Transport})}
+	}
+	conn := forgeapi.Connection{WebBaseURL: f.srv.URL, Family: forgeapi.FamilyGitHub}
+	if f.tls {
+		conn.CABytes = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw})
+		return conn, []forgeapi.Option{forgeapi.WithPrivateAddresses(true)}
+	}
+	return conn, []forgeapi.Option{
+		forgeapi.WithWireTransport(f.srv.Client().Transport),
+		forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true),
+	}
+}
+
 // token is a static token, its kind read from its prefix as a real one's is.
 type token string
 
@@ -200,13 +237,14 @@ func (token) State() forgeapi.CredState               { return forgeapi.CredVali
 
 // rerouted sends every request to the fake's server.
 type rerouted struct {
-	rt   http.RoundTripper
-	host string
+	rt     http.RoundTripper
+	scheme string
+	host   string
 }
 
 func (r rerouted) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
-	out.URL.Scheme, out.URL.Host, out.Host = "http", r.host, ""
+	out.URL.Scheme, out.URL.Host, out.Host = r.scheme, r.host, ""
 	return r.rt.RoundTrip(out)
 }
 
@@ -400,6 +438,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("GET /user/installations", authed(f.installations))
 	m.HandleFunc(documentRoute, authed(f.document))
 	f.Actions.routes(m)
+	f.Apps.routes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
 	f.mux = m
 }
@@ -582,7 +621,7 @@ func (f *Fake) repo(r *http.Request, match func(*Repo) bool) (Repo, bool) {
 func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 	page := f.web + "/" + r.Owner.Login + "/" + r.Name
 	rec := map[string]any{
-		keyID: r.ID, keyName: r.Name, "full_name": r.Owner.Login + "/" + r.Name,
+		keyID: r.ID, keyName: r.Name, keyFullName: r.Owner.Login + "/" + r.Name,
 		"owner":       f.ownerRecord(&r.Owner),
 		"description": r.Description, keyWebURL: page, "clone_url": page + ".git",
 		keyUpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339),

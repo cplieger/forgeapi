@@ -253,7 +253,7 @@ func runRecord(run *WorkflowRun) map[string]any {
 		"event": run.Event, keyStatus: run.Status, keyConclusion: nullable(run.Conclusion),
 		keyCreatedAt: stamp(run.CreatedAt), keyUpdatedAt: stamp(run.UpdatedAt), "run_started_at": stamp(run.StartedAt),
 		"referenced_workflows": refs, "workflow_id": run.WorkflowID,
-		"repository": map[string]any{keyID: run.RepoID, "full_name": run.Repo},
+		"repository": map[string]any{keyID: run.RepoID, keyFullName: run.Repo},
 	}
 }
 

@@ -527,15 +527,15 @@ WithMutations: conformance.callOn (test)
 WithOperationTimeout: forgeapi.TestAStalledVersionReadIsHeldFailed (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
 WithPageBound: actions.runsPage
-WithPlaintextHTTP: githubtest.Fake.Client
-WithPrivateAddresses: githubtest.Fake.Client
+WithPlaintextHTTP: githubtest.Fake.Connection
+WithPrivateAddresses: githubtest.Fake.Connection
 WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)
 WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
-WithWireTransport: githubtest.Fake.Client
+WithWireTransport: githubtest.Fake.Connection
 adapt: forgeapi.giteaOpen
 declare: forgeapi.giteaClient.get
 errOf: forgeapi.Client.GrantCaps
