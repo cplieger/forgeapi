@@ -50,36 +50,53 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 	if conn.Family != FamilyUnknown {
 		return openPinned(ctx, &conn, instance, opts)
 	}
+	return walkFamilies(ctx, &conn, opts)
+}
+
+// walkFamilies asks each family's connection read in turn and answers the first
+// family it establishes, or the failure that ends the walk.
+func walkFamilies(ctx context.Context, conn *Connection, opts []Option) (*Client, error) {
 	var refused error
 	for _, candidate := range detection {
-		d, err := candidate.open(&conn, opts)
-		if err != nil {
-			return nil, err
-		}
-		client := &Client{d: d}
-		rctx, watch := transport.WatchUnsent(ctx)
-		caps, err := d.connectionCaps(rctx)
-		err = errOf(err)
-		// The caller's context, not the error: a read that outlived its own operation
-		// deadline answers the same sentinel, and is that family's absence once
-		// its request was written.
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			client.Close()
-			return nil, ctxErr
-		}
-		if err == nil {
-			return client, nil
-		}
-		client.Close()
-		if endsDetection(err) || caps.Product != ProductUnknown {
-			return nil, err
-		}
-		if watch.Ended() && errors.Is(err, context.DeadlineExceeded) {
-			return nil, context.DeadlineExceeded
+		client, last, err := tryFamily(ctx, conn, opts, candidate.open)
+		if last {
+			return client, err
 		}
 		refused = err
 	}
 	return nil, undetected(refused)
+}
+
+// tryFamily asks the connection read of the family open builds, answering last true where the
+// walk ends on it: a client, the caller's context ending, or a failure no later
+// family's read may stand in for.
+func tryFamily(ctx context.Context, conn *Connection, opts []Option, open func(*Connection, []Option) (driver, error)) (client *Client, last bool, err error) {
+	d, err := open(conn, opts)
+	if err != nil {
+		return nil, true, err
+	}
+	client = &Client{d: d}
+	rctx, watch := transport.WatchUnsent(ctx)
+	caps, err := d.connectionCaps(rctx)
+	err = errOf(err)
+	// The caller's context, not the error: a read that outlived its own operation
+	// deadline answers the same sentinel, and is that family's absence once
+	// its request was written.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		client.Close()
+		return nil, true, ctxErr
+	}
+	if err == nil {
+		return client, true, nil
+	}
+	client.Close()
+	switch {
+	case endsDetection(err) || caps.Product != ProductUnknown:
+		return nil, true, err
+	case watch.Ended() && errors.Is(err, context.DeadlineExceeded):
+		return nil, true, context.DeadlineExceeded
+	}
+	return nil, false, err
 }
 
 // snapshot gives c its own copy of every slice it shares with the caller, so a
