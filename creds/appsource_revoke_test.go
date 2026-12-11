@@ -60,16 +60,21 @@ func TestRevokeOn401(t *testing.T) {
 }
 
 func TestALostRevokeAnswerDropsTheCache(t *testing.T) {
-	for name, answer := range map[string]http.HandlerFunc{
-		"a_lost_answer": resetAfterRead,
-		"a_500":         answerJSON(http.StatusInternalServerError, `{}`),
-		"a_403":         answerJSON(http.StatusForbidden, `{"message":"Forbidden"}`),
-	} {
-		t.Run(name, func(t *testing.T) {
-			f, s := revoked(t, answer)
+	tests := []struct {
+		answer http.HandlerFunc
+		name   string
+		status int
+	}{
+		{name: "a_lost_answer", answer: resetAfterRead},
+		{name: "a_500", answer: answerJSON(http.StatusInternalServerError, `{}`), status: http.StatusInternalServerError},
+		{name: "a_403", answer: answerJSON(http.StatusForbidden, `{"message":"Forbidden"}`), status: http.StatusForbidden},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			f, s := revoked(t, test.answer)
 			err := s.Revoke(t.Context())
-			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || !fe.Source || fe.Status != 0 {
-				t.Errorf("Revoke = %v, want the source's own refusal with no status", err)
+			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || !fe.Source || fe.Status != test.status {
+				t.Errorf("Revoke = %v, want the source's own refusal with Status %d", err, test.status)
 			}
 			if n := f.count(revokeRoute); n != 1 {
 				t.Errorf("GitHub saw %d revoke(s), want it sent once", n)

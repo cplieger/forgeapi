@@ -68,7 +68,7 @@ func TestASourcesCredentialChangedKeepsItsCode(t *testing.T) {
 	}
 }
 
-func TestAnInnerClientsRefusalASourcePassesOnIsMarkedSourceWithNoStatus(t *testing.T) {
+func TestAnInnerClientsRefusalASourcePassesOnKeepsItsStatus(t *testing.T) {
 	inner, _ := answering(t, http.StatusUnauthorized)
 	_, refused := openGitHubWith(t, inner, &v3Source{}).Whoami(t.Context())
 	if fe, ok := errors.AsType[*forgeapi.Error](refused); !ok || fe.Status != http.StatusUnauthorized || fe.Source {
@@ -77,8 +77,9 @@ func TestAnInnerClientsRefusalASourcePassesOnIsMarkedSourceWithNoStatus(t *testi
 	r := &tokenRecipient{}
 	client, _ := r.serve(t, scriptedSource{err: refused})
 	_, err := client.Whoami(t.Context())
-	if fe := sourceFailure(t, err); fe.Kind != forgeapi.KindUnauthorized {
-		t.Errorf("Whoami = %v, want the inner client's %v", err, forgeapi.KindUnauthorized)
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || !fe.Source || fe.Status != http.StatusUnauthorized || fe.Kind != forgeapi.KindUnauthorized {
+		t.Errorf("Whoami = %v, want the inner client's %v at Status 401, Source true", err, forgeapi.KindUnauthorized)
 	}
 	if got := r.received(); len(got) != 0 {
 		t.Errorf("the instance saw %d request(s), want none", len(got))

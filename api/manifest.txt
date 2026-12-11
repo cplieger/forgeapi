@@ -513,6 +513,7 @@ ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
+versionHolder.outcome: forgeapi.versionHolder.detected
 
 ## package creds (github.com/cplieger/forgeapi/v3/creds)
 
@@ -636,7 +637,7 @@ GrantRequest.ClientID: creds.StartDeviceGrant
 GrantRequest.Scopes: creds.start
 Installation: creds.AppSource
 Installation.check: creds.NewAppSource
-InstallationByID: creds.TestAFailedAcquireAnswersNoAcquisition (test)
+InstallationByID: creds.TestAClientAnswersTheMintRefusalsStatus (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
 InstallationOfRepo: creds.ExampleAppSource (test)

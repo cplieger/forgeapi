@@ -122,7 +122,7 @@ func (s *AppSource) minted(ctx context.Context, op string) (mintedToken, *appFai
 		return mintedToken{}, f
 	}
 	if s.narrowedEnterprise() {
-		g := appRefusal(forgeapi.CodeAppGrantInvalid, codes.KindUnknown, textEnterpriseGrant)
+		g := appRefusal(forgeapi.CodeAppGrantInvalid, codes.KindUnknown, 0, textEnterpriseGrant)
 		g.Op = op
 		return mintedToken{}, &appFailure{refusal: &g, class: failEnded, text: textEnterpriseGrant}
 	}
@@ -265,7 +265,7 @@ func (s *AppSource) installation(ctx context.Context, op string) (int64, *appFai
 		return 0, f
 	}
 	if held != 0 && one.ID != held {
-		g := appRefusal(forgeapi.CodeCredentialChanged, codes.KindConflict, textReinstalled)
+		g := appRefusal(forgeapi.CodeCredentialChanged, codes.KindConflict, resp.Status, textReinstalled)
 		g.Op = op
 		return 0, &appFailure{refusal: &g, status: resp.Status, class: failChanged, text: textReinstalled, held: held, found: one.ID}
 	}
@@ -400,27 +400,29 @@ func lost(fe *transport.Failure, status int) *appFailure {
 // body the bounded decode refuses never reaches it: the transport's whole-body
 // check refuses every repeat this package's decode does, as BodyRefused.
 func malformed(op string, status int, text string) *appFailure {
-	f := appRefusal(forgeapi.CodeValidation, codes.KindTransient, text)
+	f := appRefusal(forgeapi.CodeValidation, codes.KindTransient, status, text)
 	f.Op = op
 	return &appFailure{refusal: &f, status: status, class: failTransient, text: text}
 }
 
 func repeats(op string, status int, code, text string) *appFailure {
-	f := appRefusal(code, codes.KindUpstream, text)
+	f := appRefusal(code, codes.KindUpstream, status, text)
 	f.Op = op
 	return &appFailure{refusal: &f, status: status, class: failRefused, text: text}
 }
 
 func ended(op string, status int, kind codes.Kind, text string) *appFailure {
-	f := appRefusal(forgeapi.CodeReconnectRequired, kind, text)
+	f := appRefusal(forgeapi.CodeReconnectRequired, kind, status, text)
 	f.Op = op
 	return &appFailure{refusal: &f, status: status, class: failEnded, text: text}
 }
 
-func appRefusal(code string, kind codes.Kind, text string) transport.Failure {
+// appRefusal is the source's refusal, carrying status, the status of
+// GitHub's answer to the source's own request, zero where it sent none.
+func appRefusal(code string, kind codes.Kind, status int, text string) transport.Failure {
 	return transport.Failure{
-		Code: code, Family: transport.ProductGitHub, Source: true, Kind: kind,
-		Retryable: transport.Retryable(kind, 0), Message: transport.Own(text),
+		Code: code, Family: transport.ProductGitHub, Status: status, Source: true, Kind: kind,
+		Retryable: transport.Retryable(kind, status), Message: transport.Own(text),
 	}
 }
 

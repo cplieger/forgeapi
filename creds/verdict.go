@@ -176,11 +176,11 @@ func (i *issuer) failure(code string, kind codes.Kind, text string, wait time.Du
 // sourced is the exchange's own failure as the refresh answers it, [asSource].
 func sourced(fe *transport.Failure) error { return link.ErrorOf(asSource(fe)) }
 
-// asSource is fe as the source answers it: Source true and no status, its
-// code, figures and the refusal errors.Is reaches kept.
+// asSource is fe as the source answers it: Source true, its status, code,
+// figures and the refusal errors.Is reaches kept.
 func asSource(fe *transport.Failure) *transport.Failure {
 	f := *fe
-	f.Source, f.Status = true, 0
+	f.Source = true
 	return &f
 }
 
