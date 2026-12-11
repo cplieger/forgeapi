@@ -6,9 +6,11 @@ import (
 )
 
 // dotcomHost is github.com, whose API and web bases are two different hosts.
-// Every other instance is an Enterprise Server, whose API root sits under its
-// own web base.
 const dotcomHost = "github.com"
+
+// gheSuffix ends a GHE.com host, whose API sits on api.<host>:
+// https://docs.github.com/en/enterprise-cloud@latest/rest/using-the-rest-api/getting-started-with-the-rest-api
+const gheSuffix = ".ghe.com"
 
 // dotcomAPIBase is github.com's API root.
 const dotcomAPIBase = "https://api.github.com"
@@ -22,10 +24,16 @@ const (
 )
 
 // APIRoot is the REST root for a web base, used where the connection names no
-// API base of its own.
+// API base of its own: an Enterprise Server's sits under its web base.
 func APIRoot(web *url.URL) string {
 	if IsDotcom(web) {
 		return dotcomAPIBase
+	}
+	if host, ok := gheOrigin(web); ok {
+		if !strings.HasPrefix(host, "api.") {
+			host = "api." + host
+		}
+		return "https://" + host
 	}
 	return strings.TrimSuffix(web.String(), "/") + applianceAPIPath
 }
@@ -44,8 +52,14 @@ func IsDotcom(u *url.URL) bool {
 // being Enterprise Cloud with data residency:
 // https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/about-github-enterprise-cloud-with-data-residency
 func IsEnterpriseServer(web *url.URL) bool {
-	host, ok := bareOrigin(web)
-	return !IsDotcom(web) && (!ok || !strings.HasSuffix(host, ".ghe.com"))
+	_, ghe := gheOrigin(web)
+	return !IsDotcom(web) && !ghe
+}
+
+// gheOrigin answers u's lowercased host where u is a bare origin under GHE.com.
+func gheOrigin(u *url.URL) (string, bool) {
+	host, ok := bareOrigin(u)
+	return host, ok && strings.HasSuffix(host, gheSuffix)
 }
 
 // bareOrigin answers u's lowercased host where u is https on the default port

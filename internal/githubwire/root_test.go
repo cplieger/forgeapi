@@ -6,7 +6,7 @@ import (
 )
 
 // TestTheDocumentEndpointIsDerivedPerProduct holds the two addressings GitHub
-// has. The hosted instance serves its API on a host of its own, so the document sits
+// has. github.com and GHE.com serve their API on a host of their own, so the document sits
 // under that host; an appliance serves a versioned REST root under its own web base and
 // the document endpoint sits BESIDE that root rather than under it, so appending would
 // address a path no instance serves.
@@ -18,6 +18,11 @@ func TestTheDocumentEndpointIsDerivedPerProduct(t *testing.T) {
 	}{
 		{web: "https://github.com", api: "https://api.github.com", want: "https://api.github.com/graphql"},
 		{web: "https://www.github.com", api: "https://api.github.com", want: "https://api.github.com/graphql"},
+		{web: "https://octo.ghe.com", api: "https://api.octo.ghe.com", want: "https://api.octo.ghe.com/graphql"},
+		{web: "https://api.octo.ghe.com", api: "https://api.octo.ghe.com", want: "https://api.octo.ghe.com/graphql"},
+		{web: "https://OCTO.GHE.com:443/", api: "https://api.octo.ghe.com", want: "https://api.octo.ghe.com/graphql"},
+		{web: "https://octo.ghe.com:8443", api: "https://octo.ghe.com:8443/api/v3", want: "https://octo.ghe.com:8443/api/graphql"},
+		{web: "https://ghe.com", api: "https://ghe.com/api/v3", want: "https://ghe.com/api/graphql"},
 		{web: "https://forge.example", api: "https://forge.example/api/v3", want: "https://forge.example/api/graphql"},
 		{web: "http://127.0.0.1:8080", api: "http://127.0.0.1:8080/api/v3", want: "http://127.0.0.1:8080/api/graphql"},
 	} {
