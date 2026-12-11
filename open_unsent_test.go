@@ -139,7 +139,8 @@ func TestOpenAsksTheNextFamilyWhereTheInstanceClosedTheConnectionAfterTheRequest
 
 // An operation deadline that ends a detection read before any of its request
 // was written is the caller's budget spent on a host that did not take the
-// request, and the next family's read has the same host and budget: Open makes
+// request, and the next family's read has the same host and a budget of the
+// same size: Open makes
 // one family's attempt and answers the deadline's sentinel, never spending the
 // deadline once per family.
 func TestOpenAnswersTheOperationDeadlineThatEndedADetectionReadBeforeItsRequest(t *testing.T) {

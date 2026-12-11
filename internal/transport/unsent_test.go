@@ -4,20 +4,22 @@ import (
 	"crypto/x509"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/cplieger/go/ssrf/v2"
 )
 
 // A failure is unsent where no part of the request could have reached the
-// instance's HTTP layer, whatever path it asked for: a lookup, a refused,
-// unroutable or timed-out dial, a TLS verdict, an address refusal, and a
-// proxy's lookup, dial, timeout or unavailable answer. A failure after the
-// headers were written is not, except a TLS verdict. A reset, a proxy that
-// closed the connection and an unnamed failure may pass by the next request.
+// instance's HTTP layer, whatever path it asked for: a lookup, a failed dial,
+// a TLS verdict, an address refusal, and a proxy's lookup, dial, timeout or
+// unavailable answer. A failure after the headers were written is not, except
+// a TLS verdict. A reset after the dial, a proxy that closed the connection and
+// any other failure may pass by the next request.
 func TestAFailureIsUnsentOnlyWhereNoRequestCouldHaveReachedTheInstance(t *testing.T) {
 	wrap := func(err error) error { return &url.Error{Op: "Get", URL: "https://forge.example.com/x", Err: err} }
 	for _, test := range []struct {
@@ -48,6 +50,35 @@ func TestAFailureIsUnsentOnlyWhereNoRequestCouldHaveReachedTheInstance(t *testin
 			code, _, _ := failureOf(test.err)
 			if got := unsentCause(test.err, code, test.wrote); got != test.unsent {
 				t.Errorf("unsentCause(%v, wrote %t) = %t, want %t", test.err, test.wrote, got, test.unsent)
+			}
+		})
+	}
+}
+
+// transportError marks a failure unsent from the latest attempt's own write:
+// a timeout after the headers were written is the instance's answer running
+// late, and the same timeout at the dial never reached it.
+func TestTransportErrorReadsTheLatestAttemptsWrite(t *testing.T) {
+	c := openTestConn(t, Config{WebBaseURL: "https://forge.example.com"})
+	for _, test := range []struct {
+		name   string
+		err    error
+		wrote  bool
+		unsent bool
+	}{
+		{name: "a_timeout_after_the_headers_were_written", err: &url.Error{Op: "Get", Err: &net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}}, wrote: true},
+		{name: "a_timeout_at_the_dial", err: &url.Error{Op: "Get", Err: &net.OpError{Op: "dial", Err: os.ErrDeadlineExceeded}}, unsent: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := withTries(t.Context())
+			triesOf(ctx).ended(nil, test.err, nil, nil, test.wrote)
+			got := c.transportError(ctx, &Request{Op: "Read", Method: http.MethodGet, Path: "/x"}, test.err, time.Now())
+			fe, ok := errors.AsType[*Failure](got)
+			if !ok {
+				t.Fatalf("transportError = %v, want a *Failure", got)
+			}
+			if fe.Unsent != test.unsent {
+				t.Errorf("transportError(wrote %t) Unsent = %t, want %t", test.wrote, fe.Unsent, test.unsent)
 			}
 		})
 	}

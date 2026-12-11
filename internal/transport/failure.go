@@ -194,9 +194,9 @@ func proxyFailureOf(pe *ssrf.ProxyError, err error) proxyFailure {
 // unsentCause reports whether err, classified as code by [failureOf], failed
 // before any of the request could reach the instance's HTTP layer, wrote
 // whether the attempt's headers were written. A TLS verdict counts even after
-// the write, since a refused handshake carried no request; a reset, a proxy
-// that closed the connection and an unnamed failure may pass by the next
-// request, so they never count.
+// the write, and any failed dial counts, a reset at the dial included; a reset
+// after the dial, a proxy that closed the connection and any other failure may
+// pass by the next request, so they never count.
 func unsentCause(err error, code string, wrote bool) bool {
 	if code == codes.TLSRefused {
 		return true

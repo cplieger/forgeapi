@@ -48,8 +48,8 @@ GitLab and GitHub recognize themselves by a response header, and Gitea and Forge
 An instance that no family recognizes is refused with `CodeFamilyUndetected`, which carries the last read's status. Some failures end detection at once, because every family's read would meet them the same way. `Open` then answers the failure's own code, such as `CodeUnreachable` or `CodeTLSRefused`. These are the failures before any of the request reached the instance:
 
 - a failed lookup;
-- a dial that was refused, unroutable or timed out;
-- a refused TLS handshake;
+- a dial that failed, such as one refused, unroutable or timed out;
+- a TLS verdict, such as a refused handshake;
 - an address the connection's policy refused;
 - a proxy that could not be looked up, reached or answered in time, or that could not reach the forge.
 
