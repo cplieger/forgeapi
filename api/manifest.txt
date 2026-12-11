@@ -248,7 +248,7 @@ Family: forgeapi.Attempt
 Family.String: forgeapi.githubClient.unmapped
 FamilyGitHub: forgeapi.checkAppSource
 FamilyGitLab: forgeapi.ValidateOwner
-FamilyGitea: forgeapi.detection
+FamilyGitea: forgeapi.credentialCore
 FamilyUnknown: forgeapi.Open
 Field: forgeapi.ConnectionCaps
 GitHubDotCom: forgeapi.knownInstances

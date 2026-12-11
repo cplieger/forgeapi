@@ -164,6 +164,7 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	family          Product
 	mutations       bool
 	freeNotModified bool
+	credentialless  bool
 	mu              sync.Mutex
 	lastMutate      time.Time
 }
@@ -211,6 +212,11 @@ type Options struct {
 	// FreeNotModified says the product bills nothing for a not-modified answer to
 	// an authorized conditional request, as its spec.Revalidations row states.
 	FreeNotModified bool
+	// Credentialless opens a connection with neither a credential nor the
+	// anonymous posture, for a credential's own exchanges, which carry their
+	// secret in the request: [Conn.Do] refuses every request on it that does
+	// not declare [Request.NoCredential].
+	Credentialless bool
 }
 
 // Open validates one connection and builds its request core. It performs no I/O:
@@ -228,7 +234,7 @@ func Open(conn *Config, set *Settings, opts *Options) (*Conn, error) {
 // newConn is [Open] up to the retry layer: the validated connection and the
 // per-attempt chain each retry client sends through.
 func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripper, error) {
-	if fe := checkMode(set); fe != nil {
+	if fe := checkMode(set, opts); fe != nil {
 		return nil, nil, fe
 	}
 	if err := checkBudget(set); err != nil {
@@ -297,6 +303,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		registry:        opts.Registry,
 		freeNotModified: opts.FreeNotModified,
 		witnessHeader:   opts.Witness,
+		credentialless:  opts.Credentialless,
 	}
 	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
@@ -1068,8 +1075,11 @@ func allowedPorts(set *Settings, bases ...*url.URL) []uint16 {
 // checkMode refuses a client naming neither a credential nor an anonymous
 // connection, so a forgotten credential never reads as an anonymous one, and
 // a client naming both.
-func checkMode(set *Settings) *Failure {
+func checkMode(set *Settings, opts *Options) *Failure {
 	switch {
+	case opts.Credentialless && (set.Credential != nil || set.Anonymous):
+		return local(codes.ConnectionInvalid, "a credential's own connection sets neither Credential nor Anonymous")
+	case opts.Credentialless:
 	case set.Credential == nil && !set.Anonymous:
 		return local(codes.ConnectionInvalid, "the connection sets neither Credential nor Anonymous")
 	case set.Credential != nil && set.Anonymous:
@@ -1603,7 +1613,11 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 	if fe := c.unwitnessed(req); fe != nil {
 		return c.refusal(ctx, req, fe)
 	}
-	if c.credential == nil && !servedAnonymously(ctx) {
+	if c.credentialless && !req.NoCredential {
+		return c.refusal(ctx, req, c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0,
+			own("a credential's own connection sends only requests declaring no credential")))
+	}
+	if c.credential == nil && !c.credentialless && !servedAnonymously(ctx) {
 		return c.refusal(ctx, req, c.fail(req.Op, codes.AnonymousRefused, codes.KindUnknown, 0,
 			own("the forge does not serve this operation to an anonymous connection")))
 	}

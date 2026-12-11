@@ -44,3 +44,23 @@ var ErrorOf func(*transport.Failure) error
 // confirm a guessed proxy password or header offline, so it is stored only
 // sealed. The root sets it at init.
 var DestinationAtRest func(conn, opts any) ([32]byte, error)
+
+// CoreAt is the base a credential core sends under.
+type CoreAt int
+
+// The CoreAt members.
+const (
+	// CoreWeb sends under the connection's web base, where an OAuth issuer
+	// serves its form endpoints.
+	CoreWeb CoreAt = iota + 1
+	// CoreAPI sends under the connection's API root.
+	CoreAPI
+)
+
+// Core opens a transport over conn, a forgeapi.Connection, under opts, its
+// []forgeapi.Option, for a credential's own exchanges: the connection's
+// containment, family and counters, cred as its credential (nil sends none),
+// and no detection. It refuses what DestinationOf refuses, a connection
+// setting Credential or Anonymous, and one whose family is unknown, with
+// nothing sent. The caller closes the answer. The root sets it at init.
+var Core func(conn, opts any, cred transport.Credential, at CoreAt) (*transport.Conn, error)

@@ -12,6 +12,7 @@ func init() {
 	link.ConnOf = linkConnOf
 	link.ErrorOf = linkErrorOf
 	link.DestinationAtRest = linkDestinationAtRest
+	link.Core = linkCore
 }
 
 // linkDestinationAtRest is destinationAtRest behind link.DestinationAtRest's
