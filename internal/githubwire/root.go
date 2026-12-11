@@ -35,11 +35,17 @@ func APIRoot(web *url.URL) string {
 // and decides which published limits hold, so a port or a mount under one of
 // those names is some other server and derives like an Enterprise one.
 func IsDotcom(u *url.URL) bool {
+	host, ok := bareOrigin(u)
+	return ok && (host == dotcomHost || host == "www."+dotcomHost || host == "api."+dotcomHost)
+}
+
+// bareOrigin answers u's lowercased host where u is https on the default port
+// with no path.
+func bareOrigin(u *url.URL) (string, bool) {
 	if u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") || (u.Path != "" && u.Path != "/") {
-		return false
+		return "", false
 	}
-	host := strings.ToLower(u.Hostname())
-	return host == dotcomHost || host == "www."+dotcomHost || host == "api."+dotcomHost
+	return strings.ToLower(u.Hostname()), true
 }
 
 // DocumentURL is where a connection posts its GraphQL documents, derived from
