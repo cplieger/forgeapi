@@ -51,7 +51,11 @@ func giteaNew(conn *Connection, opts ...Option) (*giteaClient, error) {
 // reaches this through New, on the real clock.
 func giteaOpen(conn *Connection, clock func() time.Time, opts ...Option) (*giteaClient, error) {
 	settings := resolveOptions(conn, opts...)
-	settings.Credential = adapt(conn.Credential, transport.ProductGitea)
+	credential, err := adapt(conn, opts, transport.ProductGitea)
+	if err != nil {
+		return nil, err
+	}
+	settings.Credential = credential
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        giteawire.Mapper,
 		DeriveAPIBase: giteawire.APIRoot,

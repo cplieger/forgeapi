@@ -50,6 +50,24 @@ func TestASourcesUnauthorizedIsMarkedSourceWithNoStatus(t *testing.T) {
 	}
 }
 
+// A consumer source's error naming a listed code keeps it, so a source that
+// refuses an identity change is answered as one and not as a reconnect.
+func TestASourcesCredentialChangedKeepsItsCode(t *testing.T) {
+	r := &tokenRecipient{}
+	client, _ := r.serve(t, scriptedSource{err: &forgeapi.Error{
+		Code: forgeapi.CodeCredentialChanged, Kind: forgeapi.KindConflict,
+	}})
+	_, err := client.Whoami(t.Context())
+	fe := sourceFailure(t, err)
+	if fe.Code != forgeapi.CodeCredentialChanged || fe.Kind != forgeapi.KindConflict || fe.Retryable {
+		t.Errorf("Whoami = %v (code %q, kind %v, retryable %t), want %q, %v, not retryable",
+			err, fe.Code, fe.Kind, fe.Retryable, forgeapi.CodeCredentialChanged, forgeapi.KindConflict)
+	}
+	if got := r.received(); len(got) != 0 {
+		t.Errorf("the instance saw %d request(s), want none", len(got))
+	}
+}
+
 func TestAnInnerClientsRefusalASourcePassesOnIsMarkedSourceWithNoStatus(t *testing.T) {
 	inner, _ := answering(t, http.StatusUnauthorized)
 	_, refused := openGitHubWith(t, inner, &v3Source{}).Whoami(t.Context())

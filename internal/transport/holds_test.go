@@ -32,7 +32,7 @@ func unlisted(out settlement) settlement {
 }
 
 func admitted(g *governor, pool string, floor int) bool {
-	_, _, ok := g.take("ListRepos", pool, 1, floor)
+	_, _, ok := g.take(pool, 1, floor)
 	return ok
 }
 
@@ -45,9 +45,9 @@ func TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared(t *testing.T)
 	t.Run("an_unlisted_pool_holds_its_rows_pool_for_the_wait", func(t *testing.T) {
 		clock := newFakeClock()
 		g := gitlabGovernor(clock)
-		res, _, _ := g.take("ListRepos", apiPool, 1, 50)
+		res, _, _ := g.take(apiPool, 1, 50)
 		g.settle(res, "ListRepos", apiPool, unlisted(limited("", time.Minute)))
-		_, held, ok := g.take("ListRepos", apiPool, 1, 0)
+		_, held, ok := g.take(apiPool, 1, 0)
 		if ok || held.name != apiPool || held.until.Sub(clock.read()) != time.Minute {
 			t.Errorf("a write on %s after an unlisted pool's 429 = admitted %v, held on %q until +%v, want held on it for 60s", apiPool, ok, held.name, held.until.Sub(clock.read()))
 		}
@@ -62,7 +62,7 @@ func TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared(t *testing.T)
 	t.Run("an_unnamed_429_holds_every_pool", func(t *testing.T) {
 		clock := newFakeClock()
 		g := gitlabGovernor(clock)
-		res, _, _ := g.take("ListRepos", apiPool, 1, 50)
+		res, _, _ := g.take(apiPool, 1, 50)
 		g.settle(res, "ListRepos", apiPool, limited("", time.Minute))
 		for _, pool := range []string{apiPool, filesPool, "throttle_authenticated_packages_api"} {
 			if admitted(g, pool, 50) {
@@ -73,14 +73,14 @@ func TestAStatedWaitHoldsThePoolsTheForgeCannotBeShownToHaveSpared(t *testing.T)
 	t.Run("an_unlisted_pool_has_its_figure_dropped_and_its_wait_kept", func(t *testing.T) {
 		clock := newFakeClock()
 		g := gitlabGovernor(clock)
-		res, _, _ := g.take("ListRepos", apiPool, 1, 50)
+		res, _, _ := g.take(apiPool, 1, 50)
 		out := unlisted(limited("", time.Minute))
 		out.reading.Remaining, out.reading.Known, out.reading.Reset = 0, true, clock.read().Add(time.Hour).Unix()
 		g.settle(res, "ListRepos", apiPool, out)
 		if pools := g.state().Pools; len(pools) != 0 {
 			t.Errorf("the unlisted pool's figure was recorded as %+v, want it dropped", pools)
 		}
-		if _, held, ok := g.take("ListRepos", apiPool, 1, 50); ok || held.name != apiPool {
+		if _, held, ok := g.take(apiPool, 1, 50); ok || held.name != apiPool {
 			t.Errorf("a read on %s after the unlisted pool's 429 = admitted %v on %q, want held on it", apiPool, ok, held.name)
 		}
 		if !admitted(g, filesPool, 50) {
@@ -101,7 +101,7 @@ func TestASecondaryLimitHoldsEveryPool(t *testing.T) {
 		clock := newFakeClock()
 		g := ledgerGovernor(clock, 50)
 		g.settle(mustTake(t, g, 1, 50), "ListRepos", "core", secondary(limits.Reading{Remaining: limits.RemainingUnknown, RetryAfter: 90 * time.Second}))
-		_, held, ok := g.take("ListRepos", "graphql", 1, 0)
+		_, held, ok := g.take("graphql", 1, 0)
 		if ok || held.until.Sub(clock.read()) != 90*time.Second {
 			t.Errorf("a write on graphql after core's secondary limit = admitted %v until +%v, want held 90s", ok, held.until.Sub(clock.read()))
 		}
@@ -111,7 +111,7 @@ func TestASecondaryLimitHoldsEveryPool(t *testing.T) {
 		g := ledgerGovernor(clock, 50)
 		reset := clock.read().Add(20 * time.Minute)
 		g.settle(mustTake(t, g, 1, 50), "ListRepos", "core", secondary(limits.Reading{Remaining: 0, Known: true, Reset: reset.Unix()}))
-		if _, held, ok := g.take("ListRepos", "graphql", 1, 0); ok || !held.until.Equal(reset) {
+		if _, held, ok := g.take("graphql", 1, 0); ok || !held.until.Equal(reset) {
 			t.Errorf("a write on graphql = admitted %v until %v, want held to core's reset %v", ok, held.until, reset)
 		}
 	})
@@ -120,7 +120,7 @@ func TestASecondaryLimitHoldsEveryPool(t *testing.T) {
 		g := ledgerGovernor(clock, 50)
 		for _, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour} {
 			clock.advance(time.Second)
-			res, _, _ := g.take("ListRepos", "core", 1, 0)
+			res, _, _ := g.take("core", 1, 0)
 			if res == nil {
 				res = &reservation{pools: []string{"core"}, units: 1}
 				g.bound.Load().acct.marks[0]++
@@ -168,7 +168,7 @@ func TestAPrimaryPoolAtZeroHoldsWritesToItsReset(t *testing.T) {
 	g := ledgerGovernor(clock, 50)
 	reset := clock.read().Add(10 * time.Minute)
 	g.settle(mustTake(t, g, 1, 0), "ListRepos", "core", answered(0, reset))
-	if _, held, ok := g.take("ListRepos", "core", 1, 0); ok || !held.until.Equal(reset) {
+	if _, held, ok := g.take("core", 1, 0); ok || !held.until.Equal(reset) {
 		t.Errorf("a write at zero = admitted %v until %v, want held to the reset %v", ok, held.until, reset)
 	}
 	clock.advance(10 * time.Minute)

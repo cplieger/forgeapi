@@ -152,21 +152,21 @@ const (
 	// setting or the proxy: credentials asked for or refused, a refused tunnel
 	// (an answer other than 2xx, 407 and 5xx, or a SOCKS5 failure reply other
 	// than 1, 3, 4, 5 and 6), a malformed answer, a failed TLS handshake or a
-	// refused proxy URL. A proxy's 5xx, or a SOCKS5 general failure, network or
-	// host unreachable, connection refused or TTL expired reply, is
-	// [CodeUnreachable], since a retry may pass.
-	// Kind is [KindUpstream], Status zero and Retryable false. Its message
-	// never names the proxy's URL, host or login.
+	// refused proxy URL. A proxy's 5xx or one of those SOCKS5 replies is
+	// [CodeUnreachable], since a retry may pass. Kind is [KindUpstream],
+	// Status zero and Retryable false, and its message never names the
+	// proxy's URL, host or login.
 	ProxyRefused = "proxy_refused"
 	// ResponseTooLarge is an answer whose body passed this library's bound
 	// for it. It carries the status the instance answered with.
 	ResponseTooLarge = "response_too_large"
 	// OutcomeUnknown is a write the forge may have acted on: it was sent and
-	// no answer arrived, its call ended after the send, or its answer's status
-	// can follow an executed write and its body was cut short, over its bound
-	// or undecodable. Kind is [KindTransient] and Retryable false: the library
-	// never sends it again, so read the object before resending. Status is
-	// the answer's, zero where none arrived.
+	// no answer arrived, its call ended after the send or while its answer
+	// was read, or its answer's status can follow an executed write and its
+	// body was cut short, over its bound or undecodable. Kind is
+	// [KindTransient] and Retryable false: the library never sends it again,
+	// so read the object before resending. Status is the answer's, zero where
+	// none arrived.
 	OutcomeUnknown = "outcome_unknown"
 
 	// The codes below are this library's own refusals, answered before any
@@ -285,6 +285,55 @@ const (
 	// not build. Kind is [KindTransient] and Retryable true; the source's own
 	// error is never rendered, and errors.Is still reaches it.
 	SourceFailed = "source_failed"
+	// StoreFailed is a credential store's read, write or key list that failed
+	// under a stored source or the Git credential helper. Kind is
+	// [KindTransient], Retryable true and Status zero; the message is this
+	// library's fixed text and [Error.DiagID] a fresh id, which the library's
+	// log line for the failure carries, so the store's own error is never
+	// rendered.
+	StoreFailed = "store_failed"
+	// CredentialChanged is a source whose credential's identity would change,
+	// such as a GitHub App installed again under another installation id. Kind
+	// is [KindConflict], Retryable false and Status zero; every later call of
+	// the source answers it with nothing sent. The remedy is a new source,
+	// which code builds with no person involved.
+	CredentialChanged = "credential_changed" //nolint:gosec // G101: an error code's spelling, no credential
+
+	// The codes below are the credential package's refusals of a device grant
+	// and of a GitHub App's key or grant.
+
+	// GrantUnsupported is a device grant this library cannot run for the
+	// connection: a family that offers none, refused before any request, or a
+	// verification address the issuer answered off the connection's own web
+	// origin or path, which ends the grant.
+	GrantUnsupported = "grant_unsupported"
+	// GrantConsumed is a device grant polled after the poll that won it
+	// answered its record, so a granted record reaches one caller only. Kind
+	// is [KindConflict] and Retryable false; nothing is sent.
+	GrantConsumed = "grant_consumed"
+	// GrantDenied is a device grant the user declined at the verification
+	// address, or one its consumer closed (Status zero). Kind is
+	// [KindForbidden] and it is terminal for that grant.
+	GrantDenied = "grant_denied"
+	// GrantExpired is a device grant whose codes expired before the user
+	// approved it, said by the issuer or past the codes' own expiry, with
+	// nothing sent then. Kind is [KindUnauthorized] and it is terminal for
+	// that grant.
+	GrantExpired = "grant_expired"
+	// AppKeyInvalid is a GitHub App key refused at construction: a missing
+	// key, an issuer that is empty or holds whitespace or a non-printable
+	// character, PEM that is not one RSA private key, or a key under 2048
+	// bits.
+	AppKeyInvalid = "app_key_invalid"
+	// AppGrantInvalid is a GitHub App source's config refused at construction:
+	// an installation selector that names none, a grant naming no permission, a
+	// permission name outside lowercase letters, digits and underscores or a
+	// level other than read, write or admin, a repository that is not one name
+	// or an id below 1, more than 500 repositories by name and id together, or
+	// an enterprise selector on an Enterprise Server or beside a narrowed grant.
+	// A narrowed grant for an installation a lookup answered as an enterprise
+	// one is refused at the mint, nothing sent.
+	AppGrantInvalid = "app_grant_invalid"
 )
 
 // Answered is each code an extension may refuse an answer it read with, at

@@ -377,8 +377,8 @@ func TestAVersionReadSentAndBrokenIsFailed(t *testing.T) {
 		c := gitlabVersionClient(t, f, newVersionClock())
 		f.server.Close()
 		_, _, err := c.versions.need(t.Context())
-		if fe := heldFailureOf(t, err); fe.Code != CodeUnreachable || fe.Wrote {
-			t.Errorf("need = %q, wrote %v, want %q unwritten", fe.Code, fe.Wrote, CodeUnreachable)
+		if fe := heldFailureOf(t, err); fe.Code != CodeUnreachable || fe.Dispatch != transport.DispatchUnsent {
+			t.Errorf("need = %q, dispatch %v, want %q unsent", fe.Code, fe.Dispatch, CodeUnreachable)
 		}
 		if _, state := c.versions.held(); state != VersionUnread {
 			t.Errorf("state = %v, want unread", state)

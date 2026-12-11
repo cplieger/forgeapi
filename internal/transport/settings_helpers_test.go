@@ -138,12 +138,12 @@ func maskedSource(src credentialSource) Credential {
 
 type maskingSource struct{ src credentialSource }
 
-func (m maskingSource) Token(ctx context.Context) (masked.Secret, error) {
+func (m maskingSource) Token(ctx context.Context) (Acquired, error) {
 	tok, err := m.src.Token(ctx)
 	if err != nil {
-		return masked.Secret{}, err
+		return Acquired{}, err
 	}
-	return masked.NewSecret(tok), nil
+	return Acquired{Token: masked.NewSecret(tok)}, nil
 }
 
 func (m maskingSource) Ready() bool {

@@ -112,3 +112,26 @@ func rootCodes(t *testing.T, imp types.Importer) []string {
 	}
 	return values
 }
+
+// The credential codes are listed with the spellings their godoc publishes, so
+// a consumer source answering one keeps its code through the client.
+func TestCodesListsTheCredentialCodes(t *testing.T) {
+	listed := forgeapi.Codes()
+	for code, want := range map[string]string{
+		forgeapi.CodeStoreFailed:       "store_failed",
+		forgeapi.CodeCredentialChanged: "credential_changed",
+		forgeapi.CodeGrantUnsupported:  "grant_unsupported",
+		forgeapi.CodeGrantConsumed:     "grant_consumed",
+		forgeapi.CodeGrantDenied:       "grant_denied",
+		forgeapi.CodeGrantExpired:      "grant_expired",
+		forgeapi.CodeAppKeyInvalid:     "app_key_invalid",
+		forgeapi.CodeAppGrantInvalid:   "app_grant_invalid",
+	} {
+		if code != want {
+			t.Errorf("a credential code spells %q, want %q", code, want)
+		}
+		if !slices.Contains(listed, code) {
+			t.Errorf("Codes() does not list %q", code)
+		}
+	}
+}

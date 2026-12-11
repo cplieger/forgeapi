@@ -21,7 +21,7 @@ func joinedGovernor(clock *fakeClock, reserve int, reg *Registry, q Quota) *gove
 }
 
 func admittedAt(g *governor, floor int) bool {
-	res, _, ok := g.take("ListRepos", "core", 1, floor)
+	res, _, ok := g.take("core", 1, floor)
 	if ok {
 		g.release(res)
 	}
@@ -166,7 +166,7 @@ func TestAJoinMovesThePendingAccountIntoTheKnownOne(t *testing.T) {
 		limited := settlement{name: "core", wrote: true, answered: true, reading: limits.Reading{Limited: true, RetryAfter: 10 * time.Minute, Remaining: limits.RemainingUnknown}}
 		pending.settle(mustTake(t, pending, 1, 0), "ListRepos", "core", limited)
 		pending.join(q, reg.account(q))
-		if _, held, ok := known.take("ListRepos", "core", 1, 0); ok || held.until.Sub(clock.read()) != 10*time.Minute {
+		if _, held, ok := known.take("core", 1, 0); ok || held.until.Sub(clock.read()) != 10*time.Minute {
 			t.Errorf("the known client's write after a joined 10-minute hold = admitted %v until +%v, want held 10m", ok, held.until.Sub(clock.read()))
 		}
 	})

@@ -273,21 +273,21 @@ type heldPool struct {
 	spent     bool
 }
 
-// take admits one attempt of op charged to name: it reserves units on name
+// take admits one attempt charged to name: it reserves units on name
 // and its known parent where the whole estimate fits above each pool's
 // effective reserve of floor, and holds it otherwise. After an ambiguous
 // charge a pool admits one attempt at a time until a later figure bounds it.
 // A pool this client holds no figure on promises nothing, so it holds nothing.
-// The deferral counter fires after the account's lock is released: a
-// consumer's callback may read BudgetState, which takes that lock.
-func (g *governor) take(op, name string, units, floor int) (*reservation, heldPool, bool) {
+// It calls no counter: the caller reports a hold with [governor.deferred] once
+// the account's lock is released, since a consumer's callback may read
+// BudgetState, which takes that lock.
+func (g *governor) take(name string, units, floor int) (*reservation, heldPool, bool) {
 	a := g.lock()
 	now := g.now()
 	g.expire(a, now)
 	names := g.chain(name)
 	if held, ok := g.check(a, names, units, floor, now); !ok {
 		a.mu.Unlock()
-		g.deferred(op)
 		return nil, held, false
 	}
 	for _, n := range names {
@@ -438,6 +438,10 @@ func diagID() string {
 	}
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw[:])
 }
+
+// DiagID is a fresh diagnostic id, for a failure a credential source builds
+// outside any call.
+func DiagID() string { return diagID() }
 
 // jsonEncoder is the request-body encoder. It is a function rather than an inline
 // construction so the one place a body is encoded is the one place its settings

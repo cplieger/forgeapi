@@ -36,6 +36,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/go/httpcache"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx"
@@ -163,6 +164,7 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	family          Product
 	mutations       bool
 	freeNotModified bool
+	credentialless  bool
 	mu              sync.Mutex
 	lastMutate      time.Time
 }
@@ -210,6 +212,11 @@ type Options struct {
 	// FreeNotModified says the product bills nothing for a not-modified answer to
 	// an authorized conditional request, as its spec.Revalidations row states.
 	FreeNotModified bool
+	// Credentialless opens a connection with neither a credential nor the
+	// anonymous posture, for a credential's own exchanges, which carry their
+	// secret in the request: [Conn.Do] refuses every request on it that does
+	// not declare [Request.NoCredential].
+	Credentialless bool
 }
 
 // Open validates one connection and builds its request core. It performs no I/O:
@@ -227,7 +234,7 @@ func Open(conn *Config, set *Settings, opts *Options) (*Conn, error) {
 // newConn is [Open] up to the retry layer: the validated connection and the
 // per-attempt chain each retry client sends through.
 func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripper, error) {
-	if fe := checkMode(set); fe != nil {
+	if fe := checkMode(set, opts); fe != nil {
 		return nil, nil, fe
 	}
 	if err := checkBudget(set); err != nil {
@@ -296,17 +303,14 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		registry:        opts.Registry,
 		freeNotModified: opts.FreeNotModified,
 		witnessHeader:   opts.Witness,
+		credentialless:  opts.Credentialless,
 	}
 	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
-	switch facts := c.Facts(); {
-	case set.Anonymous:
+	if set.Anonymous {
 		q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
 		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
-	case facts.Installation > 0:
-		q := Quota{Instance: instanceOf(web), Kind: QuotaInstallation, ID: facts.Installation}
-		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
-	default:
+	} else {
 		c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
 	}
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
@@ -335,11 +339,14 @@ func (c *Conn) retryClients(chain http.RoundTripper, set *Settings) {
 }
 
 func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err error) {
+	ctx := context.Background()
 	if req != nil {
-		requestSlot(req.Context()).retried(attempt, retriedOn(resp, err))
+		ctx = req.Context()
+		requestSlot(ctx).retried(attempt, retriedOn(resp, err))
 	}
 	if c.counters.Retried != nil {
-		c.counters.Retried(c.family, own(opFrom(req)))
+		op := own(opFrom(req))
+		observe.Emit(ctx, func() { c.counters.Retried(c.family, op) })
 	}
 }
 
@@ -951,25 +958,14 @@ func checkProxyCredentials(u *url.URL, username string, password masked.Secret) 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
 // addressPolicy is this connection's address verdict, taken at the socket inside
-// the transport's own control hook, which is where containment lives.
-//
-// The layer beneath logs each refusal through the connection's logger; the policy
-// also counts it, so a consumer can alert on refusals without parsing lines.
-func addressPolicy(set *Settings, counters *Counters, family Product) ssrf.AddressPolicy {
+// the transport's own control hook, which is where containment lives. The layer
+// beneath logs each refusal through the connection's logger by [dialLogger];
+// [countRefusals] counts it.
+func addressPolicy(set *Settings) ssrf.AddressPolicy {
 	if set.PrivateAddresses {
 		return func(netip.Addr) bool { return true }
 	}
-	return func(addr netip.Addr) bool {
-		if ssrf.IsPublicAddr(addr) {
-			return true
-		}
-		if counters.AddressRefusal != nil {
-			// The kind is the position rather than the address, because a
-			// counter label is a dimension and an address is not one.
-			counters.AddressRefusal(family, own("dial"))
-		}
-		return false
-	}
+	return ssrf.IsPublicAddr
 }
 
 // newWire is the connection's http.Transport: ssrf's dial under this
@@ -977,10 +973,10 @@ func addressPolicy(set *Settings, counters *Counters, family Product) ssrf.Addre
 // with the dial bound on every dial path.
 func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error)) *http.Transport {
 	dialOpts := []ssrf.TransportOption{
-		ssrf.WithAddressPolicy(addressPolicy(set, &set.Counters, opts.Family)),
+		ssrf.WithAddressPolicy(addressPolicy(set)),
 		ssrf.WithAllowedPorts(ports...),
 		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
-		ssrf.WithLogger(set.Logger),
+		ssrf.WithLogger(dialLogger(set.Logger)),
 		ssrf.WithResolver(opts.Resolver),
 	}
 	if proxy != nil {
@@ -1003,9 +999,9 @@ func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg 
 	// Under a proxy net/http dials https through DialTLSContext alone, so the
 	// bound wraps both; each wrapper calls through to the transport's own dial,
 	// which carries the address and port checks.
-	wire.DialContext = boundDials(wire.DialContext)
+	wire.DialContext = boundDials(countRefusals(wire.DialContext, &set.Counters, opts.Family))
 	if wire.DialTLSContext != nil {
-		wire.DialTLSContext = boundDials(wire.DialTLSContext)
+		wire.DialTLSContext = boundDials(countRefusals(wire.DialTLSContext, &set.Counters, opts.Family))
 	}
 	return wire
 }
@@ -1034,8 +1030,11 @@ func allowedPorts(set *Settings, bases ...*url.URL) []uint16 {
 // checkMode refuses a client naming neither a credential nor an anonymous
 // connection, so a forgotten credential never reads as an anonymous one, and
 // a client naming both.
-func checkMode(set *Settings) *Failure {
+func checkMode(set *Settings, opts *Options) *Failure {
 	switch {
+	case opts.Credentialless && (set.Credential != nil || set.Anonymous):
+		return local(codes.ConnectionInvalid, "a credential's own connection sets neither Credential nor Anonymous")
+	case opts.Credentialless:
 	case set.Credential == nil && !set.Anonymous:
 		return local(codes.ConnectionInvalid, "the connection sets neither Credential nor Anonymous")
 	case set.Credential != nil && set.Anonymous:
@@ -1085,15 +1084,6 @@ func (c *Conn) Bind(kind QuotaKind, id int64) {
 	c.gov.join(q, c.registry.account(q))
 }
 
-// Facts is what the client's credential reports of its token, zero where it is
-// no [Described]. The installation inventory's reads need WholeGrant.
-func (c *Conn) Facts() SourceFacts {
-	if d, ok := c.credential.(Described); ok {
-		return d.Facts()
-	}
-	return SourceFacts{}
-}
-
 // Logger is the injected logger, for the family's own lines.
 func (c *Conn) Logger() *slog.Logger { return c.logger }
 
@@ -1116,12 +1106,19 @@ func (c *Conn) APIBase() *url.URL { return c.apiBase }
 // names one: a host outside ASCII or another origin, compared as the redirect
 // policy compares them, a path outside the root, or a path the comparison
 // refuses names nothing here.
-func (c *Conn) UnderAPI(address string) (string, bool) {
+func (c *Conn) UnderAPI(address string) (string, bool) { return under(c.apiBase, address) }
+
+// UnderWeb is the path address names beneath this connection's web base, as
+// [Conn.UnderAPI] reads one beneath the API root.
+func (c *Conn) UnderWeb(address string) (string, bool) { return under(c.web, address) }
+
+// under is the path address names beneath base, as [Conn.UnderAPI] reads it.
+func under(base *url.URL, address string) (string, bool) {
 	u, err := url.Parse(address)
-	if err != nil || !asciiHost(u) || originOf(u) != originOf(c.apiBase) {
+	if err != nil || !asciiHost(u) || originOf(u) != originOf(base) {
 		return "", false
 	}
-	root, rootFailed := basePath(c.apiBase)
+	root, rootFailed := basePath(base)
 	path, pathFailed := pathSegments(u.EscapedPath(), nil)
 	if rootFailed != nil || pathFailed != nil || len(path) == len(root) || !pathUnder(path, root) {
 		return "", false
@@ -1177,6 +1174,14 @@ func (c *Conn) Close() {
 // Request is one call this package makes for a family.
 type Request struct {
 	Body any
+	// Form is an application/x-www-form-urlencoded body, sent only on a
+	// [Request.NoCredential] request with no Body; [Conn.Do] refuses either
+	// other pairing before anything is sent.
+	Form url.Values
+	// Secrets are values the request carries beyond the connection's own, a
+	// form's refresh token or device code: every text quoted from its answer
+	// ([Response.Quote], the failure's message) redacts each.
+	Secrets []masked.Secret
 	// Into is the value [Conn.Do] decodes a successful answer's body into, inside
 	// the operation's deadline; an undecodable body is the call's error. On a GET,
 	// [Conn.Do] states which reads are revalidated; Into's type is part of the key,
@@ -1339,18 +1344,20 @@ func (r *Response) Quote(text string) Quoted {
 	return r.quote.quote(text)
 }
 
-// Do issues one request, maps its outcome and records what it cost. While the read
-// cache is on, an [ExchangeRead] REST GET that names [Request.Into] and carries
-// no no-store ([httpcache.Guard]) is revalidated, and a 304 the cache vouches for is served from the held answer
-// ([httpcache.Read.Serve], docs/read-cache.md).
-//
-// What the call spent is published on EVERY arm it leaves by, the two refusals that
-// send nothing included: it is the last CALL's price, so one that sent nothing is 0.
+// Do issues one request, maps its outcome and records what it cost, on every
+// arm: a call that sent nothing published 0. With the read cache on, an
+// [ExchangeRead] REST GET naming [Request.Into] and no no-store
+// ([httpcache.Guard]) is revalidated, a vouched 304 served from the held answer.
+// A *Response answers a read status line ([DispatchAnswered]); a *Failure
+// carries its latest attempt's [Failure.Dispatch]. An ended context answers its
+// bare sentinel only where nothing sent may have acted: a read, a preflight, or
+// a write or mint whose latest attempt left nothing.
 func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	last := lastSent(ctx)
 	if fe := c.permit(ctx, req); fe != nil {
 		last.store(tally{attempt: 1})
 		c.gov.price(price(ctx))
+		fe.Dispatch = DispatchUnsent
 		return nil, fe
 	}
 	target := c.urlFor(req)
@@ -1369,11 +1376,11 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	// concurrency gate, whose select would otherwise admit the request as often
 	// as not and send it on a context that is already done.
 	if ctx.Err() != nil {
-		return nil, c.transportError(ctx, req, ctx.Err(), time.Now())
+		return nil, dispatched(ctx, c.transportError(ctx, req, ctx.Err(), time.Now()))
 	}
 
 	if err := c.acquire(ctx, req); err != nil {
-		return nil, c.transportError(ctx, req, err, time.Now())
+		return nil, dispatched(ctx, c.transportError(ctx, req, err, time.Now()))
 	}
 	defer c.release(req)
 
@@ -1390,7 +1397,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 		}
 		return resp, err
 	})
-	q := c.quoterFor(token)
+	q := c.quoterFor(append([]masked.Secret{token}, req.Secrets...)...)
 	out, err := c.answer(ctx, req, target, resp, x, q, err, started)
 	hit, ended := x.Finish(ctx, err == nil)
 	if err == nil && req.Into != nil && ended != nil {
@@ -1402,13 +1409,22 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	if bad, ok := errors.AsType[*undecodable](err); ok {
 		fe := c.failDecode(ctx, req, out, bad.cause, started)
 		fe.BodyRefused = limits.DecodeRefused(out.Body, bad.cause)
-		return out, withRefusal(fe, refusal)
+		return out, dispatched(ctx, withRefusal(fe, refusal))
 	}
 	if err != nil {
-		return out, withRefusal(err, refusal)
+		return out, dispatched(ctx, withRefusal(err, refusal))
 	}
 	c.log(ctx, req, exchange(req), resp.StatusCode, "", "", codes.KindUnknown, out, started, Quoted{}, false)
 	return out, nil
+}
+
+// dispatched puts the exchange's latest dispatch on err's [Failure]; a
+// failure built before any attempt carries [DispatchUnsent].
+func dispatched(ctx context.Context, err error) error {
+	if fe, ok := errors.AsType[*Failure](err); ok {
+		fe.Dispatch = triesOf(ctx).dispatched()
+	}
+	return err
 }
 
 // withRefusal puts the attempt hook's refusal of a retry or a 401 replay on
@@ -1546,7 +1562,11 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 	if fe := c.unwitnessed(req); fe != nil {
 		return c.refusal(ctx, req, fe)
 	}
-	if c.credential == nil && !servedAnonymously(ctx) {
+	if c.credentialless && !req.NoCredential {
+		return c.refusal(ctx, req, c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0,
+			own("a credential's own connection sends only requests declaring no credential")))
+	}
+	if c.credential == nil && !c.credentialless && !servedAnonymously(ctx) {
 		return c.refusal(ctx, req, c.fail(req.Op, codes.AnonymousRefused, codes.KindUnknown, 0,
 			own("the forge does not serve this operation to an anonymous connection")))
 	}
@@ -1559,7 +1579,8 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 
 // undeclared refuses a request whose row declared no exchange kind or no replay
 // policy, or a replay its kind never takes: a write is resent at most once and
-// a mint never, by the transport.
+// a mint never, by the transport. It refuses a form body beside a JSON body or
+// on a request carrying the credential, which a form's own secrets replace.
 func (c *Conn) undeclared(req *Request) *Failure {
 	var why string
 	switch {
@@ -1571,6 +1592,10 @@ func (c *Conn) undeclared(req *Request) *Failure {
 		why = "a credential mint is never resent"
 	case req.Exchange == ExchangeWrite && req.Replay == ReplayRead:
 		why = "a write is resent at most once"
+	case len(req.Form) > 0 && req.Body != nil:
+		why = "the request names a JSON body and a form body"
+	case len(req.Form) > 0 && !req.NoCredential:
+		why = "a form body is never sent with the connection's credential"
 	default:
 		return nil
 	}
@@ -1646,9 +1671,10 @@ func (c *Conn) admit(ctx context.Context, d *declared, op, pool string) (*reserv
 	case d.kind == ExchangeRead && c.mutations && callmark.TakeActionRead(ctx):
 		floor, giveback = 0, func() { callmark.ReturnActionRead(ctx) }
 	}
-	res, held, ok := c.gov.take(op, pool, d.row.Estimate, floor)
+	res, held, ok := c.gov.take(pool, d.row.Estimate, floor)
 	if !ok {
 		giveback()
+		observe.Emit(ctx, func() { c.gov.deferred(op) })
 		return nil, c.deferred(op, d.kind, &held)
 	}
 	res.giveback = giveback
@@ -1697,7 +1723,8 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		}
 		requestSlot(ctx).replayed(own(strconv.Itoa(resp.StatusCode)))
 		if c.counters.Retried != nil {
-			c.counters.Retried(c.family, own(req.Op))
+			op := own(req.Op)
+			observe.Emit(ctx, func() { c.counters.Retried(c.family, op) })
 		}
 	}
 	resp, err := c.send(ctx, req, target, prepare, token)
@@ -1764,7 +1791,11 @@ func sleep(ctx context.Context, d time.Duration) error {
 // so the instance's text is redacted of that attempt's token alone.
 func (c *Conn) send(ctx context.Context, req *Request, target string, prepare func(*http.Request) *http.Request, token *masked.Secret) (*http.Response, error) {
 	var payload []byte
-	if req.Body != nil {
+	contentType := "application/json"
+	switch {
+	case len(req.Form) > 0:
+		payload, contentType = []byte(req.Form.Encode()), "application/x-www-form-urlencoded"
+	case req.Body != nil:
 		encoded, marshalErr := marshal(req.Body)
 		if marshalErr != nil {
 			return nil, marshalErr
@@ -1778,7 +1809,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		return nil, err
 	}
 	if payload != nil {
-		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Content-Type", contentType)
 	}
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("User-Agent", userAgent)
@@ -1845,17 +1876,23 @@ func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Sec
 		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.SourceFailed, codes.KindTransient,
 			"the credential source is not ready to authorize a write")}
 	}
-	tok, err := c.credential.Token(ctx)
+	acq, err := c.credential.Token(ctx)
 	switch {
 	case err != nil && ctx.Err() != nil && contextSentinel(err) != nil:
 		return masked.Secret{}, err
 	case err != nil:
 		return masked.Secret{}, &unsentAttemptError{err: credentialError(err)}
-	case tok.IsZero():
+	case acq.Token.IsZero():
 		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.ReconnectRequired, codes.KindUnauthorized,
 			"the credential source answered no token")}
 	}
-	return tok, nil
+	switch f := acq.Facts; {
+	case f.Installation > 0:
+		c.Bind(QuotaInstallation, f.Installation)
+	case f.App > 0:
+		c.Bind(QuotaApp, f.App)
+	}
+	return acq.Token, nil
 }
 
 // sourceFail is the transport's own refusal of what the credential source
@@ -2536,7 +2573,7 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 	if kind == codes.KindRateLimited {
 		fe.RetryAfter = fe.Reading.RetryAfter
 		if c.counters.RateLimited != nil {
-			c.counters.RateLimited(c.family)
+			observe.Emit(ctx, func() { c.counters.RateLimited(c.family) })
 		}
 	}
 	c.log(ctx, req, exchange(req), resp.Status, code, fe.DiagID, kind, resp, started, said, false)
@@ -2776,7 +2813,7 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 	}
 	// A fresh context, because most of these lines describe a context that is
 	// already done, and a handler that honours cancellation would drop them.
-	c.logger.Log(context.Background(), level, "forgeapi request", attrs...)
+	observe.Emit(ctx, func() { c.logger.Log(context.Background(), level, "forgeapi request", attrs...) })
 }
 
 // upstreamRequestIDHeaders is every name an in-scope product returns its own

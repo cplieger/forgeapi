@@ -62,9 +62,19 @@ func (failingSource) State() CredState                        { return CredValid
 
 var errSentinel = errors.New("sentinel")
 
+// adapted is src as a GitHub client's credential.
+func adapted(t *testing.T, src CredentialSource) transport.Credential {
+	t.Helper()
+	cred, err := adapt(&Connection{WebBaseURL: "https://example.com", Credential: src}, nil, transport.ProductGitHub)
+	if err != nil {
+		t.Fatalf("Setup: adapt = %v", err)
+	}
+	return cred
+}
+
 func refusalOf(t *testing.T, err error) *transport.SourceRefusal {
 	t.Helper()
-	_, got := adapt(failingSource{err: err}, transport.ProductGitHub).Token(t.Context())
+	_, got := adapted(t, failingSource{err: err}).Token(t.Context())
 	var refusal *transport.SourceRefusal
 	if !errors.As(got, &refusal) {
 		t.Fatalf("Token answered %v, want a *transport.SourceRefusal", got)
@@ -135,20 +145,20 @@ func TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired(t *testing.T) {
 	for state, want := range map[CredState]bool{
 		CredUnknown: true, CredValid: true, CredRefreshDue: true, CredRefreshing: false, CredReconnectRequired: false,
 	} {
-		if got := adapt(stateSource{state: state}, transport.ProductGitHub).Ready(); got != want {
+		if got := adapted(t, stateSource{state: state}).Ready(); got != want {
 			t.Errorf("Ready() under %v = %v, want %v", state, got, want)
 		}
 	}
-	if _, ok := adapt(stateSource{}, transport.ProductGitHub).(transport.Discarder); ok {
+	if _, ok := adapted(t, stateSource{}).(transport.Discarder); ok {
 		t.Error("a source with no Discard is adapted to a transport.Discarder")
 	}
 	d := &discardSource{}
-	a, ok := adapt(d, transport.ProductGitHub).(transport.Discarder)
+	a, ok := adapted(t, d).(transport.Discarder)
 	if !ok {
 		t.Fatal("a source with Discard is not adapted to a transport.Discarder")
 	}
-	tok, _ := adapt(d, transport.ProductGitHub).Token(t.Context())
-	if !a.Discard(tok) || d.got != "t" {
+	acq, _ := adapted(t, d).Token(t.Context())
+	if !a.Discard(acq.Token) || d.got != "t" {
 		t.Errorf("Discard reached the source with %q, want the token it answered", d.got)
 	}
 }
@@ -165,7 +175,7 @@ func (*refreshingSource) Kind() CredKind   { return CredKindRotatingOAuth }
 func (*refreshingSource) State() CredState { return CredRefreshing }
 
 func TestAfterATokenChangeAWriteIsAnsweredTheBoundarysRefusal(t *testing.T) {
-	cred := adapt(&refreshingSource{tokens: []string{"token-a", "token-b"}}, transport.ProductGitHub)
+	cred := adapted(t, &refreshingSource{tokens: []string{"token-a", "token-b"}})
 	if cred.Ready() {
 		t.Fatal("Ready = true for a refreshing source, want false before any change")
 	}

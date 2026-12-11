@@ -164,6 +164,9 @@ func TestAStalledHandshakeIsUnreachable(t *testing.T) {
 				if !asError(err, &fe) || fe.Code != codes.Unreachable || fe.Kind != codes.KindTransient || fe.Status != 0 || !fe.Retryable {
 					t.Fatalf("a stalled handshake = %v, want %q, kind transient, status 0, retryable", err, codes.Unreachable)
 				}
+				if !fe.TimedOut {
+					t.Errorf("a stalled handshake = TimedOut false, want true: its own bound ended it")
+				}
 				synctest.Wait()
 				dialed, closed := peer.observed()
 				if len(dialed) != attempts {

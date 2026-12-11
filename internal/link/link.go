@@ -4,6 +4,7 @@ package link
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -36,3 +37,41 @@ var ConnOf func(c any) Conn
 // ErrorOf turns a transport failure into the root's error: nil for nil, else
 // a *forgeapi.Error. The root sets it at init.
 var ErrorOf func(*transport.Failure) error
+
+// DestinationAtRest digests conn, a forgeapi.Connection, under opts, its
+// []forgeapi.Option, as a stored credential binds its destination: what
+// DestinationOf compares, with the containment hashed unkeyed so the digest is
+// the same in every process, or DestinationOf's refusal. The digest can
+// confirm a guessed proxy password or header offline, so it is stored only
+// sealed. The root sets it at init.
+var DestinationAtRest func(conn, opts any) ([32]byte, error)
+
+// AppConnection refuses conn, a forgeapi.Connection, under opts, its
+// []forgeapi.Option, where Open would refuse it under a GitHub App
+// credential, sending nothing. The root sets it at init.
+var AppConnection func(conn, opts any) error
+
+// CoreAt is the base a credential core sends under.
+type CoreAt int
+
+// The CoreAt members.
+const (
+	// CoreWeb sends under the connection's web base, where an OAuth issuer
+	// serves its form endpoints.
+	CoreWeb CoreAt = iota + 1
+	// CoreAPI sends under the connection's API root.
+	CoreAPI
+)
+
+// Core opens a transport over conn, a forgeapi.Connection, under opts, its
+// []forgeapi.Option, for a credential's own exchanges: the connection's
+// containment, family and counters, cred as its credential (nil sends none),
+// and no detection. It refuses what DestinationOf refuses, a connection
+// setting Credential or Anonymous, and one whose family is unknown, with
+// nothing sent. The caller closes the answer. The root sets it at init.
+var Core func(conn, opts any, cred transport.Credential, at CoreAt) (*transport.Conn, error)
+
+// Observers answers the logger and the counters opts, a []forgeapi.Option,
+// resolve to, the logger [slog.Default] where none is set, for a package
+// that opens no connection. The root sets it at init.
+var Observers func(opts any) (*slog.Logger, transport.Counters)

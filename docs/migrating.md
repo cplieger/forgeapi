@@ -2,6 +2,63 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to the v3 dev tag after v3.0.0-dev.27
+
+This dev tag brings back the `creds` and `gitcred` packages, rebuilt: a credential store whose secrets are sealed at rest under your app's own key, with one writer and read-only readers, the stored source that refreshes under a claim, the OAuth device sign-in, GitHub App installation tokens and JWTs, and the git credential helper over the read-only store. [Credentials](credentials.md) covers them.
+
+For a consumer of `v3.0.0-dev.17` to `v3.0.0-dev.27`, the root package only gains names, and a source of your own is held to the same first-token rule as before: `Acquirer`, `Acquisition`, `SourceFacts`, `Destination.Digest`, `CredKindAppJWT`, the codes `CodeAppGrantInvalid`, `CodeAppKeyInvalid`, `CodeCredentialChanged`, `CodeGrantConsumed`, `CodeGrantDenied`, `CodeGrantExpired`, `CodeGrantUnsupported` and `CodeStoreFailed`, and the `Counters` fields `NonDurableCredentialWrite`, `RefreshOutcome`, `HelperDecline` and `HelperErase`. It makes no edit. A GitHub web base on a GHE.com origin, `https://<subdomain>.ghe.com` with no port or path and no `APIBaseURL`, now derives `https://api.<subdomain>.ghe.com`, where earlier dev tags derived `<web base>/api/v3`, which GHE.com does not serve. A write whose call ends while its answer is read, at a status that may follow an executed write, now answers `CodeOutcomeUnknown`, not retryable, with the context's error under `errors.Is`, where it answered the bare context error; compare the context error with `errors.Is`, never `==`.
+
+A consumer still on `v3.0.0-dev.13` for its credentials takes every section from "the v3 dev tag that rebuilds the API" up, then the steps below.
+
+### Starting empty
+
+1. Stop the old release before starting this one, and never run both on one directory: the old store took no file lock, so the new one cannot see it.
+2. Expect the new store to start empty. It reads and writes only `credentials.sealed.json` and, on Linux, `credentials.sealed.lock`, never opens `credentials.json`, and no option reads, converts, moves or deletes the old file, so every stored connection is checked and saved again by the person. Pass `creds.WithOldRecordDir(dir)` with the directory the old release used, and read `(*FileStore).OldRecordFile()` to tell the person the old file is still on disk.
+3. Tell the person, in your release note, to reconnect each forge connection, where the old file is, and to revoke the old tokens at the forge first and then remove the file once the new connections work: removing the file ends no token. Where your note has the person delete the old store's whole directory, open the new store in a new directory.
+
+### The store
+
+1. Open the writer with `creds.OpenFileStore(dir, creds.WithSealer(sealer), opts...)`, where `sealer` is your app's `*sealed.Sealer` from `github.com/cplieger/go/sealed/v2`, such as its key file's. Its options are `creds.Option`s (`WithSealer`, `WithLogger`, `WithCounters`, `WithFloor`, `WithOldRecordDir`), never `forgeapi.Option`s. Without a sealer the open answers `creds.ErrNoSealer`.
+2. Handle the open's errors: `creds.ErrWriterHeld` (on Linux, another writer holds the directory), `creds.ErrDirNotPrivate`, `creds.ErrFileInvalid`, `creds.ErrStorageFailed` and `creds.ErrNoSealer`; with a floor also `creds.ErrRolledBack`, `creds.ErrNotDurable` and `creds.ErrFloorFailed`. Replace a check of `creds.ErrDirNotSynced` with `creds.ErrStorageFailed`, after which opening again is safe. No error's text names a path.
+3. Keep the directory for the store alone: nothing else of your user writes, creates, removes or lists entries in it, and on a network share one designated host runs the writer.
+4. Replace `Store.Load(key) (Record, bool, error)` with `Load(key) (Entry, error)`, reading `Entry.Present` and `Entry.Record`, and `Entry.Unopenable` for a record whose secret opens under no key your sealer holds.
+5. Replace `Store.Save(key, rec)` with `Create(key, entry.AbsentAt, rec)` for a key the entry shows absent, or `Replace(key, prev, next)` over the record you loaded, and `Store.Delete(key)` with `Remove(key, prev)`. Each answers whether its condition held; on false nothing was written, so load again and decide again.
+6. Set `Record.Destination` from `creds.DigestDestination(conn, opts...)`, `Record.GrantDigest` from `creds.DigestGrant` for an App connection, and `Record.Settings` from `creds.NewSettings(data)`: `Create` refuses a zero `Destination` or `Settings` with `creds.ErrRecordInvalid`. Move your connection's own configuration into `Settings`, at most 64 KiB in canonical form, so one commit saves the credential and its configuration. The store sets `Binding`, `Revision` and `SettingsRevision`.
+7. Read `creds.ErrNotAcknowledged` as a write that may have landed, answered with true and the record as published; call `(*FileStore).LoadSettled` where you must know. Read `creds.ErrRefreshInFlight` from a `Replace` keeping a refreshing record's secret: call `AwaitRefresh`, load again and write over it.
+8. Close the store with `(*FileStore).Close`, which `creds.Store` does not carry, so hold the `*FileStore` beside it. `Close` waits for every refresh in flight, so call it outside any lock your readers or counters take. On `creds.ErrWriterLost`, close the store and open it again.
+9. Give a wrapper of your own around a `creds.Store` a `Deferred(e *creds.Events) creds.Store` answering its own view over the inner store's, or the view skips the wrapper's methods. A caller holding a lock of its own reads the store through `Deferred(&events)` and calls `events.Deliver()` once it released the lock.
+10. Remove `creds.Backend` and `creds.NewStore`: this tag has no store over your own database.
+11. Add `creds.UsabilityRefreshing` to a switch over `Usability`, and store a `Usability` by its `String` spelling: the members renumber, `UsabilityReconnectRequired` now 1 and `UsabilitySpent` 2.
+
+### Sealed records and key rotation
+
+1. Add `creds.ResealHook(dir, creds.WithSealer(sealer))` to the hooks map your `rotate-key` command passes in `sealed.RotateInput`, and `(*FileStore).PendingCount` to what your retire verb checks through `sealed.RetireInput`. A record whose value is unopenable is reconnected: `Remove` it, or `Replace` it with a `Binding` of 0.
+
+### The stored source
+
+1. Replace `creds.NewStoredSource(store, key, conn, opts...)` with `creds.NewStoredSource(conn, store, key, binding, opts...)`, `binding` being the committed record's `Binding`. Expect `CodeReconnectRequired` from a source whose record's `Binding`, destination, `WebBaseURL` or `Family` is not its own, so a connection whose API base, CA, client certificate, proxy or options changed is saved again before its source hands out a token.
+2. Hand a client the `*creds.StoredSource` itself, or `src.Committed()` for a client that must never refresh on its own, never a type of your own that holds the source in a field: the client passes a refreshed token only from a source that vouches its identity, and ends one that does not at its first refresh with `CodeReconnectRequired`. A refresh keeps the client's account, so no `Whoami` follows it.
+
+### The device sign-in
+
+1. Replace reads of the `DeviceGrant` fields `UserCode`, `VerificationURI`, `Expires` and `Interval` with the methods of those names, and show `VerificationURIComplete()` where it is not empty (GitLab). Remove your own check of the verification page: `StartDeviceGrant` refuses one off the family's own page under the web base with `CodeGrantUnsupported`, and a web base that is not `https` with `CodePlaintextRefused`.
+2. Expect `Poll` to answer `CodeGrantConsumed` after the call that answered the record, and `CodeGrantDenied` after `Close`. The record it answers has a zero `Binding` and its `Destination` set: store it with `Create`. Read `Record.IssuerCreated` for the issuer's own minting instant where it states one.
+3. End a GitLab device sign-in at GitLab with `creds.RevokeRecord(ctx, conn, rec, opts...)` before you remove its record. A GitHub one is revoked by the person in GitHub's settings.
+
+### GitHub App sources
+
+1. Keep `creds.ParseAppKeyPEM`, `creds.NewAppKey`, the `Installation` selectors, `creds.AppGrant`, `creds.AppSourceConfig` and `creds.NewAppSource(conn, key, cfg, opts...)` as they are. Expect `CodeConnectionInvalid` for a `conn` that sets `Credential` or `Anonymous`, and `CodePlaintextRefused` for a plaintext base.
+2. Reveal the JWT where a string is needed: `(*AppKey).JWT(ctx)` now answers a `masked.Secret`, so a function taking `func(context.Context) (string, error)` gets `func(ctx context.Context) (string, error) { j, err := key.JWT(ctx); return j.Reveal(), err }`.
+3. Expect a mint that may have reached GitHub, a 5xx or a lost answer, to be sent once per call and answer `KindTransient` with `Retryable` true, where the old source sent it again inside the call; retry on your next run. A mint that left nothing, such as a refused dial, is still sent again inside the call.
+4. Build a new source where `Token`, `Resolve` or `Mint` answers `CodeCredentialChanged`: a source that looks its installation up keeps that id for its life, and after a 404 ends on another id, a reinstall, where the old source followed the new id. An `InstallationByID` source never answers it.
+5. Read a refusal's `Error.Message` as the library's words: the source no longer carries GitHub's message, and an `OnlyInstallation` refusal names the count of installations, not the accounts.
+
+### The git credential helper
+
+1. Replace `gitcred.New(store)` and `gitcred.NewFor(store, keys)` with `gitcred.New(reader, opts...)` over `creds.OpenFileStoreReadOnly(dir, creds.WithSealer(sealer))`, the helper process opening the same key file as the writer. Remove a check that the directory exists, since a missing one reads as no record, and the list of keys you passed `NewFor`: every record the store holds is served.
+2. Expect the helper to write `quit=1` when it declines a remote a record owns, so git asks no later helper for it, and for every remote while it cannot read the store, and `Counters.HelperDecline` to count the reasons `unowned_origin`, `input_invalid`, `path_required`, `ambiguous_owner`, `expired`, `refreshing`, `reconnect_required`, `spent`, `no_account` and `store_unreadable`.
+3. Set `credential.useHttpPath` for an origin where a connection is saved under a path, such as `https://host/gitlab`: the helper declines that origin's remotes without a path as `path_required`.
+
 ## Upgrading to the v3 dev tag after v3.0.0-dev.26
 
 This dev tag ends `Open`'s family detection at a failure no family's read could pass. The API is unchanged.

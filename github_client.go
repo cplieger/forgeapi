@@ -43,7 +43,10 @@ func githubNew(conn *Connection, opts ...Option) (*githubClient, error) {
 // reaches this through New, on the real clock.
 func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*githubClient, error) {
 	settings := resolveOptions(conn, opts...)
-	credential := adapt(conn.Credential, transport.ProductGitHub)
+	credential, err := adapt(conn, opts, transport.ProductGitHub)
+	if err != nil {
+		return nil, err
+	}
 	settings.Credential = credential
 	core, err := transport.Open(configOf(conn), &settings, &transport.Options{
 		Mapper:        githubMapper,

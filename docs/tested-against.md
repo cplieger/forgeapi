@@ -17,6 +17,10 @@ The hosted instances update on their own schedule, so they can report a newer ve
 
 This table is the one place a measured build appears. The per-product facts in the godoc and in SUPPORT.md name none. A source link there names the release tag whose code it quotes, so a link stays true when the product ships a new release, and a new measurement changes this table and no other line.
 
+## The GitHub App installation token mint
+
+[manade](https://github.com/cplieger/manade), a consumer of `creds.AppSource`, measured the mint on github.com on 2026-12-07. A mint of an installation token, `POST /app/installations/{id}/access_tokens`, took 0.26 to 0.34 s. A mint scoped to a repository the installation cannot reach answered 422, which the source holds as a refusal only a person repairs.
+
 ## The weekly live run
 
 A scheduled workflow, [`live.yaml`](../.github/workflows/live.yaml), runs the live cases against github.com, gitlab.com and released Gitea and Forgejo images every week. It runs the github.com cases twice, once with a classic token and then with a fine-grained token. The cases only read. The weekly run also starts a Forgejo 17.0.1 instance, the first release line whose API re-runs a finished run, so its capabilities read answers the re-run route. GitHub Enterprise Server and self-managed GitLab are served by the same code, and neither the measurement nor the weekly run reaches them.

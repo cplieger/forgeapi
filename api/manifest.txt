@@ -11,6 +11,11 @@ Account.Login: forgeapi.giteaClient.whoami
 Account.Name: forgeapi.giteaClient.whoami
 Account.Scopes: forgeapi.giteaClient.whoami
 Account.WebURL: forgeapi.giteaClient.whoami
+Acquirer: creds._
+Acquirer.Acquire: forgeapi.adapt
+Acquisition: creds.AppJWTSource.Acquire
+Acquisition.Facts: forgeapi.admitted
+Acquisition.Token: forgeapi.admitted
 Answer: forgeapi.AttemptHook
 Answer.Billed: forgeapi.answerOf
 Answer.Cost: forgeapi.answerOf
@@ -38,7 +43,7 @@ Attempt.Write: forgeapi.attemptOf
 AttemptHook: forgeapi.WithAttemptHook
 AttemptHook.After: forgeapi.WithAttemptHook
 AttemptHook.Before: forgeapi.WithAttemptHook
-BoundSource: forgeapi._
+BoundSource: creds._
 BoundSource.Destination: forgeapi.checkBound
 Budget: forgeapi.DefaultBudget
 Budget.ListPages: forgeapi.DefaultBudget
@@ -76,14 +81,21 @@ Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndA
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
 CodeAnswerMismatch: forgeapi.Codes
-CodeAttemptRefused: forgeapi.Codes
+CodeAppGrantInvalid: creds.AppSource.minted
+CodeAppKeyInvalid: creds.appKeyInvalid
+CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
 CodeCapabilityUnsupported: forgeapi.Codes
-CodeConnectionInvalid: forgeapi.Codes
+CodeConnectionInvalid: creds.NewAppJWTSource
+CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
 CodeFamilyUndetected: forgeapi.Codes
+CodeGrantConsumed: creds.grant.stoppedLocked
+CodeGrantDenied: creds.grant.member
+CodeGrantExpired: creds.grant.member
+CodeGrantUnsupported: creds.RevokeRecord
 CodeHeaderReserved: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
@@ -93,11 +105,11 @@ CodeNotMergeable: forgeapi.Codes
 CodeOutcomeUnknown: forgeapi.Codes
 CodeOwnerUnresolved: forgeapi.Codes
 CodePageBoundInvalid: forgeapi.Codes
-CodePlaintextRefused: forgeapi.Codes
+CodePlaintextRefused: creds.StoredSource.openIssuer
 CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
 CodeProxyRefused: forgeapi.Codes
-CodeReconnectRequired: forgeapi.Codes
+CodeReconnectRequired: creds.StoredSource.reconnect
 CodeRedirectHopCap: forgeapi.Codes
 CodeRedirectPortRefused: forgeapi.Codes
 CodeRedirectRefused: forgeapi.Codes
@@ -108,22 +120,23 @@ CodeRepoRefInvalid: forgeapi.Codes
 CodeRepoRefStale: forgeapi.Codes
 CodeRequestInvalid: forgeapi.Client.ReadRepo
 CodeReserveHeld: forgeapi.Codes
-CodeResponseTooLarge: forgeapi.Codes
+CodeResponseTooLarge: creds.heldCode
 CodeScopeInsufficient: forgeapi.Codes
 CodeSourceFailed: forgeapi.Codes
+CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
-CodeUnreachable: forgeapi.Codes
-CodeValidation: forgeapi.Codes
+CodeUnreachable: creds.grant.unanswered
+CodeValidation: creds.grant.answered
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
-Connection: forgeapi.DestinationOf
+Connection: creds.AppSource
 Connection.APIBaseURL: forgeapi.Connection.view
-Connection.Anonymous: forgeapi.Connection.view
+Connection.Anonymous: creds.NewAppJWTSource
 Connection.CABytes: forgeapi.Connection.snapshot
 Connection.ClientCert: forgeapi.Connection.snapshot
 Connection.ClientKey: forgeapi.Connection.view
-Connection.Credential: forgeapi.Connection.view
-Connection.Family: forgeapi.Connection.view
+Connection.Credential: creds.NewAppJWTSource
+Connection.Family: creds.NewStoredSource
 Connection.Format: the standard library's Format
 Connection.Headers: forgeapi.Connection.snapshot
 Connection.LogValue: the standard library's LogValue
@@ -144,31 +157,36 @@ ConnectionCaps.RerunScope: conformance.operations (test)
 ConnectionCaps.Support: conformance.operations (test)
 ConnectionCaps.Version: forgeapi.Client.Caps
 ConnectionCaps.VersionState: forgeapi.Client.Caps
-Counters: forgeapi.WithCounters
+Counters: creds.WithCounters
 Counters.AddressRefusal: forgeapi.Counters.transport
 Counters.Deferred: forgeapi.Counters.transport
 Counters.EnvelopeError: forgeapi.Counters.transport
+Counters.HelperDecline: forgeapi.Counters.transport
+Counters.HelperErase: forgeapi.Counters.transport
+Counters.NonDurableCredentialWrite: creds.fileStore.reportNotDurable
 Counters.PartialResult: forgeapi.Counters.transport
 Counters.RateLimited: forgeapi.Counters.transport
 Counters.RedirectHopCapExceeded: forgeapi.Counters.transport
 Counters.RedirectPortRefused: forgeapi.Counters.transport
+Counters.RefreshOutcome: creds.fileStore.outcome
 Counters.Retried: forgeapi.Counters.transport
 Counters.SunsetSeen: forgeapi.Counters.transport
 Counters.UnknownEnumValue: forgeapi.Counters.transport
-CredKind: forgeapi.CredKindUnknown
-CredKind.String: forgeapi.kindOf
-CredKindAppInstallation: forgeapi.checkAppSource
-CredKindRotatingOAuth: conformance.discardingCredential.Kind (test)
-CredKindStatic: forgeapi.StaticSource.Kind
-CredKindUnknown: forgeapi.TestCredKind_String_spells_each_member (test)
-CredReconnectRequired: forgeapi.sourceAdapter.Ready
-CredRefreshDue: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
-CredRefreshing: forgeapi.sourceAdapter.Ready
-CredState: forgeapi.CredUnknown
-CredState.String: the standard library's String
-CredUnknown: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
-CredValid: forgeapi.StaticSource.State
-CredentialSource: forgeapi.Connection
+CredKind: creds.AppJWTSource.Kind
+CredKind.String: creds.fileWriter.record
+CredKindAppInstallation: creds.AppSource.Kind
+CredKindAppJWT: creds.AppJWTSource.Kind
+CredKindRotatingOAuth: creds.RevokeRecord
+CredKindStatic: creds.grant.granted
+CredKindUnknown: creds.StoredSource.Kind
+CredReconnectRequired: creds.AppSource.State
+CredRefreshDue: creds.AppSource.State
+CredRefreshing: creds.AppSource.State
+CredState: creds.AppJWTSource.State
+CredState.String: creds.AppSource.outcome
+CredUnknown: creds.StoredSource.State
+CredValid: creds.AppJWTSource.State
+CredentialSource: creds._
 CredentialSource.Kind: forgeapi.checkAppSource
 CredentialSource.State: forgeapi.sourceAdapter.Ready
 CredentialSource.Token: forgeapi.sourceAdapter.Token
@@ -184,20 +202,21 @@ DefaultPageBound: forgeapi.resolveList
 DefaultReadCacheBytes: forgeapi.resolveOptions
 DefaultReadConcurrency: forgeapi.DefaultBudget
 DefaultRetries: forgeapi.DefaultBudget
-Destination: forgeapi.BoundSource
+Destination: creds.AppJWTSource
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
-Destination.Web: forgeapi.kindOf
-DestinationOf: forgeapi.NewStaticSource
-DiagIDLength: forgeapi.TestAPlainSourceErrorReachesNoSink (test)
-Discarder: forgeapi.adapt
+Destination.Digest: creds.NewAppJWTSource
+Destination.Web: creds.NewAppSource
+DestinationOf: creds.NewAppJWTSource
+DiagIDLength: creds.TestEveryStoredSourceFailureIsTheSources (test)
+Discarder: creds._
 Discarder.Discard: forgeapi.adapt
 Dispatch: forgeapi.Answer
 DispatchAnswered: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 DispatchPossible: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-DispatchUnsent: forgeapi.TestASourceChangingItsTokenSendsNothingMore (test)
-Error: forgeapi._
+DispatchUnsent: creds.TestAnIdentityChangeEndsTheClient (test)
+Error: creds.StoredSource.openIssuer
 Error.Capability: forgeapi.errorOf
-Error.Code: forgeapi.Error.Error
+Error.Code: creds.StoredSource.openIssuer
 Error.DiagID: forgeapi.errorOf
 Error.Error: conformance.TestARefusalEchoingTheCredentialCarriesNoneOfIt (test)
 Error.Evidence: forgeapi.errorOf
@@ -234,12 +253,12 @@ EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spell
 EvidenceSwagger: forgeapi.giteaRerunCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: seam.Conn.verdict
-Family: forgeapi.Attempt
-Family.String: forgeapi.githubClient.unmapped
-FamilyGitHub: forgeapi.checkAppSource
-FamilyGitLab: forgeapi.DestinationOf
-FamilyGitea: forgeapi.detection
-FamilyUnknown: forgeapi.Open
+Family: creds.Record
+Family.String: creds.AppSource.outcome
+FamilyGitHub: creds.AppSource.outcome
+FamilyGitLab: creds.NewStoredSource
+FamilyGitea: creds.NewStoredSource
+FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
 GitHubDotCom: forgeapi.knownInstances
 GitLabDotCom: forgeapi.knownInstances
@@ -254,9 +273,9 @@ Header: forgeapi.Connection
 Header.Name: forgeapi.configOf
 Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
-Instance.String: the standard library's String
+Instance.String: an interface's String
 InstanceOther: forgeapi.knownInstance
-KindConflict: forgeapi.TestAnAppUserTokensOwnerWalkAnswersAChangedMembership (test)
+KindConflict: creds.TestAReinstallEndsASelectorSource (test)
 KindDeferred: forgeapi.endsDetection
 KindForbidden: githubtest.restCases
 KindMoved: conformance.staleCode (test)
@@ -267,7 +286,7 @@ KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
 KindUnknown: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
 KindUnsupported: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
-KindUpstream: forgeapi.TestAVersionReadTheValidationRefusesIsHeldFailedForGood (test)
+KindUpstream: creds.TestAnAnswerAResendWouldMeetIsHeld (test)
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
 Limit.Limited: forgeapi.ReadLimit
@@ -277,7 +296,7 @@ Limit.Remaining: forgeapi.ReadLimit
 Limit.Reset: forgeapi.ReadLimit
 Limit.RetryAfter: forgeapi.ReadLimit
 Limit.Secondary: forgeapi.ReadLimit
-ListAll: forgeapi.TestAnOwnerSpanningPageOnAnAppTokenKeepsItsRevalidation (test)
+ListAll: creds.TestATokenChangeInsideOneIdentityKeepsTheQuota (test)
 ListOption: forgeapi.Client.ListOwners
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 Move: forgeapi.Error
@@ -286,7 +305,7 @@ Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
 NewStaticSource: forgeapi.Example (test)
 Open: githubtest.Fake.Client
-Option: forgeapi.DestinationOf
+Option: creds.AppSource
 Owner: forgeapi.Client.ListOwners
 Owner.ForgeID: forgeapi.checkedOwner
 Owner.Kind: forgeapi.giteaClient.listOwners
@@ -348,10 +367,10 @@ Quota.Instance: forgeapi.quotaOf
 Quota.Kind: forgeapi.quotaOf
 QuotaAccount: forgeapi.TestClientsOfOneAccountShareItsQuotaAfterWhoami (test)
 QuotaAnonymous: forgeapi.TestAnAnonymousConnectionSendsNoIdentityAndSpendsTheAnonymousQuota (test)
-QuotaApp: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-QuotaInstallation: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+QuotaApp: creds.TestAFreshJWTClientSendsEveryRead (test)
+QuotaInstallation: creds.TestTheFactsComeWithTheToken (test)
 QuotaKind: forgeapi.Quota
-QuotaPending: forgeapi.TestAWhoamiAnsweringNoIDIsRefused (test)
+QuotaPending: creds.TestAFreshJWTClientSendsEveryRead (test)
 ReadCacheState: forgeapi.BudgetState
 ReadCacheState.Bytes: forgeapi.budgetOf
 ReadCacheState.Hits: forgeapi.budgetOf
@@ -403,7 +422,13 @@ ResultLimited: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnknown: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-ResultUnsent: forgeapi.TestASourceChangingItsTokenSendsNothingMore (test)
+ResultUnsent: creds.TestAFreshJWTClientSendsEveryRead (test)
+SourceFacts: creds.AppJWTSource.facts
+SourceFacts.App: creds.AppJWTSource.facts
+SourceFacts.Destination: creds.AppJWTSource.facts
+SourceFacts.Identity: creds.AppJWTSource.facts
+SourceFacts.Installation: creds.AppSource.facts
+SourceFacts.WholeGrant: creds.AppSource.facts
 StaticSource: forgeapi.NewStaticSource
 StaticSource.Destination: an interface's Destination
 StaticSource.Format: the standard library's Format
@@ -413,7 +438,7 @@ StaticSource.MarshalJSON: the standard library's MarshalJSON
 StaticSource.State: forgeapi.TestAStaticSourceSendsItsTokenAsABearerOnEveryForge (test)
 StaticSource.Token: an interface's Token
 Support: forgeapi.ConnectionCaps.Field
-Support.String: the standard library's String
+Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
 SupportUnknown: forgeapi.GrantCaps.Holds
 SupportYes: forgeapi.giteaClient.grantCaps
@@ -427,8 +452,8 @@ TokenOAuth: forgeapi.githubClient.probeGrant
 TokenUnknown: forgeapi.githubClient.probeGrant
 ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
-ValidateRef: forgeapi.FuzzValidateRef_accepts_only_values_that_interpolate_unchanged (test)
-ValidateSelector: forgeapi.DecodeRepoRef
+ValidateRef: creds.segment
+ValidateSelector: creds.Installation.check
 VersionFailed: forgeapi.versionHolder.answer
 VersionRead: forgeapi.seamConn.Held
 VersionRefused: forgeapi.versionHolder.answer
@@ -444,7 +469,7 @@ Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
 WithAfter: forgeapi.ListAll
 WithAttemptHook: conformance.answerFigures (test)
-WithCounters: forgeapi.TestCountersDeferredForwardsTheHeldCallsFamilyAndOp (test)
+WithCounters: creds.TestAMintsObserversRunAfterItsLock (test)
 WithListPages: forgeapi.TestGiteaAListAtItsPageCapMarksTheAnswerPartialAndCountsIt (test)
 WithLogger: githubtest.Fake.Client
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
@@ -457,7 +482,7 @@ WithPageBound: conformance.TestAPageNumberedContinuationHandedToAnotherFamilyIsR
 WithPlaintextHTTP: githubtest.Fake.Client
 WithPrivateAddresses: githubtest.Fake.Client
 WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)
-WithReadCache: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
+WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
@@ -488,6 +513,270 @@ ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
+
+## package creds (github.com/cplieger/forgeapi/v3/creds)
+
+AppGrant: creds.AppSource
+AppGrant.Permissions: creds.AppGrant.body
+AppGrant.Repositories: creds.AppGrant.body
+AppGrant.RepositoryIDs: creds.AppGrant.body
+AppGrant.checked: creds.NewAppSource
+AppJWTSource: creds.NewAppJWTSource
+AppJWTSource.Acquire: creds.TestAClientIDIssuerNamesNoApp (test)
+AppJWTSource.Destination: an interface's Destination
+AppJWTSource.Kind: creds.TestAFreshJWTClientSendsEveryRead (test)
+AppJWTSource.State: creds.TestAFreshJWTClientSendsEveryRead (test)
+AppJWTSource.Token: creds.TestTheJWTSourcesFailuresAreTheSources (test)
+AppJWTSource.facts: creds.AppJWTSource.Acquire
+AppKey: creds.AppJWTSource
+AppKey.JWT: creds.TestAJWTCarriesTheIssuerAndItsWindow (test)
+AppSource: creds.NewAppSource
+AppSource.Acquire: creds.TestAFailedAcquireAnswersNoAcquisition (test)
+AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
+AppSource.Discard: creds.TestDiscardResendsAfterReplicationDelay (test)
+AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
+AppSource.Mint: creds.ExampleAppSource (test)
+AppSource.Resolve: creds.TestAReinstallEndsASelectorSource (test)
+AppSource.Revoke: creds.TestALostRevokeAnswerDropsTheCache (test)
+AppSource.State: creds.AppSource.settle
+AppSource.Token: creds.TestAFailureWhileARefusalStandsKeepsItsWait (test)
+AppSourceConfig: creds.NewAppSource
+AppSourceConfig.Grant: creds.NewAppSource
+AppSourceConfig.Installation: creds.NewAppSource
+CommittedSource: creds.StoredSource.Committed
+CommittedSource.Acquire: creds.TestStoredIdentityCoversScopeKeyBindingAndDestination (test)
+CommittedSource.Destination: an interface's Destination
+CommittedSource.Kind: an interface's Kind
+CommittedSource.State: an interface's State
+CommittedSource.Token: an interface's Token
+DestinationDigest: creds.DigestDestination
+DestinationDigest.Format: the standard library's Format
+DestinationDigest.IsZero: creds.DestinationDigest.render
+DestinationDigest.LogValue: creds.TestDigestDestinationIsStableAndMasked (test)
+DestinationDigest.MarshalJSON: the standard library's MarshalJSON
+DeviceGrant: creds.StartDeviceGrant
+DeviceGrant.Close: creds.Example (test)
+DeviceGrant.Deferred: creds.TestAGrantsObserversRunAfterItsLock (test)
+DeviceGrant.Expires: creds.TestAWaitEndsAtTheExpiryOrAtClose (test)
+DeviceGrant.Interval: creds.TestEveryGrantFailureIsTheSources (test)
+DeviceGrant.Poll: creds.Example (test)
+DeviceGrant.UserCode: creds.Example (test)
+DeviceGrant.VerificationURI: creds.Example (test)
+DeviceGrant.VerificationURIComplete: creds.TestACompleteURIOnAnotherOriginIsDropped (test)
+DigestDestination: creds.NewStoredSource
+DigestGrant: creds.NewAppSource
+Entry: creds.FileStore.Load
+Entry.AbsentAt: creds.Snapshot.Load
+Entry.Present: creds.Snapshot.Load
+Entry.Record: creds.Snapshot.Load
+Entry.Unopenable: creds.Snapshot.Load
+ErrClosed: creds.FileFloor.Close
+ErrDirNotPrivate: creds.custodyFailure
+ErrFileInvalid: creds.ReadOnlyFileStore.Snapshot
+ErrFloorFailed: creds.FileFloor.Reserve
+ErrFloorSuperseded: creds.FileFloor.Abandon
+ErrNoSealer: creds.FileStore.PendingCount
+ErrNotAcknowledged: creds.fileStore.acknowledge
+ErrNotDurable: creds.FileFloor.prove
+ErrRecordInvalid: creds.NewSettings
+ErrRefreshInFlight: creds.replaceRefused
+ErrRolledBack: creds.fileStore.openFloor
+ErrStorageFailed: creds.FileFloor.Close
+ErrStoreExhausted: creds.fileStore.commit
+ErrStoreFull: creds.FileFloor.Reserve
+ErrWriterHeld: creds.fileStore.takeLease
+ErrWriterLost: creds.fileStore.floorRefused
+Events: creds.DeviceGrant
+Events.Deliver: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
+FileFloor: creds.OpenFileFloor
+FileFloor.Abandon: creds.TestReserveOverAnotherStateIsSuperseded (test)
+FileFloor.Close: creds.TestAFloorWriteIsDurableOrRefused (test)
+FileFloor.Load: creds.TestAFloorWriteIsDurableOrRefused (test)
+FileFloor.Reserve: creds.TestAFloorWriteIsDurableOrRefused (test)
+FileFloor.Settle: creds.TestReserveOverAnotherStateIsSuperseded (test)
+FileStore: creds.OpenFileStore
+FileStore.AwaitRefresh: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
+FileStore.Close: creds.resealIn
+FileStore.Create: creds.Example (test)
+FileStore.Deferred: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
+FileStore.ID: creds.TestADeferredViewIsTheSameStore (test)
+FileStore.Keys: creds.TestACloseEndsTheStore (test)
+FileStore.Load: creds.Example (test)
+FileStore.LoadSettled: creds.TestAFailedSettleRefusesTheNextWrite (test)
+FileStore.Mark: creds.TestACrashBetweenEachStepReopens (test)
+FileStore.OldRecordFile: creds.TestTheOldRecordDirIsReportedAsAFact (test)
+FileStore.PendingCount: creds.TestAReSealWaitsForAnUnsettledWrite (test)
+FileStore.Remove: creds.TestACloseEndsTheStore (test)
+FileStore.Replace: creds.TestACloseEndsTheStore (test)
+FileStore.Scope: creds.TestADeferredViewIsTheSameStore (test)
+FileStore.Sync: creds.TestAFailedStagingPublishesNothing (test)
+Floor: creds.ResetFileStore
+Floor.Abandon: creds.fileStore.openSettled
+Floor.Load: creds.ResetFileStore
+Floor.Reserve: creds.fileStore.commit
+Floor.Settle: creds.fileStore.openPending
+FloorState: creds.FileFloor.Abandon
+FloorState.Pending: creds.FileFloor.Abandon
+FloorState.Settled: creds.FileFloor.Abandon
+FullGrant: creds.AppGrant.checked
+Gen: creds.Generations
+Gen.Absent: creds.Gen.valid
+Gen.Binding: creds.Gen.valid
+Gen.Digest: creds.floorReader.gen
+Gen.Revision: creds.Gen.valid
+Generations: creds.FloorState
+Generations.Keys: creds.FileFloor.Reserve
+Generations.NextBinding: creds.Generations.applied
+Generations.Store: creds.Generations.applied
+Generations.apply: creds.FileFloor.Settle
+Generations.empty: creds.Generations.valid
+Generations.equal: creds.fileStore.openFloor
+GrantRequest: creds.StartDeviceGrant
+GrantRequest.ClientID: creds.StartDeviceGrant
+GrantRequest.Scopes: creds.start
+Installation: creds.AppSource
+Installation.check: creds.NewAppSource
+InstallationByID: creds.TestAFailedAcquireAnswersNoAcquisition (test)
+InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
+InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
+InstallationOfRepo: creds.ExampleAppSource (test)
+InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
+InstallationToken: creds.AppSource.Mint
+InstallationToken.Expiry: creds.AppSource.Mint
+InstallationToken.HasMultipleSingleFiles: creds.AppSource.Mint
+InstallationToken.Permissions: creds.AppSource.Mint
+InstallationToken.Repositories: creds.AppSource.Mint
+InstallationToken.RepositorySelection: creds.AppSource.Mint
+InstallationToken.SingleFile: creds.AppSource.Mint
+InstallationToken.SingleFilePaths: creds.AppSource.Mint
+InstallationToken.Token: creds.AppSource.Mint
+Mark: creds.FileStore.Mark
+Mark.Digest: creds.markOf
+Mark.Seq: creds.markOf
+Mark.Store: creds.markOf
+NewAppJWTSource: creds.TestAppIdentityCoversIssuerInstallationGrantAndDestination (test)
+NewAppKey: creds.TestAFreshJWTClientSendsEveryRead (test)
+NewAppSource: creds.ExampleAppSource (test)
+NewSettings: creds.Record.setField
+NewStoredSource: creds.Example (test)
+OnlyInstallation: creds.TestDigestGrantVectors (test)
+OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
+OpenFileStore: creds.resealIn
+OpenFileStoreReadOnly: creds.pendingIn
+Option: creds.OpenFileStore
+ParseAppKeyPEM: creds.ExampleAppSource (test)
+ReadOnlyFileStore: creds.OpenFileStoreReadOnly
+ReadOnlyFileStore.Close: creds.pendingIn
+ReadOnlyFileStore.Snapshot: creds.pendingIn
+Record: creds.DeviceGrant.Poll
+Record.Account: creds.Record.Equal
+Record.Binding: creds.Record.sameStoredState
+Record.ClientID: creds.Record.Equal
+Record.Destination: creds.Record.fieldZero
+Record.Equal: creds.custodial
+Record.Expiry: creds.Record.sameTimes
+Record.Family: creds.Record.Equal
+Record.GrantDigest: creds.Record.sameStoredState
+Record.Issued: creds.Record.sameTimes
+Record.IssuerCreated: creds.Record.sameTimes
+Record.Kind: creds.Record.Equal
+Record.RefreshExpiry: creds.Record.sameTimes
+Record.RefreshToken: creds.Record.Equal
+Record.Revision: creds.Record.sameStoredState
+Record.Scopes: creds.Record.Equal
+Record.Settings: creds.Record.fieldZero
+Record.SettingsRevision: creds.Record.sameStoredState
+Record.Token: creds.Record.Equal
+Record.Usability: creds.Record.Equal
+Record.WebBaseURL: creds.Record.Equal
+RepositoriesAll: creds.AppSource.facts
+RepositoriesSelected: creds.RepositorySelection.String
+RepositoriesUnknown: creds.TestARepositorySelectionSpellsGitHubsWord (test)
+RepositorySelection: creds.InstallationToken
+RepositorySelection.String: creds.TestARepositorySelectionSpellsGitHubsWord (test)
+ResealHook: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
+ResetFileStore: creds.TestAMediumThatNeverFlushesIsRefusedAtOpen (test)
+RevokeRecord: creds.TestRevokeRecordRefusals (test)
+Settings: creds.NewSettings
+Settings.Equal: creds.Record.sameStoredState
+Settings.Format: the standard library's Format
+Settings.IsZero: creds.Record.fieldZero
+Settings.LogValue: the standard library's LogValue
+Settings.MarshalJSON: the standard library's MarshalJSON
+Settings.Reveal: creds.Record.setField
+Settings.UnmarshalJSON: the standard library's UnmarshalJSON
+Snapshot: creds.ReadOnlyFileStore.Snapshot
+Snapshot.Keys: gitcred.ownerOf
+Snapshot.Load: gitcred.ownerOf
+Snapshot.Mark: creds.TestAReaderNeverWrites (test)
+Snapshot.Stale: creds.TestAReaderAnswersAStaleValueAndCountsIt (test)
+StartDeviceGrant: creds.Example (test)
+Step: creds.FileFloor.Abandon
+Step.Gen: creds.Generations.applied
+Step.Key: creds.FileFloor.Reserve
+Step.NextBinding: creds.Generations.applied
+Step.Over: creds.FileFloor.Reserve
+Step.Reset: creds.FileFloor.Reserve
+Step.Store: creds.Generations.applied
+Store: creds.FileStore.Deferred
+Store.AwaitRefresh: creds.TestADeferredViewIsTheSameStore (test)
+Store.Create: credtest.Seed
+Store.Deferred: creds.TestAWrapperOverridingDeferredKeepsItsOverrides (test)
+Store.ID: creds.TestADeferredViewIsTheSameStore (test)
+Store.Keys: creds.TestADeferredViewIsTheSameStore (test)
+Store.Load: credtest.Seed
+Store.LoadSettled: creds.TestADeferredViewIsTheSameStore (test)
+Store.Remove: creds.TestADeferredViewIsTheSameStore (test)
+Store.Replace: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
+Store.Scope: creds.TestADeferredViewIsTheSameStore (test)
+Store.Sync: creds.TestADeferredViewIsTheSameStore (test)
+StoredSource: creds.CommittedSource
+StoredSource.Acquire: creds.TestAStoredSourceReadsThroughTheCustody (test)
+StoredSource.Committed: creds.TestACommittedSourcePassesTheBoundaryAcrossARefresh (test)
+StoredSource.Destination: creds.bound.Destination (test)
+StoredSource.Kind: creds.CommittedSource.Kind
+StoredSource.State: creds.CommittedSource.State
+StoredSource.StoredToken: creds.CommittedSource.Acquire
+StoredSource.Token: creds.TestABeforeRefusalReleasesTheClaim (test)
+StoredSource.facts: creds.CommittedSource.Acquire
+Usability: creds.Record
+Usability.String: creds.fileWriter.record
+UsabilityReconnectRequired: creds.issuer.refusal
+UsabilityRefreshing: creds.Usability.String
+UsabilitySpent: creds.StoredSource.stateOf
+UsabilityUnmarked: creds.StoredSource.stateOf
+WithCounters: creds.TestABeforeRefusalReleasesTheClaim (test)
+WithFloor: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
+WithLogger: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
+WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
+WithSealer: creds.pendingIn
+appIdentity: creds.AppSource.facts
+custodial: creds.fileStore.owe
+decodeFile: creds.ReadOnlyFileStore.Snapshot
+encodeFile: creds.fileStore.reset
+encodeFloor: creds.FileFloor.prove
+fileStore.acquire: creds.StoredSource.token
+fileStore.claim: creds.StoredSource.refresh
+fileStore.isClosing: creds.fileStore.load
+fileStore.leave: creds.StoredSource.token
+fileStore.load: creds.StoredSource.token
+fileStore.owe: creds.StoredSource.refresh
+fileStore.peek: creds.StoredSource.Kind
+issuer.Close: creds.StoredSource.openIssuer
+issuer.refresh: creds.StoredSource.refresh
+jwtIdentity: creds.NewAppJWTSource
+newAcquisition: creds.AppJWTSource.Acquire
+newIssuer: creds.StoredSource.openIssuer
+overOf: creds.FileFloor.Reserve
+purposeOf: creds.fileReader.openField
+storedIdentity: creds.NewStoredSource
+worstFloorBytes: creds.FileFloor.Reserve
+
+## package gitcred (github.com/cplieger/forgeapi/v3/gitcred)
+
+Helper: gitcred.New
+Helper.Serve: creds.gitGet (test)
+New: creds.gitGet (test)
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 
