@@ -71,6 +71,9 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 			c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 			return fe
 		}
+		if w, ok := ctx.Value(unsentWatchKey{}).(*UnsentWatch); ok && !wrote {
+			w.ended.Store(true)
+		}
 		c.log(ctx, req, exchange(req), 0, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 		return ctxErr
 	}

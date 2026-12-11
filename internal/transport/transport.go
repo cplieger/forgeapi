@@ -2445,6 +2445,23 @@ func IsUnsent(err error) bool {
 	return ok && fe.Unsent
 }
 
+// UnsentWatch records that a request under its context ended on that context
+// before any of it was written, which the context sentinel it answers cannot
+// carry.
+type UnsentWatch struct{ ended atomic.Bool }
+
+type unsentWatchKey struct{}
+
+// WatchUnsent returns ctx carrying a new [UnsentWatch], and the watch.
+func WatchUnsent(ctx context.Context) (context.Context, *UnsentWatch) {
+	w := new(UnsentWatch)
+	return context.WithValue(ctx, unsentWatchKey{}, w), w
+}
+
+// Ended reports whether a request under the watch's context ended on that
+// context before any of it was written.
+func (w *UnsentWatch) Ended() bool { return w.ended.Load() }
+
 // IsThrottled reports whether an error is a throttle the INSTANCE answered rather
 // than a deferral this library chose, which the status is what separates: a deferral
 // sent nothing and so carries none. It is what lets a fold refused by a throttle mark

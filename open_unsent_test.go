@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 )
@@ -133,5 +134,34 @@ func TestOpenAsksTheNextFamilyWhereTheInstanceClosedTheConnectionAfterTheRequest
 		if !found {
 			t.Errorf("Open sent %v, want every family's first read, %s among them", seen, first)
 		}
+	}
+}
+
+// An operation deadline that ends a detection read before any of its request
+// was written is the caller's budget spent on a host that did not take the
+// request, and the next family's read has the same host and budget: Open makes
+// one family's attempt and answers the deadline's sentinel, never spending the
+// deadline once per family.
+func TestOpenAnswersTheOperationDeadlineThatEndedADetectionReadBeforeItsRequest(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Setup: listening: %v", err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	count, sent := countingAttempts()
+	const deadline = 300 * time.Millisecond
+	conn := forgeapi.Connection{WebBaseURL: "https://" + l.Addr().String(), Credential: openCredential{}}
+	started := time.Now()
+	_, _, err = openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithOperationTimeout(deadline),
+		forgeapi.WithPrivateAddresses(true), count, forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	elapsed := time.Since(started)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Open on a host that takes no TLS handshake = %v, want %v", err, context.DeadlineExceeded)
+	}
+	if got := sent.Load(); got != 1 {
+		t.Errorf("Open sent %d attempt(s) to a host that takes no TLS handshake, want 1: no later family's read", got)
+	}
+	if elapsed >= 2*deadline {
+		t.Errorf("Open took %v with an operation deadline of %v, want one deadline, not one per family", elapsed, deadline)
 	}
 }

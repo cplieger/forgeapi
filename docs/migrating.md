@@ -13,6 +13,8 @@ This dev tag ends `Open`'s family detection at a failure no family's read could 
    - `CodeTLSRefused` for a refused TLS handshake, such as an instance answering plain HTTP on its HTTPS port or one that requires a client certificate the connection lacks;
    - `CodePrivateAddressRefused` or `CodeRedirectPortRefused` for an address the connection's policy refused.
 
+   - `context.DeadlineExceeded` where the connection's operation deadline ended the read before any of its request was written, as on a host that takes the connection and never completes the TLS handshake.
+
    Code that read `CodeFamilyUndetected` as "the address is wrong" for an instance that was down now sees the instance's own failure. An instance that answers with no family's signature still ends in `CodeFamilyUndetected` after every family's read, and so does a connection the instance closed after the request went out.
 
 ## Upgrading to the v3 dev tag after v3.0.0-dev.25

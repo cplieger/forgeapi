@@ -57,10 +57,12 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 			return nil, err
 		}
 		client := &Client{d: d}
-		caps, err := d.connectionCaps(ctx)
+		rctx, watch := transport.WatchUnsent(ctx)
+		caps, err := d.connectionCaps(rctx)
 		err = errOf(err)
 		// The caller's context, not the error: a read that outlived its own operation
-		// deadline answers the same sentinel and is that family's absence.
+		// deadline answers the same sentinel, and is that family's absence once
+		// its request was written.
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			client.Close()
 			return nil, ctxErr
@@ -71,6 +73,9 @@ func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 		client.Close()
 		if endsDetection(err) || caps.Product != ProductUnknown {
 			return nil, err
+		}
+		if watch.Ended() && errors.Is(err, context.DeadlineExceeded) {
+			return nil, context.DeadlineExceeded
 		}
 		refused = err
 	}
