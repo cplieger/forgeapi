@@ -2,13 +2,21 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to the v3 dev tag after v3.0.0-dev.26
+
+This dev tag ends `Open`'s family detection at a failure no family's read could pass. The API is unchanged.
+
+### Edits, in order
+
+1. Expect `Open` with no `Family` to answer the failure's own code, retryable where that code is, after one family's read, where v3.0.0-dev.26 asked every family and answered `CodeFamilyUndetected`, for a detection read that failed before any of the request reached the instance: a failed lookup, a dial nothing accepted or that timed out, or a proxy that could not be looked up, reached or answered in time, or could not reach the forge (each `CodeUnreachable`), a failed TLS handshake such as an instance answering plain HTTP on its HTTPS port (`CodeTLSRefused`), or an address the connection's policy refused (`CodePrivateAddressRefused` or `CodeRedirectPortRefused`). Code that read `CodeFamilyUndetected` as "the address is wrong" for an instance that was down now sees the instance's own failure. An instance that answers with no family's signature, and a connection the instance closed after the request went out, still end in `CodeFamilyUndetected` after every family's read.
+
 ## Upgrading to the v3 dev tag after v3.0.0-dev.25
 
 This dev tag tells a proxy that failed on its side apart from one that refused. A proxy's 5xx answer to the tunnel request, or a SOCKS5 general failure, network or host unreachable, connection refused or TTL expired reply, is now retried. The API is unchanged.
 
 ### Edits, in order
 
-1. Expect `CodeUnreachable`, `KindTransient` and `Retryable` true, reading `cannot reach the forge: the proxy could not reach the forge`, for a proxy's 5xx answer to the tunnel request (a 502 or 503 for a forge it cannot reach among them) and for a SOCKS5 reply of general failure, network unreachable, host unreachable, connection refused or TTL expired (replies 1, 3, 4, 5 and 6), where v3.0.0-dev.24 and v3.0.0-dev.25 answered `CodeProxyRefused`, not retried, reading `the proxy refused the tunnel`. Code that branches on `CodeProxyRefused` to tell the operator to fix the proxy setting no longer sees these: their remedy is the proxy's own health or its route to the forge. On `Open` with no `Family`, each family is asked in turn, as for a forge that cannot be reached, so the proxy is asked once per family and allowed attempt and `Open` answers `CodeFamilyUndetected`, `Retryable` true, with the same message. Every other answer outside 2xx and 407, such as a 403 or a 302, and every other SOCKS5 failure reply keep answering `CodeProxyRefused`.
+1. Expect `CodeUnreachable`, `KindTransient` and `Retryable` true, reading `cannot reach the forge: the proxy could not reach the forge`, for a proxy's 5xx answer to the tunnel request (a 502 or 503 for a forge it cannot reach among them) and for a SOCKS5 reply of general failure, network unreachable, host unreachable, connection refused or TTL expired (replies 1, 3, 4, 5 and 6), where v3.0.0-dev.24 and v3.0.0-dev.25 answered `CodeProxyRefused`, not retried, reading `the proxy refused the tunnel`. Code that branches on `CodeProxyRefused` to tell the operator to fix the proxy setting no longer sees these: their remedy is the proxy's own health or its route to the forge. Every other answer outside 2xx and 407, such as a 403 or a 302, and every other SOCKS5 failure reply keep answering `CodeProxyRefused`.
 2. Expect a `Proxy` refused at `Open` for its form (a path, query or fragment, a port outside 1 to 65535, or a host that is neither an address without a zone nor an ASCII DNS name whose last label is not a number) to keep answering `CodeConnectionInvalid`, now reading `proxy URL is not scheme://host[:port] with a port from 1 to 65535 and a host that is an address without a zone or an ASCII DNS name whose last label is not a number` for every such form. The check is now the one the proxy dial runs, so `Open` refuses a URL for its form exactly where a dial would.
 
 ## Upgrading to the v3 dev tag after v3.0.0-dev.23

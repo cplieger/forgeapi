@@ -2437,6 +2437,14 @@ func IsProxyRefused(err error) bool {
 	return ok && fe.Code == codes.ProxyRefused
 }
 
+// IsUnsent reports whether an error is a failure before any of the request
+// reached the instance ([Failure.Unsent]), which says nothing about the
+// instance's family and which every other path would meet the same way.
+func IsUnsent(err error) bool {
+	fe, ok := errors.AsType[*Failure](err)
+	return ok && fe.Unsent
+}
+
 // IsThrottled reports whether an error is a throttle the INSTANCE answered rather
 // than a deferral this library chose, which the status is what separates: a deferral
 // sent nothing and so carries none. It is what lets a fold refused by a throttle mark

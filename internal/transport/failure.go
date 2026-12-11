@@ -99,6 +99,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	said := own(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
 	fe.Wrote = wrote
+	fe.Unsent = !wrote && unsentCause(err, code)
 	if lost {
 		outcomeUnknown(fe)
 	}
@@ -184,6 +185,30 @@ func proxyFailureOf(pe *ssrf.ProxyError, err error) proxyFailure {
 		return pf
 	}
 	return proxyFailure{codes.Unreachable, transportFailure, codes.KindTransient}
+}
+
+// unsentCause reports whether err, classified as code by [failureOf], failed
+// before any of the request could reach the instance. A proxy that closed the
+// connection, a reset and an unnamed transport failure are left out: each may
+// pass by the next request.
+func unsentCause(err error, code string) bool {
+	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
+		switch pe.Reason {
+		case ssrf.ProxyLookupFailed, ssrf.ProxyDialFailed, ssrf.ProxyTimeout, ssrf.ProxyUnavailable:
+			return true
+		}
+		return false
+	}
+	switch code {
+	case codes.TLSRefused, codes.PrivateAddressRefused, codes.RedirectPortRefused, "":
+		return true
+	case codes.Unreachable:
+		switch httpclient.CauseOf(httpclient.LogSafeError(err)) {
+		case httpclient.CauseDNS, httpclient.CauseRefused, httpclient.CauseTimeout:
+			return true
+		}
+	}
+	return false
 }
 
 // outcomeUnknown marks fe a write the forge may have acted on, which the

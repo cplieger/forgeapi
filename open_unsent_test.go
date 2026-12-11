@@ -1,0 +1,119 @@
+package forgeapi_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/cplieger/forgeapi/v3"
+)
+
+// countingAttempts is an attempt hook counting every attempt sent.
+func countingAttempts() (forgeapi.Option, *atomic.Int32) {
+	var n atomic.Int32
+	return forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		Before: func(context.Context, forgeapi.Attempt) error { n.Add(1); return nil },
+	}), &n
+}
+
+// A failure before any of the request reached the instance says nothing about
+// any family, and every family's read would meet it the same way: the walk ends
+// after the first family's read and answers that failure's own code, so the
+// caller is told the instance cannot be reached rather than asked to correct
+// its family.
+func TestOpenEndsTheWalkOnAFailureBeforeTheRequestReachedTheInstance(t *testing.T) {
+	quiet := forgeapi.WithLogger(slog.New(slog.DiscardHandler))
+	t.Run("a_dial_nothing_accepts", func(t *testing.T) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("Setup: listening: %v", err)
+		}
+		addr := l.Addr().String()
+		_ = l.Close()
+		count, sent := countingAttempts()
+		conn := forgeapi.Connection{WebBaseURL: "https://" + addr, Credential: openCredential{}}
+		_, _, err = openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithPrivateAddresses(true), count, quiet)
+		assertWalkEnded(t, err, forgeapi.CodeUnreachable, forgeapi.KindTransient, true)
+		if got := sent.Load(); got != 1 {
+			t.Errorf("Open sent %d attempt(s) at an address nothing accepts, want 1: no later family's read", got)
+		}
+	})
+	t.Run("a_tls_handshake_with_an_instance_answering_plain_http", func(t *testing.T) {
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		var conns atomic.Int32
+		srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+			if s == http.StateNew {
+				conns.Add(1)
+			}
+		}
+		srv.Start()
+		t.Cleanup(srv.Close)
+		conn := forgeapi.Connection{WebBaseURL: strings.Replace(srv.URL, "http://", "https://", 1), Credential: openCredential{}}
+		_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(2), forgeapi.WithPrivateAddresses(true), quiet)
+		assertWalkEnded(t, err, forgeapi.CodeTLSRefused, forgeapi.KindUpstream, false)
+		if got := conns.Load(); got != 1 {
+			t.Errorf("Open opened %d connection(s) to an instance answering plain HTTP, want 1: no later family's read", got)
+		}
+	})
+	t.Run("a_proxy_that_could_not_reach_the_forge", func(t *testing.T) {
+		proxy := startRefusingProxy(t, "502 Bad Gateway")
+		conn := forgeapi.Connection{WebBaseURL: "https://93.184.216.34", Credential: openCredential{}, Proxy: proxy.url}
+		_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(0), quiet)
+		assertWalkEnded(t, err, forgeapi.CodeUnreachable, forgeapi.KindTransient, true)
+		if got := proxy.targets(); len(got) != 1 {
+			t.Errorf("the proxy was asked for %v, want one tunnel: no later family's read", got)
+		}
+	})
+}
+
+func assertWalkEnded(t *testing.T, err error, code string, kind forgeapi.ErrorKind, retryable bool) {
+	t.Helper()
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || fe.Code != code || fe.Kind != kind || fe.Retryable != retryable {
+		t.Fatalf("Open = %v, want code %q, %v, retryable %t", err, code, kind, retryable)
+	}
+}
+
+// A connection the instance closed after the request went out is one path's
+// failure, which a middlebox cutting one product's path can cause, so the walk
+// still asks the next family and ends in family_undetected when none answers.
+func TestOpenAsksTheNextFamilyWhereTheInstanceClosedTheConnectionAfterTheRequest(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.URL.EscapedPath())
+		mu.Unlock()
+		_, _ = io.Copy(io.Discard, r.Body)
+		c, _, err := http.NewResponseController(w).Hijack()
+		if err == nil {
+			_ = c.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	conn := forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}
+	_, _, err := openFamily(t.Context(), conn, append(openOptions(srv), forgeapi.WithRetries(0))...)
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || fe.Code != forgeapi.CodeFamilyUndetected {
+		t.Fatalf("Open on an instance closing every connection after the request = %v, want code %q", err, forgeapi.CodeFamilyUndetected)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, first := range []string{"/api/v4/metadata", "/api/v3/meta", "/api/v1/version"} {
+		found := false
+		for _, p := range seen {
+			found = found || p == first
+		}
+		if !found {
+			t.Errorf("Open sent %v, want every family's first read, %s among them", seen, first)
+		}
+	}
+}

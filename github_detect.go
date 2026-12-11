@@ -35,7 +35,7 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 	resp, err := c.rawJSON(ctx, op, "GET /meta", "/meta", nil, &meta)
 	// A source's failure may wrap a context sentinel of its own, and is still
 	// the source's, so it is read before the sentinel.
-	if transport.IsRefused(err) || transport.IsProxyRefused(err) || transport.IsSource(err) ||
+	if transport.IsRefused(err) || transport.IsProxyRefused(err) || transport.IsUnsent(err) || transport.IsSource(err) ||
 		transport.IsDeferred(err) || transport.BodyRefused(err) {
 		return ConnectionCaps{}, err
 	}

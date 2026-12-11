@@ -177,9 +177,11 @@ func undetected(err error) error {
 // endsDetection reports a failure no later family's read may stand in for: an
 // attempt the hook refused, a proxy's refusal, a hold this library made or the
 // credential source's failure, none of which says anything of the instance's
-// family, and a body the bounded decode refused.
+// family; a body the bounded decode refused; and a failure before any of the
+// request reached the instance, which every family's read would meet the same
+// way.
 func endsDetection(err error) bool {
 	fe, ok := errors.AsType[*Error](err)
 	return ok && (fe.Code == CodeAttemptRefused || fe.Code == CodeProxyRefused ||
-		fe.Kind == KindDeferred || fe.Source || fe.origin != nil && fe.origin.BodyRefused)
+		fe.Kind == KindDeferred || fe.Source || fe.origin != nil && (fe.origin.BodyRefused || fe.origin.Unsent))
 }
