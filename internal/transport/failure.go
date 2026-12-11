@@ -98,11 +98,21 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	}
 	said := own(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
+	fe.TimedOut = timedOut(err)
 	if lost {
 		outcomeUnknown(fe)
 	}
 	c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, said, true)
 	return fe
+}
+
+// timedOut reports whether err is an attempt that ended at a time bound of
+// its own below HTTP, at the proxy or the forge, as [reasonOf] reads it.
+func timedOut(err error) bool {
+	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
+		return pe.Reason == ssrf.ProxyTimeout
+	}
+	return httpclient.CauseOf(httpclient.LogSafeError(err)) == httpclient.CauseTimeout
 }
 
 // reasonOf is why a request or a body read failed below HTTP, in words from a

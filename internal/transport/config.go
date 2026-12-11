@@ -256,6 +256,10 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	// Form is the credential form the refusal's body named, where the
 	// family's mapper read one.
 	Form Form
+	// TimedOut marks a failure that reached no status because an attempt
+	// ended at its own time bound (a dial, a handshake, a read), which a
+	// caller pacing its resends reads apart from a refusal.
+	TimedOut bool
 }
 
 // Form is the credential form a scope refusal names.

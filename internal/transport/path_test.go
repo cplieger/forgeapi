@@ -205,6 +205,28 @@ func TestUnderAPIReadsAnAddressThroughTheOneComparison(t *testing.T) {
 	}
 }
 
+// TestUnderWebReadsAnAddressBeneathTheWebBase: Conn.UnderWeb reads an address
+// against the web base as UnderAPI reads one against the API root.
+func TestUnderWebReadsAnAddressBeneathTheWebBase(t *testing.T) {
+	c := openTestConn(t, Config{WebBaseURL: "https://forge.example.com/gitlab", APIBaseURL: "https://forge.example.com/gitlab/api/v4"})
+	for _, test := range []struct {
+		address, want string
+		ok            bool
+	}{
+		{address: "https://forge.example.com/gitlab/oauth/device", want: "/oauth/device", ok: true},
+		{address: "https://FORGE.example.com:443/gitlab/oauth/%64evice", want: "/oauth/device", ok: true},
+		{address: "https://forge.example.com/gitlab2/oauth/device"},
+		{address: "https://forge.example.com/gitlab"},
+		{address: "http://forge.example.com/gitlab/oauth/device"},
+		{address: "https://other.example.com/gitlab/oauth/device"},
+	} {
+		got, ok := c.UnderWeb(test.address)
+		if got != test.want || ok != test.ok {
+			t.Errorf("UnderWeb(%q) = %q, %t, want %q, %t", test.address, got, ok, test.want, test.ok)
+		}
+	}
+}
+
 // TestNoDriverEscapesItsOwnPath holds every request path outside this package
 // to the placeholder builder: no non-test file calls url.PathEscape or sets a
 // request's EscapedPath.

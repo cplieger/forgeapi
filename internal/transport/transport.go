@@ -1108,6 +1108,10 @@ func (c *Conn) APIBase() *url.URL { return c.apiBase }
 // refuses names nothing here.
 func (c *Conn) UnderAPI(address string) (string, bool) { return under(c.apiBase, address) }
 
+// UnderWeb is the path address names beneath this connection's web base, as
+// [Conn.UnderAPI] reads one beneath the API root.
+func (c *Conn) UnderWeb(address string) (string, bool) { return under(c.web, address) }
+
 // under is the path address names beneath base, as [Conn.UnderAPI] reads it.
 func under(base *url.URL, address string) (string, bool) {
 	u, err := url.Parse(address)

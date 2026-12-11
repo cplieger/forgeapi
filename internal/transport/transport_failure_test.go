@@ -86,6 +86,8 @@ type failureCase struct {
 	retryable bool
 	// notRetried is a retryable failure the library leaves to its caller.
 	notRetried bool
+	// timedOut is a failure an attempt's own time bound ended.
+	timedOut bool
 }
 
 func failureCases(t *testing.T) []failureCase {
@@ -97,7 +99,7 @@ func failureCases(t *testing.T) []failureCase {
 		return failureCase{name: name, err: err, code: code, reason: reason, kind: codes.KindUpstream}
 	}
 	timedOut := unreachable("a_live_operations_dial_timeout", &dialFailed{err: dialTimeoutError(t)}, "the attempt timed out")
-	timedOut.notRetried = true
+	timedOut.notRetried, timedOut.timedOut = true, true
 	lookup := &net.DNSError{Err: "no such host", Name: "forge.example", IsNotFound: true}
 	denied := ssrf.NewError(ssrf.KindPolicyDenied, "SSRF dial: resolved IP is not public", nil)
 	const outsidePolicy = "the address dialled is outside this connection's address policy"
@@ -148,6 +150,9 @@ func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T
 			if fe.Code != test.code || fe.Kind != test.kind || fe.Status != 0 || fe.Retryable != test.retryable {
 				t.Errorf("Do over %v = (code %q, kind %v, status %d, retryable %v), want (%q, %v, 0, %v)",
 					test.err, fe.Code, fe.Kind, fe.Status, fe.Retryable, test.code, test.kind, test.retryable)
+			}
+			if fe.TimedOut != test.timedOut {
+				t.Errorf("Do over %v = TimedOut %t, want %t", test.err, fe.TimedOut, test.timedOut)
 			}
 			want := test.reason
 			if test.code == codes.Unreachable {
