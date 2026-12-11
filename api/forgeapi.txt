@@ -560,6 +560,7 @@ func (k *AppKey) JWT(ctx context.Context) (masked.Secret, error)
 type AppSource struct {
 	// contains unexported members
 }
+func (s *AppSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error)
 func (s *AppSource) Destination() forgeapi.Destination
 func (s *AppSource) Discard(token string) (retry bool)
 func (*AppSource) Kind() forgeapi.CredKind

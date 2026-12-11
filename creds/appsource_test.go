@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,7 +15,8 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 )
 
-// mintingFake is githubFake that also mints installation 42's token.
+// mintingFake is githubFake that also mints each installation's token for
+// a whole grant: ghs_minted for installation 42, ghs_minted_<id> for another.
 type mintingFake struct {
 	*githubFake
 	mints []string
@@ -27,12 +29,19 @@ func newMintingFake(t *testing.T) *mintingFake {
 	f := &mintingFake{githubFake: g}
 	repos := g.srv.Config.Handler
 	g.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/api/v3/app/installations/42/access_tokens" {
+		rest, isApp := strings.CutPrefix(r.URL.Path, "/api/v3/app/installations/")
+		id, isMint := strings.CutSuffix(rest, "/access_tokens")
+		if r.Method == http.MethodPost && isApp && isMint {
 			f.mu.Lock()
 			f.mints = append(f.mints, r.Header.Get("Authorization"))
 			f.mu.Unlock()
+			token := "ghs_minted"
+			if id != "42" {
+				token += "_" + id
+			}
 			w.Header().Set("X-GitHub-Request-Id", "1")
-			answer(w, http.StatusCreated, `{"token":"ghs_minted","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"}`)
+			answer(w, http.StatusCreated, `{"token":"`+token+`","expires_at":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+
+				`","repository_selection":"all"}`)
 			return
 		}
 		repos.ServeHTTP(w, r)

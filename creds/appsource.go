@@ -122,40 +122,47 @@ type answeredGrant struct {
 	multipleSingleFiles bool
 }
 
-// AppSource is the [forgeapi.CredentialSource] of one GitHub App
-// installation, and a [forgeapi.BoundSource]. It mints a token on first use
-// and hands it out until the refresh lead before its expiry, one call minting
-// while the others wait. A mint that may have reached GitHub is not sent again
-// in its call. A refusal only a person repairs reads
-// [forgeapi.CredReconnectRequired] and holds 5 minutes doubling to an hour; a
-// rate limit holds for its wait; an answer a resend would meet again holds a
-// minute doubling to 15. It is safe for concurrent use.
+// AppSource is the [forgeapi.CredentialSource] of one GitHub App installation
+// for its life, and a [forgeapi.Acquirer]: it mints on first use and until the
+// refresh lead before expiry, one call minting while the others wait, and is
+// safe for concurrent use. A mint that may have reached GitHub is not sent
+// again in its call. A refusal only a person repairs holds 5 minutes doubling
+// to an hour, a rate limit its wait, an answer a resend would meet again a
+// minute doubling to 15; a lookup finding another installation after a 404
+// ends the source with [forgeapi.CodeCredentialChanged].
 type AppSource struct {
-	gate       chan struct{}
-	core       *transport.Conn
-	cached     mintedToken
-	instance   string
-	grant      AppGrant
-	install    Installation
-	want       forgeapi.Destination
-	conn       forgeapi.Connection
-	opts       []forgeapi.Option
-	wait       hold
-	endedBy    transport.Failure
-	id         int64
-	endedN     int
-	limitN     int
-	refusedN   int
-	discardN   int
-	mu         sync.Mutex
-	ended      bool
-	minting    bool
-	enterprise bool
+	gate        chan struct{}
+	core        *transport.Conn
+	instance    string
+	issuer      string
+	destination string
+	conn        forgeapi.Connection
+	opts        []forgeapi.Option
+	grant       AppGrant
+	install     Installation
+	cached      mintedToken
+	want        forgeapi.Destination
+	wait        hold
+	endedBy     transport.Failure
+	refusedN    int
+	id          int64
+	app         int64
+	endedN      int
+	limitN      int
+	discardN    int
+	mu          sync.Mutex
+	grantDigest [32]byte
+	ended       bool
+	changed     bool
+	relook      bool
+	minting     bool
+	enterprise  bool
 }
 
 var (
 	_ forgeapi.CredentialSource = (*AppSource)(nil)
 	_ forgeapi.BoundSource      = (*AppSource)(nil)
+	_ forgeapi.Acquirer         = (*AppSource)(nil)
 	_ forgeapi.Discarder        = (*AppSource)(nil)
 )
 
@@ -214,10 +221,12 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 	if err != nil {
 		return nil, err
 	}
+	sum := want.Digest()
 	s := &AppSource{
 		core: core, gate: make(chan struct{}, 1), want: want, install: cfg.Installation,
 		instance: want.Web(), grant: grant, id: cfg.Installation.id, conn: conn, opts: slices.Clone(opts),
-		enterprise: cfg.Installation.by == selectEnterprise,
+		enterprise: cfg.Installation.by == selectEnterprise, issuer: key.issuer, app: appID(key.issuer),
+		destination: string(sum[:]), grantDigest: DigestGrant(cfg.Installation, grant),
 	}
 	runtime.AddCleanup(s, (*transport.Conn).Close, core)
 	return s, nil
@@ -228,23 +237,51 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 // hands the cached token over while it has not expired, and fails the call
 // once it has; a waiter fails with its own context's error.
 func (s *AppSource) Token(ctx context.Context) (string, error) {
-	token, err := s.token(ctx)
-	return token.Reveal(), err
+	t, err := s.token(ctx)
+	return t.token.Reveal(), err
 }
 
-func (s *AppSource) token(ctx context.Context) (masked.Secret, error) {
-	if token, ok := s.handOut(time.Now()); ok {
-		return token, nil
+// Acquire answers Token's token with the facts of the grant GitHub answered
+// for it: the installation, fixed for the source's life, the App where it is
+// known, and an identity over the issuer, the installation, the selector and
+// grant, and the destination, the same on every acquisition.
+func (s *AppSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error) {
+	t, err := s.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return newAcquisition(t.token, s.facts(&t.grant)), nil
+}
+
+// facts are an acquisition's facts for a token minted with g. The grant is
+// whole where the source asks for every repository and GitHub answered all,
+// or the installation is an enterprise one, which GitHub never narrows.
+func (s *AppSource) facts(g *answeredGrant) forgeapi.SourceFacts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	whole := len(s.grant.Repositories) == 0 && len(s.grant.RepositoryIDs) == 0 && g.selection == RepositoriesAll
+	return forgeapi.SourceFacts{
+		Identity:     appIdentity(s.issuer, s.id, s.grantDigest, s.destination),
+		Destination:  s.destination,
+		Installation: s.id,
+		App:          s.app,
+		WholeGrant:   whole || s.enterprise,
+	}
+}
+
+func (s *AppSource) token(ctx context.Context) (mintedToken, error) {
+	if t, ok := s.handOut(time.Now()); ok {
+		return t, nil
 	}
 	var b observe.Batch
 	defer b.Deliver()
 	if err := s.take(ctx); err != nil {
-		return masked.Secret{}, err
+		return mintedToken{}, err
 	}
 	defer s.give()
 	now := time.Now()
-	if token, ok := s.handOut(now); ok {
-		return token, nil
+	if t, ok := s.handOut(now); ok {
+		return t, nil
 	}
 	if err := s.held(opToken, now); err != nil {
 		return s.unexpired(now, err)
@@ -256,7 +293,7 @@ func (s *AppSource) token(ctx context.Context) (masked.Secret, error) {
 	s.mu.Lock()
 	s.cached = next
 	s.mu.Unlock()
-	return next.token, nil
+	return next, nil
 }
 
 // Kind is [forgeapi.CredKindAppInstallation].
@@ -287,7 +324,8 @@ func (s *AppSource) Destination() forgeapi.Destination { return s.want }
 // Resolve answers the installation's ID, looking it up on the first call and
 // from memory after, so a consumer can build a client that needs the ID
 // before any token exists. An [InstallationByID] source answers its own and
-// sends nothing.
+// sends nothing. A source a reinstall ended answers its
+// [forgeapi.CodeCredentialChanged] with nothing sent.
 func (s *AppSource) Resolve(ctx context.Context) (int64, error) {
 	if id, ok := s.known(); ok {
 		return id, nil
@@ -433,26 +471,26 @@ func (t *mintedToken) fresh(now time.Time) bool {
 }
 
 // handOut answers the cached token while it is outside the refresh lead.
-func (s *AppSource) handOut(now time.Time) (masked.Secret, bool) {
+func (s *AppSource) handOut(now time.Time) (mintedToken, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cached.token.IsZero() || !s.cached.fresh(now) {
-		return masked.Secret{}, false
+		return mintedToken{}, false
 	}
 	s.settled(now)
-	return s.cached.token, true
+	return s.cached, true
 }
 
 // unexpired answers the cached token in place of err while it has not
 // expired.
-func (s *AppSource) unexpired(now time.Time, err error) (masked.Secret, error) {
+func (s *AppSource) unexpired(now time.Time, err error) (mintedToken, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cached.token.IsZero() || !now.Before(s.cached.expiry) {
-		return masked.Secret{}, err
+		return mintedToken{}, err
 	}
 	s.settled(now)
-	return s.cached.token, nil
+	return s.cached, nil
 }
 
 // settled ends the wait early drops build up once the cached token is handed
@@ -494,15 +532,20 @@ func enterpriseCheck(in *Installation, grant *AppGrant, web string) error {
 func (s *AppSource) known() (int64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.id, s.id != 0
+	return s.id, s.id != 0 && !s.changed
 }
 
 // held answers the refusal in force before the hold's instant, a refusal
 // only a person repairs while one stands, with the time left, and nil once
-// that instant has passed.
+// that instant has passed. A reinstall's refusal never passes.
 func (s *AppSource) held(op string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.changed {
+		f := s.endedBy
+		f.Op = op
+		return link.ErrorOf(&f)
+	}
 	if !now.Before(s.wait.until) {
 		return nil
 	}

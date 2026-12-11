@@ -28,6 +28,7 @@ const (
 	textLimited          = "GitHub rate-limited the App's request"
 	textForbidden        = "GitHub refused the App: the installation is suspended or lacks a permission the grant asks for"
 	textEnterpriseGrant  = "the installation is an enterprise one, whose token GitHub does not narrow: build the source with FullGrant"
+	textReinstalled      = "the App was installed again under another installation ID: build a new source"
 )
 
 // failClass is what one failed App request does to the source's standing.
@@ -50,6 +51,9 @@ const (
 	// failEnded is a refusal only a person repairs, held until a mint after
 	// the wait succeeds.
 	failEnded
+	// failChanged is a lookup finding another installation than the one the
+	// source holds: the source ends for its life.
+	failChanged
 )
 
 // appFailure is one failed App request: the refusal the source answers, or the
@@ -62,6 +66,8 @@ type appFailure struct {
 	wait    time.Duration
 	status  int
 	class   failClass
+	// held and found are a reinstall's installation IDs.
+	held, found int64
 }
 
 func (f *appFailure) error() error {
@@ -90,14 +96,14 @@ func (s *AppSource) renew(ctx context.Context, b *observe.Batch, op string) (min
 		s.mu.Lock()
 		s.ended, s.endedN, s.limitN, s.refusedN = false, 0, 0, 0
 		s.mu.Unlock()
-		s.outcome(b, forgeapi.CredValid, next.status, "", false)
+		s.outcome(b, forgeapi.CredValid, &appFailure{status: next.status}, false)
 		return next, nil
 	}
 	if f.class == failCaller {
 		return mintedToken{}, f.error()
 	}
 	reached, err := s.settle(f)
-	s.outcome(b, reached, f.status, f.text, f.class == failLimited)
+	s.outcome(b, reached, f, f.class == failLimited)
 	return mintedToken{}, err
 }
 
@@ -122,6 +128,11 @@ func (s *AppSource) minted(ctx context.Context, op string) (mintedToken, *appFai
 	}
 	for attempt := 1; ; attempt++ {
 		next, f := s.mintOnce(ctx, op, id)
+		if f != nil && f.status == http.StatusNotFound && s.install.by != selectByID {
+			s.mu.Lock()
+			s.relook = true
+			s.mu.Unlock()
+		}
 		if f == nil || f.class != failUnsent {
 			return next, f
 		}
@@ -226,6 +237,7 @@ func (s *AppSource) mintOnce(ctx context.Context, op string, id int64) (mintedTo
 type installationAnswer struct {
 	TargetType string `json:"target_type"`
 	ID         int64  `json:"id"`
+	AppID      int64  `json:"app_id"`
 }
 
 // enterprise reports whether the installation is on an enterprise account:
@@ -233,11 +245,16 @@ type installationAnswer struct {
 func (a *installationAnswer) enterprise() bool { return a.TargetType == "Enterprise" }
 
 // installation answers the installation ID, remembered or looked up. A
-// lookup is a read, which the transport retries within the connection's
-// budget.
+// selector whose mint GitHub answered 404 looks up again, and a lookup
+// answering another ID than the one held is a reinstall, which the source
+// never follows. A lookup is a read, which the transport retries within the
+// connection's budget.
 func (s *AppSource) installation(ctx context.Context, op string) (int64, *appFailure) {
-	if id, ok := s.known(); ok {
-		return id, nil
+	s.mu.Lock()
+	held, relook := s.id, s.relook
+	s.mu.Unlock()
+	if held != 0 && !relook {
+		return held, nil
 	}
 	resp, err := s.core.Do(ctx, s.install.lookup(op))
 	if err != nil {
@@ -247,8 +264,16 @@ func (s *AppSource) installation(ctx context.Context, op string) (int64, *appFai
 	if f != nil {
 		return 0, f
 	}
+	if held != 0 && one.ID != held {
+		g := appRefusal(forgeapi.CodeCredentialChanged, codes.KindConflict, textReinstalled)
+		g.Op = op
+		return 0, &appFailure{refusal: &g, status: resp.Status, class: failChanged, text: textReinstalled, held: held, found: one.ID}
+	}
 	s.mu.Lock()
-	s.id, s.enterprise = one.ID, s.enterprise || one.enterprise()
+	s.id, s.relook, s.enterprise = one.ID, false, s.enterprise || one.enterprise()
+	if s.app == 0 && one.AppID > 0 {
+		s.app = one.AppID
+	}
 	s.mu.Unlock()
 	return one.ID, nil
 }
@@ -411,10 +436,12 @@ func (s *AppSource) settle(f *appFailure) (forgeapi.CredState, error) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if f.class != failEnded && s.ended {
+	if f.class != failEnded && f.class != failChanged && s.ended {
 		s.extend(&hold{until: now.Add(doubling(reprobeFirst, reprobeCeiling, max(s.endedN-1, 0))), refusal: s.endedBy})
 	}
 	switch f.class {
+	case failChanged:
+		s.ended, s.changed, s.endedBy, s.cached = true, true, *f.refusal, mintedToken{}
 	case failEnded:
 		s.ended, s.endedBy = true, *f.refusal
 		s.extend(&hold{until: now.Add(doubling(reprobeFirst, reprobeCeiling, s.endedN)), refusal: *f.refusal})
@@ -439,11 +466,12 @@ func (s *AppSource) settle(f *appFailure) (forgeapi.CredState, error) {
 	return forgeapi.CredRefreshDue, f.error()
 }
 
-// outcome counts and logs, through b, one mint ending at reached: at Info
-// where it reached CredValid or GitHub throttled it, else at Warn naming
-// failure. The line names the family, the instance and the status, never a
-// token.
-func (s *AppSource) outcome(b *observe.Batch, reached forgeapi.CredState, status int, failure string, throttled bool) {
+// outcome counts and logs, through b, one mint ending at reached with f's
+// status: at Info where it reached CredValid or GitHub throttled it, else at
+// Warn naming f's text, and a reinstall's two installation IDs. The line
+// never names a token.
+func (s *AppSource) outcome(b *observe.Batch, reached forgeapi.CredState, f *appFailure, throttled bool) {
+	status, failure, held, found := f.status, f.text, f.held, f.found
 	logger, count, instance := s.core.Logger(), s.core.Counters().RefreshOutcome, s.instance
 	level := slog.LevelWarn
 	if reached == forgeapi.CredValid || throttled {
@@ -452,6 +480,12 @@ func (s *AppSource) outcome(b *observe.Batch, reached forgeapi.CredState, status
 	b.Add(func() {
 		if count != nil {
 			count(transport.ProductGitHub, int(reached))
+		}
+		if found != 0 {
+			logger.Log(context.Background(), level, "forgeapi credential refresh", "family", forgeapi.FamilyGitHub.String(),
+				"instance", instance, "state", reached.String(), "status", status, "failure", failure,
+				"installation", held, "found", found)
+			return
 		}
 		logger.Log(context.Background(), level, "forgeapi credential refresh", "family", forgeapi.FamilyGitHub.String(),
 			"instance", instance, "state", reached.String(), "status", status, "failure", failure)

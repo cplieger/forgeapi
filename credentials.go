@@ -118,7 +118,8 @@ type Acquirer interface {
 // name, build or embed; any other Acquisition, nil included, is no token and
 // answers [CodeReconnectRequired] with nothing sent. Code outside creds can
 // pass a creds source's Acquisition through whole, never pair its own token
-// with that source's facts.
+// with that source's facts; code using unsafe or //go:linkname is outside
+// this guarantee.
 type Acquisition interface {
 	Token() masked.Secret
 	// Facts answers a copy.

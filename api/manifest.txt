@@ -88,7 +88,7 @@ CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
 CodeCapabilityUnsupported: forgeapi.Codes
 CodeConnectionInvalid: creds.NewAppJWTSource
-CodeCredentialChanged: forgeapi.Codes
+CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
 CodeFamilyUndetected: forgeapi.Codes
@@ -273,7 +273,7 @@ Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
 Instance.String: an interface's String
 InstanceOther: forgeapi.knownInstance
-KindConflict: forgeapi.TestASourcesCredentialChangedKeepsItsCode (test)
+KindConflict: creds.TestAReinstallEndsASelectorSource (test)
 KindDeferred: forgeapi.endsDetection
 KindForbidden: githubtest.restCases
 KindMoved: conformance.staleCode (test)
@@ -294,7 +294,7 @@ Limit.Remaining: forgeapi.ReadLimit
 Limit.Reset: forgeapi.ReadLimit
 Limit.RetryAfter: forgeapi.ReadLimit
 Limit.Secondary: forgeapi.ReadLimit
-ListAll: forgeapi.TestAnOwnerSpanningPageOnAnAppTokenKeepsItsRevalidation (test)
+ListAll: creds.TestATokenChangeInsideOneIdentityKeepsTheQuota (test)
 ListOption: forgeapi.Client.ListOwners
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 Move: forgeapi.Error
@@ -366,7 +366,7 @@ Quota.Kind: forgeapi.quotaOf
 QuotaAccount: forgeapi.TestClientsOfOneAccountShareItsQuotaAfterWhoami (test)
 QuotaAnonymous: forgeapi.TestAnAnonymousConnectionSendsNoIdentityAndSpendsTheAnonymousQuota (test)
 QuotaApp: creds.TestAFreshJWTClientSendsEveryRead (test)
-QuotaInstallation: creds.TestTheFirstAcquisitionNamingAnInstallationJoinsItsQuota (test)
+QuotaInstallation: creds.TestTheFactsComeWithTheToken (test)
 QuotaKind: forgeapi.Quota
 QuotaPending: creds.TestAFreshJWTClientSendsEveryRead (test)
 ReadCacheState: forgeapi.BudgetState
@@ -425,8 +425,8 @@ SourceFacts: creds.AppJWTSource.facts
 SourceFacts.App: creds.AppJWTSource.facts
 SourceFacts.Destination: creds.AppJWTSource.facts
 SourceFacts.Identity: creds.AppJWTSource.facts
-SourceFacts.Installation: forgeapi.admitted
-SourceFacts.WholeGrant: forgeapi.admitted
+SourceFacts.Installation: creds.AppSource.facts
+SourceFacts.WholeGrant: creds.AppSource.facts
 StaticSource: forgeapi.NewStaticSource
 StaticSource.Destination: an interface's Destination
 StaticSource.Format: the standard library's Format
@@ -480,7 +480,7 @@ WithPageBound: conformance.TestAPageNumberedContinuationHandedToAnotherFamilyIsR
 WithPlaintextHTTP: githubtest.Fake.Client
 WithPrivateAddresses: githubtest.Fake.Client
 WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)
-WithReadCache: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
+WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
@@ -525,14 +525,16 @@ AppJWTSource.Destination: an interface's Destination
 AppJWTSource.Kind: creds.TestAFreshJWTClientSendsEveryRead (test)
 AppJWTSource.State: creds.TestAFreshJWTClientSendsEveryRead (test)
 AppJWTSource.Token: creds.TestTheJWTSourcesFailuresAreTheSources (test)
+AppJWTSource.facts: creds.AppJWTSource.Acquire
 AppKey: creds.AppJWTSource
 AppKey.JWT: creds.TestAJWTCarriesTheIssuerAndItsWindow (test)
 AppSource: creds.NewAppSource
+AppSource.Acquire: creds.TestAFailedAcquireAnswersNoAcquisition (test)
 AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Discard: creds.TestDiscardResendsAfterReplicationDelay (test)
 AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Mint: creds.TestAMintsObserversRunAfterItsLock (test)
-AppSource.Resolve: creds.TestNoGetAppIsEverSent (test)
+AppSource.Resolve: creds.TestAReinstallEndsASelectorSource (test)
 AppSource.Revoke: creds.TestALostRevokeAnswerDropsTheCache (test)
 AppSource.State: creds.AppSource.settle
 AppSource.Token: creds.TestAFailureWhileARefusalStandsKeepsItsWait (test)
@@ -551,7 +553,7 @@ DestinationDigest.IsZero: creds.DestinationDigest.render
 DestinationDigest.LogValue: creds.TestDigestDestinationIsStableAndMasked (test)
 DestinationDigest.MarshalJSON: the standard library's MarshalJSON
 DigestDestination: creds.NewStoredSource
-DigestGrant: creds.TestDigestGrantCoversEveryPart (test)
+DigestGrant: creds.NewAppSource
 Entry: creds.FileStore.Load
 Entry.AbsentAt: creds.Snapshot.Load
 Entry.Present: creds.Snapshot.Load
@@ -620,7 +622,7 @@ Generations.empty: creds.Generations.valid
 Generations.equal: creds.fileStore.openFloor
 Installation: creds.AppSource
 Installation.check: creds.NewAppSource
-InstallationByID: creds.TestAFailureWhileARefusalStandsKeepsItsWait (test)
+InstallationByID: creds.TestAFailedAcquireAnswersNoAcquisition (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
 InstallationOfRepo: creds.TestDigestGrantVectors (test)
@@ -638,7 +640,7 @@ Mark: creds.FileStore.Mark
 Mark.Digest: creds.markOf
 Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
-NewAppJWTSource: creds.TestNewAppJWTSourceRefusals (test)
+NewAppJWTSource: creds.TestAppIdentityCoversIssuerInstallationGrantAndDestination (test)
 NewAppKey: creds.TestAFreshJWTClientSendsEveryRead (test)
 NewAppSource: creds.TestANarrowedGrantForAnEnterpriseInstallationSendsNoMint (test)
 NewSettings: creds.Record.setField
@@ -673,7 +675,7 @@ Record.SettingsRevision: creds.Record.sameStoredState
 Record.Token: creds.Record.Equal
 Record.Usability: creds.Record.Equal
 Record.WebBaseURL: creds.Record.Equal
-RepositoriesAll: creds.RepositorySelection.String
+RepositoriesAll: creds.AppSource.facts
 RepositoriesSelected: creds.RepositorySelection.String
 RepositoriesUnknown: creds.TestARepositorySelectionSpellsGitHubsWord (test)
 RepositorySelection: creds.InstallationToken
@@ -732,6 +734,7 @@ WithFloor: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 WithLogger: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
 WithSealer: creds.pendingIn
+appIdentity: creds.AppSource.facts
 custodial: creds.fileStore.owe
 decodeFile: creds.ReadOnlyFileStore.Snapshot
 encodeFile: creds.fileStore.reset
@@ -745,6 +748,7 @@ fileStore.owe: creds.StoredSource.refresh
 fileStore.peek: creds.StoredSource.Kind
 issuer.Close: creds.StoredSource.openIssuer
 issuer.refresh: creds.StoredSource.refresh
+jwtIdentity: creds.NewAppJWTSource
 newAcquisition: creds.AppJWTSource.Acquire
 newIssuer: creds.StoredSource.openIssuer
 overOf: creds.FileFloor.Reserve
