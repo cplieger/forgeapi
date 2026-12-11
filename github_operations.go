@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -80,38 +81,31 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if set.OwnerSet {
 		return c.ownedRepos(ctx, op, &set)
 	}
-	query, walk, err := c.listQuery(op, RepoRef{}, &set)
-	if err != nil {
-		return Page[Repository]{}, err
-	}
-	if bounded, ok := c.unpagedList[Repository](walk.here()); ok {
-		return bounded, nil
-	}
+	query := url.Values{}
 	if v, ok := githubVisibilities[set.Visibility]; ok {
 		query.Set("visibility", v)
 	}
 	var rows []githubwire.RestRepo
-	resp, err := c.readJSON(ctx, op, "GET /user/repos", "/user/repos", query, &rows)
+	var items []Repository
+	req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubPathUserRepos, Query: query, Into: &rows}
+	next, partial, err := c.restList(ctx, "GET /user/repos", RepoRef{}, &set, req, func(resp *transport.Response) (int, error) {
+		items = make([]Repository, 0, len(rows))
+		for i := range rows {
+			if rows[i].FullName == "" {
+				return 0, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
+			}
+			repo := githubNormalizeRepo(&rows[i])
+			if !repoRowOK(&repo) {
+				return 0, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
+			}
+			items = append(items, repo)
+		}
+		return len(rows), nil
+	})
 	if err != nil {
 		return Page[Repository]{}, err
 	}
-	items := make([]Repository, 0, len(rows))
-	for i := range rows {
-		if rows[i].FullName == "" {
-			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
-		}
-		repo := githubNormalizeRepo(&rows[i])
-		if !repoRowOK(&repo) {
-			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
-		}
-		items = append(items, repo)
-	}
-	next := walk.nextAfter(resp, len(rows))
-	return Page[Repository]{
-		Items:   items,
-		Next:    next,
-		Partial: c.listPartial(resp, len(rows), next, walk.page),
-	}, nil
+	return Page[Repository]{Items: items, Next: next, Partial: partial}, nil
 }
 
 // ownedRepos is the repository listing under an owner scope: one owner's repositories

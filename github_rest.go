@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -26,6 +27,9 @@ const (
 // githubRestPerPageMax is the most rows a REST page serves whatever per_page asks: "The
 // number of results per page (max 100)", per the REST reference's list parameters.
 const githubRestPerPageMax = 100
+
+// githubPathUserRepos is the identity-scoped repository list's route.
+const githubPathUserRepos = "/user/repos"
 
 // githubHeaderLink is this product's own pagination witness: the next page's URL under a
 // next relation, absent on the last page.
@@ -233,6 +237,37 @@ func (c *githubClient) listQuery(op string, repo RepoRef, set *transport.ListSet
 		githubKeyPerPage: {strconv.Itoa(set.PageBound)},
 	}
 	return query, walk, nil
+}
+
+// restList sends req as one page of a REST list declared as row: the page
+// and bound set's continuation and options name, added to req's query, and
+// the answer handed to decode, which answers the rows it accepted. The
+// continuation and the partial marker are read only from a page decode
+// accepted. A bound admitting no page answers [githubClient.unpagedList]'s
+// continuation and marker with nothing sent.
+func (c *githubClient) restList(ctx context.Context, row string, repo RepoRef, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (int, error)) (Cursor, *Partial, error) {
+	query, walk, err := c.listQuery(req.Op, repo, set)
+	if err != nil {
+		return "", nil, err
+	}
+	if bounded, ok := c.unpagedList[struct{}](walk.here()); ok {
+		return bounded.Next, bounded.Partial, nil
+	}
+	if req.Query == nil {
+		req.Query = url.Values{}
+	}
+	maps.Copy(req.Query, query)
+	req.Page = walk.page
+	resp, err := c.send(ctx, row, req)
+	if err != nil {
+		return "", nil, err
+	}
+	rows, err := decode(resp)
+	if err != nil {
+		return "", nil, err
+	}
+	next := walk.nextAfter(resp, rows)
+	return next, c.listPartial(resp, rows, next, walk.page), nil
 }
 
 // githubRestWalk is where one call of a REST list stands: the call its continuations name,
