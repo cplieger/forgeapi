@@ -160,7 +160,7 @@ func TestAJWTFailsWithoutQuotingItsSigner(t *testing.T) {
 		if !jwt.IsZero() {
 			t.Errorf("JWT answered a JWT beside its failure")
 		}
-		fe := sourceErr(t, err, "")
+		fe := sourceErr(t, err, "", 0)
 		if fe.Kind != forgeapi.KindTransient || !fe.Retryable || fe.Family != forgeapi.FamilyGitHub {
 			t.Errorf("kind %v retryable %v family %v, want transient, retryable and GitHub's", fe.Kind, fe.Retryable, fe.Family)
 		}

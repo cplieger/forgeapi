@@ -82,7 +82,7 @@ func TestTheCadence(t *testing.T) {
 			w := newGrantWire(githubCodes(5, 900), reply{status: http.StatusTooManyRequests, body: `{"message":"slow"}`, header: []string{"Retry-After", "40"}}, pending())
 			g := startGrant(t, w)
 			_, _, err := g.Poll(t.Context())
-			if fe := grantErr(t, err, ""); fe.Kind != forgeapi.KindRateLimited || fe.RetryAfter != 40*time.Second {
+			if fe := grantErr(t, err, "", http.StatusTooManyRequests); fe.Kind != forgeapi.KindRateLimited || fe.RetryAfter != 40*time.Second {
 				t.Errorf("a 429 = kind %v, RetryAfter %v, want rate limited with 40s", fe.Kind, fe.RetryAfter)
 			}
 			if _, _, err := g.Poll(t.Context()); err != nil {
@@ -133,7 +133,7 @@ func TestTheCadence(t *testing.T) {
 				g := startGrant(t, w)
 				started := time.Now()
 				_, _, err := g.Poll(t.Context())
-				grantErr(t, err, forgeapi.CodeGrantExpired)
+				grantErr(t, err, forgeapi.CodeGrantExpired, 0)
 				if waited := time.Since(started); waited != 900*time.Second || len(w.polled()) != 0 {
 					t.Errorf("interval %d s: Poll returned after %v with %d poll(s), want 900s and none", interval, waited, len(w.polled()))
 				}
@@ -199,12 +199,13 @@ func TestATerminalMemberEndsTheGrant(t *testing.T) {
 				w := newGrantWire(githubCodes(5, 900), reply{status: test.status, body: test.body}, pending())
 				g := startGrant(t, w)
 				_, _, err := g.Poll(t.Context())
-				if fe := grantErr(t, err, forgeapi.CodeValidation); fe.Message != test.text || fe.Retryable {
+				if fe := grantErr(t, err, forgeapi.CodeValidation, test.status); fe.Message != test.text || fe.Retryable {
 					t.Errorf("Poll = message %q, retryable %v, want %q, not retryable", fe.Message, fe.Retryable, test.text)
 				}
 				_, _, again := g.Poll(t.Context())
-				if codeOf(again) != forgeapi.CodeValidation || len(w.polled()) != 1 {
-					t.Errorf("the next Poll = %v after %d poll(s), want the same end after 1", again, len(w.polled()))
+				grantErr(t, again, forgeapi.CodeValidation, 0)
+				if len(w.polled()) != 1 {
+					t.Errorf("the next Poll left %d poll(s), want the same end after 1", len(w.polled()))
 				}
 			})
 		})
@@ -244,7 +245,7 @@ func TestAWinningPollIsHandedOutOnce(t *testing.T) {
 			t.Errorf("the poll sent %v with Authorization %q, want client-1, device-1 and no Authorization", f, sent[1].header.Get("Authorization"))
 		}
 		_, won, err = g.Poll(t.Context())
-		if fe := grantErr(t, err, forgeapi.CodeGrantConsumed); won || fe.Kind != forgeapi.KindConflict || fe.Retryable {
+		if fe := grantErr(t, err, forgeapi.CodeGrantConsumed, 0); won || fe.Kind != forgeapi.KindConflict || fe.Retryable {
 			t.Errorf("a Poll after the win = kind %v, retryable %v, want conflict, not retryable", fe.Kind, fe.Retryable)
 		}
 		g.Close()
@@ -327,7 +328,7 @@ func TestOffOriginVerificationURIsEndTheGrant(t *testing.T) {
 			var buf bytes.Buffer
 			w := newGrantWire(gitlabCodes(test.page, ""))
 			_, err := startGitLab(t, w, forgeapi.WithLogger(slog.New(slog.NewTextHandler(&buf, nil))))
-			grantErr(t, err, forgeapi.CodeGrantUnsupported)
+			grantErr(t, err, forgeapi.CodeGrantUnsupported, http.StatusOK)
 			line := buf.String()
 			if !strings.Contains(line, "forgeapi device grant refused") || !strings.Contains(line, "family=gitlab") ||
 				!strings.Contains(line, "instance="+gitlabWeb) || strings.Contains(line, "oauth/device") || strings.Contains(line, "other.example") {
@@ -388,7 +389,7 @@ func TestAWaitEndsAtTheExpiryOrAtClose(t *testing.T) {
 				t.Errorf("Expires = %v, want the start plus expires_in, %v", g.Expires(), want)
 			}
 			_, _, err := g.Poll(t.Context())
-			grantErr(t, err, forgeapi.CodeGrantExpired)
+			grantErr(t, err, forgeapi.CodeGrantExpired, 0)
 			if waited := time.Since(started); waited != 30*time.Second || len(w.polled()) != 0 {
 				t.Errorf("Poll returned after %v with %d poll(s), want 30s and none", waited, len(w.polled()))
 			}
@@ -407,14 +408,14 @@ func TestAWaitEndsAtTheExpiryOrAtClose(t *testing.T) {
 			started := time.Now()
 			g.Close()
 			err := <-done
-			if fe := grantErr(t, err, forgeapi.CodeGrantDenied); fe.Message != "the consumer ended the grant before it was approved" {
+			if fe := grantErr(t, err, forgeapi.CodeGrantDenied, 0); fe.Message != "the consumer ended the grant before it was approved" {
 				t.Errorf("Poll after Close = %q, want the consumer's end", fe.Message)
 			}
 			if time.Since(started) != 0 || len(w.polled()) != 0 {
 				t.Errorf("Close took %v with %d poll(s), want at once and none", time.Since(started), len(w.polled()))
 			}
 			_, _, again := g.Poll(t.Context())
-			grantErr(t, again, forgeapi.CodeGrantDenied)
+			grantErr(t, again, forgeapi.CodeGrantDenied, 0)
 		})
 	})
 	t.Run("the_callers_context", func(t *testing.T) {
@@ -450,7 +451,7 @@ func TestAContextEndingInsideAWinningReadEndsTheGrant(t *testing.T) {
 			t.Errorf("Poll whose winning read was cut = %v, want context.Canceled", err)
 		}
 		_, _, err := g.Poll(t.Context())
-		grantErr(t, err, forgeapi.CodeValidation)
+		grantErr(t, err, forgeapi.CodeValidation, 0)
 		if n := len(w.polled()); n != 1 {
 			t.Errorf("%d poll(s) left, want 1: the device code is spent", n)
 		}
@@ -542,7 +543,7 @@ func TestTheGrantsTimingIsNotTheCallers(t *testing.T) {
 				t.Errorf("two concurrent polls left %v apart, want 5s", got)
 			}
 			_, _, err := g.Poll(t.Context())
-			grantErr(t, err, forgeapi.CodeGrantExpired)
+			grantErr(t, err, forgeapi.CodeGrantExpired, 0)
 			if n := len(w.polled()); n != 2 {
 				t.Errorf("%d poll(s) left, want 2: none fits before the expiry", n)
 			}
@@ -594,7 +595,7 @@ func TestAPollReadsTokenType(t *testing.T) {
 					}
 					return
 				}
-				grantErr(t, err, forgeapi.CodeValidation)
+				grantErr(t, err, forgeapi.CodeValidation, http.StatusOK)
 				if _, _, again := g.Poll(t.Context()); codeOf(again) != forgeapi.CodeValidation || len(w.polled()) != 1 {
 					t.Errorf("the next Poll = %v after %d poll(s), want the grant ended after one", again, len(w.polled()))
 				}
@@ -626,7 +627,7 @@ func TestAGrantedTokenIsHeldToTheStoredBounds(t *testing.T) {
 					}
 					return
 				}
-				grantErr(t, err, forgeapi.CodeValidation)
+				grantErr(t, err, forgeapi.CodeValidation, http.StatusOK)
 			})
 		})
 	}
@@ -664,28 +665,36 @@ func TestEveryGrantFailureIsTheSources(t *testing.T) {
 		return nil
 	}})
 	for _, test := range []struct {
-		name string
-		code string
-		opts []forgeapi.Option
-		poll []reply
+		name   string
+		code   string
+		kind   forgeapi.ErrorKind
+		opts   []forgeapi.Option
+		poll   []reply
+		status int
+		retry  bool
 	}{
-		{name: "a_denial", poll: []reply{{status: 400, body: `{"error":"access_denied"}`}}, code: forgeapi.CodeGrantDenied},
-		{name: "an_expired_token", poll: []reply{{status: 400, body: `{"error":"expired_token"}`}}, code: forgeapi.CodeGrantExpired},
-		{name: "a_refused_grant", poll: []reply{{status: 400, body: `{"error":"invalid_grant"}`}}, code: forgeapi.CodeValidation},
-		{name: "a_tokenless_success", poll: []reply{{status: 200, body: `{}`}}, code: forgeapi.CodeValidation},
-		{name: "a_held_throttle", poll: []reply{{status: 429, body: `{}`, header: []string{"Retry-After", "30"}}}, code: ""},
-		{name: "a_server_failure", poll: []reply{{status: 502, body: `bad gateway`}}, code: ""},
-		{name: "a_redirect", poll: []reply{{status: 302, body: ``, header: []string{"Location", grantWeb + "/x"}}}, code: forgeapi.CodeValidation},
-		{name: "a_lost_answer", poll: []reply{reset}, code: forgeapi.CodeUnreachable},
-		{name: "a_refused_dial", poll: []reply{refusedDial}, code: forgeapi.CodeUnreachable},
-		{name: "a_before_refusal", poll: []reply{pending()}, opts: []forgeapi.Option{refuseThePoll}, code: forgeapi.CodeAttemptRefused},
+		{name: "a_denial", poll: []reply{{status: 400, body: `{"error":"access_denied"}`}}, code: forgeapi.CodeGrantDenied, kind: forgeapi.KindForbidden, status: 400},
+		{name: "a_github_denial_inside_a_200", poll: []reply{{status: 200, body: `{"error":"access_denied"}`}}, code: forgeapi.CodeGrantDenied, kind: forgeapi.KindForbidden, status: 200},
+		{name: "an_expired_token", poll: []reply{{status: 400, body: `{"error":"expired_token"}`}}, code: forgeapi.CodeGrantExpired, kind: forgeapi.KindUnauthorized, status: 400},
+		{name: "a_refused_grant", poll: []reply{{status: 400, body: `{"error":"invalid_grant"}`}}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 400},
+		{name: "a_refused_client", poll: []reply{{status: 401, body: `{"error":"invalid_client"}`}}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 401},
+		{name: "a_tokenless_success", poll: []reply{{status: 200, body: `{}`}}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 200},
+		{name: "a_held_throttle", poll: []reply{{status: 429, body: `{}`, header: []string{"Retry-After", "30"}}}, code: "", kind: forgeapi.KindRateLimited, status: 429, retry: true},
+		{name: "a_server_failure", poll: []reply{{status: 502, body: `bad gateway`}}, code: "", kind: forgeapi.KindTransient, status: 502, retry: true},
+		{name: "a_not_found_with_no_member", poll: []reply{{status: 404, body: `{}`}}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 404, retry: true},
+		{name: "a_redirect", poll: []reply{{status: 302, body: ``, header: []string{"Location", grantWeb + "/x"}}}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 302, retry: true},
+		{name: "a_lost_answer", poll: []reply{reset}, code: forgeapi.CodeUnreachable, kind: forgeapi.KindTransient, retry: true},
+		{name: "a_refused_dial", poll: []reply{refusedDial}, code: forgeapi.CodeUnreachable, kind: forgeapi.KindTransient, retry: true},
+		{name: "a_before_refusal", poll: []reply{pending()}, opts: []forgeapi.Option{refuseThePoll}, code: forgeapi.CodeAttemptRefused, kind: forgeapi.KindUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				w := newGrantWire(githubCodes(5, 900), test.poll...)
 				g := startGrant(t, w, test.opts...)
 				_, _, err := g.Poll(t.Context())
-				grantErr(t, err, test.code)
+				if fe := grantErr(t, err, test.code, test.status); fe.Kind != test.kind || fe.Retryable != test.retry {
+					t.Errorf("Poll = kind %v, retryable %t, want %v, %t", fe.Kind, fe.Retryable, test.kind, test.retry)
+				}
 				if test.code == forgeapi.CodeAttemptRefused && (g.Interval() != 5*time.Second || len(w.polled()) != 0) {
 					t.Errorf("a refused attempt left Interval %v after %d poll(s), want 5s and none", g.Interval(), len(w.polled()))
 				}
@@ -694,19 +703,26 @@ func TestEveryGrantFailureIsTheSources(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name, code string
+		kind       forgeapi.ErrorKind
 		start      reply
+		status     int
+		retry      bool
 	}{
-		{name: "the_start_refused", start: reply{status: 400, body: `{"error":"invalid_client"}`}, code: forgeapi.CodeValidation},
-		{name: "the_start_throttled", start: reply{status: 429, body: `{}`, header: []string{"Retry-After", "30"}}, code: ""},
-		{name: "the_start_failed", start: reply{status: 503, body: `down`}, code: ""},
-		{name: "the_start_issued_no_codes", start: reply{status: 200, body: `{"device_code":"d","user_code":"u","verification_uri":"` + grantWeb + `/login/device"}`}, code: forgeapi.CodeValidation},
-		{name: "the_start_never_left", start: refusedDial, code: forgeapi.CodeUnreachable},
+		{name: "the_start_refused", start: reply{status: 400, body: `{"error":"invalid_client"}`}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 400},
+		{name: "the_start_refused_inside_a_200", start: reply{status: 200, body: `{"error":"unauthorized_client"}`}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 200},
+		{name: "the_start_throttled", start: reply{status: 429, body: `{}`, header: []string{"Retry-After", "30"}}, code: "", kind: forgeapi.KindRateLimited, status: 429, retry: true},
+		{name: "the_start_failed", start: reply{status: 503, body: `down`}, code: "", kind: forgeapi.KindTransient, status: 503, retry: true},
+		{name: "the_start_not_found", start: reply{status: 404, body: `{"message":"Not Found"}`}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 404},
+		{name: "the_start_issued_no_codes", start: reply{status: 200, body: `{"device_code":"d","user_code":"u","verification_uri":"` + grantWeb + `/login/device"}`}, code: forgeapi.CodeValidation, kind: forgeapi.KindUpstream, status: 200},
+		{name: "the_start_never_left", start: refusedDial, code: forgeapi.CodeUnreachable, kind: forgeapi.KindTransient, retry: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w := newGrantWire("")
 			w.start = test.start
 			_, err := creds.StartDeviceGrant(t.Context(), grantConn(forgeapi.FamilyGitHub), forgeapi.FamilyGitHub, creds.GrantRequest{ClientID: "client-1"}, grantOpts(w)...)
-			grantErr(t, err, test.code)
+			if fe := grantErr(t, err, test.code, test.status); fe.Kind != test.kind || fe.Retryable != test.retry {
+				t.Errorf("StartDeviceGrant = kind %v, retryable %t, want %v, %t", fe.Kind, fe.Retryable, test.kind, test.retry)
+			}
 		})
 	}
 }
@@ -769,7 +785,7 @@ func TestAGrantsObserversRunAfterItsLock(t *testing.T) {
 				t.Fatal("no observer ran for the poll's exchange")
 			}
 			_, _, err := g.Poll(t.Context())
-			grantErr(t, err, forgeapi.CodeGrantDenied)
+			grantErr(t, err, forgeapi.CodeGrantDenied, 0)
 		})
 	}
 }

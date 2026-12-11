@@ -113,7 +113,7 @@ func (i *issuer) refusal(claim *Record, status int, member string, wait time.Dur
 		r.verdict, r.owed.Usability = verdictRefused, UsabilityReconnectRequired
 		return r
 	case text != "":
-		r := i.released(claim, verdictDeclined, status, i.failure(forgeapi.CodeValidation, codes.KindUpstream, text, wait))
+		r := i.released(claim, verdictDeclined, status, i.failure(forgeapi.CodeValidation, codes.KindUpstream, status, text, wait))
 		r.failure = text
 		return r
 	case limited:
@@ -160,15 +160,16 @@ func (i *issuer) spent(claim *Record, status int, text string, wait time.Duratio
 	owed.Usability = UsabilitySpent
 	return refreshed{
 		verdict: verdictSpent, owed: owed, status: status, failure: text,
-		err: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, text, wait),
+		err: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, status, text, wait),
 	}
 }
 
-// failure is a refusal the refresh itself answers: Source true and no
-// status, whatever the issuer answered, with the wait where one was stated.
-func (i *issuer) failure(code string, kind codes.Kind, text string, wait time.Duration) error {
+// failure is a refusal the refresh itself answers: Source true, the status
+// the issuer answered, zero where none was read, and the wait where one was
+// stated.
+func (i *issuer) failure(code string, kind codes.Kind, status int, text string, wait time.Duration) error {
 	return link.ErrorOf(&transport.Failure{
-		Op: refreshOp, Code: code, Family: transport.Product(i.family), Source: true,
+		Op: refreshOp, Code: code, Family: transport.Product(i.family), Status: status, Source: true,
 		Kind: kind, Message: transport.Own(text), RetryAfter: wait,
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,27 +20,28 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 )
 
-// sourceFailure is err as a *forgeapi.Error marked as the credential source's,
-// with no status and nothing sent.
-func sourceFailure(t *testing.T, err error) *forgeapi.Error {
+// sourceFailure is err as a *forgeapi.Error marked as the credential source's
+// at status, the status of the answer to the source's own request, with
+// nothing sent.
+func sourceFailure(t *testing.T, err error, status int) *forgeapi.Error {
 	t.Helper()
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok {
 		t.Fatalf("the call answered %v, want a *forgeapi.Error", err)
 	}
-	if !fe.Source || fe.Status != 0 {
-		t.Errorf("the call = Source %t, Status %d, want the source's failure: Source true, Status 0", fe.Source, fe.Status)
+	if !fe.Source || fe.Status != status {
+		t.Errorf("the call = Source %t, Status %d, want the source's failure: Source true, Status %d", fe.Source, fe.Status, status)
 	}
 	return fe
 }
 
-func TestASourcesUnauthorizedIsMarkedSourceWithNoStatus(t *testing.T) {
+func TestASourcesUnauthorizedKeepsItsStatusMarkedSource(t *testing.T) {
 	r := &tokenRecipient{}
 	client, answers := r.serve(t, scriptedSource{err: &forgeapi.Error{
 		Code: forgeapi.CodeReconnectRequired, Kind: forgeapi.KindUnauthorized, Status: http.StatusUnauthorized,
 	}})
 	_, err := client.Whoami(t.Context())
-	if fe := sourceFailure(t, err); fe.Kind != forgeapi.KindUnauthorized || fe.Code != forgeapi.CodeReconnectRequired {
+	if fe := sourceFailure(t, err, http.StatusUnauthorized); fe.Kind != forgeapi.KindUnauthorized || fe.Code != forgeapi.CodeReconnectRequired {
 		t.Errorf("Whoami = %v, want the source's %v, %q", err, forgeapi.KindUnauthorized, forgeapi.CodeReconnectRequired)
 	}
 	if got := r.received(); len(got) != 0 {
@@ -58,7 +60,7 @@ func TestASourcesCredentialChangedKeepsItsCode(t *testing.T) {
 		Code: forgeapi.CodeCredentialChanged, Kind: forgeapi.KindConflict,
 	}})
 	_, err := client.Whoami(t.Context())
-	fe := sourceFailure(t, err)
+	fe := sourceFailure(t, err, 0)
 	if fe.Code != forgeapi.CodeCredentialChanged || fe.Kind != forgeapi.KindConflict || fe.Retryable {
 		t.Errorf("Whoami = %v (code %q, kind %v, retryable %t), want %q, %v, not retryable",
 			err, fe.Code, fe.Kind, fe.Retryable, forgeapi.CodeCredentialChanged, forgeapi.KindConflict)
@@ -90,7 +92,7 @@ func TestAPlainSourceErrorIsSourceFailedMarkedSource(t *testing.T) {
 	r := &tokenRecipient{}
 	client, _ := r.serve(t, scriptedSource{err: errBackend})
 	_, err := client.Whoami(t.Context())
-	if fe := sourceFailure(t, err); fe.Code != forgeapi.CodeSourceFailed || fe.Kind != forgeapi.KindTransient {
+	if fe := sourceFailure(t, err, 0); fe.Code != forgeapi.CodeSourceFailed || fe.Kind != forgeapi.KindTransient {
 		t.Errorf("Whoami = %v, want %q, %v", err, forgeapi.CodeSourceFailed, forgeapi.KindTransient)
 	}
 }
@@ -128,7 +130,7 @@ func TestASourcesRemoteFailureNamesNoneOfItsAddresses(t *testing.T) {
 	}
 	t.Cleanup(client.Close)
 	_, err = client.Whoami(t.Context())
-	if fe := sourceFailure(t, err); fe.Code != forgeapi.CodeSourceFailed {
+	if fe := sourceFailure(t, err, 0); fe.Code != forgeapi.CodeSourceFailed {
 		t.Errorf("Whoami = %v, want %q", err, forgeapi.CodeSourceFailed)
 	}
 	if !errors.Is(err, errBackend) {
@@ -159,8 +161,33 @@ func TestASourcesHeldThrottleKeepsItsEmptyCodeMarkedSource(t *testing.T) {
 		Kind: forgeapi.KindRateLimited, RetryAfter: time.Minute, Status: http.StatusTooManyRequests,
 	}})
 	_, err := client.Whoami(t.Context())
-	if fe := sourceFailure(t, err); fe.Code != "" || fe.Kind != forgeapi.KindRateLimited || fe.RetryAfter != time.Minute {
+	if fe := sourceFailure(t, err, http.StatusTooManyRequests); fe.Code != "" || fe.Kind != forgeapi.KindRateLimited || fe.RetryAfter != time.Minute {
 		t.Errorf("Whoami = %v, want the source's %v with no code and its minute's wait", err, forgeapi.KindRateLimited)
+	}
+}
+
+// A consumer source's Status outside the HTTP status range is not an answer's
+// status, so the client answers none.
+func TestASourcesStatusThatIsNoHTTPStatusIsDropped(t *testing.T) {
+	for _, status := range []int{-1, 99, 600} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			r := &tokenRecipient{}
+			client, _ := r.serve(t, scriptedSource{err: &forgeapi.Error{
+				Code: forgeapi.CodeReconnectRequired, Kind: forgeapi.KindUnauthorized, Status: status,
+			}})
+			_, err := client.Whoami(t.Context())
+			sourceFailure(t, err, 0)
+		})
+	}
+	for _, status := range []int{100, 599} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			r := &tokenRecipient{}
+			client, _ := r.serve(t, scriptedSource{err: &forgeapi.Error{
+				Code: forgeapi.CodeReconnectRequired, Kind: forgeapi.KindUnauthorized, Status: status,
+			}})
+			_, err := client.Whoami(t.Context())
+			sourceFailure(t, err, status)
+		})
 	}
 }
 
@@ -230,10 +257,11 @@ func TestASourceFailureAtDetectionIsTheSourcesFailure(t *testing.T) {
 		err    error
 		at     int32
 		code   string
+		status int
 	}{
 		"gitlabs_metadata_read":                    {server: both, err: errBackend, at: 1, code: forgeapi.CodeSourceFailed},
 		"githubs_metadata_read":                    {server: gitHubOnly, err: errBackend, at: 2, code: forgeapi.CodeSourceFailed},
-		"githubs_versions_read":                    {server: gitHubOnly, err: unauthorized, at: 3, code: forgeapi.CodeReconnectRequired},
+		"githubs_versions_read":                    {server: gitHubOnly, err: unauthorized, at: 3, code: forgeapi.CodeReconnectRequired, status: http.StatusUnauthorized},
 		"a_refusing_instance":                      {server: func(t *testing.T) *httptest.Server { srv, _ := answering(t, http.StatusUnauthorized); return srv }, err: errBackend, at: 1, code: forgeapi.CodeSourceFailed},
 		"gitlabs_read_at_the_sources_own_deadline": {server: both, err: errSourceDeadline, at: 1, code: forgeapi.CodeSourceFailed},
 		"githubs_read_at_the_sources_own_deadline": {server: gitHubOnly, err: errSourceDeadline, at: 2, code: forgeapi.CodeSourceFailed},
@@ -246,7 +274,7 @@ func TestASourceFailureAtDetectionIsTheSourcesFailure(t *testing.T) {
 				client.Close()
 				t.Fatal("Open = a client, want the source's failure")
 			}
-			if fe := sourceFailure(t, err); fe.Code != test.code {
+			if fe := sourceFailure(t, err, test.status); fe.Code != test.code {
 				t.Errorf("Open = %v, want the source's %q", err, test.code)
 			}
 		})

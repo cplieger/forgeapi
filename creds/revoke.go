@@ -32,7 +32,8 @@ const (
 // with no refresh token or client id ([ErrRecordInvalid]), one saved for
 // another destination than conn's and a connection StartDeviceGrant refuses.
 // A 200 answers nil, a lost answer is retryable, and every failure of the
-// exchange has Source true and Status 0. Removing the record is the caller's.
+// exchange has Source true and the status the issuer answered, zero where none
+// was read. Removing the record is the caller's.
 //
 //nolint:gocritic // hugeParam: the connection and the record by value are the published signature's own parameters
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error {
@@ -86,7 +87,7 @@ func revokeAnswer(resp *transport.Response, err error) error {
 	status, header, body := answerOf(resp, fe)
 	switch {
 	case err != nil && status == 0 && fe.Dispatch == transport.DispatchPossible:
-		return grantFailure(revokeOp, forgeapi.FamilyGitLab, forgeapi.CodeUnreachable, codes.KindTransient, textRevokeLost, 0, true)
+		return grantFailure(revokeOp, forgeapi.FamilyGitLab, forgeapi.CodeUnreachable, codes.KindTransient, 0, textRevokeLost, 0, true)
 	case err != nil && status == 0:
 		return sourced(fe)
 	case status == http.StatusOK:

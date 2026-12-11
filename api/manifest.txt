@@ -284,7 +284,7 @@ KindNotMergeable: forgeapi.TestEveryErrorKindSpellsItsName (test)
 KindRateLimited: githubtest.documentCases
 KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
-KindUnknown: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
+KindUnknown: creds.TestEveryGrantFailureIsTheSources (test)
 KindUnsupported: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
 KindUpstream: creds.TestAnAnswerAResendWouldMeetIsHeld (test)
 Limit: forgeapi.Answer
