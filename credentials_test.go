@@ -14,6 +14,7 @@ func TestCredKind_String_spells_each_member(t *testing.T) {
 		forgeapi.CredKindStatic:          "static",
 		forgeapi.CredKindRotatingOAuth:   "rotating_oauth",
 		forgeapi.CredKindAppInstallation: "app_installation",
+		forgeapi.CredKindAppJWT:          "app_jwt",
 	} {
 		if got := kind.String(); got != want {
 			t.Errorf("CredKind(%d).String() = %q, want %q", int(kind), got, want)

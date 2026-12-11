@@ -85,14 +85,21 @@ func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CodeAPIVersionRetired = "api_version_retired"
 const CodeAnonymousRefused = "anonymous_refused"
 const CodeAnswerMismatch = "answer_mismatch"
+const CodeAppGrantInvalid = "app_grant_invalid"
+const CodeAppKeyInvalid = "app_key_invalid"
 const CodeAttemptRefused = "attempt_refused"
 const CodeBranchCannotMerge = "branch_cannot_merge"
 const CodeBudgetInvalid = "budget_invalid"
 const CodeCapabilityUnsupported = "capability_unsupported"
 const CodeConnectionInvalid = "connection_invalid"
+const CodeCredentialChanged = "credential_changed"
 const CodeCursorInvalid = "cursor_invalid"
 const CodeFamilyMismatch = "family_mismatch"
 const CodeFamilyUndetected = "family_undetected"
+const CodeGrantConsumed = "grant_consumed"
+const CodeGrantDenied = "grant_denied"
+const CodeGrantExpired = "grant_expired"
+const CodeGrantUnsupported = "grant_unsupported"
 const CodeHeaderReserved = "header_reserved"
 const CodeListChanged = "list_changed"
 const CodeListIncomplete = "list_incomplete"
@@ -120,6 +127,7 @@ const CodeReserveHeld = "reserve_held"
 const CodeResponseTooLarge = "response_too_large"
 const CodeScopeInsufficient = "scope_insufficient"
 const CodeSourceFailed = "source_failed"
+const CodeStoreFailed = "store_failed"
 const CodeTLSRefused = "tls_refused"
 const CodeUnreachable = "instance_unreachable"
 const CodeValidation = "validation"
@@ -171,6 +179,7 @@ type Counters struct {
 type CredKind int
 func (k CredKind) String() string
 const CredKindAppInstallation CredKind = iota + 3
+const CredKindAppJWT CredKind = iota + 4
 const CredKindRotatingOAuth CredKind = iota + 2
 const CredKindStatic CredKind = iota + 1
 const CredKindUnknown CredKind = iota

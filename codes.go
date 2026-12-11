@@ -242,6 +242,47 @@ const (
 	// not build. Kind is [KindTransient] and Retryable true; the source's own
 	// error is never rendered, and errors.Is still reaches it.
 	CodeSourceFailed = codes.SourceFailed
+	// CodeStoreFailed is a credential store's read, write or key list that failed
+	// under a stored source or the Git credential helper. Kind is
+	// [KindTransient], Retryable true and Status zero; the message is this
+	// library's fixed text and [Error.DiagID] a fresh id, which the library's
+	// log line for the failure carries, so the store's own error is never
+	// rendered.
+	CodeStoreFailed = codes.StoreFailed
+	// CodeCredentialChanged is a source whose credential's identity would change,
+	// such as a GitHub App installed again under another installation id. Kind
+	// is [KindConflict], Retryable false and Status zero; every later call of
+	// the source answers it with nothing sent. The remedy is a new source,
+	// which code builds with no person involved.
+	CodeCredentialChanged = codes.CredentialChanged
+	// CodeGrantUnsupported is a device grant this library cannot run for the
+	// connection: a family that offers none, refused before any request, or a
+	// verification address the issuer answered off the connection's own web
+	// origin or path, which ends the grant.
+	CodeGrantUnsupported = codes.GrantUnsupported
+	// CodeGrantConsumed is a device grant polled after the poll that won it
+	// answered its record, so a granted record reaches one caller only. Kind
+	// is [KindConflict] and Retryable false; nothing is sent.
+	CodeGrantConsumed = codes.GrantConsumed
+	// CodeGrantDenied is a device grant the user declined at the verification
+	// address, or one its consumer closed (Status zero). Kind is
+	// [KindForbidden] and it is terminal for that grant.
+	CodeGrantDenied = codes.GrantDenied
+	// CodeGrantExpired is a device grant whose codes expired before the user
+	// approved it, said by the issuer or past the codes' own expiry, with
+	// nothing sent then. Kind is [KindUnauthorized] and it is terminal for
+	// that grant.
+	CodeGrantExpired = codes.GrantExpired
+	// CodeAppKeyInvalid is a GitHub App key refused at construction: a missing
+	// key, an issuer that is empty or holds whitespace or a non-printable
+	// character, PEM that is not one RSA private key, or a key under 2048
+	// bits.
+	CodeAppKeyInvalid = codes.AppKeyInvalid
+	// CodeAppGrantInvalid is a GitHub App source's config refused at
+	// construction: an installation selector that names none, a grant naming
+	// no permission, a permission name or level GitHub does not define, a
+	// repository that is not one name, or more than 500 repositories.
+	CodeAppGrantInvalid = codes.AppGrantInvalid
 )
 
 // Codes returns every declared Code constant's string, in declaration order. A
@@ -289,5 +330,13 @@ func Codes() []string {
 		CodeFamilyMismatch,
 		CodeReconnectRequired,
 		CodeSourceFailed,
+		CodeStoreFailed,
+		CodeCredentialChanged,
+		CodeGrantUnsupported,
+		CodeGrantConsumed,
+		CodeGrantDenied,
+		CodeGrantExpired,
+		CodeAppKeyInvalid,
+		CodeAppGrantInvalid,
 	}
 }

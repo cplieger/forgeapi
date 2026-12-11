@@ -27,12 +27,16 @@ const (
 	// source mints from the App's key. [Open] holds it to GitHub's API root
 	// over HTTPS, and a client keeps its first token as for any kind.
 	CredKindAppInstallation
+	// CredKindAppJWT is a GitHub App's own JWT, signed afresh by its source
+	// from the App's key. [Open] holds it to GitHub's API root over HTTPS, as
+	// it holds [CredKindAppInstallation].
+	CredKindAppJWT
 )
 
 // String returns the member's spelling, which is what a log line carries:
-// "unknown", "static", "rotating_oauth" or "app_installation".
+// "unknown", "static", "rotating_oauth", "app_installation" or "app_jwt".
 func (k CredKind) String() string {
-	return nameOf([]string{nameUnknown, "static", "rotating_oauth", "app_installation"}, k)
+	return nameOf([]string{nameUnknown, "static", "rotating_oauth", "app_installation", "app_jwt"}, k)
 }
 
 var _ fmt.Stringer = CredKind(0)

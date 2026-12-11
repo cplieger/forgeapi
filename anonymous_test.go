@@ -334,23 +334,34 @@ func TestAnAnonymousConnectionIsRefusedWhatTheForgeDoesNotServeAnonymously(t *te
 	}
 }
 
-// appSource is a consumer source of kind CredKindAppInstallation counting its
-// Token calls.
-type appSource struct{ calls *atomic.Int32 }
+// appSource is a consumer source of one App kind counting its Token calls.
+type appSource struct {
+	calls *atomic.Int32
+	kind  forgeapi.CredKind
+}
 
 func (s appSource) Token(context.Context) (string, error) {
 	s.calls.Add(1)
-	return "installation-placeholder", nil
+	return "app-placeholder", nil
 }
-func (appSource) Kind() forgeapi.CredKind   { return forgeapi.CredKindAppInstallation }
+func (s appSource) Kind() forgeapi.CredKind { return s.kind }
 func (appSource) State() forgeapi.CredState { return forgeapi.CredValid }
 
 func TestOpenHoldsAnAppInstallationSourceToGitHubOverHTTPS(t *testing.T) {
+	holdsAnAppSourceToGitHubOverHTTPS(t, forgeapi.CredKindAppInstallation)
+}
+
+func TestOpenHoldsAnAppJWTSourceToGitHubOverHTTPS(t *testing.T) {
+	holdsAnAppSourceToGitHubOverHTTPS(t, forgeapi.CredKindAppJWT)
+}
+
+func holdsAnAppSourceToGitHubOverHTTPS(t *testing.T, kind forgeapi.CredKind) {
+	t.Helper()
 	srv, sent := countingServer(t)
 	tlsSrv := httptest.NewTLSServer(http.NotFoundHandler())
 	t.Cleanup(tlsSrv.Close)
 	calls := new(atomic.Int32)
-	src := appSource{calls: calls}
+	src := appSource{calls: calls, kind: kind}
 	https := tlsSrv.URL
 	cases := map[string]struct {
 		conn forgeapi.Connection

@@ -10,7 +10,7 @@ import (
 )
 
 // Open builds conn's client, refusing with nothing sent what [Connection.Anonymous],
-// [CredKindAppInstallation] and [BoundSource] state. A pinned [Connection.Family] or
+// [CredKindAppInstallation], [CredKindAppJWT] and [BoundSource] state. A pinned [Connection.Family] or
 // a known [Instance] skips detection, the Gitea family and [Codeberg] then held to
 // their witness exchange ([CodeFamilyMismatch]); otherwise Open asks GitLab, GitHub,
 // then the Gitea family (at most 2, 3 and 5 requests) and answers the first

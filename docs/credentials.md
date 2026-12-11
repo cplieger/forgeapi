@@ -11,7 +11,7 @@ The current dev tags offer no GitHub App key, OAuth device flow, installation to
 A `Connection` carries its credential in `Connection.Credential`, a `CredentialSource`:
 
 - `Token(ctx)` answers the token to send. The client calls it for each request whose route needs a credential and sends only the first token it answers ([the first token](#what-the-client-holds-a-source-to)). It must be safe for concurrent use.
-- `Kind()` answers the `CredKind`: `CredKindStatic` for a token that never rotates, `CredKindRotatingOAuth` for an OAuth grant with an expiry, which your source refreshes and a new client takes, `CredKindAppInstallation` for a GitHub App installation token.
+- `Kind()` answers the `CredKind`: `CredKindStatic` for a token that never rotates, `CredKindRotatingOAuth` for an OAuth grant with an expiry, which your source refreshes and a new client takes, `CredKindAppInstallation` for a GitHub App installation token, `CredKindAppJWT` for a GitHub App's own JWT.
 - `State()` answers the `CredState`, so you can show a connection that needs reconnecting before a request fails.
 
 A connection with no credential sets `Anonymous: true` instead. `Open` refuses a connection that sets neither, or both, with `CodeConnectionInvalid`. [Connecting to a forge](connecting.md#the-connection) covers what an anonymous connection may call.
@@ -21,7 +21,7 @@ A source may also have either or both of two optional methods, which the client 
 - `Discard(token string) (retry bool)`, the `Discarder` interface. The client calls it when the instance answers 401 to a request that carried `token`. While it answers true, the client sends the request again within the operation's deadline: a read after 1 second and then 2 seconds, three sends at most, and a write whose operation permits it once, after 1 second. Every other write is sent once and answers the 401.
 - `Destination() Destination`, the `BoundSource` interface. `Open` compares it with the connection's own destination before any request and refuses a difference with `CodeConnectionInvalid`, so a source built for one instance is never sent to another.
 
-A source of kind `CredKindAppInstallation` needs `Family: FamilyGitHub` and HTTPS on both bases, whatever `WithPlaintextHTTP` says, and goes only to GitHub's API root for the web base.
+A source of kind `CredKindAppInstallation` or `CredKindAppJWT` needs `Family: FamilyGitHub` and HTTPS on both bases, whatever `WithPlaintextHTTP` says, and goes only to GitHub's API root for the web base.
 
 ## The static source
 

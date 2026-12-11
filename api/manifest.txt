@@ -76,14 +76,21 @@ Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndA
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
 CodeAnswerMismatch: forgeapi.Codes
+CodeAppGrantInvalid: forgeapi.Codes
+CodeAppKeyInvalid: forgeapi.Codes
 CodeAttemptRefused: forgeapi.Codes
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
 CodeCapabilityUnsupported: forgeapi.Codes
 CodeConnectionInvalid: forgeapi.Codes
+CodeCredentialChanged: forgeapi.Codes
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
 CodeFamilyUndetected: forgeapi.Codes
+CodeGrantConsumed: forgeapi.Codes
+CodeGrantDenied: forgeapi.Codes
+CodeGrantExpired: forgeapi.Codes
+CodeGrantUnsupported: forgeapi.Codes
 CodeHeaderReserved: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
@@ -111,6 +118,7 @@ CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: forgeapi.Codes
 CodeScopeInsufficient: forgeapi.Codes
 CodeSourceFailed: forgeapi.Codes
+CodeStoreFailed: forgeapi.Codes
 CodeTLSRefused: forgeapi.Codes
 CodeUnreachable: forgeapi.Codes
 CodeValidation: forgeapi.Codes
@@ -158,6 +166,7 @@ Counters.UnknownEnumValue: forgeapi.Counters.transport
 CredKind: forgeapi.CredKindUnknown
 CredKind.String: forgeapi.kindOf
 CredKindAppInstallation: forgeapi.checkAppSource
+CredKindAppJWT: forgeapi.checkAppSource
 CredKindRotatingOAuth: conformance.discardingCredential.Kind (test)
 CredKindStatic: forgeapi.StaticSource.Kind
 CredKindUnknown: forgeapi.TestCredKind_String_spells_each_member (test)
@@ -257,7 +266,7 @@ Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
 Instance.String: the standard library's String
 InstanceOther: forgeapi.knownInstance
-KindConflict: forgeapi.TestAnAppUserTokensOwnerWalkAnswersAChangedMembership (test)
+KindConflict: forgeapi.TestASourcesCredentialChangedKeepsItsCode (test)
 KindDeferred: forgeapi.endsDetection
 KindForbidden: githubtest.restCases
 KindMoved: conformance.staleCode (test)
