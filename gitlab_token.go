@@ -107,14 +107,43 @@ func (c *gitlabClient) probeGrant(ctx context.Context, op string, grant GrantCap
 			Detail: "GET /personal_access_tokens/self answered no record for this " + held.kind.String() + " token",
 		}), nil
 	case held.kind == TokenFineGrained:
-		var permissions []string
-		for _, s := range held.record.GranularScopes {
-			permissions = append(permissions, s.Permissions...)
-		}
-		ev.Detail = "GET /personal_access_tokens/self states the granular token's permissions"
-		return statedGrant(grant, p, permissions, ev), nil
+		return gitlabGranularGrant(grant, p, held.record.GranularScopes), nil
 	}
 	return statedGrant(grant, p, held.record.Scopes, ev), nil
+}
+
+// gitlabWideAccess are the granular access kinds whose permissions hold
+// wherever the token reaches: the user's own account, the instance, and every
+// group and project the user is a member of ("Personal access tokens API",
+// https://docs.gitlab.com/api/personal_access_tokens/).
+var gitlabWideAccess = []string{"user", "instance", "all_memberships"}
+
+// gitlabGranularGrant answers the probe from a granular token's entries. A
+// permission held by a wide entry is held. One held only at selected projects
+// or groups, which the entry names by id and the probe's owner by login, or at
+// the user's personal projects, is unknown, and so is any other: an entry
+// never states that a permission is missing.
+func gitlabGranularGrant(grant GrantCaps, p *grantProbe, entries []gitlabwire.GranularScope) GrantCaps {
+	stated := Evidence{Source: EvidenceMetadata, Detail: "GET /personal_access_tokens/self states the granular token's permissions"}
+	bounded := stated
+	bounded.Detail += "; this permission is granted only at selected projects or groups, or the user's personal projects, which the probe's owner cannot be matched to, so it is unknown"
+	holds := map[string]verdict{}
+	for _, e := range entries {
+		v := verdict{s: SupportUnknown, ev: bounded}
+		if slices.Contains(gitlabWideAccess, e.Access) {
+			v = verdict{s: SupportYes, ev: stated}
+		}
+		for _, n := range p.needs {
+			if slices.Contains(e.Permissions, n) && holds[n].s != SupportYes {
+				holds[n] = v
+			}
+		}
+	}
+	unread := stated
+	unread.Detail += "; this permission is not stated there, and a grant can be held unstated, so it is unknown"
+	reach := stated
+	reach.Detail += "; the stated permissions name no owner"
+	return probed(grant, p, &verdict{s: SupportUnknown, ev: reach}, holds, unread)
 }
 
 // gitlabPushScopes are the legacy scopes that let a token push over Git or the
