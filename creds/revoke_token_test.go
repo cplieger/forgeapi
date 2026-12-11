@@ -1,7 +1,6 @@
 package creds_test
 
 import (
-	"encoding/base64"
 	"errors"
 	"io"
 	"maps"
@@ -131,70 +130,55 @@ const (
 	giteaWeb         = "https://gitea.example"
 	giteaPlaceholder = "gitea-placeholder-a1b2c3d4"
 	giteaVersion     = "GET /api/v1/version"
-	giteaUser        = "GET /api/v1/user"
-	giteaList        = "GET /api/v1/users/example-user/tokens?limit=50&page=1"
-	giteaDelete      = "DELETE /api/v1/users/example-user/tokens/7"
+	giteaSelf        = "DELETE /api/v1/token"
 )
 
 func giteaConn() forgeapi.Connection {
 	return forgeapi.Connection{WebBaseURL: giteaWeb, Family: forgeapi.FamilyGitea}
 }
 
-// giteaRoutes is an instance naming itself by header, whose account holds
-// the token as id 7 beside another, then edits.
-func giteaRoutes(header, version string, edits map[string]reply) map[string]reply {
+// giteaRoutes is an instance answering version on its version route and
+// ending the token on its self route, then edits.
+func giteaRoutes(version string, edits map[string]reply) map[string]reply {
 	routes := map[string]reply{
-		giteaVersion: {status: http.StatusOK, body: `{"version":"` + version + `"}`, header: []string{header, version}},
-		giteaUser:    {status: http.StatusOK, body: `{"id":3,"login":"example-user"}`},
-		giteaList:    {status: http.StatusOK, body: `[{"id":6,"name":"ci","token_last_eight":"99999999"},{"id":7,"name":"app","token_last_eight":"a1b2c3d4"}]`},
-		giteaDelete:  {status: http.StatusNoContent},
+		giteaVersion: {status: http.StatusOK, body: `{"version":"` + version + `"}`},
+		giteaSelf:    {status: http.StatusNoContent},
 	}
 	maps.Copy(routes, edits)
 	return routes
 }
 
-func TestRevokeRecordEndsAGiteaTokenByItsID(t *testing.T) {
-	basic := "Basic " + base64.StdEncoding.EncodeToString([]byte("example-user:"+giteaPlaceholder))
-	many := `[` + strings.Repeat(`{"id":1,"token_last_eight":"00000000"},`, 49) + `{"id":2,"token_last_eight":"00000000"}]`
+func TestRevokeRecordEndsAGiteaTokenByItsSelfRoute(t *testing.T) {
+	both := []string{giteaVersion, giteaSelf}
 	for _, test := range []struct {
-		edits map[string]reply
-		name  string
-		code  string
-		want  []string
+		edits   map[string]reply
+		name    string
+		version string
+		code    string
+		want    []string
 	}{
-		{name: "revoked", want: []string{giteaUser, giteaList, giteaDelete}},
-		{name: "on_the_second_page", edits: map[string]reply{
-			giteaList: {status: http.StatusOK, body: many},
-			"GET /api/v1/users/example-user/tokens?limit=50&page=2": {status: http.StatusOK, body: `[{"id":7,"token_last_eight":"a1b2c3d4"}]`},
-		}, want: []string{giteaUser, giteaList, "GET /api/v1/users/example-user/tokens?limit=50&page=2", giteaDelete}},
-		{name: "already_ended_at_the_account_read", edits: map[string]reply{giteaUser: {status: http.StatusUnauthorized, body: `{"message":"token is required"}`}}, want: []string{giteaUser}},
-		{name: "already_ended_at_the_list", edits: map[string]reply{giteaList: {status: http.StatusUnauthorized, body: `{"message":"auth required"}`}}, want: []string{giteaUser, giteaList}},
-		{name: "deleted_meanwhile", edits: map[string]reply{giteaDelete: {status: http.StatusNotFound, body: `{"message":"not found"}`}}, want: []string{giteaUser, giteaList, giteaDelete}},
-		{name: "no_write_user_scope", edits: map[string]reply{giteaDelete: {status: http.StatusForbidden, body: `{"message":"token does not have at least one of required scope(s)"}`}}, code: refusedCode, want: []string{giteaUser, giteaList, giteaDelete}},
-		{name: "no_matching_row", edits: map[string]reply{giteaList: {status: http.StatusOK, body: `[{"id":6,"token_last_eight":"99999999"}]`}}, code: forgeapi.CodeGrantUnsupported, want: []string{giteaUser, giteaList}},
-		{name: "two_matching_rows", edits: map[string]reply{giteaList: {status: http.StatusOK, body: `[{"id":6,"token_last_eight":"a1b2c3d4"},{"id":7,"token_last_eight":"a1b2c3d4"}]`}}, code: forgeapi.CodeGrantUnsupported, want: []string{giteaUser, giteaList}},
+		{name: "revoked", version: "1.27.3", want: both},
+		{name: "on_the_first_release", version: "1.27.0", want: both},
+		{name: "on_a_development_build", version: "1.28.0+dev-954-g1f3981a301", want: both},
+		{name: "already_ended", version: "1.27.3", edits: map[string]reply{giteaSelf: {status: http.StatusUnauthorized, body: `{"message":"token is required"}`}}, want: both},
+		{name: "already_ended_at_the_version_read", version: "1.27.3", edits: map[string]reply{giteaVersion: {status: http.StatusUnauthorized, body: `{"message":"Only signed in user is allowed to call APIs."}`}}, want: []string{giteaVersion}},
+		{name: "refused", version: "1.27.3", edits: map[string]reply{giteaSelf: {status: http.StatusForbidden, body: `{"message":"forbidden"}`}}, code: refusedCode, want: both},
+		{name: "before_the_self_route", version: "1.26.1", code: forgeapi.CodeGrantUnsupported, want: []string{giteaVersion}},
+		{name: "no_release_in_the_version_body", version: "main", code: forgeapi.CodeGrantUnsupported, want: []string{giteaVersion}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			w := &tokenWire{routes: giteaRoutes("X-Gitea-Version", "1.27.3", test.edits)}
+			w := &tokenWire{routes: giteaRoutes(test.version, test.edits)}
 			opts := grantOpts(w)
 			err := creds.RevokeRecord(t.Context(), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
 			if revokeCode(err) != test.code {
 				t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
 			}
-			var got []string
-			for _, p := range w.paths() {
-				if p != giteaVersion {
-					got = append(got, p)
-				}
-			}
-			if !slices.Equal(got, test.want) {
+			if got := w.paths(); !slices.Equal(got, test.want) {
 				t.Errorf("requests = %q, want %q", got, test.want)
 			}
-			for _, route := range []string{giteaList, giteaDelete} {
-				for _, a := range w.auth(route) {
-					if a != basic {
-						t.Errorf("%s Authorization = %q, want the token as the Basic password", route, a)
-					}
+			for _, route := range test.want {
+				if auth := w.auth(route); len(auth) != 1 || auth[0] != "Bearer "+giteaPlaceholder {
+					t.Errorf("%s Authorization = %q, want the record's token as a bearer", route, auth)
 				}
 			}
 		})
@@ -202,43 +186,65 @@ func TestRevokeRecordEndsAGiteaTokenByItsID(t *testing.T) {
 }
 
 func TestRevokeRecordRefusesAForgejoToken(t *testing.T) {
-	w := &tokenWire{routes: giteaRoutes("X-Forgejo-Version", "11.0.1+gitea-1.22.0", nil)}
+	w := &tokenWire{routes: giteaRoutes("11.0.1+gitea-1.22.0", nil)}
 	opts := grantOpts(w)
 	err := creds.RevokeRecord(t.Context(), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
 	if codeOf(err) != forgeapi.CodeGrantUnsupported {
 		t.Fatalf("RevokeRecord on Forgejo = %v, want grant_unsupported", err)
 	}
-	for _, p := range w.paths() {
-		if p == giteaList || p == giteaDelete {
-			t.Errorf("a Forgejo revoke sent %s, want no token route", p)
-		}
+	if got := w.paths(); !slices.Equal(got, []string{giteaVersion}) {
+		t.Errorf("requests = %q, want the version read alone", got)
 	}
 }
 
 func TestRevokeRecordRefusesAStaticRecordBeforeSending(t *testing.T) {
-	for _, test := range []struct {
-		edit func(*creds.Record, *forgeapi.Connection)
+	type edit func(*creds.Record, *forgeapi.Connection)
+	cases := []struct {
+		edit edit
 		name string
 		code string
 	}{
 		{name: "no_token", edit: func(r *creds.Record, _ *forgeapi.Connection) { r.Token = masked.Secret{} }},
+		{name: "another_host", code: forgeapi.CodeConnectionInvalid, edit: func(_ *creds.Record, c *forgeapi.Connection) {
+			c.WebBaseURL = "https://other.example"
+		}},
 		{name: "another_destination", code: forgeapi.CodeConnectionInvalid, edit: func(_ *creds.Record, c *forgeapi.Connection) {
 			c.Headers = []forgeapi.Header{{Name: "X-Gateway", Value: masked.NewSecret("one")}}
 		}},
-		{name: "another_family", code: forgeapi.CodeConnectionInvalid, edit: func(_ *creds.Record, c *forgeapi.Connection) { c.Family = forgeapi.FamilyGitea }},
+	}
+	for _, family := range []struct {
+		conn  func() forgeapi.Connection
+		other forgeapi.Family
+		name  string
+		token string
+	}{
+		{name: "gitlab", conn: gitlabConn, other: forgeapi.FamilyGitea, token: "glpat-self"},
+		{name: "gitea", conn: giteaConn, other: forgeapi.FamilyGitLab, token: giteaPlaceholder},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			w := &tokenWire{routes: map[string]reply{gitlabSelf: {status: http.StatusNoContent}}}
-			opts := grantOpts(w)
-			rec, conn := staticRecord(t, gitlabConn(), "glpat-self", opts), gitlabConn()
-			test.edit(&rec, &conn)
-			err := creds.RevokeRecord(t.Context(), conn, rec, opts...)
-			if test.code == "" && err != creds.ErrRecordInvalid || test.code != "" && codeOf(err) != test.code {
-				t.Errorf("RevokeRecord = %v, want %q", err, test.code)
-			}
-			if got := w.paths(); len(got) != 0 {
-				t.Errorf("requests = %q, want none", got)
-			}
-		})
+		other := family.other
+		all := append(slices.Clone(cases), struct {
+			edit edit
+			name string
+			code string
+		}{name: "another_family", code: forgeapi.CodeConnectionInvalid, edit: func(_ *creds.Record, c *forgeapi.Connection) { c.Family = other }})
+		for _, test := range all {
+			t.Run(family.name+"/"+test.name, func(t *testing.T) {
+				w := &tokenWire{routes: map[string]reply{
+					gitlabSelf:   {status: http.StatusNoContent},
+					giteaVersion: {status: http.StatusOK, body: `{"version":"1.27.3"}`},
+					giteaSelf:    {status: http.StatusNoContent},
+				}}
+				opts := grantOpts(w)
+				rec, conn := staticRecord(t, family.conn(), family.token, opts), family.conn()
+				test.edit(&rec, &conn)
+				err := creds.RevokeRecord(t.Context(), conn, rec, opts...)
+				if test.code == "" && err != creds.ErrRecordInvalid || test.code != "" && codeOf(err) != test.code {
+					t.Errorf("RevokeRecord = %v, want %q", err, test.code)
+				}
+				if got := w.paths(); len(got) != 0 {
+					t.Errorf("requests = %q, want none", got)
+				}
+			})
+		}
 	}
 }

@@ -27,21 +27,15 @@ const (
 	textRevokeRefused     = "the issuer refused the revoke"
 )
 
-// RevokeRecord ends rec's credential at its forge where the credential can
-// end itself: a GitLab device sign-in's grant at its issuer by client id
-// (RFC 7009), a static GitLab token by DELETE /personal_access_tokens/self,
-// and a static Gitea token by its id, which a token holding write:user may
-// delete under Basic credentials. It refuses, sending nothing, any other
-// record and a Forgejo token, which Forgejo deletes only under a password
-// ([forgeapi.CodeGrantUnsupported]), a device record with no refresh token or
-// client id ([ErrRecordInvalid]), and a record saved for another destination
-// than conn's. A credential that no longer authenticates answers nil, a lost
-// answer is retryable, and every failure of the exchange has Source true and
-// the status the forge answered, zero where none was read. Removing the record
-// is the caller's.
-//
-//nolint:gocritic // hugeParam: the connection and the record by value are the published signature's own parameters
-func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error {
+// RevokeRecord ends rec's credential at its forge: a GitLab device sign-in's
+// grant, or a static GitLab or Gitea (1.27.0 on) token. Any other record,
+// Forgejo's included, answers [forgeapi.CodeGrantUnsupported], an incomplete
+// record [ErrRecordInvalid], and one saved for another destination than conn's
+// [forgeapi.CodeConnectionInvalid], each before a revoke is sent. A credential
+// that no longer authenticates answers nil, a lost answer is retryable, and
+// every failure has Source true and the forge's status, 0 where none came.
+// Removing the record is the caller's.
+func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error { //nolint:gocritic // hugeParam: the published signature takes both by value
 	var revoke func(context.Context, *forgeapi.Connection, *Record, []forgeapi.Option) error
 	switch {
 	case rec.Family == forgeapi.FamilyGitLab && rec.Kind == forgeapi.CredKindRotatingOAuth:

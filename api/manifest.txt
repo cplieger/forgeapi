@@ -7,7 +7,7 @@ Account: forgeapi.Client.Whoami
 Account.Credential: forgeapi.giteaClient.whoami
 Account.Email: forgeapi.giteaClient.whoami
 Account.ID: forgeapi.giteaClient.whoami
-Account.Login: creds.giteaLogin
+Account.Login: forgeapi.giteaClient.whoami
 Account.Name: forgeapi.giteaClient.whoami
 Account.Scopes: forgeapi.giteaClient.whoami
 Account.TokenFacts: forgeapi.gitlabClient.whoami
@@ -69,8 +69,8 @@ CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
 Client: forgeapi.Open
 Client.BudgetState: conformance.operations (test)
-Client.Caps: creds.giteaLogin
-Client.Close: creds.giteaLogin
+Client.Caps: seam.Conn.floor
+Client.Close: forgeapi.openPinned
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListOwners: conformance.operations (test)
 Client.ListRepos: conformance.lists (test)
@@ -78,7 +78,7 @@ Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (
 Client.ReadRepo: conformance.operations (test)
 Client.RepoAffordances: conformance.operations (test)
 Client.ResolveOwner: conformance.operations (test)
-Client.Whoami: creds.giteaLogin
+Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
 CodeAnswerMismatch: forgeapi.Codes
@@ -127,7 +127,7 @@ CodeSourceFailed: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
-CodeValidation: creds.giteaTokenRows
+CodeValidation: creds.grant.answered
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Connection: creds.AppSource
@@ -153,7 +153,7 @@ ConnectionCaps.Family: forgeapi.giteaCaps
 ConnectionCaps.Field: forgeapi.TestAKeyWithNoVerdictIsUnknown (test)
 ConnectionCaps.Instance: forgeapi.Client.Caps
 ConnectionCaps.Pacing: forgeapi.Client.Caps
-ConnectionCaps.Product: creds.giteaLogin
+ConnectionCaps.Product: forgeapi.giteaCaps
 ConnectionCaps.RerunScope: conformance.operations (test)
 ConnectionCaps.Support: conformance.operations (test)
 ConnectionCaps.Version: forgeapi.Client.Caps
@@ -235,7 +235,7 @@ Error.RetryAfter: forgeapi.errorOf
 Error.Retryable: forgeapi.errorOf
 Error.Secondary: forgeapi.errorOf
 Error.Source: forgeapi.endsDetection
-Error.Status: creds.giteaLogin
+Error.Status: forgeapi.Error.Error
 Error.Unwrap: an interface's Unwrap
 ErrorKind: forgeapi.Error
 ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
@@ -304,8 +304,8 @@ Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
-NewStaticSource: creds.giteaLogin
-Open: creds.giteaLogin
+NewStaticSource: forgeapi.Example (test)
+Open: githubtest.Fake.Client
 Option: creds.AppSource
 Owner: forgeapi.Client.ListOwners
 Owner.ForgeID: forgeapi.checkedOwner
@@ -356,7 +356,7 @@ PoolState.Remaining: forgeapi.budgetOf
 PoolState.Reset: forgeapi.budgetOf
 Product: forgeapi.ConnectionCaps
 Product.String: forgeapi.TestProduct_String_renders_each_product (test)
-ProductForgejo: creds.giteaLogin
+ProductForgejo: forgeapi.giteaCaps
 ProductGHES: forgeapi.githubClient.capsOf
 ProductGitHubCom: forgeapi.githubClient.capsOf
 ProductGitLab: forgeapi.gitlabCaps

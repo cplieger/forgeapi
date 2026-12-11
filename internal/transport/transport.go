@@ -455,7 +455,6 @@ type carriedKey struct{}
 type carried struct {
 	prepare       func(*http.Request) *http.Request
 	token         masked.Secret
-	basic         string
 	authenticated bool
 }
 
@@ -1192,11 +1191,6 @@ type Request struct {
 	Op     string
 	Method string
 	Path   string
-	// Basic is the user-id an authenticated attempt sends its token under as
-	// Basic credentials (RFC 7617) in place of a bearer, for a route that
-	// takes no other; empty sends a bearer. [Conn.Do] refuses it beside
-	// NoCredential, or carrying a colon or a control character.
-	Basic string
 	// Built is this request's path as [BuildPath] built it, taken in place of
 	// Path; the one arm whose encoded "/" is sent, at the offsets the builder
 	// wrote it.
@@ -1403,7 +1397,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 		}
 		return resp, err
 	})
-	q := c.quoterFor(append(basicSecrets(req.Basic, token), req.Secrets...)...)
+	q := c.quoterFor(append([]masked.Secret{token}, req.Secrets...)...)
 	out, err := c.answer(ctx, req, target, resp, x, q, err, started)
 	hit, ended := x.Finish(ctx, err == nil)
 	if err == nil && req.Into != nil && ended != nil {
@@ -1603,23 +1597,9 @@ func (c *Conn) undeclared(req *Request) *Failure {
 	case len(req.Form) > 0 && !req.NoCredential:
 		why = "a form body is never sent with the connection's credential"
 	default:
-		why = basicRefusal(req)
-	}
-	if why == "" {
 		return nil
 	}
 	return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
-}
-
-// basicRefusal is why req's Basic user-id cannot be sent, empty where it can.
-func basicRefusal(req *Request) string {
-	switch {
-	case req.Basic != "" && req.NoCredential:
-		return "Basic credentials name the connection's credential, which the request declares it never carries"
-	case strings.ContainsFunc(req.Basic, isControl) || strings.Contains(req.Basic, ":"):
-		return "a Basic user-id carries a colon or a control character"
-	}
-	return ""
 }
 
 // unroutable refuses a request that names its path twice, or whose path the
@@ -1822,7 +1802,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 		}
 		payload = encoded
 	}
-	cell := &carried{prepare: prepare, basic: req.Basic, authenticated: c.credential != nil && !req.NoCredential}
+	cell := &carried{prepare: prepare, authenticated: c.credential != nil && !req.NoCredential}
 	marked := withCarried(withPayload(withExchange(ctx, req, c.boundary(req)), req.Method, payload), cell)
 	r, err := http.NewRequestWithContext(marked, req.Method, target, nil) //nolint:gocritic // wireBody attaches the body; above it Body and GetBody stay nil
 	if err != nil {
@@ -1877,11 +1857,7 @@ func (c *Conn) authorize(r *http.Request, op string, decl *declared) (*http.Requ
 		r = r.Clone(ctx)
 		// Bearer is the one scheme every product reads for every kind of token
 		// it issues; gitlab.com refuses the token scheme the others also accept.
-		auth := "Bearer " + tok.Reveal()
-		if cell.basic != "" {
-			auth = "Basic " + basicCredentials(cell.basic, tok)
-		}
-		r.Header.Set("Authorization", auth)
+		r.Header.Set("Authorization", "Bearer "+tok.Reveal())
 	}
 	if r.Response == nil {
 		r = cell.prepare(r)
