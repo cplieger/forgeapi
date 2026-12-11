@@ -291,18 +291,20 @@ func TestAConnectionsOwnProxyIsTheOneThatIsUsed(t *testing.T) {
 
 // TestAMalformedProxyIsRefusedRatherThanDialledDirect holds the refusal that keeps a
 // stated proxy from failing open.
+// malformedProxySaid is the one refusal of a proxy URL whose form the proxy
+// dial refuses, as docs/migrating.md words it.
+const malformedProxySaid = "proxy URL is not scheme://host[:port] with a port from 1 to 65535 and a host that is an address without a zone or an ASCII DNS name whose last label is not a number"
+
 func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 	for _, test := range []struct {
-		name  string
-		proxy string
-		code  string
+		name, proxy, code, said string
 	}{
-		{name: "no_scheme", proxy: "proxy.example.com:3128", code: codes.ConnectionInvalid},
-		{name: "unparseable", proxy: "http://[::1", code: codes.ConnectionInvalid},
-		{name: "a_scheme_this_library_does_not_proxy_over", proxy: "ftp://proxy.example.com", code: codes.ConnectionInvalid},
-		{name: "a_username_and_password_in_the_url", proxy: "http://user:proxy-secret@proxy.example.com:3128", code: codes.ConnectionInvalid},
-		{name: "a_username_alone_in_the_url", proxy: "http://user@proxy.example.com:3128", code: codes.ConnectionInvalid},
-		{name: "socks5h", proxy: "socks5h://proxy.example.com:1080", code: codes.ConnectionInvalid},
+		{name: "no_scheme", proxy: "proxy.example.com:3128", code: codes.ConnectionInvalid, said: "proxy URL does not parse"},
+		{name: "unparseable", proxy: "http://[::1", code: codes.ConnectionInvalid, said: "proxy URL does not parse"},
+		{name: "a_scheme_this_library_does_not_proxy_over", proxy: "ftp://proxy.example.com", code: codes.ConnectionInvalid, said: "proxy URL carries a scheme this library does not proxy over"},
+		{name: "a_username_and_password_in_the_url", proxy: "http://user:proxy-secret@proxy.example.com:3128", code: codes.ConnectionInvalid, said: "proxy URL carries userinfo, which ProxyUsername and ProxyPassword hold instead"},
+		{name: "a_username_alone_in_the_url", proxy: "http://user@proxy.example.com:3128", code: codes.ConnectionInvalid, said: "proxy URL carries userinfo, which ProxyUsername and ProxyPassword hold instead"},
+		{name: "socks5h", proxy: "socks5h://proxy.example.com:1080", code: codes.ConnectionInvalid, said: "a socks5h proxy resolves the forge's name itself, past the address check; use socks5"},
 		{name: "a_path", proxy: "http://proxy.example.com:3128/connect", code: codes.ConnectionInvalid},
 		{name: "a_query", proxy: "http://proxy.example.com:3128?via=1", code: codes.ConnectionInvalid},
 		{name: "a_fragment", proxy: "http://proxy.example.com:3128#top", code: codes.ConnectionInvalid},
@@ -334,6 +336,13 @@ func TestAMalformedProxyIsRefusedRatherThanDialledDirect(t *testing.T) {
 			}
 			if fe.Code != test.code {
 				t.Errorf("Open with proxy %q = code %q, want %q", test.proxy, fe.Code, test.code)
+			}
+			said := test.said
+			if said == "" {
+				said = malformedProxySaid
+			}
+			if got := fe.Message.String(); got != said {
+				t.Errorf("Open with proxy %q says %q, want %q", test.proxy, got, said)
 			}
 			if strings.Contains(fe.Error(), "proxy-secret") {
 				t.Errorf("Open with proxy %q = %q, want a refusal that quotes no part of the URL's password", test.proxy, fe.Error())
@@ -455,19 +464,19 @@ func TestProxyCredentialsNoProxyCanReadAreRefused(t *testing.T) {
 	const httpProxy, httpsProxy = "http://proxy.example.com:3128", "https://proxy.example.com:3128"
 	const socks5Proxy = "socks5://proxy.example.com:1080"
 	for _, test := range []struct {
-		name string
-		conn Config
+		name, said string
+		conn       Config
 	}{
-		{name: "a_username_with_no_proxy", conn: Config{ProxyUsername: "forge-client"}},
-		{name: "a_password_with_no_proxy", conn: Config{ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy-secret")}},
-		{name: "a_password_with_no_username", conn: Config{Proxy: httpProxy, ProxyPassword: masked.NewSecret("proxy-secret")}},
-		{name: "a_colon_in_the_username", conn: Config{Proxy: httpProxy, ProxyUsername: "forge:client", ProxyPassword: masked.NewSecret("proxy-secret")}},
-		{name: "a_colon_in_the_username_to_an_https_proxy", conn: Config{Proxy: httpsProxy, ProxyUsername: "forge:client"}},
-		{name: "a_tab_in_the_username", conn: Config{Proxy: httpProxy, ProxyUsername: "forge\tclient"}},
-		{name: "a_line_feed_in_the_password", conn: Config{Proxy: httpProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\nsecret")}},
-		{name: "a_delete_in_the_password_to_an_https_proxy", conn: Config{Proxy: httpsProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\x7fsecret")}},
-		{name: "a_socks5_username_over_255_octets", conn: Config{Proxy: socks5Proxy, ProxyUsername: strings.Repeat("u", 256)}},
-		{name: "a_socks5_password_over_255_octets", conn: Config{Proxy: socks5Proxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(strings.Repeat("p", 256))}},
+		{name: "a_username_with_no_proxy", said: "proxy credentials are set with no proxy to send them to", conn: Config{ProxyUsername: "forge-client"}},
+		{name: "a_password_with_no_proxy", said: "proxy credentials are set with no proxy to send them to", conn: Config{ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy-secret")}},
+		{name: "a_password_with_no_username", said: "proxy password is set with no username", conn: Config{Proxy: httpProxy, ProxyPassword: masked.NewSecret("proxy-secret")}},
+		{name: "a_colon_in_the_username", said: "proxy username carries a colon, which Basic credentials cannot", conn: Config{Proxy: httpProxy, ProxyUsername: "forge:client", ProxyPassword: masked.NewSecret("proxy-secret")}},
+		{name: "a_colon_in_the_username_to_an_https_proxy", said: "proxy username carries a colon, which Basic credentials cannot", conn: Config{Proxy: httpsProxy, ProxyUsername: "forge:client"}},
+		{name: "a_tab_in_the_username", said: "proxy username or password carries a control character, which Basic credentials cannot", conn: Config{Proxy: httpProxy, ProxyUsername: "forge\tclient"}},
+		{name: "a_line_feed_in_the_password", said: "proxy username or password carries a control character, which Basic credentials cannot", conn: Config{Proxy: httpProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\nsecret")}},
+		{name: "a_delete_in_the_password_to_an_https_proxy", said: "proxy username or password carries a control character, which Basic credentials cannot", conn: Config{Proxy: httpsProxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("proxy\x7fsecret")}},
+		{name: "a_socks5_username_over_255_octets", said: "proxy username or password is over the 255 octets SOCKS5 carries", conn: Config{Proxy: socks5Proxy, ProxyUsername: strings.Repeat("u", 256)}},
+		{name: "a_socks5_password_over_255_octets", said: "proxy username or password is over the 255 octets SOCKS5 carries", conn: Config{Proxy: socks5Proxy, ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret(strings.Repeat("p", 256))}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			test.conn.WebBaseURL = "https://forge.example.com"
@@ -478,6 +487,9 @@ func TestProxyCredentialsNoProxyCanReadAreRefused(t *testing.T) {
 			var fe *Failure
 			if !asError(err, &fe) || fe.Code != codes.ConnectionInvalid {
 				t.Fatalf("Open with %s = %v, want code %q", test.name, err, codes.ConnectionInvalid)
+			}
+			if got := fe.Message.String(); got != test.said {
+				t.Errorf("Open with %s says %q, want %q", test.name, got, test.said)
 			}
 			if password := test.conn.ProxyPassword.Reveal(); password != "" && strings.Contains(fe.Error(), password) {
 				t.Errorf("Open with %s = %q, want a refusal that quotes no part of the password", test.name, fe.Error())
