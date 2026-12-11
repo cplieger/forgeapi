@@ -2,6 +2,17 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to the v3 dev tag after v3.0.0-dev.29
+
+This dev tag gives a credential source's failure the status of the forge's answer to the source's own request, where `v3.0.0-dev.17` to `v3.0.0-dev.29` answered `Status` 0 for every source's failure. The API is unchanged.
+
+### Edits, in order
+
+1. Read `Error.Status` on a GitHub App source's mint refusal as GitHub's answer, 401, 403, 404 or 422, as `v3.0.0-dev.16` answered it. `Error.Source` is true there: the operation was not sent, because the source failed first. A check of your own that maps a mint's 403 or 422 to a cause can be reached again.
+2. Expect the same of every other `creds` exchange with the forge: a stored source's OAuth refresh, the device grant's start and poll, `RevokeRecord`, and an App source's installation lookup and token revoke carry the status the forge answered, such as 400 for a refused refresh or GitLab's 400 for a denied device grant. `CodeCredentialChanged` carries the status of the lookup that named another installation. `Status` stays 0 where no answer came: a network failure, a refusal that sent no request, a held throttle, and a later call answering a refusal the source already gave, such as an App source's call after a mint refusal or a `Poll` after the grant ended.
+3. Expect a `*forgeapi.Error` your own source answers to keep its `Status` where it is an HTTP status, 100 to 599.
+4. Read `Error.Source` as "the credential source answered this failure and the operation was not sent", and `Error.Status` as the real HTTP status of the answer the failure reports, a source's own request to the forge included. `Source` no longer implies `Status` 0: tell a source's failure from the forge's answer to your operation by `Source`, never by a zero `Status`.
+
 ## Upgrading to the v3 dev tag after v3.0.0-dev.27
 
 This dev tag brings back the `creds` and `gitcred` packages, rebuilt: a credential store whose secrets are sealed at rest under your app's own key, with one writer and read-only readers, the stored source that refreshes under a claim, the OAuth device sign-in, GitHub App installation tokens and JWTs, and the git credential helper over the read-only store. [Credentials](credentials.md) covers them.

@@ -52,14 +52,15 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// [CodeCapabilityUnsupported] sends nothing and still carries the family
 	// detection identified.
 	Family Family
-	// Status is the real HTTP status of the answer the failure reports, and
-	// zero exactly where it reports none. A document error arriving at HTTP 200
-	// keeps the 200.
+	// Status is the real HTTP status of the answer the failure reports, a
+	// source's own request to the forge included, and zero exactly where it
+	// reports none. A document error arriving at HTTP 200 keeps the 200.
 	Status int
-	// Source reports that the credential source answered this failure, with
-	// Status zero and nothing sent: the forge refused nothing. A forge's
-	// refusal of the token an attempt presented is the only [KindUnauthorized]
-	// with Source false, and it carries the forge's Status.
+	// Source reports that the credential source answered this failure and the
+	// operation was not sent. A source's hold, or a later call answering a
+	// refusal the source already gave, sends nothing and has Status zero. A
+	// forge's refusal of the token an attempt presented is the only
+	// [KindUnauthorized] with Source false.
 	Source bool
 	// Kind is the class of failure.
 	Kind ErrorKind
