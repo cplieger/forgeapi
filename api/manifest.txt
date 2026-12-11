@@ -362,7 +362,7 @@ PoolState.Name: forgeapi.budgetOf
 PoolState.Remaining: forgeapi.budgetOf
 PoolState.Reset: forgeapi.budgetOf
 Product: forgeapi.ConnectionCaps
-Product.String: apps.TestConvertManifestAnswersTheAppAndItsKeyAlone (test)
+Product.String: actions.TestEveryFunctionIsServedOnGitHubComAndGHES320 (test)
 ProductForgejo: forgeapi.giteaCaps
 ProductGHES: forgeapi.githubClient.capsOf
 ProductGitHubCom: forgeapi.githubClient.capsOf
@@ -830,6 +830,282 @@ worstFloorBytes: creds.FileFloor.Reserve
 Helper: gitcred.New
 Helper.Serve: creds.gitGet (test)
 New: creds.gitGet (test)
+
+## package actions (github.com/cplieger/forgeapi/v3/github/actions)
+
+AddRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
+AddRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
+AddSelfHostedRepo: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
+Attempts: actions.AttemptsUnknown
+Attempts.String: actions.ListJobs
+AttemptsAll: actions.Attempts.String
+AttemptsLatest: actions.Attempts.String
+AttemptsUnknown: actions.TestListJobsRefusesAnInputItCannotSend (test)
+CreateRunnerGroup: actions.TestCreateRunnerGroupSendsEmptyListsAsEmptyArrays (test)
+DeleteRunner: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
+DeleteRunnerGroup: actions.TestDeleteRunnerGroupReadsAGroupAlreadyDeletedAsDeleted (test)
+DeleteVariable: actions.TestDeleteVariableSendsOneDeleteAndReadsAGoneVariableAsDeleted (test)
+DisableWorkflow: actions.TestEnableAndDisableWorkflowChangeItsState (test)
+Dispatch: actions.DispatchWorkflow
+Dispatch.Inputs: actions.DispatchWorkflow
+Dispatch.Ref: actions.DispatchWorkflow
+DispatchWorkflow: actions.TestDispatchWorkflowAnswersTheRunGitHubStarted (test)
+Dispatched: actions.DispatchWorkflow
+Dispatched.RunID: actions.DispatchWorkflow
+Dispatched.WebURL: actions.DispatchWorkflow
+Domains: actions.InboundDomains
+Domains.Full: actions.InboundDomains
+Domains.Wildcard: actions.InboundDomains
+EnableWorkflow: actions.TestEnableAndDisableWorkflowChangeItsState (test)
+Enabled: actions.EnabledUnknown
+Enabled.String: actions.SelfHostedPolicy
+EnabledAll: actions.Enabled.String
+EnabledNone: actions.Enabled.String
+EnabledSelected: actions.Enabled.String
+EnabledUnknown: actions.SelfHostedPolicy
+EnvVariables: actions.repoScopeVars (test)
+Feature: actions.FeatureUnknown
+FeatureInboundDomains: actions.Offered
+FeatureQueue: actions.Offered
+FeatureRunnerGroups: actions.Offered
+FeatureRunners: actions.Offered
+FeatureSelfHostedPolicy: actions.Offered
+FeatureUnknown: actions.TestOfferedAnswersEachFeatureOnEachProduct (test)
+FeatureVariables: actions.Offered
+FeatureWorkflowUsage: actions.Offered
+FeatureWorkflows: actions.Offered
+GroupRunner: actions.AddRunnerGroupRunner
+GroupRunner.Group: actions.groupRunnerCall
+GroupRunner.Runner: actions.groupRunnerCall
+InboundDomains: actions.TestInboundDomainsAnswersAnAbsentListEmpty (test)
+Job: actions.ListJobs
+Job.CompletedAt: actions.job
+Job.Conclusion: actions.job
+Job.CreatedAt: actions.job
+Job.HeadBranch: actions.job
+Job.HeadSHA: actions.job
+Job.ID: actions.job
+Job.Labels: actions.job
+Job.Name: actions.job
+Job.RunAttempt: actions.job
+Job.RunID: actions.job
+Job.RunnerGroupID: actions.job
+Job.RunnerGroupName: actions.job
+Job.RunnerID: actions.job
+Job.RunnerName: actions.job
+Job.StartedAt: actions.job
+Job.Status: actions.job
+Job.Steps: actions.job
+Job.WebURL: actions.job
+Job.WorkflowName: actions.job
+JobCompleted: actions.jobStatuses
+JobInProgress: actions.jobStatuses
+JobPending: actions.jobStatuses
+JobQueued: actions.jobStatuses
+JobRequested: actions.jobStatuses
+JobStatus: actions.Job
+JobStatus.String: an interface's String
+JobUnknown: actions.status
+JobWaiting: actions.jobStatuses
+Label: actions.AddRunnerLabels
+Label.ID: actions.labels
+Label.Kind: actions.labels
+Label.Name: actions.labels
+LabelCustom: actions.LabelKind.String
+LabelKind: actions.Label
+LabelKind.String: an interface's String
+LabelReadOnly: actions.LabelKind.String
+LabelUnknown: actions.labels
+ListJobs: actions.TestListJobsCountsAValueOutsideItsTable (test)
+ListQueuedRuns: actions.TestListQueuedRunsAnswersARunEveryWalkMeetsOnce (test)
+ListRunnerGroupRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+ListRunnerGroupRunners: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
+ListRunnerGroups: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
+ListRunners: actions.TestListRunnersAnswersTheDocumentedPage (test)
+ListSelfHostedRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+ListVariableRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+ListVariables: actions.TestListVariablesAnswersTheDocumentedPage (test)
+ListWorkflowRuns: actions.ExampleListWorkflowRuns (test)
+ListWorkflows: actions.TestEveryDocumentedWorkflowStateMaps (test)
+NewRunnerGroup: actions.CreateRunnerGroup
+NewRunnerGroup.AllowsPublicRepos: actions.CreateRunnerGroup
+NewRunnerGroup.Name: actions.CreateRunnerGroup
+NewRunnerGroup.NetworkConfigurationID: actions.CreateRunnerGroup
+NewRunnerGroup.RepoIDs: actions.CreateRunnerGroup
+NewRunnerGroup.RestrictedToWorkflows: actions.CreateRunnerGroup
+NewRunnerGroup.RunnerIDs: actions.CreateRunnerGroup
+NewRunnerGroup.SelectedWorkflows: actions.CreateRunnerGroup
+NewRunnerGroup.Visibility: actions.CreateRunnerGroup
+Offered: actions.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+OrgScope: actions.repoScope (test)
+OrgVariables: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+QueuedRun: actions.ListQueuedRuns
+QueuedRun.ReferencedOwners: actions.queuedRun
+QueuedRun.RepoID: actions.queuedRun
+QueuedRun.Run: actions.queuedRun
+ReadRunner: actions.TestLiveActions (test)
+ReadRunnerGroup: actions.TestReadRunnerGroupDecodesTheDocumentedGroup (test)
+ReadVariable: actions.TestReadVariableAnswersAnOrganizationVariablesVisibility (test)
+ReadWorkflow: actions.TestReadWorkflowDecodesTheDocumentedWorkflow (test)
+RemoveCustomRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
+RemoveRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
+RemoveRunnerLabel: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
+RemoveSelfHostedRepo: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
+RepoScope: actions.TestLiveActions (test)
+RepoVariables: actions.liveVariable (test)
+Runner: actions.ListRunnerGroupRunners
+Runner.Busy: actions.runner
+Runner.Ephemeral: actions.runner
+Runner.GroupID: actions.runner
+Runner.ID: actions.runner
+Runner.Labels: actions.runner
+Runner.Name: actions.runner
+Runner.OS: actions.runner
+Runner.Online: actions.runner
+Runner.Status: actions.runner
+Runner.Version: actions.runner
+RunnerGroup: actions.CreateRunnerGroup
+RunnerGroup.AllowsPublicRepos: actions.runnerGroup
+RunnerGroup.Default: actions.runnerGroup
+RunnerGroup.HostedRunnersURL: actions.runnerGroup
+RunnerGroup.ID: actions.runnerGroup
+RunnerGroup.Inherited: actions.runnerGroup
+RunnerGroup.InheritedAllowsPublicRepos: actions.runnerGroup
+RunnerGroup.Name: actions.runnerGroup
+RunnerGroup.NetworkConfigurationID: actions.runnerGroup
+RunnerGroup.RestrictedToWorkflows: actions.runnerGroup
+RunnerGroup.SelectedWorkflows: actions.runnerGroup
+RunnerGroup.Visibility: actions.runnerGroup
+RunnerGroup.WorkflowRestrictionsReadOnly: actions.runnerGroup
+RunnerGroupChange: actions.UpdateRunnerGroup
+RunnerGroupChange.AllowsPublicRepos: actions.RunnerGroupChange.body
+RunnerGroupChange.Name: actions.RunnerGroupChange.body
+RunnerGroupChange.NetworkConfigurationID: actions.RunnerGroupChange.body
+RunnerGroupChange.RestrictedToWorkflows: actions.RunnerGroupChange.body
+RunnerGroupChange.SelectedWorkflows: actions.RunnerGroupChange.body
+RunnerGroupChange.Visibility: actions.RunnerGroupChange.body
+Scope: actions.AddRunnerLabels
+SelfHostedPolicy: actions.TestSelfHostedPolicyAnswersEachDocumentedSetting (test)
+SetRunnerGroupRepos: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
+SetRunnerGroupRunners: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
+SetRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
+SetSelfHostedPolicy: actions.TestSetSelfHostedPolicySendsTheSetting (test)
+SetSelfHostedRepos: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
+SetVariable: actions.TestSetVariableAnswersACreateRaceAsAConflict (test)
+SetVariableRepos: actions.TestAnOrganizationVariablesRepositoriesAreReadAndSetWhole (test)
+Step: actions.Job
+Step.CompletedAt: actions.job
+Step.Conclusion: actions.job
+Step.Name: actions.job
+Step.Number: actions.job
+Step.StartedAt: actions.job
+Step.Status: actions.job
+UpdateRunnerGroup: actions.TestTheRunnerGroupFunctionsRefuseAnInputTheyCannotSend (test)
+Usage: actions.WorkflowUsage
+Usage.Billable: actions.WorkflowUsage
+Variable: actions.ListVariables
+Variable.CreatedAt: actions.variable
+Variable.Name: actions.variable
+Variable.UpdatedAt: actions.variable
+Variable.Value: actions.variable
+Variable.Visibility: actions.variable
+VariableScope: actions.DeleteVariable
+VariableValue: actions.SetVariable
+VariableValue.Name: actions.SetVariable
+VariableValue.RepoIDs: actions.VariableValue.body
+VariableValue.Value: actions.VariableValue.body
+VariableValue.Visibility: actions.VariableValue.body
+Visibility: actions.NewRunnerGroup
+Visibility.String: actions.CreateRunnerGroup
+VisibilityAll: actions.Visibility.String
+VisibilityPrivate: actions.Visibility.String
+VisibilitySelected: actions.VariableValue.body
+VisibilityUnknown: actions.CreateRunnerGroup
+Workflow: actions.ListWorkflows
+Workflow.BadgeURL: actions.workflow
+Workflow.CreatedAt: actions.workflow
+Workflow.DeletedAt: actions.workflow
+Workflow.ID: actions.workflow
+Workflow.Name: actions.workflow
+Workflow.Path: actions.workflow
+Workflow.State: actions.workflow
+Workflow.UpdatedAt: actions.workflow
+Workflow.WebURL: actions.workflow
+WorkflowActive: actions.workflowState
+WorkflowDeleted: actions.TestEveryDocumentedWorkflowStateMaps (test)
+WorkflowDisabledFork: actions.TestEveryDocumentedWorkflowStateMaps (test)
+WorkflowDisabledInactivity: actions.TestEveryDocumentedWorkflowStateMaps (test)
+WorkflowDisabledManually: actions.workflowState
+WorkflowState: actions.Workflow
+WorkflowState.String: actions.workflowState
+WorkflowStateUnknown: actions.workflowState
+WorkflowUsage: actions.TestWorkflowUsageAnswersTheDocumentedFigures (test)
+
+## package apps (github.com/cplieger/forgeapi/v3/github/apps)
+
+AddUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
+App: apps.Manifest
+App.ClientID: apps.app
+App.CreatedAt: apps.app
+App.Description: apps.app
+App.Enterprise: apps.app
+App.Events: apps.app
+App.ExternalURL: apps.app
+App.ID: apps.app
+App.InstallURL: apps.app
+App.InstallationsCount: apps.app
+App.Name: apps.app
+App.Owner: apps.app
+App.Permissions: apps.app
+App.Slug: apps.app
+App.UpdatedAt: apps.app
+App.WebURL: apps.app
+ConvertManifest: apps.TestConversionChild (test)
+DeleteInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
+Feature: apps.FeatureUnknown
+FeatureApp: apps.Offered
+FeatureInstallations: apps.Offered
+FeatureManifestConversion: apps.Offered
+FeatureUnknown: apps.TestOfferedAnswersEachFeatureOnEachProduct (test)
+FeatureUserInstallations: apps.Offered
+Installation: apps.ListInstallations
+Installation.AllRepositories: apps.installation
+Installation.AppID: apps.installation
+Installation.AppSlug: apps.installation
+Installation.ClientID: apps.installation
+Installation.ContactEmail: apps.installation
+Installation.CreatedAt: apps.installation
+Installation.Enterprise: apps.installation
+Installation.Events: apps.installation
+Installation.HasMultipleSingleFiles: apps.installation
+Installation.ID: apps.installation
+Installation.Owner: apps.installation
+Installation.Permissions: apps.installation
+Installation.SingleFileName: apps.installation
+Installation.SingleFilePaths: apps.installation
+Installation.SuspendedAt: apps.installation
+Installation.SuspendedBy: apps.installation
+Installation.TargetID: apps.installation
+Installation.TargetType: apps.installation
+Installation.UpdatedAt: apps.installation
+Installation.WebURL: apps.installation
+InstallationRepo: apps.AddUserInstallationRepo
+InstallationRepo.Installation: apps.InstallationRepo.segments
+InstallationRepo.Repo: apps.InstallationRepo.segments
+ListInstallationRepos: apps.TestARepositorysCloneTokenReachesNoOutput (test)
+ListInstallations: apps.TestListInstallationsAnswersTheDocumentedPage (test)
+ListUserInstallationRepos: apps.TestARepositorysCloneTokenReachesNoOutput (test)
+ListUserInstallations: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
+Manifest: apps.ConvertManifest
+Manifest.App: apps.ConvertManifest
+Manifest.Key: apps.ConvertManifest
+Offered: apps.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+ReadApp: apps.TestOfferedAnswersEachFeatureOnEachProduct (test)
+ReadInstallation: apps.TestARepositorySelectionOutsideTheTableIsCounted (test)
+ReadInstallationRepo: apps.TestARepositorysCloneTokenReachesNoOutput (test)
+RemoveUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
+SuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
+UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 

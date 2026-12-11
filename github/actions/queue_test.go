@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -226,23 +225,5 @@ func TestListQueuedRunsRefusesAReferenceThatIsNoGitHubRepository(t *testing.T) {
 	}
 	if n := len(f.Requests()); n != 0 {
 		t.Errorf("sent %d requests, want none", n)
-	}
-}
-
-func TestOfferedAnswersEachFeatureFromWhatTheClientHolds(t *testing.T) {
-	c, f := dotCom(t)
-	for _, feature := range []actions.Feature{
-		actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups, actions.FeatureSelfHostedPolicy, actions.FeatureInboundDomains,
-		actions.FeatureVariables, actions.FeatureWorkflows, actions.FeatureWorkflowUsage,
-	} {
-		if s, _ := actions.Offered(c, feature); s != forgeapi.SupportYes {
-			t.Errorf("Offered(%d) = %v, want yes", feature, s)
-		}
-	}
-	if s, ev := actions.Offered(c, actions.FeatureUnknown); s != forgeapi.SupportUnknown || !strings.Contains(ev.Detail, "no feature named") {
-		t.Errorf("Offered(FeatureUnknown) = (%v, %+v), want unknown, no feature named", s, ev)
-	}
-	if n := len(f.Requests()); n != 0 {
-		t.Errorf("Offered sent %d requests, want none", n)
 	}
 }
