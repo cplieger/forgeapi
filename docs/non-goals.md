@@ -12,7 +12,7 @@ A route cannot be added from outside this module. Every route forgeapi sends is 
 
 ## A vendor SDK behind any client
 
-Each SDK's types would reach this library's signatures through the answers they return. That would put several other compatibility promises on this library's own. For the same reason, outside its tests forgeapi imports the modules it depends on only from packages under `internal/`. The one exception is `masked.Secret`, which holds the secrets of `forgeapi.Connection` and the token `NewStaticSource` takes. That type appears in their exported signatures, so a consumer passes a secret on still masked.
+Each SDK's types would reach this library's signatures through the answers they return. That would put several other compatibility promises on this library's own. For the same reason, outside its tests forgeapi imports the modules it depends on only from packages under `internal/`. There are two exceptions. `masked.Secret` holds the secrets of `forgeapi.Connection`, the token `NewStaticSource` takes and the secrets of a stored record, so a consumer passes a secret on still masked. sealed's `*sealed.Sealer`, `ResealHook` and `ResealInput` appear in `creds`, because the credential store seals under the app's own key and joins the app's key rotation, and a copy of either would hand over the key or the hook's contract.
 
 ## Receiving webhooks
 
@@ -41,3 +41,11 @@ forgeapi lists a repository's open security findings in two extension packages, 
 ## The OAuth authorization-code grant
 
 It needs a redirect route, which belongs to your own server. A tool that runs it implements `CredentialSource` itself.
+
+## An OAuth issuer's free text
+
+An issuer's `error_description` and `error_uri` are optional human-readable text ([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2)) that the issuer, or anyone who answers in its place, writes. The library neither keeps nor renders them, so a log, a counter label or an error a person reads carries only the library's own words and the documented error member names.
+
+## Revoking a GitHub device sign-in
+
+GitHub's route that ends an OAuth token takes the OAuth application's client secret, which a device sign-in never holds. The person revokes the authorization in GitHub's settings. A GitLab device sign-in is revoked with `creds.RevokeRecord`, since GitLab accepts a public application's client id alone.
