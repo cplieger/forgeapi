@@ -55,6 +55,10 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
+	err = takesNoRunState(&set, op)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
 	ctx = choose(ctx, c.core, listVariant(&set))
 	if set.OwnerSet {
 		return c.ownedProjects(ctx, op, &set)

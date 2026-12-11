@@ -186,8 +186,10 @@ type ListSettings struct {
 	Owner         string
 	PageBound     int
 	Visibility    Visibility
+	RunState      RunState
 	OwnerSet      bool
 	VisibilitySet bool
+	RunStateSet   bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility
@@ -199,6 +201,17 @@ const (
 	visibilityAny Visibility = iota
 	VisibilityPrivate
 	VisibilityPublic
+)
+
+// RunState is a run list's state filter, numbered as the root RunState is.
+type RunState int
+
+// The RunState members a filter takes.
+const (
+	RunQueued RunState = iota + 1
+	RunInProgress
+	RunWaiting
+	RunCompleted
 )
 
 // Move is a repository's move as the transport reads it from a Location: its

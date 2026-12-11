@@ -21,7 +21,7 @@ const (
 // githubVisibilities is the REST listing's visibility parameter for each
 // filter, and githubPrivacies the owner document's privacy argument.
 var (
-	githubVisibilities = map[transport.Visibility]string{transport.VisibilityPrivate: "private", transport.VisibilityPublic: "public"}
+	githubVisibilities = map[transport.Visibility]string{transport.VisibilityPrivate: "private", transport.VisibilityPublic: memberPublic}
 	githubPrivacies    = map[transport.Visibility]string{transport.VisibilityPrivate: "PRIVATE", transport.VisibilityPublic: "PUBLIC"}
 )
 
@@ -69,6 +69,10 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	const op = "ListRepos"
 	ctx = transport.Call(ctx, op)
 	set, err := githubListOptions(opts)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	err = takesNoRunState(&set, op)
 	if err != nil {
 		return Page[Repository]{}, err
 	}

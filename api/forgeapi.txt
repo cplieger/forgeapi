@@ -75,6 +75,12 @@ const CapHasIssues RepoCap = "has_issues"
 const CapPacing ConnectionCap = "pacing"
 const CapReadMergeState GrantCap = "read_merge_state"
 const CapRerunChecks ConnectionCap = "rerun_checks"
+const CheckFailing CheckState = iota + 2
+const CheckNeutral CheckState = iota + 3
+const CheckPassing CheckState = iota + 1
+type CheckState int
+func (c CheckState) String() string
+const CheckUnknown CheckState = iota
 type Client struct {
 	// contains unexported members
 }
@@ -470,6 +476,36 @@ const ResultLost = Result(4)
 const ResultOK = Result(1)
 const ResultUnknown = Result(0)
 const ResultUnsent = Result(5)
+type Run struct {
+	Ref RunRef
+	Repo RepoRef
+	Name string
+	Title string
+	WorkflowPath string
+	Branch string
+	HeadSHA string
+	WebURL string
+	CreatedAt time.Time
+	StartedAt time.Time
+	UpdatedAt time.Time
+	State RunState
+	Conclusion CheckState
+	WaitingOn WaitReason
+	Trigger RunTrigger
+}
+const RunCompleted RunState = iota + 4
+const RunInProgress RunState = iota + 2
+const RunQueued RunState = iota + 1
+type RunRef struct {
+	ID int64
+	Number int64
+}
+type RunState int
+func (s RunState) String() string
+type RunTrigger int
+func (r RunTrigger) String() string
+const RunUnknown RunState = iota
+const RunWaiting RunState = iota + 3
 type SourceFacts struct {
 	Identity string
 	Destination string
@@ -500,6 +536,13 @@ type TokenKind int
 func (k TokenKind) String() string
 const TokenOAuth TokenKind = iota + 3
 const TokenUnknown TokenKind = iota
+const TriggerManual RunTrigger = iota + 4
+const TriggerMergeQueue RunTrigger = iota + 6
+const TriggerOther RunTrigger = iota + 5
+const TriggerPullRequest RunTrigger = iota + 2
+const TriggerPush RunTrigger = iota + 1
+const TriggerSchedule RunTrigger = iota + 3
+const TriggerUnknown RunTrigger = iota
 func ValidateCursor(c Cursor) error
 func ValidateOwner(family Family, owner string) error
 func ValidateRef(ref string) error
@@ -514,6 +557,11 @@ type Visibility int
 const VisibilityPrivate Visibility = iota + 1
 const VisibilityPublic Visibility = iota + 2
 const VisibilityUnknown Visibility = iota
+const WaitApproval WaitReason = iota + 1
+const WaitForkApproval WaitReason = iota + 2
+type WaitReason int
+func (w WaitReason) String() string
+const WaitUnknown WaitReason = iota
 type Window struct {
 	Limit int
 	Per time.Duration
@@ -536,6 +584,7 @@ func WithProbe(owner string, needs ...string) GrantOption
 func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option
+func WithRunState(s RunState) ListOption
 func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
 

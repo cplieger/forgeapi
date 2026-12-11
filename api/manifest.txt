@@ -66,6 +66,12 @@ CapHasIssues: forgeapi.RepoCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
 CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
+CheckFailing: forgeapi.githubConclusions
+CheckNeutral: forgeapi.githubConclusions
+CheckPassing: forgeapi.githubConclusions
+CheckState: forgeapi.CheckUnknown
+CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
+CheckUnknown: forgeapi.githubClient.conclusion
 Client: forgeapi.Open
 Client.BudgetState: conformance.operations (test)
 Client.Caps: seam.Conn.floor
@@ -423,6 +429,34 @@ ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnknown: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnsent: creds.TestAFreshJWTClientSendsEveryRead (test)
+Run: forgeapi.githubClient.normalizeRun
+Run.Branch: forgeapi.githubClient.normalizeRun
+Run.Conclusion: forgeapi.githubClient.normalizeRun
+Run.CreatedAt: forgeapi.githubClient.normalizeRun
+Run.HeadSHA: forgeapi.githubClient.normalizeRun
+Run.Name: forgeapi.githubClient.normalizeRun
+Run.Ref: forgeapi.githubClient.normalizeRun
+Run.Repo: forgeapi.githubClient.normalizeRun
+Run.StartedAt: forgeapi.githubClient.normalizeRun
+Run.State: forgeapi.githubClient.normalizeRun
+Run.Title: forgeapi.githubClient.normalizeRun
+Run.Trigger: forgeapi.githubClient.normalizeRun
+Run.UpdatedAt: forgeapi.githubClient.normalizeRun
+Run.WaitingOn: forgeapi.githubClient.normalizeRun
+Run.WebURL: forgeapi.githubClient.normalizeRun
+Run.WorkflowPath: forgeapi.githubClient.normalizeRun
+RunCompleted: forgeapi.githubClient.runState
+RunInProgress: forgeapi.githubRunStatuses
+RunQueued: forgeapi.githubRunStatuses
+RunRef: forgeapi.Run
+RunRef.ID: forgeapi.githubClient.normalizeRun
+RunRef.Number: forgeapi.githubClient.normalizeRun
+RunState: forgeapi.Run
+RunState.String: forgeapi.TestResolveList_records_each_run_state_a_run_list_takes (test)
+RunTrigger: forgeapi.Run
+RunTrigger.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
+RunUnknown: forgeapi.githubClient.runState
+RunWaiting: forgeapi.githubClient.runState
 SourceFacts: creds.AppJWTSource.facts
 SourceFacts.App: creds.AppJWTSource.facts
 SourceFacts.Destination: creds.AppJWTSource.facts
@@ -450,6 +484,13 @@ TokenKind: forgeapi.Account
 TokenKind.String: forgeapi.githubClient.probeGrant
 TokenOAuth: forgeapi.githubClient.probeGrant
 TokenUnknown: forgeapi.githubClient.probeGrant
+TriggerManual: forgeapi.githubWorkflowEvents
+TriggerMergeQueue: forgeapi.githubWorkflowEvents
+TriggerOther: forgeapi.githubWorkflowEvents
+TriggerPullRequest: forgeapi.githubWorkflowEvents
+TriggerPush: forgeapi.githubWorkflowEvents
+TriggerSchedule: forgeapi.githubWorkflowEvents
+TriggerUnknown: forgeapi.githubClient.runTrigger
 ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
 ValidateRef: creds.segment
@@ -464,6 +505,11 @@ Visibility: forgeapi.VisibilityUnknown
 VisibilityPrivate: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 VisibilityPublic: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 VisibilityUnknown: forgeapi.TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList (test)
+WaitApproval: forgeapi.githubClient.runState
+WaitForkApproval: forgeapi.githubClient.runState
+WaitReason: forgeapi.Run
+WaitReason.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
+WaitUnknown: forgeapi.githubClient.runState
 Window: forgeapi.Pacing
 Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
@@ -485,6 +531,7 @@ WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (tes
 WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
+WithRunState: forgeapi.TestResolveList_records_each_run_state_a_run_list_takes (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWireTransport: githubtest.Fake.Client
 adapt: forgeapi.giteaOpen
@@ -498,7 +545,11 @@ giteaOpen: forgeapi.giteaNew
 githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubClient.holdCaps: forgeapi.githubClient.connectionCaps
+githubClient.normalizeRun: forgeapi.TestGitHubTheDocumentedRunDecodesEveryField (test)
+githubClient.runState: forgeapi.githubClient.normalizeRun
+githubClient.runTrigger: forgeapi.githubClient.normalizeRun
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
+githubDefinition: forgeapi.githubClient.normalizeRun
 githubNew: forgeapi.detection
 githubNormalizeAffordances: forgeapi.githubClient.repoAffordances
 githubOpen: forgeapi.githubNew
