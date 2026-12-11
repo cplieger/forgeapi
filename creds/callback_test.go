@@ -219,28 +219,28 @@ func TestADeferredViewDeliversOnlyAtDeliver(t *testing.T) {
 
 // recordingStore records the keys its Create is asked for.
 type recordingStore struct {
-	*FileStore
+	Store
 	created *[]string
 }
 
 func (r recordingStore) Create(key string, absentAt uint64, rec Record) (Record, bool, error) {
 	*r.created = append(*r.created, key)
-	return r.FileStore.Create(key, absentAt, rec)
+	return r.Store.Create(key, absentAt, rec)
 }
 
-func (r recordingStore) Deferred(e *Events) recordingStore {
-	return recordingStore{FileStore: r.FileStore.Deferred(e), created: r.created}
+func (r recordingStore) Deferred(e *Events) Store {
+	return recordingStore{Store: r.Store.Deferred(e), created: r.created}
 }
 
 func TestAWrapperOverridingDeferredKeepsItsOverrides(t *testing.T) {
 	var c counted
-	w := recordingStore{FileStore: c.open(t), created: new([]string)}
+	var w Store = recordingStore{Store: c.open(t), created: new([]string)}
 	var e Events
 	v := w.Deferred(&e)
 	if _, ok, err := v.Create("k", 0, storeRecord(t, "token")); err != nil || !ok {
 		t.Fatalf("Setup: Create = %v, %v", ok, err)
 	}
-	if got := *w.created; len(got) != 1 || got[0] != "k" {
+	if got := *w.(recordingStore).created; len(got) != 1 || got[0] != "k" {
 		t.Errorf("the wrapper's Create saw %v through its view, want [k]", got)
 	}
 	if n, _ := c.now(); n != 0 {
@@ -284,5 +284,34 @@ func TestAPanickingCounterLeavesTheStoreFree(t *testing.T) {
 	}
 	if p := within(t, func() { _, err = s.Keys() }); p != nil || err != nil {
 		t.Errorf("Keys after a panicking Deliver = %v, panicked %v, want the keys", err, p)
+	}
+}
+
+func TestADeferredViewIsTheSameStore(t *testing.T) {
+	s := openObserved(t)
+	var e Events
+	defer e.Deliver()
+	v := s.Deferred(&e)
+	made := mustCreate(t, v, "k", 0, storeRecord(t, "token"))
+	if v.ID() != s.ID() || v.Scope() != s.Scope() {
+		t.Errorf("the view's ID and Scope are %x and %x, want the store's %x and %x", v.ID(), v.Scope(), s.ID(), s.Scope())
+	}
+	if keys, err := v.Keys(); err != nil || len(keys) != 1 || keys[0] != "k" {
+		t.Errorf("the view's Keys = %v, %v, want [k]", keys, err)
+	}
+	if got, err := v.LoadSettled("k"); err != nil || !got.Record.Equal(&made) {
+		t.Errorf("the view's LoadSettled = %+v, %v, want the record it created", got, err)
+	}
+	if err := v.Sync(); err != nil {
+		t.Errorf("the view's Sync = %v", err)
+	}
+	if err := v.AwaitRefresh(t.Context(), "k"); err != nil {
+		t.Errorf("the view's AwaitRefresh = %v", err)
+	}
+	if ok, err := v.Remove("k", made); err != nil || !ok {
+		t.Errorf("the view's Remove = %v, %v", ok, err)
+	}
+	if got := mustLoad(t, s, "k"); got.Present || got.AbsentAt != made.Binding {
+		t.Errorf("the store after the view's Remove = %+v, want the absence at binding %d", got, made.Binding)
 	}
 }

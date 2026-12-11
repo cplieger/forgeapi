@@ -439,6 +439,10 @@ func diagID() string {
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw[:])
 }
 
+// DiagID is a fresh diagnostic id, for a failure a credential source builds
+// outside any call.
+func DiagID() string { return diagID() }
+
 // jsonEncoder is the request-body encoder. It is a function rather than an inline
 // construction so the one place a body is encoded is the one place its settings
 // live.

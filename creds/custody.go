@@ -91,9 +91,10 @@ func (s *fileStore) leave(c *custody) {
 type view struct {
 	entry Entry
 	// owed is a write the custody owes and has not committed: a held pair, a
-	// release or a mark. sending is a refresh of this store in flight.
-	// foreign is a claim this store did not make.
+	// release or a mark, which owedMark names. sending is a refresh of this
+	// store in flight. foreign is a claim this store did not make.
 	owed, sending, foreign bool
+	owedMark               Usability
 }
 
 // peek answers key's entry with what its custody holds, without taking the
@@ -114,6 +115,9 @@ func (s *fileStore) peek(b *observe.Batch, key string) (view, error) {
 	v := view{entry: e}
 	if c != nil {
 		v.owed, v.sending = c.owed != nil, c.claim != nil && c.owed == nil
+		if v.owed {
+			v.owedMark = c.owed.Usability
+		}
 	}
 	v.foreign = e.Present && e.Record.Usability == UsabilityRefreshing && (c == nil || c.claim == nil || !e.Record.Equal(c.claim))
 	return v, nil
@@ -161,16 +165,26 @@ func (s *fileStore) spendForeign(b *observe.Batch, st *fileState, key string, r 
 	if err := s.commit(b, st, key, next.Family, maxFileBytes, false); err != nil {
 		return Entry{}, false, err
 	}
-	if c := s.counters; c.RefreshOutcome != nil {
-		b.Add(func() { c.RefreshOutcome(next.Family, forgeapi.CredReconnectRequired) })
-	}
-	family, instance := next.Family.String(), next.WebBaseURL
-	s.log(b, func(l *slog.Logger) {
-		l.Warn("forgeapi credential refresh", "family", family, "instance", instance,
-			"state", forgeapi.CredReconnectRequired.String(), "status", 0,
-			"failure", "a refresh of an ended process may have been processed")
-	})
+	s.outcome(b, &next, forgeapi.CredReconnectRequired, 0, "a refresh of an ended process may have been processed")
 	return Entry{Record: next, Present: true}, true, nil
+}
+
+// outcome counts and logs, through b, one refresh of rec ending at reached:
+// at Info where it reached CredValid, else at Warn naming failure. The line
+// names the family, the instance and the status, never a key or a token.
+func (s *fileStore) outcome(b *observe.Batch, rec *Record, reached forgeapi.CredState, status int, failure string) {
+	family := rec.Family
+	if c := s.counters; c.RefreshOutcome != nil {
+		b.Add(func() { c.RefreshOutcome(family, reached) })
+	}
+	level, instance := slog.LevelWarn, rec.WebBaseURL
+	if reached == forgeapi.CredValid {
+		level = slog.LevelInfo
+	}
+	s.log(b, func(l *slog.Logger) {
+		l.Log(context.Background(), level, "forgeapi credential refresh", "family", family.String(), "instance", instance,
+			"state", reached.String(), "status", status, "failure", failure)
+	})
 }
 
 // claim writes cur, the record the owner read, marked refreshing, before its
@@ -181,7 +195,7 @@ func (s *fileStore) spendForeign(b *observe.Batch, st *fileState, key string, r 
 // acknowledged is released by the owner's next read.
 func (s *fileStore) claim(b *observe.Batch, c *custody, cur *Record) (Record, bool, error) {
 	if u, err := url.Parse(cur.WebBaseURL); err != nil || u.Scheme != "https" {
-		return Record{}, false, link.ErrorOf(transport.Local(forgeapi.CodePlaintextRefused, "a refresh is sent over https only"))
+		return Record{}, false, link.ErrorOf(transport.Local(forgeapi.CodePlaintextRefused, textPlaintext))
 	}
 	if cur.Usability != UsabilityUnmarked {
 		return Record{}, false, ErrRecordInvalid

@@ -52,7 +52,7 @@ func storeRecord(t *testing.T, token string) Record {
 	}
 }
 
-func mustCreate(t *testing.T, s *FileStore, key string, absentAt uint64, rec Record) Record {
+func mustCreate(t *testing.T, s Store, key string, absentAt uint64, rec Record) Record {
 	t.Helper()
 	got, ok, err := s.Create(key, absentAt, rec)
 	if err != nil || !ok {

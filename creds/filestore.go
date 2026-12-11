@@ -538,9 +538,11 @@ func (s *fileStore) remove(b *observe.Batch, key string, prev *Record) (bool, er
 // it. A nil e answers a view that runs them at each call's return. A type
 // embedding a *FileStore inherits Deferred, and its view skips the embedding
 // type's methods unless that type answers its own view over this one.
-func (s *FileStore) Deferred(e *Events) *FileStore {
+func (s *FileStore) Deferred(e *Events) Store {
 	return &FileStore{core: s.core, events: e}
 }
+
+func (s *FileStore) writer() *fileStore { return s.core }
 
 // deliver runs b's observer calls, or hands them to the view's Events. Each
 // exported call defers it around the unexported form, whose own deferred

@@ -62,14 +62,14 @@ type issuer struct {
 func newIssuer(conn *forgeapi.Connection, opts []forgeapi.Option) (*issuer, error) {
 	path, ok := tokenPath(conn.Family)
 	if !ok {
-		return nil, link.ErrorOf(transport.Local(forgeapi.CodeGrantUnsupported, "the family has no refresh grant"))
+		return nil, link.ErrorOf(transport.Local(forgeapi.CodeGrantUnsupported, textNoGrant))
 	}
 	d, err := forgeapi.DestinationOf(*conn, opts...)
 	if err != nil {
 		return nil, err
 	}
 	if u, parseErr := url.Parse(d.Web()); parseErr != nil || u.Scheme != "https" {
-		return nil, link.ErrorOf(transport.Local(forgeapi.CodePlaintextRefused, "a refresh is sent over https only"))
+		return nil, link.ErrorOf(transport.Local(forgeapi.CodePlaintextRefused, textPlaintext))
 	}
 	core, err := link.Core(*conn, opts, nil, link.CoreWeb)
 	if err != nil {

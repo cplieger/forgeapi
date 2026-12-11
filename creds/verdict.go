@@ -39,6 +39,7 @@ const (
 	textThrottled = "the refresh was throttled and may have been processed"
 	textOversized = "the issuer's refreshed credential is larger than a stored credential may be"
 	textRefused   = "the issuer refused the refresh token"
+	textUnsent    = "the refresh was not sent"
 )
 
 // declinedMembers are the error members RFC 6749 section 5.2 answers at 400
@@ -54,9 +55,10 @@ var declinedMembers = map[string]string{
 
 // refreshed is how one refresh exchange ended: the verdict, the record the
 // custody owes over the claim, the error the source answers where it did not
-// rotate, and the answered status for its outcome line.
+// rotate, and the answered status and failure text for its outcome line.
 type refreshed struct {
 	err     error
+	failure string
 	owed    Record
 	verdict verdict
 	status  int
@@ -72,7 +74,9 @@ func (i *issuer) judge(claim *Record, resp *transport.Response, err error, now t
 	case fe == nil || fe.Dispatch == transport.DispatchPossible:
 		return i.spent(claim, 0, textLost, 0)
 	case fe.Dispatch == transport.DispatchUnsent:
-		return i.released(claim, verdictUnsent, 0, sourced(fe))
+		r := i.released(claim, verdictUnsent, 0, sourced(fe))
+		r.failure = textUnsent
+		return r
 	}
 	status, header, body := answerOf(resp, fe)
 	return i.answered(claim, status, header, body, now)
@@ -109,7 +113,9 @@ func (i *issuer) refusal(claim *Record, status int, member string, wait time.Dur
 		r.verdict, r.owed.Usability = verdictRefused, UsabilityReconnectRequired
 		return r
 	case text != "":
-		return i.released(claim, verdictDeclined, status, i.failure(forgeapi.CodeValidation, codes.KindUpstream, text, wait))
+		r := i.released(claim, verdictDeclined, status, i.failure(forgeapi.CodeValidation, codes.KindUpstream, text, wait))
+		r.failure = text
+		return r
 	case limited:
 		return i.spent(claim, status, textThrottled, wait)
 	}
@@ -153,7 +159,7 @@ func (i *issuer) spent(claim *Record, status int, text string, wait time.Duratio
 	owed := *claim
 	owed.Usability = UsabilitySpent
 	return refreshed{
-		verdict: verdictSpent, owed: owed, status: status,
+		verdict: verdictSpent, owed: owed, status: status, failure: text,
 		err: i.failure(forgeapi.CodeReconnectRequired, codes.KindUnauthorized, text, wait),
 	}
 }

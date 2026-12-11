@@ -56,8 +56,10 @@ var _ fmt.Stringer = Usability(0)
 // SettingsRevision. A zero Record has the unknown kind and reads as
 // reconnect-required, never as a static token that needs no refresh.
 type Record struct { //nolint:govet // fieldalignment: the fields are in a record's reading order, where it is addressed first
-	// Family and WebBaseURL are where a refresh is addressed and what the git
-	// credential helper matches an origin against.
+	// Family and WebBaseURL name the connection the credential was saved
+	// for, WebBaseURL as [forgeapi.Destination.Web] spells it: a stored
+	// source refuses a record whose two are not its own, and the git
+	// credential helper matches an origin against WebBaseURL.
 	Family        forgeapi.Family
 	WebBaseURL    string
 	Kind          forgeapi.CredKind

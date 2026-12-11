@@ -47,19 +47,21 @@ func WithOldRecordDir(dir string) Option {
 	return optionFunc(func(o *options) { o.oldDir = dir })
 }
 
-// WithLogger receives the store's log lines, each a Warn naming the family,
-// and for a refresh the instance, and no key, path or secret: once per
-// store, the first write that could not be proved durable; a refresh claim
-// a writer that has ended left, marked spent; a refreshed pair dropped
-// because its record was replaced or removed meanwhile. A nil logger, or
-// leaving the option out, logs to [slog.Default].
+// WithLogger receives the log lines of the store and of every
+// [StoredSource] over it, each naming the family, and for a refresh the
+// instance, and no key, path or secret: each refresh's outcome, at Info
+// where it stored a successor and at Warn otherwise; a store failure a source
+// answered, with its DiagID; a refreshed pair dropped because its record was
+// replaced or removed meanwhile; once per store, the first write that could
+// not be proved durable. A nil logger, or leaving the option out, logs to
+// [slog.Default].
 func WithLogger(l *slog.Logger) Option {
 	return optionFunc(func(o *options) { o.logger = l })
 }
 
-// WithCounters receives the store's event counts: of the counters, the store
-// calls NonDurableCredentialWrite, and RefreshOutcome for a claim a writer
-// that has ended left, which it marks spent.
+// WithCounters receives the event counts of the store and of every
+// [StoredSource] over it: NonDurableCredentialWrite, and RefreshOutcome at
+// each refresh's end, a claim a writer that has ended left included.
 //
 //nolint:gocritic // hugeParam: the counter set is the published signature's own parameter
 func WithCounters(c forgeapi.Counters) Option {

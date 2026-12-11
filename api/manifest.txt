@@ -11,9 +11,9 @@ Account.Login: forgeapi.giteaClient.whoami
 Account.Name: forgeapi.giteaClient.whoami
 Account.Scopes: forgeapi.giteaClient.whoami
 Account.WebURL: forgeapi.giteaClient.whoami
-Acquirer: forgeapi.adapt
+Acquirer: creds._
 Acquirer.Acquire: forgeapi.adapt
-Acquisition: creds._
+Acquisition: creds.CommittedSource.Acquire
 Acquisition.Facts: forgeapi.admitted
 Acquisition.Token: forgeapi.admitted
 Answer: forgeapi.AttemptHook
@@ -43,7 +43,7 @@ Attempt.Write: forgeapi.attemptOf
 AttemptHook: forgeapi.WithAttemptHook
 AttemptHook.After: forgeapi.WithAttemptHook
 AttemptHook.Before: forgeapi.WithAttemptHook
-BoundSource: forgeapi._
+BoundSource: creds._
 BoundSource.Destination: forgeapi.checkBound
 Budget: forgeapi.DefaultBudget
 Budget.ListPages: forgeapi.DefaultBudget
@@ -83,11 +83,11 @@ CodeAnonymousRefused: forgeapi.Client.GrantCaps
 CodeAnswerMismatch: forgeapi.Codes
 CodeAppGrantInvalid: creds.grantInvalid
 CodeAppKeyInvalid: forgeapi.Codes
-CodeAttemptRefused: forgeapi.Codes
+CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
 CodeCapabilityUnsupported: forgeapi.Codes
-CodeConnectionInvalid: forgeapi.Codes
+CodeConnectionInvalid: creds.NewStoredSource
 CodeCredentialChanged: forgeapi.Codes
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
@@ -95,7 +95,7 @@ CodeFamilyUndetected: forgeapi.Codes
 CodeGrantConsumed: forgeapi.Codes
 CodeGrantDenied: forgeapi.Codes
 CodeGrantExpired: forgeapi.Codes
-CodeGrantUnsupported: creds.newIssuer
+CodeGrantUnsupported: creds.StoredSource.openIssuer
 CodeHeaderReserved: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
@@ -105,11 +105,11 @@ CodeNotMergeable: forgeapi.Codes
 CodeOutcomeUnknown: forgeapi.Codes
 CodeOwnerUnresolved: forgeapi.Codes
 CodePageBoundInvalid: forgeapi.Codes
-CodePlaintextRefused: creds.fileStore.claim
+CodePlaintextRefused: creds.StoredSource.openIssuer
 CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
 CodeProxyRefused: forgeapi.Codes
-CodeReconnectRequired: creds.issuer.spent
+CodeReconnectRequired: creds.StoredSource.reconnect
 CodeRedirectHopCap: forgeapi.Codes
 CodeRedirectPortRefused: forgeapi.Codes
 CodeRedirectRefused: forgeapi.Codes
@@ -123,7 +123,7 @@ CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: forgeapi.Codes
 CodeScopeInsufficient: forgeapi.Codes
 CodeSourceFailed: forgeapi.Codes
-CodeStoreFailed: forgeapi.Codes
+CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
 CodeUnreachable: forgeapi.Codes
 CodeValidation: creds.issuer.refusal
@@ -131,12 +131,12 @@ Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Connection: creds.DigestDestination
 Connection.APIBaseURL: forgeapi.Connection.view
-Connection.Anonymous: forgeapi.Connection.view
+Connection.Anonymous: creds.NewStoredSource
 Connection.CABytes: forgeapi.Connection.snapshot
 Connection.ClientCert: forgeapi.Connection.snapshot
 Connection.ClientKey: forgeapi.Connection.view
-Connection.Credential: forgeapi.Connection.view
-Connection.Family: creds.newIssuer
+Connection.Credential: creds.NewStoredSource
+Connection.Family: creds.NewStoredSource
 Connection.Format: the standard library's Format
 Connection.Headers: forgeapi.Connection.snapshot
 Connection.LogValue: the standard library's LogValue
@@ -166,25 +166,25 @@ Counters.PartialResult: forgeapi.Counters.transport
 Counters.RateLimited: forgeapi.Counters.transport
 Counters.RedirectHopCapExceeded: forgeapi.Counters.transport
 Counters.RedirectPortRefused: forgeapi.Counters.transport
-Counters.RefreshOutcome: creds.fileStore.spendForeign
+Counters.RefreshOutcome: creds.fileStore.outcome
 Counters.Retried: forgeapi.Counters.transport
 Counters.SunsetSeen: forgeapi.Counters.transport
 Counters.UnknownEnumValue: forgeapi.Counters.transport
-CredKind: creds.Record
+CredKind: creds.CommittedSource.Kind
 CredKind.String: creds.fileWriter.record
 CredKindAppInstallation: creds.fileReader.build
 CredKindAppJWT: creds.shapes
 CredKindRotatingOAuth: creds.shapes
 CredKindStatic: creds.shapes
-CredKindUnknown: creds.TestTheEncoderRefusesWhatTheDecoderWould (test)
-CredReconnectRequired: creds.fileStore.spendForeign
-CredRefreshDue: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
-CredRefreshing: forgeapi.sourceAdapter.Ready
-CredState: forgeapi.Counters
-CredState.String: creds.fileStore.spendForeign
-CredUnknown: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
-CredValid: forgeapi.StaticSource.State
-CredentialSource: forgeapi.Connection
+CredKindUnknown: creds.StoredSource.Kind
+CredReconnectRequired: creds.StoredSource.refresh
+CredRefreshDue: creds.StoredSource.release
+CredRefreshing: creds.StoredSource.stateOf
+CredState: creds.CommittedSource.State
+CredState.String: creds.fileStore.outcome
+CredUnknown: creds.StoredSource.State
+CredValid: creds.StoredSource.settle
+CredentialSource: creds._
 CredentialSource.Kind: forgeapi.checkAppSource
 CredentialSource.State: forgeapi.sourceAdapter.Ready
 CredentialSource.Token: forgeapi.sourceAdapter.Token
@@ -200,11 +200,11 @@ DefaultPageBound: forgeapi.resolveList
 DefaultReadCacheBytes: forgeapi.resolveOptions
 DefaultReadConcurrency: forgeapi.DefaultBudget
 DefaultRetries: forgeapi.DefaultBudget
-Destination: forgeapi.BoundSource
+Destination: creds.CommittedSource.Destination
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
-Destination.Digest: forgeapi.adapt
-Destination.Web: creds.newIssuer
-DestinationOf: creds.newIssuer
+Destination.Digest: creds.NewStoredSource
+Destination.Web: creds.StoredSource.check
+DestinationOf: creds.NewStoredSource
 DiagIDLength: forgeapi.TestAPlainSourceErrorReachesNoSink (test)
 Discarder: forgeapi.adapt
 Discarder.Discard: forgeapi.adapt
@@ -212,9 +212,9 @@ Dispatch: forgeapi.Answer
 DispatchAnswered: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 DispatchPossible: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 DispatchUnsent: creds.TestAnIdentityChangeEndsTheClient (test)
-Error: forgeapi._
+Error: creds.StoredSource.openIssuer
 Error.Capability: forgeapi.errorOf
-Error.Code: forgeapi.Error.Error
+Error.Code: creds.StoredSource.openIssuer
 Error.DiagID: forgeapi.errorOf
 Error.Error: conformance.TestARefusalEchoingTheCredentialCarriesNoneOfIt (test)
 Error.Evidence: forgeapi.errorOf
@@ -252,10 +252,10 @@ EvidenceSwagger: forgeapi.giteaRerunCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: seam.Conn.verdict
 Family: creds.Record
-Family.String: creds.fileStore.dropped
+Family.String: creds.StoredSource.failed
 FamilyGitHub: creds.Installation.check
-FamilyGitLab: creds.families
-FamilyGitea: creds.families
+FamilyGitLab: creds.NewStoredSource
+FamilyGitea: creds.NewStoredSource
 FamilyUnknown: forgeapi.Open
 Field: forgeapi.ConnectionCaps
 GitHubDotCom: forgeapi.knownInstances
@@ -421,10 +421,10 @@ ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnknown: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnsent: creds.TestAVouchedIdentitySendsBothTokens (test)
-SourceFacts: creds.acquisition
+SourceFacts: creds.StoredSource.facts
 SourceFacts.App: forgeapi.admitted
-SourceFacts.Destination: forgeapi.sourceAdapter.Token
-SourceFacts.Identity: forgeapi.sourceAdapter.Token
+SourceFacts.Destination: creds.StoredSource.facts
+SourceFacts.Identity: creds.StoredSource.facts
 SourceFacts.Installation: forgeapi.admitted
 SourceFacts.WholeGrant: forgeapi.admitted
 StaticSource: forgeapi.NewStaticSource
@@ -519,12 +519,18 @@ AppGrant.Permissions: creds.AppGrant.checked
 AppGrant.Repositories: creds.AppGrant.checked
 AppGrant.RepositoryIDs: creds.AppGrant.checked
 AppGrant.checked: creds.TestACheckedGrantIsACopy (test)
+CommittedSource: creds.StoredSource.Committed
+CommittedSource.Acquire: creds.TestStoredIdentityCoversScopeKeyBindingAndDestination (test)
+CommittedSource.Destination: an interface's Destination
+CommittedSource.Kind: an interface's Kind
+CommittedSource.State: an interface's State
+CommittedSource.Token: an interface's Token
 DestinationDigest: creds.DigestDestination
 DestinationDigest.Format: the standard library's Format
 DestinationDigest.IsZero: creds.DestinationDigest.render
 DestinationDigest.LogValue: creds.TestDigestDestinationIsStableAndMasked (test)
 DestinationDigest.MarshalJSON: the standard library's MarshalJSON
-DigestDestination: creds.TestDigestDestinationIsStableAndMasked (test)
+DigestDestination: creds.NewStoredSource
 DigestGrant: creds.TestDigestGrantCoversEveryPart (test)
 Entry: creds.FileStore.Load
 Entry.AbsentAt: creds.Snapshot.Load
@@ -560,7 +566,7 @@ FileStore.AwaitRefresh: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 FileStore.Close: creds.resealIn
 FileStore.Create: creds.TestACloseEndsTheStore (test)
 FileStore.Deferred: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
-FileStore.ID: creds.TestAFlooredStoreSettlesEveryCommit (test)
+FileStore.ID: creds.TestADeferredViewIsTheSameStore (test)
 FileStore.Keys: creds.TestACloseEndsTheStore (test)
 FileStore.Load: creds.TestACloseEndsTheStore (test)
 FileStore.LoadSettled: creds.TestAFailedSettleRefusesTheNextWrite (test)
@@ -569,7 +575,7 @@ FileStore.OldRecordFile: creds.TestTheOldRecordDirIsReportedAsAFact (test)
 FileStore.PendingCount: creds.TestAReSealWaitsForAnUnsettledWrite (test)
 FileStore.Remove: creds.TestACloseEndsTheStore (test)
 FileStore.Replace: creds.TestACloseEndsTheStore (test)
-FileStore.Scope: creds.TestAFlooredStoreSettlesEveryCommit (test)
+FileStore.Scope: creds.TestADeferredViewIsTheSameStore (test)
 FileStore.Sync: creds.TestAFailedStagingPublishesNothing (test)
 Floor: creds.ResetFileStore
 Floor.Abandon: creds.fileStore.openSettled
@@ -604,6 +610,7 @@ Mark.Digest: creds.markOf
 Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
 NewSettings: creds.Record.setField
+NewStoredSource: creds.mustSource (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
 OpenFileStore: creds.resealIn
@@ -655,13 +662,34 @@ Step.NextBinding: creds.Generations.applied
 Step.Over: creds.FileFloor.Reserve
 Step.Reset: creds.FileFloor.Reserve
 Step.Store: creds.Generations.applied
+Store: creds.FileStore.Deferred
+Store.AwaitRefresh: creds.TestADeferredViewIsTheSameStore (test)
+Store.Create: credtest.Seed
+Store.Deferred: creds.TestAWrapperOverridingDeferredKeepsItsOverrides (test)
+Store.ID: creds.TestADeferredViewIsTheSameStore (test)
+Store.Keys: creds.TestADeferredViewIsTheSameStore (test)
+Store.Load: credtest.Seed
+Store.LoadSettled: creds.TestADeferredViewIsTheSameStore (test)
+Store.Remove: creds.TestADeferredViewIsTheSameStore (test)
+Store.Replace: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
+Store.Scope: creds.TestADeferredViewIsTheSameStore (test)
+Store.Sync: creds.TestADeferredViewIsTheSameStore (test)
+StoredSource: creds.CommittedSource
+StoredSource.Acquire: an interface's Acquire
+StoredSource.Committed: creds.TestStoredIdentityCoversScopeKeyBindingAndDestination (test)
+StoredSource.Destination: an interface's Destination
+StoredSource.Kind: creds.CommittedSource.Kind
+StoredSource.State: creds.CommittedSource.State
+StoredSource.StoredToken: creds.CommittedSource.Acquire
+StoredSource.Token: creds.TestABeforeRefusalReleasesTheClaim (test)
+StoredSource.facts: creds.CommittedSource.Acquire
 Usability: creds.Record
 Usability.String: creds.fileWriter.record
 UsabilityReconnectRequired: creds.issuer.refusal
 UsabilityRefreshing: creds.Usability.String
-UsabilitySpent: creds.Usability.String
-UsabilityUnmarked: creds.Usability.String
-WithCounters: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
+UsabilitySpent: creds.StoredSource.stateOf
+UsabilityUnmarked: creds.StoredSource.stateOf
+WithCounters: creds.TestABeforeRefusalReleasesTheClaim (test)
 WithFloor: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 WithLogger: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
@@ -670,19 +698,20 @@ custodial: creds.fileStore.owe
 decodeFile: creds.ReadOnlyFileStore.Snapshot
 encodeFile: creds.fileStore.reset
 encodeFloor: creds.FileFloor.prove
-fileStore.acquire: creds.fileStore.awaitRefresh
-fileStore.claim: creds.TestAClaimOverAValueUnderNoKeyIsRefused (test)
+fileStore.acquire: creds.StoredSource.token
+fileStore.claim: creds.StoredSource.refresh
 fileStore.isClosing: creds.fileStore.load
-fileStore.leave: creds.fileStore.awaitRefresh
-fileStore.load: creds.fileStore.awaitRefresh
-fileStore.owe: creds.owe (test)
-fileStore.peek: creds.peekOf (test)
-issuer.Close: creds.TestNewIssuerRefuses (test)
-issuer.refresh: creds.TestA2xxOverTheBoundsSpends (test)
-newAcquisition: creds.scripted.Acquire (test)
-newIssuer: creds.TestNewIssuerRefuses (test)
+fileStore.leave: creds.StoredSource.token
+fileStore.load: creds.StoredSource.token
+fileStore.owe: creds.StoredSource.refresh
+fileStore.peek: creds.StoredSource.Kind
+issuer.Close: creds.StoredSource.openIssuer
+issuer.refresh: creds.StoredSource.refresh
+newAcquisition: creds.CommittedSource.Acquire
+newIssuer: creds.StoredSource.openIssuer
 overOf: creds.FileFloor.Reserve
 purposeOf: creds.fileReader.openField
+storedIdentity: creds.NewStoredSource
 worstFloorBytes: creds.FileFloor.Reserve
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)

@@ -82,6 +82,7 @@ var libraryText = map[string]bool{
 	limitsPath + ".Constant":       true,
 	transportPath + ".Needed":      true,
 	transportPath + ".RefusedText": true,
+	transportPath + ".DiagID":      true,
 	specPath + ".VersionNeeds":     true,
 	specPath + ".Op":               true,
 }
