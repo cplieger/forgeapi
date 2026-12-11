@@ -544,6 +544,8 @@ ErrStoreExhausted: creds.fileStore.commit
 ErrStoreFull: creds.FileFloor.Reserve
 ErrWriterHeld: creds.fileStore.takeLease
 ErrWriterLost: creds.fileStore.floorRefused
+Events: creds.FileStore
+Events.Deliver: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileFloor: creds.OpenFileFloor
 FileFloor.Abandon: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileFloor.Close: creds.TestAFloorWriteIsDurableOrRefused (test)
@@ -553,6 +555,7 @@ FileFloor.Settle: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileStore: creds.OpenFileStore
 FileStore.Close: creds.TestACloseEndsTheStore (test)
 FileStore.Create: creds.TestACloseEndsTheStore (test)
+FileStore.Deferred: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileStore.ID: creds.TestAFlooredStoreSettlesEveryCommit (test)
 FileStore.Keys: creds.TestACloseEndsTheStore (test)
 FileStore.Load: creds.TestACloseEndsTheStore (test)
@@ -651,9 +654,9 @@ UsabilityReconnectRequired: creds.marks
 UsabilityRefreshing: creds.Usability.String
 UsabilitySpent: creds.Usability.String
 UsabilityUnmarked: creds.Usability.String
-WithCounters: creds.TestANonDurableWriteIsAcknowledgedWithOneWarnLine (test)
+WithCounters: creds.TestANonDurableCounterMayReadTheStore (test)
 WithFloor: creds.openFloored (test)
-WithLogger: creds.TestAMediumThatNeverFlushesIsRefusedAtOpen (test)
+WithLogger: creds.TestALogHandlerMayReadTheStore (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
 WithSealer: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
 decodeFile: creds.ReadOnlyFileStore.Snapshot

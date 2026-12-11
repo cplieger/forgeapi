@@ -573,6 +573,10 @@ var ErrStoreExhausted = errors.New("creds: store exhausted")
 var ErrStoreFull = errors.New("creds: store full")
 var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
 var ErrWriterLost = errors.New("creds: writer lost")
+type Events struct {
+	// contains unexported members
+}
+func (e *Events) Deliver()
 type FileFloor struct {
 	// contains unexported members
 }
@@ -586,6 +590,7 @@ type FileStore struct {
 }
 func (s *FileStore) Close() error
 func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, bool, error)
+func (s *FileStore) Deferred(e *Events) *FileStore
 func (s *FileStore) ID() [16]byte
 func (s *FileStore) Keys() ([]string, error)
 func (s *FileStore) Load(key string) (Entry, error)

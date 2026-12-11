@@ -45,14 +45,15 @@ var lstatOld = os.Lstat
 
 // FileStore is the writer over one credential directory: one file,
 // credentials-v4.json at mode 0600, in a directory at mode 0700 this process
-// owns, which no other process writes in. It is safe for concurrent use.
-// Every write is conditional on what the caller read, and answers false,
-// writing nothing, where that no longer holds. Every read and write serves
-// the file only where it is the state this store last committed, in the
-// directory and under the lock file it opened; otherwise the store answers
-// [ErrWriterLost] from then on.
+// owns, which no other process writes in. It is safe for concurrent use, and
+// its counters and log line run once the call that reported them has released
+// its locks, so they may call it. Every write is conditional on what the
+// caller read, writing nothing and answering false where that no longer holds.
+// Every call serves the file only as this store last committed it, in the
+// directory and lock file it opened, or answers [ErrWriterLost] from then on.
 type FileStore struct {
-	core *fileStore
+	core   *fileStore
+	events *Events
 }
 
 type fileStore struct {
@@ -118,7 +119,7 @@ func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 		_ = s.release()
 		return nil, err
 	}
-	return &FileStore{s}, nil
+	return &FileStore{core: s}, nil
 }
 
 func (s *fileStore) open(oldDir string) error {
@@ -393,15 +394,15 @@ func (s *fileStore) keys() ([]string, error) {
 //
 //nolint:gocritic // hugeParam: the record by value is the published signature's own parameter
 func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, bool, error) {
-	return s.core.create(key, absentAt, &rec)
+	var b observe.Batch
+	defer s.deliver(&b)
+	return s.core.create(&b, key, absentAt, &rec)
 }
 
-func (s *fileStore) create(key string, absentAt uint64, rec *Record) (Record, bool, error) {
+func (s *fileStore) create(b *observe.Batch, key string, absentAt uint64, rec *Record) (Record, bool, error) {
 	if !validKey(key) || rec.Binding != 0 || rec.Revision != 0 || !savable(rec) {
 		return Record{}, false, ErrRecordInvalid
 	}
-	var b observe.Batch
-	defer b.Deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.state(true, "")
@@ -415,7 +416,7 @@ func (s *fileStore) create(key string, absentAt uint64, rec *Record) (Record, bo
 	rec.Revision, rec.SettingsRevision = 1, 1
 	delete(st.absent, key)
 	st.records[key] = &row{rec: *rec}
-	err = s.commit(&b, st, key, rec.Family, publicFileBytes)
+	err = s.commit(b, st, key, rec.Family, publicFileBytes)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return Record{}, false, err
 	}
@@ -432,16 +433,16 @@ func (s *fileStore) create(key string, absentAt uint64, rec *Record) (Record, bo
 //
 //nolint:gocritic // hugeParam: the records by value are the published signature's own parameters
 func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error) {
-	return s.core.replace(key, &prev, &next)
+	var b observe.Batch
+	defer s.deliver(&b)
+	return s.core.replace(&b, key, &prev, &next)
 }
 
-func (s *fileStore) replace(key string, prev, next *Record) (Record, bool, error) {
+func (s *fileStore) replace(b *observe.Batch, key string, prev, next *Record) (Record, bool, error) {
 	keep := next.Binding != 0
 	if !validKey(key) || !savable(next) || keep && !onlySettings(prev, next) {
 		return Record{}, false, ErrRecordInvalid
 	}
-	var b observe.Batch
-	defer b.Deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.state(true, "")
@@ -456,7 +457,7 @@ func (s *fileStore) replace(key string, prev, next *Record) (Record, bool, error
 	}
 	next.Revision, next.SettingsRevision = prev.Revision+1, prev.SettingsRevision+1
 	st.records[key] = &row{rec: *next}
-	err = s.commit(&b, st, key, next.Family, publicFileBytes)
+	err = s.commit(b, st, key, next.Family, publicFileBytes)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return Record{}, false, err
 	}
@@ -469,15 +470,15 @@ func (s *fileStore) replace(key string, prev, next *Record) (Record, bool, error
 //
 //nolint:gocritic // hugeParam: the record by value is the published signature's own parameter
 func (s *FileStore) Remove(key string, prev Record) (bool, error) {
-	return s.core.remove(key, &prev)
+	var b observe.Batch
+	defer s.deliver(&b)
+	return s.core.remove(&b, key, &prev)
 }
 
-func (s *fileStore) remove(key string, prev *Record) (bool, error) {
+func (s *fileStore) remove(b *observe.Batch, key string, prev *Record) (bool, error) {
 	if !validKey(key) {
 		return false, ErrRecordInvalid
 	}
-	var b observe.Batch
-	defer b.Deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.state(true, "")
@@ -489,11 +490,33 @@ func (s *fileStore) remove(key string, prev *Record) (bool, error) {
 	}
 	delete(st.records, key)
 	st.absent[key] = prev.Binding
-	err = s.commit(&b, st, key, prev.Family, maxFileBytes)
+	err = s.commit(b, st, key, prev.Family, maxFileBytes)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return false, err
 	}
 	return true, err
+}
+
+// Deferred answers a view of the same store whose calls capture their
+// counters and log line into e rather than running them at their return, so a
+// caller holding a lock of its own runs them with e.Deliver once it released
+// it. A nil e answers a view that runs them at each call's return. A type
+// embedding a *FileStore inherits Deferred, and its view skips the embedding
+// type's methods unless that type answers its own view over this one.
+func (s *FileStore) Deferred(e *Events) *FileStore {
+	return &FileStore{core: s.core, events: e}
+}
+
+// deliver runs b's observer calls, or hands them to the view's Events. Each
+// exported call defers it around the unexported form, whose own deferred
+// unlock runs first: an observer run inside that hold that called the store
+// would wait on its own caller's lock forever.
+func (s *FileStore) deliver(b *observe.Batch) {
+	if s.events != nil {
+		s.events.take(b)
+		return
+	}
+	b.Deliver()
 }
 
 // Close releases the directory and its lock file, after which another
