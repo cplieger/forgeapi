@@ -547,6 +547,7 @@ type DestinationDigest struct {
 	// contains unexported members
 }
 func (d DestinationDigest) Format(f fmt.State, _ rune)
+func (d DestinationDigest) IsZero() bool
 func (d DestinationDigest) LogValue() slog.Value
 func (d DestinationDigest) MarshalJSON() ([]byte, error)
 func DigestDestination(conn forgeapi.Connection, opts ...forgeapi.Option) (DestinationDigest, error)
@@ -554,10 +555,28 @@ func DigestGrant(sel Installation, g AppGrant) [32]byte
 type Entry struct {
 	Record Record
 	Present bool
+	AbsentAt uint64
 }
+var ErrClosed = errors.New("creds: store closed")
+var ErrDirNotPrivate = errors.New("creds: credential directory not private")
 var ErrFileInvalid = errors.New("creds: credential file invalid")
 var ErrNoSealer = errors.New("creds: no sealing key")
 var ErrRecordInvalid = errors.New("creds: record invalid")
+var ErrStorageFailed = errors.New("creds: storage failed")
+var ErrWriterLost = errors.New("creds: writer lost")
+type FileStore struct {
+	// contains unexported members
+}
+func (s *FileStore) Close() error
+func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, bool, error)
+func (s *FileStore) ID() [16]byte
+func (s *FileStore) Keys() ([]string, error)
+func (s *FileStore) Load(key string) (Entry, error)
+func (s *FileStore) Mark() Mark
+func (s *FileStore) OldRecordFile() (path string, present bool)
+func (s *FileStore) Remove(key string, prev Record) (bool, error)
+func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
+func (s *FileStore) Scope() [16]byte
 func FullGrant() AppGrant
 type Installation struct {
 	// contains unexported members
@@ -567,8 +586,17 @@ func InstallationOfEnterprise(slug string) Installation
 func InstallationOfOrg(login string) Installation
 func InstallationOfRepo(fullName string) Installation
 func InstallationOfUser(login string) Installation
+type Mark struct {
+	Store [16]byte
+	Seq uint64
+	Digest [32]byte
+}
 func NewSettings(data []byte) (Settings, error)
 func OnlyInstallation() Installation
+func OpenFileStore(dir string, opts ...Option) (*FileStore, error)
+type Option interface {
+	// contains unexported members
+}
 type Record struct {
 	Family forgeapi.Family
 	WebBaseURL string
@@ -607,6 +635,8 @@ const UsabilityReconnectRequired Usability = iota + 1
 const UsabilityRefreshing Usability = iota + 3
 const UsabilitySpent Usability = iota + 2
 const UsabilityUnmarked Usability = iota
+func WithOldRecordDir(dir string) Option
+func WithSealer(s *sealed.Sealer) Option
 
 ## package githubtest (./github/githubtest)
 

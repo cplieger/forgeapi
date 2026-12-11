@@ -90,8 +90,11 @@ func DigestDestination(conn forgeapi.Connection, opts ...forgeapi.Option) (Desti
 	return DestinationDigest{sum: sum}, nil
 }
 
+// IsZero reports whether d names no destination.
+func (d DestinationDigest) IsZero() bool { return d == DestinationDigest{} }
+
 func (d DestinationDigest) render() string {
-	if d == (DestinationDigest{}) {
+	if d.IsZero() {
 		return ""
 	}
 	return "[redacted]"
