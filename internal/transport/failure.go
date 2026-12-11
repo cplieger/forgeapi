@@ -156,9 +156,7 @@ type proxyFailure struct {
 
 // proxyFailures answers each reason ssrf names: the proxy's answer or the proxy
 // setting as [codes.ProxyRefused], and what may pass on its own as
-// [codes.Unreachable]. A reason missing here is the latter. ssrf files a proxy's
-// 502, 503 or 504 and a SOCKS5 unreachable reply under [ssrf.ProxyRefused] with
-// a 403 and no status to split them, so those are not retried either.
+// [codes.Unreachable]. A reason missing here is the latter.
 var proxyFailures = map[ssrf.ProxyReason]proxyFailure{
 	ssrf.ProxyFuncFailed:       {codes.ProxyRefused, "the proxy URL could not be built", codes.KindUpstream},
 	ssrf.ProxyInvalidURL:       {codes.ProxyRefused, "the proxy URL is malformed", codes.KindUpstream},
@@ -172,6 +170,7 @@ var proxyFailures = map[ssrf.ProxyReason]proxyFailure{
 	ssrf.ProxyDialFailed:       {codes.Unreachable, "nothing accepted the connection at the proxy", codes.KindTransient},
 	ssrf.ProxyTimeout:          {codes.Unreachable, "the proxy did not answer in time", codes.KindTransient},
 	ssrf.ProxyClosed:           {codes.Unreachable, "the proxy closed the connection", codes.KindTransient},
+	ssrf.ProxyUnavailable:      {codes.Unreachable, "the proxy could not reach the forge", codes.KindTransient},
 }
 
 // proxyFailureOf is pe's [proxyFailures] entry, err the error holding it. A
