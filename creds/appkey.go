@@ -190,12 +190,14 @@ func appKeyInvalid(message string) error {
 	return link.ErrorOf(transport.Local(forgeapi.CodeAppKeyInvalid, message))
 }
 
+const textSignFailed = "the App key's signer could not sign the App JWT"
+
 // signFailed carries none of the signer's own text, which is the signer's to
 // report and may come from a remote KMS.
 func signFailed(op string) error {
 	return link.ErrorOf(&transport.Failure{
 		Op: op, Family: transport.ProductGitHub, Source: true, Kind: codes.KindTransient, Retryable: true,
-		Message: transport.Own("the App key's signer could not sign the App JWT"),
+		Message: transport.Own(textSignFailed),
 	})
 }
 
