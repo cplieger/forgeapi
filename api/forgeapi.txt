@@ -183,6 +183,7 @@ type Counters struct {
 	RedirectPortRefused func(family Family)
 	Deferred func(family Family, op string)
 	NonDurableCredentialWrite func(family Family)
+	RefreshOutcome func(family Family, state CredState)
 }
 type CredKind int
 func (k CredKind) String() string

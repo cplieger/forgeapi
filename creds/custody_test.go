@@ -647,7 +647,13 @@ func TestAClaimNotInCustodyIsMarkedSpent(t *testing.T) {
 	t.Run("by_the_owners_read", func(t *testing.T) {
 		dir := storeDir(t)
 		claim := endedClaim(t, dir, "k")
-		s, logged := warnings(t, dir)
+		var logged syncBuffer
+		var outcomes []string
+		s := openStore(t, dir, WithLogger(slog.New(slog.NewTextHandler(&logged, nil))), WithCounters(forgeapi.Counters{
+			RefreshOutcome: func(family forgeapi.Family, state forgeapi.CredState) {
+				outcomes = append(outcomes, family.String()+" "+state.String())
+			},
+		}))
 		l := watchPhases(t, dir, "k")
 		if v := peekOf(t, s, "k"); !v.foreign || v.owed || v.sending || !v.entry.Record.Equal(&claim) {
 			t.Errorf("peek = %+v, want the ended writer's claim, foreign", v)
@@ -665,6 +671,9 @@ func TestAClaimNotInCustodyIsMarkedSpent(t *testing.T) {
 			t.Errorf("a second load = %+v, %v, %v, want the spent record, nothing marked again", e.Record, foreign, err)
 		}
 		assertPhases(t, l, "mark")
+		if want := []string{"github reconnect_required"}; !slices.Equal(outcomes, want) {
+			t.Errorf("RefreshOutcome ran for %q, want %q", outcomes, want)
+		}
 	})
 	t.Run("by_AwaitRefresh", func(t *testing.T) {
 		dir := storeDir(t)

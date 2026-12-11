@@ -95,7 +95,7 @@ CodeFamilyUndetected: forgeapi.Codes
 CodeGrantConsumed: forgeapi.Codes
 CodeGrantDenied: forgeapi.Codes
 CodeGrantExpired: forgeapi.Codes
-CodeGrantUnsupported: forgeapi.Codes
+CodeGrantUnsupported: creds.newIssuer
 CodeHeaderReserved: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
@@ -109,7 +109,7 @@ CodePlaintextRefused: creds.fileStore.claim
 CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
 CodeProxyRefused: forgeapi.Codes
-CodeReconnectRequired: forgeapi.Codes
+CodeReconnectRequired: creds.issuer.spent
 CodeRedirectHopCap: forgeapi.Codes
 CodeRedirectPortRefused: forgeapi.Codes
 CodeRedirectRefused: forgeapi.Codes
@@ -126,7 +126,7 @@ CodeSourceFailed: forgeapi.Codes
 CodeStoreFailed: forgeapi.Codes
 CodeTLSRefused: forgeapi.Codes
 CodeUnreachable: forgeapi.Codes
-CodeValidation: forgeapi.Codes
+CodeValidation: creds.issuer.refusal
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Connection: creds.DigestDestination
@@ -136,7 +136,7 @@ Connection.CABytes: forgeapi.Connection.snapshot
 Connection.ClientCert: forgeapi.Connection.snapshot
 Connection.ClientKey: forgeapi.Connection.view
 Connection.Credential: forgeapi.Connection.view
-Connection.Family: forgeapi.Connection.view
+Connection.Family: creds.newIssuer
 Connection.Format: the standard library's Format
 Connection.Headers: forgeapi.Connection.snapshot
 Connection.LogValue: the standard library's LogValue
@@ -166,6 +166,7 @@ Counters.PartialResult: forgeapi.Counters.transport
 Counters.RateLimited: forgeapi.Counters.transport
 Counters.RedirectHopCapExceeded: forgeapi.Counters.transport
 Counters.RedirectPortRefused: forgeapi.Counters.transport
+Counters.RefreshOutcome: creds.fileStore.spendForeign
 Counters.Retried: forgeapi.Counters.transport
 Counters.SunsetSeen: forgeapi.Counters.transport
 Counters.UnknownEnumValue: forgeapi.Counters.transport
@@ -179,7 +180,7 @@ CredKindUnknown: creds.TestTheEncoderRefusesWhatTheDecoderWould (test)
 CredReconnectRequired: creds.fileStore.spendForeign
 CredRefreshDue: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
 CredRefreshing: forgeapi.sourceAdapter.Ready
-CredState: forgeapi.CredUnknown
+CredState: forgeapi.Counters
 CredState.String: creds.fileStore.spendForeign
 CredUnknown: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
 CredValid: forgeapi.StaticSource.State
@@ -202,8 +203,8 @@ DefaultRetries: forgeapi.DefaultBudget
 Destination: forgeapi.BoundSource
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
 Destination.Digest: forgeapi.adapt
-Destination.Web: forgeapi.kindOf
-DestinationOf: forgeapi.NewStaticSource
+Destination.Web: creds.newIssuer
+DestinationOf: creds.newIssuer
 DiagIDLength: forgeapi.TestAPlainSourceErrorReachesNoSink (test)
 Discarder: forgeapi.adapt
 Discarder.Discard: forgeapi.adapt
@@ -656,15 +657,16 @@ Step.Reset: creds.FileFloor.Reserve
 Step.Store: creds.Generations.applied
 Usability: creds.Record
 Usability.String: creds.fileWriter.record
-UsabilityReconnectRequired: creds.marks
+UsabilityReconnectRequired: creds.issuer.refusal
 UsabilityRefreshing: creds.Usability.String
 UsabilitySpent: creds.Usability.String
 UsabilityUnmarked: creds.Usability.String
-WithCounters: creds.TestANonDurableCounterMayReadTheStore (test)
+WithCounters: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 WithFloor: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
-WithLogger: creds.TestALogHandlerMayReadTheStore (test)
+WithLogger: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
 WithSealer: creds.pendingIn
+custodial: creds.fileStore.owe
 decodeFile: creds.ReadOnlyFileStore.Snapshot
 encodeFile: creds.fileStore.reset
 encodeFloor: creds.FileFloor.prove
@@ -675,7 +677,10 @@ fileStore.leave: creds.fileStore.awaitRefresh
 fileStore.load: creds.fileStore.awaitRefresh
 fileStore.owe: creds.owe (test)
 fileStore.peek: creds.peekOf (test)
+issuer.Close: creds.TestNewIssuerRefuses (test)
+issuer.refresh: creds.TestA2xxOverTheBoundsSpends (test)
 newAcquisition: creds.scripted.Acquire (test)
+newIssuer: creds.TestNewIssuerRefuses (test)
 overOf: creds.FileFloor.Reserve
 purposeOf: creds.fileReader.openField
 worstFloorBytes: creds.FileFloor.Reserve

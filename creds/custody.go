@@ -161,6 +161,9 @@ func (s *fileStore) spendForeign(b *observe.Batch, st *fileState, key string, r 
 	if err := s.commit(b, st, key, next.Family, maxFileBytes, false); err != nil {
 		return Entry{}, false, err
 	}
+	if c := s.counters; c.RefreshOutcome != nil {
+		b.Add(func() { c.RefreshOutcome(next.Family, forgeapi.CredReconnectRequired) })
+	}
 	family, instance := next.Family.String(), next.WebBaseURL
 	s.log(b, func(l *slog.Logger) {
 		l.Warn("forgeapi credential refresh", "family", family, "instance", instance,
