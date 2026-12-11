@@ -95,7 +95,7 @@ CodeFamilyUndetected: forgeapi.Codes
 CodeGrantConsumed: creds.grant.stoppedLocked
 CodeGrantDenied: creds.grant.member
 CodeGrantExpired: creds.grant.member
-CodeGrantUnsupported: creds.StartDeviceGrant
+CodeGrantUnsupported: creds.RevokeRecord
 CodeHeaderReserved: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
@@ -174,7 +174,7 @@ CredKind: creds.AppJWTSource.Kind
 CredKind.String: creds.fileWriter.record
 CredKindAppInstallation: creds.AppSource.Kind
 CredKindAppJWT: creds.AppJWTSource.Kind
-CredKindRotatingOAuth: creds.grant.granted
+CredKindRotatingOAuth: creds.RevokeRecord
 CredKindStatic: creds.grant.granted
 CredKindUnknown: creds.StoredSource.Kind
 CredReconnectRequired: creds.AppSource.State
@@ -256,7 +256,7 @@ Family.String: creds.AppSource.outcome
 FamilyGitHub: creds.AppSource.outcome
 FamilyGitLab: creds.NewStoredSource
 FamilyGitea: creds.NewStoredSource
-FamilyUnknown: creds.StartDeviceGrant
+FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
 GitHubDotCom: forgeapi.knownInstances
 GitLabDotCom: forgeapi.knownInstances
@@ -694,6 +694,7 @@ RepositorySelection: creds.InstallationToken
 RepositorySelection.String: creds.TestARepositorySelectionSpellsGitHubsWord (test)
 ResealHook: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 ResetFileStore: creds.TestAMediumThatNeverFlushesIsRefusedAtOpen (test)
+RevokeRecord: creds.TestRevokeRecordRefusals (test)
 Settings: creds.NewSettings
 Settings.Equal: creds.Record.sameStoredState
 Settings.Format: the standard library's Format

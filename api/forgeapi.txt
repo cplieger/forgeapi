@@ -748,6 +748,7 @@ type RepositorySelection int
 func (r RepositorySelection) String() string
 func ResealHook(dir string, opts ...Option) sealed.ResealHook
 func ResetFileStore(dir string, f Floor) error
+func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error
 type Settings struct {
 	// contains unexported members
 }
