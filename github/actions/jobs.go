@@ -38,7 +38,7 @@ const (
 // String returns the member's spelling: "unknown", "queued",
 // "in_progress", "completed", "waiting", "requested" or "pending".
 func (s JobStatus) String() string {
-	names := []string{nameUnknown, queued, inProgress, "completed", waiting, requested, pending}
+	names := []string{nameUnknown, queued, inProgress, completed, waiting, requested, pending}
 	if s < 0 || int(s) >= len(names) {
 		return nameUnknown
 	}
@@ -55,10 +55,14 @@ const (
 	pending     = "pending"
 	inProgress  = "in_progress"
 	waiting     = "waiting"
+	completed   = "completed"
+	// actionRequired is a run's conclusion while a fork's run waits for
+	// approval, and a job's result that needs a person.
+	actionRequired = "action_required"
 )
 
 var jobStatuses = map[string]JobStatus{
-	queued: JobQueued, inProgress: JobInProgress, "completed": JobCompleted,
+	queued: JobQueued, inProgress: JobInProgress, completed: JobCompleted,
 	waiting: JobWaiting, requested: JobRequested, pending: JobPending,
 }
 
@@ -66,13 +70,13 @@ var jobStatuses = map[string]JobStatus{
 // conclusion enumeration GitHub lists: action_required is a result that
 // needs a person, so it reads failing.
 var jobConclusions = map[string]forgeapi.CheckState{
-	"success":         forgeapi.CheckPassing,
-	"failure":         forgeapi.CheckFailing,
-	"timed_out":       forgeapi.CheckFailing,
-	"action_required": forgeapi.CheckFailing,
-	"neutral":         forgeapi.CheckNeutral,
-	"skipped":         forgeapi.CheckNeutral,
-	"cancelled":       forgeapi.CheckNeutral,
+	"success":      forgeapi.CheckPassing,
+	"failure":      forgeapi.CheckFailing,
+	"timed_out":    forgeapi.CheckFailing,
+	actionRequired: forgeapi.CheckFailing,
+	"neutral":      forgeapi.CheckNeutral,
+	"skipped":      forgeapi.CheckNeutral,
+	"cancelled":    forgeapi.CheckNeutral,
 }
 
 // Attempts is which of a run's attempts [ListJobs] lists the jobs of.

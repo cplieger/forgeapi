@@ -885,16 +885,29 @@ const AttemptsUnknown Attempts = iota
 func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *NewRunnerGroup) (RunnerGroup, error)
 func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) error
 func DeleteRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) error
+func DeleteVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) error
+func DisableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) error
+type Dispatch struct {
+	Inputs map[string]string
+	Ref string
+}
+func DispatchWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, d *Dispatch) (Dispatched, error)
+type Dispatched struct {
+	WebURL string
+	RunID int64
+}
 type Domains struct {
 	Full []string
 	Wildcard []string
 }
+func EnableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) error
 type Enabled int
 func (e Enabled) String() string
 const EnabledAll Enabled = iota + 1
 const EnabledNone Enabled = iota + 3
 const EnabledSelected Enabled = iota + 2
 const EnabledUnknown Enabled = iota
+func EnvVariables(repo forgeapi.RepoRef, env string) VariableScope
 type Feature int
 const FeatureInboundDomains Feature = iota + 5
 const FeatureQueue Feature = iota + 1
@@ -902,6 +915,9 @@ const FeatureRunnerGroups Feature = iota + 3
 const FeatureRunners Feature = iota + 2
 const FeatureSelfHostedPolicy Feature = iota + 4
 const FeatureUnknown Feature = iota
+const FeatureVariables Feature = iota + 6
+const FeatureWorkflowUsage Feature = iota + 8
+const FeatureWorkflows Feature = iota + 7
 func InboundDomains(ctx context.Context, c *forgeapi.Client) (Domains, error)
 type Job struct {
 	CreatedAt time.Time
@@ -950,6 +966,10 @@ func ListRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string,
 func ListRunnerGroups(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (forgeapi.Page[RunnerGroup], error)
 func ListRunners(ctx context.Context, c *forgeapi.Client, s Scope, opts ...forgeapi.ListOption) (forgeapi.Page[Runner], error)
 func ListSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
+func ListVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error)
+func ListVariables(ctx context.Context, c *forgeapi.Client, s *VariableScope, opts ...forgeapi.ListOption) (forgeapi.Page[Variable], error)
+func ListWorkflowRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Run], error)
+func ListWorkflows(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, opts ...forgeapi.ListOption) (forgeapi.Page[Workflow], error)
 type NewRunnerGroup struct {
 	Name string
 	NetworkConfigurationID string
@@ -962,6 +982,7 @@ type NewRunnerGroup struct {
 }
 func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
 func OrgScope(org string) Scope
+func OrgVariables(org string) VariableScope
 type QueuedRun struct {
 	ReferencedOwners []string
 	Run forgeapi.Run
@@ -969,11 +990,14 @@ type QueuedRun struct {
 }
 func ReadRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (Runner, error)
 func ReadRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) (RunnerGroup, error)
+func ReadVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) (v Variable, found bool, err error)
+func ReadWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (Workflow, error)
 func RemoveCustomRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64) ([]Label, error)
 func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, id, runnerID int64) error
 func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int64, name string) ([]Label, error)
 func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error
 func RepoScope(repo forgeapi.RepoRef) Scope
+func RepoVariables(repo forgeapi.RepoRef) VariableScope
 type Runner struct {
 	Name string
 	OS string
@@ -1017,6 +1041,8 @@ func SetRunnerGroupRunners(ctx context.Context, c *forgeapi.Client, org string, 
 func SetRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error)
 func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e Enabled) error
 func SetSelfHostedRepos(ctx context.Context, c *forgeapi.Client, org string, repoIDs []int64) error
+func SetVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, v *VariableValue) error
+func SetVariableRepos(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string, repoIDs []int64) error
 type Step struct {
 	StartedAt time.Time
 	CompletedAt time.Time
@@ -1026,12 +1052,51 @@ type Step struct {
 	Conclusion forgeapi.CheckState
 }
 func UpdateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64, ch *RunnerGroupChange) (RunnerGroup, error)
+type Usage struct {
+	Billable map[string]time.Duration
+}
+type Variable struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Name string
+	Value string
+	Visibility Visibility
+}
+type VariableScope struct {
+	// contains unexported members
+}
+type VariableValue struct {
+	Name string
+	Value string
+	RepoIDs []int64
+	Visibility Visibility
+}
 type Visibility int
 func (v Visibility) String() string
 const VisibilityAll Visibility = iota + 1
 const VisibilityPrivate Visibility = iota + 3
 const VisibilitySelected Visibility = iota + 2
 const VisibilityUnknown Visibility = iota
+type Workflow struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	DeletedAt time.Time
+	Name string
+	Path string
+	WebURL string
+	BadgeURL string
+	ID int64
+	State WorkflowState
+}
+const WorkflowActive WorkflowState = iota + 1
+const WorkflowDeleted WorkflowState = iota + 2
+const WorkflowDisabledFork WorkflowState = iota + 3
+const WorkflowDisabledInactivity WorkflowState = iota + 4
+const WorkflowDisabledManually WorkflowState = iota + 5
+type WorkflowState int
+func (s WorkflowState) String() string
+const WorkflowStateUnknown WorkflowState = iota
+func WorkflowUsage(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) (Usage, error)
 
 ## package githubtest (./github/githubtest)
 
@@ -1042,12 +1107,23 @@ func (a *Actions) AddJob(j *Job)
 func (a *Actions) AddRun(r *WorkflowRun)
 func (a *Actions) AddRunner(scope string, r *Runner)
 func (a *Actions) AddRunnerGroup(org string, g *RunnerGroup)
+func (a *Actions) AddWorkflow(repo string, wf *Workflow)
+func (a *Actions) Dispatches() []Dispatch
 func (a *Actions) Runner(scope string, id int64) (Runner, bool)
 func (a *Actions) RunnerGroup(org string, id int64) (RunnerGroup, bool)
 func (a *Actions) SelfHostedPolicy(org string) (enabled string, repoIDs []int64)
 func (a *Actions) SetInboundDomains(full, wildcard []string)
 func (a *Actions) SetRunWindow(n int)
 func (a *Actions) SetSelfHostedPolicy(org, enabled string, repoIDs ...int64)
+func (a *Actions) SetVariable(scope string, v *Variable)
+func (a *Actions) Variable(scope, name string) (Variable, bool)
+func (a *Actions) Workflow(repo string, id int64) (Workflow, bool)
+type Dispatch struct {
+	Inputs map[string]any
+	Ref string
+	RunID int64
+	WorkflowID int64
+}
 type Effect struct {
 	Reset time.Time
 	Pool string
@@ -1056,6 +1132,7 @@ type Effect struct {
 	Refused bool
 	Attributed bool
 }
+func EnvScope(repo, env string) string
 type Fake struct {
 	Owners *Owners
 	Actions *Actions
@@ -1178,6 +1255,24 @@ type User struct {
 	Scopes []string
 	ID int64
 }
+type Variable struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Name string
+	Value string
+	Visibility string
+	RepoIDs []int64
+}
+type Workflow struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	DeletedAt time.Time
+	Billable map[string]int64
+	Name string
+	Path string
+	State string
+	ID int64
+}
 type WorkflowRun struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -1195,6 +1290,7 @@ type WorkflowRun struct {
 	ID int64
 	RunNumber int64
 	RepoID int64
+	WorkflowID int64
 }
 
 ## package owners (./github/owners)

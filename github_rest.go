@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -250,6 +251,10 @@ func (c *githubClient) restList(ctx context.Context, row, scope string, set *tra
 	query, walk, err := c.listQuery(req.Op, scope, set)
 	if err != nil {
 		return "", nil, err
+	}
+	if declared, ok := spec.Physical(spec.GitHub, req.Op, row); ok && declared.PageMax > 0 && declared.PageMax < walk.size {
+		walk.size = declared.PageMax
+		query.Set(githubKeyPerPage, strconv.Itoa(walk.size))
 	}
 	if bounded, ok := c.unpagedList[struct{}](walk.here()); ok {
 		return bounded.Next, bounded.Partial, nil

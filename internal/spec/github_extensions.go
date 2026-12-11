@@ -111,6 +111,48 @@ func single(method, exercises string, requests Requests, row *Row) Entry {
 	}
 }
 
+// The route prefixes of the three scopes a variable is set in.
+const envScope = repoScope + "/environments/{environment_name}"
+
+// variableScopes is each scope a variable is set in: its variant's suffix,
+// what selects it and its route prefix.
+var variableScopes = []struct{ name, selects, prefix string }{
+	{"repo", "a RepoVariables scope", repoScope},
+	{"org", "an OrgVariables scope", orgScope},
+	{"env", "an EnvVariables scope", envScope},
+}
+
+// variableEntry is method's entry with one variant per variable scope, each
+// starting on verb and rest below its scope's variables route, and rows
+// built by row from each scope's verb-and-route pairs more names.
+func variableEntry(method, verb, rest, exercises string, requests Requests, row func(string) Row, more ...string) Entry {
+	e := Entry{Exercises: exercises, Requests: requests}
+	for _, sc := range variableScopes {
+		start := verb + " " + sc.prefix + "/actions/variables" + rest
+		if sc.name == "env" {
+			start = verb + " " + sc.prefix + "/variables" + rest
+		}
+		e.Variants = append(e.Variants, Variant{Name: method + ":" + sc.name, Selects: sc.selects, Row: start})
+		e.Rows = append(e.Rows, row(start))
+	}
+	for _, name := range more {
+		e.Rows = append(e.Rows, row(name))
+	}
+	return e
+}
+
+// variableExercises is the Exercises text of verb on each scope's
+// variables route, then rest.
+func variableExercises(verb, rest string) string {
+	return verb + " " + repoScope + "/actions/variables" + rest + ", " + verb + " " + orgScope + "/actions/variables" + rest +
+		" or " + verb + " " + envScope + "/variables" + rest
+}
+
+// variablesPageMax is the most variables one page serves: the variable
+// lists' per_page is "max 30"
+// (https://docs.github.com/en/rest/actions/variables#list-repository-variables).
+const variablesPageMax = 30
+
 func actionsEntries() []Entry {
 	list := Requests{Min: 1, Max: 2, Paged: true}
 	one := Requests{Min: 1, Max: 2}
@@ -126,6 +168,22 @@ func actionsEntries() []Entry {
 	entry := func(method string, requests Requests, row Row, more string) extensionOp {
 		return extensionOp{method, single(method, row.Name+more, requests, &row)}
 	}
+	varList := func(name string) Row {
+		r := githubRead(name, floorEvery, "page", "per_page")
+		r.PageMax = variablesPageMax
+		return r
+	}
+	varRows := func(verb, rest string) []string {
+		return []string{verb + " " + repoScope + "/actions/variables" + rest, verb + " " + orgScope + "/actions/variables" + rest, verb + " " + envScope + "/variables" + rest}
+	}
+	setVariable := variableEntry("actions.SetVariable", "PATCH", "/{name}",
+		variableExercises("PATCH", "/{name}")+" with the whole variable; on its 404, one POST to the scope's variables route, which creates it",
+		Requests{Min: 1, Max: 3}, write, varRows("POST", "")...)
+	orgVariable := orgScope + "/actions/variables/{name}"
+	workflows := repoScope + "/actions/workflows"
+	workflow := workflows + "/{workflow_id}"
+	usage := githubRead("GET "+workflow+"/timing", "")
+	usage.HostedOnly = true
 	ops := []extensionOp{
 		{"actions.ListQueuedRuns", Entry{
 			Variants: []Variant{{Name: "actions.ListQueuedRuns", Row: "GET /repos/{owner}/{repo}/actions/runs"}},
@@ -204,6 +262,26 @@ func actionsEntries() []Entry {
 			Name: metaRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional,
 			Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow,
 		}, ", the domains.actions_inbound lists of the instance's metadata, answered to an anonymous client too"),
+		{"actions.ListVariables", variableEntry("actions.ListVariables", "GET", "",
+			variableExercises("GET", "")+", 30-row pages", list, varList)},
+		{"actions.ReadVariable", variableEntry("actions.ReadVariable", "GET", "/{name}",
+			variableExercises("GET", "/{name}")+", a 404 read as no such variable", one, read())},
+		{"actions.SetVariable", setVariable},
+		{"actions.DeleteVariable", variableEntry("actions.DeleteVariable", "DELETE", "/{name}",
+			variableExercises("DELETE", "/{name}")+", a 404 read as already deleted", one, write)},
+		entry("actions.ListVariableRepos", list, paged("GET "+orgVariable+"/repositories"), ""),
+		entry("actions.SetVariableRepos", one, write("PUT "+orgVariable+"/repositories"), ", the whole set of repository ids"),
+		entry("actions.ListWorkflows", list, paged("GET "+workflows), ""),
+		entry("actions.ReadWorkflow", one, read()("GET "+workflow), ", the workflow named by its id or its file name"),
+		entry("actions.EnableWorkflow", one, write("PUT "+workflow+"/enable"), ""),
+		entry("actions.DisableWorkflow", one, write("PUT "+workflow+"/disable"), ""),
+		entry("actions.DispatchWorkflow", one, write("POST "+workflow+"/dispatches"),
+			", asking github.com for the run it starts (return_run_details), which no GHES release takes"),
+		entry("actions.WorkflowUsage", one, usage, ", on github.com alone: no GHES release lists the route"),
+		entry("actions.ListWorkflowRuns", list, read("status", "page", "per_page")("GET "+workflow+"/runs"),
+			", status sent as each GitHub status WithRunState's state holds: one walk where it holds one, "+
+				"and where it holds several (queued, requested, pending; waiting, action_required) one walk per status, "+
+				"each to its end, the union answered as one page"),
 	}
 	out := make([]Entry, 0, len(ops)*len(Products))
 	for i := range ops {

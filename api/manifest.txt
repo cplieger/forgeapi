@@ -74,7 +74,7 @@ CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
 Client: actions.AddRunnerGroupRunner
 Client.BudgetState: conformance.operations (test)
-Client.Caps: seam.Conn.floor
+Client.Caps: seam.Conn.Hosted
 Client.Close: forgeapi.openPinned
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListOwners: conformance.operations (test)
@@ -283,7 +283,7 @@ Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
 Instance.String: an interface's String
 InstanceOther: forgeapi.knownInstance
-KindConflict: creds.TestAReinstallEndsASelectorSource (test)
+KindConflict: actions.TestAnOrganizationVariablesRepositoriesAreReadAndSetWhole (test)
 KindDeferred: forgeapi.endsDetection
 KindForbidden: githubtest.restCases
 KindMoved: conformance.staleCode (test)
@@ -293,7 +293,7 @@ KindRateLimited: githubtest.documentCases
 KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
 KindUnknown: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
-KindUnsupported: actions.TestInboundDomainsRefusesMetadataNamingNeither (test)
+KindUnsupported: actions.ExampleListWorkflowRuns (test)
 KindUpstream: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
@@ -311,7 +311,7 @@ Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
-NewStaticSource: forgeapi.Example (test)
+NewStaticSource: actions.ExampleListWorkflowRuns (test)
 Open: githubtest.Fake.Client
 Option: creds.AppSource
 Owner: forgeapi.Client.ListOwners
@@ -399,7 +399,7 @@ RepoAffordances.Support: conformance.TestTheOwnerScopeListsTheOwnersRepositories
 RepoCap: forgeapi.CapHasIssues
 RepoCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
 RepoIDPrefix: forgeapi.DecodeRepoRef
-RepoRef: actions.ListJobs
+RepoRef: actions.DisableWorkflow
 RepoRef.DisplayPath: forgeapi.DecodeRepoRef
 RepoRef.Encode: forgeapi.DecodeRepoRef
 RepoRef.Family: forgeapi.DecodeRepoRef
@@ -431,7 +431,7 @@ ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnknown: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 ResultUnsent: creds.TestAFreshJWTClientSendsEveryRead (test)
-Run: actions.QueuedRun
+Run: actions.ListWorkflowRuns
 Run.Branch: forgeapi.githubClient.normalizeRun
 Run.Conclusion: forgeapi.githubClient.normalizeRun
 Run.CreatedAt: forgeapi.githubClient.normalizeRun
@@ -440,25 +440,25 @@ Run.Name: forgeapi.githubClient.normalizeRun
 Run.Ref: actions.union.add
 Run.Repo: forgeapi.githubClient.normalizeRun
 Run.StartedAt: forgeapi.githubClient.normalizeRun
-Run.State: actions.union.add
+Run.State: actions.ListWorkflowRuns
 Run.Title: forgeapi.githubClient.normalizeRun
 Run.Trigger: forgeapi.githubClient.normalizeRun
 Run.UpdatedAt: forgeapi.githubClient.normalizeRun
 Run.WaitingOn: forgeapi.githubClient.normalizeRun
 Run.WebURL: forgeapi.githubClient.normalizeRun
 Run.WorkflowPath: forgeapi.githubClient.normalizeRun
-RunCompleted: actions.union.add
-RunInProgress: forgeapi.githubRunStatuses
-RunQueued: forgeapi.githubRunStatuses
+RunCompleted: actions.ListQueuedRuns
+RunInProgress: actions.runStatuses
+RunQueued: actions.runStatuses
 RunRef: forgeapi.Run
 RunRef.ID: actions.union.add
 RunRef.Number: forgeapi.githubClient.normalizeRun
-RunState: forgeapi.Run
-RunState.String: forgeapi.TestResolveList_records_each_run_state_a_run_list_takes (test)
+RunState: actions.ListQueuedRuns
+RunState.String: actions.TestListWorkflowRunsLeavesOutARunAnsweredInAnotherState (test)
 RunTrigger: forgeapi.Run
 RunTrigger.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 RunUnknown: forgeapi.githubClient.runState
-RunWaiting: forgeapi.githubClient.runState
+RunWaiting: actions.runStatuses
 SourceFacts: creds.AppJWTSource.facts
 SourceFacts.App: creds.AppJWTSource.facts
 SourceFacts.Destination: creds.AppJWTSource.facts
@@ -533,7 +533,7 @@ WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (tes
 WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
-WithRunState: forgeapi.TestResolveList_records_each_run_state_a_run_list_takes (test)
+WithRunState: actions.ExampleListWorkflowRuns (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWireTransport: githubtest.Fake.Client
 adapt: forgeapi.giteaOpen

@@ -119,6 +119,8 @@ const (
 	keyWebURL          = "html_url"
 	keyRateLimit       = "rateLimit"
 	keyRepositoryOwner = "repositoryOwner"
+	keyCreatedAt       = "created_at"
+	keyUpdatedAt       = "updated_at"
 )
 
 type reply struct {
@@ -583,7 +585,7 @@ func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 		keyID: r.ID, keyName: r.Name, "full_name": r.Owner.Login + "/" + r.Name,
 		"owner":       f.ownerRecord(&r.Owner),
 		"description": r.Description, keyWebURL: page, "clone_url": page + ".git",
-		"updated_at": r.UpdatedAt.UTC().Format(time.RFC3339),
+		keyUpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339),
 		valuePrivate: r.Private, "archived": r.Archived, "fork": r.Fork,
 		"default_branch": r.DefaultBranch, "has_issues": r.HasIssues,
 		"permissions": map[string]any{"admin": false, "push": r.Push, "pull": true},
@@ -617,6 +619,11 @@ func (f *Fake) repoByID(w http.ResponseWriter, r *http.Request) {
 // paged is rows' page under r's page and per_page, with a Link header naming
 // the next page where one follows.
 func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
+	return pagedUpTo(w, r, rows, maxPerPage)
+}
+
+// pagedUpTo is [paged] on a route serving at most most rows a page.
+func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int) []T {
 	q := r.URL.Query()
 	page, err := strconv.Atoi(q.Get("page"))
 	if err != nil || page < 1 {
@@ -626,7 +633,7 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 	if err != nil || size < 1 {
 		size = defaultPerPage
 	}
-	size = min(size, maxPerPage)
+	size = min(size, most)
 	start := min((page-1)*size, len(rows))
 	end := min(start+size, len(rows))
 	if end < len(rows) {

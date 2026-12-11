@@ -1,8 +1,10 @@
 // Package actions reads and changes GitHub Actions state the base does not
 // carry: the runs a repository has not finished and their jobs, the
 // self-hosted runners of a repository or an organization with their labels,
-// an organization's runner groups and self-hosted runner policy, and the
-// domains a runner reaches Actions on.
+// an organization's runner groups and self-hosted runner policy, the
+// domains a runner reaches Actions on, the variables of a repository, an
+// organization or an environment, and a repository's workflows and their
+// runs.
 // It answers github.com and GHES; on any other product every function
 // answers [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported]
 // before any request.
@@ -38,6 +40,15 @@ const (
 	FeatureSelfHostedPolicy
 	// FeatureInboundDomains is [InboundDomains].
 	FeatureInboundDomains
+	// FeatureVariables is the variables of every [VariableScope] and an
+	// organization variable's repositories.
+	FeatureVariables
+	// FeatureWorkflows is a repository's workflows, their writes and
+	// [ListWorkflowRuns].
+	FeatureWorkflows
+	// FeatureWorkflowUsage is [WorkflowUsage], which github.com alone
+	// serves.
+	FeatureWorkflowUsage
 )
 
 // Offered is whether c serves every function of f, and why, from what c
@@ -70,6 +81,18 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 		)
 	case FeatureInboundDomains:
 		return x.Support(opInboundDomains)
+	case FeatureVariables:
+		return every(
+			v(x.Support(opListVariables)), v(x.Support(opReadVariable)), v(x.Support(opSetVariable)),
+			v(x.Support(opDeleteVariable)), v(x.Support(opListVariableRepos)), v(x.Support(opSetVariableRepos)),
+		)
+	case FeatureWorkflows:
+		return every(
+			v(x.Support(opListWorkflows)), v(x.Support(opReadWorkflow)), v(x.Support(opEnableWorkflow)),
+			v(x.Support(opDisableWorkflow)), v(x.Support(opDispatchWorkflow)), v(x.Support(opListWorkflowRuns)),
+		)
+	case FeatureWorkflowUsage:
+		return x.Support(opWorkflowUsage)
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}
 }
@@ -110,7 +133,7 @@ func OrgScope(org string) Scope { return Scope{org: org} }
 func (s Scope) call(rest ...string) (*seam.Call, error) {
 	switch {
 	case s.org != "":
-		return &seam.Call{Variant: "org", Segments: append([]string{s.org}, rest...)}, nil
+		return &seam.Call{Variant: variantOrg, Segments: append([]string{s.org}, rest...)}, nil
 	case s.repo.Selector == "":
 		return nil, seam.Invalid(seam.Say("the scope names no repository or organization"))
 	}
@@ -118,8 +141,14 @@ func (s Scope) call(rest ...string) (*seam.Call, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &seam.Call{Variant: "repo", Segments: append(segments, rest...)}, nil
+	return &seam.Call{Variant: variantRepo, Segments: append(segments, rest...)}, nil
 }
+
+// The spec variants of a repository's and an organization's scope.
+const (
+	variantRepo = "repo"
+	variantOrg  = "org"
+)
 
 // id is a positive id as a route segment, or the refusal of one that is
 // not positive, which names no record GitHub holds.

@@ -58,6 +58,19 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `actions.AddSelfHostedRepo` | supported | unsupported | unsupported | unsupported |
 | `actions.RemoveSelfHostedRepo` | supported | unsupported | unsupported | unsupported |
 | `actions.InboundDomains` | supported | unsupported | unsupported | unsupported |
+| `actions.ListVariables` | supported | unsupported | unsupported | unsupported |
+| `actions.ReadVariable` | supported | unsupported | unsupported | unsupported |
+| `actions.SetVariable` | supported | unsupported | unsupported | unsupported |
+| `actions.DeleteVariable` | supported | unsupported | unsupported | unsupported |
+| `actions.ListVariableRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.SetVariableRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.ListWorkflows` | supported | unsupported | unsupported | unsupported |
+| `actions.ReadWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.EnableWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.DisableWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.DispatchWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.WorkflowUsage` | supported | unsupported | unsupported | unsupported |
+| `actions.ListWorkflowRuns` | supported | unsupported | unsupported | unsupported |
 
 ## Rate-limit pools
 
@@ -113,6 +126,27 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `actions.AddSelfHostedRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `actions.RemoveSelfHostedRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `actions.InboundDomains` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
+| `actions.ListVariables:repo` | a RepoVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListVariables:org` | an OrgVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListVariables:env` | an EnvVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadVariable:repo` | a RepoVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadVariable:org` | an OrgVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadVariable:env` | an EnvVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetVariable:repo` | a RepoVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.SetVariable:org` | an OrgVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.SetVariable:env` | an EnvVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteVariable:repo` | a RepoVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteVariable:org` | an OrgVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteVariable:env` | an EnvVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListVariableRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetVariableRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListWorkflows` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadWorkflow` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.EnableWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DisableWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DispatchWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.WorkflowUsage` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListWorkflowRuns` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 
 ## Published pacing
 

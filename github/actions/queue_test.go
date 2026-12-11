@@ -233,6 +233,7 @@ func TestOfferedAnswersEachFeatureFromWhatTheClientHolds(t *testing.T) {
 	c, f := dotCom(t)
 	for _, feature := range []actions.Feature{
 		actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups, actions.FeatureSelfHostedPolicy, actions.FeatureInboundDomains,
+		actions.FeatureVariables, actions.FeatureWorkflows, actions.FeatureWorkflowUsage,
 	} {
 		if s, _ := actions.Offered(c, feature); s != forgeapi.SupportYes {
 			t.Errorf("Offered(%d) = %v, want yes", feature, s)

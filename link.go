@@ -17,6 +17,17 @@ func init() {
 	link.Core = linkCore
 	link.AppConnection = linkAppConnection
 	link.Observers = linkObservers
+	link.ListSettings = linkListSettings
+}
+
+// linkListSettings is resolveList behind link.ListSettings's type. opts is a
+// []ListOption; any other is a bug in this module.
+func linkListSettings(opts any) (transport.ListSettings, error) {
+	o, ok := opts.([]ListOption)
+	if !ok {
+		panic("forgeapi: link.ListSettings takes a []ListOption")
+	}
+	return resolveList(o...)
 }
 
 // linkObservers is the logger and the counters opts, a []Option, resolve to.
@@ -90,7 +101,7 @@ func (s seamConn) Send(ctx context.Context, variant, row string, req *transport.
 // List is one page of a REST list on a GitHub client; extension lists are
 // served on GitHub alone, so on any other family it is refused with nothing
 // sent.
-func (s seamConn) List(ctx context.Context, variant, row, scope string, opts any, req *transport.Request, decode func(*transport.Response) (int, error)) (next string, partial any, err error) {
+func (s seamConn) List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (int, error)) (next string, partial any, err error) {
 	o, ok := opts.([]ListOption)
 	if !ok {
 		panic("forgeapi: link.Conn.List takes a []ListOption")
@@ -100,7 +111,7 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, opts any
 		return "", nil, localError(CodeRequestInvalid, "this family serves no extension list")
 	}
 	set, err := githubListOptions(o)
-	if err == nil {
+	if err == nil && !runs {
 		err = takesNoRunState(&set, req.Op)
 	}
 	if err != nil {

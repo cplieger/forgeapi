@@ -182,7 +182,7 @@ func ReadRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) (Run
 
 // scopeRoute is the route prefix of the scope variant names.
 func scopeRoute(variant string) string {
-	if variant == "org" {
+	if variant == variantOrg {
 		return "/orgs/{org}"
 	}
 	return "/repos/{owner}/{repo}"

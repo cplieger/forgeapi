@@ -29,7 +29,7 @@ type QueuedRun struct {
 // (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository):
 // action_required is the conclusion of a run from a fork waiting for
 // approval, which reads [forgeapi.RunWaiting].
-var unfinished = []string{queued, requested, pending, inProgress, waiting, "action_required"}
+var unfinished = []string{queued, requested, pending, inProgress, waiting, actionRequired}
 
 // runsPerPage is the page size every walk asks for, GitHub's largest.
 const runsPerPage = 100
@@ -59,17 +59,26 @@ func ListQueuedRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoR
 		return forgeapi.Page[QueuedRun]{}, err
 	}
 	x := seam.Of(c)
-	var u union
-	for _, status := range unfinished {
-		if err := u.walk(ctx, x, segments, status); err != nil {
-			return forgeapi.Page[QueuedRun]{}, err
-		}
+	u := union{keep: func(s forgeapi.RunState) bool { return s != forgeapi.RunCompleted }}
+	src := runSource{segments: segments, bound: runsPerPage}
+	if err := u.walkEach(ctx, x, &src, unfinished); err != nil {
+		return forgeapi.Page[QueuedRun]{}, err
 	}
 	return forgeapi.Page[QueuedRun]{Items: u.rows, Partial: u.partial(x)}, nil
 }
 
+// runSource is the run list a staged union walks: a workflow's runs or a
+// repository's, below segments, bound rows a page.
+type runSource struct {
+	segments []string
+	bound    int
+	workflow bool
+}
+
 // union is the runs the walks answered and how complete they were.
 type union struct {
+	// keep is whether a run in a state stays in the union.
+	keep func(forgeapi.RunState) bool
 	// held is a page's own marker other than its page cap, the first met.
 	held *forgeapi.Partial
 	rows []QueuedRun
@@ -78,12 +87,22 @@ type union struct {
 	cut     bool
 }
 
+// walkEach walks src once per status, each to its end.
+func (u *union) walkEach(ctx context.Context, x *seam.Conn, src *runSource, statuses []string) error {
+	for _, status := range statuses {
+		if err := u.walk(ctx, x, src, status); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // walk adds every run of one status to the union, page by page.
-func (u *union) walk(ctx context.Context, x *seam.Conn, segments []string, status string) error {
+func (u *union) walk(ctx context.Context, x *seam.Conn, src *runSource, status string) error {
 	var after forgeapi.Cursor
 	read := 0
 	for {
-		page, total, err := runsPage(ctx, x, segments, status, after)
+		page, total, err := runsPage(ctx, x, src, status, after)
 		if err != nil {
 			return err
 		}
@@ -104,37 +123,43 @@ func (u *union) walk(ctx context.Context, x *seam.Conn, segments []string, statu
 	}
 }
 
-// runsPage is one page of status's walk, resumed at after, and the count
-// GitHub states for the whole walk.
-func runsPage(ctx context.Context, x *seam.Conn, segments []string, status string, after forgeapi.Cursor) (forgeapi.Page[QueuedRun], int, error) {
-	opts := []forgeapi.ListOption{forgeapi.WithPageBound(runsPerPage)}
+// runsPage is one page of status's walk of src, resumed at after, and the
+// count GitHub states for the whole walk.
+func runsPage(ctx context.Context, x *seam.Conn, src *runSource, status string, after forgeapi.Cursor) (forgeapi.Page[QueuedRun], int, error) {
+	opts := []forgeapi.ListOption{forgeapi.WithPageBound(src.bound)}
 	if after != "" {
 		opts = append(opts, forgeapi.WithAfter(after))
 	}
 	total := 0
-	page, err := seam.List(ctx, x, opListQueuedRuns, &seam.Call{Segments: segments, Query: url.Values{"status": {status}}}, opts,
-		func(_ seam.Answer, w *seam.GitHubRuns) (seam.Rows[QueuedRun], error) {
-			rows := make([]QueuedRun, 0, len(w.WorkflowRuns))
-			for i := range w.WorkflowRuns {
-				rows = append(rows, queuedRun(x, &w.WorkflowRuns[i]))
-			}
-			total = w.TotalCount
-			return seam.Rows[QueuedRun]{Items: rows, Answered: len(w.WorkflowRuns), Total: &w.TotalCount}, nil
-		})
+	call := &seam.Call{Segments: src.segments, Query: url.Values{"status": {status}}}
+	decode := func(_ seam.Answer, w *seam.GitHubRuns) (seam.Rows[QueuedRun], error) {
+		rows := make([]QueuedRun, 0, len(w.WorkflowRuns))
+		for i := range w.WorkflowRuns {
+			rows = append(rows, queuedRun(x, &w.WorkflowRuns[i]))
+		}
+		total = w.TotalCount
+		return seam.Rows[QueuedRun]{Items: rows, Answered: len(w.WorkflowRuns), Total: &w.TotalCount}, nil
+	}
+	if src.workflow {
+		page, err := seam.List(ctx, x, opListWorkflowRuns, call, opts, decode)
+		return page, total, err
+	}
+	page, err := seam.List(ctx, x, opListQueuedRuns, call, opts, decode)
 	return page, total, err
 }
 
 // add keeps each run once, a run already held replaced by its later answer,
-// and drops one that finished.
+// and drops one in a state the union does not keep.
 func (u *union) add(rows []QueuedRun) {
 	for i := range rows {
 		at := slices.IndexFunc(u.rows, func(r QueuedRun) bool { return r.Run.Ref.ID == rows[i].Run.Ref.ID })
+		kept := u.keep(rows[i].Run.State)
 		switch {
-		case at >= 0 && rows[i].Run.State == forgeapi.RunCompleted:
+		case at >= 0 && !kept:
 			u.rows = slices.Delete(u.rows, at, at+1)
 		case at >= 0:
 			u.rows[at] = rows[i]
-		case rows[i].Run.State != forgeapi.RunCompleted:
+		case kept:
 			u.rows = append(u.rows, rows[i])
 		}
 	}

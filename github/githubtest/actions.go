@@ -15,16 +15,20 @@ import (
 // domains, in the shapes GitHub's REST pages document
 // (https://docs.github.com/en/rest/actions).
 type Actions struct {
-	f        *Fake
-	runners  map[string][]Runner
-	groups   map[string][]RunnerGroup
-	policies map[string]*policy
-	inbound  *inbound
-	runs     []WorkflowRun
-	jobs     []Job
-	mu       sync.Mutex
-	window   int
-	labelID  int64
+	f          *Fake
+	runners    map[string][]Runner
+	groups     map[string][]RunnerGroup
+	policies   map[string]*policy
+	inbound    *inbound
+	vars       map[string][]Variable
+	flows      map[string][]Workflow
+	runs       []WorkflowRun
+	dispatches []Dispatch
+	jobs       []Job
+	mu         sync.Mutex
+	window     int
+	labelID    int64
+	runID      int64
 }
 
 // WorkflowRun is one workflow run an [Actions] serves.
@@ -49,6 +53,9 @@ type WorkflowRun struct {
 	ID                  int64
 	RunNumber           int64
 	RepoID              int64
+	// WorkflowID is the id of the workflow the run ran, which its
+	// workflow's run list answers it under.
+	WorkflowID int64
 }
 
 // Job is one job an [Actions] serves.
@@ -182,6 +189,8 @@ func (a *Actions) runnerAt(scope string, id int64) int {
 func (a *Actions) routes(m *http.ServeMux) {
 	a.groupRoutes(m)
 	a.policyRoutes(m)
+	a.variableRoutes(m)
+	a.workflowRoutes(m)
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", authed(a.listRuns))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", authed(a.listJobs))
 	for _, prefix := range []string{"/repos/{owner}/{repo}", "/orgs/{org}"} {
@@ -209,12 +218,18 @@ func scopeOf(r *http.Request) string {
 }
 
 func (a *Actions) listRuns(w http.ResponseWriter, r *http.Request) {
+	a.sendRuns(w, r, func(*WorkflowRun) bool { return true })
+}
+
+// sendRuns answers the run list of the route's repository, the runs of
+// which holds that its status filter names.
+func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*WorkflowRun) bool) {
 	repo, status := repoOf(r), r.URL.Query().Get(keyStatus)
 	a.mu.Lock()
 	var rows []map[string]any
 	for i := range a.runs {
 		run := &a.runs[i]
-		if run.Repo == repo && (status == "" || run.Status == status || run.Conclusion == status) {
+		if run.Repo == repo && holds(run) && (status == "" || run.Status == status || run.Conclusion == status) {
 			rows = append(rows, runRecord(run))
 		}
 	}
@@ -236,9 +251,9 @@ func runRecord(run *WorkflowRun) map[string]any {
 		keyID: run.ID, keyName: run.Name, "display_title": run.DisplayTitle, keyPath: run.Path,
 		"head_branch": run.HeadBranch, "head_sha": run.HeadSHA, "run_number": run.RunNumber,
 		"event": run.Event, keyStatus: run.Status, keyConclusion: nullable(run.Conclusion),
-		"created_at": stamp(run.CreatedAt), "updated_at": stamp(run.UpdatedAt), "run_started_at": stamp(run.StartedAt),
-		"referenced_workflows": refs,
-		"repository":           map[string]any{keyID: run.RepoID, "full_name": run.Repo},
+		keyCreatedAt: stamp(run.CreatedAt), keyUpdatedAt: stamp(run.UpdatedAt), "run_started_at": stamp(run.StartedAt),
+		"referenced_workflows": refs, "workflow_id": run.WorkflowID,
+		"repository": map[string]any{keyID: run.RepoID, "full_name": run.Repo},
 	}
 }
 
@@ -288,7 +303,7 @@ func jobRecord(j *Job) map[string]any {
 	}
 	return map[string]any{
 		keyID: j.ID, "run_id": j.RunID, "run_attempt": j.RunAttempt, keyName: j.Name, keyStatus: j.Status,
-		keyConclusion: nullable(j.Conclusion), "created_at": stamp(j.CreatedAt), "started_at": stamp(j.StartedAt),
+		keyConclusion: nullable(j.Conclusion), keyCreatedAt: stamp(j.CreatedAt), "started_at": stamp(j.StartedAt),
 		"completed_at": stamp(j.CompletedAt), "runner_name": nullable(j.RunnerName),
 		"runner_group_name": nullable(j.RunnerGroupName), "workflow_name": nullable(j.WorkflowName),
 		"head_branch": nullable(j.HeadBranch), "head_sha": j.HeadSHA, keyLabels: append([]string{}, j.Labels...),

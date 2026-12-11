@@ -273,12 +273,20 @@ type Row struct {
 	// kind of request, 1 for a read and 5 for a write, and 0 on a product
 	// that publishes none.
 	Points int
+	// PageMax is, on a GitHub REST list row whose route serves fewer rows a
+	// page than the family's 100, the most one page serves whatever per_page
+	// asks: a page holding that many is full. 0 is the family's own.
+	PageMax int
 	// WholeGrant says the row's answer is read as the installation's whole
 	// grant, so the transport sends it only on a token whose source reports
 	// that grant: an installation's inventory, where a token narrowed to
 	// named repositories would read every other repository as gone. Such a
 	// row needs the credential.
 	WholeGrant bool
+	// HostedOnly says only the product's hosted instance, github.com, serves
+	// the row: a self-managed instance's description lists no such route, so
+	// a client of one refuses it before any request.
+	HostedOnly bool
 	Document   bool
 }
 

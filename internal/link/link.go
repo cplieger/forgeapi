@@ -33,10 +33,11 @@ type Conn interface {
 	// List opens req.Op's call as variant and sends req as one page of a
 	// REST list declared as its row named row, under opts, a
 	// []forgeapi.ListOption, its continuation naming scope beside the
-	// operation and the options. decode reads a page's answer and answers
-	// how many rows the forge's page held. It answers the continuation and
-	// the page's partial marker, a *forgeapi.Partial or nil.
-	List(ctx context.Context, variant, row, scope string, opts any, req *transport.Request, decode func(*transport.Response) (int, error)) (next string, partial any, err error)
+	// operation and the options; runs says the list is of runs, which alone
+	// takes a run state. decode reads a page's answer and answers how many
+	// rows the forge's page held. It answers the continuation and the page's
+	// partial marker, a *forgeapi.Partial or nil.
+	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (int, error)) (next string, partial any, err error)
 	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
 	Run(w *githubwire.WorkflowRun) any
 	// Repo is w as the root decodes a GitHub repository record, a
@@ -52,6 +53,11 @@ type Conn interface {
 
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.
 var ConnOf func(c any) Conn
+
+// ListSettings is opts, a []forgeapi.ListOption, resolved as every list
+// resolves them, or the refusal a list answers them with. The root sets it
+// at init.
+var ListSettings func(opts any) (transport.ListSettings, error)
 
 // ErrorOf turns a transport failure into the root's error: nil for nil, else
 // a *forgeapi.Error. The root sets it at init.

@@ -76,6 +76,10 @@ type Call struct {
 	// Secrets are the values the call carries beyond the credential, in its
 	// path or its body: every text quoted from its answer redacts each.
 	Secrets []masked.Secret
+	// Runs says a [List] call lists workflow runs, so it takes
+	// [forgeapi.WithRunState], folded into its continuation; the call's
+	// Query carries the state as the row spells it.
+	Runs bool
 }
 
 // Answer is one exchange's answer: its status, and the refusal
@@ -140,6 +144,9 @@ func (x *Conn) verdict(op Op) (forgeapi.Support, forgeapi.Evidence, *transport.F
 	if !ok {
 		return forgeapi.SupportNo, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "this library carries no such operation for this product"}, nil
 	}
+	if row.HostedOnly && !x.Hosted() {
+		return forgeapi.SupportNo, hostedOnly, nil
+	}
 	floor := x.floor(&row)
 	if floor == "" {
 		return forgeapi.SupportYes, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "served on every version of this product"}, nil
@@ -156,6 +163,13 @@ func (x *Conn) verdict(op Op) (forgeapi.Support, forgeapi.Evidence, *transport.F
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceMetadata, Detail: "the instance's version is not read yet"}, nil
 }
+
+// hostedOnly is the evidence of a row only github.com serves.
+var hostedOnly = forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "served on github.com alone: no self-managed release lists the route"}
+
+// Hosted reports whether this client's instance is github.com, which serves
+// routes and request members no GHES release lists.
+func (x *Conn) Hosted() bool { return x.client.Caps().Instance == forgeapi.GitHubDotCom }
 
 func below(floor string) forgeapi.Evidence {
 	return forgeapi.Evidence{Source: forgeapi.EvidenceVersion, Detail: "served from " + floor, Floor: floor}
@@ -251,6 +265,9 @@ func (x *Conn) prepare(ctx context.Context, op Op, call *Call, into any, k kind)
 	if fe != nil {
 		return ctx, "", spec.Row{}, nil, link.ErrorOf(fe)
 	}
+	if row.HostedOnly && !x.Hosted() {
+		return ctx, "", spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, hostedOnly)
+	}
 	if floor := x.floor(&row); floor != "" {
 		var version string
 		var err error
@@ -307,10 +324,10 @@ type Rows[T any] struct {
 // answers it as a base page: call is the page's request, its page keys the
 // walk's own, and rows decodes each answer, held in a W, into the page's
 // rows. Its continuation names the operation, call's segments and the
-// options, so [forgeapi.ListAll] walks it; [forgeapi.WithOwner],
-// [forgeapi.WithVisibility] and [forgeapi.WithRunState] are refused
-// [forgeapi.CodeRequestInvalid] with nothing sent. The row's query must
-// declare page and per_page.
+// options, so [forgeapi.ListAll] walks it; [forgeapi.WithOwner] and
+// [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid] with
+// nothing sent, and [forgeapi.WithRunState] too where call is not of runs.
+// The row's query must declare page and per_page.
 func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forgeapi.ListOption, rows func(Answer, *W) (Rows[T], error)) (forgeapi.Page[T], error) {
 	var held W
 	ctx, variant, row, req, err := x.prepare(ctx, op, call, &held, reads)
@@ -318,7 +335,7 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 		return forgeapi.Page[T]{}, err
 	}
 	var got Rows[T]
-	next, partial, err := x.base.List(ctx, variant, row.Name, strings.Join(call.Segments, "/"), opts, req,
+	next, partial, err := x.base.List(ctx, variant, row.Name, strings.Join(call.Segments, "/"), call.Runs, opts, req,
 		func(resp *transport.Response) (int, error) {
 			var decoded error
 			got, decoded = rows(x.answer(ctx, &row, req, resp), &held)
@@ -330,6 +347,31 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 	page := forgeapi.Page[T]{Items: got.Items, Next: forgeapi.Cursor(next), Total: got.Total}
 	page.Partial, _ = partial.(*forgeapi.Partial)
 	return page, nil
+}
+
+// Listing is a list call's options as every list resolves them.
+type Listing struct {
+	// After is the continuation the call resumes at, empty for the first
+	// page.
+	After forgeapi.Cursor
+	// PageBound is the rows a page asks for.
+	PageBound int
+	// State is the run state [forgeapi.WithRunState] names, where StateSet.
+	State    forgeapi.RunState
+	StateSet bool
+}
+
+// Resolve is opts resolved as every list resolves them, or the refusal a
+// list answers them with, with nothing sent.
+func Resolve(opts []forgeapi.ListOption) (Listing, error) {
+	set, err := link.ListSettings(opts)
+	if err != nil {
+		return Listing{}, errorOf(err)
+	}
+	return Listing{
+		After: forgeapi.Cursor(set.After), PageBound: set.PageBound,
+		State: forgeapi.RunState(set.RunState), StateSet: set.RunStateSet,
+	}, nil
 }
 
 // The GitHub wire shapes the base decodes for an extension, named here
