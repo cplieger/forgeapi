@@ -588,6 +588,17 @@ func (d DestinationDigest) Format(f fmt.State, _ rune)
 func (d DestinationDigest) IsZero() bool
 func (d DestinationDigest) LogValue() slog.Value
 func (d DestinationDigest) MarshalJSON() ([]byte, error)
+type DeviceGrant struct {
+	// contains unexported members
+}
+func (d *DeviceGrant) Close()
+func (d *DeviceGrant) Deferred(e *Events) *DeviceGrant
+func (d *DeviceGrant) Expires() time.Time
+func (d *DeviceGrant) Interval() time.Duration
+func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error)
+func (d *DeviceGrant) UserCode() string
+func (d *DeviceGrant) VerificationURI() string
+func (d *DeviceGrant) VerificationURIComplete() string
 func DigestDestination(conn forgeapi.Connection, opts ...forgeapi.Option) (DestinationDigest, error)
 func DigestGrant(sel Installation, g AppGrant) [32]byte
 type Entry struct {
@@ -662,6 +673,10 @@ type Generations struct {
 	Keys map[string]Gen
 	NextBinding uint64
 	Store [16]byte
+}
+type GrantRequest struct {
+	ClientID string
+	Scopes []string
 }
 type Installation struct {
 	// contains unexported members
@@ -750,6 +765,7 @@ func (s Snapshot) Keys() []string
 func (s Snapshot) Load(key string) Entry
 func (s Snapshot) Mark() Mark
 func (s Snapshot) Stale() int
+func StartDeviceGrant(ctx context.Context, conn forgeapi.Connection, family forgeapi.Family, req GrantRequest, opts ...forgeapi.Option) (*DeviceGrant, error)
 type Step struct {
 	Key string
 	Gen Gen

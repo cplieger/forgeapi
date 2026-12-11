@@ -92,10 +92,10 @@ CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
 CodeFamilyUndetected: forgeapi.Codes
-CodeGrantConsumed: forgeapi.Codes
-CodeGrantDenied: forgeapi.Codes
-CodeGrantExpired: forgeapi.Codes
-CodeGrantUnsupported: creds.StoredSource.openIssuer
+CodeGrantConsumed: creds.grant.stoppedLocked
+CodeGrantDenied: creds.grant.member
+CodeGrantExpired: creds.grant.member
+CodeGrantUnsupported: creds.StartDeviceGrant
 CodeHeaderReserved: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
@@ -125,8 +125,8 @@ CodeScopeInsufficient: forgeapi.Codes
 CodeSourceFailed: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
-CodeUnreachable: forgeapi.Codes
-CodeValidation: creds.heldCode
+CodeUnreachable: creds.grant.unanswered
+CodeValidation: creds.grant.answered
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Connection: creds.AppSource
@@ -174,8 +174,8 @@ CredKind: creds.AppJWTSource.Kind
 CredKind.String: creds.fileWriter.record
 CredKindAppInstallation: creds.AppSource.Kind
 CredKindAppJWT: creds.AppJWTSource.Kind
-CredKindRotatingOAuth: creds.shapes
-CredKindStatic: creds.shapes
+CredKindRotatingOAuth: creds.grant.granted
+CredKindStatic: creds.grant.granted
 CredKindUnknown: creds.StoredSource.Kind
 CredReconnectRequired: creds.AppSource.State
 CredRefreshDue: creds.AppSource.State
@@ -256,7 +256,7 @@ Family.String: creds.AppSource.outcome
 FamilyGitHub: creds.AppSource.outcome
 FamilyGitLab: creds.NewStoredSource
 FamilyGitea: creds.NewStoredSource
-FamilyUnknown: forgeapi.Open
+FamilyUnknown: creds.StartDeviceGrant
 Field: forgeapi.ConnectionCaps
 GitHubDotCom: forgeapi.knownInstances
 GitLabDotCom: forgeapi.knownInstances
@@ -552,6 +552,15 @@ DestinationDigest.Format: the standard library's Format
 DestinationDigest.IsZero: creds.DestinationDigest.render
 DestinationDigest.LogValue: creds.TestDigestDestinationIsStableAndMasked (test)
 DestinationDigest.MarshalJSON: the standard library's MarshalJSON
+DeviceGrant: creds.StartDeviceGrant
+DeviceGrant.Close: creds.TestAWaitEndsAtTheExpiryOrAtClose (test)
+DeviceGrant.Deferred: creds.TestAGrantsObserversRunAfterItsLock (test)
+DeviceGrant.Expires: creds.TestAWaitEndsAtTheExpiryOrAtClose (test)
+DeviceGrant.Interval: creds.TestEveryGrantFailureIsTheSources (test)
+DeviceGrant.Poll: creds.TestAContextEndingInsideAWinningReadEndsTheGrant (test)
+DeviceGrant.UserCode: creds.TestOffOriginVerificationURIsEndTheGrant (test)
+DeviceGrant.VerificationURI: creds.TestACompleteURIOnAnotherOriginIsDropped (test)
+DeviceGrant.VerificationURIComplete: creds.TestACompleteURIOnAnotherOriginIsDropped (test)
 DigestDestination: creds.NewStoredSource
 DigestGrant: creds.NewAppSource
 Entry: creds.FileStore.Load
@@ -575,7 +584,7 @@ ErrStoreExhausted: creds.fileStore.commit
 ErrStoreFull: creds.FileFloor.Reserve
 ErrWriterHeld: creds.fileStore.takeLease
 ErrWriterLost: creds.fileStore.floorRefused
-Events: creds.FileStore
+Events: creds.DeviceGrant
 Events.Deliver: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileFloor: creds.OpenFileFloor
 FileFloor.Abandon: creds.TestReserveOverAnotherStateIsSuperseded (test)
@@ -620,6 +629,9 @@ Generations.Store: creds.Generations.applied
 Generations.apply: creds.FileFloor.Settle
 Generations.empty: creds.Generations.valid
 Generations.equal: creds.fileStore.openFloor
+GrantRequest: creds.StartDeviceGrant
+GrantRequest.ClientID: creds.StartDeviceGrant
+GrantRequest.Scopes: creds.start
 Installation: creds.AppSource
 Installation.check: creds.NewAppSource
 InstallationByID: creds.TestAFailedAcquireAnswersNoAcquisition (test)
@@ -654,7 +666,7 @@ ParseAppKeyPEM: creds.FuzzParseAppKeyPEM_never_echoes_its_input (test)
 ReadOnlyFileStore: creds.OpenFileStoreReadOnly
 ReadOnlyFileStore.Close: creds.pendingIn
 ReadOnlyFileStore.Snapshot: creds.pendingIn
-Record: creds.Entry
+Record: creds.DeviceGrant.Poll
 Record.Account: creds.Record.Equal
 Record.Binding: creds.Record.sameStoredState
 Record.ClientID: creds.Record.Equal
@@ -695,6 +707,7 @@ Snapshot.Keys: creds.TestAReaderNeverWrites (test)
 Snapshot.Load: creds.TestAReaderAnswersAStaleValueAndCountsIt (test)
 Snapshot.Mark: creds.TestAReaderNeverWrites (test)
 Snapshot.Stale: creds.TestAReaderAnswersAStaleValueAndCountsIt (test)
+StartDeviceGrant: creds.TestAPlaintextBaseIsRefusedBeforeTheEndpoint (test)
 Step: creds.FileFloor.Abandon
 Step.Gen: creds.Generations.applied
 Step.Key: creds.FileFloor.Reserve

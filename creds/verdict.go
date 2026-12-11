@@ -47,7 +47,7 @@ const (
 // the refresh answers; at 401 it answers invalid_client alone.
 var declinedMembers = map[string]string{
 	"invalid_request":        "the issuer answered invalid_request",
-	"invalid_client":         "the issuer answered invalid_client",
+	errInvalidClient:         "the issuer answered invalid_client",
 	"unauthorized_client":    "the issuer answered unauthorized_client",
 	"unsupported_grant_type": "the issuer answered unsupported_grant_type",
 	"invalid_scope":          "the issuer answered invalid_scope",
@@ -147,7 +147,7 @@ func (i *issuer) declined(status int, member string) string {
 	case i.family == forgeapi.FamilyGitHub:
 	case status == http.StatusBadRequest:
 		return declinedMembers[member]
-	case status == http.StatusUnauthorized && member == "invalid_client":
+	case status == http.StatusUnauthorized && member == errInvalidClient:
 		return declinedMembers[member]
 	}
 	return ""
