@@ -81,7 +81,7 @@ Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndA
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
 CodeAnswerMismatch: forgeapi.Codes
-CodeAppGrantInvalid: forgeapi.Codes
+CodeAppGrantInvalid: creds.grantInvalid
 CodeAppKeyInvalid: forgeapi.Codes
 CodeAttemptRefused: forgeapi.Codes
 CodeBranchCannotMerge: forgeapi.Codes
@@ -129,7 +129,7 @@ CodeUnreachable: forgeapi.Codes
 CodeValidation: forgeapi.Codes
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
-Connection: forgeapi.DestinationOf
+Connection: creds.DigestDestination
 Connection.APIBaseURL: forgeapi.Connection.view
 Connection.Anonymous: forgeapi.Connection.view
 Connection.CABytes: forgeapi.Connection.snapshot
@@ -168,7 +168,7 @@ Counters.RedirectPortRefused: forgeapi.Counters.transport
 Counters.Retried: forgeapi.Counters.transport
 Counters.SunsetSeen: forgeapi.Counters.transport
 Counters.UnknownEnumValue: forgeapi.Counters.transport
-CredKind: forgeapi.CredKindUnknown
+CredKind: creds.Record
 CredKind.String: forgeapi.kindOf
 CredKindAppInstallation: forgeapi.checkAppSource
 CredKindAppJWT: forgeapi.checkAppSource
@@ -249,9 +249,9 @@ EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spell
 EvidenceSwagger: forgeapi.giteaRerunCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: seam.Conn.verdict
-Family: forgeapi.Attempt
+Family: creds.Record
 Family.String: forgeapi.githubClient.unmapped
-FamilyGitHub: forgeapi.checkAppSource
+FamilyGitHub: creds.Installation.check
 FamilyGitLab: forgeapi.ValidateOwner
 FamilyGitea: forgeapi.credentialCore
 FamilyUnknown: forgeapi.Open
@@ -301,7 +301,7 @@ Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
 NewStaticSource: forgeapi.Example (test)
 Open: githubtest.Fake.Client
-Option: forgeapi.DestinationOf
+Option: creds.DigestDestination
 Owner: forgeapi.Client.ListOwners
 Owner.ForgeID: forgeapi.checkedOwner
 Owner.Kind: forgeapi.giteaClient.listOwners
@@ -448,8 +448,8 @@ TokenOAuth: forgeapi.githubClient.probeGrant
 TokenUnknown: forgeapi.githubClient.probeGrant
 ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
-ValidateRef: forgeapi.FuzzValidateRef_accepts_only_values_that_interpolate_unchanged (test)
-ValidateSelector: forgeapi.DecodeRepoRef
+ValidateRef: creds.segment
+ValidateSelector: creds.Installation.check
 VersionFailed: forgeapi.versionHolder.answer
 VersionRead: forgeapi.seamConn.Held
 VersionRefused: forgeapi.versionHolder.answer
@@ -509,6 +509,70 @@ ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
+
+## package creds (github.com/cplieger/forgeapi/v3/creds)
+
+AppGrant: creds.DigestGrant
+AppGrant.Permissions: creds.AppGrant.checked
+AppGrant.Repositories: creds.AppGrant.checked
+AppGrant.RepositoryIDs: creds.AppGrant.checked
+AppGrant.checked: creds.TestACheckedGrantIsACopy (test)
+DestinationDigest: creds.DigestDestination
+DestinationDigest.Format: the standard library's Format
+DestinationDigest.LogValue: creds.TestDigestDestinationIsStableAndMasked (test)
+DestinationDigest.MarshalJSON: the standard library's MarshalJSON
+DigestDestination: creds.TestDigestDestinationIsStableAndMasked (test)
+DigestGrant: creds.TestDigestGrantCoversEveryPart (test)
+Entry: creds.TestTheRecordTypesPrintNoSecret (test)
+Entry.Present: creds.TestTheRecordTypesPrintNoSecret (test)
+Entry.Record: creds.TestTheRecordTypesPrintNoSecret (test)
+ErrRecordInvalid: creds.NewSettings
+FullGrant: creds.AppGrant.checked
+Installation: creds.DigestGrant
+Installation.check: creds.TestInstallationRefusals (test)
+InstallationByID: creds.TestDigestGrantCoversEveryPart (test)
+InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
+InstallationOfOrg: creds.TestDigestGrantCoversEveryPart (test)
+InstallationOfRepo: creds.TestDigestGrantVectors (test)
+InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
+NewSettings: creds.FuzzNewSettings_canonical (test)
+OnlyInstallation: creds.TestDigestGrantVectors (test)
+Record: creds.Entry
+Record.Account: creds.Record.Equal
+Record.Binding: creds.Record.sameStoredState
+Record.ClientID: creds.Record.Equal
+Record.Destination: creds.Record.sameStoredState
+Record.Equal: creds.TestRecordEqualComparesEveryField (test)
+Record.Expiry: creds.Record.sameTimes
+Record.Family: creds.Record.Equal
+Record.GrantDigest: creds.Record.sameStoredState
+Record.Issued: creds.Record.sameTimes
+Record.IssuerCreated: creds.Record.sameTimes
+Record.Kind: creds.Record.Equal
+Record.RefreshExpiry: creds.Record.sameTimes
+Record.RefreshToken: creds.Record.Equal
+Record.Revision: creds.Record.sameStoredState
+Record.Scopes: creds.Record.Equal
+Record.Settings: creds.Record.sameStoredState
+Record.SettingsRevision: creds.Record.sameStoredState
+Record.Token: creds.Record.Equal
+Record.Usability: creds.Record.Equal
+Record.WebBaseURL: creds.Record.Equal
+Settings: creds.NewSettings
+Settings.Equal: creds.Record.sameStoredState
+Settings.Format: the standard library's Format
+Settings.IsZero: creds.FuzzNewSettings_canonical (test)
+Settings.LogValue: the standard library's LogValue
+Settings.MarshalJSON: the standard library's MarshalJSON
+Settings.Reveal: creds.FuzzNewSettings_canonical (test)
+Settings.UnmarshalJSON: the standard library's UnmarshalJSON
+Usability: creds.Record
+Usability.String: creds.TestUsabilitySpellings (test)
+UsabilityReconnectRequired: creds.TestUsabilitySpellings (test)
+UsabilityRefreshing: creds.Usability.String
+UsabilitySpent: creds.Usability.String
+UsabilityUnmarked: creds.Usability.String
+newAcquisition: creds.scripted.Acquire (test)
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 

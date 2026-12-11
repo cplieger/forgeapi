@@ -282,7 +282,8 @@ const (
 	// CodeAppGrantInvalid is a GitHub App source's config refused at
 	// construction: an installation selector that names none, a grant naming
 	// no permission, a permission name or level GitHub does not define, a
-	// repository that is not one name, or more than 500 repositories.
+	// repository that is not one name or an id below 1, or more than 500
+	// repositories by name and id together.
 	CodeAppGrantInvalid = codes.AppGrantInvalid
 )
 

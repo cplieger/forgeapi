@@ -20,8 +20,8 @@ import (
 const manifestPath = "api/manifest.txt"
 
 // manifestSubjects are the packages whose names the manifest holds: the root
-// and the extensions this tag ships.
-var manifestSubjects = []string{modulePath, modulePath + "/github/owners"}
+// and the packages this tag ships beside it.
+var manifestSubjects = []string{modulePath, modulePath + "/creds", modulePath + "/github/owners"}
 
 // TestManifestNamesAUseForEveryName renders each exported name of the root and
 // github/owners, and each of their unexported functions a test calls, with the

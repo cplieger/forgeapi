@@ -8,14 +8,16 @@ import (
 	"testing"
 )
 
-// namedUnknowns are the root enumerations whose unknown member carries its
-// domain's word for not knowing: no version read yet, no known instance, no
-// account known yet, a request that may have left.
+// namedUnknowns are the enumerations, by package path and type name, whose
+// unknown member carries its domain's word for not knowing: no version read
+// yet, no known instance, no account known yet, a request that may have left,
+// no mark recorded on a stored credential.
 var namedUnknowns = map[string]string{
-	"VersionState": "VersionUnread",
-	"Instance":     "InstanceOther",
-	"QuotaKind":    "QuotaPending",
-	"Dispatch":     "DispatchPossible",
+	modulePath + ".VersionState":    "VersionUnread",
+	modulePath + ".Instance":        "InstanceOther",
+	modulePath + ".QuotaKind":       "QuotaPending",
+	modulePath + ".Dispatch":        "DispatchPossible",
+	modulePath + "/creds.Usability": "UsabilityUnmarked",
 }
 
 // TestEnumZeroIsUnknown type-checks every non-internal package and holds that
@@ -38,7 +40,7 @@ func TestEnumZeroIsUnknown(t *testing.T) {
 			name := path + "." + typ.Obj().Name()
 			first := members[0]
 			isUnknown := strings.HasSuffix(first.Name(), "Unknown")
-			if named, ok := namedUnknowns[typ.Obj().Name()]; ok && path == modulePath {
+			if named, ok := namedUnknowns[name]; ok {
 				isUnknown = first.Name() == named
 			}
 			if v, ok := constant.Int64Val(first.Val()); !ok || v != 0 || !isUnknown {
