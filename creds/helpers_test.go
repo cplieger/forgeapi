@@ -2,6 +2,8 @@ package creds_test
 
 import (
 	"errors"
+	"io"
+	"net/http"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -27,4 +29,10 @@ func codeOf(err error) string {
 		return fe.Code
 	}
 	return ""
+}
+
+func answer(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
 }
