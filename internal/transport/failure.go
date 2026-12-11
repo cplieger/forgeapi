@@ -52,14 +52,12 @@ func failureOf(err error) (code string, kind codes.Kind, reason string) {
 }
 
 // transportError maps a failure that never reached a status, in [failureOf]'s own
-// words. The operation's ended context answers its sentinel; a live context's
-// sentinel is a dial timeout, unreachable. A hook refusal with no previous attempt
-// ([Conn.Do]) answers library text, its error in Refusal. A *Failure from below the
-// call (the redirect policy's) is answered as a copy keeping its code and move; a
-// [SourceRefusal] as the source's, Source true and no status. A write whose latest
-// attempt was written and read no answer is [codes.OutcomeUnknown], the context's
-// error in Refusal where it ended, and so is a mint whose call ended after its
-// latest attempt was written.
+// words. The operation's ended context answers its sentinel; a live context's is a
+// dial timeout, unreachable. A hook refusal with no previous attempt answers library
+// text, its error in Refusal; a *Failure from below the call a copy keeping its code
+// and move; a [SourceRefusal] the source's, Source true and no status. A write whose
+// latest attempt was written and read no answer, or a mint whose call ended after
+// that, is [codes.OutcomeUnknown], the context's error in Refusal where it ended.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time) error {
 	wrote := triesOf(ctx).lost()
 	lost := req.mutates() && wrote

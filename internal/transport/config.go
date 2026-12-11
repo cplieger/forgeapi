@@ -36,8 +36,15 @@ type Header struct { //nolint:govet // fieldalignment: a header reads name then 
 // Credential is where every request's token comes from. Ready false sends
 // nothing: the source is refreshing or needs a reconnect.
 type Credential interface {
-	Token(ctx context.Context) (masked.Secret, error)
+	Token(ctx context.Context) (Acquired, error)
 	Ready() bool
+}
+
+// Acquired is one token with the facts its source reported of it in the same
+// answer, so the facts describe the token sent.
+type Acquired struct {
+	Token masked.Secret
+	Facts SourceFacts
 }
 
 // Discarder is a [Credential] told of a token the instance answered 401 to; true
@@ -46,16 +53,10 @@ type Discarder interface {
 	Discard(token masked.Secret) (retry bool)
 }
 
-// Described is a [Credential] reporting what its token is: a type outside the
-// module cannot declare Facts, since it cannot name [SourceFacts], though it can
-// inherit it by embedding one of the module's sources.
-type Described interface {
-	Facts() SourceFacts
-}
-
 // SourceFacts is what a source reports of the token it answers. A zero
 // Installation or App is unknown, never a guess; WholeGrant false refuses the
-// reads that need the installation's whole grant.
+// reads that need the installation's whole grant. The first token naming an
+// installation, else an App, joins the client's pending quota to it.
 type SourceFacts struct {
 	Installation int64
 	App          int64

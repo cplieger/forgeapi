@@ -1,88 +1,80 @@
-package forgeapi
+package forgeapi_test
 
 import (
 	"context"
-	"io"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"strings"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 
-	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/masked"
 )
 
-// installationSource is a source of kind CredKindAppInstallation; facts, when
-// set, are what a module source would report of its token.
-type installationSource struct{ facts *transport.SourceFacts }
+// ownAcquisition is an Acquisition of a type outside package creds, reporting
+// the facts a creds source would.
+type ownAcquisition struct{ facts forgeapi.SourceFacts }
 
-func (installationSource) Token(context.Context) (string, error) {
-	return "installation-placeholder", nil
+func (ownAcquisition) Token() masked.Secret          { return masked.NewSecret("consumer-token") }
+func (a ownAcquisition) Facts() forgeapi.SourceFacts { return a.facts }
+
+// acquiringSource is a consumer's Acquirer answering answer from every
+// Acquire, counting its Token calls, which the client must never make.
+type acquiringSource struct {
+	answer forgeapi.Acquisition
+	tokens atomic.Int32
 }
-func (installationSource) Kind() CredKind   { return CredKindAppInstallation }
-func (installationSource) State() CredState { return CredValid }
 
-// describedSource is an installationSource that reports its facts.
-type describedSource struct{ installationSource }
+func (a *acquiringSource) Acquire(context.Context) (forgeapi.Acquisition, error) {
+	return a.answer, nil
+}
 
-func (s describedSource) Facts() transport.SourceFacts { return *s.facts }
+func (a *acquiringSource) Token(context.Context) (string, error) {
+	a.tokens.Add(1)
+	return "consumer-token", nil
+}
+func (*acquiringSource) Kind() forgeapi.CredKind   { return forgeapi.CredKindStatic }
+func (*acquiringSource) State() forgeapi.CredState { return forgeapi.CredValid }
 
-func TestTheClientReadsOnlyTheFactsItsSourceReports(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Github-Request-Id", "EXAMPLE:REQUEST:ID")
-		if strings.HasSuffix(r.URL.Path, "/versions") {
-			_, _ = io.WriteString(w, `["2026-03-10"]`)
-			return
-		}
-		_, _ = io.WriteString(w, `[]`)
-	}))
-	t.Cleanup(srv.Close)
-	instance := strings.ToLower(srv.URL)
-	whole := transport.SourceFacts{Installation: 42, App: 7, WholeGrant: true}
-	narrowed := transport.SourceFacts{Installation: 43, App: 7}
-	for name, tc := range map[string]struct {
-		src   CredentialSource
-		want  transport.SourceFacts
-		quota Quota
-	}{
-		"a_consumer_source_reporting_nothing": {src: installationSource{}, quota: Quota{Instance: instance, Kind: QuotaPending}},
-		"a_whole_grant":                       {src: describedSource{installationSource{&whole}}, want: whole, quota: Quota{Instance: instance, Kind: QuotaInstallation, ID: 42}},
-		"a_narrowed_grant":                    {src: describedSource{installationSource{&narrowed}}, want: narrowed, quota: Quota{Instance: instance, Kind: QuotaInstallation, ID: 43}},
+func TestAnAcquisitionBuiltOutsideCredsIsTheZeroToken(t *testing.T) {
+	for name, answer := range map[string]forgeapi.Acquisition{
+		"a_type_of_its_own": ownAcquisition{facts: forgeapi.SourceFacts{Identity: "i", Installation: 42, App: 7, WholeGrant: true}},
+		"nil":               nil,
 	} {
 		t.Run(name, func(t *testing.T) {
-			var quotas []Quota
+			src := &acquiringSource{answer: answer}
+			r := &tokenRecipient{}
+			var quotas []forgeapi.Quota
 			var mu sync.Mutex
-			hook := WithAttemptHook(AttemptHook{Before: func(_ context.Context, a Attempt) error {
+			hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
 				mu.Lock()
 				defer mu.Unlock()
 				quotas = append(quotas, a.Quota)
 				return nil
 			}})
-			client, err := Open(t.Context(), Connection{WebBaseURL: srv.URL, Family: FamilyGitHub, Credential: tc.src},
-				WithWireTransport(srv.Client().Transport), WithPrivateAddresses(true), hook,
-				WithLogger(slog.New(slog.DiscardHandler)))
-			if err != nil {
-				t.Fatalf("Open = %v, want a client", err)
-			}
-			defer client.Close()
-			if got := client.d.wire().Facts(); got != tc.want {
-				t.Errorf("the client reads facts %+v, want %+v", got, tc.want)
-			}
-			if _, err := client.ListRepos(t.Context(), WithPageBound(1)); err != nil {
-				t.Fatalf("ListRepos = %v, want a page", err)
-			}
-			if len(quotas) == 0 {
-				t.Fatal("ListRepos ran no attempt")
-			}
-			for _, q := range quotas {
-				if tc.quota.Kind == QuotaPending {
-					q.ID = 0
+			client, answers := r.serve(t, src, hook)
+			for range 2 {
+				_, err := client.Whoami(t.Context())
+				fe, ok := errors.AsType[*forgeapi.Error](err)
+				if !ok || fe.Code != forgeapi.CodeReconnectRequired || !fe.Source || fe.Status != 0 {
+					t.Errorf("Whoami = %v, want %q from the source, Status 0", err, forgeapi.CodeReconnectRequired)
 				}
-				if q != tc.quota {
-					t.Errorf("an attempt carried %+v, want %+v", q, tc.quota)
+			}
+			if got := r.received(); len(got) != 0 {
+				t.Errorf("the instance received %q, want nothing", got)
+			}
+			if n := src.tokens.Load(); n != 0 {
+				t.Errorf("the source's Token was called %d times, want 0: an Acquirer is asked through Acquire alone", n)
+			}
+			for _, ans := range *answers {
+				if ans.Result != forgeapi.ResultUnsent || ans.Dispatch != forgeapi.DispatchUnsent {
+					t.Errorf("After saw %+v, want each attempt completed unsent", ans)
 				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(quotas) != 2 || quotas[1].Kind != forgeapi.QuotaPending {
+				t.Errorf("the attempts carried quotas %+v, want two, the second still pending: refused facts join nothing", quotas)
 			}
 		})
 	}

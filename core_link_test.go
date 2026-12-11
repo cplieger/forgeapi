@@ -18,8 +18,8 @@ import (
 // coreToken is a credential core's credential answering one token.
 type coreToken struct{ token string }
 
-func (c coreToken) Token(context.Context) (masked.Secret, error) {
-	return masked.NewSecret(c.token), nil
+func (c coreToken) Token(context.Context) (transport.Acquired, error) {
+	return transport.Acquired{Token: masked.NewSecret(c.token)}, nil
 }
 
 func (coreToken) Ready() bool { return true }

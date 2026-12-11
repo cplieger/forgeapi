@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 
@@ -12,63 +13,133 @@ import (
 	"github.com/cplieger/go/masked"
 )
 
-// adapt wraps src as the credential of a client of product p, nil for nil. The
-// transport finds Discard by type assertion, so the wrapper has it exactly where
-// src does.
-func adapt(src CredentialSource, p transport.Product) transport.Credential {
+// adapt wraps conn's source as the credential of a client of product p
+// opened under opts, nil for none. The transport finds Discard by type
+// assertion, so the wrapper has it exactly where the source does. An
+// [Acquirer] is held to the digest of conn's destination under opts, taken
+// here once for the client's life.
+func adapt(conn *Connection, opts []Option, p transport.Product) (transport.Credential, error) {
+	src := conn.Credential
 	if src == nil {
-		return nil
+		return nil, nil
 	}
 	a := &sourceAdapter{src: src, product: limits.Product(p)}
-	if d, ok := src.(Discarder); ok {
-		return discardingAdapter{sourceAdapter: a, discard: d.Discard}
+	if acq, ok := src.(Acquirer); ok {
+		d, err := DestinationOf(*conn, opts...)
+		if err != nil {
+			return nil, err
+		}
+		sum := d.Digest()
+		a.acquire, a.destination = acq.Acquire, string(sum[:])
 	}
-	return a
+	if d, ok := src.(Discarder); ok {
+		return discardingAdapter{sourceAdapter: a, discard: d.Discard}, nil
+	}
+	return a, nil
 }
+
+// admittedName names the one [Acquisition] type the adapter reads: package
+// creds' unexported acquisition. Renaming either breaks every creds source.
+const (
+	admittedPath = "github.com/cplieger/forgeapi/v3/creds"
+	admittedName = "acquisition"
+)
 
 // sourceAdapter masks each token src answers before the transport sees it,
 // answers src's failures as a [transport.SourceRefusal], and holds its client
-// to the first token src answers: any other ends the client's use of src.
+// to one credential: the first token src answers, or, where that came in an
+// admitted acquisition vouching an identity, every token vouching the same.
+// Any other ends the client's use of src.
 type sourceAdapter struct {
 	src     CredentialSource
-	first   masked.Secret
-	mu      sync.Mutex
-	product limits.Product
-	changed bool
+	acquire func(context.Context) (Acquisition, error)
+	// end is the refusal every attempt answers once the client's use of src
+	// ended, nil before.
+	end         func() *transport.SourceRefusal
+	first       masked.Secret
+	identity    string
+	destination string
+	mu          sync.Mutex
+	product     limits.Product
 }
 
-func (a *sourceAdapter) Token(ctx context.Context) (masked.Secret, error) {
-	if a.swapped() {
-		return masked.Secret{}, errTokenChanged()
+func (a *sourceAdapter) Token(ctx context.Context) (transport.Acquired, error) {
+	if end := a.ended(); end != nil {
+		return transport.Acquired{}, end()
 	}
-	tok, err := a.src.Token(ctx)
-	if err != nil {
-		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-			return masked.Secret{}, err
+	if a.acquire == nil {
+		tok, err := a.src.Token(ctx)
+		if err != nil {
+			return transport.Acquired{}, a.refusal(ctx, err)
 		}
-		return masked.Secret{}, sourceRefusal(err, a.product)
+		return a.keep(transport.Acquired{Token: masked.NewSecret(tok)}, "")
 	}
-	return a.keep(masked.NewSecret(tok))
+	got, err := a.acquire(ctx)
+	if err != nil {
+		return transport.Acquired{}, a.refusal(ctx, err)
+	}
+	acq, facts, ok := admitted(got)
+	if !ok || acq.Token.IsZero() {
+		return transport.Acquired{}, nil
+	}
+	if facts.Destination != a.destination {
+		a.mu.Lock()
+		if a.end == nil {
+			a.end = errOtherDestination
+		}
+		end := a.end
+		a.mu.Unlock()
+		return transport.Acquired{}, end()
+	}
+	return a.keep(acq, facts.Identity)
 }
 
-// keep answers tok where it is the first token src answered on this client. A
-// zero token passes, since the transport refuses it on its own.
-func (a *sourceAdapter) keep(tok masked.Secret) (masked.Secret, error) {
-	if tok.IsZero() {
-		return tok, nil
+// refusal is src's failure as the transport reads it: the operation's own
+// context ending answers its sentinel.
+func (a *sourceAdapter) refusal(ctx context.Context, err error) error {
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		return err
+	}
+	return sourceRefusal(err, a.product)
+}
+
+// admitted is got's token and facts where got is a creds acquisition, the
+// facts the transport reads beside the token, and false for any other value.
+func admitted(got Acquisition) (transport.Acquired, SourceFacts, bool) {
+	if got == nil {
+		return transport.Acquired{}, SourceFacts{}, false
+	}
+	if t := reflect.TypeOf(got); t.PkgPath() != admittedPath || t.Name() != admittedName {
+		return transport.Acquired{}, SourceFacts{}, false
+	}
+	f := got.Facts()
+	return transport.Acquired{Token: got.Token(), Facts: transport.SourceFacts{
+		Installation: f.Installation, App: f.App, WholeGrant: f.WholeGrant,
+	}}, f, true
+}
+
+// keep answers acq where it holds to the client's first acquisition: under
+// the identity the first vouched, else with the first token. A zero token
+// passes, since the transport refuses it on its own.
+func (a *sourceAdapter) keep(acq transport.Acquired, identity string) (transport.Acquired, error) {
+	if acq.Token.IsZero() {
+		return acq, nil
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
-	case a.changed:
+	case a.end != nil:
+		return transport.Acquired{}, a.end()
 	case a.first.IsZero():
-		a.first = tok
-		return tok, nil
-	case a.first.Equal(tok):
-		return tok, nil
+		a.first, a.identity = acq.Token, identity
+		return acq, nil
+	case a.identity != "" && identity == a.identity:
+		return acq, nil
+	case a.identity == "" && a.first.Equal(acq.Token):
+		return acq, nil
 	}
-	a.changed = true
-	return masked.Secret{}, errTokenChanged()
+	a.end = errTokenChanged
+	return transport.Acquired{}, a.end()
 }
 
 // tokenKindOf is classify applied to the first token cred answered: the only
@@ -93,30 +164,22 @@ func tokenKindOf(cred transport.Credential, classify func(token string) TokenKin
 	return classify(first.Reveal())
 }
 
-func (a *sourceAdapter) swapped() bool {
+func (a *sourceAdapter) ended() func() *transport.SourceRefusal {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.changed
+	return a.end
 }
 
 // Ready is false only where the source says a token cannot be had now; every
-// other state, CredUnknown included, is asked for a token. Once src changed its
-// token it is true, so a write answers the boundary's refusal from Token rather
-// than a retryable deferral.
+// other state, CredUnknown included, is asked for a token. Once the client's
+// use of src ended it is true, so a write answers that refusal from Token
+// rather than a retryable deferral.
 func (a *sourceAdapter) Ready() bool {
-	if a.swapped() {
+	if a.ended() != nil {
 		return true
 	}
 	s := a.src.State()
 	return s != CredRefreshing && s != CredReconnectRequired
-}
-
-// Facts forwards src's facts, zero where src reports none.
-func (a *sourceAdapter) Facts() transport.SourceFacts {
-	if d, ok := a.src.(transport.Described); ok {
-		return d.Facts()
-	}
-	return transport.SourceFacts{}
 }
 
 type discardingAdapter struct {
@@ -133,6 +196,15 @@ func errTokenChanged() *transport.SourceRefusal {
 	return &transport.SourceRefusal{Failure: transport.Failure{
 		Code: CodeReconnectRequired, Kind: codes.Kind(KindUnauthorized),
 		Message: transport.Own("the credential source changed its token; open a new client"),
+	}}
+}
+
+// errOtherDestination refuses a creds acquisition fixed to another destination
+// than the client's: nothing is sent and no retry can succeed on this client.
+func errOtherDestination() *transport.SourceRefusal {
+	return &transport.SourceRefusal{Failure: transport.Failure{
+		Code: CodeConnectionInvalid, Kind: codes.KindUnknown,
+		Message: transport.Own("the credential source's token is for another destination than this connection"),
 	}}
 }
 

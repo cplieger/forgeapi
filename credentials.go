@@ -3,11 +3,12 @@ package forgeapi
 import (
 	"context"
 	"fmt"
+
+	"github.com/cplieger/go/masked"
 )
 
 // CredKind is what kind of credential a source holds. Whatever the kind, a
-// client sends only the first token its source answers, so a source whose token
-// changes needs a new client ([CodeReconnectRequired]).
+// client holds its source to one credential as [CredentialSource] states.
 type CredKind int
 
 // The CredKind members.
@@ -20,12 +21,12 @@ const (
 	// the source to rotate it); it fails terminally when revoked or expired.
 	CredKindStatic
 	// CredKindRotatingOAuth is an OAuth grant with an expiry, which its source
-	// refreshes. A client keeps its first token: once the source answers a
-	// refreshed one, open a new client.
+	// refreshes. A refreshed token reaches the same client only from a source
+	// of package creds; under a consumer's own source, open a new client.
 	CredKindRotatingOAuth
 	// CredKindAppInstallation is a GitHub App installation token, which its
 	// source mints from the App's key. [Open] holds it to GitHub's API root
-	// over HTTPS, and a client keeps its first token as for any kind.
+	// over HTTPS.
 	CredKindAppInstallation
 	// CredKindAppJWT is a GitHub App's own JWT, signed afresh by its source
 	// from the App's key. [Open] holds it to GitHub's API root over HTTPS, as
@@ -71,15 +72,16 @@ func (s CredState) String() string {
 
 var _ fmt.Stringer = CredState(0)
 
-// CredentialSource is where a connection's token comes from. It is called from
-// every operation, so an implementation must be safe for concurrent use.
-//
-// A method added here breaks every implementer, so an optional one, such as
-// [Discarder], is found by type assertion.
+// CredentialSource is where a connection's token comes from, safe for
+// concurrent use. A client sends the first token its source answers; a later
+// different token is sent only in an [Acquisition] a creds source built that
+// vouches the first one's identity, and any other ends the client with
+// [CodeReconnectRequired], so a consumer's own rotating source opens a new
+// client per token. Optional methods, such as [Discarder] and [Acquirer], are
+// found by type assertion, since a method added here breaks every implementer.
 type CredentialSource interface {
-	// Token returns the token to authenticate with. It is called per request;
-	// a client sends only the first token it answers, and another one ends
-	// the client's use of the source with [CodeReconnectRequired].
+	// Token returns the token to authenticate with. It is called per request,
+	// except on an [Acquirer], whose Acquire is called instead.
 	Token(ctx context.Context) (string, error)
 
 	// Kind reports what kind of credential this source holds.
@@ -100,4 +102,39 @@ type CredentialSource interface {
 // answers [CodeValidation], sent once.
 type Discarder interface {
 	Discard(token string) (retry bool)
+}
+
+// Acquirer is a [CredentialSource]'s optional method, found by type assertion:
+// the client asks an Acquirer through Acquire alone, never through Token. A
+// type embedding a creds source and declaring its own Token keeps the
+// embedded Acquire, so its Token is never called.
+type Acquirer interface {
+	Acquire(ctx context.Context) (Acquisition, error)
+}
+
+// Acquisition is one token with the facts of the identity it authenticates.
+// The client reads an Acquisition's token and facts only where its dynamic
+// type is package creds' unexported acquisition, which no other package can
+// name, build or embed; any other Acquisition, nil included, is no token and
+// answers [CodeReconnectRequired] with nothing sent. Code outside creds can
+// pass a creds source's Acquisition through whole, never pair its own token
+// with that source's facts.
+type Acquisition interface {
+	Token() masked.Secret
+	// Facts answers a copy.
+	Facts() SourceFacts
+}
+
+// SourceFacts are what a creds source reports of one acquisition. A zero
+// Installation or App is unknown, never a guess; the first acquisition naming
+// one joins the client's quota to it. Identity and Destination are SHA-256
+// digests held as strings, empty for none: a client keeps its first
+// acquisition's Identity and refuses another, and refuses every acquisition
+// whose Destination is not its connection's [Destination.Digest].
+type SourceFacts struct {
+	Identity     string
+	Destination  string
+	Installation int64
+	App          int64
+	WholeGrant   bool
 }

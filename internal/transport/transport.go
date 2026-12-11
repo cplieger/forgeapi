@@ -307,14 +307,10 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	}
 	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
-	switch facts := c.Facts(); {
-	case set.Anonymous:
+	if set.Anonymous {
 		q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
 		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
-	case facts.Installation > 0:
-		q := Quota{Instance: instanceOf(web), Kind: QuotaInstallation, ID: facts.Installation}
-		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
-	default:
+	} else {
 		c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
 	}
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
@@ -1129,15 +1125,6 @@ func (c *Conn) Bind(kind QuotaKind, id int64) {
 	c.gov.join(q, c.registry.account(q))
 }
 
-// Facts is what the client's credential reports of its token, zero where it is
-// no [Described]. The installation inventory's reads need WholeGrant.
-func (c *Conn) Facts() SourceFacts {
-	if d, ok := c.credential.(Described); ok {
-		return d.Facts()
-	}
-	return SourceFacts{}
-}
-
 // Logger is the injected logger, for the family's own lines.
 func (c *Conn) Logger() *slog.Logger { return c.logger }
 
@@ -1927,17 +1914,23 @@ func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Sec
 		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.SourceFailed, codes.KindTransient,
 			"the credential source is not ready to authorize a write")}
 	}
-	tok, err := c.credential.Token(ctx)
+	acq, err := c.credential.Token(ctx)
 	switch {
 	case err != nil && ctx.Err() != nil && contextSentinel(err) != nil:
 		return masked.Secret{}, err
 	case err != nil:
 		return masked.Secret{}, &unsentAttemptError{err: credentialError(err)}
-	case tok.IsZero():
+	case acq.Token.IsZero():
 		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.ReconnectRequired, codes.KindUnauthorized,
 			"the credential source answered no token")}
 	}
-	return tok, nil
+	switch f := acq.Facts; {
+	case f.Installation > 0:
+		c.Bind(QuotaInstallation, f.Installation)
+	case f.App > 0:
+		c.Bind(QuotaApp, f.App)
+	}
+	return acq.Token, nil
 }
 
 // sourceFail is the transport's own refusal of what the credential source

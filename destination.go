@@ -20,7 +20,9 @@ import (
 // assertion. [Open] compares a bound source's destination with the
 // connection's under its options before any request and refuses a difference
 // [CodeConnectionInvalid]. A source that declares none is bound to the
-// connection it is opened on.
+// connection it is opened on. A consumer's source that wraps a bound source
+// forwards Destination, or Open finds no BoundSource and skips the comparison
+// with no error.
 type BoundSource interface {
 	// Destination is the connection the source's tokens are for, fixed when
 	// the source was built, as [DestinationOf] answers it.

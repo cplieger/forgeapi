@@ -11,6 +11,11 @@ Account.Login: forgeapi.giteaClient.whoami
 Account.Name: forgeapi.giteaClient.whoami
 Account.Scopes: forgeapi.giteaClient.whoami
 Account.WebURL: forgeapi.giteaClient.whoami
+Acquirer: forgeapi.adapt
+Acquirer.Acquire: forgeapi.adapt
+Acquisition: creds._
+Acquisition.Facts: forgeapi.admitted
+Acquisition.Token: forgeapi.admitted
 Answer: forgeapi.AttemptHook
 Answer.Billed: forgeapi.answerOf
 Answer.Cost: forgeapi.answerOf
@@ -195,7 +200,7 @@ DefaultReadConcurrency: forgeapi.DefaultBudget
 DefaultRetries: forgeapi.DefaultBudget
 Destination: forgeapi.BoundSource
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
-Destination.Digest: forgeapi.TestAnExplicitAndADerivedDestinationDigestApart (test)
+Destination.Digest: forgeapi.adapt
 Destination.Web: forgeapi.kindOf
 DestinationOf: forgeapi.NewStaticSource
 DiagIDLength: forgeapi.TestAPlainSourceErrorReachesNoSink (test)
@@ -204,7 +209,7 @@ Discarder.Discard: forgeapi.adapt
 Dispatch: forgeapi.Answer
 DispatchAnswered: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 DispatchPossible: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-DispatchUnsent: forgeapi.TestASourceChangingItsTokenSendsNothingMore (test)
+DispatchUnsent: creds.TestAnIdentityChangeEndsTheClient (test)
 Error: forgeapi._
 Error.Capability: forgeapi.errorOf
 Error.Code: forgeapi.Error.Error
@@ -359,9 +364,9 @@ Quota.Kind: forgeapi.quotaOf
 QuotaAccount: forgeapi.TestClientsOfOneAccountShareItsQuotaAfterWhoami (test)
 QuotaAnonymous: forgeapi.TestAnAnonymousConnectionSendsNoIdentityAndSpendsTheAnonymousQuota (test)
 QuotaApp: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-QuotaInstallation: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+QuotaInstallation: creds.TestTheFirstAcquisitionNamingAnInstallationJoinsItsQuota (test)
 QuotaKind: forgeapi.Quota
-QuotaPending: forgeapi.TestAWhoamiAnsweringNoIDIsRefused (test)
+QuotaPending: creds.TestTheFirstAcquisitionNamingAnInstallationJoinsItsQuota (test)
 ReadCacheState: forgeapi.BudgetState
 ReadCacheState.Bytes: forgeapi.budgetOf
 ReadCacheState.Hits: forgeapi.budgetOf
@@ -413,7 +418,13 @@ ResultLimited: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnknown: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-ResultUnsent: forgeapi.TestASourceChangingItsTokenSendsNothingMore (test)
+ResultUnsent: creds.TestAVouchedIdentitySendsBothTokens (test)
+SourceFacts: creds.acquisition
+SourceFacts.App: forgeapi.admitted
+SourceFacts.Destination: forgeapi.sourceAdapter.Token
+SourceFacts.Identity: forgeapi.sourceAdapter.Token
+SourceFacts.Installation: forgeapi.admitted
+SourceFacts.WholeGrant: forgeapi.admitted
 StaticSource: forgeapi.NewStaticSource
 StaticSource.Destination: an interface's Destination
 StaticSource.Format: the standard library's Format

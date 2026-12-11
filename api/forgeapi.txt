@@ -12,6 +12,13 @@ type Account struct {
 	ID int64
 	Credential TokenKind
 }
+type Acquirer interface {
+	Acquire(ctx context.Context) (Acquisition, error)
+}
+type Acquisition interface {
+	Token() masked.Secret
+	Facts() SourceFacts
+}
 type Answer struct {
 	Limit Limit
 	Elapsed time.Duration
@@ -459,6 +466,13 @@ const ResultLost = Result(4)
 const ResultOK = Result(1)
 const ResultUnknown = Result(0)
 const ResultUnsent = Result(5)
+type SourceFacts struct {
+	Identity string
+	Destination string
+	Installation int64
+	App int64
+	WholeGrant bool
+}
 type StaticSource struct {
 	// contains unexported members
 }

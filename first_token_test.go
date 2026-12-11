@@ -40,7 +40,7 @@ type tokenRecipient struct {
 	mu       sync.Mutex
 }
 
-func (r *tokenRecipient) serve(t *testing.T, src forgeapi.CredentialSource) (*forgeapi.Client, *[]forgeapi.Answer) {
+func (r *tokenRecipient) serve(t *testing.T, src forgeapi.CredentialSource, opts ...forgeapi.Option) (*forgeapi.Client, *[]forgeapi.Answer) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
@@ -64,7 +64,7 @@ func (r *tokenRecipient) serve(t *testing.T, src forgeapi.CredentialSource) (*fo
 		*answers = append(*answers, ans)
 	}})
 	conn := pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: src}, forgeapi.FamilyGitLab)
-	client, err := forgeapi.Open(t.Context(), conn, append(fakeOpts(srv), hook)...)
+	client, err := forgeapi.Open(t.Context(), conn, append(append(fakeOpts(srv), hook), opts...)...)
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}
