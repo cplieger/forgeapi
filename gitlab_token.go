@@ -205,10 +205,12 @@ func gitlabTokenFacts(r *gitlabwire.RestToken) *TokenFacts {
 	if t, err := time.Parse(time.DateOnly, r.ExpiresAt); err == nil {
 		facts.Expires = t
 	}
+	var addrs []netip.Addr
 	for _, text := range r.LastUsedIPs {
-		if a, err := netip.ParseAddr(text); err == nil && a.Zone() == "" && len(facts.LastUsedIPs) < gitlabMaxTokenIPs {
-			facts.LastUsedIPs = append(facts.LastUsedIPs, a)
+		if a, err := netip.ParseAddr(text); err == nil && a.Zone() == "" && len(addrs) < gitlabMaxTokenIPs {
+			addrs = append(addrs, a)
 		}
 	}
+	facts.LastUsedIPs = newTokenAddresses(addrs)
 	return facts
 }

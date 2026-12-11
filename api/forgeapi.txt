@@ -493,6 +493,13 @@ func (s Support) String() string
 const SupportNo Support = iota + 2
 const SupportUnknown Support = iota
 const SupportYes Support = iota + 1
+type TokenAddresses struct {
+	// contains unexported members
+}
+func (a TokenAddresses) Addrs() []netip.Addr
+func (TokenAddresses) Format(f fmt.State, _ rune)
+func (TokenAddresses) LogValue() slog.Value
+func (TokenAddresses) MarshalJSON() ([]byte, error)
 const TokenAppInstallation TokenKind = iota + 5
 const TokenAppUser TokenKind = iota + 4
 const TokenClassic TokenKind = iota + 1
@@ -500,9 +507,8 @@ type TokenFacts struct {
 	Created time.Time
 	LastUsed time.Time
 	Expires time.Time
-	LastUsedIPs []netip.Addr
+	LastUsedIPs TokenAddresses
 }
-func (*TokenFacts) LogValue() slog.Value
 const TokenFineGrained TokenKind = iota + 2
 type TokenKind int
 func (k TokenKind) String() string

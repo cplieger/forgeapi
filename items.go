@@ -1,9 +1,13 @@
 package forgeapi
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -39,9 +43,6 @@ type Account struct {
 }
 
 // TokenFacts is what the forge states about the token a connection carries.
-// LastUsedIPs are the addresses that used the token, the account holder's
-// personal data, which belong in an answer to that account and in no log line
-// or error.
 type TokenFacts struct {
 	// Created is the token's minting instant.
 	Created time.Time
@@ -52,12 +53,47 @@ type TokenFacts struct {
 	Expires time.Time
 	// LastUsedIPs are at most five addresses the forge saw the token used
 	// from, an answer that is not an IP address left out.
-	LastUsedIPs []netip.Addr
+	LastUsedIPs TokenAddresses
 }
 
-// LogValue renders f as a fixed placeholder, so a logged Account carries no
-// address.
-func (*TokenFacts) LogValue() slog.Value { return slog.StringValue("[token facts]") }
+// TokenAddresses are addresses that used a token, the account holder's
+// personal data, which belong in an answer to that account and in no log line
+// or error. fmt, slog and encoding/json print them as one fixed placeholder at
+// any depth; [TokenAddresses.Addrs] copies them out for that answer.
+type TokenAddresses struct {
+	// list is a closure because fmt, on a value it reaches with no method
+	// call (a bad verb, an unexported field), prints a func as its address
+	// and never what it captured.
+	list func() []netip.Addr
+}
+
+// newTokenAddresses holds addrs, which the caller no longer writes.
+func newTokenAddresses(addrs []netip.Addr) TokenAddresses {
+	if len(addrs) == 0 {
+		return TokenAddresses{}
+	}
+	return TokenAddresses{list: func() []netip.Addr { return slices.Clone(addrs) }}
+}
+
+// Addrs returns a copy of the addresses, nil where the forge stated none.
+func (a TokenAddresses) Addrs() []netip.Addr {
+	if a.list == nil {
+		return nil
+	}
+	return a.list()
+}
+
+// tokenAddressesText is what every rendering of [TokenAddresses] prints.
+const tokenAddressesText = "[token addresses]"
+
+// Format renders the addresses as the placeholder, for every verb.
+func (TokenAddresses) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, tokenAddressesText) }
+
+// MarshalJSON encodes the addresses as the placeholder.
+func (TokenAddresses) MarshalJSON() ([]byte, error) { return json.Marshal(tokenAddressesText) }
+
+// LogValue renders the addresses as the placeholder.
+func (TokenAddresses) LogValue() slog.Value { return slog.StringValue(tokenAddressesText) }
 
 // OwnerKind is what an owner is on its forge.
 type OwnerKind int

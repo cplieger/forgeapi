@@ -443,6 +443,11 @@ Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
 SupportUnknown: forgeapi.GrantCaps.Holds
 SupportYes: forgeapi.giteaClient.grantCaps
+TokenAddresses: forgeapi.TokenFacts
+TokenAddresses.Addrs: forgeapi.TestGitLabWhoamiStatesTheTokensDatesAndAddresses (test)
+TokenAddresses.Format: the standard library's Format
+TokenAddresses.LogValue: the standard library's LogValue
+TokenAddresses.MarshalJSON: the standard library's MarshalJSON
 TokenAppInstallation: forgeapi.githubClient.sendREST
 TokenAppUser: forgeapi.githubClient.listOwners
 TokenClassic: forgeapi.giteaClient.whoami
@@ -451,7 +456,6 @@ TokenFacts.Created: forgeapi.gitlabTokenFacts
 TokenFacts.Expires: forgeapi.gitlabTokenFacts
 TokenFacts.LastUsed: forgeapi.gitlabTokenFacts
 TokenFacts.LastUsedIPs: forgeapi.gitlabTokenFacts
-TokenFacts.LogValue: the standard library's LogValue
 TokenFineGrained: forgeapi.githubClient.listOwners
 TokenKind: forgeapi.Account
 TokenKind.String: forgeapi.githubClient.probeGrant
@@ -518,6 +522,7 @@ gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabNormalizeRepo
 localError: forgeapi.Client.GrantCaps
+newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
 versionHolder.held: forgeapi.Client.Caps
