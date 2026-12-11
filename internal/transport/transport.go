@@ -959,8 +959,8 @@ func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
 // addressPolicy is this connection's address verdict, taken at the socket inside
 // the transport's own control hook, which is where containment lives. The layer
-// beneath logs each refusal through the connection's logger; [countRefusals]
-// counts it.
+// beneath logs each refusal through the connection's logger by [dialLogger];
+// [countRefusals] counts it.
 func addressPolicy(set *Settings) ssrf.AddressPolicy {
 	if set.PrivateAddresses {
 		return func(netip.Addr) bool { return true }
@@ -976,7 +976,7 @@ func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg 
 		ssrf.WithAddressPolicy(addressPolicy(set)),
 		ssrf.WithAllowedPorts(ports...),
 		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
-		ssrf.WithLogger(set.Logger),
+		ssrf.WithLogger(dialLogger(set.Logger)),
 		ssrf.WithResolver(opts.Resolver),
 	}
 	if proxy != nil {

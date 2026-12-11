@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync/atomic"
@@ -73,6 +74,50 @@ func countRefusals(dial func(context.Context, string, string) (net.Conn, error),
 		}
 		return conn, err
 	}
+}
+
+// batchHandler hands each line ssrf writes during a dial to the batch the
+// dial's context carries, so the consumer's handler, its Enabled included, runs
+// once the operation that dialed has released every lock and custody it holds.
+// next nil is slog.Default's handler at delivery.
+type batchHandler struct{ next slog.Handler }
+
+func dialLogger(l *slog.Logger) *slog.Logger {
+	if l == nil {
+		return slog.New(batchHandler{})
+	}
+	return slog.New(batchHandler{next: l.Handler()})
+}
+
+func (h batchHandler) handler() slog.Handler {
+	if h.next == nil {
+		return slog.Default().Handler()
+	}
+	return h.next
+}
+
+func (batchHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+//nolint:gocritic // hugeParam: slog.Handler's signature passes the record by value
+func (h batchHandler) Handle(ctx context.Context, r slog.Record) error {
+	r = r.Clone()
+	observe.Emit(ctx, func() {
+		next, detached := h.handler(), context.WithoutCancel(ctx)
+		if next.Enabled(detached, r.Level) {
+			_ = next.Handle(detached, r)
+		}
+	})
+	return nil
+}
+
+// WithAttrs and WithGroup bind the handler they derive from at their call:
+// ssrf calls neither.
+func (h batchHandler) WithAttrs(as []slog.Attr) slog.Handler {
+	return batchHandler{next: h.handler().WithAttrs(as)}
+}
+
+func (h batchHandler) WithGroup(name string) slog.Handler {
+	return batchHandler{next: h.handler().WithGroup(name)}
 }
 
 // boundDials refuses a third dial for one attempt. A dial with no count on its

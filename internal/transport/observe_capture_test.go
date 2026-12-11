@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -198,5 +199,96 @@ func TestARefusedDialIsCountedIntoTheBatch(t *testing.T) {
 	b.Deliver()
 	if got := spy.times("AddressRefusal:dial"); got != 1 {
 		t.Errorf("AddressRefusal ran %d time(s) after Deliver, want 1", got)
+	}
+}
+
+// ssrfLines records the ssrf lines it is handed at or above min.
+type ssrfLines struct {
+	n   *atomic.Int64
+	min slog.Level
+}
+
+func (h ssrfLines) Enabled(_ context.Context, l slog.Level) bool { return l >= h.min }
+func (h ssrfLines) WithAttrs([]slog.Attr) slog.Handler           { return h }
+func (h ssrfLines) WithGroup(string) slog.Handler                { return h }
+
+func (h ssrfLines) Handle(_ context.Context, r slog.Record) error {
+	if strings.HasPrefix(r.Message, "ssrf ") {
+		h.n.Add(1)
+	}
+	return nil
+}
+
+// refusedDial reads forge.example.com, which resolves to 10.0.0.5, directly or
+// through a proxy, with ctx and logger.
+func refusedDial(t *testing.T, ctx context.Context, proxied bool, logger *slog.Logger) {
+	t.Helper()
+	dns := testDNS()
+	dns.names["forge.example.com"] = []netip.Addr{netip.MustParseAddr("10.0.0.5")}
+	opts := testOptions()
+	opts.Resolver = dns
+	conn := Config{WebBaseURL: forgeURL}
+	if proxied {
+		conn.Proxy = "http://" + proxyName + ":3128"
+	}
+	c, err := Open(&conn, settingsFor(withCredentialSource(stubCredential{}), withLogger(logger)), opts)
+	if err != nil {
+		t.Fatalf("Setup: Open: %v", err)
+	}
+	t.Cleanup(c.Close)
+	_, err = c.Do(ctx, &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.PrivateAddressRefused {
+		t.Fatalf("a read of a forge resolving to 10.0.0.5 = %v, want %q", err, codes.PrivateAddressRefused)
+	}
+}
+
+// TestARefusedDialsLineIsCapturedIntoTheBatch holds the line ssrf writes for a
+// refused dial, direct and through a proxy, to the batch the request's context
+// carries.
+func TestARefusedDialsLineIsCapturedIntoTheBatch(t *testing.T) {
+	for name, proxied := range map[string]bool{"direct": false, "proxied": true} {
+		t.Run(name, func(t *testing.T) {
+			var lines atomic.Int64
+			var b observe.Batch
+			refusedDial(t, observe.With(t.Context(), &b), proxied, slog.New(ssrfLines{n: &lines}))
+			if got := lines.Load(); got != 0 {
+				t.Errorf("%d ssrf line(s) were written before Deliver, want 0", got)
+			}
+			b.Deliver()
+			if lines.Load() == 0 {
+				t.Error("no ssrf line was written at Deliver, want the refusal's")
+			}
+		})
+	}
+}
+
+// TestADialLineWithoutABatchIsWrittenAtOnce holds a dial with no batch to its
+// line written when Do returns, and the consumer's own Enabled to decide it.
+func TestADialLineWithoutABatchIsWrittenAtOnce(t *testing.T) {
+	var shown, hidden atomic.Int64
+	refusedDial(t, t.Context(), false, slog.New(ssrfLines{n: &shown}))
+	refusedDial(t, t.Context(), false, slog.New(ssrfLines{n: &hidden, min: slog.LevelError}))
+	if shown.Load() == 0 {
+		t.Error("no ssrf line was written when Do returned, want the refusal's")
+	}
+	if got := hidden.Load(); got != 0 {
+		t.Errorf("a handler enabled at Error was handed %d ssrf line(s), want 0", got)
+	}
+}
+
+// TestADerivedDialLoggerKeepsItsAttrsAndGroup holds With and WithGroup on the
+// dial logger to the line the batch delivers.
+func TestADerivedDialLoggerKeepsItsAttrsAndGroup(t *testing.T) {
+	var out strings.Builder
+	logger := dialLogger(slog.New(slog.NewTextHandler(&out, nil))).With("peer", "forge").WithGroup("dial")
+	var b observe.Batch
+	logger.Log(observe.With(t.Context(), &b), slog.LevelWarn, "ssrf dial blocked", "reason", "non_public_ip")
+	if out.Len() != 0 {
+		t.Fatalf("the line was written before Deliver: %q", out.String())
+	}
+	b.Deliver()
+	if got := out.String(); !strings.Contains(got, "peer=forge") || !strings.Contains(got, "dial.reason=non_public_ip") {
+		t.Errorf("the delivered line = %q, want peer=forge and dial.reason=non_public_ip", got)
 	}
 }
