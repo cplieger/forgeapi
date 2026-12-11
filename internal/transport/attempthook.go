@@ -223,8 +223,8 @@ func (e *ending) again() (*http.Response, error) {
 type exchangeKey struct{}
 
 // declared is what the attempt layer reads of a [Request]: its row, its
-// kind, the statuses its row reads as answers and whether it carries a
-// document.
+// kind, the statuses its row reads as answers, whether it carries a
+// document or a secret of its own, and whether it needs the whole grant.
 type declared struct {
 	sent       url.Values
 	answers    []int
@@ -233,6 +233,8 @@ type declared struct {
 	kind       ExchangeKind
 	document   bool
 	noRedirect bool
+	secret     bool
+	wholeGrant bool
 }
 
 // withExchange marks ctx with req's declaration and root, the path its
@@ -243,6 +245,7 @@ func withExchange(ctx context.Context, req *Request, root []string) context.Cont
 	return context.WithValue(ctx, exchangeKey{}, declared{
 		row: row, kind: req.Exchange, answers: req.Answers, document: req.Document,
 		noRedirect: req.NoRedirect, root: root, sent: req.Query,
+		secret: len(req.Secrets) > 0, wholeGrant: req.WholeGrant,
 	})
 }
 

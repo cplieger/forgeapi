@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -27,6 +28,7 @@ import (
 const (
 	plantedToken   = "planted-token-5e1c9a"
 	plantedGateway = "planted-gateway-8b2d47"
+	plantedCode    = "planted-code-71d0e4"
 	controlCanary  = "control-canary-3f60"
 	http2OffLine   = "HTTP/2 is off on this connection"
 
@@ -53,6 +55,14 @@ func TestHTTP2DebugChild(t *testing.T) {
 	base, ca := os.Getenv(childURLEnv), []byte(os.Getenv(childCAEnv))
 	fmt.Printf("godebug=%q read=%t\n", os.Getenv("GODEBUG"), initialEnv.read)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	switch mode {
+	case "anonymous":
+		childAnonymous(t, base, ca, logger)
+		return
+	case "credentialless":
+		childCredentialless(t, base, ca, logger)
+		return
+	}
 	opts := []option{withCredentialSource(plantedCredential{}), withPrivateAddresses(true), withLogger(logger)}
 	reads := 3
 	if mode == "echo" {
@@ -88,6 +98,49 @@ func TestHTTP2DebugChild(t *testing.T) {
 	_ = resp.Body.Close()
 }
 
+// childAnonymous sends, on an anonymous connection, a read, two reads
+// carrying a planted code in their path, and another read.
+func childAnonymous(t *testing.T, base string, ca []byte, logger *slog.Logger) {
+	set := settingsFor(withPrivateAddresses(true), withLogger(logger), func(s *Settings) { s.Anonymous = true })
+	c, err := Open(&Config{WebBaseURL: base, CABytes: ca}, set, testOptions())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer c.Close()
+	secret := masked.NewSecret(plantedCode)
+	for _, path := range []string{"/repos/a/b", "/app-manifests/" + plantedCode + "/conversions", "/app-manifests/" + plantedCode + "/conversions", "/repos/a/b"} {
+		read := &Request{Op: "Read", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: path}
+		if path != "/repos/a/b" {
+			read.Secrets = []masked.Secret{secret}
+		}
+		if _, err := c.Do(WithAnonymous(Call(t.Context(), "Read"), true), read); err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+	}
+}
+
+// childCredentialless sends, on a credential's own connection, a device
+// code request, whose answer is the secret, and a refresh form carrying a
+// planted token.
+func childCredentialless(t *testing.T, base string, ca []byte, logger *slog.Logger) {
+	opts := testOptions()
+	opts.Credentialless = true
+	c, err := Open(&Config{WebBaseURL: base, CABytes: ca}, settingsFor(withPrivateAddresses(true), withLogger(logger)), opts)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer c.Close()
+	start := formRequest(url.Values{"client_id": {"client"}})
+	start.Path = "/login/device/code"
+	refresh := formRequest(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {plantedToken}})
+	refresh.Secrets = []masked.Secret{masked.NewSecret(plantedToken)}
+	for _, form := range []*Request{start, refresh} {
+		if _, err := c.Do(Call(t.Context(), "Refresh"), form); err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+	}
+}
+
 // childRun is what one child printed and what its fake saw.
 type childRun struct {
 	stdout, stderr string
@@ -113,7 +166,7 @@ func runChild(t *testing.T, mode, base, ca string, env ...string) childRun {
 
 // received is one request the TLS fake saw.
 type received struct {
-	proto, remote, auth, gateway string
+	proto, remote, auth, gateway, path string
 }
 
 // h2Fake is a TLS forge offering h2 and http/1.1; it answers each read with an
@@ -125,7 +178,7 @@ func h2Fake(t *testing.T) (base, ca string, seen func() []received) {
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Control") == "" {
 			mu.Lock()
-			got = append(got, received{proto: r.Proto, remote: r.RemoteAddr, auth: r.Header.Get("Authorization"), gateway: r.Header.Get("X-Gateway-Secret")})
+			got = append(got, received{proto: r.Proto, remote: r.RemoteAddr, auth: r.Header.Get("Authorization"), gateway: r.Header.Get("X-Gateway-Secret"), path: r.URL.Path})
 			mu.Unlock()
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -152,7 +205,7 @@ func connectionsOf(seen []received) int {
 
 func checkNoPlantedSecret(t *testing.T, run childRun) {
 	t.Helper()
-	for _, planted := range []string{plantedToken, plantedGateway} {
+	for _, planted := range []string{plantedToken, plantedGateway, plantedCode} {
 		if strings.Contains(run.stderr, planted) {
 			t.Errorf("the child's standard error holds %q:\n%s", planted, run.stderr)
 		}
@@ -169,13 +222,7 @@ func checkSentWithSecrets(t *testing.T, seen []received) {
 }
 
 func TestASecretBearingWireSpeaksHTTP1WhileGoMayLogHTTP2Headers(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		env  []string
-	}{
-		{name: "with_http2debug_set", env: []string{"GODEBUG=http2debug=2"}},
-		{name: "with_http2debug_cleared_by_an_earlier_initializer", env: []string{"GODEBUG=http2debug=2", "FORGEAPI_TEST_CLEAR_GODEBUG=1"}},
-	} {
+	for _, test := range tracedEnvs {
 		t.Run(test.name, func(t *testing.T) {
 			base, ca, seen := h2Fake(t)
 			run := runChild(t, "tls", base, ca, test.env...)
@@ -226,6 +273,70 @@ func TestASecretBearingWireKeepsHTTP2WhereGoCannotLogIt(t *testing.T) {
 	}
 	if n := strings.Count(run.stderr, http2OffLine); n != offLines {
 		t.Errorf("the child logged %q %d times, want %d", http2OffLine, n, offLines)
+	}
+}
+
+// tracedEnvs are the two child environments under which Go's HTTP/2 debug
+// log may print: the setting itself, and the setting an earlier package's
+// initializer clears after Go's HTTP/2 package latched it.
+var tracedEnvs = []struct {
+	name string
+	env  []string
+}{
+	{name: "with_http2debug_set", env: []string{"GODEBUG=http2debug=2"}},
+	{name: "with_http2debug_cleared_by_an_earlier_initializer", env: []string{"GODEBUG=http2debug=2", "FORGEAPI_TEST_CLEAR_GODEBUG=1"}},
+}
+
+func TestAnExchangeCarryingASecretTakesAProtectedWireOnAnAnonymousConnection(t *testing.T) {
+	for _, test := range tracedEnvs {
+		t.Run(test.name, func(t *testing.T) {
+			base, ca, seen := h2Fake(t)
+			run := runChild(t, "anonymous", base, ca, test.env...)
+			checkNoPlantedSecret(t, run)
+			got := seen()
+			if len(got) != 4 {
+				t.Fatalf("the fake saw %d requests, want 4", len(got))
+			}
+			open, secret := []received{got[0], got[3]}, []received{got[1], got[2]}
+			for _, r := range open {
+				if r.proto != "HTTP/2.0" || r.remote != got[0].remote {
+					t.Errorf("the read of %s arrived over %s from %s, want HTTP/2.0 on the first read's connection %s", r.path, r.proto, r.remote, got[0].remote)
+				}
+			}
+			for i, r := range secret {
+				if r.proto != "HTTP/1.1" || r.remote == got[0].remote {
+					t.Errorf("secret read %d arrived over %s from %s, want HTTP/1.1 off the open wire's connection", i, r.proto, r.remote)
+				}
+			}
+			if secret[0].remote == secret[1].remote {
+				t.Errorf("both secret reads arrived on connection %s, want each on a new one", secret[0].remote)
+			}
+			if n := strings.Count(run.stderr, http2OffLine); n != 1 {
+				t.Errorf("the child logged %q %d times, want once, when the protected wire was built", http2OffLine, n)
+			}
+		})
+	}
+}
+
+func TestACredentialsOwnConnectionSpeaksHTTP1WhileGoMayLogHTTP2(t *testing.T) {
+	for _, test := range tracedEnvs {
+		t.Run(test.name, func(t *testing.T) {
+			base, ca, seen := h2Fake(t)
+			run := runChild(t, "credentialless", base, ca, test.env...)
+			checkNoPlantedSecret(t, run)
+			got := seen()
+			if len(got) != 2 {
+				t.Fatalf("the fake saw %d requests, want 2", len(got))
+			}
+			for i, r := range got {
+				if r.proto != "HTTP/1.1" {
+					t.Errorf("form %d arrived over %s, want HTTP/1.1", i, r.proto)
+				}
+			}
+			if n := connectionsOf(got); n != 2 {
+				t.Errorf("the forms arrived on %d connections, want 2: none kept idle", n)
+			}
+		})
 	}
 }
 

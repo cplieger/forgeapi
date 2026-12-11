@@ -316,6 +316,18 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 	}
 }
 
+// TestAWholeGrantRowNeedsTheCredential holds that every whole-grant row
+// is sent only with the credential, whose source's facts the transport reads.
+func TestAWholeGrantRowNeedsTheCredential(t *testing.T) {
+	for _, e := range Table {
+		for _, row := range e.Rows {
+			if row.WholeGrant && row.Credential != CredentialRequired {
+				t.Errorf("%s on %s: whole-grant row %q credential %q, want %q", e.Method, e.Product, row.Name, row.Credential, CredentialRequired)
+			}
+		}
+	}
+}
+
 // TestEachVersionRowIsAnAnonymousRead holds each product's version row to its
 // route as a read, served anonymously and following no redirect, found by its
 // operation, with a requirement never empty: GitLab's two credential forms,

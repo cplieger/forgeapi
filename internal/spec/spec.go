@@ -272,8 +272,14 @@ type Row struct {
 	// Points is the secondary-point price GitHub publishes for the exchange's
 	// kind of request, 1 for a read and 5 for a write, and 0 on a product
 	// that publishes none.
-	Points   int
-	Document bool
+	Points int
+	// WholeGrant says the row's answer is read as the installation's whole
+	// grant, so the transport sends it only on a token whose source reports
+	// that grant: an installation's inventory, where a token narrowed to
+	// named repositories would read every other repository as gone. Such a
+	// row needs the credential.
+	WholeGrant bool
+	Document   bool
 }
 
 // Spans is a GitHub REST list row's owner reach.
