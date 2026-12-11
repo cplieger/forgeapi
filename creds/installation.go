@@ -63,8 +63,11 @@ func InstallationOfRepo(fullName string) Installation {
 // InstallationOfEnterprise names the App's installation on the GitHub
 // Enterprise Cloud enterprise slug, looked up at
 // GET /enterprises/{enterprise}/installation. GitHub Enterprise Server
-// documents no such route, and an enterprise installation's token cannot be
-// narrowed, so its source takes only [FullGrant].
+// documents no such route and an enterprise installation's token cannot be
+// narrowed, so [NewAppSource] refuses it there and beside any grant but
+// [FullGrant] with [forgeapi.CodeAppGrantInvalid]. Whatever the selector, an
+// installation a lookup answers as an enterprise one mints only under
+// [FullGrant]: a narrowed grant is refused at the mint, nothing sent.
 func InstallationOfEnterprise(slug string) Installation {
 	return Installation{name: slug, by: selectEnterprise}
 }

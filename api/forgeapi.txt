@@ -565,6 +565,7 @@ func (s *AppSource) Discard(token string) (retry bool)
 func (*AppSource) Kind() forgeapi.CredKind
 func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error)
 func (s *AppSource) Resolve(ctx context.Context) (int64, error)
+func (s *AppSource) Revoke(ctx context.Context) error
 func (s *AppSource) State() forgeapi.CredState
 func (s *AppSource) Token(ctx context.Context) (string, error)
 type AppSourceConfig struct {
@@ -672,6 +673,12 @@ func InstallationOfUser(login string) Installation
 type InstallationToken struct {
 	Expiry time.Time
 	Token masked.Secret
+	Permissions map[string]string
+	SingleFile string
+	Repositories []string
+	SingleFilePaths []string
+	RepositorySelection RepositorySelection
+	HasMultipleSingleFiles bool
 }
 type Mark struct {
 	Store [16]byte
@@ -718,6 +725,11 @@ type Record struct {
 	SettingsRevision uint64
 }
 func (r *Record) Equal(o *Record) bool
+const RepositoriesAll RepositorySelection = iota + 1
+const RepositoriesSelected RepositorySelection = iota + 2
+const RepositoriesUnknown RepositorySelection = iota
+type RepositorySelection int
+func (r RepositorySelection) String() string
 func ResealHook(dir string, opts ...Option) sealed.ResealHook
 func ResetFileStore(dir string, f Floor) error
 type Settings struct {

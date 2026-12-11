@@ -27,6 +27,7 @@ const (
 	textUnread403        = "GitHub refused the App with a body not read whole, so whether it is a rate limit or a missing permission is unknown"
 	textLimited          = "GitHub rate-limited the App's request"
 	textForbidden        = "GitHub refused the App: the installation is suspended or lacks a permission the grant asks for"
+	textEnterpriseGrant  = "the installation is an enterprise one, whose token GitHub does not narrow: build the source with FullGrant"
 )
 
 // failClass is what one failed App request does to the source's standing.
@@ -114,6 +115,11 @@ func (s *AppSource) minted(ctx context.Context, op string) (mintedToken, *appFai
 	if f != nil {
 		return mintedToken{}, f
 	}
+	if s.narrowedEnterprise() {
+		g := appRefusal(forgeapi.CodeAppGrantInvalid, codes.KindUnknown, textEnterpriseGrant)
+		g.Op = op
+		return mintedToken{}, &appFailure{refusal: &g, class: failEnded, text: textEnterpriseGrant}
+	}
 	for attempt := 1; ; attempt++ {
 		next, f := s.mintOnce(ctx, op, id)
 		if f == nil || f.class != failUnsent {
@@ -151,10 +157,41 @@ func (s *AppSource) backOff(ctx context.Context, op string, attempt int) bool {
 	return true
 }
 
-// mintAnswer is GitHub's answer to a token request.
+// mintAnswer is GitHub's answer to a token request:
+// https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app
 type mintAnswer struct {
-	Token     *decodedSecret `json:"token"`
-	ExpiresAt string         `json:"expires_at"`
+	Token                  *decodedSecret    `json:"token"`
+	Permissions            map[string]string `json:"permissions"`
+	ExpiresAt              string            `json:"expires_at"`
+	RepositorySelection    string            `json:"repository_selection"`
+	SingleFile             string            `json:"single_file"`
+	Repositories           []repositoryName  `json:"repositories"`
+	SingleFilePaths        []string          `json:"single_file_paths"`
+	HasMultipleSingleFiles bool              `json:"has_multiple_single_files"`
+}
+
+// repositoryName is the member of a repository object a mint's answer is
+// read for.
+type repositoryName struct {
+	FullName string `json:"full_name"`
+}
+
+// grant is the grant GitHub says the answered token carries.
+func (a *mintAnswer) grant() answeredGrant {
+	g := answeredGrant{
+		permissions: a.Permissions, singleFile: a.SingleFile, singleFilePaths: a.SingleFilePaths,
+		multipleSingleFiles: a.HasMultipleSingleFiles,
+	}
+	switch a.RepositorySelection {
+	case "all":
+		g.selection = RepositoriesAll
+	case "selected":
+		g.selection = RepositoriesSelected
+	}
+	for _, r := range a.Repositories {
+		g.repositories = append(g.repositories, r.FullName)
+	}
+	return g
 }
 
 // mintOnce sends installation id's mint once: an ExchangeMint the transport
@@ -177,16 +214,23 @@ func (s *AppSource) mintOnce(ctx context.Context, op string, id int64) (mintedTo
 	}
 	if a.Token != nil && !a.Token.IsZero() {
 		if expiry, err := time.Parse(time.RFC3339, a.ExpiresAt); err == nil && expiry.After(answered) {
-			return mintedToken{sent: sent, answered: answered, expiry: expiry, token: a.Token.Secret, status: resp.Status}, nil
+			return mintedToken{
+				sent: sent, answered: answered, expiry: expiry, token: a.Token.Secret, grant: a.grant(), status: resp.Status,
+			}, nil
 		}
 	}
 	return mintedToken{}, malformed(op, resp.Status, textUnreadMint)
 }
 
-// installationAnswer is the member of an installation object a lookup reads.
+// installationAnswer is the members of an installation object a lookup reads.
 type installationAnswer struct {
-	ID int64 `json:"id"`
+	TargetType string `json:"target_type"`
+	ID         int64  `json:"id"`
 }
+
+// enterprise reports whether the installation is on an enterprise account:
+// https://docs.github.com/en/enterprise-cloud@latest/rest/apps/apps#get-an-enterprise-installation-for-the-authenticated-app
+func (a *installationAnswer) enterprise() bool { return a.TargetType == "Enterprise" }
 
 // installation answers the installation ID, remembered or looked up. A
 // lookup is a read, which the transport retries within the connection's
@@ -199,46 +243,43 @@ func (s *AppSource) installation(ctx context.Context, op string) (int64, *appFai
 	if err != nil {
 		return 0, s.failed(op, resp, err)
 	}
-	id, f := s.installationIn(op, resp)
+	one, f := s.installationIn(op, resp)
 	if f != nil {
 		return 0, f
 	}
 	s.mu.Lock()
-	s.id = id
+	s.id, s.enterprise = one.ID, s.enterprise || one.enterprise()
 	s.mu.Unlock()
-	return id, nil
+	return one.ID, nil
 }
 
-// installationIn reads the ID out of a lookup's answer. An App that lists no
-// installation, or more than one for [OnlyInstallation], needs a person to
-// install it or to name one.
-func (s *AppSource) installationIn(op string, resp *transport.Response) (int64, *appFailure) {
+// installationIn reads the installation out of a lookup's answer. An App
+// that lists no installation, or more than one for [OnlyInstallation], needs
+// a person to install it or to name one.
+func (s *AppSource) installationIn(op string, resp *transport.Response) (installationAnswer, *appFailure) {
 	if s.install.by != selectOnly {
 		var one installationAnswer
-		if err := transport.Decode(&transport.Row{}, resp.Body, &one); err != nil {
-			return 0, malformed(op, resp.Status, textNoInstallationID)
+		if err := transport.Decode(&transport.Row{}, resp.Body, &one); err != nil || one.ID <= 0 {
+			return installationAnswer{}, malformed(op, resp.Status, textNoInstallationID)
 		}
-		if one.ID <= 0 {
-			return 0, malformed(op, resp.Status, textNoInstallationID)
-		}
-		return one.ID, nil
+		return one, nil
 	}
 	var list []installationAnswer
 	if err := transport.Decode(&transport.Row{}, resp.Body, &list); err != nil {
-		return 0, malformed(op, resp.Status, textNoInstallationID)
+		return installationAnswer{}, malformed(op, resp.Status, textNoInstallationID)
 	}
 	switch n := len(list); {
 	case n == 0:
-		return 0, ended(op, resp.Status, codes.KindNotFound, textNoInstallation)
+		return installationAnswer{}, ended(op, resp.Status, codes.KindNotFound, textNoInstallation)
 	case n == 1 && list[0].ID > 0:
-		return list[0].ID, nil
+		return list[0], nil
 	case n == 1:
-		return 0, malformed(op, resp.Status, textNoInstallationID)
+		return installationAnswer{}, malformed(op, resp.Status, textNoInstallationID)
 	case n >= maxListedInstallations:
-		return 0, ended(op, resp.Status, codes.KindNotFound,
+		return installationAnswer{}, ended(op, resp.Status, codes.KindNotFound,
 			fmt.Sprintf("the GitHub App has at least %d installations, so OnlyInstallation names none", n))
 	default:
-		return 0, ended(op, resp.Status, codes.KindNotFound,
+		return installationAnswer{}, ended(op, resp.Status, codes.KindNotFound,
 			fmt.Sprintf("the GitHub App has %d installations, so OnlyInstallation names none", n))
 	}
 }

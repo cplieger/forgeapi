@@ -71,3 +71,33 @@ func TestOnlyGitHubsBareOriginDerivesThePublicAPI(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyANeitherGitHubNorGHEOriginIsAnEnterpriseServer(t *testing.T) {
+	for _, test := range []struct {
+		name, web string
+		server    bool
+	}{
+		{name: "github.com", web: "https://github.com"},
+		{name: "github.com's API host", web: "https://api.github.com"},
+		{name: "a GHE.com subdomain", web: "https://octo.ghe.com"},
+		{name: "a GHE.com API host", web: "https://api.octo.ghe.com/"},
+		{name: "a GHE.com subdomain in capitals on 443", web: "https://OCTO.GHE.com:443"},
+		{name: "ghe.com itself", web: "https://ghe.com", server: true},
+		{name: "a GHE.com name on another port", web: "https://octo.ghe.com:8443", server: true},
+		{name: "a GHE.com name with a mount", web: "https://octo.ghe.com/mount", server: true},
+		{name: "a GHE.com name over plaintext", web: "http://octo.ghe.com", server: true},
+		{name: "a name ending past ghe.com", web: "https://octo.ghe.com.example", server: true},
+		{name: "an appliance", web: "https://forge.example", server: true},
+		{name: "a github.com mount", web: "https://github.com/mount", server: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			u, err := url.Parse(test.web)
+			if err != nil {
+				t.Fatalf("Setup: parsing %q: %v", test.web, err)
+			}
+			if got := IsEnterpriseServer(u); got != test.server {
+				t.Errorf("IsEnterpriseServer(%q) = %v, want %v", test.web, got, test.server)
+			}
+		})
+	}
+}

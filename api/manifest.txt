@@ -81,7 +81,7 @@ Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndA
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
 CodeAnswerMismatch: forgeapi.Codes
-CodeAppGrantInvalid: creds.grantInvalid
+CodeAppGrantInvalid: creds.AppSource.minted
 CodeAppKeyInvalid: creds.appKeyInvalid
 CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
@@ -129,7 +129,7 @@ CodeUnreachable: forgeapi.Codes
 CodeValidation: creds.heldCode
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
-Connection: creds.DigestDestination
+Connection: creds.AppSource
 Connection.APIBaseURL: forgeapi.Connection.view
 Connection.Anonymous: creds.NewAppJWTSource
 Connection.CABytes: forgeapi.Connection.snapshot
@@ -303,7 +303,7 @@ Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
 NewStaticSource: forgeapi.Example (test)
 Open: githubtest.Fake.Client
-Option: creds.DigestDestination
+Option: creds.AppSource
 Owner: forgeapi.Client.ListOwners
 Owner.ForgeID: forgeapi.checkedOwner
 Owner.Kind: forgeapi.giteaClient.listOwners
@@ -533,6 +533,7 @@ AppSource.Discard: creds.TestDiscardResendsAfterReplicationDelay (test)
 AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Mint: creds.TestAMintsObserversRunAfterItsLock (test)
 AppSource.Resolve: creds.TestNoGetAppIsEverSent (test)
+AppSource.Revoke: creds.TestALostRevokeAnswerDropsTheCache (test)
 AppSource.State: creds.AppSource.settle
 AppSource.Token: creds.TestAFailureWhileARefusalStandsKeepsItsWait (test)
 AppSourceConfig: creds.NewAppSource
@@ -626,6 +627,12 @@ InstallationOfRepo: creds.TestDigestGrantVectors (test)
 InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
 InstallationToken: creds.AppSource.Mint
 InstallationToken.Expiry: creds.AppSource.Mint
+InstallationToken.HasMultipleSingleFiles: creds.AppSource.Mint
+InstallationToken.Permissions: creds.AppSource.Mint
+InstallationToken.Repositories: creds.AppSource.Mint
+InstallationToken.RepositorySelection: creds.AppSource.Mint
+InstallationToken.SingleFile: creds.AppSource.Mint
+InstallationToken.SingleFilePaths: creds.AppSource.Mint
 InstallationToken.Token: creds.AppSource.Mint
 Mark: creds.FileStore.Mark
 Mark.Digest: creds.markOf
@@ -633,7 +640,7 @@ Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
 NewAppJWTSource: creds.TestNewAppJWTSourceRefusals (test)
 NewAppKey: creds.TestAFreshJWTClientSendsEveryRead (test)
-NewAppSource: creds.TestNewAppSourceRefusals (test)
+NewAppSource: creds.TestANarrowedGrantForAnEnterpriseInstallationSendsNoMint (test)
 NewSettings: creds.Record.setField
 NewStoredSource: creds.TestNewStoredSourceRefuses (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
@@ -666,6 +673,11 @@ Record.SettingsRevision: creds.Record.sameStoredState
 Record.Token: creds.Record.Equal
 Record.Usability: creds.Record.Equal
 Record.WebBaseURL: creds.Record.Equal
+RepositoriesAll: creds.RepositorySelection.String
+RepositoriesSelected: creds.RepositorySelection.String
+RepositoriesUnknown: creds.TestARepositorySelectionSpellsGitHubsWord (test)
+RepositorySelection: creds.InstallationToken
+RepositorySelection.String: creds.TestARepositorySelectionSpellsGitHubsWord (test)
 ResealHook: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 ResetFileStore: creds.TestAMediumThatNeverFlushesIsRefusedAtOpen (test)
 Settings: creds.NewSettings

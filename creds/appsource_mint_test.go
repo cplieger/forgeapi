@@ -38,14 +38,16 @@ func testAppKey(t *testing.T, issuer string) *AppKey {
 const mintPath = "/api/v3/app/installations/42/access_tokens"
 
 // appFake is a GitHub Enterprise Server over TLS answering an org's
-// installation lookup with 42 and the mint with mint, recording every
-// request but the versions read.
+// installation lookup with 42, the mint with mint and each scripted route
+// with its handler, recording every request but the versions read.
 type appFake struct {
-	srv  *httptest.Server
-	mint http.HandlerFunc
-	seen []string
-	auth []string
-	mu   sync.Mutex
+	srv    *httptest.Server
+	mint   http.HandlerFunc
+	routes map[string]http.HandlerFunc
+	seen   []string
+	auth   []string
+	bodies []string
+	mu     sync.Mutex
 }
 
 func newAppFake(t *testing.T, mint http.HandlerFunc) *appFake {
@@ -53,10 +55,16 @@ func newAppFake(t *testing.T, mint http.HandlerFunc) *appFake {
 	f := &appFake{mint: mint}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
+		body, _ := io.ReadAll(r.Body)
 		f.seen = append(f.seen, r.Method+" "+r.URL.Path)
 		f.auth = append(f.auth, r.Header.Get("Authorization"))
-		mint := f.mint
+		f.bodies = append(f.bodies, string(body))
+		mint, scripted := f.mint, f.routes[r.Method+" "+r.URL.Path]
 		f.mu.Unlock()
+		if scripted != nil {
+			scripted(w, r)
+			return
+		}
 		switch r.Method + " " + r.URL.Path {
 		case "POST " + mintPath:
 			mint(w, r)
@@ -70,6 +78,29 @@ func newAppFake(t *testing.T, mint http.HandlerFunc) *appFake {
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// answer scripts route, "METHOD /path", to h.
+func (f *appFake) answer(route string, h http.HandlerFunc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.routes == nil {
+		f.routes = map[string]http.HandlerFunc{}
+	}
+	f.routes[route] = h
+}
+
+// sent is what f saw for route, each request's Authorization and body in
+// order.
+func (f *appFake) sent(route string) (auth, bodies []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, s := range f.seen {
+		if s == route {
+			auth, bodies = append(auth, f.auth[i]), append(bodies, f.bodies[i])
+		}
+	}
+	return auth, bodies
 }
 
 func (f *appFake) script(mint http.HandlerFunc) {

@@ -2,12 +2,17 @@ package creds
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/url"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -46,6 +51,7 @@ const (
 const (
 	opResolve = "Resolve"
 	opMint    = "Mint"
+	opRevoke  = "Revoke"
 )
 
 // AppSourceConfig is what only an App source has: which installation, and
@@ -56,11 +62,64 @@ type AppSourceConfig struct {
 	Grant        AppGrant
 }
 
-// InstallationToken is one minted installation token and the instant
-// GitHub says it expires.
+// InstallationToken is one minted installation token, the instant GitHub
+// says it expires, and the grant GitHub says it carries, which may be
+// narrower than the one asked for.
 type InstallationToken struct {
 	Expiry time.Time
 	Token  masked.Secret
+	// Permissions maps each permission the token holds to its level.
+	Permissions map[string]string
+	// SingleFile is the one file a single-file permission reaches, empty
+	// where it reaches none or several.
+	SingleFile string
+	// Repositories are the full names, owner/repo, of the repositories
+	// GitHub listed for the token: those the grant named.
+	Repositories []string
+	// SingleFilePaths are the files a single-file permission reaches.
+	SingleFilePaths []string
+	// RepositorySelection is whether the token reaches every repository the
+	// installation can.
+	RepositorySelection RepositorySelection
+	// HasMultipleSingleFiles is GitHub's has_multiple_single_files, false on
+	// a GitHub Enterprise Server, whose answer documents no such member.
+	HasMultipleSingleFiles bool
+}
+
+// RepositorySelection is which of the installation's repositories GitHub
+// says a minted token reaches.
+type RepositorySelection int
+
+// The RepositorySelection members.
+const (
+	// RepositoriesUnknown is an answer naming neither selection, read as
+	// narrowed.
+	RepositoriesUnknown RepositorySelection = iota
+	// RepositoriesAll is every repository the installation can reach.
+	RepositoriesAll
+	// RepositoriesSelected is only some of them.
+	RepositoriesSelected
+)
+
+// String is GitHub's spelling, "all" or "selected", or "unknown".
+func (r RepositorySelection) String() string {
+	switch r {
+	case RepositoriesAll:
+		return "all"
+	case RepositoriesSelected:
+		return "selected"
+	}
+	return "unknown"
+}
+
+// answeredGrant is an [InstallationToken]'s grant, as a mint's answer read.
+type answeredGrant struct {
+	permissions         map[string]string
+	singleFile          string
+	repositories        []string
+	singleFilePaths     []string
+	selection           RepositorySelection
+	multipleSingleFiles bool
 }
 
 // AppSource is the [forgeapi.CredentialSource] of one GitHub App
@@ -72,23 +131,26 @@ type InstallationToken struct {
 // rate limit holds for its wait; an answer a resend would meet again holds a
 // minute doubling to 15. It is safe for concurrent use.
 type AppSource struct {
-	gate     chan struct{}
-	core     *transport.Conn
-	cached   mintedToken
-	instance string
-	grant    AppGrant
-	install  Installation
-	want     forgeapi.Destination
-	wait     hold
-	endedBy  transport.Failure
-	id       int64
-	endedN   int
-	limitN   int
-	refusedN int
-	discardN int
-	mu       sync.Mutex
-	ended    bool
-	minting  bool
+	gate       chan struct{}
+	core       *transport.Conn
+	cached     mintedToken
+	instance   string
+	grant      AppGrant
+	install    Installation
+	want       forgeapi.Destination
+	conn       forgeapi.Connection
+	opts       []forgeapi.Option
+	wait       hold
+	endedBy    transport.Failure
+	id         int64
+	endedN     int
+	limitN     int
+	refusedN   int
+	discardN   int
+	mu         sync.Mutex
+	ended      bool
+	minting    bool
+	enterprise bool
 }
 
 var (
@@ -105,6 +167,7 @@ type mintedToken struct {
 	answered time.Time
 	expiry   time.Time
 	token    masked.Secret
+	grant    answeredGrant
 	status   int
 }
 
@@ -144,13 +207,17 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 	if err != nil {
 		return nil, err
 	}
+	if err = enterpriseCheck(&cfg.Installation, &grant, want.Web()); err != nil {
+		return nil, err
+	}
 	core, err := link.Core(conn, opts, appCredential{key: key, app: appID(key.issuer)}, link.CoreAPI)
 	if err != nil {
 		return nil, err
 	}
 	s := &AppSource{
 		core: core, gate: make(chan struct{}, 1), want: want, install: cfg.Installation,
-		instance: want.Web(), grant: grant, id: cfg.Installation.id,
+		instance: want.Web(), grant: grant, id: cfg.Installation.id, conn: conn, opts: slices.Clone(opts),
+		enterprise: cfg.Installation.by == selectEnterprise,
 	}
 	runtime.AddCleanup(s, (*transport.Conn).Close, core)
 	return s, nil
@@ -265,7 +332,48 @@ func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error) {
 	if err != nil {
 		return InstallationToken{}, err
 	}
-	return InstallationToken{Token: next.token, Expiry: next.expiry}, nil
+	g := next.grant
+	return InstallationToken{
+		Token: next.token, Expiry: next.expiry, Permissions: g.permissions, RepositorySelection: g.selection,
+		Repositories: g.repositories, SingleFile: g.singleFile, HasMultipleSingleFiles: g.multipleSingleFiles,
+		SingleFilePaths: g.singleFilePaths,
+	}, nil
+}
+
+// Revoke ends the cached token at GitHub with DELETE /installation/token,
+// sent once, and drops it from the cache whatever the answer, so the next
+// Token mints afresh. It answers nil on GitHub's 204, and on a 401, the token
+// having ended already; with no cached token it sends nothing and answers nil.
+// A token [AppSource.Mint] handed out is not the cached one and is not ended.
+func (s *AppSource) Revoke(ctx context.Context) error {
+	var b observe.Batch
+	defer b.Deliver()
+	if err := s.take(ctx); err != nil {
+		return err
+	}
+	defer s.give()
+	s.mu.Lock()
+	token, id := s.cached.token, s.id
+	s.cached = mintedToken{}
+	s.mu.Unlock()
+	if token.IsZero() {
+		return nil
+	}
+	core, err := link.Core(s.conn, s.opts, revokeCredential{token: token, installation: id}, link.CoreAPI)
+	if err != nil {
+		return err
+	}
+	defer core.Close()
+	call, cancel := s.bound(ctx, &b, opRevoke)
+	defer cancel()
+	_, err = core.Do(call, &transport.Request{
+		Op: opRevoke, Method: http.MethodDelete, Path: "/installation/token", Answers: []int{http.StatusUnauthorized},
+		Exchange: transport.ExchangeMint, Replay: transport.ReplayNone, NoRedirect: true,
+	})
+	if fe, ok := errors.AsType[*transport.Failure](err); ok {
+		return link.ErrorOf(asSource(fe))
+	}
+	return err
 }
 
 // Discard is told of a token GitHub answered 401 to. A cached token minted
@@ -356,6 +464,33 @@ func (s *AppSource) settled(now time.Time) {
 	}
 }
 
+// narrowedEnterprise reports whether the installation is an enterprise one
+// and the grant is not [FullGrant]: GitHub documents that an enterprise
+// installation's token "cannot be scoped down using the permissions
+// parameter":
+// https://docs.github.com/en/enterprise-cloud@latest/rest/apps/apps#create-an-installation-access-token-for-an-app
+func (s *AppSource) narrowedEnterprise() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.enterprise && !s.grant.full
+}
+
+// enterpriseCheck refuses an [InstallationOfEnterprise] on a GitHub
+// Enterprise Server, which documents no enterprise lookup, and one beside a
+// grant that is not [FullGrant].
+func enterpriseCheck(in *Installation, grant *AppGrant, web string) error {
+	if in.by != selectEnterprise {
+		return nil
+	}
+	if u, err := url.Parse(web); err != nil || githubwire.IsEnterpriseServer(u) {
+		return grantInvalid("GitHub Enterprise Server has no enterprise installation lookup")
+	}
+	if !grant.full {
+		return grantInvalid("an enterprise installation's token is not narrowed: use FullGrant")
+	}
+	return nil
+}
+
 func (s *AppSource) known() (int64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -422,3 +557,16 @@ func (c appCredential) Token(ctx context.Context) (transport.Acquired, error) {
 }
 
 func (appCredential) Ready() bool { return true }
+
+// revokeCredential is the credential of one revoke: the token it ends, charged
+// to its installation's quota.
+type revokeCredential struct {
+	token        masked.Secret
+	installation int64
+}
+
+func (c revokeCredential) Token(context.Context) (transport.Acquired, error) {
+	return transport.Acquired{Token: c.token, Facts: transport.SourceFacts{Installation: c.installation}}, nil
+}
+
+func (revokeCredential) Ready() bool { return true }

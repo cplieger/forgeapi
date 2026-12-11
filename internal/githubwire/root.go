@@ -39,6 +39,15 @@ func IsDotcom(u *url.URL) bool {
 	return ok && (host == dotcomHost || host == "www."+dotcomHost || host == "api."+dotcomHost)
 }
 
+// IsEnterpriseServer reports whether a GitHub web base is an Enterprise Server
+// appliance: neither a github.com bare origin nor a GHE.com one, GHE.com
+// being Enterprise Cloud with data residency:
+// https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/about-github-enterprise-cloud-with-data-residency
+func IsEnterpriseServer(web *url.URL) bool {
+	host, ok := bareOrigin(web)
+	return !IsDotcom(web) && (!ok || !strings.HasSuffix(host, ".ghe.com"))
+}
+
 // bareOrigin answers u's lowercased host where u is https on the default port
 // with no path.
 func bareOrigin(u *url.URL) (string, bool) {
