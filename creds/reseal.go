@@ -147,7 +147,7 @@ func (s *fileStore) reseal(b *observe.Batch, st *fileState, key string) (int, er
 		return 0, nil
 	}
 	st.records[key] = r.with(&r.rec)
-	return n, s.commit(b, st, key, r.rec.Family, maxFileBytes)
+	return n, s.commit(b, st, key, r.rec.Family, maxFileBytes, false)
 }
 
 func (r *row) count(o openState) int {

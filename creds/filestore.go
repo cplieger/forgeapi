@@ -57,24 +57,31 @@ type FileStore struct {
 }
 
 type fileStore struct {
-	dir      *credfile.Dir
-	lease    *credfile.Lease
-	sealer   *sealed.Sealer
-	logger   *slog.Logger
-	out      *outstanding
-	floor    Floor
-	counters forgeapi.Counters
-	oldPath  string
-	gens     Generations
-	last     Mark
-	drawn    uint64
-	mu       sync.Mutex
-	id       [16]byte
-	scope    [16]byte
-	lost     bool
-	closed   bool
-	oldSeen  bool
-	warned   bool
+	custodies map[string]*custody
+	drained   sync.Cond
+	dir       *credfile.Dir
+	lease     *credfile.Lease
+	sealer    *sealed.Sealer
+	logger    *slog.Logger
+	out       *outstanding
+	floor     Floor
+	counters  forgeapi.Counters
+	oldPath   string
+	gens      Generations
+	last      Mark
+	drawn     uint64
+	mu        sync.Mutex
+	// cmu guards custodies, owners and closing. A holder of mu may take it;
+	// a holder of cmu never takes mu.
+	cmu     sync.Mutex
+	owners  int
+	id      [16]byte
+	scope   [16]byte
+	lost    bool
+	closed  bool
+	closing bool
+	oldSeen bool
+	warned  bool
 }
 
 // outstanding is a commit that published, or may have, and is not
@@ -110,7 +117,8 @@ func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 	if err != nil {
 		return nil, custodyFailure(err)
 	}
-	s := &fileStore{dir: d, sealer: o.sealer, logger: o.logger, counters: o.counters, floor: o.floor}
+	s := &fileStore{dir: d, sealer: o.sealer, logger: o.logger, counters: o.counters, floor: o.floor, custodies: map[string]*custody{}}
+	s.drained.L = &s.cmu
 	if err := s.takeLease(); err != nil {
 		_ = d.Close()
 		return nil, err
@@ -439,7 +447,7 @@ func (s *fileStore) create(b *observe.Batch, key string, absentAt uint64, rec *R
 	rec.Revision, rec.SettingsRevision = 1, 1
 	delete(st.absent, key)
 	st.records[key] = &row{rec: *rec}
-	err = s.commit(b, st, key, rec.Family, publicFileBytes)
+	err = s.commit(b, st, key, rec.Family, publicFileBytes, false)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return Record{}, false, err
 	}
@@ -450,9 +458,10 @@ func (s *fileStore) create(b *observe.Batch, key string, absentAt uint64, rec *R
 
 // Replace stores next under key where the stored record equals prev, and
 // answers the committed record. A next keeping prev's Binding may change
-// only Settings; one passing Binding 0 takes a new binding, which a new
-// secret, account, client, destination or grant needs. Anything else, and
-// Create's refusals of next, are [ErrRecordInvalid].
+// only Settings; Binding 0 takes a new one. Keeping prev's Token or
+// RefreshToken is [ErrRefreshInFlight] over a prev marked
+// [UsabilityRefreshing], and [ErrRecordInvalid] with another Usability, as
+// are a foreign Binding, checked first, and Create's refusals of next.
 //
 //nolint:gocritic // hugeParam: the records by value are the published signature's own parameters
 func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error) {
@@ -462,10 +471,10 @@ func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
 }
 
 func (s *fileStore) replace(b *observe.Batch, key string, prev, next *Record) (Record, bool, error) {
-	keep := next.Binding != 0
-	if !validKey(key) || !savable(next) || keep && !onlySettings(prev, next) {
-		return Record{}, false, ErrRecordInvalid
+	if err := replaceRefused(key, prev, next); err != nil {
+		return Record{}, false, err
 	}
+	keep := next.Binding != 0
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.state(true, "")
@@ -483,7 +492,7 @@ func (s *fileStore) replace(b *observe.Batch, key string, prev, next *Record) (R
 		next.Binding = s.draw(st)
 		st.records[key] = &row{rec: *next}
 	}
-	err = s.commit(b, st, key, next.Family, publicFileBytes)
+	err = s.commit(b, st, key, next.Family, publicFileBytes, false)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return Record{}, false, err
 	}
@@ -516,7 +525,7 @@ func (s *fileStore) remove(b *observe.Batch, key string, prev *Record) (bool, er
 	}
 	delete(st.records, key)
 	st.absent[key] = prev.Binding
-	err = s.commit(b, st, key, prev.Family, maxFileBytes)
+	err = s.commit(b, st, key, prev.Family, maxFileBytes, false)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return false, err
 	}
@@ -545,18 +554,29 @@ func (s *FileStore) deliver(b *observe.Batch) {
 	b.Deliver()
 }
 
-// Close releases the directory and its lock file, after which another
-// writer may open it. Every later call answers [ErrClosed].
+// Close stops admitting calls, waits for every refresh in flight to write
+// its outcome, then releases the directory and its lock file, after which
+// another writer may open it. Every call made once Close began answers
+// [ErrClosed], a refresh waiting for its key included, and nothing of this
+// store runs after Close returns. It waits as long as the slowest refresh
+// in flight: its exchange's operation deadline and one write.
 func (s *FileStore) Close() error {
 	return s.core.close()
 }
 
 func (s *fileStore) close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
+	s.cmu.Lock()
+	if s.closing {
+		s.cmu.Unlock()
 		return ErrClosed
 	}
+	s.closing = true
+	for s.owners > 0 {
+		s.drained.Wait()
+	}
+	s.cmu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.closed = true
 	if err := s.release(); err != nil {
 		return failure(ErrStorageFailed, err)
@@ -578,6 +598,31 @@ func savable(rec *Record) bool {
 	return !rec.Destination.IsZero() && !rec.Settings.IsZero() && rec.Usability != UsabilityRefreshing
 }
 
+// replaceRefused answers a public Replace's refusal from its arguments
+// alone, the first that holds: a caller's bug whatever prev holds; a refresh
+// in flight over prev, which a save copying the claimed record meets before
+// the mark it copied; a mark set or cleared over a kept secret.
+func replaceRefused(key string, prev, next *Record) error {
+	keep := next.Binding != 0
+	retained := retains(prev, next)
+	switch {
+	case !validKey(key) || next.Destination.IsZero() || next.Settings.IsZero() || keep && next.Binding != prev.Binding:
+		return ErrRecordInvalid
+	case prev.Usability == UsabilityRefreshing && retained:
+		return ErrRefreshInFlight
+	case next.Usability == UsabilityRefreshing || retained && next.Usability != prev.Usability || keep && !onlySettings(prev, next):
+		return ErrRecordInvalid
+	}
+	return nil
+}
+
+// retains reports whether next keeps prev's secret: the same nonzero Token
+// or the same nonzero RefreshToken.
+func retains(prev, next *Record) bool {
+	return !prev.Token.IsZero() && prev.Token.Equal(next.Token) ||
+		!prev.RefreshToken.IsZero() && prev.RefreshToken.Equal(next.RefreshToken)
+}
+
 // onlySettings reports whether next differs from prev in Settings and the
 // revisions the store sets alone, which is all a write keeping a binding may
 // change: another Binding is a difference.
@@ -596,10 +641,19 @@ func (s *fileStore) draw(st *fileState) uint64 {
 	return b
 }
 
-// state answers the file as this store last committed it, read inside the
-// caller's hold of mu, as served does.
+// state answers what served does, and ErrClosed once Close began: only a
+// refresh in flight then still writes, through served.
 func (s *fileStore) state(settle bool, key string) (*fileState, error) {
+	if s.isClosing() {
+		return nil, ErrClosed
+	}
 	return s.served(settle, key)
+}
+
+func (s *fileStore) isClosing() bool {
+	s.cmu.Lock()
+	defer s.cmu.Unlock()
+	return s.closing
 }
 
 // served answers the file as this store last committed it, read inside the
@@ -737,20 +791,23 @@ func custodyFailure(err error) error {
 }
 
 // commit publishes st as the next commit of key, inside the caller's hold
-// of mu, leaving a file of at most limit bytes. With a floor, the floor
+// of mu, leaving a file of at most limit bytes with room for what every
+// claim in st still owes; claiming is st holding key's claim, which is
+// counted too. With a floor, the floor
 // reserves the commit's step first and settles it once the write is proved
 // durable; without one, a write not proved durable is acknowledged and
 // reported to the store's observers through b.
-func (s *fileStore) commit(b *observe.Batch, st *fileState, key string, family forgeapi.Family, limit int) error {
+func (s *fileStore) commit(b *observe.Batch, st *fileState, key string, family forgeapi.Family, limit int, claiming bool) error {
 	st.seq++
-	if exhausted(st) {
+	owing := s.claimed(st, key, claiming)
+	if exhausted(st) || st.seq+uint64(len(owing)) > maxSafeInteger || !revisionsLeft(owing) {
 		return ErrStoreExhausted
 	}
 	data, next, err := encodeChecked(s.sealer, st)
 	if err != nil {
 		return err
 	}
-	if len(data) > limit {
+	if len(data)+growth(owing) > limit {
 		return ErrStoreFull
 	}
 	o := &outstanding{key: key, data: data, mark: markOf(st, data)}

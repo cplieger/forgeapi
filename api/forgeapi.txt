@@ -568,6 +568,7 @@ var ErrNoSealer = errors.New("creds: no sealing key")
 var ErrNotAcknowledged = errors.New("creds: write not acknowledged")
 var ErrNotDurable = errors.New("creds: write not proved durable")
 var ErrRecordInvalid = errors.New("creds: record invalid")
+var ErrRefreshInFlight = errors.New("creds: refresh in flight")
 var ErrRolledBack = errors.New("creds: credential store rolled back")
 var ErrStorageFailed = errors.New("creds: storage failed")
 var ErrStoreExhausted = errors.New("creds: store exhausted")
@@ -589,6 +590,7 @@ func (f *FileFloor) Settle(step Step) error
 type FileStore struct {
 	// contains unexported members
 }
+func (s *FileStore) AwaitRefresh(ctx context.Context, key string) error
 func (s *FileStore) Close() error
 func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, bool, error)
 func (s *FileStore) Deferred(e *Events) *FileStore

@@ -85,7 +85,13 @@ var ErrFloorFailed = errors.New("creds: floor failed")
 // [ErrWriterLost], or at open as [ErrWriterHeld].
 var ErrFloorSuperseded = errors.New("creds: floor superseded")
 
-// ErrClosed is a call made on a store after its Close.
+// ErrRefreshInFlight is a Replace keeping the secret of a record whose
+// refresh is in flight, which would keep a pair the refresh is rotating.
+// Nothing is written: [FileStore.AwaitRefresh], then Load the record again
+// and write over what it answers.
+var ErrRefreshInFlight = errors.New("creds: refresh in flight")
+
+// ErrClosed is a call made on a store once its Close began.
 var ErrClosed = errors.New("creds: store closed")
 
 // storeError is a store's sentinel with the sentinel of the cause beneath

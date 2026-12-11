@@ -105,7 +105,7 @@ CodeNotMergeable: forgeapi.Codes
 CodeOutcomeUnknown: forgeapi.Codes
 CodeOwnerUnresolved: forgeapi.Codes
 CodePageBoundInvalid: forgeapi.Codes
-CodePlaintextRefused: forgeapi.Codes
+CodePlaintextRefused: creds.fileStore.claim
 CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
 CodeProxyRefused: forgeapi.Codes
@@ -176,11 +176,11 @@ CredKindAppJWT: creds.shapes
 CredKindRotatingOAuth: creds.shapes
 CredKindStatic: creds.shapes
 CredKindUnknown: creds.TestTheEncoderRefusesWhatTheDecoderWould (test)
-CredReconnectRequired: forgeapi.sourceAdapter.Ready
+CredReconnectRequired: creds.fileStore.spendForeign
 CredRefreshDue: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
 CredRefreshing: forgeapi.sourceAdapter.Ready
 CredState: forgeapi.CredUnknown
-CredState.String: an interface's String
+CredState.String: creds.fileStore.spendForeign
 CredUnknown: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
 CredValid: forgeapi.StaticSource.State
 CredentialSource: forgeapi.Connection
@@ -251,7 +251,7 @@ EvidenceSwagger: forgeapi.giteaRerunCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: seam.Conn.verdict
 Family: creds.Record
-Family.String: creds.fileStore.reportNotDurable
+Family.String: creds.fileStore.dropped
 FamilyGitHub: creds.Installation.check
 FamilyGitLab: creds.families
 FamilyGitea: creds.families
@@ -539,6 +539,7 @@ ErrNoSealer: creds.FileStore.PendingCount
 ErrNotAcknowledged: creds.fileStore.acknowledge
 ErrNotDurable: creds.FileFloor.prove
 ErrRecordInvalid: creds.NewSettings
+ErrRefreshInFlight: creds.replaceRefused
 ErrRolledBack: creds.fileStore.openFloor
 ErrStorageFailed: creds.FileFloor.Close
 ErrStoreExhausted: creds.fileStore.commit
@@ -554,6 +555,7 @@ FileFloor.Load: creds.TestAFloorWriteIsDurableOrRefused (test)
 FileFloor.Reserve: creds.TestAFloorWriteIsDurableOrRefused (test)
 FileFloor.Settle: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileStore: creds.OpenFileStore
+FileStore.AwaitRefresh: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 FileStore.Close: creds.resealIn
 FileStore.Create: creds.TestACloseEndsTheStore (test)
 FileStore.Deferred: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
@@ -614,7 +616,7 @@ Record.Account: creds.Record.Equal
 Record.Binding: creds.Record.sameStoredState
 Record.ClientID: creds.Record.Equal
 Record.Destination: creds.Record.fieldZero
-Record.Equal: creds.fileStore.remove
+Record.Equal: creds.custodial
 Record.Expiry: creds.Record.sameTimes
 Record.Family: creds.Record.Equal
 Record.GrantDigest: creds.Record.sameStoredState
@@ -666,6 +668,13 @@ WithSealer: creds.pendingIn
 decodeFile: creds.ReadOnlyFileStore.Snapshot
 encodeFile: creds.fileStore.reset
 encodeFloor: creds.FileFloor.prove
+fileStore.acquire: creds.fileStore.awaitRefresh
+fileStore.claim: creds.TestAClaimOverAValueUnderNoKeyIsRefused (test)
+fileStore.isClosing: creds.fileStore.load
+fileStore.leave: creds.fileStore.awaitRefresh
+fileStore.load: creds.fileStore.awaitRefresh
+fileStore.owe: creds.owe (test)
+fileStore.peek: creds.peekOf (test)
 newAcquisition: creds.scripted.Acquire (test)
 overOf: creds.FileFloor.Reserve
 purposeOf: creds.fileReader.openField
