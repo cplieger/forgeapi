@@ -354,6 +354,11 @@ func (s *fileStore) entry(b *observe.Batch, key string, settle bool) (Entry, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.entryHeld(b, key, settle)
+}
+
+// entryHeld is entry inside the caller's hold of mu.
+func (s *fileStore) entryHeld(b *observe.Batch, key string, settle bool) (Entry, error) {
 	st, err := s.state(settle, key)
 	if err != nil {
 		return Entry{}, err
