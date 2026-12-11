@@ -21,10 +21,11 @@ type Connector struct {
 	// person checks again after one.
 	tickets *sealed.Sealer
 	// now is the clock a ticket's expiry is set and judged by.
-	now   func() time.Time
-	locks keyLocks
-	cfg   Config
-	k     [32]byte
+	now     func() time.Time
+	locks   keyLocks
+	devices devices
+	cfg     Config
+	k       [32]byte
 }
 
 // New validates cfg and answers its Connector: a Store is required, each Check

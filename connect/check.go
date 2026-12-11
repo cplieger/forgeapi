@@ -60,11 +60,13 @@ type SupportEntry struct {
 }
 
 // Check reads what d's credential can do at d's destination and answers it
-// with the ticket a save of the same draft takes back. A draft keeping a
-// saved secret passes the retained-secret gate first, with nothing sent
-// before it. A refusal of the draft is [ErrDraftInvalid], of the store's
-// read the store's error, of the forge or the transport the base's error,
-// and of a [Check] that check's own error.
+// with the ticket a save of the same draft takes back; a draft keeping a saved
+// secret passes the retained-secret gate first, nothing sent before it. A
+// refusal is [ErrDraftInvalid], the store's read error, the gate's, the base's
+// error from the forge, a [Check]'s own, or a device sign-in's:
+// [ErrDevicePending], [ErrGrantConsumed], [ErrDeviceNotFound], the grant's end,
+// or [ErrConnectionChanged], ending it, for another key, destination or entry
+// than the start's.
 func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
 	if err := ctx.Err(); err != nil {
 		return Checked{}, err
@@ -81,6 +83,11 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	err = gate(&caller, d, &cand.target, &e)
 	if err != nil {
 		return Checked{}, err
+	}
+	if cand.from == fromDevice {
+		if _, err = c.grantedFor(opCheck, &caller, d, &cand, &e); err != nil {
+			return Checked{}, err
+		}
 	}
 	ck, _, err := c.read(ctx, d, &cand, &e)
 	if err != nil {
@@ -153,13 +160,19 @@ func (c *Connector) read(ctx context.Context, d *Draft, cand *candidate, e *cred
 	return Checked{Caps: caps, Checks: answers}, account, nil
 }
 
-// source builds the credential the check sends: the person's token or App
-// key, a kept token through the store where the record is saved for this
+// source builds the credential the check sends: a device sign-in's
+// granted token, the person's token or App key, a kept token through the store where the record is saved for this
 // destination, and the saved token alone for a retarget the person
 // authorised, so no refresh of it goes to the new destination.
 func (c *Connector) source(d *Draft, cand *candidate, e *creds.Entry) (forgeapi.CredentialSource, error) {
 	conn, opts := d.Connection, c.cfg.ClientOptions
 	switch {
+	case cand.granted != nil:
+		src, err := forgeapi.NewStaticSource(conn, cand.granted.Token, opts...)
+		if err != nil {
+			return nil, err
+		}
+		return src, nil
 	case d.Credential.App != nil:
 		a := d.Credential.App
 		key, err := creds.NewAppKey(a.Issuer, a.Signer)

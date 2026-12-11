@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	opCheck  = "Check"
 	opSave   = "Save"
 	opRemove = "Remove"
 )
@@ -28,28 +29,29 @@ type save struct {
 	ticket   *ticket
 	settings creds.Settings
 	key      string
-	scope    [16]byte
+	// attempted is the binding a write answered unacknowledged drew, and
+	// failed is set once a write answered any error but a refresh in
+	// flight: a device sign-in's handle keeps what an unknown outcome
+	// rests on.
+	attempted uint64
+	failed    bool
+	scope     [16]byte
 }
 
-// Save stores d under its key with settings as the connection's
-// configuration, where ticket is the one [Connector.Check] answered for the
-// same caller and draft and the key still holds the entry that check read,
-// refreshed or not. It answers the saved [Version].
-//
-// Nothing reaches the forge before the caller's authority, the ticket and
-// the entry pass; then the save checks the credential again, refusing
-// [ErrCapsInsufficient] where it lacks a [Config].Require grant, and commits
-// inside [Config].Commit, which checks the authority, the ticket's expiry
-// and the entry again. A save whose earlier attempt landed answers that
-// attempt's Version. A refusal is [ErrDraftInvalid] or the settings'
-// refusal, the authority hook's error, [ErrConnectionChanged],
-// [ErrSecretRetarget] or [ErrReconnectRequired] as [Connector.Check]
-// answers them, the base's error from the check, [ErrConnectionBusy], or a
-// [forgeapi.Error] carrying [forgeapi.CodeStoreFailed] or
-// [forgeapi.CodeOutcomeUnknown] with a DiagID.
+// Save stores d under its key with settings, where ticket is the one
+// [Connector.Check] answered for the same caller and draft and the key still
+// holds the entry that check read, and answers the saved [Version]. Nothing
+// reaches the forge before the authority, ticket and entry pass, and
+// [Config].Commit's run checks them again. The same request sent after it
+// landed answers its Version. A refusal is Check's, [ErrCapsInsufficient],
+// [ErrConnectionBusy], [ErrGrantConsumed] for another request on a saved device
+// sign-in, or [forgeapi.CodeStoreFailed] or [forgeapi.CodeOutcomeUnknown].
 func (c *Connector) Save(ctx context.Context, caller Caller, d *Draft, ticket string, settings []byte) (Version, error) {
 	v, err := c.save(ctx, &caller, d, ticket, settings)
 	c.report(err)
+	if err == nil {
+		c.devices.endKey(d.Key)
+	}
 	return v, err
 }
 
@@ -68,6 +70,9 @@ func (c *Connector) save(ctx context.Context, caller *Caller, d *Draft, ticket s
 	err = c.authorize(ctx, caller)
 	if err != nil {
 		return Version{}, err
+	}
+	if cand.from == fromDevice {
+		return c.saveDevice(ctx, caller, d, ticket, set, &cand)
 	}
 	s := &save{c: c, caller: caller, cand: &cand, key: d.Key, settings: set, scope: c.cfg.Store.Scope()}
 	t, err := c.openTicket(ticket, s.scope, &cand)
@@ -196,7 +201,7 @@ func (s *save) write(ctx context.Context, store creds.Store, in *recordInput) (V
 		case errors.Is(err, creds.ErrRefreshInFlight):
 			return Version{}, err
 		case err != nil:
-			return Version{}, s.c.storeError(opSave, family, err)
+			return Version{}, s.refused(&rec, err)
 		case ok:
 			return VersionOf(s.scope, rec), nil
 		}
@@ -208,6 +213,16 @@ func (s *save) write(ctx context.Context, store creds.Store, in *recordInput) (V
 		}
 	}
 	return Version{}, ErrConnectionChanged
+}
+
+// refused answers a write's refusal err as its outcome class, keeping the
+// binding an unacknowledged write drew.
+func (s *save) refused(rec *creds.Record, err error) error {
+	s.failed = true
+	if errors.Is(err, creds.ErrNotAcknowledged) {
+		s.attempted = rec.Binding
+	}
+	return s.c.storeError(opSave, s.cand.target.family, err)
 }
 
 // put writes next over e: a Create at its absence, a Replace of its

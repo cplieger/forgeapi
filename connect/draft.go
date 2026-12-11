@@ -47,8 +47,9 @@ type Draft struct {
 	Keep Keep
 }
 
-// Credential is a draft's candidate: a pasted Token, a GitHub App key, or
-// neither where Keep.Credential keeps the saved token.
+// Credential is a draft's candidate: a pasted Token, a GitHub App key, a
+// device sign-in's handle, or none where Keep.Credential keeps the saved
+// token.
 type Credential struct {
 	// Token is a token the person supplies.
 	Token masked.Secret
@@ -56,6 +57,9 @@ type Credential struct {
 	// through. Its key lives in the consumer's settings, so a draft keeping a
 	// saved App key sets Keep.Credential and carries the key here too.
 	App *AppKey
+	// Device is the handle [Connector.StartDevice] answered, standing for
+	// the credential its grant gave.
+	Device string
 }
 
 // AppKey is a GitHub App's private key, the installation a connection acts
@@ -155,6 +159,12 @@ func (d *Draft) provenance() (provenance, error) {
 // keeps the saved credential, or [ErrDraftInvalid].
 func (c *Credential) provenance(kept bool) (provenance, error) {
 	app, token := c.App, !c.Token.IsZero()
+	if c.Device != "" {
+		if app != nil || token || kept {
+			return 0, fmt.Errorf("%w: a device sign-in beside another credential", ErrDraftInvalid)
+		}
+		return fromDevice, nil
+	}
 	switch {
 	case app != nil && token:
 		return 0, fmt.Errorf("%w: both a token and an App key", ErrDraftInvalid)
@@ -182,16 +192,19 @@ func (d *Draft) grant() [32]byte {
 // candidate is what a check binds of one request: who asks, where the
 // credential goes and which credential it is, in the forms a ticket holds.
 type candidate struct {
-	target target
-	who    [32]byte
+	// granted is a device sign-in's granted record; nil for every other
+	// credential.
+	granted *creds.Record
+	target  target
+	who     [32]byte
 	// cred fingerprints a supplied credential; zero for a kept one, which
 	// its record's Binding names instead.
 	cred  [32]byte
 	probe [32]byte
 	kept  [32]byte
 	from  provenance
-	// kind is the credential's kind, and CredKindUnknown for a kept token,
-	// whose kind is its record's.
+	// kind is the credential's kind, and CredKindUnknown for a kept token
+	// or a device sign-in until its record is read.
 	kind forgeapi.CredKind
 }
 
@@ -215,6 +228,8 @@ func (c *Connector) candidateOf(caller *Caller, d *Draft) (candidate, error) {
 		if from == fromPerson {
 			cand.cred, err = c.appPrint(d.Credential.App)
 		}
+	case from == fromDevice:
+		cand.cred = c.devicePrint(d.Credential.Device)
 	case from == fromPerson:
 		cand.kind = forgeapi.CredKindStatic
 		cand.cred = c.tokenPrint(forgeapi.CredKindStatic, d.Credential.Token, masked.Secret{}, "")

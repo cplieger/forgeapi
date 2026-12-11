@@ -7,22 +7,20 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 )
 
-// Remove removes the connection at key where its version is still v, as
-// the person confirmed it. It checks the caller's authority before reading
-// anything and decides inside [Config].Commit, on the entry the store's
-// LoadSettled reads there, with the authority checked again.
-//
-// It answers nil where it removed the record at v, and where the key holds
-// an absence left by v's record or a later one, so the same Remove sent
-// again after an unknown outcome completes. A record at another version, or
-// an absence that never held v, is [ErrConnectionChanged], nothing removed.
-// A version naming no saved state is [ErrVersionInvalid], a key the store
-// refuses [ErrDraftInvalid]. Other refusals
-// are the authority hook's error, or a [forgeapi.Error] carrying
-// [forgeapi.CodeStoreFailed] or [forgeapi.CodeOutcomeUnknown] with a DiagID.
+// Remove removes the connection at key where its version is still v, as the
+// person confirmed it, checking the caller's authority before any read and
+// again inside [Config].Commit, which decides on the store's settled entry.
+// It answers nil where it removed v's record and where the key holds an
+// absence left by v's record or a later one, so a retry completes. Any other
+// entry is [ErrConnectionChanged], a version naming no saved state
+// [ErrVersionInvalid], a key the store refuses [ErrDraftInvalid]; else the
+// authority hook's error, [forgeapi.CodeStoreFailed] or [forgeapi.CodeOutcomeUnknown].
 func (c *Connector) Remove(ctx context.Context, caller Caller, key string, v Version) error {
 	err := c.remove(ctx, &caller, key, v)
 	c.report(err)
+	if err == nil {
+		c.devices.endKey(key)
+	}
 	return err
 }
 
