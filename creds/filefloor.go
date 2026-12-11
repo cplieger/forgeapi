@@ -9,8 +9,8 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
 )
 
-// FileFloor is a [Floor] kept as floor-v4.json at mode 0600 in a directory
-// at mode 0700 this process owns. That directory must sit outside the
+// FileFloor is a [Floor] kept as floor.json at mode 0600 in a directory at
+// mode 0700 this process owns. That directory must sit outside the
 // credential directory and outside every backup that restores it: a floor
 // restored with the file passes the file as the present. Each method reads
 // the file, compares the transition it is asked for, and answers only once

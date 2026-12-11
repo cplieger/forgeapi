@@ -84,7 +84,7 @@ func WithFloor(f Floor) Option {
 const (
 	floorFormat   = 4
 	maxFloorBytes = 4 << 20
-	floorFileName = "floor-v4.json"
+	floorFileName = "floor.json"
 )
 
 func (g *Generations) empty() bool { return g.Store == [16]byte{} }

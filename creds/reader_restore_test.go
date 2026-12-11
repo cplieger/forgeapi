@@ -19,7 +19,7 @@ import (
 	"github.com/cplieger/go/sealed/v2"
 )
 
-const storeFile = "credentials-v4.json"
+const storeFile = "credentials.sealed.json"
 
 // hostRecord is a static GitLab token saved for host.
 func hostRecord(t *testing.T, host, token string) creds.Record {

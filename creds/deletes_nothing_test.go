@@ -59,7 +59,7 @@ func TestTheStoreStartsEmptyAndDeletesNothing(t *testing.T) {
 
 	assertEntriesKept(t, dir, kept)
 	assertInfosKept(t, filepath.Join(dir, "sub"), keptSub)
-	created := map[string]bool{fileName: true, "credentials-v4.lock": true}
+	created := map[string]bool{fileName: true, "credentials.sealed.lock": true}
 	for name := range entriesOf(t, dir) {
 		if _, was := kept[name]; !was && !created[name] {
 			t.Errorf("the directory holds %s, which the store does not create", name)

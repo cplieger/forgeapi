@@ -307,7 +307,7 @@ func TestARefusedInputDeclinesBeforeAnyRecordIsRead(t *testing.T) {
 			s.save(t, "a", "https://a.example", "a-token")
 			c, l := &tally{}, &logs{}
 			h := s.helper(t, c, l)
-			if err := os.WriteFile(filepath.Join(s.dir, "credentials-v4.json"), []byte("{not a store"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(s.dir, "credentials.sealed.json"), []byte("{not a store"), 0o600); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
 			got := serve(t, h, "get", block(lines...))
@@ -527,7 +527,7 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 		}},
 		{name: "a file that does not decode", reason: "store_unreadable", setup: func(t *testing.T, s *store) {
 			s.save(t, "k", "https://forge.example", "token-1")
-			if err := os.WriteFile(filepath.Join(s.dir, "credentials-v4.json"), []byte("{not a store"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(s.dir, "credentials.sealed.json"), []byte("{not a store"), 0o600); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
 		}},
@@ -575,7 +575,7 @@ func TestAnOwnedDeclineWritesQuit(t *testing.T) {
 func TestAnUnreadableStoreNamesItsDiagID(t *testing.T) {
 	s := newStore(t)
 	s.save(t, "k", "https://forge.example", "token-1")
-	if err := os.WriteFile(filepath.Join(s.dir, "credentials-v4.json"), []byte("{not a store"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.dir, "credentials.sealed.json"), []byte("{not a store"), 0o600); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
 	l := &logs{}
@@ -626,7 +626,7 @@ func TestAnAnswerCarriesItsExpiry(t *testing.T) {
 func TestEraseAndStoreWriteNothing(t *testing.T) {
 	s := newStore(t)
 	made := s.save(t, "k", "https://forge.example/gitlab", "token-1")
-	before, err := os.ReadFile(filepath.Join(s.dir, "credentials-v4.json"))
+	before, err := os.ReadFile(filepath.Join(s.dir, "credentials.sealed.json"))
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -651,7 +651,7 @@ func TestEraseAndStoreWriteNothing(t *testing.T) {
 	if !strings.Contains(l.String(), "forgeapi git credential erase kept the connection") {
 		t.Errorf("the log = %q, want the erase's Info line", l.String())
 	}
-	after, err := os.ReadFile(filepath.Join(s.dir, "credentials-v4.json"))
+	after, err := os.ReadFile(filepath.Join(s.dir, "credentials.sealed.json"))
 	if err != nil || !bytes.Equal(before, after) {
 		t.Errorf("the file changed under store and erase (%v)", err)
 	}

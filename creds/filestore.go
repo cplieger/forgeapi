@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	fileName    = "credentials-v4.json"
+	fileName    = "credentials.sealed.json"
 	oldFileName = "credentials.json"
 	// publicFileBytes bounds the file a Create or Replace may leave. The room
 	// up to maxFileBytes is kept for what must still commit on a full store:
@@ -44,8 +44,8 @@ var readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes 
 var lstatOld = os.Lstat
 
 // FileStore is the writer over one credential directory: one file,
-// credentials-v4.json at mode 0600, in a directory at mode 0700 this process
-// owns, which no other process writes in. It is safe for concurrent use, and
+// credentials.sealed.json at mode 0600, in a directory at mode 0700 this
+// process owns, which no other process writes in. It is safe for concurrent use, and
 // its counters and log line run once the call that reported them has released
 // its locks, so they may call it. Every write is conditional on what the
 // caller read, writing nothing and answering false where that no longer holds.
@@ -98,7 +98,7 @@ type outstanding struct {
 
 // OpenFileStore opens the store in dir as its one writer, creating that
 // directory level at 0700 where absent; [WithSealer] is required. On Linux it
-// holds credentials-v4.lock there until Close, so a second writer on the
+// holds credentials.sealed.lock there until Close, so a second writer on the
 // directory from any process on this host is [ErrWriterHeld]; elsewhere two
 // writers are a caller error it does not detect. A directory with group or
 // other access or another owner is [ErrDirNotPrivate], a file that does not

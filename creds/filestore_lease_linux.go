@@ -4,7 +4,7 @@ package creds
 
 import "github.com/cplieger/forgeapi/v3/internal/credfile"
 
-const lockName = "credentials-v4.lock"
+const lockName = "credentials.sealed.lock"
 
 // takeLease holds the directory against a second writer until Close. Every
 // error of the lease refuses the open, so no answer of filesafe's, an
