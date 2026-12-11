@@ -569,8 +569,8 @@ func TestDiscardResendsAfterReplicationDelay(t *testing.T) {
 
 func TestEveryAppSourceFailureIsTheSources(t *testing.T) {
 	refuse := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error { return errHookRefused }})
-	// statuses is each call's Status: the first call's answer, then zero for a
-	// call the hold answers with nothing sent.
+	// statuses is each call's Status: the first call's answer, then zero, with
+	// no figures, for a call the hold answers with nothing sent.
 	tests := []struct {
 		answer   http.HandlerFunc
 		name     string
@@ -578,7 +578,7 @@ func TestEveryAppSourceFailureIsTheSources(t *testing.T) {
 		opts     []forgeapi.Option
 		statuses []int
 	}{
-		{name: "a refusal only a person repairs", answer: answerJSON(http.StatusUnauthorized, `{}`), code: forgeapi.CodeReconnectRequired, statuses: []int{http.StatusUnauthorized, 0}},
+		{name: "a refusal only a person repairs", answer: answerJSON(http.StatusUnauthorized, `{}`, "X-RateLimit-Resource", "core", "X-RateLimit-Remaining", "4321", "X-RateLimit-Reset", "4102444800"), code: forgeapi.CodeReconnectRequired, statuses: []int{http.StatusUnauthorized, 0}},
 		{name: "a held throttle", answer: answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "60"), statuses: []int{http.StatusTooManyRequests, 0}},
 		{name: "a held answer", answer: answerJSON(http.StatusCreated, `{"token":"a","token":"b"}`), code: forgeapi.CodeValidation, statuses: []int{http.StatusCreated, 0}},
 		{name: "a possibly processed mint", answer: answerJSON(http.StatusBadGateway, `{}`), statuses: []int{http.StatusBadGateway}},
@@ -594,6 +594,9 @@ func TestEveryAppSourceFailureIsTheSources(t *testing.T) {
 				fe, ok := errors.AsType[*forgeapi.Error](err)
 				if !ok || !fe.Source || fe.Status != status || (test.code != "" && fe.Code != test.code) {
 					t.Errorf("call %d = %v, want the source's own refusal %q with Status %d", i+1, err, test.code, status)
+				}
+				if ok && status == 0 && (fe.Pool != "" || fe.Remaining != 0 || !fe.Reset.IsZero()) {
+					t.Errorf("call %d = %v (Pool %q, Remaining %d, Reset %v), want no figures: nothing was sent", i+1, err, fe.Pool, fe.Remaining, fe.Reset)
 				}
 			}
 		})

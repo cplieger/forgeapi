@@ -493,10 +493,12 @@ errOf: forgeapi.Client.GrantCaps
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
+giteaClient.witness: forgeapi.openPinned
 giteaMajor: forgeapi.giteaClient.typedUsers
 giteaOpen: forgeapi.giteaNew
 githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
+githubClient.ensurePin: forgeapi.githubClient.listOwners
 githubClient.holdCaps: forgeapi.githubClient.connectionCaps
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubNew: forgeapi.detection

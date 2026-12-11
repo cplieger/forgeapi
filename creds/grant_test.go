@@ -727,6 +727,23 @@ func TestEveryGrantFailureIsTheSources(t *testing.T) {
 	}
 }
 
+// A denied poll carries its answer's own figures, and a later Poll, which
+// sends nothing, answers the denial with no status or figures.
+func TestADevicePollDenialKeepsItsAnswersFigures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		denial := reply{status: 400, body: `{"error":"access_denied"}`, header: []string{"X-RateLimit-Resource", "core", "X-RateLimit-Remaining", "4321"}}
+		g := startGrant(t, newGrantWire(githubCodes(5, 900), denial))
+		_, _, err := g.Poll(t.Context())
+		if fe := grantErr(t, err, forgeapi.CodeGrantDenied, 400); fe.Pool != "core" || fe.Remaining != 4321 {
+			t.Errorf("Poll = %v (Pool %q, Remaining %d), want Pool core, Remaining 4321", err, fe.Pool, fe.Remaining)
+		}
+		_, _, err = g.Poll(t.Context())
+		if fe := grantErr(t, err, forgeapi.CodeGrantDenied, 0); fe.Pool != "" || fe.Remaining != 0 {
+			t.Errorf("the next Poll = %v (Pool %q, Remaining %d), want no figures: it sent nothing", err, fe.Pool, fe.Remaining)
+		}
+	})
+}
+
 // grantHandler is a log handler that calls the grant it watches on every
 // line, as an observer may call any method of the library.
 type grantHandler struct {

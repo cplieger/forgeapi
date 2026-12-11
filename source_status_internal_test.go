@@ -29,6 +29,22 @@ func (s *refusingAfter) Token(context.Context) (string, error) {
 func (*refusingAfter) Kind() CredKind   { return CredKindStatic }
 func (*refusingAfter) State() CredState { return CredValid }
 
+// refusingFirst answers refused to its first call, then token.
+type refusingFirst struct {
+	refused error
+	token   string
+	calls   atomic.Int32
+}
+
+func (s *refusingFirst) Token(context.Context) (string, error) {
+	if s.calls.Add(1) == 1 {
+		return "", s.refused
+	}
+	return s.token, nil
+}
+func (*refusingFirst) Kind() CredKind   { return CredKindStatic }
+func (*refusingFirst) State() CredState { return CredValid }
+
 var quietly = WithLogger(slog.New(slog.DiscardHandler))
 
 // sourceRefused is a refusal this module built for a source whose own
@@ -82,6 +98,35 @@ func TestASourcesStatusIsNotTheOperationsAnswer(t *testing.T) {
 		src := &refusingAfter{token: "glpat-unit-placeholder", refused: errorOf(sourceRefused(http.StatusForbidden, codes.KindForbidden), nil)}
 		_, err := ownerClientOn(t, "gitlab", f.serve(t), src, quietly).Whoami(t.Context())
 		fromTheSource(t, err, http.StatusForbidden)
+	})
+	t.Run("a_gitea_witness", func(t *testing.T) {
+		f := newRepoListForge(nil)
+		src := &refusingAfter{refused: errorOf(sourceRefused(http.StatusNotFound, codes.KindNotFound), nil)}
+		src.calls.Store(1)
+		err := ownerClientOn(t, "gitea", f.serve(t), src, quietly).d.(*giteaClient).witness(t.Context(), ProductUnknown)
+		if fe, ok := errors.AsType[*transport.Failure](err); !ok || !fe.Source || fe.Status != http.StatusNotFound || fe.Kind != codes.KindNotFound || fe.Code != CodeReconnectRequired {
+			t.Errorf("the witness = %v, want the source's not-found refusal at Status 404", err)
+		}
+		if got := f.keys(); len(got) != 0 {
+			t.Errorf("the witness sent %v, want nothing: the source failed first", got)
+		}
+	})
+	t.Run("a_github_versions_read", func(t *testing.T) {
+		f := newRepoListForge(map[string]repoListAnswer{githubVersionsRoute: {body: `["2022-11-28"]`}})
+		src := &refusingFirst{token: "unit-placeholder", refused: errorOf(sourceRefused(http.StatusBadGateway, codes.KindTransient), nil)}
+		gh := ownerClientOn(t, "github", f.serve(t), src, quietly).d.(*githubClient)
+		if fe, ok := errors.AsType[*transport.Failure](gh.ensurePin(t.Context(), "ReadRepo")); !ok || !fe.Source || fe.Status != http.StatusBadGateway {
+			t.Errorf("the versions read = %v, want the source's refusal at Status 502", fe)
+		}
+		if err := gh.ensurePin(t.Context(), "ReadRepo"); err != nil {
+			t.Fatalf("the next versions read = %v, want it read", err)
+		}
+		f.mu.Lock()
+		n := len(f.sent)
+		f.mu.Unlock()
+		if n != 1 {
+			t.Errorf("the two calls sent %d request(s), want the one versions read: the source's failure leaves the pin unread", n)
+		}
 	})
 	t.Run("a_version_read", func(t *testing.T) {
 		refused := sourceRefused(http.StatusForbidden, codes.KindForbidden)
