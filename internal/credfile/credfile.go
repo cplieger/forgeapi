@@ -145,3 +145,31 @@ func (d *Dir) Write(name string, data []byte, maxBytes int64) (durable bool, err
 
 // Close releases the root.
 func (d *Dir) Close() error { return d.root.Close() }
+
+// Lease is an exclusive hold on a lock file in a [Dir].
+type Lease struct{ l *filesafe.Lease }
+
+// TakeLease takes an exclusive lease on name, creating it at 0600 where
+// absent, or answers at once where another holder has it. filesafe takes it
+// on Linux alone and answers [filesafe.ErrModeUnsupported] elsewhere, so a
+// caller selects this call by build tag, never by its error.
+func (d *Dir) TakeLease(name string) (*Lease, error) {
+	l, err := filesafe.TryLeaseInRoot(d.root, name)
+	if err != nil {
+		return nil, err
+	}
+	return &Lease{l: l}, nil
+}
+
+// Held reports whether err is a lease another holder has.
+func Held(err error) bool { return errors.Is(err, filesafe.ErrLeaseHeld) }
+
+// Covers reports whether the lock file locked is still the one at its name;
+// a stat that fails is no proof that it is.
+func (l *Lease) Covers() bool {
+	ok, err := l.l.Covers()
+	return ok && err == nil
+}
+
+// Close releases the lease; the lock file stays.
+func (l *Lease) Close() error { return l.l.Close() }

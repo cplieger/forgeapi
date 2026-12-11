@@ -25,6 +25,11 @@ var ErrNoSealer = errors.New("creds: no sealing key")
 // credential, until the store is closed and opened again.
 var ErrWriterLost = errors.New("creds: writer lost")
 
+// ErrWriterHeld is an [OpenFileStore] on Linux whose directory another open
+// store holds, in this process or another on this host. Nothing is opened;
+// the open succeeds once that store is closed.
+var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
+
 // ErrDirNotPrivate is a credential directory another user owns, or one that
 // grants group or other access. Every open, read and write checks it.
 var ErrDirNotPrivate = errors.New("creds: credential directory not private")

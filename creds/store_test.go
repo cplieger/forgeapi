@@ -23,6 +23,16 @@ func storeDir(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "credentials")
 }
 
+// privateDir makes a store directory with nothing in it.
+func privateDir(t *testing.T) string {
+	t.Helper()
+	dir := storeDir(t)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	return dir
+}
+
 func openStore(t *testing.T, dir string, opts ...Option) *FileStore {
 	t.Helper()
 	s, err := OpenFileStore(dir, append([]Option{WithSealer(codecSealer())}, opts...)...)

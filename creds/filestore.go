@@ -41,13 +41,15 @@ var lstatOld = os.Lstat
 
 // FileStore is the writer over one credential directory: one file,
 // credentials-v4.json at mode 0600, in a directory at mode 0700 this process
-// owns. It is safe for concurrent use. Every write is conditional on what
-// the caller read, and answers false, writing nothing, where that no longer
-// holds. Every read and write serves the file only where it is the state
-// this store last committed, in the directory it opened; otherwise the store
-// answers [ErrWriterLost] from then on.
+// owns, which no other process writes in. It is safe for concurrent use.
+// Every write is conditional on what the caller read, and answers false,
+// writing nothing, where that no longer holds. Every read and write serves
+// the file only where it is the state this store last committed, in the
+// directory and under the lock file it opened; otherwise the store answers
+// [ErrWriterLost] from then on.
 type FileStore struct {
 	dir       *credfile.Dir
+	lease     *credfile.Lease
 	sealer    *sealed.Sealer
 	logger    *slog.Logger
 	counters  forgeapi.Counters
@@ -64,12 +66,14 @@ type FileStore struct {
 	warned    bool
 }
 
-// OpenFileStore opens the store in dir, creating that one directory level at
-// 0700 where it is absent; [WithSealer] is required. A directory with group
-// or other access or another owner is [ErrDirNotPrivate]; a file that does
-// not decode is [ErrFileInvalid]. A missing file is a store with no commit
-// yet. The store never reads, moves or deletes credentials.json, the file of
-// this package's releases through v3.0.0-dev.13: it starts empty beside it.
+// OpenFileStore opens the store in dir as its one writer, creating that
+// directory level at 0700 where absent; [WithSealer] is required. On Linux it
+// holds credentials-v4.lock there until Close, so a second writer on the
+// directory from any process on this host is [ErrWriterHeld]; elsewhere two
+// writers are a caller error it does not detect. A directory with group or
+// other access or another owner is [ErrDirNotPrivate], a file that does not
+// decode [ErrFileInvalid]. It never reads, moves or deletes credentials.json,
+// the file of releases through v3.0.0-dev.13, and starts empty beside it.
 func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 	o := resolve(opts)
 	if !sealerHolds(o.sealer) {
@@ -84,8 +88,12 @@ func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 		return nil, custodyFailure(err)
 	}
 	s := &FileStore{dir: d, sealer: o.sealer, logger: o.logger, counters: o.counters}
-	if err := s.open(o.oldDir); err != nil {
+	if err := s.takeLease(); err != nil {
 		_ = d.Close()
+		return nil, err
+	}
+	if err := s.open(o.oldDir); err != nil {
+		_ = s.release()
 		return nil, err
 	}
 	return s, nil
@@ -303,7 +311,8 @@ func (s *FileStore) Remove(key string, prev Record) (bool, error) {
 	return true, err
 }
 
-// Close releases the directory. Every later call answers [ErrClosed].
+// Close releases the directory and its lock file, after which another
+// writer may open it. Every later call answers [ErrClosed].
 func (s *FileStore) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -311,10 +320,18 @@ func (s *FileStore) Close() error {
 		return ErrClosed
 	}
 	s.closed = true
-	if err := s.dir.Close(); err != nil {
+	if err := s.release(); err != nil {
 		return failure(ErrStorageFailed, err)
 	}
 	return nil
+}
+
+func (s *FileStore) release() error {
+	var held error
+	if s.lease != nil {
+		held = s.lease.Close()
+	}
+	return errors.Join(held, s.dir.Close())
 }
 
 // savable reports whether a public write may store rec: it names its
@@ -396,12 +413,13 @@ func (s *FileStore) finish(read Mark) error {
 }
 
 // observe refuses a store latched lost, or one whose path no longer names
-// the directory it opened.
+// the directory it opened, or whose lock file is no longer the one it
+// locked, so that another writer may hold another.
 func (s *FileStore) observe() error {
 	if s.lost {
 		return ErrWriterLost
 	}
-	if !s.dir.Same() {
+	if !s.dir.Same() || s.lease != nil && !s.lease.Covers() {
 		return s.lose()
 	}
 	return nil

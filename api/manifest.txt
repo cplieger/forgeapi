@@ -538,6 +538,7 @@ ErrRecordInvalid: creds.FileStore.Create
 ErrStorageFailed: creds.FileStore.Close
 ErrStoreExhausted: creds.FileStore.commit
 ErrStoreFull: creds.FileStore.commit
+ErrWriterHeld: creds.FileStore.takeLease
 ErrWriterLost: creds.FileStore.lose
 FileStore: creds.OpenFileStore
 FileStore.Close: creds.TestACloseEndsTheStore (test)
@@ -566,7 +567,7 @@ Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
 NewSettings: creds.Record.setField
 OnlyInstallation: creds.TestDigestGrantVectors (test)
-OpenFileStore: creds.TestAFileOverItsBoundIsInvalid (test)
+OpenFileStore: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
 Option: creds.OpenFileStore
 Record: creds.Entry
 Record.Account: creds.Record.Equal
@@ -606,7 +607,7 @@ UsabilityUnmarked: creds.Usability.String
 WithCounters: creds.TestANonDurableWriteIsAcknowledgedWithOneWarnLine (test)
 WithLogger: creds.TestANonDurableCounterIsOptional (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
-WithSealer: creds.TestAFileOverItsBoundIsInvalid (test)
+WithSealer: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
 decodeFile: creds.FileStore.open
 encodeFile: creds.FileStore.commit
 newAcquisition: creds.scripted.Acquire (test)

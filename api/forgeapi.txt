@@ -567,6 +567,7 @@ var ErrRecordInvalid = errors.New("creds: record invalid")
 var ErrStorageFailed = errors.New("creds: storage failed")
 var ErrStoreExhausted = errors.New("creds: store exhausted")
 var ErrStoreFull = errors.New("creds: store full")
+var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
 var ErrWriterLost = errors.New("creds: writer lost")
 type FileStore struct {
 	// contains unexported members
