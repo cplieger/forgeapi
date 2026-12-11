@@ -7,7 +7,7 @@ Account: forgeapi.Client.Whoami
 Account.Credential: forgeapi.giteaClient.whoami
 Account.Email: forgeapi.giteaClient.whoami
 Account.ID: forgeapi.giteaClient.whoami
-Account.Login: forgeapi.giteaClient.whoami
+Account.Login: creds.giteaLogin
 Account.Name: forgeapi.giteaClient.whoami
 Account.Scopes: forgeapi.giteaClient.whoami
 Account.TokenFacts: forgeapi.gitlabClient.whoami
@@ -69,8 +69,8 @@ CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
 Client: forgeapi.Open
 Client.BudgetState: conformance.operations (test)
-Client.Caps: seam.Conn.floor
-Client.Close: forgeapi.openPinned
+Client.Caps: creds.giteaLogin
+Client.Close: creds.giteaLogin
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListOwners: conformance.operations (test)
 Client.ListRepos: conformance.lists (test)
@@ -78,7 +78,7 @@ Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (
 Client.ReadRepo: conformance.operations (test)
 Client.RepoAffordances: conformance.operations (test)
 Client.ResolveOwner: conformance.operations (test)
-Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
+Client.Whoami: creds.giteaLogin
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
 CodeAnswerMismatch: forgeapi.Codes
@@ -127,7 +127,7 @@ CodeSourceFailed: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
-CodeValidation: creds.grant.answered
+CodeValidation: creds.giteaTokenRows
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Connection: creds.AppSource
@@ -153,7 +153,7 @@ ConnectionCaps.Family: forgeapi.giteaCaps
 ConnectionCaps.Field: forgeapi.TestAKeyWithNoVerdictIsUnknown (test)
 ConnectionCaps.Instance: forgeapi.Client.Caps
 ConnectionCaps.Pacing: forgeapi.Client.Caps
-ConnectionCaps.Product: forgeapi.giteaCaps
+ConnectionCaps.Product: creds.giteaLogin
 ConnectionCaps.RerunScope: conformance.operations (test)
 ConnectionCaps.Support: conformance.operations (test)
 ConnectionCaps.Version: forgeapi.Client.Caps
@@ -178,7 +178,7 @@ CredKind.String: creds.fileWriter.record
 CredKindAppInstallation: creds.AppSource.Kind
 CredKindAppJWT: creds.AppJWTSource.Kind
 CredKindRotatingOAuth: creds.RevokeRecord
-CredKindStatic: creds.grant.granted
+CredKindStatic: creds.RevokeRecord
 CredKindUnknown: creds.StoredSource.Kind
 CredReconnectRequired: creds.AppSource.State
 CredRefreshDue: creds.AppSource.State
@@ -235,7 +235,7 @@ Error.RetryAfter: forgeapi.errorOf
 Error.Retryable: forgeapi.errorOf
 Error.Secondary: forgeapi.errorOf
 Error.Source: forgeapi.endsDetection
-Error.Status: forgeapi.Error.Error
+Error.Status: creds.giteaLogin
 Error.Unwrap: an interface's Unwrap
 ErrorKind: forgeapi.Error
 ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
@@ -304,8 +304,8 @@ Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
-NewStaticSource: forgeapi.Example (test)
-Open: githubtest.Fake.Client
+NewStaticSource: creds.giteaLogin
+Open: creds.giteaLogin
 Option: creds.AppSource
 Owner: forgeapi.Client.ListOwners
 Owner.ForgeID: forgeapi.checkedOwner
@@ -356,7 +356,7 @@ PoolState.Remaining: forgeapi.budgetOf
 PoolState.Reset: forgeapi.budgetOf
 Product: forgeapi.ConnectionCaps
 Product.String: forgeapi.TestProduct_String_renders_each_product (test)
-ProductForgejo: forgeapi.giteaCaps
+ProductForgejo: creds.giteaLogin
 ProductGHES: forgeapi.githubClient.capsOf
 ProductGitHubCom: forgeapi.githubClient.capsOf
 ProductGitLab: forgeapi.gitlabCaps
@@ -703,7 +703,7 @@ RepositorySelection: creds.InstallationToken
 RepositorySelection.String: creds.TestARepositorySelectionSpellsGitHubsWord (test)
 ResealHook: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 ResetFileStore: creds.TestAMediumThatNeverFlushesIsRefusedAtOpen (test)
-RevokeRecord: creds.TestRevokeRecordRefusals (test)
+RevokeRecord: creds.TestRevokeRecordEndsAGitLabTokenByItsSelfRoute (test)
 Settings: creds.NewSettings
 Settings.Equal: creds.Record.sameStoredState
 Settings.Format: the standard library's Format
