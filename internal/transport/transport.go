@@ -1344,18 +1344,14 @@ func (r *Response) Quote(text string) Quoted {
 	return r.quote.quote(text)
 }
 
-// Do issues one request, maps its outcome and records what it cost. While the read
-// cache is on, an [ExchangeRead] REST GET that names [Request.Into] and carries
-// no no-store ([httpcache.Guard]) is revalidated, and a 304 the cache vouches for is served from the held answer
-// ([httpcache.Read.Serve], docs/read-cache.md).
-//
-// What the call spent is published on EVERY arm it leaves by, the two refusals that
-// send nothing included: it is the last CALL's price, so one that sent nothing is 0.
-//
-// A *Response answers an attempt whose status line was read ([DispatchAnswered]);
-// a *Failure carries its latest attempt's [Failure.Dispatch]. An ended context
-// answers its bare sentinel only where nothing the call sent may have acted: a
-// read, a preflight, or a write or mint whose latest attempt left nothing.
+// Do issues one request, maps its outcome and records what it cost, on every
+// arm: a call that sent nothing published 0. With the read cache on, an
+// [ExchangeRead] REST GET naming [Request.Into] and no no-store
+// ([httpcache.Guard]) is revalidated, a vouched 304 served from the held answer.
+// A *Response answers a read status line ([DispatchAnswered]); a *Failure
+// carries its latest attempt's [Failure.Dispatch]. An ended context answers its
+// bare sentinel only where nothing sent may have acted: a read, a preflight, or
+// a write or mint whose latest attempt left nothing.
 func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	last := lastSent(ctx)
 	if fe := c.permit(ctx, req); fe != nil {

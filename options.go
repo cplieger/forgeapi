@@ -22,17 +22,13 @@ const (
 	// before reporting [PartialPaginationCap].
 	DefaultListPages = 3
 	// DefaultMutationReserve is the budget the governor holds back from reads,
-	// in the instance's own units, when no [WithMutationReserve] is given. It is
-	// sized for a burst of mutations with their follow-up reads inside one
-	// window, and it is a small share of every in-scope instance's window: one
-	// per cent of GitHub's hourly REST window and two and a half of gitlab.com's
-	// per-minute one, so a client that never mutates loses no more than that.
+	// in the instance's own units, when no [WithMutationReserve] is given: room
+	// for a burst of mutations and their reads, one per cent of GitHub's hourly
+	// REST window and two and a half of gitlab.com's per-minute one.
 	DefaultMutationReserve = 50
-	// DefaultRetries is the per-request retry cap. It is an upper bound rather
-	// than a behaviour: the per-phase transport bounds sum to more than
-	// [DefaultOperationTimeout], so a stalled instance exhausts the operation
-	// deadline inside one attempt and the retries are reachable only on
-	// failures that fail fast.
+	// DefaultRetries is the per-request retry cap, an upper bound: the
+	// per-phase transport bounds sum past [DefaultOperationTimeout], so only a
+	// failure that fails fast reaches a retry.
 	DefaultRetries = 2
 	// DefaultReadConcurrency is the number of concurrent reads per instance.
 	// Two, following the upstream guidance to prefer serial over concurrent.
@@ -56,19 +52,15 @@ const (
 )
 
 // Budget is what one connection is allowed to spend. It is read and never
-// filled: [DefaultBudget] publishes the shipped numbers, the options
-// set what one client resolves, and each field names the one option that
-// moves it, so a zero passed to that option is the literal zero.
-//
-// The per-interval fields bound a rolling interval the client keeps itself;
-// nothing on this surface marks a polling cycle. The page size is the per-call
-// [WithPageBound], and the reserve held back from reads is [WithMutationReserve].
+// filled: [DefaultBudget] publishes the shipped numbers, and each field names
+// the one option that moves it, so a zero passed to that option is the literal
+// zero. Its intervals are rolling ones the client keeps; the page size is the
+// per-call [WithPageBound], the reserve [WithMutationReserve].
 type Budget struct {
 	// ListPages is the page cap per list operation. [WithListPages] sets it.
 	ListPages int
-	// Retries is the per-request retry cap, an upper bound rather than a
-	// behaviour for the reason [DefaultRetries] states. [WithRetries] sets it,
-	// and a zero there is no retries.
+	// Retries is the per-request retry cap, an upper bound ([DefaultRetries]).
+	// [WithRetries] sets it, and a zero there is no retries.
 	Retries int
 	// ReadConcurrency is the concurrent-read limit per instance.
 	// [WithReadConcurrency] sets it.
@@ -84,11 +76,9 @@ type Budget struct {
 	MutationInterval time.Duration
 }
 
-// DefaultBudget returns the budget an unconfigured client resolves: every field
-// at its own Default* constant, the value each option's Default: clause names.
-// It is a record to read, in the shape [ReservedHeaders] uses, never an input:
-// a consumer moves a number one option at a time. Each call returns a fresh
-// value.
+// DefaultBudget returns the budget an unconfigured client resolves, every field
+// at its own Default* constant: a record to read, never an input, since a
+// consumer moves a number one option at a time. Each call returns a fresh value.
 func DefaultBudget() Budget {
 	return Budget{
 		ListPages:           DefaultListPages,
@@ -102,20 +92,14 @@ func DefaultBudget() Budget {
 
 // Counters is how the library's own event counts reach a consumer: a struct of
 // functions over this package's own types, so no metrics library appears in any
-// signature and a consumer wires whatever it already has.
-//
-// Every field is optional; a nil function means that event is not counted. The
-// set is frozen at 1.0, so a new counter is a new field, which is additive. A
-// counter runs on the calling goroutine with none of the library's locks held,
-// so it may call the client, [Client.BudgetState] included.
+// signature. Every field is optional; a nil function is not counted. A counter
+// runs on the calling goroutine with none of the library's locks held, so it may
+// call the client, [Client.BudgetState] included.
 type Counters struct {
 	// UnknownEnumValue fires for every upstream enumeration value outside a
-	// mapping table, beside the log line naming it, which is how a maintainer
-	// learns an upstream enumeration grew. It carries the family and field and
-	// never the value, which is upstream-controlled and unbounded and would hand
-	// a labelled metric unbounded cardinality; the log line names the value
-	// where it has an enumeration member's shape (letters, digits, "_" and "-",
-	// at most 64 bytes), and "other" otherwise.
+	// mapping table, by family and field, never the value, which is unbounded.
+	// The log line beside it names the value where it has an enumeration
+	// member's shape (letters, digits, "_" and "-", at most 64 bytes), else "other".
 	UnknownEnumValue func(family Family, field string)
 	// RateLimited fires on a throttle refusal.
 	RateLimited func(family Family)
@@ -129,48 +113,37 @@ type Counters struct {
 	// "no-extensions" where the error names none.
 	EnvelopeError func(family Family, errType string)
 	// SunsetSeen fires when an instance announces that a pinned API version is
-	// closing down. It is DORMANT at 1.0: the version this library pins has no
-	// closing date scheduled, so no instance announces one for it, and it fires
-	// the day a successor to that version ships and the pinned one enters its
-	// closing window. The older version that is already in such a window is
-	// one this library never sends.
+	// closing down. No pinned version has a closing date yet, so it stays
+	// dormant until one does.
 	SunsetSeen func(family Family)
 	// AddressRefusal fires when the address policy refuses a host, by family and
-	// by the refusal's kind. The library counts these itself rather than relying
-	// on the refusing library's own log line, which lands in a sink this one does
-	// not own, and a refusal is the event most worth correlating with the
-	// operation that failed, which is why the family is a parameter here rather
-	// than an addition after the tag, when adding one would break every
-	// implementer.
+	// the refusal's kind, so a refusal is counted beside the operation it failed
+	// and not only in the refusing library's own log sink.
 	AddressRefusal func(family Family, kind string)
-	// RedirectHopCapExceeded fires when a redirect chain is refused for length.
-	// It is what separates a redirect loop from an operation that merely ran
-	// out of time.
+	// RedirectHopCapExceeded fires when a redirect chain is refused for length,
+	// which tells a redirect loop from an operation that ran out of time.
 	RedirectHopCapExceeded func(family Family)
 	// RedirectPortRefused fires when a hop's port is outside the connection's
 	// allowlist.
 	RedirectPortRefused func(family Family)
-	// Deferred fires when the governor defers an attempt rather than issuing
-	// one, a write included: one that would cross the mutation reserve, meet a
-	// spent pool or a rate-limit hold an answer stated, by family and operation;
-	// a poll-interval hold ([CodePollIntervalHeld]) never fires it. It is dormant
-	// on Gitea, the one product that sends no budget signal. The operation is
-	// spelled as [Error.Op] is, so its label set is closed with that field's.
+	// Deferred fires when the governor defers an attempt, a write included, at
+	// the mutation reserve, a spent pool or a stated rate-limit hold, by family
+	// and operation spelled as [Error.Op]. A poll-interval hold
+	// ([CodePollIntervalHeld]) never fires it, nor does Gitea, which sends no
+	// budget signal.
 	Deferred func(family Family, op string)
 	// NonDurableCredentialWrite fires for each credential store write a power
 	// loss may take back, its publication not proved durable. It runs after
 	// the store released its locks, so it may call the store.
 	NonDurableCredentialWrite func(family Family)
-	// RefreshOutcome fires once for each end of a credential's renewal, a
-	// stored credential's refresh or an App installation token's mint, by
-	// the state the credential reached. It runs after the source and the
-	// store released their locks, so it may call either.
+	// RefreshOutcome fires once per end of a stored credential's refresh or an
+	// App installation token's mint, by the state reached. It runs after the
+	// source and the store released their locks, so it may call either.
 	RefreshOutcome func(family Family, state CredState)
-	// HelperDecline fires for each get the git credential helper declines,
-	// by reason: unowned_origin, input_invalid, path_required,
-	// ambiguous_owner, expired, refreshing, reconnect_required, spent,
-	// no_account or store_unreadable. It names no family: the commonest
-	// decline is a remote no record owns, where there is none to name.
+	// HelperDecline fires for each get the git credential helper declines, by
+	// reason: unowned_origin, input_invalid, path_required, ambiguous_owner,
+	// expired, refreshing, reconnect_required, spent, no_account or
+	// store_unreadable. It names no family: an unowned remote has none.
 	HelperDecline func(reason string)
 	// HelperErase fires for each erase git sends the credential helper for a
 	// remote a record owns, by that record's family. git sends one after any
@@ -178,13 +151,9 @@ type Counters struct {
 	HelperErase func(family Family)
 }
 
-// Option configures a client. Every option takes a parameter and none signals by
-// presence, so a caller composing options at runtime never has to rebuild an
-// argument list; where two options set the same thing, the last one wins.
-//
-// The interface cannot be implemented outside this package, deliberately: an
-// interface a consumer implements is the most frozen thing in a v1, and nothing
-// here needs a consumer-supplied option.
+// Option configures a client. Every option takes a parameter and none signals
+// by presence; where two set the same thing, the last one wins. Only this
+// package implements it.
 type Option interface {
 	applyOption(*transport.Settings)
 }
@@ -219,13 +188,10 @@ func WithMutations(allowed bool) Option {
 }
 
 // The budget knobs, one option each and the only door to a [Budget]: an
-// option's absence is its default, which its Default: clause names, so a zero
-// passed to one is the literal zero. A negative is refused by a family's
-// constructor with [CodeBudgetInvalid] on every knob: a negative cap or interval
-// is a bound of negative size, and a negative deadline fails every call like a
-// slow instance. The constructor refuses because [Resolve] returns one value.
-// [WithReadConcurrency] and [WithMutationConcurrency] refuse a zero too, because
-// a client admitting no request could run no operation at all.
+// option's absence is its default, so a zero passed to one is the literal zero.
+// A family's constructor refuses a negative on every knob with
+// [CodeBudgetInvalid], and a zero on [WithReadConcurrency] and
+// [WithMutationConcurrency], since a client admitting no request runs nothing.
 
 // WithListPages sets how many pages one list operation traverses before
 // reporting [PartialPaginationCap]. Zero traverses none.
@@ -235,21 +201,17 @@ func WithListPages(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.ListPages = n })
 }
 
-// WithRetries sets the per-request retry cap. Zero means no retries, which is a
-// posture rather than an absence: a caller that wants one attempt asks for zero
-// retries, and does not express it with a negative. A published price counts each
-// request once; every attempt is sent, so a retried request adds up to n to the
-// call's [BudgetState.LastCost].
+// WithRetries sets the per-request retry cap; zero is one attempt. A published
+// price counts each request once; every attempt is sent, so a retried request
+// adds up to n to the call's [BudgetState.LastCost].
 //
 // Default: [DefaultRetries].
 func WithRetries(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.Retries = n })
 }
 
-// WithReadConcurrency sets the concurrent-read limit per instance. Zero admits no
-// read at all, so it is REFUSED by a family's constructor with
-// [CodeBudgetInvalid] rather than installed: a client that can issue no read is a
-// client with no working operation on it.
+// WithReadConcurrency sets the concurrent-read limit per instance. Zero admits
+// no read, so a family's constructor refuses it with [CodeBudgetInvalid].
 //
 // Default: [DefaultReadConcurrency].
 func WithReadConcurrency(n int) Option {
@@ -257,10 +219,8 @@ func WithReadConcurrency(n int) Option {
 }
 
 // WithMutationConcurrency sets the concurrent-mutation limit per instance. Zero
-// admits no mutation at all, so it is REFUSED by a family's constructor with
-// [CodeBudgetInvalid] rather than installed. A caller that wants a read-only client
-// asks for one with [WithMutations](false), which refuses a mutation at the call
-// with its own code and leaves every read working.
+// admits no mutation, so a family's constructor refuses it with
+// [CodeBudgetInvalid]; a read-only client is [WithMutations](false).
 //
 // Default: [DefaultMutationConcurrency].
 func WithMutationConcurrency(n int) Option {
@@ -322,8 +282,7 @@ func WithWireTransport(rt http.RoundTripper) Option {
 }
 
 // WithLogger routes the library's own lines, the transport's address and port
-// refusals included. The library retries and follows redirects, so it emits as
-// part of its job rather than returning diagnostics and staying silent.
+// refusals included.
 //
 // Default: slog.Default.
 func WithLogger(l *slog.Logger) Option {
@@ -340,13 +299,12 @@ func WithCounters(c Counters) Option {
 }
 
 // WithPrivateAddresses lets this connection reach a forge at a private-range
-// address or a single-label host, the ordinary case for a self-hosted forge. It
-// contains this library's own credentialed requests, not a process that can
-// open a socket for itself, and the per-hop redirect revalidation runs regardless.
+// address or a single-label host, the ordinary case for a self-hosted forge.
+// It contains this library's own requests only, and every redirect hop is still
+// checked.
 //
-// Default: false. Reaching a private forge is one deliberate statement per
-// instance, so an agent driven by untrusted content cannot open one unasked; a
-// [Connection.Proxy] is the caller's own setting and is dialled as given.
+// Default: false, so content driving an agent cannot open a private forge
+// unasked; a [Connection.Proxy] is the caller's own and is dialled as given.
 func WithPrivateAddresses(allowed bool) Option {
 	return optionFunc(func(s *transport.Settings) { s.PrivateAddresses = allowed })
 }
