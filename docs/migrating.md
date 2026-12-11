@@ -2,7 +2,7 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.30
+## Upgrading to v3.0.0-dev.31
 
 This dev tag gives a credential source's failure the status of the forge's answer to the source's own request, where `v3.0.0-dev.17` to `v3.0.0-dev.30` answered `Status` 0 for every source's failure. The API is unchanged.
 
@@ -13,13 +13,13 @@ This dev tag gives a credential source's failure the status of the forge's answe
 3. Expect a `*forgeapi.Error` your own source answers to keep its `Status` where it is an HTTP status, 100 to 599.
 4. Read `Error.Source` as "the credential source answered this failure and the operation was not sent". Read `Error.Status` as the real HTTP status of the answer the failure reports, a source's own request to the forge included. `Source` no longer implies `Status` 0: tell a source's failure from the forge's answer to your operation by `Source`, never by a zero `Status`.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.27
+## Upgrading to v3.0.0-dev.29
 
 This dev tag brings back the `creds` and `gitcred` packages, rebuilt: a credential store whose secrets are sealed at rest under your app's own key, with one writer and read-only readers, the stored source that refreshes under a claim, the OAuth device sign-in, GitHub App installation tokens and JWTs, and the git credential helper over the read-only store. [Credentials](credentials.md) covers them.
 
-For a consumer of `v3.0.0-dev.17` to `v3.0.0-dev.27`, the root package only gains names, and a source of your own is held to the same first-token rule as before: `Acquirer`, `Acquisition`, `SourceFacts`, `Destination.Digest`, `CredKindAppJWT`, the codes `CodeAppGrantInvalid`, `CodeAppKeyInvalid`, `CodeCredentialChanged`, `CodeGrantConsumed`, `CodeGrantDenied`, `CodeGrantExpired`, `CodeGrantUnsupported` and `CodeStoreFailed`, and the `Counters` fields `NonDurableCredentialWrite`, `RefreshOutcome`, `HelperDecline` and `HelperErase`. It makes no edit. A GitHub web base on a GHE.com origin, `https://<subdomain>.ghe.com` with no port or path and no `APIBaseURL`, now derives `https://api.<subdomain>.ghe.com`, where earlier dev tags derived `<web base>/api/v3`, which GHE.com does not serve. A write whose call ends while its answer is read, at a status that may follow an executed write, now answers `CodeOutcomeUnknown`, not retryable, with the context's error under `errors.Is`, where it answered the bare context error; compare the context error with `errors.Is`, never `==`.
+For a consumer of `v3.0.0-dev.17` to `v3.0.0-dev.28`, the root package only gains names, and a source of your own is held to the same first-token rule as before: `Acquirer`, `Acquisition`, `SourceFacts`, `Destination.Digest`, `CredKindAppJWT`, the codes `CodeAppGrantInvalid`, `CodeAppKeyInvalid`, `CodeCredentialChanged`, `CodeGrantConsumed`, `CodeGrantDenied`, `CodeGrantExpired`, `CodeGrantUnsupported` and `CodeStoreFailed`, and the `Counters` fields `NonDurableCredentialWrite`, `RefreshOutcome`, `HelperDecline` and `HelperErase`. It makes no edit. A GitHub web base on a GHE.com origin, `https://<subdomain>.ghe.com` with no port or path and no `APIBaseURL`, now derives `https://api.<subdomain>.ghe.com`, where earlier dev tags derived `<web base>/api/v3`, which GHE.com does not serve. A write whose call ends while its answer is read, at a status that may follow an executed write, now answers `CodeOutcomeUnknown`, not retryable, with the context's error under `errors.Is`, where it answered the bare context error; compare the context error with `errors.Is`, never `==`.
 
-A consumer still on `v3.0.0-dev.13` for its credentials takes every section from "the v3 dev tag that rebuilds the API" up, then the steps below.
+A consumer still on `v3.0.0-dev.13` for its credentials takes every section from "v3.0.0-dev.17, which rebuilds the API" up, then the steps below.
 
 ### Starting empty
 
@@ -70,13 +70,13 @@ A consumer still on `v3.0.0-dev.13` for its credentials takes every section from
 2. Expect the helper to write `quit=1` when it declines a remote a record owns, so git asks no later helper for it, and for every remote while it cannot read the store, and `Counters.HelperDecline` to count the reasons `unowned_origin`, `input_invalid`, `path_required`, `ambiguous_owner`, `expired`, `refreshing`, `reconnect_required`, `spent`, `no_account` and `store_unreadable`.
 3. Set `credential.useHttpPath` for an origin where a connection is saved under a path, such as `https://host/gitlab`: the helper declines that origin's remotes without a path as `path_required`.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.26
+## Upgrading to v3.0.0-dev.28
 
 This dev tag ends `Open`'s family detection at a failure no family's read could pass. The API is unchanged.
 
 ### Edits, in order
 
-1. Expect `Open` with no `Family` to stop after one family's read when that read failed before any of the request reached the instance, where v3.0.0-dev.26 asked every family and answered `CodeFamilyUndetected`. `Open` now answers the failure's own code, retryable where that code is:
+1. Expect `Open` with no `Family` to stop after one family's read when that read failed before any of the request reached the instance, where v3.0.0-dev.27 and earlier asked every family and answered `CodeFamilyUndetected`. `Open` now answers the failure's own code, retryable where that code is:
    - `CodeUnreachable` for a failed lookup, a dial that failed, such as one refused, unroutable or timed out, or a proxy that could not be looked up, reached or answered in time, or that could not reach the forge;
    - `CodeTLSRefused` for a TLS verdict, such as an instance answering plain HTTP on its HTTPS port or one that requires a client certificate the connection lacks;
    - `CodePrivateAddressRefused` or `CodeRedirectPortRefused` for an address the connection's policy refused.
@@ -85,16 +85,16 @@ This dev tag ends `Open`'s family detection at a failure no family's read could 
 
    Code that read `CodeFamilyUndetected` as "the address is wrong" for an instance that was down now sees the instance's own failure. An instance that answers with no family's signature still ends in `CodeFamilyUndetected` after every family's read, and so does a connection the instance closed after the request went out.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.25
+## Upgrading to v3.0.0-dev.26
 
 This dev tag tells a proxy that failed on its side apart from one that refused. A proxy's 5xx answer to the tunnel request, or a SOCKS5 general failure, network or host unreachable, connection refused or TTL expired reply, is now retried. The API is unchanged.
 
 ### Edits, in order
 
-1. Expect `CodeUnreachable`, `KindTransient` and `Retryable` true, reading `cannot reach the forge: the proxy could not reach the forge`, for a proxy's 5xx answer to the tunnel request (a 502 or 503 for a forge it cannot reach among them) and for a SOCKS5 reply of general failure, network unreachable, host unreachable, connection refused or TTL expired (replies 1, 3, 4, 5 and 6), where v3.0.0-dev.24 and v3.0.0-dev.25 answered `CodeProxyRefused`, not retried, reading `the proxy refused the tunnel`. Code that branches on `CodeProxyRefused` to tell the operator to fix the proxy setting no longer sees these: their remedy is the proxy's own health or its route to the forge. On `Open` with no `Family`, each family is asked in turn, as for a forge that cannot be reached, so the proxy is asked once per family and allowed attempt and `Open` answers `CodeFamilyUndetected`, `Retryable` true, with the same message; the next tag's section changes that. Every other answer outside 2xx and 407, such as a 403 or a 302, and every other SOCKS5 failure reply keep answering `CodeProxyRefused`.
+1. Expect `CodeUnreachable`, `KindTransient` and `Retryable` true, reading `cannot reach the forge: the proxy could not reach the forge`, for a proxy's 5xx answer to the tunnel request (a 502 or 503 for a forge it cannot reach among them) and for a SOCKS5 reply of general failure, network unreachable, host unreachable, connection refused or TTL expired (replies 1, 3, 4, 5 and 6), where v3.0.0-dev.24 and v3.0.0-dev.25 answered `CodeProxyRefused`, not retried, reading `the proxy refused the tunnel`. Code that branches on `CodeProxyRefused` to tell the operator to fix the proxy setting no longer sees these: their remedy is the proxy's own health or its route to the forge. On `Open` with no `Family`, each family is asked in turn, as for a forge that cannot be reached, so the proxy is asked once per family and allowed attempt and `Open` answers `CodeFamilyUndetected`, `Retryable` true, with the same message; v3.0.0-dev.28's section changes that. Every other answer outside 2xx and 407, such as a 403 or a 302, and every other SOCKS5 failure reply keep answering `CodeProxyRefused`.
 2. Expect a `Proxy` refused at `Open` for its form (a path, query or fragment, a port outside 1 to 65535, or a host that is neither an address without a zone nor an ASCII DNS name whose last label is not a number) to keep answering `CodeConnectionInvalid`, now reading `proxy URL is not scheme://host[:port] with a port from 1 to 65535 and a host that is an address without a zone or an ASCII DNS name whose last label is not a number` for every such form. The check is now the one the proxy dial runs, so `Open` refuses a URL for its form exactly where a dial would.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.23
+## Upgrading to v3.0.0-dev.24
 
 This dev tag treats a proxy as the operator's own setting and gives a proxy's refusal its own code. A proxy on a private literal or a single-label name now opens without `WithPrivateAddresses`, which governs the forge's addresses alone. A proxy's refusal, such as a refused proxy password, now answers `CodeProxyRefused` and is sent once. The API adds that code and is otherwise unchanged.
 
@@ -104,7 +104,7 @@ This dev tag treats a proxy as the operator's own setting and gives a proxy's re
 2. Expect `CodeProxyRefused`, `KindUpstream` and `Retryable` false, sent once, for a proxy's refusal or a refused proxy setting, where v3.0.0-dev.23 answered `CodeUnreachable` and retried it, so a wrong proxy password was sent once per allowed attempt, and `Open` on a connection with no `Family` answered `CodeFamilyUndetected` after asking every family, so it was sent once per family and allowed attempt. Its message is exactly one of `the proxy asked for credentials or refused the ones sent` (an `http` or `https` proxy's 407, a SOCKS5 login refused or no method accepted), `the proxy refused the tunnel` (any other answer but 2xx, or a SOCKS5 refusal; from the tag after v3.0.0-dev.25 neither a 5xx nor a SOCKS5 reply 1, 3, 4, 5 or 6, see that section), `the proxy's answer to the tunnel request was malformed`, `the proxy's TLS handshake failed` (an `https` proxy whose certificate does not verify, which v3.0.0-dev.23 answered `CodeTLSRefused`), or a refused proxy setting's `the proxy URL could not be built`, `the proxy URL is malformed`, `the proxy URL's scheme is refused` or `a host the proxy is asked for by name is refused`, none naming the proxy's URL, host or login. v3.0.0-dev.23 read `cannot reach the forge: the proxy refused the connection's proxy credentials` for a refused login and `cannot reach the forge: transport failure` for a refused proxy setting. Branch on `CodeProxyRefused` where your code handles `CodeUnreachable`, `CodeTLSRefused` or `CodeFamilyUndetected` from a proxied connection: its remedy is the proxy setting or the proxy, not the forge. A log or alert rule keyed on the old words keys on `Code` and `Kind` instead.
 3. Expect a proxy that cannot be reached, answers too late or hangs up to keep answering `CodeUnreachable`, retryable, reading `cannot reach the forge: <reason>`, where `<reason>` is now exactly one of `the proxy's host name did not resolve`, `nothing accepted the connection at the proxy`, `the proxy did not answer in time` or `the proxy closed the connection`.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.21
+## Upgrading to v3.0.0-dev.22
 
 This dev tag holds a proxied connection to the same address check as a direct one: the library resolves the forge's name itself, checks every address under the connection's address policy, then asks the proxy for a tunnel to a checked address, so a proxy no longer reaches a private forge the connection did not opt in to. The proxy's own host keeps its form check, a private literal or a single-label name refused without `WithPrivateAddresses`, and the address that name resolves to is no longer checked. The API is unchanged.
 
@@ -118,7 +118,7 @@ This dev tag holds a proxied connection to the same address check as a direct on
 6. Expect `DestinationOf` to refuse every `Proxy`, `ProxyUsername` and `ProxyPassword` statement `Open` refuses, with the same code, where v3.0.0-dev.21 answered a destination for it.
 7. Expect a proxy's own failure to answer `CodeUnreachable` reading `cannot reach the forge: <reason>`, where `<reason>` is exactly one of `the proxy's host name did not resolve`, `nothing accepted the connection at the proxy`, `the proxy's TLS handshake failed`, `the proxy did not answer in time`, `the proxy refused the connection's proxy credentials`, `the proxy refused the tunnel`, `the proxy closed the connection` or `the proxy's answer to the tunnel request was malformed`, where v3.0.0-dev.21 read `transport failure` for a refused tunnel. An `https` proxy whose certificate does not verify answers `CodeTLSRefused` reading `the proxy's TLS handshake failed`. A log or alert rule keyed on the old words keys on `Code` and `Kind` instead.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.20
+## Upgrading to v3.0.0-dev.21
 
 This dev tag stops a failure, a log line and a hook argument from carrying text the forge sent, which can name the request it refused, such as a private repository's path: `Error.Message`, `Error.Needs`, the pool names and the `forgeapi request` log line carry this library's words or a value of a fixed shape instead. It also answers a body the decode refuses ahead of its status, and keeps an attempt hook's error for `errors.Is` alone. The API is unchanged.
 
@@ -132,7 +132,7 @@ This dev tag stops a failure, a log line and a hook argument from carrying text 
 6. Expect the `forgeapi request` log line's `error` attribute for a body that did not decode to read `decoding response: <class>`, or `decoding response: <class> at byte <n>` where the decode error holds an offset, where `<class>` is one of `a member name repeated`, `data after the value`, `a string that is not Unicode text`, `malformed JSON`, `a value of the wrong JSON type`, `body length over <n>`, `element count over <n>`, `nesting depth over <n>` or `a value its type refused`, and `empty response body` for a body with no bytes. It never carries the decode error's text, which quoted the value it refused, such as a timestamp that did not parse.
 7. Expect the same line's `upstream_request_id` attribute to carry the answer's `X-Request-Id` or `X-GitHub-Request-Id` only where it has a request id's shape (letters, digits, `-`, `_` and `:`, at most 64 bytes), and never GitLab's `X-Gitlab-Meta`; its `content_type` attribute to carry the media type alone where it is one of `application/json`, `application/problem+json`, `application/graphql-response+json`, `application/xml`, `application/octet-stream`, `text/html`, `text/plain` or `text/xml`, and `other` for any other; and the unmapped enumeration warning's `value` attribute and `Counters.EnvelopeError`'s type to carry the forge's value only in an enumeration member's shape (letters, digits, `_` and `-`, leading with a letter, at most 64 bytes), and `other` otherwise. A request id of that shape that holds a credential the connection sent is left out, and an enumeration value or envelope type that holds one reads `other`. A log or alert rule keyed on the forge's text in any of these keys on `Code`, `Kind` and `Status` instead.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.17
+## Upgrading to v3.0.0-dev.18
 
 This dev tag moves forgeapi's transport to `github.com/cplieger/go/httpclient/v2` and `github.com/cplieger/go/ssrf/v2`, whose errors keep the address dialled, the port and the bytes a peer sent behind accessors, so a transport failure's `Error.Message` no longer carries them, and forgeapi's own words for it no longer name the host. It also takes `jsonx` `v1.2.0-dev.3`, which refuses JSON text that is not Unicode. `Code`, `Kind`, `Retryable` and `Status` are unchanged for every failure that existed before; the API is unchanged.
 
@@ -144,7 +144,7 @@ This dev tag moves forgeapi's transport to `github.com/cplieger/go/httpclient/v2
 4. Expect an answer whose JSON holds invalid UTF-8 or an escaped surrogate with no partner, such as `"\ud800"`, in a string or a member name, to be refused with `CodeValidation`, `KindUpstream` and `Retryable` false, sent once, where v3.0.0-dev.17 decoded it with the bad text replaced by U+FFFD. A noncharacter such as U+FFFE is valid Unicode and still decodes.
 5. If your module also requires `github.com/cplieger/go/httpcache` or `github.com/cplieger/go/jsonx`, this tag requires at least `httpcache` `v1.2.0-dev.3` and `jsonx` `v1.2.0-dev.3`, and Go's minimum version selection keeps any later version your module requires: read their upgrade pages, since `httpcache` with a nil next no longer follows `HTTP_PROXY` or `HTTPS_PROXY`, and `jsonx` decoding into a string-keyed map or an `any` now refuses only an exact repeated key, while into a map keyed by an integer or a float it refuses two keys of the same decoded value, such as `"1"` and `"1.0"` into a `map[float64]T`.
 
-## Upgrading to the v3 dev tag that rebuilds the API (from v3.0.0-dev.16)
+## Upgrading to v3.0.0-dev.17, which rebuilds the API (from v3.0.0-dev.16)
 
 This dev tag rebuilds forgeapi's API on the same module path, `github.com/cplieger/forgeapi/v3`, with no shim, alias or forwarding package. It carries the transport, the credential interface with a static token source, and the base reads on GitHub, GitLab, Gitea and Forgejo: owners and repositories, `Whoami`, `GrantCaps`, paging with `ListAll`, `ReadLimit` and the attempt hook, plus the `github/owners` extension.
 
