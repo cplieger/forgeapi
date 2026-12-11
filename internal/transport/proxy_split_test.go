@@ -363,7 +363,10 @@ func TestAProxyAnswerNoRetryChangesIsSentOnce(t *testing.T) {
 		{name: "an_http_proxy_refusing_the_credentials_sent", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"}, said: asked, login: true},
 		{name: "an_http_proxy_answering_malformed", spec: proxySpec{scheme: schemeHTTP, refuse: "SMTP ready\r\n\r\n"}, said: "the proxy's answer to the tunnel request was malformed"},
 		{name: "an_https_proxy_signed_by_another_ca", spec: proxySpec{scheme: schemeHTTPS, leaf: &untrusted}, said: "the proxy's TLS handshake failed"},
+		{name: "an_http_proxy_redirecting_the_tunnel", spec: proxySpec{scheme: schemeHTTP, refuse: "HTTP/1.1 302 Found\r\nLocation: http://elsewhere.example\r\n\r\n"}, said: "the proxy refused the tunnel"},
 		{name: "a_socks5_proxy_refusing_the_tunnel", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused"}, said: "the proxy refused the tunnel"},
+		{name: "a_socks5_proxy_not_supporting_the_command", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused", socksReply: 7}, said: "the proxy refused the tunnel"},
+		{name: "a_socks5_proxy_not_supporting_the_address_type", spec: proxySpec{scheme: schemeSOCKS5, refuse: "refused", socksReply: 8}, said: "the proxy refused the tunnel"},
 		{name: "a_socks5_proxy_asking_for_credentials", spec: proxySpec{scheme: schemeSOCKS5, refuseLogin: true}, said: asked},
 		{name: "a_socks5_proxy_refusing_the_credentials_sent", spec: proxySpec{scheme: schemeSOCKS5, refuseLogin: true}, said: asked, login: true},
 	} {
