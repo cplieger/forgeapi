@@ -12,10 +12,12 @@ import (
 	"strings"
 
 	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/sealed/v2"
 )
 
-// maxSettingsBytes is the most a Settings holds in canonical form.
-const maxSettingsBytes = 256 << 10
+// maxSettingsBytes is the most a Settings holds in canonical form: the most
+// SealAtRest seals, since the store keeps settings sealed.
+const maxSettingsBytes = sealed.MaxAtRestPayload
 
 // maxSafeInteger is the largest integer every JSON reader holds exactly
 // (RFC 8259 section 6).
@@ -38,7 +40,7 @@ type Settings struct {
 // The canonical form has no insignificant whitespace, every object's members
 // sorted by the bytes of their names, strings escaped as encoding/json
 // escapes them with HTML escaping off and integers in shortest decimal; it is
-// at most 256 KiB. Two spellings of one object answer equal Settings.
+// at most 64 KiB. Two spellings of one object answer equal Settings.
 func NewSettings(data []byte) (Settings, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	if dec.PeekKind() != '{' {

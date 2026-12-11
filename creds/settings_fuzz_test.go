@@ -9,7 +9,7 @@ import (
 )
 
 // FuzzNewSettings_canonical holds that an accepted input answers one JSON
-// object of at most 256 KiB that is its own canonical form.
+// object of at most 64 KiB that is its own canonical form.
 func FuzzNewSettings_canonical(f *testing.F) {
 	for _, seed := range []string{
 		`{"a":1,"b":"x"}`, `{ "b" : "\u0078", "a" : -0 }`, `{"z":{"y":[3,"<&>"],"x":null},"é":true}`,
@@ -26,7 +26,7 @@ func FuzzNewSettings_canonical(f *testing.F) {
 			return
 		}
 		out := s.Reveal()
-		if len(out) > 256<<10 {
+		if len(out) > 64<<10 {
 			t.Fatalf("canonical form is %d bytes", len(out))
 		}
 		var obj map[string]any

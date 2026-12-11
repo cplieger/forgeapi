@@ -169,17 +169,17 @@ Counters.Retried: forgeapi.Counters.transport
 Counters.SunsetSeen: forgeapi.Counters.transport
 Counters.UnknownEnumValue: forgeapi.Counters.transport
 CredKind: creds.Record
-CredKind.String: forgeapi.kindOf
-CredKindAppInstallation: forgeapi.checkAppSource
-CredKindAppJWT: forgeapi.checkAppSource
-CredKindRotatingOAuth: conformance.discardingCredential.Kind (test)
-CredKindStatic: forgeapi.StaticSource.Kind
-CredKindUnknown: forgeapi.TestCredKind_String_spells_each_member (test)
+CredKind.String: creds.fileWriter.record
+CredKindAppInstallation: creds.fileReader.build
+CredKindAppJWT: creds.shapes
+CredKindRotatingOAuth: creds.shapes
+CredKindStatic: creds.shapes
+CredKindUnknown: creds.TestTheEncoderRefusesWhatTheDecoderWould (test)
 CredReconnectRequired: forgeapi.sourceAdapter.Ready
 CredRefreshDue: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
 CredRefreshing: forgeapi.sourceAdapter.Ready
 CredState: forgeapi.CredUnknown
-CredState.String: the standard library's String
+CredState.String: an interface's String
 CredUnknown: forgeapi.TestTheAdapterIsReadyExceptRefreshingOrReconnectRequired (test)
 CredValid: forgeapi.StaticSource.State
 CredentialSource: forgeapi.Connection
@@ -250,10 +250,10 @@ EvidenceSwagger: forgeapi.giteaRerunCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: seam.Conn.verdict
 Family: creds.Record
-Family.String: forgeapi.githubClient.unmapped
+Family.String: creds.fileWriter.record
 FamilyGitHub: creds.Installation.check
-FamilyGitLab: forgeapi.ValidateOwner
-FamilyGitea: forgeapi.credentialCore
+FamilyGitLab: creds.families
+FamilyGitea: creds.families
 FamilyUnknown: forgeapi.Open
 Field: forgeapi.ConnectionCaps
 GitHubDotCom: forgeapi.knownInstances
@@ -269,7 +269,7 @@ Header: forgeapi.Connection
 Header.Name: forgeapi.configOf
 Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
-Instance.String: the standard library's String
+Instance.String: an interface's String
 InstanceOther: forgeapi.knownInstance
 KindConflict: forgeapi.TestASourcesCredentialChangedKeepsItsCode (test)
 KindDeferred: forgeapi.endsDetection
@@ -434,7 +434,7 @@ StaticSource.MarshalJSON: the standard library's MarshalJSON
 StaticSource.State: forgeapi.TestAStaticSourceSendsItsTokenAsABearerOnEveryForge (test)
 StaticSource.Token: an interface's Token
 Support: forgeapi.ConnectionCaps.Field
-Support.String: the standard library's String
+Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
 SupportUnknown: forgeapi.GrantCaps.Holds
 SupportYes: forgeapi.giteaClient.grantCaps
@@ -526,6 +526,8 @@ DigestGrant: creds.TestDigestGrantCoversEveryPart (test)
 Entry: creds.TestTheRecordTypesPrintNoSecret (test)
 Entry.Present: creds.TestTheRecordTypesPrintNoSecret (test)
 Entry.Record: creds.TestTheRecordTypesPrintNoSecret (test)
+ErrFileInvalid: creds.Record.setField
+ErrNoSealer: creds.encodeFile
 ErrRecordInvalid: creds.NewSettings
 FullGrant: creds.AppGrant.checked
 Installation: creds.DigestGrant
@@ -535,14 +537,14 @@ InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestDigestGrantCoversEveryPart (test)
 InstallationOfRepo: creds.TestDigestGrantVectors (test)
 InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
-NewSettings: creds.FuzzNewSettings_canonical (test)
+NewSettings: creds.Record.setField
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 Record: creds.Entry
 Record.Account: creds.Record.Equal
 Record.Binding: creds.Record.sameStoredState
 Record.ClientID: creds.Record.Equal
 Record.Destination: creds.Record.sameStoredState
-Record.Equal: creds.TestRecordEqualComparesEveryField (test)
+Record.Equal: creds.TestAFileRoundTrips (test)
 Record.Expiry: creds.Record.sameTimes
 Record.Family: creds.Record.Equal
 Record.GrantDigest: creds.Record.sameStoredState
@@ -564,15 +566,18 @@ Settings.Format: the standard library's Format
 Settings.IsZero: creds.FuzzNewSettings_canonical (test)
 Settings.LogValue: the standard library's LogValue
 Settings.MarshalJSON: the standard library's MarshalJSON
-Settings.Reveal: creds.FuzzNewSettings_canonical (test)
+Settings.Reveal: creds.Record.setField
 Settings.UnmarshalJSON: the standard library's UnmarshalJSON
 Usability: creds.Record
-Usability.String: creds.TestUsabilitySpellings (test)
-UsabilityReconnectRequired: creds.TestUsabilitySpellings (test)
+Usability.String: creds.fileWriter.record
+UsabilityReconnectRequired: creds.marks
 UsabilityRefreshing: creds.Usability.String
 UsabilitySpent: creds.Usability.String
 UsabilityUnmarked: creds.Usability.String
+decodeFile: creds.encodeFile
+encodeFile: creds.FuzzDecodeFile_roundtrip (test)
 newAcquisition: creds.scripted.Acquire (test)
+purposeOf: creds.fileReader.openField
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 

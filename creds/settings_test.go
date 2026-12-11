@@ -52,8 +52,8 @@ func TestNewSettingsAnswersOneCanonicalForm(t *testing.T) {
 }
 
 func TestNewSettingsRefuses(t *testing.T) {
-	fits := `{"a":"` + strings.Repeat("x", 256<<10-8) + `"}`
-	if len(fits) != 256<<10 {
+	fits := `{"a":"` + strings.Repeat("x", 64<<10-8) + `"}`
+	if len(fits) != 64<<10 {
 		t.Fatalf("Setup: the largest case is %d bytes", len(fits))
 	}
 	mustSettings(t, fits)
@@ -75,8 +75,8 @@ func TestNewSettingsRefuses(t *testing.T) {
 		{"two_values", `{} {}`},
 		{"trailing_bytes", `{}x`},
 		{"truncated", `{"a":`},
-		{"over_256_kib", `{"a":"` + strings.Repeat("x", 256<<10-7) + `"}`},
-		{"over_256_kib_once_escaped", `{"a":"` + strings.Repeat("\u2028", 256<<10/6) + `"}`},
+		{"over_64_kib", `{"a":"` + strings.Repeat("x", 64<<10-7) + `"}`},
+		{"over_64_kib_once_escaped", `{"a":"` + strings.Repeat("\u2028", 64<<10/6) + `"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -40,13 +41,7 @@ func DigestGrant(sel Installation, g AppGrant) [32]byte {
 	} else {
 		writeField(h, "named")
 	}
-	names := slices.Sorted(func(yield func(string) bool) {
-		for name := range g.Permissions {
-			if !yield(name) {
-				return
-			}
-		}
-	})
+	names := slices.Sorted(maps.Keys(g.Permissions))
 	writeCount(h, names)
 	for _, name := range names {
 		writeField(h, name)
