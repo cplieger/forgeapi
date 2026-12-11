@@ -30,7 +30,7 @@ func answered(remaining int, reset time.Time) settlement {
 
 func mustTake(t *testing.T, g *governor, units, floor int) *reservation {
 	t.Helper()
-	res, held, ok := g.take("ListRepos", "core", units, floor)
+	res, held, ok := g.take("core", units, floor)
 	if !ok {
 		t.Fatalf("Setup: admission held on %s at %d, want it admitted", held.name, held.remaining)
 	}
@@ -56,17 +56,17 @@ func TestAdmissionReservesEachEstimateBeforeItSends(t *testing.T) {
 		g := ledgerGovernor(clock, 50)
 		g.settle(mustTake(t, g, 1, 50), "ListRepos", "core", answered(51, reset))
 		mustTake(t, g, 1, 50)
-		if _, held, ok := g.take("ListRepos", "core", 1, 50); ok || held.name != "core" {
+		if _, held, ok := g.take("core", 1, 50); ok || held.name != "core" {
 			t.Errorf("a second read at 51 with one unit reserved = admitted %v on %q, want it held on core", ok, held.name)
 		}
 	})
 	t.Run("a_three_point_document_is_held_at_one", func(t *testing.T) {
 		g := ledgerGovernor(clock, 50)
 		g.settle(mustTake(t, g, 1, 0), "ListRepos", "core", answered(1, reset))
-		if _, _, ok := g.take("ListRepos", "core", 3, 0); ok {
+		if _, _, ok := g.take("core", 3, 0); ok {
 			t.Error("a 3-point attempt at 1 remaining above zero = admitted, want it held")
 		}
-		if _, _, ok := g.take("ListRepos", "core", 1, 0); !ok {
+		if _, _, ok := g.take("core", 1, 0); !ok {
 			t.Error("a 1-point attempt at 1 remaining above zero = held, want it admitted")
 		}
 	})
@@ -75,7 +75,7 @@ func TestAdmissionReservesEachEstimateBeforeItSends(t *testing.T) {
 		g.settle(mustTake(t, g, 1, 50), "ListRepos", "core", answered(51, reset))
 		g.release(mustTake(t, g, 1, 50))
 		g.settle(mustTake(t, g, 1, 50), "ListRepos", "core", settlement{})
-		if _, _, ok := g.take("ListRepos", "core", 1, 50); !ok {
+		if _, _, ok := g.take("core", 1, 50); !ok {
 			t.Error("a read at 51 after a refused and an unsent attempt = held, want it admitted: neither left")
 		}
 	})
@@ -125,7 +125,7 @@ func TestALostAttemptStaysSpentAndSerializesItsPool(t *testing.T) {
 		t.Errorf("core after a lost 3-point attempt = %d, want 97", got)
 	}
 	first := mustTake(t, g, 1, 0)
-	if _, _, ok := g.take("ListRepos", "core", 1, 0); ok {
+	if _, _, ok := g.take("core", 1, 0); ok {
 		t.Error("a second attempt beside one in flight after the lost one = admitted, want it held until a later figure")
 	}
 	g.settle(first, "ListRepos", "core", answered(99, reset))
@@ -133,7 +133,7 @@ func TestALostAttemptStaysSpentAndSerializesItsPool(t *testing.T) {
 		t.Errorf("core after a later figure of 99 = %d, want 96: no figure clears the lost estimate", got)
 	}
 	mustTake(t, g, 1, 0)
-	if _, _, ok := g.take("ListRepos", "core", 1, 0); !ok {
+	if _, _, ok := g.take("core", 1, 0); !ok {
 		t.Error("a second attempt beside one in flight after a later figure = held, want it admitted")
 	}
 	clock.advance(2 * time.Minute)

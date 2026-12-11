@@ -36,6 +36,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/go/httpcache"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx"
@@ -335,11 +336,14 @@ func (c *Conn) retryClients(chain http.RoundTripper, set *Settings) {
 }
 
 func (c *Conn) onRetry(attempt int, req *http.Request, resp *http.Response, err error) {
+	ctx := context.Background()
 	if req != nil {
-		requestSlot(req.Context()).retried(attempt, retriedOn(resp, err))
+		ctx = req.Context()
+		requestSlot(ctx).retried(attempt, retriedOn(resp, err))
 	}
 	if c.counters.Retried != nil {
-		c.counters.Retried(c.family, own(opFrom(req)))
+		op := own(opFrom(req))
+		observe.Emit(ctx, func() { c.counters.Retried(c.family, op) })
 	}
 }
 
@@ -1715,9 +1719,10 @@ func (c *Conn) admit(ctx context.Context, d *declared, op, pool string) (*reserv
 	case d.kind == ExchangeRead && c.mutations && callmark.TakeActionRead(ctx):
 		floor, giveback = 0, func() { callmark.ReturnActionRead(ctx) }
 	}
-	res, held, ok := c.gov.take(op, pool, d.row.Estimate, floor)
+	res, held, ok := c.gov.take(pool, d.row.Estimate, floor)
 	if !ok {
 		giveback()
+		observe.Emit(ctx, func() { c.gov.deferred(op) })
 		return nil, c.deferred(op, d.kind, &held)
 	}
 	res.giveback = giveback
@@ -1766,7 +1771,8 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		}
 		requestSlot(ctx).replayed(own(strconv.Itoa(resp.StatusCode)))
 		if c.counters.Retried != nil {
-			c.counters.Retried(c.family, own(req.Op))
+			op := own(req.Op)
+			observe.Emit(ctx, func() { c.counters.Retried(c.family, op) })
 		}
 	}
 	resp, err := c.send(ctx, req, target, prepare, token)
@@ -2584,7 +2590,7 @@ func (c *Conn) upstreamError(ctx context.Context, req *Request, resp *Response, 
 	if kind == codes.KindRateLimited {
 		fe.RetryAfter = fe.Reading.RetryAfter
 		if c.counters.RateLimited != nil {
-			c.counters.RateLimited(c.family)
+			observe.Emit(ctx, func() { c.counters.RateLimited(c.family) })
 		}
 	}
 	c.log(ctx, req, exchange(req), resp.Status, code, fe.DiagID, kind, resp, started, said, false)
@@ -2824,7 +2830,7 @@ func (c *Conn) emit(ctx context.Context, req *Request, e *entry) {
 	}
 	// A fresh context, because most of these lines describe a context that is
 	// already done, and a handler that honours cancellation would drop them.
-	c.logger.Log(context.Background(), level, "forgeapi request", attrs...)
+	observe.Emit(ctx, func() { c.logger.Log(context.Background(), level, "forgeapi request", attrs...) })
 }
 
 // upstreamRequestIDHeaders is every name an in-scope product returns its own

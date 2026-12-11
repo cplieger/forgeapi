@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/go/ssrf/v2"
 )
 
@@ -85,7 +86,7 @@ func (c *Conn) checkHop(req *http.Request, via []*http.Request, set *Settings, p
 func (c *Conn) checkHopForm(req *http.Request, via []*http.Request, set *Settings, ports []uint16) *Failure {
 	if len(via) > MaxRedirectHops {
 		if c.counters.RedirectHopCapExceeded != nil {
-			c.counters.RedirectHopCapExceeded(c.family)
+			observe.Emit(req.Context(), func() { c.counters.RedirectHopCapExceeded(c.family) })
 		}
 		return c.fail(opOf(via), codes.RedirectHopCap, codes.KindUpstream, 0,
 			own("redirect chain is over this library's hop cap of "+strconv.Itoa(MaxRedirectHops)))
@@ -104,7 +105,7 @@ func (c *Conn) checkHopForm(req *http.Request, via []*http.Request, set *Setting
 	}
 	if !portAllowed(req.URL, ports) {
 		if c.counters.RedirectPortRefused != nil {
-			c.counters.RedirectPortRefused(c.family)
+			observe.Emit(req.Context(), func() { c.counters.RedirectPortRefused(c.family) })
 		}
 		return c.fail(opOf(via), codes.RedirectPortRefused, codes.KindUpstream, 0,
 			own("redirect hop carries a port outside this connection's allowlist"))
@@ -145,7 +146,8 @@ func (c *Conn) checkAddress(req *http.Request, via []*http.Request, policy ssrf.
 		kind = strconv.Itoa(int(se.Kind))
 	}
 	if c.counters.AddressRefusal != nil {
-		c.counters.AddressRefusal(c.family, own(kind))
+		refused := own(kind)
+		observe.Emit(req.Context(), func() { c.counters.AddressRefusal(c.family, refused) })
 	}
 	return c.fail(opOf(via), codes.PrivateAddressRefused, codes.KindUpstream, 0,
 		own("redirect hop does not pass this connection's address policy"))
