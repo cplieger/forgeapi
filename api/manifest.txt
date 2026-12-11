@@ -10,6 +10,7 @@ Account.ID: forgeapi.giteaClient.whoami
 Account.Login: forgeapi.giteaClient.whoami
 Account.Name: forgeapi.giteaClient.whoami
 Account.Scopes: forgeapi.giteaClient.whoami
+Account.TokenFacts: forgeapi.gitlabClient.whoami
 Account.WebURL: forgeapi.giteaClient.whoami
 Acquirer: creds._
 Acquirer.Acquire: forgeapi.adapt
@@ -445,6 +446,12 @@ SupportYes: forgeapi.giteaClient.grantCaps
 TokenAppInstallation: forgeapi.githubClient.sendREST
 TokenAppUser: forgeapi.githubClient.listOwners
 TokenClassic: forgeapi.giteaClient.whoami
+TokenFacts: forgeapi.Account
+TokenFacts.Created: forgeapi.gitlabTokenFacts
+TokenFacts.Expires: forgeapi.gitlabTokenFacts
+TokenFacts.LastUsed: forgeapi.gitlabTokenFacts
+TokenFacts.LastUsedIPs: forgeapi.gitlabTokenFacts
+TokenFacts.LogValue: the standard library's LogValue
 TokenFineGrained: forgeapi.githubClient.listOwners
 TokenKind: forgeapi.Account
 TokenKind.String: forgeapi.githubClient.probeGrant

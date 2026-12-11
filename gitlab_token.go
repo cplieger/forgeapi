@@ -3,8 +3,10 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -182,4 +184,31 @@ func gitlabTokenPush(held *gitlabHeldToken) verdict {
 		ev.Detail = "the project role allows a push, but GET /personal_access_tokens/self states neither api nor write_repository"
 	}
 	return verdict{s: SupportUnknown, ev: ev}
+}
+
+// gitlabMaxTokenIPs is how many addresses GitLab keeps for a token ("Personal
+// access tokens API", https://docs.gitlab.com/api/personal_access_tokens/).
+const gitlabMaxTokenIPs = 5
+
+// gitlabTokenFacts answers the token route's dates and addresses, nil where
+// the record states no creation instant. A value that does not parse is left
+// out, so an answer never reads as another instant or address.
+func gitlabTokenFacts(r *gitlabwire.RestToken) *TokenFacts {
+	created, err := time.Parse(time.RFC3339, r.CreatedAt)
+	if err != nil {
+		return nil
+	}
+	facts := &TokenFacts{Created: created}
+	if t, err := time.Parse(time.RFC3339, r.LastUsedAt); err == nil {
+		facts.LastUsed = t
+	}
+	if t, err := time.Parse(time.DateOnly, r.ExpiresAt); err == nil {
+		facts.Expires = t
+	}
+	for _, text := range r.LastUsedIPs {
+		if a, err := netip.ParseAddr(text); err == nil && a.Zone() == "" && len(facts.LastUsedIPs) < gitlabMaxTokenIPs {
+			facts.LastUsedIPs = append(facts.LastUsedIPs, a)
+		}
+	}
+	return facts
 }

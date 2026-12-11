@@ -2,6 +2,8 @@ package forgeapi
 
 import (
 	"errors"
+	"log/slog"
+	"net/netip"
 	"time"
 )
 
@@ -11,6 +13,10 @@ var errNoAccountID = errors.New("the user record carries no positive id")
 
 // Account is the authenticated identity on one connection.
 type Account struct {
+	// TokenFacts is what the forge states about the token itself: GitLab's
+	// token route for a personal, group or project token. It is nil where the
+	// family states nothing or the route answered no record.
+	TokenFacts *TokenFacts
 	// Login is the account name, which is also the username a git credential
 	// helper hands over on the family that expects one.
 	Login string
@@ -31,6 +37,27 @@ type Account struct {
 	// authenticates with.
 	Credential TokenKind
 }
+
+// TokenFacts is what the forge states about the token a connection carries.
+// LastUsedIPs are the addresses that used the token, the account holder's
+// personal data, which belong in an answer to that account and in no log line
+// or error.
+type TokenFacts struct {
+	// Created is the token's minting instant.
+	Created time.Time
+	// LastUsed is the instant the token was last used, zero where never.
+	LastUsed time.Time
+	// Expires is the day the token expires, at midnight UTC, zero for a
+	// token that never does.
+	Expires time.Time
+	// LastUsedIPs are at most five addresses the forge saw the token used
+	// from, an answer that is not an IP address left out.
+	LastUsedIPs []netip.Addr
+}
+
+// LogValue renders f as a fixed placeholder, so a logged Account carries no
+// address.
+func (*TokenFacts) LogValue() slog.Value { return slog.StringValue("[token facts]") }
 
 // OwnerKind is what an owner is on its forge.
 type OwnerKind int
