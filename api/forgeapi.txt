@@ -555,8 +555,9 @@ func DigestDestination(conn forgeapi.Connection, opts ...forgeapi.Option) (Desti
 func DigestGrant(sel Installation, g AppGrant) [32]byte
 type Entry struct {
 	Record Record
-	Present bool
 	AbsentAt uint64
+	Present bool
+	Unopenable bool
 }
 var ErrClosed = errors.New("creds: store closed")
 var ErrDirNotPrivate = errors.New("creds: credential directory not private")
@@ -597,6 +598,7 @@ func (s *FileStore) Load(key string) (Entry, error)
 func (s *FileStore) LoadSettled(key string) (Entry, error)
 func (s *FileStore) Mark() Mark
 func (s *FileStore) OldRecordFile() (path string, present bool)
+func (s *FileStore) PendingCount(ctx context.Context, in sealed.ResealInput) (int, error)
 func (s *FileStore) Remove(key string, prev Record) (bool, error)
 func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
 func (s *FileStore) Scope() [16]byte
@@ -670,6 +672,7 @@ type Record struct {
 	SettingsRevision uint64
 }
 func (r *Record) Equal(o *Record) bool
+func ResealHook(dir string, opts ...Option) sealed.ResealHook
 func ResetFileStore(dir string, f Floor) error
 type Settings struct {
 	// contains unexported members
@@ -687,6 +690,7 @@ type Snapshot struct {
 func (s Snapshot) Keys() []string
 func (s Snapshot) Load(key string) Entry
 func (s Snapshot) Mark() Mark
+func (s Snapshot) Stale() int
 type Step struct {
 	Key string
 	Gen Gen

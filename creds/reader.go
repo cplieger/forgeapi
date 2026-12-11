@@ -132,7 +132,7 @@ func (s Snapshot) Load(key string) Entry {
 	if r, ok := s.st.records[key]; ok {
 		rec := r.rec
 		rec.Scopes = slices.Clone(rec.Scopes)
-		return Entry{Record: rec, Present: true}
+		return Entry{Record: rec, Present: true, Unopenable: r.count(openUnopenable) > 0}
 	}
 	return Entry{AbsentAt: s.st.absent[key]}
 }
@@ -143,6 +143,20 @@ func (s Snapshot) Keys() []string {
 		return nil
 	}
 	return slices.Sorted(maps.Keys(s.st.records))
+}
+
+// Stale answers how many sealed values of the state opened under the
+// previous key alone. A reader answers them and leaves them as they are; the
+// writer seals each again when it reads the record.
+func (s Snapshot) Stale() int {
+	if s.st == nil {
+		return 0
+	}
+	n := 0
+	for _, r := range s.st.records {
+		n += r.count(openStale)
+	}
+	return n
 }
 
 // Mark answers the mark of the state read, the zero Mark for no file.

@@ -529,12 +529,13 @@ Entry: creds.FileStore.Load
 Entry.AbsentAt: creds.Snapshot.Load
 Entry.Present: creds.Snapshot.Load
 Entry.Record: creds.Snapshot.Load
+Entry.Unopenable: creds.Snapshot.Load
 ErrClosed: creds.FileFloor.Close
 ErrDirNotPrivate: creds.custodyFailure
 ErrFileInvalid: creds.ReadOnlyFileStore.Snapshot
 ErrFloorFailed: creds.FileFloor.Reserve
 ErrFloorSuperseded: creds.FileFloor.Abandon
-ErrNoSealer: creds.OpenFileStore
+ErrNoSealer: creds.FileStore.PendingCount
 ErrNotAcknowledged: creds.fileStore.acknowledge
 ErrNotDurable: creds.FileFloor.prove
 ErrRecordInvalid: creds.NewSettings
@@ -553,7 +554,7 @@ FileFloor.Load: creds.TestAFloorWriteIsDurableOrRefused (test)
 FileFloor.Reserve: creds.TestAFloorWriteIsDurableOrRefused (test)
 FileFloor.Settle: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileStore: creds.OpenFileStore
-FileStore.Close: creds.TestACloseEndsTheStore (test)
+FileStore.Close: creds.resealIn
 FileStore.Create: creds.TestACloseEndsTheStore (test)
 FileStore.Deferred: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileStore.ID: creds.TestAFlooredStoreSettlesEveryCommit (test)
@@ -562,6 +563,7 @@ FileStore.Load: creds.TestACloseEndsTheStore (test)
 FileStore.LoadSettled: creds.TestAFailedSettleRefusesTheNextWrite (test)
 FileStore.Mark: creds.TestACrashBetweenEachStepReopens (test)
 FileStore.OldRecordFile: creds.TestTheOldRecordDirIsReportedAsAFact (test)
+FileStore.PendingCount: creds.TestAReSealWaitsForAnUnsettledWrite (test)
 FileStore.Remove: creds.TestACloseEndsTheStore (test)
 FileStore.Replace: creds.TestACloseEndsTheStore (test)
 FileStore.Scope: creds.TestAFlooredStoreSettlesEveryCommit (test)
@@ -601,17 +603,17 @@ Mark.Store: creds.markOf
 NewSettings: creds.Record.setField
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
-OpenFileStore: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
-OpenFileStoreReadOnly: creds.TestAReaderChecksTheDirectoryIsPrivate (test)
+OpenFileStore: creds.resealIn
+OpenFileStoreReadOnly: creds.pendingIn
 Option: creds.OpenFileStore
 ReadOnlyFileStore: creds.OpenFileStoreReadOnly
-ReadOnlyFileStore.Close: creds.TestACloseEndsTheReader (test)
-ReadOnlyFileStore.Snapshot: creds.TestACloseEndsTheReader (test)
+ReadOnlyFileStore.Close: creds.pendingIn
+ReadOnlyFileStore.Snapshot: creds.pendingIn
 Record: creds.Entry
 Record.Account: creds.Record.Equal
 Record.Binding: creds.Record.sameStoredState
 Record.ClientID: creds.Record.Equal
-Record.Destination: creds.Record.sameStoredState
+Record.Destination: creds.Record.fieldZero
 Record.Equal: creds.fileStore.remove
 Record.Expiry: creds.Record.sameTimes
 Record.Family: creds.Record.Equal
@@ -623,24 +625,26 @@ Record.RefreshExpiry: creds.Record.sameTimes
 Record.RefreshToken: creds.Record.Equal
 Record.Revision: creds.Record.sameStoredState
 Record.Scopes: creds.Record.Equal
-Record.Settings: creds.Record.sameStoredState
+Record.Settings: creds.Record.fieldZero
 Record.SettingsRevision: creds.Record.sameStoredState
 Record.Token: creds.Record.Equal
 Record.Usability: creds.Record.Equal
 Record.WebBaseURL: creds.Record.Equal
+ResealHook: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 ResetFileStore: creds.TestAMediumThatNeverFlushesIsRefusedAtOpen (test)
 Settings: creds.NewSettings
 Settings.Equal: creds.Record.sameStoredState
 Settings.Format: the standard library's Format
-Settings.IsZero: creds.savable
+Settings.IsZero: creds.Record.fieldZero
 Settings.LogValue: the standard library's LogValue
 Settings.MarshalJSON: the standard library's MarshalJSON
 Settings.Reveal: creds.Record.setField
 Settings.UnmarshalJSON: the standard library's UnmarshalJSON
 Snapshot: creds.ReadOnlyFileStore.Snapshot
 Snapshot.Keys: creds.TestAReaderNeverWrites (test)
-Snapshot.Load: creds.TestAReaderChecksTheDirectoryIsPrivate (test)
+Snapshot.Load: creds.TestAReaderAnswersAStaleValueAndCountsIt (test)
 Snapshot.Mark: creds.TestAReaderNeverWrites (test)
+Snapshot.Stale: creds.TestAReaderAnswersAStaleValueAndCountsIt (test)
 Step: creds.FileFloor.Abandon
 Step.Gen: creds.Generations.applied
 Step.Key: creds.FileFloor.Reserve
@@ -655,10 +659,10 @@ UsabilityRefreshing: creds.Usability.String
 UsabilitySpent: creds.Usability.String
 UsabilityUnmarked: creds.Usability.String
 WithCounters: creds.TestANonDurableCounterMayReadTheStore (test)
-WithFloor: creds.openFloored (test)
+WithFloor: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 WithLogger: creds.TestALogHandlerMayReadTheStore (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
-WithSealer: creds.TestADirectoryOfAnotherOwnerIsNotPrivate (test)
+WithSealer: creds.pendingIn
 decodeFile: creds.ReadOnlyFileStore.Snapshot
 encodeFile: creds.fileStore.reset
 encodeFloor: creds.FileFloor.prove

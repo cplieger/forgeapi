@@ -326,22 +326,29 @@ func (s *FileStore) Mark() Mark {
 }
 
 // Load answers key's entry: its record, or the absence its last removal
-// left, finishing first a write of key answered [ErrNotAcknowledged]. A key
-// that is not 1 to 256 bytes of UTF-8 with no control character is
+// left, finishing first a write of key answered [ErrNotAcknowledged]. A
+// record holding a value that opened under the previous key only is sealed
+// again under the current one in the same hold, every field and revision
+// kept; a re-seal that fails leaves it to a later read and fails nothing. A
+// key that is not 1 to 256 bytes of UTF-8 with no control character is
 // [ErrRecordInvalid].
 func (s *FileStore) Load(key string) (Entry, error) {
-	return s.core.entry(key, false)
+	var b observe.Batch
+	defer s.deliver(&b)
+	return s.core.entry(&b, key, false)
 }
 
 // LoadSettled answers key's entry once no write of this store is left
 // unacknowledged: it finishes one first, as [FileStore.Sync] does, and reads
 // in the same hold of the store, so no other commit lands between the two.
-// Completion is decided from it.
+// Completion is decided from it. It seals a stale record again as Load does.
 func (s *FileStore) LoadSettled(key string) (Entry, error) {
-	return s.core.entry(key, true)
+	var b observe.Batch
+	defer s.deliver(&b)
+	return s.core.entry(&b, key, true)
 }
 
-func (s *fileStore) entry(key string, settle bool) (Entry, error) {
+func (s *fileStore) entry(b *observe.Batch, key string, settle bool) (Entry, error) {
 	if !validKey(key) {
 		return Entry{}, ErrRecordInvalid
 	}
@@ -351,10 +358,16 @@ func (s *fileStore) entry(key string, settle bool) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	if r, ok := st.records[key]; ok {
-		return Entry{Record: r.rec, Present: true}, nil
+	r, ok := st.records[key]
+	if !ok {
+		return Entry{AbsentAt: st.absent[key]}, nil
 	}
-	return Entry{AbsentAt: st.absent[key]}, nil
+	// A commit replaces the outstanding one, which another key's write may
+	// still hold; the read after it is settled seals this record again.
+	if s.out == nil {
+		_, _ = s.reseal(b, st, key)
+	}
+	return Entry{Record: r.rec, Present: true, Unopenable: r.count(openUnopenable) > 0}, nil
 }
 
 // Sync checks the directory and file as every read does, and finishes a
@@ -377,13 +390,18 @@ func (s *FileStore) Keys() ([]string, error) {
 }
 
 func (s *fileStore) keys() ([]string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st, err := s.state(false, "")
+	st, err := s.current()
 	if err != nil {
 		return nil, err
 	}
 	return slices.Sorted(maps.Keys(st.records)), nil
+}
+
+// current answers the state as a read finds it, a copy of its own.
+func (s *fileStore) current() (*fileState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state(false, "")
 }
 
 // Create stores rec under key where key holds no record and its absence is
@@ -449,14 +467,17 @@ func (s *fileStore) replace(b *observe.Batch, key string, prev, next *Record) (R
 	if err != nil {
 		return Record{}, false, err
 	}
-	if stored, held := st.records[key]; !held || !stored.rec.Equal(prev) {
+	stored, held := st.records[key]
+	if !held || !stored.rec.Equal(prev) {
 		return Record{}, false, nil
 	}
-	if !keep {
-		next.Binding = s.draw(st)
-	}
 	next.Revision, next.SettingsRevision = prev.Revision+1, prev.SettingsRevision+1
-	st.records[key] = &row{rec: *next}
+	if keep {
+		st.records[key] = stored.with(next)
+	} else {
+		next.Binding = s.draw(st)
+		st.records[key] = &row{rec: *next}
+	}
 	err = s.commit(b, st, key, next.Family, publicFileBytes)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return Record{}, false, err
