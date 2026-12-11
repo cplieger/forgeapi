@@ -19,47 +19,77 @@ const (
 	revokePath = "/oauth/revoke"
 	formToken  = "token"
 
-	textRevokeUnsupported = "only a GitLab device sign-in's rotating credential is revoked by its client id"
+	textRevokeUnsupported = "only a GitLab device sign-in's credential or a static GitLab or Gitea token can end itself"
 	textRevokePlaintext   = "a revoke is sent over https only"
 	textOtherDestination  = "the record was saved for another destination"
 	textRevokeLost        = "the revoke's answer was lost; revoking again is safe"
 	textRevokeRefused     = "the issuer refused the revoke"
 )
 
-// RevokeRecord ends a GitLab device sign-in's grant at its issuer (RFC 7009)
-// by client id, which GitLab accepts from a public application. It refuses,
-// sending nothing, any other record ([forgeapi.CodeGrantUnsupported]), one
-// with no refresh token or client id ([ErrRecordInvalid]), one saved for
-// another destination than conn's and a connection StartDeviceGrant refuses.
-// A 200 answers nil, a lost answer is retryable, and every failure of the
-// exchange has Source true and Status 0. Removing the record is the caller's.
+// RevokeRecord ends rec's credential at its forge where the credential can
+// end itself: a GitLab device sign-in's grant at its issuer by client id
+// (RFC 7009), a static GitLab token by DELETE /personal_access_tokens/self,
+// and a static Gitea token by its id, which a token holding write:user may
+// delete under Basic credentials. It refuses, sending nothing, any other
+// record and a Forgejo token, which Forgejo deletes only under a password
+// ([forgeapi.CodeGrantUnsupported]), a device record with no refresh token or
+// client id ([ErrRecordInvalid]), and a record saved for another destination
+// than conn's. A credential that no longer authenticates answers nil, a lost
+// answer is retryable, and every failure of the exchange has Source true and
+// Status 0. Removing the record is the caller's.
 //
 //nolint:gocritic // hugeParam: the connection and the record by value are the published signature's own parameters
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error {
-	if rec.Kind != forgeapi.CredKindRotatingOAuth || rec.Family != forgeapi.FamilyGitLab {
+	var revoke func(context.Context, *forgeapi.Connection, *Record, []forgeapi.Option) error
+	switch {
+	case rec.Family == forgeapi.FamilyGitLab && rec.Kind == forgeapi.CredKindRotatingOAuth:
+		revoke = revokeGrant
+	case rec.Family == forgeapi.FamilyGitLab && rec.Kind == forgeapi.CredKindStatic:
+		revoke = revokeGitLabToken
+	case rec.Family == forgeapi.FamilyGitea && rec.Kind == forgeapi.CredKindStatic:
+		revoke = revokeGiteaToken
+	default:
 		return link.ErrorOf(transport.Local(forgeapi.CodeGrantUnsupported, textRevokeUnsupported))
 	}
 	switch conn.Family {
 	case forgeapi.FamilyUnknown:
-		conn.Family = forgeapi.FamilyGitLab
-	case forgeapi.FamilyGitLab:
+		conn.Family = rec.Family
+	case rec.Family:
 	default:
 		return link.ErrorOf(transport.Local(forgeapi.CodeConnectionInvalid, textOtherFamily))
 	}
-	if rec.RefreshToken.IsZero() || rec.ClientID == "" {
-		return ErrRecordInvalid
-	}
-	atRest, err := DigestDestination(conn, opts...)
+	return revoke(ctx, &conn, &rec, opts)
+}
+
+// savedFor refuses rec where it was saved for another destination than conn
+// under opts.
+func savedFor(conn *forgeapi.Connection, rec *Record, d forgeapi.Destination, opts []forgeapi.Option) error {
+	atRest, err := DigestDestination(*conn, opts...)
 	if err != nil {
 		return err
 	}
-	core, d, err := formCore(&conn, opts, textRevokePlaintext)
+	if rec.WebBaseURL != d.Web() || rec.Destination != atRest {
+		return link.ErrorOf(transport.Local(forgeapi.CodeConnectionInvalid, textOtherDestination))
+	}
+	return nil
+}
+
+// revokeGrant ends a GitLab device sign-in's grant at its issuer, over
+// https alone, since the form carries the refresh token.
+func revokeGrant(ctx context.Context, conn *forgeapi.Connection, rec *Record, opts []forgeapi.Option) error {
+	if rec.RefreshToken.IsZero() || rec.ClientID == "" {
+		return ErrRecordInvalid
+	}
+	if _, err := DigestDestination(*conn, opts...); err != nil {
+		return err
+	}
+	core, d, err := formCore(conn, opts, textRevokePlaintext)
 	if err != nil {
 		return err
 	}
 	defer core.Close()
-	if rec.WebBaseURL != d.Web() || rec.Destination != atRest {
-		return link.ErrorOf(transport.Local(forgeapi.CodeConnectionInvalid, textOtherDestination))
+	if bad := savedFor(conn, rec, d, opts); bad != nil {
+		return bad
 	}
 	resp, err := core.Do(transport.Call(ctx, revokeOp), &transport.Request{
 		Op: revokeOp, Method: http.MethodPost, Path: revokePath,

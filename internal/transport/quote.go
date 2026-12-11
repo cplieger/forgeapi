@@ -129,6 +129,21 @@ func (r *recentTokens) all() []masked.Secret {
 // form's secrets.
 func (c *Conn) quoterFor(carried ...masked.Secret) *quoter { return c.quotes.with(carried...) }
 
+// basicCredentials is the Basic credentials of user and token, base64 encoded.
+func basicCredentials(user string, token masked.Secret) string {
+	return base64.StdEncoding.EncodeToString([]byte(user + ":" + token.Reveal()))
+}
+
+// basicSecrets is token with, where user is set, the Basic credentials an
+// attempt sent it in.
+func basicSecrets(user string, token masked.Secret) []masked.Secret {
+	if user == "" || token.IsZero() {
+		return []masked.Secret{token}
+	}
+	basic := basicCredentials(user, token)
+	return []masked.Secret{token, masked.NewSecret("Basic " + basic), masked.NewSecret(basic)}
+}
+
 // ambient is the quoter of text no exchange is in hand for: the connection's own
 // secrets and the tokens its requests carried lately.
 func (c *Conn) ambient() *quoter { return c.quotes.with(c.recent.all()...) }

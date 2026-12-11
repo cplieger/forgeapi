@@ -119,7 +119,13 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 
 `Poll(ctx)` waits for the next allowed instant, never closer than the interval to another poll, then sends one. It answers false while approval is pending, the record and true once, then `CodeGrantConsumed`; `CodeGrantExpired` at the expiry, and `CodeGrantDenied` on a denial or after `Close`. The record carries the start's destination and a zero `Binding`: save it with `Create`. Every failure has `Source` true and `Status` 0.
 
-`creds.RevokeRecord(ctx, conn, rec, opts...)` ends a GitLab device sign-in's grant at GitLab (RFC 7009) by client id, which GitLab accepts from a public application. It refuses every other record with `CodeGrantUnsupported`: GitHub's revoke route takes the OAuth application's client secret, which a device sign-in does not hold, so the person revokes it in GitHub's settings. Removing the record from the store is yours.
+`creds.RevokeRecord(ctx, conn, rec, opts...)` ends a record's credential at its forge where the credential can end itself:
+
+- A GitLab device sign-in's grant, at GitLab (RFC 7009) by client id, which GitLab accepts from a public application.
+- A static GitLab token, by `DELETE /personal_access_tokens/self`, which any token may send.
+- A static Gitea token, by `DELETE /users/{login}/tokens/{id}` under Basic credentials with the token as the password, after `GET /users/{login}/tokens` names its id by the token's last eight characters. Gitea serves both routes to a token holding `read:user` and `write:user`.
+
+A credential that no longer authenticates answers nil. It refuses every other record with `CodeGrantUnsupported`, sending nothing: a GitHub token or device sign-in (GitHub's revoke route takes the OAuth application's client secret, so the person revokes it in GitHub's settings), an App installation, and a Forgejo token, which Forgejo deletes only under the account's password. Removing the record from the store is yours.
 
 ## GitHub App sources
 
@@ -147,5 +153,5 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 ## What the library leaves out
 
 - An issuer's `error_description` and `error_uri` are free text the library neither keeps nor renders ([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) defines both as optional human-readable text), so only the library's own words and the documented error member names reach a caller or a log.
-- A GitHub device sign-in is not revoked by the library, as [Device sign-in](#device-sign-in) says.
+- A GitHub token, a GitHub device sign-in and a Forgejo token are not revoked by the library, as [Device sign-in](#device-sign-in) says.
 - The OAuth authorization-code grant has no source here. To use it, implement `CredentialSource` yourself.

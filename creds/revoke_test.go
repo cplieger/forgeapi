@@ -85,7 +85,10 @@ func TestRevokeRecordRefusals(t *testing.T) {
 		code string
 	}{
 		{name: "a_github_record", code: forgeapi.CodeGrantUnsupported, edit: func(r *creds.Record, _ *forgeapi.Connection) { r.Family = forgeapi.FamilyGitHub }},
-		{name: "a_static_record", code: forgeapi.CodeGrantUnsupported, edit: func(r *creds.Record, _ *forgeapi.Connection) { r.Kind = forgeapi.CredKindStatic }},
+		{name: "a_github_static_record", code: forgeapi.CodeGrantUnsupported, edit: func(r *creds.Record, _ *forgeapi.Connection) {
+			r.Family, r.Kind = forgeapi.FamilyGitHub, forgeapi.CredKindStatic
+		}},
+		{name: "a_gitlab_app_record", code: forgeapi.CodeGrantUnsupported, edit: func(r *creds.Record, _ *forgeapi.Connection) { r.Kind = forgeapi.CredKindAppInstallation }},
 		{name: "another_destination", code: forgeapi.CodeConnectionInvalid, edit: func(_ *creds.Record, c *forgeapi.Connection) {
 			c.Headers = []forgeapi.Header{{Name: "X-Gateway", Value: masked.NewSecret("one")}}
 		}},
