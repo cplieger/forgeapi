@@ -25,6 +25,10 @@ const maxSafeInteger = 1<<53 - 1
 
 var errSettingsDecode = errors.New("creds: settings are read only from a credential store")
 
+// errSettingsTooLarge names the field and its bound, never the value or its
+// size, since the value can hold a secret.
+var errSettingsTooLarge = fmt.Errorf("%w: settings over %d KiB", ErrRecordInvalid, maxSettingsBytes>>10)
+
 // Settings is one connection's configuration in canonical JSON form: an
 // object this package never interprets. It is immutable, and every printer,
 // encoding/json and a reflect walk see it masked, because a consumer's
@@ -40,7 +44,8 @@ type Settings struct {
 // The canonical form has no insignificant whitespace, every object's members
 // sorted by the bytes of their names, strings escaped as encoding/json
 // escapes them with HTML escaping off and integers in shortest decimal; it is
-// at most 64 KiB. Two spellings of one object answer equal Settings.
+// at most 64 KiB (sealed.MaxAtRestPayload, the most the store seals in one
+// field). Two spellings of one object answer equal Settings.
 func NewSettings(data []byte) (Settings, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	if dec.PeekKind() != '{' {
@@ -61,7 +66,7 @@ func NewSettings(data []byte) (Settings, error) {
 	}
 	out := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 	if len(out) > maxSettingsBytes {
-		return Settings{}, ErrRecordInvalid
+		return Settings{}, errSettingsTooLarge
 	}
 	return Settings{canonical: masked.NewSecret(string(out))}, nil
 }

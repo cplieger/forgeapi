@@ -3,10 +3,13 @@ package creds_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3/creds"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 func mustSettings(t *testing.T, data string) creds.Settings {
@@ -51,12 +54,31 @@ func TestNewSettingsAnswersOneCanonicalForm(t *testing.T) {
 	}
 }
 
-func TestNewSettingsRefuses(t *testing.T) {
-	fits := `{"a":"` + strings.Repeat("x", 64<<10-8) + `"}`
-	if len(fits) != 64<<10 {
+func TestSettingsHoldExactlyWhatTheStoreSeals(t *testing.T) {
+	fits := `{"a":"` + strings.Repeat("x", sealed.MaxAtRestPayload-8) + `"}`
+	if len(fits) != sealed.MaxAtRestPayload {
 		t.Fatalf("Setup: the largest case is %d bytes", len(fits))
 	}
-	mustSettings(t, fits)
+	if got := len(mustSettings(t, fits).Reveal()); got != sealed.MaxAtRestPayload {
+		t.Errorf("the largest Settings holds %d bytes, want %d", got, sealed.MaxAtRestPayload)
+	}
+	over := `{"a":"` + strings.Repeat("x", sealed.MaxAtRestPayload-7) + `"}`
+	s, err := creds.NewSettings([]byte(over))
+	if !errors.Is(err, creds.ErrRecordInvalid) || !s.IsZero() {
+		t.Fatalf("NewSettings one byte over = %v, %v, want ErrRecordInvalid", s.IsZero(), err)
+	}
+	want := fmt.Sprintf("settings over %d KiB", sealed.MaxAtRestPayload>>10)
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("the refusal %q does not name the field and its bound %q", err, want)
+	}
+	for _, leak := range []string{"xxxx", strconv.Itoa(len(over))} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("the refusal %q carries %q, the value or its size", err, leak)
+		}
+	}
+}
+
+func TestNewSettingsRefuses(t *testing.T) {
 	cases := []struct{ name, in string }{
 		{"fraction", `{"a":1.5}`},
 		{"integral_fraction", `{"a":1.0}`},
@@ -75,8 +97,7 @@ func TestNewSettingsRefuses(t *testing.T) {
 		{"two_values", `{} {}`},
 		{"trailing_bytes", `{}x`},
 		{"truncated", `{"a":`},
-		{"over_64_kib", `{"a":"` + strings.Repeat("x", 64<<10-7) + `"}`},
-		{"over_64_kib_once_escaped", `{"a":"` + strings.Repeat("\u2028", 64<<10/6) + `"}`},
+		{"over_the_bound_once_escaped", `{"a":"` + strings.Repeat("\u2028", sealed.MaxAtRestPayload/6) + `"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
