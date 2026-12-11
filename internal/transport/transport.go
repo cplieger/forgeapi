@@ -888,17 +888,10 @@ func proxyFor(conn *Config) (func(*http.Request) (*url.URL, error), error) {
 	if u.User != nil {
 		return nil, local(codes.ConnectionInvalid, "proxy URL carries userinfo, which ProxyUsername and ProxyPassword hold instead")
 	}
-	switch u.Scheme {
-	case schemeHTTP, schemeHTTPS, schemeSOCKS5:
-	case schemeSOCKS5H:
-		return nil, local(codes.ConnectionInvalid, "a socks5h proxy resolves the forge's name itself, past the address check; use socks5")
-	default:
-		return nil, local(codes.ConnectionInvalid, "proxy URL carries a scheme this library does not proxy over")
+	if err := ssrf.CheckProxyURL(u); err != nil {
+		return nil, proxyURLRefusal(u.Scheme)
 	}
-	if fe := checkProxyForm(u); fe != nil {
-		return nil, fe
-	}
-	if err := checkProxyCredentials(u.Scheme, conn.ProxyUsername, conn.ProxyPassword); err != nil {
+	if err := checkProxyCredentials(u, conn.ProxyUsername, conn.ProxyPassword); err != nil {
 		return nil, err
 	}
 	username, password := conn.ProxyUsername, conn.ProxyPassword
@@ -911,60 +904,27 @@ func proxyFor(conn *Config) (func(*http.Request) (*url.URL, error), error) {
 	}, nil
 }
 
-// checkProxyForm refuses a proxy URL the transport refuses at every dial: one
-// with a path, query or fragment, a port outside 1 to 65535, a host outside its
-// ASCII (punycode) form, or a host [proxyHostForm] refuses.
-func checkProxyForm(u *url.URL) *Failure {
-	if u.Opaque != "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return local(codes.ConnectionInvalid, "proxy URL carries a path, query or fragment")
+// proxyURLRefusal is the refusal of a proxy URL [ssrf.CheckProxyURL] refuses,
+// in words that name the rule and never the URL. A socks5h proxy is named apart
+// because it resolves the forge's name itself, past the address check.
+func proxyURLRefusal(scheme string) *Failure {
+	switch scheme {
+	case schemeHTTP, schemeHTTPS, schemeSOCKS5:
+		return local(codes.ConnectionInvalid, "proxy URL is not scheme://host[:port] with a port from 1 to 65535 and a host that is an address without a zone or an ASCII DNS name whose last label is not a number")
+	case schemeSOCKS5H:
+		return local(codes.ConnectionInvalid, "a socks5h proxy resolves the forge's name itself, past the address check; use socks5")
+	default:
+		return local(codes.ConnectionInvalid, "proxy URL carries a scheme this library does not proxy over")
 	}
-	if p := u.Port(); p != "" {
-		if n, err := strconv.ParseUint(p, 10, 16); err != nil || n == 0 {
-			return local(codes.ConnectionInvalid, "proxy URL carries a port outside 1 to 65535")
-		}
-	}
-	if !asciiHost(u) {
-		return local(codes.ConnectionInvalid, "proxy host is not in its ASCII (punycode) form")
-	}
-	if !proxyHostForm(u.Hostname()) {
-		return local(codes.ConnectionInvalid, "proxy host is neither an address without a zone nor a DNS name")
-	}
-	return nil
 }
-
-// proxyHostForm is the proxy host the transport dials, as ssrf v2's proxy dial
-// checks it: an IP literal with no zone, or a name of at most 253 bytes once one
-// trailing dot is dropped, in labels of 1 to 63 letters, digits, "-" or "_" with
-// no hyphen at either end, whose last label is not a number (WHATWG URL "ends in
-// a number": all digits, or "0x" and hex digits).
-func proxyHostForm(host string) bool {
-	if addr, err := netip.ParseAddr(host); err == nil {
-		return addr.Zone() == ""
-	}
-	name := strings.TrimSuffix(host, ".")
-	if name == "" || len(name) > 253 {
-		return false
-	}
-	labels := strings.Split(name, ".")
-	for _, label := range labels {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' || strings.Trim(label, labelBytes) != "" {
-			return false
-		}
-	}
-	last := labels[len(labels)-1]
-	if len(last) >= 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') {
-		return strings.Trim(last[2:], "0123456789abcdefABCDEF") != ""
-	}
-	return strings.Trim(last, "0123456789") != ""
-}
-
-const labelBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
 // checkProxyCredentials refuses proxy credentials the proxy's own protocol cannot
-// carry, which would fail every dial: Basic credentials to an http or https proxy
-// hold no colon in the user-id and no control character (RFC 7617 section 2), and
-// a SOCKS5 username or password is at most 255 octets (RFC 1929).
-func checkProxyCredentials(scheme, username string, password masked.Secret) error {
+// carry, which would fail every dial: a password with no username, a control
+// character in Basic credentials to an http or https proxy (RFC 7617 section 2),
+// and whatever [ssrf.CheckProxyURL] refuses of the URL the dial will send, with
+// its userinfo: a colon in a Basic user-id, or a SOCKS5 username or password
+// over 255 octets (RFC 1929).
+func checkProxyCredentials(u *url.URL, username string, password masked.Secret) error {
 	if username == "" {
 		if !password.IsZero() {
 			return local(codes.ConnectionInvalid, "proxy password is set with no username")
@@ -972,20 +932,19 @@ func checkProxyCredentials(scheme, username string, password masked.Secret) erro
 		return nil
 	}
 	text := password.Reveal()
-	switch scheme {
-	case schemeHTTP, schemeHTTPS:
-		if strings.Contains(username, ":") {
-			return local(codes.ConnectionInvalid, "proxy username carries a colon, which Basic credentials cannot")
-		}
-		if strings.ContainsFunc(username+text, isControl) {
-			return local(codes.ConnectionInvalid, "proxy username or password carries a control character, which Basic credentials cannot")
-		}
-	case schemeSOCKS5:
-		if len(username) > 255 || len(text) > 255 {
-			return local(codes.ConnectionInvalid, "proxy username or password is over the 255 octets SOCKS5 carries")
-		}
+	basic := u.Scheme == schemeHTTP || u.Scheme == schemeHTTPS
+	if basic && strings.ContainsFunc(username+text, isControl) {
+		return local(codes.ConnectionInvalid, "proxy username or password carries a control character, which Basic credentials cannot")
 	}
-	return nil
+	withUser := *u
+	withUser.User = url.UserPassword(username, text)
+	if ssrf.CheckProxyURL(&withUser) == nil {
+		return nil
+	}
+	if basic {
+		return local(codes.ConnectionInvalid, "proxy username carries a colon, which Basic credentials cannot")
+	}
+	return local(codes.ConnectionInvalid, "proxy username or password is over the 255 octets SOCKS5 carries")
 }
 
 // isControl is RFC 5234's CTL.
