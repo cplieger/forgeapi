@@ -29,9 +29,10 @@ const (
 // RevokeRecord ends a GitLab device sign-in's grant at its issuer (RFC 7009)
 // by client id, which GitLab accepts from a public application. It refuses,
 // sending nothing, any other record ([forgeapi.CodeGrantUnsupported]), one
-// saved for another destination than conn's and a connection StartDeviceGrant
-// refuses. A 200 answers nil, a lost answer is retryable, and every failure
-// has Source true and Status 0. Removing the record is the caller's.
+// with no refresh token or client id ([ErrRecordInvalid]), one saved for
+// another destination than conn's and a connection StartDeviceGrant refuses.
+// A 200 answers nil, a lost answer is retryable, and every failure of the
+// exchange has Source true and Status 0. Removing the record is the caller's.
 //
 //nolint:gocritic // hugeParam: the connection and the record by value are the published signature's own parameters
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error {

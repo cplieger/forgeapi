@@ -6,15 +6,12 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"log/slog"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
-	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
-	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/sealed/v2"
 )
 
@@ -190,13 +187,9 @@ func (s *fileStore) outcome(b *observe.Batch, rec *Record, reached forgeapi.Cred
 // claim writes cur, the record the owner read, marked refreshing, before its
 // refresh is sent, and answers the claim as committed; false is a record that
 // changed since the read. It refuses a refresh that would leave the claim no
-// room to settle, and one not sent over https, whose form carries the refresh
-// token. Where it answers any error nothing may be sent: a claim not
+// room to settle. Where it answers any error nothing may be sent: a claim not
 // acknowledged is released by the owner's next read.
 func (s *fileStore) claim(b *observe.Batch, c *custody, cur *Record) (Record, bool, error) {
-	if u, err := url.Parse(cur.WebBaseURL); err != nil || u.Scheme != "https" {
-		return Record{}, false, link.ErrorOf(transport.Local(forgeapi.CodePlaintextRefused, textPlaintext))
-	}
 	if cur.Usability != UsabilityUnmarked {
 		return Record{}, false, ErrRecordInvalid
 	}

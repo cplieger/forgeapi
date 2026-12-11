@@ -165,7 +165,7 @@ func (s *StoredSource) Kind() forgeapi.CredKind {
 	var b observe.Batch
 	defer s.store.deliver(&b)
 	v, err := s.store.writer().peek(&b, s.key)
-	if err != nil || s.check(&v.entry) != nil {
+	if err != nil || s.check(opStoredToken, &v.entry) != nil {
 		return forgeapi.CredKindUnknown
 	}
 	return v.entry.Record.Kind
@@ -266,9 +266,9 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 		case err != nil:
 			return masked.Secret{}, s.failed(&b, opToken, err)
 		case foreign:
-			return masked.Secret{}, s.reconnect(textForeignClaim)
+			return masked.Secret{}, s.reconnect(opToken, textForeignClaim)
 		}
-		if refused := s.check(&e); refused != nil {
+		if refused := s.check(opToken, &e); refused != nil {
 			return masked.Secret{}, refused
 		}
 		rec := e.Record
@@ -276,7 +276,7 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 		case standValid:
 			return rec.Token, nil
 		case standEnded:
-			return masked.Secret{}, s.reconnect(text)
+			return masked.Secret{}, s.reconnect(opToken, text)
 		}
 		token, again, err := s.refresh(ctx, &b, c, &rec)
 		if !again {
@@ -295,10 +295,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, c *custody
 	}
 	w := s.store.writer()
 	claim, ok, err := w.claim(b, c, cur)
-	_, plaintext := errors.AsType[*forgeapi.Error](err)
 	switch {
-	case plaintext:
-		return masked.Secret{}, false, s.refusal(opToken, forgeapi.CodePlaintextRefused, codes.KindUnknown, textPlaintext)
 	case err != nil:
 		return masked.Secret{}, false, s.failed(b, opToken, err)
 	case !ok:
@@ -367,25 +364,25 @@ func attemptRefused(err error) bool {
 // stateOf is where v's record sits at now, with the refusal StoredToken
 // answers for it.
 func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, error) {
-	if err := s.check(&v.entry); err != nil {
+	if err := s.check(opStoredToken, &v.entry); err != nil {
 		return forgeapi.CredReconnectRequired, err
 	}
 	switch {
 	case v.foreign:
-		return forgeapi.CredReconnectRequired, s.reconnect(textForeignClaim)
+		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textForeignClaim)
 	case v.sending:
 		return forgeapi.CredRefreshing, s.refusal(opStoredToken, "", codes.KindTransient, textRefreshing)
 	case v.owed && v.owedMark == UsabilitySpent:
-		return forgeapi.CredReconnectRequired, s.reconnect(textSpent)
+		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textSpent)
 	case v.owed && v.owedMark != UsabilityUnmarked:
-		return forgeapi.CredReconnectRequired, s.reconnect(textRefusedGrant)
+		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, textRefusedGrant)
 	case v.owed:
 		return forgeapi.CredRefreshDue, s.refusal(opStoredToken, "", codes.KindTransient, textHeld)
 	}
 	rec := &v.entry.Record
 	switch st, text := standingOf(rec, now); {
 	case st == standEnded:
-		return forgeapi.CredReconnectRequired, s.reconnect(text)
+		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, text)
 	case st == standDue && expired(rec, now):
 		return forgeapi.CredRefreshDue, s.refusal(opStoredToken, "", codes.KindTransient, textDueExpired)
 	case st == standDue:
@@ -396,15 +393,15 @@ func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, erro
 
 // check refuses an entry that holds no credential of this source's: none,
 // one whose secrets open under no key, or one saved for another connection.
-func (s *StoredSource) check(e *Entry) error {
+func (s *StoredSource) check(op string, e *Entry) error {
 	r := &e.Record
 	switch {
 	case !e.Present:
-		return s.reconnect(textGone)
+		return s.reconnect(op, textGone)
 	case e.Unopenable:
-		return s.reconnect(textUnopenable)
+		return s.reconnect(op, textUnopenable)
 	case r.Binding != s.binding || r.Destination != s.atRest || r.WebBaseURL != s.want.Web() || r.Family != s.family:
-		return s.reconnect(textOtherConnection)
+		return s.reconnect(op, textOtherConnection)
 	}
 	return nil
 }
@@ -482,8 +479,8 @@ func (s *StoredSource) failed(b *observe.Batch, op string, err error) error {
 	})
 }
 
-func (s *StoredSource) reconnect(text string) error {
-	return s.refusal(opToken, forgeapi.CodeReconnectRequired, codes.KindUnauthorized, text)
+func (s *StoredSource) reconnect(op, text string) error {
+	return s.refusal(op, forgeapi.CodeReconnectRequired, codes.KindUnauthorized, text)
 }
 
 func (s *StoredSource) refusal(op, code string, kind codes.Kind, text string) error {

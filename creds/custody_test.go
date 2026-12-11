@@ -279,24 +279,6 @@ func TestAFailedClaimSendsNothing(t *testing.T) {
 			}
 		})
 	}
-	t.Run("over_plain_http", func(t *testing.T) {
-		dir := storeDir(t)
-		s := openStore(t, dir)
-		rec := rotatingRecord(t, "access-1", "refresh-1")
-		rec.WebBaseURL = "http://gitea.lan"
-		rec.Family = forgeapi.FamilyGitea
-		made := mustCreate(t, s, "k", 0, rec)
-		before := fileOf(t, dir)
-		c := mustAcquire(t, s, "k")
-		defer s.core.leave(c)
-		var b observe.Batch
-		_, ok, err := s.core.claim(&b, c, &made)
-		var fe *forgeapi.Error
-		if !errors.As(err, &fe) || fe.Code != forgeapi.CodePlaintextRefused || ok {
-			t.Errorf("claim over http = %v, %v, want CodePlaintextRefused", ok, err)
-		}
-		assertUnchanged(t, dir, before)
-	})
 }
 
 func TestAHeldPairIsStoredByTheNextCallFirst(t *testing.T) {

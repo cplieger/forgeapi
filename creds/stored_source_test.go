@@ -269,11 +269,12 @@ func TestAStoredSourceRefusesAnotherDestination(t *testing.T) {
 			src := source(t, conn, s, made.Binding+tc.shift, loopback()...)
 
 			tok, err := src.Token(t.Context())
-			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired); tok != "" || !strings.Contains(fe.Message, "for another connection") {
-				t.Errorf("Token = %q, %v, want no token and the stored record for another connection", tok, err)
+			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired); tok != "" || !strings.Contains(fe.Message, "for another connection") || fe.Op != "Token" {
+				t.Errorf("Token = %q, %v, want no token and the stored record for another connection, naming Token", tok, err)
 			}
-			if got, state, err := src.StoredToken(); !got.IsZero() || state != forgeapi.CredReconnectRequired || err == nil {
-				t.Errorf("StoredToken = %v, %v, %v, want the zero token, reconnect_required and a refusal", got, state, err)
+			got, state, err := src.StoredToken()
+			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired); !got.IsZero() || state != forgeapi.CredReconnectRequired || fe.Op != "StoredToken" {
+				t.Errorf("StoredToken = %v, %v, %v, want the zero token, reconnect_required and a refusal naming StoredToken", got, state, err)
 			}
 			if got := src.State(); got != forgeapi.CredReconnectRequired {
 				t.Errorf("State = %v, want reconnect_required", got)
