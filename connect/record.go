@@ -25,6 +25,10 @@ type target struct {
 	web    string
 	family forgeapi.Family
 	dest   creds.DestinationDigest
+	// live is the destination's Digest: a ticket carries it, because a
+	// DestinationDigest has no byte form, and it compares only within this
+	// process.
+	live [32]byte
 	// grant is creds.DigestGrant of an App installation's selector and grant,
 	// and zero for every other kind.
 	grant [32]byte
@@ -47,7 +51,7 @@ func targetOf(conn forgeapi.Connection, opts []forgeapi.Option, grant [32]byte) 
 	if err != nil {
 		return target{}, err
 	}
-	return target{family: conn.Family, web: d.Web(), dest: dest, grant: grant}, nil
+	return target{family: conn.Family, web: d.Web(), dest: dest, live: d.Digest(), grant: grant}, nil
 }
 
 // heldBy reports whether rec is saved for t: the same family, destination

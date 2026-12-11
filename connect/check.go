@@ -3,8 +3,11 @@ package connect
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/creds"
 )
 
 // Check is one forge-specific fact a consumer adds to the account check, built
@@ -25,6 +28,8 @@ type CheckAnswer struct {
 
 // Checked is what a check found, as the consumer receives it in Go.
 type Checked struct {
+	// Ticket is the sealed ticket the save of the same draft takes back.
+	Ticket string
 	Checks []CheckAnswer
 	Caps   Caps
 }
@@ -52,4 +57,185 @@ type SupportEntry struct {
 	Key      string            `json:"key"`
 	Evidence forgeapi.Evidence `json:"evidence"`
 	Support  forgeapi.Support  `json:"support"`
+}
+
+// Check reads what d's credential can do at d's destination and answers it
+// with the ticket a save of the same draft takes back. A draft keeping a
+// saved secret passes the retained-secret gate first, with nothing sent
+// before it. A refusal of the draft is [ErrDraftInvalid], of the store's
+// read the store's error, of the forge or the transport the base's error,
+// and of a [Check] that check's own error.
+func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
+	if err := ctx.Err(); err != nil {
+		return Checked{}, err
+	}
+	cand, err := c.candidateOf(&caller, d)
+	if err != nil {
+		return Checked{}, err
+	}
+	scope := c.cfg.Store.Scope()
+	e, err := c.gate(&caller, d, &cand.target)
+	if err != nil {
+		return Checked{}, err
+	}
+	ck, _, err := c.read(ctx, d, &cand, &e)
+	if err != nil {
+		return Checked{}, err
+	}
+	t := ticket{
+		expected: expectationOf(e), scope: scope, who: cand.who, dest: cand.target.live,
+		cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept,
+		from: cand.from, kind: cand.kind,
+	}
+	if cand.from == fromStore {
+		if t.stored, err = c.storedPrint(d, &e.Record); err != nil {
+			return Checked{}, err
+		}
+		t.kind = e.Record.Kind
+	}
+	if ck.Ticket, err = c.sealTicket(&t); err != nil {
+		return Checked{}, err
+	}
+	return ck, nil
+}
+
+// storedPrint fingerprints the saved secret a kept credential's check read:
+// the App key the draft carries, or rec's token.
+func (c *Connector) storedPrint(d *Draft, rec *creds.Record) ([32]byte, error) {
+	if d.Credential.App != nil {
+		return c.appPrint(d.Credential.App)
+	}
+	return c.tokenPrint(rec.Kind, rec.Token, rec.RefreshToken, rec.ClientID), nil
+}
+
+// read opens a client for d's candidate and reads its caps, then runs the
+// consumer's checks on the same client. It answers the account the forge
+// named, which an App installation, reading no account, leaves zero.
+func (c *Connector) read(ctx context.Context, d *Draft, cand *candidate, e *creds.Entry) (Checked, forgeapi.Account, error) {
+	conn := d.Connection
+	src, err := c.source(d, cand, e)
+	if err != nil {
+		return Checked{}, forgeapi.Account{}, err
+	}
+	conn.Credential = src
+	cl, err := forgeapi.Open(ctx, conn, c.cfg.ClientOptions...)
+	if err != nil {
+		return Checked{}, forgeapi.Account{}, err
+	}
+	defer cl.Close()
+	caps := Caps{OwnersPartial: true, Credential: forgeapi.TokenAppInstallation}
+	var account forgeapi.Account
+	if cand.kind != forgeapi.CredKindAppInstallation {
+		if account, err = cl.Whoami(ctx); err != nil {
+			return Checked{}, forgeapi.Account{}, err
+		}
+		var page forgeapi.Page[forgeapi.Owner]
+		if page, err = cl.ListOwners(ctx); err != nil {
+			return Checked{}, forgeapi.Account{}, err
+		}
+		caps.Credential, caps.Owners = account.Credential, page.Items
+		caps.OwnersPartial = page.Partial != nil || page.Next != ""
+	}
+	if d.Probe != nil {
+		caps.Probed, caps.Permissions = d.Probe.Owner, slices.Clone(d.Probe.Needs)
+	}
+	if caps.Grant, err = cl.GrantCaps(ctx, d.Probe.options()...); err != nil {
+		return Checked{}, forgeapi.Account{}, err
+	}
+	answers, err := c.runChecks(ctx, cl, &caps)
+	if err != nil {
+		return Checked{}, forgeapi.Account{}, err
+	}
+	return Checked{Caps: caps, Checks: answers}, account, nil
+}
+
+// source builds the credential the check sends: the person's token or App
+// key, a kept token through the store where the record is saved for this
+// destination, and the saved token alone for a retarget the person
+// authorised, so no refresh of it goes to the new destination.
+func (c *Connector) source(d *Draft, cand *candidate, e *creds.Entry) (forgeapi.CredentialSource, error) {
+	conn, opts := d.Connection, c.cfg.ClientOptions
+	switch {
+	case d.Credential.App != nil:
+		a := d.Credential.App
+		key, err := creds.NewAppKey(a.Issuer, a.Signer)
+		if err != nil {
+			return nil, err
+		}
+		src, err := creds.NewAppSource(conn, key, creds.AppSourceConfig{Installation: a.Installation, Grant: a.Grant}, opts...)
+		if err != nil {
+			return nil, err
+		}
+		return src, nil
+	case cand.from == fromPerson:
+		src, err := forgeapi.NewStaticSource(conn, d.Credential.Token, opts...)
+		if err != nil {
+			return nil, err
+		}
+		return src, nil
+	case cand.target.heldBy(&e.Record):
+		src, err := creds.NewStoredSource(conn, c.cfg.Store, d.Key, e.Record.Binding, opts...)
+		if err != nil {
+			return nil, err
+		}
+		return src, nil
+	}
+	src, err := forgeapi.NewStaticSource(conn, e.Record.Token, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return src, nil
+}
+
+// runChecks runs Config.Checks in order on cl, each over its own copy of
+// caps, and answers each non-nil value JSON-encoded.
+func (c *Connector) runChecks(ctx context.Context, cl *forgeapi.Client, caps *Caps) ([]CheckAnswer, error) {
+	answers := []CheckAnswer{}
+	for _, ch := range c.cfg.Checks {
+		v, err := ch.Run(ctx, cl, caps.clone())
+		if err != nil {
+			return nil, err
+		}
+		if v == nil {
+			continue
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, fmt.Errorf("connect: check %q answered a value that does not encode: %w", ch.Name, err)
+		}
+		answers = append(answers, CheckAnswer{Check: ch.Name, Value: raw})
+	}
+	return answers, nil
+}
+
+// Result answers ck as the check's wire answer, every verdict read through
+// GrantCaps' accessors: one entry per grant key in
+// [forgeapi.GrantCapabilities] order, the probed owner's reach where one
+// was probed, and one entry per probed permission in request order.
+func (ck *Checked) Result() CheckResult {
+	g := ck.Caps.Grant
+	r := CheckResult{
+		Ticket: ck.Ticket, Owners: slices.Clone(ck.Caps.Owners), Checks: slices.Clone(ck.Checks),
+		Credential: ck.Caps.Credential, OwnersPartial: ck.Caps.OwnersPartial,
+		Grant: []SupportEntry{}, Permissions: []SupportEntry{},
+	}
+	if r.Owners == nil {
+		r.Owners = []forgeapi.Owner{}
+	}
+	if r.Checks == nil {
+		r.Checks = []CheckAnswer{}
+	}
+	for _, k := range forgeapi.GrantCapabilities() {
+		s, e := g.Support(k)
+		r.Grant = append(r.Grant, SupportEntry{Key: string(k), Support: s, Evidence: e})
+	}
+	if ck.Caps.Probed != "" {
+		s, e := g.Reaches()
+		r.Reach = &SupportEntry{Key: ck.Caps.Probed, Support: s, Evidence: e}
+	}
+	for _, p := range ck.Caps.Permissions {
+		s, e := g.Holds(p)
+		r.Permissions = append(r.Permissions, SupportEntry{Key: p, Support: s, Evidence: e})
+	}
+	return r
 }

@@ -1,11 +1,13 @@
 package connect
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/sealed/v2"
 )
 
 // ErrConfigInvalid is a [Config] that [New] refuses.
@@ -13,7 +15,12 @@ var ErrConfigInvalid = errors.New("connect: invalid config")
 
 // Connector serves the connection flow over one [Config].
 type Connector struct {
-	cfg Config
+	// tickets seals check tickets under a key held in memory alone, and k
+	// keys the fingerprints they carry: a ticket outlives no restart, so the
+	// person checks again after one.
+	tickets *sealed.Sealer
+	cfg     Config
+	k       [32]byte
 }
 
 // New validates cfg and answers its Connector: a Store is required, each Check
@@ -45,5 +52,7 @@ func New(cfg Config) (*Connector, error) { //nolint:gocritic // hugeParam: read 
 	cfg.Omit = slices.Clone(cfg.Omit)
 	cfg.ClientOptions = slices.Clone(cfg.ClientOptions)
 	cfg.Require = slices.Clone(cfg.Require)
-	return &Connector{cfg: cfg}, nil
+	c := &Connector{cfg: cfg, tickets: sealed.NewEphemeral()}
+	_, _ = rand.Read(c.k[:]) // crypto/rand.Read never answers an error
+	return c, nil
 }
