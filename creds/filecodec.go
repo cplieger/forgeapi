@@ -2,6 +2,7 @@ package creds
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"errors"
@@ -51,6 +52,9 @@ type row struct {
 	sealed [fieldCount]string
 	rec    Record
 	open   [fieldCount]openState
+	// digest is the SHA-256 of the row's bytes as read, so two rows at one
+	// binding and revision tell apart; a row not read from a file has none.
+	digest [32]byte
 }
 
 // fileState is one decoded credential file.
@@ -115,25 +119,33 @@ var marks = []Usability{UsabilityReconnectRequired, UsabilitySpent, UsabilityRef
 // bound, or ErrRecordInvalid where the decoder would refuse them, so a
 // writer never publishes a file its next read refuses.
 func encodeFile(s *sealed.Sealer, st *fileState) ([]byte, error) {
+	data, _, err := encodeChecked(s, st)
+	return data, err
+}
+
+// encodeChecked is encodeFile answering also the state its bytes decode to,
+// whose rows carry their digests.
+func encodeChecked(s *sealed.Sealer, st *fileState) ([]byte, *fileState, error) {
 	var buf bytes.Buffer
 	w := fileWriter{enc: jsontext.NewEncoder(&buf), sealer: s}
 	w.file(st)
 	if w.err != nil {
 		if errors.Is(w.err, ErrNoSealer) {
-			return nil, ErrNoSealer
+			return nil, nil, ErrNoSealer
 		}
-		return nil, ErrRecordInvalid
+		return nil, nil, ErrRecordInvalid
 	}
 	if buf.Len() > maxFileBytes {
-		return nil, ErrStoreFull
+		return nil, nil, ErrStoreFull
 	}
-	if _, err := decodeFile(s, buf.Bytes()); err != nil {
+	decoded, err := decodeFile(s, buf.Bytes())
+	if err != nil {
 		if errors.Is(err, ErrFileInvalid) {
-			return nil, ErrRecordInvalid
+			return nil, nil, ErrRecordInvalid
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	return buf.Bytes(), nil
+	return buf.Bytes(), decoded, nil
 }
 
 type fileWriter struct {
@@ -462,9 +474,19 @@ func (r *fileReader) records() (map[string]*row, error) {
 		if !validKey(key) {
 			return ErrFileInvalid
 		}
-		rw, err := r.record()
+		raw, err := r.dec.ReadValue()
+		if err != nil {
+			return ErrFileInvalid
+		}
+		raw = bytes.Clone(raw)
+		sub := fileReader{dec: jsontext.NewDecoder(bytes.NewReader(raw)), sealer: r.sealer}
+		rw, err := sub.record()
+		if err != nil {
+			return err
+		}
+		rw.digest = sha256.Sum256(raw)
 		out[key] = rw
-		return err
+		return nil
 	})
 	return out, err
 }

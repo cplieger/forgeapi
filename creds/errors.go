@@ -26,8 +26,9 @@ var ErrNoSealer = errors.New("creds: no sealing key")
 var ErrWriterLost = errors.New("creds: writer lost")
 
 // ErrWriterHeld is an [OpenFileStore] on Linux whose directory another open
-// store holds, in this process or another on this host. Nothing is opened;
-// the open succeeds once that store is closed.
+// store holds, in this process or another on this host, or an open whose
+// floor another writer is moving. Nothing is opened; the open succeeds once
+// that store is closed.
 var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
 
 // ErrDirNotPrivate is a credential directory another user owns, or one that
@@ -41,10 +42,12 @@ var ErrStorageFailed = errors.New("creds: storage failed")
 
 // ErrNotAcknowledged is a write that may have published and was not
 // acknowledged: the operating system could not say whether the file was
-// replaced, and readers may already see the change. Create, Replace and
-// Remove answer it with true and the record as published. The store's next
-// call learns whether it landed before it reads or writes anything else; a
-// caller that must know calls [FileStore.LoadSettled].
+// replaced or, with a floor, the floor did not settle it or the medium did
+// not prove it durable, each cause carried beneath it. Readers may already
+// see the change. Create, Replace and Remove answer it with true and the
+// record as published. The store finishes it before it serves that key or
+// writes again; a call that cannot answers it with false, nothing of its own
+// done. A caller that must know calls [FileStore.LoadSettled].
 var ErrNotAcknowledged = errors.New("creds: write not acknowledged")
 
 // ErrStoreFull is a write whose file would pass its size bound: 3 MiB for a
@@ -56,6 +59,31 @@ var ErrStoreFull = errors.New("creds: store full")
 // would pass 2^53 - 1, the largest the file holds exactly. Nothing is
 // written; the store needs a reset.
 var ErrStoreExhausted = errors.New("creds: store exhausted")
+
+// ErrRolledBack is an [OpenFileStore] with a floor whose file is neither the
+// state the floor settled nor that state with its pending step applied: a
+// restore brought back a state the person was told had changed. Nothing is
+// opened; [ResetFileStore] starts the store again empty, and every
+// connection is reconnected.
+var ErrRolledBack = errors.New("creds: credential store rolled back")
+
+// ErrNotDurable is, with a floor, a write the medium did not prove durable,
+// or an open, a floor or a reset that could not prove its medium flushes. A
+// write answers it inside [ErrNotAcknowledged] and the next call retries; at
+// open, nothing is opened.
+var ErrNotDurable = errors.New("creds: write not proved durable")
+
+// ErrFloorFailed is a floor that failed to load, reserve, settle or abandon
+// a step, or whose file does not decode. Before a publication nothing is
+// written; after one, the write answers it inside [ErrNotAcknowledged] and
+// the next call retries.
+var ErrFloorFailed = errors.New("creds: floor failed")
+
+// ErrFloorSuperseded is a floor refusing a transition it was not asked for:
+// a step over a settled state it has left, or one that is not its pending
+// step. Another writer moved the floor; the store answers it latched as
+// [ErrWriterLost], or at open as [ErrWriterHeld].
+var ErrFloorSuperseded = errors.New("creds: floor superseded")
 
 // ErrClosed is a call made on a store after its Close.
 var ErrClosed = errors.New("creds: store closed")
@@ -69,6 +97,9 @@ type storeError struct {
 
 func (e *storeError) Error() string   { return e.sentinel.Error() }
 func (e *storeError) Unwrap() []error { return []error{e.sentinel, e.cause} }
+
+// wrap answers sentinel carrying cause, itself an error of this package.
+func wrap(sentinel, cause error) error { return &storeError{sentinel: sentinel, cause: cause} }
 
 // failure answers sentinel, carrying the documented sentinel err matches.
 func failure(sentinel, err error) error {

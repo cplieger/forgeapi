@@ -22,3 +22,13 @@ func TestAStoreDoesNotOpenOnWindows(t *testing.T) {
 		t.Errorf("the directory was created: %v", err)
 	}
 }
+
+func TestAFloorAndAResetDoNotOpenOnWindows(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "floor")
+	if f, err := OpenFileFloor(dir); !errors.Is(err, ErrStorageFailed) || !errors.Is(err, filesafe.ErrModeUnsupported) || f != nil {
+		t.Errorf("OpenFileFloor = %v, %v, want ErrStorageFailed carrying ErrModeUnsupported", f, err)
+	}
+	if err := ResetFileStore(filepath.Join(t.TempDir(), "credentials"), nil); !errors.Is(err, ErrStorageFailed) || !errors.Is(err, filesafe.ErrModeUnsupported) {
+		t.Errorf("ResetFileStore = %v, want ErrStorageFailed carrying ErrModeUnsupported", err)
+	}
+}

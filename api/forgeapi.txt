@@ -561,14 +561,26 @@ type Entry struct {
 var ErrClosed = errors.New("creds: store closed")
 var ErrDirNotPrivate = errors.New("creds: credential directory not private")
 var ErrFileInvalid = errors.New("creds: credential file invalid")
+var ErrFloorFailed = errors.New("creds: floor failed")
+var ErrFloorSuperseded = errors.New("creds: floor superseded")
 var ErrNoSealer = errors.New("creds: no sealing key")
 var ErrNotAcknowledged = errors.New("creds: write not acknowledged")
+var ErrNotDurable = errors.New("creds: write not proved durable")
 var ErrRecordInvalid = errors.New("creds: record invalid")
+var ErrRolledBack = errors.New("creds: credential store rolled back")
 var ErrStorageFailed = errors.New("creds: storage failed")
 var ErrStoreExhausted = errors.New("creds: store exhausted")
 var ErrStoreFull = errors.New("creds: store full")
 var ErrWriterHeld = errors.New("creds: credential directory held by another writer")
 var ErrWriterLost = errors.New("creds: writer lost")
+type FileFloor struct {
+	// contains unexported members
+}
+func (f *FileFloor) Abandon(step Step) error
+func (f *FileFloor) Close() error
+func (f *FileFloor) Load() (FloorState, error)
+func (f *FileFloor) Reserve(step Step) error
+func (f *FileFloor) Settle(step Step) error
 type FileStore struct {
 	// contains unexported members
 }
@@ -584,7 +596,27 @@ func (s *FileStore) Remove(key string, prev Record) (bool, error)
 func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
 func (s *FileStore) Scope() [16]byte
 func (s *FileStore) Sync() error
+type Floor interface {
+	Load() (FloorState, error)
+	Reserve(step Step) error
+	Settle(step Step) error
+	Abandon(step Step) error
+}
+type FloorState struct {
+	Pending *Step
+	Settled Generations
+}
 func FullGrant() AppGrant
+type Gen struct {
+	Binding, Revision uint64
+	Absent bool
+	Digest [32]byte
+}
+type Generations struct {
+	Keys map[string]Gen
+	NextBinding uint64
+	Store [16]byte
+}
 type Installation struct {
 	// contains unexported members
 }
@@ -600,6 +632,7 @@ type Mark struct {
 }
 func NewSettings(data []byte) (Settings, error)
 func OnlyInstallation() Installation
+func OpenFileFloor(dir string) (*FileFloor, error)
 func OpenFileStore(dir string, opts ...Option) (*FileStore, error)
 type Option interface {
 	// contains unexported members
@@ -626,6 +659,7 @@ type Record struct {
 	SettingsRevision uint64
 }
 func (r *Record) Equal(o *Record) bool
+func ResetFileStore(dir string, f Floor) error
 type Settings struct {
 	// contains unexported members
 }
@@ -636,6 +670,14 @@ func (s Settings) LogValue() slog.Value
 func (s Settings) MarshalJSON() ([]byte, error)
 func (s Settings) Reveal() []byte
 func (s *Settings) UnmarshalJSON([]byte) error
+type Step struct {
+	Key string
+	Gen Gen
+	NextBinding uint64
+	Over [32]byte
+	Store [16]byte
+	Reset bool
+}
 type Usability int
 func (u Usability) String() string
 const UsabilityReconnectRequired Usability = iota + 1
@@ -643,6 +685,7 @@ const UsabilityRefreshing Usability = iota + 3
 const UsabilitySpent Usability = iota + 2
 const UsabilityUnmarked Usability = iota
 func WithCounters(c forgeapi.Counters) Option
+func WithFloor(f Floor) Option
 func WithLogger(l *slog.Logger) Option
 func WithOldRecordDir(dir string) Option
 func WithSealer(s *sealed.Sealer) Option

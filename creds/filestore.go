@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -48,22 +49,36 @@ var lstatOld = os.Lstat
 // directory and under the lock file it opened; otherwise the store answers
 // [ErrWriterLost] from then on.
 type FileStore struct {
-	dir       *credfile.Dir
-	lease     *credfile.Lease
-	sealer    *sealed.Sealer
-	logger    *slog.Logger
-	counters  forgeapi.Counters
-	oldPath   string
-	last      Mark
-	unsettled Mark
-	drawn     uint64
-	mu        sync.Mutex
-	id        [16]byte
-	scope     [16]byte
-	lost      bool
-	closed    bool
-	oldSeen   bool
-	warned    bool
+	dir      *credfile.Dir
+	lease    *credfile.Lease
+	sealer   *sealed.Sealer
+	logger   *slog.Logger
+	out      *outstanding
+	floor    Floor
+	counters forgeapi.Counters
+	oldPath  string
+	gens     Generations
+	last     Mark
+	drawn    uint64
+	mu       sync.Mutex
+	id       [16]byte
+	scope    [16]byte
+	lost     bool
+	closed   bool
+	oldSeen  bool
+	warned   bool
+}
+
+// outstanding is a commit that published, or may have, and is not
+// acknowledged.
+type outstanding struct {
+	key  string
+	data []byte
+	step Step
+	mark Mark
+	// published is whether the file is known to hold it, durable whether its
+	// publication was proved durable.
+	published, durable bool
 }
 
 // OpenFileStore opens the store in dir as its one writer, creating that
@@ -87,7 +102,7 @@ func OpenFileStore(dir string, opts ...Option) (*FileStore, error) {
 	if err != nil {
 		return nil, custodyFailure(err)
 	}
-	s := &FileStore{dir: d, sealer: o.sealer, logger: o.logger, counters: o.counters}
+	s := &FileStore{dir: d, sealer: o.sealer, logger: o.logger, counters: o.counters, floor: o.floor}
 	if err := s.takeLease(); err != nil {
 		_ = d.Close()
 		return nil, err
@@ -108,18 +123,160 @@ func (s *FileStore) open(oldDir string) error {
 		}
 		return failure(ErrStorageFailed, err)
 	}
+	var st *fileState
 	if found {
-		st, err := decodeFile(s.sealer, data)
-		if err != nil {
+		if st, err = decodeFile(s.sealer, data); err != nil {
 			return err
 		}
 		s.id, s.last = st.store, markOf(st, data)
 	} else {
-		_, _ = rand.Read(s.id[:])
+		s.id = drawID()
 	}
-	_, _ = rand.Read(s.scope[:])
+	s.scope = drawID()
+	if s.floor != nil {
+		if err := s.openFloor(st, data); err != nil {
+			return err
+		}
+		s.scope = s.id
+	}
 	s.lookForOld(oldDir)
 	return nil
+}
+
+// openFloor admits the file read at open against the floor: the state it
+// settled, abandoning a pending step that never landed; that state with the
+// pending step applied, which it settles; or no file over an empty floor,
+// which it starts. Each proves the medium durable first. Anything else is
+// ErrRolledBack.
+func (s *FileStore) openFloor(st *fileState, data []byte) error {
+	held, err := s.floor.Load()
+	if err != nil {
+		return ErrFloorFailed
+	}
+	if st == nil {
+		if !held.Settled.empty() {
+			return ErrRolledBack
+		}
+		return s.reset(&held.Settled)
+	}
+	g := gensOf(st)
+	switch {
+	case g.equal(&held.Settled):
+		err = s.openSettled(held.Pending, data)
+	case held.Pending != nil && g.equal(new(held.Settled.apply(held.Pending))):
+		err = s.openPending(held.Pending, data)
+	default:
+		err = ErrRolledBack
+	}
+	if err != nil {
+		return err
+	}
+	s.gens = g
+	return nil
+}
+
+// openSettled opens a file at the floor's settled state, abandoning a
+// pending step that never landed.
+func (s *FileStore) openSettled(pending *Step, data []byte) error {
+	if pending != nil {
+		if err := s.floor.Abandon(*pending); err != nil {
+			return openRefused(err)
+		}
+	}
+	return s.prove(data)
+}
+
+// openPending opens a file holding the floor's pending step, settling it
+// once its bytes are proved durable.
+func (s *FileStore) openPending(pending *Step, data []byte) error {
+	if err := s.prove(data); err != nil {
+		return err
+	}
+	if err := s.floor.Settle(*pending); err != nil {
+		return openRefused(err)
+	}
+	return nil
+}
+
+// reset writes the empty state at seq 1 under the store's identity and,
+// with a floor, settles it over settled.
+func (s *FileStore) reset(settled *Generations) error {
+	st := s.emptyState()
+	st.seq = 1
+	data, err := encodeFile(s.sealer, st)
+	if err != nil {
+		return err
+	}
+	if s.floor == nil {
+		if _, err := publish(s.dir, fileName, data, maxFileBytes); err != nil {
+			return failure(ErrStorageFailed, err)
+		}
+	} else {
+		step := Step{Over: overOf(settled), Store: s.id, Reset: true, NextBinding: 1}
+		if err := s.floor.Reserve(step); err != nil {
+			return openRefused(err)
+		}
+		if err := s.prove(data); err != nil {
+			return err
+		}
+		if err := s.floor.Settle(step); err != nil {
+			return openRefused(err)
+		}
+		s.gens = settled.apply(&step)
+	}
+	s.last = markOf(st, data)
+	return nil
+}
+
+// prove writes data again in place of the file and refuses a medium that
+// does not prove the write durable, so a floored store never opens where
+// every commit would stay unacknowledged.
+func (s *FileStore) prove(data []byte) error {
+	durable, err := publish(s.dir, fileName, data, maxFileBytes)
+	switch {
+	case err != nil:
+		return failure(ErrStorageFailed, err)
+	case !durable:
+		return ErrNotDurable
+	}
+	return nil
+}
+
+func openRefused(err error) error {
+	if errors.Is(err, ErrFloorSuperseded) {
+		return wrap(ErrWriterHeld, ErrFloorSuperseded)
+	}
+	return ErrFloorFailed
+}
+
+// ResetFileStore starts the store in dir again empty, under a fresh identity
+// with bindings drawn from 1, discarding every record: the way back from
+// [ErrRolledBack], [ErrStoreFull] of removed keys, [ErrStoreExhausted] or
+// [ErrFileInvalid]. With f, nil for none, it settles f at the empty state,
+// and answers [ErrNotDurable], the step left pending, unless the medium
+// proves the write durable. It takes the directory as [OpenFileStore] does.
+func ResetFileStore(dir string, f Floor) error {
+	path, err := filepath.Abs(dir)
+	if err != nil {
+		return ErrStorageFailed
+	}
+	d, err := credfile.Open(path)
+	if err != nil {
+		return custodyFailure(err)
+	}
+	s := &FileStore{dir: d, floor: f, id: drawID()}
+	if err = s.takeLease(); err != nil {
+		_ = d.Close()
+		return err
+	}
+	defer func() { _ = s.release() }()
+	var held FloorState
+	if f != nil {
+		if held, err = f.Load(); err != nil {
+			return ErrFloorFailed
+		}
+	}
+	return s.reset(&held.Settled)
 }
 
 func (s *FileStore) lookForOld(dir string) {
@@ -149,7 +306,7 @@ func (s *FileStore) ID() [16]byte { return s.id }
 
 // Scope is what a precondition read from this store is valid within: a
 // value drawn at each open, since a store reopened over a restored file may
-// draw a binding again.
+// draw a binding again, or the store's ID where a floor refuses that file.
 func (s *FileStore) Scope() [16]byte { return s.scope }
 
 // Mark answers the mark of the last state this store committed or opened,
@@ -161,10 +318,11 @@ func (s *FileStore) Mark() Mark {
 }
 
 // Load answers key's entry: its record, or the absence its last removal
-// left. A key that is not 1 to 256 bytes of UTF-8 with no control character
-// is [ErrRecordInvalid].
+// left, finishing first a write of key answered [ErrNotAcknowledged]. A key
+// that is not 1 to 256 bytes of UTF-8 with no control character is
+// [ErrRecordInvalid].
 func (s *FileStore) Load(key string) (Entry, error) {
-	return s.entry(key)
+	return s.entry(key, false)
 }
 
 // LoadSettled answers key's entry once no write of this store is left
@@ -172,16 +330,16 @@ func (s *FileStore) Load(key string) (Entry, error) {
 // in the same hold of the store, so no other commit lands between the two.
 // Completion is decided from it.
 func (s *FileStore) LoadSettled(key string) (Entry, error) {
-	return s.entry(key)
+	return s.entry(key, true)
 }
 
-func (s *FileStore) entry(key string) (Entry, error) {
+func (s *FileStore) entry(key string, settle bool) (Entry, error) {
 	if !validKey(key) {
 		return Entry{}, ErrRecordInvalid
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.state()
+	st, err := s.state(settle, key)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -197,7 +355,7 @@ func (s *FileStore) entry(key string) (Entry, error) {
 func (s *FileStore) Sync() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.state()
+	_, err := s.state(true, "")
 	return err
 }
 
@@ -205,7 +363,7 @@ func (s *FileStore) Sync() error {
 func (s *FileStore) Keys() ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.state()
+	st, err := s.state(false, "")
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +385,7 @@ func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, boo
 	defer b.Deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.state()
+	st, err := s.state(true, "")
 	if err != nil {
 		return Record{}, false, err
 	}
@@ -238,7 +396,7 @@ func (s *FileStore) Create(key string, absentAt uint64, rec Record) (Record, boo
 	rec.Revision, rec.SettingsRevision = 1, 1
 	delete(st.absent, key)
 	st.records[key] = &row{rec: rec}
-	err = s.commit(&b, st, rec.Family, publicFileBytes)
+	err = s.commit(&b, st, key, rec.Family, publicFileBytes)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return Record{}, false, err
 	}
@@ -263,7 +421,7 @@ func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
 	defer b.Deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.state()
+	st, err := s.state(true, "")
 	if err != nil {
 		return Record{}, false, err
 	}
@@ -275,7 +433,7 @@ func (s *FileStore) Replace(key string, prev, next Record) (Record, bool, error)
 	}
 	next.Revision, next.SettingsRevision = prev.Revision+1, prev.SettingsRevision+1
 	st.records[key] = &row{rec: next}
-	err = s.commit(&b, st, next.Family, publicFileBytes)
+	err = s.commit(&b, st, key, next.Family, publicFileBytes)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return Record{}, false, err
 	}
@@ -295,7 +453,7 @@ func (s *FileStore) Remove(key string, prev Record) (bool, error) {
 	defer b.Deliver()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, err := s.state()
+	st, err := s.state(true, "")
 	if err != nil {
 		return false, err
 	}
@@ -304,7 +462,7 @@ func (s *FileStore) Remove(key string, prev Record) (bool, error) {
 	}
 	delete(st.records, key)
 	st.absent[key] = prev.Binding
-	err = s.commit(&b, st, prev.Family, maxFileBytes)
+	err = s.commit(&b, st, key, prev.Family, maxFileBytes)
 	if err != nil && !errors.Is(err, ErrNotAcknowledged) {
 		return false, err
 	}
@@ -359,10 +517,11 @@ func (s *FileStore) draw(st *fileState) uint64 {
 }
 
 // state answers the file as this store last committed it, read inside the
-// caller's hold of mu. A file or directory that is not that state latches
-// ErrWriterLost: no credential is served from a state this writer did not
-// commit.
-func (s *FileStore) state() (*fileState, error) {
+// caller's hold of mu, finishing first an unacknowledged write where settle
+// is set or the write is on key. A file or directory that is not that state
+// latches ErrWriterLost: no credential is served from a state this writer
+// did not commit.
+func (s *FileStore) state(settle bool, key string) (*fileState, error) {
 	if s.closed {
 		return nil, ErrClosed
 	}
@@ -373,6 +532,7 @@ func (s *FileStore) state() (*fileState, error) {
 		return nil, custodyFailure(err)
 	}
 	data, found, err := readFile(s.dir, fileName, maxFileBytes)
+	st, read := s.emptyState(), Mark{}
 	switch {
 	case credfile.Replaced(err):
 		return nil, s.lose()
@@ -380,36 +540,89 @@ func (s *FileStore) state() (*fileState, error) {
 		return nil, ErrFileInvalid
 	case err != nil:
 		return nil, failure(ErrStorageFailed, err)
-	case !found:
-		if lost := s.finish(Mark{}); lost != nil {
-			return nil, lost
+	case found:
+		if st, err = decodeFile(s.sealer, data); err != nil {
+			return nil, err
 		}
-		return &fileState{records: map[string]*row{}, absent: map[string]uint64{}, store: s.id, nextBinding: 1}, nil
+		read = markOf(st, data)
 	}
-	st, err := decodeFile(s.sealer, data)
-	if err != nil {
+	if err := s.check(read); err != nil {
 		return nil, err
 	}
-	if err := s.finish(markOf(st, data)); err != nil {
-		return nil, err
+	if s.out != nil && (settle || s.out.key == key) {
+		if err := s.settle(); err != nil {
+			return nil, err
+		}
 	}
 	return st, nil
 }
 
-// finish compares the mark of the file read with the last commit, and
-// finishes an unacknowledged write by it: the write's own mark means it
-// landed, the last commit's means it did not. Any other mark latches
-// ErrWriterLost.
-func (s *FileStore) finish(read Mark) error {
+func (s *FileStore) emptyState() *fileState {
+	return &fileState{records: map[string]*row{}, absent: map[string]uint64{}, store: s.id, nextBinding: 1}
+}
+
+// check compares the mark of the file read with what this store committed.
+// An unacknowledged write's own mark means it landed; while the store does
+// not know that write published, the last commit's means it did not. Any
+// other mark latches ErrWriterLost.
+func (s *FileStore) check(read Mark) error {
+	o := s.out
 	switch {
-	case s.unsettled != (Mark{}) && read == s.unsettled:
-		s.last, s.unsettled = read, Mark{}
-	case read == s.last:
-		s.unsettled = Mark{}
+	case o != nil && read == o.mark:
+		if !o.published {
+			// A read proves the contents only, not their durability.
+			o.published, o.durable = true, false
+		}
+		if s.floor == nil {
+			s.last, s.out = read, nil
+		}
+	case o != nil && !o.published && read == s.last:
+		s.out = nil
+	case o == nil && read == s.last:
 	default:
 		return s.lose()
 	}
 	return nil
+}
+
+// settle finishes an unacknowledged write the file is known to hold, with a
+// floor: its bytes written again until the medium proves them durable, then
+// its step settled. Only then does the store take it as committed.
+func (s *FileStore) settle() error {
+	o := s.out
+	if !o.durable {
+		durable, err := publish(s.dir, fileName, o.data, maxFileBytes)
+		switch {
+		case credfile.Replaced(err):
+			return s.lose()
+		case err != nil && !credfile.RenameUnknown(err):
+			return wrap(ErrNotAcknowledged, failure(ErrStorageFailed, err))
+		case err != nil || !durable:
+			return wrap(ErrNotAcknowledged, ErrNotDurable)
+		}
+		o.durable = true
+	}
+	if err := s.floor.Settle(o.step); err != nil {
+		if refused := s.floorRefused(err); errors.Is(refused, ErrWriterLost) {
+			return refused
+		}
+		return wrap(ErrNotAcknowledged, ErrFloorFailed)
+	}
+	s.last, s.gens, s.out = o.mark, s.gens.apply(&o.step), nil
+	return nil
+}
+
+// floorRefused answers a floor's refusal of a step: a floor another writer
+// moved latches ErrWriterLost.
+func (s *FileStore) floorRefused(err error) error {
+	switch {
+	case errors.Is(err, ErrFloorSuperseded):
+		s.lost = true
+		return wrap(ErrWriterLost, ErrFloorSuperseded)
+	case errors.Is(err, ErrStoreFull):
+		return ErrStoreFull
+	}
+	return ErrFloorFailed
 }
 
 // observe refuses a store latched lost, or one whose path no longer names
@@ -437,42 +650,72 @@ func custodyFailure(err error) error {
 	return failure(ErrStorageFailed, err)
 }
 
-// commit publishes st as the next commit, inside the caller's hold of mu,
-// leaving a file of at most limit bytes. A write not proved durable is
-// acknowledged and reported to the store's observers through b.
-func (s *FileStore) commit(b *observe.Batch, st *fileState, family forgeapi.Family, limit int) error {
+// commit publishes st as the next commit of key, inside the caller's hold
+// of mu, leaving a file of at most limit bytes. With a floor, the floor
+// reserves the commit's step first and settles it once the write is proved
+// durable; without one, a write not proved durable is acknowledged and
+// reported to the store's observers through b.
+func (s *FileStore) commit(b *observe.Batch, st *fileState, key string, family forgeapi.Family, limit int) error {
 	st.seq++
 	if exhausted(st) {
 		return ErrStoreExhausted
 	}
-	data, err := encodeFile(s.sealer, st)
+	data, next, err := encodeChecked(s.sealer, st)
 	if err != nil {
 		return err
 	}
 	if len(data) > limit {
 		return ErrStoreFull
 	}
+	o := &outstanding{key: key, data: data, mark: markOf(st, data)}
+	if s.floor != nil {
+		g := gensOf(next)
+		o.step = Step{Over: overOf(&s.gens), Store: s.id, Key: key, Gen: g.Keys[key], NextBinding: g.NextBinding}
+		if refused := s.floor.Reserve(o.step); refused != nil {
+			return s.floorRefused(refused)
+		}
+	}
 	if lost := s.observe(); lost != nil {
 		return lost
 	}
 	// Recorded before the replace starts, so a replace that never returns
 	// leaves the next call to learn whether it landed.
-	s.unsettled = markOf(st, data)
+	s.out = o
 	durable, err := publish(s.dir, fileName, data, maxFileBytes)
 	switch {
 	case err == nil:
-		s.last, s.unsettled = s.unsettled, Mark{}
 	case credfile.RenameUnknown(err):
 		return failure(ErrNotAcknowledged, err)
 	case credfile.Replaced(err):
-		s.unsettled = Mark{}
+		s.out = nil
 		return s.lose()
 	default:
-		s.unsettled = Mark{}
+		s.out = nil
 		return failure(ErrStorageFailed, err)
 	}
-	if !durable {
-		s.reportNotDurable(b, family)
+	o.published, o.durable = true, durable
+	return s.acknowledge(b, family)
+}
+
+// acknowledge takes the published outstanding commit as committed: with a
+// floor once it is durable and settled, without one at once.
+func (s *FileStore) acknowledge(b *observe.Batch, family forgeapi.Family) error {
+	o := s.out
+	switch {
+	case s.floor == nil:
+		s.last, s.out = o.mark, nil
+		if !o.durable {
+			s.reportNotDurable(b, family)
+		}
+	case !o.durable:
+		return wrap(ErrNotAcknowledged, ErrNotDurable)
+	default:
+		if err := s.settle(); err != nil {
+			if !errors.Is(err, ErrNotAcknowledged) {
+				err = wrap(ErrNotAcknowledged, err)
+			}
+			return err
+		}
 	}
 	return nil
 }
@@ -508,6 +751,24 @@ func (s *FileStore) reportNotDurable(b *observe.Batch, family forgeapi.Family) {
 		}
 		logger.Warn("forgeapi credential write not proved durable", "family", family.String())
 	})
+}
+
+// gensOf answers the generations st holds. An absence's digest is that of
+// its bytes in the file, the binding in decimal.
+func gensOf(st *fileState) Generations {
+	g := Generations{Store: st.store, NextBinding: st.nextBinding, Keys: make(map[string]Gen, len(st.records)+len(st.absent))}
+	for key, r := range st.records {
+		g.Keys[key] = Gen{Binding: r.rec.Binding, Revision: r.rec.Revision, Digest: r.digest}
+	}
+	for key, binding := range st.absent {
+		g.Keys[key] = Gen{Binding: binding, Absent: true, Digest: sha256.Sum256(strconv.AppendUint(nil, binding, 10))}
+	}
+	return g
+}
+
+func drawID() (id [16]byte) {
+	_, _ = rand.Read(id[:])
+	return id
 }
 
 func markOf(st *fileState, data []byte) Mark {

@@ -16,6 +16,7 @@ func (f optionFunc) applyOption(o *options) { f(o) }
 
 type options struct {
 	counters forgeapi.Counters
+	floor    Floor
 	sealer   *sealed.Sealer
 	logger   *slog.Logger
 	oldDir   string
