@@ -545,6 +545,18 @@ type AppGrant struct {
 	RepositoryIDs []int64
 	// contains unexported members
 }
+type AppJWTSource struct {
+	// contains unexported members
+}
+func (s *AppJWTSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error)
+func (s *AppJWTSource) Destination() forgeapi.Destination
+func (*AppJWTSource) Kind() forgeapi.CredKind
+func (*AppJWTSource) State() forgeapi.CredState
+func (s *AppJWTSource) Token(ctx context.Context) (string, error)
+type AppKey struct {
+	// contains unexported members
+}
+func (k *AppKey) JWT(ctx context.Context) (masked.Secret, error)
 type CommittedSource struct {
 	// contains unexported members
 }
@@ -648,6 +660,8 @@ type Mark struct {
 	Seq uint64
 	Digest [32]byte
 }
+func NewAppJWTSource(conn forgeapi.Connection, key *AppKey, opts ...forgeapi.Option) (*AppJWTSource, error)
+func NewAppKey(issuer string, signer crypto.Signer) (*AppKey, error)
 func NewSettings(data []byte) (Settings, error)
 func NewStoredSource(conn forgeapi.Connection, store Store, key string, binding uint64, opts ...forgeapi.Option) (*StoredSource, error)
 func OnlyInstallation() Installation
@@ -657,6 +671,7 @@ func OpenFileStoreReadOnly(dir string, opts ...Option) (*ReadOnlyFileStore, erro
 type Option interface {
 	// contains unexported members
 }
+func ParseAppKeyPEM(issuer string, pemBytes []byte) (*AppKey, error)
 type ReadOnlyFileStore struct {
 	// contains unexported members
 }

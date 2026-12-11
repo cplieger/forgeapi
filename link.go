@@ -13,6 +13,19 @@ func init() {
 	link.ErrorOf = linkErrorOf
 	link.DestinationAtRest = linkDestinationAtRest
 	link.Core = linkCore
+	link.AppConnection = linkAppConnection
+}
+
+// linkAppConnection is checkAppConnection behind link.AppConnection's type.
+// conn is a Connection and opts a []Option; any other is a bug in this
+// module.
+func linkAppConnection(conn, opts any) error {
+	c, okConn := conn.(Connection)
+	o, okOpts := opts.([]Option)
+	if !okConn || !okOpts {
+		panic("forgeapi: link.AppConnection takes a Connection and a []Option")
+	}
+	return checkAppConnection(&c, o)
 }
 
 // linkDestinationAtRest is destinationAtRest behind link.DestinationAtRest's

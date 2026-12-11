@@ -45,6 +45,11 @@ var ErrorOf func(*transport.Failure) error
 // sealed. The root sets it at init.
 var DestinationAtRest func(conn, opts any) ([32]byte, error)
 
+// AppConnection refuses conn, a forgeapi.Connection, under opts, its
+// []forgeapi.Option, where Open would refuse it under a GitHub App
+// credential, sending nothing. The root sets it at init.
+var AppConnection func(conn, opts any) error
+
 // CoreAt is the base a credential core sends under.
 type CoreAt int
 
