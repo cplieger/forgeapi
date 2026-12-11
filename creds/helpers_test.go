@@ -1,0 +1,30 @@
+package creds_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/cplieger/forgeapi/v3"
+)
+
+// sourceErr is err's *forgeapi.Error, failing t where it is not code or not
+// the source's own: Source true and no status.
+func sourceErr(t *testing.T, err error, code string) *forgeapi.Error {
+	t.Helper()
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok {
+		t.Errorf("error %v, want a *forgeapi.Error with %q", err, code)
+		return &forgeapi.Error{}
+	}
+	if fe.Code != code || !fe.Source || fe.Status != 0 {
+		t.Errorf("error %v with Source %v and Status %d, want %q from the source with no status", err, fe.Source, fe.Status, code)
+	}
+	return fe
+}
+
+func codeOf(err error) string {
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok {
+		return fe.Code
+	}
+	return ""
+}
