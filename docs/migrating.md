@@ -2,9 +2,9 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.29
+## Upgrading to the v3 dev tag after v3.0.0-dev.30
 
-This dev tag gives a credential source's failure the status of the forge's answer to the source's own request, where `v3.0.0-dev.17` to `v3.0.0-dev.29` answered `Status` 0 for every source's failure. The API is unchanged.
+This dev tag gives a credential source's failure the status of the forge's answer to the source's own request, where `v3.0.0-dev.17` to `v3.0.0-dev.30` answered `Status` 0 for every source's failure. The API is unchanged.
 
 ### Edits, in order
 
