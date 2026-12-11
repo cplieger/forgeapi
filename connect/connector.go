@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/go/sealed/v2"
@@ -19,8 +20,11 @@ type Connector struct {
 	// keys the fingerprints they carry: a ticket outlives no restart, so the
 	// person checks again after one.
 	tickets *sealed.Sealer
-	cfg     Config
-	k       [32]byte
+	// now is the clock a ticket's expiry is set and judged by.
+	now   func() time.Time
+	locks keyLocks
+	cfg   Config
+	k     [32]byte
 }
 
 // New validates cfg and answers its Connector: a Store is required, each Check
@@ -52,7 +56,7 @@ func New(cfg Config) (*Connector, error) { //nolint:gocritic // hugeParam: read 
 	cfg.Omit = slices.Clone(cfg.Omit)
 	cfg.ClientOptions = slices.Clone(cfg.ClientOptions)
 	cfg.Require = slices.Clone(cfg.Require)
-	c := &Connector{cfg: cfg, tickets: sealed.NewEphemeral()}
+	c := &Connector{cfg: cfg, tickets: sealed.NewEphemeral(), now: time.Now}
 	_, _ = rand.Read(c.k[:]) // crypto/rand.Read never answers an error
 	return c, nil
 }

@@ -17,4 +17,18 @@ var (
 	// ErrReconnectRequired is a draft keeping a secret of a saved record that
 	// opens under no key the store holds; connecting it again recovers.
 	ErrReconnectRequired = errors.New("connect: the saved connection must be connected again")
+	// ErrOutcomeUnknown is a save or remove whose write may or may not have
+	// landed; sending the same request again decides it. It arrives inside a
+	// [forgeapi.Error] carrying [forgeapi.CodeOutcomeUnknown] and a DiagID.
+	ErrOutcomeUnknown = errors.New("connect: the outcome of the write is unknown")
+	// ErrConnectionBusy is a save that met a token refresh of the connection
+	// twice; it may be sent again in a second.
+	ErrConnectionBusy = errors.New("connect: a token refresh is in flight")
+	// ErrCommitMisuse is what a [Config].Commit that ran fn a second time, or
+	// after it returned, receives from that run, with nothing read or
+	// written.
+	ErrCommitMisuse = errors.New("connect: Commit ran fn twice or after it returned")
+	// ErrCapsInsufficient is a save whose credential the forge reads as
+	// lacking a grant [Config].Require names; nothing is stored.
+	ErrCapsInsufficient = errors.New("connect: the credential lacks a required grant")
 )

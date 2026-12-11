@@ -46,7 +46,7 @@ func (f *fakeForge) conn() forgeapi.Connection {
 // forgeConnector is a Connector over store whose clients reach the fakes.
 func forgeConnector(t *testing.T, store creds.Store, mod func(*Config)) *Connector {
 	t.Helper()
-	cfg := Config{Store: store, ClientOptions: forgeOptions}
+	cfg := Config{Store: store, ClientOptions: forgeOptions, Logger: slog.New(slog.DiscardHandler)}
 	if mod != nil {
 		mod(&cfg)
 	}

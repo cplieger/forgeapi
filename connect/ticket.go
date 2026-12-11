@@ -120,7 +120,7 @@ func decodeTicket(b []byte) (ticket, bool) {
 
 // sealTicket answers t sealed for ticketTTL, setting its expiry.
 func (c *Connector) sealTicket(t *ticket) (string, error) {
-	t.expires = time.Now().Add(ticketTTL).Unix()
+	t.expires = c.now().Add(ticketTTL).Unix()
 	v, err := c.tickets.Seal(ticketPurpose, t.encode(), ticketTTL)
 	if err != nil {
 		return "", fmt.Errorf("connect: seal the check ticket: %w", err)

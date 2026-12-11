@@ -74,7 +74,11 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 		return Checked{}, err
 	}
 	scope := c.cfg.Store.Scope()
-	e, err := c.gate(&caller, d, &cand.target)
+	e, err := c.cfg.Store.LoadSettled(d.Key)
+	if err != nil {
+		return Checked{}, err
+	}
+	err = gate(&caller, d, &cand.target, &e)
 	if err != nil {
 		return Checked{}, err
 	}

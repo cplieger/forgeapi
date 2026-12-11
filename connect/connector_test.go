@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 
 func testStore(t *testing.T) *creds.FileStore {
 	t.Helper()
-	s, err := creds.OpenFileStore(filepath.Join(t.TempDir(), "credentials"), creds.WithSealer(sealed.New([32]byte{9, 9, 9})))
+	s, err := creds.OpenFileStore(filepath.Join(t.TempDir(), "credentials"), creds.WithSealer(sealed.New([32]byte{9, 9, 9})), creds.WithLogger(slog.New(slog.DiscardHandler)))
 	if err != nil {
 		t.Fatalf("Setup: OpenFileStore = %v", err)
 	}

@@ -2,6 +2,7 @@ package connect
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
@@ -31,6 +32,11 @@ type Config struct {
 	Omit []string
 	// ClientOptions are passed to every client the Connector opens.
 	ClientOptions []forgeapi.Option
+	// Logger receives connect's own lines: a store failure or an unknown
+	// outcome at Warn and a misused Commit at Error, each naming the
+	// operation, the family and a DiagID, never a key, token or setting. nil
+	// logs to slog.Default.
+	Logger *slog.Logger
 	// Require is the grant the consumer's job needs: a save whose check reads
 	// any of them as forgeapi.SupportNo is refused before anything is stored.
 	Require []forgeapi.GrantCap

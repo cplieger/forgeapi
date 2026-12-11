@@ -7,32 +7,28 @@ import (
 	"github.com/cplieger/forgeapi/v3/creds"
 )
 
-// gate reads key's settled entry and, where d keeps a saved secret, refuses
+// gate refuses, where d keeps a saved secret of e, key's settled entry,
 // before a transport is built: no saved record [ErrConnectionChanged], one
 // that opens under no key [ErrReconnectRequired], a kept credential of
 // another form [ErrDraftInvalid], and one saved for another family,
 // destination or grant [ErrSecretRetarget] unless caller authorised it. It
 // compares with what the record holds, never a digest recomputed under
 // today's options, so an option widened since the save is a retarget too.
-func (c *Connector) gate(caller *Caller, d *Draft, t *target) (creds.Entry, error) {
-	e, err := c.cfg.Store.LoadSettled(d.Key)
-	if err != nil {
-		return creds.Entry{}, err
-	}
+func gate(caller *Caller, d *Draft, t *target, e *creds.Entry) error {
 	if !d.Keep.any() {
-		return e, nil
+		return nil
 	}
 	switch {
 	case !e.Present:
-		return creds.Entry{}, ErrConnectionChanged
+		return ErrConnectionChanged
 	case e.Unopenable:
-		return creds.Entry{}, ErrReconnectRequired
+		return ErrReconnectRequired
 	case d.Keep.Credential && !keepable(&e.Record, d.Credential.App != nil):
-		return creds.Entry{}, fmt.Errorf("%w: the kept credential is not of the saved connection's form", ErrDraftInvalid)
+		return fmt.Errorf("%w: the kept credential is not of the saved connection's form", ErrDraftInvalid)
 	case !t.heldBy(&e.Record) && !caller.Retarget:
-		return creds.Entry{}, ErrSecretRetarget
+		return ErrSecretRetarget
 	}
-	return e, nil
+	return nil
 }
 
 // keepable reports whether a draft may keep rec's credential: an App
