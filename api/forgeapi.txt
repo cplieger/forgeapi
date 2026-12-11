@@ -4,6 +4,7 @@
 ## package forgeapi (./.)
 
 type Account struct {
+	TokenFacts *TokenFacts
 	Login string
 	Name string
 	Email string
@@ -495,6 +496,13 @@ const SupportYes Support = iota + 1
 const TokenAppInstallation TokenKind = iota + 5
 const TokenAppUser TokenKind = iota + 4
 const TokenClassic TokenKind = iota + 1
+type TokenFacts struct {
+	Created time.Time
+	LastUsed time.Time
+	Expires time.Time
+	LastUsedIPs []netip.Addr
+}
+func (*TokenFacts) LogValue() slog.Value
 const TokenFineGrained TokenKind = iota + 2
 type TokenKind int
 func (k TokenKind) String() string
