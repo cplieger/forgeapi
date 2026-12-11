@@ -91,6 +91,22 @@ func checkRepositories(names []string, ids []int64) error {
 	return nil
 }
 
+// tokenRequest is a narrowed grant as GitHub's token endpoint takes it.
+type tokenRequest struct {
+	Permissions   map[string]string `json:"permissions"`
+	Repositories  []string          `json:"repositories,omitempty"`
+	RepositoryIDs []int64           `json:"repository_ids,omitempty"`
+}
+
+// body is what the token request carries: nothing for the full grant, so
+// GitHub grants the installation's own permissions over its own repositories.
+func (g *AppGrant) body() any {
+	if g.full {
+		return nil
+	}
+	return tokenRequest{Permissions: g.Permissions, Repositories: g.Repositories, RepositoryIDs: g.RepositoryIDs}
+}
+
 // permissionName reports whether name has the form of GitHub's permission
 // names.
 func permissionName(name string) bool {

@@ -127,6 +127,9 @@ type Counters struct {
 	RedirectHopCapExceeded func(family Product)
 	RedirectPortRefused    func(family Product)
 	Deferred               func(family Product, op Quoted)
+	// RefreshOutcome is fired by a credential source at the end of a
+	// renewal, never by the transport; state is the root's CredState.
+	RefreshOutcome func(family Product, state int)
 }
 
 // Bounds are the per-operation knobs, resolved.

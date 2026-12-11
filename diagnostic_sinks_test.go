@@ -68,6 +68,7 @@ var configured = map[string]string{
 	modulePath + ".Error.origin":            "errorOf's copy of the transport's Failure, whose text the transport quoted",
 	modulePath + ".kindOf":                  "a credential source's kind and the web base the consumer built its destination from",
 	modulePath + "/creds.Record.WebBaseURL": "a stored record's web base, which the consumer saved from the connection it built",
+	modulePath + ".Destination.Web":         "a destination's web base, canonicalised from the connection the consumer built",
 }
 
 // producer is the one function that may move an answer's text into a Limit: the

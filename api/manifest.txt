@@ -120,13 +120,13 @@ CodeRepoRefInvalid: forgeapi.Codes
 CodeRepoRefStale: forgeapi.Codes
 CodeRequestInvalid: forgeapi.Client.ReadRepo
 CodeReserveHeld: forgeapi.Codes
-CodeResponseTooLarge: forgeapi.Codes
+CodeResponseTooLarge: creds.heldCode
 CodeScopeInsufficient: forgeapi.Codes
 CodeSourceFailed: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
 CodeUnreachable: forgeapi.Codes
-CodeValidation: creds.issuer.refusal
+CodeValidation: creds.heldCode
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
 Connection: creds.DigestDestination
@@ -172,16 +172,16 @@ Counters.SunsetSeen: forgeapi.Counters.transport
 Counters.UnknownEnumValue: forgeapi.Counters.transport
 CredKind: creds.AppJWTSource.Kind
 CredKind.String: creds.fileWriter.record
-CredKindAppInstallation: creds.fileReader.build
+CredKindAppInstallation: creds.AppSource.Kind
 CredKindAppJWT: creds.AppJWTSource.Kind
 CredKindRotatingOAuth: creds.shapes
 CredKindStatic: creds.shapes
 CredKindUnknown: creds.StoredSource.Kind
-CredReconnectRequired: creds.StoredSource.refresh
-CredRefreshDue: creds.StoredSource.release
-CredRefreshing: creds.StoredSource.stateOf
+CredReconnectRequired: creds.AppSource.State
+CredRefreshDue: creds.AppSource.State
+CredRefreshing: creds.AppSource.State
 CredState: creds.AppJWTSource.State
-CredState.String: creds.fileStore.outcome
+CredState.String: creds.AppSource.outcome
 CredUnknown: creds.StoredSource.State
 CredValid: creds.AppJWTSource.State
 CredentialSource: creds._
@@ -203,10 +203,10 @@ DefaultRetries: forgeapi.DefaultBudget
 Destination: creds.AppJWTSource
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
 Destination.Digest: creds.NewAppJWTSource
-Destination.Web: creds.StoredSource.check
+Destination.Web: creds.NewAppSource
 DestinationOf: creds.NewAppJWTSource
 DiagIDLength: creds.TestEveryStoredSourceFailureIsTheSources (test)
-Discarder: forgeapi.adapt
+Discarder: creds._
 Discarder.Discard: forgeapi.adapt
 Dispatch: forgeapi.Answer
 DispatchAnswered: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
@@ -252,8 +252,8 @@ EvidenceSwagger: forgeapi.giteaRerunCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: seam.Conn.verdict
 Family: creds.Record
-Family.String: creds.StoredSource.failed
-FamilyGitHub: creds.Installation.check
+Family.String: creds.AppSource.outcome
+FamilyGitHub: creds.AppSource.outcome
 FamilyGitLab: creds.NewStoredSource
 FamilyGitea: creds.NewStoredSource
 FamilyUnknown: forgeapi.Open
@@ -284,7 +284,7 @@ KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
 KindUnknown: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
 KindUnsupported: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
-KindUpstream: forgeapi.TestAVersionReadTheValidationRefusesIsHeldFailedForGood (test)
+KindUpstream: creds.TestAnAnswerAResendWouldMeetIsHeld (test)
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
 Limit.Limited: forgeapi.ReadLimit
@@ -467,7 +467,7 @@ Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
 WithAfter: forgeapi.ListAll
 WithAttemptHook: conformance.answerFigures (test)
-WithCounters: forgeapi.TestCountersDeferredForwardsTheHeldCallsFamilyAndOp (test)
+WithCounters: creds.TestAMintsObserversRunAfterItsLock (test)
 WithListPages: forgeapi.TestGiteaAListAtItsPageCapMarksTheAnswerPartialAndCountsIt (test)
 WithLogger: githubtest.Fake.Client
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
@@ -514,11 +514,11 @@ versionHolder.need: forgeapi.seamConn.Version
 
 ## package creds (github.com/cplieger/forgeapi/v3/creds)
 
-AppGrant: creds.DigestGrant
-AppGrant.Permissions: creds.AppGrant.checked
-AppGrant.Repositories: creds.AppGrant.checked
-AppGrant.RepositoryIDs: creds.AppGrant.checked
-AppGrant.checked: creds.TestACheckedGrantIsACopy (test)
+AppGrant: creds.AppSource
+AppGrant.Permissions: creds.AppGrant.body
+AppGrant.Repositories: creds.AppGrant.body
+AppGrant.RepositoryIDs: creds.AppGrant.body
+AppGrant.checked: creds.NewAppSource
 AppJWTSource: creds.NewAppJWTSource
 AppJWTSource.Acquire: creds.TestAClientIDIssuerNamesNoApp (test)
 AppJWTSource.Destination: an interface's Destination
@@ -527,6 +527,17 @@ AppJWTSource.State: creds.TestAFreshJWTClientSendsEveryRead (test)
 AppJWTSource.Token: creds.TestTheJWTSourcesFailuresAreTheSources (test)
 AppKey: creds.AppJWTSource
 AppKey.JWT: creds.TestAJWTCarriesTheIssuerAndItsWindow (test)
+AppSource: creds.NewAppSource
+AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
+AppSource.Discard: creds.TestDiscardResendsAfterReplicationDelay (test)
+AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
+AppSource.Mint: creds.TestAMintsObserversRunAfterItsLock (test)
+AppSource.Resolve: creds.TestNoGetAppIsEverSent (test)
+AppSource.State: creds.AppSource.settle
+AppSource.Token: creds.TestAFailureWhileARefusalStandsKeepsItsWait (test)
+AppSourceConfig: creds.NewAppSource
+AppSourceConfig.Grant: creds.NewAppSource
+AppSourceConfig.Installation: creds.NewAppSource
 CommittedSource: creds.StoredSource.Committed
 CommittedSource.Acquire: creds.TestStoredIdentityCoversScopeKeyBindingAndDestination (test)
 CommittedSource.Destination: an interface's Destination
@@ -606,19 +617,23 @@ Generations.Store: creds.Generations.applied
 Generations.apply: creds.FileFloor.Settle
 Generations.empty: creds.Generations.valid
 Generations.equal: creds.fileStore.openFloor
-Installation: creds.DigestGrant
-Installation.check: creds.TestInstallationRefusals (test)
-InstallationByID: creds.TestDigestGrantCoversEveryPart (test)
+Installation: creds.AppSource
+Installation.check: creds.NewAppSource
+InstallationByID: creds.TestAFailureWhileARefusalStandsKeepsItsWait (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
-InstallationOfOrg: creds.TestDigestGrantCoversEveryPart (test)
+InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
 InstallationOfRepo: creds.TestDigestGrantVectors (test)
 InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
+InstallationToken: creds.AppSource.Mint
+InstallationToken.Expiry: creds.AppSource.Mint
+InstallationToken.Token: creds.AppSource.Mint
 Mark: creds.FileStore.Mark
 Mark.Digest: creds.markOf
 Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
 NewAppJWTSource: creds.TestNewAppJWTSourceRefusals (test)
 NewAppKey: creds.TestAFreshJWTClientSendsEveryRead (test)
+NewAppSource: creds.TestNewAppSourceRefusals (test)
 NewSettings: creds.Record.setField
 NewStoredSource: creds.TestNewStoredSourceRefuses (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)

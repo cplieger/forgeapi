@@ -34,6 +34,9 @@ func (c *Counters) transport() transport.Counters {
 	if c.RedirectPortRefused != nil {
 		t.RedirectPortRefused = func(fam transport.Product) { c.RedirectPortRefused(Family(fam)) }
 	}
+	if c.RefreshOutcome != nil {
+		t.RefreshOutcome = func(fam transport.Product, state int) { c.RefreshOutcome(Family(fam), CredState(state)) }
+	}
 	if c.Deferred != nil {
 		t.Deferred = func(fam transport.Product, op transport.Quoted) { c.Deferred(Family(fam), op.String()) }
 	}

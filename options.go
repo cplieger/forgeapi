@@ -161,9 +161,10 @@ type Counters struct {
 	// loss may take back, its publication not proved durable. It runs after
 	// the store released its locks, so it may call the store.
 	NonDurableCredentialWrite func(family Family)
-	// RefreshOutcome fires once for each end of a stored credential's
-	// refresh, by the state the credential reached. It runs after the
-	// source and the store released their locks, so it may call either.
+	// RefreshOutcome fires once for each end of a credential's renewal, a
+	// stored credential's refresh or an App installation token's mint, by
+	// the state the credential reached. It runs after the source and the
+	// store released their locks, so it may call either.
 	RefreshOutcome func(family Family, state CredState)
 }
 

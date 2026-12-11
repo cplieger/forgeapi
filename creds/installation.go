@@ -1,8 +1,17 @@
 package creds
 
 import (
+	"net/http"
+	"net/url"
+	"strconv"
+
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
+
+// maxListedInstallations is the one page [OnlyInstallation] reads, GitHub's
+// largest; a full page proves only that many installations, not the total.
+const maxListedInstallations = 100
 
 // selector is which way an [Installation] names its installation.
 type selector int
@@ -89,4 +98,26 @@ func (in *Installation) check() error {
 		return grantInvalid("the installation selector is the zero Installation")
 	}
 	return nil
+}
+
+// lookup is the read that resolves the selector's installation ID, never
+// answered from the read cache. An [InstallationByID] selector holds its ID
+// and is never looked up.
+func (in *Installation) lookup(op string) *transport.Request {
+	req := &transport.Request{
+		Op: op, Method: http.MethodGet, Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, Unconditional: true,
+	}
+	switch in.by {
+	case selectUser:
+		req.Path = "/users/" + in.name + "/installation"
+	case selectOrg:
+		req.Path = "/orgs/" + in.name + "/installation"
+	case selectRepo:
+		req.Path = "/repos/" + in.name + "/installation"
+	case selectEnterprise:
+		req.Path = "/enterprises/" + in.name + "/installation"
+	case selectOnly:
+		req.Path, req.Query = "/app/installations", url.Values{"per_page": {strconv.Itoa(maxListedInstallations)}}
+	}
+	return req
 }
