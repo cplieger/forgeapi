@@ -257,6 +257,11 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	// attempt was sent, a refusal before any included. [Conn.Do] sets it on
 	// every failure it answers.
 	Dispatch Dispatch
+	// Unsent marks a failure before any of the request reached the
+	// instance's HTTP layer (a lookup, dial, connect timeout, refused TLS
+	// handshake or address refusal, or a proxy's lookup, dial, timeout or
+	// unavailable answer), which every path would meet the same way.
+	Unsent bool
 	// Form is the credential form the refusal's body named, where the
 	// family's mapper read one.
 	Form Form

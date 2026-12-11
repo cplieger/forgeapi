@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -70,6 +71,9 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 			c.log(ctx, req, exchange(req), 0, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 			return fe
 		}
+		if w, ok := ctx.Value(unsentWatchKey{}).(*UnsentWatch); ok && !wrote {
+			w.ended.Store(true)
+		}
 		c.log(ctx, req, exchange(req), 0, "", "", codes.KindUnknown, nil, started, own(ctxErr.Error()), true)
 		return ctxErr
 	}
@@ -99,6 +103,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	said := own(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
 	fe.TimedOut = timedOut(err)
+	fe.Unsent = unsentCause(err, code, wrote)
 	if lost {
 		outcomeUnknown(fe)
 	}
@@ -193,6 +198,40 @@ func proxyFailureOf(pe *ssrf.ProxyError, err error) proxyFailure {
 		return pf
 	}
 	return proxyFailure{codes.Unreachable, transportFailure, codes.KindTransient}
+}
+
+// unsentCause reports whether err, classified as code by [failureOf], failed
+// before any of the request could reach the instance's HTTP layer, wrote
+// whether the attempt's headers were written. A TLS verdict counts even after
+// the write, and any failed dial counts, a reset at the dial included; a reset
+// after the dial, a proxy that closed the connection and any other failure may
+// pass by the next request, so they never count.
+func unsentCause(err error, code string, wrote bool) bool {
+	if code == codes.TLSRefused {
+		return true
+	}
+	if wrote {
+		return false
+	}
+	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
+		switch pe.Reason {
+		case ssrf.ProxyLookupFailed, ssrf.ProxyDialFailed, ssrf.ProxyTimeout, ssrf.ProxyUnavailable:
+			return true
+		}
+		return false
+	}
+	switch code {
+	case codes.PrivateAddressRefused, codes.RedirectPortRefused, "":
+		return true
+	case codes.Unreachable:
+		switch httpclient.CauseOf(httpclient.LogSafeError(err)) {
+		case httpclient.CauseDNS, httpclient.CauseRefused, httpclient.CauseTimeout:
+			return true
+		}
+		op, ok := errors.AsType[*net.OpError](err)
+		return ok && op.Op == "dial"
+	}
+	return false
 }
 
 // outcomeUnknown marks fe a write the forge may have acted on, which the

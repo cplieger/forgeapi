@@ -2,11 +2,11 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to the v3 dev tag after v3.0.0-dev.26
+## Upgrading to the v3 dev tag after v3.0.0-dev.27
 
 This dev tag brings back the `creds` and `gitcred` packages, rebuilt: a credential store whose secrets are sealed at rest under your app's own key, with one writer and read-only readers, the stored source that refreshes under a claim, the OAuth device sign-in, GitHub App installation tokens and JWTs, and the git credential helper over the read-only store. [Credentials](credentials.md) covers them.
 
-For a consumer of `v3.0.0-dev.17` to `v3.0.0-dev.26`, the root package only gains names, and a source of your own is held to the same first-token rule as before: `Acquirer`, `Acquisition`, `SourceFacts`, `Destination.Digest`, `CredKindAppJWT`, the codes `CodeAppGrantInvalid`, `CodeAppKeyInvalid`, `CodeCredentialChanged`, `CodeGrantConsumed`, `CodeGrantDenied`, `CodeGrantExpired`, `CodeGrantUnsupported` and `CodeStoreFailed`, and the `Counters` fields `NonDurableCredentialWrite`, `RefreshOutcome`, `HelperDecline` and `HelperErase`. It makes no edit. A GitHub web base on a GHE.com origin, `https://<subdomain>.ghe.com` with no port or path and no `APIBaseURL`, now derives `https://api.<subdomain>.ghe.com`, where earlier dev tags derived `<web base>/api/v3`, which GHE.com does not serve. A write whose call ends while its answer is read, at a status that may follow an executed write, now answers `CodeOutcomeUnknown`, not retryable, with the context's error under `errors.Is`, where it answered the bare context error; compare the context error with `errors.Is`, never `==`.
+For a consumer of `v3.0.0-dev.17` to `v3.0.0-dev.27`, the root package only gains names, and a source of your own is held to the same first-token rule as before: `Acquirer`, `Acquisition`, `SourceFacts`, `Destination.Digest`, `CredKindAppJWT`, the codes `CodeAppGrantInvalid`, `CodeAppKeyInvalid`, `CodeCredentialChanged`, `CodeGrantConsumed`, `CodeGrantDenied`, `CodeGrantExpired`, `CodeGrantUnsupported` and `CodeStoreFailed`, and the `Counters` fields `NonDurableCredentialWrite`, `RefreshOutcome`, `HelperDecline` and `HelperErase`. It makes no edit. A GitHub web base on a GHE.com origin, `https://<subdomain>.ghe.com` with no port or path and no `APIBaseURL`, now derives `https://api.<subdomain>.ghe.com`, where earlier dev tags derived `<web base>/api/v3`, which GHE.com does not serve. A write whose call ends while its answer is read, at a status that may follow an executed write, now answers `CodeOutcomeUnknown`, not retryable, with the context's error under `errors.Is`, where it answered the bare context error; compare the context error with `errors.Is`, never `==`.
 
 A consumer still on `v3.0.0-dev.13` for its credentials takes every section from "the v3 dev tag that rebuilds the API" up, then the steps below.
 
@@ -59,13 +59,28 @@ A consumer still on `v3.0.0-dev.13` for its credentials takes every section from
 2. Expect the helper to write `quit=1` when it declines a remote a record owns, so git asks no later helper for it, and for every remote while it cannot read the store, and `Counters.HelperDecline` to count the reasons `unowned_origin`, `input_invalid`, `path_required`, `ambiguous_owner`, `expired`, `refreshing`, `reconnect_required`, `spent`, `no_account` and `store_unreadable`.
 3. Set `credential.useHttpPath` for an origin where a connection is saved under a path, such as `https://host/gitlab`: the helper declines that origin's remotes without a path as `path_required`.
 
+## Upgrading to the v3 dev tag after v3.0.0-dev.26
+
+This dev tag ends `Open`'s family detection at a failure no family's read could pass. The API is unchanged.
+
+### Edits, in order
+
+1. Expect `Open` with no `Family` to stop after one family's read when that read failed before any of the request reached the instance, where v3.0.0-dev.26 asked every family and answered `CodeFamilyUndetected`. `Open` now answers the failure's own code, retryable where that code is:
+   - `CodeUnreachable` for a failed lookup, a dial that failed, such as one refused, unroutable or timed out, or a proxy that could not be looked up, reached or answered in time, or that could not reach the forge;
+   - `CodeTLSRefused` for a TLS verdict, such as an instance answering plain HTTP on its HTTPS port or one that requires a client certificate the connection lacks;
+   - `CodePrivateAddressRefused` or `CodeRedirectPortRefused` for an address the connection's policy refused.
+
+   Where the connection's operation deadline ended the read before any of its request was written, as on a host that takes the connection and never completes the TLS handshake, `Open` answers the context sentinel `context.DeadlineExceeded` after one family's read, not a code.
+
+   Code that read `CodeFamilyUndetected` as "the address is wrong" for an instance that was down now sees the instance's own failure. An instance that answers with no family's signature still ends in `CodeFamilyUndetected` after every family's read, and so does a connection the instance closed after the request went out.
+
 ## Upgrading to the v3 dev tag after v3.0.0-dev.25
 
 This dev tag tells a proxy that failed on its side apart from one that refused. A proxy's 5xx answer to the tunnel request, or a SOCKS5 general failure, network or host unreachable, connection refused or TTL expired reply, is now retried. The API is unchanged.
 
 ### Edits, in order
 
-1. Expect `CodeUnreachable`, `KindTransient` and `Retryable` true, reading `cannot reach the forge: the proxy could not reach the forge`, for a proxy's 5xx answer to the tunnel request (a 502 or 503 for a forge it cannot reach among them) and for a SOCKS5 reply of general failure, network unreachable, host unreachable, connection refused or TTL expired (replies 1, 3, 4, 5 and 6), where v3.0.0-dev.24 and v3.0.0-dev.25 answered `CodeProxyRefused`, not retried, reading `the proxy refused the tunnel`. Code that branches on `CodeProxyRefused` to tell the operator to fix the proxy setting no longer sees these: their remedy is the proxy's own health or its route to the forge. On `Open` with no `Family`, each family is asked in turn, as for a forge that cannot be reached, so the proxy is asked once per family and allowed attempt and `Open` answers `CodeFamilyUndetected`, `Retryable` true, with the same message. Every other answer outside 2xx and 407, such as a 403 or a 302, and every other SOCKS5 failure reply keep answering `CodeProxyRefused`.
+1. Expect `CodeUnreachable`, `KindTransient` and `Retryable` true, reading `cannot reach the forge: the proxy could not reach the forge`, for a proxy's 5xx answer to the tunnel request (a 502 or 503 for a forge it cannot reach among them) and for a SOCKS5 reply of general failure, network unreachable, host unreachable, connection refused or TTL expired (replies 1, 3, 4, 5 and 6), where v3.0.0-dev.24 and v3.0.0-dev.25 answered `CodeProxyRefused`, not retried, reading `the proxy refused the tunnel`. Code that branches on `CodeProxyRefused` to tell the operator to fix the proxy setting no longer sees these: their remedy is the proxy's own health or its route to the forge. On `Open` with no `Family`, each family is asked in turn, as for a forge that cannot be reached, so the proxy is asked once per family and allowed attempt and `Open` answers `CodeFamilyUndetected`, `Retryable` true, with the same message; the next tag's section changes that. Every other answer outside 2xx and 407, such as a 403 or a 302, and every other SOCKS5 failure reply keep answering `CodeProxyRefused`.
 2. Expect a `Proxy` refused at `Open` for its form (a path, query or fragment, a port outside 1 to 65535, or a host that is neither an address without a zone nor an ASCII DNS name whose last label is not a number) to keep answering `CodeConnectionInvalid`, now reading `proxy URL is not scheme://host[:port] with a port from 1 to 65535 and a host that is an address without a zone or an ASCII DNS name whose last label is not a number` for every such form. The check is now the one the proxy dial runs, so `Open` refuses a URL for its form exactly where a dial would.
 
 ## Upgrading to the v3 dev tag after v3.0.0-dev.23
