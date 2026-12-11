@@ -2,6 +2,8 @@ package forgeapi_test
 
 import (
 	"context"
+	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
@@ -61,6 +63,22 @@ func TestOpenEndsTheWalkOnAFailureBeforeTheRequestReachedTheInstance(t *testing.
 		assertWalkEnded(t, err, forgeapi.CodeTLSRefused, forgeapi.KindUpstream, false)
 		if got := conns.Load(); got != 1 {
 			t.Errorf("Open opened %d connection(s) to an instance answering plain HTTP, want 1: no later family's read", got)
+		}
+	})
+	t.Run("a_tls_handshake_an_instance_refuses_for_want_of_a_client_certificate", func(t *testing.T) {
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		srv.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS13}
+		srv.StartTLS()
+		t.Cleanup(srv.Close)
+		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+		for range 20 {
+			count, sent := countingAttempts()
+			conn := forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}, CABytes: cert}
+			_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithPrivateAddresses(true), count, quiet)
+			assertWalkEnded(t, err, forgeapi.CodeTLSRefused, forgeapi.KindUpstream, false)
+			if got := sent.Load(); got != 1 {
+				t.Fatalf("Open sent %d attempt(s) to an instance refusing the handshake, want 1: no later family's read", got)
+			}
 		}
 	})
 	t.Run("a_proxy_that_could_not_reach_the_forge", func(t *testing.T) {

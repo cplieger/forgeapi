@@ -45,7 +45,15 @@ A proxy whose name does not resolve, that takes no connection, answers too late 
 
 GitLab and GitHub recognize themselves by a response header, and Gitea and Forgejo by the version the instance reports. Each family asked before the one that answers costs its requests, which no client's budget counts. Detection costs at most 2 requests on GitLab, 3 on GitHub and 5 on Gitea or Forgejo. Every detection read carries the connection's credential and goes only to the instance the connection names, and none follows a redirect.
 
-An instance that no family recognizes is refused with `CodeFamilyUndetected`, which carries the last read's status. A detection read that fails before any of the request reached the instance (a failed lookup, a dial nothing accepted, a connect timeout, a failed TLS handshake, an address the policy refused, or a proxy that could not be looked up, reached or answered in time, or could not reach the forge) ends detection at once with that failure's own code, such as `CodeUnreachable` or `CodeTLSRefused`, because every family's read would meet it the same way. A connection the instance closed after the request went out still moves on to the next family. A caller that knows its family sets `Connection.Family`, and `Open` spends nothing on detection on GitHub and GitLab. On a pinned Gitea family, `Open` sends the witness exchange that tells Gitea from Forgejo, and refuses an instance that answers as another family with `CodeFamilyMismatch`. Gitea and Forgejo share one driver because they share an API.
+An instance that no family recognizes is refused with `CodeFamilyUndetected`, which carries the last read's status. Some failures end detection at once, because every family's read would meet them the same way. `Open` then answers the failure's own code, such as `CodeUnreachable` or `CodeTLSRefused`. These are the failures before any of the request reached the instance:
+
+- a failed lookup;
+- a dial that was refused, unroutable or timed out;
+- a refused TLS handshake;
+- an address the connection's policy refused;
+- a proxy that could not be looked up, reached or answered in time, or that could not reach the forge.
+
+A connection the instance closed after the request went out still moves on to the next family. So does a read that outlived the connection's operation deadline, whatever it was waiting on, so a deadline shorter than the 10-second dial timeout lets each family's read spend it. A caller that knows its family sets `Connection.Family`, and `Open` spends nothing on detection on GitHub and GitLab. On a pinned Gitea family, `Open` sends the witness exchange that tells Gitea from Forgejo, and refuses an instance that answers as another family with `CodeFamilyMismatch`. Gitea and Forgejo share one driver because they share an API.
 
 Three public instances are known by their web base: `GitHubDotCom` (`https://github.com`), `GitLabDotCom` (`https://gitlab.com`) and `Codeberg` (`https://codeberg.org`, a Forgejo instance). A connection naming one, with no `APIBaseURL` or that instance's own, skips detection as a pinned family does, and `Codeberg` is held to Forgejo's witness. `ConnectionCaps.Instance` names it.
 

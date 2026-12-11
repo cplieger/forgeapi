@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -99,7 +100,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	said := own(cause)
 	fe := c.fail(req.Op, code, kind, 0, said)
 	fe.Wrote = wrote
-	fe.Unsent = !wrote && unsentCause(err, code)
+	fe.Unsent = unsentCause(err, code, wrote)
 	if lost {
 		outcomeUnknown(fe)
 	}
@@ -188,10 +189,18 @@ func proxyFailureOf(pe *ssrf.ProxyError, err error) proxyFailure {
 }
 
 // unsentCause reports whether err, classified as code by [failureOf], failed
-// before any of the request could reach the instance. A proxy that closed the
-// connection, a reset and an unnamed transport failure are left out: each may
-// pass by the next request.
-func unsentCause(err error, code string) bool {
+// before any of the request could reach the instance's HTTP layer, wrote
+// whether the attempt's headers were written. A TLS verdict counts even after
+// the write, since a refused handshake carried no request; a reset, a proxy
+// that closed the connection and an unnamed failure may pass by the next
+// request, so they never count.
+func unsentCause(err error, code string, wrote bool) bool {
+	if code == codes.TLSRefused {
+		return true
+	}
+	if wrote {
+		return false
+	}
 	if pe, ok := errors.AsType[*ssrf.ProxyError](err); ok {
 		switch pe.Reason {
 		case ssrf.ProxyLookupFailed, ssrf.ProxyDialFailed, ssrf.ProxyTimeout, ssrf.ProxyUnavailable:
@@ -200,13 +209,15 @@ func unsentCause(err error, code string) bool {
 		return false
 	}
 	switch code {
-	case codes.TLSRefused, codes.PrivateAddressRefused, codes.RedirectPortRefused, "":
+	case codes.PrivateAddressRefused, codes.RedirectPortRefused, "":
 		return true
 	case codes.Unreachable:
 		switch httpclient.CauseOf(httpclient.LogSafeError(err)) {
 		case httpclient.CauseDNS, httpclient.CauseRefused, httpclient.CauseTimeout:
 			return true
 		}
+		op, ok := errors.AsType[*net.OpError](err)
+		return ok && op.Op == "dial"
 	}
 	return false
 }
