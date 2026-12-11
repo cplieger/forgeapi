@@ -186,6 +186,7 @@ DefaultReadConcurrency: forgeapi.DefaultBudget
 DefaultRetries: forgeapi.DefaultBudget
 Destination: forgeapi.BoundSource
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
+Destination.Digest: forgeapi.TestAnExplicitAndADerivedDestinationDigestApart (test)
 Destination.Web: forgeapi.kindOf
 DestinationOf: forgeapi.NewStaticSource
 DiagIDLength: forgeapi.TestAPlainSourceErrorReachesNoSink (test)
@@ -237,7 +238,7 @@ EvidenceVersion: seam.Conn.verdict
 Family: forgeapi.Attempt
 Family.String: forgeapi.githubClient.unmapped
 FamilyGitHub: forgeapi.checkAppSource
-FamilyGitLab: forgeapi.DestinationOf
+FamilyGitLab: forgeapi.ValidateOwner
 FamilyGitea: forgeapi.detection
 FamilyUnknown: forgeapi.Open
 Field: forgeapi.ConnectionCaps

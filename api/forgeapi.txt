@@ -202,6 +202,7 @@ type Destination struct {
 	// contains unexported members
 }
 func (d Destination) API() string
+func (d Destination) Digest() [sha256.Size]byte
 func (d Destination) Web() string
 func DestinationOf(conn Connection, opts ...Option) (Destination, error)
 const DiagIDLength = 13

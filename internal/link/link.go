@@ -36,3 +36,11 @@ var ConnOf func(c any) Conn
 // ErrorOf turns a transport failure into the root's error: nil for nil, else
 // a *forgeapi.Error. The root sets it at init.
 var ErrorOf func(*transport.Failure) error
+
+// DestinationAtRest digests conn, a forgeapi.Connection, under opts, its
+// []forgeapi.Option, as a stored credential binds its destination: what
+// DestinationOf compares, with the containment hashed unkeyed so the digest is
+// the same in every process, or DestinationOf's refusal. The digest can
+// confirm a guessed proxy password or header offline, so it is stored only
+// sealed. The root sets it at init.
+var DestinationAtRest func(conn, opts any) ([32]byte, error)

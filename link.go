@@ -11,6 +11,19 @@ import (
 func init() {
 	link.ConnOf = linkConnOf
 	link.ErrorOf = linkErrorOf
+	link.DestinationAtRest = linkDestinationAtRest
+}
+
+// linkDestinationAtRest is destinationAtRest behind link.DestinationAtRest's
+// type. conn is a Connection and opts a []Option; any other is a bug in this
+// module.
+func linkDestinationAtRest(conn, opts any) ([32]byte, error) {
+	c, okConn := conn.(Connection)
+	o, okOpts := opts.([]Option)
+	if !okConn || !okOpts {
+		panic("forgeapi: link.DestinationAtRest takes a Connection and a []Option")
+	}
+	return destinationAtRest(&c, o)
 }
 
 // linkConnOf is c's connection as the seam sends on it. c is a *Client, the
