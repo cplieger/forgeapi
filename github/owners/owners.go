@@ -94,7 +94,8 @@ func kindOf(recordType string) forgeapi.OwnerKind {
 
 // Plan is an organization's GitHub plan.
 type Plan struct {
-	// Name is GitHub's plan name: "free", "team", "enterprise".
+	// Name is GitHub's plan name, such as "free" or "team", an open string
+	// GitHub enumerates no members of; compare it yourself.
 	Name string
 }
 

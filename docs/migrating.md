@@ -2,6 +2,18 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.32
+
+This dev tag adds GitHub's Actions and Apps extension packages, `github/actions` and `github/apps`, and the run types they answer. A consumer of `v3.0.0-dev.31` makes no edit: the root package, `creds`, `gitcred`, `github/owners` and `github/githubtest` only gain names, and every operation they already had answers as before.
+
+The added names:
+
+- In `forgeapi`: `Run`, `RunRef`, `RunState` (`RunUnknown`, `RunQueued`, `RunInProgress`, `RunWaiting`, `RunCompleted`), `CheckState` (`CheckUnknown`, `CheckPassing`, `CheckFailing`, `CheckNeutral`), `WaitReason` (`WaitUnknown`, `WaitApproval`, `WaitForkApproval`), `RunTrigger` (`TriggerUnknown`, `TriggerPush`, `TriggerPullRequest`, `TriggerSchedule`, `TriggerManual`, `TriggerOther`, `TriggerMergeQueue`), the list option `WithRunState`, and the codes `CodeGone` and `CodeScopeNotVisible`, which `Codes()` now lists. Every list of the base package refuses `WithRunState` with `CodeRequestInvalid` before any request: only a list of runs takes it.
+- In `github/githubtest`: `NewTLS`, `Fake.Connection`, `Fake.Actions`, `Fake.Apps`, `EnvScope` and the record types the two fakes hold. A fake's existing routes answer as before.
+- The packages `github/actions` and `github/apps`, whose functions [Extensions](extensions.md) lists.
+
+One wire change reaches existing code without an edit. The connection `creds` opens with no credential for its OAuth exchanges with the forge, the device sign-in's start and poll, a stored source's refresh and `RevokeRecord`, now keeps no idle HTTP/1 connection and speaks HTTP/1.1 alone where Go's HTTP/2 debug log may be on (`GODEBUG=http2debug=1` or `2`), as a connection holding a credential already did. Its answers are unchanged.
+
 ## Upgrading to the v3 dev tag after v3.0.0-dev.30
 
 This dev tag gives a credential source's failure the status of the forge's answer to the source's own request, where `v3.0.0-dev.17` to `v3.0.0-dev.30` answered `Status` 0 for every source's failure. The API is unchanged.
