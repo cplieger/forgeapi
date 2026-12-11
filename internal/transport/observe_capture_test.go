@@ -6,10 +6,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
 )
 
@@ -166,5 +168,35 @@ func TestADeliveredCounterMayCallTheConnection(t *testing.T) {
 	}
 	if got := nested.Load(); got != 2 {
 		t.Errorf("RateLimited ran %d time(s), want 2: the delivered one and the nested request's own", got)
+	}
+}
+
+// TestARefusedDialIsCountedIntoTheBatch holds the socket's address refusal to
+// the batch the request's context carries, which net/http hands the dial.
+func TestARefusedDialIsCountedIntoTheBatch(t *testing.T) {
+	dns := testDNS()
+	dns.names["forge.example.com"] = []netip.Addr{netip.MustParseAddr("10.0.0.5")}
+	opts := testOptions()
+	opts.Resolver = dns
+	spy := newCounterSpy()
+	c, err := Open(&Config{WebBaseURL: "https://forge.example.com"}, settingsFor(
+		withCredentialSource(stubCredential{}), withCounters(spy.counters()), withLogger(discardLogger()),
+	), opts)
+	if err != nil {
+		t.Fatalf("Setup: Open: %v", err)
+	}
+	t.Cleanup(c.Close)
+	var b observe.Batch
+	_, err = c.Do(observe.With(t.Context(), &b), &Request{Op: "ReadRepo", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+	var fe *Failure
+	if !asError(err, &fe) || fe.Code != codes.PrivateAddressRefused {
+		t.Fatalf("a read of a forge resolving to 10.0.0.5 = %v, want %q", err, codes.PrivateAddressRefused)
+	}
+	if got := spy.times("AddressRefusal:dial"); got != 0 {
+		t.Errorf("AddressRefusal ran %d time(s) before Deliver, want 0", got)
+	}
+	b.Deliver()
+	if got := spy.times("AddressRefusal:dial"); got != 1 {
+		t.Errorf("AddressRefusal ran %d time(s) after Deliver, want 1", got)
 	}
 }

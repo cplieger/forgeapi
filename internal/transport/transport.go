@@ -996,25 +996,14 @@ func checkProxyCredentials(scheme, username string, password masked.Secret) erro
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
 // addressPolicy is this connection's address verdict, taken at the socket inside
-// the transport's own control hook, which is where containment lives.
-//
-// The layer beneath logs each refusal through the connection's logger; the policy
-// also counts it, so a consumer can alert on refusals without parsing lines.
-func addressPolicy(set *Settings, counters *Counters, family Product) ssrf.AddressPolicy {
+// the transport's own control hook, which is where containment lives. The layer
+// beneath logs each refusal through the connection's logger; [countRefusals]
+// counts it.
+func addressPolicy(set *Settings) ssrf.AddressPolicy {
 	if set.PrivateAddresses {
 		return func(netip.Addr) bool { return true }
 	}
-	return func(addr netip.Addr) bool {
-		if ssrf.IsPublicAddr(addr) {
-			return true
-		}
-		if counters.AddressRefusal != nil {
-			// The kind is the position rather than the address, because a
-			// counter label is a dimension and an address is not one.
-			counters.AddressRefusal(family, own("dial"))
-		}
-		return false
-	}
+	return ssrf.IsPublicAddr
 }
 
 // newWire is the connection's http.Transport: ssrf's dial under this
@@ -1022,7 +1011,7 @@ func addressPolicy(set *Settings, counters *Counters, family Product) ssrf.Addre
 // with the dial bound on every dial path.
 func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error)) *http.Transport {
 	dialOpts := []ssrf.TransportOption{
-		ssrf.WithAddressPolicy(addressPolicy(set, &set.Counters, opts.Family)),
+		ssrf.WithAddressPolicy(addressPolicy(set)),
 		ssrf.WithAllowedPorts(ports...),
 		ssrf.WithDialer(&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}),
 		ssrf.WithLogger(set.Logger),
@@ -1048,9 +1037,9 @@ func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg 
 	// Under a proxy net/http dials https through DialTLSContext alone, so the
 	// bound wraps both; each wrapper calls through to the transport's own dial,
 	// which carries the address and port checks.
-	wire.DialContext = boundDials(wire.DialContext)
+	wire.DialContext = boundDials(countRefusals(wire.DialContext, &set.Counters, opts.Family))
 	if wire.DialTLSContext != nil {
-		wire.DialTLSContext = boundDials(wire.DialTLSContext)
+		wire.DialTLSContext = boundDials(countRefusals(wire.DialTLSContext, &set.Counters, opts.Family))
 	}
 	return wire
 }

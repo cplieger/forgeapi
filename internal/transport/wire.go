@@ -8,6 +8,9 @@ import (
 	"net"
 	"net/http"
 	"sync/atomic"
+
+	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/go/ssrf/v2"
 )
 
 // payloadKey carries an exchange's encoded body past every layer above
@@ -55,6 +58,22 @@ type dialsKey struct{}
 // http.Transport redials when the dead connection leaves the pool
 // (shouldRetryRequest in net/http/transport.go), with no bound of its own.
 var errThirdDial = errors.New("two connections dropped this attempt's request; a third is not dialed")
+
+// countRefusals counts a dial the address policy refused, from the dial's
+// error, because the policy is handed no context and the count must reach the
+// batch the request's context carries. Under the connection's own policy ssrf
+// reports a policy refusal as [ssrf.KindPolicyDenied] alone.
+func countRefusals(dial func(context.Context, string, string) (net.Conn, error), counters *Counters, family Product) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if se, ok := errors.AsType[*ssrf.Error](err); ok && se.Kind == ssrf.KindPolicyDenied && counters.AddressRefusal != nil {
+			// The kind is the position rather than the address, because a
+			// counter label is a dimension and an address is not one.
+			observe.Emit(ctx, func() { counters.AddressRefusal(family, own("dial")) })
+		}
+		return conn, err
+	}
+}
 
 // boundDials refuses a third dial for one attempt. A dial with no count on its
 // context is not one of this library's attempts and passes.

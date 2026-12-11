@@ -540,26 +540,20 @@ func TestADialFailureIsLoggedThroughTheConnectionsLogger(t *testing.T) {
 	}
 }
 
-// TestTheAddressPolicyRefusesAndCountsAtTheSocket holds the containment hook this
-// library installs on the transport, which is the position the address verdict is
-// taken at, and the counter it fires there for a consumer to alert on. The hook is a
-// value rather than a behaviour reachable through a request here, because reaching it
-// through one needs a name that resolves privately and so a resolver this test does
-// not own.
-func TestTheAddressPolicyRefusesAndCountsAtTheSocket(t *testing.T) {
-	spy := newCounterSpy()
-	counters := spy.counters()
-	policy := addressPolicy(settingsFor(), &counters, ProductGitea)
+// TestTheAddressPolicyRefusesAtTheSocket holds the containment hook this library
+// installs on the transport, which is the position the address verdict is taken
+// at. The hook is a value rather than a behaviour reachable through a request
+// here, because reaching it through one needs a name that resolves privately and
+// so a resolver this test does not own.
+func TestTheAddressPolicyRefusesAtTheSocket(t *testing.T) {
+	policy := addressPolicy(settingsFor())
 	if policy(netip.MustParseAddr("127.0.0.1")) {
 		t.Error("the address policy admitted a loopback address, want a refusal: private ranges are denied without the per-connection opt-in")
-	}
-	if fired := spy.times("AddressRefusal:dial"); fired != 1 {
-		t.Errorf("the refused address fired AddressRefusal %d time(s), want 1: a refusal counted where it is taken is one a consumer can alert on", fired)
 	}
 	if !policy(netip.MustParseAddr("93.184.216.34")) {
 		t.Error("the address policy refused a globally routable address, want it admitted")
 	}
-	opted := addressPolicy(settingsFor(withPrivateAddresses(true)), &counters, ProductGitea)
+	opted := addressPolicy(settingsFor(withPrivateAddresses(true)))
 	if !opted(netip.MustParseAddr("127.0.0.1")) {
 		t.Error("the address policy refused a loopback address under the explicit opt-in, want it admitted")
 	}
