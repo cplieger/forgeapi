@@ -2523,14 +2523,15 @@ func WatchUnsent(ctx context.Context) (context.Context, *UnsentWatch) {
 // context before any of it was written.
 func (w *UnsentWatch) Ended() bool { return w.ended.Load() }
 
-// IsThrottled reports whether an error is a throttle the INSTANCE answered rather
-// than a deferral this library chose, which the status is what separates: a deferral
-// sent nothing and so carries none. It is what lets a fold refused by a throttle mark
-// its row with the reason the envelope assigns that refusal instead of failing the
+// IsThrottled reports whether an error is a throttle the INSTANCE answered the
+// request, rather than a deferral this library chose, which sent nothing and
+// carries no status, or a credential source's failure, whose status is the
+// source's own request's. It is what lets a fold refused by a throttle mark its
+// row with the reason the envelope assigns that refusal instead of failing the
 // list around it.
 func IsThrottled(err error) bool {
 	fe, ok := errors.AsType[*Failure](err)
-	return ok && fe.Kind == codes.KindRateLimited && fe.Status != 0
+	return ok && !fe.Source && fe.Kind == codes.KindRateLimited && fe.Status != 0
 }
 
 // OperationExpired reports whether err is the operation's own bound

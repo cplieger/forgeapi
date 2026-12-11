@@ -85,12 +85,12 @@ func staticRecord(t *testing.T, conn forgeapi.Connection, token string, opts []f
 const gitlabSelf = "DELETE /gitlab/api/v4/personal_access_tokens/self"
 
 // refusedCode stands for a forge's 403, which names no code: a refusal of
-// KindForbidden from the revoke.
+// KindForbidden from the revoke at the forge's own status.
 const refusedCode = "403"
 
 // revokeCode is err's code, or refusedCode for a 403 the revoke answers.
 func revokeCode(err error) string {
-	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == "" && fe.Kind == forgeapi.KindForbidden && fe.Source && fe.Status == 0 {
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok && fe.Code == "" && fe.Kind == forgeapi.KindForbidden && fe.Source && fe.Status == http.StatusForbidden {
 		return refusedCode
 	}
 	return codeOf(err)
@@ -115,7 +115,7 @@ func TestRevokeRecordEndsAGitLabTokenByItsSelfRoute(t *testing.T) {
 				t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
 			}
 			if test.code != "" && test.code != refusedCode {
-				grantErr(t, err, test.code)
+				grantErr(t, err, test.code, 0)
 			}
 			if got := w.paths(); !slices.Equal(got, []string{gitlabSelf}) {
 				t.Errorf("requests = %q, want the self route once", got)

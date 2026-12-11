@@ -69,8 +69,8 @@ func (c *githubClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 // answered, a body that is not JSON and a set without the version leave the
 // connection unpinned for good, on the instance's default, which an appliance
 // below that version takes. A context end, a refused or deferred attempt, a
-// throttle, a 401, a failure that reached no answer and a 2xx body the
-// validation refused are the call's answer, and the next call reads again.
+// source's failure, a throttle, a 401, a failure with no answer and a 2xx body
+// the validation refused are the call's answer; the next call reads again.
 func (c *githubClient) ensurePin(ctx context.Context, op string) error {
 	select {
 	case c.pinGate <- struct{}{}:
@@ -85,7 +85,7 @@ func (c *githubClient) ensurePin(ctx context.Context, op string) error {
 	resp, err := c.sendREST(ctx, "GET /versions", req)
 	if err != nil {
 		fe, ok := errors.AsType[*transport.Failure](err)
-		if !ok || fe.Status < http.StatusMultipleChoices || fe.Kind == codes.KindRateLimited || fe.Kind == codes.KindUnauthorized || fe.Code == CodeFamilyMismatch {
+		if !ok || fe.Source || fe.Status < http.StatusMultipleChoices || fe.Kind == codes.KindRateLimited || fe.Kind == codes.KindUnauthorized || fe.Code == CodeFamilyMismatch {
 			return err
 		}
 		c.pinRead = true

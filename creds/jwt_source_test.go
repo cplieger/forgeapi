@@ -320,13 +320,13 @@ func TestTheJWTSourcesFailuresAreTheSources(t *testing.T) {
 	src := jwtSource(t, f.conn(), k, quiet()...)
 	t.Run("token", func(t *testing.T) {
 		jwt, err := src.Token(t.Context())
-		if fe := sourceErr(t, err, ""); jwt != "" || fe.Kind != forgeapi.KindTransient || !fe.Retryable {
+		if fe := sourceErr(t, err, "", 0); jwt != "" || fe.Kind != forgeapi.KindTransient || !fe.Retryable {
 			t.Errorf("Token = %q, %v, want no token and a transient, retryable failure", jwt, err)
 		}
 	})
 	t.Run("acquire", func(t *testing.T) {
 		acq, err := src.Acquire(t.Context())
-		if fe := sourceErr(t, err, ""); acq != nil || fe.Kind != forgeapi.KindTransient {
+		if fe := sourceErr(t, err, "", 0); acq != nil || fe.Kind != forgeapi.KindTransient {
 			t.Errorf("Acquire = %v, %v, want no acquisition and a transient failure", acq, err)
 		}
 		if err != nil && strings.Contains(err.Error(), leak) {
@@ -349,7 +349,7 @@ func TestTheJWTSourcesFailuresAreTheSources(t *testing.T) {
 		}
 		t.Cleanup(client.Close)
 		err = readRepo(t, client)
-		if fe := sourceErr(t, err, codeOf(err)); fe.Kind != forgeapi.KindTransient || strings.Contains(err.Error(), leak) {
+		if fe := sourceErr(t, err, codeOf(err), 0); fe.Kind != forgeapi.KindTransient || strings.Contains(err.Error(), leak) {
 			t.Errorf("read = %v, want the source's transient failure, the signer's text unquoted", err)
 		}
 		if n := len(f.reads()); n != 0 {
