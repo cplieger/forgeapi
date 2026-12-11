@@ -535,7 +535,7 @@ AppSource.Acquire: creds.TestAFailedAcquireAnswersNoAcquisition (test)
 AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Discard: creds.TestDiscardResendsAfterReplicationDelay (test)
 AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
-AppSource.Mint: creds.TestAMintsObserversRunAfterItsLock (test)
+AppSource.Mint: creds.ExampleAppSource (test)
 AppSource.Resolve: creds.TestAReinstallEndsASelectorSource (test)
 AppSource.Revoke: creds.TestALostRevokeAnswerDropsTheCache (test)
 AppSource.State: creds.AppSource.settle
@@ -555,13 +555,13 @@ DestinationDigest.IsZero: creds.DestinationDigest.render
 DestinationDigest.LogValue: creds.TestDigestDestinationIsStableAndMasked (test)
 DestinationDigest.MarshalJSON: the standard library's MarshalJSON
 DeviceGrant: creds.StartDeviceGrant
-DeviceGrant.Close: creds.TestAWaitEndsAtTheExpiryOrAtClose (test)
+DeviceGrant.Close: creds.Example (test)
 DeviceGrant.Deferred: creds.TestAGrantsObserversRunAfterItsLock (test)
 DeviceGrant.Expires: creds.TestAWaitEndsAtTheExpiryOrAtClose (test)
 DeviceGrant.Interval: creds.TestEveryGrantFailureIsTheSources (test)
-DeviceGrant.Poll: creds.TestAContextEndingInsideAWinningReadEndsTheGrant (test)
-DeviceGrant.UserCode: creds.TestOffOriginVerificationURIsEndTheGrant (test)
-DeviceGrant.VerificationURI: creds.TestACompleteURIOnAnotherOriginIsDropped (test)
+DeviceGrant.Poll: creds.Example (test)
+DeviceGrant.UserCode: creds.Example (test)
+DeviceGrant.VerificationURI: creds.Example (test)
 DeviceGrant.VerificationURIComplete: creds.TestACompleteURIOnAnotherOriginIsDropped (test)
 DigestDestination: creds.NewStoredSource
 DigestGrant: creds.NewAppSource
@@ -597,11 +597,11 @@ FileFloor.Settle: creds.TestReserveOverAnotherStateIsSuperseded (test)
 FileStore: creds.OpenFileStore
 FileStore.AwaitRefresh: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 FileStore.Close: creds.resealIn
-FileStore.Create: creds.TestACloseEndsTheStore (test)
+FileStore.Create: creds.Example (test)
 FileStore.Deferred: creds.TestADeferredViewDeliversOnlyAtDeliver (test)
 FileStore.ID: creds.TestADeferredViewIsTheSameStore (test)
 FileStore.Keys: creds.TestACloseEndsTheStore (test)
-FileStore.Load: creds.TestACloseEndsTheStore (test)
+FileStore.Load: creds.Example (test)
 FileStore.LoadSettled: creds.TestAFailedSettleRefusesTheNextWrite (test)
 FileStore.Mark: creds.TestACrashBetweenEachStepReopens (test)
 FileStore.OldRecordFile: creds.TestTheOldRecordDirIsReportedAsAFact (test)
@@ -639,7 +639,7 @@ Installation.check: creds.NewAppSource
 InstallationByID: creds.TestAFailedAcquireAnswersNoAcquisition (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
-InstallationOfRepo: creds.TestDigestGrantVectors (test)
+InstallationOfRepo: creds.ExampleAppSource (test)
 InstallationOfUser: creds.TestDigestGrantCoversEveryPart (test)
 InstallationToken: creds.AppSource.Mint
 InstallationToken.Expiry: creds.AppSource.Mint
@@ -656,15 +656,15 @@ Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
 NewAppJWTSource: creds.TestAppIdentityCoversIssuerInstallationGrantAndDestination (test)
 NewAppKey: creds.TestAFreshJWTClientSendsEveryRead (test)
-NewAppSource: creds.TestANarrowedGrantForAnEnterpriseInstallationSendsNoMint (test)
+NewAppSource: creds.ExampleAppSource (test)
 NewSettings: creds.Record.setField
-NewStoredSource: creds.TestNewStoredSourceRefuses (test)
+NewStoredSource: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
 OpenFileStore: creds.resealIn
 OpenFileStoreReadOnly: creds.pendingIn
 Option: creds.OpenFileStore
-ParseAppKeyPEM: creds.FuzzParseAppKeyPEM_never_echoes_its_input (test)
+ParseAppKeyPEM: creds.ExampleAppSource (test)
 ReadOnlyFileStore: creds.OpenFileStoreReadOnly
 ReadOnlyFileStore.Close: creds.pendingIn
 ReadOnlyFileStore.Snapshot: creds.pendingIn
@@ -710,7 +710,7 @@ Snapshot.Keys: gitcred.ownerOf
 Snapshot.Load: gitcred.ownerOf
 Snapshot.Mark: creds.TestAReaderNeverWrites (test)
 Snapshot.Stale: creds.TestAReaderAnswersAStaleValueAndCountsIt (test)
-StartDeviceGrant: creds.TestAPlaintextBaseIsRefusedBeforeTheEndpoint (test)
+StartDeviceGrant: creds.Example (test)
 Step: creds.FileFloor.Abandon
 Step.Gen: creds.Generations.applied
 Step.Key: creds.FileFloor.Reserve

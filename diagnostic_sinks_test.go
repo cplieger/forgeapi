@@ -114,7 +114,7 @@ func TestEveryDiagnosticIsBuiltFromQuotedOrLibraryText(t *testing.T) {
 	imp := moduleImporter(t)
 	used := map[string]bool{}
 	produced := false
-	checked := 0
+	checked := map[string]bool{}
 	for _, pkg := range run(t, "go", "list", "-f", `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .GoFiles " "}}`, "./...") {
 		path, rest, _ := strings.Cut(pkg, "\t")
 		dir, names, _ := strings.Cut(rest, "\t")
@@ -133,7 +133,7 @@ func TestEveryDiagnosticIsBuiltFromQuotedOrLibraryText(t *testing.T) {
 			used[name] = true
 			produced = produced || name == producer
 		}
-		checked++
+		checked[path] = true
 	}
 	if !produced {
 		t.Errorf("the producer row %s admits nothing: no Limit it returns takes its Pool from its one internal/limits.Read call", producer)
@@ -143,8 +143,13 @@ func TestEveryDiagnosticIsBuiltFromQuotedOrLibraryText(t *testing.T) {
 			t.Errorf("configured names %s (%s), which no diagnostic is built from, so the row admits nothing", name, why)
 		}
 	}
-	if checked < 8 {
-		t.Fatalf("Setup: checked %d packages, want every package of the module but the transport", checked)
+	if len(checked) < 8 {
+		t.Fatalf("Setup: checked %d packages, want every package of the module but the transport", len(checked))
+	}
+	for _, path := range []string{modulePath + "/creds", modulePath + "/gitcred"} {
+		if !checked[path] {
+			t.Errorf("the check never reached %s, whose errors and log lines it must hold", path)
+		}
 	}
 }
 
