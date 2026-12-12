@@ -11,8 +11,8 @@ import (
 var errOwnerRowIncomplete = errors.New("an owner row carries no positive id or no login")
 
 // ownerListing resolves one ListOwners call's options, refusing an owner
-// scope, since the list is the credential's own owners, and a visibility,
-// since an owner has none.
+// scope, since the list is the credential's own owners, and a visibility or a
+// run state, since an owner has neither.
 func ownerListing(opts []ListOption) (transport.ListSettings, error) {
 	set, err := resolveList(opts...)
 	if err != nil {
@@ -23,6 +23,9 @@ func ownerListing(opts []ListOption) (transport.ListSettings, error) {
 	}
 	if set.VisibilitySet {
 		return transport.ListSettings{}, localError(CodeRequestInvalid, "ListOwners lists owners and takes no WithVisibility")
+	}
+	if err := takesNoRunState(&set, "ListOwners"); err != nil {
+		return transport.ListSettings{}, err
 	}
 	return set, nil
 }

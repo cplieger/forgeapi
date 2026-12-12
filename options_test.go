@@ -43,11 +43,28 @@ func TestResolveList_refuses_an_option_it_cannot_send(t *testing.T) {
 		{name: "negative_page_bound", opt: forgeapi.WithPageBound(-1), code: forgeapi.CodePageBoundInvalid},
 		{name: "empty_owner", opt: forgeapi.WithOwner(""), code: forgeapi.CodeListOwnerInvalid},
 		{name: "malformed_cursor", opt: forgeapi.WithAfter("a/b"), code: forgeapi.CodeCursorInvalid},
+		{name: "unknown_run_state", opt: forgeapi.WithRunState(forgeapi.RunUnknown), code: forgeapi.CodeRequestInvalid},
+		{name: "run_state_past_completed", opt: forgeapi.WithRunState(forgeapi.RunCompleted + 1), code: forgeapi.CodeRequestInvalid},
+		{name: "negative_run_state", opt: forgeapi.WithRunState(-1), code: forgeapi.CodeRequestInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := forgeapi.ResolveList(test.opt)
 			if problem := localRefusal(err, test.code); problem != nil {
 				t.Errorf("resolveList(%s): %v", test.name, problem)
+			}
+		})
+	}
+}
+
+func TestResolveList_records_each_run_state_a_run_list_takes(t *testing.T) {
+	for _, state := range []forgeapi.RunState{forgeapi.RunQueued, forgeapi.RunInProgress, forgeapi.RunWaiting, forgeapi.RunCompleted} {
+		t.Run(state.String(), func(t *testing.T) {
+			got, err := forgeapi.ResolveList(forgeapi.WithRunState(state))
+			if err != nil {
+				t.Fatalf("resolveList(WithRunState(%v)) = %v, want the settings", state, err)
+			}
+			if !got.RunStateSet || int(got.RunState) != int(state) {
+				t.Errorf("resolveList(WithRunState(%v)) = state %d set %v, want %d set", state, got.RunState, got.RunStateSet, state)
 			}
 		})
 	}

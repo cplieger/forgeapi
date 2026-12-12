@@ -285,25 +285,25 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 }
 
 // TestOnlyTheAnonymousReadsAreServedAnonymously holds the anonymous rows to
-// the reads an anonymous connection is served, by product: the connection
-// read Open's detection sends, ResolveOwner where the forge answers its route
-// anonymously (GitLab's namespace route authenticates, so not there), and
-// ReadRepo, whose by-id route authenticates on the Gitea family. Every other
-// operation answers an anonymous connection CodeAnonymousRefused before any
-// request, and the Gitea family's document probe carries no credential on any
-// connection.
+// the reads an anonymous connection is served, by product: Open's detection
+// read, ResolveOwner where the forge's route answers anonymously (not GitLab's
+// namespace route), ReadRepo, whose by-id route authenticates on the Gitea
+// family, and GitHub's Actions inbound domains from its metadata route. Every
+// other operation answers an anonymous connection CodeAnonymousRefused before
+// any request, and the Gitea family's document probe carries no credential.
 func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 	anonymous := map[string][]Product{
-		"Open":                Products[:],
-		"Client.ResolveOwner": {GitHub, Gitea, Forgejo},
-		"Client.ReadRepo":     Products[:],
-		"owners.ReadByID":     {GitHub},
+		"Open":                   Products[:],
+		"Client.ResolveOwner":    {GitHub, Gitea, Forgejo},
+		"Client.ReadRepo":        Products[:],
+		"owners.ReadByID":        {GitHub},
+		"actions.InboundDomains": {GitHub},
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {
 			want := CredentialRequired
 			switch {
-			case row.Name == "GET /swagger.v1.json":
+			case row.Name == "GET /swagger.v1.json", e.Method == "apps.ConvertManifest" && e.Product == GitHub:
 				want = CredentialNever
 			case e.Method == "Client.ReadRepo" && row.Name == "GET /repositories/{id}" && (e.Product == Gitea || e.Product == Forgejo):
 			case slices.Contains(anonymous[e.Method], e.Product):
@@ -311,6 +311,18 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 			}
 			if row.Credential != want {
 				t.Errorf("%s on %s: row %q credential %q, want %q", e.Method, e.Product, row.Name, row.Credential, want)
+			}
+		}
+	}
+}
+
+// TestAWholeGrantRowNeedsTheCredential holds that every whole-grant row
+// is sent only with the credential, whose source's facts the transport reads.
+func TestAWholeGrantRowNeedsTheCredential(t *testing.T) {
+	for _, e := range Table {
+		for _, row := range e.Rows {
+			if row.WholeGrant && row.Credential != CredentialRequired {
+				t.Errorf("%s on %s: whole-grant row %q credential %q, want %q", e.Method, e.Product, row.Name, row.Credential, CredentialRequired)
 			}
 		}
 	}

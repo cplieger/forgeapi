@@ -480,7 +480,8 @@ func TestTheAppSourcesFactsAreItsGrants(t *testing.T) {
 	}{
 		"a whole grant answered all":      {mint: mintsInTurn(), grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
 		"permissions alone answered all":  {mint: mintsInTurn(), grant: AppGrant{Permissions: read}, in: byID, issuer: "123456", app: 123456, whole: true},
-		"a whole grant answered selected": {mint: selected, grant: FullGrant(), in: byID, issuer: "123456", app: 123456},
+		"a whole grant answered selected": {mint: selected, grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
+		"a whole grant answered neither":  {mint: grantAnswer(`"permissions":{}`), grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
 		"named repositories":              {mint: mintsInTurn(), grant: AppGrant{Permissions: read, Repositories: []string{"a"}}, in: byID, issuer: "123456", app: 123456},
 		"repository ids":                  {mint: mintsInTurn(), grant: AppGrant{Permissions: read, RepositoryIDs: []int64{1}}, in: byID, issuer: "123456", app: 123456},
 		"a client ID issuer looked up":    {mint: mintsInTurn(), grant: FullGrant(), in: ofOrg, issuer: "Iv1.client", target: "Organization", app: 7, whole: true},

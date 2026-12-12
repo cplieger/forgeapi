@@ -22,8 +22,8 @@ const pageSeparator = "."
 const callDigestBytes = 12
 
 // PageCall is one list call as every continuation it mints names it: the family, the
-// connection, the operation, the repository, the owner scope and the visibility
-// filter, folded into a fixed-length digest, and the page bound. A continuation that
+// connection, the operation, the repository, the owner scope, the visibility
+// filter and the run-state filter, folded into a fixed-length digest, and the page bound. A continuation that
 // names another call names no position in this one, so both resume methods refuse it
 // before any request.
 type PageCall struct {
@@ -71,6 +71,9 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 	filter := ""
 	if set.Visibility != visibilityAny {
 		filter = "visibility:" + strconv.Itoa(int(set.Visibility))
+	}
+	if set.RunStateSet {
+		filter += "run_state:" + strconv.Itoa(int(set.RunState))
 	}
 	fields := []string{family.String(), connection, op, repo, scope, filter}
 	var named []byte

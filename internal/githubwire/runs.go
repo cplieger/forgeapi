@@ -1,0 +1,45 @@
+package githubwire
+
+import "time"
+
+// The workflow-run wire shapes
+// (https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run).
+type (
+	// WorkflowRun is one workflow run.
+	WorkflowRun struct { //nolint:govet // fieldalignment: the field order is the wire shape's own, so a reader compares this type against the bytes it decodes
+		ID                  int64                `json:"id"`
+		Name                string               `json:"name"`
+		HeadBranch          string               `json:"head_branch"`
+		HeadSHA             string               `json:"head_sha"`
+		Path                string               `json:"path"`
+		DisplayTitle        string               `json:"display_title"`
+		RunNumber           int64                `json:"run_number"`
+		ReferencedWorkflows []ReferencedWorkflow `json:"referenced_workflows"`
+		Event               string               `json:"event"`
+		Status              string               `json:"status"`
+		Conclusion          string               `json:"conclusion"`
+		WebURL              string               `json:"html_url"`
+		CreatedAt           time.Time            `json:"created_at"`
+		UpdatedAt           time.Time            `json:"updated_at"`
+		StartedAt           time.Time            `json:"run_started_at"`
+		Repository          RunRepository        `json:"repository"`
+	}
+
+	// ReferencedWorkflow is one reusable workflow a run calls, its path in
+	// the form owner/repo/path@ref.
+	ReferencedWorkflow struct {
+		Path string `json:"path"`
+	}
+
+	// RunRepository is the part of a run's repository the decoder reads.
+	RunRepository struct {
+		FullName string `json:"full_name"`
+		ID       int64  `json:"id"`
+	}
+
+	// WorkflowRuns is one page of a run list.
+	WorkflowRuns struct {
+		WorkflowRuns []WorkflowRun `json:"workflow_runs"`
+		TotalCount   int           `json:"total_count"`
+	}
+)

@@ -27,10 +27,11 @@ FORGEAPI_LIVE_GITEA_URL=https://gitea.com go test -count=1 -run TestLive ./confo
 
 Each product-specific variable is `FORGEAPI_LIVE_<PRODUCT>_<NAME>`, with `<PRODUCT>` one of `GITHUB`, `GITLAB`, `GITEA` or `FORGEJO`. `_URL` opts a product in and `_TOKEN` adds the credentialed cases.
 
-With your own `_REPO`, also set `_REF`, whose default belongs to the default project. The live cases only read, and `github/owners` runs its own with the GitHub URL and token:
+With your own `_REPO`, also set `_REF`, whose default belongs to the default project. The conformance and `github/owners` live cases only read, and `github/owners` runs its own with the GitHub URL and token. `github/actions` runs its own only with `FORGEAPI_LIVE_GITHUB_SANDBOX` too, naming a repository of yours as `owner/name`: it reads that repository's workflows, runs and jobs, and creates, changes and deletes one repository variable there, named `FORGEAPI_LIVE_` and `FORGEAPI_LIVE_RUN` upper-cased, or `FORGEAPI_LIVE_LOCAL` when that is unset. Its token needs the Actions read and Variables write permissions on that repository:
 
 ```sh
 FORGEAPI_LIVE_GITHUB_URL=https://github.com \
 FORGEAPI_LIVE_GITHUB_TOKEN=... \
-go test -count=1 -run TestLive ./conformance/ ./github/owners/
+FORGEAPI_LIVE_GITHUB_SANDBOX=you/sandbox \
+go test -count=1 -run TestLive ./conformance/ ./github/owners/ ./github/actions/
 ```

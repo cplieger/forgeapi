@@ -44,7 +44,7 @@ func gitlabNormalizeRepo(r *gitlabwire.RestProject) Repository {
 		Owner:       Owner{ForgeID: r.Namespace.ID, Login: r.Namespace.FullPath, Kind: gitlabOwnerKinds[r.Namespace.Kind], WebURL: r.Namespace.WebURL},
 		Affordances: gitlabNormalizeAffordances(r),
 		ForgeID:     r.ID,
-		Private:     r.Visibility != "" && r.Visibility != "public",
+		Private:     r.Visibility != "" && r.Visibility != memberPublic,
 		Archived:    r.Archived,
 		Fork:        r.ForkedFrom != nil,
 	}

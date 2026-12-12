@@ -145,7 +145,7 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	refused         func(status int, member Member) bool
 	apiBase         *url.URL
 	web             *url.URL
-	wire            *http.Transport
+	wire            *wires
 	read            *http.Client
 	mutate          *http.Client
 	gov             *governor
@@ -263,7 +263,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		return nil, nil, err
 	}
 
-	wire := newWire(conn, set, opts, allowedPorts(set, web, apiBase), tlsCfg, proxy)
+	wire := newWires(conn, set, opts, allowedPorts(set, web, apiBase), tlsCfg, proxy)
 
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
@@ -968,10 +968,11 @@ func addressPolicy(set *Settings) ssrf.AddressPolicy {
 	return ssrf.IsPublicAddr
 }
 
-// newWire is the connection's http.Transport: ssrf's dial under this
+// newWire is one of the connection's http.Transports: ssrf's dial under this
 // connection's address policy and ports, through its proxy when one is set,
-// with the dial bound on every dial path.
-func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error)) *http.Transport {
+// with the dial bound on every dial path, and protected where it is to carry
+// a secret ([protectWire]).
+func newWire(set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error), protected bool) *http.Transport {
 	dialOpts := []ssrf.TransportOption{
 		ssrf.WithAddressPolicy(addressPolicy(set)),
 		ssrf.WithAllowedPorts(ports...),
@@ -989,11 +990,13 @@ func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg 
 		)
 	}
 	wire := ssrf.SafeTransport(dialOpts...)
-	wire.TLSClientConfig = tlsCfg
+	// Each wire takes its own copy: Go's HTTP/2 setup adds "h2" to the
+	// config's NextProtos, which would make a later HTTP/1 wire offer it.
+	wire.TLSClientConfig = tlsCfg.Clone()
 	wire.TLSHandshakeTimeout = handshakeTimeout
 	wire.ResponseHeaderTimeout = headerTimeout
 	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
-	if set.WireTransport == nil && secretBearing(conn, set) {
+	if protected {
 		protectWire(wire, loggerOf(set))
 	}
 	// Under a proxy net/http dials https through DialTLSContext alone, so the
@@ -1164,7 +1167,7 @@ func (c *Conn) ForgeIDIn(address string) int64 {
 func (c *Conn) Price(cost int) { c.gov.price(cost) }
 
 // Close releases this connection's pool, the idle connections of the ssrf
-// transport Open built, and empties its read cache. A substitute
+// transports Open built, and empties its read cache. A substitute
 // wire is its author's, so Close never reaches it.
 func (c *Conn) Close() {
 	c.wire.CloseIdleConnections()
@@ -1179,8 +1182,10 @@ type Request struct {
 	// other pairing before anything is sent.
 	Form url.Values
 	// Secrets are values the request carries beyond the connection's own, a
-	// form's refresh token or device code: every text quoted from its answer
-	// ([Response.Quote], the failure's message) redacts each.
+	// form's refresh token or device code, or a code in its path: every text
+	// quoted from its answer ([Response.Quote], the failure's message)
+	// redacts each, and the request takes the connection's protected wire
+	// ([wires]).
 	Secrets []masked.Secret
 	// Into is the value [Conn.Do] decodes a successful answer's body into, inside
 	// the operation's deadline; an undecodable body is the call's error. On a GET,
@@ -1233,6 +1238,10 @@ type Request struct {
 	// held answer is consulted or kept for it: every answer is the
 	// instance's own 200, with the headers that answer carries.
 	Unconditional bool
+	// WholeGrant says the answer is read as the installation's whole grant:
+	// each attempt is refused unsent, [codes.RequestInvalid], where the token
+	// its source answered does not report that grant ([SourceFacts]).
+	WholeGrant bool
 	// Exchange is what this exchange does on the instance, as its row declares;
 	// the mutation gate, the client, the interval, the read cache, the reserve
 	// and the hook's write mark read it, never the method or the context. The
@@ -1868,9 +1877,10 @@ func (c *Conn) authorize(r *http.Request, op string, decl *declared) (*http.Requ
 // token is the source's token for one attempt, or the refusal that sends it
 // nowhere: a write dispatched after its call's preflight whose source is not
 // ready, which would wait on a refresh between the last read and the write; a
-// source's failure; or a zero token with no error, which would otherwise send
-// an authenticated call as an anonymous one. The operation's own context
-// ending answers its sentinel.
+// source's failure; a zero token with no error, which would otherwise send
+// an authenticated call as an anonymous one; or, on a whole-grant request, a
+// token whose facts do not report the whole grant. The operation's own
+// context ending answers its sentinel.
 func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Secret, error) {
 	if decl.kind == ExchangeWrite && preflighted(ctx) && !c.credential.Ready() {
 		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.SourceFailed, codes.KindTransient,
@@ -1885,6 +1895,9 @@ func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Sec
 	case acq.Token.IsZero():
 		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.ReconnectRequired, codes.KindUnauthorized,
 			"the credential source answered no token")}
+	case decl.wholeGrant && !acq.Facts.WholeGrant:
+		return masked.Secret{}, &unsentAttemptError{err: c.fail(op, codes.RequestInvalid, codes.KindUnknown, 0,
+			own("the installation inventory needs the installation's whole grant: this client's source does not report it for its token"))}
 	}
 	switch f := acq.Facts; {
 	case f.Installation > 0:

@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/link"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -26,6 +29,9 @@ const (
 // githubRestPerPageMax is the most rows a REST page serves whatever per_page asks: "The
 // number of results per page (max 100)", per the REST reference's list parameters.
 const githubRestPerPageMax = 100
+
+// githubPathUserRepos is the identity-scoped repository list's route.
+const githubPathUserRepos = "/user/repos"
 
 // githubHeaderLink is this product's own pagination witness: the next page's URL under a
 // next relation, absent on the last page.
@@ -222,8 +228,8 @@ func githubListOptions(opts []ListOption) (transport.ListSettings, error) {
 }
 
 // listQuery is listing over options already resolved.
-func (c *githubClient) listQuery(op string, repo RepoRef, set *transport.ListSettings) (url.Values, githubRestWalk, error) {
-	walk, err := githubRestWalkAt(c.core.PageCall(op, repo.Encode(), set), Cursor(set.After))
+func (c *githubClient) listQuery(op, scope string, set *transport.ListSettings) (url.Values, githubRestWalk, error) {
+	walk, err := githubRestWalkAt(c.core.PageCall(op, scope, set), Cursor(set.After))
 	if err != nil {
 		return nil, githubRestWalk{}, err
 	}
@@ -233,6 +239,48 @@ func (c *githubClient) listQuery(op string, repo RepoRef, set *transport.ListSet
 		githubKeyPerPage: {strconv.Itoa(set.PageBound)},
 	}
 	return query, walk, nil
+}
+
+// restList sends req as one page of a REST list declared as row: the page
+// set's continuation names, added to req's query, its continuations naming
+// scope and set's options, and the answer handed to decode. The
+// continuation and the partial marker are read only from a page decode
+// accepted; a last page with no other marker, whose walk was served fewer
+// rows than the Window decode states, is marked [PartialResultWindow]. A
+// bound admitting no page answers [githubClient.unpagedList]'s continuation
+// and marker with nothing sent.
+func (c *githubClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
+	query, walk, err := c.listQuery(req.Op, scope, set)
+	if err != nil {
+		return "", nil, err
+	}
+	if declared, ok := spec.Physical(spec.GitHub, req.Op, row); ok && declared.PageMax > 0 && declared.PageMax < walk.size {
+		walk.size = declared.PageMax
+		query.Set(githubKeyPerPage, strconv.Itoa(walk.size))
+	}
+	if bounded, ok := c.unpagedList[struct{}](walk.here()); ok {
+		return bounded.Next, bounded.Partial, nil
+	}
+	if req.Query == nil {
+		req.Query = url.Values{}
+	}
+	maps.Copy(req.Query, query)
+	req.Page = walk.page
+	resp, err := c.send(ctx, row, req)
+	if err != nil {
+		return "", nil, err
+	}
+	rows, err := decode(resp)
+	if err != nil {
+		return "", nil, err
+	}
+	next := walk.nextAfter(resp, rows.Answered)
+	partial := c.listPartial(resp, rows.Answered, next, walk.page)
+	if served := (walk.page-1)*walk.size + rows.Answered; partial == nil && next == "" && rows.Window != nil && served < *rows.Window {
+		partial = c.partial(PartialResultWindow, served)
+		partial.OmittedAtLeast = *rows.Window - served
+	}
+	return next, partial, nil
 }
 
 // githubRestWalk is where one call of a REST list stands: the call its continuations name,

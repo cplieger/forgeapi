@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -16,6 +17,17 @@ func init() {
 	link.Core = linkCore
 	link.AppConnection = linkAppConnection
 	link.Observers = linkObservers
+	link.ListSettings = linkListSettings
+}
+
+// linkListSettings is resolveList behind link.ListSettings's type. opts is a
+// []ListOption; any other is a bug in this module.
+func linkListSettings(opts any) (transport.ListSettings, error) {
+	o, ok := opts.([]ListOption)
+	if !ok {
+		panic("forgeapi: link.ListSettings takes a []ListOption")
+	}
+	return resolveList(o...)
 }
 
 // linkObservers is the logger and the counters opts, a []Option, resolve to.
@@ -84,6 +96,73 @@ func (s seamConn) Version(ctx context.Context) (context.Context, string, error) 
 
 func (s seamConn) Send(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, error) {
 	return s.c.d.send(call(ctx, s.c.d.wire(), req.Op, variant), row, req)
+}
+
+// List is one page of a REST list on a GitHub client; extension lists are
+// served on GitHub alone, so on any other family it is refused with nothing
+// sent.
+func (s seamConn) List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (next string, partial any, err error) {
+	o, ok := opts.([]ListOption)
+	if !ok {
+		panic("forgeapi: link.Conn.List takes a []ListOption")
+	}
+	gh, ok := s.c.d.(*githubClient)
+	if !ok {
+		return "", nil, localError(CodeRequestInvalid, "this family serves no extension list")
+	}
+	set, err := githubListOptions(o)
+	if err == nil && !runs {
+		err = takesNoRunState(&set, req.Op)
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	switch {
+	case set.OwnerSet:
+		return "", nil, localError(CodeRequestInvalid, req.Op+" lists under its own scope and takes no WithOwner")
+	case set.VisibilitySet:
+		return "", nil, localError(CodeRequestInvalid, req.Op+" takes no WithVisibility")
+	}
+	cursor, held, err := gh.restList(call(ctx, s.c.d.wire(), req.Op, variant), row, scope, &set, req, decode)
+	if held != nil {
+		partial = held
+	}
+	return string(cursor), partial, err
+}
+
+func (s seamConn) Run(w *githubwire.WorkflowRun) any {
+	return s.github().normalizeRun(w, githubRepoRef(w.Repository.FullName))
+}
+
+func (seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
+	if w.FullName == "" {
+		return Repository{}, false
+	}
+	repo := githubNormalizeRepo(w)
+	ok := repoRowOK(&repo)
+	return repo, ok
+}
+
+func (seamConn) Owner(w *githubwire.RestAccount) any {
+	return Owner{ForgeID: w.ID, Login: w.Login, Kind: ownerKindOf(w.Type), WebURL: w.WebURL}
+}
+
+func (s seamConn) Unmapped(field transport.Quoted, value string) {
+	s.github().unmappedQuoted(field, value)
+}
+
+func (s seamConn) Partial(reason, fetched int) any {
+	return s.github().partial(PartialReason(reason), fetched)
+}
+
+// github is the client's GitHub driver; the seam reaches these conversions
+// only from a GitHub extension's served row.
+func (s seamConn) github() *githubClient {
+	gh, ok := s.c.d.(*githubClient)
+	if !ok {
+		panic("forgeapi: a GitHub conversion on a client of another family")
+	}
+	return gh
 }
 
 var _ link.Conn = seamConn{}

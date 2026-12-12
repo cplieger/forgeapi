@@ -47,6 +47,10 @@ func (c *giteaClient) listRepos(ctx context.Context, opts ...ListOption) (Page[R
 	if err != nil {
 		return Page[Repository]{}, err
 	}
+	err = takesNoRunState(&set, op)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
 	ctx = choose(ctx, c.core, listVariant(&set))
 	if page, ok := c.unpagedList[Repository](walk.here()); ok {
 		return page, nil

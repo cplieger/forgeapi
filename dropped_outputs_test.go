@@ -389,10 +389,11 @@ func plantedHeldEntry(t *testing.T, tc *plantedCase, cred CredentialSource, held
 }
 
 // TestADroppedMemberOfAnAnswerReachesNoOutput plants a known value in each
-// dropped member of every row's answer, nested copies included, and holds
-// every output to never carrying it: the operation's value or error, the read
-// cache's held entry, each attempt the hook saw, BudgetState, every counter
-// label and every log line, on an answer taken, refused and cut short.
+// dropped member of every base row's answer, nested copies included, and
+// holds every output to never carrying it: the operation's value or error,
+// the read cache's held entry, each attempt the hook saw, BudgetState, every
+// counter label and every log line, on an answer taken, refused and cut
+// short. An extension package plants its own rows' members.
 func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 	cases := map[string]plantedCase{}
 	for _, tc := range plantedCases(t) {
@@ -402,7 +403,7 @@ func TestADroppedMemberOfAnAnswerReachesNoOutput(t *testing.T) {
 		e := &spec.Table[i]
 		for j := range e.Rows {
 			row := &e.Rows[j]
-			if len(row.Dropped) == 0 {
+			if len(row.Dropped) == 0 || e.Package != "" {
 				continue
 			}
 			key := string(e.Product) + " " + e.Op() + " " + row.Name

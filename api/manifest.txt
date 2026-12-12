@@ -67,9 +67,15 @@ CapHasIssues: forgeapi.RepoCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
 CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
-Client: forgeapi.Open
+CheckFailing: actions.jobConclusions
+CheckNeutral: actions.jobConclusions
+CheckPassing: actions.jobConclusions
+CheckState: actions.Job
+CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
+CheckUnknown: actions.conclusion
+Client: actions.AddRunnerGroupRunner
 Client.BudgetState: conformance.operations (test)
-Client.Caps: seam.Conn.floor
+Client.Caps: seam.Conn.Hosted
 Client.Close: forgeapi.openPinned
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListOwners: conformance.operations (test)
@@ -81,18 +87,19 @@ Client.ResolveOwner: conformance.operations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
-CodeAnswerMismatch: forgeapi.Codes
+CodeAnswerMismatch: apps.ConvertManifest
 CodeAppGrantInvalid: creds.AppSource.minted
-CodeAppKeyInvalid: creds.appKeyInvalid
+CodeAppKeyInvalid: apps.ConvertManifest
 CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
-CodeCapabilityUnsupported: forgeapi.Codes
+CodeCapabilityUnsupported: actions.InboundDomains
 CodeConnectionInvalid: creds.NewAppJWTSource
 CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
 CodeFamilyUndetected: forgeapi.Codes
+CodeGone: actions.ReadRunner
 CodeGrantConsumed: creds.grant.stoppedLocked
 CodeGrantDenied: creds.grant.member
 CodeGrantExpired: creds.grant.member
@@ -123,6 +130,7 @@ CodeRequestInvalid: forgeapi.Client.ReadRepo
 CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: creds.heldCode
 CodeScopeInsufficient: forgeapi.Codes
+CodeScopeNotVisible: actions.ReadRunner
 CodeSourceFailed: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
@@ -191,7 +199,7 @@ CredentialSource: creds._
 CredentialSource.Kind: forgeapi.checkAppSource
 CredentialSource.State: forgeapi.sourceAdapter.Ready
 CredentialSource.Token: forgeapi.sourceAdapter.Token
-Cursor: forgeapi.ListAll
+Cursor: actions.runsPage
 DecodeRepoRef: conformance.checkMove (test)
 DefaultBudget: forgeapi.resolveOptions
 DefaultListPages: forgeapi.DefaultBudget
@@ -239,12 +247,12 @@ Error.Status: forgeapi.Error.Error
 Error.Unwrap: an interface's Unwrap
 ErrorKind: forgeapi.Error
 ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
-Evidence: forgeapi.ConnectionCaps
-Evidence.Detail: forgeapi.errorOf
+Evidence: actions.Offered
+Evidence.Detail: actions.Offered
 Evidence.Floor: forgeapi.errorOf
 Evidence.Needs: forgeapi.errorOf
-Evidence.Source: forgeapi.errorOf
-EvidenceDefault: forgeapi.giteaClient.grantCaps
+Evidence.Source: actions.Offered
+EvidenceDefault: actions.Offered
 EvidenceMetadata: forgeapi.githubClient.connectionCaps
 EvidenceProbe: forgeapi.githubClient.probeGrant
 EvidenceResponseBody: forgeapi.giteaClient.normalizeAffordances
@@ -276,7 +284,7 @@ Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
 Instance.String: an interface's String
 InstanceOther: forgeapi.knownInstance
-KindConflict: creds.TestAReinstallEndsASelectorSource (test)
+KindConflict: actions.TestAnOrganizationVariablesRepositoriesAreReadAndSetWhole (test)
 KindDeferred: forgeapi.endsDetection
 KindForbidden: githubtest.restCases
 KindMoved: conformance.staleCode (test)
@@ -286,8 +294,8 @@ KindRateLimited: githubtest.documentCases
 KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
 KindUnknown: creds.TestEveryGrantFailureIsTheSources (test)
-KindUnsupported: creds.TestRevokeRecordEndsAGiteaTokenByItsSelfRoute (test)
-KindUpstream: creds.TestAnAnswerAResendWouldMeetIsHeld (test)
+KindUnsupported: actions.ExampleListWorkflowRuns (test)
+KindUpstream: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
 Limit.Limited: forgeapi.ReadLimit
@@ -297,17 +305,17 @@ Limit.Remaining: forgeapi.ReadLimit
 Limit.Reset: forgeapi.ReadLimit
 Limit.RetryAfter: forgeapi.ReadLimit
 Limit.Secondary: forgeapi.ReadLimit
-ListAll: creds.TestATokenChangeInsideOneIdentityKeepsTheQuota (test)
-ListOption: forgeapi.Client.ListOwners
+ListAll: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
+ListOption: actions.ListJobs
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
-NewStaticSource: forgeapi.Example (test)
+NewStaticSource: actions.ExampleListWorkflowRuns (test)
 Open: githubtest.Fake.Client
 Option: creds.AppSource
-Owner: forgeapi.Client.ListOwners
+Owner: apps.App
 Owner.ForgeID: forgeapi.checkedOwner
 Owner.Kind: forgeapi.giteaClient.listOwners
 Owner.Login: forgeapi.checkedOwner
@@ -324,26 +332,26 @@ Pacing.Concurrent: forgeapi.withPacing
 Pacing.PointsGraph: forgeapi.withPacing
 Pacing.PointsREST: forgeapi.withPacing
 Pacing.Writes: forgeapi.Client.Caps
-Page: forgeapi.Client.ListOwners
-Page.Items: forgeapi.giteaClient.heldKinds
+Page: actions.ListJobs
+Page.Items: actions.ListQueuedRuns
 Page.Moved: forgeapi.pageVerdict
-Page.Next: forgeapi.giteaClient.heldKinds
-Page.Partial: forgeapi.giteaClient.heldKinds
+Page.Next: actions.union.walk
+Page.Partial: actions.ListQueuedRuns
 Page.Total: forgeapi.giteaClient.listRepos
 ParseRemote: forgeapi.ExampleParseRemote (test)
-Partial: forgeapi.Page
+Partial: actions.union
 Partial.Fetched: forgeapi.giteaClient.partial
 Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
-Partial.Reason: forgeapi.giteaClient.partial
-PartialBudget: forgeapi.TestListAllEndsOnAPagePartialForAnotherReason (test)
+Partial.Reason: actions.union.walk
+PartialBudget: actions.union.partial
 PartialGraphQLPartial: forgeapi.githubClient.ownedRepos
-PartialPaginationCap: forgeapi.giteaClient.pagePartial
+PartialPaginationCap: actions.union.walk
 PartialRateLimited: forgeapi.ownersHeld
 PartialReason: forgeapi.Counters
 PartialReason.String: forgeapi.pageVerdict
 PartialReserveHeld: forgeapi.ownersHeld
-PartialResultWindow: forgeapi.pageVerdict
+PartialResultWindow: actions.union.partial
 PartialSSOWithheld: forgeapi.githubClient.listPartial
 PartialTokenScoped: forgeapi.githubClient.installedOwners
 PartialUnknown: forgeapi.ownersHeld
@@ -355,7 +363,7 @@ PoolState.Name: forgeapi.budgetOf
 PoolState.Remaining: forgeapi.budgetOf
 PoolState.Reset: forgeapi.budgetOf
 Product: forgeapi.ConnectionCaps
-Product.String: forgeapi.TestProduct_String_renders_each_product (test)
+Product.String: actions.TestEveryFunctionIsServedOnGitHubComAndGHES320 (test)
 ProductForgejo: forgeapi.giteaCaps
 ProductGHES: forgeapi.githubClient.capsOf
 ProductGitHubCom: forgeapi.githubClient.capsOf
@@ -392,19 +400,19 @@ RepoAffordances.Support: conformance.TestTheOwnerScopeListsTheOwnersRepositories
 RepoCap: forgeapi.CapHasIssues
 RepoCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
 RepoIDPrefix: forgeapi.DecodeRepoRef
-RepoRef: forgeapi.ByRef
+RepoRef: actions.DisableWorkflow
 RepoRef.DisplayPath: forgeapi.DecodeRepoRef
 RepoRef.Encode: forgeapi.DecodeRepoRef
 RepoRef.Family: forgeapi.DecodeRepoRef
 RepoRef.ID: forgeapi.DecodeRepoRef
-RepoRef.Selector: forgeapi.DecodeRepoRef
+RepoRef.Selector: actions.Scope.call
 RepoSelector: forgeapi.ByForgeID
-Repository: forgeapi.Client.ListRepos
+Repository: actions.ListRunnerGroupRepos
 Repository.Affordances: forgeapi.giteaClient.normalizeRepo
 Repository.Archived: forgeapi.giteaClient.normalizeRepo
 Repository.CloneURL: forgeapi.giteaClient.normalizeRepo
 Repository.Description: forgeapi.giteaClient.normalizeRepo
-Repository.ForgeID: forgeapi.giteaClient.normalizeRepo
+Repository.ForgeID: apps.ReadInstallationRepo
 Repository.Fork: forgeapi.giteaClient.normalizeRepo
 Repository.Owner: forgeapi.giteaClient.listedRepos
 Repository.Private: forgeapi.giteaClient.normalizeRepo
@@ -422,8 +430,36 @@ ResultError: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultLimited: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-ResultUnknown: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultUnknown: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 ResultUnsent: creds.TestAFreshJWTClientSendsEveryRead (test)
+Run: actions.ListWorkflowRuns
+Run.Branch: forgeapi.githubClient.normalizeRun
+Run.Conclusion: forgeapi.githubClient.normalizeRun
+Run.CreatedAt: forgeapi.githubClient.normalizeRun
+Run.HeadSHA: forgeapi.githubClient.normalizeRun
+Run.Name: forgeapi.githubClient.normalizeRun
+Run.Ref: actions.union.add
+Run.Repo: forgeapi.githubClient.normalizeRun
+Run.StartedAt: forgeapi.githubClient.normalizeRun
+Run.State: actions.ListWorkflowRuns
+Run.Title: forgeapi.githubClient.normalizeRun
+Run.Trigger: forgeapi.githubClient.normalizeRun
+Run.UpdatedAt: forgeapi.githubClient.normalizeRun
+Run.WaitingOn: forgeapi.githubClient.normalizeRun
+Run.WebURL: forgeapi.githubClient.normalizeRun
+Run.WorkflowPath: forgeapi.githubClient.normalizeRun
+RunCompleted: actions.ListQueuedRuns
+RunInProgress: actions.runStatuses
+RunQueued: actions.runStatuses
+RunRef: forgeapi.Run
+RunRef.ID: actions.union.add
+RunRef.Number: forgeapi.githubClient.normalizeRun
+RunState: actions.ListQueuedRuns
+RunState.String: actions.TestListWorkflowRunsLeavesOutARunAnsweredInAnotherState (test)
+RunTrigger: forgeapi.Run
+RunTrigger.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
+RunUnknown: forgeapi.githubClient.runState
+RunWaiting: actions.runStatuses
 SourceFacts: creds.AppJWTSource.facts
 SourceFacts.App: creds.AppJWTSource.facts
 SourceFacts.Destination: creds.AppJWTSource.facts
@@ -438,10 +474,10 @@ StaticSource.LogValue: the standard library's LogValue
 StaticSource.MarshalJSON: the standard library's MarshalJSON
 StaticSource.State: forgeapi.TestAStaticSourceSendsItsTokenAsABearerOnEveryForge (test)
 StaticSource.Token: an interface's Token
-Support: forgeapi.ConnectionCaps.Field
+Support: actions.Offered
 Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
-SupportUnknown: forgeapi.GrantCaps.Holds
+SupportUnknown: actions.Offered
 SupportYes: forgeapi.giteaClient.grantCaps
 TokenAddresses: forgeapi.TokenFacts
 TokenAddresses.Addrs: forgeapi.TestGitLabWhoamiStatesTheTokensDatesAndAddresses (test)
@@ -461,6 +497,13 @@ TokenKind: forgeapi.Account
 TokenKind.String: forgeapi.githubClient.probeGrant
 TokenOAuth: forgeapi.githubClient.probeGrant
 TokenUnknown: forgeapi.githubClient.probeGrant
+TriggerManual: forgeapi.githubWorkflowEvents
+TriggerMergeQueue: forgeapi.githubWorkflowEvents
+TriggerOther: forgeapi.githubWorkflowEvents
+TriggerPullRequest: forgeapi.githubWorkflowEvents
+TriggerPush: forgeapi.githubWorkflowEvents
+TriggerSchedule: forgeapi.githubWorkflowEvents
+TriggerUnknown: forgeapi.githubClient.runTrigger
 ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
 ValidateRef: creds.segment
@@ -475,29 +518,35 @@ Visibility: forgeapi.VisibilityUnknown
 VisibilityPrivate: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 VisibilityPublic: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 VisibilityUnknown: forgeapi.TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList (test)
+WaitApproval: forgeapi.githubClient.runState
+WaitForkApproval: forgeapi.githubClient.runState
+WaitReason: forgeapi.Run
+WaitReason.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
+WaitUnknown: forgeapi.githubClient.runState
 Window: forgeapi.Pacing
 Window.Limit: forgeapi.withPacing
 Window.Per: forgeapi.withPacing
-WithAfter: forgeapi.ListAll
-WithAttemptHook: conformance.answerFigures (test)
-WithCounters: creds.TestAMintsObserversRunAfterItsLock (test)
-WithListPages: forgeapi.TestGiteaAListAtItsPageCapMarksTheAnswerPartialAndCountsIt (test)
+WithAfter: actions.runsPage
+WithAttemptHook: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
+WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
+WithListPages: actions.TestListQueuedRunsMarksAWalkThatStoppedShort (test)
 WithLogger: githubtest.Fake.Client
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
-WithMutationInterval: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
+WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
 WithMutations: conformance.callOn (test)
 WithOperationTimeout: forgeapi.TestAStalledVersionReadIsHeldFailed (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
-WithPageBound: conformance.TestAPageNumberedContinuationHandedToAnotherFamilyIsRefused (test)
-WithPlaintextHTTP: githubtest.Fake.Client
-WithPrivateAddresses: githubtest.Fake.Client
+WithPageBound: actions.runsPage
+WithPlaintextHTTP: githubtest.Fake.Connection
+WithPrivateAddresses: githubtest.Fake.Connection
 WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (test)
 WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
+WithRunState: actions.ExampleListWorkflowRuns (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
-WithWireTransport: githubtest.Fake.Client
+WithWireTransport: githubtest.Fake.Connection
 adapt: forgeapi.giteaOpen
 declare: forgeapi.giteaClient.get
 errOf: forgeapi.Client.GrantCaps
@@ -511,7 +560,11 @@ githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubClient.ensurePin: forgeapi.githubClient.listOwners
 githubClient.holdCaps: forgeapi.githubClient.connectionCaps
+githubClient.normalizeRun: forgeapi.seamConn.Run
+githubClient.runState: forgeapi.githubClient.normalizeRun
+githubClient.runTrigger: forgeapi.githubClient.normalizeRun
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
+githubDefinition: forgeapi.githubClient.normalizeRun
 githubNew: forgeapi.detection
 githubNormalizeAffordances: forgeapi.githubClient.repoAffordances
 githubOpen: forgeapi.githubNew
@@ -653,7 +706,7 @@ GrantRequest.ClientID: creds.StartDeviceGrant
 GrantRequest.Scopes: creds.start
 Installation: creds.AppSource
 Installation.check: creds.NewAppSource
-InstallationByID: creds.TestAClientAnswersTheMintRefusalsStatus (test)
+InstallationByID: apps.installationClient (test)
 InstallationOfEnterprise: creds.TestDigestGrantVectors (test)
 InstallationOfOrg: creds.TestAMintCarriesTheAppJWT (test)
 InstallationOfRepo: creds.ExampleAppSource (test)
@@ -672,8 +725,8 @@ Mark.Digest: creds.markOf
 Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
 NewAppJWTSource: creds.TestAppIdentityCoversIssuerInstallationGrantAndDestination (test)
-NewAppKey: creds.TestAFreshJWTClientSendsEveryRead (test)
-NewAppSource: creds.ExampleAppSource (test)
+NewAppKey: apps.installationClient (test)
+NewAppSource: apps.installationClient (test)
 NewSettings: creds.Record.setField
 NewStoredSource: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
@@ -681,7 +734,7 @@ OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
 OpenFileStore: creds.resealIn
 OpenFileStoreReadOnly: creds.pendingIn
 Option: creds.OpenFileStore
-ParseAppKeyPEM: creds.ExampleAppSource (test)
+ParseAppKeyPEM: seam.AppKeyValid
 ReadOnlyFileStore: creds.OpenFileStoreReadOnly
 ReadOnlyFileStore.Close: creds.pendingIn
 ReadOnlyFileStore.Snapshot: creds.pendingIn
@@ -706,7 +759,7 @@ Record.SettingsRevision: creds.Record.sameStoredState
 Record.Token: creds.Record.Equal
 Record.Usability: creds.Record.Equal
 Record.WebBaseURL: creds.Record.Equal
-RepositoriesAll: creds.AppSource.facts
+RepositoriesAll: creds.RepositorySelection.String
 RepositoriesSelected: creds.RepositorySelection.String
 RepositoriesUnknown: creds.TestARepositorySelectionSpellsGitHubsWord (test)
 RepositorySelection: creds.InstallationToken
@@ -794,6 +847,282 @@ worstFloorBytes: creds.FileFloor.Reserve
 Helper: gitcred.New
 Helper.Serve: creds.gitGet (test)
 New: creds.gitGet (test)
+
+## package actions (github.com/cplieger/forgeapi/v3/github/actions)
+
+AddRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
+AddRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
+AddSelfHostedRepo: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
+Attempts: actions.AttemptsUnknown
+Attempts.String: actions.ListJobs
+AttemptsAll: actions.Attempts.String
+AttemptsLatest: actions.Attempts.String
+AttemptsUnknown: actions.TestListJobsRefusesAnInputItCannotSend (test)
+CreateRunnerGroup: actions.TestCreateRunnerGroupSendsEmptyListsAsEmptyArrays (test)
+DeleteRunner: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
+DeleteRunnerGroup: actions.TestDeleteRunnerGroupReadsAGroupAlreadyDeletedAsDeleted (test)
+DeleteVariable: actions.TestDeleteVariableSendsOneDeleteAndReadsAGoneVariableAsDeleted (test)
+DisableWorkflow: actions.TestEnableAndDisableWorkflowChangeItsState (test)
+Dispatch: actions.DispatchWorkflow
+Dispatch.Inputs: actions.DispatchWorkflow
+Dispatch.Ref: actions.DispatchWorkflow
+DispatchWorkflow: actions.TestDispatchWorkflowAnswersTheRunGitHubStarted (test)
+Dispatched: actions.DispatchWorkflow
+Dispatched.RunID: actions.DispatchWorkflow
+Dispatched.WebURL: actions.DispatchWorkflow
+Domains: actions.InboundDomains
+Domains.Full: actions.InboundDomains
+Domains.Wildcard: actions.InboundDomains
+EnableWorkflow: actions.TestEnableAndDisableWorkflowChangeItsState (test)
+Enabled: actions.EnabledUnknown
+Enabled.String: actions.SelfHostedPolicy
+EnabledAll: actions.Enabled.String
+EnabledNone: actions.Enabled.String
+EnabledSelected: actions.Enabled.String
+EnabledUnknown: actions.SelfHostedPolicy
+EnvVariables: actions.TestAnEnvironmentsNameIsSentPercentEscaped (test)
+Feature: actions.FeatureUnknown
+FeatureInboundDomains: actions.Offered
+FeatureQueue: actions.Offered
+FeatureRunnerGroups: actions.Offered
+FeatureRunners: actions.Offered
+FeatureSelfHostedPolicy: actions.Offered
+FeatureUnknown: actions.TestOfferedAnswersEachFeatureOnEachProduct (test)
+FeatureVariables: actions.Offered
+FeatureWorkflowUsage: actions.Offered
+FeatureWorkflows: actions.Offered
+GroupRunner: actions.AddRunnerGroupRunner
+GroupRunner.Group: actions.groupRunnerCall
+GroupRunner.Runner: actions.groupRunnerCall
+InboundDomains: actions.TestInboundDomainsAnswersAnAbsentListEmpty (test)
+Job: actions.ListJobs
+Job.CompletedAt: actions.job
+Job.Conclusion: actions.job
+Job.CreatedAt: actions.job
+Job.HeadBranch: actions.job
+Job.HeadSHA: actions.job
+Job.ID: actions.job
+Job.Labels: actions.job
+Job.Name: actions.job
+Job.RunAttempt: actions.job
+Job.RunID: actions.job
+Job.RunnerGroupID: actions.job
+Job.RunnerGroupName: actions.job
+Job.RunnerID: actions.job
+Job.RunnerName: actions.job
+Job.StartedAt: actions.job
+Job.Status: actions.job
+Job.Steps: actions.job
+Job.WebURL: actions.job
+Job.WorkflowName: actions.job
+JobCompleted: actions.jobStatuses
+JobInProgress: actions.jobStatuses
+JobPending: actions.jobStatuses
+JobQueued: actions.jobStatuses
+JobRequested: actions.jobStatuses
+JobStatus: actions.Job
+JobStatus.String: an interface's String
+JobUnknown: actions.status
+JobWaiting: actions.jobStatuses
+Label: actions.AddRunnerLabels
+Label.ID: actions.labels
+Label.Kind: actions.labels
+Label.Name: actions.labels
+LabelCustom: actions.LabelKind.String
+LabelKind: actions.Label
+LabelKind.String: an interface's String
+LabelReadOnly: actions.LabelKind.String
+LabelUnknown: actions.labels
+ListJobs: actions.TestListJobsCountsAValueOutsideItsTable (test)
+ListQueuedRuns: actions.TestListQueuedRunsAnswersARunEveryWalkMeetsOnce (test)
+ListRunnerGroupRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+ListRunnerGroupRunners: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
+ListRunnerGroups: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
+ListRunners: actions.TestListRunnersAnswersTheDocumentedPage (test)
+ListSelfHostedRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+ListVariableRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+ListVariables: actions.TestListVariablesAnswersTheDocumentedPage (test)
+ListWorkflowRuns: actions.ExampleListWorkflowRuns (test)
+ListWorkflows: actions.TestEveryDocumentedWorkflowStateMaps (test)
+NewRunnerGroup: actions.CreateRunnerGroup
+NewRunnerGroup.AllowsPublicRepos: actions.CreateRunnerGroup
+NewRunnerGroup.Name: actions.CreateRunnerGroup
+NewRunnerGroup.NetworkConfigurationID: actions.CreateRunnerGroup
+NewRunnerGroup.RepoIDs: actions.CreateRunnerGroup
+NewRunnerGroup.RestrictedToWorkflows: actions.CreateRunnerGroup
+NewRunnerGroup.RunnerIDs: actions.CreateRunnerGroup
+NewRunnerGroup.SelectedWorkflows: actions.CreateRunnerGroup
+NewRunnerGroup.Visibility: actions.CreateRunnerGroup
+Offered: actions.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+OrgScope: actions.repoScope (test)
+OrgVariables: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+QueuedRun: actions.ListQueuedRuns
+QueuedRun.ReferencedOwners: actions.queuedRun
+QueuedRun.RepoID: actions.queuedRun
+QueuedRun.Run: actions.queuedRun
+ReadRunner: actions.TestLiveActions (test)
+ReadRunnerGroup: actions.TestReadRunnerGroupDecodesTheDocumentedGroup (test)
+ReadVariable: actions.TestAnEnvironmentsNameIsSentPercentEscaped (test)
+ReadWorkflow: actions.TestReadWorkflowDecodesTheDocumentedWorkflow (test)
+RemoveCustomRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
+RemoveRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
+RemoveRunnerLabel: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
+RemoveSelfHostedRepo: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
+RepoScope: actions.TestLiveActions (test)
+RepoVariables: actions.liveVariable (test)
+Runner: actions.ListRunnerGroupRunners
+Runner.Busy: actions.runner
+Runner.Ephemeral: actions.runner
+Runner.GroupID: actions.runner
+Runner.ID: actions.runner
+Runner.Labels: actions.runner
+Runner.Name: actions.runner
+Runner.OS: actions.runner
+Runner.Online: actions.runner
+Runner.Status: actions.runner
+Runner.Version: actions.runner
+RunnerGroup: actions.CreateRunnerGroup
+RunnerGroup.AllowsPublicRepos: actions.runnerGroup
+RunnerGroup.Default: actions.runnerGroup
+RunnerGroup.HostedRunnersURL: actions.runnerGroup
+RunnerGroup.ID: actions.runnerGroup
+RunnerGroup.Inherited: actions.runnerGroup
+RunnerGroup.InheritedAllowsPublicRepos: actions.runnerGroup
+RunnerGroup.Name: actions.runnerGroup
+RunnerGroup.NetworkConfigurationID: actions.runnerGroup
+RunnerGroup.RestrictedToWorkflows: actions.runnerGroup
+RunnerGroup.SelectedWorkflows: actions.runnerGroup
+RunnerGroup.Visibility: actions.runnerGroup
+RunnerGroup.WorkflowRestrictionsReadOnly: actions.runnerGroup
+RunnerGroupChange: actions.UpdateRunnerGroup
+RunnerGroupChange.AllowsPublicRepos: actions.RunnerGroupChange.body
+RunnerGroupChange.Name: actions.RunnerGroupChange.body
+RunnerGroupChange.NetworkConfigurationID: actions.RunnerGroupChange.body
+RunnerGroupChange.RestrictedToWorkflows: actions.RunnerGroupChange.body
+RunnerGroupChange.SelectedWorkflows: actions.RunnerGroupChange.body
+RunnerGroupChange.Visibility: actions.RunnerGroupChange.body
+Scope: actions.AddRunnerLabels
+SelfHostedPolicy: actions.TestSelfHostedPolicyAnswersEachDocumentedSetting (test)
+SetRunnerGroupRepos: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
+SetRunnerGroupRunners: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
+SetRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
+SetSelfHostedPolicy: actions.TestSetSelfHostedPolicySendsTheSetting (test)
+SetSelfHostedRepos: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
+SetVariable: actions.TestSetVariableAnswersACreateRaceAsAConflict (test)
+SetVariableRepos: actions.TestAnOrganizationVariablesRepositoriesAreReadAndSetWhole (test)
+Step: actions.Job
+Step.CompletedAt: actions.job
+Step.Conclusion: actions.job
+Step.Name: actions.job
+Step.Number: actions.job
+Step.StartedAt: actions.job
+Step.Status: actions.job
+UpdateRunnerGroup: actions.TestTheRunnerGroupFunctionsRefuseAnInputTheyCannotSend (test)
+Usage: actions.WorkflowUsage
+Usage.Billable: actions.WorkflowUsage
+Variable: actions.ListVariables
+Variable.CreatedAt: actions.variable
+Variable.Name: actions.variable
+Variable.UpdatedAt: actions.variable
+Variable.Value: actions.variable
+Variable.Visibility: actions.variable
+VariableScope: actions.DeleteVariable
+VariableValue: actions.SetVariable
+VariableValue.Name: actions.SetVariable
+VariableValue.RepoIDs: actions.VariableValue.body
+VariableValue.Value: actions.VariableValue.body
+VariableValue.Visibility: actions.VariableValue.body
+Visibility: actions.NewRunnerGroup
+Visibility.String: actions.CreateRunnerGroup
+VisibilityAll: actions.Visibility.String
+VisibilityPrivate: actions.Visibility.String
+VisibilitySelected: actions.VariableValue.body
+VisibilityUnknown: actions.VariableValue.body
+Workflow: actions.ListWorkflows
+Workflow.BadgeURL: actions.workflow
+Workflow.CreatedAt: actions.workflow
+Workflow.DeletedAt: actions.workflow
+Workflow.ID: actions.workflow
+Workflow.Name: actions.workflow
+Workflow.Path: actions.workflow
+Workflow.State: actions.workflow
+Workflow.UpdatedAt: actions.workflow
+Workflow.WebURL: actions.workflow
+WorkflowActive: actions.workflowState
+WorkflowDeleted: actions.TestEveryDocumentedWorkflowStateMaps (test)
+WorkflowDisabledFork: actions.TestEveryDocumentedWorkflowStateMaps (test)
+WorkflowDisabledInactivity: actions.TestEveryDocumentedWorkflowStateMaps (test)
+WorkflowDisabledManually: actions.workflowState
+WorkflowState: actions.Workflow
+WorkflowState.String: actions.workflowState
+WorkflowStateUnknown: actions.workflowState
+WorkflowUsage: actions.TestWorkflowUsageAnswersTheDocumentedFigures (test)
+
+## package apps (github.com/cplieger/forgeapi/v3/github/apps)
+
+AddUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
+App: apps.Manifest
+App.ClientID: apps.app
+App.CreatedAt: apps.app
+App.Description: apps.app
+App.Enterprise: apps.app
+App.Events: apps.app
+App.ExternalURL: apps.app
+App.ID: apps.app
+App.InstallURL: apps.app
+App.InstallationsCount: apps.app
+App.Name: apps.app
+App.Owner: apps.app
+App.Permissions: apps.app
+App.Slug: apps.app
+App.UpdatedAt: apps.app
+App.WebURL: apps.app
+ConvertManifest: apps.TestConversionChild (test)
+DeleteInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
+Feature: apps.FeatureUnknown
+FeatureApp: apps.Offered
+FeatureInstallations: apps.Offered
+FeatureManifestConversion: apps.Offered
+FeatureUnknown: apps.TestOfferedAnswersEachFeatureOnEachProduct (test)
+FeatureUserInstallations: apps.Offered
+Installation: apps.ListInstallations
+Installation.AllRepositories: apps.installation
+Installation.AppID: apps.installation
+Installation.AppSlug: apps.installation
+Installation.ClientID: apps.installation
+Installation.ContactEmail: apps.installation
+Installation.CreatedAt: apps.installation
+Installation.Enterprise: apps.installation
+Installation.Events: apps.installation
+Installation.HasMultipleSingleFiles: apps.installation
+Installation.ID: apps.installation
+Installation.Owner: apps.installation
+Installation.Permissions: apps.installation
+Installation.SingleFileName: apps.installation
+Installation.SingleFilePaths: apps.installation
+Installation.SuspendedAt: apps.installation
+Installation.SuspendedBy: apps.installation
+Installation.TargetID: apps.installation
+Installation.TargetType: apps.installation
+Installation.UpdatedAt: apps.installation
+Installation.WebURL: apps.installation
+InstallationRepo: apps.AddUserInstallationRepo
+InstallationRepo.Installation: apps.InstallationRepo.segments
+InstallationRepo.Repo: apps.InstallationRepo.segments
+ListInstallationRepos: apps.TestARepositorysCloneTokenReachesNoOutput (test)
+ListInstallations: apps.TestListInstallationsAnswersTheDocumentedPage (test)
+ListUserInstallationRepos: apps.TestARepositorysCloneTokenReachesNoOutput (test)
+ListUserInstallations: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
+Manifest: apps.ConvertManifest
+Manifest.App: apps.ConvertManifest
+Manifest.Key: apps.ConvertManifest
+Offered: apps.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+ReadApp: apps.TestOfferedAnswersEachFeatureOnEachProduct (test)
+ReadInstallation: apps.TestARepositorySelectionOutsideTheTableIsCounted (test)
+ReadInstallationRepo: apps.TestARepositorysCloneTokenReachesNoOutput (test)
+RemoveUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
+SuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
+UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 
