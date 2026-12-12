@@ -134,7 +134,7 @@ func (s seamConn) Run(w *githubwire.WorkflowRun) any {
 	return s.github().normalizeRun(w, githubRepoRef(w.Repository.FullName))
 }
 
-func (s seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
+func (seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
 	if w.FullName == "" {
 		return Repository{}, false
 	}

@@ -189,7 +189,7 @@ func (a *Actions) createVariable(w http.ResponseWriter, r *http.Request) {
 	raw(w, http.StatusCreated, "{}")
 }
 
-func (a *Actions) updateVariable(w http.ResponseWriter, r *http.Request, v *Variable) {
+func (*Actions) updateVariable(w http.ResponseWriter, r *http.Request, v *Variable) {
 	var body variableBody
 	if json.NewDecoder(r.Body).Decode(&body) != nil {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
