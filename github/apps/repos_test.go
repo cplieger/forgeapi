@@ -1,11 +1,14 @@
 package apps_test
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -51,8 +54,8 @@ func estateOf(t *testing.T, p forgeapi.Product, in *githubtest.Installation) *gi
 }
 
 // installationClient is a client on f whose source is an App source of
-// installation 42 under grant.
-func installationClient(t *testing.T, f *githubtest.Fake, grant creds.AppGrant) *forgeapi.Client {
+// installation 42 under grant, the source opened with appOpts too.
+func installationClient(t *testing.T, f *githubtest.Fake, grant creds.AppGrant, appOpts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
 	pk, err := rsaKey()
 	if err != nil {
@@ -63,7 +66,7 @@ func installationClient(t *testing.T, f *githubtest.Fake, grant creds.AppGrant) 
 		t.Fatalf("Setup: NewAppKey: %v", err)
 	}
 	conn, reach := f.Connection()
-	s, err := creds.NewAppSource(conn, key, creds.AppSourceConfig{Installation: creds.InstallationByID(42), Grant: grant}, reach...)
+	s, err := creds.NewAppSource(conn, key, creds.AppSourceConfig{Installation: creds.InstallationByID(42), Grant: grant}, slices.Concat(reach, appOpts)...)
 	if err != nil {
 		t.Fatalf("Setup: NewAppSource: %v", err)
 	}
@@ -235,16 +238,85 @@ func TestReadInstallationRepoAnswersARepositoryOutsideTheInstallationGone(t *tes
 // An installation's permissions bound its private resources, and some
 // endpoints serve public resources without them
 // (https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps),
-// a public repository's record among them.
-func TestReadInstallationRepoAnswersAPublicRepositoryOutsideTheInstallation(t *testing.T) {
-	f := estateOf(t, forgeapi.ProductGitHubCom, &githubtest.Installation{ID: 42, Account: octoOrg, Selected: true, Repos: []int64{2, 3}})
-	c := installationClient(t, f, creds.FullGrant())
-	all, err := walk(t, c)
-	if err != nil || !slices.Equal(ids(all), []int64{2, 3}) {
-		t.Errorf("the walk = (%v, %v), want B and private C, not public A", ids(all), err)
+// a public repository's record among them, so only the App's installation
+// lookup
+// (https://docs.github.com/en/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app)
+// tells whether the installation holds a public one. The fake answers that
+// lookup only under the App's JWT.
+func TestReadInstallationRepoAsksTheAppWhetherTheInstallationHoldsAPublicRepository(t *testing.T) {
+	elsewhere := forgeapi.Owner{ForgeID: 8, Login: "elsewhere", Kind: forgeapi.OwnerOrg}
+	for _, test := range []struct {
+		answer, name, code string
+		repos              []int64
+		id                 int64
+		status             int
+		kind               forgeapi.ErrorKind
+	}{
+		{name: "an_installed_repository", repos: []int64{1, 3}, id: 1},
+		{name: "a_repository_not_installed", repos: []int64{2, 3}, id: 1, kind: forgeapi.KindNotFound, code: forgeapi.CodeGone},
+		{name: "another_installations_repository", repos: []int64{2, 3}, id: 9, kind: forgeapi.KindNotFound, code: forgeapi.CodeGone},
+		{name: "a_lookup_naming_no_installation", repos: []int64{1, 3}, id: 1, answer: `{"account":{"login":"octo-org"}}`, kind: forgeapi.KindUpstream, code: forgeapi.CodeAnswerMismatch},
+		{name: "a_refused_lookup", repos: []int64{1, 3}, id: 1, status: http.StatusForbidden, answer: `{"message":"Forbidden"}`, kind: forgeapi.KindForbidden},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := estateOf(t, forgeapi.ProductGitHubCom, &githubtest.Installation{ID: 42, Account: octoOrg, Selected: true, Repos: test.repos})
+			f.Owners.Add(elsewhere)
+			f.AddRepo(&githubtest.Repo{ID: 9, Name: "public", Owner: elsewhere})
+			f.Apps.AddInstallation(&githubtest.Installation{ID: 43, Account: elsewhere})
+			lookup := "GET /repos/octo-org/a/installation"
+			if test.id == 9 {
+				lookup = "GET /repos/elsewhere/public/installation"
+			}
+			if test.answer != "" {
+				f.Answer(lookup, cmp.Or(test.status, http.StatusOK), test.answer)
+			}
+			var logs bytes.Buffer
+			c := installationClient(t, f, creds.FullGrant(), forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+			n := len(f.Requests())
+			r, err := apps.ReadInstallationRepo(t.Context(), c, test.id)
+			if test.kind == forgeapi.KindUnknown {
+				if err != nil || r.ForgeID != test.id || r.Private {
+					t.Errorf("ReadInstallationRepo(%d) = (%+v, %v), want the public repository", test.id, r, err)
+				}
+			} else if e := asError(t, err); e.Kind != test.kind || e.Code != test.code || r.ForgeID != 0 {
+				t.Errorf("ReadInstallationRepo(%d) = (%+v, %v), want no repository, %s with %q", test.id, r, err, test.kind, test.code)
+			}
+			if got, want := own(f, n), []string{"GET /repositories/" + strconv.FormatInt(test.id, 10), lookup}; !slices.Equal(got, want) {
+				t.Errorf("the read sent %v, want %v", got, want)
+			}
+			if got := lookupCache(t, &logs); !slices.Equal(got, []string{"off"}) {
+				t.Errorf("the lookup's record lines read the cache %v, want one line reading off", got)
+			}
+		})
 	}
-	if r, err := apps.ReadInstallationRepo(t.Context(), c, 1); err != nil || r.ForgeID != 1 || r.Private {
-		t.Errorf("ReadInstallationRepo(A) = (%+v, %v), want public A, which the installation does not hold", r, err)
+}
+
+// lookupCache is the cache attribute of each record line in logs of a GET the
+// App source sent for apps.ReadInstallationRepo.
+func lookupCache(t *testing.T, logs *bytes.Buffer) []string {
+	t.Helper()
+	var out []string
+	for line := range bytes.Lines(logs.Bytes()) {
+		var rec struct{ Msg, Op, Method, Cache string }
+		if err := json.Unmarshal(line, &rec); err != nil {
+			t.Fatalf("a log line = %q: %v", line, err)
+		}
+		if rec.Msg == "forgeapi request" && rec.Op == "apps.ReadInstallationRepo" && rec.Method == http.MethodGet {
+			out = append(out, rec.Cache)
+		}
+	}
+	return out
+}
+
+func TestReadInstallationRepoAsksNothingMoreOfAPrivateRepository(t *testing.T) {
+	f := estate(t, forgeapi.ProductGitHubCom)
+	c := installationClient(t, f, creds.FullGrant())
+	n := len(f.Requests())
+	if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || !r.Private {
+		t.Errorf("ReadInstallationRepo(C) = (%+v, %v), want private C", r, err)
+	}
+	if got := own(f, n); !slices.Equal(got, []string{readCRoute}) {
+		t.Errorf("the read sent %v, want only %s", got, readCRoute)
 	}
 }
 

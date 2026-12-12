@@ -234,6 +234,22 @@ func (x *Conn) Read(ctx context.Context, op Op, call *Call, into any) (Answer, e
 	return x.exchange(ctx, op, call, into, reads)
 }
 
+// ReadAsApp is [Conn.Read]'s checks and answer for a request sent by
+// [link.Conn.SendAsApp] under the App's JWT, with the installation id of the
+// App source the client's token came from. A client whose source is no creds
+// App source is refused [forgeapi.CodeRequestInvalid] with nothing sent.
+func (x *Conn) ReadAsApp(ctx context.Context, op Op, call *Call, into any) (Answer, int64, error) {
+	ctx, variant, row, req, err := x.prepare(ctx, op, call, into, reads)
+	if err != nil {
+		return Answer{}, 0, err
+	}
+	resp, installation, err := x.base.SendAsApp(ctx, variant, row.Name, req)
+	if err != nil {
+		return Answer{}, 0, errorOf(err)
+	}
+	return x.answer(ctx, &row, req, resp), installation, nil
+}
+
 // Write is [Conn.Read] for a row declared a write: sent once with the
 // write mark and never retried, its outcome unknown
 // ([forgeapi.CodeOutcomeUnknown]) where the forge may have acted with no

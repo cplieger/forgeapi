@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
 )
@@ -55,12 +56,16 @@ type sourceAdapter struct {
 	acquire func(context.Context) (Acquisition, error)
 	// end is the refusal every attempt answers once the client's use of src
 	// ended, nil before.
-	end         func() *transport.SourceRefusal
-	first       masked.Secret
-	identity    string
-	destination string
-	mu          sync.Mutex
-	product     limits.Product
+	end func() *transport.SourceRefusal
+	// app and installation are the App JWT transport and the installation
+	// of the last admitted acquisition, nil and 0 where it carried none.
+	app          *transport.Conn
+	first        masked.Secret
+	identity     string
+	destination  string
+	installation int64
+	mu           sync.Mutex
+	product      limits.Product
 }
 
 func (a *sourceAdapter) Token(ctx context.Context) (transport.Acquired, error) {
@@ -91,7 +96,13 @@ func (a *sourceAdapter) Token(ctx context.Context) (transport.Acquired, error) {
 		a.mu.Unlock()
 		return transport.Acquired{}, end()
 	}
-	return a.keep(acq, facts.Identity)
+	kept, err := a.keep(acq, facts.Identity)
+	if w, ok := got.(link.AppWired); ok && err == nil {
+		a.mu.Lock()
+		a.app, a.installation = w.AppWire(), facts.Installation
+		a.mu.Unlock()
+	}
+	return kept, err
 }
 
 // refusal is src's failure as the transport reads it: the operation's own
@@ -146,13 +157,8 @@ func (a *sourceAdapter) keep(acq transport.Acquired, identity string) (transport
 // token the client sends. It is unknown before cred answered one and for a
 // credential the root did not wrap.
 func tokenKindOf(cred transport.Credential, classify func(token string) TokenKind) TokenKind {
-	var a *sourceAdapter
-	switch c := cred.(type) {
-	case *sourceAdapter:
-		a = c
-	case discardingAdapter:
-		a = c.sourceAdapter
-	default:
+	a := adapterOf(cred)
+	if a == nil {
 		return TokenUnknown
 	}
 	a.mu.Lock()
@@ -162,6 +168,30 @@ func tokenKindOf(cred transport.Credential, classify func(token string) TokenKin
 		return TokenUnknown
 	}
 	return classify(first.Reveal())
+}
+
+// appWireOf is the App JWT transport and the installation of the last
+// acquisition cred admitted, nil and 0 where it holds none.
+func appWireOf(cred transport.Credential) (app *transport.Conn, installation int64) {
+	a := adapterOf(cred)
+	if a == nil {
+		return nil, 0
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.app, a.installation
+}
+
+// adapterOf is the adapter cred is, nil for a credential the root did not
+// wrap.
+func adapterOf(cred transport.Credential) *sourceAdapter {
+	switch c := cred.(type) {
+	case *sourceAdapter:
+		return c
+	case discardingAdapter:
+		return c.sourceAdapter
+	}
+	return nil
 }
 
 func (a *sourceAdapter) ended() func() *transport.SourceRefusal {
