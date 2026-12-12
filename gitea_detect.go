@@ -19,11 +19,6 @@ import (
 // the two products; the header order above it matters only if a future release
 // restores one.
 const (
-	// giteaForgejoMarker is the substring in the version body that separates the two
-	// products this family serves: the one that is not Gitea reports the Gitea
-	// version it is compatible with alongside its own.
-	giteaForgejoMarker = "+gitea-"
-
 	// giteaRerunFailedJobs is the swagger path fragment of the re-run of a run's failed
 	// jobs, which Gitea declares and Forgejo does not.
 	giteaRerunFailedJobs = "rerun-failed-jobs"
@@ -232,7 +227,7 @@ func (c *giteaClient) resolveVersion(ctx context.Context) error {
 	c.versions.detected(ctx, op, answer, nil)
 	c.mu.Lock()
 	c.version = version
-	c.forgejo = strings.Contains(version, giteaForgejoMarker)
+	c.forgejo = strings.Contains(version, giteawire.ForgejoMarker)
 	c.namedBy = giteaNamingHeader(resp.Header)
 	c.versionAnswer = resp
 	c.mu.Unlock()
@@ -315,7 +310,7 @@ func (c *giteaClient) witness(ctx context.Context, want Product) error {
 	ctx = call(ctx, c.core, op, op)
 	if err := c.resolveVersion(ctx); err != nil {
 		var fe *transport.Failure
-		if giteaAsForgeError(err, &fe) && (fe.Code == CodeFamilyUndetected || fe.Kind == codes.KindNotFound) {
+		if giteaAsForgeError(err, &fe) && !fe.Source && (fe.Code == CodeFamilyUndetected || fe.Kind == codes.KindNotFound) {
 			return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, CodeFamilyMismatch, codes.KindUnsupported,
 				"the instance's version route answered no release of Gitea or Forgejo, which the connection's family names")
 		}

@@ -294,18 +294,21 @@ const (
 	StoreFailed = "store_failed"
 	// CredentialChanged is a source whose credential's identity would change,
 	// such as a GitHub App installed again under another installation id. Kind
-	// is [KindConflict], Retryable false and Status zero; every later call of
-	// the source answers it with nothing sent. The remedy is a new source,
-	// which code builds with no person involved.
+	// is [KindConflict] and Retryable false. Status is that of the answer that
+	// named the other identity, and zero on every later call of the source,
+	// which answers it with nothing sent. The remedy is a new source, which
+	// code builds with no person involved.
 	CredentialChanged = "credential_changed" //nolint:gosec // G101: an error code's spelling, no credential
 
 	// The codes below are the credential package's refusals of a device grant
 	// and of a GitHub App's key or grant.
 
 	// GrantUnsupported is a device grant this library cannot run for the
-	// connection: a family that offers none, refused before any request, or a
-	// verification address the issuer answered off the connection's own web
-	// origin or path, which ends the grant.
+	// connection, or a record creds.RevokeRecord cannot end: a family that
+	// offers none, refused before any request, a verification address the
+	// issuer answered off the connection's own web origin or path, which ends
+	// the grant, or a forge answering that it serves no route a token ends
+	// itself by.
 	GrantUnsupported = "grant_unsupported"
 	// GrantConsumed is a device grant polled after the poll that won it
 	// answered its record, so a granted record reaches one caller only. Kind

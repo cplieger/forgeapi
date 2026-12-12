@@ -215,9 +215,10 @@ const (
 
 // sourceRefusal is err as a client of product p answers it. An error the module
 // built is answered from its private copy, whatever the source edited; a
-// consumer's *Error keeps only the machine fields that validate, its Pool only
-// where it names one of p's pools; anything else is CodeSourceFailed. The
-// source's own error is kept only behind a [transport.Cause].
+// consumer's *Error keeps only the machine fields that validate, its Status
+// only where it is an HTTP status, its Pool only where it names one of p's
+// pools; anything else is CodeSourceFailed. The source's own error is kept
+// only behind a [transport.Cause].
 func sourceRefusal(err error, p limits.Product) *transport.SourceRefusal {
 	fe, ok := errors.AsType[*Error](err)
 	switch {
@@ -238,6 +239,9 @@ func sourceRefusal(err error, p limits.Product) *transport.SourceRefusal {
 		}
 		if codes.Kind(fe.Kind).Known() {
 			f.Kind = codes.Kind(fe.Kind)
+		}
+		if fe.Status >= 100 && fe.Status <= 599 {
+			f.Status = fe.Status
 		}
 		switch {
 		case fe.Code == "" || slices.Contains(Codes(), fe.Code):

@@ -1,6 +1,8 @@
 package creds_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"testing"
@@ -58,27 +60,37 @@ func TestRevokeRecordRevokesWithTheClientIDAlone(t *testing.T) {
 }
 
 func TestRevokeRecordRefusals(t *testing.T) {
-	t.Run("an_issuer_refusal", func(t *testing.T) {
-		w := newGrantWire("", reply{status: http.StatusForbidden, body: `{"error":"unauthorized_client","error_description":"refresh-1"}`})
-		err := creds.RevokeRecord(t.Context(), gitlabConn(), deviceRecord(t, w), grantOpts(w)...)
-		if fe := grantErr(t, err, forgeapi.CodeValidation); fe.Message != "the issuer answered unauthorized_client" || fe.Retryable {
-			t.Errorf("a 403 = %q, retryable %v, want the documented member, not retryable", fe.Message, fe.Retryable)
-		}
-	})
-	t.Run("a_lost_answer", func(t *testing.T) {
-		w := newGrantWire("", reset)
-		err := creds.RevokeRecord(t.Context(), gitlabConn(), deviceRecord(t, w), grantOpts(w)...)
-		if fe := grantErr(t, err, forgeapi.CodeUnreachable); !fe.Retryable || w.requests() != 1 {
-			t.Errorf("a lost answer = retryable %v after %d request(s), want retryable after one", fe.Retryable, w.requests())
-		}
-	})
-	t.Run("a_server_failure", func(t *testing.T) {
-		w := newGrantWire("", reply{status: http.StatusBadGateway, body: `bad`})
-		err := creds.RevokeRecord(t.Context(), gitlabConn(), deviceRecord(t, w), grantOpts(w)...)
-		if fe := grantErr(t, err, ""); !fe.Retryable || fe.Kind != forgeapi.KindTransient {
-			t.Errorf("a 502 = kind %v, retryable %v, want transient and retryable", fe.Kind, fe.Retryable)
-		}
-	})
+	// RFC 7009 section 2.2.1: a refused revoke answers RFC 6749 section 5.2's
+	// error members, invalid_client at 401.
+	for _, test := range []struct {
+		answer reply
+		name   string
+		code   string
+		text   string
+		kind   forgeapi.ErrorKind
+		status int
+		retry  bool
+	}{
+		{name: "an_issuer_refusal", answer: reply{status: http.StatusForbidden, body: `{"error":"unauthorized_client","error_description":"refresh-1"}`}, code: forgeapi.CodeValidation, text: "the issuer answered unauthorized_client", kind: forgeapi.KindUpstream, status: http.StatusForbidden},
+		{name: "a_refused_client", answer: reply{status: http.StatusUnauthorized, body: `{"error":"invalid_client"}`}, code: forgeapi.CodeValidation, text: "the issuer answered invalid_client", kind: forgeapi.KindUpstream, status: http.StatusUnauthorized},
+		{name: "a_throttle", answer: reply{status: http.StatusTooManyRequests, body: `{}`, header: []string{"Retry-After", "30"}}, code: "", text: "the issuer answered a rate limit", kind: forgeapi.KindRateLimited, status: http.StatusTooManyRequests, retry: true},
+		{name: "a_server_failure", answer: reply{status: http.StatusBadGateway, body: `bad`}, code: "", text: "the issuer answered a timeout or a server failure", kind: forgeapi.KindTransient, status: http.StatusBadGateway, retry: true},
+		{name: "a_lost_answer", answer: reset, code: forgeapi.CodeUnreachable, text: textRevokeLost, kind: forgeapi.KindTransient, retry: true},
+		{name: "the_call_ended_after_sending", answer: stalled, code: forgeapi.CodeUnreachable, text: textRevokeLost, kind: forgeapi.KindTransient, retry: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := newGrantWire("", test.answer)
+			err := creds.RevokeRecord(revokeCtx(t, test.answer), gitlabConn(), deviceRecord(t, w), grantOpts(w)...)
+			fe := grantErr(t, err, test.code, test.status)
+			if fe.Kind != test.kind || fe.Retryable != test.retry || fe.Message != test.text || w.requests() != 1 {
+				t.Errorf("RevokeRecord = kind %v, retryable %t, %q after %d request(s), want %v, %t, %q after one",
+					fe.Kind, fe.Retryable, fe.Message, w.requests(), test.kind, test.retry, test.text)
+			}
+			if got := errors.Is(err, context.DeadlineExceeded); got != test.answer.stall {
+				t.Errorf("errors.Is(RevokeRecord, DeadlineExceeded) = %t, want %t", got, test.answer.stall)
+			}
+		})
+	}
 	for _, test := range []struct {
 		edit func(*creds.Record, *forgeapi.Connection)
 		name string

@@ -542,8 +542,9 @@ func TestGitLabTheProbeAnswersFromTheTokenRoute(t *testing.T) {
 }
 
 // TestGitLabAGranularPermissionHoldsAtItsBoundary holds each granular entry's
-// permissions to the boundary it names: a wide entry's are held, one at
-// selected projects, groups or the personal projects is unknown, never no.
+// permissions to the boundary it names (GitLab v19.5.0-ee granular_scope.rb
+// applicable_to_boundary?): an every-membership entry's are held, one at any
+// other boundary is unknown, never no.
 func TestGitLabAGranularPermissionHoldsAtItsBoundary(t *testing.T) {
 	const need = "read_job"
 	entry := func(access, ids string) string {
@@ -556,18 +557,19 @@ func TestGitLabAGranularPermissionHoldsAtItsBoundary(t *testing.T) {
 	cases := []struct {
 		name, body string
 		want       Support
-		bounded    bool
+		boundary   string
 	}{
 		{name: "a_legacy_token", body: `{"scopes":["` + need + `"],"granular":false}`, want: SupportYes},
 		{name: "every_membership", body: granular(entry("all_memberships", noIDs)), want: SupportYes},
-		{name: "the_user", body: granular(entry("user", noIDs)), want: SupportYes},
-		{name: "the_instance", body: granular(entry("instance", noIDs)), want: SupportYes},
-		{name: "a_selected_project", body: granular(entry("selected_memberships", `"project_id":6,"group_id":null`)), want: SupportUnknown, bounded: true},
-		{name: "a_selected_group", body: granular(entry("selected_memberships", `"project_id":null,"group_id":7`)), want: SupportUnknown, bounded: true},
-		{name: "the_personal_projects", body: granular(entry("personal_projects", noIDs)), want: SupportUnknown, bounded: true},
-		{name: "an_access_kind_not_documented", body: granular(entry("another", noIDs)), want: SupportUnknown, bounded: true},
+		{name: "the_user", body: granular(entry("user", noIDs)), want: SupportUnknown, boundary: "the user's own account"},
+		{name: "the_instance", body: granular(entry("instance", noIDs)), want: SupportUnknown, boundary: "the instance itself"},
+		{name: "a_selected_project", body: granular(entry("selected_memberships", `"project_id":6,"group_id":null`)), want: SupportUnknown, boundary: "selected projects or groups"},
+		{name: "a_selected_group", body: granular(entry("selected_memberships", `"project_id":null,"group_id":7`)), want: SupportUnknown, boundary: "selected projects or groups"},
+		{name: "the_personal_projects", body: granular(entry("personal_projects", noIDs)), want: SupportUnknown, boundary: "the user's personal projects"},
+		{name: "an_access_kind_not_documented", body: granular(entry("another", noIDs)), want: SupportUnknown},
 		{name: "a_selected_project_then_every_membership", body: granular(entry("selected_memberships", `"project_id":6,"group_id":null`), entry("all_memberships", noIDs)), want: SupportYes},
 		{name: "every_membership_then_a_selected_project", body: granular(entry("all_memberships", noIDs), entry("selected_memberships", `"project_id":6,"group_id":null`)), want: SupportYes},
+		{name: "the_instance_then_every_membership", body: granular(entry("instance", noIDs), entry("all_memberships", noIDs)), want: SupportYes},
 		{name: "a_19_4_answer_with_neither", body: `{"scopes":[],"granular":true}`, want: SupportUnknown},
 	}
 	for _, tc := range cases {
@@ -582,8 +584,11 @@ func TestGitLabAGranularPermissionHoldsAtItsBoundary(t *testing.T) {
 			if s != tc.want || ev.Source != EvidenceMetadata {
 				t.Errorf("Holds(%s) = (%v, %v), want (%v, metadata)", need, s, ev.Source, tc.want)
 			}
-			if got := strings.Contains(ev.Detail, "selected projects or groups"); got != tc.bounded {
-				t.Errorf("Holds(%s) evidence = %q, want the boundary named: %v", need, ev.Detail, tc.bounded)
+			if tc.boundary != "" && !strings.Contains(ev.Detail, "granted only at "+tc.boundary+",") {
+				t.Errorf("Holds(%s) evidence = %q, want it to name the boundary %q", need, ev.Detail, tc.boundary)
+			}
+			if tc.boundary == "" && strings.Contains(ev.Detail, "granted only at") {
+				t.Errorf("Holds(%s) evidence = %q, want no boundary named", need, ev.Detail)
 			}
 		})
 	}

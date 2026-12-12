@@ -229,7 +229,8 @@ func start(ctx context.Context, b *observe.Batch, core *transport.Conn, ends *de
 	if err != nil && fe == nil {
 		return nil, err
 	}
-	status, header, body := answerOf(resp, fe)
+	h, body := answerOf(limits.Product(family), resp, fe)
+	status := h.status
 	if err != nil && status == 0 {
 		return nil, sourced(fe)
 	}
@@ -237,7 +238,7 @@ func start(ctx context.Context, b *observe.Batch, core *transport.Conn, ends *de
 	var a codesAnswer
 	_ = transport.Decode(&transport.Row{}, body, &a)
 	if err != nil || status < 200 || status >= 300 || !a.issued() {
-		return nil, refusedAnswer(startOp, family, status, header, body, a.Error, now, textNoDeviceCodes)
+		return nil, refusedAnswer(startOp, family, h, a.Error, now, textNoDeviceCodes)
 	}
 	if !onPage(core, a.VerificationURI, ends.page) {
 		logger := core.Logger()
@@ -245,7 +246,7 @@ func start(ctx context.Context, b *observe.Batch, core *transport.Conn, ends *de
 			logger.Log(context.Background(), slog.LevelWarn, "forgeapi device grant refused",
 				"family", family.String(), "instance", instance, "failure", textUnshownPage)
 		})
-		return nil, grantFailure(startOp, family, forgeapi.CodeGrantUnsupported, codes.KindUnsupported, textUnshownPage, 0, false)
+		return nil, grantFailure(startOp, family, forgeapi.CodeGrantUnsupported, codes.KindUnsupported, h, textUnshownPage, 0, false)
 	}
 	interval := defaultInterval
 	if a.Interval != nil && *a.Interval > 0 {
@@ -322,7 +323,8 @@ func (d *DeviceGrant) Deferred(e *Events) *DeviceGrant { return &DeviceGrant{g: 
 // record and false while approval is pending, then
 // [forgeapi.CodeGrantConsumed]; the record carries the start's destination
 // digest and zero Binding and Revision. A terminal OAuth answer ends the grant,
-// a throttle or failure leaves it open; every failure has Source true, Status 0.
+// a throttle or failure leaves it open. Every failure has Source true and the
+// status the issuer answered the poll, zero where none was read or sent.
 func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error) {
 	var b observe.Batch
 	defer d.deliver(&b)
@@ -352,7 +354,7 @@ func (g *grant) poll(ctx context.Context) (Record, bool, error) {
 		}
 		now := time.Now()
 		if !now.Before(g.expires) {
-			err := g.end(g.failure(forgeapi.CodeGrantExpired, codes.KindUnauthorized, textGrantExpired, 0, false))
+			err := g.end(g.refusal(forgeapi.CodeGrantExpired, codes.KindUnauthorized, heard{}, textGrantExpired, 0, false))
 			g.mu.Unlock()
 			return Record{}, false, err
 		}
@@ -395,7 +397,7 @@ func (g *grant) wait(ctx context.Context, d time.Duration) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-g.done:
-		return g.failure(forgeapi.CodeGrantDenied, codes.KindForbidden, textGrantClosed, 0, false)
+		return g.failure(forgeapi.CodeGrantDenied, codes.KindForbidden, heard{}, textGrantClosed, 0, false)
 	}
 }
 
@@ -404,13 +406,13 @@ func (g *grant) wait(ctx context.Context, d time.Duration) error {
 func (g *grant) stoppedLocked() error {
 	switch g.state {
 	case grantConsumed:
-		return g.failure(forgeapi.CodeGrantConsumed, codes.KindConflict, textGrantConsumed, 0, false)
+		return g.failure(forgeapi.CodeGrantConsumed, codes.KindConflict, heard{}, textGrantConsumed, 0, false)
 	case grantEnded:
 		return g.ended
 	}
 	select {
 	case <-g.done:
-		return g.end(g.failure(forgeapi.CodeGrantDenied, codes.KindForbidden, textGrantClosed, 0, false))
+		return g.end(g.refusal(forgeapi.CodeGrantDenied, codes.KindForbidden, heard{}, textGrantClosed, 0, false))
 	default:
 		return nil
 	}
@@ -423,11 +425,13 @@ func (g *grant) stop() {
 	_ = g.stoppedLocked()
 }
 
-// end makes err the grant's last answer and releases its endpoint.
-func (g *grant) end(err error) error {
-	g.state, g.ended = grantEnded, err
+// end makes f the grant's last answer and releases its endpoint. A later
+// Poll answers f with no status or figures, since it sends nothing.
+func (g *grant) end(f *transport.Failure) error {
+	replay := unheard(f)
+	g.state, g.ended = grantEnded, link.ErrorOf(&replay)
 	g.core.Close()
-	return err
+	return link.ErrorOf(f)
 }
 
 func (g *grant) setInterval(d time.Duration) {
@@ -445,20 +449,20 @@ func (g *grant) send(ctx context.Context) (Record, bool, error) {
 	})
 	now := time.Now()
 	fe, _ := errors.AsType[*transport.Failure](err)
-	status, header, body := answerOf(resp, fe)
-	success := status >= 200 && status < 300
+	h, body := answerOf(limits.Product(g.family), resp, fe)
+	success := h.status >= 200 && h.status < 300
 	switch {
 	case err != nil && ctx.Err() != nil:
 		if success {
-			_ = g.end(g.failure(forgeapi.CodeValidation, codes.KindUpstream, textTokenless, 0, false))
+			_ = g.end(g.refusal(forgeapi.CodeValidation, codes.KindUpstream, h, textTokenless, 0, false))
 		}
 		return Record{}, false, ctx.Err()
 	case err != nil && success:
-		return Record{}, false, g.end(g.failure(forgeapi.CodeValidation, codes.KindUpstream, textTokenless, 0, false))
-	case err != nil && status == 0:
+		return Record{}, false, g.end(g.refusal(forgeapi.CodeValidation, codes.KindUpstream, h, textTokenless, 0, false))
+	case err != nil && h.status == 0:
 		return Record{}, false, g.unanswered(err, fe)
 	}
-	return g.answered(status, header, body, now)
+	return g.answered(h, body, now)
 }
 
 // unanswered is a poll that reached no status. One the network ended by a
@@ -473,44 +477,44 @@ func (g *grant) unanswered(err error, fe *transport.Failure) error {
 		g.setInterval(doubled(g.interval))
 	}
 	if fe.Dispatch == transport.DispatchPossible {
-		return g.failure(forgeapi.CodeUnreachable, codes.KindTransient, textPollLost, 0, true)
+		return g.failure(forgeapi.CodeUnreachable, codes.KindTransient, heard{}, textPollLost, 0, true)
 	}
 	return sourced(fe)
 }
 
 // answered reads a poll's answer in order: an error member decides over a
 // throttle and a token, so one answer has one outcome.
-func (g *grant) answered(status int, header http.Header, body []byte, now time.Time) (Record, bool, error) {
-	reading, _ := limits.Read(limits.Product(g.family), status, header, body)
-	wait := waitOf(&reading, now)
+func (g *grant) answered(h heard, body []byte, now time.Time) (Record, bool, error) {
+	status := h.status
+	wait := waitOf(&h.reading, now)
 	var a pollAnswer
 	_ = transport.Decode(&transport.Row{}, body, &a)
 	switch {
 	case a.Error != nil:
-		return Record{}, false, g.member(*a.Error, a.Interval, wait, now)
+		return Record{}, false, g.member(h, *a.Error, a.Interval, wait, now)
 	case status >= 200 && status < 300:
 		rec, ok := g.granted(&a.tokenAnswer, now)
 		if !ok {
-			return Record{}, false, g.end(g.failure(forgeapi.CodeValidation, codes.KindUpstream, textTokenless, 0, false))
+			return Record{}, false, g.end(g.refusal(forgeapi.CodeValidation, codes.KindUpstream, h, textTokenless, 0, false))
 		}
 		g.state = grantConsumed
 		g.core.Close()
 		return rec, true, nil
-	case reading.Limited:
+	case h.reading.Limited:
 		g.holdFor(now, wait)
-		return Record{}, false, g.failure("", codes.KindRateLimited, textIssuerLimited, wait, true)
+		return Record{}, false, g.failure("", codes.KindRateLimited, h, textIssuerLimited, wait, true)
 	}
 	g.setInterval(doubled(g.interval))
 	if transport.Retryable(codes.KindUnknown, status) {
-		return Record{}, false, g.failure("", codes.KindTransient, textServerFailure, 0, true)
+		return Record{}, false, g.failure("", codes.KindTransient, h, textServerFailure, 0, true)
 	}
-	return Record{}, false, g.failure(forgeapi.CodeValidation, codes.KindUpstream, textNoAnswer, 0, true)
+	return Record{}, false, g.failure(forgeapi.CodeValidation, codes.KindUpstream, h, textNoAnswer, 0, true)
 }
 
-// member reads an answered OAuth error member. Every member but
+// member reads an OAuth error member the issuer answered in h. Every member but
 // authorization_pending and slow_down ends the grant (RFC 8628 section 3.5:
 // the client "MUST stop polling").
-func (g *grant) member(member string, interval *int64, wait time.Duration, now time.Time) error {
+func (g *grant) member(h heard, member string, interval *int64, wait time.Duration, now time.Time) error {
 	switch member {
 	case errPending:
 		g.holdFor(now, wait)
@@ -524,11 +528,11 @@ func (g *grant) member(member string, interval *int64, wait time.Duration, now t
 		g.holdFor(now, wait)
 		return nil
 	case errAccessDenied:
-		return g.end(g.failure(forgeapi.CodeGrantDenied, codes.KindForbidden, textGrantDeclined, 0, false))
+		return g.end(g.refusal(forgeapi.CodeGrantDenied, codes.KindForbidden, h, textGrantDeclined, 0, false))
 	case errExpiredToken:
-		return g.end(g.failure(forgeapi.CodeGrantExpired, codes.KindUnauthorized, textGrantExpired, 0, false))
+		return g.end(g.refusal(forgeapi.CodeGrantExpired, codes.KindUnauthorized, h, textGrantExpired, 0, false))
 	}
-	return g.end(g.failure(forgeapi.CodeValidation, codes.KindUpstream, memberText(member), 0, false))
+	return g.end(g.refusal(forgeapi.CodeValidation, codes.KindUpstream, h, memberText(member), 0, false))
 }
 
 // holdFor holds the next poll until wait after now, or through the expiry
@@ -591,14 +595,22 @@ func storableScopes(scopes []string) bool {
 	return total <= maxScopeBytes
 }
 
-func (g *grant) failure(code string, kind codes.Kind, text string, wait time.Duration, retry bool) error {
-	return grantFailure(pollOp, g.family, code, kind, text, wait, retry)
+func (g *grant) failure(code string, kind codes.Kind, h heard, text string, wait time.Duration, retry bool) error {
+	return link.ErrorOf(g.refusal(code, kind, h, text, wait, retry))
 }
 
-// grantFailure is a refusal a grant itself answers: Source true and no
-// status, whatever the issuer answered.
-func grantFailure(op string, family forgeapi.Family, code string, kind codes.Kind, text string, wait time.Duration, retry bool) error {
-	return link.ErrorOf(&transport.Failure{
+func (g *grant) refusal(code string, kind codes.Kind, h heard, text string, wait time.Duration, retry bool) *transport.Failure {
+	return grantRefusal(pollOp, g.family, code, kind, h, text, wait, retry)
+}
+
+func grantFailure(op string, family forgeapi.Family, code string, kind codes.Kind, h heard, text string, wait time.Duration, retry bool) error {
+	return link.ErrorOf(grantRefusal(op, family, code, kind, h, text, wait, retry))
+}
+
+// grantRefusal is a refusal a grant itself answers: Source true and h, the
+// issuer's answer, the zero heard where none was read.
+func grantRefusal(op string, family forgeapi.Family, code string, kind codes.Kind, h heard, text string, wait time.Duration, retry bool) *transport.Failure {
+	return h.on(&transport.Failure{
 		Op: op, Code: code, Family: transport.Product(family), Source: true,
 		Kind: kind, Retryable: retry, Message: transport.Own(text), RetryAfter: wait,
 	})
@@ -607,17 +619,16 @@ func grantFailure(op string, family forgeapi.Family, code string, kind codes.Kin
 // refusedAnswer is an answer to a form exchange that is not what op asked
 // for: a throttle with its wait, a timeout or server failure worth another
 // attempt, the documented error member it named, else generic.
-func refusedAnswer(op string, family forgeapi.Family, status int, header http.Header, body []byte, member *string, now time.Time, generic string) error {
-	reading, _ := limits.Read(limits.Product(family), status, header, body)
+func refusedAnswer(op string, family forgeapi.Family, h heard, member *string, now time.Time, generic string) error {
 	switch {
-	case reading.Limited:
-		return grantFailure(op, family, "", codes.KindRateLimited, textIssuerLimited, waitOf(&reading, now), true)
-	case transport.Retryable(codes.KindUnknown, status):
-		return grantFailure(op, family, "", codes.KindTransient, textServerFailure, 0, true)
+	case h.reading.Limited:
+		return grantFailure(op, family, "", codes.KindRateLimited, h, textIssuerLimited, waitOf(&h.reading, now), true)
+	case transport.Retryable(codes.KindUnknown, h.status):
+		return grantFailure(op, family, "", codes.KindTransient, h, textServerFailure, 0, true)
 	case member != nil:
-		return grantFailure(op, family, forgeapi.CodeValidation, codes.KindUpstream, memberText(*member), 0, false)
+		return grantFailure(op, family, forgeapi.CodeValidation, codes.KindUpstream, h, memberText(*member), 0, false)
 	}
-	return grantFailure(op, family, forgeapi.CodeValidation, codes.KindUpstream, generic, 0, false)
+	return grantFailure(op, family, forgeapi.CodeValidation, codes.KindUpstream, h, generic, 0, false)
 }
 
 // memberText names a documented member, and no other.

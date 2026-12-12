@@ -65,8 +65,8 @@ type SourceFacts struct {
 
 // SourceRefusal is a credential source's failure as the root's adapter answers
 // it: Failure holds what may be rendered, Refusal what errors.Is may still reach.
-// The attempt's failure built from it carries Source true and Status 0, whatever
-// Failure says.
+// The attempt's failure built from it carries Source true and Failure's Status,
+// the status of the forge's answer to the source's own request.
 type SourceRefusal struct { //nolint:errname // the root and its adapter name the type by its role, a source's refusal
 	Refusal error
 	Failure Failure

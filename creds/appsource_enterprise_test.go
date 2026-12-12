@@ -106,13 +106,13 @@ func TestANarrowedGrantForAnEnterpriseInstallationSendsNoMint(t *testing.T) {
 				t.Fatalf("Setup: NewAppSource = %v", err)
 			}
 			_, err = s.Token(t.Context())
-			sourceRefusal(t, err, forgeapi.CodeAppGrantInvalid)
+			sourceRefusal(t, err, forgeapi.CodeAppGrantInvalid, 0)
 			if got := s.State(); got != forgeapi.CredReconnectRequired {
 				t.Errorf("State = %v, want reconnect_required", got)
 			}
 			endHold(s)
 			_, err = s.Mint(t.Context())
-			sourceRefusal(t, err, forgeapi.CodeAppGrantInvalid)
+			sourceRefusal(t, err, forgeapi.CodeAppGrantInvalid, 0)
 			if n, m := f.count(lookup.route), f.mints(); n != 1 || m != 0 {
 				t.Errorf("GitHub saw %d lookup(s) and %d mint(s), want one lookup and no mint", n, m)
 			}

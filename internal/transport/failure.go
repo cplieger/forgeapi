@@ -56,7 +56,7 @@ func failureOf(err error) (code string, kind codes.Kind, reason string) {
 // words. The operation's ended context answers its sentinel; a live context's is a
 // dial timeout, unreachable. A hook refusal with no previous attempt answers library
 // text, its error in Refusal; a *Failure from below the call a copy keeping its code
-// and move; a [SourceRefusal] the source's, Source true and no status. A write whose
+// and move; a [SourceRefusal] the source's, Source true and its status. A write whose
 // latest attempt was written and read no answer, or a mint whose call ended after
 // that, is [codes.OutcomeUnknown], the context's error in Refusal where it ended.
 func (c *Conn) transportError(ctx context.Context, req *Request, err error, started time.Time) error {
@@ -86,7 +86,7 @@ func (c *Conn) transportError(ctx context.Context, req *Request, err error, star
 	if refusal, ok := errors.AsType[*SourceRefusal](err); ok {
 		fe := refusal.Failure
 		fe.Op, fe.Refusal = req.Op, refusal.Refusal
-		fe.Source, fe.Status = true, 0
+		fe.Source = true
 		return c.below(ctx, req, &fe, started)
 	}
 	if below, ok := errors.AsType[*Failure](err); ok {
@@ -248,7 +248,9 @@ func mayHaveActed(req *Request, status int) bool {
 }
 
 // below answers fe, a failure built beneath the call, with the request's
-// operation and a diagnostic id where it carries none.
+// operation and a diagnostic id where it carries none. Its line logs status 0
+// for a source's failure, whose status answers the source's own request: this
+// request was not sent.
 func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started time.Time) *Failure {
 	if fe.Op == "" {
 		fe.Op = req.Op
@@ -256,7 +258,11 @@ func (c *Conn) below(ctx context.Context, req *Request, fe *Failure, started tim
 	if fe.DiagID == "" {
 		fe.DiagID = diagID()
 	}
-	c.log(ctx, req, exchange(req), fe.Status, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
+	status := fe.Status
+	if fe.Source {
+		status = 0
+	}
+	c.log(ctx, req, exchange(req), status, fe.Code, fe.DiagID, fe.Kind, nil, started, fe.Message, true)
 	return fe
 }
 

@@ -157,7 +157,7 @@ func (c *giteaClient) recordOwnerKind(ctx context.Context, op string, resp *tran
 			"the repository record names an owner no login can address")
 	}
 	owner, err := c.ownerOf(ctx, op, o.Login, false)
-	if fe, ok := errors.AsType[*transport.Failure](err); ok && fe.Kind == codes.KindForbidden && fe.Status == http.StatusForbidden {
+	if fe, ok := errors.AsType[*transport.Failure](err); ok && !fe.Source && fe.Kind == codes.KindForbidden && fe.Status == http.StatusForbidden {
 		return OwnerUnknown, nil
 	}
 	if err != nil {

@@ -269,11 +269,11 @@ func TestAStoredSourceRefusesAnotherDestination(t *testing.T) {
 			src := source(t, conn, s, made.Binding+tc.shift, loopback()...)
 
 			tok, err := src.Token(t.Context())
-			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired); tok != "" || !strings.Contains(fe.Message, "for another connection") || fe.Op != "Token" {
+			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired, 0); tok != "" || !strings.Contains(fe.Message, "for another connection") || fe.Op != "Token" {
 				t.Errorf("Token = %q, %v, want no token and the stored record for another connection, naming Token", tok, err)
 			}
 			got, state, err := src.StoredToken()
-			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired); !got.IsZero() || state != forgeapi.CredReconnectRequired || fe.Op != "StoredToken" {
+			if fe := sourceErr(t, err, forgeapi.CodeReconnectRequired, 0); !got.IsZero() || state != forgeapi.CredReconnectRequired || fe.Op != "StoredToken" {
 				t.Errorf("StoredToken = %v, %v, %v, want the zero token, reconnect_required and a refusal naming StoredToken", got, state, err)
 			}
 			if got := src.State(); got != forgeapi.CredReconnectRequired {
@@ -495,7 +495,7 @@ func TestARotatingRecordOnPlainHTTPIsRefused(t *testing.T) {
 	made := credtest.Seed(t, s, "k", due(t, f.conn(), opts...))
 	src := source(t, f.conn(), s, made.Binding, opts...)
 	tok, err := src.Token(t.Context())
-	sourceErr(t, err, forgeapi.CodePlaintextRefused)
+	sourceErr(t, err, forgeapi.CodePlaintextRefused, 0)
 	if tok != "" {
 		t.Errorf("Token answered %q, want no token", tok)
 	}
@@ -548,16 +548,18 @@ func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 			t.Fatalf("Setup: Remove = %v, %v", ok, err)
 		}
 		_, err := source(t, f.conn(), s, made.Binding, loopback()...).Token(t.Context())
-		sourceErr(t, err, forgeapi.CodeReconnectRequired)
+		sourceErr(t, err, forgeapi.CodeReconnectRequired, 0)
 	})
 	for name, tc := range map[string]struct {
-		answer http.HandlerFunc
-		code   string
-		again  string
+		answer      http.HandlerFunc
+		code        string
+		again       string
+		status      int
+		againStatus int
 	}{
-		"refused":            {answer: status(http.StatusBadRequest, `{"error":"invalid_grant"}`), code: forgeapi.CodeReconnectRequired, again: forgeapi.CodeReconnectRequired},
-		"possibly processed": {answer: status(http.StatusServiceUnavailable, `{}`), code: forgeapi.CodeReconnectRequired, again: forgeapi.CodeReconnectRequired},
-		"declined":           {answer: status(http.StatusBadRequest, `{"error":"invalid_client"}`), code: forgeapi.CodeValidation, again: forgeapi.CodeValidation},
+		"refused":            {answer: status(http.StatusBadRequest, `{"error":"invalid_grant"}`), code: forgeapi.CodeReconnectRequired, again: forgeapi.CodeReconnectRequired, status: http.StatusBadRequest},
+		"possibly processed": {answer: status(http.StatusServiceUnavailable, `{}`), code: forgeapi.CodeReconnectRequired, again: forgeapi.CodeReconnectRequired, status: http.StatusServiceUnavailable},
+		"declined":           {answer: status(http.StatusBadRequest, `{"error":"invalid_client"}`), code: forgeapi.CodeValidation, again: forgeapi.CodeValidation, status: http.StatusBadRequest, againStatus: http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newForge(t, true)
@@ -566,9 +568,9 @@ func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 			made := credtest.Seed(t, s, "k", due(t, f.conn(), loopback()...))
 			src := source(t, f.conn(), s, made.Binding, loopback()...)
 			_, err := src.Token(t.Context())
-			sourceErr(t, err, tc.code)
+			sourceErr(t, err, tc.code, tc.status)
 			_, err = src.Token(t.Context())
-			sourceErr(t, err, tc.again)
+			sourceErr(t, err, tc.again, tc.againStatus)
 		})
 	}
 	t.Run("a closed store", func(t *testing.T) {
@@ -580,12 +582,12 @@ func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 			t.Fatalf("Setup: Close = %v", err)
 		}
 		_, err := src.Token(t.Context())
-		fe := sourceErr(t, err, forgeapi.CodeStoreFailed)
+		fe := sourceErr(t, err, forgeapi.CodeStoreFailed, 0)
 		if !errors.Is(err, creds.ErrClosed) || !fe.Retryable || len(fe.DiagID) != forgeapi.DiagIDLength || fe.Message != "the credential store failed" {
 			t.Errorf("Token over a closed store = %+v, want a retryable failure with a DiagID and the fixed text, reaching ErrClosed", fe)
 		}
 		_, _, err = src.StoredToken()
-		if again := sourceErr(t, err, forgeapi.CodeStoreFailed); again.DiagID == fe.DiagID {
+		if again := sourceErr(t, err, forgeapi.CodeStoreFailed, 0); again.DiagID == fe.DiagID {
 			t.Errorf("two failures carried one DiagID %q, want a fresh one each", fe.DiagID)
 		}
 	})
@@ -605,7 +607,7 @@ func TestEveryStoredSourceFailureIsTheSources(t *testing.T) {
 		}
 		time.Sleep(1100 * time.Millisecond) // the successor's whole one-second lifetime
 		_, err := src.Token(t.Context())
-		if fe := sourceErr(t, err, forgeapi.CodeReserveHeld); fe.RetryAfter <= 0 {
+		if fe := sourceErr(t, err, forgeapi.CodeReserveHeld, 0); fe.RetryAfter <= 0 {
 			t.Errorf("the held refresh's RetryAfter = %v, want the pool's wait", fe.RetryAfter)
 		}
 		if _, refreshes := f.seen(); refreshes != 1 {

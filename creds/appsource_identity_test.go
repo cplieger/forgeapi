@@ -314,7 +314,7 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 		s := refusedMint(t, f, InstallationOfOrg("example"), forgeapi.WithLogger(slog.New(w)))
 		f.answer(lookupRoute, answerJSON(http.StatusOK, `{"id":43,"app_id":7}`))
 		_, err := s.Token(t.Context())
-		fe := sourceRefusal(t, err, forgeapi.CodeCredentialChanged)
+		fe := sourceRefusal(t, err, forgeapi.CodeCredentialChanged, http.StatusOK)
 		if fe.Kind != forgeapi.KindConflict || fe.Retryable {
 			t.Errorf("the reinstall answered Kind %v, Retryable %v, want a conflict not retried", fe.Kind, fe.Retryable)
 		}
@@ -333,7 +333,7 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 			"Mint":    func() error { _, err := s.Mint(t.Context()); return err },
 		}
 		for name, call := range calls {
-			sourceRefusal(t, call(), forgeapi.CodeCredentialChanged)
+			sourceRefusal(t, call(), forgeapi.CodeCredentialChanged, 0)
 			if err := call(); codeOfErr(err) != forgeapi.CodeCredentialChanged {
 				t.Errorf("%s again = %v, want CodeCredentialChanged", name, err)
 			}
@@ -387,7 +387,7 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 		f := newAppFake(t, nil)
 		s := refusedMint(t, f, InstallationOfOrg("example"))
 		f.answer(lookupRoute, answerJSON(http.StatusNotFound, `{"message":"Not Found"}`))
-		fe := sourceRefusal(t, func() error { _, err := s.Token(t.Context()); return err }(), forgeapi.CodeReconnectRequired)
+		fe := sourceRefusal(t, func() error { _, err := s.Token(t.Context()); return err }(), forgeapi.CodeReconnectRequired, http.StatusNotFound)
 		if fe.RetryAfter <= 0 {
 			t.Errorf("the lookup's 404 answered RetryAfter %v, want its hold", fe.RetryAfter)
 		}

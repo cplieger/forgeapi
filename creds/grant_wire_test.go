@@ -32,6 +32,8 @@ type reply struct {
 	// cut answers the status and blocks the body's read until the request's
 	// context ends.
 	cut bool
+	// stall writes the request and answers nothing until its context ends.
+	stall bool
 }
 
 // grantSent is one request that left for the grant wire.
@@ -80,6 +82,10 @@ func (w *grantWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	if trace := httptrace.ContextClientTrace(r.Context()); trace != nil && trace.WroteHeaderField != nil {
 		trace.WroteHeaderField("Host", []string{r.Host})
+	}
+	if rep.stall {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
 	}
 	if rep.err != nil {
 		return nil, rep.err
@@ -157,11 +163,12 @@ func githubToken() reply {
 }
 
 // refusedDial and timedOutDial fail before the request leaves; reset fails
-// after it was written.
+// after it was written, and stalled outlasts the call after it.
 var (
 	refusedDial  = reply{err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}}
 	timedOutDial = reply{err: &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}}
 	reset        = reply{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}, written: true}
+	stalled      = reply{stall: true}
 )
 
 func grantOpts(w http.RoundTripper, extra ...forgeapi.Option) []forgeapi.Option {
@@ -185,16 +192,17 @@ func startGrant(t *testing.T, w *grantWire, extra ...forgeapi.Option) *creds.Dev
 }
 
 // grantErr is err's *forgeapi.Error, failing t where it is not code or not
-// the grant's own: Source true and no status.
-func grantErr(t *testing.T, err error, code string) *forgeapi.Error {
+// the grant's own: Source true and status, the status of the issuer's answer
+// to the grant's own request, zero where it read none.
+func grantErr(t *testing.T, err error, code string, status int) *forgeapi.Error {
 	t.Helper()
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok {
 		t.Errorf("error %v, want a *forgeapi.Error with %q", err, code)
 		return &forgeapi.Error{}
 	}
-	if fe.Code != code || !fe.Source || fe.Status != 0 {
-		t.Errorf("error %v (code %q, Source %v, Status %d), want %q from the grant with no status", err, fe.Code, fe.Source, fe.Status, code)
+	if fe.Code != code || !fe.Source || fe.Status != status {
+		t.Errorf("error %v (code %q, Source %v, Status %d), want %q from the grant at Status %d", err, fe.Code, fe.Source, fe.Status, code, status)
 	}
 	return fe
 }

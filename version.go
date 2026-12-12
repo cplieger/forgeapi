@@ -199,7 +199,7 @@ func (h *versionHolder) outcome(ctx context.Context, op string, got versionAnswe
 	}
 	fe, ok := errors.AsType[*transport.Failure](err)
 	switch {
-	case !ok, fe.Status == 0 && fe.Dispatch != transport.DispatchPossible, fe.Kind == codes.KindRateLimited:
+	case !ok, fe.Source, fe.Status == 0 && fe.Dispatch != transport.DispatchPossible, fe.Kind == codes.KindRateLimited:
 		return VersionUnread, nil, err
 	case fe.Kind == codes.KindUnauthorized, fe.Kind == codes.KindForbidden:
 		held := withEvidence(fe, versionRefusedDetail)

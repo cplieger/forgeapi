@@ -9,6 +9,11 @@ import (
 	"time"
 )
 
+// ForgejoMarker is the substring in the version body that separates the two
+// products this family serves: the one that is not Gitea reports the Gitea
+// version it is compatible with alongside its own.
+const ForgejoMarker = "+gitea-"
+
 // The wire shapes the Gitea family's driver reads.
 type (
 	// User is a user record.
