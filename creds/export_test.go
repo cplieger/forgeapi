@@ -4,6 +4,8 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +19,14 @@ func SetRefreshLead(t testing.TB, d time.Duration) {
 	was := refreshLead.Swap(int64(d))
 	t.Cleanup(func() { refreshLead.Store(was) })
 }
+
+var mounts atomic.Int64
+
+// FakeMount is a mount path no other fake server of the process has. A
+// fake's connections name it in their web base, so each fake is an instance
+// of its own: accounts are process-wide and keyed by instance, and a later
+// fake on a closed fake's recycled port must not share its holds.
+func FakeMount() string { return "/fake" + strconv.FormatInt(mounts.Add(1), 10) }
 
 // SameAnswer fails t where again, a later call's error, does not report the
 // answer first reported: every field but Op and RetryAfter is first's, its

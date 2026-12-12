@@ -15,6 +15,7 @@ type rehost struct{ f *appFake }
 func (r rehost) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
 	out.URL.Host = r.f.srv.Listener.Addr().String()
+	out.URL.Path = r.f.base + out.URL.Path
 	return r.f.srv.Client().Transport.RoundTrip(out)
 }
 
