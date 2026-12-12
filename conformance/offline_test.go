@@ -149,36 +149,22 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 // newClient builds the family client that serves one product. Gitea and Forgejo
 // take the same package, which is the family-versus-product distinction: what
 // tells them apart is the instance, and offline that is the fixture. A conn
-// with no Credential gets the offline placeholder.
+// with neither Credential nor Anonymous gets the placeholder token's
+// StaticSource, built for the pinned connection under opts.
 func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option) (*forgeapi.Client, error) {
-	if conn.Credential == nil {
-		conn.Credential = offlineCredential
+	f := family(p)
+	if f == forgeapi.FamilyUnknown {
+		return nil, fmt.Errorf("no family serves product %q", p)
 	}
-	switch p {
-	case spec.GitHub:
-		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitHub), opts...)
-		if err != nil {
+	conn = pin(conn, f)
+	if conn.Credential == nil && !conn.Anonymous {
+		var err error
+		if conn, err = static(conn, placeholderToken, opts...); err != nil {
 			return nil, err
 		}
-		return c, nil
-	case spec.GitLab:
-		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitLab), opts...)
-		if err != nil {
-			return nil, err
-		}
-		return c, nil
-	case spec.Gitea, spec.Forgejo:
-		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea), opts...)
-		if err != nil {
-			return nil, err
-		}
-		return c, nil
 	}
-	return nil, fmt.Errorf("no family serves product %q", p)
+	return forgeapi.Open(context.Background(), conn, opts...)
 }
-
-// offlineCredential is the source every offline connection carries.
-var offlineCredential = staticCredential("conformance-placeholder")
 
 // instances is each fixture server's instance identity, so every client of
 // one server shares its accounts and no other server's.
@@ -251,10 +237,11 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	var callErr error
 	before, first := 0, 0
 	if op.open != nil {
-		conn.Credential = offlineCredential
-		got, callErr = guard(func() (any, error) {
-			return op.open(t.Context(), conn, append(offlineOptions(srv), attempts.hook()))
-		})
+		opts := append(offlineOptions(srv), attempts.hook())
+		if conn, err = static(conn, placeholderToken, opts...); err != nil {
+			t.Fatalf("Setup: NewStaticSource: %v", err)
+		}
+		got, callErr = guard(func() (any, error) { return op.open(t.Context(), conn, opts) })
 	} else {
 		client, err := guard(func() (*forgeapi.Client, error) {
 			return newClient(e.Product, conn, append(offlineOptions(srv), attempts.hook())...)

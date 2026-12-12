@@ -34,9 +34,13 @@ func TestADetectionReadEndedByItsContextAnswersTheContextsOwnSentinel(t *testing
 				}
 			}))
 			t.Cleanup(srv.Close)
-			conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p), Credential: offlineCredential}
+			opts := offlineOptions(srv)
+			conn, err := static(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p)}, placeholderToken, opts...)
+			if err != nil {
+				t.Fatalf("Setup: NewStaticSource: %v", err)
+			}
 
-			_, err := guard(func() (*forgeapi.Client, error) { return forgeapi.Open(ctx, conn, offlineOptions(srv)...) })
+			_, err = guard(func() (*forgeapi.Client, error) { return forgeapi.Open(ctx, conn, opts...) })
 			if !errors.Is(err, context.Canceled) {
 				t.Errorf("Open on %s cancelled during its detection read = error %v, want %v", p, err, context.Canceled)
 			}
