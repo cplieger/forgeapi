@@ -2498,9 +2498,10 @@ func IsUnsent(err error) bool {
 	return ok && fe.Unsent
 }
 
-// UnsentWatch records that a request under its context ended on that context
-// before any of it was written, which the context sentinel it answers cannot
-// carry.
+// UnsentWatch watches each exchange sent on its context ([WatchUnsent]): it
+// records that one ended on that context before any of it was written, which
+// the context sentinel it answers cannot carry, and runs its written callback
+// as each attempt writes its first header.
 type UnsentWatch struct {
 	written func()
 	ended   atomic.Bool
@@ -2523,8 +2524,8 @@ func (w *UnsentWatch) wrote() {
 	}
 }
 
-// Ended reports whether a request under the watch's context ended on that
-// context before any of it was written.
+// Ended reports whether an exchange the watch watches ended on its context
+// before any of it was written.
 func (w *UnsentWatch) Ended() bool { return w.ended.Load() }
 
 // IsThrottled reports whether an error is a throttle the INSTANCE answered the

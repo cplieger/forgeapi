@@ -124,7 +124,7 @@ type tries struct {
 func withTries(ctx context.Context) context.Context {
 	t := new(tries)
 	t.dispatch.Store(int64(DispatchUnsent))
-	if w, ok := ctx.Value(unsentWatchKey{}).(*UnsentWatch); ok && w != nil {
+	if w, _ := ctx.Value(unsentWatchKey{}).(*UnsentWatch); w != nil {
 		t.watch = w
 		ctx = context.WithValue(ctx, unsentWatchKey{}, (*UnsentWatch)(nil))
 	}

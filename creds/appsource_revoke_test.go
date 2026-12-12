@@ -247,7 +247,7 @@ func TestARevokeCancelledBeforeItsSendKeepsItsToken(t *testing.T) {
 func TestARevokeUnsentAfterAnotherSendKeepsItsToken(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(noContent))
 	t.Cleanup(other.Close)
-	get := func(ctx context.Context) {
+	get := func(t *testing.T, ctx context.Context) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, other.URL, http.NoBody)
 		if err != nil {
 			t.Errorf("Setup: NewRequest = %v", err)
@@ -263,7 +263,7 @@ func TestARevokeUnsentAfterAnotherSendKeepsItsToken(t *testing.T) {
 	errRefused := errors.New("refused")
 	var first atomic.Bool
 	tests := []struct {
-		before func(ctx context.Context, s2 *AppSource) error
+		before func(t *testing.T, ctx context.Context, s2 *AppSource) error
 		check  func(t *testing.T, err error) time.Duration
 		first  http.HandlerFunc
 		name   string
@@ -271,8 +271,8 @@ func TestARevokeUnsentAfterAnotherSendKeepsItsToken(t *testing.T) {
 	}{
 		{
 			name: "refused_after_a_request_of_its_hook", first: noContent, want: []string{"Bearer ghs_one"},
-			before: func(ctx context.Context, _ *AppSource) error {
-				get(ctx)
+			before: func(t *testing.T, ctx context.Context, _ *AppSource) error {
+				get(t, ctx)
 				return errRefused
 			},
 			check: func(t *testing.T, err error) time.Duration {
@@ -285,7 +285,7 @@ func TestARevokeUnsentAfterAnotherSendKeepsItsToken(t *testing.T) {
 		{
 			name: "deferred_after_another_sources_mint_and_revoke", want: []string{"Bearer ghs_two", "Bearer ghs_one"},
 			first: answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "1"),
-			before: func(ctx context.Context, s2 *AppSource) error {
+			before: func(t *testing.T, ctx context.Context, s2 *AppSource) error {
 				if _, err := s2.Mint(ctx); err != nil {
 					t.Errorf("Setup: the other source's Mint = %v", err)
 				}
@@ -306,13 +306,13 @@ func TestARevokeUnsentAfterAnotherSendKeepsItsToken(t *testing.T) {
 			hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{
 				Before: func(ctx context.Context, a forgeapi.Attempt) error {
 					if a.Op == opRevoke && first.Swap(false) {
-						return test.before(ctx, s2)
+						return test.before(t, ctx, s2)
 					}
 					return nil
 				},
 				After: func(ctx context.Context, a forgeapi.Attempt, ans forgeapi.Answer) {
 					if a.Op == opRevoke && ans.Result == forgeapi.ResultUnsent {
-						get(ctx)
+						get(t, ctx)
 					}
 				},
 			})
