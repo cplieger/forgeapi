@@ -2,7 +2,7 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to v3.0.0-dev.44
+## Upgrading to v3.0.0-dev.45
 
 This dev tag sends no request while a hold an earlier answer stated stands on the account the request spends. The API is unchanged.
 
@@ -14,7 +14,7 @@ A held attempt that already ran `Before` gets its one `After` with `DispatchUnse
 
 ### Edits, in order
 
-1. Expect `CodeReserveHeld`, with `KindDeferred`, `Status` 0 and the held pool's figures, from an attempt on an account under a hold, with nothing sent, where `v3.0.0-dev.43` sent it.
+1. Expect `CodeReserveHeld`, with `KindDeferred`, `Status` 0 and the held pool's figures, from an attempt on an account under a hold, with nothing sent, where `v3.0.0-dev.44` sent it.
 
 ## Upgrading to v3.0.0-dev.41
 
