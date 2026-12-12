@@ -603,7 +603,7 @@ AppKey.LogValue: creds.TestAnAppKeyRendersOneFixedText (test)
 AppSource: creds.NewAppSource
 AppSource.Acquire: creds.TestAFailedAcquireAnswersNoAcquisition (test)
 AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
-AppSource.Discard: creds.TestDiscardResendsAfterReplicationDelay (test)
+AppSource.Discard: creds.TestADiscardWhileARevokeWaitsReachesItsToken (test)
 AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Mint: creds.ExampleAppSource (test)
 AppSource.Resolve: creds.TestAReinstallEndsASelectorSource (test)

@@ -2,9 +2,12 @@ package creds
 
 import (
 	"context"
+	"crypto"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -166,11 +169,26 @@ func identityClient(t *testing.T, f *appFake, s forgeapi.CredentialSource, q *qu
 	return c
 }
 
+// countedSigner is an RSA key as an opaque crypto.Signer, counting its
+// signatures.
+type countedSigner struct {
+	key *rsa.PrivateKey
+	n   *atomic.Int32
+}
+
+func (s countedSigner) Public() crypto.PublicKey { return s.key.Public() }
+
+func (s countedSigner) Sign(r io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	s.n.Add(1)
+	return s.key.Sign(r, digest, opts)
+}
+
 // TestAClientOfAHeldAccountSendsNothing: a client whose source names its
 // account before any token, an installation by its ID or an App JWT source's
-// App, sends nothing under that account's hold and runs no Before; nor does
-// its App source send a mint under a hold on the App.
+// App, sends and signs nothing from Open on under that account's hold and runs
+// no Before; nor does its App source send a mint under a hold on the App.
 func TestAClientOfAHeldAccountSendsNothing(t *testing.T) {
+	var signs atomic.Int32
 	throttle := answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "600")
 	holdApp := func(t *testing.T) *appFake {
 		f := newAppFake(t, throttle)
@@ -197,7 +215,15 @@ func TestAClientOfAHeldAccountSendsNothing(t *testing.T) {
 		}},
 		{name: "the_app_held", source: byID, hold: holdApp, befores: 1, bySrc: true},
 		{name: "the_app_held_under_its_jwt", hold: holdApp, source: func(t *testing.T, f *appFake) forgeapi.CredentialSource {
-			s, err := NewAppJWTSource(f.conn(), testAppKey(t, "123456"), appOptions()...)
+			pk, err := mintKey()
+			if err != nil {
+				t.Fatalf("Setup: rsa.GenerateKey: %v", err)
+			}
+			key, err := NewAppKey("123456", countedSigner{key: pk, n: &signs})
+			if err != nil {
+				t.Fatalf("Setup: NewAppKey = %v", err)
+			}
+			s, err := NewAppJWTSource(f.conn(), key, appOptions()...)
 			if err != nil {
 				t.Fatalf("Setup: NewAppJWTSource = %v", err)
 			}
@@ -207,11 +233,11 @@ func TestAClientOfAHeldAccountSendsNothing(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			f := test.hold(t)
-			var q quotas
-			c := identityClient(t, f, test.source(t, f), &q)
 			f.mu.Lock()
 			before := len(f.seen)
 			f.mu.Unlock()
+			var q quotas
+			c := identityClient(t, f, test.source(t, f), &q)
 			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/a", DisplayPath: "example/a"}
 			_, err := c.ReadRepo(t.Context(), forgeapi.ByRef(ref))
 			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindDeferred || fe.Source != test.bySrc {
@@ -222,6 +248,9 @@ func TestAClientOfAHeldAccountSendsNothing(t *testing.T) {
 			f.mu.Unlock()
 			if len(sent) != 0 {
 				t.Errorf("GitHub saw %q, want nothing", sent)
+			}
+			if n := signs.Load(); n != 0 {
+				t.Errorf("the App key signed %d time(s), want none", n)
 			}
 			q.mu.Lock()
 			defer q.mu.Unlock()

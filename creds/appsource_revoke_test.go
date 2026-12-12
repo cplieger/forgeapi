@@ -191,3 +191,86 @@ func TestARevokeHeldBeforeItsSendKeepsItsToken(t *testing.T) {
 		t.Errorf("State after the revoke = %v, want refresh_due", got)
 	}
 }
+
+func noContent(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
+
+// cancelledRevoke is a source holding ghs_one, minted age earlier, whose
+// first revoke runs during in Before and then ends on its own context with
+// nothing sent. GitHub answers a later revoke 204 and a mint ghs_two.
+func cancelledRevoke(t *testing.T, age time.Duration, during func(s *AppSource)) (*appFake, *AppSource) {
+	t.Helper()
+	var cancel atomic.Pointer[context.CancelFunc]
+	var s *AppSource
+	hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
+		if c := cancel.Swap(nil); a.Op == opRevoke && c != nil {
+			during(s)
+			(*c)()
+		}
+		return nil
+	}})
+	var f *appFake
+	f, s = revoked(t, noContent, hook)
+	s.mu.Lock()
+	s.cached.answered = time.Now().Add(-age)
+	s.mu.Unlock()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	cancel.Store(&stop)
+	if err := s.Revoke(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Revoke cancelled in Before = %v, want context.Canceled", err)
+	}
+	if n := f.count(revokeRoute); n != 0 {
+		t.Errorf("GitHub saw %d revoke(s), want none: the revoke ended before its send", n)
+	}
+	return f, s
+}
+
+// TestARevokeCancelledBeforeItsSendKeepsItsToken: a revoke whose context
+// ends before its send keeps the cached token, so the retry ends it.
+func TestARevokeCancelledBeforeItsSendKeepsItsToken(t *testing.T) {
+	f, s := cancelledRevoke(t, 0, func(*AppSource) {})
+	if got := s.State(); got != forgeapi.CredValid {
+		t.Errorf("State after the cancelled revoke = %v, want valid: nothing was sent, so the token is kept", got)
+	}
+	if err := s.Revoke(t.Context()); err != nil {
+		t.Fatalf("Revoke after the cancelled one = %v, want nil on the 204", err)
+	}
+	if auth, _ := f.sent(revokeRoute); !slices.Equal(auth, []string{"Bearer ghs_one"}) {
+		t.Errorf("the revokes carried %q, want ghs_one once", auth)
+	}
+}
+
+// TestADiscardWhileARevokeWaitsReachesItsToken: a 401 to a token a waiting
+// revoke lifted from the cache is Discard's as for the cached token, so a
+// revoke that then sends nothing restores no token GitHub refused.
+func TestADiscardWhileARevokeWaitsReachesItsToken(t *testing.T) {
+	tests := []struct {
+		after func(t *testing.T, f *appFake, s *AppSource)
+		name  string
+		age   time.Duration
+		retry bool
+	}{
+		{name: "inside_the_replication_delay", retry: true, after: func(t *testing.T, f *appFake, s *AppSource) {
+			if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_one" || f.mints() != 1 {
+				t.Errorf("Token after the cancelled revoke = %q, %v with %d mint(s), want the kept ghs_one", tok, err, f.mints())
+			}
+		}},
+		{name: "inside_its_first_minute", age: 10 * time.Second, after: func(t *testing.T, f *appFake, s *AppSource) {
+			_, err := s.Token(t.Context())
+			if fe, _ := errors.AsType[*forgeapi.Error](err); fe == nil || fe.Kind != forgeapi.KindUnauthorized || f.mints() != 1 {
+				t.Errorf("Token after the early rejection = %v with %d mint(s), want KindUnauthorized held and no mint", err, f.mints())
+			}
+		}},
+		{name: "past_its_first_minute", age: 2 * time.Minute, after: mintsAfresh},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var retry bool
+			f, s := cancelledRevoke(t, test.age, func(s *AppSource) { retry = s.Discard("ghs_one") })
+			if retry != test.retry {
+				t.Errorf("Discard of the revoke's token = %v, want %v", retry, test.retry)
+			}
+			test.after(t, f, s)
+		})
+	}
+}

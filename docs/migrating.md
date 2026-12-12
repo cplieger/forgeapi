@@ -6,9 +6,11 @@ This page lists, newest first, what each breaking release of forgeapi changed an
 
 This dev tag sends no request while a hold an earlier answer stated stands on the account the request spends. The API is unchanged.
 
-Every client of one account on one instance shares that account's holds. A client whose source names its account before any token is held from its first attempt, before `AttemptHook.Before` runs. Its first `Before` carries that account as `Quota`, with no `Joined`. Such a source is a `creds` App source whose installation is known at `Open`, or a `creds` App JWT source whose key names its App by its numeric App ID. Any other client learns its account from its first token, or from `Whoami` for a user account. Its attempts now meet that account's holds right before the send.
+Every client of one account on one instance shares that account's holds. A client whose source names its account before any token is held from its first attempt, before `AttemptHook.Before` runs. Its first `Before` carries that account as `Quota`, with no `Joined`. Such a source is a `creds` App source whose installation is known at `Open`, or a `creds` App JWT source whose key names its App by its numeric App ID.
 
-A held attempt that already ran `Before` gets its one `After` with `DispatchUnsent` and `ResultUnsent`. A `creds` App source's own lookups and mints meet its App's holds where its key names the App by its numeric App ID. A key that names the App by its client ID gives the source no App account, so its lookups and mints meet no other source's hold. `AppSource.Revoke` under a hold on its installation sends nothing and answers `CodeReserveHeld` with `Error.Source` set. A revoke that sent nothing keeps the cached token, so a retry ends it.
+Any other client learns its account from its first token, or from `Whoami` for a user account. Its attempts now meet that account's holds right before the send.
+
+A held attempt that already ran `Before` gets its one `After` with `DispatchUnsent` and `ResultUnsent`. A `creds` App source's own lookups and mints meet its App's holds where its key names the App by its numeric App ID. A key that names the App by its client ID gives the source no App account, so its lookups and mints meet no other source's hold. `AppSource.Revoke` under a hold on its installation sends nothing and answers `CodeReserveHeld` with `Error.Source` set. A revoke that sent nothing keeps the cached token for a retry, unless a 401 dropped it meanwhile.
 
 ### Edits, in order
 

@@ -140,6 +140,7 @@ type AppSource struct {
 	grant       AppGrant
 	install     Installation
 	cached      mintedToken
+	revoking    mintedToken
 	want        forgeapi.Destination
 	wait        hold
 	endedBy     transport.Failure
@@ -390,8 +391,9 @@ func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error) {
 // sent once, and drops it from the cache once the request may have left,
 // whatever the answer, so the next Token mints afresh. A revoke that sent
 // nothing, deferred by a hold or refused before its send, keeps the token
-// cached for a retry. It answers nil on GitHub's 204, and on a 401, the token
-// having ended already; with no cached token it sends nothing and answers nil.
+// cached for a retry, unless [AppSource.Discard] dropped it meanwhile. It
+// answers nil on GitHub's 204, and on a 401, the token having ended already;
+// with no cached token it sends nothing and answers nil.
 // A token [AppSource.Mint] handed out is not the cached one and is not ended.
 func (s *AppSource) Revoke(ctx context.Context) error {
 	var b observe.Batch
@@ -402,14 +404,14 @@ func (s *AppSource) Revoke(ctx context.Context) error {
 	defer s.give()
 	s.mu.Lock()
 	cached, id := s.cached, s.id
-	s.cached = mintedToken{}
+	s.cached, s.revoking = mintedToken{}, cached
 	s.mu.Unlock()
 	if cached.token.IsZero() {
 		return nil
 	}
 	core, err := link.Core(s.conn, s.opts, revokeCredential{token: cached.token, installation: id}, link.CoreAPI)
 	if err != nil {
-		s.keep(&cached)
+		s.revoked(true)
 		return err
 	}
 	defer core.Close()
@@ -421,41 +423,48 @@ func (s *AppSource) Revoke(ctx context.Context) error {
 		Exchange: transport.ExchangeMint, Replay: transport.ReplayNone, NoRedirect: true,
 	})
 	fe, ok := errors.AsType[*transport.Failure](err)
-	if ok && fe.Dispatch == transport.DispatchUnsent || !ok && watch.Ended() {
-		s.keep(&cached)
-	}
+	s.revoked(ok && fe.Dispatch == transport.DispatchUnsent || !ok && watch.Ended())
 	if ok {
 		return link.ErrorOf(asSource(fe))
 	}
 	return err
 }
 
-// keep caches t again after a revoke that sent nothing, where no token took
-// its place meanwhile.
-func (s *AppSource) keep(t *mintedToken) {
+// revoked ends a revoke's claim on the token it lifted from the cache,
+// caching it again where unsent, unless Discard dropped it or a token took its
+// place meanwhile.
+func (s *AppSource) revoked(unsent bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cached.token.IsZero() {
-		s.cached = *t
+	if unsent && s.cached.token.IsZero() {
+		s.cached = s.revoking
 	}
+	s.revoking = mintedToken{}
 }
 
-// Discard is told of a token GitHub answered 401 to. A cached token minted
-// under 5 seconds earlier is kept and Discard answers true: the 401 is
-// GitHub's replication delay, so the caller resends. Otherwise it drops the
-// cached token when it is still token and answers false, and the next Token
-// mints; but a token dropped under a minute after its mint makes Token and
-// Mint fail at once with [forgeapi.KindUnauthorized] for 5 minutes, doubling
-// to an hour per further early drop, until a token is handed out past its
-// first minute.
+// Discard is told of a token GitHub answered 401 to: the cached one, or the
+// one a waiting revoke lifted. That token minted under 5 seconds earlier is
+// kept and Discard answers true: the 401 is GitHub's replication delay, so the
+// caller resends. Otherwise Discard drops it and answers false, and the next
+// Token mints; but a token dropped under a minute after its mint makes Token
+// and Mint fail at once with [forgeapi.KindUnauthorized] for 5 minutes,
+// doubling to an hour per further early drop, until a token is handed out
+// past its first minute. Any other token answers false.
 func (s *AppSource) Discard(token string) (retry bool) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if token == "" || !masked.NewSecret(token).Equal(s.cached.token) {
+	if token == "" {
 		return false
 	}
-	age := now.Sub(s.cached.answered)
+	t, secret := &s.cached, masked.NewSecret(token)
+	if !secret.Equal(t.token) {
+		t = &s.revoking
+	}
+	if !secret.Equal(t.token) {
+		return false
+	}
+	age := now.Sub(t.answered)
 	if age < replicationDelay {
 		return true
 	}
@@ -466,7 +475,7 @@ func (s *AppSource) Discard(token string) (retry bool) {
 		})
 		s.discardN++
 	}
-	s.cached = mintedToken{}
+	*t = mintedToken{}
 	return false
 }
 
