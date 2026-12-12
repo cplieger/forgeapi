@@ -1,0 +1,277 @@
+package gitlabtest_test
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
+)
+
+// The canonical subject the conformance fixtures carry.
+const (
+	sha       = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+	projectID = 3
+)
+
+var (
+	user    = gitlabtest.User{ID: 42, NamespaceID: 42, Username: "example-user", Name: "Example User", Email: "example-user@forge.example", Scopes: []string{"api"}, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	group   = gitlabtest.Namespace{ID: 7, Path: "example", Name: "example", Kind: forgeapi.OwnerOrg}
+	project = gitlabtest.Project{
+		ID: projectID, Path: "example/example", Name: "Example", Description: "Example repository.", DefaultBranch: "main",
+		Visibility: "public", MergeMethod: "merge", SquashOption: "default_off", Topics: []string{"example"}, AccessLevel: 50,
+		IssuesEnabled: true, MergeTrains: true, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), LastActivityAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	}
+	exampleRef = forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: "example/example"}
+)
+
+// seeded is a fake holding the canonical subject: the user, its group, one
+// project with an issue, a label, a pipeline, a commit with a status, a
+// release with a link, and its tag.
+func seeded(t *testing.T) *gitlabtest.Fake {
+	t.Helper()
+	f := gitlabtest.New(t)
+	f.SetUser(&user)
+	f.Add(group)
+	f.AddProject(&project)
+	f.Issues.AddLabel(projectID, gitlabtest.Label{ID: 31, Name: "example-label", Color: "#EDEDED", Description: "Example label."})
+	f.Issues.Add(projectID, &gitlabtest.Issue{
+		ID: 11, IID: 1, Title: "Example issue", Description: "Example issue body.", State: "opened", IssueType: "issue",
+		Author: "example-user", Labels: []string{"example-label"}, Notes: 3, DueDate: "2026-01-20", Locked: true,
+		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	})
+	f.Pipelines.Add(projectID, &gitlabtest.Pipeline{
+		ID: 31, IID: 4, Ref: "main", SHA: sha, Status: "running", Source: "push", Name: "build", User: "example-user",
+		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC), Duration: 60, QueuedDuration: 60,
+	})
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: sha, Title: "Example commit", Branches: []string{"main"}, CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Pipelines.AddStatus(projectID, sha, &gitlabtest.Status{
+		ID: 93, Name: "example/build", Status: "success", Ref: "main", Description: "Example build.", TargetURL: "https://ci.example/build/1",
+		PipelineID: 101, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC),
+		FinishedAt: time.Date(2026, 1, 1, 0, 2, 0, 0, time.UTC),
+	})
+	f.Releases.AddTag(projectID, &gitlabtest.Tag{Name: "v1.0.0", Commit: sha, Target: sha, Message: "Example tag.", Protected: true, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Releases.Add(projectID, &gitlabtest.Release{
+		TagName: "v1.0.0", Name: "Example release", Description: "Example release notes.", Commit: sha, Author: "example-user",
+		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), ReleasedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		Links: []gitlabtest.Link{{ID: 51, Name: "example.tar.gz", URL: "https://forge.example/example.tar.gz", LinkType: "package"}},
+	})
+	return f
+}
+
+// readQueries is the query each recorded read is sent with where its
+// answer's shape depends on one, as the client sends it.
+var readQueries = map[string]string{
+	"GET /api/v4/projects/example%2Fexample/issues": "with_labels_details=true",
+	"GET /api/v4/issues":                            "scope=created_by_me&state=opened&with_labels_details=true",
+	"GET /api/v4/projects/example%2Fexample/labels": "with_counts=true",
+}
+
+// writeRequests is each write route of the fixtures with the body that
+// drives it, as GitLab's API documentation states the route's parameters.
+var writeRequests = map[string]string{
+	"POST /api/v4/projects/example%2Fexample/issues":                            `{"title":"Example issue","description":"Example issue body.","labels":["example-label"],"due_date":"2026-01-20"}`,
+	"PUT /api/v4/projects/example%2Fexample/issues/1":                           `{"state_event":"close"}`,
+	"POST /api/v4/projects/example%2Fexample/issues/1/notes":                    `{"body":"Example comment."}`,
+	"POST /api/v4/projects/example%2Fexample/labels":                            `{"name":"other-label","color":"#EDEDED","description":"Example label."}`,
+	"PUT /api/v4/projects/example%2Fexample/labels/example-label":               `{"description":"Example label."}`,
+	"DELETE /api/v4/projects/example%2Fexample/labels/example-label":            ``,
+	"POST /api/v4/projects/example%2Fexample/pipelines/{}/cancel":               ``,
+	"POST /api/v4/projects/example%2Fexample/pipelines/{}/retry":                ``,
+	"POST /api/v4/projects/example%2Fexample/statuses/" + sha:                   `{"state":"success","name":"example/build","description":"Example build.","target_url":"https://ci.example/build/1"}`,
+	"POST /api/v4/projects/example%2Fexample/releases":                          `{"tag_name":"v1.0.1","ref":"` + sha + `","name":"Example release","description":"Example release notes.","assets":{"links":[{"name":"example.tar.gz","url":"https://forge.example/example.tar.gz","link_type":"package"}]}}`,
+	"PUT /api/v4/projects/example%2Fexample/releases/v1.0.0":                    `{"name":"Example release"}`,
+	"DELETE /api/v4/projects/example%2Fexample/releases/v1.0.0":                 ``,
+	"POST /api/v4/projects/example%2Fexample/releases/v1.0.0/assets/links":      `{"name":"other.tar.gz","url":"https://forge.example/other.tar.gz","link_type":"package"}`,
+	"DELETE /api/v4/projects/example%2Fexample/releases/v1.0.0/assets/links/51": ``,
+	"POST /api/v4/projects/example%2Fexample/repository/tags":                   `{"tag_name":"v1.0.1","ref":"` + sha + `","message":"Example tag."}`,
+	"DELETE /api/v4/projects/example%2Fexample/repository/tags/v1.0.0":          ``,
+	"PUT /api/v4/projects/example%2Fexample":                                    `{"description":"Example repository."}`,
+	"POST /api/v4/projects/example%2Fexample/archive":                           ``,
+	"POST /api/v4/projects/example%2Fexample/unarchive":                         ``,
+}
+
+// documentRequests is the document each fixture holding one sends, by the
+// fixture's file name; unserved is the fixture documents the fake does not
+// answer, with why.
+var (
+	documentRequests = map[string]string{
+		"Client.ListOwners.json": `{"operationName":"CurrentNamespace","variables":{}}`,
+	}
+	unserved = map[string]string{
+		"Client.GrantCaps.json": "the grant probe reads a merge request, which this fake holds none of",
+	}
+)
+
+type fixtureRoute struct {
+	Method  string          `json:"method"`
+	Path    string          `json:"path"`
+	Body    json.RawMessage `json:"body"`
+	Status  int             `json:"status"`
+	GraphQL bool            `json:"graphql"`
+}
+
+// TestFakesAnswerAsRecorded holds every route of the GitLab conformance
+// fixtures to the fake's answer on a freshly seeded fake: the recorded
+// status, and each member the fixture's body holds, held by the fake's with
+// the same JSON type.
+func TestFakesAnswerAsRecorded(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "conformance", "testdata", "gitlab", "*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("Setup: no GitLab fixtures: %v", err)
+	}
+	checked := 0
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("Setup: %v", err)
+		}
+		var fx struct {
+			Routes []fixtureRoute `json:"routes"`
+		}
+		if err := json.Unmarshal(b, &fx); err != nil {
+			t.Fatalf("Setup: decoding %s: %v", file, err)
+		}
+		base := filepath.Base(file)
+		for _, w := range fx.Routes {
+			if _, skip := unserved[base]; skip && w.GraphQL {
+				continue
+			}
+			t.Run(base+"_"+w.Method+strings.ReplaceAll(w.Path, "/", "_"), func(t *testing.T) {
+				answerAsRecorded(t, base, &w)
+			})
+			checked++
+		}
+	}
+	if checked < 50 {
+		t.Errorf("checked %d recorded routes, want every route of the fixtures", checked)
+	}
+}
+
+func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
+	t.Helper()
+	f := seeded(t)
+	method, target, body := w.Method, strings.TrimSuffix(f.APIURL(), "/api/v4")+strings.ReplaceAll(w.Path, "/{}", "/31"), ""
+	key := w.Method + " " + w.Path
+	switch {
+	case w.GraphQL:
+		doc, ok := documentRequests[file]
+		if !ok {
+			t.Fatalf("Setup: no document request for %s", file)
+		}
+		method, target, body = http.MethodPost, f.WebURL()+"/api/graphql", doc
+	case w.Method == http.MethodGet:
+		if q, ok := readQueries[key]; ok {
+			target += "?" + q
+		}
+	default:
+		req, ok := writeRequests[key]
+		if !ok {
+			t.Fatalf("Setup: no request for %s", key)
+		}
+		body = req
+	}
+	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	r.Header.Set("PRIVATE-TOKEN", "glpat-example")
+	r.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatalf("%s: %v", key, err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	want := w.Status
+	if want == 0 {
+		want = http.StatusOK
+	}
+	if resp.StatusCode != want {
+		t.Fatalf("%s = %d %s, want %d", key, resp.StatusCode, got, want)
+	}
+	if resp.Header.Get("X-Gitlab-Meta") == "" {
+		t.Errorf("%s answered no X-Gitlab-Meta, the witness every GitLab answer carries", key)
+	}
+	if len(w.Body) == 0 || string(w.Body) == "null" {
+		return
+	}
+	for _, d := range shapeDiff("", decode(t, w.Body), decode(t, got)) {
+		t.Errorf("%s: %s", key, d)
+	}
+}
+
+func decode(t *testing.T, b []byte) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("decoding %s: %v", b, err)
+	}
+	return v
+}
+
+// shapeDiff is each member want holds that got lacks or holds at another
+// JSON type; a recorded null admits any type.
+func shapeDiff(at string, want, got any) []string {
+	switch w := want.(type) {
+	case nil:
+		return nil
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return []string{at + " is not an object"}
+		}
+		var out []string
+		for k, v := range w {
+			gv, ok := g[k]
+			if !ok {
+				out = append(out, at+"."+k+" is missing")
+				continue
+			}
+			out = append(out, shapeDiff(at+"."+k, v, gv)...)
+		}
+		return out
+	case []any:
+		g, ok := got.([]any)
+		if !ok {
+			return []string{at + " is not an array"}
+		}
+		if len(w) == 0 || len(g) == 0 {
+			return nil
+		}
+		return shapeDiff(at+"[0]", w[0], g[0])
+	}
+	if got != nil && kindOf(want) != kindOf(got) {
+		return []string{at + " has another type"}
+	}
+	return nil
+}
+
+func kindOf(v any) string {
+	switch v.(type) {
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case bool:
+		return "bool"
+	}
+	return "other"
+}
+
+func asError(t *testing.T, err error) *forgeapi.Error {
+	t.Helper()
+	e, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok {
+		t.Fatalf("error = %v, want a *forgeapi.Error", err)
+	}
+	return e
+}

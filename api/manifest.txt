@@ -86,7 +86,7 @@ Budget.OperationTimeout: forgeapi.DefaultBudget
 Budget.ReadConcurrency: forgeapi.DefaultBudget
 Budget.Retries: forgeapi.DefaultBudget
 Budget.StatusPages: forgeapi.DefaultBudget
-BudgetRemainingUnknown: conformance.operations (test)
+BudgetRemainingUnknown: gitlabtest.LimitCases
 BudgetState: forgeapi.Client.BudgetState
 BudgetState.LastCost: forgeapi.budgetOf
 BudgetState.Pools: forgeapi.budgetOf
