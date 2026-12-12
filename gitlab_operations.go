@@ -59,7 +59,7 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
-	if err = takesNoRunState(&set, op); err == nil {
+	if err = takesNoRunFilter(&set, op); err == nil {
 		err = takesNoItemFilter(&set, op)
 	}
 	if err != nil {

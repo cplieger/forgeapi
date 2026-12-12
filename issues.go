@@ -338,7 +338,7 @@ func issueListing(set *transport.ListSettings, list string) error {
 	case set.StateSet && set.State == transport.ListStateMerged:
 		return localError(CodeListStateInvalid, "an issue is never merged, so "+list+" takes no ListStateMerged")
 	}
-	if err := takesNoRunState(set, list); err != nil {
+	if err := takesNoRunFilter(set, list); err != nil {
 		return err
 	}
 	if !set.StateSet {
@@ -359,7 +359,7 @@ func acrossListing(set *transport.ListSettings, list string) error {
 	case set.LabelsSet:
 		return localError(CodeRequestInvalid, list+" takes no WithLabels")
 	}
-	return takesNoRunState(set, list)
+	return takesNoRunFilter(set, list)
 }
 
 // checkIssueRef refuses an issue number no forge assigns.

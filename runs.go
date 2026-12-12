@@ -193,9 +193,9 @@ func WithRunState(s RunState) ListOption {
 	})
 }
 
-// takesNoRunState refuses a run-state filter on list, a list of something
+// takesNoRunFilter refuses a run filter on list, a list of something
 // other than runs.
-func takesNoRunState(set *transport.ListSettings, list string) error {
+func takesNoRunFilter(set *transport.ListSettings, list string) error {
 	if set.RunStateSet {
 		return localError(CodeRequestInvalid, list+" lists no runs and takes no WithRunState")
 	}

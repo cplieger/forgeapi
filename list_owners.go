@@ -24,7 +24,7 @@ func ownerListing(opts []ListOption) (transport.ListSettings, error) {
 	if set.VisibilitySet {
 		return transport.ListSettings{}, localError(CodeRequestInvalid, "ListOwners lists owners and takes no WithVisibility")
 	}
-	if err := takesNoRunState(&set, "ListOwners"); err != nil {
+	if err := takesNoRunFilter(&set, "ListOwners"); err != nil {
 		return transport.ListSettings{}, err
 	}
 	if err := takesNoItemFilter(&set, "ListOwners"); err != nil {

@@ -112,7 +112,7 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, runs boo
 	}
 	set, err := githubListOptions(o)
 	if err == nil && !runs {
-		err = takesNoRunState(&set, req.Op)
+		err = takesNoRunFilter(&set, req.Op)
 	}
 	if err == nil {
 		err = takesNoItemFilter(&set, req.Op)

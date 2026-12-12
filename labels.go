@@ -197,7 +197,7 @@ func fixedListing(set *transport.ListSettings, list string) error {
 	if err := takesNoItemFilter(set, list); err != nil {
 		return err
 	}
-	return takesNoRunState(set, list)
+	return takesNoRunFilter(set, list)
 }
 
 // labelTakes is which label inputs a forge takes beside the shared ones.
