@@ -2,9 +2,9 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to v3.0.0-dev.35
+## Upgrading to v3.0.0-dev.37
 
-This dev tag adds GitHub's Actions and Apps extension packages, `github/actions` and `github/apps`, and the run types they answer. A consumer of `v3.0.0-dev.34` makes no edit: the root package, `creds`, `gitcred`, `github/owners` and `github/githubtest` only gain names, and every operation they already had answers as before, except the two changes below.
+This dev tag adds GitHub's Actions and Apps extension packages, `github/actions` and `github/apps`, and the run types they answer. A consumer of `v3.0.0-dev.36` makes no edit: the root package, `creds`, `gitcred`, `github/owners` and `github/githubtest` only gain names, and every operation they already had answers as before, except the two changes below.
 
 The added names:
 
@@ -14,7 +14,7 @@ The added names:
 
 Two changes reach existing code without an edit. The first is on the wire: the connection `creds` opens with no credential for its OAuth exchanges with the forge, the device sign-in's start and poll, a stored source's refresh and `RevokeRecord`'s revocation of a GitLab device sign-in, now keeps no idle HTTP/1 connection and speaks HTTP/1.1 alone where Go's HTTP/2 debug log may be on (`GODEBUG=http2debug=1` or `2`), as a connection holding a credential already did. Its answers are unchanged.
 
-The second is in the facts a source reports: a `creds` App source whose grant names no repository now reports `SourceFacts.WholeGrant` on every acquisition, where `v3.0.0-dev.34` reported it only when GitHub answered `repository_selection` "all". An installation set to selected repositories, and a GitHub Enterprise Server answer that names no selection, now report the whole grant too, since the token reaches every repository the installation does. A consumer that reads `Acquisition.Facts()` itself sees the new value. A grant that names `Repositories` or `RepositoryIDs` still reports no whole grant.
+The second is in the facts a source reports: a `creds` App source whose grant names no repository now reports `SourceFacts.WholeGrant` on every acquisition, where `v3.0.0-dev.36` reported it only when GitHub answered `repository_selection` "all". An installation set to selected repositories, and a GitHub Enterprise Server answer that names no selection, now report the whole grant too, since the token reaches every repository the installation does. A consumer that reads `Acquisition.Facts()` itself sees the new value. A grant that names `Repositories` or `RepositoryIDs` still reports no whole grant.
 
 ## Upgrading to v3.0.0-dev.36
 
