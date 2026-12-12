@@ -779,12 +779,16 @@ githubClient.runState: forgeapi.githubClient.normalizeRun
 githubClient.runTrigger: forgeapi.githubClient.normalizeRun
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubDefinition: forgeapi.githubClient.normalizeRun
+githubListOptions: forgeapi.githubClient.listIssues
 githubMember: forgeapi.githubClient.checkState
 githubNew: forgeapi.detection
 githubNormalizeAffordances: forgeapi.githubClient.repoAffordances
 githubOpen: forgeapi.githubNew
 githubOwnerWalkAt: forgeapi.githubClient.listOwners
 githubRepoRef: forgeapi.githubClient.issueTransferredTo
+githubRestWalk.here: forgeapi.githubClient.memberOwners
+githubSinceWalk.mint: forgeapi.githubClient.runsSince
+githubSinceWalkAt: forgeapi.githubClient.runsSince
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabClient.normalizeRun: forgeapi.gitlabClient.listedRuns

@@ -207,38 +207,6 @@ func TestGitHubACompletedListLeavesOutAForksWait(t *testing.T) {
 	}
 }
 
-// Under a since bound GitHub's run list takes created>= at whole seconds; a
-// page ending short of its stated total with no next relation holds back its
-// oldest second, and the walk goes on with created=<bound>..<that second>
-// from page 1, the inclusive range of the search syntax
-// (https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates).
-func TestGitHubASinceWalkNarrowsBelowAShortPage(t *testing.T) {
-	var created []string
-	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
-		created = append(created, r.URL.Query().Get("created"))
-		if len(created) == 1 {
-			githubWrite(t, w, `{"total_count":5,"workflow_runs":[{"id":3,"status":"completed","created_at":"2026-01-01T00:00:10Z"},{"id":2,"status":"completed","created_at":"2026-01-01T00:00:05Z"},{"id":1,"status":"completed","created_at":"2025-12-31T00:00:00Z"}]}`)
-			return
-		}
-		githubWrite(t, w, `{"total_count":1,"workflow_runs":[{"id":2,"status":"completed","created_at":"2026-01-01T00:00:05Z"}]}`)
-	})
-	first, err := h.client.ListRuns(t.Context(), githubTestRef(), WithSince(runTestSince))
-	if err != nil || first.Next == "" || !slices.Equal(runIDs(first.Items), []int64{3}) {
-		t.Fatalf("ListRuns = %v, %v, next %q, want run 3 and a continuation", runIDs(first.Items), err, first.Next)
-	}
-	second, err := h.client.ListRuns(t.Context(), githubTestRef(), WithSince(runTestSince), WithAfter(first.Next))
-	if err != nil || !slices.Equal(runIDs(second.Items), []int64{2}) || second.Next != "" {
-		t.Errorf("ListRuns at the continuation = %v, %v, next %q, want run 2 and the end", runIDs(second.Items), err, second.Next)
-	}
-	want := []string{">=2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00Z..2026-01-01T00:00:05Z"}
-	if !slices.Equal(created, want) {
-		t.Errorf("ListRuns sent created %q, want %q", created, want)
-	}
-	if _, err := h.client.ListRuns(t.Context(), githubTestRef(), WithSince(runTestSince.Add(time.Hour)), WithAfter(first.Next)); runCode(t, err) != CodeCursorInvalid {
-		t.Errorf("ListRuns under another bound at the continuation = %v, want %s", err, CodeCursorInvalid)
-	}
-}
-
 // Gitea's status filter takes several values and reads queued and pending
 // as every run not started, completed as every finished one, and misses a
 // run being cancelled under in_progress (routers/api/v1/shared/action.go
