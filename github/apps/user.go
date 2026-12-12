@@ -71,11 +71,11 @@ type InstallationRepo struct {
 // segments is r as its two route segments, or the refusal of an id that is
 // not positive.
 func (r InstallationRepo) segments() ([]string, error) {
-	installation, err := id(r.Installation)
+	installation, err := seam.ID(r.Installation)
 	if err != nil {
 		return nil, err
 	}
-	repo, err := id(r.Repo)
+	repo, err := seam.ID(r.Repo)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -122,6 +123,30 @@ func Invalid(words Words) error {
 func (x *Conn) Support(op Op) (forgeapi.Support, forgeapi.Evidence) {
 	s, ev, _ := x.verdict(op)
 	return s, ev
+}
+
+// SupportAll is the first of ops' [Conn.Support] verdicts that is not
+// [forgeapi.SupportYes], with its evidence, or the last op's; it sends
+// nothing.
+func (x *Conn) SupportAll(ops ...Op) (forgeapi.Support, forgeapi.Evidence) {
+	var s forgeapi.Support
+	var ev forgeapi.Evidence
+	for _, op := range ops {
+		if s, ev = x.Support(op); s != forgeapi.SupportYes {
+			break
+		}
+	}
+	return s, ev
+}
+
+// ID is a positive id as a route segment, or the refusal
+// [forgeapi.CodeRequestInvalid] of one that is not positive, which names no
+// record GitHub holds, before any request.
+func ID(n int64) (string, error) {
+	if n < 1 {
+		return "", Invalid(Say("the id is not positive"))
+	}
+	return strconv.FormatInt(n, 10), nil
 }
 
 // Require is [Conn.Support]'s verdict as a refusal, nil where op is served:

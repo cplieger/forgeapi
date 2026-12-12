@@ -95,7 +95,7 @@ func ReadInstallation(ctx context.Context, c *forgeapi.Client, id int64) (Instal
 
 // installationCall is the call naming installation n.
 func installationCall(n int64) (*seam.Call, error) {
-	segment, err := id(n)
+	segment, err := seam.ID(n)
 	if err != nil {
 		return nil, err
 	}

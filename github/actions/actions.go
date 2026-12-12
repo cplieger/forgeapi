@@ -15,8 +15,6 @@
 package actions
 
 import (
-	"strconv"
-
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
@@ -56,62 +54,44 @@ const (
 // until a read of the instance's version answered.
 func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence) {
 	x := seam.Of(c)
-	v := func(s forgeapi.Support, ev forgeapi.Evidence) support { return support{s: s, ev: ev} }
 	switch f {
 	case FeatureQueue:
-		return every(v(x.Support(opListQueuedRuns)), v(x.Support(opListJobs)))
+		return x.SupportAll(opListQueuedRuns, opListJobs)
 	case FeatureRunners:
-		return every(
-			v(x.Support(opReadRunner)), v(x.Support(opListRunners)), v(x.Support(opDeleteRunner)),
-			v(x.Support(opAddRunnerLabels)), v(x.Support(opSetRunnerLabels)),
-			v(x.Support(opRemoveCustomRunnerLabels)), v(x.Support(opRemoveRunnerLabel)),
+		return x.SupportAll(
+			opReadRunner, opListRunners, opDeleteRunner,
+			opAddRunnerLabels, opSetRunnerLabels,
+			opRemoveCustomRunnerLabels, opRemoveRunnerLabel,
 		)
 	case FeatureRunnerGroups:
-		return every(
-			v(x.Support(opListRunnerGroups)), v(x.Support(opReadRunnerGroup)), v(x.Support(opCreateRunnerGroup)),
-			v(x.Support(opUpdateRunnerGroup)), v(x.Support(opDeleteRunnerGroup)), v(x.Support(opListRunnerGroupRepos)),
-			v(x.Support(opSetRunnerGroupRepos)), v(x.Support(opListRunnerGroupRunners)),
-			v(x.Support(opSetRunnerGroupRunners)), v(x.Support(opAddRunnerGroupRunner)),
-			v(x.Support(opRemoveRunnerGroupRunner)),
+		return x.SupportAll(
+			opListRunnerGroups, opReadRunnerGroup, opCreateRunnerGroup,
+			opUpdateRunnerGroup, opDeleteRunnerGroup, opListRunnerGroupRepos,
+			opSetRunnerGroupRepos, opListRunnerGroupRunners,
+			opSetRunnerGroupRunners, opAddRunnerGroupRunner,
+			opRemoveRunnerGroupRunner,
 		)
 	case FeatureSelfHostedPolicy:
-		return every(
-			v(x.Support(opSelfHostedPolicy)), v(x.Support(opSetSelfHostedPolicy)), v(x.Support(opListSelfHostedRepos)),
-			v(x.Support(opSetSelfHostedRepos)), v(x.Support(opAddSelfHostedRepo)), v(x.Support(opRemoveSelfHostedRepo)),
+		return x.SupportAll(
+			opSelfHostedPolicy, opSetSelfHostedPolicy, opListSelfHostedRepos,
+			opSetSelfHostedRepos, opAddSelfHostedRepo, opRemoveSelfHostedRepo,
 		)
 	case FeatureInboundDomains:
 		return x.Support(opInboundDomains)
 	case FeatureVariables:
-		return every(
-			v(x.Support(opListVariables)), v(x.Support(opReadVariable)), v(x.Support(opSetVariable)),
-			v(x.Support(opDeleteVariable)), v(x.Support(opListVariableRepos)), v(x.Support(opSetVariableRepos)),
+		return x.SupportAll(
+			opListVariables, opReadVariable, opSetVariable,
+			opDeleteVariable, opListVariableRepos, opSetVariableRepos,
 		)
 	case FeatureWorkflows:
-		return every(
-			v(x.Support(opListWorkflows)), v(x.Support(opReadWorkflow)), v(x.Support(opEnableWorkflow)),
-			v(x.Support(opDisableWorkflow)), v(x.Support(opDispatchWorkflow)), v(x.Support(opListWorkflowRuns)),
+		return x.SupportAll(
+			opListWorkflows, opReadWorkflow, opEnableWorkflow,
+			opDisableWorkflow, opDispatchWorkflow, opListWorkflowRuns,
 		)
 	case FeatureWorkflowUsage:
 		return x.Support(opWorkflowUsage)
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}
-}
-
-// support is one operation's verdict.
-type support struct {
-	ev forgeapi.Evidence
-	s  forgeapi.Support
-}
-
-// every is the first verdict that is not yes, or the last.
-func every(verdicts ...support) (forgeapi.Support, forgeapi.Evidence) {
-	for _, v := range verdicts {
-		if v.s != forgeapi.SupportYes {
-			return v.s, v.ev
-		}
-	}
-	last := verdicts[len(verdicts)-1]
-	return last.s, last.ev
 }
 
 // Scope is where a runner is registered: a repository or an organization.
@@ -149,12 +129,3 @@ const (
 	variantRepo = "repo"
 	variantOrg  = "org"
 )
-
-// id is a positive id as a route segment, or the refusal of one that is
-// not positive, which names no record GitHub holds.
-func id(n int64) (string, error) {
-	if n < 1 {
-		return "", seam.Invalid(seam.Say("the id is not positive"))
-	}
-	return strconv.FormatInt(n, 10), nil
-}

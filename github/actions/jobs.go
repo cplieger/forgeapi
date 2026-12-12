@@ -230,7 +230,7 @@ func ListJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, ru
 	if err != nil {
 		return forgeapi.Page[Job]{}, err
 	}
-	run, err := id(runID)
+	run, err := seam.ID(runID)
 	if err != nil {
 		return forgeapi.Page[Job]{}, err
 	}

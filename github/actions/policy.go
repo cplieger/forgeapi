@@ -211,7 +211,7 @@ func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, r
 // selfHostedRepoCall is the call naming repository repoID in org's
 // self-hosted runner policy.
 func selfHostedRepoCall(org string, repoID int64) (*seam.Call, error) {
-	repo, err := id(repoID)
+	repo, err := seam.ID(repoID)
 	if err != nil {
 		return nil, err
 	}

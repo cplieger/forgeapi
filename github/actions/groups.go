@@ -245,7 +245,7 @@ func orEmpty[T any](s []T) []T {
 // ids is each of n as positive, or the refusal of one that is not.
 func ids(n []int64) ([]int64, error) {
 	for _, v := range n {
-		if _, err := id(v); err != nil {
+		if _, err := seam.ID(v); err != nil {
 			return nil, err
 		}
 	}
@@ -257,7 +257,7 @@ func groupCall(org string, n int64, rest ...string) (*seam.Call, error) {
 	if org == "" {
 		return nil, seam.Invalid(seam.Say("the call names no organization"))
 	}
-	groupID, err := id(n)
+	groupID, err := seam.ID(n)
 	if err != nil {
 		return nil, err
 	}
@@ -605,7 +605,7 @@ func RemoveRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string
 // groupRunnerCall is the call naming runner r.Runner in group r.Group of
 // org.
 func groupRunnerCall(org string, r GroupRunner) (*seam.Call, error) {
-	member, err := id(r.Runner)
+	member, err := seam.ID(r.Runner)
 	if err != nil {
 		return nil, err
 	}

@@ -15,7 +15,6 @@
 package apps
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -46,41 +45,23 @@ const (
 // until a read of the instance's version answered.
 func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence) {
 	x := seam.Of(c)
-	v := func(s forgeapi.Support, ev forgeapi.Evidence) support { return support{s: s, ev: ev} }
 	switch f {
 	case FeatureApp:
-		return every(
-			v(x.Support(opReadApp)), v(x.Support(opListInstallations)), v(x.Support(opReadInstallation)),
-			v(x.Support(opDeleteInstallation)), v(x.Support(opSuspendInstallation)), v(x.Support(opUnsuspendInstallation)),
+		return x.SupportAll(
+			opReadApp, opListInstallations, opReadInstallation,
+			opDeleteInstallation, opSuspendInstallation, opUnsuspendInstallation,
 		)
 	case FeatureInstallations:
-		return every(v(x.Support(opListInstallationRepos)), v(x.Support(opReadInstallationRepo)))
+		return x.SupportAll(opListInstallationRepos, opReadInstallationRepo)
 	case FeatureUserInstallations:
-		return every(
-			v(x.Support(opListUserInstallations)), v(x.Support(opListUserInstallationRepos)),
-			v(x.Support(opAddUserInstallationRepo)), v(x.Support(opRemoveUserInstallationRepo)),
+		return x.SupportAll(
+			opListUserInstallations, opListUserInstallationRepos,
+			opAddUserInstallationRepo, opRemoveUserInstallationRepo,
 		)
 	case FeatureManifestConversion:
 		return x.Support(opConvertManifest)
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}
-}
-
-// support is one operation's verdict.
-type support struct {
-	ev forgeapi.Evidence
-	s  forgeapi.Support
-}
-
-// every is the first verdict that is not yes, or the last.
-func every(verdicts ...support) (forgeapi.Support, forgeapi.Evidence) {
-	for _, v := range verdicts {
-		if v.s != forgeapi.SupportYes {
-			return v.s, v.ev
-		}
-	}
-	last := verdicts[len(verdicts)-1]
-	return last.s, last.ev
 }
 
 // App is one GitHub App
@@ -265,13 +246,4 @@ func installation(x *seam.Conn, w *wireInstallation) Installation {
 		AllRepositories: w.RepositorySelection == selectionAll, Enterprise: enterprise,
 		HasMultipleSingleFiles: w.HasMultipleSingleFiles,
 	}
-}
-
-// id is a positive id as a route segment, or the refusal of one that is
-// not positive, which names no record GitHub holds.
-func id(n int64) (string, error) {
-	if n < 1 {
-		return "", seam.Invalid(seam.Say("the id is not positive"))
-	}
-	return strconv.FormatInt(n, 10), nil
 }

@@ -190,7 +190,7 @@ func scopeRoute(variant string) string {
 
 // runnerCall is the call naming runner n of scope s.
 func runnerCall(s Scope, n int64) (*seam.Call, error) {
-	runnerID, err := id(n)
+	runnerID, err := seam.ID(n)
 	if err != nil {
 		return nil, err
 	}
