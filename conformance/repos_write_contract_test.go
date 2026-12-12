@@ -20,9 +20,7 @@ var repoWriteOperations = []operation{
 		zero:     forgeapi.Repository{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.EditRepo(ctx, s.repo, forgeapi.RepoEdit{
-				Description: new(repoDesc), Visibility: new(forgeapi.VisibilityPublic), Topics: &[]string{repoTopic}, DefaultBranch: new(targetBranch),
-			})
+			return c.EditRepo(ctx, s.repo, s.edit)
 		},
 		expect: func(p spec.Product, got any) []check { return repoChecks(p, got.(forgeapi.Repository)) },
 	},

@@ -26,57 +26,41 @@ import (
 // A URL with no token runs the ANONYMOUS read cases alone, which is what makes the
 // harness runnable against a public instance: the two reads below need no
 // credential, and the recordings the fixtures were cut from were taken the same way.
-func liveURLVar(p spec.Product) string {
-	return "FORGEAPI_LIVE_" + strings.ToUpper(string(p)) + "_URL"
-}
+func liveURLVar(p spec.Product) string { return liveVar(p, "URL") }
 
-func liveTokenVar(p spec.Product) string {
-	return "FORGEAPI_LIVE_" + strings.ToUpper(string(p)) + "_TOKEN"
-}
+func liveTokenVar(p spec.Product) string { return liveVar(p, "TOKEN") }
 
-// anonymousReads are the operations a public instance of one product answers with
-// no credential. It is keyed by PRODUCT, and it has to
-// be: the set is a fact about each product's own authorization rather than about
-// the operation, and a set shared across the four would claim a read is anonymous
-// on a product that refuses it.
-//
-// Measured anonymously against gitlab.com on 2026-09-20, which is what moved this
-// from one set to four. One repository's pull requests answer 200 there over the
-// list document, and so does the pipelines route; the COMMIT STATUSES route answers
-// 401, as do the labels route, the identity route, the metadata route and the
-// cross-repository read, because this product gates those below its Reporter role
-// and an anonymous caller is a guest. So the folded-status case is a credential-lane
-// case on that product and an anonymous one on the other two.
+// anonymousReads are the operations a public instance of one product answers
+// with no credential, keyed by product because the set is each product's own
+// authorization. Measured anonymously against gitlab.com on 2026-09-20: one
+// repository's pull requests and its pipelines answer 200 there, and the commit
+// statuses, labels, identity, metadata and cross-repository routes 401, since
+// GitLab gates those below its Reporter role and an anonymous caller is a
+// guest.
 var anonymousReads = map[spec.Product]map[string]bool{
-	// GitHub's set is EMPTY, and that is measured rather than conservative: both of
-	// this product's reads here go through a DOCUMENT, and its document surface
-	// answers an anonymous caller nothing at all. Measured on 2026-09-20, one
-	// unauthenticated POST to that endpoint carrying a query that selects only the
-	// budget object answered 403 with the message that the rate limit is exceeded for
-	// the caller's address and that an authenticated request gets a higher one, which
-	// is the anonymous allowance on that surface being zero rather than a throttle
-	// this run provoked; the same address read a public repository over REST at 200 in
-	// the same second, so the refusal is the surface's and not the address's. So both
-	// GitHub rows are the credentialed lane's, and the container's own read-only token
-	// is what runs them.
+	// GitHub's set is empty, measured: its document surface answers an
+	// anonymous caller nothing. On 2026-09-20 an unauthenticated document
+	// selecting only the budget answered 403 "rate limit exceeded" while the
+	// same address read a public repository over REST at 200 in the same
+	// second, so the allowance on that surface is zero.
 	spec.GitHub: {},
 	spec.GitLab: {
-		"PullRequests.ListPRs": true,
+		"Client.ListPRs": true,
 		// A public project's pipelines answered the run listing anonymously on
 		// 2026-10-01, a page of five with no credential.
-		"Checks.ListRuns": true,
+		"Client.ListRuns": true,
 	},
 	spec.Gitea: {
-		"PullRequests.ListPRs": true,
-		"Checks.CommitStatus":  true,
+		"Client.ListPRs":      true,
+		"Client.CommitStatus": true,
 	},
 	spec.Forgejo: {
-		"PullRequests.ListPRs": true,
-		"Checks.CommitStatus":  true,
+		"Client.ListPRs":      true,
+		"Client.CommitStatus": true,
 		// A public repository's runs answered the run listing anonymously on
 		// 2026-10-01, pages of 50 with page sent and the whole listing's total in
 		// the body.
-		"Checks.ListRuns": true,
+		"Client.ListRuns": true,
 	},
 }
 
@@ -120,20 +104,13 @@ func (c *counting) keep(r *http.Request) error {
 	return nil
 }
 
-// liveOptions is the option set a live case passes. The wire is a transport of this
-// test's own rather than the default client, both because injection is mandatory
-// and because the default one consults the environment's proxy variables, which
-// this library never does.
-//
-// It is called from inside the guarded construction rather than beside it, because
-// an option constructor is a published function of this library too and an
-// implementation's panics need not be confined to its family packages.
-//
-// The two per-connection statements a plaintext loopback instance needs are made
-// for exactly that instance: a URL over plain HTTP whose host is a loopback address,
-// which is a throwaway instance on the same machine and nothing a developer could
-// point at by accident. Every other instance is addressed under the library's
-// defaults, which refuse plaintext and a private address.
+// liveOptions is the option set a live case passes: a wire of this test's own,
+// since the default one consults the environment's proxy variables, which this
+// library never does. It is called inside the guarded construction, since an
+// option constructor is published code that may panic. The plaintext and
+// private-address statements are made only for a plain-HTTP loopback URL, a
+// throwaway instance on the same machine; every other instance keeps the
+// library's refusals.
 func liveOptions(base string, wire *counting) []forgeapi.Option {
 	opts := []forgeapi.Option{forgeapi.WithWireTransport(wire)}
 	if loopbackPlaintext(base) {
@@ -157,15 +134,17 @@ func loopbackPlaintext(base string) bool {
 	return err == nil && ip.IsLoopback()
 }
 
-// TestLiveConformance runs the same cases as the offline suite against a real
-// instance, and it is the lane that reports when a forge has moved under a
-// recording.
-//
-// A live instance answers for its own subject rather than the canonical one, so a
-// cell describing the record read is the offline case's alone. What a live case
-// asserts is the published price, the three-way error contract and each cell the
-// table says the product cannot supply.
+// TestLiveConformance runs the offline suite's cases against a real instance,
+// the lane that reports a forge that moved under a recording. A live case asserts the published price, the three-way error contract, each
+// cell the table says the product cannot supply and each cell a mutation's
+// setup and request fixed. A mutation runs only where its product's sandbox
+// variable names the repository it writes to, so nothing writes to an instance
+// a developer happened to point the suite at; there the run lists the sandbox
+// first, and once every case has run the listing must match (bracketSandbox).
 func TestLiveConformance(t *testing.T) {
+	for _, p := range spec.Products {
+		bracketSandbox(t, p)
+	}
 	for _, e := range baseTable() {
 		op, ok := operationFor(e.Method)
 		if !ok {
@@ -196,12 +175,25 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		t.Skipf("%s is unset, so no live instance is named for %s", liveURLVar(e.Product), e.Product)
 	}
 	s := liveSubject(e.Product)
+	if op.mutation {
+		if reason := sandboxGate(e.Product, s); reason != "" {
+			t.Skipf("%s writes to the instance: %s", e.Method, reason)
+		}
+	}
 	token := os.Getenv(liveTokenVar(e.Product))
 	if token == "" && !anonymousReads[e.Product][e.Method] {
 		t.Skipf("%s is unset, so only the anonymous read cases run against %s: %s", liveTokenVar(e.Product), e.Product, strings.Join(anonymousReadNames(e.Product), " and "))
 	}
 	if s.repo.Selector == "" {
 		t.Skipf("%s names no repository and this product has no public default, so the live subject is unknown", env(e.Product, "REPO", ""))
+	}
+	if op.readsIssue {
+		if s.issueInvalid != nil {
+			t.Fatalf("Setup: %s on %s reads one issue: %v", e.Method, e.Product, s.issueInvalid)
+		}
+		if s.issueUnnamed != "" {
+			t.Skipf("%s reads one issue: %s", e.Method, s.issueUnnamed)
+		}
 	}
 
 	wire := &counting{next: &http.Transport{}}
@@ -212,6 +204,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	var got any
 	var callErr error
 	var spent int
+	var live liveMutation
 	if op.open != nil {
 		got, spent, callErr = openLive(t, e, op, conn, liveOptions(base, wire))
 	} else {
@@ -219,12 +212,29 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		if err != nil {
 			t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
 		}
+		var sandbox *lane
+		if op.mutation {
+			sandbox = newLane(e.Product, base, token, s.repo.Selector)
+			var ok bool
+			if live, ok = liveMutations[e.Method]; !ok {
+				t.Fatalf("Setup: %s is a mutation with no live setup, so the lane cannot make what it writes against", e.Method)
+			}
+			if live.prepare != nil {
+				live.prepare(t, sandbox, &s)
+			}
+		}
+		if op.resolve != nil {
+			op.resolve(t, client, &s)
+		}
 		if prelude := op.prelude; prelude != "" {
 			runLivePrelude(t, e, prelude, client, s)
 		}
 		before := wire.n.Load()
 		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
 		spent = int(wire.n.Load() - before)
+		if callErr == nil && live.made != nil {
+			live.made(t, sandbox, s, got)
+		}
 	}
 	if callErr != nil {
 		t.Fatalf("%s on %s against %s = error %v, want nil", e.Method, e.Product, base, callErr)
@@ -239,27 +249,40 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		t.Errorf("%s on %s against %s sent %d request(s), want %d to %d for %d item(s)",
 			e.Method, e.Product, base, spent, low, high, items)
 	}
-	for _, failure := range liveCellFailures(e, op, got) {
+	var fixed map[string]any
+	if live.fixes != nil {
+		fixed = live.fixes(s)
+	}
+	for _, failure := range liveCellFailures(e, op, got, fixed) {
 		t.Errorf("%s against %s", failure, base)
 	}
 	t.Logf("%s on %s against %s answered in %d request(s) with %d item(s)", e.Method, e.Product, base, spent, items)
 }
 
-// liveCellFailures is each cell the table says the product cannot supply that a live
-// answer fails, through the offline case's own comparison. It is held on every
-// element its path reads, each row of a list and each label of a row, and an element
-// the answer does not hold, a row of an empty list, states nothing about this answer
-// and is not asserted.
-func liveCellFailures(e spec.Entry, op operation, got any) []string {
+// liveCellFailures is what a live answer fails of the cells no subject of the
+// lane can move: each cell the table says the product cannot supply, and each
+// cell in fixed, held to the value fixed there, both through the offline
+// case's own comparison. A cannot-supply cell is held on every element its
+// path reads, and an element the answer does not hold, a row of an empty list,
+// states nothing about this answer. A fixed cell is asserted whatever the
+// answer holds, except where the product's own entry marks it cannot supply:
+// the table's value holds there instead.
+func liveCellFailures(e spec.Entry, op operation, got any, fixed map[string]any) []string {
 	if op.expect == nil || got == nil {
 		return nil
 	}
 	var held []check
 	for _, c := range op.expect(e.Product, got) {
-		if d, departs := departureFor(&e, c.path); departs && d.Kind == spec.CannotSupply {
+		d, departs := departureFor(&e, c.path)
+		want, isFixed := fixed[c.path]
+		switch {
+		case departs && d.Kind == spec.CannotSupply:
 			for _, view := range elementViews(got, c.path) {
 				held = append(held, checksAt(op.expect(e.Product, view), c.path)...)
 			}
+		case isFixed:
+			c.want = want
+			held = append(held, c)
 		}
 	}
 	failures, _, _ := cellFailures(e, held)

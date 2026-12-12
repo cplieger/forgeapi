@@ -3,6 +3,7 @@ package conformance
 import (
 	"context"
 	"slices"
+	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -71,10 +72,11 @@ var workItemOperations = []operation{
 		},
 	},
 	{
-		method: "Client.ReadIssue",
-		zero:   forgeapi.Issue{},
+		method:     "Client.ReadIssue",
+		zero:       forgeapi.Issue{},
+		readsIssue: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ReadIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber})
+			return c.ReadIssue(ctx, s.repo, s.issue)
 		},
 		expect: func(p spec.Product, got any) []check {
 			return issueChecks("", p, got.(forgeapi.Issue))
@@ -85,7 +87,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Issue{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.CreateIssue(ctx, s.repo, forgeapi.NewIssue{Title: issueTitle, Body: issueBody, Labels: []string{labelName}})
+			return c.CreateIssue(ctx, s.repo, forgeapi.NewIssue{Title: s.prefix + issueTitle, Body: issueBody, Labels: []string{s.label}})
 		},
 		expect: func(p spec.Product, got any) []check {
 			return issueChecks("", p, got.(forgeapi.Issue))
@@ -96,7 +98,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Issue{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.CloseIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber}, forgeapi.IssueClose{})
+			return c.CloseIssue(ctx, s.repo, s.issue, forgeapi.IssueClose{})
 		},
 		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.Issue)
@@ -111,7 +113,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Issue{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ReopenIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber})
+			return c.ReopenIssue(ctx, s.repo, s.issue)
 		},
 		expect: func(p spec.Product, got any) []check {
 			return issueChecks("", p, got.(forgeapi.Issue))
@@ -122,7 +124,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Issue{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.EditIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber}, forgeapi.IssueEdit{Title: new(issueTitle)})
+			return c.EditIssue(ctx, s.repo, s.issue, forgeapi.IssueEdit{Title: new(s.prefix + issueTitle)})
 		},
 		expect: func(p spec.Product, got any) []check {
 			return issueChecks("", p, got.(forgeapi.Issue))
@@ -136,14 +138,14 @@ var workItemOperations = []operation{
 			if s.product == spec.GitLab {
 				lock = forgeapi.IssueLock{}
 			}
-			return nil, c.LockIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber}, lock)
+			return nil, c.LockIssue(ctx, s.repo, s.issue, lock)
 		},
 	},
 	{
 		method:   "Client.UnlockIssue",
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.UnlockIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber})
+			return nil, c.UnlockIssue(ctx, s.repo, s.issue)
 		},
 	},
 	{
@@ -151,7 +153,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Comment{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.AddComment(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber}, forgeapi.NewComment{Body: commentBody})
+			return c.AddComment(ctx, s.repo, s.issue, forgeapi.NewComment{Body: commentBody})
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.Comment)
@@ -188,7 +190,7 @@ var workItemOperations = []operation{
 		mutation: true,
 		names:    1,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.AddLabels(ctx, s.repo, forgeapi.LabelTarget{Issue: forgeapi.IssueRef{Number: issueNumber}}, []string{labelName})
+			return nil, c.AddLabels(ctx, s.repo, forgeapi.LabelTarget{Issue: s.issue}, []string{s.label})
 		},
 	},
 	{
@@ -196,7 +198,7 @@ var workItemOperations = []operation{
 		mutation: true,
 		names:    1,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.RemoveLabels(ctx, s.repo, forgeapi.LabelTarget{Issue: forgeapi.IssueRef{Number: issueNumber}}, []string{labelName})
+			return nil, c.RemoveLabels(ctx, s.repo, forgeapi.LabelTarget{Issue: s.issue}, []string{s.label})
 		},
 	},
 	{
@@ -204,7 +206,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Label{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.CreateLabel(ctx, s.repo, forgeapi.NewLabel{Name: labelName, Color: labelColor, Description: labelDesc})
+			return c.CreateLabel(ctx, s.repo, forgeapi.NewLabel{Name: s.label, Color: labelColor, Description: labelDesc})
 		},
 		expect: func(_ spec.Product, got any) []check { return labelChecks("", got.(forgeapi.Label)) },
 	},
@@ -213,7 +215,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Label{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.EditLabel(ctx, s.repo, labelName, forgeapi.LabelEdit{Description: new(labelDesc)})
+			return c.EditLabel(ctx, s.repo, s.label, forgeapi.LabelEdit{Description: new(labelDesc)})
 		},
 		expect: func(_ spec.Product, got any) []check { return labelChecks("", got.(forgeapi.Label)) },
 	},
@@ -221,14 +223,14 @@ var workItemOperations = []operation{
 		method:   "Client.DeleteLabel",
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.DeleteLabel(ctx, s.repo, labelName)
+			return nil, c.DeleteLabel(ctx, s.repo, s.label)
 		},
 	},
 	{
 		method: "Client.CommitStatus",
 		zero:   forgeapi.CommitChecks{},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.CommitStatus(ctx, s.repo, headSHA)
+			return c.CommitStatus(ctx, s.repo, s.ref)
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.CommitChecks)
@@ -251,7 +253,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.CheckContext{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.SetCommitStatus(ctx, s.repo, headSHA, forgeapi.NewCommitStatus{
+			return c.SetCommitStatus(ctx, s.repo, s.ref, forgeapi.NewCommitStatus{
 				Context: statusContext, Description: statusDesc, TargetURL: statusTarget, State: forgeapi.StatusSuccess,
 			})
 		},
@@ -278,9 +280,10 @@ var workItemOperations = []operation{
 	{
 		method:    "Client.ReadRun",
 		zero:      forgeapi.Run{},
+		resolve:   resolveRun,
 		errorArms: []string{"CreatedAt, before 28", "UpdatedAt, before 28"},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ReadRun(ctx, s.repo, forgeapi.RunRef{ID: runID})
+			return c.ReadRun(ctx, s.repo, s.run)
 		},
 		expect: func(p spec.Product, got any) []check { return runChecks("", p, got.(forgeapi.Run)) },
 	},
@@ -289,14 +292,14 @@ var workItemOperations = []operation{
 		mutation:  true,
 		errorArms: []string{rerunJobs, rerunVerbBefore17},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.RerunFailedRun(ctx, s.repo, forgeapi.RunRef{ID: runID})
+			return nil, c.RerunFailedRun(ctx, s.repo, s.run)
 		},
 	},
 	{
 		method:   "Client.CancelRun",
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.CancelRun(ctx, s.repo, forgeapi.RunRef{ID: runID}, forgeapi.RunCancel{})
+			return nil, c.CancelRun(ctx, s.repo, s.run, forgeapi.RunCancel{})
 		},
 	},
 	{
@@ -317,18 +320,20 @@ var workItemOperations = []operation{
 		},
 	},
 	{
-		method: "Client.LatestRelease",
-		zero:   forgeapi.Release{},
+		method:  "Client.LatestRelease",
+		zero:    forgeapi.Release{},
+		resolve: resolvePublished,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.LatestRelease(ctx, s.repo)
 		},
 		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
 	},
 	{
-		method: "Client.ReleaseByTag",
-		zero:   forgeapi.Release{},
+		method:  "Client.ReleaseByTag",
+		zero:    forgeapi.Release{},
+		resolve: resolveRelease,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ReleaseByTag(ctx, s.repo, releaseTag)
+			return c.ReleaseByTag(ctx, s.repo, s.tag)
 		},
 		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
 	},
@@ -337,7 +342,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Release{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.CreateRelease(ctx, s.repo, forgeapi.NewRelease{TagName: releaseTag, Name: releaseName, Body: releaseBody, Target: headSHA})
+			return c.CreateRelease(ctx, s.repo, forgeapi.NewRelease{TagName: s.tag, Name: s.prefix + releaseName, Body: releaseBody, Target: s.ref})
 		},
 		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
 	},
@@ -364,7 +369,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Release{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.EditRelease(ctx, s.repo, releaseTag, forgeapi.ReleaseEdit{Body: new(releaseBody)})
+			return c.EditRelease(ctx, s.repo, s.tag, forgeapi.ReleaseEdit{Body: new(releaseBody)})
 		},
 		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
 	},
@@ -372,7 +377,7 @@ var workItemOperations = []operation{
 		method:   "Client.DeleteRelease",
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.DeleteRelease(ctx, s.repo, releaseTag)
+			return nil, c.DeleteRelease(ctx, s.repo, s.tag)
 		},
 	},
 	{
@@ -384,7 +389,7 @@ var workItemOperations = []operation{
 			if s.product == spec.GitLab {
 				asset = forgeapi.NewAsset{Name: assetName, URL: assetURL, LinkType: forgeapi.AssetLinkPackage}
 			}
-			return c.AddReleaseAsset(ctx, s.repo, releaseTag, asset)
+			return c.AddReleaseAsset(ctx, s.repo, s.tag, asset)
 		},
 		expect: func(_ spec.Product, got any) []check { return assetChecks(got.(forgeapi.Asset)) },
 	},
@@ -392,7 +397,7 @@ var workItemOperations = []operation{
 		method:   "Client.DeleteReleaseAsset",
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.DeleteReleaseAsset(ctx, s.repo, releaseTag, assetName)
+			return nil, c.DeleteReleaseAsset(ctx, s.repo, s.tag, assetName)
 		},
 	},
 	{
@@ -400,7 +405,7 @@ var workItemOperations = []operation{
 		zero:     forgeapi.Tag{},
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.CreateTag(ctx, s.repo, forgeapi.NewTag{Name: releaseTag, Target: headSHA, Message: tagMessage})
+			return c.CreateTag(ctx, s.repo, forgeapi.NewTag{Name: s.tag, Target: s.ref, Message: tagMessage})
 		},
 		expect: func(_ spec.Product, got any) []check { return tagChecks("", got.(forgeapi.Tag)) },
 	},
@@ -408,7 +413,7 @@ var workItemOperations = []operation{
 		method:   "Client.DeleteTag",
 		mutation: true,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return nil, c.DeleteTag(ctx, s.repo, releaseTag)
+			return nil, c.DeleteTag(ctx, s.repo, s.tag)
 		},
 	},
 }
@@ -632,4 +637,54 @@ func issueChecks(prefix string, p spec.Product, g forgeapi.Issue) []check {
 		eq(prefix+"LockReason", g.LockReason, forgeapi.LockResolved),
 		eq(prefix+"Partial", g.Partial, (*forgeapi.Partial)(nil)),
 	}
+}
+
+// resolveRun points the subject at the newest run the live repository holds.
+func resolveRun(t *testing.T, c *forgeapi.Client, s *subject) {
+	t.Helper()
+	page, err := c.ListRuns(t.Context(), s.repo, forgeapi.WithPageBound(1))
+	if err != nil {
+		t.Fatalf("Setup: listing %s's runs to name one: %v", s.repo.Selector, err)
+	}
+	if len(page.Items) == 0 {
+		t.Skipf("%s holds no run, so there is none to read", s.repo.Selector)
+	}
+	s.run = page.Items[0].Ref
+}
+
+// resolveRelease points the subject at a published release of the live
+// repository's first page.
+func resolveRelease(t *testing.T, c *forgeapi.Client, s *subject) {
+	t.Helper()
+	r, ok := firstRelease(t, c, s, func(r *forgeapi.Release) bool { return !r.Draft })
+	if !ok {
+		t.Skipf("%s's first page of releases holds no published release, so there is none to read by its tag", s.repo.Selector)
+	}
+	s.tag = r.TagName
+}
+
+// resolvePublished skips the latest-release read on a repository whose first
+// page of releases holds no published full release, which every forge then
+// answers as missing.
+func resolvePublished(t *testing.T, c *forgeapi.Client, s *subject) {
+	t.Helper()
+	if _, ok := firstRelease(t, c, s, func(r *forgeapi.Release) bool { return !r.Draft && !r.Prerelease }); !ok {
+		t.Skipf("%s's first page of releases holds no published full release, so none is the latest", s.repo.Selector)
+	}
+}
+
+// firstRelease is the first release of the live repository's first page that
+// keep holds.
+func firstRelease(t *testing.T, c *forgeapi.Client, s *subject, keep func(*forgeapi.Release) bool) (forgeapi.Release, bool) {
+	t.Helper()
+	page, err := c.ListReleases(t.Context(), s.repo)
+	if err != nil {
+		t.Fatalf("Setup: listing %s's releases to name one: %v", s.repo.Selector, err)
+	}
+	for i := range page.Items {
+		if keep(&page.Items[i]) {
+			return page.Items[i], true
+		}
+	}
+	return forgeapi.Release{}, false
 }

@@ -12,8 +12,9 @@ name: live
 #   1. Each token belongs to a dedicated machine account, never a person's, which owns
 #      nothing but its sandbox, and carries the narrowest scopes the cases need, writes
 #      included: GitHub classic repo, read:org and workflow; a GitHub fine-grained token
-#      on the sandbox repository alone, with Actions, Contents, Issues and Pull requests
-#      read and write and Commit statuses and Metadata read; GitLab legacy api.
+#      on the sandbox repository alone, with Actions, Administration, Commit statuses,
+#      Contents, Issues and Pull requests read and write and Metadata read; GitLab legacy
+#      api.
 #   2. The jobs are reachable by schedule and by a maintainer's dispatch ONLY. There is
 #      deliberately no pull_request trigger, so a fork cannot reach a secret.
 #   3. A change to this file lands only through a pull request to the default branch,
@@ -24,8 +25,8 @@ name: live
 # A mutation writes only to the repository its product's SANDBOX variable names, and
 # leaves it as it found it: the suite removes what an aborted run left under the
 # lane's marks, lists the sandbox, closes what each case opened, deletes the branches,
-# tags and releases it made, and fails when the closing listing differs from the
-# opening one. One run at a time, so the run's own prefix is one run's.
+# tags, releases and labels it made, restores the description and archive state it
+# changed, and fails when the closing listing differs from the opening one. One run at a time, so the run's own prefix is one run's.
 #
 # The hosted sandboxes carry their own CI: one passing and one failing job on a push to
 # a forgeapi-ci-* branch and on dispatch, which is what the run listing and the re-run
@@ -87,6 +88,9 @@ jobs:
           FORGEAPI_LIVE_GITHUB_PR: "15"
           FORGEAPI_LIVE_GITHUB_ISSUE: "16"
           FORGEAPI_LIVE_GITHUB_LABEL: forgeapi-a
+          # A repository made once with its issues turned off, for the issues
+          # list's 410 under the version pin.
+          FORGEAPI_LIVE_GITHUB_NO_ISSUES: cplieger-bot/forgeapi-sandbox-no-issues
           FORGEAPI_LIVE_GITHUB_TOKEN: ${{ secrets.FORGEAPI_LIVE_GITHUB_TOKEN }}
           FORGEAPI_LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |

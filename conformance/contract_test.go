@@ -3,6 +3,7 @@ package conformance
 import (
 	"context"
 	"slices"
+	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -69,6 +70,13 @@ type operation struct {
 	method   string
 	prelude  string
 	mutation bool
+	// readsIssue is a read of the subject's one issue, which a live lane runs
+	// only where its ISSUE variable names one.
+	readsIssue bool
+	// resolve points a live read at an object the instance holds, read before
+	// the counted call, and skips the case where it holds none; the canonical
+	// subject names one offline.
+	resolve func(t *testing.T, c *forgeapi.Client, s *subject)
 }
 
 // The table's fields for what the connection's capabilities answer about the re-run

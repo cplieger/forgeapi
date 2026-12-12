@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -94,9 +95,22 @@ func repoRef(p spec.Product) forgeapi.RepoRef {
 // subject is what one case addresses: the canonical one offline, and the one the
 // live lane's environment names live.
 type subject struct {
-	product spec.Product
-	ref     string
-	repo    forgeapi.RepoRef
+	// issueInvalid is why the live issue variable names no issue it could
+	// read, nil offline.
+	issueInvalid error
+	product      spec.Product
+	ref          string
+	// prefix starts every title and name a mutation gives, the run's own mark
+	// live and empty offline.
+	prefix string
+	label  string
+	tag    string
+	// issueUnnamed is why a live subject names no issue, empty offline.
+	issueUnnamed string
+	repo         forgeapi.RepoRef
+	edit         forgeapi.RepoEdit
+	issue        forgeapi.IssueRef
+	run          forgeapi.RunRef
 }
 
 // canonicalSubject is the subject every offline case addresses.
@@ -104,7 +118,14 @@ func canonicalSubject(p spec.Product) subject {
 	return subject{
 		product: p,
 		ref:     headSHA,
+		label:   labelName,
+		tag:     releaseTag,
 		repo:    repoRef(p),
+		edit: forgeapi.RepoEdit{
+			Description: new(repoDesc), Visibility: new(forgeapi.VisibilityPublic), Topics: &[]string{repoTopic}, DefaultBranch: new(targetBranch),
+		},
+		issue: forgeapi.IssueRef{Number: issueNumber},
+		run:   forgeapi.RunRef{ID: runID},
 	}
 }
 
@@ -112,23 +133,54 @@ func canonicalSubject(p spec.Product) subject {
 // that no repository, pull request or commit of anyone's is compiled in.
 func liveSubject(p spec.Product) subject {
 	s := canonicalSubject(p)
-	sel := env(p, "REPO", defaultLiveRepo(p))
-	s.repo = forgeapi.RepoRef{
+	s.repo = liveRepo(p, env(p, "REPO", defaultLiveRepo(p)))
+	s.ref = env(p, "REF", defaultLiveRef(p))
+	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
+	return s
+}
+
+// liveRepo is the reference to one repository a live case names by its
+// selector, its id derived as a consumer derives one from a git remote.
+func liveRepo(p spec.Product, sel string) forgeapi.RepoRef {
+	return forgeapi.RepoRef{
 		ID:          forgeapi.RepoIDPrefix + hex.EncodeToString([]byte(strings.ToLower(sel))),
 		Family:      family(p),
 		Selector:    sel,
 		DisplayPath: sel,
 	}
-	s.ref = env(p, "REF", defaultLiveRef(p))
-	return s
+}
+
+// liveIssue is the issue a live read of one issue addresses: the number the
+// product's ISSUE variable names, and none where it is unset, with the
+// reason, since no default project vouches for an issue at any number. A
+// variable that is set and holds no positive number is an error rather than a
+// reason to skip, since a lane that misnames its subject would otherwise pass
+// having read nothing.
+func liveIssue(p spec.Product) (forgeapi.IssueRef, string, error) {
+	name := liveVar(p, "ISSUE")
+	raw := os.Getenv(name)
+	if raw == "" {
+		return forgeapi.IssueRef{}, name + " is unset, so no issue is known to exist on the live subject to read", nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return forgeapi.IssueRef{}, "", fmt.Errorf("%s = %q, want the positive number of the issue the live reads address", name, raw)
+	}
+	return forgeapi.IssueRef{Number: n}, "", nil
 }
 
 // env reads one of the live lane's per-product variables.
 func env(p spec.Product, suffix, fallback string) string {
-	if v := os.Getenv("FORGEAPI_LIVE_" + strings.ToUpper(string(p)) + "_" + suffix); v != "" {
+	if v := os.Getenv(liveVar(p, suffix)); v != "" {
 		return v
 	}
 	return fallback
+}
+
+// liveVar is one of the live lane's per-product variables, FORGEAPI_LIVE_ then
+// the product then the variable's own name.
+func liveVar(p spec.Product, name string) string {
+	return "FORGEAPI_LIVE_" + strings.ToUpper(string(p)) + "_" + name
 }
 
 // defaultLiveRepo and defaultLiveRef are one stable public project per product and
