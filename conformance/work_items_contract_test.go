@@ -360,6 +360,22 @@ var workItemOperations = []operation{
 		},
 	},
 	{
+		method:   "Client.EditRelease",
+		zero:     forgeapi.Release{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.EditRelease(ctx, s.repo, releaseTag, forgeapi.ReleaseEdit{Body: new(releaseBody)})
+		},
+		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
+	},
+	{
+		method:   "Client.DeleteRelease",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.DeleteRelease(ctx, s.repo, releaseTag)
+		},
+	},
+	{
 		method:   "Client.CreateTag",
 		zero:     forgeapi.Tag{},
 		mutation: true,

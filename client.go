@@ -57,6 +57,8 @@ type driver interface {
 	releaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error)
 	createRelease(ctx context.Context, repo RepoRef, req *NewRelease) (Release, error)
 	listTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
+	editRelease(ctx context.Context, repo RepoRef, tag string, req *ReleaseEdit) (Release, error)
+	deleteRelease(ctx context.Context, repo RepoRef, tag string) error
 	createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error)
 	deleteTag(ctx context.Context, repo RepoRef, name string) error
 	wire() *transport.Conn

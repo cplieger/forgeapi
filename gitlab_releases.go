@@ -326,3 +326,50 @@ func (c *gitlabClient) deleteTag(ctx context.Context, repo RepoRef, name string)
 	_, err = c.send(ctx, "DELETE /projects/{id}/repository/tags/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
 	return err
 }
+
+func (c *gitlabClient) editRelease(ctx context.Context, repo RepoRef, tag string, req *ReleaseEdit) (Release, error) {
+	const op = "EditRelease"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return Release{}, err
+	}
+	if err := checkReleaseEdit(tag, req, gitlabReleaseTakes); err != nil {
+		return Release{}, err
+	}
+	body := struct {
+		Name        *string    `json:"name,omitempty"`
+		Description *string    `json:"description,omitempty"`
+		ReleasedAt  *time.Time `json:"released_at,omitempty"`
+		Milestones  *[]string  `json:"milestones,omitempty"`
+	}{Name: req.Name, Description: req.Body, Milestones: req.Milestones}
+	if req.ReleasedAt != nil {
+		at := req.ReleasedAt.UTC()
+		body.ReleasedAt = &at
+	}
+	path, err := transport.BuildPath(append(gitlabProjectRoute(repo, "/releases/"), transport.Ref(tag))...)
+	if err != nil {
+		return Release{}, err
+	}
+	var record gitlabwire.RestRelease
+	if _, err := c.send(ctx, "PUT /projects/{id}/releases/{tag}", &transport.Request{Op: op, Method: http.MethodPut, Built: path, Body: body, Into: &record}); err != nil {
+		return Release{}, err
+	}
+	return c.normalizeRelease(&record), nil
+}
+
+func (c *gitlabClient) deleteRelease(ctx context.Context, repo RepoRef, tag string) error {
+	const op = "DeleteRelease"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkTagName(tag); err != nil {
+		return err
+	}
+	path, err := transport.BuildPath(append(gitlabProjectRoute(repo, "/releases/"), transport.Ref(tag))...)
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, "DELETE /projects/{id}/releases/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
+	return err
+}

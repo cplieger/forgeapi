@@ -3,8 +3,10 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -15,7 +17,7 @@ import (
 var githubLatestSent = map[LatestMark]string{LatestYes: memberTrue, LatestNo: memberFalse, LatestLegacy: "legacy"}
 
 // githubReleaseTakes is the release inputs GitHub's creation takes.
-var githubReleaseTakes = releaseTakes{draft: true, latest: true, githubNotes: true}
+var githubReleaseTakes = releaseTakes{draft: true, latest: true, githubNotes: true, retag: true}
 
 func (c *githubClient) listReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error) {
 	const op = "ListReleases"
@@ -315,4 +317,83 @@ func (c *githubClient) deleteTag(ctx context.Context, repo RepoRef, name string)
 	}
 	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/git/refs/tags/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
 	return err
+}
+
+// githubReleaseEdit is a release edit's body, a nil field sent as none.
+type githubReleaseEdit struct {
+	TagName    *string `json:"tag_name,omitempty"`
+	Target     *string `json:"target_commitish,omitempty"`
+	Name       *string `json:"name,omitempty"`
+	Body       *string `json:"body,omitempty"`
+	Draft      *bool   `json:"draft,omitempty"`
+	Prerelease *bool   `json:"prerelease,omitempty"`
+	Category   *string `json:"discussion_category_name,omitempty"`
+	MakeLatest string  `json:"make_latest,omitempty"`
+}
+
+func (c *githubClient) editRelease(ctx context.Context, repo RepoRef, tag string, req *ReleaseEdit) (Release, error) {
+	const op = "EditRelease"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return Release{}, err
+	}
+	if err := checkReleaseEdit(tag, req, githubReleaseTakes); err != nil {
+		return Release{}, err
+	}
+	id, err := c.releaseID(ctx, op, repo, tag)
+	if err != nil {
+		return Release{}, err
+	}
+	body := githubReleaseEdit{
+		TagName: req.TagName, Target: req.Target, Name: req.Name, Body: req.Body, Draft: req.Draft, Prerelease: req.Prerelease,
+		Category: req.DiscussionCategory, MakeLatest: githubLatestSent[req.MakeLatest],
+	}
+	var record githubwire.RestRelease
+	if _, err := c.send(ctx, "PATCH /repos/{owner}/{repo}/releases/{id}", &transport.Request{
+		Op: op, Method: http.MethodPatch, Path: githubRepoRoute(repo, "/releases/"+strconv.FormatInt(id, 10)), Body: body, Into: &record,
+	}); err != nil {
+		return Release{}, err
+	}
+	return c.normalizeRelease(&record), nil
+}
+
+func (c *githubClient) deleteRelease(ctx context.Context, repo RepoRef, tag string) error {
+	const op = "DeleteRelease"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkTagName(tag); err != nil {
+		return err
+	}
+	id, err := c.releaseID(ctx, op, repo, tag)
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/releases/{id}", &transport.Request{
+		Op: op, Method: http.MethodDelete, Path: githubRepoRoute(repo, "/releases/"+strconv.FormatInt(id, 10)),
+	})
+	return err
+}
+
+// releaseID is the id of repo's release of tag, which the release write
+// routes address it by.
+func (c *githubClient) releaseID(ctx context.Context, op string, repo RepoRef, tag string) (int64, error) {
+	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/releases/tags/")), transport.Ref(tag))
+	if err != nil {
+		return 0, err
+	}
+	var record githubwire.RestRelease
+	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/releases/tags/{tag}", &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &record})
+	var moved githubRename
+	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
+		return 0, stale
+	}
+	if moved.read {
+		return 0, c.stale(ctx, op, resp, &moved)
+	}
+	if record.ID <= 0 {
+		return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream, "the release read answered no id")
+	}
+	return record.ID, nil
 }

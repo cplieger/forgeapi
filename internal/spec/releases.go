@@ -12,6 +12,8 @@ const (
 	methodReleaseByTag  = "Client.ReleaseByTag"
 	methodCreateRelease = "Client.CreateRelease"
 	methodListTags      = "Client.ListTags"
+	methodEditRelease   = "Client.EditRelease"
+	methodDeleteRelease = "Client.DeleteRelease"
 	methodCreateTag     = "Client.CreateTag"
 	methodDeleteTag     = "Client.DeleteTag"
 	// githubReleasePageMax is the most releases one GitHub page asks for,
@@ -214,6 +216,7 @@ func releasesEntries() []Entry {
 			"GET /api/v4/projects/{id}/repository/tags with the page bound as its page size; under WithTagPrefix search=^ and the prefix without its one trailing /, the rows whose name lacks the whole prefix dropped; "+gitlabMoved,
 			Requests{Min: 1, Max: 2, Paged: true}, append(tagFields(GitLab, "Items[]."), noTotal)),
 	}, gitea(Gitea, "from 1.19"), gitea(Forgejo, "from 1.19, its numbering before 7.0"))
+	out = append(out, releaseWritesEntries()...)
 	out = append(out, tagWritesEntries()...)
 	for i := range out {
 		if e := &out[i]; e.Method == methodListTags && e.Product != GitHub {
@@ -285,4 +288,51 @@ func tagWritesEntries() []Entry {
 		}
 	}
 	return out
+}
+
+// releaseWritesEntries is the release edit and delete on every product.
+func releaseWritesEntries() []Entry {
+	const (
+		githubByTag  = "GET /repos/{owner}/{repo}/releases/tags/{tag}"
+		githubRepoID = "GET /repositories/{id}"
+		githubEdit   = "PATCH /repos/{owner}/{repo}/releases/{id}"
+		githubDelete = "DELETE /repos/{owner}/{repo}/releases/{id}"
+		githubRead   = "GET /repos/{owner}/{repo}/releases/tags/{tag} for the id the write routes take; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; then "
+		gitlabEdit   = "PUT /projects/{id}/releases/{tag}"
+		gitlabDelete = "DELETE /projects/{id}/releases/{tag}"
+		giteaByTag   = "GET /repos/{owner}/{repo}/releases/tags/{tag}"
+		giteaRepo    = "GET /repos/{owner}/{repo}"
+		giteaEdit    = "PATCH /repos/{owner}/{repo}/releases/{id}"
+		giteaDelete  = "DELETE /repos/{owner}/{repo}/releases/tags/{tag}"
+	)
+	entry := func(method string, p Product, start string, rows []Row, text string, requests Requests, preflights int, ds []Departure) Entry {
+		return Entry{
+			Method: method, Product: p, Variants: one(method[len("Client."):], start), Rows: rows,
+			Exercises: text, Requests: requests, Preflights: preflights, Support: Supported, Departures: ds,
+		}
+	}
+	gitea := func(p Product) []Entry {
+		return []Entry{
+			entry(methodEditRelease, p, giteaByTag, []Row{preflight(p, giteaByTag), preflight(p, giteaRepo), baseWrite(p, giteaEdit)},
+				"GET /api/v1/repos/{owner}/{repo}/releases/tags/{tag} for the id the edit route takes, then PATCH /api/v1/repos/{owner}/{repo}/releases/{id} with tag_name, target_commitish, name, body, draft and prerelease where the edit sets them, and hide_archive_links on Forgejo; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written",
+				Requests{Min: 2, Max: 3}, 2, releaseFields(p, "")),
+			entry(methodDeleteRelease, p, giteaDelete, []Row{baseWrite(p, giteaDelete)},
+				"DELETE /api/v1/repos/{owner}/{repo}/releases/tags/{tag}, which keeps the tag (routers/api/v1/repo/release_tags.go:122)"+giteaWriteMoved,
+				Requests{Min: 1, Max: 1}, 0, nil),
+		}
+	}
+	return slices.Concat([]Entry{
+		entry(methodEditRelease, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), baseWrite(GitHub, githubEdit), githubVersions},
+			githubRead+"PATCH /repos/{owner}/{repo}/releases/{id} with tag_name, target_commitish, name, body, draft, prerelease, make_latest and discussion_category_name where the edit sets them; "+githubVersionsNote,
+			Requests{Min: 2, Max: 4}, 2, releaseFields(GitHub, "")),
+		entry(methodDeleteRelease, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), baseWrite(GitHub, githubDelete), githubVersions},
+			githubRead+"DELETE /repos/{owner}/{repo}/releases/{id}, which keeps the tag; "+githubVersionsNote,
+			Requests{Min: 2, Max: 4}, 2, nil),
+		entry(methodEditRelease, GitLab, gitlabEdit, []Row{baseWrite(GitLab, gitlabEdit)},
+			"PUT /api/v4/projects/{id}/releases/{tag} with name, description, released_at and milestones where the edit sets them (lib/api/releases.rb:337-358), the tag sent as one argument"+gitlabWriteMoved,
+			Requests{Min: 1, Max: 1}, 0, releaseFields(GitLab, "")),
+		entry(methodDeleteRelease, GitLab, gitlabDelete, []Row{baseWrite(GitLab, gitlabDelete)},
+			"DELETE /api/v4/projects/{id}/releases/{tag}, which keeps the tag (lib/api/releases.rb:373)"+gitlabWriteMoved,
+			Requests{Min: 1, Max: 1}, 0, nil),
+	}, gitea(Gitea), gitea(Forgejo))
 }

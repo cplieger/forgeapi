@@ -9,6 +9,7 @@ type (
 	// ArchiveDownloadCount; Gitea from 28 sends PublishedAt null for a
 	// draft, before 28 and on Forgejo the creation time.
 	Release struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+		ID                   int64            `json:"id"`
 		TagName              string           `json:"tag_name"`
 		Target               string           `json:"target_commitish"`
 		Title                string           `json:"name"`

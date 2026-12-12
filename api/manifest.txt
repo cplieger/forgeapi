@@ -130,9 +130,11 @@ Client.CreateLabel: conformance.workItemOperations (test)
 Client.CreateRelease: conformance.workItemOperations (test)
 Client.CreateTag: conformance.workItemOperations (test)
 Client.DeleteLabel: conformance.workItemOperations (test)
+Client.DeleteRelease: conformance.workItemOperations (test)
 Client.DeleteTag: conformance.workItemOperations (test)
 Client.EditIssue: conformance.workItemOperations (test)
 Client.EditLabel: conformance.workItemOperations (test)
+Client.EditRelease: conformance.workItemOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
 Client.LatestRelease: conformance.workItemOperations (test)
 Client.ListIssues: conformance.workItemOperations (test)
@@ -655,6 +657,18 @@ Release.Target: forgeapi.giteaClient.normalizeRelease
 Release.UpdatedAt: forgeapi.githubClient.normalizeRelease
 Release.WebURL: forgeapi.giteaClient.normalizeRelease
 Release.ZipDownloads: forgeapi.giteaClient.normalizeRelease
+ReleaseEdit: forgeapi.Client.EditRelease
+ReleaseEdit.Body: forgeapi.checkReleaseEdit
+ReleaseEdit.DiscussionCategory: forgeapi.checkReleaseEdit
+ReleaseEdit.Draft: forgeapi.checkReleaseEdit
+ReleaseEdit.HideArchiveLinks: forgeapi.checkReleaseEdit
+ReleaseEdit.MakeLatest: forgeapi.checkReleaseEdit
+ReleaseEdit.Milestones: forgeapi.checkReleaseEdit
+ReleaseEdit.Name: forgeapi.checkReleaseEdit
+ReleaseEdit.Prerelease: forgeapi.checkReleaseEdit
+ReleaseEdit.ReleasedAt: forgeapi.checkReleaseEdit
+ReleaseEdit.TagName: forgeapi.checkReleaseEdit
+ReleaseEdit.Target: forgeapi.checkReleaseEdit
 ReleaseKind: forgeapi.Release
 ReleaseKind.String: an interface's String
 ReleaseKindCurrent: forgeapi.gitlabClient.normalizeRelease

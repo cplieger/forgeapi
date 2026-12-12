@@ -224,7 +224,7 @@ type NewRelease struct { //nolint:govet // fieldalignment: field order is the re
 // releaseTakes is which [NewRelease] inputs a forge takes beside TagName,
 // Name, Body and Target.
 type releaseTakes struct {
-	tagMessage, draft, latest, githubNotes, gitlabInputs, hideArchives bool
+	tagMessage, draft, latest, githubNotes, gitlabInputs, hideArchives, retag bool
 }
 
 // checkNewRelease refuses a release a forge cannot cut: no tag name, a tag
@@ -244,7 +244,11 @@ func checkNewRelease(req *NewRelease, takes releaseTakes) error {
 
 // refuse refuses an input of req the forge does not take.
 func (t releaseTakes) refuse(req *NewRelease) error {
-	asked := releaseAsks(req)
+	return t.refuseAsked(releaseAsks(req))
+}
+
+// refuseAsked refuses an input asked names the forge does not take.
+func (t releaseTakes) refuseAsked(asked releaseTakes) error {
 	switch {
 	case asked.tagMessage && !t.tagMessage:
 		return localError(CodeRequestInvalid, "this forge's release creation takes no tag message")
@@ -283,6 +287,69 @@ func checkAssetLinks(links []AssetLink) error {
 		}
 	}
 	return nil
+}
+
+// ReleaseEdit is what [Client.EditRelease] changes on a release; a nil
+// field, and LatestUnknown, is left as it is. An edit changing nothing, or
+// an input the forge does not take, is refused [CodeRequestInvalid] before
+// any request, each field's godoc naming the forges that take it.
+type ReleaseEdit struct {
+	// TagName moves it to another tag. GitLab takes none: its tag keys it.
+	TagName *string
+	// Target is what a tag that does not exist yet is created at. GitLab
+	// takes none.
+	Target *string
+	// Name is its new title.
+	Name *string
+	// Body is its new notes.
+	Body *string
+	// Draft and Prerelease change its marks. GitLab takes neither.
+	Draft      *bool
+	Prerelease *bool
+	// DiscussionCategory opens a discussion of it in this category. Only
+	// GitHub takes it.
+	DiscussionCategory *string
+	// Milestones are the titles of the milestones it closes, every one in
+	// place of the ones it had. Only GitLab takes them.
+	Milestones *[]string
+	// ReleasedAt is its new release time. Only GitLab takes it.
+	ReleasedAt *time.Time
+	// HideArchiveLinks changes whether its page hides its source archives.
+	// Only Forgejo takes it.
+	HideArchiveLinks *bool
+	// MakeLatest is whether it becomes the latest. Only GitHub takes it.
+	MakeLatest LatestMark
+}
+
+// checkReleaseEdit refuses an edit of tag's release a forge cannot send:
+// one changing nothing, a tag name outside the ref form, and an input the
+// forge does not take.
+func checkReleaseEdit(tag string, req *ReleaseEdit, takes releaseTakes) error {
+	if err := checkTagName(tag); err != nil {
+		return err
+	}
+	if req.TagName != nil {
+		if err := checkTagName(*req.TagName); err != nil {
+			return err
+		}
+	}
+	asked := releaseTakes{
+		retag:        req.TagName != nil || req.Target != nil,
+		draft:        req.Draft != nil || req.Prerelease != nil,
+		latest:       req.MakeLatest != LatestUnknown,
+		githubNotes:  req.DiscussionCategory != nil,
+		gitlabInputs: req.Milestones != nil || req.ReleasedAt != nil,
+		hideArchives: req.HideArchiveLinks != nil,
+	}
+	switch {
+	case asked == releaseTakes{} && req.Name == nil && req.Body == nil:
+		return localError(CodeRequestInvalid, "the edit changes nothing")
+	case req.MakeLatest < LatestUnknown || req.MakeLatest > LatestLegacy:
+		return localError(CodeRequestInvalid, "the latest mark is none of yes, no or legacy")
+	case asked.retag && !takes.retag:
+		return localError(CodeRequestInvalid, "this forge keys a release by its tag and takes no new tag or target")
+	}
+	return takes.refuseAsked(asked)
 }
 
 // checkTagName refuses a tag name a release or tag route cannot address:
@@ -719,6 +786,93 @@ func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease
 func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error) {
 	v, err := c.d.listTags(ctx, repo, opts...)
 	return v, errOf(err)
+}
+
+// EditRelease changes repo's release of tag, the fields req sets, and
+// answers it as the forge holds it after. A tag with no release answers
+// [KindNotFound].
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/releases/tags/{tag} for the id the write routes take; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; then PATCH /repos/{owner}/{repo}/releases/{id} with tag_name, target_commitish, name, body, draft, prerelease, make_latest and discussion_category_name where the edit sets them; on the connection's first REST request, GET /versions first, which decides the API version pin, 2 to 4 requests
+//	GitLab   PUT /api/v4/projects/{id}/releases/{tag} with name, description, released_at and milestones where the edit sets them (lib/api/releases.rb:337-358), the tag sent as one argument; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/releases/tags/{tag} for the id the edit route takes, then PATCH /api/v1/repos/{owner}/{repo}/releases/{id} with tag_name, target_commitish, name, body, draft and prerelease where the edit sets them, and hide_archive_links on Forgejo; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written, 2 to 3 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/releases/tags/{tag} for the id the edit route takes, then PATCH /api/v1/repos/{owner}/{repo}/releases/{id} with tag_name, target_commitish, name, body, draft and prerelease where the edit sets them, and hide_archive_links on Forgejo; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written, 2 to 3 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	EditRelease  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitHub departs from the normalized contract:
+//
+//	Kind                        cannot supply  ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
+//	Assets[].LinkType           cannot supply  AssetLinkUnknown: only GitLab's release assets are typed links
+//	HideArchiveLinks            cannot supply  false: only Forgejo hides a release's source archives
+//	ZipDownloads, TarDownloads  cannot supply  CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
+//	Assets[].External           cannot supply  false: only Forgejo's assets link to bytes another server holds (type external)
+//
+// GitLab departs from the normalized contract:
+//
+//	UpdatedAt                   cannot supply        zero: only GitHub's release record carries updated_at
+//	Immutable                   cannot supply        false: only GitHub makes a release immutable
+//	Assets[].ContentType        cannot supply        empty: only GitHub's asset record carries content_type
+//	Assets[].UpdatedAt          cannot supply        zero: only GitHub's asset record carries updated_at
+//	HideArchiveLinks            cannot supply        false: only Forgejo hides a release's source archives
+//	ZipDownloads, TarDownloads  cannot supply        CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
+//	Assets[].External           cannot supply        false: only Forgejo's assets link to bytes another server holds (type external)
+//	AuthorKind                  cannot supply        AccountKindUnknown: the author is a UserBasic, which carries no bot key (lib/api/entities/release.rb:11)
+//	Draft                       cannot supply        false: GitLab has no draft release (lib/api/entities/basic_release_details.rb)
+//	Prerelease                  cannot supply        false: GitLab has no prerelease (lib/api/entities/basic_release_details.rb)
+//	Assets[].Size               cannot supply        zero: a release link carries no size (lib/api/entities/releases/link.rb)
+//	Assets[].Downloads          cannot supply        CountUnknown: a release link counts no download (lib/api/entities/releases/link.rb)
+//	Assets[].CreatedAt          cannot supply        zero: a release link carries no time (lib/api/entities/releases/link.rb)
+//	Target                      differs in shape     commit.id, the commit the tag points to (lib/api/entities/release.rb:12), which a reader without code access is not sent, where the others answer the branch or commit the release was created at
+//	PublishedAt                 differs in spelling  released_at, which lies ahead of now on an upcoming release
+//
+// Gitea departs from the normalized contract:
+//
+//	UpdatedAt                   cannot supply     zero: only GitHub's release record carries updated_at
+//	Immutable                   cannot supply     false: only GitHub makes a release immutable
+//	Assets[].ContentType        cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].UpdatedAt          cannot supply     zero: only GitHub's asset record carries updated_at
+//	Kind                        cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
+//	Assets[].LinkType           cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
+//	HideArchiveLinks            cannot supply     false: only Forgejo hides a release's source archives
+//	ZipDownloads, TarDownloads  cannot supply     CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
+//	Assets[].External           cannot supply     false: only Forgejo's assets link to bytes another server holds (type external)
+//	AuthorKind                  cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	PublishedAt                 differs in shape  before 28 the creation time, the release record holding no publication time (services/convert/release.go:29 at v1.27.3); from 28 the publication time; zero for a draft
+//
+// Forgejo departs from the normalized contract:
+//
+//	UpdatedAt             cannot supply     zero: only GitHub's release record carries updated_at
+//	Immutable             cannot supply     false: only GitHub makes a release immutable
+//	Assets[].ContentType  cannot supply     empty: only GitHub's asset record carries content_type
+//	Assets[].UpdatedAt    cannot supply     zero: only GitHub's asset record carries updated_at
+//	Kind                  cannot supply     ReleaseKindUnknown: only GitLab dates a release apart from its creation (app/models/release.rb:141-147)
+//	Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
+//	AuthorKind            cannot supply     AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3)
+//	PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
+func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req ReleaseEdit) (Release, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as EditIssue takes its IssueEdit
+	v, err := c.d.editRelease(ctx, repo, tag, &req)
+	return v, errOf(err)
+}
+
+// DeleteRelease deletes repo's release of tag and keeps the tag. A tag with
+// no release answers [KindNotFound].
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/releases/tags/{tag} for the id the write routes take; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; then DELETE /repos/{owner}/{repo}/releases/{id}, which keeps the tag; on the connection's first REST request, GET /versions first, which decides the API version pin, 2 to 4 requests
+//	GitLab   DELETE /api/v4/projects/{id}/releases/{tag}, which keeps the tag (lib/api/releases.rb:373); a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request
+//	Gitea    DELETE /api/v1/repos/{owner}/{repo}/releases/tags/{tag}, which keeps the tag (routers/api/v1/repo/release_tags.go:122); a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
+//	Forgejo  DELETE /api/v1/repos/{owner}/{repo}/releases/tags/{tag}, which keeps the tag (routers/api/v1/repo/release_tags.go:122); a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	DeleteRelease  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+func (c *Client) DeleteRelease(ctx context.Context, repo RepoRef, tag string) error {
+	return errOf(c.d.deleteRelease(ctx, repo, tag))
 }
 
 // CreateTag creates a tag in repo and answers it as the forge created it. A

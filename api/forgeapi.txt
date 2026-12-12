@@ -144,9 +144,11 @@ func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (L
 func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error)
 func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, error)
 func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error
+func (c *Client) DeleteRelease(ctx context.Context, repo RepoRef, tag string) error
 func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error
 func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error)
 func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req LabelEdit) (Label, error)
+func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req ReleaseEdit) (Release, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
@@ -715,6 +717,19 @@ type Release struct {
 	ZipDownloads int
 	TarDownloads int
 	Assets []Asset
+}
+type ReleaseEdit struct {
+	TagName *string
+	Target *string
+	Name *string
+	Body *string
+	Draft *bool
+	Prerelease *bool
+	DiscussionCategory *string
+	Milestones *[]string
+	ReleasedAt *time.Time
+	HideArchiveLinks *bool
+	MakeLatest LatestMark
 }
 type ReleaseKind int
 func (k ReleaseKind) String() string

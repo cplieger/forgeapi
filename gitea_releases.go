@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/giteawire"
@@ -15,9 +16,9 @@ import (
 // (modules/structs/release.go at v1.27.3 and v17.0.3).
 func (c *giteaClient) releaseTakes() releaseTakes {
 	if c.identified().Product == ProductForgejo {
-		return releaseTakes{draft: true, hideArchives: true}
+		return releaseTakes{draft: true, hideArchives: true, retag: true}
 	}
-	return releaseTakes{draft: true, tagMessage: true}
+	return releaseTakes{draft: true, tagMessage: true, retag: true}
 }
 
 func (c *giteaClient) listReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error) {
@@ -257,5 +258,58 @@ func (c *giteaClient) deleteTag(ctx context.Context, repo RepoRef, name string) 
 		return err
 	}
 	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/tags/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
+	return err
+}
+
+func (c *giteaClient) editRelease(ctx context.Context, repo RepoRef, tag string, req *ReleaseEdit) (Release, error) {
+	const op = "EditRelease"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return Release{}, err
+	}
+	if err := checkReleaseEdit(tag, req, c.releaseTakes()); err != nil {
+		return Release{}, err
+	}
+	var current giteawire.Release
+	addr := &giteaAddress{named: repo}
+	failed := c.readRefAt(ctx, op, "GET /repos/{owner}/{repo}/releases/tags/{tag}", addr, "/releases/tags/", tag, "", nil, &current)
+	if _, err := c.releaseAt(ctx, op, addr, &current, failed); err != nil {
+		return Release{}, err
+	}
+	if current.ID <= 0 {
+		return Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation, codes.KindUpstream, "the release read answered no id")
+	}
+	body := struct {
+		TagName          *string `json:"tag_name,omitempty"`
+		Target           *string `json:"target_commitish,omitempty"`
+		Title            *string `json:"name,omitempty"`
+		Note             *string `json:"body,omitempty"`
+		IsDraft          *bool   `json:"draft,omitempty"`
+		IsPrerelease     *bool   `json:"prerelease,omitempty"`
+		HideArchiveLinks *bool   `json:"hide_archive_links,omitempty"`
+	}{req.TagName, req.Target, req.Name, req.Body, req.Draft, req.Prerelease, req.HideArchiveLinks}
+	var record giteawire.Release
+	if _, err := c.send(ctx, "PATCH /repos/{owner}/{repo}/releases/{id}", &transport.Request{
+		Op: op, Method: http.MethodPatch, Path: "/repos/" + repo.Selector + "/releases/" + strconv.FormatInt(current.ID, 10), Body: body, Into: &record,
+	}); err != nil {
+		return Release{}, err
+	}
+	return c.normalizeRelease(&record), nil
+}
+
+func (c *giteaClient) deleteRelease(ctx context.Context, repo RepoRef, tag string) error {
+	const op = "DeleteRelease"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkTagName(tag); err != nil {
+		return err
+	}
+	path, err := transport.BuildPath(transport.Literal("/repos/"+repo.Selector+"/releases/tags/"), transport.Ref(tag))
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/releases/tags/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
 	return err
 }
