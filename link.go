@@ -98,6 +98,25 @@ func (s seamConn) Send(ctx context.Context, variant, row string, req *transport.
 	return s.c.d.send(call(ctx, s.c.d.wire(), req.Op, variant), row, req)
 }
 
+// SendAsApp sends req on the App source's own transport: the client's
+// transport holds one credential, the installation token.
+func (s seamConn) SendAsApp(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, int64, error) {
+	gh, ok := s.c.d.(*githubClient)
+	if !ok {
+		return nil, 0, localError(CodeRequestInvalid, "this family serves no App JWT exchange")
+	}
+	app, installation := appWireOf(gh.credential)
+	if app == nil {
+		return nil, 0, localError(CodeRequestInvalid, "this client's credential source holds no App key")
+	}
+	req = declare(app, row, req)
+	// Each attempt signs a new JWT and the read cache keys by Authorization,
+	// so a held answer would never be asked for again.
+	req.Unconditional = true
+	resp, err := app.Do(call(ctx, app, req.Op, variant), req)
+	return resp, installation, err
+}
+
 // List is one page of a REST list on a GitHub client; extension lists are
 // served on GitHub alone, so on any other family it is refused with nothing
 // sent.

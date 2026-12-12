@@ -249,7 +249,9 @@ func (s *AppSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newAcquisition(t.token, s.facts()), nil
+	acq := newAcquisition(t.token, s.facts())
+	acq.app = s.core
+	return acq, nil
 }
 
 // facts are an acquisition's facts. The grant is whole where the source

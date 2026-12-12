@@ -30,6 +30,12 @@ type Conn interface {
 	// named row, as the client's own reads are sent: on GitHub, after the
 	// connection's versions read.
 	Send(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, error)
+	// SendAsApp opens req.Op's call as variant and sends req declared as row
+	// on the App JWT transport of the creds App source whose acquisition the
+	// client last admitted, with no versions read or pin, and answers that
+	// source's installation id. A client holding none refuses req as an
+	// invalid request with nothing sent.
+	SendAsApp(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, int64, error)
 	// List opens req.Op's call as variant and sends req as one page of a
 	// REST list declared as its row named row, under opts, a
 	// []forgeapi.ListOption, its continuation naming scope beside the
@@ -50,6 +56,12 @@ type Conn interface {
 	// Partial is a counted *forgeapi.Partial for reason, a
 	// forgeapi.PartialReason, with fetched rows read.
 	Partial(reason, fetched int) any
+}
+
+// AppWired is a creds acquisition: AppWire is the App JWT transport of the
+// App source that minted its token, nil for any other source.
+type AppWired interface {
+	AppWire() *transport.Conn
 }
 
 // PageRows is what a list page's answer held.

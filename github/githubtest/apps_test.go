@@ -3,6 +3,7 @@ package githubtest_test
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -198,6 +199,52 @@ func TestTheMintAnswersOnlyTheAppsJWTForAnInstallationItHolds(t *testing.T) {
 	}
 	if n := f.Apps.Minted(); n != 1 {
 		t.Errorf("the fake minted %d, want 1", n)
+	}
+}
+
+func TestTheRepositoryInstallationAnswersTheAppsJWTWithTheInstallationThatReachesIt(t *testing.T) {
+	f := githubtest.New(t, forgeapi.ProductGitHubCom)
+	f.Owners.Add(org)
+	elsewhere := forgeapi.Owner{ForgeID: 8, Login: "elsewhere", Kind: forgeapi.OwnerOrg}
+	f.Owners.Add(elsewhere)
+	f.AddRepo(&repo)
+	outside := repo
+	outside.ID, outside.Name = 4, "outside"
+	f.AddRepo(&outside)
+	theirs := repo
+	theirs.ID, theirs.Owner = 9, elsewhere
+	f.AddRepo(&theirs)
+	f.Apps.AddInstallation(&githubtest.Installation{ID: 42, Account: org, Selected: true, Repos: []int64{3}})
+	f.Apps.AddInstallation(&githubtest.Installation{ID: 43, Account: elsewhere})
+	for _, test := range []struct {
+		name, path, auth, body string
+		status                 int
+	}{
+		{name: "no authorization", path: "/repos/example/example/installation", status: http.StatusUnauthorized},
+		{name: "a token", path: "/repos/example/example/installation", auth: "Bearer ghs_example", status: http.StatusUnauthorized},
+		{name: "an installed repository", path: "/repos/example/example/installation", auth: "Bearer a.b.c", status: http.StatusOK, body: `"id":42,`},
+		{name: "another installation's", path: "/repos/elsewhere/example/installation", auth: "Bearer a.b.c", status: http.StatusOK, body: `"id":43,`},
+		{name: "a repository not installed", path: "/repos/example/outside/installation", auth: "Bearer a.b.c", status: http.StatusNotFound},
+		{name: "no such repository", path: "/repos/example/missing/installation", auth: "Bearer a.b.c", status: http.StatusNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+test.path, http.NoBody)
+			if err != nil {
+				t.Fatalf("Setup: NewRequest: %v", err)
+			}
+			if test.auth != "" {
+				req.Header.Set("Authorization", test.auth)
+			}
+			resp, err := http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("GET %s: %v", test.path, err)
+			}
+			defer resp.Body.Close()
+			got, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != test.status || !strings.Contains(string(got), test.body) {
+				t.Errorf("GET %s = %d %s, want %d holding %s", test.path, resp.StatusCode, got, test.status, test.body)
+			}
+		})
 	}
 }
 

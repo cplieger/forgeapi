@@ -293,7 +293,7 @@ KindNotMergeable: forgeapi.TestEveryErrorKindSpellsItsName (test)
 KindRateLimited: githubtest.documentCases
 KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
-KindUnknown: creds.TestEveryGrantFailureIsTheSources (test)
+KindUnknown: apps.TestReadInstallationRepoAsksTheAppWhetherTheInstallationHoldsAPublicRepository (test)
 KindUnsupported: actions.ExampleListWorkflowRuns (test)
 KindUpstream: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 Limit: forgeapi.Answer
@@ -415,8 +415,8 @@ Repository.Description: forgeapi.giteaClient.normalizeRepo
 Repository.ForgeID: apps.ReadInstallationRepo
 Repository.Fork: forgeapi.giteaClient.normalizeRepo
 Repository.Owner: forgeapi.giteaClient.listedRepos
-Repository.Private: forgeapi.giteaClient.normalizeRepo
-Repository.Ref: forgeapi.giteaClient.normalizeRepo
+Repository.Private: apps.ReadInstallationRepo
+Repository.Ref: apps.ReadInstallationRepo
 Repository.UpdatedAt: forgeapi.giteaClient.normalizeRepo
 Repository.WebURL: forgeapi.giteaClient.normalizeRepo
 RerunScope: forgeapi.ConnectionCaps

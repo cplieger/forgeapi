@@ -2,6 +2,14 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.41
+
+This dev tag makes `apps.ReadInstallationRepo` tell a public repository the installation holds from one it does not. The API is unchanged.
+
+### Edits, in order
+
+1. Expect `apps.ReadInstallationRepo` to answer `KindNotFound` with `CodeGone` for a public repository the installation does not hold, where `v3.0.0-dev.40` answered the repository. GitHub serves a public repository to any token, so the read now also sends `GET /repos/{owner}/{repo}/installation` under the App's JWT for a public repository, and reads a 404 or another installation's id there as the repository gone. The read costs 1 to 3 requests, where it cost 1 to 2. A private repository is read as before.
+
 ## Upgrading to v3.0.0-dev.38
 
 This dev tag adds GitHub's Actions and Apps extension packages, `github/actions` and `github/apps`, and the run types they answer. A consumer of `v3.0.0-dev.37` makes no edit: the root package, `creds`, `gitcred`, `github/owners` and `github/githubtest` only gain names, and every operation they already had answers as before, except the two changes below.
