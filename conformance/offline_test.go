@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
@@ -179,12 +180,18 @@ func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option
 // offlineCredential is the source every offline connection carries.
 var offlineCredential = staticCredential("conformance-placeholder")
 
+// instances is each fixture server's instance identity, so every client of
+// one server shares its accounts and no other server's.
+var instances sync.Map
+
 // offlineOptions is the option set every offline case passes. Transport injection
 // is mandatory and never falls back to the default client, and the two
 // per-connection statements are what let a case address a loopback server over
 // plaintext at all.
 func offlineOptions(srv *httptest.Server) []forgeapi.Option {
+	own, _ := instances.LoadOrStore(srv, seam.FakeInstance())
 	return []forgeapi.Option{
+		own.(forgeapi.Option),
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),

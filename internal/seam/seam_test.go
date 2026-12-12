@@ -200,7 +200,7 @@ func githubFake(t *testing.T, routes map[string]reply) *fake {
 func openDotCom(t *testing.T, f *fake) *seam.Conn {
 	t.Helper()
 	client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: "https://github.com", Credential: credential{}},
-		forgeapi.WithWireTransport(rerouted{f}), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+		seam.FakeInstance(), forgeapi.WithWireTransport(rerouted{f}), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}

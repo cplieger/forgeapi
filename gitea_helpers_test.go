@@ -36,6 +36,9 @@ func (giteaTestCredential) State() CredState                      { return CredV
 // arrived, the credential each carried, the requests that carried a validator, and
 // the bodies of the mutations.
 type giteaInstance struct {
+	// own is the instance identity every client of it takes, from
+	// [FakeInstance].
+	own         Option
 	server      *httptest.Server
 	headers     http.Header
 	bodies      map[string]string
@@ -50,6 +53,7 @@ type giteaInstance struct {
 // giteaNewInstance is an instance with nothing recorded and no answer header set.
 func giteaNewInstance() *giteaInstance {
 	return &giteaInstance{
+		own:     FakeInstance(),
 		headers: http.Header{},
 		bodies:  map[string]string{},
 		queries: map[string]url.Values{},
@@ -182,6 +186,7 @@ func giteaNewHarnessOver(t *testing.T, in *giteaInstance, clock func() time.Time
 	t.Helper()
 	h := &giteaHarness{instance: in, spy: giteaNewSpy(), logs: &bytes.Buffer{}}
 	base := []Option{
+		in.own,
 		WithWireTransport(in.server.Client().Transport),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),

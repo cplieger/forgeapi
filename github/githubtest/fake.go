@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // The pin a client sends where the instance serves it, and the header GitHub
@@ -106,6 +107,7 @@ type Fake struct {
 	plans      map[string]string
 	reset      time.Time
 	user       *User
+	own        forgeapi.Option
 	web        string
 	installed  string
 	requests   []Request
@@ -174,6 +176,7 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 		installed: "3.20.0",
 		reset:     time.Unix(time.Now().Add(time.Hour).Unix(), 0).UTC(),
 		web:       dotComWeb,
+		own:       seam.FakeInstance(),
 		tls:       tls,
 	}
 	f.Owners, f.Actions, f.Apps = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}
@@ -217,7 +220,9 @@ func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgea
 // or a client built outside [Fake.Client]; the caller sets its Credential or
 // Anonymous. A GHES connection names the server's address, with its
 // certificate as CABytes on a [NewTLS] fake; a github.com one names
-// https://github.com, its wire sending every request to f.
+// https://github.com, its wire sending every request to f. The options make
+// f an instance of its own: no client or source of another fake in the
+// process shares an account or a hold with one of f's.
 func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 	scheme := "http"
 	if f.tls {
@@ -225,15 +230,15 @@ func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 	}
 	if f.product == forgeapi.ProductGitHubCom {
 		return forgeapi.Connection{WebBaseURL: dotComWeb, Family: forgeapi.FamilyGitHub},
-			[]forgeapi.Option{forgeapi.WithWireTransport(rerouted{scheme: scheme, host: f.srv.Listener.Addr().String(), rt: f.srv.Client().Transport})}
+			[]forgeapi.Option{f.own, forgeapi.WithWireTransport(rerouted{scheme: scheme, host: f.srv.Listener.Addr().String(), rt: f.srv.Client().Transport})}
 	}
 	conn := forgeapi.Connection{WebBaseURL: f.srv.URL, Family: forgeapi.FamilyGitHub}
 	if f.tls {
 		conn.CABytes = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw})
-		return conn, []forgeapi.Option{forgeapi.WithPrivateAddresses(true)}
+		return conn, []forgeapi.Option{f.own, forgeapi.WithPrivateAddresses(true)}
 	}
 	return conn, []forgeapi.Option{
-		forgeapi.WithWireTransport(f.srv.Client().Transport),
+		f.own, forgeapi.WithWireTransport(f.srv.Client().Transport),
 		forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true),
 	}
 }

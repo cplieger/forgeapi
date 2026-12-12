@@ -41,6 +41,9 @@ func (githubTestCredential) State() CredState                      { return Cred
 // the credential and the version pin each carried, the bodies of the mutations and the
 // documents that were posted.
 type githubInstance struct {
+	// own is the instance identity every client of it takes, from
+	// [FakeInstance].
+	own      Option
 	server   *httptest.Server
 	headers  http.Header
 	bodies   map[string]string
@@ -56,6 +59,7 @@ type githubInstance struct {
 
 func githubNewInstance() *githubInstance {
 	return &githubInstance{
+		own:      FakeInstance(),
 		headers:  http.Header{},
 		bodies:   map[string]string{},
 		queries:  map[string]url.Values{},
@@ -191,6 +195,7 @@ func githubNewHarnessOver(t *testing.T, in *githubInstance, opts ...Option) *git
 	t.Helper()
 	h := &githubHarness{instance: in, spy: githubNewSpy(), logs: &bytes.Buffer{}}
 	base := []Option{
+		in.own,
 		WithWireTransport(in.server.Client().Transport),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),

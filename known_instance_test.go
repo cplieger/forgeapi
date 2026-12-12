@@ -65,7 +65,7 @@ func forgeFake(t *testing.T, header http.Header, routes map[string]string) *rero
 func openOnWire(t *testing.T, conn forgeapi.Connection, wire http.RoundTripper) (*forgeapi.Client, error) {
 	t.Helper()
 	conn.Credential = newBearerSource()
-	client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithWireTransport(wire),
+	client, err := forgeapi.Open(t.Context(), conn, forgeapi.FakeInstance(), forgeapi.WithWireTransport(wire),
 		forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
 	if err == nil {
 		t.Cleanup(client.Close)

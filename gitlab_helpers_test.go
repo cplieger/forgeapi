@@ -36,6 +36,9 @@ func (gitlabTestCredential) State() CredState                      { return Cred
 // the credential each carried, the bodies of the mutations and the documents that
 // were posted.
 type gitlabInstance struct {
+	// own is the instance identity every client of it takes, from
+	// [FakeInstance].
+	own       Option
 	server    *httptest.Server
 	headers   http.Header
 	bodies    map[string]string
@@ -51,6 +54,7 @@ type gitlabInstance struct {
 // gitlabNewInstance is an instance with nothing recorded and no answer header set.
 func gitlabNewInstance() *gitlabInstance {
 	return &gitlabInstance{
+		own:      FakeInstance(),
 		headers:  http.Header{},
 		bodies:   map[string]string{},
 		queries:  map[string]url.Values{},
@@ -197,6 +201,7 @@ func gitlabNewHarnessOver(t *testing.T, in *gitlabInstance, opts ...Option) *git
 	t.Helper()
 	h := &gitlabHarness{instance: in, spy: gitlabNewSpy(), logs: &bytes.Buffer{}}
 	base := []Option{
+		in.own,
 		WithWireTransport(in.server.Client().Transport),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),
