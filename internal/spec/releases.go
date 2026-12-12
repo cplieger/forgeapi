@@ -16,6 +16,8 @@ const (
 	methodDeleteRelease = "Client.DeleteRelease"
 	methodCreateTag     = "Client.CreateTag"
 	methodDeleteTag     = "Client.DeleteTag"
+	methodAddAsset      = "Client.AddReleaseAsset"
+	methodDeleteAsset   = "Client.DeleteReleaseAsset"
 	// githubReleasePageMax is the most releases one GitHub page asks for,
 	// whatever the page bound: a release carries its assets inline, and a
 	// busy page of 50 passes the decoder's element bound.
@@ -218,6 +220,7 @@ func releasesEntries() []Entry {
 	}, gitea(Gitea, "from 1.19"), gitea(Forgejo, "from 1.19, its numbering before 7.0"))
 	out = append(out, releaseWritesEntries()...)
 	out = append(out, tagWritesEntries()...)
+	out = append(out, assetEntries()...)
 	for i := range out {
 		if e := &out[i]; e.Method == methodListTags && e.Product != GitHub {
 			e.Variants = tagVariants(e.Variants[0].Row, e.Variants[0].Row)
@@ -335,4 +338,77 @@ func releaseWritesEntries() []Entry {
 			"DELETE /api/v4/projects/{id}/releases/{tag}, which keeps the tag (lib/api/releases.rb:373)"+gitlabWriteMoved,
 			Requests{Min: 1, Max: 1}, 0, nil),
 	}, gitea(Gitea), gitea(Forgejo))
+}
+
+// assetFields is the departure of each asset field product p does not
+// send, or sends its own way: [releaseFields]' asset rows, on an asset
+// answered alone.
+func assetFields(p Product) []Departure {
+	const under = "Assets[]."
+	var out []Departure
+	for _, d := range releaseFields(p, "") {
+		if len(d.Field) > len(under) && d.Field[:len(under)] == under {
+			d.Field = d.Field[len(under):]
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// assetEntries is the release asset add and delete on every product.
+func assetEntries() []Entry {
+	const (
+		githubByTag   = "GET /repos/{owner}/{repo}/releases/tags/{tag}"
+		githubRepoID  = "GET /repositories/{id}"
+		githubUpload  = "POST /repos/{owner}/{repo}/releases/{id}/assets"
+		githubDelete  = "DELETE /repos/{owner}/{repo}/releases/assets/{id}"
+		githubRead    = "GET /repos/{owner}/{repo}/releases/tags/{tag} for the release's id, its upload_url and its assets; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; then "
+		gitlabAdd     = "POST /projects/{id}/releases/{tag}/assets/links"
+		gitlabByTag   = "GET /projects/{id}/releases/{tag}"
+		gitlabProject = "GET /projects/{id}"
+		gitlabDelete  = "DELETE /projects/{id}/releases/{tag}/assets/links/{link_id}"
+		giteaByTag    = "GET /repos/{owner}/{repo}/releases/tags/{tag}"
+		giteaRepo     = "GET /repos/{owner}/{repo}"
+		giteaAdd      = "POST /repos/{owner}/{repo}/releases/{id}/assets"
+		giteaDelete   = "DELETE /repos/{owner}/{repo}/releases/{id}/assets/{attachment_id}"
+		giteaRead     = "GET /api/v1/repos/{owner}/{repo}/releases/tags/{tag} for the release's id and its assets; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written; then "
+		named         = "; an asset name the release lacks answers not found, and one it carries twice is refused request_invalid, with nothing deleted"
+	)
+	entry := func(method string, p Product, start string, rows []Row, text string, requests Requests, preflights int, ds []Departure) Entry {
+		return Entry{
+			Method: method, Product: p, Variants: one(method[len("Client."):], start), Rows: rows,
+			Exercises: text, Requests: requests, Preflights: preflights, Support: Supported, Departures: ds,
+		}
+	}
+	upload := baseWrite(GitHub, githubUpload)
+	upload.Query = []string{"name", "label"}
+	giteaUpload := func(p Product) Row {
+		row := baseWrite(p, giteaAdd)
+		row.Query = []string{"name"}
+		return row
+	}
+	gitea := func(p Product, link string) []Entry {
+		return []Entry{
+			entry(methodAddAsset, p, giteaByTag, []Row{preflight(p, giteaByTag), preflight(p, giteaRepo), giteaUpload(p)},
+				giteaRead+"POST /api/v1/repos/{owner}/{repo}/releases/{id}/assets?name= with the bytes as the body under their media type"+link+" (routers/api/v1/repo/release_attachment.go), answered 201 with the attachment",
+				Requests{Min: 2, Max: 3}, 2, assetFields(p)),
+			entry(methodDeleteAsset, p, giteaByTag, []Row{preflight(p, giteaByTag), preflight(p, giteaRepo), baseWrite(p, giteaDelete)},
+				giteaRead+"DELETE /api/v1/repos/{owner}/{repo}/releases/{id}/assets/{attachment_id} for the attachment of the name, answered 204"+named,
+				Requests{Min: 2, Max: 3}, 2, nil),
+		}
+	}
+	return slices.Concat([]Entry{
+		entry(methodAddAsset, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), upload, githubVersions},
+			githubRead+"POST /repos/{owner}/{repo}/releases/{id}/assets with name and label in the query and the bytes as the body under their media type, sent to the connection's upload root, never to the upload_url the answer names: https://uploads.github.com on github.com, https://uploads.SUBDOMAIN.ghe.com on GHE.com and the instance's /api/uploads on Enterprise Server; an upload_url on another origin refused answer_mismatch with nothing uploaded; "+githubVersionsNote,
+			Requests{Min: 2, Max: 4}, 2, assetFields(GitHub)),
+		entry(methodDeleteAsset, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), baseWrite(GitHub, githubDelete), githubVersions},
+			githubRead+"DELETE /repos/{owner}/{repo}/releases/assets/{id} for the asset of the name"+named+"; "+githubVersionsNote,
+			Requests{Min: 2, Max: 4}, 2, nil),
+		entry(methodAddAsset, GitLab, gitlabAdd, []Row{baseWrite(GitLab, gitlabAdd)},
+			"POST /api/v4/projects/{id}/releases/{tag}/assets/links with name, url, direct_asset_path and link_type (lib/api/release/links.rb:58-85), the tag sent as one argument, a release's assets being links: bytes are refused request_invalid before any request"+gitlabWriteMoved,
+			Requests{Min: 1, Max: 1}, 0, assetFields(GitLab)),
+		entry(methodDeleteAsset, GitLab, gitlabByTag, []Row{preflight(GitLab, gitlabByTag), preflight(GitLab, gitlabProject), baseWrite(GitLab, gitlabDelete)},
+			"GET /api/v4/projects/{id}/releases/{tag} for its links' ids, then DELETE /api/v4/projects/{id}/releases/{tag}/assets/links/{link_id} for the link of the name (lib/api/release/links.rb:150-174)"+named+"; where the project moved, the read's 301, followed, then GET /api/v4/projects/{id} once, refused repo_ref_stale with its new home and nothing written",
+			Requests{Min: 2, Max: 3}, 2, nil),
+	}, gitea(Gitea, ""), gitea(Forgejo, ", or a link as a multipart form holding external_url and no attachment part"))
 }

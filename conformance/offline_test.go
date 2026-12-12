@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -108,6 +109,11 @@ func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, bool) 
 // no route answers is recorded and answered with a status the library maps to a
 // failure, so a family reaching an undocumented route fails the case and names the
 // route it reached rather than passing on a body it was not meant to see.
+// originToken is the fixture body text that stands for the test server's
+// own origin, which an answer naming an address the client compares with
+// its connection carries: the server's port is chosen when it starts.
+const originToken = "{origin}"
+
 func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server, *recorder) {
 	t.Helper()
 	rec := &recorder{spent: make([]int, len(f.Routes))}
@@ -137,7 +143,7 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 			w.Header().Set(k, v)
 		}
 		w.WriteHeader(route.Status)
-		if _, err := w.Write(route.payload()); err != nil {
+		if _, err := w.Write(bytes.ReplaceAll(route.payload(), []byte(originToken), []byte("http://"+r.Host))); err != nil {
 			t.Errorf("Setup: writing the fixture response for %s %s: %v", r.Method, r.URL.EscapedPath(), err)
 		}
 	}))

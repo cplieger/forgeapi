@@ -1,7 +1,10 @@
 package forgeapi
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -326,4 +329,86 @@ func (c *giteaClient) releaseRecord(ctx context.Context, op string, repo RepoRef
 		return giteawire.Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation, codes.KindUpstream, "the release read answered no id")
 	}
 	return record, nil
+}
+
+// assetTakes is the asset inputs each product's attachment upload takes:
+// bytes, and on Forgejo an external_url link
+// (routers/api/v1/repo/release_attachment.go at v1.27.3 and v17.0.3).
+func (c *giteaClient) assetTakes() assetTakes {
+	return assetTakes{content: true, link: c.identified().Product == ProductForgejo}
+}
+
+func (c *giteaClient) addReleaseAsset(ctx context.Context, repo RepoRef, tag string, req *NewAsset) (Asset, error) {
+	const op = "AddReleaseAsset"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return Asset{}, err
+	}
+	if err := checkNewAsset(tag, req, c.assetTakes()); err != nil {
+		return Asset{}, err
+	}
+	current, err := c.releaseRecord(ctx, op, repo, tag)
+	if err != nil {
+		return Asset{}, err
+	}
+	raw, contentType := req.Content, sentContentType(req)
+	if req.URL != "" {
+		if raw, contentType, err = externalLinkForm(req.URL); err != nil {
+			return Asset{}, err
+		}
+	}
+	var record giteawire.Attachment
+	if _, err := c.send(ctx, "POST /repos/{owner}/{repo}/releases/{id}/assets", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: "/repos/" + repo.Selector + "/releases/" + strconv.FormatInt(current.ID, 10) + "/assets",
+		Query: url.Values{paramName: {req.Name}}, Raw: raw, ContentType: contentType, Into: &record,
+	}); err != nil {
+		return Asset{}, err
+	}
+	return giteaAsset(&record), nil
+}
+
+// externalLinkForm is Forgejo's link upload body: a multipart form holding
+// external_url and no attachment part, since a body of any other type is
+// read as the attachment's bytes beside it and refused
+// (routers/api/v1/repo/release_attachment.go:218-233 at v17.0.3).
+func externalLinkForm(link string) (body []byte, contentType string, err error) {
+	var buf bytes.Buffer
+	form := multipart.NewWriter(&buf)
+	err = errors.Join(form.WriteField("external_url", link), form.Close())
+	if err != nil {
+		return nil, "", err
+	}
+	return buf.Bytes(), form.FormDataContentType(), nil
+}
+
+func (c *giteaClient) deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error {
+	const op = "DeleteReleaseAsset"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkAssetDelete(tag, name); err != nil {
+		return err
+	}
+	current, err := c.releaseRecord(ctx, op, repo, tag)
+	if err != nil {
+		return err
+	}
+	names := make([]string, len(current.Attachments))
+	for i := range current.Attachments {
+		names[i] = current.Attachments[i].Name
+	}
+	at, err := assetNamed(ctx, c.core, op, names, name)
+	if err != nil {
+		return err
+	}
+	id := current.Attachments[at].ID
+	if id <= 0 {
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), nil, CodeValidation, codes.KindUpstream, "the release read answered an asset with no id")
+	}
+	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/releases/{id}/assets/{attachment_id}", &transport.Request{
+		Op: op, Method: http.MethodDelete,
+		Path: "/repos/" + repo.Selector + "/releases/" + strconv.FormatInt(current.ID, 10) + "/assets/" + strconv.FormatInt(id, 10),
+	})
+	return err
 }

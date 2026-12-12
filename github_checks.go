@@ -116,7 +116,7 @@ func (c *githubClient) commitStatus(ctx context.Context, repo RepoRef, ref strin
 // counted from the count arrays where exact reports them.
 func (c *githubClient) readRollup(ctx context.Context, op string, repo RepoRef, ref string, bound int) (out CommitChecks, exact bool, err error) {
 	owner, name, _ := strings.Cut(repo.Selector, "/")
-	vars := map[string]any{githubVarOwner: owner, "name": name, "ref": ref, githubVarFirst: githubwire.CommitRollupPageSize, githubVarAfter: nil}
+	vars := map[string]any{githubVarOwner: owner, paramName: name, "ref": ref, githubVarFirst: githubwire.CommitRollupPageSize, githubVarAfter: nil}
 	var forgeID int64
 	for page := 1; ; page++ {
 		r, refused, err := c.rollupPage(ctx, op, vars, forgeID)

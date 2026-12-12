@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -376,5 +377,79 @@ func (c *gitlabClient) deleteRelease(ctx context.Context, repo RepoRef, tag stri
 		return err
 	}
 	_, err = c.send(ctx, "DELETE /projects/{id}/releases/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
+	return err
+}
+
+// gitlabAssetTakes is the asset inputs GitLab's release link creation takes
+// (lib/api/release/links.rb:58-69): a link alone, its release assets being
+// links.
+var gitlabAssetTakes = assetTakes{link: true, linkDetail: true}
+
+func (c *gitlabClient) addReleaseAsset(ctx context.Context, repo RepoRef, tag string, req *NewAsset) (Asset, error) {
+	const op = "AddReleaseAsset"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return Asset{}, err
+	}
+	if err := checkNewAsset(tag, req, gitlabAssetTakes); err != nil {
+		return Asset{}, err
+	}
+	path, err := transport.BuildPath(append(gitlabProjectRoute(repo, "/releases/"), transport.Ref(tag), transport.Literal("/assets/links"))...)
+	if err != nil {
+		return Asset{}, err
+	}
+	body := struct {
+		Name       string `json:"name"`
+		URL        string `json:"url"`
+		DirectPath string `json:"direct_asset_path,omitempty"`
+		LinkType   string `json:"link_type,omitempty"`
+	}{req.Name, req.URL, req.DirectPath, gitlabLinkSent(req.LinkType)}
+	var record gitlabwire.RestReleaseLink
+	if _, err := c.send(ctx, "POST /projects/{id}/releases/{tag}/assets/links", &transport.Request{Op: op, Method: http.MethodPost, Built: path, Body: body, Into: &record}); err != nil {
+		return Asset{}, err
+	}
+	return c.normalizeLink(&record), nil
+}
+
+func (c *gitlabClient) deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error {
+	const op = "DeleteReleaseAsset"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkAssetDelete(tag, name); err != nil {
+		return err
+	}
+	var record gitlabwire.RestRelease
+	resp, err := c.readJSON(ctx, op, "GET /projects/{id}/releases/{tag}",
+		append(gitlabProjectRoute(repo, "/releases/"), transport.Ref(tag)), &record)
+	if err != nil {
+		return err
+	}
+	moved, err := c.listMoved(ctx, op, resp)
+	if err != nil {
+		return err
+	}
+	if moved != nil {
+		return c.movedRead(ctx, op, resp, moved)
+	}
+	links := record.Assets.Links
+	names := make([]string, len(links))
+	for i := range links {
+		names[i] = links[i].Name
+	}
+	at, err := assetNamed(ctx, c.core, op, names, name)
+	if err != nil {
+		return err
+	}
+	if links[at].ID <= 0 {
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream, "the release read answered a link with no id")
+	}
+	path, err := transport.BuildPath(append(gitlabProjectRoute(repo, "/releases/"), transport.Ref(tag),
+		transport.Literal("/assets/links/"+strconv.FormatInt(links[at].ID, 10)))...)
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, "DELETE /projects/{id}/releases/{tag}/assets/links/{link_id}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
 	return err
 }

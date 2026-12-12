@@ -22,6 +22,10 @@ const nameUnknown = "unknown"
 // visibility, and GitHub the event of a repository made public.
 const memberPublic = "public"
 
+// paramName is the name parameter several routes' queries and documents'
+// variables take.
+const paramName = "name"
+
 // The spellings several forges' members and several enumerations share.
 const (
 	memberAll        = "all"

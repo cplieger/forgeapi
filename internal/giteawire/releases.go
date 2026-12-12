@@ -39,6 +39,7 @@ type (
 		Name          string    `json:"name"`
 		DownloadURL   string    `json:"browser_download_url"`
 		Type          string    `json:"type"`
+		ID            int64     `json:"id"`
 		Size          int64     `json:"size"`
 		DownloadCount int       `json:"download_count"`
 	}

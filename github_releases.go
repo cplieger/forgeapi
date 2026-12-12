@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -400,4 +401,104 @@ func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRe
 		return githubwire.RestRelease{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream, "the release read answered no id")
 	}
 	return record, nil
+}
+
+// githubAssetTakes is the asset inputs GitHub's upload takes
+// (https://docs.github.com/en/rest/releases/assets?apiVersion=2026-03-10#upload-a-release-asset).
+var githubAssetTakes = assetTakes{content: true, label: true}
+
+func (c *githubClient) addReleaseAsset(ctx context.Context, repo RepoRef, tag string, req *NewAsset) (Asset, error) {
+	const op = "AddReleaseAsset"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return Asset{}, err
+	}
+	if err := checkNewAsset(tag, req, githubAssetTakes); err != nil {
+		return Asset{}, err
+	}
+	current, err := c.releaseRecord(ctx, op, repo, tag)
+	if err != nil {
+		return Asset{}, err
+	}
+	target, err := c.uploadTarget(ctx, op, repo, &current, req)
+	if err != nil {
+		return Asset{}, err
+	}
+	var record githubwire.RestAsset
+	if _, err := c.send(ctx, "POST /repos/{owner}/{repo}/releases/{id}/assets", &transport.Request{
+		Op: op, Method: http.MethodPost, AbsoluteURL: target, Raw: req.Content, ContentType: sentContentType(req), Into: &record,
+	}); err != nil {
+		return Asset{}, err
+	}
+	return githubAsset(&record), nil
+}
+
+// uploadTarget is the address req's bytes are sent to: the connection's
+// upload root, refused [CodeAnswerMismatch] with nothing sent where the
+// release's upload_url names another origin, since a token follows the
+// bytes there.
+func (c *githubClient) uploadTarget(ctx context.Context, op string, repo RepoRef, release *githubwire.RestRelease, req *NewAsset) (string, error) {
+	root, err := url.Parse(c.uploadRoot)
+	if err != nil {
+		return "", localError(CodeConnectionInvalid, "the connection's upload root does not parse")
+	}
+	named, _, _ := strings.Cut(release.UploadURL, "{")
+	answered, err := url.Parse(named)
+	if err != nil || !sameOrigin(root, answered) {
+		return "", c.core.Fail(ctx, op, transport.REST(http.MethodGet), nil, CodeAnswerMismatch, codes.KindUpstream,
+			"the release names an upload address on another origin than this connection's upload root, which is never followed")
+	}
+	root.Path = strings.TrimSuffix(root.Path, "/") + githubRepoRoute(repo, "/releases/"+strconv.FormatInt(release.ID, 10)+"/assets")
+	query := url.Values{paramName: {req.Name}}
+	if req.Label != "" {
+		query.Set("label", req.Label)
+	}
+	root.RawQuery = query.Encode()
+	return root.String(), nil
+}
+
+// sameOrigin reports whether a and b name one scheme, host and port, a
+// scheme's default port spelled or not.
+func sameOrigin(a, b *url.URL) bool {
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		if strings.EqualFold(u.Scheme, "http") {
+			return "80"
+		}
+		return "443"
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
+}
+
+func (c *githubClient) deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error {
+	const op = "DeleteReleaseAsset"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkAssetDelete(tag, name); err != nil {
+		return err
+	}
+	current, err := c.releaseRecord(ctx, op, repo, tag)
+	if err != nil {
+		return err
+	}
+	names := make([]string, len(current.Assets))
+	for i := range current.Assets {
+		names[i] = current.Assets[i].Name
+	}
+	at, err := assetNamed(ctx, c.core, op, names, name)
+	if err != nil {
+		return err
+	}
+	id := current.Assets[at].ID
+	if id <= 0 {
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), nil, CodeValidation, codes.KindUpstream, "the release read answered an asset with no id")
+	}
+	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/releases/assets/{id}", &transport.Request{
+		Op: op, Method: http.MethodDelete, Path: githubRepoRoute(repo, "/releases/assets/"+strconv.FormatInt(id, 10)),
+	})
+	return err
 }

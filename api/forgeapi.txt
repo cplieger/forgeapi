@@ -133,6 +133,7 @@ type Client struct {
 }
 func (c *Client) AddComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
 func (c *Client) AddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
+func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error)
 func (c *Client) BudgetState() BudgetState
 func (c *Client) CancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error
 func (c *Client) Caps() ConnectionCaps
@@ -145,6 +146,7 @@ func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease
 func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, error)
 func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error
 func (c *Client) DeleteRelease(ctx context.Context, repo RepoRef, tag string) error
+func (c *Client) DeleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error
 func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error
 func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error)
 func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req LabelEdit) (Label, error)
@@ -566,6 +568,15 @@ type Move struct {
 	To *Repository
 }
 const NeedSignIn = "sign-in"
+type NewAsset struct {
+	Name string
+	Content []byte
+	ContentType string
+	Label string
+	URL string
+	DirectPath string
+	LinkType AssetLinkType
+}
 type NewComment struct {
 	Body string
 }

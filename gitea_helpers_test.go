@@ -39,6 +39,7 @@ type giteaInstance struct {
 	server      *httptest.Server
 	headers     http.Header
 	bodies      map[string]string
+	types       map[string]string
 	queries     map[string]url.Values
 	routes      map[string]string
 	requests    []string
@@ -52,6 +53,7 @@ func giteaNewInstance() *giteaInstance {
 	return &giteaInstance{
 		headers: http.Header{},
 		bodies:  map[string]string{},
+		types:   map[string]string{},
 		queries: map[string]url.Values{},
 		routes:  map[string]string{},
 	}
@@ -156,6 +158,7 @@ func giteaNewClockedHarness(t *testing.T, clock func() time.Time, routes map[str
 		in.queries[key] = r.URL.Query()
 		if body != "" {
 			in.bodies[key] = body
+			in.types[key] = r.Header.Get("Content-Type")
 		}
 		maps.Copy(w.Header(), in.headers)
 		answer, ok := in.routes[key]

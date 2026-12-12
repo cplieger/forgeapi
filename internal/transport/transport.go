@@ -1181,6 +1181,12 @@ type Request struct {
 	// [Request.NoCredential] request with no Body; [Conn.Do] refuses either
 	// other pairing before anything is sent.
 	Form url.Values
+	// Raw is a body sent as these bytes under ContentType, a release
+	// asset's own bytes or a multipart form the family built; [Conn.Do]
+	// refuses it beside a JSON or form body, or with no ContentType,
+	// before anything is sent.
+	Raw         []byte
+	ContentType string
 	// Secrets are values the request carries beyond the connection's own, a
 	// form's refresh token or device code, or a code in its path: every text
 	// quoted from its answer ([Response.Quote], the failure's message)
@@ -1589,7 +1595,8 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 // undeclared refuses a request whose row declared no exchange kind or no replay
 // policy, or a replay its kind never takes: a write is resent at most once and
 // a mint never, by the transport. It refuses a form body beside a JSON body or
-// on a request carrying the credential, which a form's own secrets replace.
+// on a request carrying the credential, which a form's own secrets replace,
+// and a raw body beside either or naming no content type.
 func (c *Conn) undeclared(req *Request) *Failure {
 	var why string
 	switch {
@@ -1606,9 +1613,26 @@ func (c *Conn) undeclared(req *Request) *Failure {
 	case len(req.Form) > 0 && !req.NoCredential:
 		why = "a form body is never sent with the connection's credential"
 	default:
+		why = rawRefusal(req)
+	}
+	if why == "" {
 		return nil
 	}
 	return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+}
+
+// rawRefusal is why req's raw body cannot be sent as req names it, empty
+// where it can or req names none.
+func rawRefusal(req *Request) string {
+	switch {
+	case req.Raw == nil:
+		return ""
+	case req.Body != nil || len(req.Form) > 0:
+		return "the request names a raw body beside a JSON or form body"
+	case req.ContentType == "":
+		return "the request names a raw body and no content type"
+	}
+	return ""
 }
 
 // unroutable refuses a request that names its path twice, or whose path the
@@ -1802,6 +1826,8 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	var payload []byte
 	contentType := "application/json"
 	switch {
+	case req.Raw != nil:
+		payload, contentType = req.Raw, req.ContentType
 	case len(req.Form) > 0:
 		payload, contentType = []byte(req.Form.Encode()), "application/x-www-form-urlencoded"
 	case req.Body != nil:

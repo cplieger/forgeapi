@@ -3,6 +3,7 @@ package githubtest
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -185,5 +186,6 @@ func (f *Fake) releaseRecord(repo string, rel *Release) map[string]any {
 		keyWebURL: f.web + "/" + repo + "/releases/tag/" + rel.TagName, "draft": rel.Draft, "prerelease": rel.Prerelease,
 		"immutable": rel.Immutable, keyCreatedAt: stamp(rel.CreatedAt), "published_at": stamp(rel.PublishedAt),
 		keyUpdatedAt: stamp(rel.UpdatedAt), "author": map[string]any{keyLogin: rel.Author, keyID: 1, keyType: typeUser}, "assets": assets,
+		"upload_url": f.web + "/api/uploads/repos/" + repo + "/releases/" + strconv.FormatInt(rel.ID, 10) + "/assets{?name,label}",
 	}
 }

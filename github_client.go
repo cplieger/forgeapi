@@ -17,8 +17,12 @@ type githubClient struct { //nolint:govet // fieldalignment: the field order is 
 	// from the API root: this product serves them beside the REST routes rather
 	// than under them.
 	documentURL string
-	caps        *ConnectionCaps
-	grant       *githubHeldGrant
+	// uploadRoot is where this connection sends a release asset's bytes,
+	// derived once as documentURL is; an upload_url an answer names is
+	// compared against it and never followed.
+	uploadRoot string
+	caps       *ConnectionCaps
+	grant      *githubHeldGrant
 	// credential is the source the transport asks for each token, which
 	// [Account.Credential] reads the token's kind from.
 	credential transport.Credential
@@ -66,7 +70,10 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 	if err != nil {
 		return nil, errOf(err)
 	}
-	c := &githubClient{core: core, credential: credential, documentURL: githubwire.DocumentURL(core.APIBase()), pinGate: make(chan struct{}, 1)}
+	c := &githubClient{
+		core: core, credential: credential, documentURL: githubwire.DocumentURL(core.APIBase()),
+		uploadRoot: githubwire.UploadRoot(core.WebBase(), core.APIBase()), pinGate: make(chan struct{}, 1),
+	}
 	c.versions = newVersionHolder(core, clock, c.readVersion)
 	return c, nil
 }

@@ -14,6 +14,7 @@ type (
 		Name        string      `json:"name"`
 		Body        string      `json:"body"`
 		WebURL      string      `json:"html_url"`
+		UploadURL   string      `json:"upload_url"`
 		Draft       bool        `json:"draft"`
 		Prerelease  bool        `json:"prerelease"`
 		Immutable   bool        `json:"immutable"`
@@ -31,6 +32,7 @@ type (
 		Name          string    `json:"name"`
 		ContentType   string    `json:"content_type"`
 		DownloadURL   string    `json:"browser_download_url"`
+		ID            int64     `json:"id"`
 		Size          int64     `json:"size"`
 		DownloadCount int       `json:"download_count"`
 	}

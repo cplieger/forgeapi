@@ -35,7 +35,7 @@ Answer.Limit: forgeapi.answerOf
 Answer.NotModified: forgeapi.answerOf
 Answer.Result: forgeapi.answerOf
 Answer.Status: forgeapi.answerOf
-Asset: forgeapi.Release
+Asset: forgeapi.Client.AddReleaseAsset
 Asset.ContentType: forgeapi.githubAsset
 Asset.CreatedAt: forgeapi.giteaAsset
 Asset.DownloadURL: forgeapi.giteaAsset
@@ -52,11 +52,11 @@ AssetLink.Name: forgeapi.checkAssetLinks
 AssetLink.URL: forgeapi.checkAssetLinks
 AssetLinkImage: forgeapi.gitlabLinkTypes
 AssetLinkOther: forgeapi.gitlabLinkTypes
-AssetLinkPackage: forgeapi.checkAssetLinks
+AssetLinkPackage: forgeapi.assetShape
 AssetLinkRunbook: forgeapi.gitlabLinkTypes
 AssetLinkType: forgeapi.Asset
 AssetLinkType.String: forgeapi.gitlabLinkSent
-AssetLinkUnknown: forgeapi.checkAssetLinks
+AssetLinkUnknown: forgeapi.assetShape
 Attempt: forgeapi.AttemptHook
 Attempt.Estimate: forgeapi.attemptOf
 Attempt.Family: forgeapi.attemptOf
@@ -119,6 +119,7 @@ CheckUnknown: actions.conclusion
 Client: actions.AddRunnerGroupRunner
 Client.AddComment: conformance.workItemOperations (test)
 Client.AddLabels: conformance.workItemOperations (test)
+Client.AddReleaseAsset: conformance.workItemOperations (test)
 Client.BudgetState: conformance.operations (test)
 Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: seam.Conn.Hosted
@@ -131,6 +132,7 @@ Client.CreateRelease: conformance.workItemOperations (test)
 Client.CreateTag: conformance.workItemOperations (test)
 Client.DeleteLabel: conformance.workItemOperations (test)
 Client.DeleteRelease: conformance.workItemOperations (test)
+Client.DeleteReleaseAsset: conformance.workItemOperations (test)
 Client.DeleteTag: conformance.workItemOperations (test)
 Client.EditIssue: conformance.workItemOperations (test)
 Client.EditLabel: conformance.workItemOperations (test)
@@ -522,6 +524,14 @@ Move: forgeapi.CommitChecks
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
+NewAsset: forgeapi.Client.AddReleaseAsset
+NewAsset.Content: forgeapi.assetShape
+NewAsset.ContentType: forgeapi.assetShape
+NewAsset.DirectPath: forgeapi.assetTakes.refuse
+NewAsset.Label: forgeapi.assetTakes.refuse
+NewAsset.LinkType: forgeapi.assetShape
+NewAsset.Name: forgeapi.assetShape
+NewAsset.URL: forgeapi.assetShape
 NewComment: forgeapi.Client.AddComment
 NewComment.Body: forgeapi.checkComment
 NewCommitStatus: forgeapi.Client.SetCommitStatus

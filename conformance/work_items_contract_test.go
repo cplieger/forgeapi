@@ -376,6 +376,26 @@ var workItemOperations = []operation{
 		},
 	},
 	{
+		method:   "Client.AddReleaseAsset",
+		zero:     forgeapi.Asset{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			asset := forgeapi.NewAsset{Name: assetName, Content: []byte("example"), ContentType: assetType}
+			if s.product == spec.GitLab {
+				asset = forgeapi.NewAsset{Name: assetName, URL: assetURL, LinkType: forgeapi.AssetLinkPackage}
+			}
+			return c.AddReleaseAsset(ctx, s.repo, releaseTag, asset)
+		},
+		expect: func(_ spec.Product, got any) []check { return assetChecks(got.(forgeapi.Asset)) },
+	},
+	{
+		method:   "Client.DeleteReleaseAsset",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.DeleteReleaseAsset(ctx, s.repo, releaseTag, assetName)
+		},
+	},
+	{
 		method:   "Client.CreateTag",
 		zero:     forgeapi.Tag{},
 		mutation: true,
@@ -452,6 +472,22 @@ func releaseChecks(prefix string, g forgeapi.Release) []check {
 		eq(prefix+"Assets[].UpdatedAt", a.UpdatedAt, updatedAt),
 		eq(prefix+"Assets[].LinkType", a.LinkType, forgeapi.AssetLinkPackage),
 		eq(prefix+"Assets[].External", a.External, true),
+	}
+}
+
+// assetChecks is the asset an asset fixture answers as just added: the
+// release fixtures' asset, downloaded no time yet.
+func assetChecks(g forgeapi.Asset) []check {
+	return []check{
+		eq("Name", g.Name, assetName),
+		eq("DownloadURL", g.DownloadURL, assetURL),
+		eq("ContentType", g.ContentType, assetType),
+		eq("Size", g.Size, int64(assetSize)),
+		absent("Downloads", g.Downloads, 0, forgeapi.CountUnknown),
+		eq("CreatedAt", g.CreatedAt, createdAt),
+		eq("UpdatedAt", g.UpdatedAt, updatedAt),
+		eq("LinkType", g.LinkType, forgeapi.AssetLinkPackage),
+		eq("External", g.External, false),
 	}
 }
 

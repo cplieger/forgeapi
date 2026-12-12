@@ -3,9 +3,12 @@ package forgeapi
 import (
 	"context"
 	"fmt"
+	"mime"
+	"net/http"
 	"strings"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -920,4 +923,194 @@ func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, 
 //	DeleteTag  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
 func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error {
 	return errOf(c.d.deleteTag(ctx, repo, name))
+}
+
+// NewAsset is the file or link [Client.AddReleaseAsset] adds to a release:
+// its bytes in Content or a link in URL, exactly one of the two. An input
+// the forge does not take is refused [CodeRequestInvalid] before any
+// request, its godoc naming the forges that take it.
+type NewAsset struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the name and the bytes first
+	// Name is its file name, or a link's name; required.
+	Name string
+	// Content is its bytes, sent as they are. GitLab takes none: its
+	// release assets are links.
+	Content []byte
+	// ContentType is the media type the bytes are sent under, which GitHub
+	// records as the asset's; empty sends application/octet-stream.
+	ContentType string
+	// Label is its label on the release page. Only GitHub takes it.
+	Label string
+	// URL is the address of bytes another server holds, added as a link.
+	// Only GitLab and Forgejo take it.
+	URL string
+	// DirectPath and LinkType are a link's, as [AssetLink]'s. Only GitLab
+	// takes them.
+	DirectPath string
+	LinkType   AssetLinkType
+}
+
+// assetTakes is which [NewAsset] inputs a forge takes beside Name.
+type assetTakes struct {
+	content, label, link, linkDetail bool
+}
+
+// assetContentType is the media type an asset's bytes are sent under where
+// [NewAsset.ContentType] names none.
+const assetContentType = "application/octet-stream"
+
+// checkNewAsset refuses an asset of tag's release a forge cannot add: no
+// name, neither or both of bytes and a link, a media type that does not
+// parse, or an input the forge does not take.
+func checkNewAsset(tag string, req *NewAsset, takes assetTakes) error {
+	if err := checkTagName(tag); err != nil {
+		return err
+	}
+	why := assetShape(req)
+	if why == "" {
+		why = takes.refuse(req)
+	}
+	if why != "" {
+		return localError(CodeRequestInvalid, why)
+	}
+	return nil
+}
+
+// assetShape is why no forge can add req, empty where one can.
+func assetShape(req *NewAsset) string {
+	switch {
+	case req.Name == "":
+		return "the asset has no name"
+	case (req.Content == nil) == (req.URL == ""):
+		return "an asset is its bytes or a link: set exactly one of Content and URL"
+	case req.LinkType < AssetLinkUnknown || req.LinkType > AssetLinkPackage:
+		return "the link type is none of other, runbook, image and package"
+	case req.ContentType == "":
+		return ""
+	case req.Content == nil:
+		return "a link is sent with no media type"
+	}
+	if _, _, err := mime.ParseMediaType(req.ContentType); err != nil {
+		return "the content type is not a media type"
+	}
+	return ""
+}
+
+// refuse is why a forge taking t cannot add req, empty where it can.
+func (t assetTakes) refuse(req *NewAsset) string {
+	switch {
+	case req.Content != nil && !t.content:
+		return "this forge's release assets are links and take no bytes"
+	case req.URL != "" && !t.link:
+		return "this forge's release assets are files and take no link"
+	case req.Label != "" && !t.label:
+		return "only GitHub labels a release asset"
+	case (req.DirectPath != "" || req.LinkType != AssetLinkUnknown) && !t.linkDetail:
+		return "only GitLab's release links take a direct path or a link type"
+	}
+	return ""
+}
+
+// checkAssetDelete refuses an asset delete no route can address: a tag
+// outside the ref form or no asset name.
+func checkAssetDelete(tag, name string) error {
+	if err := checkTagName(tag); err != nil {
+		return err
+	}
+	if name == "" {
+		return localError(CodeRequestInvalid, "the asset delete names no asset")
+	}
+	return nil
+}
+
+// sentContentType is the media type req's bytes are sent under.
+func sentContentType(req *NewAsset) string {
+	if req.ContentType == "" {
+		return assetContentType
+	}
+	return req.ContentType
+}
+
+// assetNamed is the index in names of the one asset named name, a release's
+// asset names in its order: none answers [KindNotFound] and several, which
+// a name cannot tell apart, [CodeRequestInvalid], both with nothing deleted.
+func assetNamed(ctx context.Context, core *transport.Conn, op string, names []string, name string) (int, error) {
+	at, count := -1, 0
+	for i, n := range names {
+		if n == name {
+			at, count = i, count+1
+		}
+	}
+	switch {
+	case count == 0:
+		return 0, core.Fail(ctx, op, transport.REST(http.MethodGet), nil, "", codes.KindNotFound, "the release carries no asset of that name")
+	case count > 1:
+		return 0, localError(CodeRequestInvalid, "the release carries several assets of that name, which a name cannot tell apart; nothing was deleted")
+	}
+	return at, nil
+}
+
+// AddReleaseAsset adds a file or a link to repo's release of tag and
+// answers the asset as the forge recorded it. A tag with no release answers
+// [KindNotFound], and a name the release already carries answers the
+// forge's refusal on GitHub and GitLab.
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/releases/tags/{tag} for the release's id, its upload_url and its assets; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; then POST /repos/{owner}/{repo}/releases/{id}/assets with name and label in the query and the bytes as the body under their media type, sent to the connection's upload root, never to the upload_url the answer names: https://uploads.github.com on github.com, https://uploads.SUBDOMAIN.ghe.com on GHE.com and the instance's /api/uploads on Enterprise Server; an upload_url on another origin refused answer_mismatch with nothing uploaded; on the connection's first REST request, GET /versions first, which decides the API version pin, 2 to 4 requests
+//	GitLab   POST /api/v4/projects/{id}/releases/{tag}/assets/links with name, url, direct_asset_path and link_type (lib/api/release/links.rb:58-85), the tag sent as one argument, a release's assets being links: bytes are refused request_invalid before any request; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/releases/tags/{tag} for the release's id and its assets; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written; then POST /api/v1/repos/{owner}/{repo}/releases/{id}/assets?name= with the bytes as the body under their media type (routers/api/v1/repo/release_attachment.go), answered 201 with the attachment, 2 to 3 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/releases/tags/{tag} for the release's id and its assets; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written; then POST /api/v1/repos/{owner}/{repo}/releases/{id}/assets?name= with the bytes as the body under their media type, or a link as a multipart form holding external_url and no attachment part (routers/api/v1/repo/release_attachment.go), answered 201 with the attachment, 2 to 3 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	AddReleaseAsset  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitHub departs from the normalized contract:
+//
+//	LinkType  cannot supply  AssetLinkUnknown: only GitLab's release assets are typed links
+//	External  cannot supply  false: only Forgejo's assets link to bytes another server holds (type external)
+//
+// GitLab departs from the normalized contract:
+//
+//	ContentType  cannot supply  empty: only GitHub's asset record carries content_type
+//	UpdatedAt    cannot supply  zero: only GitHub's asset record carries updated_at
+//	External     cannot supply  false: only Forgejo's assets link to bytes another server holds (type external)
+//	Size         cannot supply  zero: a release link carries no size (lib/api/entities/releases/link.rb)
+//	Downloads    cannot supply  CountUnknown: a release link counts no download (lib/api/entities/releases/link.rb)
+//	CreatedAt    cannot supply  zero: a release link carries no time (lib/api/entities/releases/link.rb)
+//
+// Gitea departs from the normalized contract:
+//
+//	ContentType  cannot supply  empty: only GitHub's asset record carries content_type
+//	UpdatedAt    cannot supply  zero: only GitHub's asset record carries updated_at
+//	LinkType     cannot supply  AssetLinkUnknown: only GitLab's release assets are typed links
+//	External     cannot supply  false: only Forgejo's assets link to bytes another server holds (type external)
+//
+// Forgejo departs from the normalized contract:
+//
+//	ContentType  cannot supply  empty: only GitHub's asset record carries content_type
+//	UpdatedAt    cannot supply  zero: only GitHub's asset record carries updated_at
+//	LinkType     cannot supply  AssetLinkUnknown: only GitLab's release assets are typed links
+func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreateRelease takes its NewRelease
+	v, err := c.d.addReleaseAsset(ctx, repo, tag, &req)
+	return v, errOf(err)
+}
+
+// DeleteReleaseAsset deletes the asset named name from repo's release of
+// tag. A tag with no release, or a release with no asset of the name,
+// answers [KindNotFound]; a release carrying several of the name is refused
+// [CodeRequestInvalid] with nothing deleted.
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/releases/tags/{tag} for the release's id, its upload_url and its assets; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; then DELETE /repos/{owner}/{repo}/releases/assets/{id} for the asset of the name; an asset name the release lacks answers not found, and one it carries twice is refused request_invalid, with nothing deleted; on the connection's first REST request, GET /versions first, which decides the API version pin, 2 to 4 requests
+//	GitLab   GET /api/v4/projects/{id}/releases/{tag} for its links' ids, then DELETE /api/v4/projects/{id}/releases/{tag}/assets/links/{link_id} for the link of the name (lib/api/release/links.rb:150-174); an asset name the release lacks answers not found, and one it carries twice is refused request_invalid, with nothing deleted; where the project moved, the read's 301, followed, then GET /api/v4/projects/{id} once, refused repo_ref_stale with its new home and nothing written, 2 to 3 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/releases/tags/{tag} for the release's id and its assets; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written; then DELETE /api/v1/repos/{owner}/{repo}/releases/{id}/assets/{attachment_id} for the attachment of the name, answered 204; an asset name the release lacks answers not found, and one it carries twice is refused request_invalid, with nothing deleted, 2 to 3 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/releases/tags/{tag} for the release's id and its assets; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written; then DELETE /api/v1/repos/{owner}/{repo}/releases/{id}/assets/{attachment_id} for the attachment of the name, answered 204; an asset name the release lacks answers not found, and one it carries twice is refused request_invalid, with nothing deleted, 2 to 3 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	DeleteReleaseAsset  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+func (c *Client) DeleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error {
+	return errOf(c.d.deleteReleaseAsset(ctx, repo, tag, name))
 }

@@ -42,7 +42,7 @@ func (c *githubClient) listLabels(ctx context.Context, repo RepoRef, opts ...Lis
 	owner, name, _ := strings.Cut(repo.Selector, "/")
 	var payload githubwire.DocLabelsPayload
 	result, err := c.execute(ctx, op, githubwire.RepoLabels, map[string]any{
-		githubVarOwner: owner, "name": name,
+		githubVarOwner: owner, paramName: name,
 		githubVarFirst: min(set.PageBound, githubwire.RepoOwnedPageCeiling),
 		githubVarAfter: githubNullableString(after),
 	}, &payload)
