@@ -26,7 +26,8 @@ name: live
 # leaves it as it found it: the suite removes what an aborted run left under the
 # lane's marks, lists the sandbox, closes what each case opened, deletes the branches,
 # tags, releases and labels it made, restores the description and archive state it
-# changed, and fails when the closing listing differs from the opening one. One run at a time, so the run's own prefix is one run's.
+# changed, and fails when the closing listing differs from the opening one. One run at
+# a time, so the run's own prefix is one run's.
 #
 # The hosted sandboxes carry their own CI: one passing and one failing job on a push to
 # a forgeapi-ci-* branch and on dispatch, which is what the run listing and the re-run

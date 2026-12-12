@@ -6,7 +6,13 @@ This page covers what each call costs in requests and how a client paces itself 
 
 Each operation's godoc publishes what the call costs on each product, under the line `Per forge:`, as one figure or as a range. A range means the operation has more than one path, such as a cached answer against a fresh read, a paginated list against a single page, or a further read that a moved repository forces. A call never spends more than its operation's published ceiling, plus the connection reads described below where the connection does not hold them yet. The test suite checks the figure for each operation on each product.
 
-On GitLab, an owner named by digits alone costs one more request on every page of `ListRepos` under `WithOwner`. Every GitLab namespace route reads such a name as a numeric id, so the library first resolves the name to the id of the group or user that holds it.
+On GitLab, an owner named by digits alone costs one more request on every page of `ListRepos` and `ListMyIssues` under `WithOwner`. Every GitLab namespace route reads such a name as a numeric id, so the library first resolves the name to the id of the group or user that holds it.
+
+A label write's price grows with the names it carries. Where a block says "plus one per label name", the call sends one request for each distinct name, and "plus up to 2 per label name" means only the names the item carries cost requests. `AddLabels` and a GitLab `RemoveLabels` send every name in one request. On Gitea and Forgejo a write that names labels first reads the repository's labels, and the organization's for a name the repository lacks, to resolve each name to the id the write takes.
+
+On GitHub, the run route serves one created filter through a result window of 1,000 runs, ending with the whole page that reaches it. A `ListRuns` walk under `WithSince` that goes past the window costs more pages than its runs fill. Each page still costs what the block states, but each time the walk narrows its created range, it reads the runs of one second twice, so it pays once more for the pages those runs fill.
+
+On GitHub, `AddReleaseAsset` sends the asset to the connection's upload root, `uploads.github.com` on github.com, `uploads.SUBDOMAIN.ghe.com` on GHE.com and the instance's `/api/uploads` on GitHub Enterprise Server, never to the address the release's answer names, and refuses the upload with `CodeAnswerMismatch` where that address is on another origin. It spends the core pool, as the connection's other REST writes do.
 
 ## Revalidated reads
 

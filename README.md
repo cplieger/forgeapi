@@ -2,9 +2,9 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/v3.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/v3) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi)](https://github.com/cplieger/forgeapi/blob/main/go.mod) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/forgeapi/badges/mutation.json)](https://github.com/cplieger/forgeapi/issues?q=label%3Agremlins-tracker)
 
-forgeapi lets your Go code read accounts, owners and repositories on GitHub, GitLab, Gitea and Forgejo through one client and one set of types.
+forgeapi lets your Go code read and change accounts, owners, repositories, issues, labels, commit statuses, runs, releases and tags on GitHub, GitLab, Gitea and Forgejo through one client and one set of types.
 
-It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v3 is in development: its `v3.0.0-dev.N` tags carry the transport, the credentials, the git credential helper, the owner and repository reads, and GitHub's Actions and Apps packages, and the work-item operations and the merge arrive in later dev tags. It is licensed under Apache-2.0. It depends only on filesafe, httpcache, httpclient, jsonx, masked, sealed, ssrf, textsafe and urlform, nine modules by the same author.
+It replaces four API clients and the differences in routes, field names and value shapes you would otherwise handle. v3 is in development: its `v3.0.0-dev.N` tags carry the transport, the credentials, the git credential helper, the owner and repository operations, issues, labels, commit statuses, runs, releases and tags, GitHub's Actions and Apps packages, GitLab's CI package and Gitea's and Forgejo's Actions package, and pull requests and the merge arrive in a later dev tag. It is licensed under Apache-2.0. It depends only on filesafe, httpcache, httpclient, jsonx, masked, sealed, ssrf, textsafe and urlform, nine modules by the same author.
 
 ## Why use it
 
@@ -49,21 +49,23 @@ repos, err := client.ListRepos(ctx, forgeapi.WithPageBound(1))
 
 - `Open` detects which forge a URL points at, unless the connection pins `Family` or names a known instance. [Connecting to a forge](docs/connecting.md) covers what detection costs.
 - An instance on a private network or on plain `http` is refused until you pass `forgeapi.WithPrivateAddresses(true)` or `forgeapi.WithPlaintextHTTP(true)`. Plain HTTP sends the token and every request in cleartext.
-- `forgeapi.WithMutations(false)` makes a client read-only. In tests, `forgeapi.WithWireTransport` takes an `http.RoundTripper` that answers requests without a network, and `github/githubtest` holds a fake GitHub instance.
+- `forgeapi.WithMutations(false)` makes a client read-only. In tests, `forgeapi.WithWireTransport` takes an `http.RoundTripper` that answers requests without a network, and `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest` hold fake GitHub, GitLab, and Gitea and Forgejo instances.
 - A connection carries its credential as a `CredentialSource`, or sets `Anonymous: true`. `NewStaticSource` is the source for a token that never changes, and the `creds` package holds stored, device sign-in and GitHub App sources. [Credentials](docs/credentials.md) covers them.
 
 ## API
 
-- `Client` holds every shared operation: `Whoami`, `ResolveOwner`, `ListOwners`, `ReadRepo`, `ListRepos`, `GrantCaps`, `RepoAffordances`, `Caps`, `BudgetState` and `PoolOf`. Every one of them reads.
+- `Client` holds every shared operation. Accounts and owners: `Whoami`, `ResolveOwner`, `ListOwners`. Repositories: `ReadRepo`, `ListRepos`, `EditRepo`, `ArchiveRepo`, `UnarchiveRepo`. Issues: `ListIssues`, `ListMyIssues`, `ReadIssue`, `CreateIssue`, `EditIssue`, `CloseIssue`, `ReopenIssue`, `LockIssue`, `UnlockIssue`, `AddComment`. Labels: `ListLabels`, `AddLabels`, `RemoveLabels`, `CreateLabel`, `EditLabel`, `DeleteLabel`. Checks and runs: `CommitStatus`, `SetCommitStatus`, `ListRuns`, `ReadRun`, `RerunFailedRun`, `CancelRun`. Releases and tags: `ListReleases`, `LatestRelease`, `ReleaseByTag`, `CreateRelease`, `EditRelease`, `DeleteRelease`, `AddReleaseAsset`, `DeleteReleaseAsset`, `ListTags`, `CreateTag`, `DeleteTag`. What a client may do and spend: `GrantCaps`, `RepoAffordances`, `Caps`, `BudgetState` and `PoolOf`. A read-only client, `WithMutations(false)`, refuses every write with `CodeMutationsDisabled` before any request.
 - `Connection` describes an instance, `RepoRef` and `RepoSelector` address a repository, and `Option`, `ListOption` and `GrantOption` configure a client, a list call and a grant read.
 - Every list answers a `Page` with a `Next` cursor, and `ListAll` walks a list whole or answers an error. [Pages and continuations](docs/pagination.md) covers both.
 - `Client.Caps`, `GrantCaps` and `RepoAffordances` answer what an instance, a credential and a repository support, each answer as a `Support` with the `Evidence` behind it.
 - `PersonAction` marks a call as a person's action: its writes, and the reads around them, pass the mutation reserve. `WithAttemptHook` sees every attempt a client sends, with `Attempt.Write` marking a write and `Attempt.Person` the mark, and may refuse one before it is sent. `BudgetState.Pools` and `Client.PoolOf` report the rate-limit pools a client draws on. [Request prices and the budget](docs/request-prices.md) covers all of these.
-- `forgeapi.ReadLimit` reads a forge answer's rate-limit facts the way the client's `Error` reads them, for a caller with its own wire. `github/githubtest.LimitCases` holds GitHub's rate-limit answers as cases to run a classifier against. [Request prices and the budget](docs/request-prices.md#reading-a-rate-limit) covers both.
+- `forgeapi.ReadLimit` reads a forge answer's rate-limit facts the way the client's `Error` reads them, for a caller with its own wire. `LimitCases` in `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest` holds each family's rate-limit answers as cases to run a classifier against. [Request prices and the budget](docs/request-prices.md#reading-a-rate-limit) covers both.
 - `ParseRemote` reads a git remote, in its URL or scp form, as the `Remote` it names, so every spelling of one repository answers one `Remote.Key`. [Connecting to a forge](docs/connecting.md#repository-identifiers) covers it.
 - `creds` keeps credentials in a sealed file store, with a single writer and read-only readers, and holds the sources that rotate a token inside one client's life: the stored source, which refreshes under a claim, the OAuth device sign-in, and GitHub App installation tokens and JWTs. `gitcred` answers git's credential helper protocol from that store. [Credentials](docs/credentials.md) covers both.
 - `github/owners` reads a GitHub owner by its account id and an organization's plan.
-- `github/actions` reads a repository's runs that have not finished and a workflow's runs as `forgeapi.Run`, the latter filtered with `forgeapi.WithRunState`, and a run's jobs. It reads, relabels and deletes self-hosted runners, reads and writes runner groups, the self-hosted runner policy and the variables of a repository, an organization and an environment, lists, reads, enables, disables and dispatches workflows and reads their usage, and reads the Actions inbound domains a runner host must reach.
+- `github/actions` reads a repository's runs that have not finished and a workflow's runs as `forgeapi.Run`, the latter filtered with `forgeapi.WithRunState`, and a run's jobs. It reads, relabels and deletes self-hosted runners, reads and writes runner groups, the self-hosted runner policy and the variables of a repository, an organization and an environment, lists, reads, enables, disables and dispatches workflows and reads their usage, reads the Actions inbound domains a runner host must reach, starts a whole run again, approves a fork's run and reviews a run's pending deployments.
+- `gitlab/ci` starts the manual jobs a GitLab pipeline waits on.
+- `gitea/actions` starts a whole Gitea or Forgejo run again and approves a Gitea run held for approval.
 - `github/apps` reads the authenticated GitHub App and its installations, deletes, suspends and unsuspends an installation, reads an installation's repositories, lists a user's installations and their repositories and adds or removes a repository on one, and converts an App manifest into the App and its key. [Extensions](docs/extensions.md) lists the extension packages.
 
 Per-symbol detail is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/v3).
@@ -107,6 +109,7 @@ forgeapi leaves these out on purpose. [Non-goals](docs/non-goals.md) gives the r
 - [Connecting to a forge](docs/connecting.md) covers connections, forge detection, options and capabilities.
 - [Credentials](docs/credentials.md) covers the credential interface, the static source, the credential store, sealed records and key rotation, the stored, device sign-in and GitHub App sources, and the git credential helper.
 - [Pages and continuations](docs/pagination.md) explains paging, resuming a list and walking one whole.
+- [Lists across repositories](docs/cross-repository-lists.md) covers `ListMyIssues`.
 - [Renamed and moved repositories](docs/renames.md) says what a call answers after a move.
 - [Request prices and the budget](docs/request-prices.md) covers call costs and pacing.
 - [The read cache](docs/read-cache.md) covers revalidated reads and the memory bound.
