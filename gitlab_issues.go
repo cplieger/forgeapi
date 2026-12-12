@@ -208,7 +208,12 @@ func gitlabLabels(in []gitlabwire.RestLabel) []Label {
 	}
 	out := make([]Label, 0, len(in))
 	for i := range in {
-		out = append(out, Label{Name: in[i].Name, Color: labelColor(in[i].Color), Description: in[i].Description})
+		l := &in[i]
+		out = append(out, Label{
+			Name: l.Name, Color: labelColor(l.Color), Description: l.Description, TextColor: labelColor(l.TextColor),
+			Archived: l.Archived != nil && *l.Archived, OpenIssues: countOf(l.OpenIssuesCount),
+			ClosedIssues: countOf(l.ClosedIssuesCount), OpenPullRequests: countOf(l.OpenMergeRequestsCount),
+		})
 	}
 	return out
 }

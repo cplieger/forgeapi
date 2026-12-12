@@ -40,6 +40,12 @@ type driver interface {
 	lockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
 	unlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
 	addComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
+	listLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
+	addLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
+	removeLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
+	createLabel(ctx context.Context, repo RepoRef, req *NewLabel) (Label, error)
+	editLabel(ctx context.Context, repo RepoRef, name string, req *LabelEdit) (Label, error)
+	deleteLabel(ctx context.Context, repo RepoRef, name string) error
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

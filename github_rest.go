@@ -134,7 +134,7 @@ func (c *githubClient) readRepoJSON(ctx context.Context, op, row, path string, q
 		return err
 	}
 	if moved.read {
-		return c.stale(ctx, op, http.MethodGet, resp, &moved)
+		return c.stale(ctx, op, resp, &moved)
 	}
 	return nil
 }
@@ -164,7 +164,7 @@ func (c *githubClient) followMove(ctx context.Context, op string, resp *transpor
 		moved.to = c.newHomeOf(ctx, op, moved.forgeID)
 	}
 	if moved.to == nil || err != nil {
-		return c.stale(ctx, op, http.MethodGet, resp, moved)
+		return c.stale(ctx, op, resp, moved)
 	}
 	return nil
 }
@@ -193,12 +193,12 @@ func (c *githubClient) newHomeOf(ctx context.Context, op string, forgeID int64) 
 // stale is the refusal a repository-addressed call answers when the transport followed
 // a redirect to reach its answer, which on this product is what a rename or a transfer
 // looks like. answer is the answer the move arrived on.
-func (c *githubClient) stale(ctx context.Context, op, method string, answer *transport.Response, moved *githubRename) error {
+func (c *githubClient) stale(ctx context.Context, op string, answer *transport.Response, moved *githubRename) error {
 	reason := "this repository answered from another address, which on this product is a rename or a transfer; the read that resolves its new home did not answer, so re-point by its forge id or by listing the repositories again"
 	if moved.to != nil {
 		reason = "this repository answered from another address, which on this product is a rename or a transfer; its new home is named here, so re-point the reference that was stored"
 	}
-	fe := c.core.Fail(ctx, op, transport.REST(method), answer, CodeRepoRefStale, codes.KindMoved, reason)
+	fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeRepoRefStale, codes.KindMoved, reason)
 	return movedError(fe, moved.forgeID, moved.to)
 }
 

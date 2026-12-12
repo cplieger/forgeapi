@@ -12,9 +12,15 @@ type (
 	// RestLabel is a label as the label routes answer it, and as the issue
 	// routes do under with_labels_details (lib/api/entities/label_basic.rb).
 	RestLabel struct {
-		Name        string `json:"name"`
-		Color       string `json:"color"`
-		Description string `json:"description"`
+		Archived               *bool  `json:"archived"`
+		OpenIssuesCount        *int   `json:"open_issues_count"`
+		ClosedIssuesCount      *int   `json:"closed_issues_count"`
+		OpenMergeRequestsCount *int   `json:"open_merge_requests_count"`
+		Name                   string `json:"name"`
+		Color                  string `json:"color"`
+		TextColor              string `json:"text_color"`
+		Description            string `json:"description"`
+		ID                     int64  `json:"id"`
 	}
 
 	// IssueLabels is an issue's labels: objects under with_labels_details,

@@ -94,14 +94,19 @@ type Client struct {
 	// contains unexported members
 }
 func (c *Client) AddComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
+func (c *Client) AddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 func (c *Client) BudgetState() BudgetState
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
 func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
 func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
+func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (Label, error)
+func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error
 func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error)
+func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req LabelEdit) (Label, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
+func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
@@ -109,6 +114,7 @@ func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, re
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
+func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
@@ -424,6 +430,26 @@ type Label struct {
 	Name string
 	Color string
 	Description string
+	TextColor string
+	IsDefault bool
+	Exclusive bool
+	Archived bool
+	OpenIssues int
+	ClosedIssues int
+	OpenPullRequests int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+type LabelEdit struct {
+	Name *string
+	Color *string
+	Description *string
+	Exclusive *bool
+	Archived *bool
+}
+type LabelTarget struct {
+	PR PRRef
+	Issue IssueRef
 }
 type Limit struct {
 	Reset time.Time
@@ -467,6 +493,13 @@ type NewIssue struct {
 	Body string
 	Labels []string
 }
+type NewLabel struct {
+	Name string
+	Color string
+	Description string
+	Exclusive bool
+	Archived bool
+}
 func NewStaticSource(conn Connection, token masked.Secret, opts ...Option) (*StaticSource, error)
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
@@ -482,6 +515,9 @@ type OwnerKind int
 const OwnerOrg OwnerKind = iota + 2
 const OwnerUnknown OwnerKind = iota
 const OwnerUser OwnerKind = iota + 1
+type PRRef struct {
+	Number int
+}
 type Pacing struct {
 	Writes []Window
 	CPU time.Duration
@@ -1425,6 +1461,7 @@ type Issues struct {
 	// contains unexported members
 }
 func (s *Issues) Add(repo string, issue *Issue)
+func (s *Issues) AddLabel(repo string, label Label)
 func (s *Issues) Issue(repo string, number int) (Issue, bool)
 type Job struct {
 	CreatedAt time.Time
@@ -1451,6 +1488,8 @@ type Label struct {
 	Name string
 	Color string
 	Description string
+	ID int64
+	Default bool
 }
 type LimitCase struct {
 	Header http.Header

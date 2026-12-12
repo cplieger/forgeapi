@@ -30,7 +30,7 @@ func TestGiteaReadIssueAnswersEveryFieldTheRecordSends(t *testing.T) {
 		t.Fatalf("ReadIssue = %v, want the issue", err)
 	}
 	if got.Ref.Number != 7 || got.ForgeID != 70 || got.Author != "alice" || got.AuthorKind != AccountKindUser ||
-		!slices.Equal(got.Labels, []Label{{Name: "kind/bug", Color: "#ee0701", Description: "d"}}) || got.State != IssueStateClosed ||
+		!slices.Equal(got.Labels, []Label{{Name: "kind/bug", Color: "#ee0701", Description: "d", Exclusive: true, OpenIssues: CountUnknown, ClosedIssues: CountUnknown, OpenPullRequests: CountUnknown}}) || got.State != IssueStateClosed ||
 		!got.Locked || got.Comments != 4 || !got.ClosedAt.Equal(time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)) ||
 		!got.DueDate.Equal(time.Date(2026, 1, 20, 23, 59, 59, 0, time.UTC)) {
 		t.Errorf("ReadIssue = %+v, want the record's every field", got)

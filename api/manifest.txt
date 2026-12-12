@@ -83,14 +83,19 @@ CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
 Client: actions.AddRunnerGroupRunner
 Client.AddComment: conformance.workItemOperations (test)
+Client.AddLabels: conformance.workItemOperations (test)
 Client.BudgetState: conformance.operations (test)
 Client.Caps: seam.Conn.Hosted
 Client.Close: forgeapi.openPinned
 Client.CloseIssue: conformance.workItemOperations (test)
 Client.CreateIssue: conformance.workItemOperations (test)
+Client.CreateLabel: conformance.workItemOperations (test)
+Client.DeleteLabel: conformance.workItemOperations (test)
 Client.EditIssue: conformance.workItemOperations (test)
+Client.EditLabel: conformance.workItemOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListIssues: conformance.workItemOperations (test)
+Client.ListLabels: conformance.workItemOperations (test)
 Client.ListMyIssues: conformance.workItemOperations (test)
 Client.ListOwners: conformance.operations (test)
 Client.ListRepos: conformance.lists (test)
@@ -98,6 +103,7 @@ Client.LockIssue: conformance.workItemOperations (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
 Client.ReadRepo: conformance.operations (test)
+Client.RemoveLabels: conformance.workItemOperations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
 Client.RepoAffordances: conformance.operations (test)
 Client.ResolveOwner: conformance.operations (test)
@@ -359,7 +365,7 @@ IssueLink.RepoForgeID: forgeapi.githubClient.normalizeDocIssue
 IssueLock: forgeapi.Client.LockIssue
 IssueLock.Reason: forgeapi.checkLock
 IssueRef: forgeapi.Client.AddComment
-IssueRef.Number: forgeapi.checkIssueRef
+IssueRef.Number: forgeapi.LabelTarget.number
 IssueState: forgeapi.Issue
 IssueState.String: an interface's String
 IssueStateClosed: forgeapi.giteaIssueRecordStates
@@ -386,10 +392,28 @@ KindUnauthorized: forgeapi.errTokenChanged
 KindUnknown: creds.TestEveryGrantFailureIsTheSources (test)
 KindUnsupported: actions.ExampleListWorkflowRuns (test)
 KindUpstream: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
-Label: forgeapi.Issue
+Label: forgeapi.Client.CreateLabel
+Label.Archived: forgeapi.giteaLabels
+Label.ClosedIssues: forgeapi.gitlabLabels
 Label.Color: forgeapi.giteaLabels
+Label.CreatedAt: forgeapi.githubClient.listLabels
 Label.Description: forgeapi.giteaLabels
+Label.Exclusive: forgeapi.giteaLabels
+Label.IsDefault: forgeapi.githubClient.listLabels
 Label.Name: forgeapi.giteaLabels
+Label.OpenIssues: forgeapi.gitlabLabels
+Label.OpenPullRequests: forgeapi.gitlabLabels
+Label.TextColor: forgeapi.gitlabLabels
+Label.UpdatedAt: forgeapi.githubClient.listLabels
+LabelEdit: forgeapi.Client.EditLabel
+LabelEdit.Archived: forgeapi.checkLabelEdit
+LabelEdit.Color: forgeapi.checkLabelEdit
+LabelEdit.Description: forgeapi.checkLabelEdit
+LabelEdit.Exclusive: forgeapi.checkLabelEdit
+LabelEdit.Name: forgeapi.checkLabelEdit
+LabelTarget: forgeapi.Client.AddLabels
+LabelTarget.Issue: forgeapi.LabelTarget.number
+LabelTarget.PR: forgeapi.LabelTarget.number
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
 Limit.Limited: forgeapi.ReadLimit
@@ -426,6 +450,12 @@ NewIssue: forgeapi.Client.CreateIssue
 NewIssue.Body: forgeapi.giteaClient.createIssue
 NewIssue.Labels: forgeapi.Client.CreateIssue
 NewIssue.Title: forgeapi.checkNewIssue
+NewLabel: forgeapi.Client.CreateLabel
+NewLabel.Archived: forgeapi.checkNewLabel
+NewLabel.Color: forgeapi.checkNewLabel
+NewLabel.Description: forgeapi.giteaClient.createLabel
+NewLabel.Exclusive: forgeapi.checkNewLabel
+NewLabel.Name: forgeapi.checkNewLabel
 NewStaticSource: actions.ExampleListWorkflowRuns (test)
 Open: githubtest.Fake.Client
 Option: creds.AppSource
@@ -438,6 +468,8 @@ OwnerKind: forgeapi.Owner
 OwnerOrg: forgeapi.giteaClient.listOwners
 OwnerUnknown: forgeapi.giteaClient.recordOwnerKind
 OwnerUser: forgeapi.giteaClient.ownNamespace
+PRRef: forgeapi.LabelTarget
+PRRef.Number: forgeapi.LabelTarget.number
 Pacing: forgeapi.ConnectionCaps
 Pacing.CPU: forgeapi.withPacing
 Pacing.CPUGraphQL: forgeapi.withPacing
@@ -460,7 +492,7 @@ Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
 Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
-PartialGraphQLPartial: forgeapi.githubClient.listMyIssues
+PartialGraphQLPartial: forgeapi.githubClient.listLabels
 PartialLabelsNotApplied: forgeapi.labelsNotApplied
 PartialPaginationCap: actions.union.walk
 PartialProfileHidden: forgeapi.gitlabClient.profileHidden

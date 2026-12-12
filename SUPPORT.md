@@ -29,6 +29,12 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.LockIssue` | supported | supported | supported | supported |
 | `Client.UnlockIssue` | supported | supported | supported | supported |
 | `Client.AddComment` | supported | supported | supported | supported |
+| `Client.ListLabels` | supported | supported | supported | supported |
+| `Client.AddLabels` | supported | supported | supported | supported |
+| `Client.RemoveLabels` | supported | supported | supported | supported |
+| `Client.CreateLabel` | supported | supported | supported | supported |
+| `Client.EditLabel` | supported | supported | supported | supported |
+| `Client.DeleteLabel` | supported | supported | supported | supported |
 
 ## Extension `github/owners`
 
@@ -133,6 +139,12 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `LockIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `UnlockIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `AddComment` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListLabels` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `AddLabels` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `RemoveLabels` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreateLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `EditLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `DeleteLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `actions.ListQueuedRuns` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ListJobs` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ReadRunner:repo` | a RepoScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |

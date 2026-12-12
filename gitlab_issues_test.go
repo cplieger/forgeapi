@@ -38,7 +38,7 @@ func TestGitLabReadIssueAnswersEveryFieldTheRecordSends(t *testing.T) {
 	want := Issue{
 		Ref: IssueRef{Number: 23}, Repo: gitlabTestRepo(), ForgeID: 41, Title: "Ut commodi ullam eos dolores perferendis nihil sunt.",
 		Body: "Omnis vero earum sunt corporis dolor et placeat.", Author: "john_smith",
-		WebURL: "http://gitlab.example.com/my-group/my-project/issues/23", Labels: []Label{{Name: "foo"}, {Name: "bar"}},
+		WebURL: "http://gitlab.example.com/my-group/my-project/issues/23", Labels: []Label{{Name: "foo", OpenIssues: CountUnknown, ClosedIssues: CountUnknown, OpenPullRequests: CountUnknown}, {Name: "bar", OpenIssues: CountUnknown, ClosedIssues: CountUnknown, OpenPullRequests: CountUnknown}},
 		Comments: 1, CreatedAt: time.Date(2016, 1, 4, 15, 31, 46, 176e6, time.UTC), UpdatedAt: time.Date(2016, 1, 4, 15, 31, 46, 176e6, time.UTC),
 		ClosedAt: time.Date(2016, 1, 5, 15, 31, 46, 176e6, time.UTC), DueDate: time.Date(2016, 7, 22, 0, 0, 0, 0, time.UTC),
 		State: IssueStateClosed, DuplicateOf: IssueLink{RepoForgeID: 1, Ref: IssueRef{Number: 75}}, MovedTo: 42,
@@ -104,7 +104,7 @@ func TestGitLabListIssuesSendsItsFilters(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListIssues = %v, want the page", err)
 			}
-			if len(page.Items) != 1 || !slices.Equal(page.Items[0].Labels, []Label{{Name: "bug", Color: "#d9534f", Description: "Bug reported by user"}}) {
+			if len(page.Items) != 1 || !slices.Equal(page.Items[0].Labels, []Label{{Name: "bug", Color: "#d9534f", Description: "Bug reported by user", OpenIssues: CountUnknown, ClosedIssues: CountUnknown, OpenPullRequests: CountUnknown}}) {
 				t.Errorf("ListIssues = %+v, want the one issue with its label", page.Items)
 			}
 			q := h.instance.queries[gitlabIssuesRoute]

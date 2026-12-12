@@ -14,6 +14,9 @@ type Label struct {
 	Name        string
 	Color       string
 	Description string
+	ID          int64
+	// Default marks one of the labels GitHub gives a new repository.
+	Default bool
 }
 
 // Issue is one record of a repository's issue routes, an issue or, with
@@ -50,9 +53,20 @@ type Issue struct {
 
 // Issues is the issue state a [Fake] serves.
 type Issues struct {
-	f    *Fake
-	held map[string][]Issue
-	mu   sync.Mutex
+	f      *Fake
+	held   map[string][]Issue
+	labels map[string][]Label
+	mu     sync.Mutex
+}
+
+// AddLabel adds label to the labels repository repo, "owner/name", defines.
+func (s *Issues) AddLabel(repo string, label Label) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.labels == nil {
+		s.labels = map[string][]Label{}
+	}
+	s.labels[repo] = append(s.labels[repo], label)
 }
 
 // Add adds a copy of issue to repository repo, "owner/name".
@@ -84,6 +98,19 @@ func (s *Issues) Issue(repo string, number int) (Issue, bool) {
 func (s *Issues) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/issues", authed(s.list))
 	m.HandleFunc("GET /repos/{owner}/{repo}/issues/{issue_number}", authed(s.read))
+	m.HandleFunc("GET /repos/{owner}/{repo}/labels", authed(s.listLabels))
+}
+
+// listLabels answers the labels the repository defines
+// (https://docs.github.com/en/rest/issues/labels#list-labels-for-a-repository).
+func (s *Issues) listLabels(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	rows := make([]map[string]any, 0, len(s.labels[repoOf(r)]))
+	for _, l := range s.labels[repoOf(r)] {
+		rows = append(rows, map[string]any{keyID: l.ID, keyName: l.Name, "color": l.Color, keyDescription: l.Description, "default": l.Default})
+	}
+	s.mu.Unlock()
+	send(w, append([]map[string]any{}, paged(w, r, rows)...))
 }
 
 // list answers the repository's records in the state the query names, open

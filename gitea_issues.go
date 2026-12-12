@@ -172,7 +172,10 @@ func giteaLabels(in []giteawire.Label) []Label {
 	}
 	out := make([]Label, 0, len(in))
 	for i := range in {
-		out = append(out, Label{Name: in[i].Name, Color: labelColor(in[i].Color), Description: in[i].Description})
+		out = append(out, uncounted(&Label{
+			Name: in[i].Name, Color: labelColor(in[i].Color), Description: in[i].Description,
+			Exclusive: in[i].Exclusive, Archived: in[i].IsArchived,
+		}))
 	}
 	return out
 }

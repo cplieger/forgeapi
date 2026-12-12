@@ -41,7 +41,7 @@ func TestGitHubReadIssueAnswersEveryFieldTheRecordSends(t *testing.T) {
 		Ref: IssueRef{Number: 1347}, Repo: githubTestRef(), ForgeID: 1, Title: "Found a bug",
 		Body: "I'm having a problem with this.", Author: "octocat", AuthorKind: AccountKindUser,
 		WebURL:   "https://github.com/octocat/Hello-World/issues/1347",
-		Labels:   []Label{{Name: "bug", Color: "#f29513", Description: "Something isn't working"}},
+		Labels:   []Label{{Name: "bug", Color: "#f29513", Description: "Something isn't working", OpenIssues: CountUnknown, ClosedIssues: CountUnknown, OpenPullRequests: CountUnknown}},
 		Comments: 0, CreatedAt: created, UpdatedAt: created, State: IssueStateOpen,
 		CloseReason: CloseCompleted, TypeName: "Task", Locked: true, LockReason: LockTooHeated,
 	}

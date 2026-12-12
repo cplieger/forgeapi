@@ -129,7 +129,7 @@ func (c *githubClient) issueHome(ctx context.Context, op string, repo RepoRef, r
 		return RepoRef{}, stale
 	}
 	if moved.read {
-		return RepoRef{}, c.stale(ctx, op, http.MethodGet, resp, &moved)
+		return RepoRef{}, c.stale(ctx, op, resp, &moved)
 	}
 	return repo, nil
 }
@@ -203,7 +203,7 @@ func githubLabels(in []githubwire.RestLabel) []Label {
 	}
 	out := make([]Label, 0, len(in))
 	for i := range in {
-		out = append(out, Label{Name: in[i].Name, Color: labelColor(in[i].Color), Description: in[i].Description})
+		out = append(out, uncounted(&Label{Name: in[i].Name, Color: labelColor(in[i].Color), Description: in[i].Description, IsDefault: in[i].Default}))
 	}
 	return out
 }

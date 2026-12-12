@@ -23,6 +23,7 @@ const (
 	// The canonical comment the comment fixtures carry.
 	commentForgeID = 21
 	commentBody    = "Example comment."
+	labelTextColor = "#333333"
 )
 
 // The canonical work-item times.
@@ -165,6 +166,83 @@ var workItemOperations = []operation{
 			}
 		},
 	},
+	{
+		method: "Client.ListLabels",
+		zero:   forgeapi.Page[forgeapi.Label]{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ListLabels(ctx, s.repo)
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Label]).Items) },
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.Label])
+			return append(labelChecks("Items[].", first(g.Items)), []check{
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("Total", g.Total, new(1)),
+			}...)
+		},
+	},
+	{
+		method:   "Client.AddLabels",
+		mutation: true,
+		names:    1,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.AddLabels(ctx, s.repo, forgeapi.LabelTarget{Issue: forgeapi.IssueRef{Number: issueNumber}}, []string{labelName})
+		},
+	},
+	{
+		method:   "Client.RemoveLabels",
+		mutation: true,
+		names:    1,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.RemoveLabels(ctx, s.repo, forgeapi.LabelTarget{Issue: forgeapi.IssueRef{Number: issueNumber}}, []string{labelName})
+		},
+	},
+	{
+		method:   "Client.CreateLabel",
+		zero:     forgeapi.Label{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.CreateLabel(ctx, s.repo, forgeapi.NewLabel{Name: labelName, Color: labelColor, Description: labelDesc})
+		},
+		expect: func(_ spec.Product, got any) []check { return labelChecks("", got.(forgeapi.Label)) },
+	},
+	{
+		method:   "Client.EditLabel",
+		zero:     forgeapi.Label{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.EditLabel(ctx, s.repo, labelName, forgeapi.LabelEdit{Description: new(labelDesc)})
+		},
+		expect: func(_ spec.Product, got any) []check { return labelChecks("", got.(forgeapi.Label)) },
+	},
+	{
+		method:   "Client.DeleteLabel",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.DeleteLabel(ctx, s.repo, labelName)
+		},
+	},
+}
+
+// labelChecks is the normalized label every label fixture carries, its
+// fields each one product alone sends included.
+func labelChecks(prefix string, g forgeapi.Label) []check {
+	return []check{
+		eq(prefix+"Name", g.Name, labelName),
+		eq(prefix+"Color", g.Color, labelColor),
+		eq(prefix+"Description", g.Description, labelDesc),
+		eq(prefix+"TextColor", g.TextColor, labelTextColor),
+		eq(prefix+"IsDefault", g.IsDefault, true),
+		eq(prefix+"Exclusive", g.Exclusive, true),
+		eq(prefix+"Archived", g.Archived, false),
+		absent(prefix+"OpenIssues", g.OpenIssues, 1, forgeapi.CountUnknown),
+		absent(prefix+"ClosedIssues", g.ClosedIssues, 0, forgeapi.CountUnknown),
+		absent(prefix+"OpenPullRequests", g.OpenPullRequests, 1, forgeapi.CountUnknown),
+		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
+		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),
+	}
 }
 
 // replaced is checks with each of over in place of the check of its path.

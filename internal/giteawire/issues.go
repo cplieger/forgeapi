@@ -12,6 +12,8 @@ type (
 		Color       string `json:"color"`
 		Description string `json:"description"`
 		ID          int64  `json:"id"`
+		Exclusive   bool   `json:"exclusive"`
+		IsArchived  bool   `json:"is_archived"`
 	}
 
 	// Issue is an issue record of the issue routes, whose population is

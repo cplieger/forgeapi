@@ -183,7 +183,7 @@ type giteaLabelRead struct {
 // sent.
 func (c *giteaClient) unresolvedLabel(ctx context.Context, op, name string, read giteaLabelRead) error {
 	code := CodeValidation
-	pages, verdict := "the first page of this repository's labels", "which was the whole list"
+	pages, verdict := "the first page of this repository's labels", labelWholeList
 	if read.orgFound {
 		pages, verdict = "the first page of this repository's labels or of its organization's", "each the whole list"
 	}

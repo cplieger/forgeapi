@@ -10,6 +10,7 @@ type (
 		Name        string `json:"name"`
 		Color       string `json:"color"`
 		Description string `json:"description"`
+		Default     bool   `json:"default"`
 	}
 
 	// RestIssueType is the issue type an organization defines.
@@ -49,6 +50,56 @@ type (
 		Body      string    `json:"body"`
 		WebURL    string    `json:"html_url"`
 		ID        int64     `json:"id"`
+	}
+)
+
+// RepoLabels is one page of a repository's labels, decoded into
+// [DocLabelsPayload], each with the times only the GraphQL Label carries.
+var RepoLabels = Document{
+	Name:    "RepoLabels",
+	Absence: "repository",
+	Text: `query RepoLabels($owner: String!, $name: String!, $first: Int!, $after: String) {` + rateLimitSelection + `
+  repository(owner: $owner, name: $name) {
+    databaseId nameWithOwner
+    labels(first: $first, after: $after) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      nodes { name color description isDefault createdAt updatedAt }
+    }
+  }
+}
+`,
+}
+
+type (
+	// DocLabelsPayload is [RepoLabels]'s data.
+	DocLabelsPayload struct {
+		RateLimit  *DocRateLimit  `json:"rateLimit"`
+		Repository *DocLabelsRepo `json:"repository"`
+	}
+
+	// DocLabelsRepo is the repository [RepoLabels] read, named as it is now.
+	DocLabelsRepo struct {
+		Labels        *DocLabelPage `json:"labels"`
+		NameWithOwner string        `json:"nameWithOwner"`
+		DatabaseID    int64         `json:"databaseId"`
+	}
+
+	// DocLabelPage is one page of a labels connection.
+	DocLabelPage struct {
+		Nodes      []DocLabel  `json:"nodes"`
+		PageInfo   DocPageInfo `json:"pageInfo"`
+		TotalCount int         `json:"totalCount"`
+	}
+
+	// DocLabel is a GraphQL Label.
+	DocLabel struct {
+		CreatedAt   time.Time `json:"createdAt"`
+		UpdatedAt   time.Time `json:"updatedAt"`
+		Name        string    `json:"name"`
+		Color       string    `json:"color"`
+		Description string    `json:"description"`
+		IsDefault   bool      `json:"isDefault"`
 	}
 )
 
@@ -151,6 +202,11 @@ type (
 )
 
 // Cost is what the endpoint charged for the document.
+func (p *DocLabelsPayload) Cost() int {
+	return p.RateLimit.charged()
+}
+
+// Cost is the points the search charged, as its rate-limit block states.
 func (p *DocIssuePayload) Cost() int {
 	return p.RateLimit.charged()
 }

@@ -44,6 +44,7 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	f.Owners.Add(org)
 	f.AddRepo(&repo)
 	f.Issues.Add("example/example", &issue)
+	f.Issues.AddLabel("example/example", githubtest.Label{ID: 31, Name: "example-label", Color: "ededed", Description: "Example label.", Default: true})
 	return f
 }
 
