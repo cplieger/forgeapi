@@ -8,7 +8,7 @@ This dev tag answers each call inside a credential source's hold of a refusal wi
 
 ### Edits, in order
 
-1. Expect a `creds` source's held repeat to carry the refusal's `Error.Status` and its figures in `Error.Pool`, `Error.Remaining`, `Error.Reset` and `Error.Secondary`, where it answered 0. An App source's call after a refused mint answers that mint's status again, such as its 422. A call after a reinstall ended the source answers `CodeCredentialChanged` with the lookup's status again. A `Poll` after the grant ended answers the status of the poll that ended it. `Error.RetryAfter` stays the time the hold has left, zero once a reinstall ended the source. Pace requests from `Client.BudgetState`, not from a repeated error's figures.
+1. Expect a `creds` source's held repeat to carry the refusal's `Error.Status` and its figures in `Error.Pool`, `Error.Remaining`, `Error.Reset` and `Error.Secondary`, where it answered 0. An App source's call after a refused mint answers that mint's status again, such as its 422. A call after a reinstall ended the source answers `CodeCredentialChanged` with the lookup's status again. A `Poll` after a poll's answer ended the grant answers that status again. `Error.RetryAfter` stays the time the hold has left, zero once a reinstall ended the source. Pace requests from `Client.BudgetState`, not from a repeated error's figures.
 
 ## Upgrading to v3.0.0-dev.31
 
