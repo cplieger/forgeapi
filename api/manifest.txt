@@ -312,7 +312,7 @@ Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
-NewStaticSource: actions.ExampleListWorkflowRuns (test)
+NewStaticSource: githubtest.Fake.Client
 Open: githubtest.Fake.Client
 Option: creds.AppSource
 Owner: apps.App

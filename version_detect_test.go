@@ -104,9 +104,11 @@ func TestOpenHoldsTheDetectedVersion(t *testing.T) {
 				_, _ = io.WriteString(w, route.body)
 			}))
 			t.Cleanup(srv.Close)
-			client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Family: tc.family, Credential: openCredential{}},
+			opts := []forgeapi.Option{
 				forgeapi.WithWireTransport(srv.Client().Transport), forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true),
-				forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+				forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+			}
+			client, err := forgeapi.Open(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL, Family: tc.family}, opts...), opts...)
 			if err != nil {
 				t.Fatalf("Setup: Open = %v", err)
 			}

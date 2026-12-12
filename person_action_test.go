@@ -22,7 +22,7 @@ func TestAttemptPersonReportsThePersonActionMark(t *testing.T) {
 	defer srv.Close()
 	var mu sync.Mutex
 	var person []bool
-	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: probeCredential{}}, forgeapi.FamilyGitea),
+	client, err := forgeapi.Open(context.Background(), withStatic(t, pin(forgeapi.Connection{WebBaseURL: srv.URL}, forgeapi.FamilyGitea), forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true)),
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),

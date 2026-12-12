@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -23,14 +22,6 @@ const (
 	giteaTestSelector = giteaTestOwner + "/" + giteaTestRepo
 	giteaTestToken    = "unit-placeholder"
 )
-
-// giteaTestCredential is the source every client here is built with, because injection
-// is mandatory and a client without one is refused at construction.
-type giteaTestCredential struct{}
-
-func (giteaTestCredential) Token(context.Context) (string, error) { return giteaTestToken, nil }
-func (giteaTestCredential) Kind() CredKind                        { return CredKindStatic }
-func (giteaTestCredential) State() CredState                      { return CredValid }
 
 // giteaInstance is one test's stand-in for a Gitea-family instance: the requests that
 // arrived, the credential each carried, the requests that carried a validator, and
@@ -193,7 +184,8 @@ func giteaNewHarnessOver(t *testing.T, in *giteaInstance, clock func() time.Time
 		WithCounters(h.spy.counters()),
 		WithLogger(slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 	}
-	client, err := giteaOpen(&Connection{WebBaseURL: in.server.URL, Credential: giteaTestCredential{}}, clock, append(base, opts...)...)
+	opts = append(base, opts...)
+	client, err := giteaOpen(staticConn(t, Connection{WebBaseURL: in.server.URL}, giteaTestToken, opts...), clock, opts...)
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}

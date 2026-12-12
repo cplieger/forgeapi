@@ -48,9 +48,11 @@ func (f *capsFake) requests() []string {
 
 func (f *capsFake) open(t *testing.T, family forgeapi.Family) *forgeapi.Client {
 	t.Helper()
-	client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: f.srv.URL, Family: family, Credential: openCredential{}},
+	opts := []forgeapi.Option{
 		forgeapi.WithWireTransport(f.srv.Client().Transport), forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+		forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+	}
+	client, err := forgeapi.Open(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: f.srv.URL, Family: family}, opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: Open = %v", err)
 	}

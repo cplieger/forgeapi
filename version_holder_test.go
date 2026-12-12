@@ -107,7 +107,8 @@ func newVersionClock() *versionClock {
 // gitlabVersionClient is a GitLab client over f on clock, its version unread.
 func gitlabVersionClient(t *testing.T, f *versionFake, clock *versionClock, opts ...Option) *gitlabClient {
 	t.Helper()
-	c, err := gitlabOpen(&Connection{WebBaseURL: f.server.URL, Credential: gitlabTestCredential{}}, clock.now, versionOptions(f, opts...)...)
+	opts = versionOptions(f, opts...)
+	c, err := gitlabOpen(staticConn(t, Connection{WebBaseURL: f.server.URL}, gitlabTestToken, opts...), clock.now, opts...)
 	if err != nil {
 		t.Fatalf("Setup: gitlabOpen(%q): %v", f.server.URL, err)
 	}
@@ -311,7 +312,8 @@ func TestARefusedVersionReadNeedsASignInOffGitLab(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newVersionFake(t, tc.route, unauthorized)
-			h, err := tc.open(&Connection{WebBaseURL: f.server.URL, Credential: gitlabTestCredential{}}, newVersionClock().now, versionOptions(f)...)
+			opts := versionOptions(f)
+			h, err := tc.open(staticConn(t, Connection{WebBaseURL: f.server.URL}, gitlabTestToken, opts...), newVersionClock().now, opts...)
 			if err != nil {
 				t.Fatalf("Setup: open: %v", err)
 			}

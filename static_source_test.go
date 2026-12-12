@@ -2,6 +2,7 @@ package forgeapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,6 +69,24 @@ func mustStatic(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option)
 	}
 	return src
 }
+
+// withStatic is conn with a static source built for it under opts as its
+// credential, the source a client here is built with where the case reads no
+// source of its own, because injection is mandatory.
+func withStatic(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option) forgeapi.Connection {
+	t.Helper()
+	conn.Credential = mustStatic(t, conn, opts...)
+	return conn
+}
+
+// unboundCredential is a static token bound to no destination, for a case
+// whose connection [forgeapi.NewStaticSource] refuses, so that the refusal
+// the case reads is Open's own.
+type unboundCredential struct{}
+
+func (unboundCredential) Token(context.Context) (string, error) { return staticSourceToken, nil }
+func (unboundCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
+func (unboundCredential) State() forgeapi.CredState             { return forgeapi.CredValid }
 
 func TestAStaticSourceSendsItsTokenAsABearerOnEveryForge(t *testing.T) {
 	for _, tc := range []struct {

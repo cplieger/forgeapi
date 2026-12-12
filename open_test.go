@@ -1,7 +1,6 @@
 package forgeapi_test
 
 import (
-	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -16,14 +15,6 @@ import (
 // detection reads it for: the title, which is the product mark. It is the title
 // gitea.com serves.
 const giteaDocument = `{"info":{"title":"Gitea API"},"paths":{}}`
-
-// openCredential is the source every client here is built with, because injection is
-// mandatory and a client without one is refused before any detection runs.
-type openCredential struct{}
-
-func (openCredential) Token(context.Context) (string, error) { return "open-placeholder", nil }
-func (openCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
-func (openCredential) State() forgeapi.CredState             { return forgeapi.CredValid }
 
 // serverAnswering is an instance answering the two reads detection makes, with the
 // version body the case names and the API document it supplies, withheld entirely
@@ -102,12 +93,13 @@ func TestOpenRefusesAServerThatIdentifiesNoFamily(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv := serverAnswering(t, test.version, test.document)
-			core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}},
+			opts := []forgeapi.Option{
 				forgeapi.WithWireTransport(srv.Client().Transport),
 				forgeapi.WithPlaintextHTTP(true),
 				forgeapi.WithPrivateAddresses(true),
 				forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-			)
+			}
+			core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
 			if family != test.want {
 				t.Errorf("families.Open = family %v, want %v", family, test.want)
 			}
@@ -156,13 +148,14 @@ func TestAnUndetectedFamilyKeepsTheLastReadsVerdict(t *testing.T) {
 				w.WriteHeader(test.status)
 			}))
 			t.Cleanup(srv.Close)
-			_, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}},
+			opts := []forgeapi.Option{
 				forgeapi.WithWireTransport(srv.Client().Transport),
 				forgeapi.WithPlaintextHTTP(true),
 				forgeapi.WithPrivateAddresses(true),
 				forgeapi.WithRetries(0),
 				forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-			)
+			}
+			_, _, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
 			var fe *forgeapi.Error
 			if !errors.As(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
 				t.Fatalf("families.Open over an instance answering %d = %v, want code %q", test.status, err, forgeapi.CodeFamilyUndetected)

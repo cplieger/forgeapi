@@ -352,8 +352,8 @@ func TestAKnownInstanceReachesAProxyByName(t *testing.T) {
 	} {
 		t.Run(test.want, func(t *testing.T) {
 			proxy := startConnectProxy(t, "")
-			client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: test.web, Proxy: proxy.url, Credential: probeCredential{}},
-				forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+			opts := []forgeapi.Option{forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
+			client, err := forgeapi.Open(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: test.web, Proxy: proxy.url}, opts...), opts...)
 			if err == nil {
 				_, err = client.Whoami(t.Context())
 				client.Close()

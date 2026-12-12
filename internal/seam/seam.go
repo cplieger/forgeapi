@@ -476,7 +476,7 @@ func AppKeyValid(issuer string, pem masked.Secret) bool {
 // another fake's clients.
 func FakeInstance() forgeapi.Option {
 	own, ok := link.FakeInstance().(forgeapi.Option)
-	if !ok || own == nil {
+	if !ok {
 		panic("seam: link.FakeInstance answers a forgeapi.Option")
 	}
 	return own

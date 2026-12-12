@@ -13,10 +13,11 @@ import (
 
 func githubOpenCached(t *testing.T, srv *httptest.Server, opts ...Option) *Client {
 	t.Helper()
-	c, err := githubNew(&Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL, Credential: githubTestCredential{}}, append([]Option{
+	opts = append([]Option{
 		WithWireTransport(srv.Client().Transport),
 		WithPlaintextHTTP(true), WithPrivateAddresses(true),
-	}, opts...)...)
+	}, opts...)
+	c, err := githubNew(staticConn(t, Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL}, githubTestToken, opts...), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

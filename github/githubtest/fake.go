@@ -1,7 +1,6 @@
 package githubtest
 
 import (
-	"context"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
+	"github.com/cplieger/go/masked"
 )
 
 // The pin a client sends where the instance serves it, and the header GitHub
@@ -195,19 +195,24 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 	return f
 }
 
-// Client is a client on f, authenticating with tok, or anonymous where tok
-// is empty, with no retry, on [Fake.Connection] and its options, opts
+// Client is a client on f, authenticating with tok through a
+// [forgeapi.StaticSource], or anonymous where tok is empty, with no retry, on [Fake.Connection] and its options, opts
 // applied last. It closes at t's end.
 func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
 	conn, reach := f.Connection()
 	base := append([]forgeapi.Option{forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}, reach...)
+	opts = append(base, opts...)
 	if tok == "" {
 		conn.Anonymous = true
 	} else {
-		conn.Credential = token(tok)
+		src, err := forgeapi.NewStaticSource(conn, masked.NewSecret(tok), opts...)
+		if err != nil {
+			t.Fatalf("githubtest: NewStaticSource: %v", err)
+		}
+		conn.Credential = src
 	}
-	c, err := forgeapi.Open(t.Context(), conn, append(base, opts...)...)
+	c, err := forgeapi.Open(t.Context(), conn, opts...)
 	if err != nil {
 		t.Fatalf("githubtest: Open: %v", err)
 	}
@@ -242,13 +247,6 @@ func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 		forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true),
 	}
 }
-
-// token is a static token, its kind read from its prefix as a real one's is.
-type token string
-
-func (t token) Token(context.Context) (string, error) { return string(t), nil }
-func (token) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStatic }
-func (token) State() forgeapi.CredState               { return forgeapi.CredValid }
 
 // rerouted sends every request to the fake's server.
 type rerouted struct {

@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"log/slog"
 	"maps"
@@ -23,14 +22,6 @@ const (
 	gitlabTestEncoded  = "example%2Fgroup%2Fexample"
 	gitlabTestToken    = "unit-placeholder"
 )
-
-// gitlabTestCredential is the source every client here is built with, because injection
-// is mandatory and a client without one is refused at construction.
-type gitlabTestCredential struct{}
-
-func (gitlabTestCredential) Token(context.Context) (string, error) { return gitlabTestToken, nil }
-func (gitlabTestCredential) Kind() CredKind                        { return CredKindStatic }
-func (gitlabTestCredential) State() CredState                      { return CredValid }
 
 // gitlabInstance is one test's stand-in for a GitLab instance: the requests that arrived,
 // the credential each carried, the bodies of the mutations and the documents that
@@ -208,7 +199,8 @@ func gitlabNewHarnessOver(t *testing.T, in *gitlabInstance, opts ...Option) *git
 		WithCounters(h.spy.counters()),
 		WithLogger(slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 	}
-	client, err := gitlabOpen(&Connection{WebBaseURL: in.server.URL, Credential: gitlabTestCredential{}}, time.Now, append(base, opts...)...)
+	opts = append(base, opts...)
+	client, err := gitlabOpen(staticConn(t, Connection{WebBaseURL: in.server.URL}, gitlabTestToken, opts...), time.Now, opts...)
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}

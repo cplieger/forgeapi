@@ -82,6 +82,13 @@ func (f *heldFake) open(t *testing.T, srv *httptest.Server, conn forgeapi.Connec
 	return client, err
 }
 
+// signedIn is the connection [heldFake.open] opens on srv, with a static
+// source built for it.
+func (f *heldFake) signedIn(t *testing.T, srv *httptest.Server) forgeapi.Connection {
+	t.Helper()
+	return withStatic(t, pin(forgeapi.Connection{WebBaseURL: srv.URL}, f.family), fakeOpts(srv)...)
+}
+
 // deferredFor fails t unless err is CodeReserveHeld for the hold's 600s.
 func deferredFor(t *testing.T, err error, what string) {
 	t.Helper()
@@ -98,7 +105,7 @@ func TestAnAttemptAdmittedBeforeWhoamiBindsAHeldAccountSendsNothing(t *testing.T
 	for _, fake := range heldFakes {
 		t.Run(fake.name, func(t *testing.T) {
 			srv, sent, throttle := fake.serve(t)
-			first, err := fake.open(t, srv, forgeapi.Connection{Credential: probeCredential{}})
+			first, err := fake.open(t, srv, fake.signedIn(t, srv))
 			if err != nil {
 				t.Fatalf("Setup: Open = %v", err)
 			}
@@ -111,7 +118,7 @@ func TestAnAttemptAdmittedBeforeWhoamiBindsAHeldAccountSendsNothing(t *testing.T
 			}
 			var block atomic.Bool
 			entered, release := make(chan struct{}), make(chan struct{})
-			second, err := fake.open(t, srv, forgeapi.Connection{Credential: probeCredential{}}, afterOpen(forgeapi.AttemptHook{
+			second, err := fake.open(t, srv, fake.signedIn(t, srv), afterOpen(forgeapi.AttemptHook{
 				Before: func(context.Context, forgeapi.Attempt) error {
 					if block.CompareAndSwap(true, false) {
 						close(entered)

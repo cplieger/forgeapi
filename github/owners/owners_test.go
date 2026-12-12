@@ -1,7 +1,6 @@
 package owners_test
 
 import (
-	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -14,6 +13,7 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 	"github.com/cplieger/forgeapi/v3/github/owners"
+	"github.com/cplieger/go/masked"
 )
 
 // Expected values: GitHub's "Get a user using their ID" and "Get an
@@ -217,11 +217,17 @@ func TestOfferedAnswersFromWhatTheClientHolds(t *testing.T) {
 	})
 }
 
-type credential struct{}
-
-func (credential) Token(context.Context) (string, error) { return token, nil }
-func (credential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
-func (credential) State() forgeapi.CredState             { return forgeapi.CredValid }
+// static is conn with a static source of token built for it under opts as
+// its credential.
+func static(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option) forgeapi.Connection {
+	t.Helper()
+	src, err := forgeapi.NewStaticSource(conn, masked.NewSecret(token), opts...)
+	if err != nil {
+		t.Fatalf("Setup: NewStaticSource: %v", err)
+	}
+	conn.Credential = src
+	return conn
+}
 
 func TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest(t *testing.T) {
 	var sent atomic.Int32
@@ -232,9 +238,11 @@ func TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest(t *testing.T) {
 		_, _ = io.WriteString(w, `{"message":"404 Not Found"}`)
 	}))
 	t.Cleanup(srv.Close)
-	c, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Family: forgeapi.FamilyGitLab, Credential: credential{}},
+	opts := []forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport), forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+		forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+	}
+	c, err := forgeapi.Open(t.Context(), static(t, forgeapi.Connection{WebBaseURL: srv.URL, Family: forgeapi.FamilyGitLab}, opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}
