@@ -558,9 +558,10 @@ func TestResolve(t *testing.T) {
 func TestOnlyInstallationNeedsExactlyOne(t *testing.T) {
 	for name, list := range map[string]string{"none": `[]`, "two": `[{"id":1},{"id":2}]`} {
 		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewTLSServer(answerJSON(http.StatusOK, list))
+			base := FakeMount()
+			srv := httptest.NewTLSServer(http.StripPrefix(base, answerJSON(http.StatusOK, list)))
 			t.Cleanup(srv.Close)
-			f := &appFake{srv: srv}
+			f := &appFake{srv: srv, base: base}
 			_, err := newApp(t, f, OnlyInstallation()).Resolve(t.Context())
 			if fe := sourceRefusal(t, err, forgeapi.CodeReconnectRequired, http.StatusOK); fe.Kind != forgeapi.KindNotFound {
 				t.Errorf("Resolve = %v, want KindNotFound", err)
