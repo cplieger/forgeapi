@@ -295,8 +295,8 @@ const (
 	// CredentialChanged is a source whose credential's identity would change,
 	// such as a GitHub App installed again under another installation id. Kind
 	// is [KindConflict] and Retryable false. Status is that of the answer that
-	// named the other identity, and zero on every later call of the source,
-	// which answers it with nothing sent. The remedy is a new source, which
+	// named the other identity, on every later call of the source too, which
+	// answers it again with nothing sent. The remedy is a new source, which
 	// code builds with no person involved.
 	CredentialChanged = "credential_changed" //nolint:gosec // G101: an error code's spelling, no credential
 
