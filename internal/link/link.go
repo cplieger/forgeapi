@@ -74,6 +74,19 @@ type PageRows struct {
 	Answered int
 }
 
+type peekKey struct{}
+
+// Peeking is ctx marked so a creds App or App JWT source's Acquire answers,
+// sending and signing nothing, an acquisition with no token carrying the
+// facts the source holds before any token, or nil where they name no account.
+func Peeking(ctx context.Context) context.Context { return context.WithValue(ctx, peekKey{}, true) }
+
+// Peeked reports whether ctx is [Peeking]'s.
+func Peeked(ctx context.Context) bool {
+	peek, _ := ctx.Value(peekKey{}).(bool)
+	return peek
+}
+
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.
 var ConnOf func(c any) Conn
 

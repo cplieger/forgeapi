@@ -140,6 +140,7 @@ type AppSource struct {
 	grant       AppGrant
 	install     Installation
 	cached      mintedToken
+	revoking    mintedToken
 	want        forgeapi.Destination
 	wait        hold
 	endedBy     transport.Failure
@@ -245,6 +246,13 @@ func (s *AppSource) Token(ctx context.Context) (string, error) {
 // and an identity over the issuer, the installation, the selector and grant,
 // and the destination, the same on every acquisition.
 func (s *AppSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error) {
+	if link.Peeked(ctx) {
+		// The installation, once known, holds for the source's life.
+		if _, ok := s.known(); ok {
+			return newAcquisition(masked.Secret{}, s.facts()), nil
+		}
+		return nil, nil
+	}
 	t, err := s.token(ctx)
 	if err != nil {
 		return nil, err
@@ -380,9 +388,12 @@ func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error) {
 }
 
 // Revoke ends the cached token at GitHub with DELETE /installation/token,
-// sent once, and drops it from the cache whatever the answer, so the next
-// Token mints afresh. It answers nil on GitHub's 204, and on a 401, the token
-// having ended already; with no cached token it sends nothing and answers nil.
+// sent once, and drops it from the cache once the request may have left,
+// whatever the answer, so the next Token mints afresh. A revoke that sent
+// nothing, deferred by a hold or refused before its send, keeps the token
+// cached for a retry, unless [AppSource.Discard] dropped it before the send. It
+// answers nil on GitHub's 204, and on a 401, the token having ended already;
+// with no cached token it sends nothing and answers nil.
 // A token [AppSource.Mint] handed out is not the cached one and is not ended.
 func (s *AppSource) Revoke(ctx context.Context) error {
 	var b observe.Batch
@@ -392,45 +403,73 @@ func (s *AppSource) Revoke(ctx context.Context) error {
 	}
 	defer s.give()
 	s.mu.Lock()
-	token, id := s.cached.token, s.id
-	s.cached = mintedToken{}
+	cached, id := s.cached, s.id
+	s.cached, s.revoking = mintedToken{}, cached
 	s.mu.Unlock()
-	if token.IsZero() {
+	if cached.token.IsZero() {
 		return nil
 	}
-	core, err := link.Core(s.conn, s.opts, revokeCredential{token: token, installation: id}, link.CoreAPI)
+	core, err := link.Core(s.conn, s.opts, revokeCredential{token: cached.token, installation: id}, link.CoreAPI)
 	if err != nil {
+		s.revoked(true)
 		return err
 	}
 	defer core.Close()
 	call, cancel := s.bound(ctx, &b, opRevoke)
 	defer cancel()
+	call, watch := transport.WatchUnsent(call, func() {
+		// A written revoke may have ended the token, so a 401 to it from here
+		// on is not Discard's to hold against the source.
+		s.mu.Lock()
+		s.revoking = mintedToken{}
+		s.mu.Unlock()
+	})
 	_, err = core.Do(call, &transport.Request{
 		Op: opRevoke, Method: http.MethodDelete, Path: "/installation/token", Answers: []int{http.StatusUnauthorized},
 		Exchange: transport.ExchangeMint, Replay: transport.ReplayNone, NoRedirect: true,
 	})
-	if fe, ok := errors.AsType[*transport.Failure](err); ok {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	s.revoked(ok && fe.Dispatch == transport.DispatchUnsent || !ok && watch.Ended())
+	if ok {
 		return link.ErrorOf(asSource(fe))
 	}
 	return err
 }
 
-// Discard is told of a token GitHub answered 401 to. A cached token minted
-// under 5 seconds earlier is kept and Discard answers true: the 401 is
-// GitHub's replication delay, so the caller resends. Otherwise it drops the
-// cached token when it is still token and answers false, and the next Token
-// mints; but a token dropped under a minute after its mint makes Token and
-// Mint fail at once with [forgeapi.KindUnauthorized] for 5 minutes, doubling
-// to an hour per further early drop, until a token is handed out past its
-// first minute.
+// revoked ends a revoke's claim on the token it lifted from the cache,
+// caching it again only where the revoke sent nothing and Discard left it.
+func (s *AppSource) revoked(unsent bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if unsent {
+		s.cached = s.revoking
+	}
+	s.revoking = mintedToken{}
+}
+
+// Discard is told of a token GitHub answered 401 to: the cached one, or the
+// one a waiting revoke lifted. That token minted under 5 seconds earlier is
+// kept and Discard answers true: the 401 is GitHub's replication delay, so the
+// caller resends. Otherwise Discard drops it and answers false, and the next
+// Token mints; but a token dropped under a minute after its mint makes Token
+// and Mint fail at once with [forgeapi.KindUnauthorized] for 5 minutes,
+// doubling to an hour per further early drop, until a token is handed out
+// past its first minute. Any other token answers false.
 func (s *AppSource) Discard(token string) (retry bool) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if token == "" || !masked.NewSecret(token).Equal(s.cached.token) {
+	if token == "" {
 		return false
 	}
-	age := now.Sub(s.cached.answered)
+	t, secret := &s.cached, masked.NewSecret(token)
+	if !secret.Equal(t.token) {
+		t = &s.revoking
+	}
+	if !secret.Equal(t.token) {
+		return false
+	}
+	age := now.Sub(t.answered)
 	if age < replicationDelay {
 		return true
 	}
@@ -441,7 +480,7 @@ func (s *AppSource) Discard(token string) (retry bool) {
 		})
 		s.discardN++
 	}
-	s.cached = mintedToken{}
+	*t = mintedToken{}
 	return false
 }
 
@@ -587,6 +626,8 @@ type appCredential struct {
 	app int64
 }
 
+var _ transport.Accounted = appCredential{}
+
 func (c appCredential) Token(ctx context.Context) (transport.Acquired, error) {
 	jwt, err := c.key.sign(ctx, opJWT)
 	if err != nil {
@@ -598,20 +639,36 @@ func (c appCredential) Token(ctx context.Context) (transport.Acquired, error) {
 			Message: transport.Own(textSignFailed),
 		}}
 	}
-	return transport.Acquired{Token: jwt, Facts: transport.SourceFacts{App: c.app}}, nil
+	return transport.Acquired{Token: jwt}, nil
 }
 
 func (appCredential) Ready() bool { return true }
 
+func (c appCredential) Account() (kind transport.QuotaKind, id int64) {
+	if c.app > 0 {
+		return transport.QuotaApp, c.app
+	}
+	return transport.QuotaPending, 0
+}
+
 // revokeCredential is the credential of one revoke: the token it ends, charged
-// to its installation's quota.
+// to its installation's quota where the installation is known.
 type revokeCredential struct {
 	token        masked.Secret
 	installation int64
 }
 
+var _ transport.Accounted = revokeCredential{}
+
 func (c revokeCredential) Token(context.Context) (transport.Acquired, error) {
-	return transport.Acquired{Token: c.token, Facts: transport.SourceFacts{Installation: c.installation}}, nil
+	return transport.Acquired{Token: c.token}, nil
 }
 
 func (revokeCredential) Ready() bool { return true }
+
+func (c revokeCredential) Account() (kind transport.QuotaKind, id int64) {
+	if c.installation > 0 {
+		return transport.QuotaInstallation, c.installation
+	}
+	return transport.QuotaPending, 0
+}

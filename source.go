@@ -32,6 +32,7 @@ func adapt(conn *Connection, opts []Option, p transport.Product) (transport.Cred
 		}
 		sum := d.Digest()
 		a.acquire, a.destination = acq.Acquire, string(sum[:])
+		a.account, a.accountID = namedAccount(src, acq)
 	}
 	if d, ok := src.(Discarder); ok {
 		return discardingAdapter{sourceAdapter: a, discard: d.Discard}, nil
@@ -64,9 +65,19 @@ type sourceAdapter struct {
 	identity     string
 	destination  string
 	installation int64
-	mu           sync.Mutex
-	product      limits.Product
+	// account and accountID are what src names before any token,
+	// QuotaPending where it names none.
+	account   transport.QuotaKind
+	accountID int64
+	mu        sync.Mutex
+	product   limits.Product
 }
+
+var _ transport.Accounted = (*sourceAdapter)(nil)
+
+// Account is the account src names before any token, so the client is
+// admitted on it from its first attempt.
+func (a *sourceAdapter) Account() (kind transport.QuotaKind, id int64) { return a.account, a.accountID }
 
 func (a *sourceAdapter) Token(ctx context.Context) (transport.Acquired, error) {
 	if end := a.ended(); end != nil {
@@ -103,6 +114,31 @@ func (a *sourceAdapter) Token(ctx context.Context) (transport.Acquired, error) {
 		a.mu.Unlock()
 	}
 	return kept, err
+}
+
+// peekedSources name the creds sources that answer [link.Peeking]: those
+// whose account can be known before any token.
+var peekedSources = []string{"AppSource", "AppJWTSource"}
+
+// namedAccount is the account src, a creds App or App JWT source, names
+// before any token, read through acq under [link.Peeking], and QuotaPending
+// for any other source, which is never asked. [checkBound] has held src to
+// the client's destination.
+func namedAccount(src CredentialSource, acq Acquirer) (kind transport.QuotaKind, id int64) {
+	t := reflect.TypeOf(src)
+	if t.Kind() != reflect.Pointer || t.Elem().PkgPath() != admittedPath || !slices.Contains(peekedSources, t.Elem().Name()) {
+		return transport.QuotaPending, 0
+	}
+	got, err := acq.Acquire(link.Peeking(context.Background()))
+	_, facts, ok := admitted(got)
+	switch {
+	case err != nil || !ok:
+	case facts.Installation > 0:
+		return transport.QuotaInstallation, facts.Installation
+	case facts.App > 0:
+		return transport.QuotaApp, facts.App
+	}
+	return transport.QuotaPending, 0
 }
 
 // refusal is src's failure as the transport reads it: the operation's own

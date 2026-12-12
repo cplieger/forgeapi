@@ -263,15 +263,12 @@ func TestAFreshJWTClientSendsEveryRead(t *testing.T) {
 	if len(attempts) != reads+1 || unsent != 0 {
 		t.Fatalf("%d attempt(s), %d unsent, want the versions read and %d reads, none unsent", len(attempts), unsent, reads)
 	}
-	// The versions read is admitted on the pending account its own JWT then
-	// joins; every attempt after it spends the App's.
-	pending, app := attempts[0].Quota, forgeapi.Quota{Instance: attempts[0].Instance, Kind: forgeapi.QuotaApp, ID: 123456}
-	if pending.Kind != forgeapi.QuotaPending || attempts[1].Joined != pending {
-		t.Errorf("first attempt on %+v, second joining %+v, want a pending account joined by the second", pending, attempts[1].Joined)
-	}
-	for i, a := range attempts[1:] {
-		if a.Quota != app {
-			t.Errorf("attempt %d spent %+v, want %+v", i+2, a.Quota, app)
+	// The source names its App before any JWT, so every attempt, the versions
+	// read included, spends the App's account and none joins a pending one.
+	app := forgeapi.Quota{Instance: attempts[0].Instance, Kind: forgeapi.QuotaApp, ID: 123456}
+	for i, a := range attempts {
+		if a.Quota != app || a.Joined != (forgeapi.Quota{}) {
+			t.Errorf("attempt %d spent %+v joining %+v, want %+v joining none", i+1, a.Quota, a.Joined, app)
 		}
 	}
 }
