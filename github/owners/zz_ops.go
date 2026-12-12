@@ -5,6 +5,6 @@ package owners
 import "github.com/cplieger/forgeapi/v3/internal/seam"
 
 var (
-	opReadByID = seam.Lookup("owners.ReadByID")
-	opReadPlan = seam.Lookup("owners.ReadPlan")
+	opReadByID = seam.Lookup("github/owners", "owners.ReadByID")
+	opReadPlan = seam.Lookup("github/owners", "owners.ReadPlan")
 )

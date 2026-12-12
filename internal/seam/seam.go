@@ -35,19 +35,20 @@ func Of(c *forgeapi.Client) *Conn { return &Conn{client: c, base: link.ConnOf(c)
 
 // Op is one extension operation of the spec table. [Lookup] is its only
 // constructor.
-type Op struct{ method, name string }
+type Op struct{ pkg, method, name string }
 
-// Lookup is the operation the spec table holds under the method name name,
-// called only from an extension package's generated zz_ops.go. It panics on
-// a name no extension entry holds, so a missing row fails every test of the
-// package at init.
-func Lookup(name string) Op {
+// Lookup is the operation the spec table holds for extension package pkg,
+// its module-relative path, under the method name name, called only from
+// that package's generated zz_ops.go: two families' packages of one name
+// spell their operations alike. It panics on a pair no entry holds, so a
+// missing row fails every test of the package at init.
+func Lookup(pkg, name string) Op {
 	for i := range spec.Table {
-		if e := &spec.Table[i]; e.Method == name && e.Package != "" {
-			return Op{method: e.Method, name: e.Op()}
+		if e := &spec.Table[i]; e.Method == name && e.Package == pkg && pkg != "" {
+			return Op{pkg: pkg, method: e.Method, name: e.Op()}
 		}
 	}
-	panic("seam: the spec table holds no extension operation " + name)
+	panic("seam: the spec table holds no operation " + name + " of " + pkg)
 }
 
 // Call is what an extension says about one exchange. The row holds the
@@ -493,7 +494,7 @@ func (x *Conn) served(op Op) (*spec.Entry, spec.Row, bool) {
 	product := x.base.Product()
 	for i := range spec.Table {
 		e := &spec.Table[i]
-		if e.Method != op.method || e.Product != product {
+		if e.Method != op.method || e.Package != op.pkg || e.Product != product {
 			continue
 		}
 		if e.Support != spec.Supported || len(e.Variants) == 0 {

@@ -338,11 +338,11 @@ func opVars(u *unit) map[types.Object]string {
 				vs := s.(*ast.ValueSpec)
 				for i, value := range vs.Values {
 					call, ok := value.(*ast.CallExpr)
-					if !ok || i >= len(vs.Names) || len(call.Args) != 1 {
+					if !ok || i >= len(vs.Names) || len(call.Args) != 2 {
 						continue
 					}
 					if fn := seamCallee(u, call); fn != nil && fn.Name() == "Lookup" {
-						if tv := u.info.Types[call.Args[0]]; tv.Value != nil && tv.Value.Kind() == constant.String {
+						if tv := u.info.Types[call.Args[1]]; tv.Value != nil && tv.Value.Kind() == constant.String {
 							out[u.info.Defs[vs.Names[i]]] = constant.StringVal(tv.Value)
 						}
 					}
@@ -353,15 +353,10 @@ func opVars(u *unit) map[types.Object]string {
 	return out
 }
 
-// entryPackage is the Package of the extension entry named method, false
-// where table holds none.
-func entryPackage(table []spec.Entry, method string) (string, bool) {
-	for i := range table {
-		if table[i].Method == method && table[i].Package != "" {
-			return table[i].Package, true
-		}
-	}
-	return "", false
+// holdsOp reports whether table holds an entry of extension package pkg
+// named method.
+func holdsOp(table []spec.Entry, pkg, method string) bool {
+	return pkg != "" && slices.ContainsFunc(table, func(e spec.Entry) bool { return e.Method == method && e.Package == pkg })
 }
 
 // opFindings is each seam.Lookup outside u's zz_ops.go or naming no entry of
@@ -376,13 +371,13 @@ func opFindings(u *unit, table []spec.Entry) []string {
 			return
 		}
 		if fn.Name() == "Lookup" && fn.Type().(*types.Signature).Recv() == nil {
-			tv := u.info.Types[call.Args[0]]
-			if file != "zz_ops.go" || tv.Value == nil {
+			pkg, name := u.info.Types[call.Args[0]], u.info.Types[call.Args[1]]
+			if file != "zz_ops.go" || pkg.Value == nil || name.Value == nil {
 				out = append(out, u.at(call)+": seam.Lookup outside a generated zz_ops.go or with no constant name")
 				return
 			}
-			if pkg, ok := entryPackage(table, constant.StringVal(tv.Value)); !ok || pkg != u.rel {
-				out = append(out, u.at(call)+": seam.Lookup names "+tv.Value.String()+", which is no row of "+u.rel)
+			if constant.StringVal(pkg.Value) != u.rel || !holdsOp(table, u.rel, constant.StringVal(name.Value)) {
+				out = append(out, u.at(call)+": seam.Lookup names "+name.Value.String()+" of "+pkg.Value.String()+", which is no row of "+u.rel)
 			}
 			return
 		}
@@ -407,9 +402,10 @@ var opsProbe = map[string]string{
 import "github.com/cplieger/forgeapi/v3/internal/seam"
 
 var (
-	opRead   = seam.Lookup("probe.Read")
-	opUnused = seam.Lookup("probe.Unused")
-	opOther  = seam.Lookup("other.Read")
+	opRead   = seam.Lookup("github/probe", "probe.Read")
+	opUnused = seam.Lookup("github/probe", "probe.Unused")
+	opOther  = seam.Lookup("github/other", "other.Read")
+	opAlike  = seam.Lookup("github/probe", "other.Read")
 )
 `,
 	"probe.go": `package probe
@@ -427,7 +423,7 @@ type record struct {
 	Nested struct{ Token string } ` + "`json:\"nested\"`" + `
 }
 
-var stray = seam.Lookup("probe.Read")
+var stray = seam.Lookup("github/probe", "probe.Read")
 
 const notACode = "gone"
 
@@ -451,7 +447,7 @@ func Read(ctx context.Context, c *forgeapi.Client) error {
 }
 
 func other(ctx context.Context, x *seam.Conn) error {
-	local := seam.Lookup("probe.Read")
+	local := seam.Lookup("github/probe", "probe.Read")
 	_, err := x.Read(ctx, local, &seam.Call{}, nil)
 	_, _ = x.Read(ctx, stray, &seam.Call{}, nil)
 	_, _ = x.Read(ctx, opOther, &seam.Call{}, nil)
@@ -484,7 +480,8 @@ func TestEachPackagePassesOnlyItsOwnOps(t *testing.T) {
 	t.Run("the_rule_on_a_probe", func(t *testing.T) {
 		got := opFindings(probeUnit(t, modulePath+"/github/probe", opsProbe), probeTable)
 		want := []string{
-			`seam.Lookup names "other.Read", which is no row of github/probe`,
+			`seam.Lookup names "other.Read" of "github/other", which is no row of github/probe`,
+			`seam.Lookup names "other.Read" of "github/probe", which is no row of github/probe`,
 			"seam.Lookup outside a generated zz_ops.go",
 			"seam.Lookup outside a generated zz_ops.go",
 			"local is no op",

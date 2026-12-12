@@ -71,7 +71,7 @@ func renderMethods(files map[string][]byte) (map[string][]byte, error) {
 	if err := declarations(); err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{}
+	seen := map[opKey]bool{}
 	present := map[string]bool{"": true}
 	out := make(map[string][]byte, len(files))
 	for _, file := range slices.Sorted(maps.Keys(files)) {
@@ -119,7 +119,7 @@ func renderOps(pkg string) ([]byte, error) {
 	out.WriteString("var (\n")
 	for _, method := range methodsOf(pkg) {
 		_, op, _ := strings.Cut(method, ".")
-		fmt.Fprintf(&out, "\top%s = seam.Lookup(%q)\n", op, method)
+		fmt.Fprintf(&out, "\top%s = seam.Lookup(%q, %q)\n", op, pkg, method)
 	}
 	out.WriteString(")\n")
 	return format.Source([]byte(out.String()))
@@ -127,7 +127,7 @@ func renderOps(pkg string) ([]byte, error) {
 
 // renderFile replaces every generated span in src, the content of file, and
 // marks each operation it renders in seen.
-func renderFile(file string, src []byte, seen map[string]bool) ([]byte, error) {
+func renderFile(file string, src []byte, seen map[opKey]bool) ([]byte, error) {
 	lines := strings.SplitAfter(string(src), "\n")
 	var out strings.Builder
 	for i := 0; i < len(lines); i++ {
@@ -140,12 +140,13 @@ func renderFile(file string, src []byte, seen map[string]bool) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		rendered, err := block(method)
+		key := opKey{pkg: packageOf(file), method: method}
+		rendered, err := block(key)
 		if err != nil {
 			return nil, err
 		}
 		out.WriteString(rendered)
-		seen[method] = true
+		seen[key] = true
 		i = end - 1
 	}
 	return []byte(out.String()), nil
@@ -178,66 +179,82 @@ func span(file string, lines []string, start int) (end int, method string, err e
 
 // covered fails on the first operation of pkg, "" for the root, no file
 // carries a block for.
-func covered(pkg string, seen map[string]bool) error {
+func covered(pkg string, seen map[opKey]bool) error {
 	for _, method := range methodsOf(pkg) {
-		if !seen[method] {
+		if !seen[opKey{pkg: pkg, method: method}] {
 			return fmt.Errorf("%s: no %q block for %s", cmp.Or(pkg, "the root"), marker, method)
 		}
 	}
 	return nil
 }
 
+// opKey names one operation: its package, "" for the root's, and its method
+// name, which two families' packages of one name both spell "<name>.<func>".
+type opKey struct{ pkg, method string }
+
 // methods lists the table's operations once, in table order.
-func methods() []string {
-	var out []string
+func methods() []opKey {
+	var out []opKey
 	for i := range spec.Table {
-		if method := spec.Table[i].Method; !slices.Contains(out, method) {
-			out = append(out, method)
+		if key := (opKey{pkg: spec.Table[i].Package, method: spec.Table[i].Method}); !slices.Contains(out, key) {
+			out = append(out, key)
 		}
 	}
 	return out
 }
 
-// methodsOf is [methods] of package pkg alone, "" for the root's.
+// methodsOf is the method names of [methods] of package pkg alone, "" for
+// the root's.
 func methodsOf(pkg string) []string {
 	var out []string
-	for _, method := range methods() {
-		if lookup(method, spec.Products[0]).Package == pkg {
-			out = append(out, method)
+	for _, key := range methods() {
+		if key.pkg == pkg {
+			out = append(out, key.method)
 		}
 	}
 	return out
 }
 
-// entries returns one method's four entries, in the product column order.
-func entries(method string) ([]spec.Entry, error) {
+// entries returns one operation's four entries, in the product column order.
+func entries(key opKey) ([]spec.Entry, error) {
 	out := make([]spec.Entry, 0, len(spec.Products))
 	for _, product := range spec.Products {
-		entry := lookup(method, product)
+		entry := lookup(key, product)
 		if entry == nil {
-			return nil, fmt.Errorf("the table has no %s entry for %s", product, method)
+			return nil, fmt.Errorf("the table has no %s entry for %s", product, key.method)
 		}
 		out = append(out, *entry)
 	}
 	return out, nil
 }
 
-// lookup returns the table's entry for one method on one product, or nil when the
-// table has none.
-func lookup(method string, product spec.Product) *spec.Entry {
+// lookup returns the table's entry for one operation on one product, or nil
+// when the table has none.
+func lookup(key opKey, product spec.Product) *spec.Entry {
 	for i := range spec.Table {
-		if entry := &spec.Table[i]; entry.Method == method && entry.Product == product {
+		if entry := &spec.Table[i]; entry.Method == key.method && entry.Package == key.pkg && entry.Product == product {
 			return entry
 		}
 	}
 	return nil
 }
 
+// startOf is the row variant name starts on in e, false where e maps no such
+// variant.
+func startOf(e *spec.Entry, name string) (spec.Row, bool) {
+	for _, v := range e.Variants {
+		if v.Name == name {
+			return e.Row(v.Row)
+		}
+	}
+	return spec.Row{}, false
+}
+
 // block renders one method's generated span: the four exercise rows, then one
 // departure list per product that has departures, products with identical lists
 // folded into one heading.
-func block(method string) (string, error) {
-	found, err := entries(method)
+func block(key opKey) (string, error) {
+	found, err := entries(key)
 	if err != nil {
 		return "", err
 	}
@@ -304,7 +321,7 @@ func variantsOf(found []spec.Entry) []spec.Variant {
 func variantPools(found []spec.Entry, name string) []string {
 	var pools []string
 	for i := range found {
-		if _, row, ok := spec.Start(found[i].Product, name); ok {
+		if row, ok := startOf(&found[i], name); ok {
 			pools = append(pools, string(found[i].Product)+" "+row.Pool+priced(&row))
 		}
 	}
@@ -585,10 +602,8 @@ func renderMatrix(out *strings.Builder, pkg string) {
 		out.WriteString("| `" + method + "` |")
 		for _, product := range spec.Products {
 			cell := ""
-			for i := range spec.Table {
-				if entry := &spec.Table[i]; entry.Method == method && entry.Product == product {
-					cell = string(entry.Support)
-				}
+			if entry := lookup(opKey{pkg: pkg, method: method}, product); entry != nil {
+				cell = string(entry.Support)
 			}
 			out.WriteString(" " + cell + " |")
 		}
@@ -615,8 +630,8 @@ func renderPools(out *strings.Builder) {
 		out.WriteString(" --- |")
 	}
 	out.WriteString("\n")
-	for _, method := range methods() {
-		found, err := entries(method)
+	for _, key := range methods() {
+		found, err := entries(key)
 		if err != nil {
 			continue
 		}
@@ -624,7 +639,7 @@ func renderPools(out *strings.Builder) {
 			fmt.Fprintf(out, "| `%s` | %s |", v.Name, cmp.Or(v.Selects, "every call"))
 			for i := range found {
 				cell := "sends nothing"
-				if _, row, ok := spec.Start(found[i].Product, v.Name); ok {
+				if row, ok := startOf(&found[i], v.Name); ok {
 					cell = "`" + row.Pool + "`" + priced(&row)
 				}
 				fmt.Fprintf(out, " %s |", cell)

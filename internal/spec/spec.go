@@ -455,10 +455,11 @@ func Start(p Product, v string) (*Entry, Row, bool) {
 }
 
 // Physical is the row named name that operation op sends on product p, and
-// false where op declares none by that name there.
+// false where op declares none by that name there. Two families' extension
+// packages of one name spell an operation alike, and only one serves p.
 func Physical(p Product, op, name string) (Row, bool) {
 	for e := range entries() {
-		if e.Product == p && e.Op() == op {
+		if e.Product == p && e.Op() == op && e.Support == Supported {
 			return e.Row(name)
 		}
 	}
