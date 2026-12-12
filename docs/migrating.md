@@ -69,7 +69,7 @@ A consumer still on `v3.0.0-dev.13` for its credentials takes every section from
 
 ### The stored source
 
-1. Replace `creds.NewStoredSource(store, key, conn, opts...)` with `creds.NewStoredSource(conn, store, key, binding, opts...)`, `binding` being the committed record's `Binding`. Expect `CodeReconnectRequired` from a source whose record's `Binding`, destination, `WebBaseURL` or `Family` is not its own, so a connection whose API base, CA, client certificate, proxy or options changed is saved again before its source hands out a token.
+1. Replace `creds.NewStoredSource(store, key, conn, opts...)` with `creds.NewStoredSource(conn, store, key, binding, opts...)`, `binding` being the committed record's `Binding`. Set `conn.Family` to the record's family, `FamilyGitHub`, `FamilyGitLab` or `FamilyGitea`: the source refuses a `conn` with no family with `CodeConnectionInvalid`, where the old source accepted one. Expect `CodeReconnectRequired` from a source whose record's `Binding`, destination, `WebBaseURL` or `Family` is not its own, so a connection whose API base, CA, client certificate, proxy or options changed is saved again before its source hands out a token.
 2. Hand a client the `*creds.StoredSource` itself, or `src.Committed()` for a client that must never refresh on its own, never a type of your own that holds the source in a field: the client passes a refreshed token only from a source that vouches its identity, and ends one that does not at its first refresh with `CodeReconnectRequired`. A refresh keeps the client's account, so no `Whoami` follows it.
 
 ### The device sign-in
@@ -80,7 +80,7 @@ A consumer still on `v3.0.0-dev.13` for its credentials takes every section from
 
 ### GitHub App sources
 
-1. Keep `creds.ParseAppKeyPEM`, `creds.NewAppKey`, the `Installation` selectors, `creds.AppGrant`, `creds.AppSourceConfig` and `creds.NewAppSource(conn, key, cfg, opts...)` as they are. Expect `CodeConnectionInvalid` for a `conn` that sets `Credential` or `Anonymous`, and `CodePlaintextRefused` for a plaintext base.
+1. Keep `creds.ParseAppKeyPEM`, `creds.NewAppKey`, the `Installation` selectors, `creds.AppGrant`, `creds.AppSourceConfig` and `creds.NewAppSource(conn, key, cfg, opts...)` as they are, and set `Family: forgeapi.FamilyGitHub` on `conn`, which an App source now requires. Expect `CodeConnectionInvalid` for a `conn` that pins another family or none, or that sets `Credential` or `Anonymous`, and `CodePlaintextRefused` for a plaintext base.
 2. Reveal the JWT where a string is needed: `(*AppKey).JWT(ctx)` now answers a `masked.Secret`, so a function taking `func(context.Context) (string, error)` gets `func(ctx context.Context) (string, error) { j, err := key.JWT(ctx); return j.Reveal(), err }`.
 3. Expect a mint that may have reached GitHub, a 5xx or a lost answer, to be sent once per call and answer `KindTransient` with `Retryable` true, where the old source sent it again inside the call; retry on your next run. A mint that left nothing, such as a refused dial, is still sent again inside the call.
 4. Build a new source where `Token`, `Resolve` or `Mint` answers `CodeCredentialChanged`: a source that looks its installation up keeps that id for its life, and after a 404 ends on another id, a reinstall, where the old source followed the new id. An `InstallationByID` source never answers it.
