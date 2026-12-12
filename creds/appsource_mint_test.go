@@ -114,6 +114,36 @@ func TestAFakeNeverInheritsAnotherFakesHold(t *testing.T) {
 	mintsAfresh(t, f, s)
 }
 
+// TestASecondSourceForAHeldAppSendsNothing: a source spends its App's
+// account from its first admission, so a hold another source of the App left
+// answers its first lookup or mint reserve_held before Before runs.
+func TestASecondSourceForAHeldAppSendsNothing(t *testing.T) {
+	for name, in := range map[string]Installation{"by_id": InstallationByID(42), "of_an_org": InstallationOfOrg("example")} {
+		t.Run(name, func(t *testing.T) {
+			f := newAppFake(t, answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "600"))
+			if _, err := newApp(t, f, InstallationByID(42)).Token(t.Context()); err == nil {
+				t.Fatal("Setup: Token = nil, want the 429 holding the App's account")
+			}
+			f.script(mintedAnswer("ghs_one"))
+			var befores atomic.Int32
+			hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
+				befores.Add(1)
+				return nil
+			}})
+			_, err := newApp(t, f, in, hook).Token(t.Context())
+			if fe := sourceRefusal(t, err, forgeapi.CodeReserveHeld, 0); fe.Kind != forgeapi.KindDeferred || fe.RetryAfter <= 590*time.Second || fe.RetryAfter > 600*time.Second {
+				t.Errorf("the second source's Token = %v (Kind %v, RetryAfter %v), want deferred for the hold's 600s", err, fe.Kind, fe.RetryAfter)
+			}
+			f.mu.Lock()
+			seen := len(f.seen)
+			f.mu.Unlock()
+			if seen != 1 || befores.Load() != 0 {
+				t.Errorf("GitHub saw %d request(s) and Before ran %d time(s), want the first source's mint alone", seen, befores.Load())
+			}
+		})
+	}
+}
+
 // answer scripts route, "METHOD /path", to h.
 func (f *appFake) answer(route string, h http.HandlerFunc) {
 	f.mu.Lock()

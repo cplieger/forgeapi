@@ -220,6 +220,10 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 	if err != nil {
 		return nil, err
 	}
+	// Bound before its first attempt, so that attempt meets the App's holds.
+	if app := appID(key.issuer); app > 0 {
+		core.Bind(transport.QuotaApp, app)
+	}
 	sum := want.Digest()
 	s := &AppSource{
 		core: core, gate: make(chan struct{}, 1), want: want, install: cfg.Installation,
@@ -403,6 +407,8 @@ func (s *AppSource) Revoke(ctx context.Context) error {
 		return err
 	}
 	defer core.Close()
+	// Bound before its one attempt, so it meets the installation's holds.
+	core.Bind(transport.QuotaInstallation, id)
 	call, cancel := s.bound(ctx, &b, opRevoke)
 	defer cancel()
 	_, err = core.Do(call, &transport.Request{

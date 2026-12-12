@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -162,6 +164,55 @@ func identityClient(t *testing.T, f *appFake, s *AppSource, q *quotas) *forgeapi
 	}
 	t.Cleanup(c.Close)
 	return c
+}
+
+// TestAClientOfAHeldAccountSendsNothing: a client over an App source sends
+// nothing under a hold on the installation its token names, which it learns
+// from its first acquisition, nor its source a mint under a hold on the App.
+func TestAClientOfAHeldAccountSendsNothing(t *testing.T) {
+	throttle := answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "600")
+	tests := []struct {
+		hold   func(t *testing.T) *appFake
+		name   string
+		sent   []string
+		source bool
+	}{
+		{name: "the_installation_held", sent: []string{"POST " + mintPath}, hold: func(t *testing.T) *appFake {
+			f, s := revoked(t, throttle)
+			if err := s.Revoke(t.Context()); err == nil {
+				t.Fatal("Setup: Revoke = nil, want the 429 holding installation 42")
+			}
+			return f
+		}},
+		{name: "the_app_held", source: true, hold: func(t *testing.T) *appFake {
+			f := newAppFake(t, throttle)
+			if _, err := newApp(t, f, InstallationByID(42)).Token(t.Context()); err == nil {
+				t.Fatal("Setup: Token = nil, want the 429 holding the App's account")
+			}
+			f.script(mintedAnswer("ghs_one"))
+			return f
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			f := test.hold(t)
+			c := identityClient(t, f, newApp(t, f, InstallationByID(42)), &quotas{})
+			f.mu.Lock()
+			before := len(f.seen)
+			f.mu.Unlock()
+			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/a", DisplayPath: "example/a"}
+			_, err := c.ReadRepo(t.Context(), forgeapi.ByRef(ref))
+			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindDeferred || fe.Source != test.source {
+				t.Errorf("ReadRepo under the hold = %v, want %q deferred with Source %v", err, forgeapi.CodeReserveHeld, test.source)
+			}
+			f.mu.Lock()
+			sent := slices.Clone(f.seen[before:])
+			f.mu.Unlock()
+			if !slices.Equal(sent, test.sent) {
+				t.Errorf("GitHub saw %q, want %q", sent, test.sent)
+			}
+		})
+	}
 }
 
 func identityRead(t *testing.T, c *forgeapi.Client) {

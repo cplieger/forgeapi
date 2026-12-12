@@ -12,6 +12,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/observe"
 )
 
 // Attempt is one physical attempt as the attempt hook is told of it. It is a
@@ -311,6 +312,9 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	r, err := h.conn.authorize(r, op, &decl)
+	if err == nil {
+		err = h.conn.unheld(ctx, op, &decl, res)
+	}
 	if err != nil {
 		return nil, h.unsent(ctx, &a, res, err)
 	}
@@ -372,8 +376,20 @@ func (h hooked) gate(ctx context.Context, a *Attempt, res *reservation) error {
 	return nil
 }
 
-// unsent completes an admitted attempt its credential refused: its admission
-// rolled back and its one After, sent nothing.
+// unheld is the deferral of an admitted attempt a hold now stands against:
+// one on the account its token bound it to ([Conn.token]), or one an answer
+// stated while it waited in Before or on its token.
+func (c *Conn) unheld(ctx context.Context, op string, d *declared, res *reservation) error {
+	held, ok := c.gov.standing(res)
+	if !ok {
+		return nil
+	}
+	observe.Emit(ctx, func() { c.gov.deferred(op) })
+	return &heldAttemptError{failure: c.deferred(op, d.kind, &held)}
+}
+
+// unsent completes an admitted attempt its credential refused or a hold
+// deferred: its admission rolled back and its one After, sent nothing.
 func (h hooked) unsent(ctx context.Context, a *Attempt, res *reservation, err error) error {
 	h.conn.rollback(ctx, res)
 	triesOf(ctx).ended(nil, err, nil, nil, false)

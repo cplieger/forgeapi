@@ -607,9 +607,9 @@ AppSource.Discard: creds.TestDiscardResendsAfterReplicationDelay (test)
 AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Mint: creds.ExampleAppSource (test)
 AppSource.Resolve: creds.TestAReinstallEndsASelectorSource (test)
-AppSource.Revoke: creds.TestAFakeNeverInheritsAnotherFakesHold (test)
+AppSource.Revoke: creds.TestAClientOfAHeldAccountSendsNothing (test)
 AppSource.State: creds.AppSource.settle
-AppSource.Token: creds.TestAFailureWhileARefusalStandsKeepsItsWait (test)
+AppSource.Token: creds.TestAClientOfAHeldAccountSendsNothing (test)
 AppSourceConfig: creds.NewAppSource
 AppSourceConfig.Grant: creds.NewAppSource
 AppSourceConfig.Installation: creds.NewAppSource

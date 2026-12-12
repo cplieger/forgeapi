@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -123,5 +124,35 @@ func TestARevokesObserversRunAfterItsLock(t *testing.T) {
 	}
 	if n := f.mints(); n != 2 {
 		t.Errorf("GitHub saw %d mint(s), want 2, the observer's Mint included", n)
+	}
+}
+
+// TestARevokeUnderItsInstallationsHoldSendsNothing: a revoke spends its
+// installation's account from its admission, so a hold an earlier answer
+// left there answers the next revoke reserve_held before Before runs.
+func TestARevokeUnderItsInstallationsHoldSendsNothing(t *testing.T) {
+	var befores atomic.Int32
+	hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(_ context.Context, a forgeapi.Attempt) error {
+		if a.Op == opRevoke {
+			befores.Add(1)
+		}
+		return nil
+	}})
+	f, s := revoked(t, answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "600"), hook)
+	if err := s.Revoke(t.Context()); err == nil {
+		t.Fatal("Setup: Revoke = nil, want the 429 holding installation 42")
+	}
+	if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_two" {
+		t.Fatalf("Setup: Token = %q, %v", tok, err)
+	}
+	err := s.Revoke(t.Context())
+	if fe := sourceRefusal(t, err, forgeapi.CodeReserveHeld, 0); fe.Kind != forgeapi.KindDeferred || fe.RetryAfter <= 590*time.Second || fe.RetryAfter > 600*time.Second {
+		t.Errorf("the revoke under the hold = %v (Kind %v, RetryAfter %v), want deferred for the hold's 600s", err, fe.Kind, fe.RetryAfter)
+	}
+	if n := f.count(revokeRoute); n != 1 {
+		t.Errorf("GitHub saw %d revoke(s), want the first alone", n)
+	}
+	if n := befores.Load(); n != 1 {
+		t.Errorf("Before ran for %d revoke(s), want the first alone: the second is held at its admission", n)
 	}
 }

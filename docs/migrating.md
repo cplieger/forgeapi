@@ -2,6 +2,14 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.43
+
+This dev tag sends no request while a hold an earlier answer stated stands on the account the request spends. The API is unchanged.
+
+### Edits, in order
+
+1. Expect `CodeReserveHeld`, with `KindDeferred`, `Status` 0 and the held pool's figures, from a first attempt on an account a rate limit holds, with nothing sent, where `v3.0.0-dev.42` sent it. Every client of one account on one instance shares its holds, and a client learns its account from its credential's first token, which names an App installation or an App, or from `Whoami`, which names the user account. An attempt admitted before the client learned its account, and sent after, now meets that account's holds, and so does an attempt during whose `AttemptHook.Before` or token request an answer stated a hold. An attempt held after its `Before` ran gets its one `After` with `DispatchUnsent` and `ResultUnsent`. A `creds` App source spends its App's account from its first lookup or mint, and `AppSource.Revoke` its installation's account, so a second source of a held App answers `CodeReserveHeld` with nothing sent, and a revoke under a hold on its installation sends nothing and answers `CodeReserveHeld` with `Error.Source` set. Such a revoke still drops the cached token, as every revoke does.
+
 ## Upgrading to v3.0.0-dev.41
 
 This dev tag makes `apps.ReadInstallationRepo` tell a public repository the installation holds from one it does not. The API is unchanged.
