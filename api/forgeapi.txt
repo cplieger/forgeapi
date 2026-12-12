@@ -98,6 +98,7 @@ func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
+func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
@@ -458,6 +459,7 @@ type Page[T any] struct {
 	Partial *Partial
 	Moved *Move
 	Total *int
+	Indexed bool
 }
 func ParseRemote(raw string) (Remote, bool)
 type Partial struct {
@@ -469,6 +471,7 @@ type Partial struct {
 const PartialBudget PartialReason = iota + 1
 const PartialGraphQLPartial PartialReason = iota + 3
 const PartialPaginationCap PartialReason = iota + 4
+const PartialProfileHidden PartialReason = iota + 9
 const PartialRateLimited PartialReason = iota + 2
 type PartialReason int
 func (p PartialReason) String() string

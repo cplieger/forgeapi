@@ -134,7 +134,7 @@ func pageVerdict[T any](page *Page[T]) error {
 		return errorOf(fe, nil)
 	case PartialRateLimited:
 		return listIncomplete(codes.KindRateLimited, true, message)
-	case PartialSSOWithheld, PartialTokenScoped:
+	case PartialSSOWithheld, PartialTokenScoped, PartialProfileHidden:
 		return listIncomplete(codes.KindForbidden, false, message)
 	case PartialResultWindow:
 		return listIncomplete(codes.KindUpstream, false, message)

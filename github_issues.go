@@ -31,11 +31,12 @@ var githubCloseReasons = map[string]CloseReason{
 	memberCompleted: CloseCompleted, "not_planned": CloseNotPlanned, "duplicate": CloseDuplicate, "reopened": CloseReopened,
 }
 
-// githubLockReasons maps an issue's active_lock_reason in REST's spelling,
-// totally over the lock route's lock_reason enum in the 2026-03-10
-// description, which the issue example answers ("too heated").
+// githubLockReasons maps an issue's lock reason, totally over the lock
+// route's lock_reason enum in the 2026-03-10 description, which REST answers
+// ("too heated"), and the GraphQL LockReason a document answers.
 var githubLockReasons = map[string]LockReason{
 	"off-topic": LockOffTopic, "too heated": LockTooHeated, "resolved": LockResolved, "spam": LockSpam,
+	"off_topic": LockOffTopic, "too_heated": LockTooHeated,
 }
 
 // githubAccountKinds maps an author's type, totally over the types
@@ -58,7 +59,7 @@ func (c *githubClient) listIssues(ctx context.Context, repo RepoRef, opts ...Lis
 	if err != nil {
 		return Page[Issue]{}, err
 	}
-	query := url.Values{"state": {githubIssueStates[set.State]}}
+	query := url.Values{keyState: {githubIssueStates[set.State]}}
 	if set.LabelsSet {
 		query.Set("labels", strings.Join(set.Labels, ","))
 	}

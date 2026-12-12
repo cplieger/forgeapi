@@ -1,0 +1,249 @@
+package forgeapi
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The expected values in this file are GitHub's search grammar
+// (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests:
+// type:issue, author:@me, user:, state:open) and its GraphQL search
+// connection; GitLab's issues and projects routes at v19.6.3-ee
+// (doc/api/issues.md "List issues", doc/api/projects.md "List a user's
+// projects", "If the user profile is private, returns an empty list",
+// doc/api/namespaces.md); Gitea's issue search parameters
+// (routers/api/v1/repo/issue.go SearchIssues on v1.27.3).
+
+const githubGraphQLRoute = "POST /api/graphql"
+
+// githubSearchAnswer is a search document's answer of nodes, issueCount
+// total, and a next page at end where end is not empty.
+func githubSearchAnswer(total int, end string, nodes ...string) string {
+	return `{"data":{"rateLimit":{"cost":1},"search":{"issueCount":` + strconv.Itoa(total) +
+		`,"pageInfo":{"hasNextPage":` + strconv.FormatBool(end != "") + `,"endCursor":"` + end + `"},"nodes":[` + strings.Join(nodes, ",") + `]}}}`
+}
+
+const githubSearchIssue = `{"__typename":"Issue","databaseId":11,"number":1,"state":"OPEN","stateReason":"REOPENED",
+"lastEditedAt":"2026-01-03T00:00:00Z","publishedAt":"2026-01-01T00:00:00Z","locked":true,"activeLockReason":"TOO_HEATED",
+"duplicateOf":{"number":4,"repository":{"databaseId":77}},"author":{"__typename":"Bot","login":"helper"},
+"comments":{"totalCount":2},"repository":{"nameWithOwner":"example/elsewhere"}}`
+
+// githubSearchSent is the variables the search document was sent with.
+func githubSearchSent(t *testing.T, h *githubHarness) map[string]any {
+	t.Helper()
+	h.instance.mu.Lock()
+	body := h.instance.bodies[githubGraphQLRoute]
+	h.instance.mu.Unlock()
+	var sent struct {
+		Variables map[string]any `json:"variables"`
+	}
+	if err := json.Unmarshal([]byte(body), &sent); err != nil {
+		t.Fatalf("Setup: decoding the document sent: %v", err)
+	}
+	return sent.Variables
+}
+
+func TestGitHubListMyIssuesSearchesTheAccountsOrTheOwnersOpenIssues(t *testing.T) {
+	for _, test := range []struct {
+		name, query string
+		opts        []ListOption
+	}{
+		{name: "the_account", query: "type:issue author:@me state:open"},
+		{name: "an_owner", query: "type:issue user:example state:open", opts: []ListOption{WithOwner("example")}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(1, "", githubSearchIssue)})
+			page, err := h.client.ListMyIssues(t.Context(), append(test.opts, WithPageBound(20))...)
+			if err != nil {
+				t.Fatalf("ListMyIssues = %v, want the page", err)
+			}
+			if vars := githubSearchSent(t, h); vars["q"] != test.query || vars["first"] != float64(20) || vars["after"] != nil {
+				t.Errorf("ListMyIssues sent %v, want q=%q first=20 and no after", vars, test.query)
+			}
+			if !page.Indexed || len(page.Items) != 1 {
+				t.Fatalf("ListMyIssues = %+v, want one Indexed row", page)
+			}
+			got := page.Items[0]
+			if got.Repo != githubRepoRef("example/elsewhere") || got.ForgeID != 11 || got.AuthorKind != AccountKindBot ||
+				got.CloseReason != CloseReopened || got.LockReason != LockTooHeated || got.Comments != 2 ||
+				got.BodyEditedAt.IsZero() || got.PublishedAt.IsZero() || got.DuplicateOf != (IssueLink{RepoForgeID: 77, Ref: IssueRef{Number: 4}}) {
+				t.Errorf("ListMyIssues row = %+v, want every field the search row carries", got)
+			}
+		})
+	}
+}
+
+func TestGitHubASearchWalkResumesAndEndsAtItsWindow(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(1500, "Y3Vyc29yOjk5OQ", githubSearchIssue)})
+	first, err := h.client.ListMyIssues(t.Context())
+	if err != nil || first.Next == "" || first.Partial != nil {
+		t.Fatalf("ListMyIssues first page = (%+v, %v), want a continuation and no marker", first, err)
+	}
+	h.instance.mu.Lock()
+	h.instance.routes[githubGraphQLRoute] = githubSearchAnswer(1500, "", githubSearchIssue)
+	h.instance.mu.Unlock()
+	last, err := h.client.ListMyIssues(t.Context(), WithAfter(first.Next))
+	if err != nil {
+		t.Fatalf("ListMyIssues resumed = %v, want the last page", err)
+	}
+	if vars := githubSearchSent(t, h); vars["after"] != "Y3Vyc29yOjk5OQ" {
+		t.Errorf("the resumed page sent after=%v, want the position the first page ended at", vars["after"])
+	}
+	if p := last.Partial; p == nil || p.Reason != PartialResultWindow || p.Fetched != 2 || p.OmittedAtLeast != 1498 || last.Next != "" {
+		t.Errorf("the page ending short of the search's 1500 = %+v %q, want result_window counting the 2 rows served", p, last.Next)
+	}
+	if _, err := h.client.ListIssues(t.Context(), githubTestRef(), WithAfter(first.Next)); err == nil {
+		t.Error("ListIssues handed a search continuation = nil error, want it refused")
+	}
+}
+
+func TestGitHubASearchRowThatIsNoIssueIsRefusedUnlessAnErrorExplainsIt(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(2, "", `{"__typename":"PullRequest"}`, githubSearchIssue)})
+	_, err := h.client.ListMyIssues(t.Context())
+	var fe *Error
+	if !githubAsError(err, &fe) || fe.Code != CodeValidation {
+		t.Errorf("a search row of another type with no error = %v, want %s", err, CodeValidation)
+	}
+	partial := strings.TrimSuffix(githubSearchAnswer(2, "", "null", githubSearchIssue), "}") + `,"errors":[{"type":"FORBIDDEN","message":"m","path":["search","nodes",0]}]}`
+	h = githubNewHarness(t, map[string]string{githubGraphQLRoute: partial})
+	page, err := h.client.ListMyIssues(t.Context())
+	if err != nil || len(page.Items) != 1 || page.Partial == nil || page.Partial.Reason != PartialGraphQLPartial {
+		t.Errorf("a nulled row beside its error = (%+v, %v), want the other row marked graphql_partial", page, err)
+	}
+}
+
+const (
+	gitlabNamespacesRoute = "GET /api/v4/namespaces/"
+	gitlabProjectIssues   = `[{"id":41,"iid":23,"state":"opened"}]`
+)
+
+func TestGitLabListMyIssuesReadsTheAccountsIssues(t *testing.T) {
+	h := gitlabNewHarness(t, map[string]string{"GET /api/v4/issues": `[{"id":41,"iid":23,"state":"opened","references":{"full":"group/project#23"}}]`})
+	page, err := h.client.ListMyIssues(t.Context())
+	if err != nil || len(page.Items) != 1 || page.Items[0].Repo != gitlabRepoRef("group/project") {
+		t.Fatalf("ListMyIssues = (%+v, %v), want the row in group/project", page, err)
+	}
+	q := h.instance.queries["GET /api/v4/issues"]
+	if q.Get("scope") != "created_by_me" || q.Get("state") != "opened" || q.Get("with_labels_details") != "true" {
+		t.Errorf("ListMyIssues sent %v, want scope=created_by_me state=opened with_labels_details=true", q)
+	}
+}
+
+// GitLab numbers namespaces apart from users, and the user projects route
+// reads digits as a user id, so a user owner is addressed by its username,
+// or for a login of digits alone by the user id the OwnerLookup document
+// names, never by the namespace id or the login.
+func TestGitLabListMyIssuesAddressesAUserByItsUsernameOrUserID(t *testing.T) {
+	for _, test := range []struct {
+		name, owner, lookup, want string
+	}{
+		{name: "a_named_user", owner: "alice", want: "GET /api/v4/users/alice/projects"},
+		{
+			name: "a_user_whose_login_is_digits", owner: "123", want: "GET /api/v4/users/456/projects",
+			lookup: `{"data":{"group":null,"user":{"id":"gid://gitlab/User/456","username":"123","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/900"}},"queryComplexity":{"score":3,"limit":200}}}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := gitlabNewHarness(t, map[string]string{
+				gitlabNamespacesRoute + "alice":      `{"id":900,"kind":"user","full_path":"alice"}`,
+				gitlabDocumentRoute + " OwnerLookup": test.lookup,
+				test.want:                            `[{"id":5,"path_with_namespace":"` + test.owner + `/tool"}]`,
+				"GET /api/v4/projects/5/issues":      gitlabProjectIssues,
+				"GET /api/v4/users/900/projects":     `[]`,
+			})
+			page, err := h.client.ListMyIssues(t.Context(), WithOwner(test.owner))
+			if err != nil || len(page.Items) != 1 || page.Items[0].Repo != gitlabRepoRef(test.owner+"/tool") {
+				t.Fatalf("ListMyIssues(WithOwner(%q)) = (%+v, %v), want the project's one issue", test.owner, page, err)
+			}
+			arrived := h.instance.arrived()
+			for _, wrong := range []string{"GET /api/v4/users/900/projects", "GET /api/v4/users/123/projects", "GET /api/v4/groups/123/issues"} {
+				for _, got := range arrived {
+					if got == wrong {
+						t.Errorf("ListMyIssues sent %s, want %s alone", wrong, test.want)
+					}
+				}
+			}
+			q := h.instance.queries["GET /api/v4/projects/5/issues"]
+			if q.Get("state") != "opened" || q.Get("per_page") != "100" || h.instance.queries[test.want].Get("simple") != "true" || h.instance.queries[test.want].Get("per_page") != "20" {
+				t.Errorf("the walk sent %v and %v, want simple projects 20 a page and their open issues 100 a page", h.instance.queries[test.want], q)
+			}
+		})
+	}
+}
+
+func TestGitLabListMyIssuesReadsAGroupWhosePathIsDigitsByItsID(t *testing.T) {
+	h := gitlabNewHarness(t, map[string]string{
+		gitlabDocumentRoute + " OwnerLookup": `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"123","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`,
+		"GET /api/v4/groups/789/issues":      `[{"id":41,"iid":23,"state":"opened","references":{"full":"123/tool#23"}}]`,
+	})
+	page, err := h.client.ListMyIssues(t.Context(), WithOwner("123"))
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("ListMyIssues(WithOwner(123)) = (%+v, %v), want the group's issue", page, err)
+	}
+	for _, got := range h.instance.arrived() {
+		if got == "GET /api/v4/groups/123/issues" {
+			t.Errorf("ListMyIssues sent %s, want the group's id route", got)
+		}
+	}
+}
+
+func TestGitLabAnEmptyUserProjectListIsProfileHidden(t *testing.T) {
+	h := gitlabNewHarness(t, map[string]string{
+		gitlabNamespacesRoute + "alice":    `{"id":900,"kind":"user","full_path":"alice"}`,
+		"GET /api/v4/users/alice/projects": `[]`,
+	})
+	page, err := h.client.ListMyIssues(t.Context(), WithOwner("alice"))
+	if err != nil {
+		t.Fatalf("ListMyIssues of a private profile = %v, want a partial page", err)
+	}
+	if page.Partial == nil || page.Partial.Reason != PartialProfileHidden || len(page.Items) != 0 || page.Next != "" {
+		t.Errorf("ListMyIssues of an empty user project list = %+v, want profile_hidden, never a complete empty page", page)
+	}
+}
+
+func TestGitLabAUserWalkContinuesInsideAProjectAndOntoTheNextProjectPage(t *testing.T) {
+	h := gitlabNewHarness(t, map[string]string{
+		gitlabNamespacesRoute + "alice":    `{"id":900,"kind":"user","full_path":"alice"}`,
+		"GET /api/v4/users/alice/projects": `[{"id":5,"path_with_namespace":"alice/a"},{"id":6,"path_with_namespace":"alice/b"}]`,
+		"GET /api/v4/projects/5/issues":    gitlabProjectIssues,
+		"GET /api/v4/projects/6/issues":    gitlabProjectIssues,
+	})
+	h.instance.answerHeader("X-Next-Page", "2")
+	page, err := h.client.ListMyIssues(t.Context(), WithOwner("alice"))
+	if err != nil || len(page.Items) != 1 || page.Next == "" {
+		t.Fatalf("ListMyIssues = (%+v, %v), want project a's first page and a continuation inside it", page, err)
+	}
+	h.instance.answerHeader("X-Next-Page", "")
+	page, err = h.client.ListMyIssues(t.Context(), WithOwner("alice"), WithAfter(page.Next))
+	if err != nil || len(page.Items) != 2 || page.Next != "" {
+		t.Fatalf("ListMyIssues resumed = (%+v, %v), want project a's second page and project b's", page, err)
+	}
+	if got := h.instance.queries["GET /api/v4/users/alice/projects"].Get("page"); got != "1" {
+		t.Errorf("the resumed walk read project page %s, want 1 again", got)
+	}
+}
+
+func TestGiteaListMyIssuesSearchesTheAccountsOrTheOwnersOpenIssues(t *testing.T) {
+	const route = "GET /api/v1/repos/issues/search"
+	for _, test := range []struct {
+		name, created, owner string
+		opts                 []ListOption
+	}{
+		{name: "the_account", created: "true"},
+		{name: "an_owner", owner: "example", opts: []ListOption{WithOwner("example")}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := giteaNewHarness(t, map[string]string{route: `[{"id":70,"number":7,"state":"open","repository":{"id":3,"full_name":"example/other"}}]`})
+			page, err := h.client.ListMyIssues(t.Context(), test.opts...)
+			if err != nil || !page.Indexed || len(page.Items) != 1 || page.Items[0].Repo != giteaRepoRef("example/other") {
+				t.Fatalf("ListMyIssues = (%+v, %v), want one Indexed row of example/other", page, err)
+			}
+			q := h.instance.queries[route]
+			if q.Get("type") != "issues" || q.Get("state") != "open" || q.Get("created") != test.created || q.Get("owner") != test.owner {
+				t.Errorf("ListMyIssues sent %v, want type=issues state=open created=%q owner=%q", q, test.created, test.owner)
+			}
+		})
+	}
+}

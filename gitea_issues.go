@@ -50,7 +50,7 @@ func (c *giteaClient) listIssues(ctx context.Context, repo RepoRef, opts ...List
 	if refused := c.pageQuery(ctx, op, query, &walk, set.PageBound); refused != nil {
 		return Page[Issue]{}, refused
 	}
-	query.Set("state", giteaIssueStates[set.State])
+	query.Set(keyState, giteaIssueStates[set.State])
 	query.Set("type", memberIssues)
 	if set.LabelsSet {
 		query.Set("labels", strings.Join(set.Labels, ","))
@@ -80,7 +80,7 @@ func (c *giteaClient) listIssues(ctx context.Context, repo RepoRef, opts ...List
 		}
 	}
 	next := walk.next(len(rows))
-	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total}, nil
+	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total, Indexed: true}, nil
 }
 
 func (c *giteaClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
@@ -175,4 +175,50 @@ func giteaLabels(in []giteawire.Label) []Label {
 		out = append(out, Label{Name: in[i].Name, Color: labelColor(in[i].Color), Description: in[i].Description})
 	}
 	return out
+}
+
+func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
+	const op = "ListMyIssues"
+	set, err := giteaListOptions(opts)
+	if err == nil {
+		err = acrossListing(&set, op)
+	}
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
+	walk, err := giteaPageWalkAt(c.core.PageCall(op, RepoRef{}.Encode(), &set), Cursor(set.After))
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	if bounded, ok := c.unpagedList[Issue](walk.here()); ok {
+		bounded.Indexed = true
+		return bounded, nil
+	}
+	query := url.Values{"type": {memberIssues}, keyState: {stateOpenName}}
+	if set.OwnerSet {
+		query.Set("owner", set.Owner)
+	} else {
+		query.Set("created", "true")
+	}
+	var rows []giteawire.Issue
+	resp, err := c.readPageResponse(ctx, op, "GET /repos/issues/search", "/repos/issues/search", query, 0, &walk, set.PageBound, &rows)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	total, ok := statedTotal(resp.Header, "X-Total-Count")
+	if !ok {
+		return Page[Issue]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
+			codes.KindUpstream, "the issue search answered an X-Total-Count that is not a count")
+	}
+	items := make([]Issue, 0, len(rows))
+	for i := range rows {
+		repo := RepoRef{Family: FamilyGitea}
+		if r := rows[i].Repository; r != nil && ValidateSelector(FamilyGitea, r.FullName) == nil {
+			repo = giteaRepoRef(r.FullName)
+		}
+		items = append(items, c.normalizeIssue(&rows[i], repo))
+	}
+	next := walk.next(len(rows))
+	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}, nil
 }

@@ -305,6 +305,10 @@ func githubRestWalkAt(call transport.PageCall, c Cursor) (githubRestWalk, error)
 		return githubRestWalk{}, transport.Local(CodeCursorInvalid,
 			"continuation was minted by one of this family's documents and this call reads REST, so it names no position here")
 	}
+	if strings.HasPrefix(string(c), githubSearchPrefix) {
+		return githubRestWalk{}, transport.Local(CodeCursorInvalid,
+			"continuation was minted by one of this family's cross-repository searches and this call reads REST, so it names no position here")
+	}
 	position, err := call.Resume(transport.Cursor(c), githubCursorPrefix, 1)
 	if err != nil {
 		return githubRestWalk{}, err

@@ -28,6 +28,8 @@ const (
 	memberCompleted = "completed"
 	memberUser      = "user"
 	memberIssues    = "issues"
+	memberIssue     = "issue"
+	keyState        = "state"
 )
 
 // nameGitHubDotCom is github.com's spelling as a product, an instance and a

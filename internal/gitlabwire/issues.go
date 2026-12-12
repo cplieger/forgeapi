@@ -50,6 +50,20 @@ type (
 		WebURL           string      `json:"web_url"`
 		Links            *IssueLinks `json:"_links"`
 		MovedToID        *int64      `json:"moved_to_id"`
+		References       *References `json:"references"`
+	}
+
+	// References is an issuable's references; Full is "<project path>#<iid>"
+	// (lib/api/entities/issuable_references.rb:14-16).
+	References struct {
+		Full string `json:"full"`
+	}
+
+	// RestProjectID is a project row of a user's projects under simple=true,
+	// read for its id and path alone.
+	RestProjectID struct {
+		PathWithNamespace string `json:"path_with_namespace"`
+		ID                int64  `json:"id"`
 	}
 )
 

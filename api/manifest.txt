@@ -87,6 +87,7 @@ Client.Caps: seam.Conn.Hosted
 Client.Close: forgeapi.openPinned
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListIssues: conformance.workItemOperations (test)
+Client.ListMyIssues: conformance.workItemOperations (test)
 Client.ListOwners: conformance.operations (test)
 Client.ListRepos: conformance.lists (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
@@ -307,30 +308,30 @@ Issue: forgeapi.Client.ListIssues
 Issue.Author: forgeapi.giteaClient.normalizeIssue
 Issue.AuthorKind: forgeapi.giteaClient.normalizeIssue
 Issue.Body: forgeapi.giteaClient.normalizeIssue
-Issue.BodyEditedAt: conformance.issueChecks (test)
-Issue.CloseReason: forgeapi.githubClient.normalizeIssue
+Issue.BodyEditedAt: forgeapi.githubClient.normalizeDocIssue
+Issue.CloseReason: forgeapi.githubClient.normalizeDocIssue
 Issue.ClosedAt: forgeapi.giteaClient.normalizeIssue
 Issue.Comments: forgeapi.giteaClient.normalizeIssue
 Issue.CreatedAt: forgeapi.giteaClient.normalizeIssue
 Issue.DueDate: forgeapi.giteaClient.normalizeIssue
-Issue.DuplicateOf: forgeapi.gitlabClient.normalizeIssue
+Issue.DuplicateOf: forgeapi.githubClient.normalizeDocIssue
 Issue.ForgeID: forgeapi.giteaClient.normalizeIssue
 Issue.Labels: forgeapi.giteaClient.normalizeIssue
-Issue.LockReason: forgeapi.githubClient.normalizeIssue
+Issue.LockReason: forgeapi.githubClient.normalizeDocIssue
 Issue.Locked: forgeapi.giteaClient.normalizeIssue
 Issue.MovedTo: forgeapi.gitlabClient.normalizeIssue
-Issue.PublishedAt: conformance.issueChecks (test)
+Issue.PublishedAt: forgeapi.githubClient.normalizeDocIssue
 Issue.Ref: forgeapi.giteaClient.normalizeIssue
 Issue.Repo: forgeapi.giteaClient.normalizeIssue
 Issue.State: forgeapi.giteaClient.normalizeIssue
 Issue.Title: forgeapi.giteaClient.normalizeIssue
 Issue.Type: forgeapi.gitlabClient.normalizeIssue
-Issue.TypeName: forgeapi.githubClient.normalizeIssue
+Issue.TypeName: forgeapi.githubClient.normalizeDocIssue
 Issue.UpdatedAt: forgeapi.giteaClient.normalizeIssue
 Issue.WebURL: forgeapi.giteaClient.normalizeIssue
 IssueLink: forgeapi.Issue
-IssueLink.Ref: forgeapi.gitlabClient.issueLink
-IssueLink.RepoForgeID: forgeapi.gitlabClient.issueLink
+IssueLink.Ref: forgeapi.githubClient.normalizeDocIssue
+IssueLink.RepoForgeID: forgeapi.githubClient.normalizeDocIssue
 IssueRef: forgeapi.Client.ReadIssue
 IssueRef.Number: forgeapi.checkIssueRef
 IssueState: forgeapi.Issue
@@ -414,6 +415,7 @@ Pacing.PointsGraph: forgeapi.withPacing
 Pacing.PointsREST: forgeapi.withPacing
 Pacing.Writes: forgeapi.Client.Caps
 Page: actions.ListJobs
+Page.Indexed: forgeapi.giteaClient.listIssues
 Page.Items: actions.ListQueuedRuns
 Page.Moved: forgeapi.giteaClient.listIssues
 Page.Next: actions.union.walk
@@ -426,8 +428,9 @@ Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
 Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
-PartialGraphQLPartial: forgeapi.githubClient.ownedRepos
+PartialGraphQLPartial: forgeapi.githubClient.listMyIssues
 PartialPaginationCap: actions.union.walk
+PartialProfileHidden: forgeapi.gitlabClient.profileHidden
 PartialRateLimited: forgeapi.ownersHeld
 PartialReason: forgeapi.Counters
 PartialReason.String: forgeapi.pageVerdict
@@ -639,6 +642,7 @@ giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
 giteaClient.witness: forgeapi.openPinned
 giteaMajor: forgeapi.giteaClient.typedUsers
 giteaOpen: forgeapi.giteaNew
+giteaRepoRef: forgeapi.giteaClient.listMyIssues
 githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubClient.ensurePin: forgeapi.githubClient.listOwners
@@ -656,7 +660,7 @@ githubRepoRef: forgeapi.githubClient.issueTransferredTo
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabOpen: forgeapi.gitlabNew
-gitlabRepoRef: forgeapi.gitlabNormalizeRepo
+gitlabRepoRef: forgeapi.gitlabClient.userIssues
 localError: forgeapi.Client.GrantCaps
 newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners

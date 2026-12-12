@@ -230,6 +230,10 @@ func githubDecodeAfter(call transport.PageCall, c Cursor) (string, error) {
 	if err := ValidateCursor(c); err != nil {
 		return "", err
 	}
+	if strings.HasPrefix(string(c), githubSearchPrefix) {
+		return "", transport.Local(CodeCursorInvalid,
+			"continuation was minted by one of this family's cross-repository searches and this call reads a repository's list, so it names no position here")
+	}
 	if !strings.HasPrefix(string(c), githubDocumentPrefix) {
 		return "", transport.Local(CodeCursorInvalid,
 			"continuation was minted by one of this family's REST lists and this call reads a document, so it names no position here")

@@ -291,8 +291,9 @@ func checkPin(t *testing.T, e spec.Entry, sends []sent) {
 	if e.Product != spec.GitHub {
 		return
 	}
-	read := false
+	read, rest := false, false
 	for _, s := range sends {
+		rest = rest || s.path != "/graphql"
 		want := ""
 		if read && s.path != "/graphql" {
 			want = "2026-03-10"
@@ -302,7 +303,7 @@ func checkPin(t *testing.T, e spec.Entry, sends []sent) {
 		}
 		read = read || strings.HasSuffix(s.path, "/versions")
 	}
-	if !read && len(sends) > 0 {
+	if !read && rest {
 		t.Errorf("%s on GitHub sent %v with no versions read, want it before the first REST request", e.Method, sends)
 	}
 }

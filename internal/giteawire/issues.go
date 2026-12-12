@@ -33,5 +33,14 @@ type (
 		DueDate   *time.Time `json:"due_date"`
 		// PullRequest is the key that makes a record a pull request.
 		PullRequest *struct{} `json:"pull_request"`
+		// Repository is the repository the record belongs to, which the
+		// issue search's rows name (modules/structs/issue.go RepositoryMeta).
+		Repository *RepositoryMeta `json:"repository"`
+	}
+
+	// RepositoryMeta is the repository an issue record names.
+	RepositoryMeta struct {
+		FullName string `json:"full_name"`
+		ID       int64  `json:"id"`
 	}
 )

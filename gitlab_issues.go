@@ -52,7 +52,7 @@ func (c *gitlabClient) listIssues(ctx context.Context, repo RepoRef, opts ...Lis
 	if bounded, ok := c.unpagedList[Issue](walk.here()); ok {
 		return bounded, nil
 	}
-	query.Set("state", gitlabIssueStates[set.State])
+	query.Set(keyState, gitlabIssueStates[set.State])
 	query.Set("with_labels_details", "true")
 	if set.LabelsSet {
 		query.Set("labels", strings.Join(set.Labels, ","))

@@ -89,16 +89,20 @@ var (
 	}
 )
 
-// listVariant is the ListRepos variant s selects: the credential's list, an
-// owner's, or an owner of digits alone, which GitLab resolves by name first.
-func listVariant(s *transport.ListSettings) string {
+// listVariant is the ListRepos variant s selects ([listVariantOf]).
+func listVariant(s *transport.ListSettings) string { return listVariantOf("ListRepos", s) }
+
+// listVariantOf is the variant s selects of op, a list an owner can scope:
+// the credential's list, an owner's, or an owner of digits alone, which
+// GitLab resolves by name first.
+func listVariantOf(op string, s *transport.ListSettings) string {
 	switch {
 	case !s.OwnerSet:
-		return "ListRepos:credential"
+		return op + ":credential"
 	case strings.Trim(s.Owner, "0123456789") == "":
-		return "ListRepos:digitowner"
+		return op + ":digitowner"
 	}
-	return "ListRepos:owner"
+	return op + ":owner"
 }
 
 // specProduct is the spec column whose variants a connection of product p

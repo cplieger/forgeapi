@@ -1,0 +1,73 @@
+{
+  "//": "cut from the Issue, SearchResultItemConnection and RateLimit types of GitHub's published GraphQL schema, read 2026-12-12, in the IssueMine document's selection; owner, repository, login, ids, URLs, times and counts replaced with the canonical subject",
+  "routes": [
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "rateLimit": {
+            "cost": 1,
+            "limit": 5000,
+            "nodeCount": 100,
+            "remaining": 4999,
+            "resetAt": "2026-01-02T01:00:00Z",
+            "used": 1
+          },
+          "search": {
+            "issueCount": 1,
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": "Y3Vyc29yOjE="
+            },
+            "nodes": [
+              {
+                "__typename": "Issue",
+                "databaseId": 11,
+                "number": 1,
+                "title": "Example issue",
+                "body": "Example issue body.",
+                "url": "https://forge.example/example/example/issues/1",
+                "createdAt": "2026-01-01T00:00:00Z",
+                "updatedAt": "2026-01-02T00:00:00Z",
+                "closedAt": null,
+                "lastEditedAt": null,
+                "publishedAt": null,
+                "state": "OPEN",
+                "stateReason": "REOPENED",
+                "locked": true,
+                "activeLockReason": "RESOLVED",
+                "issueType": {
+                  "name": "Bug"
+                },
+                "duplicateOf": null,
+                "author": {
+                  "__typename": "User",
+                  "login": "example-user"
+                },
+                "labels": {
+                  "nodes": [
+                    {
+                      "name": "example-label",
+                      "color": "ededed",
+                      "description": "Example label."
+                    }
+                  ]
+                },
+                "comments": {
+                  "totalCount": 3
+                },
+                "repository": {
+                  "nameWithOwner": "example/example"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

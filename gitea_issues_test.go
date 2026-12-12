@@ -89,8 +89,8 @@ func TestGiteaListIssuesSendsItsFiltersAndDropsPullRequests(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListIssues = %v, want the page", err)
 			}
-			if len(page.Items) != 1 || page.Items[0].Ref.Number != 7 {
-				t.Errorf("ListIssues = %+v, want issue #7 alone", page.Items)
+			if len(page.Items) != 1 || page.Items[0].Ref.Number != 7 || !page.Indexed {
+				t.Errorf("ListIssues = %+v, want issue #7 alone on an Indexed page: the route reads the issue indexer", page)
 			}
 			q := h.instance.queries[giteaIssuesRoute]
 			if q.Get("state") != test.state || q.Get("labels") != test.lbls || q.Get("type") != "issues" {

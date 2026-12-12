@@ -48,6 +48,23 @@ var workItemOperations = []operation{
 		},
 	},
 	{
+		method:    "Client.ListMyIssues",
+		zero:      forgeapi.Page[forgeapi.Issue]{},
+		errorArms: []string{ownerUnresolved, "Total, under a user's owner scope"},
+		invoke: func(ctx context.Context, c *forgeapi.Client, _ subject) (any, error) {
+			return c.ListMyIssues(ctx)
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Issue]).Items) },
+		expect: func(p spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.Issue])
+			return append(issueChecks("Items[].", p, first(g.Items)), []check{
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Total", g.Total, new(1)),
+			}...)
+		},
+	},
+	{
 		method: "Client.ReadIssue",
 		zero:   forgeapi.Issue{},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {

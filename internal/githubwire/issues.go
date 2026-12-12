@@ -40,3 +40,106 @@ type (
 		PullRequest *struct{} `json:"pull_request"`
 	}
 )
+
+// IssueMine is the cross-repository issue search, decoded into
+// [DocIssuePayload]: one page of the search connection's issue rows, each
+// carrying its own repository, since the call names none.
+var IssueMine = Document{
+	Name: "IssueMine",
+	Text: `query IssueMine($q: String!, $first: Int!, $after: String) {` + rateLimitSelection + `
+  search(query: $q, type: ISSUE, first: $first, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      __typename
+      ... on Issue {
+        databaseId number title body url createdAt updatedAt closedAt lastEditedAt publishedAt
+        state stateReason locked activeLockReason
+        issueType { name }
+        duplicateOf { number repository { databaseId } }
+        author { __typename login }
+        labels(first: 100) { nodes { name color description } }
+        comments { totalCount }
+        repository { nameWithOwner }
+      }
+    }
+  }
+}
+`,
+}
+
+// The search document's wire shapes.
+type (
+	// DocIssuePayload is the decoded `data` of [IssueMine]. Search is a
+	// pointer because a document error can null it.
+	DocIssuePayload struct {
+		RateLimit *DocRateLimit   `json:"rateLimit"`
+		Search    *DocIssueSearch `json:"search"`
+	}
+
+	// DocIssueSearch is one page of the search connection.
+	DocIssueSearch struct {
+		PageInfo   DocPageInfo       `json:"pageInfo"`
+		Nodes      []*DocSearchIssue `json:"nodes"`
+		IssueCount int               `json:"issueCount"`
+	}
+
+	// DocActor is an Actor as a document selects it.
+	DocActor struct {
+		Typename string `json:"__typename"`
+		Login    string `json:"login"`
+	}
+
+	// DocRepoRef is a repository a row names.
+	DocRepoRef struct {
+		NameWithOwner string `json:"nameWithOwner"`
+		DatabaseID    int64  `json:"databaseId"`
+	}
+
+	// DocLinkedIssue is an issue another names, by its number and repository.
+	DocLinkedIssue struct {
+		Repository *DocRepoRef `json:"repository"`
+		Number     int         `json:"number"`
+	}
+
+	// DocCount is a connection selected for its total alone.
+	DocCount struct {
+		TotalCount int `json:"totalCount"`
+	}
+
+	// DocLabels is a labels connection.
+	DocLabels struct {
+		Nodes []RestLabel `json:"nodes"`
+	}
+
+	// DocSearchIssue is one search row: an Issue by its typename, or a
+	// member of another type the issue fragment selects nothing of.
+	DocSearchIssue struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+		Typename         string          `json:"__typename"`
+		DatabaseID       int64           `json:"databaseId"`
+		Number           int             `json:"number"`
+		Title            string          `json:"title"`
+		Body             string          `json:"body"`
+		URL              string          `json:"url"`
+		CreatedAt        time.Time       `json:"createdAt"`
+		UpdatedAt        time.Time       `json:"updatedAt"`
+		ClosedAt         *time.Time      `json:"closedAt"`
+		LastEditedAt     *time.Time      `json:"lastEditedAt"`
+		PublishedAt      *time.Time      `json:"publishedAt"`
+		State            string          `json:"state"`
+		StateReason      string          `json:"stateReason"`
+		Locked           bool            `json:"locked"`
+		ActiveLockReason string          `json:"activeLockReason"`
+		IssueType        *RestIssueType  `json:"issueType"`
+		DuplicateOf      *DocLinkedIssue `json:"duplicateOf"`
+		Author           *DocActor       `json:"author"`
+		Labels           *DocLabels      `json:"labels"`
+		Comments         *DocCount       `json:"comments"`
+		Repository       *DocRepoRef     `json:"repository"`
+	}
+)
+
+// Cost is what the endpoint charged for the document.
+func (p *DocIssuePayload) Cost() int {
+	return p.RateLimit.charged()
+}

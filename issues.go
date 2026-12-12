@@ -344,6 +344,21 @@ func issueListing(set *transport.ListSettings, list string) error {
 	return nil
 }
 
+// acrossListing resolves one cross-repository list's options, which take an
+// owner scope and refuse a visibility, a run state, a state and labels: the
+// list is of open items.
+func acrossListing(set *transport.ListSettings, list string) error {
+	switch {
+	case set.VisibilitySet:
+		return localError(CodeRequestInvalid, list+" takes no WithVisibility")
+	case set.StateSet:
+		return localError(CodeRequestInvalid, list+" lists open items alone and takes no WithState")
+	case set.LabelsSet:
+		return localError(CodeRequestInvalid, list+" takes no WithLabels")
+	}
+	return takesNoRunState(set, list)
+}
+
 // checkIssueRef refuses an issue number no forge assigns.
 func checkIssueRef(issue IssueRef) error {
 	if issue.Number <= 0 {
@@ -361,8 +376,8 @@ func checkIssueRef(issue IssueRef) error {
 //
 //	GitHub   GET /repos/{owner}/{repo}/issues with state open, closed or all and labels, GitHub's comma-separated label filter, whose population is issues and pull requests both, so a row carrying a pull_request key is dropped and a page can hold fewer rows than its bound; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
 //	GitLab   GET /api/v4/projects/{id}/issues with state opened, closed or all, since the route's own default is all, with_labels_details=true for the labels' colours, and labels, every one of which a row carries; no issue_type filter, so an incident, a test case or a task is a row whose Type says so; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home; X-Total states the page's Total, 1 to 2 requests per page
-//	Gitea    GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total, 1 to 3 requests per page
-//	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total, 1 to 3 requests per page
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed, 1 to 3 requests per page
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed, 1 to 3 requests per page
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -414,6 +429,72 @@ func checkIssueRef(issue IssueRef) error {
 //	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error) {
 	v, err := c.d.listIssues(ctx, repo, opts...)
+	return v, errOf(err)
+}
+
+// ListMyIssues lists one page of the open issues the account filed, in every
+// repository it can read, or under [WithOwner] every open issue in that
+// owner's repositories. It takes [WithOwner], [WithPageBound] and
+// [WithAfter]. Each row names its own repository in [Issue.Repo].
+//
+// Per forge:
+//
+//	GitHub   the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories; every page is Indexed, and a walk past the search's 1,000th result ends with result_window, 0 to 1 request per page
+//	GitLab   GET /api/v4/issues with scope=created_by_me and state=opened; under an owner scope the owner's kind first, GET /api/v4/namespaces/{owner}, or for an owner of digits alone, which that route reads as an id, the OwnerLookup document, a group before a user; a group's open issues by GET /api/v4/groups/{id}/issues with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true and per_page=20, then each project's GET /api/v4/projects/{id}/issues with state=opened and per_page=100, the page ending at a project whose issues continue, so a page can hold more rows than its bound; an empty first page of a user's projects, GitLab's answer for a private profile too, is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference, 1 to 22 requests per page
+//	Gitea    GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total, 1 to 2 requests per page
+//	Forgejo  GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total, 1 to 2 requests per page
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ListMyIssues:credential  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
+//	ListMyIssues:owner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListMyIssues:digitowner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
+//
+// GitHub departs from the normalized contract:
+//
+//	Items[].DueDate          cannot supply  zero: GitHub's issues carry no due date
+//	Items[].MovedTo          cannot supply  zero: no record names an issue it moved to
+//	Items[].Type             cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Total                    cannot supply  nil: the issueCount counts results the search's window does not serve past the 1,000th
+//	error, owner unresolved  cannot supply  empty: an owner the search index holds no account for answers issueCount 0 and no error
+//
+// GitLab departs from the normalized contract:
+//
+//	Items[].Ref                        differs in spelling  iid int, the project's own sequence
+//	Items[].State                      differs in spelling  state string, opened
+//	Items[].AuthorKind                 cannot supply        AccountKindUnknown: the author is a UserBasic, which carries no bot key (lib/api/entities/issue_basic.rb:25, user_basic.rb)
+//	Items[].BodyEditedAt               cannot supply        zero: the issue record carries no edit time
+//	Items[].PublishedAt                cannot supply        zero: the issue record carries no publish time
+//	Items[].CloseReason                cannot supply        CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName                   cannot supply        empty: the issue record carries no organization-defined type
+//	Items[].LockReason                 cannot supply        LockReasonUnknown: the issue record carries no lock reason
+//	Total, under a user's owner scope  cannot supply        nil: the walk reads one route per project and none states the user's total
+//
+// Gitea departs from the normalized contract:
+//
+//	Items[].AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Items[].BodyEditedAt  cannot supply  zero: the issue record carries no edit time
+//	Items[].PublishedAt   cannot supply  zero: the issue record carries no publish time
+//	Items[].CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName      cannot supply  empty: the issue record carries no organization-defined type
+//	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//
+// Forgejo departs from the normalized contract:
+//
+//	Items[].AuthorKind    cannot supply  AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one
+//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Items[].BodyEditedAt  cannot supply  zero: the issue record carries no edit time
+//	Items[].PublishedAt   cannot supply  zero: the issue record carries no publish time
+//	Items[].CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName      cannot supply  empty: the issue record carries no organization-defined type
+//	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
+	v, err := c.d.listMyIssues(ctx, opts...)
 	return v, errOf(err)
 }
 
