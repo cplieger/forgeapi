@@ -255,18 +255,16 @@ func (s *AppSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error) {
 // facts are an acquisition's facts. The grant is whole where the source
 // names no repository, so the token reaches every repository the
 // installation does, whatever repository_selection GitHub answers for the
-// installation, or the installation is an enterprise one, which GitHub
-// never narrows.
+// installation.
 func (s *AppSource) facts() forgeapi.SourceFacts {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	whole := len(s.grant.Repositories) == 0 && len(s.grant.RepositoryIDs) == 0
 	return forgeapi.SourceFacts{
 		Identity:     appIdentity(s.issuer, s.id, s.grantDigest, s.destination),
 		Destination:  s.destination,
 		Installation: s.id,
 		App:          s.app,
-		WholeGrant:   whole || s.enterprise,
+		WholeGrant:   len(s.grant.Repositories) == 0 && len(s.grant.RepositoryIDs) == 0,
 	}
 }
 
