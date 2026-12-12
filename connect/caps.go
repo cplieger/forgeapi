@@ -11,6 +11,9 @@ type Caps struct {
 	Grant forgeapi.GrantCaps
 	// Probed is the owner the check probed; empty where it probed none.
 	Probed string
+	// TokenFacts is what the forge states about the token itself, nil where it
+	// states nothing; its addresses print as a placeholder.
+	TokenFacts *forgeapi.TokenFacts
 	// Owners is the first page of the owners the account reaches.
 	Owners []forgeapi.Owner
 	// Permissions are the permissions the check probed, in request order.
@@ -27,5 +30,9 @@ type Caps struct {
 func (c *Caps) clone() Caps {
 	out := *c
 	out.Owners, out.Permissions = slices.Clone(c.Owners), slices.Clone(c.Permissions)
+	if c.TokenFacts != nil {
+		facts := *c.TokenFacts
+		out.TokenFacts = &facts
+	}
 	return out
 }

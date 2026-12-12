@@ -21,6 +21,9 @@ import (
 // status, or failing it after it was written where lost is set, and
 // recording each request's path and form.
 type issuerWire struct {
+	// secret is the credential the case saves, nil for a GitLab device
+	// sign-in's.
+	secret *creds.Record
 	forms  []url.Values
 	paths  []string
 	status int
@@ -32,7 +35,7 @@ func (w *issuerWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, _ := io.ReadAll(r.Body)
 	form, _ := url.ParseQuery(string(body))
 	w.mu.Lock()
-	w.paths, w.forms = append(w.paths, r.URL.Path), append(w.forms, form)
+	w.paths, w.forms = append(w.paths, r.Method+" "+r.URL.Path), append(w.forms, form)
 	w.mu.Unlock()
 	if w.lost {
 		return nil, errors.New("connection reset after the request was written")
@@ -65,11 +68,15 @@ func newRevokeCase(t *testing.T, w *issuerWire, conn forgeapi.Connection, mod fu
 	opts := []forgeapi.Option{forgeapi.WithWireTransport(w), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
 	store := testStore(t)
 	tg := mustTarget(t, conn, [32]byte{}, opts...)
-	issued := time.Now().UTC().Truncate(time.Second)
-	rec := tg.record(&creds.Record{
-		Kind: forgeapi.CredKindRotatingOAuth, Token: masked.NewSecret("gloas-access"), RefreshToken: masked.NewSecret("refresh-secret"),
-		ClientID: "client-1", Issued: issued, Expiry: issued.Add(2 * time.Hour),
-	}, "person", settingsOf(t, `{}`))
+	secret := w.secret
+	if secret == nil {
+		issued := time.Now().UTC().Truncate(time.Second)
+		secret = &creds.Record{
+			Kind: forgeapi.CredKindRotatingOAuth, Token: masked.NewSecret("gloas-access"), RefreshToken: masked.NewSecret("refresh-secret"),
+			ClientID: "client-1", Issued: issued, Expiry: issued.Add(2 * time.Hour),
+		}
+	}
+	rec := tg.record(secret, "person", settingsOf(t, `{}`))
 	saved, ok, err := store.Create("forge", 0, rec)
 	if err != nil || !ok {
 		t.Fatalf("Setup: Create = %v, %v", ok, err)
@@ -101,7 +108,7 @@ func (rc *revokeCase) remove(t *testing.T) Removed {
 // noSecretLogged fails t where logs name the record's secrets or its host.
 func (rc *revokeCase) noSecretLogged(t *testing.T) {
 	t.Helper()
-	for _, s := range []string{"gloas-access", "refresh-secret", "gitlab.example", "client-1"} {
+	for _, s := range []string{"gloas-access", "refresh-secret", "glpat-saved", "gitea-saved", "gitlab.example", "gitea.example", "client-1"} {
 		if strings.Contains(rc.logs.String(), s) {
 			t.Errorf("logs = %q, want no %q", rc.logs.String(), s)
 		}
@@ -117,7 +124,7 @@ func TestRemoveRevokesTheRemovedTokenAtTheForge(t *testing.T) {
 	if removed := rc.remove(t); !removed.Revoked {
 		t.Errorf("Remove = %+v, want the token revoked", removed)
 	}
-	if got := rc.wire.sent(); len(got) != 1 || got[0] != "/oauth/revoke" || rc.wire.forms[0].Get("token") != "refresh-secret" {
+	if got := rc.wire.sent(); len(got) != 1 || got[0] != "POST /oauth/revoke" || rc.wire.forms[0].Get("token") != "refresh-secret" {
 		t.Errorf("requests = %q, want one revoke of the removed record's grant", got)
 	}
 	if rc.logs.Len() != 0 {
@@ -209,5 +216,41 @@ func TestRemoveDoesNotRevokeAKindThatCannotEndItself(t *testing.T) {
 	if err != nil || removed.Revoked || len(f.Requests()) != 0 || logs.Len() != 0 {
 		t.Errorf("Remove of a GitHub token = %+v, %v after %d request(s), logs %q; want removed, not revoked, nothing sent or logged",
 			removed, err, len(f.Requests()), logs.String())
+	}
+}
+
+func TestRemoveRevokesAStaticToken(t *testing.T) {
+	static := func(token string) *creds.Record {
+		return &creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret(token)}
+	}
+	gitea := forgeapi.Connection{WebBaseURL: "https://gitea.example", Family: forgeapi.FamilyGitea}
+	for _, test := range []struct {
+		conn    forgeapi.Connection
+		name    string
+		sent    string
+		token   string
+		status  int
+		revoked bool
+		logged  bool
+	}{
+		{name: "gitlab", conn: gitlabRevokeConn(), token: "glpat-saved", status: http.StatusNoContent, sent: "DELETE /api/v4/personal_access_tokens/self", revoked: true},
+		{name: "gitlab_already_ended", conn: gitlabRevokeConn(), token: "glpat-saved", status: http.StatusUnauthorized, sent: "DELETE /api/v4/personal_access_tokens/self", revoked: true},
+		{name: "gitlab_refused", conn: gitlabRevokeConn(), token: "glpat-saved", status: http.StatusForbidden, sent: "DELETE /api/v4/personal_access_tokens/self", logged: true},
+		{name: "gitea", conn: gitea, token: "gitea-saved", status: http.StatusNoContent, sent: "DELETE /api/v1/token", revoked: true},
+		{name: "forgejo_or_an_older_gitea", conn: gitea, token: "gitea-saved", status: http.StatusNotFound, sent: "DELETE /api/v1/token"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rc := newRevokeCase(t, &issuerWire{status: test.status, secret: static(test.token)}, test.conn, nil)
+			if removed := rc.remove(t); removed.Revoked != test.revoked {
+				t.Errorf("Remove = %+v, want revoked %v", removed, test.revoked)
+			}
+			if got := rc.wire.sent(); len(got) != 1 || got[0] != test.sent {
+				t.Errorf("requests = %q, want %q once", got, test.sent)
+			}
+			if logged := rc.logs.Len() != 0; logged != test.logged {
+				t.Errorf("logs = %q, want a Warn line: %v", rc.logs.String(), test.logged)
+			}
+			rc.noSecretLogged(t)
+		})
 	}
 }

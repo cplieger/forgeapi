@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
@@ -39,7 +42,10 @@ type Checked struct {
 // encoding it directly would write an empty object.
 type CheckResult struct {
 	// Reach is the probed owner's entry; absent where nothing was probed.
-	Reach  *SupportEntry    `json:"reach,omitempty"`
+	Reach *SupportEntry `json:"reach,omitempty"`
+	// Token is what the forge states about the token itself; absent where it
+	// states nothing, as every family but GitLab does.
+	Token  *TokenResult     `json:"token,omitempty"`
 	Ticket string           `json:"check_ticket"`
 	Owners []forgeapi.Owner `json:"owners"`
 	// Grant holds one entry per forgeapi.GrantCapabilities key, in its order.
@@ -49,6 +55,74 @@ type CheckResult struct {
 	Checks        []CheckAnswer      `json:"checks"`
 	Credential    forgeapi.TokenKind `json:"credential"`
 	OwnersPartial bool               `json:"owners_partial"`
+}
+
+// LogValue renders r with its token as a placeholder and without its
+// ticket, so a logged answer carries neither the account's addresses nor
+// what a save takes back.
+//
+//nolint:gocritic // hugeParam: a value receiver, so a logged CheckResult value renders this way too
+func (r CheckResult) LogValue() slog.Value {
+	attrs := []slog.Attr{
+		slog.Any("reach", r.Reach), slog.Any("owners", r.Owners), slog.Any("grant", r.Grant),
+		slog.Any("permissions", r.Permissions), slog.Any("checks", r.Checks),
+		slog.String("credential", r.Credential.String()), slog.Bool("owners_partial", r.OwnersPartial),
+	}
+	if r.Token != nil {
+		attrs = append(attrs, slog.Any("token", r.Token))
+	}
+	return slog.GroupValue(attrs...)
+}
+
+// TokenResult is the token's dates and the addresses that used it. LastUsed
+// is null for a token never used, Expires, a date such as "2027-01-31", null
+// for one that never expires.
+type TokenResult struct {
+	Created     time.Time  `json:"created_at"`
+	LastUsed    *time.Time `json:"last_used_at"`
+	Expires     *string    `json:"expires_at"`
+	LastUsedIPs Addresses  `json:"last_used_ips"`
+}
+
+// tokenResultText is what a rendering of a [TokenResult] or [Addresses]
+// prints in fmt and slog.
+const tokenResultText = "[token facts]"
+
+// LogValue renders t as a placeholder.
+func (*TokenResult) LogValue() slog.Value { return slog.StringValue(tokenResultText) }
+
+// Format renders t as a placeholder, for every verb.
+func (*TokenResult) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, tokenResultText) }
+
+// Addresses are the addresses that used the checked token, the account
+// holder's personal data: JSON carries them to the account's own answer, and
+// fmt and slog print a placeholder.
+type Addresses []string
+
+// LogValue renders a as a placeholder.
+func (Addresses) LogValue() slog.Value { return slog.StringValue(tokenResultText) }
+
+// Format renders a as a placeholder, for every verb.
+func (Addresses) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, tokenResultText) }
+
+// tokenResult answers facts on the wire, nil where the forge stated none.
+func tokenResult(facts *forgeapi.TokenFacts) *TokenResult {
+	if facts == nil {
+		return nil
+	}
+	t := &TokenResult{Created: facts.Created, LastUsedIPs: Addresses{}}
+	if !facts.LastUsed.IsZero() {
+		used := facts.LastUsed
+		t.LastUsed = &used
+	}
+	if !facts.Expires.IsZero() {
+		day := facts.Expires.UTC().Format(time.DateOnly)
+		t.Expires = &day
+	}
+	for _, a := range facts.LastUsedIPs.Addrs() {
+		t.LastUsedIPs = append(t.LastUsedIPs, a.String())
+	}
+	return t
 }
 
 // SupportEntry is one verdict: a grant key, the probed owner's login or a
@@ -144,7 +218,7 @@ func (c *Connector) read(ctx context.Context, d *Draft, cand *candidate, e *cred
 		if page, err = cl.ListOwners(ctx); err != nil {
 			return Checked{}, forgeapi.Account{}, err
 		}
-		caps.Credential, caps.Owners = account.Credential, page.Items
+		caps.Credential, caps.Owners, caps.TokenFacts = account.Credential, page.Items, account.TokenFacts
 		caps.OwnersPartial = page.Partial != nil || page.Next != ""
 	}
 	if d.Probe != nil {
@@ -234,7 +308,7 @@ func (ck *Checked) Result() CheckResult {
 	r := CheckResult{
 		Ticket: ck.Ticket, Owners: slices.Clone(ck.Caps.Owners), Checks: slices.Clone(ck.Checks),
 		Credential: ck.Caps.Credential, OwnersPartial: ck.Caps.OwnersPartial,
-		Grant: []SupportEntry{}, Permissions: []SupportEntry{},
+		Grant: []SupportEntry{}, Permissions: []SupportEntry{}, Token: tokenResult(ck.Caps.TokenFacts),
 	}
 	if r.Owners == nil {
 		r.Owners = []forgeapi.Owner{}
