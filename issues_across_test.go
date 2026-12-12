@@ -247,3 +247,77 @@ func TestGiteaListMyIssuesSearchesTheAccountsOrTheOwnersOpenIssues(t *testing.T)
 		})
 	}
 }
+
+// A search continuation names the call, the owner scope and the connection
+// that minted it and no page bound, so only that call on that connection
+// resumes it, at any bound, and every other refuses it before any request.
+func TestASearchContinuationResumesOnlyTheSearchThatMintedIt(t *testing.T) {
+	mint := func(t *testing.T, opts ...ListOption) Cursor {
+		t.Helper()
+		h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(2, "Y3Vyc29yOjE", githubSearchIssue)})
+		page, err := h.client.ListMyIssues(t.Context(), opts...)
+		if err != nil || page.Next == "" {
+			t.Fatalf("Setup: ListMyIssues = (%+v, %v), want a continuation", page, err)
+		}
+		return page.Next
+	}
+	refused := func(t *testing.T, call string, err error, sent []string) {
+		t.Helper()
+		var fe *Error
+		if !githubAsError(err, &fe) || fe.Code != CodeCursorInvalid {
+			t.Errorf("%s = %v, want %s", call, err, CodeCursorInvalid)
+		}
+		for _, got := range sent {
+			if got == githubGraphQLRoute || got == "GET /api/v1/repos/issues/search" {
+				t.Errorf("%s sent %s, want nothing sent", call, got)
+			}
+		}
+	}
+
+	t.Run("at_another_bound", func(t *testing.T) {
+		h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(2, "Y3Vyc29yOjE", githubSearchIssue)})
+		first, err := h.client.ListMyIssues(t.Context())
+		if err != nil || first.Next == "" {
+			t.Fatalf("Setup: ListMyIssues = (%+v, %v), want a continuation", first, err)
+		}
+		if _, err := h.client.ListMyIssues(t.Context(), WithPageBound(7), WithAfter(first.Next)); err != nil {
+			t.Fatalf("ListMyIssues resumed at bound 7 = %v, want the next page", err)
+		}
+		if vars := githubSearchSent(t, h); vars["after"] != "Y3Vyc29yOjE" || vars["first"] != float64(7) {
+			t.Errorf("the resumed page sent %v, want after=Y3Vyc29yOjE first=7", vars)
+		}
+	})
+	t.Run("on_another_instance", func(t *testing.T) {
+		next := mint(t)
+		other := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(2, "", githubSearchIssue)})
+		_, err := other.client.ListMyIssues(t.Context(), WithAfter(next))
+		refused(t, "ListMyIssues on another GitHub instance", err, other.instance.arrived())
+	})
+	t.Run("under_another_owner", func(t *testing.T) {
+		h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(2, "Y3Vyc29yOjE", githubSearchIssue)})
+		first, err := h.client.ListMyIssues(t.Context(), WithOwner("example"))
+		if err != nil || first.Next == "" {
+			t.Fatalf("Setup: ListMyIssues = (%+v, %v), want a continuation", first, err)
+		}
+		before := len(h.instance.arrived())
+		_, err = h.client.ListMyIssues(t.Context(), WithAfter(first.Next))
+		refused(t, "ListMyIssues of the account handed an owner's continuation", err, h.instance.arrived()[before:])
+	})
+	t.Run("on_gitea", func(t *testing.T) {
+		next := mint(t)
+		h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/issues/search": `[]`})
+		_, err := h.client.ListMyIssues(t.Context(), WithAfter(next))
+		refused(t, "Gitea's ListMyIssues handed GitHub's search continuation", err, h.instance.arrived())
+	})
+	t.Run("from_gitea", func(t *testing.T) {
+		g := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/issues/search": `[{"id":70,"number":7,"state":"open","repository":{"id":3,"full_name":"example/other"}}]`})
+		g.instance.answerHeader("X-Total-Count", "2")
+		page, err := g.client.ListMyIssues(t.Context(), WithPageBound(1))
+		if err != nil || page.Next == "" {
+			t.Fatalf("Setup: Gitea's ListMyIssues = (%+v, %v), want a continuation", page, err)
+		}
+		h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubSearchAnswer(2, "", githubSearchIssue)})
+		_, err = h.client.ListMyIssues(t.Context(), WithAfter(page.Next))
+		refused(t, "GitHub's ListMyIssues handed Gitea's continuation", err, h.instance.arrived())
+	})
+}
