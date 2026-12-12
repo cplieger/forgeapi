@@ -20,6 +20,9 @@ const (
 	labelColor   = "#ededed"
 	labelDesc    = "Example label."
 	commentCount = 3
+	// The canonical comment the comment fixtures carry.
+	commentForgeID = 21
+	commentBody    = "Example comment."
 )
 
 // The canonical work-item times.
@@ -111,6 +114,55 @@ var workItemOperations = []operation{
 		},
 		expect: func(p spec.Product, got any) []check {
 			return issueChecks("", p, got.(forgeapi.Issue))
+		},
+	},
+	{
+		method:   "Client.EditIssue",
+		zero:     forgeapi.Issue{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.EditIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber}, forgeapi.IssueEdit{Title: new(issueTitle)})
+		},
+		expect: func(p spec.Product, got any) []check {
+			return issueChecks("", p, got.(forgeapi.Issue))
+		},
+	},
+	{
+		method:   "Client.LockIssue",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			lock := forgeapi.IssueLock{Reason: forgeapi.LockResolved}
+			if s.product == spec.GitLab {
+				lock = forgeapi.IssueLock{}
+			}
+			return nil, c.LockIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber}, lock)
+		},
+	},
+	{
+		method:   "Client.UnlockIssue",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.UnlockIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber})
+		},
+	},
+	{
+		method:   "Client.AddComment",
+		zero:     forgeapi.Comment{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.AddComment(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber}, forgeapi.NewComment{Body: commentBody})
+		},
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.Comment)
+			return []check{
+				eq("ForgeID", g.ForgeID, int64(commentForgeID)),
+				eq("Body", g.Body, commentBody),
+				eq("Author", g.Author, author),
+				eq("AuthorKind", g.AuthorKind, forgeapi.AccountKindUser),
+				eq("WebURL", g.WebURL, issueWebURL+"#issuecomment-21"),
+				eq("CreatedAt", g.CreatedAt, createdAt),
+				eq("UpdatedAt", g.UpdatedAt, updatedAt),
+			}
 		},
 	},
 }

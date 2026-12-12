@@ -35,7 +35,7 @@ var githubCloseReasons = map[string]CloseReason{
 // route's lock_reason enum in the 2026-03-10 description, which REST answers
 // ("too heated"), and the GraphQL LockReason a document answers.
 var githubLockReasons = map[string]LockReason{
-	"off-topic": LockOffTopic, "too heated": LockTooHeated, "resolved": LockResolved, "spam": LockSpam,
+	"off-topic": LockOffTopic, "too heated": LockTooHeated, memberResolved: LockResolved, memberSpam: LockSpam,
 	"off_topic": LockOffTopic, "too_heated": LockTooHeated,
 }
 

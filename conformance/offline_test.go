@@ -802,6 +802,15 @@ func TestEveryCaseRejectsAZeroAnswer(t *testing.T) {
 	}
 }
 
+// answerChecks is the checks op's contract declares on product p's answer,
+// none for an operation that answers an error alone.
+func answerChecks(op operation, p spec.Product) []check {
+	if op.expect == nil {
+		return nil
+	}
+	return op.expect(p, op.zero)
+}
+
 // TestEveryAssertableDepartureIsAsserted holds the suite to the claim that it
 // asserts each product's departures: every table row that is not an unmeasured
 // cell names a field, and some case's contract has to declare that field, or the
@@ -823,7 +832,7 @@ func TestEveryAssertableDepartureIsAsserted(t *testing.T) {
 			continue
 		}
 		declared := map[string]bool{}
-		for _, c := range op.expect(e.Product, op.zero) {
+		for _, c := range answerChecks(op, e.Product) {
 			declared[c.path] = true
 		}
 		for _, path := range op.errorArms {

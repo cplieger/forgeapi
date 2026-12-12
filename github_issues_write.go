@@ -86,3 +86,80 @@ func githubCheckIssue(repo RepoRef, issue IssueRef) error {
 
 // githubIssuePath is one issue's route below its repository.
 func githubIssuePath(issue IssueRef) string { return "/issues/" + strconv.Itoa(issue.Number) }
+
+// githubLockReasonsSent is the lock route's lock_reason for each reason
+// (https://docs.github.com/en/rest/issues/issues?apiVersion=2026-03-10#lock-an-issue).
+var githubLockReasonsSent = map[LockReason]string{
+	LockOffTopic: "off-topic", LockTooHeated: "too heated", LockResolved: memberResolved, LockSpam: memberSpam,
+}
+
+func (c *githubClient) editIssue(ctx context.Context, repo RepoRef, issue IssueRef, req *IssueEdit) (Issue, error) {
+	const op = "EditIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckIssue(repo, issue); err != nil {
+		return Issue{}, err
+	}
+	if err := checkEdit(req, false); err != nil {
+		return Issue{}, err
+	}
+	body := struct {
+		Title *string `json:"title,omitempty"`
+		Body  *string `json:"body,omitempty"`
+	}{req.Title, req.Body}
+	return c.writeIssue(ctx, op, githubIssueRow, http.MethodPatch, repo, githubIssuePath(issue), body)
+}
+
+func (c *githubClient) lockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error {
+	const op = "LockIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckIssue(repo, issue); err != nil {
+		return err
+	}
+	if err := checkLock(req, true, false); err != nil {
+		return err
+	}
+	body := struct {
+		LockReason string `json:"lock_reason,omitempty"`
+	}{githubLockReasonsSent[req.Reason]}
+	_, err := c.send(ctx, "PUT /repos/{owner}/{repo}/issues/{number}/lock", &transport.Request{
+		Op: op, Method: http.MethodPut, Path: githubRepoRoute(repo, githubIssuePath(issue)+"/lock"), Body: body,
+	})
+	return err
+}
+
+func (c *githubClient) unlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error {
+	const op = "UnlockIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckIssue(repo, issue); err != nil {
+		return err
+	}
+	_, err := c.send(ctx, "DELETE /repos/{owner}/{repo}/issues/{number}/lock", &transport.Request{
+		Op: op, Method: http.MethodDelete, Path: githubRepoRoute(repo, githubIssuePath(issue)+"/lock"),
+	})
+	return err
+}
+
+func (c *githubClient) addComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error) {
+	const op = "AddComment"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckIssue(repo, issue); err != nil {
+		return Comment{}, err
+	}
+	if err := checkComment(req); err != nil {
+		return Comment{}, err
+	}
+	var record githubwire.RestComment
+	if _, err := c.send(ctx, "POST /repos/{owner}/{repo}/issues/{number}/comments", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, githubIssuePath(issue)+"/comments"),
+		Body: struct {
+			Body string `json:"body"`
+		}{req.Body}, Into: &record,
+	}); err != nil {
+		return Comment{}, err
+	}
+	author, kind := c.restAuthor(record.User)
+	return Comment{
+		ForgeID: record.ID, Body: record.Body, Author: author, AuthorKind: kind, WebURL: record.WebURL,
+		CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
+	}, nil
+}

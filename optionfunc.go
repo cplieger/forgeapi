@@ -28,6 +28,8 @@ const (
 	memberCompleted = "completed"
 	memberNotPlan   = "not_planned"
 	memberDuplicate = "duplicate"
+	memberResolved  = "resolved"
+	memberSpam      = "spam"
 	memberUser      = "user"
 	memberIssues    = "issues"
 	memberIssue     = "issue"

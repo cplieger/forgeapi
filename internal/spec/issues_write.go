@@ -106,9 +106,98 @@ func issueWritesEntries() []Entry {
 	}
 }
 
+// issueEditsEntries is the issue edits, locks and comments on every product.
+func issueEditsEntries() []Entry {
+	const (
+		githubIssue    = "PATCH /repos/{owner}/{repo}/issues/{number}"
+		githubLock     = "PUT /repos/{owner}/{repo}/issues/{number}/lock"
+		githubUnlock   = "DELETE /repos/{owner}/{repo}/issues/{number}/lock"
+		githubComment  = "POST /repos/{owner}/{repo}/issues/{number}/comments"
+		gitlabIssue    = "PUT /projects/{id}/issues/{iid}"
+		gitlabNote     = "POST /projects/{id}/issues/{iid}/notes"
+		giteaIssue     = "PATCH /repos/{owner}/{repo}/issues/{index}"
+		giteaDeadline  = "POST /repos/{owner}/{repo}/issues/{index}/deadline"
+		giteaLock      = "PUT /repos/{owner}/{repo}/issues/{index}/lock"
+		giteaUnlock    = "DELETE /repos/{owner}/{repo}/issues/{index}/lock"
+		giteaComment   = "POST /repos/{owner}/{repo}/issues/{index}/comments"
+		giteaLockText  = " /api/v1/repos/{owner}/{repo}/issues/{index}/lock, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done"
+		giteaEditText  = "PATCH /api/v1/repos/{owner}/{repo}/issues/{index} with title and body where the edit sets them; for a due date, POST /api/v1/repos/{owner}/{repo}/issues/{index}/deadline with due_date first, null to clear it, which refuses an account that cannot write issues where the edit would drop it with no error, then the edit, whose answer carries it"
+		giteaComments  = "POST /api/v1/repos/{owner}/{repo}/issues/{index}/comments with body"
+		authorKindNone = "AccountKindUnknown: the note's author is a UserBasic, which carries no bot key (lib/api/entities/note.rb, user_basic.rb)"
+	)
+	none := func(e Entry) Entry {
+		e.Departures = nil
+		return e
+	}
+	comment := func(e Entry, ds ...Departure) Entry {
+		e.Departures = ds
+		return e
+	}
+	giteaEdit := func(p Product) Entry {
+		e := Entry{
+			Method: methodEditIssue, Product: p, Variants: one("EditIssue", giteaIssue),
+			Rows: []Row{baseWrite(p, giteaIssue), baseWrite(p, giteaDeadline)}, Exercises: giteaEditText + giteaWriteMoved,
+			Requests: Requests{Min: 1, Max: 2}, Support: Supported, Departures: issueAnswer(p),
+		}
+		return e
+	}
+	giteaAuthor := func(p Product) Departure {
+		d := issueGitea[0]
+		if p == Forgejo {
+			d = issueForgejo[0]
+		}
+		return d
+	}
+	github := func(method, row, text string) Entry {
+		return Entry{
+			Method: method, Product: GitHub, Variants: one(method[len("Client."):], row),
+			Rows: []Row{baseWrite(GitHub, row), githubVersions}, Exercises: text + githubWriteMoved + githubVersionsNote,
+			Requests: Requests{Min: 1, Max: 2}, Support: Supported, Departures: issueAnswer(GitHub),
+		}
+	}
+	gitlab := func(method, row, text string) Entry {
+		return Entry{
+			Method: method, Product: GitLab, Variants: one(method[len("Client."):], row),
+			Rows: []Row{baseWrite(GitLab, row)}, Exercises: text + gitlabWriteMoved,
+			Requests: Requests{Min: 1, Max: 1}, Support: Supported, Departures: issueAnswer(GitLab),
+		}
+	}
+	gitea := func(p Product, method, row, text string) Entry {
+		return Entry{
+			Method: method, Product: p, Variants: one(method[len("Client."):], row),
+			Rows: []Row{baseWrite(p, row)}, Exercises: text + giteaWriteMoved,
+			Requests: Requests{Min: 1, Max: 1}, Support: Supported,
+		}
+	}
+	out := []Entry{
+		github(methodEditIssue, githubIssue, "PATCH /repos/{owner}/{repo}/issues/{number} with title and body where the edit sets them; a due date refused before any request, GitHub's issues carrying none"),
+		gitlab(methodEditIssue, gitlabIssue, "PUT /api/v4/projects/{id}/issues/{iid} with title, description and due_date where the edit sets them, the due date as its day in UTC, null to clear it"),
+		giteaEdit(Gitea), giteaEdit(Forgejo),
+		none(github(methodLockIssue, githubLock, "PUT /repos/{owner}/{repo}/issues/{number}/lock with lock_reason off-topic, too heated, resolved or spam where the lock names a reason")),
+		none(gitlab(methodLockIssue, gitlabIssue, "PUT /api/v4/projects/{id}/issues/{iid} with discussion_locked=true; a reason refused before any request, GitLab recording none")),
+		gitea(Gitea, methodLockIssue, giteaLock, "PUT"+giteaLockText+"; lock_reason in the words of Gitea's default lock reasons where the lock names one"),
+		gitea(Forgejo, methodLockIssue, giteaLock, "PUT"+giteaLockText+"; reason in the words of the default lock reasons, which Forgejo requires, so a lock naming none is refused before any request"),
+		none(github(methodUnlockIssue, githubUnlock, "DELETE /repos/{owner}/{repo}/issues/{number}/lock")),
+		none(gitlab(methodUnlockIssue, gitlabIssue, "PUT /api/v4/projects/{id}/issues/{iid} with discussion_locked=false")),
+		gitea(Gitea, methodUnlockIssue, giteaUnlock, "DELETE"+giteaLockText),
+		gitea(Forgejo, methodUnlockIssue, giteaUnlock, "DELETE"+giteaLockText),
+		comment(github(methodAddComment, githubComment, "POST /repos/{owner}/{repo}/issues/{number}/comments with body")),
+		comment(gitlab(methodAddComment, gitlabNote, "POST /api/v4/projects/{id}/issues/{iid}/notes with body"),
+			Departure{Field: "WebURL", Kind: CannotSupply, Says: "empty: the note record carries no web address (lib/api/entities/note.rb)"},
+			Departure{Field: fieldAuthorKind, Kind: CannotSupply, Says: authorKindNone}),
+		comment(gitea(Gitea, methodAddComment, giteaComment, giteaComments), giteaAuthor(Gitea)),
+		comment(gitea(Forgejo, methodAddComment, giteaComment, giteaComments), giteaAuthor(Forgejo)),
+	}
+	return out
+}
+
 // The issue writes' methods.
 const (
 	methodCreateIssue = "Client.CreateIssue"
 	methodCloseIssue  = "Client.CloseIssue"
 	methodReopenIssue = "Client.ReopenIssue"
+	methodEditIssue   = "Client.EditIssue"
+	methodLockIssue   = "Client.LockIssue"
+	methodUnlockIssue = "Client.UnlockIssue"
+	methodAddComment  = "Client.AddComment"
 )

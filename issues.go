@@ -96,7 +96,7 @@ const (
 // String returns the member's spelling: "unknown", "off_topic",
 // "too_heated", "resolved" or "spam".
 func (r LockReason) String() string {
-	return nameOf([]string{nameUnknown, "off_topic", "too_heated", "resolved", "spam"}, r)
+	return nameOf([]string{nameUnknown, "off_topic", "too_heated", memberResolved, memberSpam}, r)
 }
 
 var _ fmt.Stringer = LockReason(0)

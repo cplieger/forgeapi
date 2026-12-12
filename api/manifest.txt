@@ -82,22 +82,26 @@ CheckState: actions.Job
 CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
 Client: actions.AddRunnerGroupRunner
+Client.AddComment: conformance.workItemOperations (test)
 Client.BudgetState: conformance.operations (test)
 Client.Caps: seam.Conn.Hosted
 Client.Close: forgeapi.openPinned
 Client.CloseIssue: conformance.workItemOperations (test)
 Client.CreateIssue: conformance.workItemOperations (test)
+Client.EditIssue: conformance.workItemOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListIssues: conformance.workItemOperations (test)
 Client.ListMyIssues: conformance.workItemOperations (test)
 Client.ListOwners: conformance.operations (test)
 Client.ListRepos: conformance.lists (test)
+Client.LockIssue: conformance.workItemOperations (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
 Client.ReadRepo: conformance.operations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
 Client.RepoAffordances: conformance.operations (test)
 Client.ResolveOwner: conformance.operations (test)
+Client.UnlockIssue: conformance.workItemOperations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CloseCompleted: forgeapi.checkClose
 CloseDuplicate: forgeapi.checkClose
@@ -161,6 +165,14 @@ CodeUnreachable: creds.grant.unanswered
 CodeValidation: creds.grant.answered
 Codeberg: forgeapi.knownInstances
 Codes: forgeapi.sourceRefusal
+Comment: forgeapi.Client.AddComment
+Comment.Author: forgeapi.giteaClient.addComment
+Comment.AuthorKind: forgeapi.giteaClient.addComment
+Comment.Body: forgeapi.giteaClient.addComment
+Comment.CreatedAt: forgeapi.giteaClient.addComment
+Comment.ForgeID: forgeapi.giteaClient.addComment
+Comment.UpdatedAt: forgeapi.giteaClient.addComment
+Comment.WebURL: forgeapi.giteaClient.addComment
 Connection: creds.AppSource
 Connection.APIBaseURL: forgeapi.Connection.view
 Connection.Anonymous: creds.NewAppJWTSource
@@ -337,10 +349,16 @@ Issue.WebURL: forgeapi.giteaClient.normalizeIssue
 IssueClose: forgeapi.Client.CloseIssue
 IssueClose.DuplicateOf: forgeapi.checkClose
 IssueClose.Reason: forgeapi.checkClose
+IssueEdit: forgeapi.Client.EditIssue
+IssueEdit.Body: forgeapi.checkEdit
+IssueEdit.DueDate: forgeapi.checkEdit
+IssueEdit.Title: forgeapi.checkEdit
 IssueLink: forgeapi.Issue
 IssueLink.Ref: forgeapi.githubClient.normalizeDocIssue
 IssueLink.RepoForgeID: forgeapi.githubClient.normalizeDocIssue
-IssueRef: forgeapi.Client.CloseIssue
+IssueLock: forgeapi.Client.LockIssue
+IssueLock.Reason: forgeapi.checkLock
+IssueRef: forgeapi.Client.AddComment
 IssueRef.Number: forgeapi.checkIssueRef
 IssueState: forgeapi.Issue
 IssueState.String: an interface's String
@@ -390,18 +408,20 @@ ListStateClosed: forgeapi.TestAnIssueContinuationUnderAnotherStateIsRefused (tes
 ListStateMerged: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
 ListStateOpen: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
 ListStateUnknown: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
-LockOffTopic: forgeapi.githubLockReasons
+LockOffTopic: forgeapi.giteaLockReasonsSent
 LockReason: forgeapi.Issue
 LockReason.String: an interface's String
-LockReasonUnknown: forgeapi.TestGitHubAnUnknownIssueMemberIsCountedAndReadUnknown (test)
-LockResolved: forgeapi.githubLockReasons
-LockSpam: forgeapi.githubLockReasons
-LockTooHeated: forgeapi.githubLockReasons
+LockReasonUnknown: forgeapi.checkLock
+LockResolved: forgeapi.giteaLockReasonsSent
+LockSpam: forgeapi.checkLock
+LockTooHeated: forgeapi.giteaLockReasonsSent
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
+NewComment: forgeapi.Client.AddComment
+NewComment.Body: forgeapi.checkComment
 NewIssue: forgeapi.Client.CreateIssue
 NewIssue.Body: forgeapi.giteaClient.createIssue
 NewIssue.Labels: forgeapi.Client.CreateIssue
@@ -648,7 +668,7 @@ WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (te
 WithWireTransport: githubtest.Fake.Connection
 adapt: forgeapi.giteaOpen
 declare: forgeapi.giteaClient.get
-errOf: forgeapi.Client.CloseIssue
+errOf: forgeapi.Client.AddComment
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps

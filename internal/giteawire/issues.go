@@ -38,6 +38,16 @@ type (
 		Repository *RepositoryMeta `json:"repository"`
 	}
 
+	// Comment is an issue comment record (modules/structs/issue_comment.go).
+	Comment struct {
+		CreatedAt time.Time `json:"created_at"`
+		UpdatedAt time.Time `json:"updated_at"`
+		User      *User     `json:"user"`
+		Body      string    `json:"body"`
+		WebURL    string    `json:"html_url"`
+		ID        int64     `json:"id"`
+	}
+
 	// RepositoryMeta is the repository an issue record names.
 	RepositoryMeta struct {
 		FullName string `json:"full_name"`

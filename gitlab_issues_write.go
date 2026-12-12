@@ -12,7 +12,8 @@ import (
 // gitlabIssueUpdate is the issue update's body (lib/api/issues.rb:413-421,
 // issue_params at :118-136).
 type gitlabIssueUpdate struct {
-	StateEvent string `json:"state_event,omitempty"`
+	DiscussionLocked *bool  `json:"discussion_locked,omitempty"`
+	StateEvent       string `json:"state_event,omitempty"`
 }
 
 const gitlabIssueRow = "PUT /projects/{id}/issues/{iid}"
@@ -81,4 +82,83 @@ func gitlabCheckIssue(repo RepoRef, issue IssueRef) error {
 // gitlabIssuePath is one issue's route.
 func gitlabIssuePath(repo RepoRef, issue IssueRef) []transport.Part {
 	return gitlabProjectRoute(repo, "/issues/"+strconv.Itoa(issue.Number))
+}
+
+func (c *gitlabClient) editIssue(ctx context.Context, repo RepoRef, issue IssueRef, req *IssueEdit) (Issue, error) {
+	const op = "EditIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckIssue(repo, issue); err != nil {
+		return Issue{}, err
+	}
+	if err := checkEdit(req, true); err != nil {
+		return Issue{}, err
+	}
+	body := map[string]any{}
+	if req.Title != nil {
+		body["title"] = *req.Title
+	}
+	if req.Body != nil {
+		body["description"] = *req.Body
+	}
+	if req.DueDate != nil {
+		body["due_date"] = nil
+		if !req.DueDate.IsZero() {
+			body["due_date"] = req.DueDate.UTC().Format(gitlabDateLayout)
+		}
+	}
+	return c.writeIssue(ctx, op, gitlabIssueRow, http.MethodPut, gitlabIssuePath(repo, issue), repo, body)
+}
+
+func (c *gitlabClient) lockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error {
+	const op = "LockIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckIssue(repo, issue); err != nil {
+		return err
+	}
+	if err := checkLock(req, false, false); err != nil {
+		return err
+	}
+	locked := true
+	_, err := c.writeIssue(ctx, op, gitlabIssueRow, http.MethodPut, gitlabIssuePath(repo, issue), repo, gitlabIssueUpdate{DiscussionLocked: &locked})
+	return err
+}
+
+func (c *gitlabClient) unlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error {
+	const op = "UnlockIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckIssue(repo, issue); err != nil {
+		return err
+	}
+	locked := false
+	_, err := c.writeIssue(ctx, op, gitlabIssueRow, http.MethodPut, gitlabIssuePath(repo, issue), repo, gitlabIssueUpdate{DiscussionLocked: &locked})
+	return err
+}
+
+func (c *gitlabClient) addComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error) {
+	const op = "AddComment"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckIssue(repo, issue); err != nil {
+		return Comment{}, err
+	}
+	if err := checkComment(req); err != nil {
+		return Comment{}, err
+	}
+	path, err := transport.BuildPath(gitlabProjectRoute(repo, "/issues/"+strconv.Itoa(issue.Number)+"/notes")...)
+	if err != nil {
+		return Comment{}, err
+	}
+	var record gitlabwire.RestNote
+	if _, err := c.send(ctx, "POST /projects/{id}/issues/{iid}/notes", &transport.Request{
+		Op: op, Method: http.MethodPost, Built: path, Into: &record,
+		Body: struct {
+			Body string `json:"body"`
+		}{req.Body},
+	}); err != nil {
+		return Comment{}, err
+	}
+	out := Comment{ForgeID: record.ID, Body: record.Body, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt}
+	if record.Author != nil {
+		out.Author = record.Author.Username
+	}
+	return out, nil
 }

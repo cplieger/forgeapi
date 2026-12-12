@@ -93,22 +93,26 @@ const CheckUnknown CheckState = iota
 type Client struct {
 	// contains unexported members
 }
+func (c *Client) AddComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
 func (c *Client) BudgetState() BudgetState
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
 func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
 func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
+func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
+func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
+func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
 func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CloseCompleted CloseReason = iota + 1
 const CloseDuplicate CloseReason = iota + 3
@@ -172,6 +176,15 @@ const CodeUnreachable = "instance_unreachable"
 const CodeValidation = "validation"
 const Codeberg Instance = iota + 3
 func Codes() []string
+type Comment struct {
+	ForgeID int64
+	Body string
+	Author string
+	AuthorKind AccountKind
+	WebURL string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
 type Connection struct {
 	WebBaseURL string
 	APIBaseURL string
@@ -366,9 +379,17 @@ type IssueClose struct {
 	DuplicateOf int64
 	Reason CloseReason
 }
+type IssueEdit struct {
+	Title *string
+	Body *string
+	DueDate *time.Time
+}
 type IssueLink struct {
 	RepoForgeID int64
 	Ref IssueRef
+}
+type IssueLock struct {
+	Reason LockReason
 }
 type IssueRef struct {
 	Number int
@@ -438,6 +459,9 @@ type Move struct {
 	To *Repository
 }
 const NeedSignIn = "sign-in"
+type NewComment struct {
+	Body string
+}
 type NewIssue struct {
 	Title string
 	Body string

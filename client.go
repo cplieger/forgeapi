@@ -36,6 +36,10 @@ type driver interface {
 	createIssue(ctx context.Context, repo RepoRef, req *NewIssue) (Issue, error)
 	closeIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
 	reopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
+	editIssue(ctx context.Context, repo RepoRef, issue IssueRef, req *IssueEdit) (Issue, error)
+	lockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
+	unlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
+	addComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

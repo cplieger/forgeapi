@@ -1211,7 +1211,7 @@ var Table = slices.Concat([]Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), actionsEntries(), appsEntries())
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), actionsEntries(), appsEntries())
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

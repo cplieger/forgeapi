@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/giteawire"
@@ -17,7 +18,9 @@ import (
 // giteaIssueEdit is the issue edit's body (modules/structs/issue.go
 // EditIssueOption at v1.27.3, the same keys at Forgejo v17.0.3).
 type giteaIssueEdit struct {
-	State string `json:"state,omitempty"`
+	Title *string `json:"title,omitempty"`
+	Body  *string `json:"body,omitempty"`
+	State string  `json:"state,omitempty"`
 }
 
 const giteaIssueRow = "PATCH /repos/{owner}/{repo}/issues/{index}"
@@ -189,6 +192,100 @@ func (c *giteaClient) unresolvedLabel(ctx context.Context, op, name string, read
 	}
 	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), read.answer, code, codes.KindUpstream,
 		"no label named "+name+" on "+pages+", bounded at "+strconv.Itoa(read.limit)+", "+verdict)
+}
+
+// giteaLockReasonsSent is each lock reason in the words of Gitea's default
+// lock reasons (modules/setting/repository.go:252 at v1.27.3), which
+// Forgejo keeps.
+var giteaLockReasonsSent = map[LockReason]string{
+	LockOffTopic: "Off-topic", LockTooHeated: "Too heated", LockResolved: "Resolved", LockSpam: "Spam",
+}
+
+func (c *giteaClient) editIssue(ctx context.Context, repo RepoRef, issue IssueRef, req *IssueEdit) (Issue, error) {
+	const op = "EditIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckIssue(repo, issue); err != nil {
+		return Issue{}, err
+	}
+	if err := checkEdit(req, true); err != nil {
+		return Issue{}, err
+	}
+	if req.DueDate != nil {
+		var due *time.Time
+		if !req.DueDate.IsZero() {
+			due = req.DueDate
+		}
+		if _, err := c.send(ctx, "POST /repos/{owner}/{repo}/issues/{index}/deadline", &transport.Request{
+			Op: op, Method: http.MethodPost, Path: "/repos/" + repo.Selector + giteaIssuePath(issue) + "/deadline",
+			Body: struct {
+				Deadline *time.Time `json:"due_date"`
+			}{due},
+		}); err != nil {
+			return Issue{}, err
+		}
+	}
+	return c.writeIssue(ctx, op, giteaIssueRow, http.MethodPatch, repo, giteaIssuePath(issue), giteaIssueEdit{Title: req.Title, Body: req.Body})
+}
+
+func (c *giteaClient) lockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error {
+	const op = "LockIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckIssue(repo, issue); err != nil {
+		return err
+	}
+	if err := checkLock(req, true, c.identified().Product == ProductForgejo); err != nil {
+		return err
+	}
+	reason := giteaLockReasonsSent[req.Reason]
+	return c.lockWrite(ctx, op, "PUT /repos/{owner}/{repo}/issues/{index}/lock", http.MethodPut, repo, issue, struct {
+		Gitea   string `json:"lock_reason,omitempty"`
+		Forgejo string `json:"reason,omitempty"`
+	}{reason, reason})
+}
+
+func (c *giteaClient) unlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error {
+	const op = "UnlockIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckIssue(repo, issue); err != nil {
+		return err
+	}
+	return c.lockWrite(ctx, op, "DELETE /repos/{owner}/{repo}/issues/{index}/lock", http.MethodDelete, repo, issue, nil)
+}
+
+// lockWrite sends one lock route write. Forgejo answers 409 to a lock of a
+// locked issue and an unlock of an unlocked one
+// (routers/api/v1/repo/issue_lock.go at v17.0.3), the state asked for, and
+// Gitea answers 204 to both; the request carries both products' reason keys,
+// lock_reason and reason, since each decodes only its own.
+func (c *giteaClient) lockWrite(ctx context.Context, op, row, method string, repo RepoRef, issue IssueRef, body any) error {
+	_, err := c.send(ctx, row, &transport.Request{
+		Op: op, Method: method, Path: "/repos/" + repo.Selector + giteaIssuePath(issue) + "/lock", Body: body,
+		Answers: []int{http.StatusConflict},
+	})
+	return err
+}
+
+func (c *giteaClient) addComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error) {
+	const op = "AddComment"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckIssue(repo, issue); err != nil {
+		return Comment{}, err
+	}
+	if err := checkComment(req); err != nil {
+		return Comment{}, err
+	}
+	var record giteawire.Comment
+	if _, err := c.send(ctx, "POST /repos/{owner}/{repo}/issues/{index}/comments", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: "/repos/" + repo.Selector + giteaIssuePath(issue) + "/comments", Into: &record,
+		Body: struct {
+			Body string `json:"body"`
+		}{req.Body},
+	}); err != nil {
+		return Comment{}, err
+	}
+	out := Comment{ForgeID: record.ID, Body: record.Body, WebURL: record.WebURL, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt}
+	out.Author, out.AuthorKind = c.author(record.User)
+	return out, nil
 }
 
 // giteaCheckIssue refuses a repository or an issue number no request may
