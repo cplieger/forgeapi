@@ -1,0 +1,426 @@
+package githubtest
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// Actions is a [Fake]'s GitHub Actions state: workflow runs, their jobs,
+// the self-hosted runners of repositories and organizations, organizations'
+// runner groups and self-hosted runner policies, and the Actions inbound
+// domains, in the shapes GitHub's REST pages document
+// (https://docs.github.com/en/rest/actions).
+type Actions struct {
+	f          *Fake
+	runners    map[string][]Runner
+	groups     map[string][]RunnerGroup
+	policies   map[string]*policy
+	inbound    *inbound
+	vars       map[string][]Variable
+	flows      map[string][]Workflow
+	runs       []WorkflowRun
+	dispatches []Dispatch
+	jobs       []Job
+	mu         sync.Mutex
+	window     int
+	labelID    int64
+	runID      int64
+}
+
+// WorkflowRun is one workflow run an [Actions] serves.
+type WorkflowRun struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	StartedAt time.Time
+	// Repo is the run's repository, "owner/name".
+	Repo         string
+	Name         string
+	DisplayTitle string
+	Path         string
+	HeadBranch   string
+	HeadSHA      string
+	Event        string
+	Status       string
+	// Conclusion is the run's conclusion, "" answered as null.
+	Conclusion string
+	// ReferencedWorkflows are the paths of the reusable workflows the run
+	// calls, "owner/repo/path@ref".
+	ReferencedWorkflows []string
+	ID                  int64
+	RunNumber           int64
+	RepoID              int64
+	// WorkflowID is the id of the workflow the run ran, which its
+	// workflow's run list answers it under.
+	WorkflowID int64
+}
+
+// Job is one job an [Actions] serves.
+type Job struct {
+	CreatedAt time.Time
+	StartedAt time.Time
+	// CompletedAt is when the job finished, the zero time answered as null.
+	CompletedAt time.Time
+	// Repo is the job's repository, "owner/name".
+	Repo            string
+	Name            string
+	Status          string
+	Conclusion      string
+	RunnerName      string
+	RunnerGroupName string
+	WorkflowName    string
+	HeadBranch      string
+	HeadSHA         string
+	Labels          []string
+	Steps           []Step
+	ID              int64
+	RunID           int64
+	RunnerID        int64
+	RunnerGroupID   int64
+	// RunAttempt is the attempt the job belongs to; filter=latest answers
+	// the run's highest.
+	RunAttempt int
+}
+
+// Step is one step of a [Job].
+type Step struct {
+	StartedAt   time.Time
+	CompletedAt time.Time
+	Name        string
+	Status      string
+	Conclusion  string
+	Number      int
+}
+
+// Runner is one self-hosted runner an [Actions] serves.
+type Runner struct {
+	Name    string
+	OS      string
+	Status  string
+	Version string
+	Labels  []RunnerLabel
+	ID      int64
+	GroupID int64
+	Busy    bool
+	// Ephemeral is whether the runner takes one job.
+	Ephemeral bool
+}
+
+// RunnerLabel is one label of a [Runner]; Type is "read-only" or
+// "custom".
+type RunnerLabel struct {
+	Name string
+	Type string
+	ID   int64
+}
+
+const (
+	customLabel   = "custom"
+	keyPath       = "path"
+	keyConclusion = "conclusion"
+	keyLabels     = "labels"
+	keyTotal      = "total_count"
+	keyStatus     = "status"
+)
+
+// AddRun adds a copy of r, which the repository's run list answers where
+// its status filter names r's status or conclusion.
+func (a *Actions) AddRun(r *WorkflowRun) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	held := *r
+	held.ReferencedWorkflows = slices.Clone(r.ReferencedWorkflows)
+	a.runs = append(a.runs, held)
+}
+
+// SetRunWindow makes the run list serve at most n rows under a status
+// filter while its total_count states every match, as GitHub's 1,000-result
+// window does; a list with no status filter serves every row, and 0 serves
+// every row under any filter.
+func (a *Actions) SetRunWindow(n int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.window = n
+}
+
+// AddJob adds a copy of j, which its run's job list answers.
+func (a *Actions) AddJob(j *Job) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	held := *j
+	held.Labels, held.Steps = slices.Clone(j.Labels), slices.Clone(j.Steps)
+	a.jobs = append(a.jobs, held)
+}
+
+// AddRunner adds a copy of r to scope, "owner/name" for a repository and
+// an organization's login otherwise. A scope no runner was ever added to
+// answers its runner routes 404, as GitHub answers a token that cannot see
+// it.
+func (a *Actions) AddRunner(scope string, r *Runner) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.runners == nil {
+		a.runners = map[string][]Runner{}
+	}
+	held := *r
+	held.Labels = slices.Clone(r.Labels)
+	a.runners[scope] = append(a.runners[scope], held)
+}
+
+// Runner is runner id of scope as the fake holds it now, false where it
+// holds none.
+func (a *Actions) Runner(scope string, id int64) (Runner, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if i := a.runnerAt(scope, id); i >= 0 {
+		r := a.runners[scope][i]
+		r.Labels = slices.Clone(r.Labels)
+		return r, true
+	}
+	return Runner{}, false
+}
+
+func (a *Actions) runnerAt(scope string, id int64) int {
+	return slices.IndexFunc(a.runners[scope], func(r Runner) bool { return r.ID == id })
+}
+
+func (a *Actions) routes(m *http.ServeMux) {
+	a.groupRoutes(m)
+	a.policyRoutes(m)
+	a.variableRoutes(m)
+	a.workflowRoutes(m)
+	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", authed(a.listRuns))
+	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", authed(a.listJobs))
+	for _, prefix := range []string{"/repos/{owner}/{repo}", "/orgs/{org}"} {
+		runners := prefix + "/actions/runners"
+		m.HandleFunc("GET "+runners, authed(a.listRunners))
+		m.HandleFunc("GET "+runners+"/{runner_id}", authed(a.readRunner))
+		m.HandleFunc("DELETE "+runners+"/{runner_id}", authed(a.deleteRunner))
+		m.HandleFunc("POST "+runners+"/{runner_id}/labels", authed(a.labelWrite(a.addLabels)))
+		m.HandleFunc("PUT "+runners+"/{runner_id}/labels", authed(a.labelWrite(func(names []string, held []RunnerLabel) []RunnerLabel {
+			return a.addLabels(names, readOnly(held))
+		})))
+		m.HandleFunc("DELETE "+runners+"/{runner_id}/labels", authed(a.labelWrite(func(_ []string, held []RunnerLabel) []RunnerLabel { return readOnly(held) })))
+		m.HandleFunc("DELETE "+runners+"/{runner_id}/labels/{name}", authed(a.removeLabel))
+	}
+}
+
+func repoOf(r *http.Request) string { return r.PathValue("owner") + "/" + r.PathValue("repo") }
+
+// scopeOf is the scope a runner route names.
+func scopeOf(r *http.Request) string {
+	if org := r.PathValue("org"); org != "" {
+		return org
+	}
+	return repoOf(r)
+}
+
+func (a *Actions) listRuns(w http.ResponseWriter, r *http.Request) {
+	a.sendRuns(w, r, func(*WorkflowRun) bool { return true })
+}
+
+// sendRuns answers the run list of the route's repository, the runs of
+// which holds that its status filter names.
+func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*WorkflowRun) bool) {
+	repo, status := repoOf(r), r.URL.Query().Get(keyStatus)
+	a.mu.Lock()
+	var rows []map[string]any
+	for i := range a.runs {
+		run := &a.runs[i]
+		if run.Repo == repo && holds(run) && (status == "" || run.Status == status || run.Conclusion == status) {
+			rows = append(rows, runRecord(run))
+		}
+	}
+	window := a.window
+	a.mu.Unlock()
+	total := len(rows)
+	if status != "" && window > 0 && len(rows) > window {
+		rows = rows[:window]
+	}
+	send(w, map[string]any{keyTotal: total, "workflow_runs": append([]map[string]any{}, paged(w, r, rows)...)})
+}
+
+func runRecord(run *WorkflowRun) map[string]any {
+	refs := make([]map[string]any, 0, len(run.ReferencedWorkflows))
+	for _, p := range run.ReferencedWorkflows {
+		refs = append(refs, map[string]any{keyPath: p})
+	}
+	return map[string]any{
+		keyID: run.ID, keyName: run.Name, "display_title": run.DisplayTitle, keyPath: run.Path,
+		"head_branch": run.HeadBranch, "head_sha": run.HeadSHA, "run_number": run.RunNumber,
+		"event": run.Event, keyStatus: run.Status, keyConclusion: nullable(run.Conclusion),
+		keyCreatedAt: stamp(run.CreatedAt), keyUpdatedAt: stamp(run.UpdatedAt), "run_started_at": stamp(run.StartedAt),
+		"referenced_workflows": refs, "workflow_id": run.WorkflowID,
+		"repository": map[string]any{keyID: run.RepoID, keyFullName: run.Repo},
+	}
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func stamp(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func (a *Actions) listJobs(w http.ResponseWriter, r *http.Request) {
+	repo := repoOf(r)
+	runID, err := strconv.ParseInt(r.PathValue("run_id"), 10, 64)
+	all := r.URL.Query().Get("filter") == valueAll
+	a.mu.Lock()
+	latest := 0
+	for i := range a.jobs {
+		if a.jobs[i].Repo == repo && a.jobs[i].RunID == runID {
+			latest = max(latest, a.jobs[i].RunAttempt)
+		}
+	}
+	var rows []map[string]any
+	for i := range a.jobs {
+		j := &a.jobs[i]
+		if err == nil && j.Repo == repo && j.RunID == runID && (all || j.RunAttempt == latest) {
+			rows = append(rows, jobRecord(j))
+		}
+	}
+	a.mu.Unlock()
+	send(w, map[string]any{keyTotal: len(rows), "jobs": append([]map[string]any{}, paged(w, r, rows)...)})
+}
+
+func jobRecord(j *Job) map[string]any {
+	steps := make([]map[string]any, 0, len(j.Steps))
+	for _, s := range j.Steps {
+		steps = append(steps, map[string]any{
+			keyName: s.Name, keyStatus: s.Status, keyConclusion: nullable(s.Conclusion), "number": s.Number,
+			"started_at": stamp(s.StartedAt), "completed_at": stamp(s.CompletedAt),
+		})
+	}
+	return map[string]any{
+		keyID: j.ID, "run_id": j.RunID, "run_attempt": j.RunAttempt, keyName: j.Name, keyStatus: j.Status,
+		keyConclusion: nullable(j.Conclusion), keyCreatedAt: stamp(j.CreatedAt), "started_at": stamp(j.StartedAt),
+		"completed_at": stamp(j.CompletedAt), "runner_name": nullable(j.RunnerName),
+		"runner_group_name": nullable(j.RunnerGroupName), "workflow_name": nullable(j.WorkflowName),
+		"head_branch": nullable(j.HeadBranch), "head_sha": j.HeadSHA, keyLabels: append([]string{}, j.Labels...),
+		"runner_id": j.RunnerID, "runner_group_id": j.RunnerGroupID, "steps": steps,
+	}
+}
+
+func runnerRecord(x *Runner) map[string]any {
+	return map[string]any{
+		keyID: x.ID, keyName: x.Name, "os": x.OS, keyStatus: x.Status, "busy": x.Busy, "ephemeral": x.Ephemeral,
+		"version": nullable(x.Version), "runner_group_id": x.GroupID, keyLabels: labelRecords(x.Labels),
+	}
+}
+
+func labelRecords(labels []RunnerLabel) []map[string]any {
+	out := make([]map[string]any, 0, len(labels))
+	for _, l := range labels {
+		out = append(out, map[string]any{keyID: l.ID, keyName: l.Name, keyType: l.Type})
+	}
+	return out
+}
+
+func (a *Actions) listRunners(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	held, ok := a.runners[scopeOf(r)]
+	rows := make([]map[string]any, 0, len(held))
+	for i := range held {
+		rows = append(rows, runnerRecord(&held[i]))
+	}
+	a.mu.Unlock()
+	if !ok {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	send(w, map[string]any{keyTotal: len(rows), "runners": append([]map[string]any{}, paged(w, r, rows)...)})
+}
+
+// withRunner runs do on the runner the route names under the lock,
+// answering 404 where the fake holds none.
+func (a *Actions) withRunner(w http.ResponseWriter, r *http.Request, do func(scope string, i int)) {
+	id, err := strconv.ParseInt(r.PathValue("runner_id"), 10, 64)
+	scope := scopeOf(r)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	i := a.runnerAt(scope, id)
+	if err != nil || i < 0 {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	do(scope, i)
+}
+
+func (a *Actions) readRunner(w http.ResponseWriter, r *http.Request) {
+	a.withRunner(w, r, func(scope string, i int) { send(w, runnerRecord(&a.runners[scope][i])) })
+}
+
+func (a *Actions) deleteRunner(w http.ResponseWriter, r *http.Request) {
+	a.withRunner(w, r, func(scope string, i int) {
+		a.runners[scope] = slices.Delete(a.runners[scope], i, i+1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+// labelWrite answers a label route: edit's labels from the request body's
+// names and the runner's labels, as GitHub's label list.
+func (a *Actions) labelWrite(edit func(names []string, held []RunnerLabel) []RunnerLabel) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Labels []string `json:"labels"`
+		}
+		if r.Method == http.MethodPost || r.Method == http.MethodPut {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Labels == nil {
+				raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+				return
+			}
+		}
+		a.withRunner(w, r, func(scope string, i int) {
+			x := &a.runners[scope][i]
+			x.Labels = edit(body.Labels, x.Labels)
+			sendLabels(w, x.Labels)
+		})
+	}
+}
+
+func (a *Actions) removeLabel(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	a.withRunner(w, r, func(scope string, i int) {
+		x := &a.runners[scope][i]
+		at := slices.IndexFunc(x.Labels, func(l RunnerLabel) bool { return l.Name == name && l.Type == customLabel })
+		if at < 0 {
+			raw(w, http.StatusNotFound, notFoundBody)
+			return
+		}
+		x.Labels = slices.Delete(x.Labels, at, at+1)
+		sendLabels(w, x.Labels)
+	})
+}
+
+func sendLabels(w http.ResponseWriter, labels []RunnerLabel) {
+	send(w, map[string]any{keyTotal: len(labels), keyLabels: labelRecords(labels)})
+}
+
+// addLabels is held with each name it lacks added as a custom label; the
+// caller holds the lock.
+func (a *Actions) addLabels(names []string, held []RunnerLabel) []RunnerLabel {
+	out := slices.Clone(held)
+	for _, name := range names {
+		if slices.ContainsFunc(out, func(l RunnerLabel) bool { return l.Name == name }) {
+			continue
+		}
+		a.labelID++
+		out = append(out, RunnerLabel{Name: name, Type: customLabel, ID: 1000 + a.labelID})
+	}
+	return out
+}
+
+func readOnly(held []RunnerLabel) []RunnerLabel {
+	return slices.DeleteFunc(slices.Clone(held), func(l RunnerLabel) bool { return l.Type == customLabel })
+}

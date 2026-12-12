@@ -54,13 +54,16 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	Family Family
 	// Status is the real HTTP status of the answer the failure reports, a
 	// source's own request to the forge included, and zero exactly where it
-	// reports none. A document error arriving at HTTP 200 keeps the 200.
+	// reports none. A credential source's repeat of a refusal it holds reports
+	// that refusal's answer again. A document error arriving at HTTP 200 keeps
+	// the 200.
 	Status int
 	// Source reports that the credential source answered this failure and the
-	// operation was not sent. A source's hold, or a later call answering a
-	// refusal the source already gave, sends nothing and has Status zero. A
-	// forge's refusal of the token an attempt presented is the only
-	// [KindUnauthorized] with Source false.
+	// operation was not sent. A source's own hold before any refusal has Status
+	// zero. A call inside the hold of a refusal the source gave answers that
+	// refusal whole, its Status and figures included, under its own Op and
+	// RetryAfter. A forge's refusal of the token an attempt presented is the
+	// only [KindUnauthorized] with Source false.
 	Source bool
 	// Kind is the class of failure.
 	Kind ErrorKind
@@ -80,7 +83,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// header values, its proxy password) is redacted. Branch on Code and Kind,
 	// never on it.
 	Message string
-	// RetryAfter is the wait upstream asked for, zero when it named none.
+	// RetryAfter is the wait upstream asked for, zero when it named none. On a
+	// hold that passes, a deferral's or a credential source's, it is the time
+	// the hold has left.
 	RetryAfter time.Duration
 	// Pool is the rate-limit pool the failing answer names, always one of the
 	// product's own pool names ([Client.PoolOf]'s): GitHub's
@@ -94,7 +99,10 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// signal, read as [BudgetState.Remaining] is, on every error carrying a
 	// Status, an OAuth endpoint's included: [BudgetRemainingUnknown] where the
 	// answer carries none. The governor's deferral carries the held pool's. On
-	// any other error it is zero and states nothing.
+	// a credential source's repeat of a refusal it holds, Remaining and Reset
+	// are the held answer's, as they stood when it came: pace requests from
+	// [Client.BudgetState], not from a repeated error. On any other error it is
+	// zero and states nothing.
 	Remaining int
 	// Reset is when the budget window the failing answer reports renews, as
 	// that answer's own reset states it (GitHub's X-RateLimit-Reset, GitLab's
@@ -136,7 +144,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// refusal of an attempt, on [CodeAttemptRefused] or beside the previous
 	// attempt's answer it refused to retry; a credential source's own
 	// failure; on [CodeOutcomeUnknown], the context's error that ended the
-	// call after its write was sent. It is nil everywhere else. A hook's or a
+	// call after its write was sent; on a lost revoke from creds.RevokeRecord
+	// ([CodeUnreachable]), the context's error where it ended the revoke after
+	// its write was sent. It is nil everywhere else. A hook's or a
 	// source's error is kept for errors.Is alone, rendered as fixed text, and
 	// JSON encodes none of it.
 	Refusal error `json:"-"`
@@ -168,7 +178,8 @@ func (e *Error) Error() string {
 }
 
 // Unwrap answers [Error.Refusal], so errors.Is reaches the error it holds
-// and errors.As reaches the context's error on [CodeOutcomeUnknown].
+// and errors.As reaches the context's error on [CodeOutcomeUnknown] and on a
+// lost revoke from creds.RevokeRecord.
 func (e *Error) Unwrap() error { return e.Refusal }
 
 // localError builds a refusal reached before any operation began: no

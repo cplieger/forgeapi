@@ -18,6 +18,10 @@ func (f listOptionFunc) applyListOption(s *transport.ListSettings) { f(s) }
 // the honest answer for an unpopulated field rather than a wrong one.
 const nameUnknown = "unknown"
 
+// memberPublic is the wire word GitHub and GitLab give a public repository's
+// visibility, and GitHub the event of a repository made public.
+const memberPublic = "public"
+
 // nameGitHubDotCom is github.com's spelling as a product, an instance and a
 // pacing row's host.
 const nameGitHubDotCom = "github.com"

@@ -750,3 +750,23 @@ func TestARevalidatedGitLabPageKeepsTheTotalItsAnswerStated(t *testing.T) {
 		t.Errorf("a revalidated ListRepos = Total %v, want 5, the total the held answer stated", page.Total)
 	}
 }
+
+func TestWithRunStateIsRefusedByEveryListOfSomethingOtherThanRuns(t *testing.T) {
+	for _, product := range []string{"github", "gitlab", "gitea"} {
+		for name, list := range map[string]func(*Client) error{
+			"ListRepos":  func(c *Client) error { _, err := c.ListRepos(t.Context(), WithRunState(RunQueued)); return err },
+			"ListOwners": func(c *Client) error { _, err := c.ListOwners(t.Context(), WithRunState(RunQueued)); return err },
+		} {
+			t.Run(product+"_"+name, func(t *testing.T) {
+				f := newRepoListForge(map[string]repoListAnswer{})
+				err := list(repoListClient(t, product, f, "28.0.0"))
+				if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRequestInvalid {
+					t.Errorf("%s(WithRunState) = %v, want %q", name, err, CodeRequestInvalid)
+				}
+				if sent := f.keys(); len(sent) != 0 {
+					t.Errorf("the refused call sent %v, want nothing", sent)
+				}
+			})
+		}
+	}
+}

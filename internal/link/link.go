@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -29,10 +30,45 @@ type Conn interface {
 	// named row, as the client's own reads are sent: on GitHub, after the
 	// connection's versions read.
 	Send(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, error)
+	// List opens req.Op's call as variant and sends req as one page of a
+	// REST list declared as its row named row, under opts, a
+	// []forgeapi.ListOption, its continuation naming scope beside the
+	// operation and the options; runs says the list is of runs, which alone
+	// takes a run state. decode reads a page's answer. It answers the
+	// continuation and the page's partial marker, a *forgeapi.Partial or nil.
+	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (PageRows, error)) (next string, partial any, err error)
+	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
+	Run(w *githubwire.WorkflowRun) any
+	// Repo is w as the root decodes a GitHub repository record, a
+	// forgeapi.Repository, and whether the record names one it answers.
+	Repo(w *githubwire.RestRepo) (any, bool)
+	// Owner is w as the root decodes a GitHub account: a forgeapi.Owner.
+	Owner(w *githubwire.RestAccount) any
+	// Unmapped counts and logs value, read in field, as an enumeration
+	// member outside its mapping table.
+	Unmapped(field transport.Quoted, value string)
+	// Partial is a counted *forgeapi.Partial for reason, a
+	// forgeapi.PartialReason, with fetched rows read.
+	Partial(reason, fetched int) any
+}
+
+// PageRows is what a list page's answer held.
+type PageRows struct {
+	// Window is the count the forge states for a route that serves at most
+	// a window of it, nil for any other route.
+	Window *int
+	// Answered is how many rows the forge's page held before any was
+	// dropped.
+	Answered int
 }
 
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.
 var ConnOf func(c any) Conn
+
+// ListSettings is opts, a []forgeapi.ListOption, resolved as every list
+// resolves them, or the refusal a list answers them with. The root sets it
+// at init.
+var ListSettings func(opts any) (transport.ListSettings, error)
 
 // ErrorOf turns a transport failure into the root's error: nil for nil, else
 // a *forgeapi.Error. The root sets it at init.

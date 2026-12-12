@@ -21,8 +21,8 @@ Removing an exported function is a breaking change. During the `v3.0.0-dev.N` se
 | Package | Forge | Covers | Why it is not in the base | Ships |
 | --- | --- | --- | --- | --- |
 | `github/owners` | GitHub | an owner by its account id, an organization's plan | Gitea and Forgejo have no owner-by-id route, and only GitHub's plan has a consumer | this tag |
-| `github/actions` | GitHub | runs and jobs beyond the shared read, runners, runner groups, variables, the self-hosted runner policy, workflows | one consumer needs these, on GitHub alone | a later dev tag |
-| `github/apps` | GitHub | the App, its installations and their repositories, the manifest conversion | only GitHub has Apps | a later dev tag |
+| `github/actions` | GitHub | runs and their jobs, self-hosted runners and their labels, runner groups, the self-hosted runner policy, variables, workflows, the Actions inbound domains | one consumer needs these, on GitHub alone | this tag |
+| `github/apps` | GitHub | the App, its installations and their repositories, a user's installations, the manifest conversion | only GitHub has Apps | this tag |
 | `github/security` | GitHub | code scanning, Dependabot and secret-scanning alerts | Gitea and Forgejo serve no findings | a later dev tag |
 | `gitlab/security` | GitLab | vulnerability findings | the same | a later dev tag |
 | `github/merge` | GitHub | merge queues and stacked pull requests | Gitea and Forgejo have neither | a later dev tag |
@@ -30,7 +30,9 @@ Removing an exported function is a breaking change. During the `v3.0.0-dev.N` se
 
 No package sits under `gitea/`. A later one would serve Gitea and Forgejo, each product by its own rows.
 
-Each package's functions take the base client as their second argument, `func F(ctx context.Context, c *forgeapi.Client, …)`, and answer base types where one exists, such as `forgeapi.Owner` and `*forgeapi.Error`. A function called on a client of another family, or on a product below its route's version floor, answers `KindUnsupported` with `CodeCapabilityUnsupported` and its `Evidence` before any request. A package whose support can be known before a call exports `Offered(c, f)`, which answers the `Support` and `Evidence` for a `Feature` from what the client holds and sends nothing. `github/owners` exports it.
+Each package's functions take the base client as their second argument, `func F(ctx context.Context, c *forgeapi.Client, …)`, and answer base types where one exists, such as `forgeapi.Owner` and `*forgeapi.Error`. A function called on a client of another family, or on a product below its route's version floor, answers `KindUnsupported` with `CodeCapabilityUnsupported` and its `Evidence` before any request. A package whose support can be known before a call exports `Offered(c, f)`, which answers the `Support` and `Evidence` for a `Feature` from what the client holds and sends nothing. `github/owners`, `github/actions` and `github/apps` export it.
+
+Where GitHub documents no closed set of values for a member, the package answers it as an open string, never as an enumeration that would guess the members: a runner's `Status` (`Online` is true where it reads `online`), an organization plan's `Name`, an installation's `TargetType` and the operating-system keys of a workflow's `Usage.Billable`. Compare them yourself, and expect a value you have not seen.
 
 ## Two packages, one row
 

@@ -16,6 +16,8 @@ A partial page names its `PartialReason`:
 - `PartialSSOWithheld`: GitHub left out the rows of organizations whose SAML single sign-on the token is not authorized for. The rows read and `Next` are kept.
 - `PartialTokenScoped`: the credential reaches only part of what the account belongs to, such as a fine-grained token listing owners. A retry does not change it.
 - `PartialGraphQLPartial`: a GraphQL document answered rows and errors together, so its own rows are in question.
+- `PartialResultWindow`: the route stopped serving rows while its own stated count says more, and no continuation reaches them, so the list holds more rows than the route serves. It arrives without `Next`, on the page where the walk ends. `Partial.Fetched` counts every row the route served over the whole walk, and `Partial.OmittedAtLeast` is a lower bound on the stated rows it did not serve. GitHub serves at most 1,000 workflow runs per status filter ([List workflow runs for a repository](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository)), so `github/actions`' `ListQueuedRuns`, and `ListWorkflowRuns` under `WithRunState`, answer it.
+- `PartialBudget`: a per-operation bound stopped the work. `github/actions`' `ListQueuedRuns`, and `ListWorkflowRuns` under a run state GitHub spells several ways, answer it where `WithListPages` cut one of their walks.
 
 ## Walking a list whole
 

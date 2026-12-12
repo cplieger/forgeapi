@@ -92,8 +92,7 @@ type RepositorySelection int
 
 // The RepositorySelection members.
 const (
-	// RepositoriesUnknown is an answer naming neither selection, read as
-	// narrowed.
+	// RepositoriesUnknown is an answer naming neither selection.
 	RepositoriesUnknown RepositorySelection = iota
 	// RepositoriesAll is every repository the installation can reach.
 	RepositoriesAll
@@ -241,31 +240,31 @@ func (s *AppSource) Token(ctx context.Context) (string, error) {
 	return t.token.Reveal(), err
 }
 
-// Acquire answers Token's token with the facts of the grant GitHub answered
-// for it: the installation, fixed for the source's life, the App where it is
-// known, and an identity over the issuer, the installation, the selector and
-// grant, and the destination, the same on every acquisition.
+// Acquire answers Token's token with its facts: the installation, fixed for
+// the source's life, the App where it is known, whether the grant is whole,
+// and an identity over the issuer, the installation, the selector and grant,
+// and the destination, the same on every acquisition.
 func (s *AppSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error) {
 	t, err := s.token(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return newAcquisition(t.token, s.facts(&t.grant)), nil
+	return newAcquisition(t.token, s.facts()), nil
 }
 
-// facts are an acquisition's facts for a token minted with g. The grant is
-// whole where the source asks for every repository and GitHub answered all,
-// or the installation is an enterprise one, which GitHub never narrows.
-func (s *AppSource) facts(g *answeredGrant) forgeapi.SourceFacts {
+// facts are an acquisition's facts. The grant is whole where the source
+// names no repository, so the token reaches every repository the
+// installation does, whatever repository_selection GitHub answers for the
+// installation.
+func (s *AppSource) facts() forgeapi.SourceFacts {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	whole := len(s.grant.Repositories) == 0 && len(s.grant.RepositoryIDs) == 0 && g.selection == RepositoriesAll
 	return forgeapi.SourceFacts{
 		Identity:     appIdentity(s.issuer, s.id, s.grantDigest, s.destination),
 		Destination:  s.destination,
 		Installation: s.id,
 		App:          s.app,
-		WholeGrant:   whole || s.enterprise,
+		WholeGrant:   len(s.grant.Repositories) == 0 && len(s.grant.RepositoryIDs) == 0,
 	}
 }
 
@@ -537,13 +536,13 @@ func (s *AppSource) known() (int64, bool) {
 
 // held answers the refusal in force before the hold's instant, a refusal
 // only a person repairs while one stands, with the time left, and nil once
-// that instant has passed. A reinstall's refusal never passes. Each carries
-// no status or figures, since the call sent nothing.
+// that instant has passed. A reinstall's refusal never passes. Each is the
+// stored answer whole, its status and figures, under op.
 func (s *AppSource) held(op string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.changed {
-		f := unheard(&s.endedBy)
+		f := s.endedBy
 		f.Op = op
 		return link.ErrorOf(&f)
 	}
@@ -554,7 +553,6 @@ func (s *AppSource) held(op string, now time.Time) error {
 	if s.ended {
 		f = s.endedBy
 	}
-	f = unheard(&f)
 	f.Op, f.RetryAfter = op, s.wait.until.Sub(now)
 	return link.ErrorOf(&f)
 }

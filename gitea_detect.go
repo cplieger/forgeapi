@@ -19,11 +19,6 @@ import (
 // the two products; the header order above it matters only if a future release
 // restores one.
 const (
-	// giteaForgejoMarker is the substring in the version body that separates the two
-	// products this family serves: the one that is not Gitea reports the Gitea
-	// version it is compatible with alongside its own.
-	giteaForgejoMarker = "+gitea-"
-
 	// giteaRerunFailedJobs is the swagger path fragment of the re-run of a run's failed
 	// jobs, which Gitea declares and Forgejo does not.
 	giteaRerunFailedJobs = "rerun-failed-jobs"
@@ -232,7 +227,7 @@ func (c *giteaClient) resolveVersion(ctx context.Context) error {
 	c.versions.detected(ctx, op, answer, nil)
 	c.mu.Lock()
 	c.version = version
-	c.forgejo = strings.Contains(version, giteaForgejoMarker)
+	c.forgejo = strings.Contains(version, giteawire.ForgejoMarker)
 	c.namedBy = giteaNamingHeader(resp.Header)
 	c.versionAnswer = resp
 	c.mu.Unlock()

@@ -1,7 +1,13 @@
 package forgeapi
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -11,6 +17,10 @@ var errNoAccountID = errors.New("the user record carries no positive id")
 
 // Account is the authenticated identity on one connection.
 type Account struct {
+	// TokenFacts is what the forge states about the token itself: GitLab's
+	// token route for a personal, group or project token. It is nil where the
+	// family states nothing or the route answered no record.
+	TokenFacts *TokenFacts
 	// Login is the account name, which is also the username a git credential
 	// helper hands over on the family that expects one.
 	Login string
@@ -31,6 +41,60 @@ type Account struct {
 	// authenticates with.
 	Credential TokenKind
 }
+
+// TokenFacts is what the forge states about the token a connection carries.
+type TokenFacts struct {
+	// Created is the token's minting instant.
+	Created time.Time
+	// LastUsed is the instant the token was last used, zero where never.
+	LastUsed time.Time
+	// Expires is the day the token expires, at midnight UTC, zero for a
+	// token that never does.
+	Expires time.Time
+	// LastUsedIPs are at most five addresses the forge saw the token used
+	// from, an answer that is not an IP address left out.
+	LastUsedIPs TokenAddresses
+}
+
+// TokenAddresses are addresses that used a token, the account holder's
+// personal data, which belong in an answer to that account and in no log line
+// or error. fmt, slog and encoding/json never print them: a direct rendering
+// prints one fixed placeholder, and one reaching the field with no method call
+// prints only a function address. [TokenAddresses.Addrs] copies them out.
+type TokenAddresses struct {
+	// list is a closure because fmt, on a value it reaches with no method
+	// call (a bad verb, an unexported field), prints a func as its address
+	// and never what it captured.
+	list func() []netip.Addr
+}
+
+// newTokenAddresses holds addrs, which the caller no longer writes.
+func newTokenAddresses(addrs []netip.Addr) TokenAddresses {
+	if len(addrs) == 0 {
+		return TokenAddresses{}
+	}
+	return TokenAddresses{list: func() []netip.Addr { return slices.Clone(addrs) }}
+}
+
+// Addrs returns a copy of the addresses, nil where the forge stated none.
+func (a TokenAddresses) Addrs() []netip.Addr {
+	if a.list == nil {
+		return nil
+	}
+	return a.list()
+}
+
+// tokenAddressesText is what every rendering of [TokenAddresses] prints.
+const tokenAddressesText = "[token addresses]"
+
+// Format renders the addresses as the placeholder, for every verb.
+func (TokenAddresses) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, tokenAddressesText) }
+
+// MarshalJSON encodes the addresses as the placeholder.
+func (TokenAddresses) MarshalJSON() ([]byte, error) { return json.Marshal(tokenAddressesText) }
+
+// LogValue renders the addresses as the placeholder.
+func (TokenAddresses) LogValue() slog.Value { return slog.StringValue(tokenAddressesText) }
 
 // OwnerKind is what an owner is on its forge.
 type OwnerKind int

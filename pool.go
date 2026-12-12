@@ -34,8 +34,8 @@ func choose(ctx context.Context, conn *transport.Conn, v string) context.Context
 }
 
 // declare is req declared as row name of req.Op on conn's product: the
-// row's exchange kind, replay, credential and redirect policies, pool, price,
-// query keys and stated literals, and an owner-spanning page sent
+// row's exchange kind, replay, credential, grant and redirect policies, pool,
+// price, query keys and stated literals, and an owner-spanning page sent
 // unconditional, which only the GitHub client relaxes, for an App's token. A
 // row the spec does not declare leaves req undeclared, which the transport
 // refuses before anything is sent.
@@ -47,7 +47,7 @@ func declare(conn *transport.Conn, name string, req *transport.Request) *transpo
 	}
 	req.Exchange, req.Replay, req.Row = exchanges[row.Exchange], replays[row.Replay], wireRow(&row)
 	req.NoRedirect, req.NoCredential = row.Redirect == spec.RedirectNone, row.Credential == spec.CredentialNever
-	req.Unconditional = row.Spans == spec.SpansOwners
+	req.Unconditional, req.WholeGrant = row.Spans == spec.SpansOwners, row.WholeGrant
 	stated(p, &row, req)
 	return req
 }

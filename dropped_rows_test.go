@@ -104,17 +104,27 @@ func TestARowRefusesAnAnswerTypeThatCanReadItsDroppedMembers(t *testing.T) {
 				if !ok {
 					t.Fatalf("Setup: no connection for %s", e.Product)
 				}
+				// The test's token reports no grant, so a whole-grant row is
+				// declared without that rule here: the refusal under test is the
+				// dropped member's.
 				do := func(into reflect.Type) (int32, error) {
 					before := sent.Load()
 					req := declare(conn, row.Name, &transport.Request{Op: e.Op(), Method: http.MethodGet, Path: "/dropped", Into: reflect.New(into).Interface()})
+					req.WholeGrant = false
 					_, err := conn.Do(t.Context(), req)
 					return sent.Load() - before, err
 				}
-				for _, name := range row.Dropped {
+				for _, dropped := range row.Dropped {
+					name, top := strings.CutPrefix(dropped, "/")
 					for _, test := range droppedTypes(name) {
 						t.Run(name+"_"+test.name, func(t *testing.T) {
 							n, err := do(test.into)
-							if fe, ok := errors.AsType[*transport.Failure](err); !ok || fe.Code != CodeRequestInvalid || n != 0 {
+							fe, ok := errors.AsType[*transport.Failure](err)
+							refused := ok && fe.Code == CodeRequestInvalid && n == 0
+							switch {
+							case top && test.name == "nested" && refused:
+								t.Errorf("an answer of %s, naming %s below the top level, = %v with none sent, want it sent", test.into, name, err)
+							case (!top || test.name != "nested") && !refused:
 								t.Errorf("an answer of %s = %v after %d send(s), want %s and none sent", test.into, err, n, CodeRequestInvalid)
 							}
 						})

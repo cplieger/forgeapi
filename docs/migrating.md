@@ -2,6 +2,28 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.38
+
+This dev tag adds GitHub's Actions and Apps extension packages, `github/actions` and `github/apps`, and the run types they answer. A consumer of `v3.0.0-dev.37` makes no edit: the root package, `creds`, `gitcred`, `github/owners` and `github/githubtest` only gain names, and every operation they already had answers as before, except the two changes below.
+
+The added names:
+
+- In `forgeapi`: `Run`, `RunRef`, `RunState` (`RunUnknown`, `RunQueued`, `RunInProgress`, `RunWaiting`, `RunCompleted`), `CheckState` (`CheckUnknown`, `CheckPassing`, `CheckFailing`, `CheckNeutral`), `WaitReason` (`WaitUnknown`, `WaitApproval`, `WaitForkApproval`), `RunTrigger` (`TriggerUnknown`, `TriggerPush`, `TriggerPullRequest`, `TriggerSchedule`, `TriggerManual`, `TriggerOther`, `TriggerMergeQueue`), the list option `WithRunState`, and the codes `CodeGone` and `CodeScopeNotVisible`, which `Codes()` now lists. Every list of the base package refuses `WithRunState` with `CodeRequestInvalid` before any request: only a list of runs takes it.
+- In `github/githubtest`: `NewTLS`, `Fake.Connection`, `Fake.Actions`, `Fake.Apps`, `EnvScope` and the record types the two fakes hold. A fake's existing routes answer as before.
+- The packages `github/actions` and `github/apps`, whose functions [Extensions](extensions.md) lists.
+
+Two changes reach existing code without an edit. The first is on the wire: the connection `creds` opens with no credential for its OAuth exchanges with the forge, the device sign-in's start and poll, a stored source's refresh and `RevokeRecord`'s revocation of a GitLab device sign-in, now keeps no idle HTTP/1 connection and speaks HTTP/1.1 alone where Go's HTTP/2 debug log may be on (`GODEBUG=http2debug=1` or `2`), as a connection holding a credential already did. Its answers are unchanged.
+
+The second is in the facts a source reports: a `creds` App source whose grant names no repository now reports `SourceFacts.WholeGrant` on every acquisition, where `v3.0.0-dev.37` reported it only when GitHub answered `repository_selection` "all". An installation set to selected repositories, and a GitHub Enterprise Server answer that names no selection, now report the whole grant too, since the token reaches every repository the installation does. A consumer that reads `Acquisition.Facts()` itself sees the new value. A grant that names `Repositories` or `RepositoryIDs` still reports no whole grant.
+
+## Upgrading to v3.0.0-dev.36
+
+This dev tag answers each call inside a credential source's hold of a refusal with that refusal's status and figures, where `v3.0.0-dev.31` to `v3.0.0-dev.35` answered `Status` 0 and no figures. The API is unchanged.
+
+### Edits, in order
+
+1. Expect a `creds` source's held repeat to carry the refusal's `Error.Status` and its figures in `Error.Pool`, `Error.Remaining`, `Error.Reset` and `Error.Secondary`, where it answered 0. An App source's call after a refused mint answers that mint's status again, such as its 422. A call after a reinstall ended the source answers `CodeCredentialChanged` with the lookup's status again. A `Poll` after a poll's answer ended the grant answers that status again. `Error.RetryAfter` stays the time the hold has left, zero once a reinstall ended the source. Pace requests from `Client.BudgetState`, not from a repeated error's figures.
+
 ## Upgrading to v3.0.0-dev.31
 
 This dev tag gives a credential source's failure the status of the forge's answer to the source's own request, where `v3.0.0-dev.17` to `v3.0.0-dev.30` answered `Status` 0 for every source's failure. The API is unchanged.

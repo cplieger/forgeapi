@@ -256,14 +256,16 @@ const (
 	// CodeCredentialChanged is a source whose credential's identity would change,
 	// such as a GitHub App installed again under another installation id. Kind
 	// is [KindConflict] and Retryable false. Status is that of the answer that
-	// named the other identity, and zero on every later call of the source,
-	// which answers it with nothing sent. The remedy is a new source, which
+	// named the other identity, on every later call of the source too, which
+	// answers it again with nothing sent. The remedy is a new source, which
 	// code builds with no person involved.
 	CodeCredentialChanged = codes.CredentialChanged
 	// CodeGrantUnsupported is a device grant this library cannot run for the
-	// connection: a family that offers none, refused before any request, or a
-	// verification address the issuer answered off the connection's own web
-	// origin or path, which ends the grant.
+	// connection, or a record creds.RevokeRecord cannot end: a family that
+	// offers none, refused before any request, a verification address the
+	// issuer answered off the connection's own web origin or path, which ends
+	// the grant, or a forge answering that it serves no route a token ends
+	// itself by.
 	CodeGrantUnsupported = codes.GrantUnsupported
 	// CodeGrantConsumed is a device grant polled after the poll that won it
 	// answered its record, so a granted record reaches one caller only. Kind
@@ -292,6 +294,15 @@ const (
 	// A narrowed grant for an installation a lookup answered as an enterprise
 	// one is refused at the mint, nothing sent.
 	CodeAppGrantInvalid = codes.AppGrantInvalid
+	// CodeGone is a 404 on an object whose scope the credential is shown to see,
+	// so the object itself is gone: deleted, or replaced under a new id. Kind
+	// is [KindNotFound] and Retryable false.
+	CodeGone = codes.Gone
+	// CodeScopeNotVisible is a 404 the credential's reach explains rather than
+	// the object's absence: the scope it was asked under answered 404 too.
+	// Kind is [KindNotFound] and Retryable false; the remedy is a credential
+	// that sees the scope.
+	CodeScopeNotVisible = codes.ScopeNotVisible
 )
 
 // Codes returns every declared Code constant's string, in declaration order. A
@@ -347,5 +358,7 @@ func Codes() []string {
 		CodeGrantExpired,
 		CodeAppKeyInvalid,
 		CodeAppGrantInvalid,
+		CodeGone,
+		CodeScopeNotVisible,
 	}
 }
