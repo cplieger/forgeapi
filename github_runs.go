@@ -12,12 +12,12 @@ import (
 // waiting is a run held on an environment's protection rules
 // (https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments).
 var githubRunStatuses = map[string]RunState{
-	"queued":        RunQueued,
-	"requested":     RunQueued,
-	"pending":       RunQueued,
-	"in_progress":   RunInProgress,
-	"waiting":       RunWaiting,
-	memberCompleted: RunCompleted,
+	memberQueued:     RunQueued,
+	"requested":      RunQueued,
+	memberPending:    RunQueued,
+	memberInProgress: RunInProgress,
+	memberWaiting:    RunWaiting,
+	memberCompleted:  RunCompleted,
 }
 
 // githubConclusions maps a run's or a job's conclusion, totally over the
@@ -27,12 +27,12 @@ var githubRunStatuses = map[string]RunState{
 // action_required is absent: on a run it is the fork wait [githubClient.runState]
 // reads, never a result.
 var githubConclusions = map[string]CheckState{
-	"success":         CheckPassing,
-	"failure":         CheckFailing,
+	memberSuccess:     CheckPassing,
+	memberFailure:     CheckFailing,
 	"timed_out":       CheckFailing,
 	"startup_failure": CheckFailing,
-	"neutral":         CheckNeutral,
-	"skipped":         CheckNeutral,
+	memberNeutral:     CheckNeutral,
+	memberSkipped:     CheckNeutral,
 	"cancelled":       CheckNeutral,
 	"stale":           CheckNeutral,
 }

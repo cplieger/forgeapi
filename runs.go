@@ -40,7 +40,7 @@ const (
 // String returns the member's spelling: "unknown", "queued", "in_progress",
 // "waiting" or "completed".
 func (s RunState) String() string {
-	return nameOf([]string{nameUnknown, "queued", "in_progress", "waiting", memberCompleted}, s)
+	return nameOf([]string{nameUnknown, memberQueued, memberInProgress, memberWaiting, memberCompleted}, s)
 }
 
 var _ fmt.Stringer = RunState(0)

@@ -304,7 +304,7 @@ const (
 // String returns the member's wire spelling: "unread", "read", "refused" or
 // "failed".
 func (v VersionState) String() string {
-	return nameOf([]string{"unread", "read", "refused", "failed"}, v)
+	return nameOf([]string{"unread", "read", "refused", memberFailed}, v)
 }
 
 var _ fmt.Stringer = VersionState(0)

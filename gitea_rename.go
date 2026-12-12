@@ -47,6 +47,12 @@ func (a *giteaAddress) route(rest string) string {
 // is the transport failure, and a retry names the move.
 func (c *giteaClient) readAt(ctx context.Context, op, row string, a *giteaAddress, rest string, query url.Values, out any) error {
 	resp, err := c.get(ctx, op, row, a.route(rest), query, 0, out)
+	return c.followAt(ctx, op, a, resp, err)
+}
+
+// followAt is the verdict on one read of a's repository: the answer kept,
+// and a followed hop the successor or the moved refusal.
+func (c *giteaClient) followAt(ctx context.Context, op string, a *giteaAddress, resp *transport.Response, err error) error {
 	if a.successor == nil {
 		a.answer = resp
 	}
