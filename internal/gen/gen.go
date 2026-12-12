@@ -32,6 +32,7 @@ const (
 	clientFile  = "client.go"
 	openFile    = "open.go"
 	issuesFile  = "issues.go"
+	writesFile  = "issues_write.go"
 	supportFile = "SUPPORT.md"
 
 	// marker opens the generated span of a method's doc comment. It is matched
@@ -45,7 +46,7 @@ const (
 
 // methodFiles are the root's files whose doc comments carry a generated span.
 // An extension package's are every production file of its directory.
-var methodFiles = []string{clientFile, openFile, issuesFile}
+var methodFiles = []string{clientFile, openFile, issuesFile, writesFile}
 
 // opsFile is the file of an extension package that declares its operations.
 const opsFile = "zz_ops.go"

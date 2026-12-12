@@ -77,9 +77,14 @@ const (
 	// CodeNotMergeable is a refusal whose cause upstream did not name.
 	CodeNotMergeable = codes.NotMergeable
 	// CodeValidation is a request upstream rejected as invalid, or a response
-	// body this library could not decode. Kind and Status say which end the
-	// shape came from.
+	// body this library could not decode, or a label name a write could not
+	// resolve on a read that answered the whole label list. Kind and Status
+	// say which end the shape came from.
 	CodeValidation = codes.Validation
+	// CodeLabelPageTruncated is that unresolved label name where the label page
+	// read, at the most rows the instance serves on one page, came back full,
+	// so the name may exist past it. The message names the page size.
+	CodeLabelPageTruncated = codes.LabelPageTruncated
 	// CodeBranchCannotMerge is one product's refusal naming the branch rather
 	// than the request.
 	CodeBranchCannotMerge = codes.BranchCannotMerge
@@ -321,6 +326,7 @@ func Codes() []string {
 		CodeAnswerMismatch,
 		CodeNotMergeable,
 		CodeValidation,
+		CodeLabelPageTruncated,
 		CodeBranchCannotMerge,
 		CodeRepoArchived,
 		CodeScopeInsufficient,

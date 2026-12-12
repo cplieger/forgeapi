@@ -28,7 +28,7 @@ var githubIssueRecordStates = map[string]IssueState{stateOpenName: IssueStateOpe
 // schema's enum in the 2026-03-10 description and the GraphQL
 // IssueStateReason.
 var githubCloseReasons = map[string]CloseReason{
-	memberCompleted: CloseCompleted, "not_planned": CloseNotPlanned, "duplicate": CloseDuplicate, "reopened": CloseReopened,
+	memberCompleted: CloseCompleted, memberNotPlan: CloseNotPlanned, memberDuplicate: CloseDuplicate, "reopened": CloseReopened,
 }
 
 // githubLockReasons maps an issue's lock reason, totally over the lock

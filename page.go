@@ -103,13 +103,19 @@ const (
 	// so the empty page is not proven empty. Listing with the credential's own
 	// membership reads such a user's projects.
 	PartialProfileHidden
+	// PartialLabelsNotApplied means a creation made its item without some of
+	// the labels it named, which every forge drops with no error where the
+	// account may not set them. It rides the created item: [Partial.Fetched]
+	// counts the names applied and [Partial.OmittedAtLeast] those missing.
+	PartialLabelsNotApplied
 )
 
 // String returns the member's wire spelling: "unknown", "budget",
 // "rate_limited", "graphql_partial", "pagination_cap", "result_window",
-// "sso_withheld", "token_scoped", "reserve_held" or "profile_hidden".
+// "sso_withheld", "token_scoped", "reserve_held", "profile_hidden" or
+// "labels_not_applied".
 func (p PartialReason) String() string {
-	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held", "profile_hidden"}, p)
+	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held", "profile_hidden", "labels_not_applied"}, p)
 }
 
 var _ fmt.Stringer = PartialReason(0)

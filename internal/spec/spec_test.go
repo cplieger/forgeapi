@@ -136,7 +136,7 @@ func TestEveryProductStatesItsPacing(t *testing.T) {
 	}
 }
 
-// TestEveryVariantNamesAKnownPool holds the pool mapping total (6497): every
+// TestEveryVariantNamesAKnownPool holds the pool mapping total: every
 // operation a product sends has variants, each starting on a row of the
 // entry, and every row names one of the product's pool constants, the Gitea
 // family's the whole service; an operation with one

@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -24,6 +25,7 @@ const (
 // The canonical work-item times.
 var (
 	createdAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	closedAt  = time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
 	dueDate   = time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
 )
 
@@ -74,6 +76,56 @@ var workItemOperations = []operation{
 			return issueChecks("", p, got.(forgeapi.Issue))
 		},
 	},
+	{
+		method:   "Client.CreateIssue",
+		zero:     forgeapi.Issue{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.CreateIssue(ctx, s.repo, forgeapi.NewIssue{Title: issueTitle, Body: issueBody, Labels: []string{labelName}})
+		},
+		expect: func(p spec.Product, got any) []check {
+			return issueChecks("", p, got.(forgeapi.Issue))
+		},
+	},
+	{
+		method:   "Client.CloseIssue",
+		zero:     forgeapi.Issue{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.CloseIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber}, forgeapi.IssueClose{})
+		},
+		expect: func(p spec.Product, got any) []check {
+			g := got.(forgeapi.Issue)
+			return replaced(issueChecks("", p, g),
+				eq("State", g.State, forgeapi.IssueStateClosed),
+				eq("ClosedAt", g.ClosedAt, closedAt),
+				eq("CloseReason", g.CloseReason, forgeapi.CloseCompleted))
+		},
+	},
+	{
+		method:   "Client.ReopenIssue",
+		zero:     forgeapi.Issue{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ReopenIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber})
+		},
+		expect: func(p spec.Product, got any) []check {
+			return issueChecks("", p, got.(forgeapi.Issue))
+		},
+	},
+}
+
+// replaced is checks with each of over in place of the check of its path.
+func replaced(checks []check, over ...check) []check {
+	out := slices.Clone(checks)
+	for _, o := range over {
+		for i := range out {
+			if out[i].path == o.path {
+				out[i] = o
+			}
+		}
+	}
+	return out
 }
 
 // issueChecks is the normalized open issue every issue fixture carries, its
@@ -107,5 +159,6 @@ func issueChecks(prefix string, p spec.Product, g forgeapi.Issue) []check {
 		eq(prefix+"TypeName", g.TypeName, issueType),
 		eq(prefix+"Locked", g.Locked, true),
 		eq(prefix+"LockReason", g.LockReason, forgeapi.LockResolved),
+		eq(prefix+"Partial", g.Partial, (*forgeapi.Partial)(nil)),
 	}
 }

@@ -33,6 +33,9 @@ type driver interface {
 	listIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 	readIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 	listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
+	createIssue(ctx context.Context, repo RepoRef, req *NewIssue) (Issue, error)
+	closeIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
+	reopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

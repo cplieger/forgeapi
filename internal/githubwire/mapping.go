@@ -56,7 +56,9 @@ func Limit(status int, header http.Header, body []byte) (limited, secondary bool
 
 // issueOps are the operations on a repository's issue routes, which GitHub
 // answers 410 where the repository has its issues turned off.
-var issueOps = map[string]bool{"ListIssues": true, "ReadIssue": true}
+var issueOps = map[string]bool{
+	"ListIssues": true, "ReadIssue": true, "CreateIssue": true, "CloseIssue": true, "ReopenIssue": true,
+}
 
 // Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]) and
 // no retired version pin, which the transport answers first. A 403 whose body the decode refused

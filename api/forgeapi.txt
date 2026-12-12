@@ -96,6 +96,8 @@ type Client struct {
 func (c *Client) BudgetState() BudgetState
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
+func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
+func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
@@ -104,6 +106,7 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
+func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
 func (c *Client) Whoami(ctx context.Context) (Account, error)
@@ -134,6 +137,7 @@ const CodeGrantDenied = "grant_denied"
 const CodeGrantExpired = "grant_expired"
 const CodeGrantUnsupported = "grant_unsupported"
 const CodeHeaderReserved = "header_reserved"
+const CodeLabelPageTruncated = "label_page_truncated"
 const CodeListChanged = "list_changed"
 const CodeListIncomplete = "list_incomplete"
 const CodeListOwnerInvalid = "list_owner_invalid"
@@ -356,6 +360,11 @@ type Issue struct {
 	TypeName string
 	Locked bool
 	LockReason LockReason
+	Partial *Partial
+}
+type IssueClose struct {
+	DuplicateOf int64
+	Reason CloseReason
 }
 type IssueLink struct {
 	RepoForgeID int64
@@ -429,6 +438,11 @@ type Move struct {
 	To *Repository
 }
 const NeedSignIn = "sign-in"
+type NewIssue struct {
+	Title string
+	Body string
+	Labels []string
+}
 func NewStaticSource(conn Connection, token masked.Secret, opts ...Option) (*StaticSource, error)
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
@@ -470,6 +484,7 @@ type Partial struct {
 }
 const PartialBudget PartialReason = iota + 1
 const PartialGraphQLPartial PartialReason = iota + 3
+const PartialLabelsNotApplied PartialReason = iota + 10
 const PartialPaginationCap PartialReason = iota + 4
 const PartialProfileHidden PartialReason = iota + 9
 const PartialRateLimited PartialReason = iota + 2

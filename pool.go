@@ -105,6 +105,15 @@ func listVariantOf(op string, s *transport.ListSettings) string {
 	return op + ":owner"
 }
 
+// createVariant is the variant of a creation naming labels: on the Gitea
+// family it starts on the label read that resolves them.
+func createVariant(op string, labels []string) string {
+	if len(labels) > 0 {
+		return op + ":labels"
+	}
+	return op + ":nolabels"
+}
+
 // specProduct is the spec column whose variants a connection of product p
 // sends; the Gitea family's two products share theirs.
 func specProduct(p transport.Product) spec.Product {

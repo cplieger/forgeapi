@@ -26,6 +26,8 @@ const memberPublic = "public"
 const (
 	memberAll       = "all"
 	memberCompleted = "completed"
+	memberNotPlan   = "not_planned"
+	memberDuplicate = "duplicate"
 	memberUser      = "user"
 	memberIssues    = "issues"
 	memberIssue     = "issue"

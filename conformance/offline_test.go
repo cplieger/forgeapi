@@ -335,16 +335,17 @@ func (l *attemptLog) since(n int) []forgeapi.Attempt {
 	return slices.Clone(l.seen[n:])
 }
 
-// checkAttempts is the wire half of the pool mapping (6497): every attempt of
-// the call carries one of its entry's variants, the first the pool and price
-// of the row that variant starts on, and every one the pool and price of a
-// row its operation declares on the product; an entry mapping no variant
-// sends no attempt.
+// checkAttempts is the wire half of the pool mapping: every attempt of the
+// call carries one of its entry's variants, the first after any versions read
+// ([startsAt]) the pool and price of the row that variant starts on, and every
+// one the pool, price and write mark of a row its operation declares on the
+// product; an entry mapping no variant sends no attempt.
 func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 	t.Helper()
 	if len(e.Variants) == 0 && len(attempts) > 0 {
 		t.Errorf("%s on %s maps no variant and sent %d attempt(s): %+v", e.Method, e.Product, len(attempts), attempts)
 	}
+	lead := startsAt(e, attempts)
 	for i, a := range attempts {
 		_, start, ok := spec.Start(e.Product, a.Variant)
 		if !ok || !slices.ContainsFunc(e.Variants, func(v spec.Variant) bool { return v.Name == a.Variant }) {
@@ -354,7 +355,7 @@ func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 		if a.Pool == "" {
 			t.Errorf("%s on %s: attempt %d (%s, %s) carries no pool", e.Method, e.Product, a.Seq, a.Op, a.Variant)
 		}
-		if i == 0 && !charged(&start, a) {
+		if i == lead && !charged(&start, a) {
 			t.Errorf("%s on %s: first attempt %+v, want its variant's row %+v", e.Method, e.Product, a, start)
 		}
 		if !slices.ContainsFunc(rowsOf(e.Product, a.Op), func(r spec.Row) bool { return charged(&r, a) }) {
@@ -363,9 +364,26 @@ func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 	}
 }
 
-// charged reports whether attempt a carries row's pool and price.
+// startsAt is the index of the attempt a call's own first row sends: GitHub's
+// versions read goes before it on a connection that holds no pin, charged as
+// itself where that row is a write.
+func startsAt(e spec.Entry, attempts []forgeapi.Attempt) int {
+	if len(attempts) == 0 {
+		return 0
+	}
+	_, start, ok := spec.Start(e.Product, attempts[0].Variant)
+	versions := slices.IndexFunc(e.Rows, func(r spec.Row) bool { return r.Name == "GET /versions" })
+	n := 0
+	for ok && versions >= 0 && n < len(attempts) && !charged(&start, attempts[n]) && charged(&e.Rows[versions], attempts[n]) {
+		n++
+	}
+	return n
+}
+
+// charged reports whether attempt a carries row's pool and price, and the
+// write mark exactly where row is a write.
 func charged(row *spec.Row, a forgeapi.Attempt) bool {
-	return a.Pool == row.Pool && a.Estimate == row.Estimate && a.Points == row.Points
+	return a.Pool == row.Pool && a.Estimate == row.Estimate && a.Points == row.Points && a.Write == (row.Exchange == spec.ExchangeWrite)
 }
 
 // rowsOf is every row operation op declares on product p.

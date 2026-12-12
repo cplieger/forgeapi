@@ -67,7 +67,7 @@ const (
 // String returns the member's spelling: "unknown", "completed",
 // "not_planned", "duplicate" or "reopened".
 func (r CloseReason) String() string {
-	return nameOf([]string{nameUnknown, memberCompleted, "not_planned", "duplicate", "reopened"}, r)
+	return nameOf([]string{nameUnknown, memberCompleted, memberNotPlan, memberDuplicate, "reopened"}, r)
 }
 
 var _ fmt.Stringer = CloseReason(0)
@@ -204,6 +204,9 @@ type Issue struct { //nolint:govet // fieldalignment: field order is the reading
 	Locked bool
 	// LockReason is why it was locked. Only GitHub sends it.
 	LockReason LockReason
+	// Partial is set on the issue a write answers where the forge did only
+	// part of what the write asked, nil otherwise and on every read.
+	Partial *Partial
 }
 
 // AccountKind is what kind of account authored an item.

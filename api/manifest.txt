@@ -85,6 +85,8 @@ Client: actions.AddRunnerGroupRunner
 Client.BudgetState: conformance.operations (test)
 Client.Caps: seam.Conn.Hosted
 Client.Close: forgeapi.openPinned
+Client.CloseIssue: conformance.workItemOperations (test)
+Client.CreateIssue: conformance.workItemOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
 Client.ListIssues: conformance.workItemOperations (test)
 Client.ListMyIssues: conformance.workItemOperations (test)
@@ -93,15 +95,16 @@ Client.ListRepos: conformance.lists (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
 Client.ReadRepo: conformance.operations (test)
+Client.ReopenIssue: conformance.workItemOperations (test)
 Client.RepoAffordances: conformance.operations (test)
 Client.ResolveOwner: conformance.operations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
-CloseCompleted: forgeapi.githubCloseReasons
-CloseDuplicate: forgeapi.githubCloseReasons
-CloseNotPlanned: forgeapi.githubCloseReasons
+CloseCompleted: forgeapi.checkClose
+CloseDuplicate: forgeapi.checkClose
+CloseNotPlanned: forgeapi.checkClose
 CloseReason: forgeapi.CloseReasonUnknown
 CloseReason.String: an interface's String
-CloseReasonUnknown: forgeapi.TestGitHubAnUnknownIssueMemberIsCountedAndReadUnknown (test)
+CloseReasonUnknown: forgeapi.checkClose
 CloseReopened: forgeapi.githubCloseReasons
 CodeAPIVersionRetired: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
@@ -123,6 +126,7 @@ CodeGrantDenied: creds.grant.member
 CodeGrantExpired: creds.grant.member
 CodeGrantUnsupported: creds.RevokeRecord
 CodeHeaderReserved: forgeapi.Codes
+CodeLabelPageTruncated: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
 CodeListOwnerInvalid: forgeapi.Codes
@@ -304,7 +308,7 @@ Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
 Instance.String: an interface's String
 InstanceOther: forgeapi.knownInstance
-Issue: forgeapi.Client.ListIssues
+Issue: forgeapi.Client.CloseIssue
 Issue.Author: forgeapi.giteaClient.normalizeIssue
 Issue.AuthorKind: forgeapi.giteaClient.normalizeIssue
 Issue.Body: forgeapi.giteaClient.normalizeIssue
@@ -316,10 +320,11 @@ Issue.CreatedAt: forgeapi.giteaClient.normalizeIssue
 Issue.DueDate: forgeapi.giteaClient.normalizeIssue
 Issue.DuplicateOf: forgeapi.githubClient.normalizeDocIssue
 Issue.ForgeID: forgeapi.giteaClient.normalizeIssue
-Issue.Labels: forgeapi.giteaClient.normalizeIssue
+Issue.Labels: forgeapi.Client.CreateIssue
 Issue.LockReason: forgeapi.githubClient.normalizeDocIssue
 Issue.Locked: forgeapi.giteaClient.normalizeIssue
 Issue.MovedTo: forgeapi.gitlabClient.normalizeIssue
+Issue.Partial: forgeapi.Client.CreateIssue
 Issue.PublishedAt: forgeapi.githubClient.normalizeDocIssue
 Issue.Ref: forgeapi.giteaClient.normalizeIssue
 Issue.Repo: forgeapi.giteaClient.normalizeIssue
@@ -329,10 +334,13 @@ Issue.Type: forgeapi.gitlabClient.normalizeIssue
 Issue.TypeName: forgeapi.githubClient.normalizeDocIssue
 Issue.UpdatedAt: forgeapi.giteaClient.normalizeIssue
 Issue.WebURL: forgeapi.giteaClient.normalizeIssue
+IssueClose: forgeapi.Client.CloseIssue
+IssueClose.DuplicateOf: forgeapi.checkClose
+IssueClose.Reason: forgeapi.checkClose
 IssueLink: forgeapi.Issue
 IssueLink.Ref: forgeapi.githubClient.normalizeDocIssue
 IssueLink.RepoForgeID: forgeapi.githubClient.normalizeDocIssue
-IssueRef: forgeapi.Client.ReadIssue
+IssueRef: forgeapi.Client.CloseIssue
 IssueRef.Number: forgeapi.checkIssueRef
 IssueState: forgeapi.Issue
 IssueState.String: an interface's String
@@ -394,6 +402,10 @@ Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
+NewIssue: forgeapi.Client.CreateIssue
+NewIssue.Body: forgeapi.giteaClient.createIssue
+NewIssue.Labels: forgeapi.Client.CreateIssue
+NewIssue.Title: forgeapi.checkNewIssue
 NewStaticSource: actions.ExampleListWorkflowRuns (test)
 Open: githubtest.Fake.Client
 Option: creds.AppSource
@@ -429,6 +441,7 @@ Partial.Pool: forgeapi.giteaClient.heldKinds
 Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
 PartialGraphQLPartial: forgeapi.githubClient.listMyIssues
+PartialLabelsNotApplied: forgeapi.labelsNotApplied
 PartialPaginationCap: actions.union.walk
 PartialProfileHidden: forgeapi.gitlabClient.profileHidden
 PartialRateLimited: forgeapi.ownersHeld
@@ -635,7 +648,7 @@ WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (te
 WithWireTransport: githubtest.Fake.Connection
 adapt: forgeapi.giteaOpen
 declare: forgeapi.giteaClient.get
-errOf: forgeapi.Client.GrantCaps
+errOf: forgeapi.Client.CloseIssue
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
