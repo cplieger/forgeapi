@@ -303,14 +303,14 @@ func TestAnAnswerAResendWouldMeetIsHeld(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f := newAppFake(t, test.answer)
 			s := newApp(t, f, InstallationByID(42))
-			_, err := s.Token(t.Context())
-			fe := sourceRefusal(t, err, test.code, test.status)
+			_, first := s.Token(t.Context())
+			fe := sourceRefusal(t, first, test.code, test.status)
 			if fe.Retryable || fe.Kind != forgeapi.KindUpstream || fe.RetryAfter <= 0 || fe.RetryAfter > limitFirst {
-				t.Errorf("the first refusal = %v (Retryable %v, Kind %v, RetryAfter %v), want an upstream refusal held up to a minute", err, fe.Retryable, fe.Kind, fe.RetryAfter)
+				t.Errorf("the first refusal = %v (Retryable %v, Kind %v, RetryAfter %v), want an upstream refusal held up to a minute", first, fe.Retryable, fe.Kind, fe.RetryAfter)
 			}
-			_, err = s.Token(t.Context())
-			if held := sourceRefusal(t, err, test.code, 0); held.RetryAfter <= 0 || f.mints() != 1 {
-				t.Errorf("a Token inside the hold = %v with %d mint(s), want the held refusal and no request", err, f.mints())
+			_, err := s.Token(t.Context())
+			if held := SameAnswer(t, first, err); held.RetryAfter <= 0 || held.RetryAfter >= fe.RetryAfter || f.mints() != 1 {
+				t.Errorf("a Token inside the hold = %v (RetryAfter %v) with %d mint(s), want the held refusal with less of its wait left and no request", err, held.RetryAfter, f.mints())
 			}
 			endHold(s)
 			f.script(mintedAnswer("ghs_after"))
@@ -376,9 +376,9 @@ func TestARefusalOnlyAPersonRepairsIsHeld(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newAppFake(t, answerJSON(status, `{"message":"Resource not accessible by integration"}`))
 			s := newApp(t, f, InstallationByID(42))
-			_, err := s.Token(t.Context())
-			if fe := sourceRefusal(t, err, forgeapi.CodeReconnectRequired, status); fe.Retryable || fe.RetryAfter <= limitFirst || fe.RetryAfter > reprobeFirst {
-				t.Errorf("the refusal = %v (Retryable %v, RetryAfter %v), want one held 5 minutes", err, fe.Retryable, fe.RetryAfter)
+			_, first := s.Token(t.Context())
+			if fe := sourceRefusal(t, first, forgeapi.CodeReconnectRequired, status); fe.Retryable || fe.RetryAfter <= limitFirst || fe.RetryAfter > reprobeFirst {
+				t.Errorf("the refusal = %v (Retryable %v, RetryAfter %v), want one held 5 minutes", first, fe.Retryable, fe.RetryAfter)
 			}
 			if got := s.State(); got != forgeapi.CredReconnectRequired {
 				t.Errorf("State = %v, want reconnect_required", got)
@@ -387,7 +387,7 @@ func TestARefusalOnlyAPersonRepairsIsHeld(t *testing.T) {
 				func() error { _, err := s.Token(t.Context()); return err },
 				func() error { _, err := s.Mint(t.Context()); return err },
 			} {
-				sourceRefusal(t, call(), forgeapi.CodeReconnectRequired, 0)
+				SameAnswer(t, first, call())
 			}
 			if n := f.mints(); n != 1 {
 				t.Errorf("calls inside the hold brought the mints to %d, want 1", n)
@@ -404,14 +404,14 @@ func TestARefusalOnlyAPersonRepairsIsHeld(t *testing.T) {
 func TestAFailureWhileARefusalStandsKeepsItsWait(t *testing.T) {
 	f := newAppFake(t, answerJSON(http.StatusNotFound, `{}`))
 	s := newApp(t, f, InstallationByID(42))
-	_, _ = s.Token(t.Context())
+	_, first := s.Token(t.Context())
 	endHold(s)
 	f.script(answerJSON(http.StatusBadGateway, `{}`))
 	if _, err := s.Token(t.Context()); codeOfErr(err) == forgeapi.CodeReconnectRequired {
 		t.Errorf("the failed try = %v, want its own transient refusal", err)
 	}
 	_, err := s.Token(t.Context())
-	if fe := sourceRefusal(t, err, forgeapi.CodeReconnectRequired, 0); fe.RetryAfter <= limitFirst || f.mints() != 2 {
+	if fe := SameAnswer(t, first, err); fe.RetryAfter <= limitFirst || f.mints() != 2 {
 		t.Errorf("the next Token = %v with %d mint(s), want the standing refusal held again and no request", err, f.mints())
 	}
 }
@@ -419,14 +419,14 @@ func TestAFailureWhileARefusalStandsKeepsItsWait(t *testing.T) {
 func TestAThrottleWhileARefusalStandsAnswersTheRefusal(t *testing.T) {
 	f := newAppFake(t, answerJSON(http.StatusNotFound, `{}`))
 	s := newApp(t, f, InstallationByID(42))
-	_, _ = s.Token(t.Context())
+	_, first := s.Token(t.Context())
 	endHold(s)
 	f.script(answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "1800"))
 	if _, err := s.Token(t.Context()); codeOfErr(err) == forgeapi.CodeReconnectRequired {
 		t.Errorf("the throttled try = %v, want the throttle", err)
 	}
 	_, err := s.Token(t.Context())
-	if fe := sourceRefusal(t, err, forgeapi.CodeReconnectRequired, 0); fe.RetryAfter <= reprobeFirst || f.mints() != 2 {
+	if fe := SameAnswer(t, first, err); fe.RetryAfter <= reprobeFirst || f.mints() != 2 {
 		t.Errorf("a Token inside the throttle = %v with %d mint(s), want the standing refusal held for the throttle's wait", err, f.mints())
 	}
 }
@@ -512,10 +512,10 @@ func TestResolve(t *testing.T) {
 	t.Run("an org with no installation", func(t *testing.T) {
 		f := newAppFake(t, mintedAnswer("ghs_x"))
 		s := newApp(t, f, InstallationOfOrg("absent"))
-		_, err := s.Resolve(t.Context())
-		sourceRefusal(t, err, forgeapi.CodeReconnectRequired, http.StatusNotFound)
-		_, err = s.Token(t.Context())
-		if sourceRefusal(t, err, forgeapi.CodeReconnectRequired, 0); len(f.seen) != 1 {
+		_, first := s.Resolve(t.Context())
+		sourceRefusal(t, first, forgeapi.CodeReconnectRequired, http.StatusNotFound)
+		_, err := s.Token(t.Context())
+		if SameAnswer(t, first, err); len(f.seen) != 1 {
 			t.Errorf("a Token inside the lookup's hold sent %v, want nothing more", f.seen)
 		}
 	})
@@ -569,35 +569,38 @@ func TestDiscardResendsAfterReplicationDelay(t *testing.T) {
 
 func TestEveryAppSourceFailureIsTheSources(t *testing.T) {
 	refuse := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error { return errHookRefused }})
-	// statuses is each call's Status: the first call's answer, then zero, with
-	// no figures, for a call the hold answers with nothing sent.
+	// held is a source whose next call the hold answers with nothing sent:
+	// the first call's answer again, its status and figures included.
 	tests := []struct {
-		answer   http.HandlerFunc
-		name     string
-		code     string
-		opts     []forgeapi.Option
-		statuses []int
+		answer http.HandlerFunc
+		name   string
+		code   string
+		opts   []forgeapi.Option
+		status int
+		held   bool
 	}{
-		{name: "a refusal only a person repairs", answer: answerJSON(http.StatusUnauthorized, `{}`, "X-RateLimit-Resource", "core", "X-RateLimit-Remaining", "4321", "X-RateLimit-Reset", "4102444800"), code: forgeapi.CodeReconnectRequired, statuses: []int{http.StatusUnauthorized, 0}},
-		{name: "a held throttle", answer: answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "60"), statuses: []int{http.StatusTooManyRequests, 0}},
-		{name: "a held answer", answer: answerJSON(http.StatusCreated, `{"token":"a","token":"b"}`), code: forgeapi.CodeValidation, statuses: []int{http.StatusCreated, 0}},
-		{name: "a possibly processed mint", answer: answerJSON(http.StatusBadGateway, `{}`), statuses: []int{http.StatusBadGateway}},
-		{name: "an unreadable 201", answer: answerJSON(http.StatusCreated, `{}`), code: forgeapi.CodeValidation, statuses: []int{http.StatusCreated}},
-		{name: "a refused attempt", answer: mintedAnswer("ghs_x"), code: forgeapi.CodeAttemptRefused, opts: []forgeapi.Option{refuse}, statuses: []int{0}},
+		{name: "a refusal only a person repairs", answer: answerJSON(http.StatusUnauthorized, `{}`, "X-RateLimit-Resource", "core", "X-RateLimit-Remaining", "4321", "X-RateLimit-Reset", "4102444800"), code: forgeapi.CodeReconnectRequired, status: http.StatusUnauthorized, held: true},
+		{name: "a held throttle", answer: answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "60"), status: http.StatusTooManyRequests, held: true},
+		{name: "a held answer", answer: answerJSON(http.StatusCreated, `{"token":"a","token":"b"}`), code: forgeapi.CodeValidation, status: http.StatusCreated, held: true},
+		{name: "a possibly processed mint", answer: answerJSON(http.StatusBadGateway, `{}`), status: http.StatusBadGateway},
+		{name: "an unreadable 201", answer: answerJSON(http.StatusCreated, `{}`), code: forgeapi.CodeValidation, status: http.StatusCreated},
+		{name: "a refused attempt", answer: mintedAnswer("ghs_x"), code: forgeapi.CodeAttemptRefused, opts: []forgeapi.Option{refuse}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			f := newAppFake(t, test.answer)
 			s := newApp(t, f, InstallationByID(42), test.opts...)
-			for i, status := range test.statuses {
-				_, err := s.Token(t.Context())
-				fe, ok := errors.AsType[*forgeapi.Error](err)
-				if !ok || !fe.Source || fe.Status != status || (test.code != "" && fe.Code != test.code) {
-					t.Errorf("call %d = %v, want the source's own refusal %q with Status %d", i+1, err, test.code, status)
-				}
-				if ok && status == 0 && (fe.Pool != "" || fe.Remaining != 0 || !fe.Reset.IsZero()) {
-					t.Errorf("call %d = %v (Pool %q, Remaining %d, Reset %v), want no figures: nothing was sent", i+1, err, fe.Pool, fe.Remaining, fe.Reset)
-				}
+			_, first := s.Token(t.Context())
+			fe, ok := errors.AsType[*forgeapi.Error](first)
+			if !ok || !fe.Source || fe.Status != test.status || (test.code != "" && fe.Code != test.code) {
+				t.Fatalf("Token = %v, want the source's own refusal %q with Status %d", first, test.code, test.status)
+			}
+			if test.status == 0 && (fe.Pool != "" || fe.Remaining != 0 || !fe.Reset.IsZero()) {
+				t.Errorf("Token = %v (Pool %q, Remaining %d, Reset %v), want no figures: nothing was sent", first, fe.Pool, fe.Remaining, fe.Reset)
+			}
+			if test.held {
+				_, again := s.Token(t.Context())
+				SameAnswer(t, first, again)
 			}
 		})
 	}
