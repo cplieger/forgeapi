@@ -153,7 +153,7 @@ func (q *quotas) onInstallation42(t *testing.T) {
 const identityRepo = `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example","type":"Organization","html_url":"https://forge.example/example"}}`
 
 // identityClient is a client of s on f with a read cache.
-func identityClient(t *testing.T, f *appFake, s *AppSource, q *quotas) *forgeapi.Client {
+func identityClient(t *testing.T, f *appFake, s forgeapi.CredentialSource, q *quotas) *forgeapi.Client {
 	t.Helper()
 	f.answer("GET /api/v3/versions", answerJSON(http.StatusOK, `["2026-03-10"]`, "X-GitHub-Request-Id", "1"))
 	conn := f.conn()
@@ -166,50 +166,67 @@ func identityClient(t *testing.T, f *appFake, s *AppSource, q *quotas) *forgeapi
 	return c
 }
 
-// TestAClientOfAHeldAccountSendsNothing: a client over an App source sends
-// nothing under a hold on the installation its token names, which it learns
-// from its first acquisition, nor its source a mint under a hold on the App.
+// TestAClientOfAHeldAccountSendsNothing: a client whose source names its
+// account before any token, an installation by its ID or an App JWT source's
+// App, sends nothing under that account's hold and runs no Before; nor does
+// its App source send a mint under a hold on the App.
 func TestAClientOfAHeldAccountSendsNothing(t *testing.T) {
 	throttle := answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "600")
+	holdApp := func(t *testing.T) *appFake {
+		f := newAppFake(t, throttle)
+		if _, err := newApp(t, f, InstallationByID(42)).Token(t.Context()); err == nil {
+			t.Fatal("Setup: Token = nil, want the 429 holding the App's account")
+		}
+		f.script(mintedAnswer("ghs_one"))
+		return f
+	}
+	byID := func(t *testing.T, f *appFake) forgeapi.CredentialSource { return newApp(t, f, InstallationByID(42)) }
 	tests := []struct {
-		hold   func(t *testing.T) *appFake
-		name   string
-		sent   []string
-		source bool
+		hold    func(t *testing.T) *appFake
+		source  func(t *testing.T, f *appFake) forgeapi.CredentialSource
+		name    string
+		befores int
+		bySrc   bool
 	}{
-		{name: "the_installation_held", sent: []string{"POST " + mintPath}, hold: func(t *testing.T) *appFake {
+		{name: "the_installation_held", source: byID, hold: func(t *testing.T) *appFake {
 			f, s := revoked(t, throttle)
 			if err := s.Revoke(t.Context()); err == nil {
 				t.Fatal("Setup: Revoke = nil, want the 429 holding installation 42")
 			}
 			return f
 		}},
-		{name: "the_app_held", source: true, hold: func(t *testing.T) *appFake {
-			f := newAppFake(t, throttle)
-			if _, err := newApp(t, f, InstallationByID(42)).Token(t.Context()); err == nil {
-				t.Fatal("Setup: Token = nil, want the 429 holding the App's account")
+		{name: "the_app_held", source: byID, hold: holdApp, befores: 1, bySrc: true},
+		{name: "the_app_held_under_its_jwt", hold: holdApp, source: func(t *testing.T, f *appFake) forgeapi.CredentialSource {
+			s, err := NewAppJWTSource(f.conn(), testAppKey(t, "123456"), appOptions()...)
+			if err != nil {
+				t.Fatalf("Setup: NewAppJWTSource = %v", err)
 			}
-			f.script(mintedAnswer("ghs_one"))
-			return f
+			return s
 		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			f := test.hold(t)
-			c := identityClient(t, f, newApp(t, f, InstallationByID(42)), &quotas{})
+			var q quotas
+			c := identityClient(t, f, test.source(t, f), &q)
 			f.mu.Lock()
 			before := len(f.seen)
 			f.mu.Unlock()
 			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/a", DisplayPath: "example/a"}
 			_, err := c.ReadRepo(t.Context(), forgeapi.ByRef(ref))
-			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindDeferred || fe.Source != test.source {
-				t.Errorf("ReadRepo under the hold = %v, want %q deferred with Source %v", err, forgeapi.CodeReserveHeld, test.source)
+			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindDeferred || fe.Source != test.bySrc {
+				t.Errorf("ReadRepo under the hold = %v, want %q deferred with Source %v", err, forgeapi.CodeReserveHeld, test.bySrc)
 			}
 			f.mu.Lock()
 			sent := slices.Clone(f.seen[before:])
 			f.mu.Unlock()
-			if !slices.Equal(sent, test.sent) {
-				t.Errorf("GitHub saw %q, want %q", sent, test.sent)
+			if len(sent) != 0 {
+				t.Errorf("GitHub saw %q, want nothing", sent)
+			}
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			if len(q.befores) != test.befores {
+				t.Errorf("Before ran %d time(s), want %d", len(q.befores), test.befores)
 			}
 		})
 	}

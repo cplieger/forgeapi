@@ -307,12 +307,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	}
 	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
-	if set.Anonymous {
-		q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
-		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
-	} else {
-		c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
-	}
+	c.gov.bound.Store(c.firstBinding(set, web))
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
 
 	// The attempt hook sits beneath the retry layer, so it sees one call per
@@ -1085,6 +1080,23 @@ func (c *Conn) BudgetState() Budget {
 func (c *Conn) Bind(kind QuotaKind, id int64) {
 	q := Quota{Instance: c.gov.quota().Instance, Kind: kind, ID: id}
 	c.gov.join(q, c.registry.account(q))
+}
+
+// firstBinding is the account a client's first attempt is admitted on: the
+// instance's anonymous account, the one its credential names before any token
+// ([Accounted]), or else a pending account of its own.
+func (c *Conn) firstBinding(set *Settings, web *url.URL) *binding {
+	q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
+	if !set.Anonymous {
+		q.Kind = QuotaPending
+		if a, ok := set.Credential.(Accounted); ok {
+			q.Kind, q.ID = a.Account()
+		}
+	}
+	if q.Kind == QuotaPending {
+		return &binding{acct: newQuotaAccount(), quota: pendingQuota(web)}
+	}
+	return &binding{acct: c.registry.account(q), quota: q}
 }
 
 // Logger is the injected logger, for the family's own lines.

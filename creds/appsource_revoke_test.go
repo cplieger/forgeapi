@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -154,5 +155,39 @@ func TestARevokeUnderItsInstallationsHoldSendsNothing(t *testing.T) {
 	}
 	if n := befores.Load(); n != 1 {
 		t.Errorf("Before ran for %d revoke(s), want the first alone: the second is held at its admission", n)
+	}
+}
+
+// TestARevokeHeldBeforeItsSendKeepsItsToken: a revoke its installation's hold
+// defers sends nothing and keeps the cached token, so the retry after the hold
+// ends the token at GitHub.
+func TestARevokeHeldBeforeItsSendKeepsItsToken(t *testing.T) {
+	var revokes atomic.Int32
+	f, s := revoked(t, func(w http.ResponseWriter, r *http.Request) {
+		if revokes.Add(1) == 1 {
+			answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "1")(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := s.Revoke(t.Context()); err == nil {
+		t.Fatal("Setup: Revoke = nil, want the 429 holding installation 42")
+	}
+	if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_two" {
+		t.Fatalf("Setup: Token = %q, %v", tok, err)
+	}
+	fe := sourceRefusal(t, s.Revoke(t.Context()), forgeapi.CodeReserveHeld, 0)
+	if got := s.State(); got != forgeapi.CredValid {
+		t.Errorf("State after the held revoke = %v, want valid: nothing was sent, so the token is kept", got)
+	}
+	time.Sleep(fe.RetryAfter)
+	if err := s.Revoke(t.Context()); err != nil {
+		t.Fatalf("Revoke after the hold = %v, want nil on the 204", err)
+	}
+	if auth, _ := f.sent(revokeRoute); !slices.Equal(auth, []string{"Bearer ghs_one", "Bearer ghs_two"}) {
+		t.Errorf("the revokes carried %q, want ghs_one, then ghs_two once the hold ended", auth)
+	}
+	if got := s.State(); got != forgeapi.CredRefreshDue {
+		t.Errorf("State after the revoke = %v, want refresh_due", got)
 	}
 }

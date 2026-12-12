@@ -220,10 +220,6 @@ func NewAppSource(conn forgeapi.Connection, key *AppKey, cfg AppSourceConfig, op
 	if err != nil {
 		return nil, err
 	}
-	// Bound before its first attempt, so that attempt meets the App's holds.
-	if app := appID(key.issuer); app > 0 {
-		core.Bind(transport.QuotaApp, app)
-	}
 	sum := want.Digest()
 	s := &AppSource{
 		core: core, gate: make(chan struct{}, 1), want: want, install: cfg.Installation,
@@ -249,6 +245,13 @@ func (s *AppSource) Token(ctx context.Context) (string, error) {
 // and an identity over the issuer, the installation, the selector and grant,
 // and the destination, the same on every acquisition.
 func (s *AppSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error) {
+	if link.Peeked(ctx) {
+		// The installation, once known, holds for the source's life.
+		if _, ok := s.known(); ok {
+			return newAcquisition(masked.Secret{}, s.facts()), nil
+		}
+		return nil, nil
+	}
 	t, err := s.token(ctx)
 	if err != nil {
 		return nil, err
@@ -384,8 +387,10 @@ func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error) {
 }
 
 // Revoke ends the cached token at GitHub with DELETE /installation/token,
-// sent once, and drops it from the cache whatever the answer, so the next
-// Token mints afresh. It answers nil on GitHub's 204, and on a 401, the token
+// sent once, and drops it from the cache once the request may have left,
+// whatever the answer, so the next Token mints afresh. A revoke that sent
+// nothing, deferred by a hold or refused before its send, keeps the token
+// cached for a retry. It answers nil on GitHub's 204, and on a 401, the token
 // having ended already; with no cached token it sends nothing and answers nil.
 // A token [AppSource.Mint] handed out is not the cached one and is not ended.
 func (s *AppSource) Revoke(ctx context.Context) error {
@@ -396,29 +401,43 @@ func (s *AppSource) Revoke(ctx context.Context) error {
 	}
 	defer s.give()
 	s.mu.Lock()
-	token, id := s.cached.token, s.id
+	cached, id := s.cached, s.id
 	s.cached = mintedToken{}
 	s.mu.Unlock()
-	if token.IsZero() {
+	if cached.token.IsZero() {
 		return nil
 	}
-	core, err := link.Core(s.conn, s.opts, revokeCredential{token: token, installation: id}, link.CoreAPI)
+	core, err := link.Core(s.conn, s.opts, revokeCredential{token: cached.token, installation: id}, link.CoreAPI)
 	if err != nil {
+		s.keep(&cached)
 		return err
 	}
 	defer core.Close()
-	// Bound before its one attempt, so it meets the installation's holds.
-	core.Bind(transport.QuotaInstallation, id)
 	call, cancel := s.bound(ctx, &b, opRevoke)
 	defer cancel()
+	call, watch := transport.WatchUnsent(call)
 	_, err = core.Do(call, &transport.Request{
 		Op: opRevoke, Method: http.MethodDelete, Path: "/installation/token", Answers: []int{http.StatusUnauthorized},
 		Exchange: transport.ExchangeMint, Replay: transport.ReplayNone, NoRedirect: true,
 	})
-	if fe, ok := errors.AsType[*transport.Failure](err); ok {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	if ok && fe.Dispatch == transport.DispatchUnsent || !ok && watch.Ended() {
+		s.keep(&cached)
+	}
+	if ok {
 		return link.ErrorOf(asSource(fe))
 	}
 	return err
+}
+
+// keep caches t again after a revoke that sent nothing, where no token took
+// its place meanwhile.
+func (s *AppSource) keep(t *mintedToken) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached.token.IsZero() {
+		s.cached = *t
+	}
 }
 
 // Discard is told of a token GitHub answered 401 to. A cached token minted
@@ -593,6 +612,8 @@ type appCredential struct {
 	app int64
 }
 
+var _ transport.Accounted = appCredential{}
+
 func (c appCredential) Token(ctx context.Context) (transport.Acquired, error) {
 	jwt, err := c.key.sign(ctx, opJWT)
 	if err != nil {
@@ -604,20 +625,36 @@ func (c appCredential) Token(ctx context.Context) (transport.Acquired, error) {
 			Message: transport.Own(textSignFailed),
 		}}
 	}
-	return transport.Acquired{Token: jwt, Facts: transport.SourceFacts{App: c.app}}, nil
+	return transport.Acquired{Token: jwt}, nil
 }
 
 func (appCredential) Ready() bool { return true }
 
+func (c appCredential) Account() (kind transport.QuotaKind, id int64) {
+	if c.app > 0 {
+		return transport.QuotaApp, c.app
+	}
+	return transport.QuotaPending, 0
+}
+
 // revokeCredential is the credential of one revoke: the token it ends, charged
-// to its installation's quota.
+// to its installation's quota where the installation is known.
 type revokeCredential struct {
 	token        masked.Secret
 	installation int64
 }
 
+var _ transport.Accounted = revokeCredential{}
+
 func (c revokeCredential) Token(context.Context) (transport.Acquired, error) {
-	return transport.Acquired{Token: c.token, Facts: transport.SourceFacts{Installation: c.installation}}, nil
+	return transport.Acquired{Token: c.token}, nil
 }
 
 func (revokeCredential) Ready() bool { return true }
+
+func (c revokeCredential) Account() (kind transport.QuotaKind, id int64) {
+	if c.installation > 0 {
+		return transport.QuotaInstallation, c.installation
+	}
+	return transport.QuotaPending, 0
+}

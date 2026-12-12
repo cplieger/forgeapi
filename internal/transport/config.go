@@ -40,6 +40,14 @@ type Credential interface {
 	Ready() bool
 }
 
+// Accounted is a [Credential] naming, before any token, the account every
+// token it answers spends, a positive ID of a kind other than [QuotaPending],
+// or QuotaPending for none: its client is admitted on that account from its
+// first attempt, so no attempt runs Before or a mint under the account's hold.
+type Accounted interface {
+	Account() (kind QuotaKind, id int64)
+}
+
 // Acquired is one token with the facts its source reported of it in the same
 // answer, so the facts describe the token sent.
 type Acquired struct {
