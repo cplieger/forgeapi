@@ -1,0 +1,360 @@
+package giteatest_test
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/gitea/giteatest"
+)
+
+// The canonical subject the conformance fixtures carry.
+const (
+	sha  = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+	repo = "example/example"
+)
+
+var (
+	day     = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	user    = giteatest.User{ID: 42, Login: "example-user", FullName: "Example User", Email: "example-user@forge.example", CreatedAt: day}
+	org     = giteatest.Org{ID: 7, Login: "example", FullName: "Example"}
+	example = giteatest.Repo{
+		ID: 3, Owner: "example", Name: "example", Description: "Example repository.", DefaultBranch: "main",
+		Topics: []string{"example"}, HasIssues: true, Push: true, Admin: true, CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
+	}
+	exampleRef = forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: repo}
+	products   = map[string]forgeapi.Product{"gitea": forgeapi.ProductGitea, "forgejo": forgeapi.ProductForgejo}
+)
+
+// seeded is a fake answering as p holding the canonical subject: the user,
+// its organization, one repository with an issue, a label, a commit with a
+// status, a failed run 31 and a running run 32, a release with an asset,
+// and its tag.
+func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
+	t.Helper()
+	f := giteatest.New(t, p)
+	f.SetUser(&user)
+	f.AddOrg(org)
+	f.AddRepo(&example)
+	f.Issues.AddLabel(repo, giteatest.Label{ID: 31, Name: "example-label", Color: "ededed", Description: "Example label.", Exclusive: true})
+	f.Issues.Add(repo, &giteatest.Issue{
+		ID: 11, Number: 1, Title: "Example issue", Body: "Example issue body.", State: "open", Author: "example-user",
+		Labels: []int64{31}, Comments: 3, Locked: true, DueDate: day.Add(19 * 24 * time.Hour), CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
+	})
+	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main"}})
+	f.Checks.AddStatus(repo, sha, &giteatest.Status{
+		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
+	})
+	for _, run := range []giteatest.Run{
+		{ID: 31, Number: 4, Status: "failure", StartedAt: day.Add(time.Minute), StoppedAt: day.Add(2 * time.Minute)},
+		{ID: 32, Number: 5, Status: "running", StartedAt: day.Add(time.Minute)},
+	} {
+		run.Title, run.WorkflowID, run.Ref, run.SHA, run.Event, run.TriggerUser, run.Attempt = "Example run", "build.yml", "main", sha, "push", "example-user", 1
+		run.CreatedAt, run.UpdatedAt = day, day.Add(24*time.Hour)
+		f.Checks.AddRun(repo, &run)
+	}
+	f.Releases.AddTag(repo, &giteatest.Tag{Name: "v1.0.0", Commit: sha, Message: "Example tag.", CreatedAt: day})
+	f.Releases.Add(repo, &giteatest.Release{
+		ID: 41, TagName: "v1.0.0", Target: "main", Name: "Example release", Body: "Example release notes.", Author: "example-user",
+		CreatedAt: day, PublishedAt: day, HideArchiveLinks: p == forgeapi.ProductForgejo,
+		Assets: []giteatest.Asset{{ID: 51, Name: "example.tar.gz", Size: 1024, DownloadCount: 5, UUID: "0b8a7e2c-3f1d-4c5e-9a6b-7d8e9f0a1b2c", CreatedAt: day}},
+	})
+	return f
+}
+
+// readQueries is the query each recorded read is sent with where its
+// answer depends on one, as the client sends it.
+var readQueries = map[string]string{
+	"GET /api/v1/repos/issues/search": "type=issues&state=open&created=true",
+}
+
+// writeRequests is each write route of the fixtures with the body that
+// drives it, as the products' option structs name its members
+// (gitea-src modules/structs/*.go).
+var writeRequests = map[string]string{
+	"POST /api/v1/repos/example/example/issues":                            `{"title":"Example issue","body":"Example issue body.","labels":[31]}`,
+	"PATCH /api/v1/repos/example/example/issues/1":                         `{"state":"closed"}`,
+	"PUT /api/v1/repos/example/example/issues/1/lock":                      `{"lock_reason":"resolved","reason":"resolved"}`,
+	"DELETE /api/v1/repos/example/example/issues/1/lock":                   ``,
+	"POST /api/v1/repos/example/example/issues/1/comments":                 `{"body":"Example comment."}`,
+	"POST /api/v1/repos/example/example/issues/1/labels":                   `{"labels":[31]}`,
+	"DELETE /api/v1/repos/example/example/issues/1/labels/31":              ``,
+	"DELETE /api/v1/repos/example/example/issues/1/labels/example-label":   ``,
+	"POST /api/v1/repos/example/example/labels":                            `{"name":"other-label","color":"#ededed","description":"Example label."}`,
+	"PATCH /api/v1/repos/example/example/labels/31":                        `{"description":"Example label."}`,
+	"DELETE /api/v1/repos/example/example/labels/31":                       ``,
+	"POST /api/v1/repos/example/example/statuses/" + sha:                   `{"state":"success","context":"example/build","description":"Example build.","target_url":"https://ci.example/build/1"}`,
+	"POST /api/v1/repos/example/example/actions/runs/{}/cancel":            ``,
+	"POST /api/v1/repos/example/example/actions/runs/{}/rerun-failed-jobs": ``,
+	"POST /api/v1/repos/example/example/actions/runs/{}/rerun":             ``,
+	"POST /api/v1/repos/example/example/releases":                          `{"tag_name":"v1.0.1","target_commitish":"main","name":"Example release","body":"Example release notes."}`,
+	"PATCH /api/v1/repos/example/example/releases/41":                      `{"name":"Example release"}`,
+	"DELETE /api/v1/repos/example/example/releases/tags/v1.0.0":            ``,
+	"POST /api/v1/repos/example/example/releases/41/assets":                `example bytes`,
+	"DELETE /api/v1/repos/example/example/releases/41/assets/51":           ``,
+	"POST /api/v1/repos/example/example/tags":                              `{"tag_name":"v1.0.1","target":"main","message":"Example tag."}`,
+	"DELETE /api/v1/repos/example/example/tags/v1.0.0":                     ``,
+	"PATCH /api/v1/repos/example/example":                                  `{"description":"Example repository."}`,
+	"PUT /api/v1/repos/example/example/topics":                             `{"topics":["example"]}`,
+}
+
+// writeQueries is the query a write is sent with.
+var writeQueries = map[string]string{
+	"POST /api/v1/repos/example/example/releases/41/assets": "name=other.tar.gz",
+}
+
+// unserved is the fixture routes this fake does not answer, with why.
+var unserved = map[string]string{
+	"GET /api/v1/repos/example/example/pulls/1": "the grant probe reads a pull request, which this fake holds none of",
+}
+
+type fixtureRoute struct {
+	Method string          `json:"method"`
+	Path   string          `json:"path"`
+	Body   json.RawMessage `json:"body"`
+	Status int             `json:"status"`
+}
+
+// TestFakesAnswerAsRecorded holds every route of the Gitea and Forgejo
+// conformance fixtures to the fake's answer on a freshly seeded fake, at
+// the version the fixture's own version route answers: the recorded
+// status, and each member the fixture's body holds, held by the fake's
+// with the same JSON type.
+func TestFakesAnswerAsRecorded(t *testing.T) {
+	for dir, p := range products {
+		t.Run(dir, func(t *testing.T) {
+			files, err := filepath.Glob(filepath.Join("..", "..", "conformance", "testdata", dir, "*.json"))
+			if err != nil || len(files) == 0 {
+				t.Fatalf("Setup: no %s fixtures: %v", dir, err)
+			}
+			checked := 0
+			for _, file := range files {
+				b, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatalf("Setup: %v", err)
+				}
+				var fx struct {
+					Note   string         `json:"//"`
+					Routes []fixtureRoute `json:"routes"`
+				}
+				if err := json.Unmarshal(b, &fx); err != nil {
+					t.Fatalf("Setup: decoding %s: %v", file, err)
+				}
+				version := versionOf(fx.Routes)
+				if p == forgeapi.ProductGitea && strings.Contains(fx.Note, "Gitea v28.4.0") {
+					// The answer is the release the note names, whatever
+					// version route the fixture borrows.
+					version = "28.4.0"
+				}
+				for _, w := range fx.Routes {
+					if _, skip := unserved[w.Method+" "+w.Path]; skip {
+						continue
+					}
+					t.Run(filepath.Base(file)+"_"+w.Method+strings.ReplaceAll(w.Path, "/", "_"), func(t *testing.T) {
+						answerAsRecorded(t, p, version, &w)
+					})
+					checked++
+				}
+			}
+			if checked < 60 {
+				t.Errorf("checked %d recorded routes, want every route of the fixtures", checked)
+			}
+		})
+	}
+}
+
+// versionOf is the version the fixture's version route answers, empty for
+// none.
+func versionOf(routes []fixtureRoute) string {
+	for _, w := range routes {
+		if strings.HasSuffix(w.Path, "/api/v1/version") {
+			var v struct {
+				Version string `json:"version"`
+			}
+			if json.Unmarshal(w.Body, &v) == nil {
+				return v.Version
+			}
+		}
+	}
+	return ""
+}
+
+func answerAsRecorded(t *testing.T, p forgeapi.Product, version string, w *fixtureRoute) {
+	t.Helper()
+	f := seeded(t, p)
+	if version != "" {
+		f.SetVersion(version)
+	}
+	key := w.Method + " " + w.Path
+	run := "/31"
+	if strings.HasSuffix(w.Path, "/cancel") {
+		run = "/32"
+	}
+	target := strings.TrimSuffix(f.APIURL(), "/api/v1") + strings.ReplaceAll(w.Path, "/{}", run)
+	body := ""
+	if w.Method == http.MethodGet {
+		if q, ok := readQueries[key]; ok {
+			target += "?" + q
+		}
+	} else {
+		req, ok := writeRequests[key]
+		if !ok {
+			t.Fatalf("Setup: no request for %s", key)
+		}
+		body = req
+		if q, ok := writeQueries[key]; ok {
+			target += "?" + q
+		}
+	}
+	if strings.HasSuffix(key, "DELETE /api/v1/repos/example/example/tags/v1.0.0") {
+		// The products refuse to delete a tag a release holds
+		// (gitea-src routers/api/v1/repo/tag.go:274-277), so the release goes first.
+		send(t, http.MethodDelete, f.APIURL()+"/repos/"+repo+"/releases/tags/v1.0.0", "")
+	}
+	status, got := send(t, w.Method, target, body)
+	want := w.Status
+	if want == 0 {
+		want = http.StatusOK
+	}
+	if status != want {
+		t.Fatalf("%s = %d %s, want %d", key, status, got, want)
+	}
+	if len(w.Body) == 0 || string(w.Body) == "null" {
+		return
+	}
+	for _, d := range shapeDiff("", decode(t, w.Body), decode(t, got)) {
+		t.Errorf("%s: %s", key, d)
+	}
+}
+
+// send sends one request with a token and answers its status and body.
+func send(t *testing.T, method, target, body string) (int, []byte) {
+	t.Helper()
+	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	r.Header.Set("Authorization", "token example-token")
+	if strings.HasPrefix(body, "{") {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, target, err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, got
+}
+
+func decode(t *testing.T, b []byte) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("decoding %s: %v", b, err)
+	}
+	return v
+}
+
+// shapeDiff is each member want holds that got lacks or holds at another
+// JSON type; a recorded null admits any type.
+func shapeDiff(at string, want, got any) []string {
+	switch w := want.(type) {
+	case nil:
+		return nil
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return []string{at + " is not an object"}
+		}
+		var out []string
+		for k, v := range w {
+			gv, ok := g[k]
+			if !ok {
+				out = append(out, at+"."+k+" is missing")
+				continue
+			}
+			out = append(out, shapeDiff(at+"."+k, v, gv)...)
+		}
+		return out
+	case []any:
+		g, ok := got.([]any)
+		if !ok {
+			return []string{at + " is not an array"}
+		}
+		if len(w) == 0 || len(g) == 0 {
+			return nil
+		}
+		return shapeDiff(at+"[0]", w[0], g[0])
+	}
+	if got != nil && kindOf(want) != kindOf(got) {
+		return []string{at + " has another type"}
+	}
+	return nil
+}
+
+func kindOf(v any) string {
+	switch v.(type) {
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case bool:
+		return "bool"
+	}
+	return "other"
+}
+
+func asError(t *testing.T, err error) *forgeapi.Error {
+	t.Helper()
+	e, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok {
+		t.Fatalf("error = %v, want a *forgeapi.Error", err)
+	}
+	return e
+}
+
+// TestTheCombinedStateIsTheProductsRule holds the combined status route to
+// the products' rule: failure where any context errored, failed or warned,
+// success where every one succeeded or was skipped, pending otherwise
+// (gitea-src modules/commitstatus/commit_status.go:61-81).
+func TestTheCombinedStateIsTheProductsRule(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		states     []string
+	}{
+		{name: "a_warning", states: []string{"success", "warning"}, want: "failure"},
+		{name: "an_error", states: []string{"error", "pending"}, want: "failure"},
+		{name: "a_skip", states: []string{"success", "skipped"}, want: "success"},
+		{name: "a_pending", states: []string{"success", "pending"}, want: "pending"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := seeded(t, forgeapi.ProductGitea)
+			for i, state := range c.states {
+				body := `{"state":"` + state + `","context":"ctx` + strconv.Itoa(i) + `"}`
+				if status, got := send(t, http.MethodPost, f.APIURL()+"/repos/"+repo+"/statuses/"+sha, body); status != http.StatusCreated {
+					t.Fatalf("Setup: status write = %d %s", status, got)
+				}
+			}
+			_, got := send(t, http.MethodGet, f.APIURL()+"/repos/"+repo+"/commits/"+sha+"/status", "")
+			var combined struct {
+				State string `json:"state"`
+			}
+			if err := json.Unmarshal(got, &combined); err != nil {
+				t.Fatalf("decoding %s: %v", got, err)
+			}
+			// The seeded example/build success is a third context.
+			if combined.State != c.want {
+				t.Errorf("combined state of %q and a success = %q, want %q", c.states, combined.State, c.want)
+			}
+		})
+	}
+}
