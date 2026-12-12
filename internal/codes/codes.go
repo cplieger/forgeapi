@@ -115,6 +115,8 @@ const (
 	BranchCannotMerge = "branch_cannot_merge"
 	// RepoArchived is a mutation against an archived repository: permanent
 	// until an operator unarchives it, so never retried or reported as a conflict.
+	// GitHub answers it with its read-only message and Gitea and Forgejo with
+	// 423; GitLab's 403 names no cause, so there it is the plain forbidden.
 	RepoArchived = "repo_archived"
 	// ScopeInsufficient is a credential the instance authenticated and refused
 	// for a permission or scope the operation needs. It rides [KindForbidden],

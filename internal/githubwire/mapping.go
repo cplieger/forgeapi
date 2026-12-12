@@ -37,9 +37,15 @@ const (
 // "Resource not accessible").
 const classResourceRefused = "resource_refused"
 
+// classRepoArchived is the class of the message GitHub refuses a write to an
+// archived repository with, which is read-only to every caller
+// (https://github.com/orgs/community/discussions/24784).
+const classRepoArchived = "repo_archived"
+
 var messageClasses = map[string]string{
 	"Resource not accessible by integration":           classResourceRefused,
 	"Resource not accessible by personal access token": classResourceRefused,
+	"Repository was archived so is read-only.":         classRepoArchived,
 }
 
 // MessageClass is the class of a refusal's message member the mapping reads,
@@ -67,6 +73,9 @@ var issueOps = map[string]bool{
 // as a permission refusal, so unless a header names what the credential lacks it
 // is upstream's.
 func Mapping(op string, status int, header http.Header, member transport.Member) transport.Verdict {
+	if status == http.StatusForbidden && member.Class == classRepoArchived {
+		return transport.Verdict{Kind: codes.KindForbidden, Code: codes.RepoArchived}
+	}
 	verdict, ok := scopeRefused(status, header, member.Class)
 	if !ok {
 		kind, code := statusMapped(op, status)
