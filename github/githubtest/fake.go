@@ -86,8 +86,9 @@ type Repo struct {
 
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
 // [forgeapi.Product], answering the base's reads (Whoami, ResolveOwner,
-// ReadRepo, ListRepos, ListOwners), the Actions routes [Actions] serves and
-// the App routes [Apps] serves from the state a test sets, in GitHub's wire
+// ReadRepo, ListRepos, ListOwners), the issue routes [Issues] serves, the
+// Actions routes [Actions] serves and the App routes [Apps] serves from the
+// state a test sets, in GitHub's wire
 // shapes and limit headers, and recording each request. Its setters may be
 // called while a client uses it.
 type Fake struct {
@@ -98,6 +99,8 @@ type Fake struct {
 	Actions *Actions
 	// Apps is the GitHub App state the fake serves.
 	Apps *Apps
+	// Issues is the repositories' issue records the fake serves.
+	Issues *Issues
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -176,7 +179,7 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 		web:       dotComWeb,
 		tls:       tls,
 	}
-	f.Owners, f.Actions, f.Apps = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}
+	f.Owners, f.Actions, f.Apps, f.Issues = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}
 	f.routes()
 	if tls {
 		f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
@@ -458,6 +461,7 @@ func (f *Fake) routes() {
 	m.HandleFunc(documentRoute, authed(f.document))
 	f.Actions.routes(m)
 	f.Apps.routes(m)
+	f.Issues.routes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
 	f.mux = m
 }

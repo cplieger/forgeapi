@@ -27,6 +27,14 @@ var (
 	}
 )
 
+// issue is the canonical issue the conformance fixtures carry.
+var issue = githubtest.Issue{
+	ID: 11, Number: 1, State: "open", StateReason: "reopened", Title: "Example issue", Body: "Example issue body.",
+	Author: "example-user", AuthorType: "User", CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	UpdatedAt: repo.UpdatedAt, Labels: []githubtest.Label{{Name: "example-label", Color: "ededed", Description: "Example label."}},
+	Comments: 3, Locked: true, LockReason: "resolved", Type: "Bug",
+}
+
 // seeded is a fake answering as p with the canonical subject: the user, its
 // organization, and one repository the organization owns.
 func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
@@ -35,6 +43,7 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	f.SetUser(&user)
 	f.Owners.Add(org)
 	f.AddRepo(&repo)
+	f.Issues.Add("example/example", &issue)
 	return f
 }
 

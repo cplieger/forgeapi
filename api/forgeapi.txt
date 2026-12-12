@@ -1335,6 +1335,7 @@ type Fake struct {
 	Owners *Owners
 	Actions *Actions
 	Apps *Apps
+	Issues *Issues
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -1359,6 +1360,30 @@ type Installation struct {
 	ID int64
 	Selected bool
 }
+type Issue struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	ClosedAt time.Time
+	Title string
+	Body string
+	State string
+	StateReason string
+	LockReason string
+	Type string
+	Author string
+	AuthorType string
+	Labels []Label
+	ID int64
+	Number int
+	Comments int
+	Locked bool
+	PullRequest bool
+}
+type Issues struct {
+	// contains unexported members
+}
+func (s *Issues) Add(repo string, issue *Issue)
+func (s *Issues) Issue(repo string, number int) (Issue, bool)
 type Job struct {
 	CreatedAt time.Time
 	StartedAt time.Time
@@ -1379,6 +1404,11 @@ type Job struct {
 	RunnerID int64
 	RunnerGroupID int64
 	RunAttempt int
+}
+type Label struct {
+	Name string
+	Color string
+	Description string
 }
 type LimitCase struct {
 	Header http.Header
