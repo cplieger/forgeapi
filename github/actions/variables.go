@@ -37,8 +37,9 @@ func OrgVariables(org string) VariableScope {
 // EnvVariables is the variables of environment env of repository repo, the
 // name sent percent-escaped, as GitHub's routes take it. Before any
 // request, an empty name is refused [forgeapi.CodeRequestInvalid], and one
-// holding a control character, a "\", an empty, "." or ".." component or a
-// "%" before two hex digits [forgeapi.CodeRepoRefInvalid].
+// over 512 bytes, not UTF-8, or holding a control character, a "\", an empty,
+// "." or ".." component or a "%" before two hex digits
+// [forgeapi.CodeRepoRefInvalid].
 func EnvVariables(repo forgeapi.RepoRef, env string) VariableScope {
 	segments, err := seam.RepoSegments(repo)
 	return VariableScope{variant: variantEnv, segments: append(segments, env), names: []int{len(segments)}, err: err}
