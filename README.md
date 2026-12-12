@@ -100,6 +100,7 @@ forgeapi leaves these out on purpose. [Non-goals](docs/non-goals.md) gives the r
 - An OAuth issuer's free text, its `error_description` and `error_uri` ([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2)), in an error or a log line
 - Revoking a GitHub device sign-in, which GitHub serves only to a client holding the OAuth application's secret
 - GitHub Actions runner registration and remove tokens and just-in-time runner configurations, each a credential that registers a runner
+- Creating, transferring or deleting a repository
 
 ## Documentation
 
