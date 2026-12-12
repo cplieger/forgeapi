@@ -142,7 +142,9 @@ func (c *Client) CommitStatus(ctx context.Context, repo RepoRef, ref string) (Co
 func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
 func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (Label, error)
 func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error)
+func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, error)
 func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error
+func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error
 func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error)
 func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req LabelEdit) (Label, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
@@ -600,6 +602,11 @@ type NewRelease struct {
 	HideArchiveLinks bool
 }
 func NewStaticSource(conn Connection, token masked.Secret, opts ...Option) (*StaticSource, error)
+type NewTag struct {
+	Name string
+	Target string
+	Message string
+}
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
 type Option interface {
 	// contains unexported members

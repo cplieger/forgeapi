@@ -215,3 +215,47 @@ func (c *giteaClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOp
 	next := walk.next(len(rows))
 	return Page[Tag]{Items: items, Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved, Total: total}, nil
 }
+
+func (c *giteaClient) createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error) {
+	const op = "CreateTag"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return Tag{}, err
+	}
+	if err := checkNewTag(req); err != nil {
+		return Tag{}, err
+	}
+	body := struct {
+		TagName string `json:"tag_name"`
+		Message string `json:"message,omitempty"`
+		Target  string `json:"target,omitempty"`
+	}{req.Name, req.Message, req.Target}
+	var record giteawire.Tag
+	if _, err := c.send(ctx, "POST /repos/{owner}/{repo}/tags", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: "/repos/" + repo.Selector + "/tags", Body: body, Into: &record,
+	}); err != nil {
+		return Tag{}, err
+	}
+	out := Tag{Name: record.Name, Message: record.Message}
+	if record.Commit != nil {
+		out.Commit = record.Commit.SHA
+	}
+	return out, nil
+}
+
+func (c *giteaClient) deleteTag(ctx context.Context, repo RepoRef, name string) error {
+	const op = "DeleteTag"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkTagName(name); err != nil {
+		return err
+	}
+	path, err := transport.BuildPath(tagSegments("/repos/"+repo.Selector+"/tags/", name)...)
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/tags/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
+	return err
+}

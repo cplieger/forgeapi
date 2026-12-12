@@ -311,6 +311,43 @@ type Tag struct {
 	Protected bool
 }
 
+// NewTag is the tag [Client.CreateTag] creates.
+type NewTag struct {
+	// Name is its short name, "v1.2.0"; required.
+	Name string
+	// Target is the commit id, branch or tag it is created at; empty is the
+	// default branch.
+	Target string
+	// Message makes it an annotated tag with this message; empty creates a
+	// lightweight tag.
+	Message string
+}
+
+// checkNewTag refuses a tag no route can carry: a name or target outside
+// [transport.Ref]'s rule.
+func checkNewTag(req *NewTag) error {
+	if err := checkTagName(req.Name); err != nil {
+		return err
+	}
+	if req.Target != "" {
+		return checkTagName(req.Target)
+	}
+	return nil
+}
+
+// tagSegments is name's route parts for a route taking it as path
+// segments, its "/" kept, after the literal prefix under.
+func tagSegments(under, name string) []transport.Part {
+	parts := []transport.Part{transport.Literal(under)}
+	for i, component := range strings.Split(name, "/") {
+		if i > 0 {
+			parts = append(parts, transport.Literal("/"))
+		}
+		parts = append(parts, transport.Segment(component))
+	}
+	return parts
+}
+
 // WithTagPrefix holds a tag list to the tags whose name starts with prefix,
 // compared as the bytes it holds. A prefix outside the form a tag route
 // carries ([CodeRefInvalid]: the bytes A-Z, a-z, 0-9 and "-_./+~", no empty
@@ -641,7 +678,7 @@ func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Re
 //	Assets[].LinkType     cannot supply     AssetLinkUnknown: only GitLab's release assets are typed links
 //	AuthorKind            cannot supply     AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3)
 //	PublishedAt           differs in shape  the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft
-func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error) {
+func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreateIssue takes its NewIssue
 	v, err := c.d.createRelease(ctx, repo, &req)
 	return v, errOf(err)
 }
@@ -682,4 +719,51 @@ func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease
 func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error) {
 	v, err := c.d.listTags(ctx, repo, opts...)
 	return v, errOf(err)
+}
+
+// CreateTag creates a tag in repo and answers it as the forge created it. A
+// name or target outside [WithTagPrefix]'s form is refused [CodeRefInvalid]
+// before any request, and a name the repository already carries answers the
+// forge's refusal.
+//
+// Per forge:
+//
+//	GitHub   where the target is not a full commit id, GET /repos/{owner}/{repo}/commits/{ref} for the commit it names, after GET /repos/{owner}/{repo} for the default branch where it is empty, since the routes below take a commit id alone; for an annotated tag POST /repos/{owner}/{repo}/git/tags with tag, message, object and type commit, then POST /repos/{owner}/{repo}/git/refs with refs/tags/ and the name and the tag object's id or the commit's; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 5 requests
+//	GitLab   POST /api/v4/projects/{id}/repository/tags with tag_name, ref and message (lib/api/tags.rb:127-129), after GET /api/v4/projects/{id} for the default branch where the target is empty, ref being required; a name the project carries answers 400; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 to 2 requests
+//	Gitea    POST /api/v1/repos/{owner}/{repo}/tags with tag_name, message and target, which the instance resolves, the default branch where empty; a name the repository carries answers 409; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
+//	Forgejo  POST /api/v1/repos/{owner}/{repo}/tags with tag_name, message and target, which the instance resolves, the default branch where empty; a name the repository carries answers 409; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	CreateTag  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitHub departs from the normalized contract:
+//
+//	CreatedAt  cannot supply  zero: only GitLab's tag record carries the tag's time (lib/api/entities/tag.rb:30)
+//	Protected  cannot supply  false: only GitLab's tag record says whether a protection rule covers it
+//
+// Gitea and Forgejo depart from the normalized contract:
+//
+//	CreatedAt  cannot supply  zero: only GitLab's tag record carries the tag's time (lib/api/entities/tag.rb:30)
+//	Protected  cannot supply  false: only GitLab's tag record says whether a protection rule covers it
+func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, error) {
+	v, err := c.d.createTag(ctx, repo, &req)
+	return v, errOf(err)
+}
+
+// DeleteTag deletes repo's tag named name. What becomes of a release of the
+// tag is each forge's own, as its block below states.
+//
+// Per forge:
+//
+//	GitHub   DELETE /repos/{owner}/{repo}/git/refs/tags/{tag}, the tag's / kept, which deletes the ref alone; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   DELETE /api/v4/projects/{id}/repository/tags/{tag}, the tag sent as one argument with its / encoded, which deletes the tag's releases with it (app/services/tags/destroy_service.rb:19-21); a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request
+//	Gitea    DELETE /api/v1/repos/{owner}/{repo}/tags/{tag}, the tag's / kept; a tag a release names answers 409, a release's tag being deleted with the release alone (routers/api/v1/repo/tag.go); a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
+//	Forgejo  DELETE /api/v1/repos/{owner}/{repo}/tags/{tag}, the tag's / kept; a tag a release names answers 409, a release's tag being deleted with the release alone (routers/api/v1/repo/tag.go); a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	DeleteTag  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error {
+	return errOf(c.d.deleteTag(ctx, repo, name))
 }

@@ -12,6 +12,8 @@ const (
 	methodReleaseByTag  = "Client.ReleaseByTag"
 	methodCreateRelease = "Client.CreateRelease"
 	methodListTags      = "Client.ListTags"
+	methodCreateTag     = "Client.CreateTag"
+	methodDeleteTag     = "Client.DeleteTag"
 	// githubReleasePageMax is the most releases one GitHub page asks for,
 	// whatever the page bound: a release carries its assets inline, and a
 	// busy page of 50 passes the decoder's element bound.
@@ -23,6 +25,14 @@ const (
 func anonRead(p Product, name string, query ...string) Row {
 	row := baseRead(p, name, query...)
 	row.Credential = CredentialOptional
+	return row
+}
+
+// preflight is a read row of product p a write sends before it, which a
+// read-only client never sends.
+func preflight(p Product, name string) Row {
+	row := baseRead(p, name)
+	row.Exchange = ExchangePreflight
 	return row
 }
 
@@ -204,9 +214,74 @@ func releasesEntries() []Entry {
 			"GET /api/v4/projects/{id}/repository/tags with the page bound as its page size; under WithTagPrefix search=^ and the prefix without its one trailing /, the rows whose name lacks the whole prefix dropped; "+gitlabMoved,
 			Requests{Min: 1, Max: 2, Paged: true}, append(tagFields(GitLab, "Items[]."), noTotal)),
 	}, gitea(Gitea, "from 1.19"), gitea(Forgejo, "from 1.19, its numbering before 7.0"))
+	out = append(out, tagWritesEntries()...)
 	for i := range out {
 		if e := &out[i]; e.Method == methodListTags && e.Product != GitHub {
 			e.Variants = tagVariants(e.Variants[0].Row, e.Variants[0].Row)
+		}
+	}
+	return out
+}
+
+// tagWritesEntries is the tag create and delete on every product.
+func tagWritesEntries() []Entry {
+	const (
+		githubRepo    = "GET /repos/{owner}/{repo}"
+		githubCommit  = "GET /repos/{owner}/{repo}/commits/{ref}"
+		githubObject  = "POST /repos/{owner}/{repo}/git/tags"
+		githubRefs    = "POST /repos/{owner}/{repo}/git/refs"
+		githubDelete  = "DELETE /repos/{owner}/{repo}/git/refs/tags/{tag}"
+		gitlabProject = "GET /projects/{id}"
+		gitlabCreate  = "POST /projects/{id}/repository/tags"
+		gitlabDelete  = "DELETE /projects/{id}/repository/tags/{tag}"
+		giteaCreate   = "POST /repos/{owner}/{repo}/tags"
+		giteaDelete   = "DELETE /repos/{owner}/{repo}/tags/{tag}"
+	)
+	entry := func(method string, p Product, start string, rows []Row, text string, requests Requests, ds []Departure) Entry {
+		return Entry{
+			Method: method, Product: p, Variants: one(method[len("Client."):], start), Rows: rows,
+			Exercises: text, Requests: requests, Support: Supported, Departures: ds,
+		}
+	}
+	created := func(p Product) []Departure {
+		var out []Departure
+		for _, d := range tagFields(p, "") {
+			if d.Field != "Message" {
+				out = append(out, d)
+			}
+		}
+		return out
+	}
+	gitea := func(p Product) []Entry {
+		return []Entry{
+			entry(methodCreateTag, p, giteaCreate, []Row{baseWrite(p, giteaCreate)},
+				"POST /api/v1/repos/{owner}/{repo}/tags with tag_name, message and target, which the instance resolves, the default branch where empty; a name the repository carries answers 409"+giteaWriteMoved,
+				Requests{Min: 1, Max: 1}, created(p)),
+			entry(methodDeleteTag, p, giteaDelete, []Row{baseWrite(p, giteaDelete)},
+				"DELETE /api/v1/repos/{owner}/{repo}/tags/{tag}, the tag's / kept; a tag a release names answers 409, a release's tag being deleted with the release alone (routers/api/v1/repo/tag.go)"+giteaWriteMoved,
+				Requests{Min: 1, Max: 1}, nil),
+		}
+	}
+	out := slices.Concat([]Entry{
+		entry(methodCreateTag, GitHub, githubRefs, []Row{preflight(GitHub, githubRepo), preflight(GitHub, githubCommit), baseWrite(GitHub, githubObject), baseWrite(GitHub, githubRefs), githubVersions},
+			"where the target is not a full commit id, GET /repos/{owner}/{repo}/commits/{ref} for the commit it names, after GET /repos/{owner}/{repo} for the default branch where it is empty, since the routes below take a commit id alone; for an annotated tag POST /repos/{owner}/{repo}/git/tags with tag, message, object and type commit, then POST /repos/{owner}/{repo}/git/refs with refs/tags/ and the name and the tag object's id or the commit's"+githubWriteMoved+githubVersionsNote,
+			Requests{Min: 1, Max: 5}, created(GitHub)),
+		entry(methodDeleteTag, GitHub, githubDelete, []Row{baseWrite(GitHub, githubDelete), githubVersions},
+			"DELETE /repos/{owner}/{repo}/git/refs/tags/{tag}, the tag's / kept, which deletes the ref alone"+githubWriteMoved+githubVersionsNote,
+			Requests{Min: 1, Max: 2}, nil),
+		entry(methodCreateTag, GitLab, gitlabCreate, []Row{preflight(GitLab, gitlabProject), baseWrite(GitLab, gitlabCreate)},
+			"POST /api/v4/projects/{id}/repository/tags with tag_name, ref and message (lib/api/tags.rb:127-129), after GET /api/v4/projects/{id} for the default branch where the target is empty, ref being required; a name the project carries answers 400"+gitlabWriteMoved,
+			Requests{Min: 1, Max: 2}, created(GitLab)),
+		entry(methodDeleteTag, GitLab, gitlabDelete, []Row{baseWrite(GitLab, gitlabDelete)},
+			"DELETE /api/v4/projects/{id}/repository/tags/{tag}, the tag sent as one argument with its / encoded, which deletes the tag's releases with it (app/services/tags/destroy_service.rb:19-21)"+gitlabWriteMoved,
+			Requests{Min: 1, Max: 1}, nil),
+	}, gitea(Gitea), gitea(Forgejo))
+	for i := range out {
+		switch e := &out[i]; {
+		case e.Method == methodCreateTag && e.Product == GitHub:
+			e.Preflights = 2
+		case e.Method == methodCreateTag && e.Product == GitLab:
+			e.Preflights = 1
 		}
 	}
 	return out

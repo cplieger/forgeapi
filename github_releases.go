@@ -233,3 +233,86 @@ func (c *githubClient) matchingTags(ctx context.Context, op string, repo RepoRef
 	}
 	return page, nil
 }
+
+func (c *githubClient) createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error) {
+	const op = "CreateTag"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return Tag{}, err
+	}
+	if err := checkNewTag(req); err != nil {
+		return Tag{}, err
+	}
+	commit, err := c.tagCommit(ctx, op, repo, req.Target)
+	if err != nil {
+		return Tag{}, err
+	}
+	out, ref := Tag{Name: req.Name, Commit: commit}, commit
+	if req.Message != "" {
+		var object githubwire.RestTagObject
+		body := struct {
+			Message string `json:"message"`
+			Object  string `json:"object"`
+			Tag     string `json:"tag"`
+			Type    string `json:"type"`
+		}{req.Message, commit, req.Name, "commit"}
+		if _, sent := c.send(ctx, "POST /repos/{owner}/{repo}/git/tags", &transport.Request{
+			Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, "/git/tags"), Body: body, Into: &object,
+		}); sent != nil {
+			return Tag{}, sent
+		}
+		out.Message, ref = object.Message, object.SHA
+	}
+	_, err = c.send(ctx, "POST /repos/{owner}/{repo}/git/refs", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, "/git/refs"),
+		Body: map[string]string{"ref": "refs/tags/" + req.Name, "sha": ref},
+	})
+	return out, err
+}
+
+// tagCommit is the full commit id target names, read where it is not one:
+// the default branch's for an empty target, since the ref and tag object
+// routes take a commit id alone.
+func (c *githubClient) tagCommit(ctx context.Context, op string, repo RepoRef, target string) (string, error) {
+	if fullCommitID(target) {
+		return target, nil
+	}
+	if target == "" {
+		var record githubwire.RestRepo
+		if err := c.readRepoJSON(ctx, op, "GET /repos/{owner}/{repo}", githubRepoRoute(repo, ""), nil, &record); err != nil {
+			return "", err
+		}
+		target = record.DefaultBranch
+	}
+	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/commits/")), transport.Ref(target))
+	if err != nil {
+		return "", err
+	}
+	var commit githubwire.RestCommitID
+	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/commits/{ref}", &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &commit})
+	var moved githubRename
+	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
+		return "", stale
+	}
+	if moved.read {
+		return "", c.stale(ctx, op, resp, &moved)
+	}
+	return commit.SHA, nil
+}
+
+func (c *githubClient) deleteTag(ctx context.Context, repo RepoRef, name string) error {
+	const op = "DeleteTag"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkTagName(name); err != nil {
+		return err
+	}
+	path, err := transport.BuildPath(tagSegments(githubRepoRoute(repo, "/git/refs/tags/"), name)...)
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/git/refs/tags/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
+	return err
+}

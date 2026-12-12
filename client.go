@@ -57,6 +57,8 @@ type driver interface {
 	releaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error)
 	createRelease(ctx context.Context, repo RepoRef, req *NewRelease) (Release, error)
 	listTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
+	createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error)
+	deleteTag(ctx context.Context, repo RepoRef, name string) error
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

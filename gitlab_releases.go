@@ -265,3 +265,64 @@ func (c *gitlabClient) listTags(ctx context.Context, repo RepoRef, opts ...ListO
 	next := walk.next(resp.Header)
 	return Page[Tag]{Items: items, Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved}, nil
 }
+
+func (c *gitlabClient) createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error) {
+	const op = "CreateTag"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return Tag{}, err
+	}
+	if err := checkNewTag(req); err != nil {
+		return Tag{}, err
+	}
+	ref := req.Target
+	if ref == "" {
+		var project gitlabwire.RestProject
+		resp, err := c.readJSON(ctx, op, "GET /projects/{id}", gitlabProjectRoute(repo, ""), &project)
+		if err != nil {
+			return Tag{}, err
+		}
+		if moved, err := c.listMoved(ctx, op, resp); err != nil || moved != nil {
+			if err == nil {
+				err = c.movedRead(ctx, op, resp, moved)
+			}
+			return Tag{}, err
+		}
+		ref = project.DefaultBranch
+	}
+	path, err := transport.BuildPath(gitlabProjectRoute(repo, "/repository/tags")...)
+	if err != nil {
+		return Tag{}, err
+	}
+	body := struct {
+		TagName string `json:"tag_name"`
+		Ref     string `json:"ref"`
+		Message string `json:"message,omitempty"`
+	}{req.Name, ref, req.Message}
+	var record gitlabwire.RestTag
+	if _, err := c.send(ctx, "POST /projects/{id}/repository/tags", &transport.Request{Op: op, Method: http.MethodPost, Built: path, Body: body, Into: &record}); err != nil {
+		return Tag{}, err
+	}
+	out := Tag{Name: record.Name, Message: record.Message, Protected: record.Protected, CreatedAt: timeOf(record.CreatedAt)}
+	if record.Commit != nil {
+		out.Commit = record.Commit.ID
+	}
+	return out, nil
+}
+
+func (c *gitlabClient) deleteTag(ctx context.Context, repo RepoRef, name string) error {
+	const op = "DeleteTag"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return err
+	}
+	if err := checkTagName(name); err != nil {
+		return err
+	}
+	path, err := transport.BuildPath(append(gitlabProjectRoute(repo, "/repository/tags/"), transport.Ref(name))...)
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, "DELETE /projects/{id}/repository/tags/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
+	return err
+}

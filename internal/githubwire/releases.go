@@ -42,6 +42,19 @@ type (
 		} `json:"commit"`
 	}
 
+	// RestCommitID is a commit record's id, all a tag's target needs.
+	RestCommitID struct {
+		SHA string `json:"sha"`
+	}
+
+	// RestTagObject is an annotated tag's tag object as its creation
+	// answers it
+	// (https://docs.github.com/en/rest/git/tags?apiVersion=2026-03-10#create-a-tag-object).
+	RestTagObject struct {
+		SHA     string `json:"sha"`
+		Message string `json:"message"`
+	}
+
 	// RestRef is a git reference, a row of the matching-refs list: its
 	// object is the commit a lightweight tag names, or an annotated tag's
 	// own tag object.

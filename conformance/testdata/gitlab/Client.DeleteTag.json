@@ -1,0 +1,14 @@
+{
+  "//": "cut from the \"Delete a tag\" response GitLab documents in its tags API documentation at v19.6.3-ee, its keys checked against its Tag and Commit API entities at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "DELETE",
+      "path": "/api/v4/projects/example%2Fexample/repository/tags/v1.0.0",
+      "status": 204,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": null
+    }
+  ]
+}

@@ -351,20 +351,42 @@ var workItemOperations = []operation{
 		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Tag]).Items) },
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.Page[forgeapi.Tag])
-			t := first(g.Items)
-			return []check{
-				eq("Items[].Name", t.Name, releaseTag),
-				eq("Items[].Commit", t.Commit, headSHA),
-				eq("Items[].Message", t.Message, tagMessage),
-				eq("Items[].CreatedAt", t.CreatedAt, createdAt),
-				eq("Items[].Protected", t.Protected, true),
+			return append(tagChecks("Items[].", first(g.Items)), []check{
 				eq("Next", g.Next, forgeapi.Cursor("")),
 				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
 				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
 				eq("Total", g.Total, new(1)),
-			}
+			}...)
 		},
 	},
+	{
+		method:   "Client.CreateTag",
+		zero:     forgeapi.Tag{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.CreateTag(ctx, s.repo, forgeapi.NewTag{Name: releaseTag, Target: headSHA, Message: tagMessage})
+		},
+		expect: func(_ spec.Product, got any) []check { return tagChecks("", got.(forgeapi.Tag)) },
+	},
+	{
+		method:   "Client.DeleteTag",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.DeleteTag(ctx, s.repo, releaseTag)
+		},
+	},
+}
+
+// tagChecks is the normalized tag every tag fixture carries, its fields
+// each one product alone sends included.
+func tagChecks(prefix string, t forgeapi.Tag) []check {
+	return []check{
+		eq(prefix+"Name", t.Name, releaseTag),
+		eq(prefix+"Commit", t.Commit, headSHA),
+		eq(prefix+"Message", t.Message, tagMessage),
+		eq(prefix+"CreatedAt", t.CreatedAt, createdAt),
+		eq(prefix+"Protected", t.Protected, true),
+	}
 }
 
 // The canonical release and tag every release and tag fixture carries.

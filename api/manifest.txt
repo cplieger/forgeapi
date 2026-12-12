@@ -128,7 +128,9 @@ Client.CommitStatus: conformance.workItemOperations (test)
 Client.CreateIssue: conformance.workItemOperations (test)
 Client.CreateLabel: conformance.workItemOperations (test)
 Client.CreateRelease: conformance.workItemOperations (test)
+Client.CreateTag: conformance.workItemOperations (test)
 Client.DeleteLabel: conformance.workItemOperations (test)
+Client.DeleteTag: conformance.workItemOperations (test)
 Client.EditIssue: conformance.workItemOperations (test)
 Client.EditLabel: conformance.workItemOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
@@ -551,6 +553,10 @@ NewRelease.TagMessage: forgeapi.giteaClient.createRelease
 NewRelease.TagName: forgeapi.checkNewRelease
 NewRelease.Target: forgeapi.giteaClient.createRelease
 NewStaticSource: actions.ExampleListWorkflowRuns (test)
+NewTag: forgeapi.Client.CreateTag
+NewTag.Message: forgeapi.giteaClient.createTag
+NewTag.Name: forgeapi.checkNewTag
+NewTag.Target: forgeapi.checkNewTag
 Open: githubtest.Fake.Client
 Option: creds.AppSource
 Owner: apps.App
@@ -765,12 +771,12 @@ Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
 SupportUnknown: actions.Offered
 SupportYes: forgeapi.giteaClient.grantCaps
-Tag: forgeapi.Client.ListTags
-Tag.Commit: forgeapi.giteaClient.listTags
-Tag.CreatedAt: forgeapi.gitlabClient.listTags
-Tag.Message: forgeapi.giteaClient.listTags
-Tag.Name: forgeapi.giteaClient.listTags
-Tag.Protected: forgeapi.gitlabClient.listTags
+Tag: forgeapi.Client.CreateTag
+Tag.Commit: forgeapi.giteaClient.createTag
+Tag.CreatedAt: forgeapi.gitlabClient.createTag
+Tag.Message: forgeapi.giteaClient.createTag
+Tag.Name: forgeapi.giteaClient.createTag
+Tag.Protected: forgeapi.gitlabClient.createTag
 TokenAddresses: forgeapi.TokenFacts
 TokenAddresses.Addrs: forgeapi.TestGitLabWhoamiStatesTheTokensDatesAndAddresses (test)
 TokenAddresses.Format: the standard library's Format

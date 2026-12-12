@@ -1,0 +1,65 @@
+{
+  "//": "cut from the create-a-tag-object and create-a-reference responses GitHub documents in its REST description for API version 2026-03-10 (its git-tag and git-ref schemas and examples), read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/repos/example/example/git/tags",
+      "status": 201,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "node_id": "TO_1",
+        "tag": "v1.0.0",
+        "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d",
+        "url": "https://forge.example/api/v3/repos/example/example/git/tags/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d",
+        "message": "Example tag.",
+        "tagger": {
+          "name": "Example User",
+          "email": "user@forge.example",
+          "date": "2026-01-01T00:00:00Z"
+        },
+        "object": {
+          "type": "commit",
+          "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+          "url": "u"
+        },
+        "verification": {
+          "verified": false,
+          "reason": "unsigned"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/repos/example/example/git/refs",
+      "status": 201,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "ref": "refs/tags/v1.0.0",
+        "node_id": "REF_1",
+        "url": "https://forge.example/api/v3/repos/example/example/git/refs/tags/v1.0.0",
+        "object": {
+          "type": "tag",
+          "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d",
+          "url": "u"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}
