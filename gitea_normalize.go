@@ -80,7 +80,7 @@ func (*giteaClient) normalizeAffordances(r *giteawire.Repo) RepoAffordances {
 		MergeStrategies: giteawire.ExposedStrategies(r),
 		caps: map[RepoCap]verdict{
 			CapHasIssues: {s: giteaSupport(r.HasIssues), ev: body},
-			CapCanPush:   {s: giteaPushSupport(r.Permissions), ev: body},
+			CapCanPush:   archivedOr(r.Archived, &verdict{s: giteaPushSupport(r.Permissions), ev: body}),
 		},
 		DefaultBranch: r.DefaultBranch,
 	}

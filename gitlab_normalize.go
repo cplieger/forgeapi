@@ -78,7 +78,7 @@ func gitlabNormalizeAffordances(r *gitlabwire.RestProject) RepoAffordances {
 		MergeStrategies: gitlabwire.ExposedStrategies(r),
 		caps: map[RepoCap]verdict{
 			CapHasIssues: {s: gitlabIssuesSupport(r)},
-			CapCanPush:   gitlabPushSupport(r),
+			CapCanPush:   archivedOr(r.Archived, new(gitlabPushSupport(r))),
 		},
 		DefaultBranch: r.DefaultBranch,
 	}
@@ -102,13 +102,9 @@ func gitlabIssuesSupport(r *gitlabwire.RestProject) Support {
 
 // gitlabPushSupport reads the push affordance off the role INTEGER this product answers,
 // taking the higher of the project and group grants, and reports unknown where the
-// record carries neither rather than a confident no. An archived project is
-// read-only to every role.
+// record carries neither rather than a confident no.
 func gitlabPushSupport(r *gitlabwire.RestProject) verdict {
 	body := Evidence{Source: EvidenceResponseBody, Detail: "the project record's own permissions"}
-	if r.Archived {
-		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceResponseBody, Detail: "the project record is archived, which no role pushes to"}}
-	}
 	level, seen := 0, false
 	if p := r.Permissions; p != nil {
 		for _, access := range []*gitlabwire.RestAccess{p.ProjectAccess, p.GroupAccess} {

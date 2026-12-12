@@ -370,7 +370,7 @@ Evidence.Source: actions.Offered
 EvidenceDefault: actions.Offered
 EvidenceMetadata: forgeapi.githubClient.connectionCaps
 EvidenceProbe: forgeapi.githubClient.probeGrant
-EvidenceResponseBody: forgeapi.giteaClient.normalizeAffordances
+EvidenceResponseBody: forgeapi.archivedOr
 EvidenceResponseHeader: forgeapi.githubClient.connectionCaps
 EvidenceSource: forgeapi.Evidence
 EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spelling (test)
@@ -802,7 +802,7 @@ StatusUnknown: forgeapi.TestSetCommitStatusSendsEachForgesStateOrRefusesIt (test
 StatusWarning: forgeapi.giteaStatusSent
 Support: actions.Offered
 Support.String: an interface's String
-SupportNo: forgeapi.giteaRerunCapability
+SupportNo: forgeapi.archivedOr
 SupportUnknown: actions.Offered
 SupportYes: forgeapi.giteaClient.grantCaps
 Tag: forgeapi.Client.CreateTag

@@ -108,6 +108,18 @@ type verdict struct {
 	s  Support
 }
 
+// archivedOr is v, or a confident no where the repository record says it is
+// archived: every forge refuses a push to an archived repository
+// (https://docs.github.com/en/repositories/archiving-a-github-repository/archiving-repositories,
+// GitLab's config/authz/permission_groups/internal/project/archived.yml:132
+// at v19.6.3-ee, Gitea's and Forgejo's routers/private/serv.go:311).
+func archivedOr(archived bool, v *verdict) verdict {
+	if archived {
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceResponseBody, Detail: "the repository record is archived, which no role pushes to"}}
+	}
+	return *v
+}
+
 // answerAt hands out m's verdict on k with fresh slices: a verdict is shared by
 // every caller of the connection, so an answer a caller edits must change
 // nothing the next caller reads.

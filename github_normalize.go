@@ -119,7 +119,7 @@ func githubNormalizeAffordances(r *githubwire.RestRepo) RepoAffordances {
 		MergeStrategies: githubwire.ExposedStrategies(r),
 		caps: map[RepoCap]verdict{
 			CapHasIssues: {s: githubSupportOfPointer(r.HasIssues), ev: githubAffordanceEvidence(r.HasIssues != nil, "has_issues")},
-			CapCanPush:   {s: githubPushSupport(r.Permissions), ev: githubAffordanceEvidence(r.Permissions != nil, "permissions.push")},
+			CapCanPush:   archivedOr(r.Archived, &verdict{s: githubPushSupport(r.Permissions), ev: githubAffordanceEvidence(r.Permissions != nil, "permissions.push")}),
 		},
 		DefaultBranch: r.DefaultBranch,
 	}
@@ -160,7 +160,7 @@ func (c *githubClient) normalizeOwnedRepo(r *githubwire.DocOwnedRepo, owner Owne
 			MergeStrategies: strategies,
 			caps: map[RepoCap]verdict{
 				CapHasIssues: {s: githubSupportOfPointer(r.HasIssuesEnabled), ev: githubAffordanceEvidence(r.HasIssuesEnabled != nil, "hasIssuesEnabled")},
-				CapCanPush:   {s: c.viewerPush(r.ViewerPermission), ev: githubAffordanceEvidence(r.ViewerPermission != "", "viewerPermission")},
+				CapCanPush:   archivedOr(r.IsArchived, &verdict{s: c.viewerPush(r.ViewerPermission), ev: githubAffordanceEvidence(r.ViewerPermission != "", "viewerPermission")}),
 			},
 			DefaultBranch: branch,
 		},

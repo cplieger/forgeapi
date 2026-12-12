@@ -120,3 +120,37 @@ func TestWhoamiReadsTheAccountsKindAndCreation(t *testing.T) {
 		}
 	}
 }
+
+// An archived repository refuses every push whatever role the reader holds:
+// GitHub makes it read-only to all users
+// (https://docs.github.com/en/repositories/archiving-a-github-repository/archiving-repositories),
+// and Gitea and Forgejo refuse a push to it (routers/private/serv.go:311 at
+// v1.27.3 and v17.0.3), so a record granting push still reads no push.
+func TestAnArchivedRepositoryReadsNoPush(t *testing.T) {
+	github := githubNewHarness(t, map[string]string{"GET /api/v3/repos/example/example": `{"id":3,"full_name":"example/example","archived":true,` +
+		`"permissions":{"admin":true,"push":true,"pull":true},"owner":{"id":7,"login":"example","type":"Organization"}}`})
+	gitea := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example": `{"id":3,"full_name":"example/example","archived":true,` +
+		`"permissions":{"admin":true,"push":true,"pull":true},"owner":{"id":7,"login":"example"}}`, "GET /api/v1/orgs/example": `{"id":7,"name":"example","username":"example"}`})
+	node := `{"databaseId":3,"nameWithOwner":"example/r3","url":"https://forge.example/example/r3","isArchived":true,"viewerPermission":"ADMIN"}`
+	f := newRepoListForge(map[string]repoListAnswer{repoListGitHubOwned: {body: githubOwnedPage(node)}})
+	owned, err := repoListClient(t, "github", f, "").ListRepos(t.Context(), WithOwner("example"))
+	if err != nil || len(owned.Items) != 1 {
+		t.Fatalf("ListRepos(WithOwner) = (%+v, %v), want the row", owned, err)
+	}
+	answers := map[string]RepoAffordances{"github_document": owned.Items[0].Affordances}
+	for name, read := range map[string]struct {
+		client *Client
+		ref    RepoRef
+	}{"github": {github.client, githubTestRef()}, "gitea": {gitea.client, giteaTestRef()}} {
+		repo, err := read.client.ReadRepo(t.Context(), ByRef(read.ref))
+		if err != nil {
+			t.Fatalf("ReadRepo on %s = %v", name, err)
+		}
+		answers[name] = repo.Affordances
+	}
+	for name, a := range answers {
+		if s, ev := a.Support(CapCanPush); s != SupportNo || ev.Source != EvidenceResponseBody {
+			t.Errorf("%s: an archived repository = CapCanPush (%v, %v %q), want (%v, %v)", name, s, ev.Source, ev.Detail, SupportNo, EvidenceResponseBody)
+		}
+	}
+}
