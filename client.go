@@ -52,6 +52,11 @@ type driver interface {
 	readRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
 	rerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
 	cancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error
+	listReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error)
+	latestRelease(ctx context.Context, repo RepoRef) (Release, error)
+	releaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error)
+	createRelease(ctx context.Context, repo RepoRef, req *NewRelease) (Release, error)
+	listTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

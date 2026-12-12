@@ -35,6 +35,28 @@ Answer.Limit: forgeapi.answerOf
 Answer.NotModified: forgeapi.answerOf
 Answer.Result: forgeapi.answerOf
 Answer.Status: forgeapi.answerOf
+Asset: forgeapi.Release
+Asset.ContentType: forgeapi.githubClient.normalizeRelease
+Asset.CreatedAt: forgeapi.giteaClient.normalizeRelease
+Asset.DownloadURL: forgeapi.giteaClient.normalizeRelease
+Asset.Downloads: forgeapi.giteaClient.normalizeRelease
+Asset.External: forgeapi.giteaClient.normalizeRelease
+Asset.LinkType: forgeapi.gitlabClient.normalizeRelease
+Asset.Name: forgeapi.giteaClient.normalizeRelease
+Asset.Size: forgeapi.giteaClient.normalizeRelease
+Asset.UpdatedAt: forgeapi.githubClient.normalizeRelease
+AssetLink: forgeapi.NewRelease
+AssetLink.DirectPath: forgeapi.gitlabClient.createRelease
+AssetLink.LinkType: forgeapi.checkAssetLinks
+AssetLink.Name: forgeapi.checkAssetLinks
+AssetLink.URL: forgeapi.checkAssetLinks
+AssetLinkImage: forgeapi.gitlabLinkTypes
+AssetLinkOther: forgeapi.gitlabLinkTypes
+AssetLinkPackage: forgeapi.checkAssetLinks
+AssetLinkRunbook: forgeapi.gitlabLinkTypes
+AssetLinkType: forgeapi.Asset
+AssetLinkType.String: forgeapi.gitlabLinkSent
+AssetLinkUnknown: forgeapi.checkAssetLinks
 Attempt: forgeapi.AttemptHook
 Attempt.Estimate: forgeapi.attemptOf
 Attempt.Family: forgeapi.attemptOf
@@ -105,21 +127,26 @@ Client.CloseIssue: conformance.workItemOperations (test)
 Client.CommitStatus: conformance.workItemOperations (test)
 Client.CreateIssue: conformance.workItemOperations (test)
 Client.CreateLabel: conformance.workItemOperations (test)
+Client.CreateRelease: conformance.workItemOperations (test)
 Client.DeleteLabel: conformance.workItemOperations (test)
 Client.EditIssue: conformance.workItemOperations (test)
 Client.EditLabel: conformance.workItemOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
+Client.LatestRelease: conformance.workItemOperations (test)
 Client.ListIssues: conformance.workItemOperations (test)
 Client.ListLabels: conformance.workItemOperations (test)
 Client.ListMyIssues: conformance.workItemOperations (test)
 Client.ListOwners: conformance.operations (test)
+Client.ListReleases: conformance.workItemOperations (test)
 Client.ListRepos: conformance.lists (test)
 Client.ListRuns: conformance.workItemOperations (test)
+Client.ListTags: conformance.workItemOperations (test)
 Client.LockIssue: conformance.workItemOperations (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
 Client.ReadRepo: conformance.operations (test)
 Client.ReadRun: conformance.workItemOperations (test)
+Client.ReleaseByTag: conformance.workItemOperations (test)
 Client.RemoveLabels: conformance.workItemOperations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
 Client.RepoAffordances: conformance.operations (test)
@@ -455,6 +482,12 @@ LabelEdit.Name: forgeapi.checkLabelEdit
 LabelTarget: forgeapi.Client.AddLabels
 LabelTarget.Issue: forgeapi.LabelTarget.number
 LabelTarget.PR: forgeapi.LabelTarget.number
+LatestLegacy: forgeapi.checkNewRelease
+LatestMark: forgeapi.LatestUnknown
+LatestMark.String: an interface's String
+LatestNo: forgeapi.githubLatestSent
+LatestUnknown: forgeapi.checkNewRelease
+LatestYes: forgeapi.githubLatestSent
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit
 Limit.Limited: forgeapi.ReadLimit
@@ -471,7 +504,7 @@ ListState.String: an interface's String
 ListStateAll: forgeapi.TestGitHubListIssuesDropsPullRequestsAndSendsItsFilters (test)
 ListStateClosed: forgeapi.TestAnIssueContinuationUnderAnotherStateIsRefused (test)
 ListStateMerged: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
-ListStateOpen: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
+ListStateOpen: forgeapi.TestATagPrefixIsTakenByTheTagListAlone (test)
 ListStateUnknown: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
 LockOffTopic: forgeapi.giteaLockReasonsSent
 LockReason: forgeapi.Issue
@@ -502,6 +535,21 @@ NewLabel.Color: forgeapi.checkNewLabel
 NewLabel.Description: forgeapi.giteaClient.createLabel
 NewLabel.Exclusive: forgeapi.checkNewLabel
 NewLabel.Name: forgeapi.checkNewLabel
+NewRelease: forgeapi.Client.CreateRelease
+NewRelease.AssetLinks: forgeapi.checkNewRelease
+NewRelease.Body: forgeapi.giteaClient.createRelease
+NewRelease.DiscussionCategory: forgeapi.githubClient.createRelease
+NewRelease.Draft: forgeapi.giteaClient.createRelease
+NewRelease.GenerateNotes: forgeapi.githubClient.createRelease
+NewRelease.HideArchiveLinks: forgeapi.giteaClient.createRelease
+NewRelease.MakeLatest: forgeapi.checkNewRelease
+NewRelease.Milestones: forgeapi.gitlabClient.createRelease
+NewRelease.Name: forgeapi.giteaClient.createRelease
+NewRelease.Prerelease: forgeapi.giteaClient.createRelease
+NewRelease.ReleasedAt: forgeapi.gitlabClient.createRelease
+NewRelease.TagMessage: forgeapi.giteaClient.createRelease
+NewRelease.TagName: forgeapi.checkNewRelease
+NewRelease.Target: forgeapi.giteaClient.createRelease
 NewStaticSource: actions.ExampleListWorkflowRuns (test)
 Open: githubtest.Fake.Client
 Option: creds.AppSource
@@ -582,6 +630,31 @@ ReadCacheState.Hits: forgeapi.budgetOf
 ReadCacheState.Misses: forgeapi.budgetOf
 ReadCacheState.Saved: forgeapi.budgetOf
 ReadLimit: forgeapi.FuzzReadLimit (test)
+Release: forgeapi.Client.CreateRelease
+Release.Assets: forgeapi.giteaClient.normalizeRelease
+Release.Author: forgeapi.giteaClient.normalizeRelease
+Release.AuthorKind: forgeapi.giteaClient.normalizeRelease
+Release.Body: forgeapi.giteaClient.normalizeRelease
+Release.CreatedAt: forgeapi.giteaClient.normalizeRelease
+Release.Draft: forgeapi.giteaClient.normalizeRelease
+Release.HideArchiveLinks: forgeapi.giteaClient.normalizeRelease
+Release.Immutable: forgeapi.githubClient.normalizeRelease
+Release.Kind: forgeapi.gitlabClient.normalizeRelease
+Release.Name: forgeapi.giteaClient.normalizeRelease
+Release.Prerelease: forgeapi.giteaClient.normalizeRelease
+Release.PublishedAt: forgeapi.giteaClient.normalizeRelease
+Release.TagName: forgeapi.giteaClient.normalizeRelease
+Release.TarDownloads: forgeapi.giteaClient.normalizeRelease
+Release.Target: forgeapi.giteaClient.normalizeRelease
+Release.UpdatedAt: forgeapi.githubClient.normalizeRelease
+Release.WebURL: forgeapi.giteaClient.normalizeRelease
+Release.ZipDownloads: forgeapi.giteaClient.normalizeRelease
+ReleaseKind: forgeapi.Release
+ReleaseKind.String: an interface's String
+ReleaseKindCurrent: forgeapi.gitlabClient.normalizeRelease
+ReleaseKindHistorical: forgeapi.gitlabClient.normalizeRelease
+ReleaseKindUnknown: forgeapi.TestGiteaADraftReadsNoPublicationTime (test)
+ReleaseKindUpcoming: forgeapi.gitlabClient.normalizeRelease
 Remote: forgeapi.ParseRemote
 Remote.Host: forgeapi.ParseRemote
 Remote.Key: forgeapi.ExampleParseRemote (test)
@@ -692,6 +765,12 @@ Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
 SupportUnknown: actions.Offered
 SupportYes: forgeapi.giteaClient.grantCaps
+Tag: forgeapi.Client.ListTags
+Tag.Commit: forgeapi.giteaClient.listTags
+Tag.CreatedAt: forgeapi.gitlabClient.listTags
+Tag.Message: forgeapi.giteaClient.listTags
+Tag.Name: forgeapi.giteaClient.listTags
+Tag.Protected: forgeapi.gitlabClient.listTags
 TokenAddresses: forgeapi.TokenFacts
 TokenAddresses.Addrs: forgeapi.TestGitLabWhoamiStatesTheTokensDatesAndAddresses (test)
 TokenAddresses.Format: the standard library's Format
@@ -761,8 +840,9 @@ WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)
-WithState: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
+WithState: forgeapi.TestATagPrefixIsTakenByTheTagListAlone (test)
 WithStatusPages: forgeapi.TestACommitStatusBoundOfZeroSendsNothing (test)
+WithTagPrefix: forgeapi.TestAContinuationNamesItsTagPrefix (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWireTransport: githubtest.Fake.Connection
 adapt: forgeapi.giteaOpen
@@ -792,7 +872,7 @@ githubNormalizeAffordances: forgeapi.githubClient.repoAffordances
 githubOpen: forgeapi.githubNew
 githubOwnerWalkAt: forgeapi.githubClient.listOwners
 githubRepoRef: forgeapi.githubClient.issueTransferredTo
-githubRestWalk.here: forgeapi.githubClient.memberOwners
+githubRestWalk.here: forgeapi.githubClient.matchingTags
 githubSinceWalk.mint: forgeapi.githubClient.runsSince
 githubSinceWalkAt: forgeapi.githubClient.runsSince
 gitlabCaps: forgeapi.gitlabClient.connectionCaps

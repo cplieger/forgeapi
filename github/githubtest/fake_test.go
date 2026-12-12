@@ -45,6 +45,12 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	f.AddRepo(&repo)
 	f.Issues.Add("example/example", &issue)
 	f.Issues.AddLabel("example/example", githubtest.Label{ID: 31, Name: "example-label", Color: "ededed", Description: "Example label.", Default: true})
+	f.Releases.Add("example/example", &githubtest.Release{
+		ID: 41, TagName: "v1.0.0", Target: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Name: "Example release", Body: "Example release notes.",
+		Author: "example-user", Immutable: true, CreatedAt: time.Unix(1, 0), PublishedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
+		Assets: []githubtest.Asset{{ID: 51, Name: "example.tar.gz", ContentType: "application/gzip", Size: 1024, DownloadCount: 5, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0)}},
+	})
+	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v1.0.0", Commit: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"})
 	f.Actions.AddRun(&githubtest.WorkflowRun{
 		Repo: "example/example", RepoID: 7, ID: 31, RunNumber: 4, Name: "build", DisplayTitle: "Example run",
 		Path: ".github/workflows/build.yml@main", HeadBranch: "main", HeadSHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",

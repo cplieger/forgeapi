@@ -105,6 +105,15 @@ func listVariantOf(op string, s *transport.ListSettings) string {
 	return op + ":owner"
 }
 
+// tagVariant is the ListTags variant s selects: every tag, or the tags
+// under a prefix.
+func tagVariant(s *transport.ListSettings) string {
+	if s.TagPrefixSet {
+		return "ListTags:prefix"
+	}
+	return "ListTags:all"
+}
+
 // createVariant is the variant of a creation naming labels: on the Gitea
 // family it starts on the label read that resolves them.
 func createVariant(op string, labels []string) string {

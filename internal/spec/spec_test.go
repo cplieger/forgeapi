@@ -288,7 +288,8 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 // the reads an anonymous connection is served, by product: Open's detection
 // read, ResolveOwner where the forge's route answers anonymously (not GitLab's
 // namespace route), ReadRepo, whose by-id route authenticates on the Gitea
-// family, and GitHub's Actions inbound domains from its metadata route. Every
+// family, GitHub's Actions inbound domains from its metadata route, and the
+// release and tag reads. Every
 // other operation answers an anonymous connection CodeAnonymousRefused before
 // any request, and the Gitea family's document probe carries no credential.
 func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
@@ -298,6 +299,15 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		"Client.ReadRepo":        Products[:],
 		"owners.ReadByID":        {GitHub},
 		"actions.InboundDomains": {GitHub},
+		// A public repository's releases and tags answer an anonymous
+		// caller: GitLab's lib/api/releases.rb:111 and tags.rb:54
+		// allow_public_access, the Gitea family's reqRepoReader groups
+		// (routers/api/v1/api.go:1332, :1416 at v1.27.3; :916, :1008 at
+		// Forgejo v17.0.3).
+		"Client.ListReleases":  Products[:],
+		"Client.LatestRelease": Products[:],
+		"Client.ReleaseByTag":  Products[:],
+		"Client.ListTags":      Products[:],
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {

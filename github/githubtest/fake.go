@@ -87,10 +87,10 @@ type Repo struct {
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
 // [forgeapi.Product], answering the base's reads (Whoami, ResolveOwner,
 // ReadRepo, ListRepos, ListOwners), the issue routes [Issues] serves, the
-// Actions routes [Actions] serves and the App routes [Apps] serves from the
-// state a test sets, in GitHub's wire
-// shapes and limit headers, and recording each request. Its setters may be
-// called while a client uses it.
+// release and tag routes [Releases] serves, the Actions routes [Actions]
+// serves and the App routes [Apps] serves from the state a test sets, in
+// GitHub's wire shapes and limit headers, and recording each request. Its
+// setters may be called while a client uses it.
 type Fake struct {
 	// Owners is the accounts the fake answers by login and by account id,
 	// and the organizations' plans.
@@ -101,6 +101,8 @@ type Fake struct {
 	Apps *Apps
 	// Issues is the repositories' issue records the fake serves.
 	Issues *Issues
+	// Releases is the repositories' releases and tags the fake serves.
+	Releases *Releases
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -137,6 +139,7 @@ const (
 	keyDescription     = "description"
 	keyPermissions     = "permissions"
 	keyRepositories    = "repositories"
+	keySHA             = "sha"
 	keyState           = "state"
 	keyURL             = "url"
 	typeUser           = "User"
@@ -182,7 +185,7 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 		web:       dotComWeb,
 		tls:       tls,
 	}
-	f.Owners, f.Actions, f.Apps, f.Issues = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}
+	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
 	f.routes()
 	if tls {
 		f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
@@ -465,6 +468,7 @@ func (f *Fake) routes() {
 	f.Actions.routes(m)
 	f.Apps.routes(m)
 	f.Issues.routes(m)
+	f.Releases.routes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
 	f.mux = m
 }

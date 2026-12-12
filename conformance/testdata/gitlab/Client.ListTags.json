@@ -1,0 +1,28 @@
+{
+  "//": "cut from the \"List all project repository tags\" response GitLab documents in its tags API documentation at v19.6.3-ee, its keys checked against its Tag and Commit API entities at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v4/projects/example%2Fexample/repository/tags",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "name": "v1.0.0",
+          "message": "Example tag.",
+          "target": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "commit": {
+            "id": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+            "short_id": "1f0e7b3c",
+            "title": "Example commit"
+          },
+          "release": null,
+          "protected": true,
+          "created_at": "2026-01-01T00:00:00Z"
+        }
+      ]
+    }
+  ]
+}

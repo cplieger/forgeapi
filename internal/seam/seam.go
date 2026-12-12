@@ -396,7 +396,7 @@ type Listing struct {
 
 // Resolve is opts resolved as every list resolves them, or the refusal a
 // list answers them with, with nothing sent; no extension list takes
-// [forgeapi.WithSince].
+// [forgeapi.WithSince] or [forgeapi.WithTagPrefix].
 func Resolve(opts []forgeapi.ListOption) (Listing, error) {
 	set, err := link.ListSettings(opts)
 	if err != nil {
@@ -404,6 +404,9 @@ func Resolve(opts []forgeapi.ListOption) (Listing, error) {
 	}
 	if set.SinceSet {
 		return Listing{}, link.ErrorOf(transport.Local(codes.ListSinceInvalid, "an extension list takes no WithSince"))
+	}
+	if set.TagPrefixSet {
+		return Listing{}, link.ErrorOf(transport.Local(codes.RequestInvalid, "an extension list takes no WithTagPrefix"))
 	}
 	return Listing{
 		After: forgeapi.Cursor(set.After), PageBound: set.PageBound,

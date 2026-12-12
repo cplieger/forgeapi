@@ -39,6 +39,30 @@ type Answer struct {
 	Billed bool
 	CostKnown bool
 }
+type Asset struct {
+	Name string
+	DownloadURL string
+	ContentType string
+	Size int64
+	Downloads int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	LinkType AssetLinkType
+	External bool
+}
+type AssetLink struct {
+	Name string
+	URL string
+	DirectPath string
+	LinkType AssetLinkType
+}
+const AssetLinkImage AssetLinkType = iota + 3
+const AssetLinkOther AssetLinkType = iota + 1
+const AssetLinkPackage AssetLinkType = iota + 4
+const AssetLinkRunbook AssetLinkType = iota + 2
+type AssetLinkType int
+func (t AssetLinkType) String() string
+const AssetLinkUnknown AssetLinkType = iota
 type Attempt struct {
 	Op string
 	Variant string
@@ -117,21 +141,26 @@ func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, r
 func (c *Client) CommitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
 func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
 func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (Label, error)
+func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error)
 func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error
 func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error)
 func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req LabelEdit) (Label, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
+func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
+func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
+func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
 func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
+func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error)
 func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
@@ -493,6 +522,12 @@ type LabelTarget struct {
 	PR PRRef
 	Issue IssueRef
 }
+const LatestLegacy LatestMark = iota + 3
+type LatestMark int
+func (m LatestMark) String() string
+const LatestNo LatestMark = iota + 2
+const LatestUnknown LatestMark = iota
+const LatestYes LatestMark = iota + 1
 type Limit struct {
 	Reset time.Time
 	Pool string
@@ -547,6 +582,22 @@ type NewLabel struct {
 	Description string
 	Exclusive bool
 	Archived bool
+}
+type NewRelease struct {
+	TagName string
+	Name string
+	Body string
+	Target string
+	TagMessage string
+	Draft bool
+	Prerelease bool
+	MakeLatest LatestMark
+	GenerateNotes bool
+	DiscussionCategory string
+	Milestones []string
+	AssetLinks []AssetLink
+	ReleasedAt time.Time
+	HideArchiveLinks bool
 }
 func NewStaticSource(conn Connection, token masked.Secret, opts ...Option) (*StaticSource, error)
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error)
@@ -638,6 +689,32 @@ type ReadCacheState struct {
 	Bytes int64
 }
 func ReadLimit(p Product, status int, h http.Header, body []byte) Limit
+type Release struct {
+	TagName string
+	Name string
+	Body string
+	WebURL string
+	Target string
+	Author string
+	AuthorKind AccountKind
+	CreatedAt time.Time
+	PublishedAt time.Time
+	UpdatedAt time.Time
+	Draft bool
+	Prerelease bool
+	Kind ReleaseKind
+	Immutable bool
+	HideArchiveLinks bool
+	ZipDownloads int
+	TarDownloads int
+	Assets []Asset
+}
+type ReleaseKind int
+func (k ReleaseKind) String() string
+const ReleaseKindCurrent ReleaseKind = iota + 1
+const ReleaseKindHistorical ReleaseKind = iota + 3
+const ReleaseKindUnknown ReleaseKind = iota
+const ReleaseKindUpcoming ReleaseKind = iota + 2
 type Remote struct {
 	Host string
 	Path string
@@ -761,6 +838,13 @@ func (s Support) String() string
 const SupportNo Support = iota + 2
 const SupportUnknown Support = iota
 const SupportYes Support = iota + 1
+type Tag struct {
+	CreatedAt time.Time
+	Name string
+	Commit string
+	Message string
+	Protected bool
+}
 type TokenAddresses struct {
 	// contains unexported members
 }
@@ -836,6 +920,7 @@ func WithRunState(s RunState) ListOption
 func WithSince(t time.Time) ListOption
 func WithState(s ListState) ListOption
 func WithStatusPages(n int) Option
+func WithTagPrefix(prefix string) ListOption
 func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
 
@@ -1464,6 +1549,15 @@ func (a *Apps) AddManifest(code string, m *Manifest)
 func (a *Apps) Installation(id int64) (Installation, bool)
 func (a *Apps) Minted() int
 func (a *Apps) SetApp(app *App)
+type Asset struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Name string
+	ContentType string
+	ID int64
+	Size int64
+	DownloadCount int
+}
 type Dispatch struct {
 	Inputs map[string]any
 	Ref string
@@ -1484,6 +1578,7 @@ type Fake struct {
 	Actions *Actions
 	Apps *Apps
 	Issues *Issues
+	Releases *Releases
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -1585,6 +1680,27 @@ type Owners struct {
 }
 func (o *Owners) Add(owner forgeapi.Owner)
 func (o *Owners) SetPlan(org, plan string)
+type Release struct {
+	CreatedAt time.Time
+	PublishedAt time.Time
+	UpdatedAt time.Time
+	TagName string
+	Target string
+	Name string
+	Body string
+	Author string
+	Assets []Asset
+	ID int64
+	Draft bool
+	Prerelease bool
+	Immutable bool
+	Latest bool
+}
+type Releases struct {
+	// contains unexported members
+}
+func (s *Releases) Add(repo string, release *Release)
+func (s *Releases) AddTag(repo string, tag Tag)
 type Repo struct {
 	Name string
 	Description string
@@ -1647,6 +1763,11 @@ type Step struct {
 	Status string
 	Conclusion string
 	Number int
+}
+type Tag struct {
+	Name string
+	Commit string
+	Annotated bool
 }
 type User struct {
 	Login string

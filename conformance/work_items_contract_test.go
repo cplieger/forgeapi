@@ -299,6 +299,122 @@ var workItemOperations = []operation{
 			return nil, c.CancelRun(ctx, s.repo, forgeapi.RunRef{ID: runID}, forgeapi.RunCancel{})
 		},
 	},
+	{
+		method: "Client.ListReleases",
+		zero:   forgeapi.Page[forgeapi.Release]{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ListReleases(ctx, s.repo)
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Release]).Items) },
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.Release])
+			return append(releaseChecks("Items[].", first(g.Items)), []check{
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("Total", g.Total, new(1)),
+			}...)
+		},
+	},
+	{
+		method: "Client.LatestRelease",
+		zero:   forgeapi.Release{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.LatestRelease(ctx, s.repo)
+		},
+		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
+	},
+	{
+		method: "Client.ReleaseByTag",
+		zero:   forgeapi.Release{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ReleaseByTag(ctx, s.repo, releaseTag)
+		},
+		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
+	},
+	{
+		method:   "Client.CreateRelease",
+		zero:     forgeapi.Release{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.CreateRelease(ctx, s.repo, forgeapi.NewRelease{TagName: releaseTag, Name: releaseName, Body: releaseBody, Target: headSHA})
+		},
+		expect: func(_ spec.Product, got any) []check { return releaseChecks("", got.(forgeapi.Release)) },
+	},
+	{
+		method:    "Client.ListTags",
+		zero:      forgeapi.Page[forgeapi.Tag]{},
+		errorArms: []string{"Items[].Commit, under WithTagPrefix", "Next, under WithTagPrefix", "Total, under WithTagPrefix"},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ListTags(ctx, s.repo)
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Tag]).Items) },
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.Tag])
+			t := first(g.Items)
+			return []check{
+				eq("Items[].Name", t.Name, releaseTag),
+				eq("Items[].Commit", t.Commit, headSHA),
+				eq("Items[].Message", t.Message, tagMessage),
+				eq("Items[].CreatedAt", t.CreatedAt, createdAt),
+				eq("Items[].Protected", t.Protected, true),
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("Total", g.Total, new(1)),
+			}
+		},
+	},
+}
+
+// The canonical release and tag every release and tag fixture carries.
+const (
+	releaseTag   = "v1.0.0"
+	releaseName  = "Example release"
+	releaseBody  = "Example release notes."
+	releaseWeb   = "https://forge.example/example/example/releases/tag/v1.0.0"
+	assetName    = "example.tar.gz"
+	assetURL     = "https://forge.example/example/example/releases/download/v1.0.0/example.tar.gz"
+	assetType    = "application/gzip"
+	assetSize    = 1024
+	assetCount   = 5
+	tagMessage   = "Example tag."
+	zipDownloads = 3
+	tarDownloads = 2
+)
+
+// releaseChecks is the normalized release every release fixture carries,
+// its fields each one product alone sends included.
+func releaseChecks(prefix string, g forgeapi.Release) []check {
+	a := first(g.Assets)
+	return []check{
+		eq(prefix+"TagName", g.TagName, releaseTag),
+		eq(prefix+"Name", g.Name, releaseName),
+		eq(prefix+"Body", g.Body, releaseBody),
+		eq(prefix+"WebURL", g.WebURL, releaseWeb),
+		eq(prefix+"Target", g.Target, headSHA),
+		eq(prefix+"Author", g.Author, author),
+		eq(prefix+"AuthorKind", g.AuthorKind, forgeapi.AccountKindUser),
+		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
+		eq(prefix+"PublishedAt", g.PublishedAt, createdAt),
+		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),
+		eq(prefix+"Draft", g.Draft, false),
+		eq(prefix+"Prerelease", g.Prerelease, false),
+		eq(prefix+"Kind", g.Kind, forgeapi.ReleaseKindCurrent),
+		eq(prefix+"Immutable", g.Immutable, true),
+		eq(prefix+"HideArchiveLinks", g.HideArchiveLinks, true),
+		absent(prefix+"ZipDownloads", g.ZipDownloads, zipDownloads, forgeapi.CountUnknown),
+		absent(prefix+"TarDownloads", g.TarDownloads, tarDownloads, forgeapi.CountUnknown),
+		eq(prefix+"Assets[].Name", a.Name, assetName),
+		eq(prefix+"Assets[].DownloadURL", a.DownloadURL, assetURL),
+		eq(prefix+"Assets[].ContentType", a.ContentType, assetType),
+		eq(prefix+"Assets[].Size", a.Size, int64(assetSize)),
+		absent(prefix+"Assets[].Downloads", a.Downloads, assetCount, forgeapi.CountUnknown),
+		eq(prefix+"Assets[].CreatedAt", a.CreatedAt, createdAt),
+		eq(prefix+"Assets[].UpdatedAt", a.UpdatedAt, updatedAt),
+		eq(prefix+"Assets[].LinkType", a.LinkType, forgeapi.AssetLinkPackage),
+		eq(prefix+"Assets[].External", a.External, true),
+	}
 }
 
 // The canonical run the run fixtures carry: the first run of workflow file

@@ -314,7 +314,7 @@ func checkItemFilters(s *transport.ListSettings) error {
 }
 
 // takesNoItemFilter refuses a state or label filter on list, a list of
-// something other than issues.
+// something other than issues, and a tag prefix ([takesNoTagFilter]).
 func takesNoItemFilter(set *transport.ListSettings, list string) error {
 	switch {
 	case set.StateSet:
@@ -322,7 +322,7 @@ func takesNoItemFilter(set *transport.ListSettings, list string) error {
 	case set.LabelsSet:
 		return localError(CodeRequestInvalid, list+" lists no issues and takes no WithLabels")
 	}
-	return nil
+	return takesNoTagFilter(set, list)
 }
 
 // issueListing resolves one issue list's options: an owner scope, a
@@ -339,6 +339,9 @@ func issueListing(set *transport.ListSettings, list string) error {
 		return localError(CodeListStateInvalid, "an issue is never merged, so "+list+" takes no ListStateMerged")
 	}
 	if err := takesNoRunFilter(set, list); err != nil {
+		return err
+	}
+	if err := takesNoTagFilter(set, list); err != nil {
 		return err
 	}
 	if !set.StateSet {
@@ -358,6 +361,9 @@ func acrossListing(set *transport.ListSettings, list string) error {
 		return localError(CodeRequestInvalid, list+" lists open items alone and takes no WithState")
 	case set.LabelsSet:
 		return localError(CodeRequestInvalid, list+" takes no WithLabels")
+	}
+	if err := takesNoTagFilter(set, list); err != nil {
+		return err
 	}
 	return takesNoRunFilter(set, list)
 }

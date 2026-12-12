@@ -41,6 +41,11 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.ReadRun` | supported | supported | supported | supported |
 | `Client.RerunFailedRun` | supported | supported | supported | supported |
 | `Client.CancelRun` | supported | supported | supported | supported |
+| `Client.ListReleases` | supported | supported | supported | supported |
+| `Client.LatestRelease` | supported | supported | supported | supported |
+| `Client.ReleaseByTag` | supported | supported | supported | supported |
+| `Client.CreateRelease` | supported | supported | supported | supported |
+| `Client.ListTags` | supported | supported | supported | supported |
 
 ## Extension `github/owners`
 
@@ -158,6 +163,12 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `RerunFailedRun` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CancelRun:cancel` | with Force false | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CancelRun:force-cancel` | with Force | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListReleases` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `LatestRelease` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ReleaseByTag` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `CreateRelease` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListTags:all` | without WithTagPrefix | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ListTags:prefix` | WithTagPrefix | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `actions.ListQueuedRuns` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ListJobs` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ReadRunner:repo` | a RepoScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |

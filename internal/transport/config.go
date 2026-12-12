@@ -186,6 +186,7 @@ type ListSettings struct {
 	Since         time.Time
 	After         Cursor
 	Owner         string
+	TagPrefix     string
 	Labels        []string
 	PageBound     int
 	Visibility    Visibility
@@ -197,6 +198,7 @@ type ListSettings struct {
 	StateSet      bool
 	LabelsSet     bool
 	SinceSet      bool
+	TagPrefixSet  bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility
