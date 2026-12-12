@@ -110,18 +110,32 @@ type triesKey struct{}
 
 // tries is one exchange's attempt count, how its latest admitted attempt
 // ended, nil where none did or it ended on a redirect, which redirected
-// records, and its latest attempt's [Dispatch].
+// records, its latest attempt's [Dispatch], and the [UnsentWatch] on it.
 type tries struct {
 	last       atomic.Pointer[ending]
+	watch      *UnsentWatch
 	dispatch   atomic.Int64
 	n          atomic.Int32
 	redirected atomic.Bool
 }
 
+// withTries opens the exchange's tries, taking the watch off ctx so a request
+// sent on the exchange's context is not watched as the exchange's own.
 func withTries(ctx context.Context) context.Context {
 	t := new(tries)
 	t.dispatch.Store(int64(DispatchUnsent))
+	if w, ok := ctx.Value(unsentWatchKey{}).(*UnsentWatch); ok && w != nil {
+		t.watch = w
+		ctx = context.WithValue(ctx, unsentWatchKey{}, (*UnsentWatch)(nil))
+	}
 	return context.WithValue(ctx, triesKey{}, t)
+}
+
+func (t *tries) watched() *UnsentWatch {
+	if t == nil {
+		return nil
+	}
+	return t.watch
 }
 
 // sent records d as the exchange's latest attempt's dispatch.
@@ -320,8 +334,13 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	ctx = r.Context()
 	var wrote atomic.Bool
+	watch := triesOf(ctx).watched()
 	r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteHeaderField: func(string, []string) { wrote.Store(true) },
+		WroteHeaderField: func(string, []string) {
+			if !wrote.Swap(true) {
+				watch.wrote()
+			}
+		},
 	}))
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)

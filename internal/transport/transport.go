@@ -2501,14 +2501,26 @@ func IsUnsent(err error) bool {
 // UnsentWatch records that a request under its context ended on that context
 // before any of it was written, which the context sentinel it answers cannot
 // carry.
-type UnsentWatch struct{ ended atomic.Bool }
+type UnsentWatch struct {
+	written func()
+	ended   atomic.Bool
+}
 
 type unsentWatchKey struct{}
 
-// WatchUnsent returns ctx carrying a new [UnsentWatch], and the watch.
-func WatchUnsent(ctx context.Context) (context.Context, *UnsentWatch) {
-	w := new(UnsentWatch)
+// WatchUnsent returns ctx carrying a new [UnsentWatch], and the watch. It
+// watches each exchange sent on ctx itself, never a request an exchange's
+// attempt hook or credential source sends on that exchange's context. A
+// non-nil written runs as each watched attempt writes its first header.
+func WatchUnsent(ctx context.Context, written func()) (context.Context, *UnsentWatch) {
+	w := &UnsentWatch{written: written}
 	return context.WithValue(ctx, unsentWatchKey{}, w), w
+}
+
+func (w *UnsentWatch) wrote() {
+	if w != nil && w.written != nil {
+		w.written()
+	}
 }
 
 // Ended reports whether a request under the watch's context ended on that

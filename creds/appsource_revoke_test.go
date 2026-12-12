@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -237,6 +238,107 @@ func TestARevokeCancelledBeforeItsSendKeepsItsToken(t *testing.T) {
 	}
 	if auth, _ := f.sent(revokeRoute); !slices.Equal(auth, []string{"Bearer ghs_one"}) {
 		t.Errorf("the revokes carried %q, want ghs_one once", auth)
+	}
+}
+
+// TestARevokeUnsentAfterAnotherSendKeepsItsToken: a request the attempt hook
+// or another source sends on a revoke's context is not the revoke's DELETE, so
+// a revoke then refused or deferred keeps the cached token for a retry.
+func TestARevokeUnsentAfterAnotherSendKeepsItsToken(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(noContent))
+	t.Cleanup(other.Close)
+	get := func(ctx context.Context) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, other.URL, http.NoBody)
+		if err != nil {
+			t.Errorf("Setup: NewRequest = %v", err)
+			return
+		}
+		resp, err := other.Client().Do(req)
+		if err != nil {
+			t.Errorf("Setup: the hook's GET = %v", err)
+			return
+		}
+		_ = resp.Body.Close()
+	}
+	errRefused := errors.New("refused")
+	var first atomic.Bool
+	tests := []struct {
+		before func(ctx context.Context, s2 *AppSource) error
+		check  func(t *testing.T, err error) time.Duration
+		first  http.HandlerFunc
+		name   string
+		want   []string
+	}{
+		{
+			name: "refused_after_a_request_of_its_hook", first: noContent, want: []string{"Bearer ghs_one"},
+			before: func(ctx context.Context, _ *AppSource) error {
+				get(ctx)
+				return errRefused
+			},
+			check: func(t *testing.T, err error) time.Duration {
+				if !errors.Is(err, errRefused) {
+					t.Errorf("Revoke = %v, want the hook's refusal", err)
+				}
+				return 0
+			},
+		},
+		{
+			name: "deferred_after_another_sources_mint_and_revoke", want: []string{"Bearer ghs_two", "Bearer ghs_one"},
+			first: answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "1"),
+			before: func(ctx context.Context, s2 *AppSource) error {
+				if _, err := s2.Mint(ctx); err != nil {
+					t.Errorf("Setup: the other source's Mint = %v", err)
+				}
+				if err := s2.Revoke(ctx); err == nil {
+					t.Error("Setup: the other source's Revoke = nil, want the 429 holding installation 42")
+				}
+				return nil
+			},
+			check: func(t *testing.T, err error) time.Duration {
+				return sourceRefusal(t, err, forgeapi.CodeReserveHeld, 0).RetryAfter
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			first.Store(true)
+			var s2 *AppSource
+			hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+				Before: func(ctx context.Context, a forgeapi.Attempt) error {
+					if a.Op == opRevoke && first.Swap(false) {
+						return test.before(ctx, s2)
+					}
+					return nil
+				},
+				After: func(ctx context.Context, a forgeapi.Attempt, ans forgeapi.Answer) {
+					if a.Op == opRevoke && ans.Result == forgeapi.ResultUnsent {
+						get(ctx)
+					}
+				},
+			})
+			var revokes atomic.Int32
+			f, s := revoked(t, func(w http.ResponseWriter, r *http.Request) {
+				if revokes.Add(1) == 1 {
+					test.first(w, r)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}, hook)
+			s2 = newApp(t, f, InstallationByID(42))
+			if tok, err := s2.Token(t.Context()); err != nil || tok != "ghs_two" {
+				t.Fatalf("Setup: the other source's Token = %q, %v", tok, err)
+			}
+			time.Sleep(test.check(t, s.Revoke(t.Context())))
+			if got := s.State(); got != forgeapi.CredValid {
+				t.Errorf("State after the unsent revoke = %v, want valid: its DELETE was not sent, so the token is kept", got)
+			}
+			if err := s.Revoke(t.Context()); err != nil {
+				t.Fatalf("Revoke after the unsent one = %v, want nil on the 204", err)
+			}
+			if auth, _ := f.sent(revokeRoute); !slices.Equal(auth, test.want) {
+				t.Errorf("the revokes carried %q, want %q", auth, test.want)
+			}
+		})
 	}
 }
 

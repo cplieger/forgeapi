@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"runtime"
 	"slices"
@@ -418,14 +417,13 @@ func (s *AppSource) Revoke(ctx context.Context) error {
 	defer core.Close()
 	call, cancel := s.bound(ctx, &b, opRevoke)
 	defer cancel()
-	call, watch := transport.WatchUnsent(call)
-	// A written revoke may have ended the token, so a 401 to it from here on
-	// is not Discard's to hold against the source.
-	call = httptrace.WithClientTrace(call, &httptrace.ClientTrace{WroteHeaderField: func(string, []string) {
+	call, watch := transport.WatchUnsent(call, func() {
+		// A written revoke may have ended the token, so a 401 to it from here
+		// on is not Discard's to hold against the source.
 		s.mu.Lock()
 		s.revoking = mintedToken{}
 		s.mu.Unlock()
-	}})
+	})
 	_, err = core.Do(call, &transport.Request{
 		Op: opRevoke, Method: http.MethodDelete, Path: "/installation/token", Answers: []int{http.StatusUnauthorized},
 		Exchange: transport.ExchangeMint, Replay: transport.ReplayNone, NoRedirect: true,

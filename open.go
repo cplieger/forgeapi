@@ -76,7 +76,7 @@ func tryFamily(ctx context.Context, conn *Connection, opts []Option, open func(*
 		return nil, true, err
 	}
 	client = &Client{d: d}
-	rctx, watch := transport.WatchUnsent(ctx)
+	rctx, watch := transport.WatchUnsent(ctx, nil)
 	caps, err := d.connectionCaps(rctx)
 	err = errOf(err)
 	// The caller's context, not the error: a read that outlived its own operation
