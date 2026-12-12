@@ -692,7 +692,7 @@ func loggerOf(set *Settings) *slog.Logger {
 // arithmetic a resolved budget cannot carry.
 func checkBudget(set *Settings) error {
 	b := set.Bounds
-	negatives := []int{b.ListPages, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
+	negatives := []int{b.ListPages, b.StatusPages, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
 	for _, n := range negatives {
 		if n < 0 {
 			return local(codes.BudgetInvalid, "a budget option is negative")

@@ -21,6 +21,10 @@ const (
 	// DefaultListPages is the number of pages one list operation traverses
 	// before reporting [PartialPaginationCap].
 	DefaultListPages = 3
+	// DefaultStatusPages is the number of pages of contexts one commit
+	// status folds, a bound of its own because the status routes page at the
+	// forge's own size and no fold total reveals a cut.
+	DefaultStatusPages = 3
 	// DefaultMutationReserve is the budget the governor holds back from reads,
 	// in the instance's own units, when no [WithMutationReserve] is given: room
 	// for a burst of mutations and their reads, one per cent of GitHub's hourly
@@ -59,6 +63,9 @@ const (
 type Budget struct {
 	// ListPages is the page cap per list operation. [WithListPages] sets it.
 	ListPages int
+	// StatusPages is the page cap on one commit status's contexts.
+	// [WithStatusPages] sets it.
+	StatusPages int
 	// Retries is the per-request retry cap, an upper bound ([DefaultRetries]).
 	// [WithRetries] sets it, and a zero there is no retries.
 	Retries int
@@ -82,6 +89,7 @@ type Budget struct {
 func DefaultBudget() Budget {
 	return Budget{
 		ListPages:           DefaultListPages,
+		StatusPages:         DefaultStatusPages,
 		Retries:             DefaultRetries,
 		ReadConcurrency:     DefaultReadConcurrency,
 		MutationConcurrency: DefaultMutationConcurrency,
@@ -199,6 +207,14 @@ func WithMutations(allowed bool) Option {
 // Default: [DefaultListPages].
 func WithListPages(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.ListPages = n })
+}
+
+// WithStatusPages sets how many pages of contexts one commit status folds
+// before reporting [PartialPaginationCap]. Zero traverses none.
+//
+// Default: [DefaultStatusPages].
+func WithStatusPages(n int) Option {
+	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusPages = n })
 }
 
 // WithRetries sets the per-request retry cap. Zero means no retries, one

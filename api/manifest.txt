@@ -61,6 +61,7 @@ Budget.MutationInterval: forgeapi.DefaultBudget
 Budget.OperationTimeout: forgeapi.DefaultBudget
 Budget.ReadConcurrency: forgeapi.DefaultBudget
 Budget.Retries: forgeapi.DefaultBudget
+Budget.StatusPages: forgeapi.DefaultBudget
 BudgetRemainingUnknown: conformance.operations (test)
 BudgetState: forgeapi.Client.BudgetState
 BudgetState.LastCost: forgeapi.budgetOf
@@ -75,9 +76,19 @@ CapHasIssues: forgeapi.RepoCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
 CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
+CheckContext: forgeapi.Client.SetCommitStatus
+CheckContext.CreatedAt: forgeapi.giteaClient.giteaCheck
+CheckContext.Description: forgeapi.giteaClient.giteaCheck
+CheckContext.FinishedAt: forgeapi.githubClient.docContext
+CheckContext.Name: forgeapi.giteaClient.giteaCheck
+CheckContext.StartedAt: forgeapi.githubClient.docContext
+CheckContext.State: forgeapi.CommitChecks.countContexts
+CheckContext.TargetURL: forgeapi.giteaClient.giteaCheck
+CheckContext.UpdatedAt: forgeapi.giteaClient.giteaCheck
 CheckFailing: actions.jobConclusions
 CheckNeutral: actions.jobConclusions
 CheckPassing: actions.jobConclusions
+CheckPending: forgeapi.CommitChecks.count
 CheckState: actions.Job
 CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
@@ -88,6 +99,7 @@ Client.BudgetState: conformance.operations (test)
 Client.Caps: seam.Conn.Hosted
 Client.Close: forgeapi.openPinned
 Client.CloseIssue: conformance.workItemOperations (test)
+Client.CommitStatus: conformance.workItemOperations (test)
 Client.CreateIssue: conformance.workItemOperations (test)
 Client.CreateLabel: conformance.workItemOperations (test)
 Client.DeleteLabel: conformance.workItemOperations (test)
@@ -107,6 +119,7 @@ Client.RemoveLabels: conformance.workItemOperations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
 Client.RepoAffordances: conformance.operations (test)
 Client.ResolveOwner: conformance.operations (test)
+Client.SetCommitStatus: conformance.workItemOperations (test)
 Client.UnlockIssue: conformance.workItemOperations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CloseCompleted: forgeapi.checkClose
@@ -179,6 +192,18 @@ Comment.CreatedAt: forgeapi.giteaClient.addComment
 Comment.ForgeID: forgeapi.giteaClient.addComment
 Comment.UpdatedAt: forgeapi.giteaClient.addComment
 Comment.WebURL: forgeapi.giteaClient.addComment
+CommitChecks: forgeapi.Client.CommitStatus
+CommitChecks.Contexts: forgeapi.CommitChecks.countContexts
+CommitChecks.Failing: forgeapi.CommitChecks.count
+CommitChecks.Moved: forgeapi.giteaClient.commitStatus
+CommitChecks.Neutral: forgeapi.CommitChecks.count
+CommitChecks.Partial: forgeapi.CommitChecks.unfolded
+CommitChecks.Passing: forgeapi.CommitChecks.count
+CommitChecks.Pending: forgeapi.CommitChecks.count
+CommitChecks.Ref: forgeapi.giteaClient.commitStatus
+CommitChecks.State: forgeapi.CommitChecks.fold
+CommitChecks.Total: forgeapi.CommitChecks.count
+CommitChecks.Unknown: forgeapi.CommitChecks.count
 Connection: creds.AppSource
 Connection.APIBaseURL: forgeapi.Connection.view
 Connection.Anonymous: creds.NewAppJWTSource
@@ -253,6 +278,7 @@ DefaultPageBound: forgeapi.resolveList
 DefaultReadCacheBytes: forgeapi.resolveOptions
 DefaultReadConcurrency: forgeapi.DefaultBudget
 DefaultRetries: forgeapi.DefaultBudget
+DefaultStatusPages: forgeapi.DefaultBudget
 Destination: creds.AppJWTSource
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
 Destination.Digest: creds.NewAppJWTSource
@@ -440,12 +466,17 @@ LockResolved: forgeapi.giteaLockReasonsSent
 LockSpam: forgeapi.checkLock
 LockTooHeated: forgeapi.giteaLockReasonsSent
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-Move: forgeapi.Error
+Move: forgeapi.CommitChecks
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
 NewComment: forgeapi.Client.AddComment
 NewComment.Body: forgeapi.checkComment
+NewCommitStatus: forgeapi.Client.SetCommitStatus
+NewCommitStatus.Context: forgeapi.giteaClient.setCommitStatus
+NewCommitStatus.Description: forgeapi.giteaClient.setCommitStatus
+NewCommitStatus.State: forgeapi.giteaClient.setCommitStatus
+NewCommitStatus.TargetURL: forgeapi.giteaClient.setCommitStatus
 NewIssue: forgeapi.Client.CreateIssue
 NewIssue.Body: forgeapi.giteaClient.createIssue
 NewIssue.Labels: forgeapi.Client.CreateIssue
@@ -492,6 +523,7 @@ Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
 Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
+PartialForbidden: forgeapi.githubRollupRefusal
 PartialGraphQLPartial: forgeapi.githubClient.listLabels
 PartialLabelsNotApplied: forgeapi.labelsNotApplied
 PartialPaginationCap: actions.union.walk
@@ -623,6 +655,17 @@ StaticSource.LogValue: the standard library's LogValue
 StaticSource.MarshalJSON: the standard library's MarshalJSON
 StaticSource.State: forgeapi.TestAStaticSourceSendsItsTokenAsABearerOnEveryForge (test)
 StaticSource.Token: an interface's Token
+StatusCanceled: forgeapi.gitlabStatusSent
+StatusError: forgeapi.giteaStatusSent
+StatusFailure: forgeapi.giteaStatusSent
+StatusPending: forgeapi.giteaStatusSent
+StatusRunning: forgeapi.gitlabStatusSent
+StatusSkipped: forgeapi.giteaStatusSent
+StatusState: forgeapi.NewCommitStatus
+StatusState.String: forgeapi.statusSpelling.spell
+StatusSuccess: forgeapi.giteaStatusSent
+StatusUnknown: forgeapi.TestSetCommitStatusSendsEachForgesStateOrRefusesIt (test)
+StatusWarning: forgeapi.giteaStatusSent
 Support: actions.Offered
 Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
@@ -696,6 +739,7 @@ WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithState: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
+WithStatusPages: forgeapi.TestACommitStatusBoundOfZeroSendsNothing (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWireTransport: githubtest.Fake.Connection
 adapt: forgeapi.giteaOpen
@@ -717,6 +761,7 @@ githubClient.runState: forgeapi.githubClient.normalizeRun
 githubClient.runTrigger: forgeapi.githubClient.normalizeRun
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubDefinition: forgeapi.githubClient.normalizeRun
+githubMember: forgeapi.githubClient.checkState
 githubNew: forgeapi.detection
 githubNormalizeAffordances: forgeapi.githubClient.repoAffordances
 githubOpen: forgeapi.githubNew

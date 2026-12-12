@@ -224,6 +224,68 @@ var workItemOperations = []operation{
 			return nil, c.DeleteLabel(ctx, s.repo, labelName)
 		},
 	},
+	{
+		method: "Client.CommitStatus",
+		zero:   forgeapi.CommitChecks{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.CommitStatus(ctx, s.repo, headSHA)
+		},
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.CommitChecks)
+			return append(checkChecks("Contexts[].", first(g.Contexts)), []check{
+				eq("Ref", g.Ref, headSHA),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("State", g.State, forgeapi.CheckPassing),
+				eq("Passing", g.Passing, 1),
+				eq("Failing", g.Failing, 0),
+				eq("Pending", g.Pending, 0),
+				eq("Neutral", g.Neutral, 0),
+				eq("Unknown", g.Unknown, 0),
+				eq("Total", g.Total, 1),
+			}...)
+		},
+	},
+	{
+		method:   "Client.SetCommitStatus",
+		zero:     forgeapi.CheckContext{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.SetCommitStatus(ctx, s.repo, headSHA, forgeapi.NewCommitStatus{
+				Context: statusContext, Description: statusDesc, TargetURL: statusTarget, State: forgeapi.StatusSuccess,
+			})
+		},
+		expect: func(_ spec.Product, got any) []check { return checkChecks("", got.(forgeapi.CheckContext)) },
+	},
+}
+
+// The canonical commit status the status fixtures carry.
+const (
+	statusContext = "example/build"
+	statusDesc    = "Example build."
+	statusTarget  = "https://ci.example/build/1"
+)
+
+// The canonical check times: started a minute and finished two after
+// createdAt.
+var (
+	startedAt  = createdAt.Add(time.Minute)
+	finishedAt = createdAt.Add(2 * time.Minute)
+)
+
+// checkChecks is the normalized check every status fixture carries, its
+// times each one product alone sends included.
+func checkChecks(prefix string, g forgeapi.CheckContext) []check {
+	return []check{
+		eq(prefix+"Name", g.Name, statusContext),
+		eq(prefix+"Description", g.Description, statusDesc),
+		eq(prefix+"TargetURL", g.TargetURL, statusTarget),
+		eq(prefix+"State", g.State, forgeapi.CheckPassing),
+		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
+		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),
+		eq(prefix+"StartedAt", g.StartedAt, startedAt),
+		eq(prefix+"FinishedAt", g.FinishedAt, finishedAt),
+	}
 }
 
 // labelChecks is the normalized label every label fixture carries, its

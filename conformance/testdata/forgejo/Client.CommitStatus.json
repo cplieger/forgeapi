@@ -1,0 +1,82 @@
+{
+  "//": "cut from the combined status shape Forgejo v17.0.3 serves, its CombinedStatus and CommitStatus API structs at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, login, ids, URLs and times replaced with the canonical subject; the version, API document and settings routes are Client.ListRepos.json's",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d/status",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Total-Count": "1"
+      },
+      "body": {
+        "state": "success",
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "total_count": 1,
+        "statuses": [
+          {
+            "id": 1,
+            "status": "success",
+            "target_url": "https://ci.example/build/1",
+            "description": "Example build.",
+            "url": "https://forge.example/api/v1/repos/example/example/statuses/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+            "context": "example/build",
+            "creator": {
+              "id": 1,
+              "login": "example"
+            },
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-02T00:00:00Z"
+          }
+        ],
+        "commit_url": "https://forge.example/api/v1/repos/example/example/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "url": "https://forge.example/api/v1/repos/example/example/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d/status"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "16.0.0+gitea-1.22.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Forgejo API",
+          "version": "16.0.0+gitea-1.22.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs/{run_id}/logs": {
+            "get": {
+              "operationId": "repoGetActionRunLogs"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50
+      }
+    }
+  ]
+}

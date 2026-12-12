@@ -139,6 +139,7 @@ type Counters struct {
 // Bounds are the per-operation knobs, resolved.
 type Bounds struct {
 	ListPages           int
+	StatusPages         int
 	Retries             int
 	ReadConcurrency     int
 	MutationConcurrency int

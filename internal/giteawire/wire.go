@@ -125,3 +125,23 @@ func ExposedStrategies(r *Repo) []string {
 func APIRoot(web *url.URL) string {
 	return strings.TrimSuffix(web.String(), "/") + "/api/v1"
 }
+
+// The commit status wire shapes (modules/structs/status.go at Gitea v1.27.3
+// and Forgejo v17.0.3).
+type (
+	// Status is one commit status.
+	Status struct {
+		CreatedAt   time.Time `json:"created_at"`
+		UpdatedAt   time.Time `json:"updated_at"`
+		Context     string    `json:"context"`
+		Description string    `json:"description"`
+		TargetURL   string    `json:"target_url"`
+		Status      string    `json:"status"`
+	}
+
+	// CombinedStatus is one page of a commit's latest statuses.
+	CombinedStatus struct {
+		SHA      string   `json:"sha"`
+		Statuses []Status `json:"statuses"`
+	}
+)

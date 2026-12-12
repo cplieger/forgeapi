@@ -63,6 +63,7 @@ type BoundSource interface {
 }
 type Budget struct {
 	ListPages int
+	StatusPages int
 	Retries int
 	ReadConcurrency int
 	MutationConcurrency int
@@ -84,9 +85,20 @@ const CapHasIssues RepoCap = "has_issues"
 const CapPacing ConnectionCap = "pacing"
 const CapReadMergeState GrantCap = "read_merge_state"
 const CapRerunChecks ConnectionCap = "rerun_checks"
+type CheckContext struct {
+	Name string
+	Description string
+	TargetURL string
+	State CheckState
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	StartedAt time.Time
+	FinishedAt time.Time
+}
 const CheckFailing CheckState = iota + 2
 const CheckNeutral CheckState = iota + 3
 const CheckPassing CheckState = iota + 1
+const CheckPending CheckState = iota + 4
 type CheckState int
 func (c CheckState) String() string
 const CheckUnknown CheckState = iota
@@ -99,6 +111,7 @@ func (c *Client) BudgetState() BudgetState
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
 func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
+func (c *Client) CommitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
 func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
 func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (Label, error)
 func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error
@@ -118,6 +131,7 @@ func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTar
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
+func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, req NewCommitStatus) (CheckContext, error)
 func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
 func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CloseCompleted CloseReason = iota + 1
@@ -190,6 +204,19 @@ type Comment struct {
 	WebURL string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+type CommitChecks struct {
+	Ref string
+	Contexts []CheckContext
+	Partial *Partial
+	Moved *Move
+	State CheckState
+	Passing int
+	Failing int
+	Pending int
+	Neutral int
+	Unknown int
+	Total int
 }
 type Connection struct {
 	WebBaseURL string
@@ -270,6 +297,7 @@ const DefaultPageBound = 100
 const DefaultReadCacheBytes = 32 << 20
 const DefaultReadConcurrency = 2
 const DefaultRetries = 2
+const DefaultStatusPages = 3
 type Destination struct {
 	// contains unexported members
 }
@@ -488,6 +516,12 @@ const NeedSignIn = "sign-in"
 type NewComment struct {
 	Body string
 }
+type NewCommitStatus struct {
+	Context string
+	Description string
+	TargetURL string
+	State StatusState
+}
 type NewIssue struct {
 	Title string
 	Body string
@@ -543,6 +577,7 @@ type Partial struct {
 	OmittedAtLeast int
 }
 const PartialBudget PartialReason = iota + 1
+const PartialForbidden PartialReason = iota + 11
 const PartialGraphQLPartial PartialReason = iota + 3
 const PartialLabelsNotApplied PartialReason = iota + 10
 const PartialPaginationCap PartialReason = iota + 4
@@ -689,6 +724,17 @@ func (s StaticSource) LogValue() slog.Value
 func (s StaticSource) MarshalJSON() ([]byte, error)
 func (StaticSource) State() CredState
 func (s StaticSource) Token(context.Context) (string, error)
+const StatusCanceled StatusState = iota + 7
+const StatusError StatusState = iota + 5
+const StatusFailure StatusState = iota + 4
+const StatusPending StatusState = iota + 1
+const StatusRunning StatusState = iota + 2
+const StatusSkipped StatusState = iota + 8
+type StatusState int
+func (s StatusState) String() string
+const StatusSuccess StatusState = iota + 3
+const StatusUnknown StatusState = iota
+const StatusWarning StatusState = iota + 6
 type Support int
 func (s Support) String() string
 const SupportNo Support = iota + 2
@@ -766,6 +812,7 @@ func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option
 func WithRunState(s RunState) ListOption
 func WithState(s ListState) ListOption
+func WithStatusPages(n int) Option
 func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
 

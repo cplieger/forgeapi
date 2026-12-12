@@ -45,14 +45,15 @@ func (s RunState) String() string {
 
 var _ fmt.Stringer = RunState(0)
 
-// CheckState is the result a finished run or job reports.
+// CheckState is the result a finished run or job reports, and the state of
+// one check on a commit and of their fold ([CommitChecks]).
 type CheckState int
 
 // The CheckState members.
 const (
 	// CheckUnknown is the zero value: no result was read, because the run has
-	// not finished or the product sent a result outside its mapping table,
-	// which is counted and logged.
+	// not finished, no check reported, or the product sent a result outside
+	// its mapping table, which is counted and logged.
 	CheckUnknown CheckState = iota
 	// CheckPassing is a success.
 	CheckPassing
@@ -62,12 +63,15 @@ const (
 	// CheckNeutral is a result that neither passed nor failed: neutral,
 	// skipped, cancelled or stale.
 	CheckNeutral
+	// CheckPending is a check that has not finished: queued, running or
+	// waiting. A run's [Run.Conclusion] never holds it.
+	CheckPending
 )
 
-// String returns the member's spelling: "unknown", "passing", "failing" or
-// "neutral".
+// String returns the member's spelling: "unknown", "passing", "failing",
+// "neutral" or "pending".
 func (c CheckState) String() string {
-	return nameOf([]string{nameUnknown, "passing", "failing", "neutral"}, c)
+	return nameOf([]string{nameUnknown, "passing", "failing", memberNeutral, memberPending}, c)
 }
 
 var _ fmt.Stringer = CheckState(0)

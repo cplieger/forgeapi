@@ -30,6 +30,8 @@ type githubDocData interface {
 type githubDocResult struct {
 	// Answer is the answer the document came on.
 	Answer *transport.Response
+	// Errors are the envelope errors beside the data of a partial answer.
+	Errors []githubwire.DocError
 	Cost   int
 	// RootFailed reports a non-NOT_FOUND error on the document's absence root:
 	// the root's null is then that failure.
@@ -88,6 +90,7 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 	}
 	if result.Partial {
 		c.countEnvelope(resp, env.Errors)
+		result.Errors = env.Errors
 	}
 	result.RootFailed = rootFailure != nil
 	return result, nil

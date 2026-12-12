@@ -108,14 +108,19 @@ const (
 	// account may not set them. It rides the created item: [Partial.Fetched]
 	// counts the names applied and [Partial.OmittedAtLeast] those missing.
 	PartialLabelsNotApplied
+	// PartialForbidden means the forge refused part of an item to this
+	// credential and answered the rest, as GitHub refuses a commit's checks
+	// to a fine-grained token without the Checks permission. It rides the
+	// item's own marker; the operation's per-forge block names the part.
+	PartialForbidden
 )
 
 // String returns the member's wire spelling: "unknown", "budget",
 // "rate_limited", "graphql_partial", "pagination_cap", "result_window",
-// "sso_withheld", "token_scoped", "reserve_held", "profile_hidden" or
-// "labels_not_applied".
+// "sso_withheld", "token_scoped", "reserve_held", "profile_hidden",
+// "labels_not_applied" or "forbidden".
 func (p PartialReason) String() string {
-	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held", "profile_hidden", "labels_not_applied"}, p)
+	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held", "profile_hidden", "labels_not_applied", "forbidden"}, p)
 }
 
 var _ fmt.Stringer = PartialReason(0)

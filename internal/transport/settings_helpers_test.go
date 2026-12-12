@@ -21,7 +21,7 @@ type (
 func resolve(opts ...option) Settings {
 	s := Settings{
 		Bounds: Bounds{
-			ListPages: 3, Retries: 2, ReadConcurrency: 2, MutationConcurrency: 1,
+			ListPages: 3, StatusPages: 3, Retries: 2, ReadConcurrency: 2, MutationConcurrency: 1,
 			OperationTimeout: 20 * time.Second, MutationInterval: time.Second,
 		},
 		MutationReserve: 50,

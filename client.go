@@ -46,6 +46,8 @@ type driver interface {
 	createLabel(ctx context.Context, repo RepoRef, req *NewLabel) (Label, error)
 	editLabel(ctx context.Context, repo RepoRef, name string, req *LabelEdit) (Label, error)
 	deleteLabel(ctx context.Context, repo RepoRef, name string) error
+	commitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
+	setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.
