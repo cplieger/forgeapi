@@ -130,6 +130,12 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `apps.RemoveUserInstallationRepo` | supported | unsupported | unsupported | unsupported |
 | `apps.ConvertManifest` | supported | unsupported | unsupported | unsupported |
 
+## Extension `gitlab/ci`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `ci.PlayManualJobs` | unsupported | supported | unsupported | unsupported |
+
 ## Rate-limit pools
 
 Every exchange is charged from its first send to the pool its row names for the product, which `Attempt.Pool` carries and `Client.PoolOf` answers before any answer. An operation whose inputs choose between first exchanges has one variant per alternative, named as `Attempt.Variant` and `PoolOf` name it. Each cell is the variant's first row; an answer naming another of the product's known pools moves that row onto it until an answer names the row's own again. Each cell also states the estimate, the units one exchange reserves in its pool before it is sent (`Attempt.Estimate`: 1 for a request, a GitHub document's predicted points), and on GitHub the secondary points GitHub publishes for the exchange's kind of request (`Attempt.Points`), an estimate on GitHub's own terms. A cell marked served anonymously is one an `Anonymous` connection may call; on such a connection every other answers `CodeAnonymousRefused` before any request.
@@ -263,6 +269,7 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `apps.AddUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.RemoveUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.ConvertManifest` | every call | `integration_manifest`, estimate 1, 5 points, served anonymously | sends nothing | sends nothing | sends nothing |
+| `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 
 ## Published pacing
 

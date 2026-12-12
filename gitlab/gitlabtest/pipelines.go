@@ -73,6 +73,7 @@ type Pipelines struct {
 	pipelines map[int64][]Pipeline
 	commits   map[int64][]Commit
 	statuses  map[string][]Status
+	jobs      map[int64][]Job
 	mu        sync.Mutex
 }
 
@@ -142,6 +143,7 @@ func (s *Pipelines) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}", s.f.inProject(s.readCommit))
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}/statuses", s.f.inProject(s.listStatuses))
 	m.HandleFunc("POST /projects/{id}/statuses/{sha}", s.f.writing(s.f.inProject(s.setStatus)))
+	s.jobRoutes(m)
 }
 
 // list answers the project's pipelines in id order, newest first unless

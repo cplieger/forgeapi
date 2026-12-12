@@ -2162,6 +2162,21 @@ type Plan struct {
 func ReadByID(ctx context.Context, c *forgeapi.Client, forgeID int64) (forgeapi.Owner, error)
 func ReadPlan(ctx context.Context, c *forgeapi.Client, org string) (Plan, error)
 
+## package ci (./gitlab/ci)
+
+type Feature int
+const FeatureManualJobs Feature = iota + 1
+const FeatureUnknown Feature = iota
+type Job struct {
+	Name string
+	Stage string
+	WebURL string
+	ID int64
+	Trigger bool
+}
+func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
+func PlayManualJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pipelineID int64) ([]Job, error)
+
 ## package gitlabtest (./gitlab/gitlabtest)
 
 type Commit struct {
@@ -2214,6 +2229,16 @@ func (s *Issues) Add(projectID int64, issue *Issue)
 func (s *Issues) AddLabel(projectID int64, label Label)
 func (s *Issues) Issue(projectID int64, iid int) (Issue, bool)
 func (s *Issues) Labels(projectID int64) []Label
+type Job struct {
+	Name string
+	Stage string
+	Status string
+	ID int64
+	Pipeline int64
+	Trigger bool
+	AllowFailure bool
+	Retried bool
+}
 type Label struct {
 	Name string
 	Color string
@@ -2268,7 +2293,9 @@ type Pipelines struct {
 }
 func (s *Pipelines) Add(projectID int64, p *Pipeline)
 func (s *Pipelines) AddCommit(projectID int64, c *Commit)
+func (s *Pipelines) AddJob(projectID int64, j *Job)
 func (s *Pipelines) AddStatus(projectID int64, sha string, st *Status)
+func (s *Pipelines) Job(projectID, id int64) (Job, bool)
 func (s *Pipelines) Pipeline(projectID, id int64) (Pipeline, bool)
 func (s *Pipelines) Statuses(projectID int64, sha string) []Status
 type Project struct {

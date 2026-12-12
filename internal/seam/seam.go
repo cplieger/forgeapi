@@ -87,6 +87,9 @@ type Call struct {
 	// [forgeapi.WithRunState], folded into its continuation; the call's
 	// Query carries the state as the row spells it.
 	Runs bool
+	// Project says Segments[0] holds a GitLab project's namespace path,
+	// sent as one argument with its separators encoded ([GitLabProject]).
+	Project bool
 }
 
 // Answer is one exchange's answer: its status, and the refusal
@@ -478,14 +481,38 @@ func (x *Conn) Partial(reason forgeapi.PartialReason, fetched, omitted int) *for
 // refusal [forgeapi.CodeRepoRefInvalid] of a reference that is not a GitHub
 // repository's, with nothing sent.
 func RepoSegments(repo forgeapi.RepoRef) ([]string, error) {
-	if repo.Family != forgeapi.FamilyUnknown && repo.Family != forgeapi.FamilyGitHub {
-		return nil, link.ErrorOf(transport.Local(codes.RepoRefInvalid, "repository reference belongs to another family"))
-	}
-	if err := forgeapi.ValidateSelector(forgeapi.FamilyGitHub, repo.Selector); err != nil {
+	return ownerAndName(forgeapi.FamilyGitHub, repo)
+}
+
+// GiteaRepoSegments is [RepoSegments] for a Gitea or Forgejo repository.
+func GiteaRepoSegments(repo forgeapi.RepoRef) ([]string, error) {
+	return ownerAndName(forgeapi.FamilyGitea, repo)
+}
+
+func ownerAndName(f forgeapi.Family, repo forgeapi.RepoRef) ([]string, error) {
+	if err := familyRepo(f, repo); err != nil {
 		return nil, err
 	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
 	return []string{owner, name}, nil
+}
+
+// GitLabProject is the call naming GitLab project repo, its namespace path
+// as its first segment, then rest, or the refusal
+// [forgeapi.CodeRepoRefInvalid] of a reference of another family or one
+// that is not a GitLab project path, before any request.
+func GitLabProject(repo forgeapi.RepoRef, rest ...string) (*Call, error) {
+	if err := familyRepo(forgeapi.FamilyGitLab, repo); err != nil {
+		return nil, err
+	}
+	return &Call{Segments: append([]string{repo.Selector}, rest...), Project: true}, nil
+}
+
+func familyRepo(f forgeapi.Family, repo forgeapi.RepoRef) error {
+	if repo.Family != forgeapi.FamilyUnknown && repo.Family != f {
+		return link.ErrorOf(transport.Local(codes.RepoRefInvalid, "repository reference belongs to another family"))
+	}
+	return forgeapi.ValidateSelector(f, repo.Selector)
 }
 
 // served is op's entry on this client's product and the row its variant
@@ -527,9 +554,12 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 		if next == len(call.Segments) {
 			break
 		}
-		if slices.Contains(call.Names, next) {
+		switch {
+		case call.Project && next == 0:
+			parts = append(parts, transport.ProjectPath(call.Segments[next]))
+		case slices.Contains(call.Names, next):
 			parts = append(parts, transport.Name(call.Segments[next]))
-		} else {
+		default:
 			parts = append(parts, transport.Segment(call.Segments[next]))
 		}
 		next++

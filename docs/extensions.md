@@ -21,7 +21,8 @@ Removing an exported function is a breaking change. During the `v3.0.0-dev.N` se
 | Package | Forge | Covers | Why it is not in the base | Ships |
 | --- | --- | --- | --- | --- |
 | `github/owners` | GitHub | an owner by its account id, an organization's plan | Gitea and Forgejo have no owner-by-id route, and only GitHub's plan has a consumer | this tag |
-| `github/actions` | GitHub | runs and their jobs, self-hosted runners and their labels, runner groups, the self-hosted runner policy, variables, workflows, the Actions inbound domains | one consumer needs these, on GitHub alone | this tag |
+| `github/actions` | GitHub | runs and their jobs, a whole run started again, a fork's run approved, deployment reviews, self-hosted runners and their labels, runner groups, the self-hosted runner policy, variables, workflows, the Actions inbound domains | one consumer needs these, on GitHub alone; GitLab has no whole-run rerun and Gitea and Forgejo no deployment reviews | this tag |
+| `gitlab/ci` | GitLab | the manual jobs a pipeline waits on, started | only GitLab holds a pipeline on a manual job | this tag |
 | `github/apps` | GitHub | the App, its installations and their repositories, a user's installations, the manifest conversion | only GitHub has Apps | this tag |
 | `github/security` | GitHub | code scanning, Dependabot and secret-scanning alerts | Gitea and Forgejo serve no findings | a later dev tag |
 | `gitlab/security` | GitLab | vulnerability findings | the same | a later dev tag |
