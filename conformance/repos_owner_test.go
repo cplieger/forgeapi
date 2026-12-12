@@ -201,8 +201,9 @@ func TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates(t *testi
 		routes := append(setupRoutes(t, e), notFoundOn(ownedRepoPath(spec.GitLab, owner)),
 			wire{Method: http.MethodGet, Path: "/api/v4/users/" + owner + "/projects", Status: http.StatusOK, Body: json.RawMessage(`[]`)})
 		got, _, err := listAgainst(t, e, fixture{Routes: routes}, forgeapi.WithOwner(owner))
-		if err != nil || len(got.(forgeapi.Page[forgeapi.Repository]).Items) != 0 {
-			t.Errorf("ListRepos(WithOwner(a private-profile user)) on GitLab = %v, error %v, want an empty page and no error: %s", got, err, d.Says)
+		page, _ := got.(forgeapi.Page[forgeapi.Repository])
+		if err != nil || len(page.Items) != 0 || page.Partial == nil || page.Partial.Reason != forgeapi.PartialProfileHidden {
+			t.Errorf("ListRepos(WithOwner(a private-profile user)) on GitLab = %+v, error %v, want an empty page marked profile_hidden and no error: %s", got, err, d.Says)
 		}
 	})
 }

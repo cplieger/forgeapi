@@ -835,7 +835,7 @@ var Table = slices.Concat([]Entry{
 			{
 				Field: "error, owner unresolved",
 				Kind:  CannotSupply,
-				Says:  "no refusal for a user whose profile is private: the user route answers it an empty list, so such an owner reads as owning nothing",
+				Says:  "no refusal for a user whose profile is private: the user route answers it an empty list, which the page marks profile_hidden, since it is no proof of a user owning nothing",
 			},
 		},
 	},

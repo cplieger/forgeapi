@@ -188,7 +188,7 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 //	Items[].Affordances.Support(CapCanPush), under a group owner scope  cannot supply        SupportUnknown: the group route answers its rows without the permissions object the other two routes carry
 //	Items[].Affordances.Support(CapHasIssues).Evidence                  cannot supply        no source on the row, anonymous
 //	Items[].Private                                                     differs in shape     visibility string, no private key
-//	error, owner unresolved                                             cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, so such an owner reads as owning nothing
+//	error, owner unresolved                                             cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, which the page marks profile_hidden, since it is no proof of a user owning nothing
 //
 // GitHub sends this, where a wrong default would change the request silently:
 //

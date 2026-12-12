@@ -234,6 +234,32 @@ func TestWithVisibilityIsSentAsTheForgesFilterWhereItHasOne(t *testing.T) {
 	})
 }
 
+// GitLab answers a private profile's projects as an empty list ("List a
+// user's projects", doc/api/projects.md), so only an empty first page the
+// route served is marked; a page the private filter emptied is not.
+func TestGitLabAUserNamespacesEmptyFirstPageIsProfileHidden(t *testing.T) {
+	userRoute := "GET /api/v4/users/example/projects"
+	for _, test := range []struct {
+		name   string
+		body   string
+		hidden bool
+	}{
+		{name: "an_empty_list", body: repoRows(), hidden: true},
+		{name: "a_list_the_private_filter_emptied", body: repoRows(gitlabListRow(3, "public"))},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newRepoListForge(map[string]repoListAnswer{userRoute: {body: test.body}})
+			page, err := repoListClient(t, "gitlab", f, "").ListRepos(t.Context(), WithOwner("example"), WithVisibility(VisibilityPrivate))
+			if err != nil || len(page.Items) != 0 {
+				t.Fatalf("ListRepos = (%+v, %v), want no rows", page, err)
+			}
+			if hidden := page.Partial != nil && page.Partial.Reason == PartialProfileHidden; hidden != test.hidden {
+				t.Errorf("ListRepos = partial %+v, want profile_hidden %t", page.Partial, test.hidden)
+			}
+		})
+	}
+}
+
 func TestWithVisibilityFiltersTheRowsWhereTheForgeHasNoFilter(t *testing.T) {
 	t.Run("gitlab_private", func(t *testing.T) {
 		header := http.Header{"X-Total": {"3"}}
