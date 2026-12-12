@@ -729,17 +729,28 @@ func TestEveryGrantFailureIsTheSources(t *testing.T) {
 }
 
 // A denied poll carries its answer's own figures, and a later Poll, which
-// sends nothing, answers that denial again, its status and figures included.
+// sends nothing, answers that denial again, its status and figures included,
+// after Close and after the codes' expiry too.
 func TestADevicePollDenialKeepsItsAnswersFigures(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		denial := reply{status: 400, body: `{"error":"access_denied"}`, header: []string{"X-RateLimit-Resource", "core", "X-RateLimit-Remaining", "4321"}}
-		g := startGrant(t, newGrantWire(githubCodes(5, 900), denial))
+		w := newGrantWire(githubCodes(5, 900), denial)
+		g := startGrant(t, w)
 		_, _, err := g.Poll(t.Context())
 		if fe := grantErr(t, err, forgeapi.CodeGrantDenied, 400); fe.Pool != "core" || fe.Remaining != 4321 {
 			t.Errorf("Poll = %v (Pool %q, Remaining %d), want Pool core, Remaining 4321", err, fe.Pool, fe.Remaining)
 		}
 		_, _, again := g.Poll(t.Context())
 		creds.SameAnswer(t, err, again)
+		g.Close()
+		_, _, closed := g.Poll(t.Context())
+		creds.SameAnswer(t, err, closed)
+		time.Sleep(time.Until(g.Expires()) + time.Second)
+		_, _, expired := g.Poll(t.Context())
+		creds.SameAnswer(t, err, expired)
+		if n := len(w.polled()); n != 1 {
+			t.Errorf("the wire saw %d poll(s), want 1", n)
+		}
 	})
 }
 

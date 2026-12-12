@@ -2,9 +2,9 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to v3.0.0-dev.33
+## Upgrading to v3.0.0-dev.35
 
-This dev tag answers each call inside a credential source's hold of a refusal with that refusal's status and figures, where `v3.0.0-dev.31` and `v3.0.0-dev.32` answered `Status` 0 and no figures. The API is unchanged.
+This dev tag answers each call inside a credential source's hold of a refusal with that refusal's status and figures, where `v3.0.0-dev.31` to `v3.0.0-dev.34` answered `Status` 0 and no figures. The API is unchanged.
 
 ### Edits, in order
 
