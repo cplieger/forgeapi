@@ -185,19 +185,26 @@ func (c *giteaClient) readRun(ctx context.Context, repo RepoRef, run RunRef) (Ru
 	if err := checkRunRef(run); err != nil {
 		return Run{}, err
 	}
+	got, _, err := c.runAt(ctx, op, repo, run)
+	return got, err
+}
+
+// runAt reads run as op's row of the run route, with the answer it came in,
+// refusing a repository that moved with its new home.
+func (c *giteaClient) runAt(ctx context.Context, op string, repo RepoRef, run RunRef) (Run, *transport.Response, error) {
 	var record giteawire.Run
 	addr := &giteaAddress{named: repo}
 	if failed := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/actions/runs/{run}", addr, "/actions/runs/"+strconv.FormatInt(run.ID, 10), nil, &record); failed != nil {
-		return Run{}, failed
+		return Run{}, nil, failed
 	}
 	if addr.successor != nil {
 		moved, err := c.listMoved(ctx, op, addr)
 		if err != nil {
-			return Run{}, err
+			return Run{}, nil, err
 		}
-		return Run{}, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+		return Run{}, nil, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
 	}
-	return c.normalizeRun(&record, repo), nil
+	return c.normalizeRun(&record, repo), addr.answer, nil
 }
 
 // normalizeRun is the run normalizer, every field read under whichever of
