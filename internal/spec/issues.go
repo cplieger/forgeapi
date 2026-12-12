@@ -36,6 +36,7 @@ const (
 	methodMyIssues   = "Client.ListMyIssues"
 	totalOnUser      = "Total, under a user's owner scope"
 	fieldTotal       = "Total"
+	fieldRef         = "Ref"
 	ownerLookupRow   = "OwnerLookup"
 	fieldAuthorKind  = "AuthorKind"
 )
@@ -60,7 +61,7 @@ var (
 		{Field: "LockReason", Kind: CannotSupply, Says: "LockReasonUnknown: the issue record carries no lock reason"},
 	}
 	issueGitLab = []Departure{
-		{Field: "Ref", Kind: DiffersInSpelling, Says: "iid int, the project's own sequence"},
+		{Field: fieldRef, Kind: DiffersInSpelling, Says: "iid int, the project's own sequence"},
 		{Field: "State", Kind: DiffersInSpelling, Says: "state string, opened"},
 		{Field: fieldAuthorKind, Kind: CannotSupply, Says: "AccountKindUnknown: the author is a UserBasic, which carries no bot key (lib/api/entities/issue_basic.rb:25, user_basic.rb)"},
 	}

@@ -63,6 +63,8 @@ type driver interface {
 	deleteTag(ctx context.Context, repo RepoRef, name string) error
 	addReleaseAsset(ctx context.Context, repo RepoRef, tag string, req *NewAsset) (Asset, error)
 	deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error
+	editRepo(ctx context.Context, repo RepoRef, req *RepoEdit) (Repository, error)
+	archiveRepo(ctx context.Context, repo RepoRef, archived bool) (Repository, error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

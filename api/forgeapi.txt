@@ -136,6 +136,7 @@ type Client struct {
 func (c *Client) AddComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
 func (c *Client) AddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error)
+func (c *Client) ArchiveRepo(ctx context.Context, repo RepoRef) (Repository, error)
 func (c *Client) BudgetState() BudgetState
 func (c *Client) CancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error
 func (c *Client) Caps() ConnectionCaps
@@ -153,6 +154,7 @@ func (c *Client) DeleteTag(ctx context.Context, repo RepoRef, name string) error
 func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueEdit) (Issue, error)
 func (c *Client) EditLabel(ctx context.Context, repo RepoRef, name string, req LabelEdit) (Label, error)
 func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req ReleaseEdit) (Release, error)
+func (c *Client) EditRepo(ctx context.Context, repo RepoRef, req RepoEdit) (Repository, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
@@ -175,6 +177,7 @@ func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAfforda
 func (c *Client) RerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
 func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, req NewCommitStatus) (CheckContext, error)
+func (c *Client) UnarchiveRepo(ctx context.Context, repo RepoRef) (Repository, error)
 func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
 func (c *Client) Whoami(ctx context.Context) (Account, error)
 const CloseCompleted CloseReason = iota + 1
@@ -766,6 +769,12 @@ type RepoAffordances struct {
 func (a RepoAffordances) Support(k RepoCap) (Support, Evidence)
 type RepoCap string
 func RepoCapabilities() []RepoCap
+type RepoEdit struct {
+	Description *string
+	Visibility *Visibility
+	Topics *[]string
+	DefaultBranch *string
+}
 const RepoIDPrefix = "v1."
 type RepoRef struct {
 	ID string

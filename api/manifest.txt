@@ -122,6 +122,7 @@ Client: actions.AddRunnerGroupRunner
 Client.AddComment: conformance.workItemOperations (test)
 Client.AddLabels: conformance.workItemOperations (test)
 Client.AddReleaseAsset: conformance.workItemOperations (test)
+Client.ArchiveRepo: conformance.repoWriteOperations (test)
 Client.BudgetState: conformance.operations (test)
 Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: seam.Conn.Hosted
@@ -139,6 +140,7 @@ Client.DeleteTag: conformance.workItemOperations (test)
 Client.EditIssue: conformance.workItemOperations (test)
 Client.EditLabel: conformance.workItemOperations (test)
 Client.EditRelease: conformance.workItemOperations (test)
+Client.EditRepo: conformance.repoWriteOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
 Client.LatestRelease: conformance.workItemOperations (test)
 Client.ListIssues: conformance.workItemOperations (test)
@@ -161,6 +163,7 @@ Client.RepoAffordances: conformance.operations (test)
 Client.RerunFailedRun: conformance.TestAForgejoBefore17RefusesTheReRunWithNoRequestOfItsOwn (test)
 Client.ResolveOwner: conformance.operations (test)
 Client.SetCommitStatus: conformance.workItemOperations (test)
+Client.UnarchiveRepo: conformance.repoWriteOperations (test)
 Client.UnlockIssue: conformance.workItemOperations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CloseCompleted: forgeapi.checkClose
@@ -700,6 +703,11 @@ RepoAffordances.MergeStrategies: forgeapi.giteaClient.normalizeAffordances
 RepoAffordances.Support: conformance.TestTheOwnerScopeListsTheOwnersRepositories (test)
 RepoCap: forgeapi.CapHasIssues
 RepoCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
+RepoEdit: forgeapi.Client.EditRepo
+RepoEdit.DefaultBranch: forgeapi.RepoEdit.editsRecord
+RepoEdit.Description: forgeapi.RepoEdit.editsRecord
+RepoEdit.Topics: forgeapi.RepoEdit.topicsSent
+RepoEdit.Visibility: forgeapi.RepoEdit.editsRecord
 RepoIDPrefix: forgeapi.DecodeRepoRef
 RepoRef: actions.DisableWorkflow
 RepoRef.DisplayPath: forgeapi.DecodeRepoRef
@@ -846,12 +854,12 @@ VersionRefused: forgeapi.versionHolder.answer
 VersionState: forgeapi.ConnectionCaps
 VersionState.String: forgeapi.TestVersionStateSpelling (test)
 VersionUnread: forgeapi.versionHolder.detected
-Visibility: forgeapi.Repository
-Visibility.String: forgeapi.gitlabVisibilityQuery
-VisibilityInternal: forgeapi.giteaVisibility
-VisibilityPrivate: forgeapi.giteaVisibility
+Visibility: forgeapi.RepoEdit
+Visibility.String: forgeapi.githubClient.editRepo
+VisibilityInternal: forgeapi.checkRepoEdit
+VisibilityPrivate: forgeapi.checkRepoEdit
 VisibilityPublic: forgeapi.giteaVisibility
-VisibilityUnknown: forgeapi.TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList (test)
+VisibilityUnknown: forgeapi.TestARepoEditNoForgeTakesIsRefusedBeforeAnyRequest (test)
 WaitApproval: forgeapi.githubClient.runState
 WaitForkApproval: forgeapi.giteaClient.normalizeRun
 WaitManualJob: forgeapi.gitlabClient.normalizeRun

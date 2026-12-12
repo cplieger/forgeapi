@@ -703,7 +703,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Requests:  Requests{Min: 1, Max: 3},
 		Support:   Supported,
 		Departures: []Departure{
-			{Field: "Ref", Kind: DiffersInSpelling, Says: "namespace path selector"},
+			gitlabProjectSpelling,
 			{Field: "Affordances.Support(CapHasIssues)", Kind: DiffersInShape, Says: "varies by permission"},
 			{Field: "Affordances.Support(CapCanPush)", Kind: DiffersInShape, Says: "from a role integer, held to the token's scopes"},
 			{Field: "Affordances.Support(CapHasIssues).Evidence", Kind: CannotSupply, Says: "no source on the row, anonymous"},
@@ -1207,7 +1207,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), runsEntries(), runWritesEntries(), releasesEntries(), actionsEntries(), appsEntries()))
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), runsEntries(), runWritesEntries(), releasesEntries(), reposWriteEntries(), actionsEntries(), appsEntries()))
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

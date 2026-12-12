@@ -170,24 +170,7 @@ var operations = slices.Concat([]operation{
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.ReadRepo(ctx, forgeapi.ByRef(s.repo))
 		},
-		expect: func(p spec.Product, got any) []check {
-			g := got.(forgeapi.Repository)
-			return slices.Concat(affordanceChecks("Affordances.", g.Affordances), []check{
-				eq("Ref", g.Ref, repoRef(p)),
-				eq("ForgeID", g.ForgeID, int64(repoForgeID)),
-				eq("Owner.ForgeID", g.Owner.ForgeID, int64(ownerID)),
-				eq("Owner.Login", g.Owner.Login, owner),
-				eq("Owner.Kind", g.Owner.Kind, forgeapi.OwnerOrg),
-				present("Owner.WebURL", g.Owner.WebURL, ""),
-				eq("Description", g.Description, repoDesc),
-				eq("WebURL", g.WebURL, repoWebURL),
-				eq("CloneURL", g.CloneURL, repoCloneURL),
-				eq("UpdatedAt", g.UpdatedAt, updatedAt),
-				eq("Visibility", g.Visibility, forgeapi.VisibilityPublic),
-				eq("Archived", g.Archived, false),
-				eq("Fork", g.Fork, false),
-			}, repoFieldChecks("", g))
-		},
+		expect: func(p spec.Product, got any) []check { return repoChecks(p, got.(forgeapi.Repository)) },
 	},
 	{
 		method: "Client.ListOwners",
@@ -328,7 +311,26 @@ var operations = slices.Concat([]operation{
 			}
 		},
 	},
-}, workItemOperations)
+}, workItemOperations, repoWriteOperations)
+
+// repoChecks is the canonical repository, as a single read answers it.
+func repoChecks(p spec.Product, g forgeapi.Repository) []check {
+	return slices.Concat(affordanceChecks("Affordances.", g.Affordances), []check{
+		eq("Ref", g.Ref, repoRef(p)),
+		eq("ForgeID", g.ForgeID, int64(repoForgeID)),
+		eq("Owner.ForgeID", g.Owner.ForgeID, int64(ownerID)),
+		eq("Owner.Login", g.Owner.Login, owner),
+		eq("Owner.Kind", g.Owner.Kind, forgeapi.OwnerOrg),
+		present("Owner.WebURL", g.Owner.WebURL, ""),
+		eq("Description", g.Description, repoDesc),
+		eq("WebURL", g.WebURL, repoWebURL),
+		eq("CloneURL", g.CloneURL, repoCloneURL),
+		eq("UpdatedAt", g.UpdatedAt, updatedAt),
+		eq("Visibility", g.Visibility, forgeapi.VisibilityPublic),
+		eq("Archived", g.Archived, false),
+		eq("Fork", g.Fork, false),
+	}, repoFieldChecks("", g))
+}
 
 // affordanceChecks is the normalized repository affordances, one statement serving
 // the accessor and the listing row that carries the same record.
