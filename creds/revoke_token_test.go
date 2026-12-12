@@ -191,7 +191,7 @@ func TestRevokeRecordEndsAGiteaTokenByItsSelfRoute(t *testing.T) {
 		lost   bool
 	}{
 		{name: "revoked", rep: reply{status: http.StatusNoContent}},
-		{name: "already_ended", rep: reply{status: http.StatusUnauthorized, body: `{"message":"token is required"}`}},
+		{name: "already_ended", rep: reply{status: http.StatusUnauthorized, body: `{"message":"invalid username, password or token","url":"https://gitea.example/api/swagger"}`}},
 		{name: "on_forgejo_or_gitea_before_1.27.0", rep: unrouted, code: forgeapi.CodeGrantUnsupported, status: http.StatusNotFound},
 		{name: "a_method_not_allowed", rep: reply{status: http.StatusMethodNotAllowed, body: `{"message":"method not allowed"}`}, code: forgeapi.CodeGrantUnsupported, status: http.StatusMethodNotAllowed},
 		{name: "refused", rep: reply{status: http.StatusForbidden, body: `{"message":"forbidden"}`}, code: refusedCode, status: http.StatusForbidden},
@@ -216,8 +216,13 @@ func TestRevokeRecordEndsAGiteaTokenByItsSelfRoute(t *testing.T) {
 			case err != nil:
 				grantErr(t, err, codeOf(err), test.status)
 			}
-			if fe, ok := errors.AsType[*forgeapi.Error](err); ok && test.code == forgeapi.CodeGrantUnsupported && (fe.Kind != forgeapi.KindUnsupported || fe.Retryable) {
-				t.Errorf("RevokeRecord = kind %v, retryable %t, want unsupported and final", fe.Kind, fe.Retryable)
+			if fe, ok := errors.AsType[*forgeapi.Error](err); ok && test.code == forgeapi.CodeGrantUnsupported {
+				if fe.Kind != forgeapi.KindUnsupported || fe.Retryable {
+					t.Errorf("RevokeRecord = kind %v, retryable %t, want unsupported and final", fe.Kind, fe.Retryable)
+				}
+				if want := "the instance ends no such credential by DELETE /token: Forgejo, Gitea before 1.27.0, or a credential that is not a Gitea access token"; fe.Message != want {
+					t.Errorf("RevokeRecord message = %q, want %q", fe.Message, want)
+				}
 			}
 			if got := w.paths(); !slices.Equal(got, []string{giteaSelf}) {
 				t.Errorf("requests = %q, want the self route once", got)

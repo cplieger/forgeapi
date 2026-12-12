@@ -12,9 +12,12 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
-// textGiteaRevoke answers a Gitea-family instance with no DELETE /token, which
-// is Forgejo (v17.0.3) or Gitea before 1.27.0 (routers/api/v1/api.go there).
-const textGiteaRevoke = "Forgejo and Gitea before 1.27.0 serve no route a token ends itself by"
+// textGiteaRevoke answers a 404 or 405 to DELETE /token, which proves only that
+// the instance ends no such credential by that route: Forgejo (v17.0.3), Gitea
+// before 1.27.0 (routers/api/v1/api.go there), or a credential Gitea 1.27 signs
+// in but getToken cannot find, such as an Actions task or OAuth2 access token
+// (routers/api/v1/token/token.go at v1.27.3).
+const textGiteaRevoke = "the instance ends no such credential by DELETE /token: Forgejo, Gitea before 1.27.0, or a credential that is not a Gitea access token"
 
 // tokenCore opens a transport over conn carrying rec's token, after
 // refusing a record saved for another destination.
@@ -32,8 +35,10 @@ func tokenCore(conn *forgeapi.Connection, rec *Record, opts []forgeapi.Option) (
 	return link.Core(*conn, opts, revokeCredential{token: rec.Token}, link.CoreAPI)
 }
 
-// selfRevokeAnswer reads a token DELETE's failure, a lost answer as
-// [lostRevoke]; every answer it reaches, a 401 included, ends the token.
+// selfRevokeAnswer reads a token DELETE's failure. A status in the request's
+// Answers ends the token (204, or 401 once it no longer authenticates), a lost
+// answer is [lostRevoke]'s, and every other failure (a 403, a 500) is the
+// revoke's failure with Source true.
 func selfRevokeAnswer(family forgeapi.Family, err error) error {
 	fe, ok := errors.AsType[*transport.Failure](err)
 	if lost := lostRevoke(family, fe); lost != nil {
