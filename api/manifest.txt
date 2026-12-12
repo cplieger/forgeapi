@@ -477,7 +477,7 @@ Support: actions.Offered
 Support.String: an interface's String
 SupportNo: forgeapi.giteaRerunCapability
 SupportUnknown: actions.Offered
-SupportYes: actions.every
+SupportYes: forgeapi.giteaClient.grantCaps
 TokenAppInstallation: forgeapi.githubClient.sendREST
 TokenAppUser: forgeapi.githubClient.listOwners
 TokenClassic: forgeapi.giteaClient.whoami
@@ -868,7 +868,7 @@ EnabledAll: actions.Enabled.String
 EnabledNone: actions.Enabled.String
 EnabledSelected: actions.Enabled.String
 EnabledUnknown: actions.SelfHostedPolicy
-EnvVariables: actions.repoScopeVars (test)
+EnvVariables: actions.TestAnEnvironmentsNameIsSentPercentEscaped (test)
 Feature: actions.FeatureUnknown
 FeatureInboundDomains: actions.Offered
 FeatureQueue: actions.Offered
@@ -950,7 +950,7 @@ QueuedRun.RepoID: actions.queuedRun
 QueuedRun.Run: actions.queuedRun
 ReadRunner: actions.TestLiveActions (test)
 ReadRunnerGroup: actions.TestReadRunnerGroupDecodesTheDocumentedGroup (test)
-ReadVariable: actions.TestReadVariableAnswersAnOrganizationVariablesVisibility (test)
+ReadVariable: actions.TestAnEnvironmentsNameIsSentPercentEscaped (test)
 ReadWorkflow: actions.TestReadWorkflowDecodesTheDocumentedWorkflow (test)
 RemoveCustomRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
 RemoveRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
@@ -1025,7 +1025,7 @@ Visibility.String: actions.CreateRunnerGroup
 VisibilityAll: actions.Visibility.String
 VisibilityPrivate: actions.Visibility.String
 VisibilitySelected: actions.VariableValue.body
-VisibilityUnknown: actions.CreateRunnerGroup
+VisibilityUnknown: actions.VariableValue.body
 Workflow: actions.ListWorkflows
 Workflow.BadgeURL: actions.workflow
 Workflow.CreatedAt: actions.workflow

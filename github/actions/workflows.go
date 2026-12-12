@@ -226,7 +226,8 @@ func DisableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.Repo
 // (https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event).
 const maxDispatchInputs = 25
 
-// Dispatch is the run [DispatchWorkflow] asks for.
+// Dispatch is the run [DispatchWorkflow] asks for; a nil one is refused
+// [forgeapi.CodeRequestInvalid] before any request.
 type Dispatch struct {
 	// Inputs are the workflow_dispatch inputs by name, at most 25; one the
 	// workflow does not declare is refused by GitHub, and nil sends the
@@ -262,6 +263,8 @@ type Dispatched struct {
 //	actions.DispatchWorkflow  GitHub core, estimate 1, 5 points
 func DispatchWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string, d *Dispatch) (Dispatched, error) {
 	switch {
+	case d == nil:
+		return Dispatched{}, seam.Invalid(seam.Say("the call names no dispatch"))
 	case d.Ref == "":
 		return Dispatched{}, seam.Invalid(seam.Say("the dispatch names no ref"))
 	case len(d.Inputs) > maxDispatchInputs:

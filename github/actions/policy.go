@@ -85,7 +85,9 @@ func SelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string) (Enab
 }
 
 // SetSelfHostedPolicy sets which repositories of organization org may use
-// repository-level self-hosted runners.
+// repository-level self-hosted runners. [EnabledUnknown] and a value no
+// member holds are refused [forgeapi.CodeRequestInvalid] before any
+// request.
 //
 // Per forge:
 //
@@ -98,7 +100,7 @@ func SelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string) (Enab
 //
 //	actions.SetSelfHostedPolicy  GitHub core, estimate 1, 5 points
 func SetSelfHostedPolicy(ctx context.Context, c *forgeapi.Client, org string, e Enabled) error {
-	if e == EnabledUnknown {
+	if e.String() == nameUnknown {
 		return seam.Invalid(seam.Say("the policy names no setting GitHub takes"))
 	}
 	call, err := orgCall(org)

@@ -151,7 +151,8 @@ func runnerGroup(x *seam.Conn, w *wireGroup) RunnerGroup {
 	}
 }
 
-// NewRunnerGroup is a runner group [CreateRunnerGroup] creates.
+// NewRunnerGroup is a runner group [CreateRunnerGroup] creates; a nil one
+// is refused [forgeapi.CodeRequestInvalid] before any request.
 type NewRunnerGroup struct {
 	// Name is the group's name; empty is refused
 	// [forgeapi.CodeRequestInvalid] before any request.
@@ -168,8 +169,8 @@ type NewRunnerGroup struct {
 	// RestrictedToWorkflows is set, each "owner/repo/path@ref".
 	SelectedWorkflows []string
 	// Visibility is which repositories may use the group;
-	// [VisibilityUnknown] is refused [forgeapi.CodeRequestInvalid] before
-	// any request.
+	// [VisibilityUnknown] and a value no member holds are refused
+	// [forgeapi.CodeRequestInvalid] before any request.
 	Visibility Visibility
 	// AllowsPublicRepos is whether public repositories may use the group.
 	AllowsPublicRepos bool
@@ -179,10 +180,12 @@ type NewRunnerGroup struct {
 }
 
 // RunnerGroupChange is what [UpdateRunnerGroup] changes; a nil member
-// leaves its setting as it is.
+// leaves its setting as it is, and a nil change is refused
+// [forgeapi.CodeRequestInvalid] before any request.
 type RunnerGroupChange struct {
-	// Visibility is the group's new visibility; [VisibilityUnknown] is
-	// refused [forgeapi.CodeRequestInvalid] before any request.
+	// Visibility is the group's new visibility; [VisibilityUnknown] and a
+	// value no member holds are refused [forgeapi.CodeRequestInvalid]
+	// before any request.
 	Visibility *Visibility
 	// AllowsPublicRepos is whether public repositories may use the group.
 	AllowsPublicRepos *bool
@@ -203,12 +206,15 @@ type RunnerGroupChange struct {
 
 // body is ch as the update route's body.
 func (ch *RunnerGroupChange) body() (map[string]any, error) {
-	if ch.Name == "" {
+	switch {
+	case ch == nil:
+		return nil, seam.Invalid(seam.Say("the call names no change"))
+	case ch.Name == "":
 		return nil, seam.Invalid(seam.Say("the change names no group name, which every update sends"))
 	}
 	body := map[string]any{"name": ch.Name}
 	if ch.Visibility != nil {
-		if *ch.Visibility == VisibilityUnknown {
+		if ch.Visibility.String() == nameUnknown {
 			return nil, seam.Invalid(seam.Say("the change names no visibility GitHub takes"))
 		}
 		body["visibility"] = ch.Visibility.String()
@@ -344,9 +350,11 @@ func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *N
 		return RunnerGroup{}, err
 	}
 	switch {
+	case g == nil:
+		return RunnerGroup{}, seam.Invalid(seam.Say("the call names no group"))
 	case g.Name == "":
 		return RunnerGroup{}, seam.Invalid(seam.Say("the group names no name"))
-	case g.Visibility == VisibilityUnknown:
+	case g.Visibility.String() == nameUnknown:
 		return RunnerGroup{}, seam.Invalid(seam.Say("the group names no visibility GitHub takes"))
 	}
 	repos, err := ids(g.RepoIDs)

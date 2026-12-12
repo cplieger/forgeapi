@@ -51,9 +51,11 @@ func TestSetSelfHostedPolicySendsTheSetting(t *testing.T) {
 	if sent := mustJSON(t, body(t, f, "PUT "+policyRoute)); sent != `{"enabled_repositories":"selected"}` {
 		t.Errorf("sent %s", sent)
 	}
-	err := actions.SetSelfHostedPolicy(t.Context(), c, "octo-org", actions.EnabledUnknown)
-	if e := asError(t, err); e.Code != forgeapi.CodeRequestInvalid || f.Sent("PUT "+policyRoute) != 1 {
-		t.Errorf("SetSelfHostedPolicy(unknown) = %q after %d writes, want %q and nothing sent", e.Code, f.Sent("PUT "+policyRoute), forgeapi.CodeRequestInvalid)
+	for _, e := range []actions.Enabled{actions.EnabledUnknown, actions.Enabled(9)} {
+		err := actions.SetSelfHostedPolicy(t.Context(), c, "octo-org", e)
+		if got := asError(t, err); got.Code != forgeapi.CodeRequestInvalid || f.Sent("PUT "+policyRoute) != 1 {
+			t.Errorf("SetSelfHostedPolicy(%d) = %q after %d writes, want %q and nothing sent", e, got.Code, f.Sent("PUT "+policyRoute), forgeapi.CodeRequestInvalid)
+		}
 	}
 }
 

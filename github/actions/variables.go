@@ -11,13 +11,15 @@ import (
 )
 
 // VariableScope is where a variable is set: a repository, an organization
-// or a repository's environment. The zero VariableScope names none; it and
-// a scope whose repository reference its constructor refused are refused
-// before any request, the zero one [forgeapi.CodeRequestInvalid].
+// or a repository's environment. The zero VariableScope names none; it, a
+// nil one and a scope whose repository reference its constructor refused
+// are refused before any request, the zero and nil ones
+// [forgeapi.CodeRequestInvalid].
 type VariableScope struct {
 	err      error
 	variant  string
 	segments []string
+	names    []int
 }
 
 // RepoVariables is repository repo's variables.
@@ -32,12 +34,14 @@ func OrgVariables(org string) VariableScope {
 	return VariableScope{variant: variantOrg, segments: []string{org}}
 }
 
-// EnvVariables is the variables of environment env of repository repo. A
-// name outside the bytes A-Z, a-z, 0-9 and "-_.+~" is refused
-// [forgeapi.CodeRepoRefInvalid] before any request.
+// EnvVariables is the variables of environment env of repository repo, the
+// name sent percent-escaped, as GitHub's routes take it. Before any
+// request, an empty name is refused [forgeapi.CodeRequestInvalid], and one
+// holding a control character, a "\", an empty, "." or ".." component or a
+// "%" before two hex digits [forgeapi.CodeRepoRefInvalid].
 func EnvVariables(repo forgeapi.RepoRef, env string) VariableScope {
 	segments, err := seam.RepoSegments(repo)
-	return VariableScope{variant: variantEnv, segments: append(segments, env), err: err}
+	return VariableScope{variant: variantEnv, segments: append(segments, env), names: []int{len(segments)}, err: err}
 }
 
 // variantEnv is an environment's variable variant.
@@ -47,6 +51,8 @@ const variantEnv = "env"
 // refusal of a scope or a variable name naming nothing.
 func (s *VariableScope) call(rest ...string) (*seam.Call, error) {
 	switch {
+	case s == nil:
+		return nil, seam.Invalid(seam.Say("the call names no scope"))
 	case s.err != nil:
 		return nil, s.err
 	case s.variant == "" || slices.Contains(s.segments, ""):
@@ -54,7 +60,7 @@ func (s *VariableScope) call(rest ...string) (*seam.Call, error) {
 	case slices.Contains(rest, ""):
 		return nil, seam.Invalid(seam.Say("the call names no variable"))
 	}
-	return &seam.Call{Variant: s.variant, Segments: append(slices.Clone(s.segments), rest...)}, nil
+	return &seam.Call{Variant: s.variant, Segments: append(slices.Clone(s.segments), rest...), Names: s.names}, nil
 }
 
 // createRow is the row that creates a variable in the scope variant names.
@@ -167,7 +173,8 @@ func ReadVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, nam
 	return variable(x, &w), true, nil
 }
 
-// VariableValue is the whole variable [SetVariable] sets.
+// VariableValue is the whole variable [SetVariable] sets; a nil one is
+// refused [forgeapi.CodeRequestInvalid] before any request.
 type VariableValue struct {
 	// Name is the variable's name; empty is refused
 	// [forgeapi.CodeRequestInvalid] before any request.
@@ -180,15 +187,19 @@ type VariableValue struct {
 	// any request.
 	RepoIDs []int64
 	// Visibility is an organization variable's visibility, which every set
-	// sends, so [VisibilityUnknown] is refused there; on a repository's or
-	// an environment's variable, any other is refused. Each refusal is
+	// sends, so [VisibilityUnknown] and a value no member holds are refused
+	// there; on a repository's or an environment's variable, any but
+	// [VisibilityUnknown] is refused. Each refusal is
 	// [forgeapi.CodeRequestInvalid] before any request.
 	Visibility Visibility
 }
 
 // body is v as the body of a write in the scope variant names.
 func (v *VariableValue) body(variant string) (map[string]any, error) {
-	if v.Name == "" {
+	switch {
+	case v == nil:
+		return nil, seam.Invalid(seam.Say("the call names no variable value"))
+	case v.Name == "":
 		return nil, seam.Invalid(seam.Say("the variable names no name"))
 	}
 	body := map[string]any{"name": v.Name, "value": v.Value}
@@ -197,7 +208,7 @@ func (v *VariableValue) body(variant string) (map[string]any, error) {
 		return nil, seam.Invalid(seam.Say("only an organization's variable takes a visibility or repositories"))
 	case variant != variantOrg:
 		return body, nil
-	case v.Visibility == VisibilityUnknown:
+	case v.Visibility.String() == nameUnknown:
 		return nil, seam.Invalid(seam.Say("the variable names no visibility GitHub takes"))
 	case v.Visibility != VisibilitySelected && len(v.RepoIDs) > 0:
 		return nil, seam.Invalid(seam.Say("only a selected visibility takes repositories"))
@@ -282,12 +293,12 @@ func DeleteVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, n
 // orgVariableCall is the call naming variable name of organization scope
 // s, or the refusal of another scope, whose variables have no repositories.
 func orgVariableCall(s *VariableScope, name string) (*seam.Call, error) {
-	if s.variant != variantOrg {
-		return nil, seam.Invalid(seam.Say("only an organization's variable is visible to repositories it names"))
-	}
 	call, err := s.call(name)
 	if err != nil {
 		return nil, err
+	}
+	if s.variant != variantOrg {
+		return nil, seam.Invalid(seam.Say("only an organization's variable is visible to repositories it names"))
 	}
 	call.Variant = ""
 	return call, nil

@@ -72,6 +72,10 @@ type Call struct {
 	// escaped as one path segment; a count other than the route's is
 	// refused [forgeapi.CodeRequestInvalid] with nothing sent.
 	Segments []string
+	// Names are the indexes of Segments holding a free-form name, such as
+	// a GitHub environment's, each sent percent-escaped as one argument
+	// rather than held to a segment's bytes.
+	Names []int
 	// Answers are the statuses of 300 or more the extension reads as an
 	// answer rather than as the base's refusal.
 	Answers []int
@@ -517,7 +521,11 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 		if next == len(call.Segments) {
 			break
 		}
-		parts = append(parts, transport.Segment(call.Segments[next]))
+		if slices.Contains(call.Names, next) {
+			parts = append(parts, transport.Name(call.Segments[next]))
+		} else {
+			parts = append(parts, transport.Segment(call.Segments[next]))
+		}
 		next++
 	}
 	if next != strings.Count(template, "{") || next != len(call.Segments) {

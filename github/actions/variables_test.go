@@ -73,6 +73,30 @@ func TestReadVariableDecodesTheDocumentedVariableInEveryScope(t *testing.T) {
 	}
 }
 
+// GitHub's environment routes take the name URL-encoded, "any slashes in the
+// name must be replaced with %2F"
+// (https://docs.github.com/en/rest/actions/variables#get-an-environment-variable).
+func TestAnEnvironmentsNameIsSentPercentEscaped(t *testing.T) {
+	client, f := dotCom(t)
+	f.Actions.SetVariable(githubtest.EnvScope("octocat/Hello-World", "review/pr 12"), &githubtest.Variable{Name: "USERNAME", Value: "octocat"})
+	env := actions.EnvVariables(helloWorld, "review/pr 12")
+	got, found, err := actions.ReadVariable(t.Context(), client, &env, "USERNAME")
+	if err != nil || !found || got.Value != "octocat" {
+		t.Errorf("ReadVariable = (%+v, %v, %v), want the environment's variable", got, found, err)
+	}
+	if n := f.Sent("GET /repos/octocat/Hello-World/environments/review%2Fpr%2012/variables/USERNAME"); n != 1 {
+		t.Errorf("sent %v, want one read with the name escaped", f.Requests())
+	}
+	sent := len(f.Requests())
+	walkingUp := actions.EnvVariables(helloWorld, "review/../prod")
+	if _, _, err := actions.ReadVariable(t.Context(), client, &walkingUp, "USERNAME"); asError(t, err).Code != forgeapi.CodeRepoRefInvalid {
+		t.Errorf("ReadVariable(review/../prod) = %v, want %q", err, forgeapi.CodeRepoRefInvalid)
+	}
+	if got := f.Requests()[sent:]; len(got) != 0 {
+		t.Errorf("the refused read sent %v, want nothing", got)
+	}
+}
+
 func TestReadVariableAnswersAnOrganizationVariablesVisibility(t *testing.T) {
 	client, f := dotCom(t)
 	f.Actions.SetVariable("octo-org", &githubtest.Variable{
@@ -290,6 +314,15 @@ func TestTheVariableFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 		"org no visibility": func() error {
 			return actions.SetVariable(t.Context(), client, orgVars, value(actions.VisibilityUnknown))
 		},
+		"org visibility out of range": func() error {
+			return actions.SetVariable(t.Context(), client, orgVars, value(actions.Visibility(7)))
+		},
+		"nil scope": func() error {
+			_, err := actions.ListVariables(t.Context(), client, nil)
+			return err
+		},
+		"nil scope of repos": func() error { return actions.SetVariableRepos(t.Context(), client, nil, "N", nil) },
+		"nil value":          func() error { return actions.SetVariable(t.Context(), client, repoVars, nil) },
 		"org all repositories": func() error {
 			return actions.SetVariable(t.Context(), client, orgVars, value(actions.VisibilityAll, 1))
 		},

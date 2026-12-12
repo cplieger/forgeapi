@@ -180,7 +180,7 @@ func TestUpdateRunnerGroupSendsTheNameAndOnlyWhatChanges(t *testing.T) {
 
 func TestTheRunnerGroupFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 	c, f := dotCom(t)
-	unknown := actions.VisibilityUnknown
+	unknown, outOfRange := actions.VisibilityUnknown, actions.Visibility(7)
 	for name, call := range map[string]func() error{
 		"no_org": func() error { _, err := actions.ListRunnerGroups(t.Context(), c, ""); return err },
 		"no_id":  func() error { _, err := actions.ReadRunnerGroup(t.Context(), c, "octo-org", 0); return err },
@@ -190,6 +190,19 @@ func TestTheRunnerGroupFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 		},
 		"no_visibility": func() error {
 			_, err := actions.CreateRunnerGroup(t.Context(), c, "octo-org", &actions.NewRunnerGroup{Name: "ci"})
+			return err
+		},
+		"visibility_out_of_range": func() error {
+			_, err := actions.CreateRunnerGroup(t.Context(), c, "octo-org", &actions.NewRunnerGroup{Name: "ci", Visibility: outOfRange})
+			return err
+		},
+		"no_group": func() error { _, err := actions.CreateRunnerGroup(t.Context(), c, "octo-org", nil); return err },
+		"no_change": func() error {
+			_, err := actions.UpdateRunnerGroup(t.Context(), c, "octo-org", 2, nil)
+			return err
+		},
+		"change_visibility_out_of_range": func() error {
+			_, err := actions.UpdateRunnerGroup(t.Context(), c, "octo-org", 2, &actions.RunnerGroupChange{Name: "ci", Visibility: &outOfRange})
 			return err
 		},
 		"bad_repo_id": func() error {

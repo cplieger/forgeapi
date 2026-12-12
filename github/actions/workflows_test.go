@@ -177,6 +177,10 @@ func TestTheWorkflowFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 			_, err := actions.DispatchWorkflow(t.Context(), client, octoRepo, "1", &actions.Dispatch{})
 			return err
 		},
+		"no dispatch": func() error {
+			_, err := actions.DispatchWorkflow(t.Context(), client, octoRepo, "1", nil)
+			return err
+		},
 		"26 inputs": func() error {
 			_, err := actions.DispatchWorkflow(t.Context(), client, octoRepo, "1", &actions.Dispatch{Ref: "main", Inputs: many})
 			return err

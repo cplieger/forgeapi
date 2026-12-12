@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"sync"
@@ -418,12 +419,19 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := r.Clone(r.Context())
-	in.URL.Path, in.URL.RawPath = route[len(r.Method)+1:], ""
+	escaped := route[len(r.Method)+1:]
+	decoded, err := url.PathUnescape(escaped)
+	if err != nil {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	in.URL.Path, in.URL.RawPath = decoded, escaped
 	f.mux.ServeHTTP(w, in)
 }
 
 // replayed is a request body read once for the record and again by its
-// route; this package imports no bytes, which its match test holds.
+// route, written out because this package imports no bytes, which
+// internal/limits' TestOneSecondaryMatch holds.
 type replayed struct{ body []byte }
 
 func (r *replayed) Read(p []byte) (int, error) {
