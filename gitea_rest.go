@@ -18,13 +18,6 @@ import (
 // [transport.PageCall] names.
 const giteaCursorPrefix = "p"
 
-// giteaRunCursorPrefix opens the run listing's continuation. It is apart from
-// [giteaCursorPrefix] because it carries one fact more: the rows the walk has been
-// served, which the listing's stated total is read against. So the run listing
-// handed another list's could not tell how much of its walk was served, and each
-// refusal names the list the continuation belongs to.
-const giteaRunCursorPrefix = "r"
-
 // The two page parameters every paged read of this product carries.
 const (
 	giteaKeyPage  = "page"
@@ -189,7 +182,7 @@ func giteaPageWalkAt(call transport.PageCall, c Cursor) (giteaPageWalk, error) {
 	if err := ValidateCursor(c); err != nil {
 		return giteaPageWalk{}, err
 	}
-	if strings.HasPrefix(string(c), giteaRunCursorPrefix) {
+	if strings.HasPrefix(string(c), runCursorPrefix) {
 		return giteaPageWalk{}, transport.Local(CodeCursorInvalid,
 			"continuation was minted by this family's run listing and this call reads another list, so it names no position here")
 	}

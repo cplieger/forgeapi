@@ -36,6 +36,11 @@ type WorkflowRun struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	StartedAt time.Time
+	// CommittedAt is when the commit the run ran on was committed, its
+	// head_commit's timestamp.
+	CommittedAt time.Time
+	// WebURL is the run's page, html_url.
+	WebURL string
 	// Repo is the run's repository, "owner/name".
 	Repo         string
 	Name         string
@@ -193,6 +198,7 @@ func (a *Actions) routes(m *http.ServeMux) {
 	a.variableRoutes(m)
 	a.workflowRoutes(m)
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", authed(a.listRuns))
+	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}", authed(a.readRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", authed(a.listJobs))
 	for _, prefix := range []string{"/repos/{owner}/{repo}", "/orgs/{org}"} {
 		runners := prefix + "/actions/runners"
@@ -216,6 +222,20 @@ func scopeOf(r *http.Request) string {
 		return org
 	}
 	return repoOf(r)
+}
+
+func (a *Actions) readRun(w http.ResponseWriter, r *http.Request) {
+	repo := repoOf(r)
+	id, err := strconv.ParseInt(r.PathValue("run_id"), 10, 64)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.runs {
+		if err == nil && a.runs[i].Repo == repo && a.runs[i].ID == id {
+			send(w, runRecord(&a.runs[i]))
+			return
+		}
+	}
+	raw(w, http.StatusNotFound, notFoundBody)
 }
 
 func (a *Actions) listRuns(w http.ResponseWriter, r *http.Request) {
@@ -253,8 +273,9 @@ func runRecord(run *WorkflowRun) map[string]any {
 		"head_branch": run.HeadBranch, "head_sha": run.HeadSHA, "run_number": run.RunNumber,
 		"event": run.Event, keyStatus: run.Status, keyConclusion: nullable(run.Conclusion),
 		keyCreatedAt: stamp(run.CreatedAt), keyUpdatedAt: stamp(run.UpdatedAt), "run_started_at": stamp(run.StartedAt),
-		"referenced_workflows": refs, "workflow_id": run.WorkflowID,
-		"repository": map[string]any{keyID: run.RepoID, keyFullName: run.Repo},
+		"referenced_workflows": refs, "workflow_id": run.WorkflowID, keyWebURL: run.WebURL,
+		"head_commit": map[string]any{"id": run.HeadSHA, "timestamp": stamp(run.CommittedAt)},
+		"repository":  map[string]any{keyID: run.RepoID, keyFullName: run.Repo},
 	}
 }
 

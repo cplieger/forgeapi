@@ -109,8 +109,8 @@ var localNames = []string{
 	"WithMutationInterval", "WithMutationReserve",
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
-	"WithOwner", "WithVisibility", "WithRunState", "WithState", "WithLabels", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
-	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities",
+	"WithOwner", "WithVisibility", "WithRunState", "WithSince", "WithState", "WithLabels", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
+	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities", "Fields",
 }
 
 // TestEveryExportedFunctionIsAnOperationOrLocal holds the pool mapping from

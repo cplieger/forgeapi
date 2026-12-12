@@ -1,7 +1,9 @@
 package forgeapi
 
 import (
+	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -60,18 +62,23 @@ const (
 	// CheckFailing is a result that needs attention: a failure, a timeout or
 	// a startup failure.
 	CheckFailing
-	// CheckNeutral is a result that neither passed nor failed: neutral,
-	// skipped, cancelled or stale.
+	// CheckNeutral is a result that neither passed nor failed and is neither
+	// cancelled nor skipped: GitHub's neutral and stale, Gitea's warning, a
+	// GitLab manual job not played.
 	CheckNeutral
 	// CheckPending is a check that has not finished: queued, running or
 	// waiting. A run's [Run.Conclusion] never holds it.
 	CheckPending
+	// CheckCancelled is a run or a check stopped before it finished.
+	CheckCancelled
+	// CheckSkipped is a run or a check the forge decided not to run.
+	CheckSkipped
 )
 
 // String returns the member's spelling: "unknown", "passing", "failing",
-// "neutral" or "pending".
+// "neutral", "pending", "cancelled" or "skipped".
 func (c CheckState) String() string {
-	return nameOf([]string{nameUnknown, "passing", "failing", memberNeutral, memberPending}, c)
+	return nameOf([]string{nameUnknown, "passing", "failing", memberNeutral, memberPending, memberCancelled, memberSkipped}, c)
 }
 
 var _ fmt.Stringer = CheckState(0)
@@ -90,12 +97,15 @@ const (
 	// WaitForkApproval is a run from a fork waiting for a maintainer to
 	// approve it.
 	WaitForkApproval
+	// WaitManualJob is a GitLab pipeline held on a manual job someone must
+	// play.
+	WaitManualJob
 )
 
-// String returns the member's spelling: "unknown", "approval" or
-// "fork_approval".
+// String returns the member's spelling: "unknown", "approval",
+// "fork_approval" or "manual_job".
 func (w WaitReason) String() string {
-	return nameOf([]string{nameUnknown, "approval", "fork_approval"}, w)
+	return nameOf([]string{nameUnknown, "approval", "fork_approval", "manual_job"}, w)
 }
 
 var _ fmt.Stringer = WaitReason(0)
@@ -128,12 +138,13 @@ const (
 // String returns the member's spelling: "unknown", "push", "pull_request",
 // "schedule", "manual", "other" or "merge_queue".
 func (r RunTrigger) String() string {
-	return nameOf([]string{nameUnknown, "push", "pull_request", "schedule", "manual", "other", "merge_queue"}, r)
+	return nameOf([]string{nameUnknown, memberPush, memberPull, memberSchedule, memberManual, "other", "merge_queue"}, r)
 }
 
 var _ fmt.Stringer = RunTrigger(0)
 
-// Run is one CI run of one repository, a GitHub Actions workflow run.
+// Run is one CI run of one repository: a GitHub Actions workflow run, a
+// GitLab pipeline, a Gitea or Forgejo Actions run.
 type Run struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, addressing first
 	// Ref identifies the run within Repo.
 	Ref RunRef
@@ -166,6 +177,17 @@ type Run struct { //nolint:govet // fieldalignment: field order is the reading o
 	StartedAt time.Time
 	// UpdatedAt is when the run last changed.
 	UpdatedAt time.Time
+	// FinishedAt is when the run finished, zero until it has and where the
+	// product sends none.
+	FinishedAt time.Time
+	// CommittedAt is when the commit the run ran on was committed, zero
+	// where the product sends none.
+	CommittedAt time.Time
+	// Duration is how long the run ran, zero where the product sends none.
+	Duration time.Duration
+	// QueuedDuration is how long the run waited to start; only GitLab sends
+	// it.
+	QueuedDuration time.Duration
 	// State is where the run stands.
 	State RunState
 	// Conclusion is the run's result, read only where State is
@@ -193,11 +215,255 @@ func WithRunState(s RunState) ListOption {
 	})
 }
 
+// WithSince holds a run list to the runs created at or after t, read at
+// whole seconds, the precision every product stamps a run's creation at, so
+// a run created in t's own second is answered. The zero time, or the option
+// on a list of something other than runs, is refused with
+// [CodeListSinceInvalid] before any request; a continuation names its bound
+// ([WithAfter]).
+//
+// Default: no bound.
+func WithSince(t time.Time) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.Since = t.UTC().Truncate(time.Second)
+		ls.SinceSet = true
+	})
+}
+
+// checkRunFilters refuses a run state outside [WithRunState]'s and a since
+// bound of the zero time.
+func checkRunFilters(s *transport.ListSettings) error {
+	switch {
+	case s.RunStateSet && (s.RunState < transport.RunQueued || s.RunState > transport.RunCompleted):
+		return localError(CodeRequestInvalid, "run state is none of queued, in progress, waiting or completed")
+	case s.SinceSet && s.Since.IsZero():
+		return localError(CodeListSinceInvalid, "since bound is the zero time")
+	}
+	return nil
+}
+
 // takesNoRunFilter refuses a run filter on list, a list of something
 // other than runs.
 func takesNoRunFilter(set *transport.ListSettings, list string) error {
-	if set.RunStateSet {
+	switch {
+	case set.RunStateSet:
 		return localError(CodeRequestInvalid, list+" lists no runs and takes no WithRunState")
+	case set.SinceSet:
+		return localError(CodeListSinceInvalid, list+" lists no runs and takes no WithSince")
 	}
 	return nil
+}
+
+// runListing resolves one run list's options: an owner scope, a visibility,
+// a state and labels refused before any request.
+func runListing(set *transport.ListSettings, list string) error {
+	switch {
+	case set.OwnerSet:
+		return localError(CodeRequestInvalid, list+" lists one repository's runs and takes no WithOwner")
+	case set.VisibilitySet:
+		return localError(CodeRequestInvalid, list+" takes no WithVisibility")
+	}
+	return takesNoItemFilter(set, list)
+}
+
+// checkRunRef refuses a run id no forge assigns.
+func checkRunRef(run RunRef) error {
+	if run.ID <= 0 {
+		return localError(CodeRepoRefInvalid, "the run id is not positive")
+	}
+	return nil
+}
+
+// runAnswers reports whether a decoded run answers a list held to set's
+// state and since bound.
+func runAnswers(set *transport.ListSettings, run *Run) bool {
+	switch {
+	case set.RunStateSet && run.State != RunState(set.RunState):
+		return false
+	case set.SinceSet && run.CreatedAt.Before(set.Since):
+		return false
+	}
+	return true
+}
+
+// runCursorPrefix opens the continuation of a run list that walks its
+// forge's pages newest id first.
+const runCursorPrefix = "r"
+
+// maxRunWalk bounds each number a run continuation is read with, far above
+// any walk this library mints, so a forged one cannot overflow the next.
+const maxRunWalk = 1 << 30
+
+// runWalk is where a run list walking its forge's pages newest id first
+// stands: the page it reads, the rows the pages before it were served, the
+// limit every page is sent at (zero where the forge takes the page bound as
+// it is, or no page has fixed it yet), and the lowest run id the walk
+// answered, zero before any. A row whose id is not below it is one the walk
+// answered already, pushed down a page by a newer run, or one newer than the
+// walk, so it is never answered.
+type runWalk struct {
+	call   transport.PageCall
+	page   int
+	served int
+	limit  int
+	below  int64
+}
+
+// runWalkAt reads where a run list stands from its continuation, the empty
+// one its first page, refusing one another list or call minted.
+func runWalkAt(call transport.PageCall, c Cursor) (runWalk, error) {
+	if c == "" {
+		return runWalk{call: call, page: 1}, nil
+	}
+	if err := ValidateCursor(c); err != nil {
+		return runWalk{}, err
+	}
+	p, err := call.ResumeWide(transport.Cursor(c), runCursorPrefix, 4)
+	if err != nil {
+		return runWalk{}, err
+	}
+	page, served, limit, below := p[0], p[1], p[2], p[3]
+	if page < 1 || page > maxRunWalk || served < 0 || served > maxRunWalk || limit < 0 || limit > math.MaxInt32 ||
+		below < 0 || (page == 1) != (served == 0) || (page == 1 && below != 0) {
+		return runWalk{}, transport.Local(CodeCursorInvalid, "continuation names no page of a run walk")
+	}
+	return runWalk{call: call, page: int(page), served: int(served), limit: int(limit), below: below}, nil
+}
+
+// here is the continuation naming the page the walk stands at.
+func (w *runWalk) here() Cursor {
+	return Cursor(w.call.MintWide(runCursorPrefix, int64(w.page), int64(w.served), int64(w.limit), w.below))
+}
+
+// keep answers the runs of one page the walk answers under set, and moves
+// the walk's lowest answered id past them.
+func (w *runWalk) keep(set *transport.ListSettings, runs []Run) []Run {
+	out := make([]Run, 0, len(runs))
+	for i := range runs {
+		if (w.below > 0 && runs[i].Ref.ID >= w.below) || !runAnswers(set, &runs[i]) {
+			continue
+		}
+		out = append(out, runs[i])
+		if w.below == 0 || runs[i].Ref.ID < w.below {
+			w.below = runs[i].Ref.ID
+		}
+	}
+	return out
+}
+
+// after is the continuation of the page after this one, which served rows
+// more; the caller decides whether there is one.
+func (w *runWalk) after(rows int) Cursor {
+	next := runWalk{call: w.call, page: w.page + 1, served: w.served + rows, limit: w.limit, below: w.below}
+	return next.here()
+}
+
+// ListRuns lists one page of repo's runs, every commit's. Under
+// [WithRunState] it answers only the runs in that state, a run the walk
+// meets twice answered once; under [WithSince] only the runs created at or
+// after the bound, the walk ending once no later page can hold one, and a
+// run row with no creation time refused [CodeRunUndated]
+// ([FieldRunCreatedAt]). [WithOwner], [WithVisibility], [WithState] and
+// [WithLabels] are refused before any request.
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/actions/runs with the page bound as its page size; under WithRunState the state's one status value, or for a state GitHub spells several ways (queued, requested and pending; waiting and action_required) one walk per value, each to its end, the union answered as one page; under WithSince created>= the bound at whole seconds, and where a page reaches the 1,000-run window a created-filtered listing serves, created=<bound>..<the oldest second served>, that second alone, or the bound to the second before it; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
+//	GitLab   GET /api/v4/projects/{id}/pipelines with order_by=id and sort=desc, the page bound as its page size, while x-next-page names a page, a row whose id is not below the lowest the walk answered dropped; never scope, which names no pipeline held on a manual job; under WithRunState(RunWaiting) status=manual, and under any other state no status, GitLab's filter taking one value, the rows of other states dropped; under WithSince created_after one second before the bound, the filter being strictly after (app/finders/concerns/created_at_filter.rb:6), the rows created before the bound dropped; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, 0 to 2 requests per page
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 1.25, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs, served from 12, newest id first, page by page at the smaller of the page bound and the instance's max_response_items until total_count is served, a row whose id is not below the lowest the walk answered dropped; under WithRunState the status values that select every run of the state, where some do, and the rows of other states dropped; under WithSince no time filter, the route declaring none, the rows created before the bound dropped, and a page whose every run was created more than a minute before the bound ends the walk; GET /api/v1/settings/api first where the client holds no max_response_items; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, 0 to 3 requests per page
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ListRuns  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitHub departs from the normalized contract:
+//
+//	Items[].Ref.Number         differs in shape  run_number, numbered per workflow rather than per repository, so two runs of one repository can share it
+//	Items[].FinishedAt         cannot supply     zero: the run record carries no finish time
+//	Items[].Duration           cannot supply     zero: the run record carries no duration, which the run's timing route holds
+//	Items[].QueuedDuration     cannot supply     zero: the run record carries no queue time
+//	Next, under a since bound  differs in shape  the route serves a created-filtered listing through the first whole page that reaches its 1,000th run (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository), so a walk goes on below the oldest second that page served; where runs of a second remain that neither the walk nor that second's own range served, the walk's last page carries result_window counting them
+//
+// GitLab departs from the normalized contract:
+//
+//	Items[].Branch                                                                           differs in spelling  ref string: a branch, or a refs/ path on the pipelines a merge request or a merge train runs
+//	Items[].Title                                                                            cannot supply        empty: a pipeline carries no display title; Name is its own
+//	Items[].WorkflowPath                                                                     cannot supply        empty: a pipeline names no configuration file, every pipeline of a project running its one configuration
+//	Items[].StartedAt, Items[].FinishedAt, Items[].CommittedAt, Items[].Duration and 1 more  cannot supply        zero: the list row is a PipelineBasic, which carries created_at and updated_at alone (lib/api/entities/ci/pipeline_basic.rb:48-51); ReadRun carries it
+//
+// Gitea departs from the normalized contract:
+//
+//	Items[].Name                  differs in spelling  path string, the workflow file without its extension: the run record carries no workflow name
+//	Items[].WorkflowPath          differs in shape     the workflow file's name, path string before its ref with no directory
+//	Items[].WaitingOn             cannot supply        WaitUnknown: the run record tells a run held for approval from one held by a concurrency group nowhere, so such a run reads RunQueued (services/convert/convert.go ToActionsStatus)
+//	Items[].CommittedAt           cannot supply        zero: the run record carries no commit time (modules/structs/repo_actions.go)
+//	Items[].Duration              cannot supply        zero: the run record carries no duration (modules/structs/repo_actions.go)
+//	Items[].QueuedDuration        cannot supply        zero: the run record carries no queue time
+//	Items[].CreatedAt, before 28  cannot supply        zero: the run record carries no created_at before 28 (modules/structs/repo_actions.go at v1.27.3)
+//	Items[].UpdatedAt, before 28  cannot supply        zero: the run record carries no updated_at before 28 (modules/structs/repo_actions.go at v1.27.3)
+//
+// Forgejo departs from the normalized contract:
+//
+//	Items[].Name            differs in spelling  workflow_id string, the workflow file without its extension: the run record carries no workflow name
+//	Items[].WorkflowPath    differs in shape     workflow_id string, the workflow file's name with no directory
+//	Items[].Branch          differs in spelling  prettyref string: the branch on a push run and a pull request's number on a pull-request run
+//	Items[].CommittedAt     cannot supply        zero: the run record carries no commit time (modules/structs/action.go)
+//	Items[].QueuedDuration  cannot supply        zero: the run record carries no queue time (modules/structs/action.go)
+func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error) {
+	v, err := c.d.listRuns(ctx, repo, opts...)
+	return v, errOf(err)
+}
+
+// ReadRun reads one run of repo by the [RunRef.ID] a list answered, with
+// every time and figure its forge sends on the run's own route, which
+// GitLab's list row leaves out. An id that is not positive is refused
+// [CodeRepoRefInvalid] before any request; a repository that moved is
+// refused [CodeRepoRefStale] naming its new home.
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/actions/runs/{run}; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests
+//	GitLab   GET /api/v4/projects/{id}/pipelines/{run}, the PipelineWithMetadata carrying started_at, finished_at, committed_at, duration and queued_duration (lib/api/entities/ci/pipeline.rb:12-20); where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries, 1 to 2 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, served from 1.25; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries, 1 to 2 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, served from 12; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries, 1 to 2 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ReadRun  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitHub departs from the normalized contract:
+//
+//	Ref.Number      differs in shape  run_number, numbered per workflow rather than per repository, so two runs of one repository can share it
+//	FinishedAt      cannot supply     zero: the run record carries no finish time
+//	Duration        cannot supply     zero: the run record carries no duration, which the run's timing route holds
+//	QueuedDuration  cannot supply     zero: the run record carries no queue time
+//
+// GitLab departs from the normalized contract:
+//
+//	Branch        differs in spelling  ref string: a branch, or a refs/ path on the pipelines a merge request or a merge train runs
+//	Title         cannot supply        empty: a pipeline carries no display title; Name is its own
+//	WorkflowPath  cannot supply        empty: a pipeline names no configuration file, every pipeline of a project running its one configuration
+//
+// Gitea departs from the normalized contract:
+//
+//	Name                  differs in spelling  path string, the workflow file without its extension: the run record carries no workflow name
+//	WorkflowPath          differs in shape     the workflow file's name, path string before its ref with no directory
+//	WaitingOn             cannot supply        WaitUnknown: the run record tells a run held for approval from one held by a concurrency group nowhere, so such a run reads RunQueued (services/convert/convert.go ToActionsStatus)
+//	CommittedAt           cannot supply        zero: the run record carries no commit time (modules/structs/repo_actions.go)
+//	Duration              cannot supply        zero: the run record carries no duration (modules/structs/repo_actions.go)
+//	QueuedDuration        cannot supply        zero: the run record carries no queue time
+//	CreatedAt, before 28  cannot supply        zero: the run record carries no created_at before 28 (modules/structs/repo_actions.go at v1.27.3)
+//	UpdatedAt, before 28  cannot supply        zero: the run record carries no updated_at before 28 (modules/structs/repo_actions.go at v1.27.3)
+//
+// Forgejo departs from the normalized contract:
+//
+//	Name            differs in spelling  workflow_id string, the workflow file without its extension: the run record carries no workflow name
+//	WorkflowPath    differs in shape     workflow_id string, the workflow file's name with no directory
+//	Branch          differs in spelling  prettyref string: the branch on a push run and a pull request's number on a pull-request run
+//	CommittedAt     cannot supply        zero: the run record carries no commit time (modules/structs/action.go)
+//	QueuedDuration  cannot supply        zero: the run record carries no queue time (modules/structs/action.go)
+func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error) {
+	v, err := c.d.readRun(ctx, repo, run)
+	return v, errOf(err)
 }

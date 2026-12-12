@@ -45,6 +45,12 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	f.AddRepo(&repo)
 	f.Issues.Add("example/example", &issue)
 	f.Issues.AddLabel("example/example", githubtest.Label{ID: 31, Name: "example-label", Color: "ededed", Description: "Example label.", Default: true})
+	f.Actions.AddRun(&githubtest.WorkflowRun{
+		Repo: "example/example", RepoID: 7, ID: 31, RunNumber: 4, Name: "build", DisplayTitle: "Example run",
+		Path: ".github/workflows/build.yml@main", HeadBranch: "main", HeadSHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+		Event: "push", Status: "completed", Conclusion: "success", WebURL: "https://forge.example/example/example/actions/runs/31",
+		CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(1, 0), StartedAt: time.Unix(1, 0), CommittedAt: time.Unix(1, 0),
+	})
 	return f
 }
 
@@ -287,7 +293,9 @@ func TestFakesAnswerAsRecorded(t *testing.T) {
 				continue
 			}
 			t.Run(filepath.Base(file)+strings.ReplaceAll(w.Path, "/", "_"), func(t *testing.T) {
-				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+w.Path, http.NoBody)
+				// A fixture's {} segment answers any id; the seeded run's is 31.
+				path := strings.ReplaceAll(w.Path, "/{}", "/31")
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+path, http.NoBody)
 				if err != nil {
 					t.Fatalf("Setup: %v", err)
 				}

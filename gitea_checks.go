@@ -22,7 +22,7 @@ var giteaCheckStates = map[string]CheckState{
 	memberPending: CheckPending,
 	memberRunning: CheckPending,
 	memberWarning: CheckNeutral,
-	memberSkipped: CheckNeutral,
+	memberSkipped: CheckSkipped,
 }
 
 // giteaStatusSent is each state the status create takes at both pins.

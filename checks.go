@@ -58,8 +58,8 @@ type CommitChecks struct { //nolint:govet // fieldalignment: field order is the 
 	// the terms of [Page.Moved].
 	Moved *Move
 	// State is the fold: failing where any check fails, else unknown where
-	// any is unknown, else pending, passing, then neutral, and [CheckUnknown]
-	// over no check at all.
+	// any is unknown, else pending, passing, cancelled, neutral, then
+	// skipped, and [CheckUnknown] over no check at all.
 	State CheckState
 	// Passing is how many checks are [CheckPassing].
 	Passing int
@@ -69,6 +69,10 @@ type CommitChecks struct { //nolint:govet // fieldalignment: field order is the 
 	Pending int
 	// Neutral is how many are [CheckNeutral].
 	Neutral int
+	// Cancelled is how many are [CheckCancelled].
+	Cancelled int
+	// Skipped is how many are [CheckSkipped].
+	Skipped int
 	// Unknown is how many are [CheckUnknown].
 	Unknown int
 	// Total is how many checks the fold counted.
@@ -86,6 +90,10 @@ func (cc *CommitChecks) count(s CheckState, n int) {
 		cc.Pending += n
 	case CheckNeutral:
 		cc.Neutral += n
+	case CheckCancelled:
+		cc.Cancelled += n
+	case CheckSkipped:
+		cc.Skipped += n
 	case CheckUnknown:
 		cc.Unknown += n
 	}
@@ -103,8 +111,12 @@ func (cc *CommitChecks) fold() {
 		cc.State = CheckPending
 	case cc.Passing > 0:
 		cc.State = CheckPassing
+	case cc.Cancelled > 0:
+		cc.State = CheckCancelled
 	case cc.Neutral > 0:
 		cc.State = CheckNeutral
+	case cc.Skipped > 0:
+		cc.State = CheckSkipped
 	default:
 		cc.State = CheckUnknown
 	}
@@ -122,7 +134,7 @@ func (cc *CommitChecks) countContexts() {
 // its contexts kept.
 func (cc *CommitChecks) unfolded(p *Partial) {
 	cc.State, cc.Partial = CheckUnknown, p
-	cc.Passing, cc.Failing, cc.Pending, cc.Neutral, cc.Unknown, cc.Total = 0, 0, 0, 0, 0, 0
+	cc.Passing, cc.Failing, cc.Pending, cc.Neutral, cc.Cancelled, cc.Skipped, cc.Unknown, cc.Total = 0, 0, 0, 0, 0, 0, 0, 0
 }
 
 // StatusState is the state [Client.SetCommitStatus] sets. Each forge takes
@@ -199,14 +211,11 @@ func checkStatusTarget(repo RepoRef, sha string, check func(RepoRef) error) erro
 }
 
 // CommitStatus folds the checks reported on ref, a commit id, a branch or a
-// tag, with the checks it folded. ref is refused [CodeRefInvalid] before any
-// request where [ValidateRef] refuses it, or where it names no commit.
-//
-// The fold reads every page of the commit's checks up to
-// [Budget.StatusPages]; past it [CommitChecks.Partial] carries
-// [PartialPaginationCap]. Where the forge counts the whole collection, as
-// GitHub does, the verdict and counts stay exact and only the names are
-// short; elsewhere State is [CheckUnknown].
+// tag, refused [CodeRefInvalid] where [ValidateRef] refuses it or it names
+// no commit. The fold reads every page up to [Budget.StatusPages]; past it
+// [CommitChecks.Partial] carries [PartialPaginationCap], and the verdict and
+// counts stay exact only where the forge counts the whole collection, as
+// GitHub does; elsewhere State is [CheckUnknown].
 //
 // Per forge:
 //

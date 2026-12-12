@@ -8,18 +8,13 @@ import (
 	"testing"
 )
 
-// The expected values in this file are each forge's commit status sources at
-// its pin: GitHub's GraphQL schema (StatusState, CheckStatusState,
-// CheckConclusionState, StatusCheckRollupContextConnection's per-state counts,
-// Commit reached by object(expression:)) and "Create a commit status" at API
-// version 2026-03-10 (state error, failure, pending or success); GitLab
-// v19.6.3-ee lib/api/commit_statuses.rb (:59 the list by full sha, :98-100
-// the six states the create takes), lib/api/entities/commit_status.rb (:19,
-// :22, :25 the times) and app/models/concerns/ci/has_status.rb:9-23 (every
-// status); Gitea v1.27.3 and Forgejo v17.0.3 modules/structs/status.go (the
-// times), routers/api/v1/repo/status.go (GetCombinedCommitStatusByRef pages
-// the latest status per context and sets X-Total-Count), Gitea's
-// modules/commitstatus/commit_status.go and its main branch's running.
+// Expected values come from each forge's commit status sources at its pin:
+// GitHub's GraphQL schema (StatusState, CheckStatusState, CheckConclusionState,
+// the rollup's per-state counts) and "Create a commit status" at 2026-03-10;
+// GitLab v19.6.3-ee lib/api/commit_statuses.rb (:59, :98-100),
+// lib/api/entities/commit_status.rb (:19, :22, :25) and has_status.rb:9-23;
+// Gitea v1.27.3 and Forgejo v17.0.3 modules/structs/status.go and
+// routers/api/v1/repo/status.go, and Gitea main's running status.
 
 const githubTestSHA = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
 
@@ -153,7 +148,8 @@ func TestGitHubMapsEveryCheckStateItsSchemaDeclares(t *testing.T) {
 	}
 	for raw, want := range map[string]CheckState{
 		"SUCCESS": CheckPassing, "FAILURE": CheckFailing, "TIMED_OUT": CheckFailing, "ACTION_REQUIRED": CheckFailing,
-		"NEUTRAL": CheckNeutral, "SKIPPED": CheckNeutral, "QUEUED": CheckPending, "IN_PROGRESS": CheckPending,
+		"NEUTRAL": CheckNeutral, "SKIPPED": CheckSkipped, "CANCELLED": CheckCancelled, "STALE": CheckNeutral,
+		"QUEUED": CheckPending, "IN_PROGRESS": CheckPending,
 	} {
 		if got := githubCheckRunStates[githubMember(raw)]; got != want {
 			t.Errorf("check run %s = %v, want %v", raw, got, want)

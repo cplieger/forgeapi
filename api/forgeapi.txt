@@ -85,6 +85,7 @@ const CapHasIssues RepoCap = "has_issues"
 const CapPacing ConnectionCap = "pacing"
 const CapReadMergeState GrantCap = "read_merge_state"
 const CapRerunChecks ConnectionCap = "rerun_checks"
+const CheckCancelled CheckState = iota + 5
 type CheckContext struct {
 	Name string
 	Description string
@@ -99,6 +100,7 @@ const CheckFailing CheckState = iota + 2
 const CheckNeutral CheckState = iota + 3
 const CheckPassing CheckState = iota + 1
 const CheckPending CheckState = iota + 4
+const CheckSkipped CheckState = iota + 6
 type CheckState int
 func (c CheckState) String() string
 const CheckUnknown CheckState = iota
@@ -123,10 +125,12 @@ func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOptio
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
+func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
 func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
+func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
 func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
@@ -165,6 +169,7 @@ const CodeLabelPageTruncated = "label_page_truncated"
 const CodeListChanged = "list_changed"
 const CodeListIncomplete = "list_incomplete"
 const CodeListOwnerInvalid = "list_owner_invalid"
+const CodeListSinceInvalid = "list_since_invalid"
 const CodeListStateInvalid = "list_state_invalid"
 const CodeMutationsDisabled = "mutations_disabled"
 const CodeNotMergeable = "not_mergeable"
@@ -187,6 +192,7 @@ const CodeRepoRefStale = "repo_ref_stale"
 const CodeRequestInvalid = "request_invalid"
 const CodeReserveHeld = "reserve_held"
 const CodeResponseTooLarge = "response_too_large"
+const CodeRunUndated = "run_undated"
 const CodeScopeInsufficient = "scope_insufficient"
 const CodeScopeNotVisible = "scope_not_visible"
 const CodeSourceFailed = "source_failed"
@@ -215,6 +221,8 @@ type CommitChecks struct {
 	Failing int
 	Pending int
 	Neutral int
+	Cancelled int
+	Skipped int
 	Unknown int
 	Total int
 }
@@ -362,6 +370,9 @@ const FamilyGitLab Family = iota + 2
 const FamilyGitea Family = iota + 3
 const FamilyUnknown Family = iota
 type Field string
+const FieldRunCreatedAt Field = "run_created_at"
+const FieldRunWaitingOn Field = "run_waiting_on"
+func Fields() []Field
 const GitHubDotCom Instance = iota + 1
 const GitLabDotCom Instance = iota + 2
 type GrantCap string
@@ -689,6 +700,10 @@ type Run struct {
 	CreatedAt time.Time
 	StartedAt time.Time
 	UpdatedAt time.Time
+	FinishedAt time.Time
+	CommittedAt time.Time
+	Duration time.Duration
+	QueuedDuration time.Duration
 	State RunState
 	Conclusion CheckState
 	WaitingOn WaitReason
@@ -784,6 +799,7 @@ const VisibilityPublic Visibility = iota + 2
 const VisibilityUnknown Visibility = iota
 const WaitApproval WaitReason = iota + 1
 const WaitForkApproval WaitReason = iota + 2
+const WaitManualJob WaitReason = iota + 3
 type WaitReason int
 func (w WaitReason) String() string
 const WaitUnknown WaitReason = iota
@@ -811,6 +827,7 @@ func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option
 func WithRunState(s RunState) ListOption
+func WithSince(t time.Time) ListOption
 func WithState(s ListState) ListOption
 func WithStatusPages(n int) Option
 func WithVisibility(v Visibility) ListOption
@@ -1654,6 +1671,8 @@ type WorkflowRun struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	StartedAt time.Time
+	CommittedAt time.Time
+	WebURL string
 	Repo string
 	Name string
 	DisplayTitle string

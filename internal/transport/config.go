@@ -183,6 +183,7 @@ type PoolState struct {
 
 // ListSettings is one list call's paging settings.
 type ListSettings struct {
+	Since         time.Time
 	After         Cursor
 	Owner         string
 	Labels        []string
@@ -195,6 +196,7 @@ type ListSettings struct {
 	RunStateSet   bool
 	StateSet      bool
 	LabelsSet     bool
+	SinceSet      bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility

@@ -43,10 +43,19 @@ const (
 	memberWarning    = "warning"
 	memberSkipped    = "skipped"
 	memberCanceled   = "canceled"
+	memberCancelled  = "cancelled"
 	memberNeutral    = "neutral"
 	memberQueued     = "queued"
 	memberWaiting    = "waiting"
 	memberInProgress = "in_progress"
+	memberCreated    = "created"
+	memberManual     = "manual"
+	memberPush       = "push"
+	memberPull       = "pull_request"
+	memberSchedule   = "schedule"
+	memberRequested  = "requested"
+	memberBlocked    = "blocked"
+	keyStatus        = "status"
 )
 
 // nameGitHubDotCom is github.com's spelling as a product, an instance and a

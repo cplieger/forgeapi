@@ -48,6 +48,8 @@ type driver interface {
 	deleteLabel(ctx context.Context, repo RepoRef, name string) error
 	commitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
 	setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error)
+	listRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
+	readRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.
@@ -224,6 +226,7 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 func (c *Client) Caps() ConnectionCaps {
 	caps := c.d.heldCaps()
 	caps.Version, caps.VersionState = c.d.holder().held()
+	withFields(&caps)
 	caps.Pacing.Writes = slices.Clone(caps.Pacing.Writes)
 	caps.Instance = c.instance
 	return caps

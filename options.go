@@ -342,13 +342,12 @@ type ListOption interface {
 }
 
 // resolveList applies defaults, then every list option in order, and refuses
-// rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound not
-// positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s form,
-// [CodeRequestInvalid] for a visibility, a run state or a label name outside what
-// [WithVisibility], [WithRunState] and [WithLabels] take, [CodeListStateInvalid]
-// for a state outside [WithState]'s, and [CodeCursorInvalid] for a malformed
-// cursor. It records each filter as set, and the family method refuses one its
-// list cannot take.
+// rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound
+// not positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s
+// form, [CodeRequestInvalid] for a visibility, run state or label name outside
+// its option's, [CodeListStateInvalid] for a state outside [WithState]'s,
+// [CodeListSinceInvalid] for a zero [WithSince] and [CodeCursorInvalid] for a
+// malformed cursor. The family method refuses a filter its list cannot take.
 func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 	s := transport.ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
@@ -363,8 +362,9 @@ func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 		return transport.ListSettings{}, localError(CodeListOwnerInvalid, "owner is outside the shared form")
 	case s.VisibilitySet && s.Visibility != transport.VisibilityPrivate && s.Visibility != transport.VisibilityPublic:
 		return transport.ListSettings{}, localError(CodeRequestInvalid, "visibility is neither private nor public")
-	case s.RunStateSet && (s.RunState < transport.RunQueued || s.RunState > transport.RunCompleted):
-		return transport.ListSettings{}, localError(CodeRequestInvalid, "run state is none of queued, in progress, waiting or completed")
+	}
+	if err := checkRunFilters(&s); err != nil {
+		return transport.ListSettings{}, err
 	}
 	if err := checkItemFilters(&s); err != nil {
 		return transport.ListSettings{}, err

@@ -185,6 +185,14 @@ const (
 	// any request, or one this list has no state for, such as
 	// [ListStateMerged] on [Client.ListIssues], refused by the list.
 	CodeListStateInvalid = codes.ListStateInvalid
+	// CodeListSinceInvalid is a [WithSince] bound of the zero time, refused
+	// before any request, or the bound on a list of something other than
+	// runs, refused by the list.
+	CodeListSinceInvalid = codes.ListSinceInvalid
+	// CodeRunUndated is a run row with no creation time on a run list held to a
+	// [WithSince] bound, which cannot be held to it. Read with no bound, the
+	// row answers a zero [Run.CreatedAt]. Kind is [KindUpstream].
+	CodeRunUndated = codes.RunUndated
 	// CodeCursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
@@ -348,6 +356,8 @@ func Codes() []string {
 		CodePageBoundInvalid,
 		CodeListOwnerInvalid,
 		CodeListStateInvalid,
+		CodeListSinceInvalid,
+		CodeRunUndated,
 		CodeCursorInvalid,
 		CodeListChanged,
 		CodeListIncomplete,

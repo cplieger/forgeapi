@@ -257,6 +257,80 @@ var workItemOperations = []operation{
 		},
 		expect: func(_ spec.Product, got any) []check { return checkChecks("", got.(forgeapi.CheckContext)) },
 	},
+	{
+		method:    "Client.ListRuns",
+		zero:      forgeapi.Page[forgeapi.Run]{},
+		errorArms: []string{"Next, under a since bound", "Items[].CreatedAt, before 28", "Items[].UpdatedAt, before 28"},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ListRuns(ctx, s.repo)
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Run]).Items) },
+		expect: func(p spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.Run])
+			return append(runChecks("Items[].", p, first(g.Items)), []check{
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("Total", g.Total, new(1)),
+			}...)
+		},
+	},
+	{
+		method:    "Client.ReadRun",
+		zero:      forgeapi.Run{},
+		errorArms: []string{"CreatedAt, before 28", "UpdatedAt, before 28"},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ReadRun(ctx, s.repo, forgeapi.RunRef{ID: runID})
+		},
+		expect: func(p spec.Product, got any) []check { return runChecks("", p, got.(forgeapi.Run)) },
+	},
+}
+
+// The canonical run the run fixtures carry: the first run of workflow file
+// build.yml, pushed to main, which passed.
+const (
+	runID     = 31
+	runNumber = 4
+	runName   = "build"
+	runTitle  = "Example run"
+	runWebURL = "https://forge.example/example/example/actions/runs/31"
+	runFile   = "build.yml"
+)
+
+// runWorkflowPath is the definition each product names: GitHub its path in
+// the repository, Gitea and Forgejo the file's name alone.
+func runWorkflowPath(p spec.Product) string {
+	if p == spec.GitHub {
+		return ".github/workflows/" + runFile
+	}
+	return runFile
+}
+
+// runChecks is the normalized run every run fixture carries, its times and
+// figures each product alone sends included.
+func runChecks(prefix string, p spec.Product, g forgeapi.Run) []check {
+	return []check{
+		eq(prefix+"Ref.ID", g.Ref.ID, int64(runID)),
+		eq(prefix+"Ref.Number", g.Ref.Number, int64(runNumber)),
+		eq(prefix+"Repo", g.Repo, repoRef(p)),
+		eq(prefix+"Name", g.Name, runName),
+		eq(prefix+"Title", g.Title, runTitle),
+		eq(prefix+"WorkflowPath", g.WorkflowPath, runWorkflowPath(p)),
+		eq(prefix+"Branch", g.Branch, "main"),
+		eq(prefix+"HeadSHA", g.HeadSHA, headSHA),
+		eq(prefix+"WebURL", g.WebURL, runWebURL),
+		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
+		eq(prefix+"StartedAt", g.StartedAt, startedAt),
+		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),
+		eq(prefix+"FinishedAt", g.FinishedAt, finishedAt),
+		eq(prefix+"CommittedAt", g.CommittedAt, createdAt),
+		eq(prefix+"Duration", g.Duration, time.Minute),
+		eq(prefix+"QueuedDuration", g.QueuedDuration, time.Minute),
+		eq(prefix+"State", g.State, forgeapi.RunCompleted),
+		eq(prefix+"Conclusion", g.Conclusion, forgeapi.CheckPassing),
+		eq(prefix+"WaitingOn", g.WaitingOn, forgeapi.WaitUnknown),
+		eq(prefix+"Trigger", g.Trigger, forgeapi.TriggerPush),
+	}
 }
 
 // The canonical commit status the status fixtures carry.

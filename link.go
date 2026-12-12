@@ -117,6 +117,9 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, runs boo
 	if err == nil {
 		err = takesNoItemFilter(&set, req.Op)
 	}
+	if err == nil && set.SinceSet {
+		err = localError(CodeListSinceInvalid, req.Op+" takes no WithSince")
+	}
 	if err != nil {
 		return "", nil, err
 	}

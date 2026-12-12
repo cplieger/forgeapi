@@ -79,6 +79,9 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 	if set.StateSet {
 		filter += "state:" + strconv.Itoa(int(set.State))
 	}
+	if set.SinceSet {
+		filter += "since:" + strconv.FormatInt(set.Since.Unix(), 10)
+	}
 	fields := []string{family.String(), connection, op, repo, scope, filter}
 	if set.LabelsSet {
 		fields = append(fields, "labels")

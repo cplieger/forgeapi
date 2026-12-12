@@ -481,6 +481,8 @@ var Fields = map[string]int{
 	"Client.ListIssues":      28,
 	"Client.ReadIssue":       24,
 	"Client.ListMyIssues":    29,
+	"Client.ListRuns":        23,
+	"Client.ReadRun":         19,
 }
 
 // Table is the expectation table: one entry per operation per product, in the
@@ -1211,7 +1213,7 @@ var Table = slices.Concat([]Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), actionsEntries(), appsEntries())
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), runsEntries(), actionsEntries(), appsEntries())
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

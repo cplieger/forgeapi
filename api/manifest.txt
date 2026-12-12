@@ -76,6 +76,7 @@ CapHasIssues: forgeapi.RepoCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
 CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
+CheckCancelled: actions.jobConclusions
 CheckContext: forgeapi.Client.SetCommitStatus
 CheckContext.CreatedAt: forgeapi.giteaClient.giteaCheck
 CheckContext.Description: forgeapi.giteaClient.giteaCheck
@@ -89,6 +90,7 @@ CheckFailing: actions.jobConclusions
 CheckNeutral: actions.jobConclusions
 CheckPassing: actions.jobConclusions
 CheckPending: forgeapi.CommitChecks.count
+CheckSkipped: actions.jobConclusions
 CheckState: actions.Job
 CheckState.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 CheckUnknown: actions.conclusion
@@ -111,10 +113,12 @@ Client.ListLabels: conformance.workItemOperations (test)
 Client.ListMyIssues: conformance.workItemOperations (test)
 Client.ListOwners: conformance.operations (test)
 Client.ListRepos: conformance.lists (test)
+Client.ListRuns: conformance.workItemOperations (test)
 Client.LockIssue: conformance.workItemOperations (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
 Client.ReadRepo: conformance.operations (test)
+Client.ReadRun: conformance.workItemOperations (test)
 Client.RemoveLabels: conformance.workItemOperations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
 Client.RepoAffordances: conformance.operations (test)
@@ -153,6 +157,7 @@ CodeLabelPageTruncated: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
 CodeListOwnerInvalid: forgeapi.Codes
+CodeListSinceInvalid: forgeapi.Codes
 CodeListStateInvalid: forgeapi.Codes
 CodeMutationsDisabled: forgeapi.Codes
 CodeNotMergeable: forgeapi.Codes
@@ -175,6 +180,7 @@ CodeRepoRefStale: forgeapi.Codes
 CodeRequestInvalid: forgeapi.Client.ReadRepo
 CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: creds.heldCode
+CodeRunUndated: forgeapi.Codes
 CodeScopeInsufficient: forgeapi.Codes
 CodeScopeNotVisible: actions.ReadRunner
 CodeSourceFailed: forgeapi.Codes
@@ -193,6 +199,7 @@ Comment.ForgeID: forgeapi.giteaClient.addComment
 Comment.UpdatedAt: forgeapi.giteaClient.addComment
 Comment.WebURL: forgeapi.giteaClient.addComment
 CommitChecks: forgeapi.Client.CommitStatus
+CommitChecks.Cancelled: forgeapi.CommitChecks.count
 CommitChecks.Contexts: forgeapi.CommitChecks.countContexts
 CommitChecks.Failing: forgeapi.CommitChecks.count
 CommitChecks.Moved: forgeapi.giteaClient.commitStatus
@@ -201,9 +208,11 @@ CommitChecks.Partial: forgeapi.CommitChecks.unfolded
 CommitChecks.Passing: forgeapi.CommitChecks.count
 CommitChecks.Pending: forgeapi.CommitChecks.count
 CommitChecks.Ref: forgeapi.giteaClient.commitStatus
+CommitChecks.Skipped: forgeapi.CommitChecks.count
 CommitChecks.State: forgeapi.CommitChecks.fold
 CommitChecks.Total: forgeapi.CommitChecks.count
 CommitChecks.Unknown: forgeapi.CommitChecks.count
+CommitChecks.countContexts: forgeapi.giteaClient.commitStatus
 Connection: creds.AppSource
 Connection.APIBaseURL: forgeapi.Connection.view
 Connection.Anonymous: creds.NewAppJWTSource
@@ -329,7 +338,7 @@ EvidenceSource: forgeapi.Evidence
 EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spelling (test)
 EvidenceSwagger: forgeapi.giteaRerunCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
-EvidenceVersion: seam.Conn.verdict
+EvidenceVersion: forgeapi.withFields
 Family: creds.Record
 Family.String: creds.AppSource.outcome
 FamilyGitHub: creds.AppSource.outcome
@@ -337,6 +346,9 @@ FamilyGitLab: creds.NewStoredSource
 FamilyGitea: creds.NewStoredSource
 FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
+FieldRunCreatedAt: forgeapi.Fields
+FieldRunWaitingOn: forgeapi.Fields
+Fields: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
 GitHubDotCom: forgeapi.knownInstances
 GitLabDotCom: forgeapi.knownInstances
 GrantCap: forgeapi.CapReadMergeState
@@ -549,7 +561,7 @@ ProductForgejo: forgeapi.giteaCaps
 ProductGHES: forgeapi.githubClient.capsOf
 ProductGitHubCom: forgeapi.githubClient.capsOf
 ProductGitLab: forgeapi.gitlabCaps
-ProductGitea: forgeapi.giteaWitnessedProduct
+ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
 Quota: forgeapi.Attempt
 Quota.ID: forgeapi.quotaOf
@@ -614,27 +626,31 @@ ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnknown: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 ResultUnsent: creds.TestAFreshJWTClientSendsEveryRead (test)
 Run: actions.ListWorkflowRuns
-Run.Branch: forgeapi.githubClient.normalizeRun
-Run.Conclusion: forgeapi.githubClient.normalizeRun
-Run.CreatedAt: forgeapi.githubClient.normalizeRun
-Run.HeadSHA: forgeapi.githubClient.normalizeRun
-Run.Name: forgeapi.githubClient.normalizeRun
+Run.Branch: forgeapi.giteaClient.normalizeRun
+Run.CommittedAt: forgeapi.githubClient.normalizeRun
+Run.Conclusion: forgeapi.giteaClient.normalizeRun
+Run.CreatedAt: forgeapi.giteaClient.listedRuns
+Run.Duration: forgeapi.giteaClient.normalizeRun
+Run.FinishedAt: forgeapi.giteaClient.normalizeRun
+Run.HeadSHA: forgeapi.giteaClient.normalizeRun
+Run.Name: forgeapi.giteaClient.normalizeRun
+Run.QueuedDuration: forgeapi.gitlabClient.normalizeRun
 Run.Ref: actions.union.add
-Run.Repo: forgeapi.githubClient.normalizeRun
-Run.StartedAt: forgeapi.githubClient.normalizeRun
+Run.Repo: forgeapi.giteaClient.normalizeRun
+Run.StartedAt: forgeapi.giteaClient.normalizeRun
 Run.State: actions.ListWorkflowRuns
-Run.Title: forgeapi.githubClient.normalizeRun
-Run.Trigger: forgeapi.githubClient.normalizeRun
-Run.UpdatedAt: forgeapi.githubClient.normalizeRun
-Run.WaitingOn: forgeapi.githubClient.normalizeRun
-Run.WebURL: forgeapi.githubClient.normalizeRun
-Run.WorkflowPath: forgeapi.githubClient.normalizeRun
+Run.Title: forgeapi.giteaClient.normalizeRun
+Run.Trigger: forgeapi.giteaClient.normalizeRun
+Run.UpdatedAt: forgeapi.giteaClient.normalizeRun
+Run.WaitingOn: forgeapi.giteaClient.normalizeRun
+Run.WebURL: forgeapi.giteaClient.normalizeRun
+Run.WorkflowPath: forgeapi.giteaClient.normalizeRun
 RunCompleted: actions.ListQueuedRuns
 RunInProgress: actions.runStatuses
 RunQueued: actions.runStatuses
-RunRef: forgeapi.Run
+RunRef: forgeapi.Client.ReadRun
 RunRef.ID: actions.union.add
-RunRef.Number: forgeapi.githubClient.normalizeRun
+RunRef.Number: forgeapi.giteaClient.listedRuns
 RunState: actions.ListQueuedRuns
 RunState.String: actions.TestListWorkflowRunsLeavesOutARunAnsweredInAnotherState (test)
 RunTrigger: forgeapi.Run
@@ -689,13 +705,13 @@ TokenKind: forgeapi.Account
 TokenKind.String: forgeapi.githubClient.probeGrant
 TokenOAuth: forgeapi.githubClient.probeGrant
 TokenUnknown: forgeapi.githubClient.probeGrant
-TriggerManual: forgeapi.githubWorkflowEvents
+TriggerManual: forgeapi.giteaRunEvents
 TriggerMergeQueue: forgeapi.githubWorkflowEvents
-TriggerOther: forgeapi.githubWorkflowEvents
-TriggerPullRequest: forgeapi.githubWorkflowEvents
-TriggerPush: forgeapi.githubWorkflowEvents
-TriggerSchedule: forgeapi.githubWorkflowEvents
-TriggerUnknown: forgeapi.githubClient.runTrigger
+TriggerOther: forgeapi.giteaRunEvents
+TriggerPullRequest: forgeapi.giteaRunEvents
+TriggerPush: forgeapi.giteaRunEvents
+TriggerSchedule: forgeapi.giteaRunEvents
+TriggerUnknown: forgeapi.giteaClient.runTrigger
 ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
 ValidateRef: creds.segment
@@ -711,7 +727,8 @@ VisibilityPrivate: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder 
 VisibilityPublic: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 VisibilityUnknown: forgeapi.TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList (test)
 WaitApproval: forgeapi.githubClient.runState
-WaitForkApproval: forgeapi.githubClient.runState
+WaitForkApproval: forgeapi.giteaClient.normalizeRun
+WaitManualJob: forgeapi.gitlabClient.normalizeRun
 WaitReason: forgeapi.Run
 WaitReason.String: forgeapi.TestTheRunEnumerationsSpellEachMember (test)
 WaitUnknown: forgeapi.githubClient.runState
@@ -738,6 +755,7 @@ WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: githubtest.Fake.Client
 WithRunState: actions.ExampleListWorkflowRuns (test)
+WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)
 WithState: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
 WithStatusPages: forgeapi.TestACommitStatusBoundOfZeroSendsNothing (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
@@ -756,7 +774,7 @@ githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubClient.ensurePin: forgeapi.githubClient.listOwners
 githubClient.holdCaps: forgeapi.githubClient.connectionCaps
-githubClient.normalizeRun: forgeapi.seamConn.Run
+githubClient.normalizeRun: forgeapi.githubClient.listedRuns
 githubClient.runState: forgeapi.githubClient.normalizeRun
 githubClient.runTrigger: forgeapi.githubClient.normalizeRun
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
@@ -769,6 +787,7 @@ githubOwnerWalkAt: forgeapi.githubClient.listOwners
 githubRepoRef: forgeapi.githubClient.issueTransferredTo
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
+gitlabClient.normalizeRun: forgeapi.gitlabClient.listedRuns
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.userIssues
 localError: forgeapi.Client.GrantCaps
@@ -778,6 +797,7 @@ resolveList: forgeapi.ListAll
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
 versionHolder.outcome: forgeapi.versionHolder.detected
+withFields: forgeapi.Client.Caps
 
 ## package creds (github.com/cplieger/forgeapi/v3/creds)
 

@@ -25,6 +25,7 @@ var capScopes = []capScope{
 	{keyType: "ConnectionCap", list: "ConnectionCapabilities", scope: "connection"},
 	{keyType: "GrantCap", list: "GrantCapabilities", scope: "grant"},
 	{keyType: "RepoCap", list: "RepoCapabilities", scope: "repository"},
+	{keyType: "Field", list: "Fields", scope: "field"},
 }
 
 // readCapabilities parses the root's caps.go and answers each key type's

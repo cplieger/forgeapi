@@ -22,7 +22,13 @@ type (
 		CreatedAt           time.Time            `json:"created_at"`
 		UpdatedAt           time.Time            `json:"updated_at"`
 		StartedAt           time.Time            `json:"run_started_at"`
+		HeadCommit          *RunCommit           `json:"head_commit"`
 		Repository          RunRepository        `json:"repository"`
+	}
+
+	// RunCommit is the part of the commit a run ran on the decoder reads.
+	RunCommit struct {
+		Timestamp time.Time `json:"timestamp"`
 	}
 
 	// ReferencedWorkflow is one reusable workflow a run calls, its path in

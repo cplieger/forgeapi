@@ -22,7 +22,7 @@ const gitlabStatusPageMax = 100
 var gitlabCheckStates = map[string]CheckState{
 	memberSuccess:          CheckPassing,
 	memberFailed:           CheckFailing,
-	"created":              CheckPending,
+	memberCreated:          CheckPending,
 	"waiting_for_resource": CheckPending,
 	"preparing":            CheckPending,
 	"waiting_for_callback": CheckPending,
@@ -30,9 +30,9 @@ var gitlabCheckStates = map[string]CheckState{
 	memberRunning:          CheckPending,
 	"canceling":            CheckPending,
 	"scheduled":            CheckPending,
-	memberCanceled:         CheckNeutral,
-	memberSkipped:          CheckNeutral,
-	"manual":               CheckNeutral,
+	memberCanceled:         CheckCancelled,
+	memberSkipped:          CheckSkipped,
+	memberManual:           CheckNeutral,
 }
 
 // gitlabStatusSent is each state GitLab's status create takes
