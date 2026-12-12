@@ -177,7 +177,8 @@ func TestTheCadence(t *testing.T) {
 
 // TestATerminalMemberEndsTheGrant: an error member other than
 // authorization_pending and slow_down ends the grant after one request, at
-// any status, and the next Poll sends nothing (RFC 8628 section 3.5).
+// any status, and the next Poll answers that end again, sending nothing (RFC
+// 8628 section 3.5).
 func TestATerminalMemberEndsTheGrant(t *testing.T) {
 	for _, test := range []struct {
 		name, body, text string
@@ -203,7 +204,7 @@ func TestATerminalMemberEndsTheGrant(t *testing.T) {
 					t.Errorf("Poll = message %q, retryable %v, want %q, not retryable", fe.Message, fe.Retryable, test.text)
 				}
 				_, _, again := g.Poll(t.Context())
-				grantErr(t, again, forgeapi.CodeValidation, 0)
+				creds.SameAnswer(t, err, again)
 				if len(w.polled()) != 1 {
 					t.Errorf("the next Poll left %d poll(s), want the same end after 1", len(w.polled()))
 				}
@@ -451,7 +452,7 @@ func TestAContextEndingInsideAWinningReadEndsTheGrant(t *testing.T) {
 			t.Errorf("Poll whose winning read was cut = %v, want context.Canceled", err)
 		}
 		_, _, err := g.Poll(t.Context())
-		grantErr(t, err, forgeapi.CodeValidation, 0)
+		grantErr(t, err, forgeapi.CodeValidation, http.StatusOK)
 		if n := len(w.polled()); n != 1 {
 			t.Errorf("%d poll(s) left, want 1: the device code is spent", n)
 		}
@@ -728,18 +729,27 @@ func TestEveryGrantFailureIsTheSources(t *testing.T) {
 }
 
 // A denied poll carries its answer's own figures, and a later Poll, which
-// sends nothing, answers the denial with no status or figures.
+// sends nothing, answers that denial again, its status and figures included,
+// after Close and after the codes' expiry too.
 func TestADevicePollDenialKeepsItsAnswersFigures(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		denial := reply{status: 400, body: `{"error":"access_denied"}`, header: []string{"X-RateLimit-Resource", "core", "X-RateLimit-Remaining", "4321"}}
-		g := startGrant(t, newGrantWire(githubCodes(5, 900), denial))
+		w := newGrantWire(githubCodes(5, 900), denial)
+		g := startGrant(t, w)
 		_, _, err := g.Poll(t.Context())
 		if fe := grantErr(t, err, forgeapi.CodeGrantDenied, 400); fe.Pool != "core" || fe.Remaining != 4321 {
 			t.Errorf("Poll = %v (Pool %q, Remaining %d), want Pool core, Remaining 4321", err, fe.Pool, fe.Remaining)
 		}
-		_, _, err = g.Poll(t.Context())
-		if fe := grantErr(t, err, forgeapi.CodeGrantDenied, 0); fe.Pool != "" || fe.Remaining != 0 {
-			t.Errorf("the next Poll = %v (Pool %q, Remaining %d), want no figures: it sent nothing", err, fe.Pool, fe.Remaining)
+		_, _, again := g.Poll(t.Context())
+		creds.SameAnswer(t, err, again)
+		g.Close()
+		_, _, closed := g.Poll(t.Context())
+		creds.SameAnswer(t, err, closed)
+		time.Sleep(time.Until(g.Expires()) + time.Second)
+		_, _, expired := g.Poll(t.Context())
+		creds.SameAnswer(t, err, expired)
+		if n := len(w.polled()); n != 1 {
+			t.Errorf("the wire saw %d poll(s), want 1", n)
 		}
 	})
 }

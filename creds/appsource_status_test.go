@@ -108,3 +108,23 @@ func TestAClientAnswersTheMintRefusalsStatus(t *testing.T) {
 		})
 	}
 }
+
+// A mint call inside the hold a refusal set answers that refusal again: the
+// mint answer's status and figures, with the time the hold has left.
+func TestAHeldMintRefusalRepeatsItsAnswer(t *testing.T) {
+	for _, test := range mintRefusals {
+		t.Run(test.name, func(t *testing.T) {
+			f := newAppFake(t, test.answer)
+			s := newApp(t, f, InstallationByID(42))
+			_, first := s.Mint(t.Context())
+			_, again := s.Mint(t.Context())
+			was := sourceRefusal(t, first, test.code, test.status)
+			if fe := SameAnswer(t, first, again); fe.RetryAfter <= 0 || fe.RetryAfter >= was.RetryAfter {
+				t.Errorf("the repeat's RetryAfter = %v, want under the first call's %v and above zero", fe.RetryAfter, was.RetryAfter)
+			}
+			if n := f.mints(); n != 1 {
+				t.Errorf("the repeat brought the mints to %d, want 1", n)
+			}
+		})
+	}
+}

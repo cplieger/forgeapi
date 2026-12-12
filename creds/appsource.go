@@ -537,13 +537,13 @@ func (s *AppSource) known() (int64, bool) {
 
 // held answers the refusal in force before the hold's instant, a refusal
 // only a person repairs while one stands, with the time left, and nil once
-// that instant has passed. A reinstall's refusal never passes. Each carries
-// no status or figures, since the call sent nothing.
+// that instant has passed. A reinstall's refusal never passes. Each is the
+// stored answer whole, its status and figures, under op.
 func (s *AppSource) held(op string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.changed {
-		f := unheard(&s.endedBy)
+		f := s.endedBy
 		f.Op = op
 		return link.ErrorOf(&f)
 	}
@@ -554,7 +554,6 @@ func (s *AppSource) held(op string, now time.Time) error {
 	if s.ended {
 		f = s.endedBy
 	}
-	f = unheard(&f)
 	f.Op, f.RetryAfter = op, s.wait.until.Sub(now)
 	return link.ErrorOf(&f)
 }
