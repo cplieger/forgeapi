@@ -12,12 +12,12 @@ import (
 // waiting is a run held on an environment's protection rules
 // (https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments).
 var githubRunStatuses = map[string]RunState{
-	"queued":      RunQueued,
-	"requested":   RunQueued,
-	"pending":     RunQueued,
-	"in_progress": RunInProgress,
-	"waiting":     RunWaiting,
-	"completed":   RunCompleted,
+	"queued":        RunQueued,
+	"requested":     RunQueued,
+	"pending":       RunQueued,
+	"in_progress":   RunInProgress,
+	"waiting":       RunWaiting,
+	memberCompleted: RunCompleted,
 }
 
 // githubConclusions maps a run's or a job's conclusion, totally over the
@@ -69,7 +69,7 @@ var githubWorkflowEvents = map[string]RunTrigger{
 	"gollum":                      TriggerOther,
 	"image_version":               TriggerOther,
 	"issue_comment":               TriggerOther,
-	"issues":                      TriggerOther,
+	memberIssues:                  TriggerOther,
 	"label":                       TriggerOther,
 	"milestone":                   TriggerOther,
 	"page_build":                  TriggerOther,

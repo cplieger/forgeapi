@@ -114,6 +114,9 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, runs boo
 	if err == nil && !runs {
 		err = takesNoRunState(&set, req.Op)
 	}
+	if err == nil {
+		err = takesNoItemFilter(&set, req.Op)
+	}
 	if err != nil {
 		return "", nil, err
 	}

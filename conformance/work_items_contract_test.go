@@ -1,0 +1,94 @@
+package conformance
+
+import (
+	"context"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+)
+
+// The canonical issue every issue fixture carries.
+const (
+	issueNumber  = 1
+	issueForgeID = 11
+	issueTitle   = "Example issue"
+	issueBody    = "Example issue body."
+	issueWebURL  = "https://forge.example/example/example/issues/1"
+	issueType    = "Bug"
+	labelColor   = "#ededed"
+	labelDesc    = "Example label."
+	commentCount = 3
+)
+
+// The canonical work-item times.
+var (
+	createdAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	dueDate   = time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC)
+)
+
+// workItemOperations is the contract's issue, label, check, run, release and
+// tag operations.
+var workItemOperations = []operation{
+	{
+		method: "Client.ListIssues",
+		zero:   forgeapi.Page[forgeapi.Issue]{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ListIssues(ctx, s.repo)
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.Issue]).Items) },
+		expect: func(p spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.Issue])
+			return append(issueChecks("Items[].", p, first(g.Items)), []check{
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("Total", g.Total, new(1)),
+			}...)
+		},
+	},
+	{
+		method: "Client.ReadIssue",
+		zero:   forgeapi.Issue{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ReadIssue(ctx, s.repo, forgeapi.IssueRef{Number: issueNumber})
+		},
+		expect: func(p spec.Product, got any) []check {
+			return issueChecks("", p, got.(forgeapi.Issue))
+		},
+	},
+}
+
+// issueChecks is the normalized open issue every issue fixture carries, its
+// fields each one product alone sends included.
+func issueChecks(prefix string, p spec.Product, g forgeapi.Issue) []check {
+	label := first(g.Labels)
+	return []check{
+		eq(prefix+"Ref", g.Ref, forgeapi.IssueRef{Number: issueNumber}),
+		eq(prefix+"Repo", g.Repo, repoRef(p)),
+		eq(prefix+"ForgeID", g.ForgeID, int64(issueForgeID)),
+		eq(prefix+"Title", g.Title, issueTitle),
+		eq(prefix+"Body", g.Body, issueBody),
+		eq(prefix+"Author", g.Author, author),
+		eq(prefix+"AuthorKind", g.AuthorKind, forgeapi.AccountKindUser),
+		eq(prefix+"WebURL", g.WebURL, issueWebURL),
+		eq(prefix+"Labels[].Name", label.Name, labelName),
+		eq(prefix+"Labels[].Color", label.Color, labelColor),
+		eq(prefix+"Labels[].Description", label.Description, labelDesc),
+		eq(prefix+"Comments", g.Comments, commentCount),
+		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
+		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),
+		eq(prefix+"ClosedAt", g.ClosedAt, time.Time{}),
+		eq(prefix+"BodyEditedAt", g.BodyEditedAt, time.Time{}),
+		eq(prefix+"PublishedAt", g.PublishedAt, time.Time{}),
+		eq(prefix+"DueDate", g.DueDate, dueDate),
+		eq(prefix+"State", g.State, forgeapi.IssueStateOpen),
+		eq(prefix+"CloseReason", g.CloseReason, forgeapi.CloseReopened),
+		eq(prefix+"DuplicateOf", g.DuplicateOf, forgeapi.IssueLink{}),
+		eq(prefix+"MovedTo", g.MovedTo, int64(0)),
+		eq(prefix+"Type", g.Type, forgeapi.IssueTypeIssue),
+		eq(prefix+"TypeName", g.TypeName, issueType),
+		eq(prefix+"Locked", g.Locked, true),
+		eq(prefix+"LockReason", g.LockReason, forgeapi.LockResolved),
+	}
+}

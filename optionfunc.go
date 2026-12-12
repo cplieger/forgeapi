@@ -22,6 +22,14 @@ const nameUnknown = "unknown"
 // visibility, and GitHub the event of a repository made public.
 const memberPublic = "public"
 
+// The spellings several forges' members and several enumerations share.
+const (
+	memberAll       = "all"
+	memberCompleted = "completed"
+	memberUser      = "user"
+	memberIssues    = "issues"
+)
+
 // nameGitHubDotCom is github.com's spelling as a product, an instance and a
 // pacing row's host.
 const nameGitHubDotCom = "github.com"

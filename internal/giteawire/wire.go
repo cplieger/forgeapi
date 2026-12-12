@@ -22,8 +22,12 @@ type (
 		FullName string `json:"full_name"`
 		Email    string `json:"email"`
 		WebURL   string `json:"html_url"`
-		// Type is absent on Forgejo, measured on codeberg.org 2026-10-11.
-		Type   string   `json:"type"`
+		// Type is absent before Gitea 28 and on Forgejo
+		// (modules/structs/user.go at v1.27.3, v28.4.0 and v17.0.3).
+		Type string `json:"type"`
+		// IsBot is absent on Forgejo 17 and on Gitea, and sent by Forgejo's
+		// development branch (modules/structs/user.go:51 at fd3f0d9b).
+		IsBot  *bool    `json:"is_bot"`
 		Scopes []string `json:"scopes"`
 		ID     int64    `json:"id"`
 	}

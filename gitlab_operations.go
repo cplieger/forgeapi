@@ -59,7 +59,9 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
-	err = takesNoRunState(&set, op)
+	if err = takesNoRunState(&set, op); err == nil {
+		err = takesNoItemFilter(&set, op)
+	}
 	if err != nil {
 		return Page[Repository]{}, err
 	}
@@ -249,7 +251,7 @@ func (c *gitlabClient) projectPage(ctx context.Context, op, row string, route []
 }
 
 // gitlabOwnerKinds is the owner kind each namespace kind names.
-var gitlabOwnerKinds = map[string]OwnerKind{"user": OwnerUser, "group": OwnerOrg}
+var gitlabOwnerKinds = map[string]OwnerKind{memberUser: OwnerUser, "group": OwnerOrg}
 
 func (c *gitlabClient) resolveOwner(ctx context.Context, login string) (Owner, error) {
 	const op = "ResolveOwner"

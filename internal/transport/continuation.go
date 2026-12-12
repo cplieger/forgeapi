@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,8 +23,8 @@ const pageSeparator = "."
 const callDigestBytes = 12
 
 // PageCall is one list call as every continuation it mints names it: the family, the
-// connection, the operation, the repository, the owner scope, the visibility
-// filter and the run-state filter, folded into a fixed-length digest, and the page bound. A continuation that
+// connection, the operation, the repository, the owner scope, the visibility,
+// run-state, state and label filters, folded into a fixed-length digest, and the page bound. A continuation that
 // names another call names no position in this one, so both resume methods refuse it
 // before any request.
 type PageCall struct {
@@ -75,7 +76,14 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 	if set.RunStateSet {
 		filter += "run_state:" + strconv.Itoa(int(set.RunState))
 	}
+	if set.StateSet {
+		filter += "state:" + strconv.Itoa(int(set.State))
+	}
 	fields := []string{family.String(), connection, op, repo, scope, filter}
+	if set.LabelsSet {
+		fields = append(fields, "labels")
+		fields = append(fields, slices.Sorted(slices.Values(set.Labels))...)
+	}
 	var named []byte
 	for _, field := range fields {
 		named = strconv.AppendInt(named, int64(len(field)), 10)

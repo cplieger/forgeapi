@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -123,7 +124,7 @@ func first[T any](s []T) T {
 // checked against the fixture's value, the same string on every product; a field
 // the table marks unmeasured on a product is skipped there by the driver, with the
 // reason; and a field no normalized value is fixed for is named in the record.
-var operations = []operation{
+var operations = slices.Concat([]operation{
 	{
 		method:    "Client.Whoami",
 		zero:      forgeapi.Account{},
@@ -325,7 +326,7 @@ var operations = []operation{
 			}
 		},
 	},
-}
+}, workItemOperations)
 
 // affordanceChecks is the normalized repository affordances, one statement serving
 // the accessor and the listing row that carries the same record.

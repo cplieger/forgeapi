@@ -328,10 +328,11 @@ type ListOption interface {
 // resolveList applies defaults, then every list option in order, and refuses
 // rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound not
 // positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s form,
-// [CodeRequestInvalid] for a visibility or a run state outside what [WithVisibility]
-// and [WithRunState] take, and [CodeCursorInvalid] for a malformed cursor. It
-// records an owner, a visibility and a run state as set, and the family method
-// refuses one its list cannot take.
+// [CodeRequestInvalid] for a visibility, a run state or a label name outside what
+// [WithVisibility], [WithRunState] and [WithLabels] take, [CodeListStateInvalid]
+// for a state outside [WithState]'s, and [CodeCursorInvalid] for a malformed
+// cursor. It records each filter as set, and the family method refuses one its
+// list cannot take.
 func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 	s := transport.ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
@@ -348,6 +349,9 @@ func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 		return transport.ListSettings{}, localError(CodeRequestInvalid, "visibility is neither private nor public")
 	case s.RunStateSet && (s.RunState < transport.RunQueued || s.RunState > transport.RunCompleted):
 		return transport.ListSettings{}, localError(CodeRequestInvalid, "run state is none of queued, in progress, waiting or completed")
+	}
+	if err := checkItemFilters(&s); err != nil {
+		return transport.ListSettings{}, err
 	}
 	if err := ValidateCursor(Cursor(s.After)); err != nil {
 		return transport.ListSettings{}, err

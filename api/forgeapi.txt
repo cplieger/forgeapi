@@ -13,6 +13,14 @@ type Account struct {
 	ID int64
 	Credential TokenKind
 }
+type AccountKind int
+func (a AccountKind) String() string
+const AccountKindBot AccountKind = iota + 2
+const AccountKindEnterpriseUser AccountKind = iota + 5
+const AccountKindMannequin AccountKind = iota + 4
+const AccountKindOrganization AccountKind = iota + 3
+const AccountKindUnknown AccountKind = iota
+const AccountKindUser AccountKind = iota + 1
 type Acquirer interface {
 	Acquire(ctx context.Context) (Acquisition, error)
 }
@@ -89,13 +97,22 @@ func (c *Client) BudgetState() BudgetState
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
+func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
+func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
 func (c *Client) Whoami(ctx context.Context) (Account, error)
+const CloseCompleted CloseReason = iota + 1
+const CloseDuplicate CloseReason = iota + 3
+const CloseNotPlanned CloseReason = iota + 2
+type CloseReason int
+func (r CloseReason) String() string
+const CloseReasonUnknown CloseReason = iota
+const CloseReopened CloseReason = iota + 4
 const CodeAPIVersionRetired = "api_version_retired"
 const CodeAnonymousRefused = "anonymous_refused"
 const CodeAnswerMismatch = "answer_mismatch"
@@ -119,6 +136,7 @@ const CodeHeaderReserved = "header_reserved"
 const CodeListChanged = "list_changed"
 const CodeListIncomplete = "list_incomplete"
 const CodeListOwnerInvalid = "list_owner_invalid"
+const CodeListStateInvalid = "list_state_invalid"
 const CodeMutationsDisabled = "mutations_disabled"
 const CodeNotMergeable = "not_mergeable"
 const CodeOutcomeUnknown = "outcome_unknown"
@@ -180,6 +198,7 @@ type ConnectionCaps struct {
 func (c ConnectionCaps) Field(f Field) (Support, Evidence)
 func (c ConnectionCaps) RerunScope() (RerunScope, Evidence)
 func (c ConnectionCaps) Support(k ConnectionCap) (Support, Evidence)
+const CountUnknown = -1
 type Counters struct {
 	UnknownEnumValue func(family Family, field string)
 	RateLimited func(family Family)
@@ -311,6 +330,53 @@ type Header struct {
 type Instance int
 func (i Instance) String() string
 const InstanceOther Instance = iota
+type Issue struct {
+	Ref IssueRef
+	Repo RepoRef
+	ForgeID int64
+	Title string
+	Body string
+	Author string
+	AuthorKind AccountKind
+	WebURL string
+	Labels []Label
+	Comments int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	ClosedAt time.Time
+	BodyEditedAt time.Time
+	PublishedAt time.Time
+	DueDate time.Time
+	State IssueState
+	CloseReason CloseReason
+	DuplicateOf IssueLink
+	MovedTo int64
+	Type IssueType
+	TypeName string
+	Locked bool
+	LockReason LockReason
+}
+type IssueLink struct {
+	RepoForgeID int64
+	Ref IssueRef
+}
+type IssueRef struct {
+	Number int
+}
+type IssueState int
+func (i IssueState) String() string
+const IssueStateClosed IssueState = iota + 2
+const IssueStateOpen IssueState = iota + 1
+const IssueStateUnknown IssueState = iota
+type IssueType int
+func (t IssueType) String() string
+const IssueTypeIncident IssueType = iota + 2
+const IssueTypeIssue IssueType = iota + 1
+const IssueTypeRequirement IssueType = iota + 4
+const IssueTypeTask IssueType = iota + 5
+const IssueTypeTestCase IssueType = iota + 3
+const IssueTypeTicket IssueType = iota + 6
+const IssueTypeUnknown IssueType = iota
 const KindConflict = ErrorKind(5)
 const KindDeferred = ErrorKind(7)
 const KindForbidden = ErrorKind(2)
@@ -323,6 +389,11 @@ const KindUnauthorized = ErrorKind(1)
 const KindUnknown = ErrorKind(0)
 const KindUnsupported = ErrorKind(11)
 const KindUpstream = ErrorKind(9)
+type Label struct {
+	Name string
+	Color string
+	Description string
+}
 type Limit struct {
 	Reset time.Time
 	Pool string
@@ -337,6 +408,20 @@ func ListAll[T any, K comparable](ctx context.Context, list func(ctx context.Con
 type ListOption interface {
 	// contains unexported members
 }
+type ListState int
+func (l ListState) String() string
+const ListStateAll ListState = iota + 4
+const ListStateClosed ListState = iota + 2
+const ListStateMerged ListState = iota + 3
+const ListStateOpen ListState = iota + 1
+const ListStateUnknown ListState = iota
+const LockOffTopic LockReason = iota + 1
+type LockReason int
+func (r LockReason) String() string
+const LockReasonUnknown LockReason = iota
+const LockResolved LockReason = iota + 3
+const LockSpam LockReason = iota + 4
+const LockTooHeated LockReason = iota + 2
 const MaxRedirectHops = 5
 type Move struct {
 	ForgeID int64
@@ -585,6 +670,7 @@ type Window struct {
 func WithAfter(c Cursor) ListOption
 func WithAttemptHook(h AttemptHook) Option
 func WithCounters(c Counters) Option
+func WithLabels(names ...string) ListOption
 func WithListPages(n int) Option
 func WithLogger(l *slog.Logger) Option
 func WithMutationConcurrency(n int) Option
@@ -601,6 +687,7 @@ func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option
 func WithRunState(s RunState) ListOption
+func WithState(s ListState) ListOption
 func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
 

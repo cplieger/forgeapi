@@ -173,8 +173,7 @@ func githubPushSupport(p *githubwire.RestPermissions) Support {
 	return githubSupportOf(p.Push)
 }
 
-// githubMapper is this product's error mapping, [githubwire.Mapping] for every
-// operation.
-func githubMapper(_ string, status int, header http.Header, member transport.Member) transport.Verdict {
-	return githubwire.Mapping(status, header, member)
+// githubMapper is this product's error mapping, [githubwire.Mapping].
+func githubMapper(op string, status int, header http.Header, member transport.Member) transport.Verdict {
+	return githubwire.Mapping(op, status, header, member)
 }

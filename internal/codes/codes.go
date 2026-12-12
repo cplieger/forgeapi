@@ -208,6 +208,10 @@ const (
 	// refused before any request, and an owner on a list with no owner scope,
 	// or a path where the family's owner is one name, refused by the list.
 	ListOwnerInvalid = "list_owner_invalid"
+	// ListStateInvalid is a [WithState] filter no list takes, refused before
+	// any request, or one this list has no state for, such as
+	// [ListStateMerged] on [Client.ListIssues], refused by the list.
+	ListStateInvalid = "list_state_invalid"
 	// CursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
@@ -240,8 +244,9 @@ const (
 	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads
-	// [Client.Caps] and [Client.GrantCaps] first never
-	// reaches it.
+	// [Client.Caps] and [Client.GrantCaps] first never reaches it. An answer
+	// saying the feature is off where it was asked, as GitHub's 410 on a
+	// repository whose issues are disabled, carries it with the answer's status.
 	CapabilityUnsupported = "capability_unsupported"
 
 	// AttemptRefused is an attempt whose [AttemptHook.Before] answered an

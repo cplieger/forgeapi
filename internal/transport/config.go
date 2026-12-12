@@ -184,12 +184,16 @@ type PoolState struct {
 type ListSettings struct {
 	After         Cursor
 	Owner         string
+	Labels        []string
 	PageBound     int
 	Visibility    Visibility
 	RunState      RunState
+	State         ListState
 	OwnerSet      bool
 	VisibilitySet bool
 	RunStateSet   bool
+	StateSet      bool
+	LabelsSet     bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility
@@ -212,6 +216,18 @@ const (
 	RunInProgress
 	RunWaiting
 	RunCompleted
+)
+
+// ListState is an item list's state filter, numbered as the root ListState
+// is.
+type ListState int
+
+// The ListState members.
+const (
+	ListStateOpen ListState = iota + 1
+	ListStateClosed
+	ListStateMerged
+	ListStateAll
 )
 
 // Move is a repository's move as the transport reads it from a Location: its

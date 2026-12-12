@@ -54,15 +54,19 @@ func Limit(status int, header http.Header, body []byte) (limited, secondary bool
 	return r.Limited, r.Secondary
 }
 
+// issueOps are the operations on a repository's issue routes, which GitHub
+// answers 410 where the repository has its issues turned off.
+var issueOps = map[string]bool{"ListIssues": true, "ReadIssue": true}
+
 // Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]) and
 // no retired version pin, which the transport answers first. A 403 whose body the decode refused
 // may carry the secondary limit's message ([limits.SecondaryMessage]) as easily
 // as a permission refusal, so unless a header names what the credential lacks it
 // is upstream's.
-func Mapping(status int, header http.Header, member transport.Member) transport.Verdict {
+func Mapping(op string, status int, header http.Header, member transport.Member) transport.Verdict {
 	verdict, ok := scopeRefused(status, header, member.Class)
 	if !ok {
-		kind, code := statusMapped(status)
+		kind, code := statusMapped(op, status)
 		verdict = transport.Verdict{Kind: kind, Code: code}
 	}
 	if status == http.StatusForbidden && member.Unread && verdict.Code != codes.ScopeInsufficient && lacking(header, "") == "" {
@@ -71,9 +75,9 @@ func Mapping(status int, header http.Header, member transport.Member) transport.
 	return verdict
 }
 
-// statusMapped is the mapping by status. An unmapped status stays upstream and
-// is never guessed.
-func statusMapped(status int) (kind codes.Kind, code string) {
+// statusMapped is op's mapping by status. An unmapped status stays upstream
+// and is never guessed.
+func statusMapped(op string, status int) (kind codes.Kind, code string) {
 	switch status {
 	case http.StatusUnauthorized:
 		return codes.KindUnauthorized, ""
@@ -86,6 +90,9 @@ func statusMapped(status int) (kind codes.Kind, code string) {
 	case http.StatusConflict:
 		return codes.KindConflict, ""
 	case http.StatusGone:
+		if issueOps[op] {
+			return codes.KindUnsupported, codes.CapabilityUnsupported
+		}
 		return codes.KindNotFound, ""
 	case http.StatusUnprocessableEntity:
 		return codes.KindUpstream, codes.Validation
