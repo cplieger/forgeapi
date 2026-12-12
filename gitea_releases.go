@@ -155,13 +155,17 @@ func (c *giteaClient) normalizeRelease(r *giteawire.Release) Release {
 		out.Assets = make([]Asset, 0, len(r.Attachments))
 	}
 	for i := range r.Attachments {
-		a := &r.Attachments[i]
-		out.Assets = append(out.Assets, Asset{
-			Name: a.Name, DownloadURL: a.DownloadURL, Size: a.Size, Downloads: a.DownloadCount,
-			CreatedAt: giteaStamp(a.Created), External: a.Type == "external",
-		})
+		out.Assets = append(out.Assets, giteaAsset(&r.Attachments[i]))
 	}
 	return out
+}
+
+// giteaAsset is the release attachment record normalizer.
+func giteaAsset(a *giteawire.Attachment) Asset {
+	return Asset{
+		Name: a.Name, DownloadURL: a.DownloadURL, Size: a.Size, Downloads: a.DownloadCount,
+		CreatedAt: giteaStamp(a.Created), External: a.Type == "external",
+	}
 }
 
 func (c *giteaClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error) {
@@ -270,14 +274,9 @@ func (c *giteaClient) editRelease(ctx context.Context, repo RepoRef, tag string,
 	if err := checkReleaseEdit(tag, req, c.releaseTakes()); err != nil {
 		return Release{}, err
 	}
-	var current giteawire.Release
-	addr := &giteaAddress{named: repo}
-	failed := c.readRefAt(ctx, op, "GET /repos/{owner}/{repo}/releases/tags/{tag}", addr, "/releases/tags/", tag, "", nil, &current)
-	if _, err := c.releaseAt(ctx, op, addr, &current, failed); err != nil {
+	current, err := c.releaseRecord(ctx, op, repo, tag)
+	if err != nil {
 		return Release{}, err
-	}
-	if current.ID <= 0 {
-		return Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation, codes.KindUpstream, "the release read answered no id")
 	}
 	body := struct {
 		TagName          *string `json:"tag_name,omitempty"`
@@ -312,4 +311,19 @@ func (c *giteaClient) deleteRelease(ctx context.Context, repo RepoRef, tag strin
 	}
 	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/releases/tags/{tag}", &transport.Request{Op: op, Method: http.MethodDelete, Built: path})
 	return err
+}
+
+// releaseRecord is repo's release of tag as its read by tag answers it, its
+// id positive, which the release write routes address it by.
+func (c *giteaClient) releaseRecord(ctx context.Context, op string, repo RepoRef, tag string) (giteawire.Release, error) {
+	var record giteawire.Release
+	addr := &giteaAddress{named: repo}
+	failed := c.readRefAt(ctx, op, "GET /repos/{owner}/{repo}/releases/tags/{tag}", addr, "/releases/tags/", tag, "", nil, &record)
+	if _, err := c.releaseAt(ctx, op, addr, &record, failed); err != nil {
+		return giteawire.Release{}, err
+	}
+	if record.ID <= 0 {
+		return giteawire.Release{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation, codes.KindUpstream, "the release read answered no id")
+	}
+	return record, nil
 }

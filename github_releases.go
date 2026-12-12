@@ -143,13 +143,17 @@ func (c *githubClient) normalizeRelease(r *githubwire.RestRelease) Release {
 		out.Assets = make([]Asset, 0, len(r.Assets))
 	}
 	for i := range r.Assets {
-		a := &r.Assets[i]
-		out.Assets = append(out.Assets, Asset{
-			Name: a.Name, DownloadURL: a.DownloadURL, ContentType: a.ContentType, Size: a.Size,
-			Downloads: a.DownloadCount, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
-		})
+		out.Assets = append(out.Assets, githubAsset(&r.Assets[i]))
 	}
 	return out
+}
+
+// githubAsset is the release asset record normalizer.
+func githubAsset(a *githubwire.RestAsset) Asset {
+	return Asset{
+		Name: a.Name, DownloadURL: a.DownloadURL, ContentType: a.ContentType, Size: a.Size,
+		Downloads: a.DownloadCount, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+	}
 }
 
 func (c *githubClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error) {
@@ -340,7 +344,7 @@ func (c *githubClient) editRelease(ctx context.Context, repo RepoRef, tag string
 	if err := checkReleaseEdit(tag, req, githubReleaseTakes); err != nil {
 		return Release{}, err
 	}
-	id, err := c.releaseID(ctx, op, repo, tag)
+	current, err := c.releaseRecord(ctx, op, repo, tag)
 	if err != nil {
 		return Release{}, err
 	}
@@ -350,7 +354,7 @@ func (c *githubClient) editRelease(ctx context.Context, repo RepoRef, tag string
 	}
 	var record githubwire.RestRelease
 	if _, err := c.send(ctx, "PATCH /repos/{owner}/{repo}/releases/{id}", &transport.Request{
-		Op: op, Method: http.MethodPatch, Path: githubRepoRoute(repo, "/releases/"+strconv.FormatInt(id, 10)), Body: body, Into: &record,
+		Op: op, Method: http.MethodPatch, Path: githubRepoRoute(repo, "/releases/"+strconv.FormatInt(current.ID, 10)), Body: body, Into: &record,
 	}); err != nil {
 		return Release{}, err
 	}
@@ -366,34 +370,34 @@ func (c *githubClient) deleteRelease(ctx context.Context, repo RepoRef, tag stri
 	if err := checkTagName(tag); err != nil {
 		return err
 	}
-	id, err := c.releaseID(ctx, op, repo, tag)
+	current, err := c.releaseRecord(ctx, op, repo, tag)
 	if err != nil {
 		return err
 	}
 	_, err = c.send(ctx, "DELETE /repos/{owner}/{repo}/releases/{id}", &transport.Request{
-		Op: op, Method: http.MethodDelete, Path: githubRepoRoute(repo, "/releases/"+strconv.FormatInt(id, 10)),
+		Op: op, Method: http.MethodDelete, Path: githubRepoRoute(repo, "/releases/"+strconv.FormatInt(current.ID, 10)),
 	})
 	return err
 }
 
-// releaseID is the id of repo's release of tag, which the release write
-// routes address it by.
-func (c *githubClient) releaseID(ctx context.Context, op string, repo RepoRef, tag string) (int64, error) {
+// releaseRecord is repo's release of tag as its read by tag answers it,
+// its id positive, which the release write routes address it by.
+func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRef, tag string) (githubwire.RestRelease, error) {
 	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/releases/tags/")), transport.Ref(tag))
 	if err != nil {
-		return 0, err
+		return githubwire.RestRelease{}, err
 	}
 	var record githubwire.RestRelease
 	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/releases/tags/{tag}", &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &record})
 	var moved githubRename
 	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return 0, stale
+		return githubwire.RestRelease{}, stale
 	}
 	if moved.read {
-		return 0, c.stale(ctx, op, resp, &moved)
+		return githubwire.RestRelease{}, c.stale(ctx, op, resp, &moved)
 	}
 	if record.ID <= 0 {
-		return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream, "the release read answered no id")
+		return githubwire.RestRelease{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream, "the release read answered no id")
 	}
-	return record.ID, nil
+	return record, nil
 }

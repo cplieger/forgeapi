@@ -209,13 +209,18 @@ func (c *gitlabClient) normalizeRelease(r *gitlabwire.RestRelease) Release {
 	if len(r.Assets.Links) > 0 {
 		out.Assets = make([]Asset, 0, len(r.Assets.Links))
 	}
-	for _, l := range r.Assets.Links {
-		out.Assets = append(out.Assets, Asset{
-			Name: l.Name, DownloadURL: l.URL, Downloads: CountUnknown,
-			LinkType: memberOf(c.core, "release link type (rest)", l.LinkType, gitlabLinkTypes),
-		})
+	for i := range r.Assets.Links {
+		out.Assets = append(out.Assets, c.normalizeLink(&r.Assets.Links[i]))
 	}
 	return out
+}
+
+// normalizeLink is the release link record normalizer.
+func (c *gitlabClient) normalizeLink(l *gitlabwire.RestReleaseLink) Asset {
+	return Asset{
+		Name: l.Name, DownloadURL: l.URL, Downloads: CountUnknown,
+		LinkType: memberOf(c.core, "release link type (rest)", l.LinkType, gitlabLinkTypes),
+	}
 }
 
 func (c *gitlabClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error) {
