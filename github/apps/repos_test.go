@@ -35,12 +35,18 @@ var (
 // every repository as installation 42.
 func estate(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	t.Helper()
+	return estateOf(t, p, &githubtest.Installation{ID: 42, Account: octoOrg})
+}
+
+// estateOf is octo-org's A, B and private C on a TLS fake of p holding in.
+func estateOf(t *testing.T, p forgeapi.Product, in *githubtest.Installation) *githubtest.Fake {
+	t.Helper()
 	f := githubtest.NewTLS(t, p)
 	f.Owners.Add(octoOrg)
 	for i, name := range []string{"a", "b", "c"} {
 		f.AddRepo(&githubtest.Repo{ID: int64(i + 1), Name: name, Owner: octoOrg, DefaultBranch: "main", Private: name == "c"})
 	}
-	f.Apps.AddInstallation(&githubtest.Installation{ID: 42, Account: octoOrg})
+	f.Apps.AddInstallation(in)
 	return f
 }
 
@@ -101,6 +107,17 @@ func TestTheInventoryAnswersOnlyOnASourceReportingTheWholeGrant(t *testing.T) {
 					t.Errorf("the walk = (%v, %v), want A, B and private C", ids(all), err)
 				}
 				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || !r.Private || r.Ref.Selector != "octo-org/c" {
+					t.Errorf("ReadInstallationRepo(C) = (%+v, %v), want private C", r, err)
+				}
+			})
+			t.Run("the_whole_grant_on_a_selected_installation", func(t *testing.T) {
+				f := estateOf(t, p, &githubtest.Installation{ID: 42, Account: octoOrg, Selected: true, Repos: []int64{1, 2, 3}})
+				c := installationClient(t, f, creds.FullGrant())
+				all, err := walk(t, c)
+				if err != nil || !slices.Equal(ids(all), []int64{1, 2, 3}) {
+					t.Errorf("the walk = (%v, %v), want A, B and private C", ids(all), err)
+				}
+				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || !r.Private {
 					t.Errorf("ReadInstallationRepo(C) = (%+v, %v), want private C", r, err)
 				}
 			})

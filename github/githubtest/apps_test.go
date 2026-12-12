@@ -100,7 +100,7 @@ func TestAnAppSourceMintsOnATLSFake(t *testing.T) {
 		{name: "the full grant of an installation on every repository", grant: creds.FullGrant(), selection: creds.RepositoriesAll, whole: true},
 		{
 			name: "the full grant of an installation on selected repositories", grant: creds.FullGrant(),
-			in: githubtest.Installation{Selected: true, Repos: []int64{3}}, selection: creds.RepositoriesSelected,
+			in: githubtest.Installation{Selected: true, Repos: []int64{3}}, selection: creds.RepositoriesSelected, whole: true,
 		},
 		{
 			name: "a grant naming one repository", grant: creds.AppGrant{Permissions: readMetadata, Repositories: []string{"example"}},

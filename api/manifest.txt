@@ -747,7 +747,7 @@ Record.SettingsRevision: creds.Record.sameStoredState
 Record.Token: creds.Record.Equal
 Record.Usability: creds.Record.Equal
 Record.WebBaseURL: creds.Record.Equal
-RepositoriesAll: creds.AppSource.facts
+RepositoriesAll: creds.RepositorySelection.String
 RepositoriesSelected: creds.RepositorySelection.String
 RepositoriesUnknown: creds.TestARepositorySelectionSpellsGitHubsWord (test)
 RepositorySelection: creds.InstallationToken
