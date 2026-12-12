@@ -76,9 +76,9 @@ const (
 	// PartialResultWindow means the route stopped serving rows while its own stated
 	// total says more, and no continuation reaches them. It rides [Page.Partial] on
 	// the page where the walk ends, the one response-level reason that arrives
-	// WITHOUT a [Cursor]. [Partial.Fetched] counts the rows the whole walk answered,
-	// and [Partial.OmittedAtLeast] is a lower bound on the stated rows it did not
-	// answer. A consumer renders it as a list holding more rows than the route
+	// WITHOUT a [Cursor]. [Partial.Fetched] counts the rows the route served over
+	// the whole walk, and [Partial.OmittedAtLeast] is a lower bound on the stated
+	// rows it did not serve. A consumer renders it as a list holding more rows than the route
 	// serves, never as a complete one; docs/pagination.md names its lists.
 	PartialResultWindow
 	// PartialSSOWithheld means GitHub left out the rows of organizations
@@ -118,7 +118,8 @@ type Partial struct {
 	// Reason is why the result stopped short.
 	Reason PartialReason
 	// Fetched is how many items were actually read. On [PartialResultWindow]
-	// it counts the whole walk rather than one page.
+	// it counts every row the route served over the whole walk, one the list
+	// dropped or met twice included, rather than one page.
 	Fetched int
 	// OmittedAtLeast is a lower bound on what was left, because upstream
 	// rarely says how much remains.

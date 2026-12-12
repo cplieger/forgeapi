@@ -218,14 +218,6 @@ func (h *heard) on(f *transport.Failure) *transport.Failure {
 	return f
 }
 
-// unheard is f as a later call answers it, which sent nothing: no status and
-// no figures.
-func unheard(held *transport.Failure) transport.Failure {
-	f := *held
-	f.Status, f.Reading, f.Remaining, f.Reset, f.Pool, f.Secondary = 0, limits.Reading{}, 0, time.Time{}, transport.Quoted{}, false
-	return f
-}
-
 // waitOf is the hold a limited answer states, as the governor holds its pool
 // for it: its Retry-After, else the reset of a pool stated empty. A
 // Retry-After on an answer the family does not read as limited holds

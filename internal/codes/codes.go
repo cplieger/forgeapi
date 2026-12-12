@@ -295,8 +295,8 @@ const (
 	// CredentialChanged is a source whose credential's identity would change,
 	// such as a GitHub App installed again under another installation id. Kind
 	// is [KindConflict] and Retryable false. Status is that of the answer that
-	// named the other identity, and zero on every later call of the source,
-	// which answers it with nothing sent. The remedy is a new source, which
+	// named the other identity, on every later call of the source too, which
+	// answers it again with nothing sent. The remedy is a new source, which
 	// code builds with no person involved.
 	CredentialChanged = "credential_changed" //nolint:gosec // G101: an error code's spelling, no credential
 
@@ -337,6 +337,19 @@ const (
 	// A narrowed grant for an installation a lookup answered as an enterprise
 	// one is refused at the mint, nothing sent.
 	AppGrantInvalid = "app_grant_invalid"
+
+	// The codes below are an extension package's readings of a status the
+	// base maps by kind alone.
+
+	// Gone is a 404 on an object whose scope the credential is shown to see,
+	// so the object itself is gone: deleted, or replaced under a new id. Kind
+	// is [KindNotFound] and Retryable false.
+	Gone = "gone"
+	// ScopeNotVisible is a 404 the credential's reach explains rather than
+	// the object's absence: the scope it was asked under answered 404 too.
+	// Kind is [KindNotFound] and Retryable false; the remedy is a credential
+	// that sees the scope.
+	ScopeNotVisible = "scope_not_visible"
 )
 
 // Answered is each code an extension may refuse an answer it read with, at
@@ -347,4 +360,10 @@ var Answered = map[string]Kind{
 	RepoOrPRNotVisible: KindNotFound,
 	AnswerMismatch:     KindUpstream,
 	ScopeInsufficient:  KindForbidden,
+	AppKeyInvalid:      KindUnknown,
+	Gone:               KindNotFound,
+	ScopeNotVisible:    KindNotFound,
+	// An answer that lacks what the operation reads says the instance does
+	// not serve it, where no status tells that.
+	CapabilityUnsupported: KindUnsupported,
 }

@@ -49,3 +49,7 @@ An issuer's `error_description` and `error_uri` are optional human-readable text
 ## Revoking a GitHub, Forgejo or older Gitea token
 
 GitHub's route that ends an OAuth token takes the OAuth application's client secret, which a device sign-in never holds, and a personal access token cannot end itself. The person revokes either in GitHub's settings. Forgejo deletes a token only under the account's password, never the token's own credentials (`routers/api/v1/api.go` and `routers/api/v1/permissions/req_basic_or_rev_proxy_auth.go` at v17.0.3), so the person deletes it in Forgejo's settings. Gitea serves `DELETE /token`, by which a token ends itself, from 1.27.0 (`routers/api/v1/api.go` at v1.27.0), so on an earlier release the person deletes the token in Gitea's settings. A GitLab device sign-in, a static GitLab token and a static Gitea token are revoked with `creds.RevokeRecord`.
+
+## Registering a GitHub Actions runner
+
+`github/actions` reads, relabels and deletes self-hosted runners, but does not mint the registration or remove token a runner registers or unregisters with, and does not generate a just-in-time runner configuration. Each is a credential for a runner: whoever holds it can put a machine into the repository's or organization's runner pool. Registering a runner is the job of GitHub's runner application and of a scale-set client such as `github.com/actions/scaleset`, which speak the protocol those credentials open; handing the credential out through this library would add a secret with no use of its own here.

@@ -313,8 +313,8 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 		w := &warnLines{}
 		s := refusedMint(t, f, InstallationOfOrg("example"), forgeapi.WithLogger(slog.New(w)))
 		f.answer(lookupRoute, answerJSON(http.StatusOK, `{"id":43,"app_id":7}`))
-		_, err := s.Token(t.Context())
-		fe := sourceRefusal(t, err, forgeapi.CodeCredentialChanged, http.StatusOK)
+		_, changed := s.Token(t.Context())
+		fe := sourceRefusal(t, changed, forgeapi.CodeCredentialChanged, http.StatusOK)
 		if fe.Kind != forgeapi.KindConflict || fe.Retryable {
 			t.Errorf("the reinstall answered Kind %v, Retryable %v, want a conflict not retried", fe.Kind, fe.Retryable)
 		}
@@ -333,9 +333,10 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 			"Mint":    func() error { _, err := s.Mint(t.Context()); return err },
 		}
 		for name, call := range calls {
-			sourceRefusal(t, call(), forgeapi.CodeCredentialChanged, 0)
-			if err := call(); codeOfErr(err) != forgeapi.CodeCredentialChanged {
-				t.Errorf("%s again = %v, want CodeCredentialChanged", name, err)
+			for range 2 {
+				if fe := SameAnswer(t, changed, call()); fe.RetryAfter != 0 {
+					t.Errorf("%s = RetryAfter %v, want zero: a reinstall's refusal never passes", name, fe.RetryAfter)
+				}
 			}
 		}
 		f.mu.Lock()
@@ -479,7 +480,8 @@ func TestTheAppSourcesFactsAreItsGrants(t *testing.T) {
 	}{
 		"a whole grant answered all":      {mint: mintsInTurn(), grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
 		"permissions alone answered all":  {mint: mintsInTurn(), grant: AppGrant{Permissions: read}, in: byID, issuer: "123456", app: 123456, whole: true},
-		"a whole grant answered selected": {mint: selected, grant: FullGrant(), in: byID, issuer: "123456", app: 123456},
+		"a whole grant answered selected": {mint: selected, grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
+		"a whole grant answered neither":  {mint: grantAnswer(`"permissions":{}`), grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
 		"named repositories":              {mint: mintsInTurn(), grant: AppGrant{Permissions: read, Repositories: []string{"a"}}, in: byID, issuer: "123456", app: 123456},
 		"repository ids":                  {mint: mintsInTurn(), grant: AppGrant{Permissions: read, RepositoryIDs: []int64{1}}, in: byID, issuer: "123456", app: 123456},
 		"a client ID issuer looked up":    {mint: mintsInTurn(), grant: FullGrant(), in: ofOrg, issuer: "Iv1.client", target: "Organization", app: 7, whole: true},

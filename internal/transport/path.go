@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 )
@@ -82,6 +84,13 @@ type Segment string
 // component under [CheckPathValue]'s rule, refused [codes.RepoRefInvalid].
 type ProjectPath string
 
+// Name is a free-form name a forge takes as one percent-escaped argument,
+// such as a GitHub environment's, with its "/" sent as %2F. Refused
+// [codes.RepoRefInvalid]: empty, over [MaxPathValueBytes], not UTF-8, a
+// control character or "\", an empty, "." or ".." component, or a "%"
+// before two hex digits.
+type Name string
+
 // Ref is a branch, tag or commit ref, sent as one argument with its
 // separators encoded: [CheckPathValue]'s rule, refused [codes.RefInvalid].
 type Ref string
@@ -126,6 +135,33 @@ func (p ProjectPath) write(b *pathBuilder) *Failure {
 		return fe
 	}
 	b.components(string(p))
+	return nil
+}
+
+func (n Name) write(b *pathBuilder) *Failure {
+	value := string(n)
+	switch {
+	case value == "":
+		return local(codes.RepoRefInvalid, "name is empty")
+	case len(value) > MaxPathValueBytes:
+		return local(codes.RepoRefInvalid, "name is over the byte cap")
+	case !utf8.ValidString(value):
+		return local(codes.RepoRefInvalid, "name is not UTF-8")
+	case strings.ContainsFunc(value, func(r rune) bool { return r == '\\' || unicode.IsControl(r) }):
+		return local(codes.RepoRefInvalid, "name carries a control character or a backslash")
+	}
+	for component := range strings.SplitSeq(value, "/") {
+		switch component {
+		case "", ".", "..":
+			return local(codes.RepoRefInvalid, "name carries an empty, dot or dot-dot component")
+		}
+	}
+	for i := 0; i+2 < len(value); i++ {
+		if value[i] == '%' && isHex(value[i+1]) && isHex(value[i+2]) {
+			return local(codes.RepoRefInvalid, "name carries an escape")
+		}
+	}
+	b.components(value)
 	return nil
 }
 
