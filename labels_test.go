@@ -1,20 +1,19 @@
 package forgeapi
 
 import (
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 )
 
 // The expected values in this file are each forge's label routes at its
-// pin: GitHub's "Labels" REST routes (per_page max 100; add, remove by name,
-// create with a bare hex colour) at API version 2026-03-10 and its GraphQL
-// Label (isDefault, createdAt, updatedAt); GitLab's labels API at v19.6.3-ee
-// (lib/api/labels.rb:33 with_counts, :136 a label addressed by name or id;
-// lib/api/entities/label.rb:6-18 the counts under with_counts;
-// lib/api/issues.rb:127 add_labels creating a missing label); Gitea
-// v1.27.3's routers/api/v1/repo/issue_label.go DeleteIssueLabel by id and
-// Forgejo v17.0.3's by name, and both products' label routes by id.
+// pin: GitHub's "Labels" REST routes at API version 2026-03-10 (per_page max
+// 100; add, remove by name, a bare hex colour) and GraphQL Label; GitLab's at
+// v19.6.3-ee (lib/api/labels.rb:33 with_counts, :136 by name or id;
+// lib/api/entities/label.rb:6-18; lib/api/issues.rb:127 add_labels creating
+// a missing label); Gitea v1.27.3's routers/api/v1/repo/issue_label.go
+// DeleteIssueLabel by id, Forgejo v17.0.3's by name.
 
 func TestGitHubAddLabelsWritesOnlyNamesTheRepositoryDefines(t *testing.T) {
 	const (
@@ -76,6 +75,39 @@ func TestGitHubRemoveLabelsReadsTheItemOnceAtTheFirst404(t *testing.T) {
 	}
 	if reads != 1 || deletes != 2 {
 		t.Errorf("RemoveLabels sent %v, want two removals, the slash escaped and the repeat sent once, and one item read", h.instance.arrived())
+	}
+}
+
+// GitHub answers an issue's label routes 410 Gone where the repository has
+// its issues turned off ("Add labels to an issue" and "Remove a label from an
+// issue" list it among their answers).
+func TestGitHubAnIssueLabelRouteAnswering410IsUnsupported(t *testing.T) {
+	const (
+		labels = "GET /api/v3/repos/example/example/labels"
+		add    = "POST /api/v3/repos/example/example/issues/1/labels"
+		remove = "DELETE /api/v3/repos/example/example/issues/1/labels/bug"
+	)
+	gone := `{"message":"Issues are disabled for this repo"}`
+	target := LabelTarget{Issue: IssueRef{Number: 1}}
+	for name, write := range map[string]struct {
+		route string
+		call  func(h *githubHarness) error
+	}{
+		"add": {route: add, call: func(h *githubHarness) error {
+			return h.client.AddLabels(t.Context(), githubTestRef(), target, []string{"bug"})
+		}},
+		"remove": {route: remove, call: func(h *githubHarness) error {
+			return h.client.RemoveLabels(t.Context(), githubTestRef(), target, []string{"bug"})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{labels: `[{"name":"bug"}]`, write.route: gone})
+			h.instance.status(write.route, http.StatusGone)
+			var fe *Error
+			if err := write.call(h); !githubAsError(err, &fe) || fe.Code != CodeCapabilityUnsupported || fe.Kind != KindUnsupported {
+				t.Errorf("the label %s answered 410 = %v, want %s at %v", name, err, CodeCapabilityUnsupported, KindUnsupported)
+			}
+		})
 	}
 }
 

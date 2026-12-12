@@ -64,7 +64,7 @@ func Limit(status int, header http.Header, body []byte) (limited, secondary bool
 // answers 410 where the repository has its issues turned off.
 var issueOps = map[string]bool{
 	"ListIssues": true, "ReadIssue": true, "CreateIssue": true, "CloseIssue": true, "ReopenIssue": true,
-	"EditIssue": true, "LockIssue": true, "AddComment": true,
+	"EditIssue": true, "LockIssue": true, "AddComment": true, "AddLabels": true, "RemoveLabels": true,
 }
 
 // Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]) and
