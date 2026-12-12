@@ -123,9 +123,9 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 
 - A GitLab device sign-in's grant, at GitLab (RFC 7009) by client id, which GitLab accepts from a public application.
 - A static GitLab token, by `DELETE /personal_access_tokens/self`, which any token may send.
-- A static Gitea token, by `DELETE /token`, which any token may send from Gitea 1.27.0.
+- A static Gitea token, by `DELETE /token`, which any token may send from Gitea 1.27.0. It reads the instance's version with the token first, at the destination the record was saved for.
 
-A credential that no longer authenticates answers nil. It refuses every other record with `CodeGrantUnsupported`, sending nothing: a GitHub token or device sign-in (GitHub's revoke route takes the OAuth application's client secret, so the person revokes it in GitHub's settings) and an App installation. A Gitea token is refused the same way once the instance's version read names Forgejo, which deletes a token only under the account's password, or a Gitea release before 1.27.0, which has no route a token ends itself by. Removing the record from the store is yours.
+A credential that no longer authenticates answers nil. It refuses every other record with `CodeGrantUnsupported`, sending nothing: a GitHub token or device sign-in (GitHub's revoke route takes the OAuth application's client secret, so the person revokes it in GitHub's settings) and an App installation. A Gitea token is refused the same way once the instance's version read names Forgejo, which deletes a token only under the account's password, or a Gitea release before 1.27.0, which has no route a token ends itself by. A revoke that was sent and whose answer was lost answers `CodeUnreachable`, retryable, because revoking again is safe. A failure of a request `RevokeRecord` sent has `Source` true, the status of the forge's answer to that request and that answer's rate-limit figures, and `Status` 0 where no answer came. Removing the record from the store is yours.
 
 ## GitHub App sources
 

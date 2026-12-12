@@ -32,9 +32,9 @@ const (
 // Forgejo's included, answers [forgeapi.CodeGrantUnsupported], an incomplete
 // record [ErrRecordInvalid], and one saved for another destination than conn's
 // [forgeapi.CodeConnectionInvalid], each before a revoke is sent. A credential
-// that no longer authenticates answers nil, a lost answer is retryable, and
-// every failure has Source true and the forge's status, 0 where none came.
-// Removing the record is the caller's.
+// that no longer authenticates answers nil, a lost answer is retryable, and a
+// sent request's failure has Source true, the forge's status (0 where none
+// came) and its answer's rate-limit figures. Removing the record is the caller's.
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error { //nolint:gocritic // hugeParam: the published signature takes both by value
 	var revoke func(context.Context, *forgeapi.Connection, *Record, []forgeapi.Option) error
 	switch {
