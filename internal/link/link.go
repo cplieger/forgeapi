@@ -34,10 +34,9 @@ type Conn interface {
 	// REST list declared as its row named row, under opts, a
 	// []forgeapi.ListOption, its continuation naming scope beside the
 	// operation and the options; runs says the list is of runs, which alone
-	// takes a run state. decode reads a page's answer and answers how many
-	// rows the forge's page held. It answers the continuation and the page's
-	// partial marker, a *forgeapi.Partial or nil.
-	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (int, error)) (next string, partial any, err error)
+	// takes a run state. decode reads a page's answer. It answers the
+	// continuation and the page's partial marker, a *forgeapi.Partial or nil.
+	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (PageRows, error)) (next string, partial any, err error)
 	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
 	Run(w *githubwire.WorkflowRun) any
 	// Repo is w as the root decodes a GitHub repository record, a
@@ -51,6 +50,18 @@ type Conn interface {
 	// Partial is a counted *forgeapi.Partial for reason, a
 	// forgeapi.PartialReason, with fetched rows read.
 	Partial(reason, fetched int) any
+}
+
+// PageRows is what a list page's answer held.
+type PageRows struct {
+	// Window is the count the forge states for a route that serves at most
+	// a window of it, nil for any other route: a walk whose last page
+	// leaves the rows served short of it is marked
+	// forgeapi.PartialResultWindow.
+	Window *int
+	// Answered is how many rows the forge's page held before any was
+	// dropped.
+	Answered int
 }
 
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.

@@ -101,7 +101,7 @@ func (s seamConn) Send(ctx context.Context, variant, row string, req *transport.
 // List is one page of a REST list on a GitHub client; extension lists are
 // served on GitHub alone, so on any other family it is refused with nothing
 // sent.
-func (s seamConn) List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (int, error)) (next string, partial any, err error) {
+func (s seamConn) List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (next string, partial any, err error) {
 	o, ok := opts.([]ListOption)
 	if !ok {
 		panic("forgeapi: link.Conn.List takes a []ListOption")

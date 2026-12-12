@@ -350,13 +350,13 @@ var runStatuses = map[forgeapi.RunState][]string{
 }
 
 // ListWorkflowRuns is one page of the runs of workflow idOrFile of repo.
-// Under [forgeapi.WithRunState] it answers only the runs GitHub answers in
-// that state, with no Total; a completed list leaves out runs held for a
-// fork's approval. [forgeapi.RunQueued] and [forgeapi.RunWaiting], which
-// GitHub's status filter spells several ways, walk each spelling to its end
-// and answer one page with no continuation, a run met twice once, marked as
-// [ListQueuedRuns] marks its page; [forgeapi.WithAfter] is refused
-// [forgeapi.CodeRequestInvalid] there before any request.
+// Under [forgeapi.WithRunState] it answers only the runs in that state, with
+// no Total, a completed list leaving out runs held for a fork's approval; a
+// walk GitHub's 1,000-run status window stopped is marked
+// [forgeapi.PartialResultWindow]. A state GitHub spells several ways
+// ([forgeapi.RunQueued], [forgeapi.RunWaiting]) walks each to its end and
+// answers one page as [ListQueuedRuns] does, a run met twice once;
+// [forgeapi.WithAfter] is refused [forgeapi.CodeRequestInvalid] there.
 //
 // Per forge:
 //
@@ -394,7 +394,9 @@ func ListWorkflowRuns(ctx context.Context, c *forgeapi.Client, repo forgeapi.Rep
 			}
 		}
 		got := seam.Rows[forgeapi.Run]{Items: rows, Answered: len(w.WorkflowRuns)}
-		if !listing.StateSet {
+		if listing.StateSet {
+			got.Window = &w.TotalCount
+		} else {
 			got.Total = &w.TotalCount
 		}
 		return got, nil

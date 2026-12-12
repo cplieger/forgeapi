@@ -314,6 +314,11 @@ type Rows[T any] struct {
 	// Total is the forge's stated count of the whole list, nil where it
 	// states none.
 	Total *int
+	// Window is the count GitHub states for a route that serves at most a
+	// window of it, where the rows cannot be held to Total: a walk whose
+	// last page leaves the rows served short of it is marked
+	// [forgeapi.PartialResultWindow].
+	Window *int
 	// Items are the rows the page answers.
 	Items []T
 	// Answered is how many rows the forge's page held before any was
@@ -337,10 +342,10 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 	}
 	var got Rows[T]
 	next, partial, err := x.base.List(ctx, variant, row.Name, strings.Join(call.Segments, "/"), call.Runs, opts, req,
-		func(resp *transport.Response) (int, error) {
+		func(resp *transport.Response) (link.PageRows, error) {
 			var decoded error
 			got, decoded = rows(x.answer(ctx, &row, req, resp), &held)
-			return got.Answered, decoded
+			return link.PageRows{Answered: got.Answered, Window: got.Window}, decoded
 		})
 	if err != nil {
 		return forgeapi.Page[T]{}, errorOf(err)

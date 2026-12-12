@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -88,19 +89,19 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	var rows []githubwire.RestRepo
 	var items []Repository
 	req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubPathUserRepos, Query: query, Into: &rows}
-	next, partial, err := c.restList(ctx, "GET /user/repos", RepoRef{}.Encode(), &set, req, func(resp *transport.Response) (int, error) {
+	next, partial, err := c.restList(ctx, "GET /user/repos", RepoRef{}.Encode(), &set, req, func(resp *transport.Response) (link.PageRows, error) {
 		items = make([]Repository, 0, len(rows))
 		for i := range rows {
 			if rows[i].FullName == "" {
-				return 0, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
+				return link.PageRows{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
 			}
 			repo := githubNormalizeRepo(&rows[i])
 			if !repoRowOK(&repo) {
-				return 0, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
+				return link.PageRows{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
 			}
 			items = append(items, repo)
 		}
-		return len(rows), nil
+		return link.PageRows{Answered: len(rows)}, nil
 	})
 	if err != nil {
 		return Page[Repository]{}, err

@@ -136,9 +136,10 @@ func (a *Actions) AddRun(r *WorkflowRun) {
 	a.runs = append(a.runs, held)
 }
 
-// SetRunWindow makes the run list serve at most n rows per status filter
-// while its total_count states every match, as GitHub's 1,000-result
-// window does; 0 serves every row.
+// SetRunWindow makes the run list serve at most n rows under a status
+// filter while its total_count states every match, as GitHub's 1,000-result
+// window does; a list with no status filter serves every row, and 0 serves
+// every row under any filter.
 func (a *Actions) SetRunWindow(n int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -236,7 +237,7 @@ func (a *Actions) sendRuns(w http.ResponseWriter, r *http.Request, holds func(*W
 	window := a.window
 	a.mu.Unlock()
 	total := len(rows)
-	if window > 0 && len(rows) > window {
+	if status != "" && window > 0 && len(rows) > window {
 		rows = rows[:window]
 	}
 	send(w, map[string]any{keyTotal: total, "workflow_runs": append([]map[string]any{}, paged(w, r, rows)...)})

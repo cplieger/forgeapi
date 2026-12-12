@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -242,12 +243,11 @@ func (c *githubClient) listQuery(op, scope string, set *transport.ListSettings) 
 
 // restList sends req as one page of a REST list declared as row: the page
 // set's continuation names, added to req's query, its continuations naming
-// scope and set's options, and the answer handed to decode, which answers
-// how many rows the forge's page held. The continuation and the partial
-// marker are read only from a page decode accepted. A bound admitting no
-// page answers [githubClient.unpagedList]'s continuation and marker with
-// nothing sent.
-func (c *githubClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (int, error)) (Cursor, *Partial, error) {
+// scope and set's options, and the answer handed to decode. The
+// continuation and the partial marker are read only from a page decode
+// accepted. A bound admitting no page answers [githubClient.unpagedList]'s
+// continuation and marker with nothing sent.
+func (c *githubClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
 	query, walk, err := c.listQuery(req.Op, scope, set)
 	if err != nil {
 		return "", nil, err
@@ -272,8 +272,13 @@ func (c *githubClient) restList(ctx context.Context, row, scope string, set *tra
 	if err != nil {
 		return "", nil, err
 	}
-	next := walk.nextAfter(resp, rows)
-	return next, c.listPartial(resp, rows, next, walk.page), nil
+	next := walk.nextAfter(resp, rows.Answered)
+	partial := c.listPartial(resp, rows.Answered, next, walk.page)
+	if served := (walk.page-1)*walk.size + rows.Answered; partial == nil && next == "" && rows.Window != nil && served < *rows.Window {
+		partial = c.partial(PartialResultWindow, served)
+		partial.OmittedAtLeast = *rows.Window - served
+	}
+	return next, partial, nil
 }
 
 // githubRestWalk is where one call of a REST list stands: the call its continuations name,
