@@ -467,3 +467,82 @@ func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, er
 	v, err := c.d.readRun(ctx, repo, run)
 	return v, errOf(err)
 }
+
+// rerunRefused is the capability refusal of op where caps' re-run verdict
+// is short of yes, with nothing sent, and nil where it is yes.
+func rerunRefused(ctx context.Context, conn *transport.Conn, op string, caps *ConnectionCaps) error {
+	s, ev := caps.Support(CapRerunChecks)
+	if s == SupportYes {
+		return nil
+	}
+	support := transport.SupportUnknown
+	if s == SupportNo {
+		support = transport.SupportNo
+	}
+	return conn.Refuse(ctx, op, string(CapRerunChecks), support, transport.Evidence{
+		Source: string(ev.Source), Detail: transport.Own(ev.Detail), Floor: ev.Floor,
+	})
+}
+
+// RerunFailedRun starts again what failed on one finished run, by the
+// [RunRef.ID] a list answered; [ConnectionCaps.RerunScope] says what that is.
+// A [CapRerunChecks] verdict short of yes is refused [CodeCapabilityUnsupported]
+// and an id that is not positive [CodeRepoRefInvalid], with no request of their
+// own; a run that neither failed nor was cancelled is refused [CodeRunNotFailed]
+// before any write where the forge would start it again.
+//
+// Per forge:
+//
+//	GitHub   POST /repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   POST /api/v4/projects/{id}/pipelines/{run}/retry; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request; needs rerun_checks
+//	Gitea    GET /swagger.v1.json first where the connection holds no API document, read once per connection; then POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs, which the document declares; a run with no failed job answers 400 (routers/api/v1/repo/action.go:1507-1510 at v1.27.3); a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs rerun_checks
+//	Forgejo  GET /swagger.v1.json first where the connection holds no API document, read once per connection; then GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, since this product's whole-run re-run, which the document declares from 17, starts any finished run again, so a run that neither failed nor was cancelled is refused run_not_failed before any write, then POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun, or rerun-failed-jobs where the document declares that; where the repository moved, the 301 the run read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written, 2 to 4 requests; needs rerun_checks
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	RerunFailedRun  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitHub departs from the normalized contract:
+//
+//	jobs re-run  differs in shape  the failed jobs and their dependent jobs, as the route documents (https://docs.github.com/en/rest/actions/workflow-runs#re-run-failed-jobs-from-a-workflow-run)
+//
+// GitLab departs from the normalized contract:
+//
+//	jobs re-run  differs in shape  failed or canceled jobs, as the route documents; a retry of a pipeline whose retry is in flight answers 409, read as KindConflict, from 19.6 (doc/api/pipelines.md:602-619)
+//
+// Forgejo departs from the normalized contract:
+//
+//	jobs re-run                    differs in shape  the whole finished run starts again, its passed jobs included: this product has no failed-jobs route, and its per-job route cannot be aimed at the failed roots alone, because a job's needs name workflow job keys the job list does not carry beside the integer id
+//	error, verb absent, before 17  cannot supply     no re-run verb before Forgejo 17, which its API document settles
+func (c *Client) RerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error {
+	return errOf(c.d.rerunFailedRun(ctx, repo, run))
+}
+
+// RunCancel is how [Client.CancelRun] cancels.
+type RunCancel struct {
+	// Force cancels at once, without waiting for the run's runners to
+	// acknowledge it, so a job's always() step does not run. Only GitHub and
+	// Gitea take it; on GitLab and Forgejo it is refused [CodeRequestInvalid]
+	// before any request.
+	Force bool
+}
+
+// CancelRun cancels one run that has not finished, addressed by the
+// [RunRef.ID] a list answered. An id that is not positive is refused
+// [CodeRepoRefInvalid] before any request. What a cancel of a finished run
+// answers is each forge's own, as its block below states.
+//
+// Per forge:
+//
+//	GitHub   POST /repos/{owner}/{repo}/actions/runs/{run}/cancel, or under Force its force-cancel route beside it, which skips the conditions that would let a job go on, such as always(); a run that has finished answers 409, read as KindConflict; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
+//	GitLab   POST /api/v4/projects/{id}/pipelines/{run}/cancel, which answers success whatever the pipeline's state, a finished one left as it was (doc/api/pipelines.md:684-686); Force refused request_invalid before any request, the route taking none; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request
+//	Gitea    POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/cancel, or under Force its force-cancel route beside it, which marks the jobs cancelled without waiting for the runners, both served from 28, an older release answering 404; a run that has finished answers 409, read as KindConflict (routers/api/v1/repo/actions_run.go:135-145 at v28.4.0); a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
+//	Forgejo  POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/cancel, served from 16, which answers 204 whatever the run's state, a finished one left as it was (routers/api/v1/repo/action.go:1106-1163 at v17.0.3); Force refused request_invalid before any request, the route declaring none; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 request
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	CancelRun:cancel  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (with Force false)
+//	CancelRun:force-cancel  GitHub core, estimate 1, 5 points; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (with Force)
+func (c *Client) CancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error {
+	return errOf(c.d.cancelRun(ctx, repo, run, req))
+}

@@ -499,3 +499,42 @@ func (c *githubClient) readRun(ctx context.Context, repo RepoRef, run RunRef) (R
 	}
 	return c.normalizeRun(&record, repo), nil
 }
+
+// githubCheckRun refuses a repository or a run id no request may carry.
+func githubCheckRun(repo RepoRef, run RunRef) error {
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	return checkRunRef(run)
+}
+
+// githubRunPath is one run's route below its repository.
+func githubRunPath(run RunRef) string { return "/actions/runs/" + strconv.FormatInt(run.ID, 10) }
+
+func (c *githubClient) rerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error {
+	const op = "RerunFailedRun"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRun(repo, run); err != nil {
+		return err
+	}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/actions/runs/{run}/"+githubRerunFailedJobs, &transport.Request{
+		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, githubRunPath(run)+"/"+githubRerunFailedJobs),
+	})
+	return err
+}
+
+func (c *githubClient) cancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error {
+	const op = "CancelRun"
+	verb := "cancel"
+	if req.Force {
+		verb = "force-cancel"
+	}
+	ctx = call(ctx, c.core, op, op+":"+verb)
+	if err := githubCheckRun(repo, run); err != nil {
+		return err
+	}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/actions/runs/{run}/"+verb, &transport.Request{
+		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, githubRunPath(run)+"/"+verb),
+	})
+	return err
+}

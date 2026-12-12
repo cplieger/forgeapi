@@ -1,0 +1,57 @@
+{
+  "//": "cut from the 204 with no body Forgejo v17.0.3 answers its cancel route with, its CancelActionRun handler at that tag, read 2026-12-12; the version and API document routes are Open.json's",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/v1/repos/example/example/actions/runs/{}/cancel",
+      "status": 204,
+      "headers": {},
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "17.0.0-100-2254cb0+gitea-1.22.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Forgejo API",
+          "version": "17.0.0-100-2254cb0+gitea-1.22.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs": {
+            "get": {
+              "operationId": "ListActionRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun": {
+            "post": {
+              "operationId": "RerunActionRun"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -284,6 +284,21 @@ var workItemOperations = []operation{
 		},
 		expect: func(p spec.Product, got any) []check { return runChecks("", p, got.(forgeapi.Run)) },
 	},
+	{
+		method:    "Client.RerunFailedRun",
+		mutation:  true,
+		errorArms: []string{rerunJobs, rerunVerbBefore17},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.RerunFailedRun(ctx, s.repo, forgeapi.RunRef{ID: runID})
+		},
+	},
+	{
+		method:   "Client.CancelRun",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.CancelRun(ctx, s.repo, forgeapi.RunRef{ID: runID}, forgeapi.RunCancel{})
+		},
+	},
 }
 
 // The canonical run the run fixtures carry: the first run of workflow file

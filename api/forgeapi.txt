@@ -110,6 +110,7 @@ type Client struct {
 func (c *Client) AddComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
 func (c *Client) AddLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 func (c *Client) BudgetState() BudgetState
+func (c *Client) CancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
 func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
@@ -134,6 +135,7 @@ func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, er
 func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
+func (c *Client) RerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
 func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, req NewCommitStatus) (CheckContext, error)
 func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
@@ -192,6 +194,7 @@ const CodeRepoRefStale = "repo_ref_stale"
 const CodeRequestInvalid = "request_invalid"
 const CodeReserveHeld = "reserve_held"
 const CodeResponseTooLarge = "response_too_large"
+const CodeRunNotFailed = "run_not_failed"
 const CodeRunUndated = "run_undated"
 const CodeScopeInsufficient = "scope_insufficient"
 const CodeScopeNotVisible = "scope_not_visible"
@@ -708,6 +711,9 @@ type Run struct {
 	Conclusion CheckState
 	WaitingOn WaitReason
 	Trigger RunTrigger
+}
+type RunCancel struct {
+	Force bool
 }
 const RunCompleted RunState = iota + 4
 const RunInProgress RunState = iota + 2

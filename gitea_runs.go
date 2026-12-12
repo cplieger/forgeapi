@@ -364,3 +364,82 @@ var giteaRunEvents = map[string]RunTrigger{
 	"workflow_job_success":         TriggerOther,
 	"workflow_job_waiting":         TriggerOther,
 }
+
+// giteaCheckRun refuses a repository or a run id no request may carry.
+func giteaCheckRun(repo RepoRef, run RunRef) error {
+	if err := giteaCheckRepo(repo); err != nil {
+		return err
+	}
+	return checkRunRef(run)
+}
+
+// giteaRunPath is one run's route.
+func giteaRunPath(repo RepoRef, run RunRef) string {
+	return "/repos/" + repo.Selector + "/actions/runs/" + strconv.FormatInt(run.ID, 10)
+}
+
+// rerunFailedRun posts to the re-run route the API document declares. Forgejo's
+// whole-run route starts any finished run again (RerunActionRun,
+// routers/api/v1/repo/action.go at v17.0.3), so there the run is read first and
+// one that neither failed nor was cancelled is refused before any write.
+func (c *giteaClient) rerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error {
+	const op = "RerunFailedRun"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRun(repo, run); err != nil {
+		return err
+	}
+	verb, err := c.rerunVerb(ctx, op)
+	if err != nil {
+		return err
+	}
+	if verb == giteaWholeRun {
+		got, answer, failed := c.runAt(ctx, op, repo, run)
+		if failed != nil {
+			return failed
+		}
+		if got.Conclusion != CheckFailing && got.Conclusion != CheckCancelled {
+			return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeRunNotFailed, codes.KindConflict,
+				"run "+strconv.FormatInt(run.ID, 10)+" neither failed nor was cancelled, and this product's re-run would start it again")
+		}
+	}
+	_, err = c.send(ctx, "POST /repos/{owner}/{repo}/actions/runs/{run}/"+verb, &transport.Request{
+		Op: op, Method: http.MethodPost, Path: giteaRunPath(repo, run) + "/" + verb,
+	})
+	return err
+}
+
+// rerunVerb is the last segment of the re-run route the instance's API
+// document declares, the document read once per connection; one declaring
+// none, or no document, refuses op with nothing of its own sent.
+func (c *giteaClient) rerunVerb(ctx context.Context, op string) (string, error) {
+	doc, err := c.resolveSwagger(ctx, op)
+	if err != nil {
+		return "", err
+	}
+	support, ev, verb := giteaRerunCapability(doc)
+	caps := ConnectionCaps{}
+	caps.hold(CapRerunChecks, support, ev)
+	if refused := rerunRefused(ctx, c.core, op, &caps); refused != nil {
+		return "", refused
+	}
+	return verb, nil
+}
+
+func (c *giteaClient) cancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error {
+	const op = "CancelRun"
+	verb := "cancel"
+	if req.Force {
+		verb = "force-cancel"
+	}
+	ctx = call(ctx, c.core, op, op+":"+verb)
+	if err := giteaCheckRun(repo, run); err != nil {
+		return err
+	}
+	if req.Force && c.identified().Product == ProductForgejo {
+		return localError(CodeRequestInvalid, "Forgejo has no forced cancel: its run routes declare none")
+	}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/actions/runs/{run}/"+verb, &transport.Request{
+		Op: op, Method: http.MethodPost, Path: giteaRunPath(repo, run) + "/" + verb,
+	})
+	return err
+}

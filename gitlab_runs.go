@@ -249,3 +249,54 @@ func gitlabSeconds(n *int64) time.Duration {
 	}
 	return time.Duration(*n) * time.Second
 }
+
+// gitlabCheckRun refuses a project or a run id no request may carry.
+func gitlabCheckRun(repo RepoRef, run RunRef) error {
+	if err := gitlabCheckRepo(repo); err != nil {
+		return err
+	}
+	return checkRunRef(run)
+}
+
+// rerunFailedRun is refused where the metadata read this connection made
+// answered a re-run verdict short of yes; a connection that made none, a
+// pinned one, sends the retry, GitLab serving it on every release.
+func (c *gitlabClient) rerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error {
+	const op = "RerunFailedRun"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRun(repo, run); err != nil {
+		return err
+	}
+	if caps := c.cachedCaps(); caps != nil {
+		if refused := rerunRefused(ctx, c.core, op, caps); refused != nil {
+			return refused
+		}
+	}
+	return c.pipelineWrite(ctx, op, "POST /projects/{id}/pipelines/{run}/retry", repo, run, "/retry")
+}
+
+func (c *gitlabClient) cancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error {
+	const op = "CancelRun"
+	variant := op + ":cancel"
+	if req.Force {
+		variant = op + ":force-cancel"
+	}
+	ctx = call(ctx, c.core, op, variant)
+	if err := gitlabCheckRun(repo, run); err != nil {
+		return err
+	}
+	if req.Force {
+		return localError(CodeRequestInvalid, "GitLab has no forced cancel: its cancel route takes no such member")
+	}
+	return c.pipelineWrite(ctx, op, "POST /projects/{id}/pipelines/{run}/cancel", repo, run, "/cancel")
+}
+
+// pipelineWrite posts to verb below run's pipeline route, declared as row.
+func (c *gitlabClient) pipelineWrite(ctx context.Context, op, row string, repo RepoRef, run RunRef, verb string) error {
+	path, err := transport.BuildPath(gitlabProjectRoute(repo, "/pipelines/"+strconv.FormatInt(run.ID, 10)+verb)...)
+	if err != nil {
+		return err
+	}
+	_, err = c.send(ctx, row, &transport.Request{Op: op, Method: http.MethodPost, Built: path})
+	return err
+}

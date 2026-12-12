@@ -98,6 +98,7 @@ Client: actions.AddRunnerGroupRunner
 Client.AddComment: conformance.workItemOperations (test)
 Client.AddLabels: conformance.workItemOperations (test)
 Client.BudgetState: conformance.operations (test)
+Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: seam.Conn.Hosted
 Client.Close: forgeapi.openPinned
 Client.CloseIssue: conformance.workItemOperations (test)
@@ -122,6 +123,7 @@ Client.ReadRun: conformance.workItemOperations (test)
 Client.RemoveLabels: conformance.workItemOperations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
 Client.RepoAffordances: conformance.operations (test)
+Client.RerunFailedRun: conformance.TestAForgejoBefore17RefusesTheReRunWithNoRequestOfItsOwn (test)
 Client.ResolveOwner: conformance.operations (test)
 Client.SetCommitStatus: conformance.workItemOperations (test)
 Client.UnlockIssue: conformance.workItemOperations (test)
@@ -180,6 +182,7 @@ CodeRepoRefStale: forgeapi.Codes
 CodeRequestInvalid: forgeapi.Client.ReadRepo
 CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: creds.heldCode
+CodeRunNotFailed: forgeapi.Codes
 CodeRunUndated: forgeapi.Codes
 CodeScopeInsufficient: forgeapi.Codes
 CodeScopeNotVisible: actions.ReadRunner
@@ -238,7 +241,7 @@ ConnectionCaps.Instance: forgeapi.Client.Caps
 ConnectionCaps.Pacing: forgeapi.Client.Caps
 ConnectionCaps.Product: forgeapi.giteaCaps
 ConnectionCaps.RerunScope: conformance.operations (test)
-ConnectionCaps.Support: conformance.operations (test)
+ConnectionCaps.Support: forgeapi.rerunRefused
 ConnectionCaps.Version: forgeapi.Client.Caps
 ConnectionCaps.VersionState: forgeapi.Client.Caps
 CountUnknown: forgeapi.countOf
@@ -645,10 +648,12 @@ Run.UpdatedAt: forgeapi.giteaClient.normalizeRun
 Run.WaitingOn: forgeapi.giteaClient.normalizeRun
 Run.WebURL: forgeapi.giteaClient.normalizeRun
 Run.WorkflowPath: forgeapi.giteaClient.normalizeRun
+RunCancel: forgeapi.Client.CancelRun
+RunCancel.Force: forgeapi.giteaClient.cancelRun
 RunCompleted: actions.ListQueuedRuns
 RunInProgress: actions.runStatuses
 RunQueued: actions.runStatuses
-RunRef: forgeapi.Client.ReadRun
+RunRef: forgeapi.Client.CancelRun
 RunRef.ID: actions.union.add
 RunRef.Number: forgeapi.giteaClient.listedRuns
 RunState: actions.ListQueuedRuns
@@ -765,6 +770,7 @@ declare: forgeapi.giteaClient.get
 errOf: forgeapi.Client.AddComment
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
+giteaClient.resolveSwagger: forgeapi.giteaClient.connectionCaps
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
 giteaClient.witness: forgeapi.openPinned
 giteaMajor: forgeapi.giteaClient.typedUsers
@@ -789,6 +795,7 @@ githubRepoRef: forgeapi.githubClient.issueTransferredTo
 githubRestWalk.here: forgeapi.githubClient.memberOwners
 githubSinceWalk.mint: forgeapi.githubClient.runsSince
 githubSinceWalkAt: forgeapi.githubClient.runsSince
+gitlabCaps: forgeapi.gitlabClient.connectionCaps
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabClient.normalizeRun: forgeapi.gitlabClient.listedRuns

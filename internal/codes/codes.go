@@ -225,6 +225,11 @@ const (
 	// [WithSince] bound, which cannot be held to it. Read with no bound, the
 	// row answers a zero [Run.CreatedAt]. Kind is [KindUpstream].
 	RunUndated = "run_undated"
+	// RunNotFailed is a re-run refused before any write because the run it
+	// addresses neither failed nor was cancelled, where the forge would start
+	// it again whatever its result. It rides [KindConflict], and the remedy
+	// is reading the run again.
+	RunNotFailed = "run_not_failed"
 	// CursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.

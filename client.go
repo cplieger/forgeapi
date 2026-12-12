@@ -50,6 +50,8 @@ type driver interface {
 	setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error)
 	listRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
 	readRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
+	rerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
+	cancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

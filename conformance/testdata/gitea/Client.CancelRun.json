@@ -1,0 +1,64 @@
+{
+  "//": "cut from the 200 with the run Gitea v28.4.0 answers its cancel route with, its CancelWorkflowRun handler and swagger responses at that tag, read 2026-12-12; trimmed to the fields the case reads; ids and URLs replaced with the canonical subject; the version and API document routes are Open.json's",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/v1/repos/example/example/actions/runs/{}/cancel",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 31,
+        "status": "completed",
+        "conclusion": "cancelled",
+        "html_url": "https://forge.example/example/example/actions/runs/{}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "1.27.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Gitea API",
+          "version": "1.27.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs": {
+            "get": {
+              "operationId": "getWorkflowRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": {
+            "post": {
+              "operationId": "rerunFailedWorkflowRun"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
