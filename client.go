@@ -89,14 +89,13 @@ func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) 
 	return v, errOf(err)
 }
 
-// ListOwners answers the account's own namespace, first on the first page
-// alone, then every organization or group it belongs to. It takes [WithAfter]
-// and [WithPageBound] and refuses [WithOwner] with [CodeRequestInvalid]; at
-// bound 1 the first page is the own namespace alone. [PartialTokenScoped]
-// marks a page whose credential reaches only part of the account's owners,
-// an App user token's walk answers [CodeListChanged] where its organizations
-// change between its two lists, and a read held or throttled after the own
-// namespace marks it [PartialReserveHeld] or [PartialRateLimited].
+// ListOwners answers the account's own namespace, alone on the first page,
+// then every organization or group it belongs to. It takes [WithAfter] and
+// [WithPageBound] and refuses [WithOwner] with [CodeRequestInvalid].
+// [PartialTokenScoped] marks a page the credential reaches only in part, and
+// [PartialReserveHeld] or [PartialRateLimited] a read held after the own
+// namespace; an App user token's walk answers [CodeListChanged] where its
+// organizations change between its two lists.
 //
 // Per forge:
 //
@@ -151,21 +150,13 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 	return v, errOf(err)
 }
 
-// ListRepos returns repositories accessible to the authenticated account.
-//
-// Under [WithOwner] it returns every repository that owner owns which the
-// credential can see instead, private ones included where it can, archived
-// repositories and forks included, each row carrying [Repository.Archived] and
-// [Repository.Fork]. A GitLab group's projects include its subgroups' and exclude
-// projects shared into it. An owner the instance does not resolve answers
-// [CodeOwnerUnresolved].
-//
-// [WithVisibility] holds the list to private or public repositories. Every row
-// carries its [Repository.ForgeID] and its [Repository.Owner], kind included,
-// and a row lacking either id or the owner's login fails the page with
-// [CodeValidation]. [Page.Total] is set where the forge states a count of the
-// rows it answers, and nil where it states none or rows are dropped after
-// reading.
+// ListRepos returns the account's repositories, or under [WithOwner] every
+// repository of that owner the credential sees, archived and forks included; a
+// GitLab group's include its subgroups' and no shared projects, and an owner
+// not found answers [CodeOwnerUnresolved]. [WithVisibility] narrows to private
+// or public. A row lacking its [Repository.ForgeID] or owner login fails the
+// page with [CodeValidation]; [Page.Total] is the forge's own count, nil where
+// it states none or rows were dropped.
 //
 // Per forge:
 //
@@ -220,15 +211,12 @@ func (c *Client) Caps() ConnectionCaps {
 	return caps
 }
 
-// GrantCaps reports what this credential can do on it. The answer is held
-// for the client's life, since its token never changes.
-//
-// [WithProbe] also asks whether the credential reaches an owner and holds
-// each named permission. A token stating its scopes (GitHub's classic and
-// OAuth tokens, any GitLab personal token) answers from them with no probe:
-// a named scope is held, any other unknown. A GitHub fine-grained token is
-// probed with reads only, so a write or admin level is unknown. Gitea and
-// Forgejo state nothing and answer unknown.
+// GrantCaps reports what this credential can do, held for the client's life.
+// [WithProbe] also asks whether it reaches an owner and holds each named
+// permission. A token stating its scopes (GitHub classic and OAuth, any GitLab
+// personal token) answers from them: a named scope is held, any other unknown.
+// A GitHub fine-grained token is probed with reads only, so a write or admin
+// level is unknown. Gitea and Forgejo state nothing and answer unknown.
 //
 // Per forge:
 //
@@ -331,16 +319,12 @@ func (c *Client) BudgetState() BudgetState {
 	return budgetOf(&b)
 }
 
-// PoolOf is the pool variant v's first exchange draws on, from its row for
-// this connection's product, before any answer: the row's answer naming another
-// of the product's known pools refines it until an answer names the row's own
-// again. v is a variant the operation's godoc lists with the inputs that select
-// it ("ListRepos:credential" without WithOwner, "ListRepos:owner" with it); an
-// operation with one variant is its own name, and the instance's version read
-// is instanceVersion. On the Gitea family it is
-// [PoolService], the whole service. ok is false, and the pool empty, for
-// anything else: an operation's bare name where its inputs choose between
-// variants, a method that sends nothing (BudgetState, PoolOf, Close), or no
+// PoolOf is the pool variant v's first exchange draws on, from its row, before
+// any answer; an answer naming another known pool refines it until one names
+// the row's own. v is a variant the operation's godoc lists ("ListRepos:owner"
+// under WithOwner), an operation's name where it has one, or instanceVersion.
+// On the Gitea family it is [PoolService]. ok is false, the pool empty, for a
+// bare name whose inputs choose a variant, a method that sends nothing, or no
 // operation of this client. No I/O; safe concurrently.
 func (c *Client) PoolOf(v string) (pool string, ok bool) {
 	conn := c.d.wire()

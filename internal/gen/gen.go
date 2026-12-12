@@ -1,11 +1,9 @@
-// Package gen renders the generated parts of the root package from their
-// sources: the per-product block of every Client method's godoc in client.go, of
-// Open's in open.go and of every extension function's in its package,
-// SUPPORT.md, the operation-by-product support matrix, and each extension
-// package's zz_ops.go, the operations it passes to internal/seam, from the
-// expectation table in internal/spec; codes.go, the root's Code* constants, Codes and ErrorKind
-// members, from internal/codes; and capabilities.go, each support scope's key
-// list, from caps.go.
+// Package gen renders the generated parts of the root package: from the
+// expectation table in internal/spec, the per-product block of every Client
+// method's, Open's and every extension function's godoc, SUPPORT.md (the
+// operation-by-product matrix) and each extension's zz_ops.go; from
+// internal/codes, codes.go's Code* constants, Codes and ErrorKind members; and
+// from caps.go, capabilities.go's key list per support scope.
 //
 // TestGeneratedFilesAreCurrent owns every output: go generate runs it with
 // -update to write them, and a plain run fails when one would move, which is the
