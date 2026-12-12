@@ -117,7 +117,7 @@ func (c *gitlabClient) probeGrant(ctx context.Context, op string, grant GrantCap
 // gitlabEveryMembership is the one granular access kind whose permissions
 // reach every group and project the user is a member of: GitLab applies a user
 // or instance entry only at its own standalone boundary (applicable_to_boundary?,
-// https://gitlab.com/gitlab-org/gitlab/-/blob/v19.5.0-ee/app/models/authz/granular_scope.rb#L42-50).
+// https://gitlab.com/gitlab-org/gitlab/-/blob/v19.5.0-ee/app/models/authz/granular_scope.rb).
 const gitlabEveryMembership = "all_memberships"
 
 // gitlabGranularGrant answers the probe from a granular token's entries. A
