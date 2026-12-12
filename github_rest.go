@@ -245,8 +245,10 @@ func (c *githubClient) listQuery(op, scope string, set *transport.ListSettings) 
 // set's continuation names, added to req's query, its continuations naming
 // scope and set's options, and the answer handed to decode. The
 // continuation and the partial marker are read only from a page decode
-// accepted. A bound admitting no page answers [githubClient.unpagedList]'s
-// continuation and marker with nothing sent.
+// accepted; a last page with no other marker, whose walk was served fewer
+// rows than the Window decode states, is marked [PartialResultWindow]. A
+// bound admitting no page answers [githubClient.unpagedList]'s continuation
+// and marker with nothing sent.
 func (c *githubClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
 	query, walk, err := c.listQuery(req.Op, scope, set)
 	if err != nil {

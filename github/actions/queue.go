@@ -37,7 +37,8 @@ const runsPerPage = 100
 // ListQueuedRuns is every run of repo that has not finished, as one page with
 // no continuation: one walk of the runs route per status such a run holds,
 // each to its end, a run met in two walks answered once with the later
-// answer, and a run that finished between two walks left out. GitHub serves
+// answer; a run that finished after its own walk is answered as that walk
+// read it. GitHub serves
 // at most 1,000 runs per status; a walk that stops short of its stated count
 // marks the page [forgeapi.PartialResultWindow], and a walk the client's list
 // page bound ([forgeapi.WithListPages]) cut marks it
@@ -82,6 +83,9 @@ type union struct {
 	// held is a page's own marker other than its page cap, the first met.
 	held *forgeapi.Partial
 	rows []QueuedRun
+	// served is the rows every walk was served, a run two walks met counted
+	// twice.
+	served int
 	// omitted is the stated runs the walks that ended did not answer.
 	omitted int
 	cut     bool
@@ -107,6 +111,7 @@ func (u *union) walk(ctx context.Context, x *seam.Conn, src *runSource, status s
 			return err
 		}
 		read += len(page.Items)
+		u.served += len(page.Items)
 		u.add(page.Items)
 		switch {
 		case page.Partial != nil && page.Partial.Reason == forgeapi.PartialPaginationCap:
@@ -174,7 +179,7 @@ func (u *union) partial(x *seam.Conn) *forgeapi.Partial {
 	case u.cut:
 		return x.Partial(forgeapi.PartialBudget, len(u.rows), 1)
 	case u.omitted > 0:
-		return x.Partial(forgeapi.PartialResultWindow, len(u.rows), u.omitted)
+		return x.Partial(forgeapi.PartialResultWindow, u.served, u.omitted)
 	}
 	return nil
 }

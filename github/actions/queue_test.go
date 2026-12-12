@@ -1,6 +1,7 @@
 package actions_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -154,13 +155,6 @@ func TestListQueuedRunsAnswersARunEveryWalkMeetsOnce(t *testing.T) {
 			t.Errorf("sent %d run reads, want 6", n)
 		}
 	})
-	t.Run("a_run_that_finished", func(t *testing.T) {
-		c, f := dotCom(t)
-		f.Answer(runsPath, http.StatusOK, body("completed", `"success"`))
-		if page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld); err != nil || len(page.Items) != 0 {
-			t.Errorf("ListQueuedRuns = (%+v, %v), want no row: the run finished", page.Items, err)
-		}
-	})
 	t.Run("an_unknown_status_counted", func(t *testing.T) {
 		var u unknowns
 		c, f := dotCom(t, forgeapi.WithCounters(u.counters()))
@@ -175,6 +169,39 @@ func TestListQueuedRunsAnswersARunEveryWalkMeetsOnce(t *testing.T) {
 	})
 }
 
+// GitHub's status filter answers a run in the status it holds when the walk
+// reads it
+// (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository),
+// so a run that moves on after the queued walk is met again by a later walk,
+// or by none.
+func TestListQueuedRunsAnswersARunThatMovedOnBetweenWalks(t *testing.T) {
+	for _, test := range []struct {
+		name               string
+		status, conclusion string
+		want               forgeapi.RunState
+	}{
+		{name: "a_run_that_started", status: "in_progress", want: forgeapi.RunInProgress},
+		{name: "a_run_that_finished", status: "completed", conclusion: "success", want: forgeapi.RunQueued},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var f *githubtest.Fake
+			var moved sync.Once
+			hook := forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) {
+				if sent := statuses(f); len(sent) > 0 && sent[len(sent)-1] == "queued per_page=100" {
+					moved.Do(func() { f.Actions.AddRun(run(9, test.status, test.conclusion)) })
+				}
+			}}
+			c, fake := dotCom(t, forgeapi.WithAttemptHook(hook))
+			f = fake
+			f.Actions.AddRun(run(9, "queued", ""))
+			page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+			if err != nil || len(page.Items) != 1 || page.Items[0].Run.State != test.want {
+				t.Errorf("ListQueuedRuns = (%+v, %v), want run 9 once, %v", page.Items, err, test.want)
+			}
+		})
+	}
+}
+
 func TestListQueuedRunsMarksAWalkThatStoppedShort(t *testing.T) {
 	t.Run("github's_result_window", func(t *testing.T) {
 		c, f := dotCom(t)
@@ -187,6 +214,28 @@ func TestListQueuedRunsMarksAWalkThatStoppedShort(t *testing.T) {
 		}
 		if p := *page.Partial; p.Reason != forgeapi.PartialResultWindow || p.Fetched != 1 || p.OmittedAtLeast != 1 {
 			t.Errorf("Partial = %+v, want the result window, 1 fetched, at least 1 omitted", p)
+		}
+	})
+	t.Run("github's_result_window_counting_every_row_served", func(t *testing.T) {
+		var f *githubtest.Fake
+		var moved sync.Once
+		hook := forgeapi.AttemptHook{After: func(context.Context, forgeapi.Attempt, forgeapi.Answer) {
+			if sent := statuses(f); len(sent) > 0 && sent[len(sent)-1] == "queued per_page=100" {
+				moved.Do(func() { f.Actions.AddRun(run(1, "in_progress", "")) })
+			}
+		}}
+		c, fake := dotCom(t, forgeapi.WithAttemptHook(hook))
+		f = fake
+		f.Actions.SetRunWindow(2)
+		for i := range int64(3) {
+			f.Actions.AddRun(run(i+1, "queued", ""))
+		}
+		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+		if err != nil || len(page.Items) != 2 || page.Partial == nil {
+			t.Fatalf("ListQueuedRuns = (%+v, %v), want runs 1 and 2 on a partial page", page.Items, err)
+		}
+		if p := *page.Partial; p.Reason != forgeapi.PartialResultWindow || p.Fetched != 3 || p.OmittedAtLeast != 1 {
+			t.Errorf("Partial = %+v, want the result window, 3 served, at least 1 omitted", p)
 		}
 	})
 	t.Run("the_client's_page_bound", func(t *testing.T) {

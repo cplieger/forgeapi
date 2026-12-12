@@ -344,9 +344,7 @@ type Rows[T any] struct {
 	// states none.
 	Total *int
 	// Window is the count GitHub states for a route that serves at most a
-	// window of it, where the rows cannot be held to Total: a walk whose
-	// last page leaves the rows served short of it is marked
-	// [forgeapi.PartialResultWindow].
+	// window of it, where the rows cannot be held to Total.
 	Window *int
 	// Items are the rows the page answers.
 	Items []T

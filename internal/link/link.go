@@ -55,9 +55,7 @@ type Conn interface {
 // PageRows is what a list page's answer held.
 type PageRows struct {
 	// Window is the count the forge states for a route that serves at most
-	// a window of it, nil for any other route: a walk whose last page
-	// leaves the rows served short of it is marked
-	// forgeapi.PartialResultWindow.
+	// a window of it, nil for any other route.
 	Window *int
 	// Answered is how many rows the forge's page held before any was
 	// dropped.
