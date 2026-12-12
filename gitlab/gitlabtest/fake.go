@@ -151,14 +151,12 @@ type Project struct {
 }
 
 // Fake is a self-managed GitLab instance on an [httptest.Server], mounted at
-// a path no other fake of the process has, answering the base's routes from
-// the state a test sets in GitLab's wire shapes: the metadata, the user and
-// its token, namespaces, groups, projects with their edit and archive, the
-// issue, note and label routes [Issues] serves, the pipeline, status and
-// commit routes [Pipelines] serves, the release, link and tag routes
-// [Releases] serves, and the CurrentNamespace and OwnerLookup documents. It
-// records each request and carries GitLab's witness and RateLimit-* headers
-// on every answer. Its setters may be called while a client uses it.
+// a path no other fake of the process has. It answers the metadata, the user
+// and its token, namespaces, groups and projects, the routes [Issues],
+// [Pipelines] and [Releases] serve, and the CurrentNamespace and OwnerLookup
+// documents, from the state a test sets in GitLab's wire shapes, with its
+// witness and RateLimit-* headers on every answer, and records each request.
+// Its setters may be called while a client uses it.
 type Fake struct {
 	// Issues is the projects' issues, notes and labels the fake serves.
 	Issues *Issues

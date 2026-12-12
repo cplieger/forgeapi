@@ -7,15 +7,12 @@ import (
 	"testing"
 )
 
-// Expected values are each forge's repository writes at its pin: GitHub's
-// "Update a repository" (description, visibility, default_branch, archived)
-// and "Replace all repository topics" (names, an empty list clearing them)
-// at API version 2026-03-10; GitLab v19.6.3-ee lib/api/projects.rb:780 (PUT
-// with description, visibility, default_branch and topics,
-// lib/api/helpers/projects_helpers.rb:12, :63, :71) and :831, :853 (archive
-// and unarchive); Gitea v1.27.3 and Forgejo v17.0.3 modules/structs/repo.go
-// EditRepoOption (description, private, default_branch, archived) and
-// modules/structs/repo_topic.go RepoTopicOptions (topics).
+// Expected values: GitHub's "Update a repository" and "Replace all
+// repository topics" (an empty list clearing them) at API version
+// 2026-03-10; GitLab v19.6.3-ee lib/api/projects.rb:780 (PUT, with
+// lib/api/helpers/projects_helpers.rb:12, :63, :71), :831 and :853 (archive,
+// unarchive); Gitea v1.27.3 and Forgejo v17.0.3 modules/structs/repo.go
+// EditRepoOption and modules/structs/repo_topic.go RepoTopicOptions.
 
 const (
 	githubRepoRecord = `{"id":3,"full_name":"example/example","description":"New.","visibility":"private","topics":["go"],"default_branch":"trunk"}`

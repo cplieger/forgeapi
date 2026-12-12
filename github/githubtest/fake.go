@@ -97,15 +97,11 @@ type Repo struct {
 }
 
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
-// [forgeapi.Product], answering the base's reads and repository writes
-// (Whoami, ResolveOwner, ReadRepo, ListRepos, ListOwners, EditRepo and the
-// archive), the issue and label routes [Issues] serves, the release, asset
-// and tag routes [Releases] serves, the commit and status routes [Commits]
-// serves, the Actions routes [Actions] serves and the App routes [Apps]
-// serves from the state a test sets, in GitHub's wire shapes and limit
-// headers, and recording each request. A write to an archived repository
-// is refused as GitHub refuses it. Its setters may be called while a
-// client uses it.
+// [forgeapi.Product]. It answers the base's owner and repository routes and
+// those [Issues], [Releases], [Commits], [Actions] and [Apps] serve from the
+// state a test sets, in GitHub's wire shapes and limit headers, refuses a
+// write to an archived repository as GitHub does, and records each request.
+// Its setters may be called while a client uses it.
 type Fake struct {
 	// Owners is the accounts the fake answers by login and by account id,
 	// and the organizations' plans.

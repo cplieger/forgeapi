@@ -6,17 +6,14 @@ import (
 	"time"
 )
 
-// The expected values in this file are each forge's issue edit, lock and
-// comment routes at its pin: GitHub's "Update an issue", "Lock an issue"
-// (lock_reason off-topic, too heated, resolved or spam), "Unlock an issue"
-// and "Create an issue comment" at API version 2026-03-10; GitLab's issues
-// API at v19.6.3-ee (lib/api/issues.rb:118-136, due_date as YYYY-MM-DD and
-// discussion_locked on the update) and notes API (lib/api/notes.rb:157-169,
-// body); Gitea v1.27.3's routers/api/v1/api.go:1612 deadline route and
-// EditDeadlineOption.due_date, its lock route's LockIssueOption.lock_reason
-// and modules/setting/repository.go:252's default lock reasons; Forgejo
-// v17.0.3's IssueLockOption.reason, required, and its lock handler's 409 for
-// an issue already in the state asked.
+// Expected values: GitHub's "Update an issue", "Lock an issue" (off-topic,
+// too heated, resolved, spam), "Unlock an issue" and "Create an issue
+// comment" at API version 2026-03-10; GitLab v19.6.3-ee lib/api/issues.rb:118-136
+// (due_date YYYY-MM-DD, discussion_locked) and lib/api/notes.rb:157-169;
+// Gitea v1.27.3 routers/api/v1/api.go:1612 (EditDeadlineOption.due_date),
+// LockIssueOption.lock_reason and modules/setting/repository.go:252; Forgejo
+// v17.0.3 IssueLockOption.reason, required, its lock handler answering 409
+// for an issue already in the state asked.
 
 func TestGitHubEditIssueSendsTheFieldsItSetsAndRefusesADueDate(t *testing.T) {
 	const route = "PATCH /api/v3/repos/example/example/issues/1"

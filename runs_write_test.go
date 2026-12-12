@@ -7,18 +7,14 @@ import (
 	"testing"
 )
 
-// The expected values in this file are each forge's run writes at its pin:
-// GitHub's "Re-run failed jobs from a workflow run" (201), "Cancel a workflow
-// run" and "Force cancel a workflow run" (202, 409 on a finished run) at API
-// version 2026-03-10; GitLab's lib/api/ci/pipelines.rb at v19.6.3-ee
-// (:446 POST :id/pipelines/:pipeline_id/retry, its 409 for a retry in
-// flight; :475 POST :id/pipelines/:pipeline_id/cancel); Gitea's
-// routers/api/v1/api.go (v1.27.3:1352-1353 rerun and rerun-failed-jobs;
-// v28.4.0:1427-1428 cancel and force-cancel) and
-// routers/api/v1/repo/actions_run.go:142-143 at v28.4.0 (409 on a finished
-// run); Forgejo's routers/api/v1/api.go:943-944 at v17.0.3 (cancel, rerun)
-// and routers/api/v1/repo/action.go:1167-1237 (RerunActionRun reruns any
-// finished run).
+// Expected values: GitHub's "Re-run failed jobs from a workflow run" (201),
+// "Cancel a workflow run" and "Force cancel a workflow run" (202, 409 when
+// finished) at API version 2026-03-10; GitLab v19.6.3-ee
+// lib/api/ci/pipelines.rb:446 (retry, 409 in flight) and :475 (cancel); Gitea
+// routers/api/v1/api.go v1.27.3:1352-1353 and v28.4.0:1427-1428, and
+// routers/api/v1/repo/actions_run.go:142-143 at v28.4.0 (409 when finished);
+// Forgejo v17.0.3 routers/api/v1/api.go:943-944 and
+// routers/api/v1/repo/action.go:1167-1237 (any finished run reruns).
 
 // The re-run routes each product's API document declares, as gitea.com's
 // 29.0.0+dev document and codeberg.org's 17.0.0 document spell them.

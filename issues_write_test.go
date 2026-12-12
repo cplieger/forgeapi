@@ -7,16 +7,13 @@ import (
 	"testing"
 )
 
-// The expected values in this file are each forge's issue write at its pin:
-// GitHub's "Create an issue" and "Update an issue" at API version 2026-03-10
-// (title, body, labels; state, state_reason completed, not_planned or
-// duplicate, duplicate_issue_id); GitLab's issues API at v19.6.3-ee
-// (lib/api/issues.rb:351-389 POST :id/issues with title, description and
-// labels; :396-421 PUT :id/issues/:issue_iid with state_event close or
-// reopen; lib/api/helpers.rb:200-201, a write to a moved project answering 405
-// "Non GET methods are not allowed for moved projects"); Gitea v1.27.3's
-// routers/api/v1/repo/issue.go (CreateIssue taking label ids, EditIssue
-// taking state) and its CreateIssueOption, EditIssueOption.
+// Expected values: GitHub's "Create an issue" and "Update an issue" at API
+// version 2026-03-10 (state_reason completed, not_planned or duplicate,
+// duplicate_issue_id); GitLab v19.6.3-ee lib/api/issues.rb:351-389 (POST with
+// title, description, labels) and :396-421 (state_event close or reopen),
+// lib/api/helpers.rb:200-201 (a moved project's write answered 405); Gitea
+// v1.27.3 routers/api/v1/repo/issue.go (CreateIssue by label id, EditIssue
+// with state), CreateIssueOption and EditIssueOption.
 
 const githubIssueRecord = `{"id":11,"number":1,"state":"open","title":"t","labels":[{"name":"bug","color":"d73a4a"}],"user":{"login":"u","type":"User"}}`
 

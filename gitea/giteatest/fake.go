@@ -151,14 +151,12 @@ type Repo struct {
 }
 
 // Fake is a Gitea or Forgejo instance on an [httptest.Server], by
-// [forgeapi.Product], mounted at a path no other fake of the process has,
-// answering the base's routes from the state a test sets in the product's
-// wire shapes: the version, the API document and the API settings, the
-// user, organizations, repositories with their edit, topics and archive,
-// the issue, comment and label routes [Issues] serves, the commit status
-// and run routes [Checks] serves, and the release, asset and tag routes
-// [Releases] serves. It records each request. Its setters may be called
-// while a client uses it.
+// [forgeapi.Product], mounted at a path no other fake of the process has. It
+// answers the version, the API document and settings, the user,
+// organizations and repositories, and the routes [Issues], [Checks] and
+// [Releases] serve, from the state a test sets in the product's wire shapes,
+// and records each request. Its setters may be called while a client uses
+// it.
 type Fake struct {
 	// Issues is the repositories' issues, comments and labels.
 	Issues *Issues
