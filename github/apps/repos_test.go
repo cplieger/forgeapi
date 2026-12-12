@@ -232,6 +232,22 @@ func TestReadInstallationRepoAnswersARepositoryOutsideTheInstallationGone(t *tes
 	}
 }
 
+// An installation's permissions bound its private resources, and some
+// endpoints serve public resources without them
+// (https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps),
+// a public repository's record among them.
+func TestReadInstallationRepoAnswersAPublicRepositoryOutsideTheInstallation(t *testing.T) {
+	f := estateOf(t, forgeapi.ProductGitHubCom, &githubtest.Installation{ID: 42, Account: octoOrg, Selected: true, Repos: []int64{2, 3}})
+	c := installationClient(t, f, creds.FullGrant())
+	all, err := walk(t, c)
+	if err != nil || !slices.Equal(ids(all), []int64{2, 3}) {
+		t.Errorf("the walk = (%v, %v), want B and private C, not public A", ids(all), err)
+	}
+	if r, err := apps.ReadInstallationRepo(t.Context(), c, 1); err != nil || r.ForgeID != 1 || r.Private {
+		t.Errorf("ReadInstallationRepo(A) = (%+v, %v), want public A, which the installation does not hold", r, err)
+	}
+}
+
 func TestReadInstallationRepoRefusesAnAnswerNamingAnotherRepository(t *testing.T) {
 	f := estate(t, forgeapi.ProductGitHubCom)
 	c := installationClient(t, f, creds.FullGrant())

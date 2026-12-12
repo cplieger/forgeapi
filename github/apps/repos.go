@@ -54,8 +54,10 @@ func ListInstallationRepos(ctx context.Context, c *forgeapi.Client, opts ...forg
 // ReadInstallationRepo is repository id as the installation c's token
 // belongs to reaches it, on the source rule [ListInstallationRepos] states.
 // A repository GitHub answers 404 for is outside the installation or
-// deleted, [forgeapi.KindNotFound] with [forgeapi.CodeGone]: a stored
-// repository a whole walk lacks is retired only on this answer.
+// deleted, [forgeapi.KindNotFound] with [forgeapi.CodeGone]. GitHub serves
+// a public repository to any token, so a public one answers whether or not
+// the installation holds it: only a private repository a whole walk lacks
+// is proved gone by this read.
 //
 // Per forge:
 //
