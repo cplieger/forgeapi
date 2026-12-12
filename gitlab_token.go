@@ -3,8 +3,10 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -107,14 +109,60 @@ func (c *gitlabClient) probeGrant(ctx context.Context, op string, grant GrantCap
 			Detail: "GET /personal_access_tokens/self answered no record for this " + held.kind.String() + " token",
 		}), nil
 	case held.kind == TokenFineGrained:
-		var permissions []string
-		for _, s := range held.record.GranularScopes {
-			permissions = append(permissions, s.Permissions...)
-		}
-		ev.Detail = "GET /personal_access_tokens/self states the granular token's permissions"
-		return statedGrant(grant, p, permissions, ev), nil
+		return gitlabGranularGrant(grant, p, held.record.GranularScopes), nil
 	}
 	return statedGrant(grant, p, held.record.Scopes, ev), nil
+}
+
+// gitlabEveryMembership is the one granular access kind whose permissions
+// reach every group and project the user is a member of: GitLab applies a user
+// or instance entry only at its own standalone boundary (applicable_to_boundary?,
+// https://gitlab.com/gitlab-org/gitlab/-/blob/v19.5.0-ee/app/models/authz/granular_scope.rb).
+const gitlabEveryMembership = "all_memberships"
+
+// gitlabGranularGrant answers the probe from a granular token's entries. A
+// permission an every-membership entry holds is held; one held at any other
+// boundary, or at an access kind GitLab does not document, is unknown: an
+// entry never states that a permission is missing.
+func gitlabGranularGrant(grant GrantCaps, p *grantProbe, entries []gitlabwire.GranularScope) GrantCaps {
+	stated := Evidence{Source: EvidenceMetadata, Detail: "GET /personal_access_tokens/self states the granular token's permissions"}
+	holds := map[string]verdict{}
+	for _, e := range entries {
+		v := verdict{s: SupportYes, ev: stated}
+		if e.Access != gitlabEveryMembership {
+			v = verdict{s: SupportUnknown, ev: gitlabBounded(stated, e.Access)}
+		}
+		for _, n := range p.needs {
+			if slices.Contains(e.Permissions, n) && holds[n].s != SupportYes {
+				holds[n] = v
+			}
+		}
+	}
+	unread := stated
+	unread.Detail += "; this permission is not stated there, and a grant can be held unstated, so it is unknown"
+	reach := stated
+	reach.Detail += "; the stated permissions name no owner"
+	return probed(grant, p, &verdict{s: SupportUnknown, ev: reach}, holds, unread)
+}
+
+// gitlabBounded is the evidence for a permission held only at access's
+// boundary, none of which a probe's owner login can be matched to. An
+// undocumented kind is not named, since its text is the forge's.
+func gitlabBounded(stated Evidence, access string) Evidence {
+	const unmatched = ", which the probe's owner cannot be matched to, so it is unknown"
+	switch access {
+	case "selected_memberships":
+		stated.Detail += "; this permission is granted only at selected projects or groups" + unmatched
+	case "personal_projects":
+		stated.Detail += "; this permission is granted only at the user's personal projects" + unmatched
+	case "user":
+		stated.Detail += "; this permission is granted only at the user's own account" + unmatched
+	case "instance":
+		stated.Detail += "; this permission is granted only at the instance itself" + unmatched
+	default:
+		stated.Detail += "; this permission is granted at an access kind this library does not know, so it is unknown"
+	}
+	return stated
 }
 
 // gitlabPushScopes are the legacy scopes that let a token push over Git or the
@@ -153,4 +201,33 @@ func gitlabTokenPush(held *gitlabHeldToken) verdict {
 		ev.Detail = "the project role allows a push, but GET /personal_access_tokens/self states neither api nor write_repository"
 	}
 	return verdict{s: SupportUnknown, ev: ev}
+}
+
+// gitlabMaxTokenIPs is how many addresses GitLab keeps for a token ("Personal
+// access tokens API", https://docs.gitlab.com/api/personal_access_tokens/).
+const gitlabMaxTokenIPs = 5
+
+// gitlabTokenFacts answers the token route's dates and addresses, nil where
+// the record states no creation instant. A value that does not parse is left
+// out, so an answer never reads as another instant or address.
+func gitlabTokenFacts(r *gitlabwire.RestToken) *TokenFacts {
+	created, err := time.Parse(time.RFC3339, r.CreatedAt)
+	if err != nil {
+		return nil
+	}
+	facts := &TokenFacts{Created: created}
+	if t, err := time.Parse(time.RFC3339, r.LastUsedAt); err == nil {
+		facts.LastUsed = t
+	}
+	if t, err := time.Parse(time.DateOnly, r.ExpiresAt); err == nil {
+		facts.Expires = t
+	}
+	var addrs []netip.Addr
+	for _, text := range r.LastUsedIPs {
+		if a, err := netip.ParseAddr(text); err == nil && a.Zone() == "" && len(addrs) < gitlabMaxTokenIPs {
+			addrs = append(addrs, a)
+		}
+	}
+	facts.LastUsedIPs = newTokenAddresses(addrs)
+	return facts
 }

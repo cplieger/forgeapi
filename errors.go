@@ -144,7 +144,9 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	// refusal of an attempt, on [CodeAttemptRefused] or beside the previous
 	// attempt's answer it refused to retry; a credential source's own
 	// failure; on [CodeOutcomeUnknown], the context's error that ended the
-	// call after its write was sent. It is nil everywhere else. A hook's or a
+	// call after its write was sent; on a lost revoke from creds.RevokeRecord
+	// ([CodeUnreachable]), the context's error where it ended the revoke after
+	// its write was sent. It is nil everywhere else. A hook's or a
 	// source's error is kept for errors.Is alone, rendered as fixed text, and
 	// JSON encodes none of it.
 	Refusal error `json:"-"`
@@ -176,7 +178,8 @@ func (e *Error) Error() string {
 }
 
 // Unwrap answers [Error.Refusal], so errors.Is reaches the error it holds
-// and errors.As reaches the context's error on [CodeOutcomeUnknown].
+// and errors.As reaches the context's error on [CodeOutcomeUnknown] and on a
+// lost revoke from creds.RevokeRecord.
 func (e *Error) Unwrap() error { return e.Refusal }
 
 // localError builds a refusal reached before any operation began: no
