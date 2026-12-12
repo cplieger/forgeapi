@@ -217,7 +217,7 @@ func (s *Pipelines) read(w http.ResponseWriter, _ *http.Request, p project, pl *
 
 // cancelable is the statuses a cancel stops
 // (gitlab-src app/models/concerns/ci/has_status.rb:50).
-var cancelable = []string{"created", "waiting_for_resource", "preparing", "waiting_for_callback", statusPending, "running", "manual", "scheduled"}
+var cancelable = []string{"created", "waiting_for_resource", "preparing", "waiting_for_callback", statusPending, statusRunning, "manual", "scheduled"}
 
 // cancel stops a cancelable pipeline and answers it 200, an uncancelable
 // one answered unchanged, as the route does
@@ -304,7 +304,7 @@ func statusRecord(sha string, st *Status, author map[string]any) map[string]any 
 
 // statusStates is the states a status write takes
 // (gitlab-src lib/api/commit_statuses.rb:98-99).
-var statusStates = []string{statusPending, "running", "success", "failed", statusCanceled, "skipped"}
+var statusStates = []string{statusPending, statusRunning, "success", "failed", statusCanceled, "skipped"}
 
 // setStatus adds a status to a commit the fake holds, named "default"
 // where neither name nor context is sent, its ref the default branch
@@ -347,7 +347,7 @@ func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project)
 	if body.State != statusPending {
 		st.StartedAt = now
 	}
-	if body.State != statusPending && body.State != "running" {
+	if body.State != statusPending && body.State != statusRunning {
 		st.FinishedAt = now
 	}
 	if s.statuses == nil {

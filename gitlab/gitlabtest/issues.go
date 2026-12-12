@@ -422,9 +422,9 @@ func (s *Issues) note(w http.ResponseWriter, r *http.Request, p project, is *Iss
 	}
 	now, author, id := s.f.now(), s.f.author(), s.f.nextID()
 	is.Notes++
-	sendAt(w, http.StatusCreated, map[string]any{ //nolint:misspell // noteable is GitLab's own spelling of its members
+	sendAt(w, http.StatusCreated, map[string]any{
 		keyID: id, "type": nil, "body": body.Body, keyAuthor: author, keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now),
-		"system": false, "noteable_id": is.ID, "noteable_type": "Issue", keyProjectID: p.id, "noteable_iid": is.IID,
+		"system": false, "noteable_id": is.ID, "noteable_type": "Issue", keyProjectID: p.id, "noteable_iid": is.IID, //nolint:misspell // GitLab's own member names
 		"resolvable": false, "confidential": false, "internal": false, "imported": false, "imported_from": "none",
 	})
 }

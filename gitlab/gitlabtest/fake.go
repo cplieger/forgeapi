@@ -78,6 +78,7 @@ const (
 	valueTrue      = "true"
 	statusPending  = "pending"
 	statusCanceled = "canceled"
+	statusRunning  = "running"
 )
 
 // Request is one request a [Fake] answered.
