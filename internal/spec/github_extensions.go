@@ -12,6 +12,11 @@ const floorEvery = "3.0"
 // (https://docs.github.com/en/enterprise-server@3.19/rest/actions/permissions).
 const floorSelfHostedPolicy = "3.19"
 
+// floorDeploymentReviews is the first GHES release whose description lists
+// a run's pending deployments
+// (https://docs.github.com/en/enterprise-server@3.2/rest/actions/workflow-runs).
+const floorDeploymentReviews = "3.2"
+
 // pinFirst is the clause every GitHub extension row's Exercises ends on.
 const pinFirst = "; on the connection's first REST request, GET /versions first, which decides the API version pin"
 
@@ -191,6 +196,9 @@ func actionsEntries() []Entry {
 	workflow := workflows + "/{workflow_id}"
 	usage := githubRead("GET "+workflow+"/timing", "")
 	usage.HostedOnly = true
+	run := repoScope + "/actions/runs/{run_id}"
+	approve := githubWrite("POST "+run+"/approve", "")
+	approve.HostedOnly = true
 	ops := []extensionOp{
 		{"actions.ListQueuedRuns", Entry{
 			Variants: []Variant{{Name: "actions.ListQueuedRuns", Row: "GET /repos/{owner}/{repo}/actions/runs"}},
@@ -289,6 +297,11 @@ func actionsEntries() []Entry {
 			", status sent as each GitHub status WithRunState's state holds: one walk where it holds one, "+
 				"and where it holds several (queued, requested, pending; waiting, action_required) one walk per status, "+
 				"each to its end, the union answered as one page"),
+		entry("actions.RerunRun", one, write("POST "+run+"/rerun"), ", enable_debug_logging sent where Rerun asks for it"),
+		entry("actions.ApproveRun", one, approve, ", on github.com alone: no GHES release lists the route"),
+		entry("actions.PendingDeployments", one, githubRead("GET "+run+"/pending_deployments", floorDeploymentReviews), ""),
+		entry("actions.ReviewDeployments", one, githubWrite("POST "+run+"/pending_deployments", floorDeploymentReviews),
+			" with the environment ids, the state and the comment"),
 	}
 	out := make([]Entry, 0, len(ops)*len(Products))
 	for i := range ops {

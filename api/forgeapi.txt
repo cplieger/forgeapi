@@ -1447,6 +1447,7 @@ type User struct {
 func AddRunnerGroupRunner(ctx context.Context, c *forgeapi.Client, org string, r GroupRunner) error
 func AddRunnerLabels(ctx context.Context, c *forgeapi.Client, s Scope, id int64, names []string) ([]Label, error)
 func AddSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error
+func ApproveRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) error
 type Attempts int
 func (a Attempts) String() string
 const AttemptsAll Attempts = iota + 2
@@ -1456,6 +1457,11 @@ func CreateRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, g *N
 func DeleteRunner(ctx context.Context, c *forgeapi.Client, s Scope, id int64) error
 func DeleteRunnerGroup(ctx context.Context, c *forgeapi.Client, org string, id int64) error
 func DeleteVariable(ctx context.Context, c *forgeapi.Client, s *VariableScope, name string) error
+type DeploymentReview struct {
+	Comment string
+	EnvironmentIDs []int64
+	Verdict Verdict
+}
 func DisableWorkflow(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, idOrFile string) error
 type Dispatch struct {
 	Inputs map[string]string
@@ -1479,8 +1485,11 @@ const EnabledSelected Enabled = iota + 2
 const EnabledUnknown Enabled = iota
 func EnvVariables(repo forgeapi.RepoRef, env string) VariableScope
 type Feature int
+const FeatureApproveRun Feature = iota + 10
+const FeatureDeploymentReviews Feature = iota + 11
 const FeatureInboundDomains Feature = iota + 5
 const FeatureQueue Feature = iota + 1
+const FeatureRerunRun Feature = iota + 9
 const FeatureRunnerGroups Feature = iota + 3
 const FeatureRunners Feature = iota + 2
 const FeatureSelfHostedPolicy Feature = iota + 4
@@ -1557,6 +1566,16 @@ type NewRunnerGroup struct {
 func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
 func OrgScope(org string) Scope
 func OrgVariables(org string) VariableScope
+type PendingDeployment struct {
+	WaitTimerStartedAt time.Time
+	EnvironmentName string
+	EnvironmentURL string
+	Reviewers []Reviewer
+	EnvironmentID int64
+	WaitTimer time.Duration
+	CanApprove bool
+}
+func PendingDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64) ([]PendingDeployment, error)
 type QueuedRun struct {
 	ReferencedOwners []string
 	Run forgeapi.Run
@@ -1572,6 +1591,22 @@ func RemoveRunnerLabel(ctx context.Context, c *forgeapi.Client, s Scope, id int6
 func RemoveSelfHostedRepo(ctx context.Context, c *forgeapi.Client, org string, repoID int64) error
 func RepoScope(repo forgeapi.RepoRef) Scope
 func RepoVariables(repo forgeapi.RepoRef) VariableScope
+type Rerun struct {
+	DebugLogging bool
+}
+func RerunRun(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, r Rerun) error
+func ReviewDeployments(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, runID int64, review *DeploymentReview) error
+type Reviewer struct {
+	Login string
+	Name string
+	ID int64
+	Kind ReviewerKind
+}
+type ReviewerKind int
+func (k ReviewerKind) String() string
+const ReviewerTeam ReviewerKind = iota + 2
+const ReviewerUnknown ReviewerKind = iota
+const ReviewerUser ReviewerKind = iota + 1
 type Runner struct {
 	Name string
 	OS string
@@ -1645,6 +1680,10 @@ type VariableValue struct {
 	RepoIDs []int64
 	Visibility Visibility
 }
+type Verdict int
+const VerdictApproved Verdict = iota + 1
+const VerdictRejected Verdict = iota + 2
+const VerdictUnknown Verdict = iota
 type Visibility int
 func (v Visibility) String() string
 const VisibilityAll Visibility = iota + 1
@@ -1748,11 +1787,13 @@ type Actions struct {
 	// contains unexported members
 }
 func (a *Actions) AddJob(j *Job)
+func (a *Actions) AddPendingDeployment(repo string, runID int64, d *PendingDeployment)
 func (a *Actions) AddRun(r *WorkflowRun)
 func (a *Actions) AddRunner(scope string, r *Runner)
 func (a *Actions) AddRunnerGroup(org string, g *RunnerGroup)
 func (a *Actions) AddWorkflow(repo string, wf *Workflow)
 func (a *Actions) Dispatches() []Dispatch
+func (a *Actions) Reviews() []DeploymentReview
 func (a *Actions) Run(repo string, id int64) (WorkflowRun, bool)
 func (a *Actions) Runner(scope string, id int64) (Runner, bool)
 func (a *Actions) RunnerGroup(org string, id int64) (RunnerGroup, bool)
@@ -1814,6 +1855,12 @@ func (s *Commits) Add(repo string, c *Commit)
 func (s *Commits) AddCheckRun(repo, sha string, run *CheckRun)
 func (s *Commits) AddStatus(repo, sha string, st *Status)
 func (s *Commits) Statuses(repo, sha string) []Status
+type DeploymentReview struct {
+	State string
+	Comment string
+	EnvironmentIDs []int64
+	RunID int64
+}
 type Dispatch struct {
 	Inputs map[string]any
 	Ref string
@@ -1941,6 +1988,15 @@ type Owners struct {
 }
 func (o *Owners) Add(owner forgeapi.Owner)
 func (o *Owners) SetPlan(org, plan string)
+type PendingDeployment struct {
+	WaitTimerStartedAt time.Time
+	Environment string
+	Users []string
+	Teams []string
+	EnvironmentID int64
+	WaitTimer int64
+	CanApprove bool
+}
 type Release struct {
 	CreatedAt time.Time
 	PublishedAt time.Time

@@ -709,7 +709,7 @@ RepoEdit.Description: forgeapi.RepoEdit.editsRecord
 RepoEdit.Topics: forgeapi.RepoEdit.topicsSent
 RepoEdit.Visibility: forgeapi.RepoEdit.editsRecord
 RepoIDPrefix: forgeapi.DecodeRepoRef
-RepoRef: actions.DisableWorkflow
+RepoRef: actions.ApproveRun
 RepoRef.DisplayPath: forgeapi.DecodeRepoRef
 RepoRef.Encode: forgeapi.DecodeRepoRef
 RepoRef.Family: forgeapi.DecodeRepoRef
@@ -1211,6 +1211,7 @@ New: creds.gitGet (test)
 AddRunnerGroupRunner: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)
 AddRunnerLabels: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (test)
 AddSelfHostedRepo: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
+ApproveRun: actions.TestApproveRunIsRefusedOnGHESBeforeAnyRequest (test)
 Attempts: actions.AttemptsUnknown
 Attempts.String: actions.ListJobs
 AttemptsAll: actions.Attempts.String
@@ -1220,6 +1221,10 @@ CreateRunnerGroup: actions.TestCreateRunnerGroupSendsEmptyListsAsEmptyArrays (te
 DeleteRunner: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 DeleteRunnerGroup: actions.TestDeleteRunnerGroupReadsAGroupAlreadyDeletedAsDeleted (test)
 DeleteVariable: actions.TestDeleteVariableSendsOneDeleteAndReadsAGoneVariableAsDeleted (test)
+DeploymentReview: actions.ReviewDeployments
+DeploymentReview.Comment: actions.ReviewDeployments
+DeploymentReview.EnvironmentIDs: actions.ReviewDeployments
+DeploymentReview.Verdict: actions.ReviewDeployments
 DisableWorkflow: actions.TestEnableAndDisableWorkflowChangeItsState (test)
 Dispatch: actions.DispatchWorkflow
 Dispatch.Inputs: actions.DispatchWorkflow
@@ -1240,8 +1245,11 @@ EnabledSelected: actions.Enabled.String
 EnabledUnknown: actions.SelfHostedPolicy
 EnvVariables: actions.TestAnEnvironmentsNameIsSentPercentEscaped (test)
 Feature: actions.FeatureUnknown
+FeatureApproveRun: actions.Offered
+FeatureDeploymentReviews: actions.Offered
 FeatureInboundDomains: actions.Offered
 FeatureQueue: actions.Offered
+FeatureRerunRun: actions.Offered
 FeatureRunnerGroups: actions.Offered
 FeatureRunners: actions.Offered
 FeatureSelfHostedPolicy: actions.Offered
@@ -1311,9 +1319,18 @@ NewRunnerGroup.RestrictedToWorkflows: actions.CreateRunnerGroup
 NewRunnerGroup.RunnerIDs: actions.CreateRunnerGroup
 NewRunnerGroup.SelectedWorkflows: actions.CreateRunnerGroup
 NewRunnerGroup.Visibility: actions.CreateRunnerGroup
-Offered: actions.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+Offered: actions.TestApproveRunIsRefusedOnGHESBeforeAnyRequest (test)
 OrgScope: actions.repoScope (test)
 OrgVariables: actions.TestARepositorysCloneTokenReachesNoOutput (test)
+PendingDeployment: actions.PendingDeployments
+PendingDeployment.CanApprove: actions.pendingDeployment
+PendingDeployment.EnvironmentID: actions.pendingDeployment
+PendingDeployment.EnvironmentName: actions.pendingDeployment
+PendingDeployment.EnvironmentURL: actions.pendingDeployment
+PendingDeployment.Reviewers: actions.pendingDeployment
+PendingDeployment.WaitTimer: actions.pendingDeployment
+PendingDeployment.WaitTimerStartedAt: actions.pendingDeployment
+PendingDeployments: actions.TestPendingDeploymentsCountsAReviewerKindOutsideTheTable (test)
 QueuedRun: actions.ListQueuedRuns
 QueuedRun.ReferencedOwners: actions.queuedRun
 QueuedRun.RepoID: actions.queuedRun
@@ -1328,6 +1345,20 @@ RemoveRunnerLabel: actions.TestTheLabelWritesAnswerTheLabelsGitHubSendsBack (tes
 RemoveSelfHostedRepo: actions.TestTheSelfHostedRepositoriesAreReadSetAddedAndRemoved (test)
 RepoScope: actions.TestLiveActions (test)
 RepoVariables: actions.liveVariable (test)
+Rerun: actions.RerunRun
+Rerun.DebugLogging: actions.RerunRun
+RerunRun: actions.TestRerunRunPostsTheRunsRerunRoute (test)
+ReviewDeployments: actions.TestReviewDeploymentsSendsTheDocumentedBody (test)
+Reviewer: actions.PendingDeployment
+Reviewer.ID: actions.pendingDeployment
+Reviewer.Kind: actions.pendingDeployment
+Reviewer.Login: actions.pendingDeployment
+Reviewer.Name: actions.pendingDeployment
+ReviewerKind: actions.Reviewer
+ReviewerKind.String: actions.TestReviewerKindSpellsEachMember (test)
+ReviewerTeam: actions.pendingDeployment
+ReviewerUnknown: actions.TestPendingDeploymentsCountsAReviewerKindOutsideTheTable (test)
+ReviewerUser: actions.pendingDeployment
 Runner: actions.ListRunnerGroupRunners
 Runner.Busy: actions.runner
 Runner.Ephemeral: actions.runner
@@ -1390,6 +1421,10 @@ VariableValue.Name: actions.SetVariable
 VariableValue.RepoIDs: actions.VariableValue.body
 VariableValue.Value: actions.VariableValue.body
 VariableValue.Visibility: actions.VariableValue.body
+Verdict: actions.DeploymentReview
+VerdictApproved: actions.ReviewDeployments
+VerdictRejected: actions.ReviewDeployments
+VerdictUnknown: actions.TestTheRunWritesRefuseAnInputTheyCannotSend (test)
 Visibility: actions.NewRunnerGroup
 Visibility.String: actions.CreateRunnerGroup
 VisibilityAll: actions.Visibility.String

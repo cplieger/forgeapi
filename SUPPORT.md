@@ -107,6 +107,10 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `actions.DispatchWorkflow` | supported | unsupported | unsupported | unsupported |
 | `actions.WorkflowUsage` | supported | unsupported | unsupported | unsupported |
 | `actions.ListWorkflowRuns` | supported | unsupported | unsupported | unsupported |
+| `actions.RerunRun` | supported | unsupported | unsupported | unsupported |
+| `actions.ApproveRun` | supported | unsupported | unsupported | unsupported |
+| `actions.PendingDeployments` | supported | unsupported | unsupported | unsupported |
+| `actions.ReviewDeployments` | supported | unsupported | unsupported | unsupported |
 
 ## Extension `github/apps`
 
@@ -242,6 +246,10 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `actions.DispatchWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `actions.WorkflowUsage` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `actions.ListWorkflowRuns` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.RerunRun` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ApproveRun` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.PendingDeployments` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReviewDeployments` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.ReadApp` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ListInstallations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `apps.ReadInstallation` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |

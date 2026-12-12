@@ -45,4 +45,8 @@ var (
 	opDispatchWorkflow         = seam.Lookup("github/actions", "actions.DispatchWorkflow")
 	opWorkflowUsage            = seam.Lookup("github/actions", "actions.WorkflowUsage")
 	opListWorkflowRuns         = seam.Lookup("github/actions", "actions.ListWorkflowRuns")
+	opRerunRun                 = seam.Lookup("github/actions", "actions.RerunRun")
+	opApproveRun               = seam.Lookup("github/actions", "actions.ApproveRun")
+	opPendingDeployments       = seam.Lookup("github/actions", "actions.PendingDeployments")
+	opReviewDeployments        = seam.Lookup("github/actions", "actions.ReviewDeployments")
 )

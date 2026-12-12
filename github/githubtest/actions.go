@@ -25,6 +25,8 @@ type Actions struct {
 	runs       []WorkflowRun
 	dispatches []Dispatch
 	jobs       []Job
+	pending    map[string][]PendingDeployment
+	reviews    []DeploymentReview
 	mu         sync.Mutex
 	window     int
 	labelID    int64
@@ -130,6 +132,7 @@ const (
 	keyTotal       = "total_count"
 	keyStatus      = "status"
 	valueCompleted = "completed"
+	valueQueued    = "queued"
 )
 
 // AddRun adds a copy of r, which the repository's run list answers where
@@ -198,6 +201,7 @@ func (a *Actions) routes(m *http.ServeMux) {
 	a.policyRoutes(m)
 	a.variableRoutes(m)
 	a.workflowRoutes(m)
+	a.runWriteRoutes(m)
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", authed(a.listRuns))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}", authed(a.readRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", authed(a.listJobs))
@@ -290,7 +294,7 @@ func (a *Actions) cancel(w http.ResponseWriter, run *WorkflowRun) {
 // (https://docs.github.com/en/rest/actions/workflow-runs#re-run-failed-jobs-from-a-workflow-run).
 func (a *Actions) rerunFailed(w http.ResponseWriter, run *WorkflowRun) {
 	if run.Status == valueCompleted {
-		run.Status, run.Conclusion, run.UpdatedAt = "queued", "", a.f.now()
+		run.Status, run.Conclusion, run.UpdatedAt = valueQueued, "", a.f.now()
 	}
 	sendAt(w, http.StatusCreated, map[string]any{})
 }

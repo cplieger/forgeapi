@@ -3,8 +3,9 @@
 // self-hosted runners of a repository or an organization with their labels,
 // an organization's runner groups and self-hosted runner policy, the
 // domains a runner reaches Actions on, the variables of a repository, an
-// organization or an environment, and a repository's workflows and their
-// runs.
+// organization or an environment, a repository's workflows and their runs,
+// and the writes that let a held run go on: a whole run started again, a
+// fork's run approved, a deployment reviewed.
 // It answers github.com and GHES; on any other product every function
 // answers [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported]
 // before any request.
@@ -47,6 +48,13 @@ const (
 	// FeatureWorkflowUsage is [WorkflowUsage], which github.com alone
 	// serves.
 	FeatureWorkflowUsage
+	// FeatureRerunRun is [RerunRun].
+	FeatureRerunRun
+	// FeatureApproveRun is [ApproveRun], which github.com alone serves.
+	FeatureApproveRun
+	// FeatureDeploymentReviews is [PendingDeployments] and
+	// [ReviewDeployments].
+	FeatureDeploymentReviews
 )
 
 // Offered is whether c serves every function of f, and why, from what c
@@ -90,6 +98,12 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 		)
 	case FeatureWorkflowUsage:
 		return x.Support(opWorkflowUsage)
+	case FeatureRerunRun:
+		return x.Support(opRerunRun)
+	case FeatureApproveRun:
+		return x.Support(opApproveRun)
+	case FeatureDeploymentReviews:
+		return x.SupportAll(opPendingDeployments, opReviewDeployments)
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}
 }
