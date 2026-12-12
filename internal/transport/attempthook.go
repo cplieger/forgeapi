@@ -12,6 +12,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/observe"
 )
 
 // Attempt is one physical attempt as the attempt hook is told of it. It is a
@@ -109,18 +110,32 @@ type triesKey struct{}
 
 // tries is one exchange's attempt count, how its latest admitted attempt
 // ended, nil where none did or it ended on a redirect, which redirected
-// records, and its latest attempt's [Dispatch].
+// records, its latest attempt's [Dispatch], and the [UnsentWatch] on it.
 type tries struct {
 	last       atomic.Pointer[ending]
+	watch      *UnsentWatch
 	dispatch   atomic.Int64
 	n          atomic.Int32
 	redirected atomic.Bool
 }
 
+// withTries opens the exchange's tries, taking the watch off ctx so a request
+// sent on the exchange's context is not watched as the exchange's own.
 func withTries(ctx context.Context) context.Context {
 	t := new(tries)
 	t.dispatch.Store(int64(DispatchUnsent))
+	if w, _ := ctx.Value(unsentWatchKey{}).(*UnsentWatch); w != nil {
+		t.watch = w
+		ctx = context.WithValue(ctx, unsentWatchKey{}, (*UnsentWatch)(nil))
+	}
 	return context.WithValue(ctx, triesKey{}, t)
+}
+
+func (t *tries) watched() *UnsentWatch {
+	if t == nil {
+		return nil
+	}
+	return t.watch
 }
 
 // sent records d as the exchange's latest attempt's dispatch.
@@ -311,13 +326,21 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	r, err := h.conn.authorize(r, op, &decl)
+	if err == nil {
+		err = h.conn.unheld(ctx, op, &decl, res)
+	}
 	if err != nil {
 		return nil, h.unsent(ctx, &a, res, err)
 	}
 	ctx = r.Context()
 	var wrote atomic.Bool
+	watch := triesOf(ctx).watched()
 	r = r.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteHeaderField: func(string, []string) { wrote.Store(true) },
+		WroteHeaderField: func(string, []string) {
+			if !wrote.Swap(true) {
+				watch.wrote()
+			}
+		},
 	}))
 	started := time.Now()
 	resp, err := h.next.RoundTrip(r)
@@ -372,8 +395,20 @@ func (h hooked) gate(ctx context.Context, a *Attempt, res *reservation) error {
 	return nil
 }
 
-// unsent completes an admitted attempt its credential refused: its admission
-// rolled back and its one After, sent nothing.
+// unheld is the deferral of an admitted attempt a hold now stands against:
+// one on the account its token bound it to ([Conn.token]), or one an answer
+// stated while it waited in Before or on its token.
+func (c *Conn) unheld(ctx context.Context, op string, d *declared, res *reservation) error {
+	held, ok := c.gov.standing(res)
+	if !ok {
+		return nil
+	}
+	observe.Emit(ctx, func() { c.gov.deferred(op) })
+	return &heldAttemptError{failure: c.deferred(op, d.kind, &held)}
+}
+
+// unsent completes an admitted attempt its credential refused or a hold
+// deferred: its admission rolled back and its one After, sent nothing.
 func (h hooked) unsent(ctx context.Context, a *Attempt, res *reservation, err error) error {
 	h.conn.rollback(ctx, res)
 	triesOf(ctx).ended(nil, err, nil, nil, false)

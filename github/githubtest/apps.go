@@ -159,6 +159,7 @@ func (a *Apps) routes(m *http.ServeMux) {
 	m.HandleFunc("DELETE "+installation, appJWT(a.deleteInstallation))
 	m.HandleFunc("PUT "+installation+"/suspended", appJWT(a.suspend(true)))
 	m.HandleFunc("DELETE "+installation+"/suspended", appJWT(a.suspend(false)))
+	m.HandleFunc("GET /repos/{owner}/{repo}/installation", appJWT(a.repoInstallation))
 	m.HandleFunc("GET /installation/repositories", a.inventory)
 	m.HandleFunc("GET /user/installations", authed(a.userInstallations))
 	m.HandleFunc("GET "+userRepos, authed(a.userRepos))
@@ -440,6 +441,22 @@ func (a *Apps) readInstallation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, a.installationRecord(&in))
+}
+
+// repoInstallation answers the installation that reaches repository
+// {owner}/{repo}, and 404 where none does.
+func (a *Apps) repoInstallation(w http.ResponseWriter, r *http.Request) {
+	owner, name := r.PathValue("owner"), r.PathValue("repo")
+	a.mu.Lock()
+	installs := slices.Clone(a.installs)
+	a.mu.Unlock()
+	for i := range installs {
+		if slices.ContainsFunc(a.f.reach(&installs[i]), func(x Repo) bool { return x.Owner.Login == owner && x.Name == name }) {
+			send(w, a.installationRecord(&installs[i]))
+			return
+		}
+	}
+	raw(w, http.StatusNotFound, notFoundBody)
 }
 
 func (a *Apps) deleteInstallation(w http.ResponseWriter, r *http.Request) {

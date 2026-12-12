@@ -468,7 +468,7 @@ KindNotMergeable: forgeapi.TestEveryErrorKindSpellsItsName (test)
 KindRateLimited: giteatest.LimitCases
 KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
-KindUnknown: creds.TestEveryGrantFailureIsTheSources (test)
+KindUnknown: apps.TestReadInstallationRepoAsksTheAppWhetherTheInstallationHoldsAPublicRepository (test)
 KindUnsupported: actions.ExampleListWorkflowRuns (test)
 KindUpstream: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 Label: forgeapi.Client.CreateLabel
@@ -646,7 +646,7 @@ QuotaAnonymous: forgeapi.TestAnAnonymousConnectionSendsNoIdentityAndSpendsTheAno
 QuotaApp: creds.TestAFreshJWTClientSendsEveryRead (test)
 QuotaInstallation: creds.TestTheFactsComeWithTheToken (test)
 QuotaKind: forgeapi.Quota
-QuotaPending: creds.TestAFreshJWTClientSendsEveryRead (test)
+QuotaPending: creds.TestTheFactsComeWithTheToken (test)
 ReadCacheState: forgeapi.BudgetState
 ReadCacheState.Bytes: forgeapi.budgetOf
 ReadCacheState.Hits: forgeapi.budgetOf
@@ -731,10 +731,10 @@ Repository.Mirror: forgeapi.giteaClient.normalizeRepo
 Repository.Owner: forgeapi.giteaClient.listedRepos
 Repository.Parent: forgeapi.giteaClient.normalizeRepo
 Repository.PushedAt: forgeapi.githubClient.normalizeOwnedRepo
-Repository.Ref: forgeapi.giteaClient.listIssues
+Repository.Ref: apps.ReadInstallationRepo
 Repository.Topics: forgeapi.giteaClient.normalizeRepo
 Repository.UpdatedAt: forgeapi.giteaClient.normalizeRepo
-Repository.Visibility: forgeapi.giteaClient.normalizeRepo
+Repository.Visibility: apps.ReadInstallationRepo
 Repository.WebURL: forgeapi.giteaClient.normalizeRepo
 RerunScope: forgeapi.ConnectionCaps
 RerunScope.String: forgeapi.TestRerunScope_String_renders_each_member (test)
@@ -856,8 +856,8 @@ VersionState.String: forgeapi.TestVersionStateSpelling (test)
 VersionUnread: forgeapi.versionHolder.detected
 Visibility: forgeapi.RepoEdit
 Visibility.String: forgeapi.githubClient.editRepo
-VisibilityInternal: forgeapi.checkRepoEdit
-VisibilityPrivate: forgeapi.checkRepoEdit
+VisibilityInternal: apps.ReadInstallationRepo
+VisibilityPrivate: apps.ReadInstallationRepo
 VisibilityPublic: forgeapi.giteaVisibility
 VisibilityUnknown: forgeapi.TestARepoEditNoForgeTakesIsRefusedBeforeAnyRequest (test)
 WaitApproval: forgeapi.githubClient.runState
@@ -961,13 +961,13 @@ AppKey.LogValue: creds.TestAnAppKeyRendersOneFixedText (test)
 AppSource: creds.NewAppSource
 AppSource.Acquire: creds.TestAFailedAcquireAnswersNoAcquisition (test)
 AppSource.Destination: creds.TestAnAppSourceIsBoundToItsDestination (test)
-AppSource.Discard: creds.TestDiscardResendsAfterReplicationDelay (test)
+AppSource.Discard: creds.TestADiscardAfterARevokeIsSentFindsNoToken (test)
 AppSource.Kind: creds.TestAnAppSourceIsBoundToItsDestination (test)
 AppSource.Mint: creds.ExampleAppSource (test)
 AppSource.Resolve: creds.TestAReinstallEndsASelectorSource (test)
-AppSource.Revoke: creds.TestALostRevokeAnswerDropsTheCache (test)
+AppSource.Revoke: creds.TestAClientOfAHeldAccountSendsNothing (test)
 AppSource.State: creds.AppSource.settle
-AppSource.Token: creds.TestAFailureWhileARefusalStandsKeepsItsWait (test)
+AppSource.Token: creds.TestAClientOfAHeldAccountSendsNothing (test)
 AppSourceConfig: creds.NewAppSource
 AppSourceConfig.Grant: creds.NewAppSource
 AppSourceConfig.Installation: creds.NewAppSource
@@ -1082,7 +1082,7 @@ Mark: creds.FileStore.Mark
 Mark.Digest: creds.markOf
 Mark.Seq: creds.markOf
 Mark.Store: creds.markOf
-NewAppJWTSource: creds.TestAppIdentityCoversIssuerInstallationGrantAndDestination (test)
+NewAppJWTSource: creds.TestAClientOfAHeldAccountSendsNothing (test)
 NewAppKey: apps.installationClient (test)
 NewAppSource: apps.installationClient (test)
 NewSettings: creds.Record.setField

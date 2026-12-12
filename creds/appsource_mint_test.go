@@ -41,7 +41,9 @@ const mintPath = "/api/v3/app/installations/42/access_tokens"
 // installation lookup with 42, the mint with mint and each scripted route
 // with its handler, recording every request but the versions read.
 type appFake struct {
-	srv    *httptest.Server
+	srv *httptest.Server
+	// base is the fake's mount, from [FakeMount].
+	base   string
 	mint   http.HandlerFunc
 	routes map[string]http.HandlerFunc
 	seen   []string
@@ -52,8 +54,18 @@ type appFake struct {
 
 func newAppFake(t *testing.T, mint http.HandlerFunc) *appFake {
 	t.Helper()
-	f := &appFake{mint: mint}
-	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return newAppFakeOn(t, "127.0.0.1:0", mint)
+}
+
+// newAppFakeOn is newAppFake listening on addr.
+func newAppFakeOn(t *testing.T, addr string, mint http.HandlerFunc) *appFake {
+	t.Helper()
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatalf("Setup: net.Listen(%q) = %v", addr, err)
+	}
+	f := &appFake{mint: mint, base: FakeMount()}
+	f.srv = &httptest.Server{Listener: l, Config: &http.Server{Handler: http.StripPrefix(f.base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		body, _ := io.ReadAll(r.Body)
 		f.seen = append(f.seen, r.Method+" "+r.URL.Path)
@@ -75,9 +87,61 @@ func newAppFake(t *testing.T, mint http.HandlerFunc) *appFake {
 		default:
 			answerJSON(http.StatusNotFound, `{"message":"Not Found"}`)(w, r)
 		}
-	}))
+	}))}}
+	f.srv.StartTLS()
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// TestAFakeNeverInheritsAnotherFakesHold pins [FakeMount]: a fake on a
+// closed fake's port does not find the hold that fake's throttle left.
+func TestAFakeNeverInheritsAnotherFakesHold(t *testing.T) {
+	held := newAppFake(t, answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "1800"))
+	if _, err := newApp(t, held, InstallationByID(42)).Token(t.Context()); err == nil {
+		t.Fatal("Setup: Token = nil, want the throttle holding the App's account")
+	}
+	held.srv.Close()
+	f := newAppFakeOn(t, held.srv.Listener.Addr().String(), mintedAnswer("ghs_one"))
+	f.answer(revokeRoute, answerJSON(http.StatusForbidden, `{"message":"Forbidden"}`))
+	s := newApp(t, f, InstallationByID(42))
+	if tok, err := s.Token(t.Context()); err != nil || tok != "ghs_one" {
+		t.Fatalf("Setup: Token = %q, %v", tok, err)
+	}
+	f.script(mintedAnswer("ghs_two"))
+	if err := s.Revoke(t.Context()); err == nil {
+		t.Errorf("Revoke = nil, want the 403")
+	}
+	mintsAfresh(t, f, s)
+}
+
+// TestASecondSourceForAHeldAppSendsNothing: a source spends its App's
+// account from its first admission, so a hold another source of the App left
+// answers its first lookup or mint reserve_held before Before runs.
+func TestASecondSourceForAHeldAppSendsNothing(t *testing.T) {
+	for name, in := range map[string]Installation{"by_id": InstallationByID(42), "of_an_org": InstallationOfOrg("example")} {
+		t.Run(name, func(t *testing.T) {
+			f := newAppFake(t, answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "600"))
+			if _, err := newApp(t, f, InstallationByID(42)).Token(t.Context()); err == nil {
+				t.Fatal("Setup: Token = nil, want the 429 holding the App's account")
+			}
+			f.script(mintedAnswer("ghs_one"))
+			var befores atomic.Int32
+			hook := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
+				befores.Add(1)
+				return nil
+			}})
+			_, err := newApp(t, f, in, hook).Token(t.Context())
+			if fe := sourceRefusal(t, err, forgeapi.CodeReserveHeld, 0); fe.Kind != forgeapi.KindDeferred || fe.RetryAfter <= 590*time.Second || fe.RetryAfter > 600*time.Second {
+				t.Errorf("the second source's Token = %v (Kind %v, RetryAfter %v), want deferred for the hold's 600s", err, fe.Kind, fe.RetryAfter)
+			}
+			f.mu.Lock()
+			seen := len(f.seen)
+			f.mu.Unlock()
+			if seen != 1 || befores.Load() != 0 {
+				t.Errorf("GitHub saw %d request(s) and Before ran %d time(s), want the first source's mint alone", seen, befores.Load())
+			}
+		})
+	}
 }
 
 // answer scripts route, "METHOD /path", to h.
@@ -126,7 +190,7 @@ func (f *appFake) mints() int { return f.count("POST " + mintPath) }
 
 func (f *appFake) conn() forgeapi.Connection {
 	return forgeapi.Connection{
-		WebBaseURL: f.srv.URL, Family: forgeapi.FamilyGitHub,
+		WebBaseURL: f.srv.URL + f.base, Family: forgeapi.FamilyGitHub,
 		CABytes: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw}),
 	}
 }
@@ -524,9 +588,10 @@ func TestResolve(t *testing.T) {
 func TestOnlyInstallationNeedsExactlyOne(t *testing.T) {
 	for name, list := range map[string]string{"none": `[]`, "two": `[{"id":1},{"id":2}]`} {
 		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewTLSServer(answerJSON(http.StatusOK, list))
+			base := FakeMount()
+			srv := httptest.NewTLSServer(http.StripPrefix(base, answerJSON(http.StatusOK, list)))
 			t.Cleanup(srv.Close)
-			f := &appFake{srv: srv}
+			f := &appFake{srv: srv, base: base}
 			_, err := newApp(t, f, OnlyInstallation()).Resolve(t.Context())
 			if fe := sourceRefusal(t, err, forgeapi.CodeReconnectRequired, http.StatusOK); fe.Kind != forgeapi.KindNotFound {
 				t.Errorf("Resolve = %v, want KindNotFound", err)

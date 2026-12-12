@@ -307,12 +307,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	}
 	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
-	if set.Anonymous {
-		q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
-		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
-	} else {
-		c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
-	}
+	c.gov.bound.Store(c.firstBinding(set, web))
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
 
 	// The attempt hook sits beneath the retry layer, so it sees one call per
@@ -1085,6 +1080,23 @@ func (c *Conn) BudgetState() Budget {
 func (c *Conn) Bind(kind QuotaKind, id int64) {
 	q := Quota{Instance: c.gov.quota().Instance, Kind: kind, ID: id}
 	c.gov.join(q, c.registry.account(q))
+}
+
+// firstBinding is the account a client's first attempt is admitted on: the
+// instance's anonymous account, the one its credential names before any token
+// ([Accounted]), or else a pending account of its own.
+func (c *Conn) firstBinding(set *Settings, web *url.URL) *binding {
+	q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
+	if !set.Anonymous {
+		q.Kind = QuotaPending
+		if a, ok := set.Credential.(Accounted); ok {
+			q.Kind, q.ID = a.Account()
+		}
+	}
+	if q.Kind == QuotaPending {
+		return &binding{acct: newQuotaAccount(), quota: pendingQuota(web)}
+	}
+	return &binding{acct: c.registry.account(q), quota: q}
 }
 
 // Logger is the injected logger, for the family's own lines.
@@ -2512,21 +2524,34 @@ func IsUnsent(err error) bool {
 	return ok && fe.Unsent
 }
 
-// UnsentWatch records that a request under its context ended on that context
-// before any of it was written, which the context sentinel it answers cannot
-// carry.
-type UnsentWatch struct{ ended atomic.Bool }
+// UnsentWatch watches each exchange sent on its context ([WatchUnsent]): it
+// records that one ended on that context before any of it was written, which
+// the context sentinel it answers cannot carry, and runs its written callback
+// as each attempt writes its first header.
+type UnsentWatch struct {
+	written func()
+	ended   atomic.Bool
+}
 
 type unsentWatchKey struct{}
 
-// WatchUnsent returns ctx carrying a new [UnsentWatch], and the watch.
-func WatchUnsent(ctx context.Context) (context.Context, *UnsentWatch) {
-	w := new(UnsentWatch)
+// WatchUnsent returns ctx carrying a new [UnsentWatch], and the watch. It
+// watches each exchange sent on ctx itself, never a request an exchange's
+// attempt hook or credential source sends on that exchange's context. A
+// non-nil written runs as each watched attempt writes its first header.
+func WatchUnsent(ctx context.Context, written func()) (context.Context, *UnsentWatch) {
+	w := &UnsentWatch{written: written}
 	return context.WithValue(ctx, unsentWatchKey{}, w), w
 }
 
-// Ended reports whether a request under the watch's context ended on that
-// context before any of it was written.
+func (w *UnsentWatch) wrote() {
+	if w != nil && w.written != nil {
+		w.written()
+	}
+}
+
+// Ended reports whether an exchange the watch watches ended on its context
+// before any of it was written.
 func (w *UnsentWatch) Ended() bool { return w.ended.Load() }
 
 // IsThrottled reports whether an error is a throttle the INSTANCE answered the

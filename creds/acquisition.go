@@ -2,6 +2,8 @@ package creds
 
 import (
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/link"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
 )
 
@@ -12,6 +14,9 @@ import (
 // a source's facts.
 type acquisition struct {
 	token masked.Secret
+	// app is the App JWT transport of the [AppSource] that minted token, nil
+	// from every other source.
+	app   *transport.Conn
 	facts forgeapi.SourceFacts
 }
 
@@ -25,4 +30,11 @@ func (a acquisition) Token() masked.Secret { return a.token }
 
 func (a acquisition) Facts() forgeapi.SourceFacts { return a.facts }
 
-var _ forgeapi.Acquisition = acquisition{}
+// AppWire is [link.AppWired]'s: the transport no package outside this module
+// can name, which signs a fresh App JWT for each request it sends.
+func (a acquisition) AppWire() *transport.Conn { return a.app }
+
+var (
+	_ forgeapi.Acquisition = acquisition{}
+	_ link.AppWired        = acquisition{}
+)

@@ -30,6 +30,12 @@ type Conn interface {
 	// named row, as the client's own reads are sent: on GitHub, after the
 	// connection's versions read.
 	Send(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, error)
+	// SendAsApp opens req.Op's call as variant and sends req declared as row
+	// on the App JWT transport of the creds App source whose acquisition the
+	// client last admitted, with no versions read or pin, and answers that
+	// source's installation id. A client holding none refuses req as an
+	// invalid request with nothing sent.
+	SendAsApp(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, int64, error)
 	// List opens req.Op's call as variant and sends req as one page of a
 	// REST list declared as its row named row, under opts, a
 	// []forgeapi.ListOption, its continuation naming scope beside the
@@ -52,6 +58,12 @@ type Conn interface {
 	Partial(reason, fetched int) any
 }
 
+// AppWired is a creds acquisition: AppWire is the App JWT transport of the
+// App source that minted its token, nil for any other source.
+type AppWired interface {
+	AppWire() *transport.Conn
+}
+
 // PageRows is what a list page's answer held.
 type PageRows struct {
 	// Window is the count the forge states for a route that serves at most
@@ -60,6 +72,19 @@ type PageRows struct {
 	// Answered is how many rows the forge's page held before any was
 	// dropped.
 	Answered int
+}
+
+type peekKey struct{}
+
+// Peeking is ctx marked so a creds App or App JWT source's Acquire answers,
+// sending and signing nothing, an acquisition with no token carrying the
+// facts the source holds before any token, or nil where they name no account.
+func Peeking(ctx context.Context) context.Context { return context.WithValue(ctx, peekKey{}, true) }
+
+// Peeked reports whether ctx is [Peeking]'s.
+func Peeked(ctx context.Context) bool {
+	peek, _ := ctx.Value(peekKey{}).(bool)
+	return peek
 }
 
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.

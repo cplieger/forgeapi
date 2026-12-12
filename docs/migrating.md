@@ -2,6 +2,28 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.45
+
+This dev tag sends no request while a hold an earlier answer stated stands on the account the request spends. The API is unchanged.
+
+Every client of one account on one instance shares that account's holds. A client whose source names its account before any token is held from its first attempt, before `AttemptHook.Before` runs. Its first `Before` carries that account as `Quota`, with no `Joined`. Such a source is a `creds` App source whose installation is known at `Open`, or a `creds` App JWT source whose key names its App by its numeric App ID.
+
+Any other client learns its account from its first token, or from `Whoami` for a user account. Its attempts now meet that account's holds right before the send.
+
+A held attempt that already ran `Before` gets its one `After` with `DispatchUnsent` and `ResultUnsent`. A `creds` App source's own lookups and mints meet its App's holds where its key names the App by its numeric App ID. A key that names the App by its client ID gives the source no App account, so its lookups and mints meet no other source's hold. `AppSource.Revoke` under a hold on its installation sends nothing and answers `CodeReserveHeld` with `Error.Source` set. A revoke that sent nothing keeps the cached token for a retry, unless a 401 dropped it meanwhile.
+
+### Edits, in order
+
+1. Expect `CodeReserveHeld`, with `KindDeferred`, `Status` 0 and the held pool's figures, from an attempt on an account under a hold, with nothing sent, where `v3.0.0-dev.44` sent it.
+
+## Upgrading to v3.0.0-dev.41
+
+This dev tag makes `apps.ReadInstallationRepo` tell a public repository the installation holds from one it does not. The API is unchanged.
+
+### Edits, in order
+
+1. Expect `apps.ReadInstallationRepo` to answer `KindNotFound` with `CodeGone` for a public repository the installation does not hold, where `v3.0.0-dev.40` answered the repository. GitHub serves a public repository to any token, so the read now also sends `GET /repos/{owner}/{repo}/installation` under the App's JWT for a public repository, and reads a 404 or another installation's id there as the repository gone. The read costs 1 to 3 requests, where it cost 1 to 2. A private repository is read as before.
+
 ## Upgrading to v3.0.0-dev.38
 
 This dev tag adds GitHub's Actions and Apps extension packages, `github/actions` and `github/apps`, and the run types they answer. A consumer of `v3.0.0-dev.37` makes no edit: the root package, `creds`, `gitcred`, `github/owners` and `github/githubtest` only gain names, and every operation they already had answers as before, except the two changes below.

@@ -28,6 +28,10 @@ func appsEntries() []Entry {
 		row.WholeGrant, row.Dropped = true, droppedRepo
 		return row
 	}
+	membership := func(op extensionOp) extensionOp {
+		op.entry.Rows = append(op.entry.Rows, read()("GET /repos/{owner}/{repo}/installation"))
+		return op
+	}
 	installations := paged("GET /user/installations")
 	installations.Spans = SpansOwners
 	userList := paged("GET " + userRepos)
@@ -41,8 +45,10 @@ func appsEntries() []Entry {
 		entry("apps.UnsuspendInstallation", one, write("DELETE "+installation+"/suspended"), ", under the App's JWT"),
 		entry("apps.ListInstallationRepos", list, inventory(paged("GET /installation/repositories")),
 			", under an installation token whose source reports the installation's whole grant"),
-		entry("apps.ReadInstallationRepo", one, inventory(read()("GET /repositories/{id}")),
-			", under an installation token whose source reports the installation's whole grant, a 404 read as a repository gone"),
+		membership(entry("apps.ReadInstallationRepo", Requests{Min: 1, Max: 3}, inventory(read()("GET /repositories/{id}")),
+			", under an installation token whose source reports the installation's whole grant, a 404 read as a repository gone; "+
+				"on a public repository, then GET /repos/{owner}/{repo}/installation, under the App's JWT the source signs with its App key, "+
+				"a 404 or another installation's id read as a repository gone")),
 		entry("apps.ListUserInstallations", list, installations, ", under an App user token"),
 		entry("apps.ListUserInstallationRepos", list, userList, ", under an App user token"),
 		entry("apps.AddUserInstallationRepo", one, write("PUT "+userRepos+"/{repository_id}"), ", under an App user token"),
