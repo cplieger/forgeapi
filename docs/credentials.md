@@ -119,7 +119,13 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 
 `Poll(ctx)` waits for the next allowed instant, never closer than the interval to another poll, then sends one. It answers false while approval is pending, the record and true once, then `CodeGrantConsumed`; `CodeGrantExpired` at the expiry, and `CodeGrantDenied` on a denial or after `Close`. The record carries the start's destination and a zero `Binding`: save it with `Create`. Every failure has `Source` true. Its `Status` is the status the issuer answered the poll, such as GitHub's 200 or GitLab's 400 for a denial. `Status` is 0 where no poll was answered: after `Close`, past the codes' expiry, and on a call after the grant ended.
 
-`creds.RevokeRecord(ctx, conn, rec, opts...)` ends a GitLab device sign-in's grant at GitLab (RFC 7009) by client id, which GitLab accepts from a public application. It refuses every other record with `CodeGrantUnsupported`: GitHub's revoke route takes the OAuth application's client secret, which a device sign-in does not hold, so the person revokes it in GitHub's settings. Removing the record from the store is yours.
+`creds.RevokeRecord(ctx, conn, rec, opts...)` ends a record's credential at its forge where the credential can end itself:
+
+- A GitLab device sign-in's grant, at GitLab (RFC 7009) by client id, which GitLab accepts from a public application.
+- A static GitLab token, by `DELETE /personal_access_tokens/self`, which any token may send.
+- A static Gitea token, by `DELETE /api/v1/token`, which any token may send from Gitea 1.27.0.
+
+A credential that no longer authenticates answers nil. It refuses every other record with `CodeGrantUnsupported`, sending nothing: a GitHub token or device sign-in (GitHub's revoke route takes the OAuth application's client secret, so the person revokes it in GitHub's settings) and an App installation. Forgejo, which deletes a token only under the account's password, and a Gitea release before 1.27.0 answer that they have no such route, and the revoke answers `CodeGrantUnsupported` with that answer's status. Every revoke is sent only to the destination the record was saved for. A revoke that was sent and whose answer was lost answers `CodeUnreachable`, retryable, because revoking again is safe; where the call's context ended it, `errors.Is` finds the context's error. A failure of a request `RevokeRecord` sent has `Source` true, the status of the forge's answer to that request and that answer's rate-limit figures, and `Status` 0 where no answer came. Removing the record from the store is yours.
 
 ## GitHub App sources
 
@@ -147,5 +153,5 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 ## What the library leaves out
 
 - An issuer's `error_description` and `error_uri` are free text the library neither keeps nor renders ([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2) defines both as optional human-readable text), so only the library's own words and the documented error member names reach a caller or a log.
-- A GitHub device sign-in is not revoked by the library, as [Device sign-in](#device-sign-in) says.
+- A GitHub token, a GitHub device sign-in, a Forgejo token and a token of a Gitea release before 1.27.0 are not revoked by the library, as [Device sign-in](#device-sign-in) says.
 - The OAuth authorization-code grant has no source here. To use it, implement `CredentialSource` yourself.

@@ -9,6 +9,7 @@ package surface
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -127,7 +128,11 @@ func packageDirs(dir string) ([]string, error) {
 		if !d.IsDir() {
 			return nil
 		}
-		if path != dir && skipDir(d.Name()) {
+		skip, skipErr := outsideSurface(dir, path, d.Name())
+		if skipErr != nil {
+			return skipErr
+		}
+		if skip {
 			return fs.SkipDir
 		}
 		hasGo, err := hasSourceFile(path)
@@ -154,6 +159,27 @@ func skipDir(name string) bool {
 		return true
 	}
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+}
+
+// outsideSurface reports whether the directory at path, below root, is left
+// out: one [skipDir] names, or one rooting a module of its own, whose packages
+// belong to that module's surface and not to this one's.
+func outsideSurface(root, path, name string) (bool, error) {
+	if path == root {
+		return false, nil
+	}
+	if skipDir(name) {
+		return true, nil
+	}
+	_, err := os.Stat(filepath.Join(path, "go.mod"))
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 func hasSourceFile(dir string) (bool, error) {

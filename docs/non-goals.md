@@ -46,9 +46,9 @@ It needs a redirect route, which belongs to your own server. A tool that runs it
 
 An issuer's `error_description` and `error_uri` are optional human-readable text ([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2)) that the issuer, or anyone who answers in its place, writes. The library neither keeps nor renders them, so a log, a counter label or an error a person reads carries only the library's own words and the documented error member names.
 
-## Revoking a GitHub device sign-in
+## Revoking a GitHub, Forgejo or older Gitea token
 
-GitHub's route that ends an OAuth token takes the OAuth application's client secret, which a device sign-in never holds. The person revokes the authorization in GitHub's settings. A GitLab device sign-in is revoked with `creds.RevokeRecord`, since GitLab accepts a public application's client id alone.
+GitHub's route that ends an OAuth token takes the OAuth application's client secret, which a device sign-in never holds, and a personal access token cannot end itself. The person revokes either in GitHub's settings. Forgejo deletes a token only under the account's password, never the token's own credentials (`routers/api/v1/api.go` and `routers/api/v1/permissions/req_basic_or_rev_proxy_auth.go` at v17.0.3), so the person deletes it in Forgejo's settings. Gitea serves `DELETE /token`, by which a token ends itself, from 1.27.0 (`routers/api/v1/api.go` at v1.27.0), so on an earlier release the person deletes the token in Gitea's settings. A GitLab device sign-in, a static GitLab token and a static Gitea token are revoked with `creds.RevokeRecord`.
 
 ## Registering a GitHub Actions runner
 

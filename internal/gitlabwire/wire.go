@@ -75,13 +75,25 @@ func (p *OwnerPayload) Complexity() int {
 type (
 	// RestToken is the token route's record of the token a request carries
 	// (lib/api/entities/personal_access_token.rb). Granular is absent before
-	// GitLab 19.0 and GranularScopes before 19.5.
+	// GitLab 19.0 and GranularScopes before 19.5; the instants and ExpiresAt,
+	// a date, are empty where the answer is null.
 	RestToken struct {
-		Scopes         []string `json:"scopes"`
-		GranularScopes []struct {
-			Permissions []string `json:"permissions"`
-		} `json:"granular_scopes"`
-		Granular bool `json:"granular"`
+		Scopes         []string        `json:"scopes"`
+		CreatedAt      string          `json:"created_at"`
+		LastUsedAt     string          `json:"last_used_at"`
+		ExpiresAt      string          `json:"expires_at"`
+		LastUsedIPs    []string        `json:"last_used_ips"`
+		GranularScopes []GranularScope `json:"granular_scopes"`
+		Granular       bool            `json:"granular"`
+	}
+	// GranularScope is one entry of a granular token's grant: its permissions
+	// and the boundary they hold at. ProjectID or GroupID names the boundary
+	// only where Access is selected_memberships.
+	GranularScope struct {
+		ProjectID   *int64   `json:"project_id"`
+		GroupID     *int64   `json:"group_id"`
+		Access      string   `json:"access"`
+		Permissions []string `json:"permissions"`
 	}
 	// RestUser is a user record.
 	RestUser struct {

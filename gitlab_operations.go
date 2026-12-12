@@ -32,14 +32,18 @@ func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
-	return Account{
+	account := Account{
 		ID:         user.ID,
 		Login:      user.Username,
 		Name:       user.Name,
 		Email:      user.Email,
 		WebURL:     user.WebURL,
 		Credential: kind,
-	}, nil
+	}
+	if held, ok := c.heldToken(); ok && held.stated {
+		account.TokenFacts = gitlabTokenFacts(&held.record)
+	}
+	return account, nil
 }
 
 // Without an owner scope it asks for the projects the credential is a MEMBER of, which
