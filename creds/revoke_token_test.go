@@ -1,14 +1,17 @@
 package creds_test
 
 import (
+	"context"
 	"errors"
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
@@ -35,6 +38,16 @@ func (w *tokenWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	w.mu.Unlock()
 	if !ok {
 		rep = reply{status: http.StatusNotFound, body: `{"message":"not found"}`}
+	}
+	if rep.err != nil && !rep.written {
+		return nil, rep.err
+	}
+	if trace := httptrace.ContextClientTrace(r.Context()); trace != nil && trace.WroteHeaderField != nil {
+		trace.WroteHeaderField("Host", []string{r.Host})
+	}
+	if rep.stall {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
 	}
 	if rep.err != nil {
 		return nil, rep.err
@@ -95,26 +108,53 @@ func revokeCode(err error) string {
 	return codeOf(err)
 }
 
+const textRevokeLost = "the revoke's answer was lost; revoking again is safe"
+
+// revokeCtx is the context a revoke over a wire answering rep runs under: one
+// that ends soon where rep stalls.
+func revokeCtx(t *testing.T, rep reply) context.Context {
+	if !rep.stall {
+		return t.Context()
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// unreachable fails t where err is not code unreachable from the revoke at
+// Status 0, or where it is the retryable lost answer and lost is not set, or
+// the reverse.
+func unreachable(t *testing.T, err error, lost bool) {
+	t.Helper()
+	fe := grantErr(t, err, forgeapi.CodeUnreachable, 0)
+	if got := fe.Kind == forgeapi.KindTransient && fe.Retryable && fe.Message == textRevokeLost; got != lost {
+		t.Errorf("RevokeRecord = kind %v, retryable %t, %q; want the retryable lost answer %t", fe.Kind, fe.Retryable, fe.Message, lost)
+	}
+}
+
 func TestRevokeRecordEndsAGitLabTokenByItsSelfRoute(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		rep  reply
 		code string
+		lost bool
 	}{
 		{name: "revoked", rep: reply{status: http.StatusNoContent}},
 		{name: "already_ended", rep: reply{status: http.StatusUnauthorized, body: `{"message":"401 Unauthorized"}`}},
 		{name: "refused", rep: reply{status: http.StatusForbidden, body: `{"message":"403 Forbidden"}`}, code: refusedCode},
-		{name: "a_lost_answer", rep: reset, code: forgeapi.CodeUnreachable},
+		{name: "unsent", rep: refusedDial, code: forgeapi.CodeUnreachable},
+		{name: "a_lost_answer", rep: reset, code: forgeapi.CodeUnreachable, lost: true},
+		{name: "the_call_ended_after_sending", rep: stalled, code: forgeapi.CodeUnreachable, lost: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w := &tokenWire{routes: map[string]reply{gitlabSelf: test.rep}}
 			opts := grantOpts(w)
-			err := creds.RevokeRecord(t.Context(), gitlabConn(), staticRecord(t, gitlabConn(), "glpat-self", opts), opts...)
+			err := creds.RevokeRecord(revokeCtx(t, test.rep), gitlabConn(), staticRecord(t, gitlabConn(), "glpat-self", opts), opts...)
 			if revokeCode(err) != test.code {
 				t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
 			}
-			if test.code != "" && test.code != refusedCode {
-				grantErr(t, err, test.code, 0)
+			if test.code == forgeapi.CodeUnreachable {
+				unreachable(t, err, test.lost)
 			}
 			if got := w.paths(); !slices.Equal(got, []string{gitlabSelf}) {
 				t.Errorf("requests = %q, want the self route once", got)
@@ -156,6 +196,7 @@ func TestRevokeRecordEndsAGiteaTokenByItsSelfRoute(t *testing.T) {
 		version string
 		code    string
 		want    []string
+		lost    bool
 	}{
 		{name: "revoked", version: "1.27.3", want: both},
 		{name: "on_the_first_release", version: "1.27.0", want: both},
@@ -165,13 +206,19 @@ func TestRevokeRecordEndsAGiteaTokenByItsSelfRoute(t *testing.T) {
 		{name: "refused", version: "1.27.3", edits: map[string]reply{giteaSelf: {status: http.StatusForbidden, body: `{"message":"forbidden"}`}}, code: refusedCode, want: both},
 		{name: "before_the_self_route", version: "1.26.1", code: forgeapi.CodeGrantUnsupported, want: []string{giteaVersion}},
 		{name: "no_release_in_the_version_body", version: "main", code: forgeapi.CodeGrantUnsupported, want: []string{giteaVersion}},
+		{name: "a_lost_answer", version: "1.27.3", edits: map[string]reply{giteaSelf: reset}, code: forgeapi.CodeUnreachable, lost: true, want: both},
+		{name: "the_call_ended_after_sending", version: "1.27.3", edits: map[string]reply{giteaSelf: stalled}, code: forgeapi.CodeUnreachable, lost: true, want: both},
+		{name: "a_lost_version_read", version: "1.27.3", edits: map[string]reply{giteaVersion: reset}, code: forgeapi.CodeUnreachable, want: []string{giteaVersion}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w := &tokenWire{routes: giteaRoutes(test.version, test.edits)}
 			opts := grantOpts(w)
-			err := creds.RevokeRecord(t.Context(), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
+			err := creds.RevokeRecord(revokeCtx(t, test.edits[giteaSelf]), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
 			if revokeCode(err) != test.code {
 				t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
+			}
+			if test.code == forgeapi.CodeUnreachable {
+				unreachable(t, err, test.lost)
 			}
 			if got := w.paths(); !slices.Equal(got, test.want) {
 				t.Errorf("requests = %q, want %q", got, test.want)

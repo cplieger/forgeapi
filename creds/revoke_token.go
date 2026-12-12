@@ -38,9 +38,9 @@ func tokenCore(conn *forgeapi.Connection, rec *Record, opts []forgeapi.Option) (
 	return link.Core(*conn, opts, revokeCredential{token: rec.Token}, link.CoreAPI)
 }
 
-// selfRevokeAnswer reads a token revoke's answer: an answered 401 is a token
-// that no longer authenticates, which is the revoke's end.
-func selfRevokeAnswer(resp *transport.Response, err error) error {
+// tokenRouteAnswer reads the answer to a token arm's request: an answered 401
+// is a token that no longer authenticates, which is the revoke's end.
+func tokenRouteAnswer(resp *transport.Response, err error) error {
 	if fe, ok := errors.AsType[*transport.Failure](err); ok {
 		return link.ErrorOf(asSource(fe))
 	}
@@ -48,6 +48,16 @@ func selfRevokeAnswer(resp *transport.Response, err error) error {
 		return err
 	}
 	return nil
+}
+
+// selfRevokeAnswer reads a token DELETE's answer as tokenRouteAnswer does, a
+// lost one as [lostRevoke].
+func selfRevokeAnswer(family forgeapi.Family, resp *transport.Response, err error) error {
+	fe, _ := errors.AsType[*transport.Failure](err)
+	if lost := lostRevoke(family, fe); lost != nil {
+		return lost
+	}
+	return tokenRouteAnswer(resp, err)
 }
 
 // revokeGitLabToken ends a GitLab token by its self route, which every
@@ -62,7 +72,7 @@ func revokeGitLabToken(ctx context.Context, conn *forgeapi.Connection, rec *Reco
 		Op: revokeOp, Method: http.MethodDelete, Path: "/personal_access_tokens/self", Answers: []int{http.StatusUnauthorized},
 		Exchange: transport.ExchangeMint, Replay: transport.ReplayNone, NoRedirect: true,
 	})
-	return selfRevokeAnswer(resp, err)
+	return selfRevokeAnswer(forgeapi.FamilyGitLab, resp, err)
 }
 
 // revokeGiteaToken ends a Gitea token by DELETE /token under its own bearer
@@ -82,7 +92,7 @@ func revokeGiteaToken(ctx context.Context, conn *forgeapi.Connection, rec *Recor
 		Exchange: transport.ExchangeRead, Replay: transport.ReplayRead, NoRedirect: true, Unconditional: true,
 	})
 	if err != nil || resp == nil || resp.Status == http.StatusUnauthorized {
-		return selfRevokeAnswer(resp, err)
+		return tokenRouteAnswer(resp, err)
 	}
 	switch {
 	case strings.Contains(body.Version, giteawire.ForgejoMarker):
@@ -94,5 +104,5 @@ func revokeGiteaToken(ctx context.Context, conn *forgeapi.Connection, rec *Recor
 		Op: revokeOp, Method: http.MethodDelete, Path: "/token", Answers: []int{http.StatusUnauthorized},
 		Exchange: transport.ExchangeMint, Replay: transport.ReplayNone, NoRedirect: true,
 	})
-	return selfRevokeAnswer(resp, err)
+	return selfRevokeAnswer(forgeapi.FamilyGitea, resp, err)
 }

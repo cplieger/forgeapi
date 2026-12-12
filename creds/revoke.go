@@ -102,6 +102,15 @@ func revokeGrant(ctx context.Context, conn *forgeapi.Connection, rec *Record, op
 	return revokeAnswer(resp, err)
 }
 
+// lostRevoke answers fe, a revoke that left and read no status, as a retryable
+// lost answer, since revoking again is safe; for any other fe it is nil.
+func lostRevoke(family forgeapi.Family, fe *transport.Failure) error {
+	if fe == nil || fe.Status != 0 || fe.Dispatch != transport.DispatchPossible {
+		return nil
+	}
+	return grantFailure(revokeOp, family, forgeapi.CodeUnreachable, codes.KindTransient, heard{}, textRevokeLost, 0, true)
+}
+
 // revokeAnswer reads a revoke's answer: 200 ends the grant, as it ends an unknown
 // token (RFC 7009 section 2.2).
 func revokeAnswer(resp *transport.Response, err error) error {
@@ -109,14 +118,14 @@ func revokeAnswer(resp *transport.Response, err error) error {
 	if err != nil && fe == nil {
 		return err
 	}
+	if lost := lostRevoke(forgeapi.FamilyGitLab, fe); lost != nil {
+		return lost
+	}
 	h, body := answerOf(limits.ProductGitLab, resp, fe)
-	status := h.status
 	switch {
-	case err != nil && status == 0 && fe.Dispatch == transport.DispatchPossible:
-		return grantFailure(revokeOp, forgeapi.FamilyGitLab, forgeapi.CodeUnreachable, codes.KindTransient, heard{}, textRevokeLost, 0, true)
-	case err != nil && status == 0:
+	case err != nil && h.status == 0:
 		return sourced(fe)
-	case status == http.StatusOK:
+	case h.status == http.StatusOK:
 		return nil
 	}
 	var a struct {
