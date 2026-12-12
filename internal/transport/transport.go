@@ -2317,15 +2317,19 @@ func decodeText(cause error) Quoted {
 	if syntax, ok := errors.AsType[*json.SyntaxError](cause); ok {
 		return own(prefix + "malformed JSON" + atByte(syntax.Offset))
 	}
+	var at string
+	if positioned, ok := errors.AsType[*jsonx.OffsetError](cause); ok {
+		at = atByte(int64(positioned.Offset))
+	}
 	switch {
 	case errors.Is(cause, jsonx.ErrDuplicateKey):
-		return own(prefix + "a member name repeated")
+		return own(prefix + "a member name repeated" + at)
 	case errors.Is(cause, jsonx.ErrTrailingData):
-		return own(prefix + "data after the value")
+		return own(prefix + "data after the value" + at)
 	case errors.Is(cause, jsonx.ErrInvalidUTF8):
-		return own(prefix + "a string that is not Unicode text" + atByte(endingNumber(cause)))
+		return own(prefix + "a string that is not Unicode text" + at)
 	case errors.Is(cause, jsonx.ErrMalformed):
-		return own(prefix + "malformed JSON" + atByte(endingNumber(cause)))
+		return own(prefix + "malformed JSON" + at)
 	}
 	return own(prefix + "a value its type refused")
 }
@@ -2350,19 +2354,6 @@ func atByte(offset int64) string {
 		return ""
 	}
 	return " at byte " + strconv.FormatInt(offset, 10)
-}
-
-// endingNumber is the number err's text ends with, 0 for none. jsonx states the
-// offset of an invalid string or a malformed document only in its error's
-// text, so the digits alone are read off it.
-func endingNumber(err error) int64 {
-	text := err.Error()
-	head := strings.TrimRightFunc(text, func(r rune) bool { return r >= '0' && r <= '9' })
-	n, parsed := strconv.ParseInt(text[len(head):], 10, 64)
-	if parsed != nil {
-		return 0
-	}
-	return n
 }
 
 // refusal records a failure this library produced instead of a request and returns it,
