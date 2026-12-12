@@ -125,7 +125,7 @@ Client.AddReleaseAsset: conformance.workItemOperations (test)
 Client.ArchiveRepo: conformance.repoWriteOperations (test)
 Client.BudgetState: conformance.operations (test)
 Client.CancelRun: conformance.workItemOperations (test)
-Client.Caps: seam.Conn.Hosted
+Client.Caps: forgeapi.seamConn.Product
 Client.Close: forgeapi.openPinned
 Client.CloseIssue: conformance.workItemOperations (test)
 Client.CommitStatus: conformance.workItemOperations (test)

@@ -54,6 +54,8 @@ type Run struct {
 	Attempt int64
 	// NeedApproval marks a fork's run waiting on approval.
 	NeedApproval bool
+	// Approved marks a run an approval let start.
+	Approved bool
 }
 
 // Checks is the commit, status and run state a [Fake] serves, by
@@ -131,6 +133,27 @@ func (s *Checks) routes(m *http.ServeMux) {
 	m.HandleFunc("POST "+one+"/force-cancel", authed(in(s.withRun(s.cancel(true)))))
 	m.HandleFunc("POST "+one+"/rerun", authed(in(s.withRun(s.rerun(false)))))
 	m.HandleFunc("POST "+one+"/rerun-failed-jobs", authed(in(s.withRun(s.rerun(true)))))
+	m.HandleFunc("POST "+one+"/approve", authed(in(s.withRun(s.approve))))
+}
+
+// approve lets a run awaiting approval start, answering it 200, and a run
+// approved before 200 unchanged; a run that never awaited one answers 409.
+// Gitea serves the route from 28 and Forgejo not at all, so both answer 404
+// (gitea-src v28.4.0 routers/api/v1/api.go:1429,
+// routers/api/v1/repo/actions_run.go:160-205; forgejo-src
+// routers/api/v1/api.go:968-976).
+func (s *Checks) approve(w http.ResponseWriter, _ *http.Request, repo string, run *Run) {
+	switch {
+	case s.f.forgejo() || !s.f.gitea28():
+		notFound(w)
+		return
+	case !run.NeedApproval && !run.Approved:
+		apiError(w, http.StatusConflict, "run is not waiting for approval")
+		return
+	case run.NeedApproval:
+		run.NeedApproval, run.Approved, run.UpdatedAt = false, true, s.f.now()
+	}
+	send(w, s.record(repo, run))
 }
 
 // resolve is the commit ref names, its id or one of its branches; s.mu is
@@ -389,7 +412,8 @@ func (s *Checks) cancel(force bool) func(http.ResponseWriter, *http.Request, str
 // run (gitea-src routers/api/v1/repo/action.go:1412-1506); Forgejo's
 // whole-run re-run, from 17, answers 204 (forgejo-src
 // routers/api/v1/repo/action.go:1167-1231), and it has no failed-job
-// route. A run still going answers 400.
+// route. A run still going answers 400 (gitea-src
+// services/actions/rerun.go:71-74).
 func (s *Checks) rerun(failedJobs bool) func(http.ResponseWriter, *http.Request, string, *Run) {
 	return func(w http.ResponseWriter, _ *http.Request, repo string, run *Run) {
 		switch {
@@ -400,7 +424,7 @@ func (s *Checks) rerun(failedJobs bool) func(http.ResponseWriter, *http.Request,
 			apiError(w, http.StatusBadRequest, "this workflow run has no failed jobs to re-run")
 			return
 		case !done(run.Status):
-			apiError(w, http.StatusBadRequest, "workflow is still running")
+			apiError(w, http.StatusBadRequest, "this workflow run is not done")
 			return
 		}
 		run.Status, run.StartedAt, run.StoppedAt, run.UpdatedAt = runWaiting, time.Time{}, time.Time{}, s.f.now()
