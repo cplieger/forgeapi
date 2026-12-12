@@ -16,7 +16,7 @@ import (
 var errNoAccountID = errors.New("the user record carries no positive id")
 
 // Account is the authenticated identity on one connection.
-type Account struct {
+type Account struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the token's facts and the identity first
 	// TokenFacts is what the forge states about the token itself: GitLab's
 	// token route for a personal, group or project token. It is nil where the
 	// family states nothing or the route answered no record.
@@ -37,6 +37,12 @@ type Account struct {
 	// ID is the account's numeric id on the instance, positive, which a
 	// rename does not change.
 	ID int64
+	// CreatedAt is when the account was created, zero where the forge
+	// shows the token none.
+	CreatedAt time.Time
+	// Kind is whether the account is a person or a bot, where the forge
+	// says.
+	Kind AccountKind
 	// Credential is what the forge calls the token this connection
 	// authenticates with.
 	Credential TokenKind
@@ -123,18 +129,35 @@ type Owner struct {
 	Kind    OwnerKind
 }
 
-// Visibility is the filter [WithVisibility] holds a repository list to. Its
-// zero value is the unknown member, which no list takes.
+// Visibility is who can see a repository, and the filter [WithVisibility]
+// holds a repository list to. Its zero value is the unknown member, which no
+// list takes.
 type Visibility int
 
-// The visibilities. VisibilityPrivate is every repository whose
-// [Repository.Private] is true, an internal one included, and
-// VisibilityPublic every other.
+// The visibilities.
 const (
+	// VisibilityUnknown is the zero value: the forge named none, or one
+	// outside the mapping table, which is counted and logged.
 	VisibilityUnknown Visibility = iota
+	// VisibilityPrivate is a repository only the accounts given access see.
 	VisibilityPrivate
+	// VisibilityPublic is a repository anyone sees.
 	VisibilityPublic
+	// VisibilityInternal is GitHub Enterprise's internal repository and
+	// GitLab's internal project, which the instance's signed-in accounts
+	// see, and on Gitea and Forgejo a repository that is not private under
+	// an owner whose own visibility is private, which that owner's members
+	// see.
+	VisibilityInternal
 )
+
+// String returns the member's spelling: "unknown", "private", "public" or
+// "internal".
+func (v Visibility) String() string {
+	return nameOf([]string{nameUnknown, githubPrivate, memberPublic, memberInternal}, v)
+}
+
+var _ fmt.Stringer = Visibility(0)
 
 // Repository is one repository a connection can reach.
 type Repository struct {
@@ -150,6 +173,18 @@ type Repository struct {
 	// UpdatedAt is the last update the instance reported, zero where it
 	// reported none.
 	UpdatedAt time.Time
+	// CreatedAt is when it was created.
+	CreatedAt time.Time
+	// PushedAt is its last push. Only GitHub sends it.
+	PushedAt time.Time
+	// ArchivedAt is when it was archived, zero for one that is not. GitHub
+	// sends it on an owner-scoped list alone, and GitLab never.
+	ArchivedAt time.Time
+	// Parent is the repository it was forked from, the zero reference for
+	// one that is not a fork or whose parent the route does not send.
+	Parent RepoRef
+	// Topics are its topics, in the forge's order.
+	Topics []string
 	// Affordances is what this repository allows, including its default
 	// branch. It is the repository-scoped capability record and carries its own
 	// evidence semantics.
@@ -160,11 +195,19 @@ type Repository struct {
 	// a rename and a transfer keep while they change [RepoRef.ID]: it is the
 	// key that re-finds a repository through [ByForgeID].
 	ForgeID int64
-	// Private reports a private repository.
-	Private bool
+	// Visibility is who can see it.
+	Visibility Visibility
 	// Archived reports an archived repository, where every mutation is refused
 	// with [CodeRepoArchived] until an operator unarchives it.
 	Archived bool
 	// Fork reports a fork.
 	Fork bool
+	// IsTemplate reports a template repository. GitLab sends none.
+	IsTemplate bool
+	// Mirror reports a repository mirrored from another; GitLab sends it
+	// where its edition offers pull mirroring.
+	Mirror bool
+	// Empty reports a repository with no commit. GitHub sends it on an
+	// owner-scoped list alone.
+	Empty bool
 }

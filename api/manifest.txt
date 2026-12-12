@@ -4,15 +4,17 @@
 ## package forgeapi (github.com/cplieger/forgeapi/v3)
 
 Account: forgeapi.Client.Whoami
+Account.CreatedAt: forgeapi.giteaClient.whoami
 Account.Credential: forgeapi.giteaClient.whoami
 Account.Email: forgeapi.giteaClient.whoami
 Account.ID: forgeapi.giteaClient.whoami
+Account.Kind: forgeapi.giteaClient.whoami
 Account.Login: forgeapi.giteaClient.whoami
 Account.Name: forgeapi.giteaClient.whoami
 Account.Scopes: forgeapi.giteaClient.whoami
 Account.TokenFacts: forgeapi.gitlabClient.whoami
 Account.WebURL: forgeapi.giteaClient.whoami
-AccountKind: forgeapi.AccountKindUnknown
+AccountKind: forgeapi.Account
 AccountKind.String: an interface's String
 AccountKindBot: forgeapi.giteaAccountKinds
 AccountKindEnterpriseUser: forgeapi.githubAccountKinds
@@ -709,14 +711,22 @@ RepoSelector: forgeapi.ByForgeID
 Repository: actions.ListRunnerGroupRepos
 Repository.Affordances: forgeapi.giteaClient.normalizeRepo
 Repository.Archived: forgeapi.giteaClient.normalizeRepo
+Repository.ArchivedAt: forgeapi.giteaClient.normalizeRepo
 Repository.CloneURL: forgeapi.giteaClient.normalizeRepo
+Repository.CreatedAt: forgeapi.giteaClient.normalizeRepo
 Repository.Description: forgeapi.giteaClient.normalizeRepo
+Repository.Empty: forgeapi.giteaClient.normalizeRepo
 Repository.ForgeID: apps.ReadInstallationRepo
 Repository.Fork: forgeapi.giteaClient.normalizeRepo
+Repository.IsTemplate: forgeapi.giteaClient.normalizeRepo
+Repository.Mirror: forgeapi.giteaClient.normalizeRepo
 Repository.Owner: forgeapi.giteaClient.listedRepos
-Repository.Private: forgeapi.giteaClient.normalizeRepo
+Repository.Parent: forgeapi.giteaClient.normalizeRepo
+Repository.PushedAt: forgeapi.githubClient.normalizeOwnedRepo
 Repository.Ref: forgeapi.giteaClient.listIssues
+Repository.Topics: forgeapi.giteaClient.normalizeRepo
 Repository.UpdatedAt: forgeapi.giteaClient.normalizeRepo
+Repository.Visibility: forgeapi.giteaClient.normalizeRepo
 Repository.WebURL: forgeapi.giteaClient.normalizeRepo
 RerunScope: forgeapi.ConnectionCaps
 RerunScope.String: forgeapi.TestRerunScope_String_renders_each_member (test)
@@ -836,9 +846,11 @@ VersionRefused: forgeapi.versionHolder.answer
 VersionState: forgeapi.ConnectionCaps
 VersionState.String: forgeapi.TestVersionStateSpelling (test)
 VersionUnread: forgeapi.versionHolder.detected
-Visibility: forgeapi.VisibilityUnknown
-VisibilityPrivate: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
-VisibilityPublic: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
+Visibility: forgeapi.Repository
+Visibility.String: forgeapi.gitlabVisibilityQuery
+VisibilityInternal: forgeapi.giteaVisibility
+VisibilityPrivate: forgeapi.giteaVisibility
+VisibilityPublic: forgeapi.giteaVisibility
 VisibilityUnknown: forgeapi.TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList (test)
 WaitApproval: forgeapi.githubClient.runState
 WaitForkApproval: forgeapi.giteaClient.normalizeRun

@@ -1,5 +1,5 @@
 {
-  "//": "cut from the repository and organization responses Forgejo documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, repository, ids and URLs replaced with the canonical subject; the instance is before Gitea 28, whose repository record states no owner type, so the organization route is read for the owner's kind and answers it",
+  "//": "cut from the repository and organization responses Forgejo documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, repository, ids and URLs replaced with the canonical subject; the instance is before Gitea 28, whose repository record states no owner type, so the organization route is read for the owner's kind and answers it; the created_at, archived_at, internal, template, mirror, empty and topics keys from its Repository API struct, an unset archived_at the epoch",
   "routes": [
     {
       "method": "GET",
@@ -37,7 +37,16 @@
         "allow_rebase_explicit": false,
         "allow_fast_forward_only_merge": false,
         "default_merge_style": "merge",
-        "id": 3
+        "id": 3,
+        "created_at": "2026-01-01T00:00:00Z",
+        "archived_at": "1970-01-01T00:00:00Z",
+        "internal": false,
+        "template": false,
+        "mirror": false,
+        "empty": false,
+        "topics": [
+          "example"
+        ]
       }
     },
     {

@@ -56,9 +56,11 @@ type Request struct {
 
 // User is the account a token authenticates as on a [Fake].
 type User struct {
-	Login string
-	Name  string
-	Email string
+	// CreatedAt is the account's creation; zero answers null.
+	CreatedAt time.Time
+	Login     string
+	Name      string
+	Email     string
 	// Scopes is the X-OAuth-Scopes header GET /user answers; nil sends none,
 	// as GitHub does for a fine-grained token.
 	Scopes []string
@@ -134,6 +136,7 @@ const (
 	keyRateLimit       = "rateLimit"
 	keyRepositoryOwner = "repositoryOwner"
 	keyCreatedAt       = "created_at"
+	keyVisibility      = "visibility"
 	keyUpdatedAt       = "updated_at"
 	keyFullName        = "full_name"
 	keyDescription     = "description"
@@ -563,7 +566,7 @@ func (f *Fake) whoami(w http.ResponseWriter, _ *http.Request) {
 	}
 	send(w, map[string]any{
 		keyLogin: u.Login, keyID: u.ID, keyName: u.Name, "email": u.Email,
-		keyType: typeUser, keyWebURL: f.web + "/" + u.Login,
+		keyType: typeUser, keyWebURL: f.web + "/" + u.Login, keyCreatedAt: stamp(u.CreatedAt),
 	})
 }
 
@@ -660,7 +663,9 @@ func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 		keyID: r.ID, keyName: r.Name, keyFullName: r.Owner.Login + "/" + r.Name,
 		"owner":        f.ownerRecord(&r.Owner),
 		keyDescription: r.Description, keyWebURL: page, "clone_url": page + ".git",
-		keyUpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339),
+		keyUpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339), keyCreatedAt: r.UpdatedAt.UTC().Format(time.RFC3339),
+		"pushed_at": r.UpdatedAt.UTC().Format(time.RFC3339), keyVisibility: visibilityOf(r.Private),
+		"topics": []string{}, "is_template": false, "mirror_url": nil,
 		valuePrivate: r.Private, "archived": r.Archived, "fork": r.Fork,
 		"default_branch": r.DefaultBranch, "has_issues": r.HasIssues,
 		keyPermissions: map[string]any{"admin": false, "push": r.Push, "pull": true},
@@ -719,7 +724,7 @@ func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int
 }
 
 func (f *Fake) userRepos(w http.ResponseWriter, r *http.Request) {
-	visibility := r.URL.Query().Get("visibility")
+	visibility := r.URL.Query().Get(keyVisibility)
 	f.mu.Lock()
 	var rows []map[string]any
 	for i := range f.repos {
@@ -815,9 +820,20 @@ func (f *Fake) node(x *Repo) map[string]any {
 	}
 	return map[string]any{
 		"databaseId": x.ID, "nameWithOwner": x.Owner.Login + "/" + x.Name, "description": x.Description,
-		"url": f.web + "/" + x.Owner.Login + "/" + x.Name, "isPrivate": x.Private, "isArchived": x.Archived,
-		"isFork": x.Fork, "updatedAt": x.UpdatedAt.UTC().Format(time.RFC3339), "defaultBranchRef": branch,
+		"url": f.web + "/" + x.Owner.Login + "/" + x.Name, keyVisibility: map[bool]string{true: "PRIVATE", false: "PUBLIC"}[x.Private], "isArchived": x.Archived,
+		"isFork": x.Fork, "isTemplate": false, "isMirror": false, "isEmpty": false, "parent": nil,
+		"createdAt": x.UpdatedAt.UTC().Format(time.RFC3339), "updatedAt": x.UpdatedAt.UTC().Format(time.RFC3339),
+		"pushedAt": x.UpdatedAt.UTC().Format(time.RFC3339), "archivedAt": nil,
+		"repositoryTopics": map[string]any{"nodes": []any{}}, "defaultBranchRef": branch,
 		"hasIssuesEnabled": x.HasIssues, "viewerPermission": permission,
 		"mergeCommitAllowed": x.MergeCommit, "squashMergeAllowed": x.SquashMerge, "rebaseMergeAllowed": x.RebaseMerge,
 	}
+}
+
+// visibilityOf is the REST visibility of a repository private or not.
+func visibilityOf(private bool) string {
+	if private {
+		return valuePrivate
+	}
+	return "public"
 }

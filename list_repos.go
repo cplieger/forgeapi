@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -20,13 +21,12 @@ func repoRowOK(r *Repository) bool { return r.ForgeID > 0 && ownerRowOK(&r.Owner
 // visible reports whether r passes the visibility filter set names, for a
 // forge whose route takes none.
 func visible(set *transport.ListSettings, r *Repository) bool {
-	switch set.Visibility {
-	case transport.VisibilityPrivate:
-		return r.Private
-	case transport.VisibilityPublic:
-		return !r.Private
-	}
-	return true
+	return !set.VisibilitySet || r.Visibility == Visibility(set.Visibility)
+}
+
+// visibleRows is items with every row [visible] refuses dropped.
+func visibleRows(set *transport.ListSettings, items []Repository) []Repository {
+	return slices.DeleteFunc(items, func(r Repository) bool { return !visible(set, &r) })
 }
 
 // statedTotal is the row count a list answer's header field states, nil

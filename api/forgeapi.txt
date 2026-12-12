@@ -11,6 +11,8 @@ type Account struct {
 	WebURL string
 	Scopes []string
 	ID int64
+	CreatedAt time.Time
+	Kind AccountKind
 	Credential TokenKind
 }
 type AccountKind int
@@ -781,12 +783,20 @@ type Repository struct {
 	WebURL string
 	CloneURL string
 	UpdatedAt time.Time
+	CreatedAt time.Time
+	PushedAt time.Time
+	ArchivedAt time.Time
+	Parent RepoRef
+	Topics []string
 	Affordances RepoAffordances
 	Owner Owner
 	ForgeID int64
-	Private bool
+	Visibility Visibility
 	Archived bool
 	Fork bool
+	IsTemplate bool
+	Mirror bool
+	Empty bool
 }
 type RerunScope int
 func (r RerunScope) String() string
@@ -917,6 +927,8 @@ type VersionState int
 func (v VersionState) String() string
 const VersionUnread VersionState = iota
 type Visibility int
+func (v Visibility) String() string
+const VisibilityInternal Visibility = iota + 3
 const VisibilityPrivate Visibility = iota + 1
 const VisibilityPublic Visibility = iota + 2
 const VisibilityUnknown Visibility = iota
@@ -1803,6 +1815,7 @@ type Tag struct {
 	Annotated bool
 }
 type User struct {
+	CreatedAt time.Time
 	Login string
 	Name string
 	Email string

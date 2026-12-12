@@ -127,7 +127,7 @@ func variableRecord(v *Variable) map[string]any {
 		keyCreatedAt: stamp(v.CreatedAt), keyUpdatedAt: stamp(v.UpdatedAt),
 	}
 	if v.Visibility != "" {
-		rec["visibility"] = v.Visibility
+		rec[keyVisibility] = v.Visibility
 	}
 	return rec
 }

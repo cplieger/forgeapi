@@ -154,7 +154,7 @@ func (a *Actions) groupRoutes(m *http.ServeMux) {
 
 func groupRecord(g *RunnerGroup) map[string]any {
 	rec := map[string]any{
-		keyID: g.ID, keyName: g.Name, "visibility": g.Visibility, "default": g.Default, "inherited": g.Inherited,
+		keyID: g.ID, keyName: g.Name, keyVisibility: g.Visibility, "default": g.Default, "inherited": g.Inherited,
 		"allows_public_repositories": g.AllowsPublicRepos, "inherited_allows_public_repositories": g.InheritedAllowsPublicRepos,
 		"restricted_to_workflows": g.RestrictedToWorkflows, "workflow_restrictions_read_only": g.WorkflowRestrictionsReadOnly,
 		"selected_workflows": append([]string{}, g.SelectedWorkflows...),
@@ -212,7 +212,7 @@ func decodeGroup(w http.ResponseWriter, r *http.Request, g *RunnerGroup) (groupB
 		ok = json.Unmarshal(body["name"], &g.Name) == nil && g.Name != ""
 	}
 	for key, into := range map[string]any{
-		"visibility": &g.Visibility, "allows_public_repositories": &g.AllowsPublicRepos,
+		keyVisibility: &g.Visibility, "allows_public_repositories": &g.AllowsPublicRepos,
 		"restricted_to_workflows": &g.RestrictedToWorkflows, "selected_workflows": &g.SelectedWorkflows,
 		keyRepoIDs: &g.RepoIDs,
 	} {

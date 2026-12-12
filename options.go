@@ -360,8 +360,8 @@ func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 		return transport.ListSettings{}, localError(CodePageBoundInvalid, "page bound is not positive")
 	case s.OwnerSet && !ownerInForm(s.Owner):
 		return transport.ListSettings{}, localError(CodeListOwnerInvalid, "owner is outside the shared form")
-	case s.VisibilitySet && s.Visibility != transport.VisibilityPrivate && s.Visibility != transport.VisibilityPublic:
-		return transport.ListSettings{}, localError(CodeRequestInvalid, "visibility is neither private nor public")
+	case s.VisibilitySet && (s.Visibility < transport.VisibilityPrivate || s.Visibility > transport.VisibilityInternal):
+		return transport.ListSettings{}, localError(CodeRequestInvalid, "visibility is none of private, public and internal")
 	}
 	if err := checkRunFilters(&s); err != nil {
 		return transport.ListSettings{}, err
@@ -459,9 +459,9 @@ func WithOwner(owner string) ListOption {
 	})
 }
 
-// WithVisibility holds [Client.ListRepos] to one visibility: [VisibilityPrivate]
-// answers rows whose [Repository.Private] is true, [VisibilityPublic] the others.
-// Rows the forge does not filter are dropped after the read, so a page can hold
+// WithVisibility holds [Client.ListRepos] to the rows whose
+// [Repository.Visibility] is v, a known member. Rows the forge's own filter
+// cannot hold to v are dropped after the read, so a page can hold
 // fewer rows than its bound, none included, with a [Page.Next] to follow and no
 // [Page.Total]. Any other value, or the option on another list, is refused with
 // [CodeRequestInvalid] before any request; a continuation names its filter ([WithAfter]).

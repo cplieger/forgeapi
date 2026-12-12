@@ -487,7 +487,7 @@ var Fields = map[string]int{
 
 // Table is the expectation table: one entry per operation per product, in the
 // operation order client.go declares and the product order every rendering uses.
-var Table = slices.Concat([]Entry{
+var Table = withRepoFields(slices.Concat([]Entry{
 	{
 		Method:   "Client.Whoami",
 		Product:  GitHub,
@@ -707,7 +707,6 @@ var Table = slices.Concat([]Entry{
 			{Field: "Affordances.Support(CapHasIssues)", Kind: DiffersInShape, Says: "varies by permission"},
 			{Field: "Affordances.Support(CapCanPush)", Kind: DiffersInShape, Says: "from a role integer, held to the token's scopes"},
 			{Field: "Affordances.Support(CapHasIssues).Evidence", Kind: CannotSupply, Says: "no source on the row, anonymous"},
-			{Field: "Private", Kind: DiffersInShape, Says: "visibility string, no private key"},
 		},
 	},
 	{
@@ -754,10 +753,10 @@ var Table = slices.Concat([]Entry{
 		},
 		Rows: []Row{
 			{Name: "GET /user/repos", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectFollow, Query: []string{"page", "per_page", "visibility"}, Spans: SpansOwners, Dropped: droppedRepo},
-			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 1, Points: 1, Redirect: RedirectFollow},
+			{Name: "RepoOwned", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 2, Points: 1, Redirect: RedirectFollow},
 			{Name: "GET /versions", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /user/repos, under WithVisibility with visibility=private or public; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, under WithVisibility with privacy PRIVATE or PUBLIC, PRIVATE counting an internal repository private; on the connection's first REST request, GET /versions first, which decides the API version pin",
+		Exercises: "GET /user/repos, under WithVisibility with visibility=public, or private for the private and internal filters, the route's private counting an internal repository, the rows of the other dropped after reading, so a page can hold fewer rows than its bound; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, its repositoryTopics at their most of 20, under WithVisibility with privacy PUBLIC, or PRIVATE for the private and internal filters, the rows of the other dropped the same way; on the connection's first REST request, GET /versions first, which decides the API version pin",
 		Requests:  Requests{Min: 0, Max: 2, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{
@@ -796,12 +795,12 @@ var Table = slices.Concat([]Entry{
 			{Name: "OwnerLookup", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow},
 			{Name: "GET /personal_access_tokens/self", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility(VisibilityPublic) each route with visibility=public, and under WithVisibility(VisibilityPrivate) with no visibility, the public rows dropped after reading, since the parameter names one level and an internal project is private too; X-Total states the page's Total but under the private filter; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
+		Exercises: "GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility each route with visibility=private, public or internal, GitLab's three levels; X-Total states the page's Total; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push",
 		Requests:  Requests{Min: 1, Max: 3, Paged: true},
 		Support:   Supported,
 		Sends: []Sent{
 			{Field: "membership", Where: inQuery, Holds: HoldsLiteral, Value: "true", Says: "the projects the account is a member of, never every project the instance makes visible"},
-			{Field: "visibility", Where: inQuery, Holds: HoldsNothing, Says: "every visibility, unless WithVisibility(VisibilityPublic) names the public one"},
+			{Field: "visibility", Where: inQuery, Holds: HoldsNothing, Says: "every visibility, unless WithVisibility names one"},
 		},
 		Departures: []Departure{
 			{
@@ -828,11 +827,6 @@ var Table = slices.Concat([]Entry{
 				Field: "Items[].Affordances.Support(CapHasIssues).Evidence",
 				Kind:  CannotSupply,
 				Says:  "no source on the row, anonymous",
-			},
-			{
-				Field: "Items[].Private",
-				Kind:  DiffersInShape,
-				Says:  "visibility string, no private key",
 			},
 			{
 				Field: "error, owner unresolved",
@@ -1213,7 +1207,7 @@ var Table = slices.Concat([]Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), runsEntries(), runWritesEntries(), releasesEntries(), actionsEntries(), appsEntries())
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), runsEntries(), runWritesEntries(), releasesEntries(), actionsEntries(), appsEntries()))
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

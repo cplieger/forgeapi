@@ -295,7 +295,9 @@ func TestPredictedPointsFollowsGitHubsRule(t *testing.T) {
 		{name: "a_variable_at_the_limit", text: `query($n: Int!) { a(first: $n) { b(last: 10) { c(first: 5) { x } } } }`, want: 12},
 		{name: "a_directive_keeps_the_connection", text: `query($n: Int!, $s: Boolean!) { a(first: $n) @include(if: $s) { b(first: 2) { x } } }`, want: 2},
 		{name: "strings_and_comments_are_skipped", text: "query { # first: 900 {\n a(first: 2, q: \"last: 900 {\") { x } }", want: 1},
-		{name: "repo_owned", text: documents["RepoOwned"], want: 1},
+		// 1 request for the repositories at the variable's limit of 100, and
+		// 100 for each one's topics.
+		{name: "repo_owned", text: documents["RepoOwned"], want: 2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -359,7 +361,7 @@ func TestEveryRowIsDeclared(t *testing.T) {
 		"an_uncounted_preflight":    {Rows: []spec.Row{preflight}},
 		"a_count_with_no_preflight": {Rows: []spec.Row{read}, Preflights: 1},
 		"a_document_off_its_prediction": {Product: spec.GitHub, Rows: []spec.Row{with(func(r *spec.Row) {
-			r.Name, r.Document, r.Estimate = "RepoOwned", true, 2
+			r.Name, r.Document, r.Estimate = "RepoOwned", true, 1
 		})}},
 	}
 	for _, key := range []string{"private_token", "access_token", "job_token", "sudo", "token"} {

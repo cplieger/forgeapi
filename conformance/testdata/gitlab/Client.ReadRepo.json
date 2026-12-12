@@ -1,5 +1,5 @@
 {
-  "//": "cut from the project response GitLab documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, repository, ids and URLs replaced with the canonical subject; the record's id is the forge id and namespace.kind names the group; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which the push answer reads",
+  "//": "cut from the project response GitLab documents in its API reference, read 2026-12-08; trimmed to the fields the case asserts; owner, repository, ids and URLs replaced with the canonical subject; the record's id is the forge id and namespace.kind names the group; the token route is cut from the recorded pat-self-bot response beside Client.Whoami's, which the push answer reads; the created_at, topics, empty_repo and mirror keys from its Project entity at v19.6.3-ee, mirror its EE edition's",
   "routes": [
     {
       "method": "GET",
@@ -34,7 +34,13 @@
           "kind": "group",
           "full_path": "example",
           "web_url": "https://forge.example/groups/example"
-        }
+        },
+        "created_at": "2026-01-01T00:00:00Z",
+        "topics": [
+          "example"
+        ],
+        "empty_repo": false,
+        "mirror": false
       }
     },
     {

@@ -24,11 +24,10 @@ const (
 	gitlabProjectsListRoute = "GET /api/v4/projects"
 )
 
-// TestGitLabTheVisibilityStringDecidesThePrivateFlag holds the one repository field this
-// product spells as a word where the contract states a boolean: there is no private key,
-// and an internal project is not public.
-func TestGitLabTheVisibilityStringDecidesThePrivateFlag(t *testing.T) {
-	for visibility, want := range map[string]bool{"public": false, "internal": true, "private": true} {
+// TestGitLabTheVisibilityStringDecidesTheVisibility holds GitLab's three
+// visibility levels, the strings doc/api/projects.md gives "visibility".
+func TestGitLabTheVisibilityStringDecidesTheVisibility(t *testing.T) {
+	for visibility, want := range map[string]Visibility{"public": VisibilityPublic, "internal": VisibilityInternal, "private": VisibilityPrivate} {
 		h := gitlabNewHarness(t, map[string]string{
 			gitlabProjectsListRoute: `[{"id": 3, "path_with_namespace": "example/group/example", "namespace": {"id": 7, "kind": "group", "full_path": "example/group"}, "visibility": "` + visibility + `"}]`,
 		})
@@ -36,8 +35,8 @@ func TestGitLabTheVisibilityStringDecidesThePrivateFlag(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ListRepos = %v", err)
 		}
-		if got := page.Items[0].Private; got != want {
-			t.Errorf("ListRepos over visibility %q = private %v, want %v", visibility, got, want)
+		if got := page.Items[0].Visibility; got != want {
+			t.Errorf("ListRepos over visibility %q = %v, want %v", visibility, got, want)
 		}
 	}
 }

@@ -141,6 +141,8 @@ var operations = slices.Concat([]operation{
 				eq("Email", g.Email, accountEmail),
 				eq("WebURL", g.WebURL, accountWeb),
 				eq("Scopes", g.Scopes, []string{"repo", "workflow"}),
+				eq("CreatedAt", g.CreatedAt, createdAt),
+				eq("Kind", g.Kind, forgeapi.AccountKindUser),
 			}
 		},
 	},
@@ -170,7 +172,7 @@ var operations = slices.Concat([]operation{
 		},
 		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.Repository)
-			return append(affordanceChecks("Affordances.", g.Affordances), []check{
+			return slices.Concat(affordanceChecks("Affordances.", g.Affordances), []check{
 				eq("Ref", g.Ref, repoRef(p)),
 				eq("ForgeID", g.ForgeID, int64(repoForgeID)),
 				eq("Owner.ForgeID", g.Owner.ForgeID, int64(ownerID)),
@@ -181,10 +183,10 @@ var operations = slices.Concat([]operation{
 				eq("WebURL", g.WebURL, repoWebURL),
 				eq("CloneURL", g.CloneURL, repoCloneURL),
 				eq("UpdatedAt", g.UpdatedAt, updatedAt),
-				eq("Private", g.Private, false),
+				eq("Visibility", g.Visibility, forgeapi.VisibilityPublic),
 				eq("Archived", g.Archived, false),
 				eq("Fork", g.Fork, false),
-			}...)
+			}, repoFieldChecks("", g))
 		},
 	},
 	{
@@ -226,7 +228,7 @@ var operations = slices.Concat([]operation{
 			g := got.(forgeapi.Page[forgeapi.Repository])
 			row := first(g.Items)
 			a := row.Affordances
-			return append(affordanceChecks("Items[].Affordances.", a), []check{
+			return slices.Concat(affordanceChecks("Items[].Affordances.", a), []check{
 				eq("Items[].Ref", row.Ref, repoRef(p)),
 				eq("Items[].ForgeID", row.ForgeID, int64(repoForgeID)),
 				eq("Items[].Owner.ForgeID", row.Owner.ForgeID, int64(ownerID)),
@@ -236,14 +238,14 @@ var operations = slices.Concat([]operation{
 				eq("Items[].WebURL", row.WebURL, repoWebURL),
 				eq("Items[].CloneURL", row.CloneURL, repoCloneURL),
 				eq("Items[].UpdatedAt", row.UpdatedAt, updatedAt),
-				eq("Items[].Private", row.Private, false),
+				eq("Items[].Visibility", row.Visibility, forgeapi.VisibilityPublic),
 				eq("Items[].Archived", row.Archived, false),
 				eq("Items[].Fork", row.Fork, false),
 				eq("Next", g.Next, forgeapi.Cursor("")),
 				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
 				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
 				eq("Total", g.Total, new(1)),
-			}...)
+			}, repoFieldChecks("Items[].", row))
 		},
 	},
 	{
@@ -352,3 +354,18 @@ func verdictOf[T any](v T, _ forgeapi.Evidence) T { return v }
 
 // evidenceOf is a support answer's second result.
 func evidenceOf[T any](_ T, ev forgeapi.Evidence) forgeapi.Evidence { return ev }
+
+// repoFieldChecks is the canonical repository's times, flags and topics, a
+// non-fork pushed when it was last updated and never archived.
+func repoFieldChecks(prefix string, g forgeapi.Repository) []check {
+	return []check{
+		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
+		eq(prefix+"PushedAt", g.PushedAt, updatedAt),
+		eq(prefix+"ArchivedAt", g.ArchivedAt, time.Time{}),
+		eq(prefix+"Parent", g.Parent, forgeapi.RepoRef{}),
+		eq(prefix+"Topics", g.Topics, []string{repoTopic}),
+		eq(prefix+"IsTemplate", g.IsTemplate, false),
+		eq(prefix+"Mirror", g.Mirror, false),
+		eq(prefix+"Empty", g.Empty, false),
+	}
+}

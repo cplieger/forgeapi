@@ -66,20 +66,48 @@ func githubRepoRef(selector string) RepoRef {
 	return ref
 }
 
-// githubNormalizeRepo is the repository normalizer.
-func githubNormalizeRepo(r *githubwire.RestRepo) Repository {
+// githubRepoVisibilities maps a repository's visibility, totally over the REST
+// visibility's "public, private, or internal" and the schema's
+// RepositoryVisibility, folded.
+var githubRepoVisibilities = map[string]Visibility{
+	githubPrivate: VisibilityPrivate, memberPublic: VisibilityPublic, memberInternal: VisibilityInternal,
+}
+
+// githubNormalizeRepo is the repository normalizer, unmapped values counted
+// and logged on core. A record with no visibility key reads its private
+// flag, which counts an internal repository private: the schema does not
+// require the key.
+func githubNormalizeRepo(core *transport.Conn, r *githubwire.RestRepo) Repository {
+	visibility := memberOf(core, "repository visibility (rest)", githubMember(r.Visibility), githubRepoVisibilities)
+	switch {
+	case r.Visibility != "":
+	case r.Private:
+		visibility = VisibilityPrivate
+	default:
+		visibility = VisibilityPublic
+	}
+	var parent RepoRef
+	if r.Parent != nil && r.Parent.FullName != "" {
+		parent = githubRepoRef(r.Parent.FullName)
+	}
 	return Repository{
 		Ref:         githubRepoRef(r.FullName),
 		Description: r.Description,
 		WebURL:      r.WebURL,
 		CloneURL:    r.CloneURL,
 		UpdatedAt:   r.UpdatedAt,
+		CreatedAt:   r.CreatedAt,
+		PushedAt:    timeOf(r.PushedAt),
+		Parent:      parent,
+		Topics:      r.Topics,
 		Owner:       Owner{ForgeID: r.Owner.ID, Login: r.Owner.Login, Kind: ownerKindOf(r.Owner.Type), WebURL: r.Owner.WebURL},
 		Affordances: githubNormalizeAffordances(r),
 		ForgeID:     r.ID,
-		Private:     r.Private,
+		Visibility:  visibility,
 		Archived:    r.Archived,
 		Fork:        r.Fork,
+		IsTemplate:  r.IsTemplate,
+		Mirror:      r.MirrorURL != "",
 	}
 }
 
@@ -109,12 +137,25 @@ func (c *githubClient) normalizeOwnedRepo(r *githubwire.DocOwnedRepo, owner Owne
 	strategies := githubwire.ExposedStrategies(&githubwire.RestRepo{
 		AllowMergeCommit: r.MergeCommitAllowed, AllowSquashMerge: r.SquashMergeAllowed, AllowRebaseMerge: r.RebaseMergeAllowed,
 	})
+	var parent RepoRef
+	if r.Parent != nil && r.Parent.NameWithOwner != "" {
+		parent = githubRepoRef(r.Parent.NameWithOwner)
+	}
+	topics := make([]string, 0, len(r.Topics.Nodes))
+	for _, n := range r.Topics.Nodes {
+		topics = append(topics, n.Topic.Name)
+	}
 	return Repository{
 		Ref:         githubRepoRef(r.NameWithOwner),
 		Description: r.Description,
 		WebURL:      r.URL,
 		CloneURL:    r.URL + ".git",
 		UpdatedAt:   r.UpdatedAt,
+		CreatedAt:   r.CreatedAt,
+		PushedAt:    timeOf(r.PushedAt),
+		ArchivedAt:  timeOf(r.ArchivedAt),
+		Parent:      parent,
+		Topics:      topics,
 		Affordances: RepoAffordances{
 			MergeStrategies: strategies,
 			caps: map[RepoCap]verdict{
@@ -123,11 +164,14 @@ func (c *githubClient) normalizeOwnedRepo(r *githubwire.DocOwnedRepo, owner Owne
 			},
 			DefaultBranch: branch,
 		},
-		Owner:    owner,
-		ForgeID:  r.DatabaseID,
-		Private:  r.IsPrivate,
-		Archived: r.IsArchived,
-		Fork:     r.IsFork,
+		Owner:      owner,
+		ForgeID:    r.DatabaseID,
+		Visibility: githubMapped(c, "repository visibility (document)", r.Visibility, githubRepoVisibilities),
+		Archived:   r.IsArchived,
+		Fork:       r.IsFork,
+		IsTemplate: r.IsTemplate,
+		Mirror:     r.IsMirror,
+		Empty:      r.IsEmpty,
 	}
 }
 

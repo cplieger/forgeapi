@@ -22,6 +22,10 @@ const nameUnknown = "unknown"
 // visibility, and GitHub the event of a repository made public.
 const memberPublic = "public"
 
+// memberInternal is the wire word GitHub and GitLab give an internal
+// repository's visibility.
+const memberInternal = "internal"
+
 // paramName is the name parameter several routes' queries and documents'
 // variables take.
 const paramName = "name"

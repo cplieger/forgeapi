@@ -210,6 +210,7 @@ const (
 	visibilityAny Visibility = iota
 	VisibilityPrivate
 	VisibilityPublic
+	VisibilityInternal
 )
 
 // RunState is a run list's state filter, numbered as the root RunState is.

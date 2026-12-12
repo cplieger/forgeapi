@@ -32,6 +32,7 @@ const (
 	targetBranch = "main"
 	labelName    = "example-label"
 	repoDesc     = "Example repository."
+	repoTopic    = "example"
 	repoWebURL   = "https://forge.example/example/example"
 	repoCloneURL = "https://forge.example/example/example.git"
 	accountID    = 42

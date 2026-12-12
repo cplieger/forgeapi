@@ -345,20 +345,20 @@ func boundedProducts() []boundedProduct {
 			setup: map[string]boundedAnswer{ghesVersionsPath: {body: ghesServedPin}},
 			route: "GET /api/v3/repos/example/a",
 			template: `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example","type":"Organization"},` +
-				`"topics":[PAD]}`,
+				`"padding":[PAD]}`,
 		},
 		{
 			name: "gitlab", family: forgeapi.FamilyGitLab, witness: gitlabWitnessHeader,
 			route: "GET /api/v4/projects/example%2Fa",
 			template: `{"id":3,"path_with_namespace":"example/a","namespace":{"id":7,"kind":"group","full_path":"example"},` +
-				`"topics":[PAD]}`,
+				`"padding":[PAD]}`,
 		},
 		{
 			name: "gitea", family: forgeapi.FamilyGitea,
 			setup: map[string]boundedAnswer{versionRoute: {body: `{"version":"28.0.0"}`}, documentRoute: {body: giteaDocument}},
 			route: "GET /api/v1/repos/example/a",
 			template: `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example","type":"Organization"},` +
-				`"topics":[PAD]}`,
+				`"padding":[PAD]}`,
 		},
 	}
 }
@@ -387,7 +387,7 @@ func openProduct(t *testing.T, p boundedProduct, route boundedAnswer, opts ...fo
 func TestReadRepoRefusesABodyTheValidationRefusesOnEveryFamily(t *testing.T) {
 	tag := http.Header{"Etag": {`"v1"`}}
 	for _, p := range boundedProducts() {
-		plain := strings.Replace(p.template, `,"topics":[PAD]`, "", 1)
+		plain := strings.Replace(p.template, `,"padding":[PAD]`, "", 1)
 		for _, tc := range []struct {
 			name    string
 			body    string

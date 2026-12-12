@@ -16,6 +16,18 @@ import (
 // than an omission: the identity route carries no scope list, and the route that does
 // describes one token rather than the connection's grant, so a scope set read there
 // would answer a different question from the one this field asks.
+// gitlabAccountKind is an account's kind from the User entity's bot mark
+// (lib/api/entities/user.rb:27), unknown where the record carries none.
+func gitlabAccountKind(bot *bool) AccountKind {
+	switch {
+	case bot == nil:
+		return AccountKindUnknown
+	case *bot:
+		return AccountKindBot
+	}
+	return AccountKindUser
+}
+
 func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = call(ctx, c.core, op, op)
@@ -38,6 +50,8 @@ func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 		Name:       user.Name,
 		Email:      user.Email,
 		WebURL:     user.WebURL,
+		CreatedAt:  user.CreatedAt,
+		Kind:       gitlabAccountKind(user.Bot),
 		Credential: kind,
 	}
 	if held, ok := c.heldToken(); ok && held.stated {
@@ -120,13 +134,11 @@ func (c *gitlabClient) ownedProjects(ctx context.Context, op string, set *transp
 	return c.userProjects(ctx, op, owner, query, set, walk)
 }
 
-// gitlabVisibilityQuery sends the public filter as the route's own. GitLab's
-// visibility parameter names one level, and [Repository.Private] holds two of
-// its three, internal and private, so the private filter is applied to the
-// rows instead.
+// gitlabVisibilityQuery sends the visibility filter as the route's own,
+// GitLab's three levels being [Visibility]'s three members.
 func gitlabVisibilityQuery(query url.Values, set *transport.ListSettings) {
-	if set.Visibility == transport.VisibilityPublic {
-		query.Set("visibility", "public")
+	if set.VisibilitySet {
+		query.Set("visibility", Visibility(set.Visibility).String())
 	}
 }
 
@@ -234,7 +246,7 @@ func (c *gitlabClient) projectRows(ctx context.Context, op, row string, route []
 	}
 	items := make([]Repository, 0, len(rows))
 	for i := range rows {
-		repo := gitlabNormalizeRepo(&rows[i])
+		repo := gitlabNormalizeRepo(c.core, &rows[i])
 		if !repoRowOK(&repo) {
 			return Page[Repository]{}, 0, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
 		}
@@ -252,14 +264,12 @@ func (c *gitlabClient) projectRows(ctx context.Context, op, row string, route []
 		Next:    next,
 		Partial: c.pagePartial(len(items), next, walk.page),
 	}
-	if set.Visibility != transport.VisibilityPrivate {
-		total, ok := statedTotal(resp.Header, "X-Total")
-		if !ok {
-			return Page[Repository]{}, 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
-				codes.KindUpstream, "the project list answered an X-Total that is not a count")
-		}
-		page.Total = total
+	total, ok := statedTotal(resp.Header, "X-Total")
+	if !ok {
+		return Page[Repository]{}, 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
+			codes.KindUpstream, "the project list answered an X-Total that is not a count")
 	}
+	page.Total = total
 	return page, len(rows), nil
 }
 
@@ -352,7 +362,7 @@ func (c *gitlabClient) readRepo(ctx context.Context, sel RepoSelector) (Reposito
 	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
 		return Repository{}, err
 	}
-	repo := gitlabNormalizeRepo(&record)
+	repo := gitlabNormalizeRepo(c.core, &record)
 	if err := c.narrowPush(ctx, op, &repo.Affordances); err != nil {
 		return Repository{}, err
 	}

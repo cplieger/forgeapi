@@ -132,7 +132,7 @@ func (c *gitlabClient) listMoved(ctx context.Context, op string, resp *transport
 	if _, err := c.readJSON(ctx, op, "GET /projects/{id}", route, &record); err != nil || record.ID != id || record.PathWithNamespace == "" {
 		return nil, stale()
 	}
-	home := gitlabNormalizeRepo(&record)
+	home := gitlabNormalizeRepo(c.core, &record)
 	return &Move{ForgeID: id, To: &home}, nil
 }
 

@@ -186,7 +186,7 @@ func (c *githubClient) newHomeOf(ctx context.Context, op string, forgeID int64) 
 	if record.FullName == "" {
 		return nil
 	}
-	repo := githubNormalizeRepo(&record)
+	repo := githubNormalizeRepo(c.core, &record)
 	return &repo
 }
 

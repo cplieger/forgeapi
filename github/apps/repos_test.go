@@ -106,7 +106,7 @@ func TestTheInventoryAnswersOnlyOnASourceReportingTheWholeGrant(t *testing.T) {
 				if err != nil || !slices.Equal(ids(all), []int64{1, 2, 3}) {
 					t.Errorf("the walk = (%v, %v), want A, B and private C", ids(all), err)
 				}
-				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || !r.Private || r.Ref.Selector != "octo-org/c" {
+				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || r.Visibility != forgeapi.VisibilityPrivate || r.Ref.Selector != "octo-org/c" {
 					t.Errorf("ReadInstallationRepo(C) = (%+v, %v), want private C", r, err)
 				}
 			})
@@ -117,7 +117,7 @@ func TestTheInventoryAnswersOnlyOnASourceReportingTheWholeGrant(t *testing.T) {
 				if err != nil || !slices.Equal(ids(all), []int64{1, 2, 3}) {
 					t.Errorf("the walk = (%v, %v), want A, B and private C", ids(all), err)
 				}
-				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || !r.Private {
+				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || r.Visibility != forgeapi.VisibilityPrivate {
 					t.Errorf("ReadInstallationRepo(C) = (%+v, %v), want private C", r, err)
 				}
 			})
@@ -243,7 +243,7 @@ func TestReadInstallationRepoAnswersAPublicRepositoryOutsideTheInstallation(t *t
 	if err != nil || !slices.Equal(ids(all), []int64{2, 3}) {
 		t.Errorf("the walk = (%v, %v), want B and private C, not public A", ids(all), err)
 	}
-	if r, err := apps.ReadInstallationRepo(t.Context(), c, 1); err != nil || r.ForgeID != 1 || r.Private {
+	if r, err := apps.ReadInstallationRepo(t.Context(), c, 1); err != nil || r.ForgeID != 1 || r.Visibility != forgeapi.VisibilityPublic {
 		t.Errorf("ReadInstallationRepo(A) = (%+v, %v), want public A, which the installation does not hold", r, err)
 	}
 }

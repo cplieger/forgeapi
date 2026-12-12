@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // errGitLabGlobalIDUnreadable is the check an owner lookup's decoded body can fail.
@@ -33,20 +34,36 @@ func gitlabRepoRef(path string) RepoRef {
 	return ref
 }
 
-// gitlabNormalizeRepo is the repository normalizer.
-func gitlabNormalizeRepo(r *gitlabwire.RestProject) Repository {
+// gitlabRepoVisibilities maps a project's visibility, totally over
+// Gitlab::VisibilityLevel's string levels.
+var gitlabRepoVisibilities = map[string]Visibility{
+	githubPrivate: VisibilityPrivate, memberPublic: VisibilityPublic, memberInternal: VisibilityInternal,
+}
+
+// gitlabNormalizeRepo is the repository normalizer, unmapped values counted
+// and logged on core.
+func gitlabNormalizeRepo(core *transport.Conn, r *gitlabwire.RestProject) Repository {
+	var parent RepoRef
+	if r.ForkedFrom != nil && r.ForkedFrom.PathWithNamespace != "" {
+		parent = gitlabRepoRef(r.ForkedFrom.PathWithNamespace)
+	}
 	return Repository{
 		Ref:         gitlabRepoRef(r.PathWithNamespace),
 		Description: r.Description,
 		WebURL:      r.WebURL,
 		CloneURL:    r.CloneURL,
 		UpdatedAt:   r.LastActivityAt,
+		CreatedAt:   r.CreatedAt,
+		Parent:      parent,
+		Topics:      r.Topics,
 		Owner:       Owner{ForgeID: r.Namespace.ID, Login: r.Namespace.FullPath, Kind: gitlabOwnerKinds[r.Namespace.Kind], WebURL: r.Namespace.WebURL},
 		Affordances: gitlabNormalizeAffordances(r),
 		ForgeID:     r.ID,
-		Private:     r.Visibility != "" && r.Visibility != memberPublic,
+		Visibility:  memberOf(core, "project visibility (rest)", r.Visibility, gitlabRepoVisibilities),
 		Archived:    r.Archived,
 		Fork:        r.ForkedFrom != nil,
+		Mirror:      r.Mirror,
+		Empty:       r.EmptyRepo,
 	}
 }
 
