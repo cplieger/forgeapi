@@ -16,6 +16,14 @@ Two changes reach existing code without an edit. The first is on the wire: the c
 
 The second is in the facts a source reports: a `creds` App source whose grant names no repository now reports `SourceFacts.WholeGrant` on every acquisition, where `v3.0.0-dev.34` reported it only when GitHub answered `repository_selection` "all". An installation set to selected repositories, and a GitHub Enterprise Server answer that names no selection, now report the whole grant too, since the token reaches every repository the installation does. A consumer that reads `Acquisition.Facts()` itself sees the new value. A grant that names `Repositories` or `RepositoryIDs` still reports no whole grant.
 
+## Upgrading to v3.0.0-dev.36
+
+This dev tag answers each call inside a credential source's hold of a refusal with that refusal's status and figures, where `v3.0.0-dev.31` to `v3.0.0-dev.35` answered `Status` 0 and no figures. The API is unchanged.
+
+### Edits, in order
+
+1. Expect a `creds` source's held repeat to carry the refusal's `Error.Status` and its figures in `Error.Pool`, `Error.Remaining`, `Error.Reset` and `Error.Secondary`, where it answered 0. An App source's call after a refused mint answers that mint's status again, such as its 422. A call after a reinstall ended the source answers `CodeCredentialChanged` with the lookup's status again. A `Poll` after a poll's answer ended the grant answers that status again. `Error.RetryAfter` stays the time the hold has left, zero once a reinstall ended the source. Pace requests from `Client.BudgetState`, not from a repeated error's figures.
+
 ## Upgrading to v3.0.0-dev.31
 
 This dev tag gives a credential source's failure the status of the forge's answer to the source's own request, where `v3.0.0-dev.17` to `v3.0.0-dev.30` answered `Status` 0 for every source's failure. The API is unchanged.

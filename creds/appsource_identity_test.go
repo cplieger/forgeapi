@@ -313,8 +313,8 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 		w := &warnLines{}
 		s := refusedMint(t, f, InstallationOfOrg("example"), forgeapi.WithLogger(slog.New(w)))
 		f.answer(lookupRoute, answerJSON(http.StatusOK, `{"id":43,"app_id":7}`))
-		_, err := s.Token(t.Context())
-		fe := sourceRefusal(t, err, forgeapi.CodeCredentialChanged, http.StatusOK)
+		_, changed := s.Token(t.Context())
+		fe := sourceRefusal(t, changed, forgeapi.CodeCredentialChanged, http.StatusOK)
 		if fe.Kind != forgeapi.KindConflict || fe.Retryable {
 			t.Errorf("the reinstall answered Kind %v, Retryable %v, want a conflict not retried", fe.Kind, fe.Retryable)
 		}
@@ -333,9 +333,10 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 			"Mint":    func() error { _, err := s.Mint(t.Context()); return err },
 		}
 		for name, call := range calls {
-			sourceRefusal(t, call(), forgeapi.CodeCredentialChanged, 0)
-			if err := call(); codeOfErr(err) != forgeapi.CodeCredentialChanged {
-				t.Errorf("%s again = %v, want CodeCredentialChanged", name, err)
+			for range 2 {
+				if fe := SameAnswer(t, changed, call()); fe.RetryAfter != 0 {
+					t.Errorf("%s = RetryAfter %v, want zero: a reinstall's refusal never passes", name, fe.RetryAfter)
+				}
 			}
 		}
 		f.mu.Lock()

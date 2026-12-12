@@ -627,7 +627,7 @@ DestinationDigest.MarshalJSON: the standard library's MarshalJSON
 DeviceGrant: creds.StartDeviceGrant
 DeviceGrant.Close: creds.Example (test)
 DeviceGrant.Deferred: creds.TestAGrantsObserversRunAfterItsLock (test)
-DeviceGrant.Expires: creds.TestAWaitEndsAtTheExpiryOrAtClose (test)
+DeviceGrant.Expires: creds.TestADevicePollDenialKeepsItsAnswersFigures (test)
 DeviceGrant.Interval: creds.TestEveryGrantFailureIsTheSources (test)
 DeviceGrant.Poll: creds.Example (test)
 DeviceGrant.UserCode: creds.Example (test)

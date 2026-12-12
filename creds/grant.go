@@ -322,9 +322,10 @@ func (d *DeviceGrant) Deferred(e *Events) *DeviceGrant { return &DeviceGrant{g: 
 // ([forgeapi.CodeGrantDenied]). It answers the record and true once, the zero
 // record and false while approval is pending, then
 // [forgeapi.CodeGrantConsumed]; the record carries the start's destination
-// digest and zero Binding and Revision. A terminal OAuth answer ends the grant,
-// a throttle or failure leaves it open. Every failure has Source true and the
-// status the issuer answered the poll, zero where none was read or sent.
+// digest and zero Binding and Revision. A terminal OAuth answer ends the grant
+// and every later Poll repeats it whole; a throttle or failure leaves it open.
+// Every failure has Source true and the status the issuer answered the poll,
+// zero where none was read or sent.
 func (d *DeviceGrant) Poll(ctx context.Context) (Record, bool, error) {
 	var b observe.Batch
 	defer d.deliver(&b)
@@ -426,10 +427,9 @@ func (g *grant) stop() {
 }
 
 // end makes f the grant's last answer and releases its endpoint. A later
-// Poll answers f with no status or figures, since it sends nothing.
+// Poll answers f whole, its status and figures included.
 func (g *grant) end(f *transport.Failure) error {
-	replay := unheard(f)
-	g.state, g.ended = grantEnded, link.ErrorOf(&replay)
+	g.state, g.ended = grantEnded, link.ErrorOf(f)
 	g.core.Close()
 	return link.ErrorOf(f)
 }
