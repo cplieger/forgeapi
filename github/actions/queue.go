@@ -36,13 +36,11 @@ const runsPerPage = 100
 
 // ListQueuedRuns is every run of repo that has not finished, as one page with
 // no continuation: one walk of the runs route per status such a run holds,
-// each to its end, a run met in two walks answered once with the later
-// answer; a run that finished after its own walk is answered as that walk
-// read it. GitHub serves
+// each to its end, a run two walks meet answered once as the later read it,
+// one that finished after its own walk as that walk read it. GitHub serves
 // at most 1,000 runs per status; a walk that stops short of its stated count
-// marks the page [forgeapi.PartialResultWindow], and a walk the client's list
-// page bound ([forgeapi.WithListPages]) cut marks it
-// [forgeapi.PartialBudget].
+// marks the page [forgeapi.PartialResultWindow], and a walk the client's
+// page bound ([forgeapi.WithListPages]) cut marks it [forgeapi.PartialBudget].
 //
 // Per forge:
 //
