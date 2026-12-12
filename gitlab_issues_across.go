@@ -193,7 +193,7 @@ func (c *gitlabClient) userIssues(ctx context.Context, op string, pc transport.P
 	var projects []gitlabwire.RestProjectID
 	resp, err := c.readListed(ctx, op, "GET /users/{owner}/projects",
 		[]transport.Part{transport.Literal("/users/"), transport.Segment(user), transport.Literal("/projects")},
-		url.Values{"simple": {"true"}, gitlabKeyPage: {strconv.Itoa(at[0])}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)}}, nil, &projects)
+		url.Values{"simple": {memberTrue}, gitlabKeyPage: {strconv.Itoa(at[0])}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)}}, nil, &projects)
 	if err != nil {
 		return Page[Issue]{}, err
 	}

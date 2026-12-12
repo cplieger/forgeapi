@@ -341,7 +341,7 @@ var giteaRunEvents = map[string]RunTrigger{
 	"gollum":                       TriggerOther,
 	"repository":                   TriggerOther,
 	"release":                      TriggerOther,
-	"package":                      TriggerOther,
+	memberPackage:                  TriggerOther,
 	"registry_package":             TriggerOther,
 	keyStatus:                      TriggerOther,
 	"workflow_run":                 TriggerOther,

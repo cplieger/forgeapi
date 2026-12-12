@@ -162,7 +162,7 @@ func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 		labels = append(labels, map[string]any{keyName: l.Name, "color": l.Color, keyDescription: l.Description})
 	}
 	rec := map[string]any{
-		keyID: is.ID, "number": is.Number, "state": is.State, "title": is.Title, "body": is.Body,
+		keyID: is.ID, "number": is.Number, keyState: is.State, "title": is.Title, "body": is.Body,
 		"user":       map[string]any{keyLogin: is.Author, keyID: 1, keyType: is.AuthorType},
 		keyWebURL:    f.web + "/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), "closed_at": stamp(is.ClosedAt),

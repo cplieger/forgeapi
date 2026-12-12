@@ -137,6 +137,9 @@ const (
 	keyDescription     = "description"
 	keyPermissions     = "permissions"
 	keyRepositories    = "repositories"
+	keyState           = "state"
+	keyURL             = "url"
+	typeUser           = "User"
 )
 
 type reply struct {
@@ -556,7 +559,7 @@ func (f *Fake) whoami(w http.ResponseWriter, _ *http.Request) {
 	}
 	send(w, map[string]any{
 		keyLogin: u.Login, keyID: u.ID, keyName: u.Name, "email": u.Email,
-		keyType: "User", keyWebURL: f.web + "/" + u.Login,
+		keyType: typeUser, keyWebURL: f.web + "/" + u.Login,
 	})
 }
 
@@ -788,7 +791,7 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	send(w, map[string]any{"data": map[string]any{
 		keyRateLimit: rateLimit,
 		keyRepositoryOwner: map[string]any{
-			"__typename": typeOf(o.Kind), keyLogin: o.Login, "url": f.ownerURL(&o), "databaseId": o.ForgeID,
+			"__typename": typeOf(o.Kind), keyLogin: o.Login, keyURL: f.ownerURL(&o), "databaseId": o.ForgeID,
 			keyRepositories: map[string]any{
 				"pageInfo": map[string]any{"hasNextPage": end < len(nodes), "endCursor": strconv.Itoa(end)},
 				"nodes":    append([]map[string]any{}, nodes[start:end]...),

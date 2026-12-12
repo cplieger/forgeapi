@@ -133,7 +133,7 @@ func (c *gitlabClient) commitOf(ctx context.Context, op string, repo RepoRef, re
 	}
 	var commit gitlabwire.RestCommitID
 	resp, err := c.do(ctx, declare(c.core, "GET /projects/{id}/repository/commits/{sha}", &transport.Request{
-		Op: op, Method: http.MethodGet, Built: path, Query: url.Values{"stats": {"false"}}, Into: &commit,
+		Op: op, Method: http.MethodGet, Built: path, Query: url.Values{"stats": {memberFalse}}, Into: &commit,
 	}))
 	if err != nil {
 		return "", nil, err

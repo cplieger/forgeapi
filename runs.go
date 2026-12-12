@@ -138,7 +138,7 @@ const (
 // String returns the member's spelling: "unknown", "push", "pull_request",
 // "schedule", "manual", "other" or "merge_queue".
 func (r RunTrigger) String() string {
-	return nameOf([]string{nameUnknown, memberPush, memberPull, memberSchedule, memberManual, "other", "merge_queue"}, r)
+	return nameOf([]string{nameUnknown, memberPush, memberPull, memberSchedule, memberManual, memberOther, "merge_queue"}, r)
 }
 
 var _ fmt.Stringer = RunTrigger(0)
