@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"runtime"
 	"slices"
@@ -391,7 +392,7 @@ func (s *AppSource) Mint(ctx context.Context) (InstallationToken, error) {
 // sent once, and drops it from the cache once the request may have left,
 // whatever the answer, so the next Token mints afresh. A revoke that sent
 // nothing, deferred by a hold or refused before its send, keeps the token
-// cached for a retry, unless [AppSource.Discard] dropped it meanwhile. It
+// cached for a retry, unless [AppSource.Discard] dropped it before the send. It
 // answers nil on GitHub's 204, and on a 401, the token having ended already;
 // with no cached token it sends nothing and answers nil.
 // A token [AppSource.Mint] handed out is not the cached one and is not ended.
@@ -418,6 +419,13 @@ func (s *AppSource) Revoke(ctx context.Context) error {
 	call, cancel := s.bound(ctx, &b, opRevoke)
 	defer cancel()
 	call, watch := transport.WatchUnsent(call)
+	// A written revoke may have ended the token, so a 401 to it from here on
+	// is not Discard's to hold against the source.
+	call = httptrace.WithClientTrace(call, &httptrace.ClientTrace{WroteHeaderField: func(string, []string) {
+		s.mu.Lock()
+		s.revoking = mintedToken{}
+		s.mu.Unlock()
+	}})
 	_, err = core.Do(call, &transport.Request{
 		Op: opRevoke, Method: http.MethodDelete, Path: "/installation/token", Answers: []int{http.StatusUnauthorized},
 		Exchange: transport.ExchangeMint, Replay: transport.ReplayNone, NoRedirect: true,
@@ -431,12 +439,11 @@ func (s *AppSource) Revoke(ctx context.Context) error {
 }
 
 // revoked ends a revoke's claim on the token it lifted from the cache,
-// caching it again where unsent, unless Discard dropped it or a token took its
-// place meanwhile.
+// caching it again only where the revoke sent nothing and Discard left it.
 func (s *AppSource) revoked(unsent bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if unsent && s.cached.token.IsZero() {
+	if unsent {
 		s.cached = s.revoking
 	}
 	s.revoking = mintedToken{}

@@ -195,7 +195,7 @@ func TestARevokeHeldBeforeItsSendKeepsItsToken(t *testing.T) {
 func noContent(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
 
 // cancelledRevoke is a source holding ghs_one, minted age earlier, whose
-// first revoke runs during in Before and then ends on its own context with
+// first revoke runs the during callback in Before, and then ends on its own context with
 // nothing sent. GitHub answers a later revoke 204 and a mint ghs_two.
 func cancelledRevoke(t *testing.T, age time.Duration, during func(s *AppSource)) (*appFake, *AppSource) {
 	t.Helper()
@@ -271,6 +271,39 @@ func TestADiscardWhileARevokeWaitsReachesItsToken(t *testing.T) {
 				t.Errorf("Discard of the revoke's token = %v, want %v", retry, test.retry)
 			}
 			test.after(t, f, s)
+		})
+	}
+}
+
+// TestADiscardAfterARevokeIsSentFindsNoToken: once a revoke's DELETE is
+// written, a 401 to its token may be the revoke's own doing, so Discard finds
+// no token to hold the source against and the next Token mints afresh.
+func TestADiscardAfterARevokeIsSentFindsNoToken(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		age  time.Duration
+	}{
+		{name: "inside_the_replication_delay"},
+		{name: "inside_its_first_minute", age: 30 * time.Second},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var s *AppSource
+			var retry atomic.Bool
+			var f *appFake
+			f, s = revoked(t, func(w http.ResponseWriter, _ *http.Request) {
+				retry.Store(s.Discard("ghs_one"))
+				w.WriteHeader(http.StatusNoContent)
+			})
+			s.mu.Lock()
+			s.cached.answered = time.Now().Add(-test.age)
+			s.mu.Unlock()
+			if err := s.Revoke(t.Context()); err != nil {
+				t.Fatalf("Revoke = %v, want nil on the 204", err)
+			}
+			if retry.Load() {
+				t.Error("Discard of the sent revoke's token = true, want false")
+			}
+			mintsAfresh(t, f, s)
 		})
 	}
 }
