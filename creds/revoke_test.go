@@ -1,6 +1,8 @@
 package creds_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"testing"
@@ -83,6 +85,9 @@ func TestRevokeRecordRefusals(t *testing.T) {
 			if fe.Kind != test.kind || fe.Retryable != test.retry || fe.Message != test.text || w.requests() != 1 {
 				t.Errorf("RevokeRecord = kind %v, retryable %t, %q after %d request(s), want %v, %t, %q after one",
 					fe.Kind, fe.Retryable, fe.Message, w.requests(), test.kind, test.retry, test.text)
+			}
+			if got := errors.Is(err, context.DeadlineExceeded); got != test.answer.stall {
+				t.Errorf("errors.Is(RevokeRecord, DeadlineExceeded) = %t, want %t", got, test.answer.stall)
 			}
 		})
 	}

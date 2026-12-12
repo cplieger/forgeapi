@@ -58,8 +58,9 @@ type TokenFacts struct {
 
 // TokenAddresses are addresses that used a token, the account holder's
 // personal data, which belong in an answer to that account and in no log line
-// or error. fmt, slog and encoding/json print them as one fixed placeholder at
-// any depth; [TokenAddresses.Addrs] copies them out for that answer.
+// or error. fmt, slog and encoding/json never print them: a direct rendering
+// prints one fixed placeholder, and one reaching the field with no method call
+// prints only a function address. [TokenAddresses.Addrs] copies them out.
 type TokenAddresses struct {
 	// list is a closure because fmt, on a value it reaches with no method
 	// call (a bad verb, an unexported field), prints a func as its address

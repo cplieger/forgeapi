@@ -286,7 +286,7 @@ KindRateLimited: githubtest.documentCases
 KindTransient: forgeapi.sourceRefusal
 KindUnauthorized: forgeapi.errTokenChanged
 KindUnknown: creds.TestEveryGrantFailureIsTheSources (test)
-KindUnsupported: forgeapi.TestAConsumersKindIsKeptOnlyWhereItIsDeclared (test)
+KindUnsupported: creds.TestRevokeRecordEndsAGiteaTokenByItsSelfRoute (test)
 KindUpstream: creds.TestAnAnswerAResendWouldMeetIsHeld (test)
 Limit: forgeapi.Answer
 Limit.Limit: forgeapi.ReadLimit

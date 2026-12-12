@@ -28,13 +28,13 @@ const (
 )
 
 // RevokeRecord ends rec's credential at its forge: a GitLab device sign-in's
-// grant, or a static GitLab or Gitea (1.27.0 on) token. Any other record,
-// Forgejo's included, answers [forgeapi.CodeGrantUnsupported], an incomplete
-// record [ErrRecordInvalid], and one saved for another destination than conn's
-// [forgeapi.CodeConnectionInvalid], each before a revoke is sent. A credential
-// that no longer authenticates answers nil, a lost answer is retryable, and a
-// sent request's failure has Source true, the forge's status (0 where none
-// came) and its answer's rate-limit figures. Removing the record is the caller's.
+// grant, or a static GitLab or Gitea (1.27.0 on) token. An incomplete record
+// answers [ErrRecordInvalid], one saved for another destination than conn's
+// [forgeapi.CodeConnectionInvalid], and any other record, such as GitHub's,
+// [forgeapi.CodeGrantUnsupported], each sent nowhere; Forgejo and an older Gitea
+// answer that code to the revoke. A credential that no longer authenticates
+// answers nil, a lost answer is retryable, and a sent request's failure has
+// Source true and the forge's status and figures. Removing rec is the caller's.
 func RevokeRecord(ctx context.Context, conn forgeapi.Connection, rec Record, opts ...forgeapi.Option) error { //nolint:gocritic // hugeParam: the published signature takes both by value
 	var revoke func(context.Context, *forgeapi.Connection, *Record, []forgeapi.Option) error
 	switch {
@@ -76,9 +76,6 @@ func revokeGrant(ctx context.Context, conn *forgeapi.Connection, rec *Record, op
 	if rec.RefreshToken.IsZero() || rec.ClientID == "" {
 		return ErrRecordInvalid
 	}
-	if _, err := DigestDestination(*conn, opts...); err != nil {
-		return err
-	}
 	core, d, err := formCore(conn, opts, textRevokePlaintext)
 	if err != nil {
 		return err
@@ -103,12 +100,15 @@ func revokeGrant(ctx context.Context, conn *forgeapi.Connection, rec *Record, op
 }
 
 // lostRevoke answers fe, a revoke that left and read no status, as a retryable
-// lost answer, since revoking again is safe; for any other fe it is nil.
+// lost answer keeping fe's refusal, since revoking again is safe; for any
+// other fe it is nil.
 func lostRevoke(family forgeapi.Family, fe *transport.Failure) error {
 	if fe == nil || fe.Status != 0 || fe.Dispatch != transport.DispatchPossible {
 		return nil
 	}
-	return grantFailure(revokeOp, family, forgeapi.CodeUnreachable, codes.KindTransient, heard{}, textRevokeLost, 0, true)
+	lost := grantRefusal(revokeOp, family, forgeapi.CodeUnreachable, codes.KindTransient, heard{}, textRevokeLost, 0, true)
+	lost.Refusal = fe.Refusal
+	return link.ErrorOf(lost)
 }
 
 // revokeAnswer reads a revoke's answer: 200 ends the grant, as it ends an unknown

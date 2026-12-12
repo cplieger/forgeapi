@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptrace"
 	"slices"
@@ -122,13 +121,17 @@ func revokeCtx(t *testing.T, rep reply) context.Context {
 }
 
 // unreachable fails t where err is not code unreachable from the revoke at
-// Status 0, or where it is the retryable lost answer and lost is not set, or
-// the reverse.
-func unreachable(t *testing.T, err error, lost bool) {
+// Status 0, where it is the retryable lost answer and lost is not set, or the
+// reverse, or where errors.Is finds the context's deadline and rep did not
+// stall, or the reverse.
+func unreachable(t *testing.T, err error, rep reply, lost bool) {
 	t.Helper()
 	fe := grantErr(t, err, forgeapi.CodeUnreachable, 0)
 	if got := fe.Kind == forgeapi.KindTransient && fe.Retryable && fe.Message == textRevokeLost; got != lost {
 		t.Errorf("RevokeRecord = kind %v, retryable %t, %q; want the retryable lost answer %t", fe.Kind, fe.Retryable, fe.Message, lost)
+	}
+	if got := errors.Is(err, context.DeadlineExceeded); got != rep.stall {
+		t.Errorf("errors.Is(RevokeRecord, DeadlineExceeded) = %t, want %t", got, rep.stall)
 	}
 }
 
@@ -154,7 +157,7 @@ func TestRevokeRecordEndsAGitLabTokenByItsSelfRoute(t *testing.T) {
 				t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
 			}
 			if test.code == forgeapi.CodeUnreachable {
-				unreachable(t, err, test.lost)
+				unreachable(t, err, test.rep, test.lost)
 			}
 			if got := w.paths(); !slices.Equal(got, []string{gitlabSelf}) {
 				t.Errorf("requests = %q, want the self route once", got)
@@ -169,7 +172,6 @@ func TestRevokeRecordEndsAGitLabTokenByItsSelfRoute(t *testing.T) {
 const (
 	giteaWeb         = "https://gitea.example"
 	giteaPlaceholder = "gitea-placeholder-a1b2c3d4"
-	giteaVersion     = "GET /api/v1/version"
 	giteaSelf        = "DELETE /api/v1/token"
 )
 
@@ -177,70 +179,53 @@ func giteaConn() forgeapi.Connection {
 	return forgeapi.Connection{WebBaseURL: giteaWeb, Family: forgeapi.FamilyGitea}
 }
 
-// giteaRoutes is an instance answering version on its version route and
-// ending the token on its self route, then edits.
-func giteaRoutes(version string, edits map[string]reply) map[string]reply {
-	routes := map[string]reply{
-		giteaVersion: {status: http.StatusOK, body: `{"version":"` + version + `"}`},
-		giteaSelf:    {status: http.StatusNoContent},
-	}
-	maps.Copy(routes, edits)
-	return routes
-}
-
 func TestRevokeRecordEndsAGiteaTokenByItsSelfRoute(t *testing.T) {
-	both := []string{giteaVersion, giteaSelf}
+	// Forgejo (v17.0.3) and Gitea before 1.27.0 route no DELETE /token, so
+	// they answer it as any unrouted API path.
+	unrouted := reply{status: http.StatusNotFound, body: `{"errors":null,"message":"not found","url":"https://gitea.example/api/swagger"}`}
 	for _, test := range []struct {
-		edits   map[string]reply
-		name    string
-		version string
-		code    string
-		want    []string
-		lost    bool
+		name   string
+		rep    reply
+		code   string
+		status int
+		lost   bool
 	}{
-		{name: "revoked", version: "1.27.3", want: both},
-		{name: "on_the_first_release", version: "1.27.0", want: both},
-		{name: "on_a_development_build", version: "1.28.0+dev-954-g1f3981a301", want: both},
-		{name: "already_ended", version: "1.27.3", edits: map[string]reply{giteaSelf: {status: http.StatusUnauthorized, body: `{"message":"token is required"}`}}, want: both},
-		{name: "already_ended_at_the_version_read", version: "1.27.3", edits: map[string]reply{giteaVersion: {status: http.StatusUnauthorized, body: `{"message":"Only signed in user is allowed to call APIs."}`}}, want: []string{giteaVersion}},
-		{name: "refused", version: "1.27.3", edits: map[string]reply{giteaSelf: {status: http.StatusForbidden, body: `{"message":"forbidden"}`}}, code: refusedCode, want: both},
-		{name: "before_the_self_route", version: "1.26.1", code: forgeapi.CodeGrantUnsupported, want: []string{giteaVersion}},
-		{name: "no_release_in_the_version_body", version: "main", code: forgeapi.CodeGrantUnsupported, want: []string{giteaVersion}},
-		{name: "a_lost_answer", version: "1.27.3", edits: map[string]reply{giteaSelf: reset}, code: forgeapi.CodeUnreachable, lost: true, want: both},
-		{name: "the_call_ended_after_sending", version: "1.27.3", edits: map[string]reply{giteaSelf: stalled}, code: forgeapi.CodeUnreachable, lost: true, want: both},
-		{name: "a_lost_version_read", version: "1.27.3", edits: map[string]reply{giteaVersion: reset}, code: forgeapi.CodeUnreachable, want: []string{giteaVersion}},
+		{name: "revoked", rep: reply{status: http.StatusNoContent}},
+		{name: "already_ended", rep: reply{status: http.StatusUnauthorized, body: `{"message":"token is required"}`}},
+		{name: "on_forgejo_or_gitea_before_1.27.0", rep: unrouted, code: forgeapi.CodeGrantUnsupported, status: http.StatusNotFound},
+		{name: "a_method_not_allowed", rep: reply{status: http.StatusMethodNotAllowed, body: `{"message":"method not allowed"}`}, code: forgeapi.CodeGrantUnsupported, status: http.StatusMethodNotAllowed},
+		{name: "refused", rep: reply{status: http.StatusForbidden, body: `{"message":"forbidden"}`}, code: refusedCode, status: http.StatusForbidden},
+		{name: "a_server_failure", rep: reply{status: http.StatusInternalServerError, body: `{"message":"internal error"}`}, code: "", status: http.StatusInternalServerError},
+		{name: "unsent", rep: refusedDial, code: forgeapi.CodeUnreachable},
+		{name: "a_lost_answer", rep: reset, code: forgeapi.CodeUnreachable, lost: true},
+		{name: "the_call_ended_after_sending", rep: stalled, code: forgeapi.CodeUnreachable, lost: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			w := &tokenWire{routes: giteaRoutes(test.version, test.edits)}
+			w := &tokenWire{routes: map[string]reply{giteaSelf: test.rep}}
+			if test.rep.status == http.StatusNotFound {
+				w.routes = nil
+			}
 			opts := grantOpts(w)
-			err := creds.RevokeRecord(revokeCtx(t, test.edits[giteaSelf]), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
+			err := creds.RevokeRecord(revokeCtx(t, test.rep), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
 			if revokeCode(err) != test.code {
 				t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
 			}
-			if test.code == forgeapi.CodeUnreachable {
-				unreachable(t, err, test.lost)
+			switch {
+			case test.code == forgeapi.CodeUnreachable:
+				unreachable(t, err, test.rep, test.lost)
+			case err != nil:
+				grantErr(t, err, codeOf(err), test.status)
 			}
-			if got := w.paths(); !slices.Equal(got, test.want) {
-				t.Errorf("requests = %q, want %q", got, test.want)
+			if fe, ok := errors.AsType[*forgeapi.Error](err); ok && test.code == forgeapi.CodeGrantUnsupported && (fe.Kind != forgeapi.KindUnsupported || fe.Retryable) {
+				t.Errorf("RevokeRecord = kind %v, retryable %t, want unsupported and final", fe.Kind, fe.Retryable)
 			}
-			for _, route := range test.want {
-				if auth := w.auth(route); len(auth) != 1 || auth[0] != "Bearer "+giteaPlaceholder {
-					t.Errorf("%s Authorization = %q, want the record's token as a bearer", route, auth)
-				}
+			if got := w.paths(); !slices.Equal(got, []string{giteaSelf}) {
+				t.Errorf("requests = %q, want the self route once", got)
+			}
+			if auth := w.auth(giteaSelf); len(auth) != 1 || auth[0] != "Bearer "+giteaPlaceholder {
+				t.Errorf("Authorization = %q, want the record's token as a bearer", auth)
 			}
 		})
-	}
-}
-
-func TestRevokeRecordRefusesAForgejoToken(t *testing.T) {
-	w := &tokenWire{routes: giteaRoutes("11.0.1+gitea-1.22.0", nil)}
-	opts := grantOpts(w)
-	err := creds.RevokeRecord(t.Context(), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
-	if codeOf(err) != forgeapi.CodeGrantUnsupported {
-		t.Fatalf("RevokeRecord on Forgejo = %v, want grant_unsupported", err)
-	}
-	if got := w.paths(); !slices.Equal(got, []string{giteaVersion}) {
-		t.Errorf("requests = %q, want the version read alone", got)
 	}
 }
 
@@ -277,9 +262,8 @@ func TestRevokeRecordRefusesAStaticRecordBeforeSending(t *testing.T) {
 		for _, test := range all {
 			t.Run(family.name+"/"+test.name, func(t *testing.T) {
 				w := &tokenWire{routes: map[string]reply{
-					gitlabSelf:   {status: http.StatusNoContent},
-					giteaVersion: {status: http.StatusOK, body: `{"version":"1.27.3"}`},
-					giteaSelf:    {status: http.StatusNoContent},
+					gitlabSelf: {status: http.StatusNoContent},
+					giteaSelf:  {status: http.StatusNoContent},
 				}}
 				opts := grantOpts(w)
 				rec, conn := staticRecord(t, family.conn(), family.token, opts), family.conn()
