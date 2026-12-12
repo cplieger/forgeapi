@@ -28,7 +28,9 @@ const jwtRepo = `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"exampl
 // read and one repository, recording the Authorization of each repository
 // read.
 type githubFake struct {
-	srv   *httptest.Server
+	srv *httptest.Server
+	// base is the fake's mount, from [creds.FakeMount].
+	base  string
 	auths []string
 	other atomic.Int32
 	mu    sync.Mutex
@@ -37,28 +39,37 @@ type githubFake struct {
 func newGitHubFake(t *testing.T) *githubFake {
 	t.Helper()
 	f := &githubFake{}
-	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-GitHub-Request-Id", "1")
-		switch r.URL.Path {
-		case "/api/v3/versions":
-			answer(w, http.StatusOK, `["2026-03-10"]`)
-		case "/api/v3/repos/example/a":
-			f.mu.Lock()
-			f.auths = append(f.auths, r.Header.Get("Authorization"))
-			f.mu.Unlock()
-			answer(w, http.StatusOK, jwtRepo)
-		default:
-			f.other.Add(1)
-			answer(w, http.StatusNotFound, `{"message":"Not Found"}`)
-		}
-	}))
-	t.Cleanup(f.srv.Close)
+	f.start(t, http.HandlerFunc(f.serve))
 	return f
+}
+
+// start serves h over TLS under a mount of f's own.
+func (f *githubFake) start(t *testing.T, h http.Handler) {
+	t.Helper()
+	f.base = creds.FakeMount()
+	f.srv = httptest.NewTLSServer(http.StripPrefix(f.base, h))
+	t.Cleanup(f.srv.Close)
+}
+
+func (f *githubFake) serve(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-GitHub-Request-Id", "1")
+	switch r.URL.Path {
+	case "/api/v3/versions":
+		answer(w, http.StatusOK, `["2026-03-10"]`)
+	case "/api/v3/repos/example/a":
+		f.mu.Lock()
+		f.auths = append(f.auths, r.Header.Get("Authorization"))
+		f.mu.Unlock()
+		answer(w, http.StatusOK, jwtRepo)
+	default:
+		f.other.Add(1)
+		answer(w, http.StatusNotFound, `{"message":"Not Found"}`)
+	}
 }
 
 func (f *githubFake) conn() forgeapi.Connection {
 	return forgeapi.Connection{
-		WebBaseURL: f.srv.URL, Family: forgeapi.FamilyGitHub,
+		WebBaseURL: f.srv.URL + f.base, Family: forgeapi.FamilyGitHub,
 		CABytes: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw}),
 	}
 }
