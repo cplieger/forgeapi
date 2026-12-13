@@ -113,6 +113,18 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 
 `creds.WithCounters` and `creds.WithLogger` receive the store's and its sources' events: `Counters.NonDurableCredentialWrite`, and `Counters.RefreshOutcome` at each refresh's end. Every counter and log line runs once the call that reported it released its locks, so it may call the store. A caller holding a lock of its own uses `FileStore.Deferred(events)` and runs them with `events.Deliver()` once it released it.
 
+### A stored credential's standing
+
+`rec.Standing(now)` answers where a record you loaded sits, by the rule its stored source serves it by, without building a source. It answers `CredValid`, `CredRefreshDue` once the token is inside its refresh lead and a refresh can be sent, or `CredReconnectRequired` with the `EndReason` that ended the record:
+
+- `EndExpired`: the token expired and nothing can refresh it.
+- `EndCannotRefresh`: the record is of a kind a stored source does not serve, or a rotating record states no expiry.
+- `EndGrantLapsed`: the refresh token is past its own expiry.
+- `EndSpent`: a refresh rotated the pair and its successor was lost.
+- `EndRefused`: the issuer refused a refresh, or a refresh is in flight.
+
+The reason is `EndNone` for the other two states. A record never answers `CredRefreshing`: only a source's `State` knows that a refresh of its own is being sent.
+
 ## Device sign-in
 
 `creds.StartDeviceGrant(ctx, conn, family, req, opts...)` starts an OAuth device grant (RFC 8628) on GitHub or GitLab for your OAuth application's `ClientID` and scopes. It refuses Gitea, a web base that is not `https` whatever the options allow (`CodePlaintextRefused`), and a verification page other than the family's own under the web base (`CodeGrantUnsupported`). The grant shows `UserCode()`, `VerificationURI()`, `VerificationURIComplete()` (GitLab's page with the code filled in, empty on GitHub), `Interval()` and `Expires()`, all read-only: the grant's timing is its own.

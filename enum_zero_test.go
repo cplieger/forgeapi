@@ -11,13 +11,14 @@ import (
 // namedUnknowns are the enumerations, by package path and type name, whose
 // unknown member carries its domain's word for not knowing: no version read
 // yet, no known instance, no account known yet, a request that may have left,
-// no mark recorded on a stored credential.
+// no mark recorded on a stored credential, a stored credential not ended.
 var namedUnknowns = map[string]string{
 	modulePath + ".VersionState":    "VersionUnread",
 	modulePath + ".Instance":        "InstanceOther",
 	modulePath + ".QuotaKind":       "QuotaPending",
 	modulePath + ".Dispatch":        "DispatchPossible",
 	modulePath + "/creds.Usability": "UsabilityUnmarked",
+	modulePath + "/creds.EndReason": "EndNone",
 }
 
 // TestEnumZeroIsUnknown type-checks every non-internal package and holds that
