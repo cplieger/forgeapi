@@ -173,8 +173,9 @@ func originOf(u *url.URL) string {
 
 // asciiHost reports whether u's host is ASCII, the one form whose fold
 // ([foldHost]) is the name Go dials: Go dials a non-ASCII name at its IDNA
-// form, which no case fold gives, so a non-ASCII host could compare equal to
-// one name and reach another.
+// form, which a Unicode case fold need not match ("İ" lowercases to "i", but
+// gİthub.com dials as xn--github-qyd.com), so a non-ASCII host could compare
+// equal to one name and reach another.
 func asciiHost(u *url.URL) bool {
 	return ASCIIHost(u.Hostname())
 }

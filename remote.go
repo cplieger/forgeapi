@@ -30,7 +30,7 @@ type Remote struct {
 // <transport>::<address> helper form, a URL with a query, a fragment or an escaped
 // slash, and one it cannot name canonically: invalid UTF-8, an ASCII control, "?",
 // "#", "%" or "\" in the host or path, an empty, "." or ".." segment, a host outside
-// ASCII (name an internationalised one by its punycode form, xn--bcher-kva.example)
+// ASCII (name an internationalized one by its punycode form, xn--bcher-kva.example)
 // or not reading back as a URL host, or a key not reading back through its https form.
 func ParseRemote(raw string) (Remote, bool) {
 	if len(raw) > maxRemoteBytes {

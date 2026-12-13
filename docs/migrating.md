@@ -8,8 +8,8 @@ This dev tag refuses a host outside ASCII wherever forgeapi reads one from a rem
 
 ### Edits, in order
 
-1. Expect `ParseRemote` to answer false for a remote whose host is not ASCII, in the URL and the scp form, where `v3.0.0-dev.51` answered it with the host lowercased. Name an internationalised host by its punycode form, such as `xn--bcher-kva.example`.
-2. In a `gitcred` credential directory, save a record whose web base names an internationalised host under its punycode form. A record whose web base host is not ASCII now answers no remote.
+1. Expect `ParseRemote` to answer false for a remote whose host is not ASCII, in the URL and the scp form, where `v3.0.0-dev.51` answered it with the host lowercased. Name an internationalized host by its punycode form, such as `xn--bcher-kva.example`.
+2. In a `gitcred` credential directory, save a record whose web base names an internationalized host under its punycode form. A record whose web base host is not ASCII now answers no remote.
 3. Expect `github/actions` `QueuedRun.ReferencedOwners` to keep a non-ASCII byte of an owner as GitHub sent it, with only ASCII letters lowercased.
 
 ## Upgrading to v3.0.0-dev.51

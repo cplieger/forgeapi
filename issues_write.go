@@ -62,8 +62,7 @@ func checkClose(req IssueClose, takesReason bool) error {
 }
 
 // labelsNotApplied is the marker of a created item whose labels lack a name
-// asked for, compared ignoring ASCII case as GitHub and GitLab match label
-// names, nil where every name was applied.
+// asked for, compared ignoring ASCII case, nil where every name was applied.
 func labelsNotApplied(asked []string, got []Label) *Partial {
 	missing := 0
 	for _, name := range asked {

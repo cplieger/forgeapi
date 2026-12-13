@@ -10,7 +10,7 @@ import "github.com/cplieger/go/urlform"
 // never does.
 
 // ASCIIHost reports whether host is ASCII, the one form a host from outside
-// is matched in; an internationalised host is named by its punycode form.
+// is matched in; an internationalized host is named by its punycode form.
 func ASCIIHost(host string) bool { return urlform.IsASCIIHost(host) }
 
 // FoldASCII is s with its ASCII letters lowercased and every other byte kept.

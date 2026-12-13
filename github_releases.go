@@ -508,8 +508,8 @@ func (c *githubClient) uploadTarget(ctx context.Context, op string, repo RepoRef
 	return root.String(), nil
 }
 
-// sameOrigin reports whether a and b name one scheme, ASCII host and port, a
-// scheme's default port spelled or not.
+// sameOrigin reports whether a and b name one scheme, host and port, a
+// scheme's default port spelled or not, where b's host must be ASCII.
 func sameOrigin(a, b *url.URL) bool {
 	port := func(u *url.URL) string {
 		if p := u.Port(); p != "" {
@@ -520,7 +520,7 @@ func sameOrigin(a, b *url.URL) bool {
 		}
 		return "443"
 	}
-	return transport.ASCIIHost(a.Hostname()) && transport.EqualASCIIFold(a.Scheme, b.Scheme) &&
+	return transport.ASCIIHost(b.Hostname()) && transport.EqualASCIIFold(a.Scheme, b.Scheme) &&
 		transport.EqualASCIIFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
 }
 

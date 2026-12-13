@@ -72,9 +72,9 @@ func TestGitHubAnAnswerNamingTheRepositoryOutsideASCIIIsAMove(t *testing.T) {
 
 func TestAnUploadAddressOnANonASCIIHostIsAnotherOrigin(t *testing.T) {
 	for _, pair := range [][2]string{
-		{"https://uploads.g\u0130thub.com/repos/o/r/releases/1/assets", "https://uploads.github.com"},
-		{"https://uploads.bitbuc\u212Aet.org/x", "https://uploads.bitbucket.org"},
-		{"https://uploads.github.com/x", "https://uploads.g\u0130thub.com"},
+		{"https://uploads.github.com", "https://uploads.g\u0130thub.com/repos/o/r/releases/1/assets"},
+		{"https://uploads.bitbucket.org", "https://uploads.bitbuc\u212Aet.org/x"},
+		{"https://uploads.sr.ht", "https://uploads.\u017Fr.ht/x"},
 	} {
 		a, errA := url.Parse(pair[0])
 		b, errB := url.Parse(pair[1])
