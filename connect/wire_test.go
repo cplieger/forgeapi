@@ -2,7 +2,9 @@ package connect_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/connect"
+	"github.com/cplieger/forgeapi/connect/internal/wirefixture"
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/github/githubtest"
 )
@@ -64,7 +67,7 @@ func TestCheckAnswersTheGrantOnTheWire(t *testing.T) {
 	f.Answer("GET /orgs/example-org/repos", http.StatusOK, `[{"id":5,"name":"app","full_name":"example-org/app","private":true,"owner":{"id":100,"login":"example-org","type":"Organization"}}]`)
 	f.Answer("GET /repos/example-org/app/issues", http.StatusOK, `[]`)
 	f.Answer("GET /repos/example-org/app/pulls", http.StatusNotFound, `{"message":"Not Found"}`)
-	rc := newRowsCaseOn(t, f, forgeOptions, nil)
+	rc := newRowsCaseOn(t, f, forgeOptions, nil, nil)
 	const token = "github_pat_placeholder"
 	body := checkBody(t, rc, token, `,"probe":{"owner":"example-org","needs":["issues:read","pull_requests:read"]}`)
 
@@ -169,7 +172,7 @@ func TestOwnersPartialOnTheWire(t *testing.T) {
 		{name: "a_first_page_of_101", token: "ghp_classic", opts: forgeOptions, orgs: 101, want: true, howMany: forgeapi.DefaultPageBound},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			rc := newRowsCaseOn(t, fake(t, test.orgs), test.opts, nil)
+			rc := newRowsCaseOn(t, fake(t, test.orgs), test.opts, nil, nil)
 			r := strict(t, checkBody(t, rc, test.token, ""))
 			if r.OwnersPartial != test.want || len(r.Owners) != test.howMany {
 				t.Errorf("owners_partial %v with %d owner(s), want %v with %d", r.OwnersPartial, len(r.Owners), test.want, test.howMany)
@@ -178,17 +181,43 @@ func TestOwnersPartialOnTheWire(t *testing.T) {
 	}
 }
 
-// TestTheRowsWriteNoSecretToTheirLog runs a check and a refused save over
-// the rows with a logger at Debug and holds its lines to neither token.
+// TestTheRowsWriteNoSecretToTheirLog runs requests that answer, are
+// refused and reach connect's and httpwire's logged paths, with forgeapi,
+// connect and httpwire logging at Debug to one buffer, and holds its lines
+// to no token the requests carried.
 func TestTheRowsWriteNoSecretToTheirLog(t *testing.T) {
 	var logs bytes.Buffer
-	opts := append(slices.Clone(forgeOptions), forgeapi.WithLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	opts := append(slices.Clone(forgeOptions), forgeapi.WithLogger(logger))
 	f := githubtest.New(t, forgeapi.ProductGHES)
 	f.SetUser(&githubtest.User{Login: "person", ID: 7, Scopes: []string{"repo"}})
-	rc := newRowsCaseOn(t, f, opts, nil)
-	checkBody(t, rc, "ghp_secretone", "")
+	rc := newRowsCaseOn(t, f, opts, logger, func(r *connect.Rows[wirefixture.Conn]) {
+		draft := r.Draft
+		r.Draft = func(ctx context.Context, key string, c *wirefixture.Conn) (*connect.Draft, []byte, error) {
+			if c.Note == "unreadable" {
+				return nil, nil, errors.New("the saved settings do not read")
+			}
+			return draft(ctx, key, c)
+		}
+	})
+	var ck struct {
+		Ticket string `json:"check_ticket"`
+	}
+	if err := json.Unmarshal(checkBody(t, rc, "ghp_secretone", ""), &ck); err != nil {
+		t.Fatalf("forge.check body = %v", err)
+	}
 	rc.send(t, http.MethodPost, "/api/forges/save", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secrettwo","check_ticket":"x"}`, "s1", "")
-	for _, s := range []string{"ghp_secretone", "ghp_secrettwo"} {
+	rc.locked.Store(true)
+	sv := rc.send(t, http.MethodPost, "/api/forges/save", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secretone","check_ticket":"`+ck.Ticket+`"}`, "s1", "")
+	rc.locked.Store(false)
+	bad := rc.send(t, http.MethodPost, "/api/forges/check", `{"key":"forge","connection":`+rc.conn(`,"note":"unreadable"`)+`,"token":"ghp_secretthree"}`, "s1", "")
+	if sv.env.Code != "store_unavailable" || bad.env.Code != "internal_error" {
+		t.Fatalf("the logged paths answered %s and %s; want store_unavailable and internal_error", sv.env.Code, bad.env.Code)
+	}
+	if !strings.Contains(logs.String(), "connect credential store failed") || !strings.Contains(logs.String(), "level=ERROR") {
+		t.Errorf("logs = %s; want connect's store line and httpwire's internal error", logs.String())
+	}
+	for _, s := range []string{"ghp_secretone", "ghp_secrettwo", "ghp_secretthree"} {
 		if strings.Contains(logs.String(), s) {
 			t.Errorf("logs carry %s", s)
 		}

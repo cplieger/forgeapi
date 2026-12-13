@@ -117,19 +117,25 @@ type rowsCase struct {
 	web     string
 	commits atomic.Int32
 	step    atomic.Bool
+	// locked, where set, has Commit refuse before it runs fn.
+	locked atomic.Bool
 }
 
 func newRowsCase(t *testing.T, mod func(*connect.Rows[wirefixture.Conn])) *rowsCase {
 	t.Helper()
 	f := githubtest.New(t, forgeapi.ProductGHES)
 	f.SetUser(&githubtest.User{Login: "person", ID: 7, Scopes: []string{"repo", "read:org"}})
-	return newRowsCaseOn(t, f, forgeOptions, mod)
+	return newRowsCaseOn(t, f, forgeOptions, nil, mod)
 }
 
 // newRowsCaseOn is the fixture API over a Connector whose clients reach f
-// under opts.
-func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, mod func(*connect.Rows[wirefixture.Conn])) *rowsCase {
+// under opts, connect and httpwire logging to logger, or nowhere where it is
+// nil.
+func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, logger *slog.Logger, mod func(*connect.Rows[wirefixture.Conn])) *rowsCase {
 	t.Helper()
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	rc := &rowsCase{fake: f}
 	rc.web = strings.TrimSuffix(rc.fake.APIURL(), "/api/v3")
 	s, err := creds.OpenFileStore(filepath.Join(t.TempDir(), "credentials"), creds.WithSealer(sealed.New([32]byte{9})), creds.WithLogger(slog.New(slog.DiscardHandler)))
@@ -139,10 +145,13 @@ func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, mod
 	t.Cleanup(func() { _ = s.Close() })
 	rc.store = s
 	rc.c, err = connect.New(connect.Config{
-		Store: s, ClientOptions: opts, Logger: slog.New(slog.DiscardHandler),
+		Store: s, ClientOptions: opts, Logger: logger,
 		Authorize: func(context.Context, string) error { return rc.deny },
 		Commit: func(ctx context.Context, fn func(context.Context) error) error {
 			rc.commits.Add(1)
+			if rc.locked.Load() {
+				return errors.New("the app's locks are unavailable")
+			}
 			return fn(ctx)
 		},
 	})
@@ -168,7 +177,7 @@ func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, mod
 	rc.api, err = httpwire.New(tb, nil,
 		httpwire.WithSchema(doc), httpwire.WithGuard(rowsGuard{step: &rc.step}), httpwire.WithKeyRate(unlimited{}),
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }),
-		httpwire.WithLogger(slog.New(slog.DiscardHandler)))
+		httpwire.WithLogger(logger))
 	if err != nil {
 		t.Fatalf("Setup: httpwire.New = %v", err)
 	}
