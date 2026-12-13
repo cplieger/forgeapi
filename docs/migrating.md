@@ -2,13 +2,13 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to v3.0.0-dev.52
+## Upgrading to v3.0.0-dev.53
 
 This dev tag refuses a host outside ASCII wherever forgeapi reads one from a remote or a credential record, and compares logins and protocol words by ASCII case alone. Go's Unicode case folding reads some non-ASCII letters as ASCII ones, such as U+0130 as `i` and U+212A as `k`, so a homograph of a forge host previously matched that forge. The API is unchanged.
 
 ### Edits, in order
 
-1. Expect `ParseRemote` to answer false for a remote whose host is not ASCII, in the URL and the scp form, where `v3.0.0-dev.51` answered it with the host lowercased. Name an internationalized host by its punycode form, such as `xn--bcher-kva.example`.
+1. Expect `ParseRemote` to answer false for a remote whose host is not ASCII, in the URL and the scp form, where `v3.0.0-dev.52` answered it with the host lowercased. Name an internationalized host by its punycode form, such as `xn--bcher-kva.example`.
 2. In a `gitcred` credential directory, save a record whose web base names an internationalized host under its punycode form. A record whose web base host is not ASCII now answers no remote.
 3. Expect `github/actions` `QueuedRun.ReferencedOwners` to keep a non-ASCII byte of an owner as GitHub sent it, with only ASCII letters lowercased.
 
