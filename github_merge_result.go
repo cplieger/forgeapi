@@ -41,20 +41,30 @@ func (c *githubClient) mergeResult(ctx context.Context, repo RepoRef, pr PRRef, 
 	if err != nil {
 		return MergeOutcome{}, err
 	}
-	own := tk.provenance == githubTicketOwn
 	sent := &transport.Request{
 		Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, githubPullRoute(pr)+"/merge-async/"+tk.uuid),
 		Answers: []int{http.StatusNotFound},
 	}
-	resp, err := c.send(ctx, githubResultRow, sent)
+	return c.resultExchange(ctx, op, githubResultRow, sent, &tk, t, func(ctx context.Context) (PRState, error) {
+		st, err := c.mergeState(ctx, op, repo, pr, tk.bound.forgeID)
+		return st.State, err
+	})
+}
+
+// resultExchange sends req, the result read of ticket t declared as row,
+// and maps its answer: where the answer rests on the pull request's state,
+// follow reads it, comparing the ticket's repository id.
+func (c *githubClient) resultExchange(ctx context.Context, op, row string, req *transport.Request, tk *githubTicket, t MergeTicket, follow func(context.Context) (PRState, error)) (MergeOutcome, error) {
+	own := tk.provenance == githubTicketOwn
+	resp, err := c.send(ctx, row, req)
 	if err != nil {
 		return MergeOutcome{}, err
 	}
 	if resp.Status == http.StatusNotFound {
-		return c.resultNotFound(ctx, op, repo, pr, &tk, t, resp)
+		return c.resultNotFound(ctx, op, tk, t, resp, follow)
 	}
 	var answer githubwire.AsyncResult
-	if err := transport.Decode(&sent.Row, resp.Body, &answer); err != nil {
+	if err := transport.Decode(&req.Row, resp.Body, &answer); err != nil {
 		return MergeOutcome{}, c.core.FailDecode(ctx, op, transport.REST(http.MethodGet), resp, err)
 	}
 	switch answer.Status {
@@ -70,14 +80,14 @@ func (c *githubClient) mergeResult(ctx context.Context, repo RepoRef, pr PRRef, 
 		}
 		return c.refusedMerge(ctx, op, transport.REST(http.MethodGet), resp, CodeMergeRefused, codes.KindNotMergeable, "GitHub refused the merge when it ran: "+said), nil
 	case githubResultEnqueued:
-		st, err := c.mergeState(ctx, op, repo, pr, tk.bound.forgeID)
+		state, err := follow(ctx)
 		switch {
 		case err != nil:
 			return MergeOutcome{}, err
-		case st.State == PRStateMerged:
-			return MergeOutcome{State: MergeMerged, Observed: st.State}, nil
+		case state == PRStateMerged:
+			return MergeOutcome{State: MergeMerged, Observed: state}, nil
 		}
-		return MergeOutcome{State: MergeRouted, Attributed: own, Observed: st.State}, nil
+		return MergeOutcome{State: MergeRouted, Attributed: own, Observed: state}, nil
 	}
 	return MergeOutcome{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, "", codes.KindUpstream,
 		"the merge result answered a status outside its documented set: "+resp.Quote(answer.Status).String())
@@ -85,26 +95,26 @@ func (c *githubClient) mergeResult(ctx context.Context, repo RepoRef, pr PRRef, 
 
 // resultNotFound is a 404 on the result route, which GitHub answers for an
 // expired result and for one the credential cannot see alike: the pull
-// request's read decides, and the ticket's age past the later of its
-// acceptance and its last pending answer.
-func (c *githubClient) resultNotFound(ctx context.Context, op string, repo RepoRef, pr PRRef, tk *githubTicket, t MergeTicket, resp *transport.Response) (MergeOutcome, error) {
-	st, err := c.mergeState(ctx, op, repo, pr, tk.bound.forgeID)
+// request's state, read by follow, decides, and the ticket's age past the
+// later of its acceptance and its last pending answer.
+func (c *githubClient) resultNotFound(ctx context.Context, op string, tk *githubTicket, t MergeTicket, resp *transport.Response, follow func(context.Context) (PRState, error)) (MergeOutcome, error) {
+	state, err := follow(ctx)
 	switch {
 	case err != nil:
 		return MergeOutcome{}, err
-	case st.State == PRStateMerged:
-		return MergeOutcome{State: MergeMerged, Observed: st.State}, nil
+	case state == PRStateMerged:
+		return MergeOutcome{State: MergeMerged, Observed: state}, nil
 	}
 	ex := transport.REST(http.MethodGet)
 	if c.now().Sub(tk.at) > githubTicketRetention {
 		fe := c.core.Fail(ctx, op, ex, resp, CodeTicketExpired, codes.KindNotFound,
 			"GitHub no longer holds this merge's result, past the 24 hours it keeps one; the pull request is shown as it is")
-		return MergeOutcome{Refusal: errorOf(fe, nil), Observed: st.State}, nil
+		return MergeOutcome{Refusal: errorOf(fe, nil), Observed: state}, nil
 	}
 	fe := c.core.Fail(ctx, op, ex, resp, CodeTicketNotVisible, codes.KindNotFound,
 		"GitHub did not show this merge's result, which it still keeps; the credential may have lost sight of it, so keep the ticket")
 	fe.Retryable = true
-	return MergeOutcome{State: MergeAccepted, Ticket: t, Attributed: tk.provenance == githubTicketOwn, Followup: errorOf(fe, nil), Observed: st.State}, nil
+	return MergeOutcome{State: MergeAccepted, Ticket: t, Attributed: tk.provenance == githubTicketOwn, Followup: errorOf(fe, nil), Observed: state}, nil
 }
 
 func (c *githubClient) mergeStatus(ctx context.Context, repo RepoRef, pr PRRef, forgeID int64) (MergeStatus, error) {

@@ -323,7 +323,24 @@ func (c *githubClient) mergeAsync(ctx context.Context, op string, repo RepoRef, 
 		Op: op, Method: http.MethodPut, Path: githubRepoRoute(repo, githubPullRoute(pr)+"/merge-async"), Body: body,
 		Answers: []int{http.StatusOK, http.StatusAccepted, http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity},
 	}
-	resp, err := c.send(ctx, githubMergeAsyncRow, sent)
+	return c.asyncExchange(ctx, op, githubMergeAsyncRow, sent, &githubAsyncSent{
+		head: req.HeadSHA, method: method, action: memberDefault, bound: githubBinding{forgeID: forgeID, pr: pr},
+	})
+}
+
+// githubAsyncSent is what one merge-async request asked, which a 409's
+// pending request is compared with, and what its ticket is bound to.
+type githubAsyncSent struct {
+	head   string
+	method string // empty where the request sent none
+	action string
+	bound  githubBinding
+}
+
+// asyncExchange sends req, a merge-async write declared as row, and maps
+// its answer totally.
+func (c *githubClient) asyncExchange(ctx context.Context, op, row string, req *transport.Request, sent *githubAsyncSent) (MergeOutcome, error) {
+	resp, err := c.send(ctx, row, req)
 	fe, failed := errors.AsType[*transport.Failure](err)
 	switch {
 	case failed && fe.Code == CodeOutcomeUnknown && fe.Status == http.StatusAccepted:
@@ -332,18 +349,18 @@ func (c *githubClient) mergeAsync(ctx context.Context, op string, repo RepoRef, 
 		return writeFailure(err)
 	}
 	var answer githubwire.AsyncResult
-	if err := transport.Decode(&sent.Row, resp.Body, &answer); err != nil {
+	if err := transport.Decode(&req.Row, resp.Body, &answer); err != nil {
 		if resp.Status == http.StatusAccepted {
 			return MergeOutcome{State: MergeAccepted, Attributed: true, Followup: c.unreadOutcome(ctx, op, resp, "the accepted merge's answer could not be read, so its result has no handle")}, nil
 		}
 		return MergeOutcome{Refusal: c.unreadOutcome(ctx, op, resp, "the merge's answer could not be read")}, nil
 	}
-	return c.asyncOutcome(ctx, op, resp, &answer, req.HeadSHA, method, githubBinding{forgeID: forgeID, pr: pr})
+	return c.asyncOutcome(ctx, op, resp, &answer, sent)
 }
 
 // asyncOutcome maps merge-async's answer by its status and body, a pair
 // outside the documented answers the unknown outcome.
-func (c *githubClient) asyncOutcome(ctx context.Context, op string, resp *transport.Response, a *githubwire.AsyncResult, head, method string, bound githubBinding) (MergeOutcome, error) {
+func (c *githubClient) asyncOutcome(ctx context.Context, op string, resp *transport.Response, a *githubwire.AsyncResult, sent *githubAsyncSent) (MergeOutcome, error) {
 	d := a.Details
 	if d == nil {
 		d = &githubwire.AsyncDetails{}
@@ -351,7 +368,7 @@ func (c *githubClient) asyncOutcome(ctx context.Context, op string, resp *transp
 	said := resp.Quote(d.Message).String()
 	switch {
 	case resp.Status == http.StatusAccepted && a.Status == "pending":
-		ticket, ok := c.mintTicket(bound, githubTicketOwn, d.UUID)
+		ticket, ok := c.mintTicket(sent.bound, githubTicketOwn, d.UUID)
 		if !ok {
 			return MergeOutcome{State: MergeAccepted, Attributed: true, Followup: c.unreadOutcome(ctx, op, resp, "the accepted merge's answer names no readable handle")}, nil
 		}
@@ -361,7 +378,7 @@ func (c *githubClient) asyncOutcome(ctx context.Context, op string, resp *transp
 	case resp.Status == http.StatusOK && a.Status == "enqueued":
 		return MergeOutcome{State: MergeRouted}, nil
 	case resp.Status == http.StatusConflict:
-		return c.asyncConflict(ctx, op, resp, d, head, method, bound)
+		return c.asyncConflict(ctx, op, resp, d, sent)
 	case resp.Status == http.StatusBadRequest:
 		return c.refusedMerge(ctx, op, githubWriteEx, resp, CodeNotMergeable, codes.KindNotMergeable, "GitHub refused the merge: "+said), nil
 	case resp.Status == http.StatusUnprocessableEntity:
@@ -374,19 +391,19 @@ func (c *githubClient) asyncOutcome(ctx context.Context, op string, resp *transp
 // pending on the pull request: one with this call's head and options is
 // adopted, another client's is refused, and one naming no handle is
 // upstream's.
-func (c *githubClient) asyncConflict(ctx context.Context, op string, resp *transport.Response, d *githubwire.AsyncDetails, head, method string, bound githubBinding) (MergeOutcome, error) {
+func (c *githubClient) asyncConflict(ctx context.Context, op string, resp *transport.Response, d *githubwire.AsyncDetails, sent *githubAsyncSent) (MergeOutcome, error) {
 	switch {
 	case d.UUID == "":
 		return MergeOutcome{}, c.core.Fail(ctx, op, githubWriteEx, resp, "", codes.KindUpstream, "the merge route answered 409 naming no pending merge")
-	case !transport.EqualASCIIFold(d.ExpectedHeadSHA, head):
+	case !transport.EqualASCIIFold(d.ExpectedHeadSHA, sent.head):
 		return c.refusedMerge(ctx, op, githubWriteEx, resp, CodeMergePending, codes.KindConflict,
 			"another request to merge this pull request is pending at head "+resp.Quote(d.ExpectedHeadSHA).String()), nil
-	case d.MergeAction != memberDefault || d.MergeMethod != method || (d.BypassRules != nil && *d.BypassRules):
+	case d.MergeAction != sent.action || (sent.method != "" && d.MergeMethod != sent.method) || (d.BypassRules != nil && *d.BypassRules):
 		return c.refusedMerge(ctx, op, githubWriteEx, resp, CodeMergePending, codes.KindConflict,
 			"another request to merge this pull request is pending with merge_action "+resp.Quote(d.MergeAction).String()+
 				", merge_method "+resp.Quote(d.MergeMethod).String()+" and bypass_rules "+strconv.FormatBool(d.BypassRules != nil && *d.BypassRules)), nil
 	default:
-		ticket, ok := c.mintTicket(bound, githubTicketAdopted, d.UUID)
+		ticket, ok := c.mintTicket(sent.bound, githubTicketAdopted, d.UUID)
 		if !ok {
 			return MergeOutcome{Refusal: c.unreadOutcome(ctx, op, resp, "the pending merge's answer names no readable handle")}, nil
 		}

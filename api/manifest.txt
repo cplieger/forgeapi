@@ -634,8 +634,8 @@ MergeIntent.String: forgeapi.githubClient.mergeMethod
 MergeMerged: forgeapi.giteaClient.mergeVerdict
 MergeOutcome: forgeapi.Client.MergePR
 MergeOutcome.Attributed: forgeapi.giteaClient.postMerge
-MergeOutcome.Followup: forgeapi.githubClient.asyncOutcome
-MergeOutcome.Observed: forgeapi.githubClient.mergeResult
+MergeOutcome.Followup: forgeapi.githubClient.asyncExchange
+MergeOutcome.Observed: forgeapi.githubClient.resultExchange
 MergeOutcome.Refusal: forgeapi.giteaClient.cancelAutoMerge
 MergeOutcome.State: forgeapi.giteaClient.mergeStyle
 MergeOutcome.Ticket: forgeapi.githubClient.asyncConflict
