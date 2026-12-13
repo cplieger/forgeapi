@@ -507,6 +507,24 @@ func TestTheDeviceRows(t *testing.T) {
 	})
 }
 
+func TestEveryDraftRowRefusesANilDraft(t *testing.T) {
+	rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) {
+		r.Draft = func(context.Context, string, *wirefixture.Conn) (*connect.Draft, []byte, error) { return nil, nil, nil }
+	})
+	for row, body := range map[string]string{
+		"/api/forges/detect":        `{"connection":` + rc.conn("") + `}`,
+		"/api/forges/check":         `{"key":"forge","connection":` + rc.conn("") + `,"token":"ghp_one"}`,
+		"/api/forges/devices/start": `{"key":"forge","connection":` + rc.conn("") + `}`,
+	} {
+		t.Run(strings.ReplaceAll(row, "/", "_"), func(t *testing.T) {
+			a := rc.send(t, http.MethodPost, row, body, "s1", "")
+			if a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_invalid" || a.env.Reason != "draft" {
+				t.Errorf("%s = %d %s, want connection_invalid for the draft", row, a.status, a.body)
+			}
+		})
+	}
+}
+
 func TestDetectOverTheRow(t *testing.T) {
 	rc := newRowsCase(t, nil)
 	a := rc.send(t, http.MethodPost, "/api/forges/detect", `{"connection":{"web_base_url":"`+rc.web+`","family":"unknown"}}`, "s1", "")

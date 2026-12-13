@@ -168,7 +168,7 @@ type (
 )
 
 func (h *handlers[D]) detect(ctx context.Context, call httpwire.Call[noneP, noneQ, DetectRequest[D], noneH]) (DetectResult, error) {
-	d, _, err := h.rows.Draft(ctx, "", &call.Body.Connection)
+	d, _, err := h.consumerDraft(ctx, "", &call.Body.Connection)
 	if err != nil {
 		return DetectResult{}, err
 	}
@@ -178,7 +178,7 @@ func (h *handlers[D]) detect(ctx context.Context, call httpwire.Call[noneP, none
 	}
 	return DetectResult{
 		WebBaseURL: got.WebBaseURL, APIBaseURL: got.APIBaseURL, Version: got.Version,
-		Family: Family(got.Family.String()), Product: Product(got.Product.String()),
+		Family: enumOf[Family](got.Family.String()), Product: enumOf[Product](got.Product.String()),
 	}, nil
 }
 
@@ -270,15 +270,24 @@ func (h *handlers[D]) caller(ctx context.Context) (Caller, error) {
 	return caller, err
 }
 
-// draft answers the consumer's draft under key with the request's own
-// credential and probe set.
-func (h *handlers[D]) draft(ctx context.Context, key Key, conn *D, token *Token, device *Handle, probe *ProbeRequest) (*Draft, []byte, error) {
-	d, settings, err := h.rows.Draft(ctx, string(key), conn)
+// consumerDraft answers Rows.Draft's draft under key, refusing none.
+func (h *handlers[D]) consumerDraft(ctx context.Context, key string, conn *D) (*Draft, []byte, error) {
+	d, settings, err := h.rows.Draft(ctx, key, conn)
 	switch {
 	case err != nil:
 		return nil, nil, err
 	case d == nil:
 		return nil, nil, errors.Join(ErrDraftInvalid, errors.New("connect: Draft answered no draft"))
+	}
+	return d, settings, nil
+}
+
+// draft answers the consumer's draft under key with the request's own
+// credential and probe set.
+func (h *handlers[D]) draft(ctx context.Context, key Key, conn *D, token *Token, device *Handle, probe *ProbeRequest) (*Draft, []byte, error) {
+	d, settings, err := h.consumerDraft(ctx, string(key), conn)
+	if err != nil {
+		return nil, nil, err
 	}
 	d.Key = string(key)
 	if token != nil {

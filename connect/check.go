@@ -326,7 +326,7 @@ func (ck *Checked) Result() CheckResult {
 	g := ck.Caps.Grant
 	r := CheckResult{
 		Ticket: ck.Ticket, Owners: ownersOf(ck.Caps.Owners), Checks: slices.Clone(ck.Checks),
-		Credential: TokenKind(ck.Caps.Credential.String()), OwnersPartial: ck.Caps.OwnersPartial,
+		Credential: enumOf[TokenKind](ck.Caps.Credential.String()), OwnersPartial: ck.Caps.OwnersPartial,
 		Grant: []SupportEntry{}, Permissions: []SupportEntry{}, Token: tokenResult(ck.Caps.TokenFacts),
 	}
 	if r.Checks == nil {
@@ -348,6 +348,6 @@ func (ck *Checked) Result() CheckResult {
 // entryOf answers the wire entry under key for a verdict.
 func entryOf(key string) func(forgeapi.Support, forgeapi.Evidence) SupportEntry {
 	return func(s forgeapi.Support, e forgeapi.Evidence) SupportEntry {
-		return SupportEntry{Key: key, Support: Support(s.String()), Evidence: evidenceOf(e)}
+		return SupportEntry{Key: key, Support: enumOf[Support](s.String()), Evidence: evidenceOf(e)}
 	}
 }

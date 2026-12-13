@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"slices"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -8,6 +9,19 @@ import (
 
 // unknown is every wire enum's member for a value the forge left untold.
 const unknown = "unknown"
+
+// enumOf answers s as a member of E's closed list, unknown where the list
+// lacks it, so a value a later forgeapi adds never escapes the list.
+func enumOf[E interface {
+	~string
+	Values() []string
+}](s string) E {
+	var e E
+	if slices.Contains(e.Values(), s) {
+		return E(s)
+	}
+	return E(unknown)
+}
 
 // Support is a verdict on the wire: "yes", "no" or "unknown".
 type Support string
@@ -227,10 +241,7 @@ type DeviceResult struct {
 
 // evidenceOf answers e on the wire.
 func evidenceOf(e forgeapi.Evidence) Evidence {
-	src := EvidenceSource(e.Source)
-	if e.Source == forgeapi.EvidenceUnknown {
-		src = unknown
-	}
+	src := enumOf[EvidenceSource](e.Source.String())
 	needs := e.Needs
 	if needs == nil {
 		needs = []string{}
