@@ -57,6 +57,7 @@ const (
 	memberWaiting    = "waiting"
 	memberInProgress = "in_progress"
 	memberCreated    = "created"
+	memberPreparing  = "preparing"
 	memberManual     = "manual"
 	memberPush       = "push"
 	memberOther      = "other"

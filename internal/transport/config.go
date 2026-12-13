@@ -174,14 +174,21 @@ type Counters struct {
 
 // Bounds are the per-operation knobs, resolved.
 type Bounds struct {
-	ListPages           int
-	StatusPages         int
-	Retries             int
-	ReadConcurrency     int
-	MutationConcurrency int
-	OperationTimeout    time.Duration
-	MutationInterval    time.Duration
+	ListPages              int
+	StatusPages            int
+	StatusReadsPerInterval int
+	Retries                int
+	ReadConcurrency        int
+	MutationConcurrency    int
+	OperationTimeout       time.Duration
+	StatusTimePerInterval  time.Duration
+	MutationInterval       time.Duration
 }
+
+// DefaultStatusTimePerInterval is the rolling fold interval's length where
+// the clock allowance is zero, which admits no fold yet must still roll the
+// count cap.
+const DefaultStatusTimePerInterval = 60 * time.Second
 
 // Settings is every option a client was opened with, resolved. Each root
 // option writes one field.
@@ -194,6 +201,7 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 	Counters         Counters
 	Bounds           Bounds
 	MutationReserve  int
+	RotationCursor   string
 	Mutations        bool
 	PrivateAddresses bool
 	PlaintextHTTP    bool
@@ -207,11 +215,12 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 
 // Budget is the governor's state for one connection.
 type Budget struct {
-	Reset     time.Time
-	Pools     []PoolState
-	Remaining int
-	LastCost  int
-	ReadCache httpcache.State
+	Reset          time.Time
+	RotationCursor string
+	Pools          []PoolState
+	Remaining      int
+	LastCost       int
+	ReadCache      httpcache.State
 }
 
 // PoolState is one rate-limit pool as its last answer reported it.
@@ -240,6 +249,13 @@ type ListSettings struct {
 	LabelsSet     bool
 	SinceSet      bool
 	TagPrefixSet  bool
+	// SkipMergeState and SkipReviews leave a pull request list's merge
+	// state and review counts unread; neither filters a row, so neither is
+	// in a continuation's digest.
+	SkipMergeState bool
+	MergeStateSet  bool
+	SkipReviews    bool
+	ReviewsSet     bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility

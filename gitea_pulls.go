@@ -1,0 +1,405 @@
+package forgeapi
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/giteawire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
+)
+
+// giteaPRListStates is the pull list's state parameter for each filter
+// (routers/api/v1/repo/pull.go:71-75 on Gitea v1.27.3): merged has none, so
+// it reads closed and keeps the merged rows.
+var giteaPRListStates = map[transport.ListState]string{
+	transport.ListStateOpen: stateOpenName, transport.ListStateClosed: stateClosedName,
+	transport.ListStateMerged: stateClosedName, transport.ListStateAll: memberAll,
+}
+
+// The review states that carry an opinion
+// (modules/structs/pull_review.go:17-25 on Gitea v1.27.3).
+const (
+	giteaReviewApproved = "APPROVED"
+	giteaReviewChanges  = "REQUEST_CHANGES"
+)
+
+func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {
+	const op = "ListPRs"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return Page[PullRequest]{}, err
+	}
+	set, err := giteaListOptions(opts)
+	if err == nil {
+		err = prListing(&set, op)
+	}
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	walk, err := giteaPageWalkAt(c.core.PageCall(op, repo.Encode(), &set), Cursor(set.After))
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	query := url.Values{}
+	if bounded, ok := c.unpagedList[PullRequest](walk.here()); ok {
+		return bounded, nil
+	}
+	if refused := c.pageQuery(ctx, op, query, &walk, set.PageBound); refused != nil {
+		return Page[PullRequest]{}, refused
+	}
+	query.Set(keyState, giteaPRListStates[set.State])
+	query.Set("sort", "recentupdate")
+	var rows []giteawire.Pull
+	addr := &giteaAddress{named: repo}
+	if failed := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls", addr, "/pulls", query, &rows); failed != nil {
+		return Page[PullRequest]{}, failed
+	}
+	total, ok := statedTotal(addr.answer.Header, "X-Total-Count")
+	if !ok {
+		return Page[PullRequest]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeValidation,
+			codes.KindUpstream, "the pull request list answered an X-Total-Count that is not a count")
+	}
+	moved, err := c.listMoved(ctx, op, addr)
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	forgeID, err := c.pageRepoID(ctx, op, addr, rows, moved)
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	home := addr.current()
+	if moved != nil {
+		home = moved.To.Ref
+	}
+	items := c.pullRows(rows, home, set.State == transport.ListStateMerged)
+	if err := c.foldRows(ctx, op, addr, items, !set.SkipReviews); err != nil {
+		return Page[PullRequest]{}, err
+	}
+	for i := range items {
+		unread(&items[i], &set)
+	}
+	if set.State == transport.ListStateMerged {
+		total = nil
+	}
+	next := walk.next(len(rows))
+	return Page[PullRequest]{
+		Items: items, Next: next, Moved: moved, RepoForgeID: forgeID, Total: total, Partial: c.pagePartial(len(items), next, walk.page),
+	}, nil
+}
+
+// pullRows is rows normalized at home, the unmerged ones dropped where
+// merged is set.
+func (c *giteaClient) pullRows(rows []giteawire.Pull, home RepoRef, merged bool) []PullRequest {
+	items := make([]PullRequest, 0, len(rows))
+	for i := range rows {
+		if !merged || rows[i].Merged {
+			items = append(items, c.normalizePull(&rows[i], home))
+		}
+	}
+	return items
+}
+
+// pageRepoID is the forge id of the repository that answered a pull list's
+// page: the one its rows' base names, or with no row the repository read at
+// the path the list was answered from, the new home's read where it moved.
+func (c *giteaClient) pageRepoID(ctx context.Context, op string, addr *giteaAddress, rows []giteawire.Pull, moved *Move) (int64, error) {
+	var id int64
+	for i := range rows {
+		b := rows[i].Base
+		switch {
+		case b == nil || b.RepoID <= 0:
+			return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+				"the pull request list answered a row naming no base repository")
+		case id != 0 && b.RepoID != id:
+			return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+				"the pull request list answered rows of two repositories")
+		}
+		id = b.RepoID
+	}
+	switch {
+	case id != 0:
+		return id, nil
+	case moved != nil:
+		return moved.ForgeID, nil
+	}
+	var record giteawire.Repo
+	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}", addr, "", nil, &record); err != nil {
+		return 0, err
+	}
+	if record.ID <= 0 {
+		return 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+			"the repository read answered no id")
+	}
+	return record.ID, nil
+}
+
+// foldRows reads each row's admitted fold in rotation order, starting after
+// the row the rotation cursor names, so the rows one interval could not reach
+// are the next one's first; the items keep the forge's order. A read the
+// interval does not admit, the governor defers, a throttle answers or the
+// operation's deadline cuts marks its row and every unreached one with that
+// reason and sends no further read; any other failure fails the call.
+func (c *giteaClient) foldRows(ctx context.Context, op string, addr *giteaAddress, items []PullRequest, reviews bool) error {
+	if len(items) == 0 {
+		return nil
+	}
+	list := op + " " + addr.named.Selector
+	start := c.rotationStart(list, items, c.core.BudgetState().RotationCursor)
+	for n := range items {
+		at := (start + n) % len(items)
+		if !c.core.AdmitFold() {
+			c.markUnread(items, start, n, PartialBudget)
+			return nil
+		}
+		began := time.Now()
+		err := c.readRow(ctx, op, addr, &items[at], reviews)
+		c.core.SpendFold(time.Since(began))
+		c.core.Rotate(giteaFoldKey(&items[at]))
+		c.rememberFold(list, at)
+		var fe *transport.Failure
+		switch {
+		case err == nil:
+		case transport.IsThrottled(err):
+			c.markUnread(items, start, n, PartialRateLimited)
+			return nil
+		case giteaAsFailure(err, &fe) && fe.Kind == codes.KindDeferred:
+			c.markUnread(items, start, n, PartialReserveHeld)
+			return nil
+		case transport.OperationExpired(ctx, err):
+			c.markUnread(items, start, n, PartialBudget)
+			return nil
+		default:
+			return err
+		}
+	}
+	return nil
+}
+
+// markUnread marks the row a fold stopped at and every row after it in the
+// rotation with reason: no verdict, no review counts.
+func (c *giteaClient) markUnread(items []PullRequest, start, from int, reason PartialReason) {
+	for n := from; n < len(items); n++ {
+		at := (start + n) % len(items)
+		items[at].Action.setChecks(&CommitChecks{})
+		items[at].Action.Approvals, items[at].Action.ChangesRequested = CountUnknown, CountUnknown
+		items[at].Partial = c.partial(reason, 0)
+	}
+}
+
+// rotationStart is the index this interval resumes at: the row after the one
+// cursor names, else the row after the one this client last folded in list,
+// since the named row leaving the list (merged, closed, paged out) is the
+// ordinary case and restarting at the head would starve every row past the
+// cap, else the first.
+func (c *giteaClient) rotationStart(list string, items []PullRequest, cursor string) int {
+	if cursor == "" {
+		return 0
+	}
+	for i := range items {
+		if giteaFoldKey(&items[i]) == cursor {
+			return (i + 1) % len(items)
+		}
+	}
+	c.mu.Lock()
+	at, ok := c.folded[list]
+	c.mu.Unlock()
+	if ok {
+		return (at + 1) % len(items)
+	}
+	return 0
+}
+
+// rememberFold records at as the last row folded in list.
+func (c *giteaClient) rememberFold(list string, at int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.folded == nil {
+		c.folded = map[string]int{}
+	}
+	c.folded[list] = at
+}
+
+// giteaFoldKey names a row for the rotation cursor: its repository's derived
+// id and its number, in the cursor encoding's byte class.
+func giteaFoldKey(item *PullRequest) string {
+	return item.Repo.ID + ":" + strconv.Itoa(item.Ref.Number)
+}
+
+// readRow is one admitted row's reads: one page of its head's statuses, then
+// one page of its reviews where asked.
+func (c *giteaClient) readRow(ctx context.Context, op string, addr *giteaAddress, item *PullRequest, reviews bool) error {
+	if item.HeadSHA != "" {
+		checks, err := c.foldAt(ctx, op, addr, item.HeadSHA, 1)
+		if err != nil {
+			return err
+		}
+		item.Action.setChecks(&checks)
+		if checks.Partial != nil {
+			item.Partial = checks.Partial
+		}
+	}
+	if !reviews {
+		return nil
+	}
+	return c.applyReviews(ctx, op, addr, item)
+}
+
+// applyReviews reads one page of item's reviews at the instance's stated
+// maximum and counts them; a full page may continue, so both counts stay
+// unknown and the row is marked [PartialPaginationCap].
+func (c *giteaClient) applyReviews(ctx context.Context, op string, addr *giteaAddress, item *PullRequest) error {
+	limit, err := c.statedMaximum(ctx, op)
+	if err != nil {
+		return err
+	}
+	query := url.Values{giteaKeyPage: {"1"}, giteaKeyLimit: {strconv.Itoa(limit)}}
+	var rows []giteawire.Review
+	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}/reviews", addr, "/pulls/"+strconv.Itoa(item.Ref.Number)+"/reviews", query, &rows); err != nil {
+		return err
+	}
+	if len(rows) >= limit {
+		if item.Partial == nil {
+			item.Partial = c.partial(PartialPaginationCap, len(rows))
+		}
+		return nil
+	}
+	item.Action.Approvals, item.Action.ChangesRequested = giteaReviewCounts(rows)
+	return nil
+}
+
+// giteaReviewCounts is the reviewers whose latest opinionated review, one
+// neither dismissed nor stale, approves and those whose latest requests
+// changes; the latest is the highest id.
+func giteaReviewCounts(reviews []giteawire.Review) (approvals, changes int) {
+	latest := map[int64]*giteawire.Review{}
+	for i := range reviews {
+		r := &reviews[i]
+		if r.User == nil || r.Dismissed || r.Stale || (r.State != giteaReviewApproved && r.State != giteaReviewChanges) {
+			continue
+		}
+		if held, ok := latest[r.User.ID]; !ok || r.ID > held.ID {
+			latest[r.User.ID] = r
+		}
+	}
+	for _, r := range latest {
+		if r.State == giteaReviewApproved {
+			approvals++
+		} else {
+			changes++
+		}
+	}
+	return approvals, changes
+}
+
+func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error) {
+	const op = "ReadPR"
+	ctx = call(ctx, c.core, op, op)
+	if err := giteaCheckRepo(repo); err != nil {
+		return PullRequest{}, err
+	}
+	if err := checkPRRef(pr); err != nil {
+		return PullRequest{}, err
+	}
+	set := resolveRead(opts)
+	var record giteawire.Pull
+	addr := &giteaAddress{named: repo}
+	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/pulls/{index}", addr, "/pulls/"+strconv.Itoa(pr.Number), nil, &record); err != nil {
+		return PullRequest{}, err
+	}
+	moved, err := c.listMoved(ctx, op, addr)
+	if err != nil {
+		return PullRequest{}, err
+	}
+	if moved != nil {
+		return PullRequest{}, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+	}
+	if record.Base == nil || record.Base.RepoID <= 0 {
+		return PullRequest{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+			"the pull request read answered no base repository")
+	}
+	item := c.normalizePull(&record, repo)
+	if item.HeadSHA != "" {
+		checks, err := c.foldAt(ctx, op, addr, item.HeadSHA, c.core.Budget().StatusPages)
+		if err != nil {
+			return PullRequest{}, err
+		}
+		item.Action.setChecks(&checks)
+		item.Partial = checks.Partial
+	}
+	if !set.skipReviews {
+		if err := c.applyReviews(ctx, op, addr, &item); err != nil {
+			return PullRequest{}, err
+		}
+	}
+	if addr.successor != nil {
+		return PullRequest{}, c.stale(ctx, op, addr.answer, nil, 0)
+	}
+	return item, nil
+}
+
+// normalizePull is the pull record normalizer, its checks and reviews unread.
+func (c *giteaClient) normalizePull(r *giteawire.Pull, repo RepoRef) PullRequest {
+	author, kind := c.author(r.User)
+	out := PullRequest{
+		Ref: PRRef{Number: r.Number}, Repo: repo, Title: r.Title, Body: r.Body, Author: author, AuthorKind: kind,
+		WebURL: r.WebURL, Labels: giteaLabels(r.Labels), Comments: giteaComments(r), Draft: r.Draft,
+		State: memberOf(c.core, "pull request state (rest)", r.State, giteaPRRecordStates),
+		Action: ActionState{
+			Mergeable: giteaSupport(r.Mergeable), AutoMergeArmed: SupportUnknown, MergeBlocked: MergeBlockUnknown,
+			Approvals: CountUnknown, ChangesRequested: CountUnknown,
+		},
+	}
+	if r.Merged {
+		out.State = PRStateMerged
+	}
+	if r.CreatedAt != nil {
+		out.CreatedAt = *r.CreatedAt
+	}
+	if r.UpdatedAt != nil {
+		out.UpdatedAt = *r.UpdatedAt
+	}
+	if b := r.Base; b != nil {
+		out.TargetBranch, out.RepoForgeID = b.Ref, b.RepoID
+	}
+	if h := r.Head; h != nil {
+		out.SourceBranch, out.HeadSHA = h.Ref, h.SHA
+		switch {
+		case h.Repo != nil && h.Repo.FullName != "" && h.RepoID == out.RepoForgeID:
+			out.SourceRepo = repo
+		case h.Repo != nil && h.Repo.FullName != "":
+			out.SourceRepo = giteaRepoRef(h.Repo.FullName)
+		}
+	}
+	return out
+}
+
+// giteaPRRecordStates maps a pull record's state, StateType's two members
+// (modules/structs/issue.go:23-25 on Gitea v1.27.3); merged rides its own
+// flag.
+var giteaPRRecordStates = map[string]PRState{stateOpenName: PRStateOpen, stateClosedName: PRStateClosed}
+
+// giteaComments is a pull record's comments and review comments together,
+// [CountUnknown] where it sent neither key.
+func giteaComments(r *giteawire.Pull) int {
+	if r.Comments == nil {
+		return CountUnknown
+	}
+	n := *r.Comments
+	if r.ReviewComments != nil {
+		n += *r.ReviewComments
+	}
+	return n
+}
+
+// giteaAsFailure reports whether err is this library's own error type.
+func giteaAsFailure(err error, out **transport.Failure) bool {
+	fe, ok := err.(*transport.Failure)
+	if ok {
+		*out = fe
+	}
+	return ok
+}

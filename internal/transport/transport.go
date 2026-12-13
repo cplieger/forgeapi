@@ -240,6 +240,9 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	if err := checkBudget(set); err != nil {
 		return nil, nil, err
 	}
+	if !ValidCursor(Cursor(set.RotationCursor)) {
+		return nil, nil, local(codes.CursorInvalid, "rotation cursor is not well formed")
+	}
 	web, err := parseBase(conn.WebBaseURL, set)
 	if err != nil {
 		return nil, nil, err
@@ -687,13 +690,13 @@ func loggerOf(set *Settings) *slog.Logger {
 // arithmetic a resolved budget cannot carry.
 func checkBudget(set *Settings) error {
 	b := set.Bounds
-	negatives := []int{b.ListPages, b.StatusPages, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
+	negatives := []int{b.ListPages, b.StatusPages, b.StatusReadsPerInterval, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
 	for _, n := range negatives {
 		if n < 0 {
 			return local(codes.BudgetInvalid, "a budget option is negative")
 		}
 	}
-	durations := []time.Duration{b.OperationTimeout, b.MutationInterval}
+	durations := []time.Duration{b.OperationTimeout, b.StatusTimePerInterval, b.MutationInterval}
 	for _, d := range durations {
 		if d < 0 {
 			return local(codes.BudgetInvalid, "a budget duration is negative")
@@ -1169,6 +1172,18 @@ func (c *Conn) ForgeIDIn(address string) int64 {
 	}
 	return id
 }
+
+// AdmitFold reports whether one folded-status read fits the current rolling
+// interval's caps ([Bounds.StatusReadsPerInterval],
+// [Bounds.StatusTimePerInterval]). The read itself still passes [Conn.Do]'s
+// admission, which holds the mutation reserve.
+func (c *Conn) AdmitFold() bool { return c.gov.admitFold() }
+
+// SpendFold charges one admitted fold read's measured wall clock.
+func (c *Conn) SpendFold(d time.Duration) { c.gov.spendFold(d) }
+
+// Rotate records how far the rotation of fold reads got.
+func (c *Conn) Rotate(cursor string) { c.gov.rotate(cursor) }
 
 // Price replaces what the governor reports as the last call's cost, for the one
 // product that prices a call by a figure in its own RESPONSE rather than by the

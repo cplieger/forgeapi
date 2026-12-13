@@ -64,6 +64,10 @@ const (
 	// CodeRepoOrPRNotVisible is the union answer where the status cannot tell a
 	// stale identifier, an invisible repository and a missing pull request apart.
 	CodeRepoOrPRNotVisible = codes.RepoOrPRNotVisible
+	// CodePRNotFound is a pull request missing from a repository that exists,
+	// answered only where the answer separates the two. Kind is
+	// [KindNotFound].
+	CodePRNotFound = codes.PRNotFound
 	// CodeOwnerUnresolved is an owner the instance does not resolve for this
 	// credential, named to [Client.ResolveOwner] or to a list scoped by
 	// [WithOwner]: absent, invisible, or of a kind with no owner route. A
@@ -191,6 +195,14 @@ const (
 	// before any request, or the bound on a list of something other than
 	// runs, refused by the list.
 	CodeListSinceInvalid = codes.ListSinceInvalid
+	// CodeListMergeStateInvalid is a [WithMergeState] named on a list of
+	// something other than pull requests, refused by the list at either
+	// value before any request.
+	CodeListMergeStateInvalid = codes.ListMergeStateInvalid
+	// CodeListReviewsInvalid is a [WithReviews] named on a list of something
+	// other than pull requests, refused by the list at either value before
+	// any request.
+	CodeListReviewsInvalid = codes.ListReviewsInvalid
 	// CodeRunUndated is a run row with no creation time on a run list held to a
 	// [WithSince] bound, which cannot be held to it. Read with no bound, the
 	// row answers a zero [Run.CreatedAt]. Kind is [KindUpstream].
@@ -337,6 +349,7 @@ func Codes() []string {
 		CodeRepoRefInvalid,
 		CodeRepoRefStale,
 		CodeRepoOrPRNotVisible,
+		CodePRNotFound,
 		CodeOwnerUnresolved,
 		CodeAnswerMismatch,
 		CodeNotMergeable,
@@ -364,6 +377,8 @@ func Codes() []string {
 		CodeListOwnerInvalid,
 		CodeListStateInvalid,
 		CodeListSinceInvalid,
+		CodeListMergeStateInvalid,
+		CodeListReviewsInvalid,
 		CodeRunUndated,
 		CodeRunNotFailed,
 		CodeCursorInvalid,

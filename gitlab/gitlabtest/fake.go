@@ -43,6 +43,9 @@ const (
 	keyName        = "name"
 	keyPath        = "path"
 	keyFullPath    = "full_path"
+	keyDocPath     = "fullPath"
+	keyCount       = "count"
+	keyData        = "data"
 	keyKind        = "kind"
 	keyUsername    = "username"
 	keyState       = "state"
@@ -168,6 +171,8 @@ type Fake struct {
 	Pipelines *Pipelines
 	// Releases is the projects' releases, their links, and tags.
 	Releases *Releases
+	// MergeRequests is the projects' merge requests.
+	MergeRequests *MergeRequests
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -211,7 +216,7 @@ func New(t testing.TB) *Fake {
 		mount:     "/fake" + strconv.FormatInt(mounts.Add(1), 10),
 		metadata:  metadata{version: "19.6.3-ee", revision: "2fa7bc5d", enterprise: true},
 	}
-	f.Issues, f.Pipelines, f.Releases = &Issues{f: f}, &Pipelines{f: f}, &Releases{f: f}
+	f.Issues, f.Pipelines, f.Releases, f.MergeRequests = &Issues{f: f}, &Pipelines{f: f}, &Releases{f: f}, &MergeRequests{f: f}
 	f.routes()
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -955,15 +960,24 @@ func (f *Fake) archive(archived bool) func(http.ResponseWriter, *http.Request, *
 
 // docRequest is the part of a GraphQL request the fake reads.
 type docRequest struct {
-	OperationName string `json:"operationName"`
-	Variables     struct {
-		FullPath string `json:"fullPath"`
-		Username string `json:"username"`
-	} `json:"variables"`
+	OperationName string       `json:"operationName"`
+	Variables     docVariables `json:"variables"`
 }
 
-// document answers the base's documents: CurrentNamespace and OwnerLookup,
-// each with its query complexity
+// docVariables is every variable the documents the fake answers take.
+type docVariables struct {
+	State      *string `json:"state"`
+	After      *string `json:"after"`
+	FullPath   string  `json:"fullPath"`
+	Username   string  `json:"username"`
+	IID        string  `json:"iid"`
+	First      int     `json:"first"`
+	MergeState bool    `json:"mergeState"`
+	Reviews    bool    `json:"reviews"`
+}
+
+// document answers the base's documents: CurrentNamespace, OwnerLookup,
+// PRList and PRRead, each with its query complexity
 // (https://docs.gitlab.com/api/graphql/reference/#query-type).
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
@@ -972,6 +986,10 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	complexity := map[string]any{"score": 3, "limit": 250}
+	if req.OperationName == "PRList" || req.OperationName == "PRRead" {
+		f.pullDocument(w, r, &req.Variables, complexity)
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch req.OperationName {
@@ -980,14 +998,14 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		if f.user != nil && authorized(r) {
 			current = map[string]any{
 				keyDocWebURL: f.WebURL() + "/" + f.user.Username,
-				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(f.user.NamespaceID, 10), "fullPath": f.user.Username},
+				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(f.user.NamespaceID, 10), keyDocPath: f.user.Username},
 			}
 		}
-		send(w, map[string]any{"data": map[string]any{"currentUser": current, "queryComplexity": complexity}})
+		send(w, map[string]any{keyData: map[string]any{"currentUser": current, "queryComplexity": complexity}})
 	case "OwnerLookup":
 		var group, user any
 		if ns, ok := f.namespaceAt(req.Variables.FullPath); ok && ns.Kind == forgeapi.OwnerOrg && ns.Path == req.Variables.FullPath {
-			group = map[string]any{keyID: "gid://gitlab/Group/" + strconv.FormatInt(ns.ID, 10), "fullPath": ns.Path, keyDocWebURL: f.WebURL() + "/groups/" + ns.Path}
+			group = map[string]any{keyID: "gid://gitlab/Group/" + strconv.FormatInt(ns.ID, 10), keyDocPath: ns.Path, keyDocWebURL: f.WebURL() + "/groups/" + ns.Path}
 		}
 		if ns, ok := f.namespaceAt(req.Variables.Username); ok && ns.Kind == forgeapi.OwnerUser && ns.Path == req.Variables.Username {
 			user = map[string]any{
@@ -995,8 +1013,8 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(ns.ID, 10)},
 			}
 		}
-		send(w, map[string]any{"data": map[string]any{"group": group, "user": user, "queryComplexity": complexity}})
+		send(w, map[string]any{keyData: map[string]any{"group": group, "user": user, "queryComplexity": complexity}})
 	default:
-		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace and OwnerLookup alone"}}})
+		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace, OwnerLookup, PRList and PRRead alone"}}})
 	}
 }

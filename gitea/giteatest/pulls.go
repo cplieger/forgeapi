@@ -1,0 +1,161 @@
+package giteatest
+
+import (
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The pull list's state filter members (gitea-src routers/api/v1/repo/pull.go:75).
+const (
+	valueOpen = "open"
+	valueAll  = "all"
+)
+
+// PullRequest is one pull request a [Fake] serves, as both products'
+// PullRequest API struct answers it (gitea-src modules/structs/pull.go,
+// services/convert/pull.go ToAPIPullRequest).
+type PullRequest struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Title     string
+	Body      string
+	// State is "open" or "closed"; a merged one is closed with Merged set.
+	State   string
+	Author  string
+	HeadRef string
+	HeadSHA string
+	BaseRef string
+	// Labels is the ids of the labels it carries.
+	Labels  []int64
+	Reviews []Review
+	Number  int
+	// Comments and ReviewComments are the issue's comments and the review
+	// comments on the diff.
+	Comments       int
+	ReviewComments int
+	Draft          bool
+	Merged         bool
+	Mergeable      bool
+}
+
+// Review is one pull request review (gitea-src modules/structs/pull_review.go).
+type Review struct {
+	// State is "APPROVED", "REQUEST_CHANGES", "COMMENT", "PENDING" or
+	// "REQUEST_REVIEW".
+	State      string
+	ReviewerID int64
+	ID         int64
+	Stale      bool
+	Dismissed  bool
+}
+
+// Pulls is the pull request state a [Fake] serves, by "owner/name".
+type Pulls struct {
+	f    *Fake
+	held map[string][]PullRequest
+	mu   sync.Mutex
+}
+
+// Add adds a copy of pr to repository repo, "owner/name".
+func (s *Pulls) Add(repo string, pr *PullRequest) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held == nil {
+		s.held = map[string][]PullRequest{}
+	}
+	held := *pr
+	held.Labels, held.Reviews = slices.Clone(pr.Labels), slices.Clone(pr.Reviews)
+	s.held[repo] = append(s.held[repo], held)
+}
+
+func (s *Pulls) routes(m *http.ServeMux) {
+	in := s.f.inRepo
+	m.HandleFunc("GET /repos/{owner}/{repo}/pulls", in(s.list))
+	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}", in(s.withPull(s.read)))
+	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}/reviews", in(s.withPull(s.reviews)))
+}
+
+// list answers the repository's pull requests in the state the query
+// names, open where it names none, most recently updated first
+// (gitea-src routers/api/v1/repo/pull.go:71-81 ListPullRequests).
+func (s *Pulls) list(w http.ResponseWriter, r *http.Request, repo string) {
+	state := r.URL.Query().Get(keyState)
+	if state == "" {
+		state = valueOpen
+	}
+	s.mu.Lock()
+	rows := slices.Clone(s.held[repo])
+	s.mu.Unlock()
+	rows = slices.DeleteFunc(rows, func(pr PullRequest) bool { return state != valueAll && pr.State != state })
+	slices.SortStableFunc(rows, func(a, b PullRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	out := make([]map[string]any, 0, len(rows))
+	for i := range rows {
+		out = append(out, s.record(repo, &rows[i]))
+	}
+	send(w, paged(w, r, out))
+}
+
+// withPull answers the route's pull request to next, 404 where the
+// repository holds none.
+func (s *Pulls) withPull(next func(http.ResponseWriter, string, *PullRequest)) func(http.ResponseWriter, *http.Request, string) {
+	return func(w http.ResponseWriter, r *http.Request, repo string) {
+		number, err := strconv.Atoi(r.PathValue("index"))
+		s.mu.Lock()
+		i := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == number })
+		var pr PullRequest
+		if i >= 0 {
+			pr = s.held[repo][i]
+		}
+		s.mu.Unlock()
+		if err != nil || i < 0 {
+			notFound(w)
+			return
+		}
+		next(w, repo, &pr)
+	}
+}
+
+func (s *Pulls) read(w http.ResponseWriter, repo string, pr *PullRequest) {
+	send(w, s.record(repo, pr))
+}
+
+// reviews answers the pull request's reviews in id order
+// (gitea-src routers/api/v1/repo/pull_review.go ListPullReviews).
+func (s *Pulls) reviews(w http.ResponseWriter, repo string, pr *PullRequest) {
+	out := make([]map[string]any, 0, len(pr.Reviews))
+	for _, rv := range pr.Reviews {
+		out = append(out, map[string]any{
+			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID}, keyState: rv.State, "stale": rv.Stale, "dismissed": rv.Dismissed,
+			keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
+		})
+	}
+	send(w, out)
+}
+
+// record is pr as the pull routes answer it, both branches in repository
+// repo, whose id each branch's repo_id carries.
+func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
+	s.f.mu.Lock()
+	var repoID int64
+	var repoRec map[string]any
+	owner, name, _ := strings.Cut(repo, "/")
+	if i := s.f.repoAt(owner, name); i >= 0 {
+		repoID, repoRec = s.f.repos[i].ID, map[string]any{keyID: s.f.repos[i].ID, keyFullName: repo}
+	}
+	s.f.mu.Unlock()
+	branch := func(ref, sha string) map[string]any {
+		return map[string]any{"label": ref, "ref": ref, "sha": sha, "repo_id": repoID, "repo": repoRec}
+	}
+	return map[string]any{
+		keyID: int64(pr.Number) + 1000, keyURL: s.f.APIURL() + "/repos/" + repo + "/pulls/" + strconv.Itoa(pr.Number), keyNumber: pr.Number,
+		keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number), keyUser: s.f.person(pr.Author),
+		keyTitle: pr.Title, keyBody: pr.Body, keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, "draft": pr.Draft,
+		"comments": pr.Comments, "review_comments": pr.ReviewComments, "mergeable": pr.Mergeable, "merged": pr.Merged,
+		"base": branch(pr.BaseRef, ""), "head": branch(pr.HeadRef, pr.HeadSHA),
+		keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
+	}
+}

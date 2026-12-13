@@ -1,0 +1,195 @@
+package githubwire
+
+import "time"
+
+// pullRequestFields is the pull request selection both documents share, its
+// check contexts paged by contextsPage. mergeable and mergeStateStatus
+// answer different questions: GitHub answers MERGEABLE beside BLOCKED.
+// latestOpinionatedReviews is already the latest opinionated review per
+// reviewer, and labels(first: 100) is GitHub's per-row label limit.
+func pullRequestFields(contextsPage string) string {
+	return `
+        number title body url createdAt updatedAt isDraft state
+        author { __typename login }
+        headRefName headRepository { nameWithOwner } baseRefName headRefOid
+        mergeable @include(if: $mergeState)
+        mergeStateStatus @include(if: $mergeState)
+        autoMergeRequest { enabledAt }
+        labels(first: 100) { totalCount nodes { name color description } }
+        totalCommentsCount
+        latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state } }
+        commits(last: 1) {
+          nodes {
+            commit {
+              oid
+              statusCheckRollup {
+                contexts(` + contextsPage + `) {
+                  totalCount
+                  checkRunCountsByState { state count }
+                  statusContextCountsByState { state count }
+                  pageInfo { hasNextPage endCursor }
+                  nodes {
+                    __typename
+                    ... on StatusContext { context description targetUrl state createdAt }
+                    ... on CheckRun { name conclusion status detailsUrl startedAt completedAt }
+                  }
+                }
+              }
+            }
+          }
+        }`
+}
+
+// PRList is one page of a repository's pull requests, decoded into
+// [DocPullsPayload], newest update first. Each row selects one check
+// context: the per-state counts describe the whole collection, so a row's
+// verdict is exact from any page, and a hundred contexts a row would
+// multiply the answer for names a list does not need.
+var PRList = Document{
+	Name:    "PRList",
+	Absence: RepositoryRoot,
+	Text: `query PRList($owner: String!, $name: String!, $first: Int!, $after: String, $states: [PullRequestState!], $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+  repository(owner: $owner, name: $name) {
+    databaseId nameWithOwner
+    pullRequests(first: $first, after: $after, states: $states, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      nodes {` + pullRequestFields("first: 1") + `
+      }
+    }
+  }
+}
+`,
+}
+
+// PRListPageCeiling is the most rows [PRList] asks for on one page: a page
+// of 50 rows, each carrying its rollup and merge state, answered 502 after
+// 10.8 to 12 s on 8 of 15 attempts against repositories of 1,355 and 3,128
+// open pull requests, where 30 answered every attempt within 9.1 s.
+const PRListPageCeiling = 30
+
+// PRRead is one pull request, decoded into [DocPullPayload], its check
+// contexts paged from $checksAfter.
+var PRRead = Document{
+	Name:    "PRRead",
+	Absence: RepositoryRoot,
+	Text: `query PRRead($owner: String!, $name: String!, $number: Int!, $checksAfter: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+  repository(owner: $owner, name: $name) {
+    databaseId nameWithOwner
+    pullRequest(number: $number) {` + pullRequestFields("first: 100, after: $checksAfter") + `
+    }
+  }
+}
+`,
+}
+
+// The pull request documents' wire shapes.
+type (
+	// DocPullsPayload is [PRList]'s data.
+	DocPullsPayload struct {
+		RateLimit  *DocRateLimit `json:"rateLimit"`
+		Repository *DocPullsRepo `json:"repository"`
+	}
+
+	// DocPullsRepo is the repository [PRList] answered.
+	DocPullsRepo struct {
+		Pulls         *DocPullPage `json:"pullRequests"`
+		NameWithOwner string       `json:"nameWithOwner"`
+		DatabaseID    int64        `json:"databaseId"`
+	}
+
+	// DocPullPage is one page of a repository's pull requests.
+	DocPullPage struct {
+		PageInfo   DocPageInfo `json:"pageInfo"`
+		Nodes      []DocPull   `json:"nodes"`
+		TotalCount int         `json:"totalCount"`
+	}
+
+	// DocPullPayload is [PRRead]'s data.
+	DocPullPayload struct {
+		RateLimit  *DocRateLimit `json:"rateLimit"`
+		Repository *DocPullRepo  `json:"repository"`
+	}
+
+	// DocPullRepo is the repository [PRRead] answered; Pull is nil where it
+	// holds no pull request of that number.
+	DocPullRepo struct {
+		Pull          *DocPull `json:"pullRequest"`
+		NameWithOwner string   `json:"nameWithOwner"`
+		DatabaseID    int64    `json:"databaseId"`
+	}
+
+	// DocPull is one pull request as the documents select it.
+	DocPull struct { //nolint:govet // fieldalignment: the field order is the document's own selection order, so a reader compares this type against the query it decodes
+		Number           int             `json:"number"`
+		Title            string          `json:"title"`
+		Body             string          `json:"body"`
+		URL              string          `json:"url"`
+		CreatedAt        time.Time       `json:"createdAt"`
+		UpdatedAt        time.Time       `json:"updatedAt"`
+		IsDraft          bool            `json:"isDraft"`
+		State            string          `json:"state"`
+		Author           *DocActor       `json:"author"`
+		HeadRefName      string          `json:"headRefName"`
+		HeadRepository   *DocRepoRef     `json:"headRepository"`
+		BaseRefName      string          `json:"baseRefName"`
+		HeadRefOID       string          `json:"headRefOid"`
+		Mergeable        string          `json:"mergeable"`
+		MergeStateStatus string          `json:"mergeStateStatus"`
+		AutoMergeRequest *DocAutoMerge   `json:"autoMergeRequest"`
+		Labels           *DocLabels      `json:"labels"`
+		Comments         *int            `json:"totalCommentsCount"`
+		Reviews          *DocReviews     `json:"latestOpinionatedReviews"`
+		Commits          *DocPullCommits `json:"commits"`
+	}
+
+	// DocAutoMerge is a pull request's armed auto-merge request; its
+	// presence is the armed answer.
+	DocAutoMerge struct {
+		EnabledAt *time.Time `json:"enabledAt"`
+	}
+
+	// DocReviews is a pull request's latest opinionated review per
+	// reviewer, nil where the document left it out.
+	DocReviews struct {
+		Nodes      []DocReview `json:"nodes"`
+		TotalCount int         `json:"totalCount"`
+	}
+
+	// DocReview is one review's state.
+	DocReview struct {
+		State string `json:"state"`
+	}
+
+	// DocPullCommits is a pull request's last commit.
+	DocPullCommits struct {
+		Nodes []DocPullCommit `json:"nodes"`
+	}
+
+	// DocPullCommit is one node of the commits connection.
+	DocPullCommit struct {
+		Commit *DocCommitObject `json:"commit"`
+	}
+)
+
+// Rollup is the status rollup of the pull request's head commit, nil where
+// none was answered.
+func (p *DocPull) Rollup() *DocRollup {
+	if p.Commits == nil || len(p.Commits.Nodes) == 0 {
+		return nil
+	}
+	if c := p.Commits.Nodes[len(p.Commits.Nodes)-1].Commit; c != nil {
+		return c.Rollup
+	}
+	return nil
+}
+
+// Cost is the points the document charged, as its rate-limit block states.
+func (p *DocPullsPayload) Cost() int {
+	return p.RateLimit.charged()
+}
+
+// Cost is the points the document charged, as its rate-limit block states.
+func (p *DocPullPayload) Cost() int {
+	return p.RateLimit.charged()
+}

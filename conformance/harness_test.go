@@ -112,6 +112,7 @@ type subject struct {
 	repo         forgeapi.RepoRef
 	edit         forgeapi.RepoEdit
 	issue        forgeapi.IssueRef
+	pr           forgeapi.PRRef
 	run          forgeapi.RunRef
 }
 
@@ -127,6 +128,7 @@ func canonicalSubject(p spec.Product) subject {
 			Description: new(repoDesc), Visibility: new(forgeapi.VisibilityPublic), Topics: &[]string{repoTopic}, DefaultBranch: new(targetBranch),
 		},
 		issue: forgeapi.IssueRef{Number: issueNumber},
+		pr:    forgeapi.PRRef{Number: prNumber},
 		run:   forgeapi.RunRef{ID: runID},
 	}
 }

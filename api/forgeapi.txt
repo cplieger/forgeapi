@@ -30,6 +30,22 @@ type Acquisition interface {
 	Token() masked.Secret
 	Facts() SourceFacts
 }
+type ActionState struct {
+	Mergeable Support
+	Checks CheckState
+	ChecksPassing int
+	ChecksFailing int
+	ChecksPending int
+	ChecksNeutral int
+	ChecksCancelled int
+	ChecksSkipped int
+	ChecksUnknown int
+	ChecksTotal int
+	AutoMergeArmed Support
+	MergeBlocked MergeBlockReason
+	Approvals int
+	ChangesRequested int
+}
 type Answer struct {
 	Limit Limit
 	Elapsed time.Duration
@@ -90,10 +106,12 @@ type BoundSource interface {
 type Budget struct {
 	ListPages int
 	StatusPages int
+	StatusReadsPerInterval int
 	Retries int
 	ReadConcurrency int
 	MutationConcurrency int
 	OperationTimeout time.Duration
+	StatusTimePerInterval time.Duration
 	MutationInterval time.Duration
 }
 const BudgetRemainingUnknown = -1
@@ -101,6 +119,7 @@ type BudgetState struct {
 	Remaining int
 	Reset time.Time
 	LastCost int
+	RotationCursor RotationCursor
 	ReadCache ReadCacheState
 	Pools []PoolState
 }
@@ -161,6 +180,7 @@ func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOptio
 func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
+func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
 func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error)
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
@@ -168,6 +188,7 @@ func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption)
 func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
+func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
 func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error)
@@ -210,13 +231,16 @@ const CodeHeaderReserved = "header_reserved"
 const CodeLabelPageTruncated = "label_page_truncated"
 const CodeListChanged = "list_changed"
 const CodeListIncomplete = "list_incomplete"
+const CodeListMergeStateInvalid = "list_merge_state_invalid"
 const CodeListOwnerInvalid = "list_owner_invalid"
+const CodeListReviewsInvalid = "list_reviews_invalid"
 const CodeListSinceInvalid = "list_since_invalid"
 const CodeListStateInvalid = "list_state_invalid"
 const CodeMutationsDisabled = "mutations_disabled"
 const CodeNotMergeable = "not_mergeable"
 const CodeOutcomeUnknown = "outcome_unknown"
 const CodeOwnerUnresolved = "owner_unresolved"
+const CodePRNotFound = "pr_not_found"
 const CodePageBoundInvalid = "page_bound_invalid"
 const CodePlaintextRefused = "plaintext_refused"
 const CodePollIntervalHeld = "poll_interval_held"
@@ -349,6 +373,8 @@ const DefaultReadCacheBytes = 32 << 20
 const DefaultReadConcurrency = 2
 const DefaultRetries = 2
 const DefaultStatusPages = 3
+const DefaultStatusReadsPerInterval = 20
+const DefaultStatusTimePerInterval = 60 * time.Second
 type Destination struct {
 	// contains unexported members
 }
@@ -568,6 +594,16 @@ const LockResolved LockReason = iota + 3
 const LockSpam LockReason = iota + 4
 const LockTooHeated LockReason = iota + 2
 const MaxRedirectHops = 5
+const MergeBlockBehind MergeBlockReason = iota + 6
+const MergeBlockBlocked MergeBlockReason = iota + 7
+const MergeBlockChecksFailing MergeBlockReason = iota + 4
+const MergeBlockChecksRunning MergeBlockReason = iota + 5
+const MergeBlockConflicts MergeBlockReason = iota + 3
+const MergeBlockDraft MergeBlockReason = iota + 2
+const MergeBlockNone MergeBlockReason = iota + 1
+type MergeBlockReason int
+func (m MergeBlockReason) String() string
+const MergeBlockUnknown MergeBlockReason = iota
 type Move struct {
 	ForgeID int64
 	To *Repository
@@ -642,6 +678,12 @@ const OwnerUser OwnerKind = iota + 1
 type PRRef struct {
 	Number int
 }
+type PRState int
+func (s PRState) String() string
+const PRStateClosed PRState = iota + 2
+const PRStateMerged PRState = iota + 3
+const PRStateOpen PRState = iota + 1
+const PRStateUnknown PRState = iota
 type Pacing struct {
 	Writes []Window
 	CPU time.Duration
@@ -656,6 +698,7 @@ type Page[T any] struct {
 	Next Cursor
 	Partial *Partial
 	Moved *Move
+	RepoForgeID int64
 	Total *int
 	Indexed bool
 }
@@ -696,6 +739,28 @@ const ProductGitHubCom Product = iota + 1
 const ProductGitLab Product = iota + 3
 const ProductGitea Product = iota + 4
 const ProductUnknown Product = iota
+type PullRequest struct {
+	Ref PRRef
+	Repo RepoRef
+	RepoForgeID int64
+	Title string
+	Body string
+	Author string
+	AuthorKind AccountKind
+	SourceBranch string
+	SourceRepo RepoRef
+	TargetBranch string
+	WebURL string
+	HeadSHA string
+	Labels []Label
+	Comments int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	State PRState
+	Draft bool
+	Action ActionState
+	Partial *Partial
+}
 type Quota struct {
 	Instance string
 	Kind QuotaKind
@@ -714,6 +779,9 @@ type ReadCacheState struct {
 	Bytes int64
 }
 func ReadLimit(p Product, status int, h http.Header, body []byte) Limit
+type ReadOption interface {
+	// contains unexported members
+}
 type Release struct {
 	TagName string
 	Name string
@@ -820,6 +888,11 @@ const ResultLost = Result(4)
 const ResultOK = Result(1)
 const ResultUnknown = Result(0)
 const ResultUnsent = Result(5)
+type ReviewsOption interface {
+	ListOption
+	ReadOption
+}
+type RotationCursor string
 type Run struct {
 	Ref RunRef
 	Repo RepoRef
@@ -957,6 +1030,7 @@ func WithCounters(c Counters) Option
 func WithLabels(names ...string) ListOption
 func WithListPages(n int) Option
 func WithLogger(l *slog.Logger) Option
+func WithMergeState(read bool) ListOption
 func WithMutationConcurrency(n int) Option
 func WithMutationInterval(d time.Duration) Option
 func WithMutationReserve(n int) Option
@@ -970,10 +1044,14 @@ func WithProbe(owner string, needs ...string) GrantOption
 func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option
+func WithReviews(read bool) ReviewsOption
+func WithRotationCursor(c RotationCursor) Option
 func WithRunState(s RunState) ListOption
 func WithSince(t time.Time) ListOption
 func WithState(s ListState) ListOption
 func WithStatusPages(n int) Option
+func WithStatusReadsPerInterval(n int) Option
+func WithStatusTimePerInterval(d time.Duration) Option
 func WithTagPrefix(prefix string) ListOption
 func WithVisibility(v Visibility) ListOption
 func WithWireTransport(rt http.RoundTripper) Option
@@ -1299,6 +1377,7 @@ type Fake struct {
 	Issues *Issues
 	Checks *Checks
 	Releases *Releases
+	Pulls *Pulls
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -1361,6 +1440,29 @@ type Org struct {
 	Visibility string
 	ID int64
 }
+type PullRequest struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Title string
+	Body string
+	State string
+	Author string
+	HeadRef string
+	HeadSHA string
+	BaseRef string
+	Labels []int64
+	Reviews []Review
+	Number int
+	Comments int
+	ReviewComments int
+	Draft bool
+	Merged bool
+	Mergeable bool
+}
+type Pulls struct {
+	// contains unexported members
+}
+func (s *Pulls) Add(repo string, pr *PullRequest)
 type Release struct {
 	CreatedAt time.Time
 	PublishedAt time.Time
@@ -1410,6 +1512,13 @@ type Request struct {
 	Query string
 	Body string
 	Authorized bool
+}
+type Review struct {
+	State string
+	ReviewerID int64
+	ID int64
+	Stale bool
+	Dismissed bool
 }
 type Run struct {
 	CreatedAt time.Time
@@ -1894,6 +2003,7 @@ type Fake struct {
 	Issues *Issues
 	Releases *Releases
 	Commits *Commits
+	Pulls *Pulls
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -2008,6 +2118,31 @@ type PendingDeployment struct {
 	WaitTimer int64
 	CanApprove bool
 }
+type PullRequest struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Title string
+	Body string
+	State string
+	Author string
+	AuthorType string
+	HeadRef string
+	HeadRepo string
+	BaseRef string
+	HeadSHA string
+	Mergeable string
+	MergeState string
+	Labels []Label
+	Reviews []string
+	Number int
+	Comments int
+	Draft bool
+	AutoMerge bool
+}
+type Pulls struct {
+	// contains unexported members
+}
+func (s *Pulls) Add(repo string, pr *PullRequest)
 type Release struct {
 	CreatedAt time.Time
 	PublishedAt time.Time
@@ -2200,6 +2335,7 @@ type Fake struct {
 	Issues *Issues
 	Pipelines *Pipelines
 	Releases *Releases
+	MergeRequests *MergeRequests
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -2273,6 +2409,33 @@ type Link struct {
 	LinkType string
 	ID int64
 }
+type MergeRequest struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Title string
+	Description string
+	State string
+	Author string
+	SourceBranch string
+	SourceProject string
+	TargetBranch string
+	HeadSHA string
+	DetailedMergeStatus string
+	PipelineStatus string
+	Labels []string
+	ReviewStates []string
+	IID int
+	Notes int
+	Approvals int
+	AuthorBot bool
+	Draft bool
+	Mergeable bool
+	AutoMerge bool
+}
+type MergeRequests struct {
+	// contains unexported members
+}
+func (s *MergeRequests) Add(projectID int64, mr *MergeRequest)
 type Namespace struct {
 	Path string
 	Name string

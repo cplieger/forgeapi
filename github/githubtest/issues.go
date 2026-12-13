@@ -495,7 +495,7 @@ func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 		labels = append(labels, map[string]any{keyName: l.Name, keyColor: l.Color, keyDescription: l.Description})
 	}
 	rec := map[string]any{
-		keyID: is.ID, keyNumber: is.Number, keyState: is.State, "title": is.Title, keyBody: is.Body,
+		keyID: is.ID, keyNumber: is.Number, keyState: is.State, keyTitle: is.Title, keyBody: is.Body,
 		keyUser:      map[string]any{keyLogin: is.Author, keyID: 1, keyType: is.AuthorType},
 		keyWebURL:    f.web + "/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), "closed_at": stamp(is.ClosedAt),
@@ -595,7 +595,7 @@ func issueNode(web, repo string, is *Issue) map[string]any {
 		issueType = map[string]any{keyName: is.Type}
 	}
 	return map[string]any{
-		typename: "Issue", keyDatabaseID: is.ID, keyNumber: is.Number, "title": is.Title, keyBody: is.Body,
+		typename: "Issue", keyDatabaseID: is.ID, keyNumber: is.Number, keyTitle: is.Title, keyBody: is.Body,
 		keyURL: web + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyCreatedDoc: stamp(is.CreatedAt), keyUpdatedDoc: stamp(is.UpdatedAt),
 		"closedAt": stamp(is.ClosedAt), "lastEditedAt": nil, "publishedAt": stamp(is.CreatedAt),
 		keyState: upper(is.State), "stateReason": nullable(enumOf(is.StateReason)), "locked": is.Locked,

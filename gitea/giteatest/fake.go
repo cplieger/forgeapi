@@ -164,6 +164,8 @@ type Fake struct {
 	Checks *Checks
 	// Releases is the repositories' releases, their assets, and tags.
 	Releases *Releases
+	// Pulls is the repositories' pull requests and their reviews.
+	Pulls *Pulls
 
 	srv       *httptest.Server
 	mux       *http.ServeMux
@@ -203,7 +205,7 @@ func New(t testing.TB, p forgeapi.Product) *Fake {
 	default:
 		t.Fatalf("giteatest.New(%v): want ProductGitea or ProductForgejo", p)
 	}
-	f.Issues, f.Checks, f.Releases = &Issues{f: f}, &Checks{f: f}, &Releases{f: f}
+	f.Issues, f.Checks, f.Releases, f.Pulls = &Issues{f: f}, &Checks{f: f}, &Releases{f: f}, &Pulls{f: f}
 	f.routes()
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -394,6 +396,7 @@ func (f *Fake) routes() {
 	f.Issues.routes(m)
 	f.Checks.routes(m)
 	f.Releases.routes(m)
+	f.Pulls.routes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	f.mux = m
 }

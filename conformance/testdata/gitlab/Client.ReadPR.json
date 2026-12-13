@@ -1,0 +1,90 @@
+{
+  "//": "cut from a recorded read-pr response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the userNotesCount key cut from a recorded ReadPR response, read 2026-11-16, its count replaced with the canonical subject's; the approvedBy and reviewers keys cut from a recorded PRRead response, read 2026-11-16, their count and review states replaced with the canonical subject's two approvals and one change request; adapted to the PRList and PRRead documents at this tag: project.id set to the global id of project 3 and each merge request's projectId to 3, the canonical repository id, and the author's bot, labels' count and pageInfo added, from GitLab's ProjectType and MergeRequestType GraphQL types at v19.6.3-ee; userPermissions, mergedAt and the head pipeline's sha dropped, which the documents no longer select",
+  "routes": [
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "queryComplexity": {
+            "score": 99,
+            "limit": 200
+          },
+          "project": {
+            "id": "gid://gitlab/Project/3",
+            "fullPath": "example/example",
+            "mergeRequest": {
+              "iid": "1",
+              "title": "Example pull request",
+              "description": "Example body.",
+              "author": {
+                "username": "example-user",
+                "bot": false
+              },
+              "sourceBranch": "example-feature",
+              "sourceProject": {
+                "fullPath": "example/example"
+              },
+              "targetBranch": "main",
+              "webUrl": "https://forge.example/example/example/pull/1",
+              "createdAt": "2026-01-01T00:00:00Z",
+              "updatedAt": "2026-01-02T00:00:00Z",
+              "state": "opened",
+              "draft": false,
+              "mergeable": true,
+              "detailedMergeStatus": "MERGEABLE",
+              "autoMergeEnabled": false,
+              "diffHeadSha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+              "labels": {
+                "count": 1,
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "title": "example-label",
+                    "color": "#ededed",
+                    "description": "Example label."
+                  }
+                ]
+              },
+              "userNotesCount": 3,
+              "approvedBy": {
+                "count": 2
+              },
+              "reviewers": {
+                "pageInfo": {
+                  "hasNextPage": false
+                },
+                "nodes": [
+                  {
+                    "mergeRequestInteraction": {
+                      "reviewState": "APPROVED"
+                    }
+                  },
+                  {
+                    "mergeRequestInteraction": {
+                      "reviewState": "REQUESTED_CHANGES"
+                    }
+                  },
+                  {
+                    "mergeRequestInteraction": {
+                      "reviewState": "UNREVIEWED"
+                    }
+                  }
+                ]
+              },
+              "headPipeline": {
+                "status": "SUCCESS"
+              },
+              "projectId": 3
+            }
+          }
+        }
+      }
+    }
+  ]
+}

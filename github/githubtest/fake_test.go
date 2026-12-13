@@ -51,6 +51,12 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 		Assets: []githubtest.Asset{{ID: 51, Name: "example.tar.gz", ContentType: "application/gzip", Size: 1024, DownloadCount: 5, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0)}},
 	})
 	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v1.0.0", Commit: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"})
+	f.Pulls.Add("example/example", &githubtest.PullRequest{
+		Number: 1, Title: "Example pull request", Body: "Example body.", State: "OPEN", Author: "example-user", AuthorType: "User",
+		HeadRef: "example-feature", HeadRepo: "example/example", BaseRef: "main", HeadSHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+		Mergeable: "MERGEABLE", MergeState: "CLEAN", Labels: []githubtest.Label{{Name: "example-label", Color: "ededed", Description: "Example label."}},
+		Reviews: []string{"APPROVED", "CHANGES_REQUESTED", "APPROVED"}, Comments: 3, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
+	})
 	f.Commits.Add("example/example", &githubtest.Commit{SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Branches: []string{"main"}})
 	f.Commits.AddStatus("example/example", "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", &githubtest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1",
@@ -104,6 +110,29 @@ func TestFakeServesTheBaseReads(t *testing.T) {
 				t.Errorf("ListOwners = (%+v, %v), want the user then the organization", page, err)
 			}
 		})
+	}
+}
+
+func TestFakeServesThePullRequestReads(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	c := f.Client(t, "ghp_example")
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	page, err := c.ListPRs(t.Context(), ref)
+	if err != nil || len(page.Items) != 1 || page.RepoForgeID != 3 {
+		t.Fatalf("ListPRs = (%+v, %v), want the one pull request of repository 3", page, err)
+	}
+	pr := page.Items[0]
+	if pr.Action.Checks != forgeapi.CheckPassing || pr.Action.ChecksTotal != 1 || pr.Action.Approvals != 2 || pr.Action.ChangesRequested != 1 || pr.Action.MergeBlocked != forgeapi.MergeBlockNone {
+		t.Errorf("ListPRs row = %+v, want the one passing status, two approvals, one change request and nothing blocking", pr.Action)
+	}
+	if page, err := c.ListPRs(t.Context(), ref, forgeapi.WithState(forgeapi.ListStateClosed)); err != nil || len(page.Items) != 0 {
+		t.Errorf("ListPRs(closed) = (%+v, %v), want none", page, err)
+	}
+	if got, err := c.ReadPR(t.Context(), ref, forgeapi.PRRef{Number: 1}); err != nil || got.Title != "Example pull request" || got.RepoForgeID != 3 {
+		t.Errorf("ReadPR(1) = (%+v, %v), want it", got, err)
+	}
+	if _, err := c.ReadPR(t.Context(), ref, forgeapi.PRRef{Number: 2}); asError(t, err).Code != forgeapi.CodePRNotFound {
+		t.Errorf("ReadPR(2) = %v, want %s", err, forgeapi.CodePRNotFound)
 	}
 }
 
@@ -316,6 +345,8 @@ var documentRequests = map[string]string{
 	"Client.CommitStatus.json": `{"operationName":"CommitRollup","variables":{"owner":"example","name":"example","ref":"` + sha + `","first":100}}`,
 	"Client.ListLabels.json":   `{"operationName":"RepoLabels","variables":{"owner":"example","name":"example","first":100}}`,
 	"Client.ListMyIssues.json": `{"operationName":"IssueMine","variables":{"q":"type:issue author:@me state:open","first":100}}`,
+	"Client.ListPRs.json":      `{"operationName":"PRList","variables":{"owner":"example","name":"example","first":30,"states":["OPEN"],"mergeState":true,"reviews":true}}`,
+	"Client.ReadPR.json":       `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":1,"mergeState":true,"reviews":true}}`,
 }
 
 // fixtureRoute is one route a conformance fixture records.

@@ -57,7 +57,7 @@ type (
 // [DocLabelsPayload], each with the times only the GraphQL Label carries.
 var RepoLabels = Document{
 	Name:    "RepoLabels",
-	Absence: "repository",
+	Absence: RepositoryRoot,
 	Text: `query RepoLabels($owner: String!, $name: String!, $first: Int!, $after: String) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner

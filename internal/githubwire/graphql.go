@@ -12,6 +12,10 @@ import (
 const rateLimitSelection = `
   rateLimit { cost limit nodeCount remaining resetAt used }`
 
+// RepositoryRoot is the root field every repository-scoped document selects
+// and answers its absence at.
+const RepositoryRoot = "repository"
+
 // Document is one named GraphQL document: its operation name, its text, and
 // Absence, a nullable root field whose NOT_FOUND error is the schema's answer for
 // no such node, so an envelope carrying only that error is an answer.

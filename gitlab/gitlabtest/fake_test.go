@@ -47,6 +47,13 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 		Author: "example-user", Labels: []string{"example-label"}, Notes: 3, DueDate: "2026-01-20", Locked: true,
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 	})
+	f.MergeRequests.Add(projectID, &gitlabtest.MergeRequest{
+		IID: 1, Title: "Example pull request", Description: "Example body.", State: "opened", Author: "example-user",
+		SourceBranch: "example-feature", SourceProject: "example/example", TargetBranch: "main", HeadSHA: sha,
+		Mergeable: true, DetailedMergeStatus: "MERGEABLE", PipelineStatus: "SUCCESS", Labels: []string{"example-label"}, Notes: 3,
+		Approvals: 2, ReviewStates: []string{"APPROVED", "REQUESTED_CHANGES", "UNREVIEWED"},
+		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	})
 	f.Pipelines.Add(projectID, &gitlabtest.Pipeline{
 		ID: 31, IID: 4, Ref: "main", SHA: sha, Status: "running", Source: "push", Name: "build", User: "example-user",
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
@@ -105,6 +112,8 @@ var writeRequests = map[string]string{
 var (
 	documentRequests = map[string]string{
 		"Client.ListOwners.json": `{"operationName":"CurrentNamespace","variables":{}}`,
+		"Client.ListPRs.json":    `{"operationName":"PRList","variables":{"fullPath":"example/example","state":"opened","first":100,"mergeState":true,"reviews":true}}`,
+		"Client.ReadPR.json":     `{"operationName":"PRRead","variables":{"fullPath":"example/example","iid":"1","reviews":true}}`,
 	}
 	unserved = map[string]string{
 		"Client.GrantCaps.json": "the grant probe reads a merge request, which this fake holds none of",
@@ -274,4 +283,26 @@ func asError(t *testing.T, err error) *forgeapi.Error {
 		t.Fatalf("error = %v, want a *forgeapi.Error", err)
 	}
 	return e
+}
+
+func TestFakeServesTheMergeRequestReads(t *testing.T) {
+	f := seeded(t)
+	c := f.Client(t, "glpat-example")
+	page, err := c.ListPRs(t.Context(), exampleRef)
+	if err != nil || len(page.Items) != 1 || page.RepoForgeID != projectID {
+		t.Fatalf("ListPRs = (%+v, %v), want the one merge request of project %d", page, err, projectID)
+	}
+	if a := page.Items[0].Action; a.Checks != forgeapi.CheckPassing || a.Approvals != 2 || a.ChangesRequested != 1 || a.MergeBlocked != forgeapi.MergeBlockNone {
+		t.Errorf("ListPRs row action = %+v, want a passing pipeline, two approvals, one change request and nothing blocking", a)
+	}
+	if page, err := c.ListPRs(t.Context(), exampleRef, forgeapi.WithState(forgeapi.ListStateMerged)); err != nil || len(page.Items) != 0 {
+		t.Errorf("ListPRs(merged) = (%+v, %v), want none", page, err)
+	}
+	if got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 1}); err != nil || got.Title != "Example pull request" {
+		t.Errorf("ReadPR(1) = (%+v, %v), want it", got, err)
+	}
+	var fe *forgeapi.Error
+	if _, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 2}); !errors.As(err, &fe) || fe.Code != forgeapi.CodePRNotFound {
+		t.Errorf("ReadPR(2) = %v, want %s", err, forgeapi.CodePRNotFound)
+	}
 }

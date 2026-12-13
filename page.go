@@ -146,6 +146,13 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	// consumer re-points its stored reference to [Move.To]. It is nil on every
 	// ordinary read. It is the value [Error.Moved] carries on the refusal arm.
 	Moved *Move
+	// RepoForgeID is the forge id of the repository that answered a
+	// repository's page ([Client.ListPRs]), taken from the answer, rows or
+	// none; zero on a list spanning repositories and on a page that sent no
+	// request. A caller joining the page to a repository it holds by id
+	// compares the two, since a list read by path answers whatever
+	// repository holds the path now.
+	RepoForgeID int64
 	// Total is the count of rows the forge states for the whole list, nil
 	// where it states none or the list answers other rows than it counts.
 	Total *int

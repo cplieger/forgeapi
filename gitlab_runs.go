@@ -19,7 +19,7 @@ import (
 // v19.6.3-ee), each status in one state. A pipeline held on a manual job
 // waits for a person to play it.
 var gitlabRunStates = map[string]RunState{
-	memberCreated: RunQueued, "waiting_for_resource": RunQueued, "preparing": RunQueued, memberPending: RunQueued, "scheduled": RunQueued,
+	memberCreated: RunQueued, "waiting_for_resource": RunQueued, memberPreparing: RunQueued, memberPending: RunQueued, "scheduled": RunQueued,
 	memberRunning: RunInProgress, "waiting_for_callback": RunInProgress, "canceling": RunInProgress,
 	memberManual:  RunWaiting,
 	memberSuccess: RunCompleted, memberFailed: RunCompleted, memberCanceled: RunCompleted, memberSkipped: RunCompleted,

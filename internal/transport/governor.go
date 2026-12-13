@@ -23,14 +23,15 @@ import (
 // Lock order: an account's lock, then mu.
 type governor struct {
 	counters Counters
+	reset    time.Time
 	now      func() time.Time
 	bound    atomic.Pointer[binding]
 	// refined is the pool an answer moved a variant, or a rowless
 	// operation, onto ([governor.current]).
 	refined   map[string]string
 	parent    budgetParent
-	reset     time.Time
 	handoff   handoff
+	fold      foldWindow
 	family    Product
 	remaining int
 	lastCost  int
@@ -64,6 +65,7 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 		family:    family,
 		remaining: budgetRemainingUnknown,
 		reserve:   set.MutationReserve,
+		fold:      foldWindow{cursor: set.RotationCursor, readsCap: set.Bounds.StatusReadsPerInterval, timeCap: set.Bounds.StatusTimePerInterval},
 		refined:   map[string]string{},
 		parent:    parent,
 		client:    clients.Add(1),
@@ -173,10 +175,11 @@ func (g *governor) state() Budget {
 		remaining, reset = budgetRemainingUnknown, time.Time{}
 	}
 	return Budget{
-		Remaining: remaining,
-		Reset:     reset,
-		LastCost:  g.lastCost,
-		Pools:     pools,
+		Remaining:      remaining,
+		Reset:          reset,
+		LastCost:       g.lastCost,
+		Pools:          pools,
+		RotationCursor: g.fold.cursor,
 	}
 }
 
@@ -467,4 +470,62 @@ func jsonEncoder(w io.Writer) *json.Encoder {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	return enc
+}
+
+// foldWindow is the rolling interval that bounds one client's folded-status
+// reads, the reads a list pays one request per row for: how many it admits,
+// the wall clock they spend, and where the rotation over its rows stands.
+type foldWindow struct {
+	start    time.Time
+	cursor   string
+	readsCap int
+	reads    int
+	folds    int
+	timeCap  time.Duration
+	spent    time.Duration
+	cost     time.Duration
+}
+
+// admitFold reports whether one folded-status read fits the current
+// interval: under the count cap, under the clock allowance, and, once a read
+// has been measured, with room left for one more of its mean cost. A zero
+// allowance rolls the interval at the default length, so it holds the count
+// cap rather than resetting it on every call.
+func (g *governor) admitFold() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	f, now := &g.fold, g.now()
+	length := f.timeCap
+	if length <= 0 {
+		length = DefaultStatusTimePerInterval
+	}
+	if f.start.IsZero() || now.Sub(f.start) >= length {
+		f.start, f.reads, f.spent = now, 0, 0
+	}
+	if f.reads >= f.readsCap || f.spent >= f.timeCap {
+		return false
+	}
+	if f.folds > 0 && f.cost/time.Duration(f.folds) > length-now.Sub(f.start) {
+		return false
+	}
+	f.reads++
+	return true
+}
+
+// spendFold charges one admitted read's measured wall clock to the interval
+// and to the running mean.
+func (g *governor) spendFold(d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.fold.spent += d
+	g.fold.cost += d
+	g.fold.folds++
+}
+
+// rotate records the row the rotation reached, which [Budget.RotationCursor]
+// reports so a consumer resumes it in its next client.
+func (g *governor) rotate(cursor string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.fold.cursor = cursor
 }

@@ -198,6 +198,18 @@ func (s *Issues) holds(q *issueFilter, repo string, is *Issue) bool {
 	return true
 }
 
+// labelRecords is the records of the labels ids name in repo.
+func (s *Issues) labelRecords(repo string, ids []int64) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	carried := s.carried(repo, &Issue{Labels: ids})
+	out := make([]map[string]any, 0, len(carried))
+	for i := range carried {
+		out = append(out, s.labelRecord(repo, &carried[i]))
+	}
+	return out
+}
+
 // carried is the labels is carries; s.mu is held.
 func (s *Issues) carried(repo string, is *Issue) []Label {
 	owner, _, _ := strings.Cut(repo, "/")

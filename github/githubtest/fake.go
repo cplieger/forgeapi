@@ -118,6 +118,8 @@ type Fake struct {
 	// Commits is the repositories' commits, statuses and check runs the
 	// fake serves.
 	Commits *Commits
+	// Pulls is the repositories' pull requests the fake serves.
+	Pulls *Pulls
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -172,6 +174,7 @@ const (
 	keyErrors          = "errors"
 	keyNameWithOwner   = "nameWithOwner"
 	keyBody            = "body"
+	keyTitle           = "title"
 	keyUser            = "user"
 	keyAuthor          = "author"
 	keyNodeID          = "node_id"
@@ -242,7 +245,7 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 		tls:       tls,
 	}
 	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
-	f.Commits = &Commits{f: f}
+	f.Commits, f.Pulls = &Commits{f: f}, &Pulls{f: f}
 	f.routes()
 	if tls {
 		f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
@@ -893,20 +896,26 @@ type docRequest struct {
 
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
-	After   *string `json:"after"`
-	Privacy *string `json:"privacy"`
-	Owner   string  `json:"owner"`
-	Name    string  `json:"name"`
-	Ref     string  `json:"ref"`
-	Query   string  `json:"q"`
-	First   int     `json:"first"`
+	After       *string  `json:"after"`
+	ChecksAfter *string  `json:"checksAfter"`
+	Privacy     *string  `json:"privacy"`
+	Owner       string   `json:"owner"`
+	Name        string   `json:"name"`
+	Ref         string   `json:"ref"`
+	Query       string   `json:"q"`
+	States      []string `json:"states"`
+	First       int      `json:"first"`
+	Number      int      `json:"number"`
+	MergeState  bool     `json:"mergeState"`
+	Reviews     bool     `json:"reviews"`
 }
 
 // typename is the GraphQL member naming an object's type.
 const typename = "__typename"
 
 // document answers the documents the base sends: RepoOwned, RepoLabels,
-// CommitRollup and IssueMine, each cursor an offset into the rows.
+// CommitRollup, IssueMine, PRList and PRRead, each cursor an offset into
+// the rows.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -922,8 +931,12 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		f.rollup(w, &req.Variables)
 	case "IssueMine":
 		f.issueSearch(w, &req.Variables)
+	case "PRList":
+		f.Pulls.list(w, &req.Variables)
+	case "PRRead":
+		f.Pulls.read(w, &req.Variables)
 	default:
-		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup and IssueMine alone"}}})
+		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, PRList and PRRead alone"}}})
 	}
 }
 

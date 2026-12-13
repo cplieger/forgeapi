@@ -65,6 +65,8 @@ type driver interface {
 	deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error
 	editRepo(ctx context.Context, repo RepoRef, req *RepoEdit) (Repository, error)
 	archiveRepo(ctx context.Context, repo RepoRef, archived bool) (Repository, error)
+	listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
+	readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.
@@ -426,11 +428,12 @@ func budgetOf(b *transport.Budget) BudgetState {
 		pools = append(pools, PoolState{Reset: p.Reset, Name: p.Name, Remaining: p.Remaining, Limit: p.Limit})
 	}
 	return BudgetState{
-		Remaining: b.Remaining,
-		Reset:     b.Reset,
-		LastCost:  b.LastCost,
-		ReadCache: ReadCacheState(b.ReadCache),
-		Pools:     pools,
+		Remaining:      b.Remaining,
+		Reset:          b.Reset,
+		LastCost:       b.LastCost,
+		RotationCursor: RotationCursor(b.RotationCursor),
+		ReadCache:      ReadCacheState(b.ReadCache),
+		Pools:          pools,
 	}
 }
 

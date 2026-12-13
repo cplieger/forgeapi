@@ -243,6 +243,8 @@ func TestOpenRefusesABudgetItCannotCarry(t *testing.T) {
 		"zero_mutation_concurrency":  forgeapi.WithMutationConcurrency(0),
 		"negative_mutation_interval": forgeapi.WithMutationInterval(-time.Second),
 		"negative_read_cache":        forgeapi.WithReadCache(-1),
+		"negative_status_reads":      forgeapi.WithStatusReadsPerInterval(-1),
+		"negative_status_time":       forgeapi.WithStatusTimePerInterval(-time.Second),
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, sent := countingInstance(t, http.StatusOK, nil)
@@ -255,5 +257,20 @@ func TestOpenRefusesABudgetItCannotCarry(t *testing.T) {
 				t.Errorf("Open with %s sent %d request(s), want 0", name, n)
 			}
 		})
+	}
+}
+
+// A rotation cursor outside the continuation encoding refuses Open with
+// CodeCursorInvalid before any request: something the consumer stored is
+// corrupt.
+func TestOpenRefusesAMalformedRotationCursor(t *testing.T) {
+	srv, sent := countingInstance(t, http.StatusOK, nil)
+	opts := append(openOptions(srv), forgeapi.WithRotationCursor("not a cursor"))
+	_, _, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
+	if problem := localRefusal(err, forgeapi.CodeCursorInvalid); problem != nil {
+		t.Errorf("Open with a malformed rotation cursor: %v", problem)
+	}
+	if n := sent.Load(); n != 0 {
+		t.Errorf("Open with a malformed rotation cursor sent %d request(s), want 0", n)
 	}
 }

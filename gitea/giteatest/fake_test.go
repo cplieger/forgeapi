@@ -49,6 +49,17 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 		ID: 11, Number: 1, Title: "Example issue", Body: "Example issue body.", State: "open", Author: "example-user",
 		Labels: []int64{31}, Comments: 3, Locked: true, DueDate: day.Add(19 * 24 * time.Hour), CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
 	})
+	f.Pulls.Add(repo, &giteatest.PullRequest{
+		Number: 1, Title: "Example pull request", Body: "Example body.", State: "open", Author: "example-user",
+		HeadRef: "example-feature", HeadSHA: sha, BaseRef: "main", Labels: []int64{31}, Comments: 2, ReviewComments: 1, Mergeable: true,
+		Reviews: []giteatest.Review{
+			{ID: 1, ReviewerID: 1, State: "APPROVED"},
+			{ID: 2, ReviewerID: 2, State: "REQUEST_CHANGES"},
+			{ID: 3, ReviewerID: 3, State: "REQUEST_REVIEW"},
+			{ID: 4, ReviewerID: 4, State: "APPROVED"},
+		},
+		CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
+	})
 	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main"}})
 	f.Checks.AddStatus(repo, sha, &giteatest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
@@ -354,6 +365,32 @@ func TestTheCombinedStateIsTheProductsRule(t *testing.T) {
 			// The seeded example/build success is a third context.
 			if combined.State != c.want {
 				t.Errorf("combined state of %q and a success = %q, want %q", c.states, combined.State, c.want)
+			}
+		})
+	}
+}
+
+func TestFakeServesThePullRequestReads(t *testing.T) {
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
+		t.Run(p.String(), func(t *testing.T) {
+			f := seeded(t, p)
+			c := f.Client(t, "example-token")
+			page, err := c.ListPRs(t.Context(), exampleRef)
+			if err != nil || len(page.Items) != 1 || page.RepoForgeID != example.ID {
+				t.Fatalf("ListPRs = (%+v, %v), want the one pull request of repository %d", page, err, example.ID)
+			}
+			if a := page.Items[0].Action; a.Checks != forgeapi.CheckPassing || a.Approvals != 2 || a.ChangesRequested != 1 {
+				t.Errorf("ListPRs row action = %+v, want the passing status, two approvals and one change request", a)
+			}
+			if page, err := c.ListPRs(t.Context(), exampleRef, forgeapi.WithState(forgeapi.ListStateClosed)); err != nil || len(page.Items) != 0 {
+				t.Errorf("ListPRs(closed) = (%+v, %v), want none", page, err)
+			}
+			if got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 1}); err != nil || got.Comments != 3 {
+				t.Errorf("ReadPR(1) = (%+v, %v), want it with both comment counts", got, err)
+			}
+			var fe *forgeapi.Error
+			if _, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 2}); !errors.As(err, &fe) || fe.Code != forgeapi.CodeRepoOrPRNotVisible {
+				t.Errorf("ReadPR(2) = %v, want %s", err, forgeapi.CodeRepoOrPRNotVisible)
 			}
 		})
 	}

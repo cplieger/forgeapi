@@ -21,8 +21,9 @@ type (
 func resolve(opts ...option) Settings {
 	s := Settings{
 		Bounds: Bounds{
-			ListPages: 3, StatusPages: 3, Retries: 2, ReadConcurrency: 2, MutationConcurrency: 1,
-			OperationTimeout: 20 * time.Second, MutationInterval: time.Second,
+			ListPages: 3, StatusPages: 3, StatusReadsPerInterval: 20, Retries: 2,
+			ReadConcurrency: 2, MutationConcurrency: 1, OperationTimeout: 20 * time.Second,
+			StatusTimePerInterval: DefaultStatusTimePerInterval, MutationInterval: time.Second,
 		},
 		MutationReserve: 50,
 		Mutations:       true,
@@ -164,3 +165,11 @@ const (
 	CapRerunChecks   = "rerun_checks"
 	EvidenceMetadata = "metadata"
 )
+
+func withStatusReadsPerInterval(n int) option {
+	return func(s *Settings) { s.Bounds.StatusReadsPerInterval = n }
+}
+
+func withStatusTimePerInterval(d time.Duration) option {
+	return func(s *Settings) { s.Bounds.StatusTimePerInterval = d }
+}
