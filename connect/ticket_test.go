@@ -96,7 +96,7 @@ func TestATicketExpiresAfterFifteenMinutes(t *testing.T) {
 		c := mustConnector(t, store)
 		d := &Draft{Key: "k", Connection: githubConn, Credential: Credential{Token: masked.NewSecret("ghp_one")}}
 		cand := mustCandidate(t, c, person, d)
-		tk := ticket{scope: store.Scope(), who: cand.who, dest: cand.target.live, cred: cand.cred, probe: cand.probe, kept: cand.kept, from: cand.from, kind: cand.kind}
+		tk := ticket{scope: store.Scope(), who: cand.who, dest: cand.target.live, cred: cand.cred, probe: cand.probe, kept: cand.kept, kind: cand.kind}
 		v, err := c.sealTicket(&tk)
 		if err != nil {
 			t.Fatalf("sealTicket = %v", err)
@@ -121,7 +121,7 @@ func TestATicketOpensOnlyForTheInstallationItChecked(t *testing.T) {
 		}}}
 	}
 	cand := mustCandidate(t, c, person, draft(creds.InstallationOfOrg("acme")))
-	tk := ticket{scope: store.Scope(), who: cand.who, dest: cand.target.live, cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept, from: cand.from, kind: cand.kind}
+	tk := ticket{scope: store.Scope(), who: cand.who, dest: cand.target.live, cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept, kind: cand.kind}
 	v, err := c.sealTicket(&tk)
 	if err != nil {
 		t.Fatalf("sealTicket = %v", err)
@@ -146,8 +146,7 @@ func TestTicketPayloadRoundTrips(t *testing.T) {
 	want := ticket{
 		expected: expectation{binding: 7, settingsRevision: 3, absentAt: 2, present: true},
 		expires:  1_900_000_000, who: [32]byte{1}, dest: [32]byte{2}, cred: [32]byte{3}, stored: [32]byte{4},
-		grant: [32]byte{5}, probe: [32]byte{6}, kept: [32]byte{7}, scope: [16]byte{8}, from: fromDevice,
-		kind: forgeapi.CredKindRotatingOAuth,
+		grant: [32]byte{5}, probe: [32]byte{6}, kept: [32]byte{7}, scope: [16]byte{8}, kind: forgeapi.CredKindRotatingOAuth,
 	}
 	b := want.encode()
 	if got, ok := decodeTicket(b); !ok || got != want {
@@ -157,9 +156,7 @@ func TestTicketPayloadRoundTrips(t *testing.T) {
 		"short":           func(b []byte) []byte { return b[:len(b)-1] },
 		"long":            func(b []byte) []byte { return append(b, 0) },
 		"another format":  func(b []byte) []byte { b[0] = ticketFormat + 1; return b },
-		"no provenance":   func(b []byte) []byte { b[1] = 0; return b },
-		"past provenance": func(b []byte) []byte { b[1] = byte(fromDevice) + 1; return b },
-		"a presence of 2": func(b []byte) []byte { b[3] = 2; return b },
+		"a presence of 2": func(b []byte) []byte { b[2] = 2; return b },
 	}
 	for name, mod := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -221,8 +218,8 @@ func TestAKeptCredentialsTicketNamesItsLineage(t *testing.T) {
 	if !tk.holds(store.Scope(), creds.Entry{Record: saved, Present: true}) {
 		t.Error("the ticket does not expect the saved record")
 	}
-	if tk.cred != [32]byte{} || tk.kind != forgeapi.CredKindStatic || tk.from != fromStore {
-		t.Errorf("ticket = print %v, %v, %v; want no print, the record's kind, from the store", tk.cred != [32]byte{}, tk.kind, tk.from)
+	if tk.cred != [32]byte{} || tk.kind != forgeapi.CredKindStatic {
+		t.Errorf("ticket = print %v, %v; want no print and the record's kind", tk.cred != [32]byte{}, tk.kind)
 	}
 	if tk.stored != c.tokenPrint(saved.Kind, saved.Token, saved.RefreshToken, saved.ClientID) {
 		t.Error("the ticket does not print the saved secret the check read")

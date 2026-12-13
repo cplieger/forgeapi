@@ -171,8 +171,7 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	}
 	t := ticket{
 		expected: expectationOf(e), scope: scope, who: cand.who, dest: cand.target.live,
-		cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept,
-		from: cand.from, kind: cand.kind,
+		cred: cand.cred, grant: cand.target.grant, probe: cand.probe, kept: cand.kept, kind: cand.kind,
 	}
 	if cand.from == fromStore {
 		if t.stored, err = c.storedPrint(d, &e.Record); err != nil {

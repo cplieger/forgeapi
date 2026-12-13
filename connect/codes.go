@@ -35,13 +35,12 @@ const (
 	codeRateLimited       errcode.Code = "forge_rate_limited"
 	codeRefused           errcode.Code = "forge_refused"
 
-	codeNotFound    errcode.Code = "not_found"
-	codeOutcome     errcode.Code = "outcome_unknown"
-	codeStoreDown   errcode.Code = "store_unavailable"
-	codeInvalidBody errcode.Code = "invalid_body"
-	actionRetarget               = "secret_retarget"
-	reasonDraft                  = "draft"
-	busyRetry                    = time.Second
+	codeNotFound   errcode.Code = "not_found"
+	codeOutcome    errcode.Code = "outcome_unknown"
+	codeStoreDown  errcode.Code = "store_unavailable"
+	actionRetarget              = "secret_retarget"
+	reasonDraft                 = "draft"
+	busyRetry                   = time.Second
 )
 
 // CapsDetail is forge_caps_insufficient's detail: the grant keys the forge

@@ -11,19 +11,19 @@ import (
 	"github.com/cplieger/go/sealed/v2"
 )
 
-// ticketTTL is how long a check's ticket opens: a device grant's ceiling, so
-// a check of a device sign-in's record outlives no grant.
+// ticketTTL is how long a check's ticket opens, a device grant's 15-minute
+// ceiling.
 const ticketTTL = 15 * time.Minute
 
 const ticketPurpose sealed.Purpose = "github.com/cplieger/forgeapi/connect check ticket"
 
 // ticketFormat leads every ticket payload, so a change of layout refuses the
 // tickets sealed before it.
-const ticketFormat = 1
+const ticketFormat = 2
 
-// ticketLen is the payload's fixed length: the format, provenance, kind and
-// presence bytes, four 8-byte counters, the 16-byte scope and seven digests.
-const ticketLen = 4 + 4*8 + 16 + 7*32
+// ticketLen is the payload's fixed length: the format, kind and presence
+// bytes, four 8-byte counters, the 16-byte scope and seven digests.
+const ticketLen = 3 + 4*8 + 16 + 7*32
 
 // ticket is what a check binds for the save that follows it.
 type ticket struct {
@@ -40,7 +40,6 @@ type ticket struct {
 	probe  [32]byte
 	kept   [32]byte
 	scope  [16]byte
-	from   provenance
 	kind   forgeapi.CredKind
 }
 
@@ -83,7 +82,7 @@ func (t *ticket) encode() []byte {
 	if t.expected.present {
 		present = 1
 	}
-	b = append(b, ticketFormat, byte(t.from), byte(t.kind), present) //nolint:gosec // G115: CredKind's members are 0 to 4
+	b = append(b, ticketFormat, byte(t.kind), present) //nolint:gosec // G115: CredKind's members are 0 to 4
 	b = binary.BigEndian.AppendUint64(b, t.expected.binding)
 	b = binary.BigEndian.AppendUint64(b, t.expected.settingsRevision)
 	b = binary.BigEndian.AppendUint64(b, t.expected.absentAt)
@@ -97,18 +96,18 @@ func (t *ticket) encode() []byte {
 
 // decodeTicket reads [ticket.encode]'s payload, false for any other bytes.
 func decodeTicket(b []byte) (ticket, bool) {
-	if len(b) != ticketLen || b[0] != ticketFormat || b[1] < byte(fromPerson) || b[1] > byte(fromDevice) || b[3] > 1 {
+	if len(b) != ticketLen || b[0] != ticketFormat || b[2] > 1 {
 		return ticket{}, false
 	}
-	t := ticket{from: provenance(b[1]), kind: forgeapi.CredKind(b[2])}
+	t := ticket{kind: forgeapi.CredKind(b[1])}
 	t.expected = expectation{
-		present:          b[3] == 1,
-		binding:          binary.BigEndian.Uint64(b[4:]),
-		settingsRevision: binary.BigEndian.Uint64(b[12:]),
-		absentAt:         binary.BigEndian.Uint64(b[20:]),
+		present:          b[2] == 1,
+		binding:          binary.BigEndian.Uint64(b[3:]),
+		settingsRevision: binary.BigEndian.Uint64(b[11:]),
+		absentAt:         binary.BigEndian.Uint64(b[19:]),
 	}
-	t.expires = int64(binary.BigEndian.Uint64(b[28:])) //nolint:gosec // G115: encode wrote an int64
-	b = b[36:]
+	t.expires = int64(binary.BigEndian.Uint64(b[27:])) //nolint:gosec // G115: encode wrote an int64
+	b = b[35:]
 	copy(t.scope[:], b[:16])
 	b = b[16:]
 	for _, d := range []*[32]byte{&t.who, &t.dest, &t.cred, &t.stored, &t.grant, &t.probe, &t.kept} {
@@ -130,8 +129,8 @@ func (c *Connector) sealTicket(t *ticket) (string, error) {
 
 // openTicket answers the ticket value names where it opens, before its
 // expiry, and binds exactly cand within scope, else [ErrConnectionChanged].
-// The provenance and kind need no comparison of their own: the kept set
-// names a kept credential, and a supplied one's print covers its kind.
+// The kind needs no comparison of its own: the kept set names a kept
+// credential, and a supplied one's print covers its kind.
 func (c *Connector) openTicket(value string, scope [16]byte, cand *candidate) (ticket, error) {
 	payload, _, err := c.tickets.Open(ticketPurpose, value)
 	if err != nil {
