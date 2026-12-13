@@ -13,7 +13,7 @@ connect is built for apps on GitHub, GitLab, Gitea and Forgejo whose owner conne
 - A save stores exactly the credential that was checked. The check answers a sealed `check_ticket` naming the caller, the key, the destination and the credential, and a save under another token, a changed destination, or a connection someone else saved since answers `409 connection_changed` with nothing sent to the forge or written.
 - The credential and the connection's own settings are one record of one `creds` store, written in one conditional write, so they never disagree.
 - A saved secret never goes to a destination nobody approved. A draft that keeps a saved token, App key, client key, proxy password or gateway header and names another destination or grant is refused before anything is sent, until the person approves it as the person action `secret_retarget`.
-- A save or a removal whose answer was lost answers the same success when it is sent again.
+- A save sent again after its answer was lost answers the same version. A removal sent again answers success with `revoked` false, since connect keeps nothing about the first attempt's revoke.
 - A remove names the version the person confirmed, so it never removes a connection saved after the screen was read, and it asks the forge to end the token where the token can end itself.
 - The check answers every grant verdict with its evidence, the owners the account reaches, and whether that list is whole.
 

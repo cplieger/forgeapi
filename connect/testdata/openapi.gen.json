@@ -1808,7 +1808,7 @@
               "store_failed": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Restart the app: the credential store was lost or closed, and nothing was written.",
+                "remediation": "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.",
                 "status": 503
               },
               "store_unavailable": {
@@ -3518,7 +3518,7 @@
               "forge_device_busy": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Finish or cancel a sign-in in progress, then start another.",
+                "remediation": "Finish a sign-in in progress, or wait for one to expire, then start another.",
                 "status": 429
               },
               "forge_rate_limited": {
@@ -3729,7 +3729,7 @@
               "store_failed": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Restart the app: the credential store was lost or closed, and nothing was written.",
+                "remediation": "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.",
                 "status": 503
               },
               "store_unavailable": {
@@ -5381,7 +5381,7 @@
               "store_failed": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Restart the app: the credential store was lost or closed, and nothing was written.",
+                "remediation": "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.",
                 "status": 503
               },
               "store_unavailable": {
@@ -6240,7 +6240,7 @@
               "store_failed": {
                 "adapter": "connect",
                 "no_effect": true,
-                "remediation": "Restart the app: the credential store was lost or closed, and nothing was written.",
+                "remediation": "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.",
                 "status": 503
               },
               "store_unavailable": {

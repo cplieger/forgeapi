@@ -38,7 +38,7 @@ No row takes an `If-Match`. `forge.save` takes the `check_ticket` its check answ
 | a version the key no longer holds | `connection_changed` (409) | nothing |
 | the key's version, a token refresh landed since | success | the removal |
 
-After the removal commits, connect asks the forge once to end the token, and `revoked` says whether it did. The removal stands whatever the forge answers, and nothing is kept to try the revoke again. The README's scope limits list the credentials no remove can end.
+After the removal commits, connect asks the forge once to end the token, and `revoked` says whether it did. The removal stands whatever the forge answers, and nothing is kept to try the revoke again, so a removal sent again after its answer was lost answers success with `revoked` false, whatever the first attempt's revoke did. The README's scope limits list the credentials no remove can end.
 
 `Config.Connection` answers the connection a removed record was saved for, from its settings, so a revoke reaches a forge behind a gateway header, a client certificate or a proxy. With none, connect revokes at the record's web base and family alone.
 
@@ -48,7 +48,7 @@ A draft that keeps a saved secret and names another destination or App grant tha
 
 ## A device sign-in
 
-`forge.device.start` runs the same retarget gate, then starts an OAuth device grant for the OAuth application `Rows.Grant` names, on GitHub or GitLab over `https`. One server-side poller per handle polls at the grant's own interval; `forge.device.read` reads its state and never polls. A handle is its starter's alone: another principal or session reads `not_found`, as an unknown or swept handle does. A principal holds at most 16 sign-ins and the process 256, and a start past either answers `forge_device_busy`. `forge.check` and `forge.save` take the handle as the draft's `device`; one save consumes it, and any other request on it answers `grant_consumed`.
+`forge.device.start` runs the same retarget gate, then starts an OAuth device grant for the OAuth application `Rows.Grant` names, on GitHub or GitLab over `https`. One server-side poller per handle polls at the grant's own interval; `forge.device.read` reads its state and never polls. A handle is its starter's alone: another principal or session reads `not_found`, as an unknown or swept handle does. A principal holds at most 16 sign-ins and the process 256, every sign-in counting until a minute after its code expires, and a start past either answers `forge_device_busy`. No row cancels a sign-in: an app that offers a cancel frees its place at once through `Connector.CancelDevice`. `forge.check` and `forge.save` take the handle as the draft's `device`; one save consumes it, and any other request on it answers `grant_consumed`.
 
 ## The codes
 
@@ -60,7 +60,7 @@ Every code but httpwire's own comes from connect's adapter, so it is in the cata
 | `connection_busy` | 409 | a token refresh of the connection met the save twice; `Retry-After` 1 s |
 | `connection_invalid` | 422 | the draft or its connection is refused; `reason` is forgeapi's code, or `draft` |
 | `reconnect_required` | 409 | the saved credential can no longer be used |
-| `store_failed` | 503 | the credential store was lost or closed, nothing written; `store_unavailable` (503, `Retry-After` 5 s) where it may recover |
+| `store_failed` | 503 | the credential store cannot take the write, nothing written: it was lost or closed, which a restart recovers, or it is full, which removing connections recovers; `store_unavailable` (503, `Retry-After` 5 s) where it may recover by itself |
 | `outcome_unknown` | 502 | the write may have landed; send the same request again |
 | `grant_consumed` | 409 | an earlier request saved this device sign-in |
 | `forge_device_pending` | 409 | the person has not approved the sign-in yet |
