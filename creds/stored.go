@@ -26,7 +26,7 @@ const (
 	textStoreFailed     = "the credential store failed"
 	textGone            = "the stored record is gone"
 	textOtherConnection = "the stored record is for another connection"
-	textUnopenable      = "the stored credential opens under no key the store holds"
+	textUnopenable      = "the stored credential does not open under the store's keys for this record"
 	textForeignClaim    = "a refresh of an ended process may have been processed"
 	textSpent           = "the stored credential is spent: the issuer rotated it and the pair it issued was lost"
 	textRefusedGrant    = "the issuer refused a refresh of the stored credential"

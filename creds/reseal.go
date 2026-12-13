@@ -16,7 +16,7 @@ import (
 // before the rotation counts what the rotation made stale. Pending writes
 // nothing; Reseal takes the directory as its writer, so the app must be
 // stopped, and seals each stale value again under its own purpose, answering
-// 0 once none is left. A value that opens under no key stays as it is and is
+// 0 once none is left. A value that does not open stays as it is and is
 // named by its record's family and binding, such as github/7.
 func ResealHook(dir string, opts ...Option) sealed.ResealHook {
 	opts = slices.Clip(slices.Clone(opts))
@@ -94,7 +94,7 @@ func judge(s *sealed.Sealer, st *fileState) sealed.ResealPending {
 			if r.sealed[f] == "" {
 				continue
 			}
-			_, current, err := s.OpenAtRest(purposeOf(key, &r.rec, f), r.sealed[f])
+			_, current, err := s.OpenAtRest(purposeOf(st.store, key, &r.rec, f), r.sealed[f])
 			switch {
 			case err != nil && !named:
 				p.Unopenable = append(p.Unopenable, r.rec.Family.String()+"/"+strconv.FormatUint(r.rec.Binding, 10))

@@ -4,11 +4,12 @@ This page lists, newest first, what each breaking release of forgeapi changed an
 
 ## Upgrading to v3.0.0-dev.59
 
-This dev tag binds each sealed value of a stored credential to the key the record is stored under and to its `Binding`, so a value copied into another record, or into a record created again at the same key, no longer opens. The API is unchanged.
+This dev tag binds each sealed value of a stored credential to the store's id, the key the record is stored under and its `Binding`, so a value copied into another record, into a record created again at the same key, or into another store's file, a store started again with `ResetFileStore` included, no longer opens. The API is unchanged.
 
 ### Edits, in order
 
 1. Reconnect each stored credential. A value stored before this tag no longer opens: its record loads with `Entry.Unopenable` true, and its `StoredSource` answers `CodeReconnectRequired` before any request, as for a value sealed under no key the store holds. `Remove` the record, or `Replace` it with a `Binding` of 0, and save it again.
+2. Rotate the key only once every stored credential is reconnected. Until then sealed's `rotate-key` with `creds.ResealHook` in its hooks stops with `ErrUnopenable`, naming each record not yet reconnected by its family and binding.
 
 ## Upgrading to v3.0.0-dev.53
 

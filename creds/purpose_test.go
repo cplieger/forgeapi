@@ -90,6 +90,41 @@ func TestAValueSealedForOneRecordDoesNotOpenInAnother(t *testing.T) {
 		putFile(t, dir, copyValues(t, s, earlier, "k", fileOf(t, dir), "k"))
 		assertUnopenable(t, f, openStore(t, dir), conn, "k", again.Binding)
 	})
+	t.Run("the_same_key_and_binding_in_another_store", func(t *testing.T) {
+		f, _ := rotating(t)
+		conn := connection(f.srv, forgeapi.FamilyGitLab)
+		fromDir, intoDir := storeDir(t), storeDir(t)
+		from, into := openStore(t, fromDir), openStore(t, intoDir)
+		a := mustCreate(t, from, "k", 0, dueRecord(t, conn, issuerOptions()))
+		b := mustCreate(t, into, "k", 0, dueRecord(t, conn, issuerOptions()))
+		if a.Binding != b.Binding {
+			t.Fatalf("Setup: bindings %d and %d, want one", a.Binding, b.Binding)
+		}
+		closeStore(t, from)
+		closeStore(t, into)
+		putFile(t, intoDir, copyValues(t, s, fileOf(t, fromDir), "k", fileOf(t, intoDir), "k"))
+		assertUnopenable(t, f, openStore(t, intoDir), conn, "k", b.Binding)
+	})
+	t.Run("the_same_key_and_binding_before_a_reset", func(t *testing.T) {
+		f, _ := rotating(t)
+		conn := connection(f.srv, forgeapi.FamilyGitLab)
+		dir := storeDir(t)
+		w := openStore(t, dir)
+		first := mustCreate(t, w, "k", 0, dueRecord(t, conn, issuerOptions()))
+		closeStore(t, w)
+		earlier := fileOf(t, dir)
+		if err := ResetFileStore(dir, nil); err != nil {
+			t.Fatalf("Setup: ResetFileStore = %v", err)
+		}
+		w = openStore(t, dir)
+		again := mustCreate(t, w, "k", 0, dueRecord(t, conn, issuerOptions()))
+		closeStore(t, w)
+		if again.Binding != first.Binding {
+			t.Fatalf("Setup: bindings %d and %d, want one", first.Binding, again.Binding)
+		}
+		putFile(t, dir, copyValues(t, s, earlier, "k", fileOf(t, dir), "k"))
+		assertUnopenable(t, f, openStore(t, dir), conn, "k", again.Binding)
+	})
 }
 
 // assertOpens checks that dir's records a and b load as want under s, every

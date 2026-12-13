@@ -40,7 +40,7 @@ func TestStaleAndUnopenableValuesAreReported(t *testing.T) {
 
 	st := decoded(t, s, before)
 	st.records["b"] = &row{rec: st.records["b"].rec}
-	foreign := sealFor(t, sealed.NewEphemeral(), "a", st.records["a"].rec.Binding, forgeapi.FamilyGitHub, "https://github.com", fieldSettings, `{}`)
+	foreign := sealFor(t, sealed.NewEphemeral(), st.store, "a", st.records["a"].rec.Binding, forgeapi.FamilyGitHub, "https://github.com", fieldSettings, `{}`)
 	data := edit(t, encoded(t, s, st), st.records["a"].sealed[fieldSettings], foreign)
 	got := decoded(t, s, data)
 

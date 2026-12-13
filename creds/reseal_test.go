@@ -381,11 +381,11 @@ func TestAValueUnderNoKeyIsNamedWithoutAURL(t *testing.T) {
 	st := decoded(t, s, data)
 	other := sealed.NewEphemeral()
 	for key, rec := range map[string]Record{"a": a, "b": b} {
-		foreign := sealFor(t, other, key, rec.Binding, rec.Family, rec.WebBaseURL, fieldToken, rec.Token.Reveal())
+		foreign := sealFor(t, other, st.store, key, rec.Binding, rec.Family, rec.WebBaseURL, fieldToken, rec.Token.Reveal())
 		data = edit(t, data, st.records[key].sealed[fieldToken], foreign)
 	}
 	// Two values of a under no key still name the record once.
-	foreign := sealFor(t, other, "a", a.Binding, a.Family, a.WebBaseURL, fieldSettings, string(a.Settings.Reveal()))
+	foreign := sealFor(t, other, st.store, "a", a.Binding, a.Family, a.WebBaseURL, fieldSettings, string(a.Settings.Reveal()))
 	data = edit(t, data, st.records["a"].sealed[fieldSettings], foreign)
 	putFile(t, dir, data)
 	hook := ResealHook(dir)

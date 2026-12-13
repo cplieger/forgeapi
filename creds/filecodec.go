@@ -128,7 +128,7 @@ func encodeFile(s *sealed.Sealer, st *fileState) ([]byte, error) {
 // whose rows carry their digests.
 func encodeChecked(s *sealed.Sealer, st *fileState) ([]byte, *fileState, error) {
 	var buf bytes.Buffer
-	w := fileWriter{enc: jsontext.NewEncoder(&buf), sealer: s}
+	w := fileWriter{enc: jsontext.NewEncoder(&buf), sealer: s, store: st.store}
 	w.file(st)
 	if w.err != nil {
 		if errors.Is(w.err, ErrNoSealer) {
@@ -153,6 +153,7 @@ type fileWriter struct {
 	err    error
 	enc    *jsontext.Encoder
 	sealer *sealed.Sealer
+	store  [storeIDBytes]byte
 }
 
 func (w *fileWriter) token(t jsontext.Token) {
@@ -252,7 +253,7 @@ func (w *fileWriter) sealed(key string, r *row, f field, payload []byte) {
 	value := r.sealed[f]
 	if value == "" && w.err == nil {
 		var err error
-		value, err = w.sealer.SealAtRest(purposeOf(key, &r.rec, f), payload)
+		value, err = w.sealer.SealAtRest(purposeOf(w.store, key, &r.rec, f), payload)
 		switch {
 		case errors.Is(err, sealed.ErrNoKey):
 			w.err = ErrNoSealer
@@ -264,8 +265,8 @@ func (w *fileWriter) sealed(key string, r *row, f field, payload []byte) {
 }
 
 // decodeFile answers the state data holds, ErrFileInvalid where data is not
-// one credential file, or ErrNoSealer. A sealed value that opens under no
-// key the sealer holds is no refusal: its row reports it.
+// one credential file, or ErrNoSealer. A sealed value that does not open is
+// no refusal: its row reports it.
 func decodeFile(s *sealed.Sealer, data []byte) (*fileState, error) {
 	if len(data) > maxFileBytes {
 		return nil, ErrFileInvalid
@@ -280,6 +281,9 @@ func decodeFile(s *sealed.Sealer, data []byte) (*fileState, error) {
 	}
 	if !st.issuedOnce() {
 		return nil, ErrFileInvalid
+	}
+	if err := r.openRecords(st); err != nil {
+		return nil, err
 	}
 	return st, nil
 }
@@ -480,8 +484,8 @@ func (r *fileReader) records() (map[string]*row, error) {
 			return ErrFileInvalid
 		}
 		raw = bytes.Clone(raw)
-		sub := fileReader{dec: jsontext.NewDecoder(bytes.NewReader(raw)), sealer: r.sealer}
-		rw, err := sub.record(key)
+		sub := fileReader{dec: jsontext.NewDecoder(bytes.NewReader(raw))}
+		rw, err := sub.record()
 		if err != nil {
 			return err
 		}
@@ -632,7 +636,7 @@ func validToken(b []byte) bool {
 	return true
 }
 
-func (r *fileReader) record(key string) (*row, error) {
+func (r *fileReader) record() (*row, error) {
 	var raw rawRecord
 	err := r.object(func(name string) error {
 		m, ok := recordMembers[name]
@@ -645,7 +649,7 @@ func (r *fileReader) record(key string) (*row, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.build(key, &raw)
+	return buildRow(&raw)
 }
 
 func spelled[T interface{ String() string }](members []T, s string) (T, bool) {
@@ -658,7 +662,7 @@ func spelled[T interface{ String() string }](members []T, s string) (T, bool) {
 	return zero, false
 }
 
-func (r *fileReader) build(key string, raw *rawRecord) (*row, error) {
+func buildRow(raw *rawRecord) (*row, error) {
 	kind, okKind := spelled(storedKinds, raw.kind)
 	family, okFamily := spelled(families, raw.family)
 	sh := shapes[kind]
@@ -681,22 +685,32 @@ func (r *fileReader) build(key string, raw *rawRecord) (*row, error) {
 		ClientID: raw.clientID, Scopes: raw.scopes, Account: raw.account, Usability: mark,
 		Binding: raw.binding, Revision: raw.revision, GrantDigest: raw.grant, SettingsRevision: raw.settingsRevision,
 	}}
-	for f := range fieldCount {
-		if raw.sealed[f] == "" {
-			continue
-		}
-		if err := r.openField(key, rw, f); err != nil {
-			return nil, err
+	return rw, nil
+}
+
+// openRecords opens every sealed value of st into its row's record. It runs
+// once the whole file is read, since each purpose holds the store id and
+// the file's members may come in any order.
+func (r *fileReader) openRecords(st *fileState) error {
+	for _, key := range slices.Sorted(maps.Keys(st.records)) {
+		rw := st.records[key]
+		for f := range fieldCount {
+			if rw.sealed[f] == "" {
+				continue
+			}
+			if err := r.openField(st.store, key, rw, f); err != nil {
+				return err
+			}
 		}
 	}
-	return rw, nil
+	return nil
 }
 
 // openField opens one sealed value of the record stored at key into the
 // row's record. A value that does not open leaves the field zero and is
 // reported, not refused.
-func (r *fileReader) openField(key string, rw *row, f field) error {
-	payload, current, err := r.sealer.OpenAtRest(purposeOf(key, &rw.rec, f), rw.sealed[f])
+func (r *fileReader) openField(store [storeIDBytes]byte, key string, rw *row, f field) error {
+	payload, current, err := r.sealer.OpenAtRest(purposeOf(store, key, &rw.rec, f), rw.sealed[f])
 	switch {
 	case errors.Is(err, sealed.ErrNoKey):
 		return ErrNoSealer

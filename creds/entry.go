@@ -11,7 +11,7 @@ type Entry struct {
 	AbsentAt uint64
 	Present  bool
 	// Unopenable is true where a sealed value of the record does not open,
-	// sealed under no key the store's Sealer holds or for another key,
+	// sealed under no key the store's Sealer holds or for another store, key,
 	// Binding, family, web base URL or field: its field is zero in Record
 	// and the file keeps the value as it is. A Remove, or a Replace taking a
 	// new Binding, clears it.
