@@ -3207,8 +3207,10 @@ func (s *Security) Add(v *Vulnerability)
 func (s *Security) Delete(id int64)
 func (s *Security) Set(id int64, state string)
 func (s *Security) SetBelowUltimate(below bool)
+func (s *Security) SetDashboard(paths ...string)
 func (s *Security) SetFineGrained(fineGrained, read bool)
 func (s *Security) SetPageSize(n int)
+func (s *Security) SetWriteGrant(granted bool)
 type Status struct {
 	CreatedAt time.Time
 	StartedAt time.Time
@@ -3253,12 +3255,18 @@ type Vulnerability struct {
 	Scanner string
 	PrimaryID string
 	PrimaryName string
+	Host string
+	RequestPath string
 	File string
 	Image string
 	Package string
 	PackageVersion string
 	TokenStatus string
+	ResolvedAt time.Time
+	DismissedAt time.Time
 	ConfirmedBy string
+	ResolvedBy string
+	DismissedBy string
 	DismissalReason string
 	StateComment string
 	ID int64
@@ -3344,6 +3352,7 @@ type CVSS struct {
 type Class int
 const ClassCode Class = iota + 1
 const ClassDependency Class = iota + 2
+const ClassOther Class = iota + 4
 const ClassSecret Class = iota + 3
 const ClassUnknown Class = iota
 func ConfirmFinding(ctx context.Context, c *forgeapi.Client, id string) (Presence, error)
@@ -3356,6 +3365,9 @@ type ExternalIssueLink struct {
 	Title string
 	Status string
 	WebURL string
+}
+type Filter struct {
+	States []State
 }
 type Finding struct {
 	DetectedAt time.Time
@@ -3379,6 +3391,10 @@ type Finding struct {
 	Version string
 	Manifest string
 	SecretKind string
+	Host string
+	RequestPath string
+	Param string
+	RequestMethod string
 	Identifiers []Identifier
 	CVSS []CVSS
 	IssueLinks []IssueLink
@@ -3387,6 +3403,7 @@ type Finding struct {
 	StartLine int
 	EndLine int
 	Class Class
+	ReportType ReportType
 	Severity Severity
 	State State
 	Validity Validity
@@ -3409,6 +3426,7 @@ func GroupScope(group string) Scope
 type Identifier struct {
 	Type, ID, Name, URL string
 }
+func InstanceScope() Scope
 type IssueLink struct {
 	Title string
 	WebURL string
@@ -3426,7 +3444,7 @@ type LinkedMR struct {
 	IID int
 	State forgeapi.PRState
 }
-func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class) (Findings, error)
+func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class, filter *Filter) (Findings, error)
 type Person struct {
 	Username string
 	ID int64
@@ -3444,9 +3462,23 @@ const ReasonMitigatingControl Reason = iota + 3
 const ReasonNotApplicable Reason = iota + 5
 const ReasonUnknown Reason = iota
 const ReasonUsedInTests Reason = iota + 4
+const ReportAPIFuzzing ReportType = iota + 7
+const ReportClusterImageScanning ReportType = iota + 8
+const ReportContainerScanning ReportType = iota + 3
+const ReportContainerScanningForRegistry ReportType = iota + 9
+const ReportCoverageFuzzing ReportType = iota + 6
+const ReportDAST ReportType = iota + 4
+const ReportDependencyScanning ReportType = iota + 2
+const ReportGeneric ReportType = iota + 11
+const ReportSARIF ReportType = iota + 10
+const ReportSAST ReportType = iota + 1
+const ReportSecretDetection ReportType = iota + 5
+type ReportType int
+const ReportUnknown ReportType = iota
 type Scope struct {
 	// contains unexported members
 }
+func SetState(ctx context.Context, c *forgeapi.Client, id string, change StateChange) (Status, error)
 type Severity int
 const SeverityCritical Severity = iota + 1
 const SeverityHigh Severity = iota + 2
@@ -3455,11 +3487,29 @@ const SeverityLow Severity = iota + 4
 const SeverityMedium Severity = iota + 3
 const SeverityUnknown Severity = iota
 type State int
+type StateChange struct {
+	Comment string
+	State State
+	Reason Reason
+}
 const StateConfirmed State = iota + 2
 const StateDismissed State = iota + 4
 const StateOpen State = iota + 1
 const StateResolved State = iota + 3
 const StateUnknown State = iota
+type Status struct {
+	UpdatedAt time.Time
+	ConfirmedAt time.Time
+	ResolvedAt time.Time
+	DismissedAt time.Time
+	ConfirmedBy *Person
+	ResolvedBy *Person
+	DismissedBy *Person
+	ID string
+	StateComment string
+	State State
+	Reason Reason
+}
 type Validity int
 const ValidityActive Validity = iota + 1
 const ValidityInactive Validity = iota + 2

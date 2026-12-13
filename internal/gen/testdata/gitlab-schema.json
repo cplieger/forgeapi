@@ -361,6 +361,13 @@
    "workforceSyncStatus": "WorkforceSyncStatus",
    "workspacesClusterAgents": "ClusterAgentConnection"
   },
+  "InstanceSecurityDashboard": {
+   "clusterAgents": "ClusterAgentConnection",
+   "projects": "ProjectConnection",
+   "vulnerabilityGrades": "VulnerableProjectsByGrade",
+   "vulnerabilityScanners": "VulnerabilityScannerConnection",
+   "vulnerabilitySeveritiesCount": "VulnerabilitySeveritiesCount"
+  },
   "Issue": {
    "alertManagementAlert": "AlertManagementAlert",
    "alertManagementAlerts": "AlertManagementAlertConnection",
@@ -2379,10 +2386,20 @@
    "vulnerabilityPath": "String",
    "webUrl": "String"
   },
+  "VulnerabilityConfirmPayload": {
+   "clientMutationId": "String",
+   "errors": "String",
+   "vulnerability": "Vulnerability"
+  },
   "VulnerabilityConnection": {
    "edges": "VulnerabilityEdge",
    "nodes": "Vulnerability",
    "pageInfo": "PageInfo"
+  },
+  "VulnerabilityDismissPayload": {
+   "clientMutationId": "String",
+   "errors": "String",
+   "vulnerability": "Vulnerability"
   },
   "VulnerabilityExternalIssueLink": {
    "externalIssue": "ExternalIssue",
@@ -2418,11 +2435,35 @@
    "pageInfo": "PageInfo"
   },
   "VulnerabilityLocation": {},
+  "VulnerabilityLocationClusterImageScanning": {
+   "dependency": "VulnerableDependency",
+   "image": "String",
+   "kubernetesResource": "VulnerableKubernetesResource",
+   "operatingSystem": "String"
+  },
   "VulnerabilityLocationContainerScanning": {
    "containerRepositoryUrl": "String",
    "dependency": "VulnerableDependency",
    "image": "String",
    "operatingSystem": "String"
+  },
+  "VulnerabilityLocationCoverageFuzzing": {
+   "blobPath": "String",
+   "crashAddress": "String",
+   "crashState": "String",
+   "crashType": "String",
+   "endLine": "String",
+   "file": "String",
+   "stacktraceSnippet": "String",
+   "startLine": "String",
+   "vulnerableClass": "String",
+   "vulnerableMethod": "String"
+  },
+  "VulnerabilityLocationDast": {
+   "hostname": "String",
+   "param": "String",
+   "path": "String",
+   "requestMethod": "String"
   },
   "VulnerabilityLocationDependencyScanning": {
    "blobPath": "String",
@@ -2444,6 +2485,16 @@
    "startLine": "String",
    "vulnerableClass": "String",
    "vulnerableMethod": "String"
+  },
+  "VulnerabilityResolvePayload": {
+   "clientMutationId": "String",
+   "errors": "String",
+   "vulnerability": "Vulnerability"
+  },
+  "VulnerabilityRevertToDetectedPayload": {
+   "clientMutationId": "String",
+   "errors": "String",
+   "vulnerability": "Vulnerability"
   },
   "VulnerabilityScanner": {
    "externalId": "String",

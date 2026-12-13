@@ -2212,6 +2212,7 @@ CVSS.Version: security.walk.finding
 Class: security.ClassUnknown
 ClassCode: security.Class.variant
 ClassDependency: security.Class.variant
+ClassOther: security.Class.variant
 ClassSecret: security.Class.variant
 ClassUnknown: security.Class.variant
 ConfirmFinding: security.TestConfirmFindingKeepsAFindingThatReopenedMidWalk (test)
@@ -2224,6 +2225,8 @@ ExternalIssueLink.Status: security.walk.finding
 ExternalIssueLink.Title: security.walk.finding
 ExternalIssueLink.Tracker: security.walk.finding
 ExternalIssueLink.WebURL: security.walk.finding
+Filter: security.ListFindings
+Filter.States: security.Filter.states
 Finding: security.Findings
 Finding.CVSS: security.walk.finding
 Finding.Class: security.walk.finding
@@ -2237,6 +2240,7 @@ Finding.EndLine: security.walk.finding
 Finding.External: security.walk.finding
 Finding.FalsePositive: security.walk.finding
 Finding.File: security.walk.finding
+Finding.Host: security.walk.finding
 Finding.ID: security.walk.finding
 Finding.Identifier: security.walk.finding
 Finding.Identifiers: security.walk.finding
@@ -2245,9 +2249,13 @@ Finding.Manifest: security.walk.finding
 Finding.MergeRequests: security.walk.finding
 Finding.MoreLinks: security.walk.finding
 Finding.Package: security.walk.finding
+Finding.Param: security.walk.finding
 Finding.PresentOnDefaultBranch: security.walk.finding
 Finding.Reason: security.walk.finding
 Finding.Repo: security.walk.finding
+Finding.ReportType: security.walk.finding
+Finding.RequestMethod: security.walk.finding
+Finding.RequestPath: security.walk.finding
 Finding.ResolvedAt: security.walk.finding
 Finding.ResolvedBy: security.walk.finding
 Finding.ResolvedOnDefaultBranch: security.walk.finding
@@ -2276,6 +2284,7 @@ Identifier.ID: security.walk.finding
 Identifier.Name: security.walk.finding
 Identifier.Type: security.walk.finding
 Identifier.URL: security.walk.finding
+InstanceScope: security.TestANullInstanceConnectionIsNotVisible (test)
 IssueLink: security.Finding
 IssueLink.IID: security.walk.finding
 IssueLink.Kind: security.walk.finding
@@ -2302,13 +2311,27 @@ PresenceOpen: security.ConfirmFinding
 PresenceUnknown: security.ConfirmFinding
 ProjectScope: security.TestACountAboveTheRowsIsIncomplete (test)
 Reason: security.Finding
-ReasonAcceptableRisk: security.severities
-ReasonFalsePositive: security.severities
-ReasonMitigatingControl: security.severities
-ReasonNotApplicable: security.severities
-ReasonUnknown: security.TestAValueOutsideGitLabsEnumsIsUnknown (test)
-ReasonUsedInTests: security.severities
+ReasonAcceptableRisk: security.reasonNames
+ReasonFalsePositive: security.reasonNames
+ReasonMitigatingControl: security.reasonNames
+ReasonNotApplicable: security.reasonNames
+ReasonUnknown: security.SetState
+ReasonUsedInTests: security.reasonNames
+ReportAPIFuzzing: security.severities
+ReportClusterImageScanning: security.severities
+ReportContainerScanning: security.severities
+ReportContainerScanningForRegistry: security.severities
+ReportCoverageFuzzing: security.severities
+ReportDAST: security.severities
+ReportDependencyScanning: security.severities
+ReportGeneric: security.severities
+ReportSARIF: security.severities
+ReportSAST: security.severities
+ReportSecretDetection: security.severities
+ReportType: security.Finding
+ReportUnknown: security.TestAReportTypeOutsideTheElevenIsUnknown (test)
 Scope: security.GroupScope
+SetState: security.TestADismissalSendsItsReasonAndReadsWhoDismissed (test)
 Severity: security.Finding
 SeverityCritical: security.severities
 SeverityHigh: security.severities
@@ -2316,12 +2339,28 @@ SeverityInfo: security.severities
 SeverityLow: security.severities
 SeverityMedium: security.severities
 SeverityUnknown: security.severities
-State: security.Finding
+State: security.Filter
+StateChange: security.SetState
+StateChange.Comment: security.SetState
+StateChange.Reason: security.SetState
+StateChange.State: security.SetState
 StateConfirmed: security.severities
 StateDismissed: security.severities
 StateOpen: security.severities
 StateResolved: security.severities
-StateUnknown: security.TestAValueOutsideGitLabsEnumsIsUnknown (test)
+StateUnknown: security.TestAStateOutsideTheFourIsRefusedBeforeAnyRequest (test)
+Status: security.SetState
+Status.ConfirmedAt: security.SetState
+Status.ConfirmedBy: security.SetState
+Status.DismissedAt: security.SetState
+Status.DismissedBy: security.SetState
+Status.ID: security.SetState
+Status.Reason: security.SetState
+Status.ResolvedAt: security.SetState
+Status.ResolvedBy: security.SetState
+Status.State: security.SetState
+Status.StateComment: security.SetState
+Status.UpdatedAt: security.SetState
 Validity: security.Finding
 ValidityActive: security.severities
 ValidityInactive: security.severities

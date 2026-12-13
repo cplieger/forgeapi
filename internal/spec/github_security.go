@@ -50,7 +50,7 @@ var securityClasses = []securityClass{
 }
 
 // alertList is an alert list's query keys: its state filter, then rest.
-func alertList(rest ...string) []string { return append([]string{"state"}, rest...) }
+func alertList(rest ...string) []string { return append([]string{keyState}, rest...) }
 
 // queryAssignee is the assignee filter of the Dependabot and secret lists.
 const queryAssignee = "assignee"

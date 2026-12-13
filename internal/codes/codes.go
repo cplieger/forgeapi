@@ -524,6 +524,8 @@ var Answered = map[string]Kind{
 	StrategyRequired:   KindNotMergeable,
 	StrategyNotAllowed: KindNotMergeable,
 	OutcomeUnknown:     KindTransient,
+	// A write the forge answered as refused for its values.
+	Validation: KindUpstream,
 	// A findings read's refusal, after the role read that tells them apart.
 	TierRequired:    KindUnsupported,
 	FeatureOff:      KindUnsupported,

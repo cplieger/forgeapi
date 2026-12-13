@@ -1,16 +1,16 @@
-// Package security reads a GitLab project's or group's open vulnerability
-// findings, one class per call: static analysis, vulnerable dependencies
-// and leaked secrets. It answers gitlab.com and self-managed GitLab, where
-// the findings are Ultimate's and Enterprise Edition's; on any other
-// product every function answers [forgeapi.KindUnsupported] with
-// [forgeapi.CodeCapabilityUnsupported] before any request.
+// Package security reads a GitLab project's, group's or instance
+// dashboard's vulnerability findings, one class per call, and changes a
+// finding's state. It answers gitlab.com and self-managed GitLab, where the
+// findings are Ultimate's and Enterprise Edition's; on any other product
+// every function answers [forgeapi.CodeCapabilityUnsupported] before any
+// request. On self-managed GitLab the instance's version, read first where
+// due, chooses each document, which selects only the fields its release has.
 //
-// It decides no permission up front. GitLab applies the account's role,
-// the tier, the project's switch and a fine-grained token's grants when it
-// answers, and [ListFindings] sorts that answer: rows, a clean zero only on
-// GitLab's own count, a denial, a schema refusal, a failure, or an empty
-// answer whose visibility is unknown. The matched secret, the finding's
-// code and every free-text field are never read.
+// It decides no permission up front: GitLab applies the role, the tier, the
+// project's switch and a fine-grained token's grants, and [ListFindings]
+// sorts that answer into rows, a clean zero on GitLab's own count, a
+// refusal, or an empty answer whose visibility is unknown. The matched
+// secret, the finding's code and every free-text field are never read.
 package security
 
 import (
@@ -33,6 +33,33 @@ const (
 	ClassDependency
 	// ClassSecret is secret detection.
 	ClassSecret
+	// ClassOther is every other scanner's: DAST, API fuzzing, coverage
+	// fuzzing, cluster image scanning, generic reports, and container
+	// scanning for registry from 17.1.
+	ClassOther
+)
+
+// ReportType is the scan that found a finding, GitLab's
+// VulnerabilityReportType (ee/app/models/concerns/ee/enums/vulnerability.rb:8-18
+// and app/models/concerns/enums/vulnerability.rb:16-19 at v19.6.3-ee).
+type ReportType int
+
+// The ReportType members.
+const (
+	// ReportUnknown is the zero value: a type outside this table, which is
+	// counted and logged.
+	ReportUnknown ReportType = iota
+	ReportSAST
+	ReportDependencyScanning
+	ReportContainerScanning
+	ReportDAST
+	ReportSecretDetection
+	ReportCoverageFuzzing
+	ReportAPIFuzzing
+	ReportClusterImageScanning
+	ReportContainerScanningForRegistry
+	ReportSARIF
+	ReportGeneric
 )
 
 // Severity is how severe a finding is. GitLab's UNKNOWN is
@@ -50,8 +77,7 @@ const (
 )
 
 // State is a finding's state
-// (ee/app/graphql/types/vulnerability_state_enum.rb at v19.6.3-ee). A list
-// reads the detected and confirmed ones.
+// (ee/app/graphql/types/vulnerability_state_enum.rb at v19.6.3-ee).
 type State int
 
 // The State members.
@@ -200,7 +226,7 @@ type LinkedMR struct {
 	State  forgeapi.PRState
 }
 
-// Finding is one open vulnerability.
+// Finding is one vulnerability.
 type Finding struct {
 	DetectedAt time.Time
 	// UpdatedAt, ConfirmedAt, ResolvedAt and DismissedAt are zero where
@@ -234,17 +260,24 @@ type Finding struct {
 	Version  string
 	Manifest string
 	// SecretKind is a secret finding's identifier name, never the secret.
-	SecretKind  string
-	Identifiers []Identifier
-	CVSS        []CVSS
-	IssueLinks  []IssueLink
-	External    []ExternalIssueLink
+	SecretKind string
+	// Host, RequestPath, Param and RequestMethod are a DAST or API
+	// fuzzing finding's request.
+	Host          string
+	RequestPath   string
+	Param         string
+	RequestMethod string
+	Identifiers   []Identifier
+	CVSS          []CVSS
+	IssueLinks    []IssueLink
+	External      []ExternalIssueLink
 	// MergeRequests is the merge requests linked to fix it; below 18.4,
 	// the one GitLab names.
 	MergeRequests []LinkedMR
 	StartLine     int
 	EndLine       int
 	Class         Class
+	ReportType    ReportType
 	Severity      Severity
 	State         State
 	Validity      Validity
@@ -258,7 +291,7 @@ type Finding struct {
 	MoreLinks bool
 }
 
-// Findings is one class's open findings in one scope.
+// Findings is one class's findings of the asked states in one scope.
 type Findings struct {
 	Items    []Finding
 	Coverage Coverage
@@ -267,16 +300,28 @@ type Findings struct {
 	Counted int
 }
 
-// Scope is where a read looks: a project, or a group and its subgroups.
+// Scope is where a read looks: a project, a group and its subgroups, or
+// the account's instance security dashboard.
 type Scope struct {
-	repo  forgeapi.RepoRef
-	group string
+	// path is the project's or the group's full path.
+	path     string
+	family   forgeapi.Family
+	group    bool
+	instance bool
 }
 
 // ProjectScope is project repo.
-func ProjectScope(repo forgeapi.RepoRef) Scope { return Scope{repo: repo} }
+func ProjectScope(repo forgeapi.RepoRef) Scope {
+	return Scope{path: repo.Selector, family: repo.Family}
+}
 
 // GroupScope is group, by its full path, and every subgroup in it, in one
 // read. A project whose security switch is off drops out of a group's
 // answer, as it does from GitLab's group report.
-func GroupScope(group string) Scope { return Scope{group: group} }
+func GroupScope(group string) Scope { return Scope{path: group, group: true} }
+
+// InstanceScope is the projects on the account's instance security
+// dashboard, its own selection of at most 1,000 projects, archived ones
+// left out (ee/app/models/instance_security_dashboard.rb:25-43 at
+// v19.6.3-ee), in one read; an account that selected none reads none.
+func InstanceScope() Scope { return Scope{instance: true} }

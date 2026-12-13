@@ -3,6 +3,7 @@ package gitlabtest
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -33,16 +34,26 @@ type Vulnerability struct {
 	// and name.
 	PrimaryID   string
 	PrimaryName string
-	// File, Image, Package and PackageVersion fill the report type's
-	// location (ee/app/graphql/types/vulnerability_location_type.rb).
+	// File, Image, Package, PackageVersion, Host and RequestPath fill the
+	// report type's location
+	// (ee/app/graphql/types/vulnerability_location_type.rb:19-39).
+	Host           string
+	RequestPath    string
 	File           string
 	Image          string
 	Package        string
 	PackageVersion string
 	// TokenStatus is findingTokenStatus.status, "ACTIVE" or "INACTIVE",
 	// answered as null where empty.
-	TokenStatus     string
+	TokenStatus string
+	// ResolvedAt and DismissedAt are answered as null where zero.
+	ResolvedAt  time.Time
+	DismissedAt time.Time
+	// ConfirmedBy, ResolvedBy and DismissedBy are usernames, null where
+	// empty.
 	ConfirmedBy     string
+	ResolvedBy      string
+	DismissedBy     string
 	DismissalReason string
 	StateComment    string
 	ID              int64
@@ -63,8 +74,12 @@ type Security struct {
 	AfterPage func(page int)
 	f         *Fake
 	vulns     []Vulnerability
+	// dashboard is the project paths on the account's instance security
+	// dashboard.
+	dashboard []string
 	// pageSize is the page's size, the document's own first where 0.
 	pageSize    int
+	writeGrant  bool
 	belowTier   bool
 	fineGrained bool
 	tokenRead   bool
@@ -127,6 +142,22 @@ func (s *Security) SetFineGrained(fineGrained, read bool) {
 	s.fineGrained, s.tokenRead = fineGrained, read
 }
 
+// SetDashboard puts the projects at paths on the account's instance
+// security dashboard (ee/app/models/instance_security_dashboard.rb:31-43).
+func (s *Security) SetDashboard(paths ...string) {
+	s.f.mu.Lock()
+	defer s.f.mu.Unlock()
+	s.dashboard = slices.Clone(paths)
+}
+
+// SetWriteGrant grants a fine-grained token the state writes'
+// permissions; without it a fine-grained token's write is denied.
+func (s *Security) SetWriteGrant(granted bool) {
+	s.f.mu.Lock()
+	defer s.f.mu.Unlock()
+	s.writeGrant = granted
+}
+
 // The cursor prefix of a findings page, and the member names the
 // documents repeat.
 const (
@@ -135,6 +166,11 @@ const (
 	keyVersion   = "version"
 	// keyExtensions is a GraphQL error entry's extensions member.
 	keyExtensions = "extensions"
+	// rootInstance marks a document read at the query's root.
+	rootInstance = "instance"
+	keyVulns     = "vulnerabilities"
+	keyTypeName  = "typeName"
+	stateDismiss = "DISMISSED"
 )
 
 // fieldFloor is each Vulnerability field a document may select with the
@@ -150,13 +186,20 @@ var fieldFloor = []struct{ field, floor string }{
 func (s *Security) document(w http.ResponseWriter, req *docRequest) {
 	f := s.f
 	root := keyProject
-	if strings.Contains(req.Query, "group(fullPath:") {
+	switch {
+	case strings.Contains(req.Query, "group(fullPath:"):
 		root = kindGroup
+	case strings.Contains(req.Query, "instanceSecurityDashboard"):
+		root = rootInstance
 	}
 	f.mu.Lock()
 	if refused := s.schema(req, root); refused != nil {
 		f.mu.Unlock()
 		send(w, map[string]any{keyErrors: refused})
+		return
+	}
+	if root == rootInstance {
+		s.instance(w, req)
 		return
 	}
 	scope, inScope := s.scope(root == kindGroup, req.Variables.FullPath)
@@ -176,14 +219,30 @@ func (s *Security) document(w http.ResponseWriter, req *docRequest) {
 	}
 }
 
+// instance answers a dashboard document at the query's root; f.mu is held
+// and released.
+func (s *Security) instance(w http.ResponseWriter, req *docRequest) {
+	scope := map[string]any{}
+	page := s.page(scope, func(p string) bool { return slices.Contains(s.dashboard, p) }, req)
+	after := s.AfterPage
+	s.f.mu.Unlock()
+	send(w, map[string]any{keyData: map[string]any{
+		"instanceSecurityDashboard": map[string]any{"vulnerabilitySeveritiesCount": scope["vulnerabilitySeveritiesCount"]},
+		keyVulns:                    scope[keyVulns],
+	}})
+	if after != nil {
+		after(page)
+	}
+}
+
 // page fills scope with its count and the page after req's cursor of the
 // findings inScope holds, and answers the page's number; f.mu is held.
 func (s *Security) page(scope map[string]any, inScope func(string) bool, req *docRequest) int {
-	types := literal(req.Query, "reportType: [")
+	types, wanted := literal(req.Query, "reportType: ["), literal(req.Query, "state: [")
 	var matched []*Vulnerability
 	for i := range s.vulns {
 		v := &s.vulns[i]
-		if inScope(v.Project) && slices.Contains(types, v.ReportType) && (v.State == "DETECTED" || v.State == "CONFIRMED") {
+		if inScope(v.Project) && slices.Contains(types, v.ReportType) && slices.Contains(wanted, v.State) {
 			matched = append(matched, v)
 		}
 	}
@@ -206,7 +265,7 @@ func (s *Security) page(scope map[string]any, inScope func(string) bool, req *do
 		count = severities(matched)
 	}
 	scope["vulnerabilitySeveritiesCount"] = count
-	scope["vulnerabilities"] = map[string]any{
+	scope[keyVulns] = map[string]any{
 		keyNodes:    nodes,
 		keyPageInfo: map[string]any{keyHasNextPage: to < len(matched), "endCursor": cursorPrefix + strconv.Itoa(to)},
 	}
@@ -220,8 +279,11 @@ func (s *Security) schema(req *docRequest, root string) []any {
 	var out []any
 	md := s.f.metadata
 	parent := "Project"
-	if root == kindGroup {
+	switch root {
+	case kindGroup:
 		parent = "Group"
+	case rootInstance:
+		parent = "Query"
 	}
 	if !md.enterprise {
 		// Community Edition declares neither field
@@ -229,7 +291,11 @@ func (s *Security) schema(req *docRequest, root string) []any {
 		// $after is used only below the missing field, which is never visited
 		// (lib/graphql/static_validation/rules/fields_are_defined_on_type.rb:20,
 		// variables_are_used_and_defined.rb:131-139).
-		for _, field := range []string{"vulnerabilitySeveritiesCount", "vulnerabilities"} {
+		fields := []string{"vulnerabilitySeveritiesCount", keyVulns}
+		if root == rootInstance {
+			fields = []string{"instanceSecurityDashboard", keyVulns}
+		}
+		for _, field := range fields {
 			out = append(out, undefined(field, parent))
 		}
 		return append(out, map[string]any{
@@ -242,12 +308,20 @@ func (s *Security) schema(req *docRequest, root string) []any {
 			out = append(out, undefined(ff.field, "Vulnerability"))
 		}
 	}
+	if slices.Contains(literal(req.Query, "reportType: ["), "CONTAINER_SCANNING_FOR_REGISTRY") && !atLeast(md.version, "17.1") {
+		// ee/app/models/concerns/ee/enums/vulnerability.rb at v17.0.0-ee
+		// lacks the type; the message is enum.rb:185's, as SARIF's below.
+		out = append(out, map[string]any{
+			keyMessage:    `Expected "CONTAINER_SCANNING_FOR_REGISTRY" to be one of: SAST, DEPENDENCY_SCANNING, CONTAINER_SCANNING, DAST, SECRET_DETECTION, COVERAGE_FUZZING, API_FUZZING, CLUSTER_IMAGE_SCANNING, GENERIC`,
+			keyExtensions: map[string]any{keyCode: "argumentLiteralsIncompatible", keyTypeName: "CoercionError"},
+		})
+	}
 	if slices.Contains(literal(req.Query, "reportType: ["), "SARIF") && !atLeast(md.version, "18.11") {
 		// lib/graphql/schema/enum.rb:185, raised through
 		// argument_literals_are_compatible.rb:30-37.
 		out = append(out, map[string]any{
 			keyMessage:    `Expected "SARIF" to be one of: SAST, DEPENDENCY_SCANNING, CONTAINER_SCANNING, DAST, SECRET_DETECTION, COVERAGE_FUZZING, API_FUZZING, CLUSTER_IMAGE_SCANNING, CONTAINER_SCANNING_FOR_REGISTRY, GENERIC`,
-			keyExtensions: map[string]any{keyCode: "argumentLiteralsIncompatible", "typeName": "CoercionError"},
+			keyExtensions: map[string]any{keyCode: "argumentLiteralsIncompatible", keyTypeName: "CoercionError"},
 		})
 	}
 	return out
@@ -258,7 +332,7 @@ func (s *Security) schema(req *docRequest, root string) []any {
 func undefined(field, parent string) map[string]any {
 	return map[string]any{
 		keyMessage:    "Field '" + field + "' doesn't exist on type '" + parent + "'",
-		keyExtensions: map[string]any{keyCode: "undefinedField", "typeName": parent, "fieldName": field},
+		keyExtensions: map[string]any{keyCode: "undefinedField", keyTypeName: parent, "fieldName": field},
 	}
 }
 
@@ -303,24 +377,11 @@ func severities(vs []*Vulnerability) map[string]any {
 // node is v as a findings document selects it.
 func (s *Security) node(v *Vulnerability, query string) map[string]any {
 	f := s.f
-	nullStamp := func(t time.Time) any {
-		if t.IsZero() {
-			return nil
-		}
-		return t.Format(time.RFC3339)
-	}
-	var confirmedBy any
-	if v.ConfirmedBy != "" {
-		confirmedBy = map[string]any{keyID: "gid://gitlab/User/1", keyUsername: v.ConfirmedBy}
-	}
-	n := map[string]any{
-		keyID: "gid://gitlab/Vulnerability/" + strconv.FormatInt(v.ID, 10), keyTitle: v.Title, "severity": v.Severity,
-		keyState: v.State, "reportType": v.ReportType, "detectedAt": v.DetectedAt.Format(time.RFC3339),
-		"updatedAt": nullStamp(v.UpdatedAt), "confirmedAt": nullStamp(v.ConfirmedAt), "resolvedAt": nil, "dismissedAt": nil,
-		"webUrl":       f.WebURL() + "/" + v.Project + "/-/security/vulnerabilities/" + strconv.FormatInt(v.ID, 10),
-		"stateComment": nullable(v.StateComment), "dismissalReason": nullable(v.DismissalReason),
+	n := s.state(v)
+	maps.Copy(n, map[string]any{
+		keyTitle: v.Title, "severity": v.Severity, "reportType": v.ReportType, "detectedAt": v.DetectedAt.Format(time.RFC3339),
+		"webUrl":                  f.WebURL() + "/" + v.Project + "/-/security/vulnerabilities/" + strconv.FormatInt(v.ID, 10),
 		"resolvedOnDefaultBranch": false, "presentOnDefaultBranch": true, "falsePositive": false,
-		"confirmedBy": confirmedBy, "resolvedBy": nil, "dismissedBy": nil,
 		"scanner":           map[string]any{keyName: v.Scanner},
 		"primaryIdentifier": map[string]any{"externalType": "cwe", "externalId": v.PrimaryID, keyName: v.PrimaryName, "url": nil},
 		"identifiers":       []any{map[string]any{"externalType": "cwe", "externalId": v.PrimaryID, keyName: v.PrimaryName, "url": nil}},
@@ -330,7 +391,7 @@ func (s *Security) node(v *Vulnerability, query string) map[string]any {
 		"externalIssueLinks": map[string]any{
 			keyPageInfo: map[string]any{keyHasNextPage: false}, keyNodes: []any{},
 		},
-	}
+	})
 	if strings.Contains(query, " cvss ") {
 		n["cvss"] = []any{}
 	}
@@ -359,6 +420,29 @@ func (s *Security) node(v *Vulnerability, query string) map[string]any {
 	return n
 }
 
+// state is v's state fields, as a findings node and a state write's
+// payload select them.
+func (s *Security) state(v *Vulnerability) map[string]any {
+	stamp := func(t time.Time) any {
+		if t.IsZero() {
+			return nil
+		}
+		return t.Format(time.RFC3339)
+	}
+	by := func(username string) any {
+		if username == "" {
+			return nil
+		}
+		return map[string]any{keyID: "gid://gitlab/User/1", keyUsername: username}
+	}
+	return map[string]any{
+		keyID: "gid://gitlab/Vulnerability/" + strconv.FormatInt(v.ID, 10), keyState: v.State,
+		"updatedAt": stamp(v.UpdatedAt), "confirmedAt": stamp(v.ConfirmedAt), "resolvedAt": stamp(v.ResolvedAt), "dismissedAt": stamp(v.DismissedAt),
+		"confirmedBy": by(v.ConfirmedBy), "resolvedBy": by(v.ResolvedBy), "dismissedBy": by(v.DismissedBy),
+		"stateComment": nullable(v.StateComment), "dismissalReason": nullable(v.DismissalReason),
+	}
+}
+
 // location is v's location as its report type's location type answers
 // it, the lines as Strings (ee/app/graphql/types/vulnerability_location_type.rb).
 func location(v *Vulnerability) map[string]any {
@@ -372,8 +456,12 @@ func location(v *Vulnerability) map[string]any {
 	switch v.ReportType {
 	case "DEPENDENCY_SCANNING":
 		return map[string]any{"file": v.File, "dependency": dependency}
-	case "CONTAINER_SCANNING":
+	case "CONTAINER_SCANNING", "CONTAINER_SCANNING_FOR_REGISTRY", "CLUSTER_IMAGE_SCANNING":
 		return map[string]any{"image": v.Image, "dependency": dependency}
+	case "DAST", "API_FUZZING":
+		return map[string]any{"hostname": v.Host, "path": v.RequestPath, "param": nil, "requestMethod": "GET"}
+	case "GENERIC":
+		return map[string]any{}
 	}
 	return map[string]any{"file": v.File, "startLine": line(v.StartLine), "endLine": line(v.EndLine)}
 }
@@ -437,4 +525,96 @@ func (s *Security) readVulnerability(w http.ResponseWriter, r *http.Request) {
 		keyCreatedAt: v.DetectedAt.Format(time.RFC3339), keyUpdatedAt: v.DetectedAt.Format(time.RFC3339),
 	})
 	raw(w, http.StatusOK, string(body))
+}
+
+// resourceError is GitLab's words for a node a mutation cannot reach or
+// act on, and for a token without its scopes
+// (gitlab-src lib/gitlab/graphql/authorize/authorize_resource.rb:10-11).
+const resourceError = "The resource that you are attempting to access does not exist or you don't have permission to perform this action"
+
+// writes is each state mutation's field and the state it sets
+// (gitlab-src ee/app/graphql/ee/types/mutation_type.rb:180-183).
+var writes = map[string]struct{ field, state, action string }{
+	"VulnerabilityConfirm": {"vulnerabilityConfirm", "CONFIRMED", "Confirm"},
+	"VulnerabilityResolve": {"vulnerabilityResolve", "RESOLVED", "Resolve"},
+	"VulnerabilityDismiss": {"vulnerabilityDismiss", stateDismiss, "Dismiss"},
+	"VulnerabilityRevert":  {"vulnerabilityRevertToDetected", "DETECTED", "Revert"},
+}
+
+// write answers a state mutation, each refusal raised with null data at the
+// field: the token's api scope first (app/graphql/mutations/base_mutation.rb:24-35),
+// a fine-grained grant (lib/gitlab/graphql/authz/granular_scope_authorization.rb:80-92),
+// then the node (ee/app/graphql/mutations/concerns/mutations/vulnerability_state_transitions.rb:24-31).
+// A finding already in the state is left as it is but for a dismissal
+// (ee/app/services/vulnerabilities/base_state_transition_service.rb:15,
+// ee/app/models/vulnerabilities/state_transition.rb:28-32).
+func (s *Security) write(w http.ResponseWriter, req *docRequest) {
+	f := s.f
+	op := writes[req.OperationName]
+	refuse := func(message string) {
+		send(w, map[string]any{
+			keyData:   map[string]any{op.field: nil},
+			keyErrors: []any{map[string]any{keyMessage: message, "locations": []any{}, "path": []any{op.field}}},
+		})
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.user != nil && len(f.user.Scopes) > 0 && !slices.Contains(f.user.Scopes, "api") {
+		refuse(resourceError)
+		return
+	}
+	if s.fineGrained && !s.writeGrant {
+		// app/services/authz/tokens/authorize_granular_scopes_service.rb:13-20.
+		refuse("Access denied: This operation requires a fine-grained personal access token with the following project permissions: [Vulnerability: " + op.action + "].")
+		return
+	}
+	_, rest, _ := strings.Cut(req.Query, `id: "gid://gitlab/Vulnerability/`)
+	number, _, _ := strings.Cut(rest, `"`)
+	id, _ := strconv.ParseInt(number, 10, 64)
+	i := slices.IndexFunc(s.vulns, func(v Vulnerability) bool { return v.ID == id })
+	if i < 0 || s.vulns[i].Hidden {
+		refuse(resourceError)
+		return
+	}
+	v := &s.vulns[i]
+	if v.State != op.state || op.state == stateDismiss {
+		s.transition(v, op.state, req)
+	}
+	send(w, map[string]any{keyData: map[string]any{op.field: map[string]any{keyErrors: []any{}, "vulnerability": s.state(v)}}})
+}
+
+// transition moves v to state as GitLab's services do
+// (ee/app/services/vulnerabilities/confirm_service.rb:7-14,
+// resolve_service.rb:9-25, dismiss_service.rb:21-31,
+// revert_to_detected_service.rb:7-12): the state's own time and person
+// set, the others the service names cleared; f.mu is held.
+func (s *Security) transition(v *Vulnerability, state string, req *docRequest) {
+	now, login := s.f.now(), ""
+	if s.f.user != nil {
+		login = s.f.user.Username
+	}
+	switch state {
+	case "CONFIRMED":
+		v.ConfirmedAt, v.ConfirmedBy = now, login
+		v.ResolvedAt, v.ResolvedBy, v.DismissedAt, v.DismissedBy = time.Time{}, "", time.Time{}, ""
+	case "RESOLVED":
+		v.ResolvedAt, v.ResolvedBy = now, login
+		v.ConfirmedAt, v.ConfirmedBy, v.DismissedAt, v.DismissedBy = time.Time{}, "", time.Time{}, ""
+	case stateDismiss:
+		v.DismissedAt, v.DismissedBy = now, login
+	default:
+		v.ConfirmedAt, v.ConfirmedBy, v.ResolvedAt, v.ResolvedBy, v.DismissedAt, v.DismissedBy = time.Time{}, "", time.Time{}, "", time.Time{}, ""
+	}
+	v.DismissalReason = ""
+	if state == stateDismiss {
+		_, rest, ok := strings.Cut(req.Query, "dismissalReason: ")
+		if ok {
+			v.DismissalReason = strings.FieldsFunc(rest, func(r rune) bool { return r == ' ' || r == '}' || r == ',' })[0]
+		}
+	}
+	v.State, v.UpdatedAt = state, now
+	v.StateComment = ""
+	if req.Variables.Comment != nil {
+		v.StateComment = *req.Variables.Comment
+	}
 }

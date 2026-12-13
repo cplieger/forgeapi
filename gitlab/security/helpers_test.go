@@ -13,13 +13,8 @@ import (
 	"github.com/cplieger/forgeapi/v3/gitlab/security"
 )
 
-// Expected values: the findings documents' answers are GitLab's own rules
-// at v19.6.3-ee (ee/app/graphql/types/vulnerability_type.rb,
-// ee/app/graphql/resolvers/vulnerabilities_resolver.rb:234,
-// lib/gitlab/graphql/authz/granular_scope_authorization.rb:68-71,
-// ee/lib/api/vulnerabilities.rb:25-57, lib/api/api.rb:156-157) and
-// graphql-ruby 2.6.10's static validation errors, which the fake
-// reproduces; each case names the GitLab answer it stands for.
+// Expected values: GitLab's own rules at v19.6.3-ee and graphql-ruby
+// 2.6.10's validation errors, as the fake reproduces them with citations.
 
 const (
 	token    = "glpat-example"

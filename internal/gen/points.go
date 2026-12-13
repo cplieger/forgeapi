@@ -171,10 +171,23 @@ func declaredRow(p spec.Product, row *spec.Row) error {
 }
 
 // widest is a document row's text at its most aliases, which its estimate
-// is held to: the seam's expansion of the repeated block, Max times.
+// is held to: the seam's expansion of the repeated block, Max times, with
+// each slot at every member it takes.
 func widest(row *spec.Row) string {
+	text := row.Text
+	for i := range row.Slots {
+		s := &row.Slots[i]
+		lit := s.Arg + `: "` + s.GlobalID + `1"`
+		if s.GlobalID == "" {
+			lit = s.Arg + ": " + s.Members[0]
+		}
+		if s.List {
+			lit = s.Arg + ": [" + strings.Join(s.Members, ", ") + "]"
+		}
+		text = strings.ReplaceAll(text, "{"+s.Name+"}", lit)
+	}
 	if row.Repeat == nil {
-		return row.Text
+		return text
 	}
 	blocks, decls := make([]string, row.Repeat.Max), make([]string, row.Repeat.Max)
 	for i := range row.Repeat.Max {
@@ -182,7 +195,7 @@ func widest(row *spec.Row) string {
 		blocks[i] = strings.ReplaceAll(row.Repeat.Block, "{i}", idx)
 		decls[i] = "$" + row.Repeat.Var + idx + ": Int!"
 	}
-	text := strings.Replace(row.Text, "{repeat}", strings.Join(blocks, "\n"), 1)
+	text = strings.Replace(text, "{repeat}", strings.Join(blocks, "\n"), 1)
 	return strings.Replace(text, "{repeat-vars}", strings.Join(decls, ", "), 1)
 }
 

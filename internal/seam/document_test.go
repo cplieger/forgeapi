@@ -19,6 +19,8 @@ var (
 	opDocMutation = "seamtest.DocMutation"
 	opDocParts    = "seamtest.DocParts"
 	opDocSecret   = "seamtest.DocSecret"
+	opDocSlots    = "seamtest.DocSlots"
+	opDocWrite    = "seamtest.DocWrite"
 )
 
 func init() {
@@ -53,6 +55,15 @@ func init() {
 	gitlab.Points = 0
 	secret := doc("DocSecret", `query DocSecret($fullPath: ID!) { project(fullPath: $fullPath) { id fullPath thing { name } } }`, spec.ScopeSingle, spec.ExchangeRead, spec.PoolGitLabAPI)
 	secret.Points, secret.Dropped = 0, []string{"details"}
+	slots := doc("DocSlots", `query DocSlots { things({state}, {kind}) { name } }`, spec.ScopeNone, spec.ExchangeRead, spec.PoolGitLabAPI)
+	slots.Points = 0
+	slots.Slots = []spec.Slot{
+		{Name: "state", Arg: "state", List: true, Members: []string{"OPEN", "SHUT", "GONE"}, Default: []string{"OPEN"}},
+		{Name: "kind", Arg: "kind", Members: []string{"A", "B"}},
+	}
+	write := doc("DocWrite", `mutation DocWrite { change(input: {{node}}) { errors } }`, spec.ScopeNone, spec.ExchangeWrite, spec.PoolGitLabAPI)
+	write.Points = 0
+	write.Slots = []spec.Slot{{Name: "node", Arg: "id", GlobalID: "gid://gitlab/Thing/"}}
 	entry := func(method string, p spec.Product, rows ...spec.Row) spec.Entry {
 		_, op, _ := strings.Cut(method, ".")
 		return spec.Entry{
@@ -67,6 +78,8 @@ func init() {
 		entry(opDocParts, spec.GitHub, floored, hosted),
 		entry(opDocList, spec.GitLab, gitlab),
 		entry(opDocSecret, spec.GitLab, secret),
+		entry(opDocSlots, spec.GitLab, slots),
+		entry(opDocWrite, spec.GitLab, write),
 	)
 }
 
@@ -417,6 +430,101 @@ func TestADocumentRowIsGatedAsARESTRowIs(t *testing.T) {
 			}
 			if n := f.sent("POST /api/graphql"); n != 0 {
 				t.Errorf("sent %d documents, want none", n)
+			}
+		})
+	}
+}
+
+// sentQuery is the document text of a GraphQL request body.
+func sentQuery(t *testing.T, body string) string {
+	t.Helper()
+	var b struct {
+		Query string `json:"query"`
+	}
+	if err := json.Unmarshal([]byte(body), &b); err != nil {
+		t.Fatalf("the document body %q: %v", body, err)
+	}
+	return b.Query
+}
+
+// A slot is written as a literal from the call's values, its default where
+// the call names none and nothing where it has none.
+func TestASlotIsWrittenAsALiteral(t *testing.T) {
+	for _, tc := range []struct {
+		slots map[string][]string
+		name  string
+		want  string
+	}{
+		{name: "defaults", want: `things(state: [OPEN], ) { name }`},
+		{name: "values", slots: map[string][]string{"state": {"SHUT", "GONE"}, "kind": {"B"}}, want: `things(state: [SHUT, GONE], kind: B) { name }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t, gitlabWitness, map[string]reply{gitlabDocs: {body: `{"data":{"things":[]}}`}})
+			conn, _ := open(t, f, forgeapi.FamilyGitLab)
+			if _, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocSlots), &seam.Doc{Slots: tc.slots}, &json.RawMessage{}); err != nil {
+				t.Fatalf("Document = %v", err)
+			}
+			got := f.arrivals()
+			if q := sentQuery(t, got[len(got)-1].body); !strings.Contains(q, tc.want) {
+				t.Errorf("sent %q, want it to hold %q", q, tc.want)
+			}
+		})
+	}
+}
+
+func TestASlotValueItsTypeDoesNotTakeIsRefusedBeforeAnyRequest(t *testing.T) {
+	for _, tc := range []struct {
+		slots map[string][]string
+		op    string
+		name  string
+	}{
+		{name: "outside_the_members", op: opDocSlots, slots: map[string][]string{"state": {"OPEN", "open"}}},
+		{name: "two_for_one", op: opDocSlots, slots: map[string][]string{"kind": {"A", "B"}}},
+		{name: "an_undeclared_slot", op: opDocSlots, slots: map[string][]string{"other": {"A"}}},
+		{name: "another_type_of_id", op: opDocWrite, slots: map[string][]string{"node": {"gid://gitlab/Project/1"}}},
+		{name: "an_id_with_a_quote", op: opDocWrite, slots: map[string][]string{"node": {`gid://gitlab/Thing/1") { x } #`}}},
+		{name: "a_zero_id", op: opDocWrite, slots: map[string][]string{"node": {"gid://gitlab/Thing/0"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t, gitlabWitness, map[string]reply{gitlabDocs: {body: `{"data":{}}`}})
+			conn, _ := open(t, f, forgeapi.FamilyGitLab)
+			before := len(f.arrivals())
+			_, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, tc.op), &seam.Doc{Slots: tc.slots}, &json.RawMessage{})
+			if e := asError(t, err); e.Code != forgeapi.CodeRequestInvalid {
+				t.Errorf("Document = %v, want request_invalid", e)
+			}
+			if n := len(f.arrivals()) - before; n != 0 {
+				t.Errorf("sent %d requests, want none", n)
+			}
+		})
+	}
+}
+
+// GitLab raises these at a mutation's field before its resolver runs
+// (lib/gitlab/graphql/authorize/authorize_resource.rb:10-11,
+// app/graphql/mutations/base_mutation.rb:10,24-31,55-57 at v19.6.3-ee),
+// so the write is refused, never an unknown outcome; any other error beside
+// data may have run.
+func TestAGitLabMutationRefusedBeforeItRanIsARefusal(t *testing.T) {
+	entry := func(message string) string {
+		return `{"data":{"change":null},"errors":[{"message":"` + message + `","path":["change"]}]}`
+	}
+	for _, tc := range []struct {
+		name, body, code string
+		kind             forgeapi.ErrorKind
+	}{
+		{name: "resource", body: entry("The resource that you are attempting to access does not exist or you don't have permission to perform this action"), code: forgeapi.CodeAnswerAmbiguous, kind: forgeapi.KindNotFound},
+		{name: "read_only", body: entry("You cannot perform write operations on a read-only instance"), kind: forgeapi.KindUpstream},
+		{name: "granular", body: entry("Access denied: This operation requires a fine-grained personal access token with the following project permissions: [Thing: Update]."), code: forgeapi.CodeScopeInsufficient, kind: forgeapi.KindForbidden},
+		{name: "another_error", body: entry("Internal server error"), code: forgeapi.CodeOutcomeUnknown, kind: forgeapi.KindTransient},
+		{name: "resource_with_data_at_its_path", body: `{"data":{"change":{"errors":[]}},"errors":[{"message":"The resource that you are attempting to access does not exist or you don't have permission to perform this action","path":["change"]}]}`, code: forgeapi.CodeOutcomeUnknown, kind: forgeapi.KindTransient},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t, gitlabWitness, map[string]reply{gitlabDocs: {body: tc.body}})
+			conn, _ := open(t, f, forgeapi.FamilyGitLab)
+			_, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocWrite), &seam.Doc{Slots: map[string][]string{"node": {"gid://gitlab/Thing/5"}}}, &json.RawMessage{})
+			if e := asError(t, err); e.Code != tc.code || e.Kind != tc.kind {
+				t.Errorf("Document = %v (%v), want %q, %v", e, e.Kind, tc.code, tc.kind)
 			}
 		})
 	}

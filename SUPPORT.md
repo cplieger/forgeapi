@@ -193,6 +193,7 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | --- | --- | --- | --- | --- |
 | `security.ListFindings` | unsupported | supported | unsupported | unsupported |
 | `security.ConfirmFinding` | unsupported | supported | unsupported | unsupported |
+| `security.SetState` | unsupported | supported | unsupported | unsupported |
 
 ## Extension `gitea/actions`
 
@@ -388,7 +389,12 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `security.ListFindings:code` | ClassCode | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `security.ListFindings:dependency` | ClassDependency | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `security.ListFindings:secret` | ClassSecret | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ListFindings:other` | ClassOther | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `security.ConfirmFinding` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.SetState:confirm` | StateConfirmed | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.SetState:resolve` | StateResolved | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.SetState:dismiss` | StateDismissed | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.SetState:revert` | StateOpen | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `actions.RerunRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | `service`, estimate 1 |
 | `actions.ApproveRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | sends nothing |
 

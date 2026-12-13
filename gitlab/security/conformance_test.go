@@ -29,11 +29,15 @@ type call struct {
 func every() []call {
 	return []call{
 		{name: "security.ListFindings", run: func(ctx context.Context, c *forgeapi.Client) error {
-			_, err := security.ListFindings(ctx, c, security.ProjectScope(project), security.ClassCode)
+			_, err := security.ListFindings(ctx, c, security.ProjectScope(project), security.ClassCode, nil)
 			return err
 		}},
 		{name: "security.ConfirmFinding", run: func(ctx context.Context, c *forgeapi.Client) error {
 			_, err := security.ConfirmFinding(ctx, c, "gid://gitlab/Vulnerability/1")
+			return err
+		}},
+		{name: "security.SetState", run: func(ctx context.Context, c *forgeapi.Client) error {
+			_, err := security.SetState(ctx, c, "gid://gitlab/Vulnerability/1", security.StateChange{State: security.StateConfirmed})
 			return err
 		}},
 	}

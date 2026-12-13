@@ -1019,6 +1019,8 @@ func (f *Fake) served(w http.ResponseWriter, r *http.Request, req *docRequest, c
 		f.mutation(w, r, req.OperationName, &req.Variables)
 	case strings.HasPrefix(req.OperationName, "Findings"):
 		f.Security.document(w, req)
+	case writes[req.OperationName].field != "":
+		f.Security.write(w, req)
 	default:
 		return false
 	}
@@ -1034,7 +1036,9 @@ type docRequest struct {
 
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
-	State    *string `json:"state"`
+	State *string `json:"state"`
+	// Comment is a vulnerability state write's comment.
+	Comment  *string `json:"comment"`
 	After    *string `json:"after"`
 	FullPath string  `json:"fullPath"`
 	Username string  `json:"username"`

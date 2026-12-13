@@ -2,6 +2,7 @@ package security
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ func (c Class) variant() string {
 		return "dependency"
 	case ClassSecret:
 		return "secret"
+	case ClassOther:
+		return "other"
 	case ClassUnknown:
 	}
 	return ""
@@ -33,13 +36,16 @@ const groupDepth = 21
 // check is the refusal of a scope no document can address, before any
 // request.
 func (s Scope) check() error {
-	if s.group == "" {
-		if s.repo.Family != forgeapi.FamilyUnknown && s.repo.Family != forgeapi.FamilyGitLab {
+	if s.instance {
+		return nil
+	}
+	if !s.group {
+		if s.family != forgeapi.FamilyUnknown && s.family != forgeapi.FamilyGitLab {
 			return seam.Invalid(seam.Say("the project reference belongs to another family"))
 		}
-		return forgeapi.ValidateSelector(forgeapi.FamilyGitLab, s.repo.Selector)
+		return forgeapi.ValidateSelector(forgeapi.FamilyGitLab, s.path)
 	}
-	parts := strings.Split(s.group, "/")
+	parts := strings.Split(s.path, "/")
 	if len(parts) > groupDepth {
 		return seam.Invalid(seam.Say("the group path is deeper than a GitLab namespace path goes"))
 	}
@@ -51,31 +57,48 @@ func (s Scope) check() error {
 	return nil
 }
 
-// ListFindings is every open finding of class in s: detected and confirmed
-// ones, walked page by page inside the call by GitLab's own hasNextPage, a
-// short or empty page included, since GitLab drops the findings the
-// credential may not read after paging, up to 50 pages. The answer is
-// [CoverageComplete] only where GitLab's count for the same filters was
-// answered, was the same on every page and sums to the findings read: a
-// clean zero is GitLab's own count of none. Any other answer, a count
-// GitLab left null included, as it does below Ultimate and for every
-// fine-grained token, is [CoverageUnknown], so a denial never reads as no
-// findings.
-//
-// A refusal names its cause: a fine-grained denial is
-// [forgeapi.CodeScopeInsufficient] with [forgeapi.Error.Needs] the
-// permissions GitLab names; a project or group no document finds,
-// [forgeapi.CodeScopeNotVisible]; a schema without these fields, as
-// Community Edition's, [forgeapi.CodeSchemaRefused]; a failure on any page
-// fails the whole call. On self-managed GitLab the instance's version
-// chooses the document, which selects only the fields its release has;
-// a refused or failed version read answers before any document.
-// ClassUnknown is refused [forgeapi.CodeRequestInvalid] before any request.
+// Filter narrows [ListFindings]. The zero Filter lists open findings.
+type Filter struct {
+	// States are the states listed, StateOpen and StateConfirmed where
+	// empty; StateUnknown is refused [forgeapi.CodeRequestInvalid] before
+	// any request.
+	States []State
+}
+
+// stateNames is each State's GraphQL spelling
+// (ee/app/graphql/types/vulnerability_state_enum.rb at v19.6.3-ee).
+var stateNames = map[State]string{StateOpen: "DETECTED", StateConfirmed: "CONFIRMED", StateResolved: "RESOLVED", StateDismissed: "DISMISSED"}
+
+// states is f's states as the documents spell them, nil for the default.
+func (f *Filter) states() ([]string, error) {
+	if f == nil {
+		return nil, nil
+	}
+	var out []string
+	for _, st := range f.States {
+		name, ok := stateNames[st]
+		if !ok {
+			return nil, seam.Invalid(seam.Say("a state outside GitLab's four"))
+		}
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// ListFindings is every finding of class in s in filter's states, open ones
+// where filter is nil, walked by hasNextPage to the end or the 50th page. It
+// is [CoverageComplete] only where GitLab's count for the same filters held on
+// every page and matches the rows, never on a null count (below Ultimate, a
+// fine-grained token). Refusals: a fine-grained denial [forgeapi.CodeScopeInsufficient],
+// a scope it cannot see [forgeapi.CodeScopeNotVisible], a schema without the
+// fields [forgeapi.CodeSchemaRefused], a bad class or state [forgeapi.CodeRequestInvalid].
 //
 // Per forge:
 //
 //	GitHub   no route: this product carries no such verb, so the call is refused
-//	GitLab   POST /api/graphql, the class's document on the project, or the group and its subgroups, with state DETECTED and CONFIRMED and the class's report types (code SAST, and SARIF from 18.11; dependency DEPENDENCY_SCANNING and CONTAINER_SCANNING; secret SECRET_DETECTION), chosen on self-managed GitLab by the instance's version, which is read first where due and whose refusal or failure is answered before any document; 50 findings a page, walked by hasNextPage to the end or the 50th page, with the scope's severity count for the same filters, 1 to 50 requests
+//	GitLab   POST /api/graphql, the class's document on the project, the group and its subgroups, or the projects on the account's instance security dashboard, with the states asked (DETECTED and CONFIRMED where none) and the class's report types (code SAST, and SARIF from 18.11; dependency DEPENDENCY_SCANNING and CONTAINER_SCANNING; secret SECRET_DETECTION; other DAST, COVERAGE_FUZZING, API_FUZZING, CLUSTER_IMAGE_SCANNING and GENERIC, and CONTAINER_SCANNING_FOR_REGISTRY from 17.1), chosen on self-managed GitLab by the instance's version, which is read first where due and whose refusal or failure is answered before any document; 50 findings a page, walked by hasNextPage to the end or the 50th page, with the scope's severity count for the same filters, 1 to 50 requests
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
 //
@@ -84,7 +107,8 @@ func (s Scope) check() error {
 //	security.ListFindings:code  GitLab throttle_authenticated_api, estimate 1 (ClassCode)
 //	security.ListFindings:dependency  GitLab throttle_authenticated_api, estimate 1 (ClassDependency)
 //	security.ListFindings:secret  GitLab throttle_authenticated_api, estimate 1 (ClassSecret)
-func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class) (Findings, error) {
+//	security.ListFindings:other  GitLab throttle_authenticated_api, estimate 1 (ClassOther)
+func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class, filter *Filter) (Findings, error) {
 	name := class.variant()
 	if name == "" {
 		return Findings{}, seam.Invalid(seam.Say("no finding class named"))
@@ -92,7 +116,11 @@ func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class)
 	if err := s.check(); err != nil {
 		return Findings{}, err
 	}
-	w := walk{x: seam.Of(c), scope: s, class: class, counted: forgeapi.CountUnknown, complete: true}
+	states, err := filter.states()
+	if err != nil {
+		return Findings{}, err
+	}
+	w := walk{x: seam.Of(c), scope: s, class: class, states: states, counted: forgeapi.CountUnknown, complete: true}
 	// The rows of one scope and class differ by the release that added a
 	// field; the seam sends the newest the instance's version admits.
 	family := "Findings" + s.rowScope() + strings.ToUpper(name[:1]) + name[1:] + "V"
@@ -115,8 +143,9 @@ func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class)
 // walk is one call's pages, folded.
 type walk struct {
 	x        *seam.Conn
-	scope    Scope
+	states   []string
 	items    []Finding
+	scope    Scope
 	counted  int
 	class    Class
 	complete bool
@@ -124,7 +153,10 @@ type walk struct {
 
 // rowScope is the scope's part of a findings row's name.
 func (s Scope) rowScope() string {
-	if s.group != "" {
+	switch {
+	case s.instance:
+		return "Instance"
+	case s.group:
 		return "Group"
 	}
 	return "Project"
@@ -134,24 +166,36 @@ func (s Scope) rowScope() string {
 // the first.
 func (w *walk) read(ctx context.Context, variant, family string, after any, page int) (*wireScope, error) {
 	d := &seam.Doc{Variant: variant, Newest: family, Vars: map[string]any{"after": after}, Later: page > 0}
-	if w.scope.group == "" {
-		d.Repo = forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: w.scope.repo.Selector}
-	} else {
-		d.Vars["fullPath"] = w.scope.group
+	if len(w.states) > 0 {
+		d.Slots = map[string][]string{"state": w.states}
+	}
+	switch {
+	case w.scope.instance:
+	case !w.scope.group:
+		d.Repo = forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: w.scope.path}
+	default:
+		d.Vars["fullPath"] = w.scope.path
 	}
 	var out wirePage
 	a, err := w.x.Document(ctx, opListFindings, d, &out)
 	if err != nil {
 		return nil, err
 	}
-	at := out.Project
-	if w.scope.group != "" {
-		at = out.Group
-	}
-	if at == nil {
+	switch {
+	case w.scope.instance && out.Vulnerabilities == nil:
+		return nil, a.Refuse(forgeapi.CodeScopeNotVisible, seam.Say("the instance security dashboard is not visible to the credential"))
+	case w.scope.instance:
+		at := &wireScope{Vulnerabilities: *out.Vulnerabilities}
+		if out.Dashboard != nil {
+			at.Count = out.Dashboard.Count
+		}
+		return at, nil
+	case !w.scope.group:
+		return out.Project, nil
+	case out.Group == nil:
 		return nil, a.Refuse(forgeapi.CodeScopeNotVisible, seam.Say("no group at this path is visible to the credential"))
 	}
-	return at, nil
+	return out.Group, nil
 }
 
 // page folds one page: its nodes, and its count, which must equal the
@@ -192,9 +236,17 @@ var (
 	states = map[string]State{
 		"DETECTED": StateOpen, "CONFIRMED": StateConfirmed, "RESOLVED": StateResolved, "DISMISSED": StateDismissed,
 	}
-	classes = map[string]Class{
-		"SAST": ClassCode, "SARIF": ClassCode, "DEPENDENCY_SCANNING": ClassDependency,
-		"CONTAINER_SCANNING": ClassDependency, "SECRET_DETECTION": ClassSecret,
+	reports = map[string]ReportType{
+		"SAST": ReportSAST, "DEPENDENCY_SCANNING": ReportDependencyScanning, "CONTAINER_SCANNING": ReportContainerScanning,
+		"DAST": ReportDAST, "SECRET_DETECTION": ReportSecretDetection, "COVERAGE_FUZZING": ReportCoverageFuzzing,
+		"API_FUZZING": ReportAPIFuzzing, "CLUSTER_IMAGE_SCANNING": ReportClusterImageScanning,
+		"CONTAINER_SCANNING_FOR_REGISTRY": ReportContainerScanningForRegistry, "SARIF": ReportSARIF, "GENERIC": ReportGeneric,
+	}
+	classes = map[ReportType]Class{
+		ReportSAST: ClassCode, ReportSARIF: ClassCode, ReportDependencyScanning: ClassDependency,
+		ReportContainerScanning: ClassDependency, ReportSecretDetection: ClassSecret, ReportDAST: ClassOther,
+		ReportCoverageFuzzing: ClassOther, ReportAPIFuzzing: ClassOther, ReportClusterImageScanning: ClassOther,
+		ReportContainerScanningForRegistry: ClassOther, ReportGeneric: ClassOther,
 	}
 	validities = map[string]Validity{"ACTIVE": ValidityActive, "INACTIVE": ValidityInactive, "UNKNOWN": ValidityUnknown}
 	reasons    = map[string]Reason{
@@ -227,7 +279,8 @@ func (w *walk) finding(v *wireVulnerability) Finding {
 		ID:   v.ID, Scanner: v.Scanner.Name, Identifier: v.Primary.ExternalID, Title: v.Title, WebURL: v.WebURL,
 		StateComment: v.StateComment,
 		File:         v.Location.File, Package: v.Location.Dependency.Package.Name, Version: v.Location.Dependency.Version,
-		Class:    member(x, classes, seam.Say("vulnerability report type"), v.ReportType),
+		ReportType: member(x, reports, seam.Say("vulnerability report type"), v.ReportType),
+		Host:       v.Location.Hostname, RequestPath: v.Location.Path, Param: v.Location.Param, RequestMethod: v.Location.RequestMethod,
 		Severity: member(x, severities, seam.Say("vulnerability severity"), v.Severity),
 		State:    member(x, states, seam.Say("vulnerability state"), v.State),
 		Reason:   member(x, reasons, seam.Say("vulnerability dismissal reason"), v.DismissalReason),
@@ -237,6 +290,7 @@ func (w *walk) finding(v *wireVulnerability) Finding {
 		FalsePositive:           flag(v.FalsePositive),
 		ResolvedOnDefaultBranch: v.ResolvedOnDefaultBranch, PresentOnDefaultBranch: v.PresentOnDefaultBranch,
 	}
+	f.Class = classes[f.ReportType]
 	f.StartLine, f.EndLine = line(v.Location.StartLine), line(v.Location.EndLine)
 	switch {
 	case v.Location.Image != "":

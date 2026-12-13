@@ -12,17 +12,25 @@ import (
 // (ee/app/graphql/types/vulnerability_type.rb and the types it names at
 // v19.6.3-ee). Only selected fields are declared.
 
+// wirePage is one findings page: under project or group, or at the root
+// with the instance dashboard's count.
 type wirePage struct {
-	Project *wireScope `json:"project"`
-	Group   *wireScope `json:"group"`
+	Project         *wireScope `json:"project"`
+	Group           *wireScope `json:"group"`
+	Vulnerabilities *wireNodes `json:"vulnerabilities"`
+	Dashboard       *struct {
+		Count *wireCount `json:"vulnerabilitySeveritiesCount"`
+	} `json:"instanceSecurityDashboard"`
+}
+
+type wireNodes struct {
+	Nodes    []wireVulnerability `json:"nodes"`
+	PageInfo wireInfo            `json:"pageInfo"`
 }
 
 type wireScope struct {
 	Count           *wireCount `json:"vulnerabilitySeveritiesCount"`
-	Vulnerabilities struct {
-		Nodes    []wireVulnerability `json:"nodes"`
-		PageInfo wireInfo            `json:"pageInfo"`
-	} `json:"vulnerabilities"`
+	Vulnerabilities wireNodes  `json:"vulnerabilities"`
 }
 
 type wireInfo struct {
@@ -75,11 +83,16 @@ type wireIdentifier struct {
 // wireLocation is every location fragment's fields in one shape: the
 // fragments select the same names on their own types.
 type wireLocation struct {
-	StartLine  *string `json:"startLine"`
-	EndLine    *string `json:"endLine"`
-	File       string  `json:"file"`
-	Image      string  `json:"image"`
-	Dependency struct {
+	StartLine *string `json:"startLine"`
+	EndLine   *string `json:"endLine"`
+	File      string  `json:"file"`
+	Image     string  `json:"image"`
+	// Hostname, Path, Param and RequestMethod are a DAST location's.
+	Hostname      string `json:"hostname"`
+	Path          string `json:"path"`
+	Param         string `json:"param"`
+	RequestMethod string `json:"requestMethod"`
+	Dependency    struct {
 		Package struct {
 			Name string `json:"name"`
 		} `json:"package"`
@@ -168,4 +181,12 @@ type wireVulnerability struct {
 	Identifiers             []wireIdentifier `json:"identifiers"`
 	ResolvedOnDefaultBranch bool             `json:"resolvedOnDefaultBranch"`
 	PresentOnDefaultBranch  bool             `json:"presentOnDefaultBranch"`
+}
+
+// wireWrite is a state mutation's payload
+// (ee/app/graphql/mutations/concerns/mutations/vulnerability_state_transitions.rb:14-31
+// at v19.6.3-ee).
+type wireWrite struct {
+	Vulnerability *wireVulnerability `json:"vulnerability"`
+	Errors        []string           `json:"errors"`
 }

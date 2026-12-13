@@ -53,7 +53,7 @@ func TestConfirmFindingKeepsAFindingThatReopenedMidWalk(t *testing.T) {
 		}
 	}
 	c := f.Client(t, token)
-	walk, err := security.ListFindings(t.Context(), c, security.ProjectScope(project), security.ClassCode)
+	walk, err := security.ListFindings(t.Context(), c, security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}

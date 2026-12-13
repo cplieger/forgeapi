@@ -365,6 +365,9 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	// ended at its own time bound (a dial, a handshake, a read), which a
 	// caller pacing its resends reads apart from a refusal.
 	TimedOut bool
+	// Unacted marks a 2xx answer whose body says the forge refused the
+	// write before it changed anything, so the outcome is known.
+	Unacted bool
 }
 
 // Form is the credential form a scope refusal names.

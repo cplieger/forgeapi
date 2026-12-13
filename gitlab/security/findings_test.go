@@ -14,7 +14,7 @@ import (
 
 func TestACountMatchingEveryRowIsComplete(t *testing.T) {
 	f := instance(t, sast(project.Selector, "HIGH"), sast(project.Selector, "LOW"), sast(project.Selector, "CRITICAL"))
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}
@@ -25,7 +25,7 @@ func TestACountMatchingEveryRowIsComplete(t *testing.T) {
 
 func TestACountOfZeroIsACleanZero(t *testing.T) {
 	f := instance(t)
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}
@@ -47,7 +47,7 @@ func TestAnEmptyAnswerWithANullCountIsNeverAZero(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := instance(t, sast(project.Selector, "HIGH"))
 			tc.set(f)
-			got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+			got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 			if err != nil {
 				t.Fatalf("ListFindings = %v", err)
 			}
@@ -61,7 +61,7 @@ func TestAnEmptyAnswerWithANullCountIsNeverAZero(t *testing.T) {
 func TestRowsWithANullCountAreIncomplete(t *testing.T) {
 	f := instance(t, sast(project.Selector, "HIGH"), sast(project.Selector, "LOW"))
 	f.Security.SetFineGrained(true, true)
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}
@@ -74,7 +74,7 @@ func TestACountAboveTheRowsIsIncomplete(t *testing.T) {
 	hidden := sast(project.Selector, "MEDIUM")
 	hidden.Hidden = true
 	f := instance(t, sast(project.Selector, "HIGH"), sast(project.Selector, "LOW"), hidden, hidden, hidden)
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}
@@ -86,7 +86,7 @@ func TestACountAboveTheRowsIsIncomplete(t *testing.T) {
 func TestAFineGrainedDenialNamesThePermission(t *testing.T) {
 	f := instance(t)
 	f.Answer(document, http.StatusOK, nil, `{"data":{"project":null},"errors":[{"message":"Access denied: This operation requires a fine-grained personal access token with the following project permissions: [Vulnerability: Read].","locations":[{"line":2,"column":3}],"path":["project"]}]}`)
-	_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	e := asError(t, err)
 	if e.Kind != forgeapi.KindForbidden || e.Code != forgeapi.CodeScopeInsufficient || !slices.Equal(e.Needs, []string{"Vulnerability: Read"}) {
 		t.Errorf("ListFindings = %v (%v, %s, needs %v), want forbidden, scope insufficient, Vulnerability: Read", e, e.Kind, e.Code, e.Needs)
@@ -103,7 +103,7 @@ func TestAScopeNoDocumentFindsIsNotVisible(t *testing.T) {
 		{name: "group", scope: security.GroupScope("elsewhere")},
 	} {
 		t.Run(s.name, func(t *testing.T) {
-			_, err := security.ListFindings(t.Context(), f.Client(t, token), s.scope, security.ClassCode)
+			_, err := security.ListFindings(t.Context(), f.Client(t, token), s.scope, security.ClassCode, nil)
 			if e := asError(t, err); e.Kind != forgeapi.KindNotFound || e.Code != forgeapi.CodeScopeNotVisible {
 				t.Errorf("ListFindings = %v, want not found, scope not visible", e)
 			}
@@ -115,7 +115,7 @@ func TestCommunityEditionRefusesTheSchema(t *testing.T) {
 	t.Run("the_document_as_built", func(t *testing.T) {
 		f := instance(t)
 		f.SetMetadata("19.6.3", "2fa7bc5d", false)
-		_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassDependency)
+		_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassDependency, nil)
 		e := asError(t, err)
 		if e.Kind != forgeapi.KindUnsupported || e.Code != forgeapi.CodeSchemaRefused {
 			t.Fatalf("ListFindings = %v, want unsupported, schema refused", e)
@@ -134,7 +134,7 @@ func TestCommunityEditionRefusesTheSchema(t *testing.T) {
 		f.Answer(document, http.StatusOK, nil, `{"errors":[`+
 			`{"message":"VulnerabilityState isn't a defined input type (on $state)","extensions":{"code":"variableRequiresValidType","typeName":"VulnerabilityState","variableName":"state"}},`+
 			`{"message":"Field 'vulnerabilities' doesn't exist on type 'Project'","extensions":{"code":"undefinedField","typeName":"Project","fieldName":"vulnerabilities"}}]}`)
-		_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassDependency)
+		_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassDependency, nil)
 		if e := asError(t, err); e.Code != forgeapi.CodeSchemaRefused || !strings.Contains(e.Evidence.Detail, "isn't a defined input type") {
 			t.Errorf("ListFindings = %v (detail %q), want schema refused quoting the entry", e, e.Evidence.Detail)
 		}
@@ -142,7 +142,7 @@ func TestCommunityEditionRefusesTheSchema(t *testing.T) {
 	t.Run("another_entry_beside_them", func(t *testing.T) {
 		f := instance(t)
 		f.Answer(document, http.StatusOK, nil, `{"errors":[{"message":"Field 'vulnerabilities' doesn't exist on type 'Project'","extensions":{"code":"undefinedField"}},{"message":"Internal server error"}]}`)
-		_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassDependency)
+		_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassDependency, nil)
 		if e := asError(t, err); e.Code == forgeapi.CodeSchemaRefused {
 			t.Errorf("ListFindings = %v, want no schema refusal for an entry without a validation code", e)
 		}
@@ -153,7 +153,7 @@ func TestAFailureOnALaterPageFailsTheWalk(t *testing.T) {
 	f := instance(t, sast(project.Selector, "HIGH"), sast(project.Selector, "LOW"))
 	f.Security.SetPageSize(1)
 	f.Security.AfterPage = func(int) { f.Answer(document, http.StatusBadGateway, nil, `{"message":"502 Bad Gateway"}`) }
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	e := asError(t, err)
 	if !e.Retryable || len(got.Items) != 0 {
 		t.Errorf("ListFindings = (%d rows, %v), want no rows and a retryable error", len(got.Items), e)
@@ -168,7 +168,7 @@ func TestAnEmptyPageWithMoreToReadIsNotTheEnd(t *testing.T) {
 	hidden.Hidden = true
 	f := instance(t, hidden, hidden, sast(project.Selector, "LOW"))
 	f.Security.SetPageSize(2)
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}
@@ -195,7 +195,7 @@ func TestACountChangingMidWalkIsIncomplete(t *testing.T) {
 			f.Security.Delete(added.ID)
 		}
 	}
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}
@@ -211,7 +211,7 @@ func TestAWalkStopsAtFiftyPages(t *testing.T) {
 	}
 	f := instance(t, vs...)
 	f.Security.SetPageSize(1)
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}
@@ -246,7 +246,7 @@ func TestTheVersionChoosesTheDocument(t *testing.T) {
 		t.Run(tc.version+"_"+tc.types, func(t *testing.T) {
 			f := instance(t)
 			f.SetMetadata(tc.version, "abc123", true)
-			if _, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), tc.class); err != nil {
+			if _, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), tc.class, nil); err != nil {
 				t.Fatalf("ListFindings = %v; the instance refuses a document newer than its release", err)
 			}
 			docs := documents(f, 0)
@@ -275,7 +275,7 @@ func TestTheVersionIsReadOnceBeforeTheFirstDocument(t *testing.T) {
 	f := instance(t)
 	c := f.Client(t, token)
 	for _, class := range []security.Class{security.ClassCode, security.ClassSecret} {
-		if _, err := security.ListFindings(t.Context(), c, security.ProjectScope(project), class); err != nil {
+		if _, err := security.ListFindings(t.Context(), c, security.ProjectScope(project), class, nil); err != nil {
 			t.Fatalf("ListFindings = %v", err)
 		}
 	}
@@ -306,7 +306,7 @@ func TestAHeldVersionRefusalAnswersBeforeAnyDocument(t *testing.T) {
 			t.Run(tc.name+"_"+classNames[class], func(t *testing.T) {
 				f := instance(t)
 				tc.set(f)
-				_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), class)
+				_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), class, nil)
 				tc.check(t, asError(t, err))
 				if n := len(documents(f, 0)); n != 0 {
 					t.Errorf("sent %d documents, want none", n)
@@ -318,7 +318,7 @@ func TestAHeldVersionRefusalAnswersBeforeAnyDocument(t *testing.T) {
 
 func TestAnUnknownClassIsRefusedBeforeAnyRequest(t *testing.T) {
 	f := instance(t)
-	_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassUnknown)
+	_, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassUnknown, nil)
 	if e := asError(t, err); e.Code != forgeapi.CodeRequestInvalid {
 		t.Errorf("ListFindings = %v, want request invalid", e)
 	}
@@ -346,7 +346,7 @@ func TestAnUncheckedSecretIsNeverActive(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := instance(t, secret(""), secret("ACTIVE"))
 			f.Security.SetFineGrained(tc.fineGrained, true)
-			got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassSecret)
+			got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassSecret, nil)
 			if err != nil {
 				t.Fatalf("ListFindings = %v", err)
 			}
@@ -367,7 +367,7 @@ func TestAnUncheckedSecretIsNeverActive(t *testing.T) {
 func TestAGroupReadsEveryProjectBelowIt(t *testing.T) {
 	f := instance(t, sast(project.Selector, "HIGH"), sast("group/sub/lib", "LOW"), sast("other/app", "LOW"))
 	f.AddProject(&gitlabtest.Project{ID: 8, Path: "group/sub/lib", Name: "lib", Visibility: "private", AccessLevel: 40})
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.GroupScope("group"), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.GroupScope("group"), security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings = %v", err)
 	}
@@ -397,7 +397,7 @@ func TestAFindingCarriesWhatGitLabSends(t *testing.T) {
 	}
 	f := instance(t, v, dep, image)
 	c := f.Client(t, token)
-	code, err := security.ListFindings(t.Context(), c, security.ProjectScope(project), security.ClassCode)
+	code, err := security.ListFindings(t.Context(), c, security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil || len(code.Items) != 1 {
 		t.Fatalf("ListFindings(code) = (%+v, %v)", code, err)
 	}
@@ -420,7 +420,7 @@ func TestAFindingCarriesWhatGitLabSends(t *testing.T) {
 	if len(got.Identifiers) != 1 || got.Identifiers[0].ID != "CWE-89" || got.Identifiers[0].Type != "cwe" {
 		t.Errorf("Identifiers = %+v", got.Identifiers)
 	}
-	deps, err := security.ListFindings(t.Context(), c, security.ProjectScope(project), security.ClassDependency)
+	deps, err := security.ListFindings(t.Context(), c, security.ProjectScope(project), security.ClassDependency, nil)
 	if err != nil || len(deps.Items) != 2 {
 		t.Fatalf("ListFindings(dependency) = (%+v, %v)", deps, err)
 	}
@@ -448,7 +448,7 @@ func TestAPlantedSecretNeverReachesAFinding(t *testing.T) {
 		`"latestSecurityReportFinding":{"raw":"`+planted+`"},"notes":"`+planted+`","discussions":"`+planted+`","secret":"`+planted+`",`+
 		`"project":{"fullPath":"group/app"},"scanner":{"name":"Gitleaks"},"primaryIdentifier":{"externalId":"gitlab_personal_access_token","name":"GitLab personal access token"},`+
 		`"location":{"file":"config.yml","startLine":"3","endLine":"3","raw":"`+planted+`"}}]}}}}`)
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassSecret)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassSecret, nil)
 	if err != nil || len(got.Items) != 1 {
 		t.Fatalf("ListFindings = (%+v, %v)", got, err)
 	}
@@ -468,7 +468,7 @@ func TestAValueOutsideGitLabsEnumsIsUnknown(t *testing.T) {
 		`"title":"t","severity":"HIGH","state":"ARCHIVED","reportType":"SAST","detectedAt":"2026-11-30T08:00:00Z","dismissalReason":"LATER",`+
 		`"project":{"fullPath":"group/app"},"scanner":{"name":"Semgrep"},"primaryIdentifier":{"externalId":"CWE-89","name":"CWE-89"},"location":{"file":"a.go"},`+
 		`"issueLinks":{"pageInfo":{"hasNextPage":true},"nodes":[{"linkType":"BLOCKS","issue":{"iid":"4","title":"i","state":"opened","webUrl":"u"}}]}}]}}}}`)
-	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode)
+	got, err := security.ListFindings(t.Context(), f.Client(t, token), security.ProjectScope(project), security.ClassCode, nil)
 	if err != nil || len(got.Items) != 1 {
 		t.Fatalf("ListFindings = (%+v, %v)", got, err)
 	}

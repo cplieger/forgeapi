@@ -276,6 +276,9 @@ type Row struct {
 	Scope Scope
 	// Repeat is a document row's repeated alias block, nil for none.
 	Repeat *Repeat
+	// Slots is each literal argument a GitLab document row's text holds,
+	// which the seam writes from the call's values.
+	Slots []Slot
 	// Absent is each path of a document row whose NOT_FOUND, with null
 	// data there, is the answer for no such node; "{i}" stands for a
 	// repeated alias's index.
@@ -325,6 +328,22 @@ type Repeat struct {
 	Block  string
 	Var    string
 	Max    int
+}
+
+// Slot is a literal argument at a document row's "{Name}" mark: the seam
+// writes "Arg: " and the call's values, an enum member each, a list where
+// List is set, or one global id of the GlobalID prefix and a positive
+// number, quoted; Default where the call names none, nothing where that is
+// empty too. A GitLab document writes every enum and id as a literal,
+// since a variable of an Enterprise Edition type fails Community Edition's
+// validation (variableRequiresValidType).
+type Slot struct {
+	Name     string
+	Arg      string
+	GlobalID string
+	Members  []string
+	Default  []string
+	List     bool
 }
 
 // Spans is a GitHub REST list row's owner reach.

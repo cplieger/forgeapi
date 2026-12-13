@@ -25,6 +25,14 @@ import (
 type Doc struct {
 	// Vars names only variables the row's text declares.
 	Vars map[string]any
+	// Slots is the values of each literal argument the row declares, by
+	// the slot's name: members of its enum, or one global id.
+	Slots map[string][]string
+	// Repo is a repository-scoped row's repository: the seam sets the
+	// document's owner and name (GitHub) or full path (GitLab) from it and
+	// compares the answer's name with it, letter case aside. Empty on a row
+	// whose Scope is none.
+	Repo forgeapi.RepoRef
 	// Variant names the operation's variant by its selector suffix, empty
 	// for its first.
 	Variant string
@@ -36,11 +44,6 @@ type Doc struct {
 	// version admits, read first where due, on a hosted instance the
 	// highest of all. Row is then empty.
 	Newest string
-	// Repo is a repository-scoped row's repository: the seam sets the
-	// document's owner and name (GitHub) or full path (GitLab) from it and
-	// compares the answer's name with it, letter case aside. Empty on a row
-	// whose Scope is none.
-	Repo forgeapi.RepoRef
 	// Repeat is one value per repeated alias, at most the row's maximum.
 	Repeat []int
 	// RepoForgeID is the repository the person confirmed or the caller
@@ -176,6 +179,9 @@ func (x *Conn) compose(op string, row *spec.Row, d *Doc) (*transport.Request, er
 		return nil, err
 	}
 	text, vars := expand(row, d.Repeat)
+	if text, err = fill(op, row, text, d.Slots); err != nil {
+		return nil, err
+	}
 	switch {
 	case row.Scope == spec.ScopeNone:
 	case family == forgeapi.FamilyGitLab:
@@ -241,6 +247,58 @@ func expand(row *spec.Row, values []int) (text string, vars map[string]any) {
 	return strings.Replace(text, "{repeat-vars}", strings.Join(decls, ", "), 1), vars
 }
 
+// fill is text with each of the row's slots written from values, or the
+// refusal of a slot the row lacks or a value its slot does not take.
+func fill(op string, row *spec.Row, text string, values map[string][]string) (string, error) {
+	for name := range values {
+		if !slices.ContainsFunc(row.Slots, func(s spec.Slot) bool { return s.Name == name }) {
+			return "", local(op, "this document declares no literal argument of that name")
+		}
+	}
+	for i := range row.Slots {
+		s := &row.Slots[i]
+		v, set := values[s.Name]
+		if !set {
+			v = s.Default
+		}
+		lit, ok := literal(s, v)
+		if !ok {
+			return "", local(op, "a literal argument holds a value its type does not take")
+		}
+		text = strings.ReplaceAll(text, "{"+s.Name+"}", lit)
+	}
+	return text, nil
+}
+
+// literal is slot s written with values, "" for none, false where a value
+// is outside s's members or s takes one value and values hold another
+// count.
+func literal(s *spec.Slot, values []string) (string, bool) {
+	if len(values) == 0 {
+		return "", true
+	}
+	if s.GlobalID != "" {
+		n, ok := strings.CutPrefix(values[0], s.GlobalID)
+		v, err := strconv.ParseInt(n, 10, 64)
+		if len(values) != 1 || !ok || err != nil || v <= 0 || strconv.FormatInt(v, 10) != n {
+			return "", false
+		}
+		return s.Arg + `: "` + values[0] + `"`, true
+	}
+	for _, v := range values {
+		if !slices.Contains(s.Members, v) {
+			return "", false
+		}
+	}
+	if !s.List {
+		if len(values) != 1 {
+			return "", false
+		}
+		return s.Arg + ": " + values[0], true
+	}
+	return s.Arg + ": [" + strings.Join(values, ", ") + "]", true
+}
+
 // documentName is the operation name a document's text declares.
 func documentName(text string) string {
 	fields := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '(' || r == '{' || r == '\n' })
@@ -255,7 +313,7 @@ func documentName(text string) string {
 // outcome: the root may have run.
 func (x *Conn) sentFailure(err error, row *spec.Row) error {
 	fe, ok := errors.AsType[*transport.Failure](err)
-	acted := ok && (fe.Status/100 == 2 || fe.Status >= http.StatusInternalServerError) && fe.Kind != codes.KindRateLimited
+	acted := ok && !fe.Unacted && (fe.Status/100 == 2 || fe.Status >= http.StatusInternalServerError) && fe.Kind != codes.KindRateLimited
 	if acted && row.Exchange == spec.ExchangeWrite && fe.Code != codes.OutcomeUnknown {
 		fe.Code, fe.Kind, fe.Retryable = codes.OutcomeUnknown, codes.KindTransient, false
 	}
