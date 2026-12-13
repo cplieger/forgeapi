@@ -468,22 +468,6 @@ func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, er
 	return v, errOf(err)
 }
 
-// rerunRefused is the capability refusal of op where caps' re-run verdict
-// is short of yes, with nothing sent, and nil where it is yes.
-func rerunRefused(ctx context.Context, conn *transport.Conn, op string, caps *ConnectionCaps) error {
-	s, ev := caps.Support(CapRerunChecks)
-	if s == SupportYes {
-		return nil
-	}
-	support := transport.SupportUnknown
-	if s == SupportNo {
-		support = transport.SupportNo
-	}
-	return conn.Refuse(ctx, op, string(CapRerunChecks), support, transport.Evidence{
-		Source: string(ev.Source), Detail: transport.Own(ev.Detail), Floor: ev.Floor,
-	})
-}
-
 // RerunFailedRun starts again what failed on one finished run, by the
 // [RunRef.ID] a list answered; [ConnectionCaps.RerunScope] says what that is.
 // A [CapRerunChecks] verdict short of yes is refused [CodeCapabilityUnsupported]

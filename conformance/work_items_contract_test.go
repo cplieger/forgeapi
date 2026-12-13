@@ -140,6 +140,7 @@ var workItemOperations = []operation{
 			}
 			return nil, c.LockIssue(ctx, s.repo, s.issue, lock)
 		},
+		errorArms: []string{verbAbsentBefore17},
 	},
 	{
 		method:   "Client.UnlockIssue",
@@ -147,6 +148,7 @@ var workItemOperations = []operation{
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return nil, c.UnlockIssue(ctx, s.repo, s.issue)
 		},
+		errorArms: []string{verbAbsentBefore17},
 	},
 	{
 		method:   "Client.AddComment",
@@ -289,7 +291,7 @@ var workItemOperations = []operation{
 	{
 		method:    "Client.RerunFailedRun",
 		mutation:  true,
-		errorArms: []string{rerunJobs, rerunVerbBefore17},
+		errorArms: []string{rerunJobs, verbAbsentBefore17},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return nil, c.RerunFailedRun(ctx, s.repo, s.run)
 		},

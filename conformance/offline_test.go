@@ -382,16 +382,17 @@ func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 }
 
 // startsAt is the index of the attempt a call's own first row sends: GitHub's
-// versions read goes before it on a connection that holds no pin, charged as
-// itself where that row is a write.
+// versions read goes before it on a connection that holds no pin, and the
+// Gitea family's API document read on one that holds no document, each
+// charged as itself where that row is a write.
 func startsAt(e spec.Entry, attempts []forgeapi.Attempt) int {
 	if len(attempts) == 0 {
 		return 0
 	}
 	_, start, ok := spec.Start(e.Product, attempts[0].Variant)
-	versions := slices.IndexFunc(e.Rows, func(r spec.Row) bool { return r.Name == "GET /versions" })
+	lead := slices.IndexFunc(e.Rows, func(r spec.Row) bool { return r.Name == "GET /versions" || r.Name == "GET /swagger.v1.json" })
 	n := 0
-	for ok && versions >= 0 && n < len(attempts) && !charged(&start, attempts[n]) && charged(&e.Rows[versions], attempts[n]) {
+	for ok && lead >= 0 && n < len(attempts) && !charged(&start, attempts[n]) && charged(&e.Rows[lead], attempts[n]) {
 		n++
 	}
 	return n

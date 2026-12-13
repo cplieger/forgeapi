@@ -97,6 +97,7 @@ ByForgeID: forgeapi.TestAnAnonymousGiteaFamilyReadRepoCountsItsRequests (test)
 ByRef: conformance.operations (test)
 CapCanPush: forgeapi.RepoCapabilities
 CapHasIssues: forgeapi.RepoCapabilities
+CapLockIssues: forgeapi.ConnectionCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
 CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
@@ -151,7 +152,7 @@ Client.ListReleases: conformance.firstRelease (test)
 Client.ListRepos: conformance.lists (test)
 Client.ListRuns: conformance.resolveRun (test)
 Client.ListTags: conformance.workItemOperations (test)
-Client.LockIssue: conformance.workItemOperations (test)
+Client.LockIssue: conformance.TestAForgejoBefore17RefusesTheLockWithNoRequestOfItsOwn (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
 Client.ReadRepo: conformance.operations (test)
@@ -164,7 +165,7 @@ Client.RerunFailedRun: conformance.TestAForgejoBefore17RefusesTheReRunWithNoRequ
 Client.ResolveOwner: conformance.operations (test)
 Client.SetCommitStatus: conformance.workItemOperations (test)
 Client.UnarchiveRepo: conformance.repoWriteOperations (test)
-Client.UnlockIssue: conformance.workItemOperations (test)
+Client.UnlockIssue: conformance.TestAForgejoBefore17RefusesTheLockWithNoRequestOfItsOwn (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CloseCompleted: forgeapi.checkClose
 CloseDuplicate: forgeapi.checkClose
@@ -279,7 +280,7 @@ ConnectionCaps.Instance: forgeapi.Client.Caps
 ConnectionCaps.Pacing: forgeapi.Client.Caps
 ConnectionCaps.Product: forgeapi.giteaCaps
 ConnectionCaps.RerunScope: conformance.operations (test)
-ConnectionCaps.Support: forgeapi.rerunRefused
+ConnectionCaps.Support: forgeapi.capRefused
 ConnectionCaps.Version: forgeapi.Client.Caps
 ConnectionCaps.VersionState: forgeapi.Client.Caps
 CountUnknown: forgeapi.countOf
@@ -367,7 +368,7 @@ ErrorKind: forgeapi.Error
 ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
 Evidence: actions.Offered
 Evidence.Detail: actions.Offered
-Evidence.Floor: forgeapi.errorOf
+Evidence.Floor: forgeapi.capRefused
 Evidence.Needs: forgeapi.errorOf
 Evidence.Source: actions.Offered
 EvidenceDefault: actions.Offered
@@ -377,7 +378,7 @@ EvidenceResponseBody: forgeapi.archivedOr
 EvidenceResponseHeader: forgeapi.githubClient.connectionCaps
 EvidenceSource: forgeapi.Evidence
 EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spelling (test)
-EvidenceSwagger: forgeapi.giteaRerunCapability
+EvidenceSwagger: forgeapi.giteaLockCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: forgeapi.withFields
 Family: creds.Record
@@ -812,7 +813,7 @@ Support: actions.Offered
 Support.String: an interface's String
 SupportNo: forgeapi.archivedOr
 SupportUnknown: actions.Offered
-SupportYes: forgeapi.giteaClient.grantCaps
+SupportYes: forgeapi.capRefused
 Tag: forgeapi.Client.CreateTag
 Tag.Commit: forgeapi.giteaClient.createTag
 Tag.CreatedAt: forgeapi.gitlabClient.createTag

@@ -135,27 +135,34 @@ const (
 	methodCancelRun      = "Client.CancelRun"
 	fieldJobsRerun       = "jobs re-run"
 	needsRerun           = "rerun_checks"
+	needsLock            = "lock_issues"
 	swaggerRow           = "GET /swagger.v1.json"
+	giteaDocumentRead    = "GET /swagger.v1.json first where the connection holds no API document, read once per connection; "
+	// verbAbsentBefore17 is the Forgejo departure of a verb whose route its
+	// API document declares from 17 alone.
+	verbAbsentBefore17 = "error, verb absent, before 17"
 )
+
+// giteaDocument is the Gitea family's API document read, the preflight a
+// call gated on what the document declares sends.
+var giteaDocument = Row{Name: swaggerRow, Exchange: ExchangePreflight, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow}
 
 // runWritesEntries is the run writes on every product.
 func runWritesEntries() []Entry {
 	const (
-		githubRerun       = "POST /repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs"
-		githubCancel      = "POST /repos/{owner}/{repo}/actions/runs/{run}/cancel"
-		githubForce       = "POST /repos/{owner}/{repo}/actions/runs/{run}/force-cancel"
-		gitlabRetry       = "POST /projects/{id}/pipelines/{run}/retry"
-		gitlabCancel      = "POST /projects/{id}/pipelines/{run}/cancel"
-		giteaFailedJobs   = "POST /repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs"
-		giteaWholeRun     = "POST /repos/{owner}/{repo}/actions/runs/{run}/rerun"
-		giteaCancel       = "POST /repos/{owner}/{repo}/actions/runs/{run}/cancel"
-		giteaForce        = "POST /repos/{owner}/{repo}/actions/runs/{run}/force-cancel"
-		giteaRun          = "GET /repos/{owner}/{repo}/actions/runs/{run}"
-		giteaRepo         = "GET /repos/{owner}/{repo}"
-		giteaDocumentRead = "GET /swagger.v1.json first where the connection holds no API document, read once per connection; "
-		finishedConflict  = "a run that has finished answers 409, read as KindConflict"
+		githubRerun      = "POST /repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs"
+		githubCancel     = "POST /repos/{owner}/{repo}/actions/runs/{run}/cancel"
+		githubForce      = "POST /repos/{owner}/{repo}/actions/runs/{run}/force-cancel"
+		gitlabRetry      = "POST /projects/{id}/pipelines/{run}/retry"
+		gitlabCancel     = "POST /projects/{id}/pipelines/{run}/cancel"
+		giteaFailedJobs  = "POST /repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs"
+		giteaWholeRun    = "POST /repos/{owner}/{repo}/actions/runs/{run}/rerun"
+		giteaCancel      = "POST /repos/{owner}/{repo}/actions/runs/{run}/cancel"
+		giteaForce       = "POST /repos/{owner}/{repo}/actions/runs/{run}/force-cancel"
+		giteaRun         = "GET /repos/{owner}/{repo}/actions/runs/{run}"
+		giteaRepo        = "GET /repos/{owner}/{repo}"
+		finishedConflict = "a run that has finished answers 409, read as KindConflict"
 	)
-	document := Row{Name: swaggerRow, Exchange: ExchangePreflight, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow}
 	preflight := func(p Product, name string) Row {
 		row := baseRead(p, name)
 		row.Exchange = ExchangePreflight
@@ -164,7 +171,7 @@ func runWritesEntries() []Entry {
 	// One family client declares both products' requests by Gitea's rows,
 	// so each entry carries every row either product's re-run sends.
 	giteaRerunRows := func(p Product) []Row {
-		return []Row{baseWrite(p, giteaFailedJobs), baseWrite(p, giteaWholeRun), document, preflight(p, giteaRun), preflight(p, giteaRepo)}
+		return []Row{baseWrite(p, giteaFailedJobs), baseWrite(p, giteaWholeRun), giteaDocument, preflight(p, giteaRun), preflight(p, giteaRepo)}
 	}
 	jobs := func(says string) []Departure {
 		return []Departure{{Field: fieldJobsRerun, Kind: DiffersInShape, Says: says}}
@@ -209,7 +216,7 @@ func runWritesEntries() []Entry {
 			Exercises: giteaDocumentRead + "then GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, since this product's whole-run re-run, which the document declares from 17, starts any finished run again, so a run that neither failed nor was cancelled is refused run_not_failed before any write, then POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun, or rerun-failed-jobs where the document declares that; where the repository moved, the 301 the run read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written",
 			Requests:  Requests{Min: 2, Max: 4}, Preflights: 3, Needs: needsRerun, Support: Supported,
 			Departures: append(jobs("the whole finished run starts again, its passed jobs included: this product has no failed-jobs route, and its per-job route cannot be aimed at the failed roots alone, because a job's needs name workflow job keys the job list does not carry beside the integer id"),
-				Departure{Field: "error, verb absent, before 17", Kind: CannotSupply, Says: "no re-run verb before Forgejo 17, which its API document settles"}),
+				Departure{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no re-run verb before Forgejo 17, which its API document settles"}),
 		},
 		{
 			Method: methodCancelRun, Product: GitHub, Variants: cancels(githubCancel, githubForce),

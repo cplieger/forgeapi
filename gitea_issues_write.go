@@ -236,6 +236,9 @@ func (c *giteaClient) lockIssue(ctx context.Context, repo RepoRef, issue IssueRe
 	if err := checkLock(req, true, c.identified().Product == ProductForgejo); err != nil {
 		return err
 	}
+	if err := c.lockRefused(ctx, op); err != nil {
+		return err
+	}
 	reason := giteaLockReasonsSent[req.Reason]
 	return c.lockWrite(ctx, op, "PUT /repos/{owner}/{repo}/issues/{index}/lock", http.MethodPut, repo, issue, struct {
 		Gitea   string `json:"lock_reason,omitempty"`
@@ -249,7 +252,23 @@ func (c *giteaClient) unlockIssue(ctx context.Context, repo RepoRef, issue Issue
 	if err := giteaCheckIssue(repo, issue); err != nil {
 		return err
 	}
+	if err := c.lockRefused(ctx, op); err != nil {
+		return err
+	}
 	return c.lockWrite(ctx, op, "DELETE /repos/{owner}/{repo}/issues/{index}/lock", http.MethodDelete, repo, issue, nil)
+}
+
+// lockRefused refuses op with nothing of its own sent where the instance's
+// API document, read once per connection, does not declare the lock route.
+func (c *giteaClient) lockRefused(ctx context.Context, op string) error {
+	doc, err := c.resolveSwagger(ctx, op)
+	if err != nil {
+		return err
+	}
+	s, ev := giteaLockCapability(doc)
+	caps := ConnectionCaps{}
+	caps.hold(CapLockIssues, s, ev)
+	return capRefused(ctx, c.core, op, &caps, CapLockIssues)
 }
 
 // lockWrite sends one lock route write. Forgejo answers 409 to a lock of a

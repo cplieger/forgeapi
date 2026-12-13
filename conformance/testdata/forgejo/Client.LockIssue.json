@@ -1,5 +1,5 @@
 {
-  "//": "cut from the empty 204 Forgejo v17.0.3 answers its issue lock route with, its issue lock handler at that tag, read 2026-12-12; the version, API document and settings routes are Client.ListRepos.json's",
+  "//": "cut from the empty 204 Forgejo v17.0.3 answers its issue lock route with, its issue lock handler at that tag, read 2026-12-12; the version and API document routes are Open.json's, the document with the issue lock path cut from the API document codeberg.org serves at 17.0.0, which declares it, read 2026-12-13; the settings route is Client.ListRepos.json's",
   "routes": [
     {
       "method": "PUT",
@@ -16,7 +16,7 @@
         "Content-Type": "application/json"
       },
       "body": {
-        "version": "16.0.0+gitea-1.22.0"
+        "version": "17.0.0-100-2254cb0+gitea-1.22.0"
       }
     },
     {
@@ -31,12 +31,31 @@
         "basePath": "/api/v1",
         "info": {
           "title": "Forgejo API",
-          "version": "16.0.0+gitea-1.22.0"
+          "version": "17.0.0-100-2254cb0+gitea-1.22.0"
         },
         "paths": {
-          "/repos/{owner}/{repo}/actions/runs/{run_id}/logs": {
+          "/repos/{owner}/{repo}/actions/runs": {
             "get": {
-              "operationId": "repoGetActionRunLogs"
+              "operationId": "ListActionRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun": {
+            "post": {
+              "operationId": "RerunActionRun"
+            }
+          },
+          "/repos/{owner}/{repo}/issues/{index}/lock": {
+            "put": {
+              "operationId": "lockIssue"
+            },
+            "delete": {
+              "operationId": "unlockIssue"
             }
           }
         }

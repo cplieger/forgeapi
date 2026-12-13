@@ -9,6 +9,7 @@ func ConnectionCapabilities() []ConnectionCap {
 	return []ConnectionCap{
 		CapRerunChecks,
 		CapPacing,
+		CapLockIssues,
 	}
 }
 
