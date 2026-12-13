@@ -381,8 +381,12 @@ func (c *githubClient) deleteRelease(ctx context.Context, repo RepoRef, tag stri
 	return err
 }
 
-// releaseRecord is repo's release of tag as its read by tag answers it,
-// its id positive, which the release write routes address it by.
+// releaseRecord is repo's release of tag as its read by tag answers it, or
+// where that read answers 404, a draft's as the release list answers it,
+// its id positive, which the release write routes address it by. GitHub
+// reads a published release alone by tag, lists drafts to a token that can
+// push, and lets drafts share a tag
+// (https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#get-a-release-by-tag-name).
 func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRef, tag string) (githubwire.RestRelease, error) {
 	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/releases/tags/")), transport.Ref(tag))
 	if err != nil {
@@ -391,16 +395,61 @@ func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRe
 	var record githubwire.RestRelease
 	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/releases/tags/{tag}", &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &record})
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return githubwire.RestRelease{}, stale
-	}
-	if moved.read {
+	var fe *transport.Failure
+	switch stale := c.followMove(ctx, op, resp, err, &moved); {
+	case moved.read && stale == nil:
 		return githubwire.RestRelease{}, c.stale(ctx, op, resp, &moved)
+	case githubAsForgeError(stale, &fe) && fe.Status == http.StatusNotFound && !moved.read:
+		return c.draftRecord(ctx, op, repo, tag, stale)
+	case stale != nil:
+		return githubwire.RestRelease{}, stale
 	}
 	if record.ID <= 0 {
 		return githubwire.RestRelease{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream, "the release read answered no id")
 	}
 	return record, nil
+}
+
+// draftRecord is repo's one draft of tag on the release list, read up to
+// the list page budget: the by-tag read's refusal unread where the whole
+// list carries no such row, [CodeListIncomplete] where the budget ended the
+// list first, and [CodeRequestInvalid] where two drafts carry the tag, each
+// with nothing written.
+func (c *githubClient) draftRecord(ctx context.Context, op string, repo RepoRef, tag string, unread error) (githubwire.RestRelease, error) {
+	set := transport.ListSettings{PageBound: githubRestPerPageMax}
+	var cut bool
+	var found []githubwire.RestRelease
+	for {
+		var rows []githubwire.RestRelease
+		req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubRepoRoute(repo, "/releases"), Into: &rows}
+		next, partial, err := c.restList(ctx, "GET /repos/{owner}/{repo}/releases", repo.Encode(), &set, req, func(*transport.Response) (link.PageRows, error) {
+			return link.PageRows{Answered: len(rows)}, nil
+		})
+		if err != nil {
+			return githubwire.RestRelease{}, err
+		}
+		for i := range rows {
+			if rows[i].TagName == tag {
+				found = append(found, rows[i])
+			}
+		}
+		if next == "" || partial != nil {
+			cut = partial != nil
+			break
+		}
+		set.After = transport.Cursor(next)
+	}
+	switch {
+	case len(found) == 0 && cut:
+		return githubwire.RestRelease{}, localError(CodeListIncomplete, "the list page budget ended the release list before a draft of this tag was found")
+	case len(found) == 0:
+		return githubwire.RestRelease{}, unread
+	case len(found) > 1:
+		return githubwire.RestRelease{}, localError(CodeRequestInvalid, "more than one draft release carries this tag, so the tag names no one release to write")
+	case found[0].ID <= 0:
+		return githubwire.RestRelease{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), nil, CodeValidation, codes.KindUpstream, "the release list answered a release with no id")
+	}
+	return found[0], nil
 }
 
 // githubAssetTakes is the asset inputs GitHub's upload takes

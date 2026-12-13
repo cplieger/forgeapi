@@ -5,7 +5,9 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -275,6 +277,66 @@ func TestAnAssetNameTheReleaseLacksOrCarriesTwiceDeletesNothing(t *testing.T) {
 				if !strings.HasPrefix(sent, "GET ") {
 					t.Errorf("a delete of an asset no name singles out sent %s, want no write", sent)
 				}
+			}
+		})
+	}
+}
+
+// GitHub reads a published release alone by tag, lists drafts to a token
+// that can push, and lets drafts share a tag
+// (https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#get-a-release-by-tag-name,
+// #list-releases), so a write the by-tag read answers 404 finds the
+// release of the tag on the list, and writes nothing where none or two
+// carry it.
+func TestGitHubAReleaseWriteFindsADraftOnTheReleaseList(t *testing.T) {
+	const (
+		byTag   = "GET /api/v3/repos/example/example/releases/tags/v1"
+		list    = "GET /api/v3/repos/example/example/releases"
+		deleted = "DELETE /api/v3/repos/example/example/releases/41"
+	)
+	draft := func(id int, tag string) string {
+		return `{"id":` + strconv.Itoa(id) + `,"tag_name":"` + tag + `","draft":true,"assets":[]}`
+	}
+	for _, test := range []struct {
+		name, rows, code string
+		link             string
+		kind             ErrorKind
+		deletes          bool
+	}{
+		{name: "one_draft", rows: "[" + draft(40, "v2") + "," + draft(41, "v1") + "]", deletes: true},
+		{name: "two_drafts", rows: "[" + draft(41, "v1") + "," + draft(42, "v1") + "]", code: CodeRequestInvalid},
+		{name: "no_release", rows: "[" + draft(40, "v2") + "]", kind: KindNotFound},
+		{name: "past_the_page_budget", rows: "[" + draft(40, "v2") + "]", link: `<https://forge.example/api/v3/repositories/1/releases?page=2>; rel="next"`, code: CodeListIncomplete},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{byTag: `{"message":"Not Found"}`, list: test.rows, deleted: ""}, WithListPages(1))
+			h.instance.status(byTag, http.StatusNotFound)
+			h.instance.status(deleted, http.StatusNoContent)
+			if test.link != "" {
+				h.instance.answerHeaders(list, http.Header{"Link": {test.link}})
+			}
+			err := h.client.DeleteRelease(t.Context(), githubTestRef(), "v1")
+			sent := slices.Contains(h.instance.arrived(), deleted)
+			switch {
+			case test.deletes && (err != nil || !sent):
+				t.Errorf("DeleteRelease of a draft = %v, sent %v, want the draft's id deleted", err, h.instance.arrived())
+			case test.deletes:
+			case sent:
+				t.Errorf("DeleteRelease sent %s, want nothing written", deleted)
+			case test.code != "":
+				if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != test.code {
+					t.Errorf("DeleteRelease = %v, want %s", err, test.code)
+				}
+			default:
+				if fe, ok := errors.AsType[*Error](err); !ok || fe.Kind != test.kind {
+					t.Errorf("DeleteRelease = %v, want kind %v", err, test.kind)
+				}
+			}
+			h.instance.mu.Lock()
+			q := h.instance.queries[list]
+			h.instance.mu.Unlock()
+			if q.Get("per_page") != "25" {
+				t.Errorf("the release list was read at per_page=%s, want 25", q.Get("per_page"))
 			}
 		})
 	}

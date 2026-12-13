@@ -168,11 +168,14 @@ func (s *Releases) latest(w http.ResponseWriter, r *http.Request) {
 	send(w, s.f.releaseRecord(repoOf(r), &held[pick]))
 }
 
+// byTag answers the published release of the tag, 404 for a draft
+// (https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#get-a-release-by-tag-name:
+// "Get a published release with the specified tag").
 func (s *Releases) byTag(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	held := s.releases[repoOf(r)]
-	i := slices.IndexFunc(held, func(rel Release) bool { return rel.TagName == r.PathValue(keyTag) })
+	i := slices.IndexFunc(held, func(rel Release) bool { return rel.TagName == r.PathValue(keyTag) && !rel.Draft })
 	if i < 0 {
 		raw(w, http.StatusNotFound, notFoundBody)
 		return
@@ -193,8 +196,10 @@ type releaseBody struct {
 }
 
 // create adds a release by the fake's user, 422 where the tag is missing
-// or already released; a published release whose tag the repository lacks
-// adds the tag at its target, as GitHub tags it on publication.
+// or a published release already carries it, drafts sharing a tag as on
+// GitHub (https://github.com/orgs/community/discussions/51299); a published
+// release whose tag the repository lacks adds the tag at its target, as
+// GitHub tags it on publication.
 func (s *Releases) create(w http.ResponseWriter, r *http.Request) {
 	var body releaseBody
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.TagName == nil || *body.TagName == "" || !latestValue(body.MakeLatest) {
@@ -205,7 +210,8 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	repo := repoOf(r)
-	if slices.ContainsFunc(s.releases[repo], func(rel Release) bool { return rel.TagName == *body.TagName }) {
+	draft := body.Draft != nil && *body.Draft
+	if !draft && slices.ContainsFunc(s.releases[repo], func(rel Release) bool { return rel.TagName == *body.TagName && !rel.Draft }) {
 		raw(w, http.StatusUnprocessableEntity, `{"message":"Validation Failed","errors":[{"resource":"Release","code":"already_exists","field":"tag_name"}],`+
 			`"documentation_url":"https://docs.github.com/rest/releases/releases#create-a-release","status":"422"}`)
 		return

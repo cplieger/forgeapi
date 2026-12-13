@@ -175,6 +175,39 @@ func TestFakeServesTheReleaseAndTagWrites(t *testing.T) {
 	}
 }
 
+// GitHub's by-tag read serves a published release alone, so a draft's
+// writes find it on the release list
+// (https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#get-a-release-by-tag-name).
+func TestFakeServesADraftsUploadThenItsPublication(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	c, ctx := writer(t, f), t.Context()
+	if _, err := c.CreateRelease(ctx, exampleRef, forgeapi.NewRelease{TagName: "v2.0.0", Target: sha, Draft: true}); err != nil {
+		t.Fatalf("CreateRelease of a draft = %v", err)
+	}
+	if _, err := c.ReleaseByTag(ctx, exampleRef, "v2.0.0"); asError(t, err).Kind != forgeapi.KindNotFound {
+		t.Errorf("ReleaseByTag of the draft = %v, want not found as GitHub answers a draft", err)
+	}
+	if _, err := c.AddReleaseAsset(ctx, exampleRef, "v2.0.0", forgeapi.NewAsset{Name: "two.tar.gz", Content: []byte("bytes"), ContentType: "application/gzip"}); err != nil {
+		t.Fatalf("AddReleaseAsset to the draft = %v", err)
+	}
+	published := false
+	rel, err := c.EditRelease(ctx, exampleRef, "v2.0.0", forgeapi.ReleaseEdit{Draft: &published})
+	if err != nil || rel.Draft || len(rel.Assets) != 1 || rel.PublishedAt.IsZero() {
+		t.Fatalf("EditRelease publishing the draft = (%+v, %v), want it published with its asset", rel, err)
+	}
+	if got, err := c.ReleaseByTag(ctx, exampleRef, "v2.0.0"); err != nil || got.TagName != "v2.0.0" || got.Draft || len(got.Assets) != 1 {
+		t.Errorf("ReleaseByTag after publication = (%+v, %v), want the release", got, err)
+	}
+	for range 2 {
+		if _, err := c.CreateRelease(ctx, exampleRef, forgeapi.NewRelease{TagName: "v4.0.0", Target: sha, Draft: true}); err != nil {
+			t.Fatalf("CreateRelease of a draft sharing a tag = %v, want it made as GitHub makes it", err)
+		}
+	}
+	if err := c.DeleteRelease(ctx, exampleRef, "v4.0.0"); asError(t, err).Code != forgeapi.CodeRequestInvalid {
+		t.Errorf("DeleteRelease of a tag two drafts carry = %v, want %s", err, forgeapi.CodeRequestInvalid)
+	}
+}
+
 // countUploads is how many requests f answered at its upload origin.
 func countUploads(f *githubtest.Fake) int {
 	n := 0

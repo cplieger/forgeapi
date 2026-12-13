@@ -22,7 +22,26 @@ const (
 	// whatever the page bound: a release carries its assets inline, and a
 	// busy page of 50 passes the decoder's element bound.
 	githubReleasePageMax = 25
+	// githubDraft is how a GitHub release write finds a draft, which the
+	// by-tag read does not serve.
+	githubDraft = "where that read answers 404, as it does for a draft, GET /repos/{owner}/{repo}/releases at 25 a page up to the list page budget for the one release of the tag, refused list_incomplete where the budget ends the list first and request_invalid where two drafts carry the tag, nothing written"
+	// githubDraftPreflights is a GitHub release write's preflight
+	// allowance: the by-tag read and either the moved repository's read or
+	// a draft's lookup at the default list page budget.
+	githubDraftPreflights = 1 + 3
 )
+
+// githubDraftPrice is a GitHub release write's requests, each page of a
+// draft's lookup one more.
+var githubDraftPrice = Requests{Min: 2, Max: 4, PerNameCeiling: 1, Named: "release list page a draft's lookup reads"}
+
+// githubDraftList is the release list row a GitHub release write reads a
+// draft's record from.
+func githubDraftList() Row {
+	row := preflight(GitHub, "GET /repos/{owner}/{repo}/releases")
+	row.Query, row.PageMax = []string{queryPage, queryPerPage}, githubReleasePageMax
+	return row
+}
 
 // anonRead is a read row of product p served on an anonymous connection
 // too.
@@ -300,7 +319,7 @@ func releaseWritesEntries() []Entry {
 		githubRepoID = "GET /repositories/{id}"
 		githubEdit   = "PATCH /repos/{owner}/{repo}/releases/{id}"
 		githubDelete = "DELETE /repos/{owner}/{repo}/releases/{id}"
-		githubRead   = "GET /repos/{owner}/{repo}/releases/tags/{tag} for the id the write routes take; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; then "
+		githubRead   = "GET /repos/{owner}/{repo}/releases/tags/{tag} for the id the write routes take; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; " + githubDraft + "; then "
 		gitlabEdit   = "PUT /projects/{id}/releases/{tag}"
 		gitlabDelete = "DELETE /projects/{id}/releases/{tag}"
 		giteaByTag   = "GET /repos/{owner}/{repo}/releases/tags/{tag}"
@@ -325,12 +344,12 @@ func releaseWritesEntries() []Entry {
 		}
 	}
 	return slices.Concat([]Entry{
-		entry(methodEditRelease, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), baseWrite(GitHub, githubEdit), githubVersions},
+		entry(methodEditRelease, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), githubDraftList(), baseWrite(GitHub, githubEdit), githubVersions},
 			githubRead+"PATCH /repos/{owner}/{repo}/releases/{id} with tag_name, target_commitish, name, body, draft, prerelease, make_latest and discussion_category_name where the edit sets them; "+githubVersionsNote,
-			Requests{Min: 2, Max: 4}, 2, releaseFields(GitHub, "")),
-		entry(methodDeleteRelease, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), baseWrite(GitHub, githubDelete), githubVersions},
+			githubDraftPrice, githubDraftPreflights, releaseFields(GitHub, "")),
+		entry(methodDeleteRelease, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), githubDraftList(), baseWrite(GitHub, githubDelete), githubVersions},
 			githubRead+"DELETE /repos/{owner}/{repo}/releases/{id}, which keeps the tag; "+githubVersionsNote,
-			Requests{Min: 2, Max: 4}, 2, nil),
+			githubDraftPrice, githubDraftPreflights, nil),
 		entry(methodEditRelease, GitLab, gitlabEdit, []Row{baseWrite(GitLab, gitlabEdit)},
 			"PUT /api/v4/projects/{id}/releases/{tag} with name, description, released_at and milestones where the edit sets them (lib/api/releases.rb:337-358), the tag sent as one argument"+gitlabWriteMoved,
 			Requests{Min: 1, Max: 1}, 0, releaseFields(GitLab, "")),
@@ -362,7 +381,7 @@ func assetEntries() []Entry {
 		githubRepoID  = "GET /repositories/{id}"
 		githubUpload  = "POST /repos/{owner}/{repo}/releases/{id}/assets"
 		githubDelete  = "DELETE /repos/{owner}/{repo}/releases/assets/{id}"
-		githubRead    = "GET /repos/{owner}/{repo}/releases/tags/{tag} for the release's id, its upload_url and its assets; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; then "
+		githubRead    = "GET /repos/{owner}/{repo}/releases/tags/{tag} for the release's id, its upload_url and its assets; where the repository moved, the redirect that read answers, followed, then GET /repositories/{id} once, refused repo_ref_stale with its new home and nothing written; " + githubDraft + "; then "
 		gitlabAdd     = "POST /projects/{id}/releases/{tag}/assets/links"
 		gitlabByTag   = "GET /projects/{id}/releases/{tag}"
 		gitlabProject = "GET /projects/{id}"
@@ -398,12 +417,12 @@ func assetEntries() []Entry {
 		}
 	}
 	return slices.Concat([]Entry{
-		entry(methodAddAsset, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), upload, githubVersions},
+		entry(methodAddAsset, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), githubDraftList(), upload, githubVersions},
 			githubRead+"POST /repos/{owner}/{repo}/releases/{id}/assets with name and label in the query and the bytes as the body under their media type, sent to the connection's upload root, never to the upload_url the answer names: https://uploads.github.com on github.com, https://uploads.SUBDOMAIN.ghe.com on GHE.com and the instance's /api/uploads on Enterprise Server; an upload_url on another origin refused answer_mismatch with nothing uploaded; "+githubVersionsNote,
-			Requests{Min: 2, Max: 4}, 2, assetFields(GitHub)),
-		entry(methodDeleteAsset, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), baseWrite(GitHub, githubDelete), githubVersions},
+			githubDraftPrice, githubDraftPreflights, assetFields(GitHub)),
+		entry(methodDeleteAsset, GitHub, githubByTag, []Row{preflight(GitHub, githubByTag), preflight(GitHub, githubRepoID), githubDraftList(), baseWrite(GitHub, githubDelete), githubVersions},
 			githubRead+"DELETE /repos/{owner}/{repo}/releases/assets/{id} for the asset of the name"+named+"; "+githubVersionsNote,
-			Requests{Min: 2, Max: 4}, 2, nil),
+			githubDraftPrice, githubDraftPreflights, nil),
 		entry(methodAddAsset, GitLab, gitlabAdd, []Row{baseWrite(GitLab, gitlabAdd)},
 			"POST /api/v4/projects/{id}/releases/{tag}/assets/links with name, url, direct_asset_path and link_type (lib/api/release/links.rb:58-85), the tag sent as one argument, a release's assets being links: bytes are refused request_invalid before any request"+gitlabWriteMoved,
 			Requests{Min: 1, Max: 1}, 0, assetFields(GitLab)),
