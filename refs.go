@@ -77,7 +77,7 @@ type RepoRef struct { //nolint:govet // fieldalignment: field order here is decl
 // locally is refused by [ValidateSelector] before it is encoded, which is the
 // call [DecodeRepoRef] makes on the way back in.
 func (r RepoRef) Encode() string {
-	return RepoIDPrefix + hex.EncodeToString([]byte(lowerASCII(r.Selector)))
+	return RepoIDPrefix + hex.EncodeToString([]byte(transport.FoldASCII(r.Selector)))
 }
 
 // DecodeRepoRef recovers a reference from a wire identifier for family, which
@@ -168,19 +168,6 @@ func byteClass(extra string) [256]bool {
 		class[extra[i]] = true
 	}
 	return class
-}
-
-// lowerASCII lowercases ASCII and leaves every other byte alone, which is the
-// whole of the case folding a derived identifier may perform: folding over
-// Unicode would map two distinct selectors onto one identifier.
-func lowerASCII(s string) string {
-	out := []byte(s)
-	for i, b := range out {
-		if b >= 'A' && b <= 'Z' {
-			out[i] = b + ('a' - 'A')
-		}
-	}
-	return string(out)
 }
 
 // ValidateRef refuses, with [CodeRefInvalid] before any request, a ref, branch
