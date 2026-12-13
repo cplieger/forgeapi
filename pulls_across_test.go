@@ -9,8 +9,7 @@ import (
 )
 
 // Expected values come from each forge's cross-repository list at its pin:
-// GitHub's search qualifiers type:pr, author:@me, user: and
-// user-review-requested:@me
+// GitHub's search qualifiers type:pr, author:@me, user: and user-review-requested:@me
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests)
 // and the search connection's PullRequest node; GitLab v19.6.3-ee
 // doc/api/merge_requests.md:104 (scope created_by_me, reviews_for_me) and

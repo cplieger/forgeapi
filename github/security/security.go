@@ -1,14 +1,17 @@
-// Package security reads a GitHub repository's security findings: its
-// code-scanning alerts (CodeQL and every other tool that uploads to code
-// scanning), Dependabot alerts and secret-scanning alerts, one class per
-// call, so each class's support and refusal stays its own.
-// It answers github.com and GHES (code scanning on every documented
-// edition, Dependabot alerts from 3.8, secret scanning from 3.18); on any
-// other product every function answers [forgeapi.KindUnsupported] with
-// [forgeapi.CodeCapabilityUnsupported] before any request.
+// Package security reads and changes a GitHub repository's security
+// findings: code-scanning alerts (CodeQL and every tool uploading to code
+// scanning), Dependabot alerts and secret-scanning alerts, one class per call.
+// It answers github.com and GHES (code scanning on every edition, Dependabot
+// from 3.8, secret scanning from 3.18), elsewhere [forgeapi.CodeCapabilityUnsupported]
+// before any request. A secret alert's secret is never asked for or decoded.
 //
-// The secret a secret-scanning alert holds is never read: every request
-// asks GitHub to leave it out, and no decoder of this package names it.
+// A 403 that is not a limit is followed by one repository read: a role below
+// the class's is [forgeapi.CodeRoleRequired], [forgeapi.Error.Needs] naming
+// GitHub's lowest that suffices ("push", "admin" for secrets); a message naming
+// Advanced Security, Code Security or Secret Protection [forgeapi.CodeTierRequired];
+// any other the base's 403. A code-scanning 404 on a repository the read answers
+// is [forgeapi.CodeFeatureOff]; a secret-scanning 404, which GitHub documents
+// for a public repository and the feature off alike, [forgeapi.CodeAnswerAmbiguous].
 package security
 
 import (

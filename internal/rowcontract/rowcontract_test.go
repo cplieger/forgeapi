@@ -23,14 +23,12 @@ import (
 )
 
 // The findings row and the merge row, each field's meaning and scale stated
-// once for both packages of a pair. The expected row values below come from
-// each forge's own spellings: GitHub's REST description and GraphQL schema
-// (https://docs.github.com/en/rest/code-scanning/code-scanning,
-// https://docs.github.com/en/rest/dependabot/alerts,
-// https://docs.github.com/en/rest/secret-scanning/secret-scanning,
-// https://docs.github.com/en/graphql/reference/enums#mergequeueentrystate),
-// and GitLab v19.6.3-ee's enums and models (ee/app/graphql/types/vulnerability_state_enum.rb,
-// ee/app/models/merge_trains/car.rb:172-201), as the fakes reproduce them.
+// once for both packages of a pair. Expected row values are each forge's own
+// spellings: GitHub's REST and GraphQL references
+// (https://docs.github.com/en/rest/code-scanning/code-scanning, .../rest/dependabot/alerts,
+// .../rest/secret-scanning/secret-scanning, .../graphql/reference/enums#mergequeueentrystate)
+// and GitLab v19.6.3-ee ee/app/graphql/types/vulnerability_state_enum.rb and
+// ee/app/models/merge_trains/car.rb:172-201, as the fakes reproduce them.
 
 const (
 	github = "github"

@@ -128,17 +128,13 @@ func projectID(id int64) (string, error) {
 	return strconv.FormatInt(id, 10), nil
 }
 
-// ListTargets answers the train state of every active car of the project
-// whose forge id is repoForgeID, and of each merge request in inLine, the
-// ones the caller last saw on the train, that the active list lacks: one
-// row each, the active cars first in ascending id, then inLine's in its
-// order. The whole active list is walked before any merge request is read,
-// so a car absent from it has left the active list: a merge request merging
-// answers open and EntryMerging, one merged answers merged, one on no
-// train its own state and head; a car still active there means the list
-// changed under the walk, [forgeapi.CodeListChanged] with no rows. A number
-// naming no merge request answers no row. The page never continues, and a
-// walk cut short answers its error and no rows.
+// ListTargets answers one row per active car of project repoForgeID, ascending
+// id, then one per merge request of inLine the active list lacks, in inLine's
+// order. The active list is walked whole first, so such a car has left it:
+// merging answers open with EntryMerging, merged answers merged, off the train
+// its own state and head; one its read shows still active means the list
+// changed, [forgeapi.CodeListChanged] with no rows. A number naming no merge
+// request has no row; the page never continues; a cut walk answers no rows.
 //
 // Per forge:
 //

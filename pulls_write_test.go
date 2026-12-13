@@ -10,19 +10,13 @@ import (
 	"time"
 )
 
-// Expected values: GitHub's "Create a pull request" (head, base, title,
-// body, draft; no labels parameter), "Update a pull request" (state) and
-// "Add labels to an issue" at API version 2026-03-10, and "List workflow
-// runs for a repository" (head_sha, at most 100 a page); GitLab v19.6.3-ee
-// lib/api/merge_requests.rb:432-434 and :345-367 (create's parameters,
-// merge_after a DateTime), :866-868 (state_event close or reopen),
-// app/models/merge_request.rb:998-1023 with lib/gitlab/regex/merge_requests.rb:10-11
-// (a draft read by its "Draft:" title), app/graphql/types/merge_request_type.rb:35,210
-// (diffHeadSha, headPipeline) and lib/api/ci/pipelines.rb:446 (retry);
-// Gitea v1.27.3 modules/structs/pull.go:121-147 (CreatePullRequestOption,
-// due_date, labels by id), modules/setting/repository.go:229 ("WIP:" the
-// first default work-in-progress prefix), routers/api/v1/shared/action.go:194
-// (head_sha).
+// Expected values: GitHub's REST "Create a pull request", "Update a pull
+// request", "Add labels to an issue" and "List workflow runs for a repository"
+// at 2026-03-10; GitLab v19.6.3-ee lib/api/merge_requests.rb:345-367,432-434,866-868,
+// app/models/merge_request.rb:998-1023, lib/gitlab/regex/merge_requests.rb:10-11,
+// app/graphql/types/merge_request_type.rb:35,210 and lib/api/ci/pipelines.rb:446;
+// Gitea v1.27.3 modules/structs/pull.go:121-147, modules/setting/repository.go:229
+// and routers/api/v1/shared/action.go:194.
 
 // githubPullRecord is a pull-request record of the canonical repository,
 // id 7, cut to the keys the normalizer reads.

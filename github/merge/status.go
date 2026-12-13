@@ -16,13 +16,12 @@ const (
 	rowResult          = "GET /repos/{owner}/{repo}/pulls/{number}/merge-async/{uuid}"
 )
 
-// Status reads where pull request pr's merge through its queue or stack
-// stands, compared with repoForgeID: another id is [forgeapi.KindMoved].
-// With ticket t it reads the background merge's result as
-// [forgeapi.Client.MergeResult] does, a pending answer's re-minted ticket
-// replacing the stored one and an enqueued one read through to the entry;
-// a ticket not minted here for pr is [forgeapi.CodeCursorInvalid] before
-// any request. With an empty t it observes the pull request, which ends no
+// Status reads where pull request pr's queue or stack merge stands, compared
+// with repoForgeID: another id is [forgeapi.KindMoved]. With ticket t it reads
+// the background merge as [forgeapi.Client.MergeResult] does, a pending
+// answer's re-minted ticket replacing the stored one and an enqueued one read
+// through to its entry; a ticket not minted for pr is [forgeapi.CodeCursorInvalid]
+// before any request. An empty t observes the pull request and ends no
 // accepted action the caller holds.
 //
 // Per forge:

@@ -80,7 +80,7 @@ func mutationServer(t *testing.T, target, mutation string, remaining int, reset 
 	}
 }
 
-// B4's gate on the write mark, its GraphQL half: on github.com's one
+// The write mark's GraphQL half: on github.com's one
 // POST /graphql endpoint the target query is a read and each base mutation
 // a write, and the mutation's answer reads as GitHub's GraphQL contract
 // gives it (https://spec.graphql.org/October2021/#sec-Response-Format):

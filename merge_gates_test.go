@@ -168,17 +168,14 @@ func giteaSent(f *giteatest.Fake) func(int) []string {
 	}
 }
 
-// B4's gate on the write mark: every base merge, arm and cancel row, REST
-// and GraphQL, marks exactly the attempts its forge's documents make writes,
-// one hook call per request, and nothing else, a version read, a target
-// read and a reread included. The write routes are each forge's own:
-// GitHub's merge-async and merge routes and the enablePullRequestAutoMerge
-// and disablePullRequestAutoMerge mutations
-// (https://docs.github.com/en/rest/pulls/pulls, https://docs.github.com/en/graphql/reference/mutations),
-// GitLab's PUT .../merge and POST .../cancel_auto_merge
-// (lib/api/merge_requests.rb:893-1031 at v19.6.3-ee), and the Gitea
-// family's POST and DELETE .../pulls/{index}/merge
-// (routers/api/v1/api.go at Gitea v1.27.3 and Forgejo v17.0.3).
+// Every base merge, arm and cancel row, REST and GraphQL, marks exactly the
+// attempts its forge's documents make writes, one hook call per request, and
+// nothing else: no version read, target read or reread. The writes: GitHub's
+// merge-async and merge routes and auto-merge mutations (https://docs.github.com/en/rest/pulls/pulls,
+// https://docs.github.com/en/graphql/reference/mutations), GitLab's PUT .../merge and POST
+// .../cancel_auto_merge (lib/api/merge_requests.rb:893-1031 at v19.6.3-ee), and the Gitea
+// family's POST and DELETE .../pulls/{index}/merge (routers/api/v1/api.go at Gitea
+// v1.27.3 and Forgejo v17.0.3).
 func TestEveryMergeArmAndCancelMarksExactlyItsWrites(t *testing.T) {
 	githubArm := forgeapi.MergeRequest{RepoForgeID: gateRepoID, HeadSHA: gateHead, BaseRef: "main", Strategy: "merge", AutoMerge: true, ArmLatestHead: true}
 	githubNow := forgeapi.MergeRequest{RepoForgeID: gateRepoID, HeadSHA: gateHead, BaseRef: "main", Strategy: "merge"}
@@ -227,7 +224,7 @@ func TestEveryMergeArmAndCancelMarksExactlyItsWrites(t *testing.T) {
 			return f.Client(t, "example-token", m.option()), gateCase{run: gateMerge(giteaGateRef, giteaNow), sent: giteaSent(f), writes: []string{gtMerge}}
 		}
 		// The arm is two writes: the merge form, refused 405 for the
-		// pending checks, then the schedule (FA §5.3).
+		// pending checks, then the schedule.
 		cases[name+"_arm"] = func(t *testing.T, m *marks) (*forgeapi.Client, gateCase) {
 			f := giteaGate(t, p, true, false)
 			return f.Client(t, "example-token", m.option()), gateCase{run: gateMerge(giteaGateRef, giteaArm), sent: giteaSent(f), writes: []string{gtMerge, gtMerge}}

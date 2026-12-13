@@ -165,22 +165,13 @@ type MergeOutcome struct { //nolint:govet // fieldalignment: field order is the 
 	Observed PRState
 }
 
-// MergePR merges one open pull request as req asks, after reading its
-// target inside the call: the repository's id, the pull request's state,
-// head and target branch, and whether a merge queue, train or stack
-// decides its merge, where it sends nothing and answers [MergeRefused]
-// with [CodeQueueRequired] or [CodeStackRequired], its message naming the
-// extension function that merges through it. A merge takes one attempt
-// and never follows a redirect.
-//
-// The caller records the action as sent before the call, with the
-// confirmed values, and replaces it with the outcome after, so a process
-// that ends between the two reconciles by reading. Between the read and
-// the write the repository could be moved and replaced, or the pull
-// request retargeted; the head pin the write sends refuses a replacement
-// on any other head, and a retarget changes the branch the confirmed head
-// lands on, never its commits. The [AttemptHook]'s Before runs inside that
-// window, and its wait lengthens it.
+// MergePR merges one open pull request as req asks after reading its target in
+// the call: the repository id, state, head and target branch are compared with
+// req, and a queue, train or stack deciding the merge answers [MergeRefused]
+// with [CodeQueueRequired] or [CodeStackRequired], naming the extension
+// function, all before any write. The write takes one attempt, follows no
+// redirect and pins the head, so a change after the read never merges other
+// commits. Record the action before the call; reconcile by reading after it.
 //
 // Per forge:
 //
@@ -311,14 +302,13 @@ type MergeStatus struct { //nolint:govet // fieldalignment: field order is the r
 	Moved *Move
 }
 
-// MergeResult reads the result of a [MergeAccepted] merge by its ticket. A
-// pending answer carries the ticket re-minted, which replaces the stored
-// one; a ticket ends only at a terminal answer (merged, refused, routed,
-// or [CodeTicketExpired]), and every error keeps it. The ticket the caller
-// polls is the one its own store holds for the action, never one a client
-// handed back. An empty ticket is refused [CodeRequestInvalid], and one
-// minted for another connection, repository or pull request
-// [CodeCursorInvalid], before any request.
+// MergeResult reads a [MergeAccepted] merge's result by its ticket. A pending
+// answer carries the ticket re-minted, which replaces the stored one; a ticket
+// ends only at a terminal answer (merged, refused, routed or [CodeTicketExpired])
+// and every error keeps it. Poll the ticket your own store holds for the
+// action, never one a client handed back. An empty ticket is
+// [CodeRequestInvalid], and one minted for another connection, repository or
+// pull request [CodeCursorInvalid], before any request.
 //
 // Per forge:
 //
@@ -375,14 +365,13 @@ func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoFo
 	return v, errOf(err)
 }
 
-// CancelAutoMerge cancels one pull request's armed auto-merge after reading
-// its target, as [Client.MergePR] does, and refusing before any write a
-// replaced repository, a moved head, a retarget, and a target whose merge
-// a queue, train or stack decides, the refusal naming the extension
-// function that cancels there. A pull request with no armed auto-merge, or
-// no longer open, is answered nil with no write. Between the read and the
-// write the arm could be set again or the pull request retargeted, which
-// no cancel route can guard.
+// CancelAutoMerge cancels one pull request's armed auto-merge after reading its
+// target as [Client.MergePR] does, refusing before any write a replaced
+// repository, a moved head, a retarget, and a target a queue, train or stack
+// decides, naming the extension function that cancels there. No armed
+// auto-merge, or a pull request no longer open, answers nil with no write. The
+// arm could be set again or the pull request retargeted between the read and
+// the write, which no cancel route can guard.
 //
 // Per forge:
 //

@@ -156,13 +156,12 @@ type CancelRequest struct {
 }
 
 // Merge merges pull request pr through its merge queue or stack as req
-// confirms, after one target read whose stack is never paged, so what it
-// takes along is read at one moment; a pull request with neither is
-// refused [forgeapi.CodeCapabilityUnsupported] ([forgeapi.Client.MergePR]
-// merges it). The read must match req's repository id, head, base, queue
-// and stack pin, else a refusal before any write; a stack changed in the
-// one round trip after the read is not seen, since no GitHub route takes
-// the members. The write takes one attempt and follows no redirect.
+// confirms, after one target read whose stack is never paged; a pull request
+// with neither is [forgeapi.CodeCapabilityUnsupported], [forgeapi.Client.MergePR]'s
+// to merge. A read not matching req's repository id, head, base, queue and stack
+// pin is refused before any write; a stack changed in the round trip after the
+// read is not seen, since no GitHub route takes the members. The write takes
+// one attempt and follows no redirect.
 //
 // Per forge:
 //
@@ -563,14 +562,13 @@ func outcomeOf(o *forgeapi.MergeOutcome, branch string) Outcome {
 	return out
 }
 
-// CancelAutoMerge cancels pull request pr's auto-merge, read and compared
-// as [Merge] does before any write; merged, closed or unarmed answers nil
-// with no write. A direct pull request is [forgeapi.CodeCapabilityUnsupported]
-// ([forgeapi.Client.CancelAutoMerge] cancels it); a queued one, or one whose
-// stack was armed from a pull request above, [forgeapi.CodeRequestInvalid].
-// GitHub's cancel names only the pull request, so an arm set above inside
-// the round trip after the read is the one stopped; it only stops merges,
-// and the next read shows it gone.
+// CancelAutoMerge cancels pull request pr's auto-merge, read and compared as
+// [Merge] does before any write; merged, closed or unarmed answers nil, no write.
+// A direct pull request is [forgeapi.CodeCapabilityUnsupported], the base's to
+// cancel; a queued one, or a stack armed from a pull request above,
+// [forgeapi.CodeRequestInvalid]. GitHub's cancel names only the pull request, so
+// an arm set above in the round trip after the read is the one stopped; it only
+// stops merges, and the next read shows it gone.
 //
 // Per forge:
 //

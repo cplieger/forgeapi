@@ -10,15 +10,14 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/giteawire"
 )
 
-// Expected values come from each forge's sources at its pin: GitHub's
-// GraphQL schema (PullRequest's mergedAt, closedAt, lastEditedAt,
-// publishedAt and reviewRequests; ReviewRequest.requestedReviewer;
-// User.isViewer); GitLab v19.6.3-ee app/graphql/types/merge_request_type.rb
-// (:29 closedAt, :72 mergedAt, :139 mergeAfter, :385 preparedAt, :292
-// reviewers), merge_request_review_state_enum.rb, query_type.rb:78
-// (currentUser) and lib/api/entities/merge_request.rb:24-49; Gitea v1.27.3
-// modules/structs/pull.go, repo_branch.go:11-30, models/issues/pull.go:757-817,
-// services/pull/merge.go:580-624 and services/pull/commit_status.go:26-70.
+// Expected values come from each forge's sources at its pin: GitHub's GraphQL
+// schema (PullRequest's mergedAt, closedAt, lastEditedAt, publishedAt and
+// reviewRequests; ReviewRequest.requestedReviewer; User.isViewer); GitLab
+// v19.6.3-ee app/graphql/types/merge_request_type.rb (:29, :72, :139, :292,
+// :385), merge_request_review_state_enum.rb, query_type.rb:78 and
+// lib/api/entities/merge_request.rb:24-49; Gitea v1.27.3 modules/structs/pull.go,
+// repo_branch.go:11-30, models/issues/pull.go:757-817, services/pull/merge.go:580-624
+// and services/pull/commit_status.go:26-70.
 
 // withMembers appends raw JSON members to the object node.
 func withMembers(node, fields string) string {

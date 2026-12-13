@@ -16,18 +16,13 @@ var closed = map[Class][]State{
 	ClassSecret:     {StateResolved},
 }
 
-// ConfirmFinding reads stored alert id of class in repo, for a caller about
-// to record it resolved because a whole walk lacked it: open answers
-// [PresenceOpen], a closed state [PresenceClosed], any other state
-// [PresenceUnknown] with no error. A code or Dependabot 404 is followed by
-// the role read [ListFindings] makes on a 403: an account holding the
-// class's role answers [PresenceGone], one below it
-// [forgeapi.CodeRoleRequired], and a repository GitHub no longer serves its
-// own refusal; an answer naming no role is [PresenceUnknown]. A secret 404
-// is [forgeapi.CodeAnswerAmbiguous] and a 403 [ListFindings]' refusal, so a
-// role, plan or scope the credential lost is an error, never a departure.
-// ClassUnknown, and an id that is not an alert number, are refused
-// [forgeapi.CodeRequestInvalid] before any request.
+// ConfirmFinding reads stored alert id of class in repo before a caller
+// records it resolved for a whole walk lacking it: open is [PresenceOpen], a
+// closed state [PresenceClosed], another [PresenceUnknown]. A code or Dependabot
+// 404 takes the 403's role read: the class's role held is [PresenceGone], one
+// below it [forgeapi.CodeRoleRequired], no role named [PresenceUnknown]. Any
+// other refusal, a secret 404 included, is the error the package doc names;
+// ClassUnknown or an id that is no alert number is refused before any request.
 //
 // Per forge:
 //

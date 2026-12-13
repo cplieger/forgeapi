@@ -661,7 +661,7 @@ func TestAMutationsErrorsAnswerByWhetherDataCame(t *testing.T) {
 	}
 }
 
-// B4's gate on the write mark for this package: on GitHub's one
+// The write mark for this package: on GitHub's one
 // POST /graphql endpoint the target query is a read and the enqueue a
 // write, and the write's answer reads as GraphQL's response format gives
 // it (https://spec.graphql.org/October2021/#sec-Response-Format): errors

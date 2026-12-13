@@ -80,12 +80,12 @@ func reusedOnEveryProduct() map[string]func(*testing.T, *marks) reused {
 	}
 }
 
-// B4's gate on repository reuse: where another repository took the
+// Where another repository took the
 // confirmed one's address, a merge, an arm and a cancel through the base
 // answer moved with the confirmed id and write nothing, on every product.
 // GitLab addresses the confirmed project by its id and so finds it at its
 // new path; every other forge reads the address and finds the replacement's
-// id (FA §12.1 fact 7).
+// id.
 func TestAMergeArmOrCancelOnAReusedAddressWritesNothing(t *testing.T) {
 	calls := map[string]func(context.Context, *forgeapi.Client, reused) error{
 		"merge": func(ctx context.Context, c *forgeapi.Client, r reused) error {
@@ -153,8 +153,7 @@ func TestMergeStatusOnAReusedAddressNeverReadsTheReplacement(t *testing.T) {
 
 // A list at the reused address answers the replacement, named by its own
 // forge id, so a caller comparing it with the stored id sees the reuse; a
-// REST page with no pull request to name it reads the repository once
-// (FA §5.2).
+// REST page with no pull request to name it reads the repository once.
 func TestListPRsOnAReusedAddressNamesTheReplacement(t *testing.T) {
 	for product, build := range map[string]func(*testing.T) (*forgeapi.Client, forgeapi.RepoRef, func() int){
 		"github.com": func(t *testing.T) (*forgeapi.Client, forgeapi.RepoRef, func() int) {

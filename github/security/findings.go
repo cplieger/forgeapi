@@ -54,24 +54,13 @@ const valueTrue = "true"
 // itself.
 var errAnswered = errors.New("security: the page answered a refusal")
 
-// ListFindings is one page of repo's findings of class under filter, open
-// ones for a nil or zero [Filter], at most 100, paged as every list, the filter
-// folded into its continuation: [forgeapi.ListAll] walks it whole, and only a walk
-// that reached a page with no continuation is the repository's whole set.
-// ClassUnknown is refused [forgeapi.CodeRequestInvalid] before any request,
-// and a filter member a GHES release below its floor does not take
-// [forgeapi.CodeCapabilityUnsupported].
-//
-// A refusal names its cause. A 403 that is not a limit is followed by one
-// read of the repository, whose permissions are the account's role: below
-// the class's role it answers [forgeapi.CodeRoleRequired] with
-// [forgeapi.Error.Needs] naming GitHub's lowest role that suffices ("push",
-// "admin" for secrets); a message naming Advanced Security, Code Security
-// or Secret Protection answers [forgeapi.CodeTierRequired]; any other is the
-// base's mapping of the 403. Code scanning's 404 on a repository the same
-// read answers is [forgeapi.CodeFeatureOff], no analysis; secret
-// scanning's 404 is [forgeapi.CodeAnswerAmbiguous], since GitHub documents
-// it as a public repository or the feature off alike.
+// ListFindings is one page, at most 100, of repo's findings of class under
+// filter, open ones for a nil or zero [Filter], the filter held in its
+// continuation; only a walk such as [forgeapi.ListAll] reaching a page with no
+// continuation is the whole set. ClassUnknown is [forgeapi.CodeRequestInvalid],
+// and a filter member below its GHES floor [forgeapi.CodeCapabilityUnsupported],
+// before any request. A 403 or 404 that is not a limit answers as the package
+// doc says.
 //
 // Per forge:
 //

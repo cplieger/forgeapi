@@ -8,21 +8,14 @@ import (
 	"time"
 )
 
-// Expected values: GitHub's "Update a pull request", "Create a review for a
-// pull request" (event APPROVE, REQUEST_CHANGES or COMMENT, commit_id),
-// "Request reviewers for a pull request" (reviewers) and "Update a pull
-// request branch" (expected_head_sha, 202) at API version 2026-03-10, and
-// the fpt schema's markPullRequestReadyForReview, convertPullRequestToDraft
-// and updatePullRequestBranch (pullRequestId, expectedHeadOid, updateMethod
-// MERGE or REBASE); GitLab v19.6.3-ee lib/api/merge_requests.rb:367 and
-// app/graphql/mutations/merge_requests/update.rb:37-40 (merge_after, null to
-// clear), set_draft.rb, request_changes.rb, set_reviewers.rb:15-25
-// (operationMode APPEND), lib/api/merge_request_approvals.rb:59-90 (approve,
-// sha) and lib/api/merge_requests.rb:1034-1065 (rebase alone); Gitea v1.27.3
-// modules/structs/pull.go:150-175 (unset_due_date), pull_review.go:16-25 and
-// :79-84, routers/api/v1/repo/pull.go:1183-1294 (style merge or rebase) and
-// models/issues/pull.go:648-669 with modules/setting/repository.go:229
-// (a draft read by the WIP: or [WIP] title prefix).
+// Expected values: GitHub's REST "Update a pull request", "Create a review for
+// a pull request", "Request reviewers for a pull request" and "Update a pull
+// request branch" at 2026-03-10, and the fpt schema's draft and
+// updatePullRequestBranch mutations; GitLab v19.6.3-ee lib/api/merge_requests.rb:367,1034-1065,
+// lib/api/merge_request_approvals.rb:59-90 and app/graphql/mutations/merge_requests/
+// update.rb:37-40, set_draft.rb, request_changes.rb, set_reviewers.rb:15-25; Gitea
+// v1.27.3 modules/structs/pull.go:150-175, pull_review.go:16-25,79-84, routers/api/v1/repo/
+// pull.go:1183-1294, models/issues/pull.go:648-669, modules/setting/repository.go:229.
 
 // documentBody is the variables and operation name of the document body
 // carried.

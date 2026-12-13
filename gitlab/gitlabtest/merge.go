@@ -168,14 +168,13 @@ func (m *Merge) car(w http.ResponseWriter, _ *http.Request, t trainState, mr *Me
 }
 
 // add answers the train add: a sha other than the head 409, an auto-merge
-// already set 409, trains off 400, then with auto_merge and the head
-// pipeline still running the merge request set to join once it passes,
-// 202, else with a finished head pipeline a car joined, 201, else 400; the
-// body is the branch's whole train (gitlab-src ee/lib/api/merge_trains.rb:121-183,
-// lib/api/helpers.rb:643-647,
+// already set 409, trains off 400, then with auto_merge and the head pipeline
+// running the merge request set to join once it passes, 202, else with a
+// finished pipeline a car joined, 201, else 400; the body is the branch's
+// whole train (gitlab-src ee/lib/api/merge_trains.rb:121-183, lib/api/helpers.rb:643-647,
 // ee/app/services/merge_trains/add_merge_request_service.rb:10-49,
-// ee/app/services/auto_merge/merge_train_service.rb:67-84,
-// ee/app/services/auto_merge/add_to_merge_train_when_checks_pass_service.rb:62-76).
+// ee/app/services/auto_merge/merge_train_service.rb:67-84 and
+// add_to_merge_train_when_checks_pass_service.rb:62-76).
 func (m *Merge) add(w http.ResponseWriter, r *http.Request, t trainState, mr *MergeRequest) {
 	var body struct {
 		SHA       string `json:"sha"`
