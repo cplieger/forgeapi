@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -653,6 +655,100 @@ func TestTheLaneRemovesWhatALostAnswerLeftWithinTheRun(t *testing.T) {
 			}
 			if !sb.isOpen(1) {
 				t.Errorf("restore closed the sandbox's own issue, want it left open")
+			}
+		})
+	}
+}
+
+// sandboxArchive is a GitHub sandbox whose archive state a read shows only
+// lag reads after a write changed it, and which refuses its first refuse
+// writes with GitHub's fieldless 422.
+type sandboxArchive struct {
+	archived bool
+	shown    bool
+	lag      int
+	refuse   int
+	patches  int
+	mu       sync.Mutex
+}
+
+func (sb *sandboxArchive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	if r.URL.Path != "/api/v3/repos/"+selector {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	switch r.Method {
+	case http.MethodPatch:
+		sb.patches++
+		if sb.refuse > 0 {
+			sb.refuse--
+			w.Header().Set("X-GitHub-Request-Id", "EXAMPLE:1")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"message":"Validation Failed","errors":[]}`))
+			return
+		}
+		var body struct {
+			Archived bool `json:"archived"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		sb.archived = body.Archived
+		_, _ = w.Write([]byte(`{}`))
+	case http.MethodGet:
+		if sb.shown != sb.archived {
+			if sb.lag > 0 {
+				sb.lag--
+			} else {
+				sb.shown = sb.archived
+			}
+		}
+		_, _ = fmt.Fprintf(w, `{"default_branch":"main","archived":%t}`, sb.shown)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// The archive a case sets up returns only once a read shows it, so the case's
+// own write meets a settled repository, and GitHub's fieldless 422 to a write
+// sent while the last one settled is retried, its request id logged. A
+// repository that never shows the state fails within the bound, naming the
+// state it read.
+func TestTheLaneArchivesOnlyOnceTheRepositoryShowsIt(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		lag         int
+		wantErr     string
+		wantPatches int
+	}{
+		{name: "settling_after_two_reads", lag: 2, wantPatches: 2},
+		{name: "never_settling", lag: 1 << 20, wantErr: "still read archived false", wantPatches: 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sb := &sandboxArchive{lag: test.lag, refuse: 1}
+			srv := httptest.NewServer(sb)
+			t.Cleanup(srv.Close)
+			l := newLane(spec.GitHub, srv.URL, "lane-placeholder", selector)
+			l.settle, l.poll = 200*time.Millisecond, time.Millisecond
+			var logged []string
+			l.logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+
+			err := l.archive(t.Context(), true)
+			switch {
+			case test.wantErr == "" && err != nil:
+				t.Errorf("archive(true) = %v, want nil once the read shows it archived", err)
+			case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
+				t.Errorf("archive(true) = %v, want a failure saying it %s", err, test.wantErr)
+			}
+			if sb.patches != test.wantPatches {
+				t.Errorf("archive(true) sent %d write(s), want %d: the 422 retried once", sb.patches, test.wantPatches)
+			}
+			if len(logged) != 1 || !strings.Contains(logged[0], "X-GitHub-Request-Id EXAMPLE:1") {
+				t.Errorf("archive(true) logged %q, want the one retried 422 with its request id", logged)
 			}
 		})
 	}

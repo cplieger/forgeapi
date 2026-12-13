@@ -96,13 +96,21 @@ func sandboxGate(p spec.Product, s subject) string {
 // dirty exactly when that library is wrong, which is when the lane most needs
 // it clean.
 type lane struct {
-	client  *http.Client
+	client *http.Client
+	// logf takes what the lane retried or set aside, so the case's log
+	// holds it; a lane no test is bound to discards it.
+	logf    func(format string, args ...any)
 	product spec.Product
 	api     string
 	uploads string
 	repo    string
 	token   string
 	trunk   string
+	// settle bounds a wait for the instance to show a write, and poll
+	// spaces the reads: laneCleanupBound and lanePoll outside a test of
+	// the lane itself.
+	settle time.Duration
+	poll   time.Duration
 }
 
 // newLane is the lane for one product's sandbox, addressed by the instance's
@@ -115,6 +123,9 @@ func newLane(p spec.Product, base, token, repo string) *lane {
 		uploads: laneUploadRoot(base),
 		repo:    repo,
 		token:   token,
+		logf:    func(string, ...any) {},
+		settle:  laneCleanupBound,
+		poll:    lanePoll,
 	}
 }
 
@@ -229,6 +240,10 @@ func (l *lane) send(ctx context.Context, method, address string, payload []byte,
 		if slices.Contains(also, resp.StatusCode) {
 			return resp.StatusCode, nil
 		}
+		// GitHub's support traces an answer by its request id alone.
+		if id := resp.Header.Get("X-GitHub-Request-Id"); id != "" {
+			return resp.StatusCode, fmt.Errorf("%s %s = status %d (X-GitHub-Request-Id %s): %s", method, address, resp.StatusCode, id, laneSnippet(raw, l.token))
+		}
 		return resp.StatusCode, fmt.Errorf("%s %s = status %d: %s", method, address, resp.StatusCode, laneSnippet(raw, l.token))
 	}
 	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
@@ -292,9 +307,36 @@ func (l *lane) describe(ctx context.Context, description string) error {
 	return err
 }
 
-// archive archives or unarchives the sandbox; either is an answer when the
-// sandbox is already in that state on every product.
+// archive archives or unarchives the sandbox, either an answer when the
+// sandbox is already in that state on every product, and returns once a read
+// of the repository shows the state asked for, so the next case's write meets
+// a settled repository. GitHub answers a re-archive sent while its unarchive
+// is still settling with a 422 naming no field, so that answer is retried
+// within the same bound.
 func (l *lane) archive(ctx context.Context, archived bool) error {
+	deadline := time.Now().Add(l.settle)
+	if err := l.archiveWrite(ctx, archived, deadline); err != nil {
+		return err
+	}
+	for {
+		r, err := l.repository(ctx)
+		switch {
+		case err != nil:
+			return err
+		case r.Archived == archived:
+			return nil
+		case time.Now().After(deadline):
+			return fmt.Errorf("the repository %s still read archived %t %s after the write asking for %t", l.repo, r.Archived, l.settle, archived)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+// archiveWrite sends the archive state once, and again on each GitHub 422 until
+// deadline.
+func (l *lane) archiveWrite(ctx context.Context, archived bool, deadline time.Time) error {
 	if l.product == spec.GitLab {
 		verb := "/unarchive"
 		if archived {
@@ -303,8 +345,16 @@ func (l *lane) archive(ctx context.Context, archived bool) error {
 		_, err := l.call(ctx, http.MethodPost, l.repoPath(verb), nil, nil)
 		return err
 	}
-	_, err := l.call(ctx, http.MethodPatch, l.repoPath(""), map[string]bool{"archived": archived}, nil)
-	return err
+	for {
+		status, err := l.call(ctx, http.MethodPatch, l.repoPath(""), map[string]bool{"archived": archived}, nil)
+		if err == nil || l.product != spec.GitHub || status != http.StatusUnprocessableEntity || time.Now().After(deadline) {
+			return err
+		}
+		l.logf("retrying the archive write: %v", err)
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
 }
 
 // githubHead is the commit a GitHub branch points at.
@@ -885,9 +935,9 @@ func (l *lane) sweep(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// laneWait sleeps one poll interval, or answers the context's error first.
-func laneWait(ctx context.Context) error {
-	timer := time.NewTimer(lanePoll)
+// wait sleeps one poll interval, or answers the context's error first.
+func (l *lane) wait(ctx context.Context) error {
+	timer := time.NewTimer(l.poll)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -922,7 +972,7 @@ func (l *lane) waitForRuns(ctx context.Context, sha string, bound time.Duration,
 		if err != nil || done(v) || time.Now().After(deadline) {
 			return v, err
 		}
-		if err := laneWait(ctx); err != nil {
+		if err := l.wait(ctx); err != nil {
 			return v, err
 		}
 	}
@@ -1035,6 +1085,7 @@ func bracketSandbox(t *testing.T, p spec.Product) {
 	if !ok {
 		return
 	}
+	l.logf = t.Logf
 	if err := l.sweep(t.Context()); err != nil {
 		t.Fatalf("Setup: removing what an earlier run left under the lane's marks in %s on %s: %v", l.repo, p, err)
 	}

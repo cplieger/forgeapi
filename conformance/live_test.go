@@ -233,6 +233,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		var sandbox *lane
 		if op.mutation {
 			sandbox = newLane(e.Product, base, token, s.repo.Selector)
+			sandbox.logf = t.Logf
 			var ok bool
 			if live, ok = liveMutations[e.Method]; !ok {
 				t.Fatalf("Setup: %s is a mutation with no live setup, so the lane cannot make what it writes against", e.Method)
