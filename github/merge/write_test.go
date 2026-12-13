@@ -1,6 +1,7 @@
 package merge_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -655,6 +656,44 @@ func TestAMutationsErrorsAnswerByWhetherDataCame(t *testing.T) {
 			out, err := merge.Merge(t.Context(), c, widgetRef, 1, queueRequest())
 			if err != nil || out.State != test.state || out.Refusal == nil || out.Refusal.Code != test.code {
 				t.Fatalf("Merge = (%+v, %v), want %v with %s", out, err, test.state, test.code)
+			}
+		})
+	}
+}
+
+// B4's gate on the write mark for this package: on GitHub's one
+// POST /graphql endpoint the target query is a read and the enqueue a
+// write, and the write's answer reads as GraphQL's response format gives
+// it (https://spec.graphql.org/October2021/#sec-Response-Format): errors
+// and no data mean it never ran, an error typed RATE_LIMITED beside data
+// that it may have, and data alone that it did.
+func TestTheTargetIsAReadAndTheEnqueueAWriteAnsweringAsSent(t *testing.T) {
+	for name, test := range map[string]struct {
+		body   string
+		result forgeapi.Result
+	}{
+		"refused":   {body: `{"errors":[{"type":"UNPROCESSABLE","message":"Merge queue is closed"}]}`, result: forgeapi.ResultError},
+		"limited":   {body: `{"data":{"enqueuePullRequest":{"mergeQueueEntry":null}},"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for user ID 1."}]}`, result: forgeapi.ResultUnknown},
+		"succeeded": {result: forgeapi.ResultOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := estate(t, forgeapi.ProductGHES, false)
+			f.Pulls.Add(repoName, queued())
+			if test.body != "" {
+				f.AnswerDocument("QueueEnqueue", http.StatusOK, test.body)
+			}
+			var marked []bool
+			var results []forgeapi.Result
+			c := f.Client(t, "ghp_example", forgeapi.WithAttemptHook(forgeapi.AttemptHook{After: func(_ context.Context, a forgeapi.Attempt, ans forgeapi.Answer) {
+				if a.Op == "merge.Merge" {
+					marked, results = append(marked, a.Write), append(results, ans.Result)
+				}
+			}}))
+			if _, err := merge.Merge(t.Context(), c, widgetRef, 1, queueRequest()); err != nil {
+				t.Fatalf("Merge = %v, want an outcome", err)
+			}
+			if len(marked) != 2 || marked[0] || !marked[1] || results[1] != test.result {
+				t.Errorf("attempts marked %v answering %v, want the target unmarked and the enqueue marked, answering %v", marked, results, test.result)
 			}
 		})
 	}
