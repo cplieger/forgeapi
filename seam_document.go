@@ -45,20 +45,27 @@ func (s seamConn) DocumentFailure(ctx context.Context, req *transport.Request, e
 		return d.core.Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, "", codes.KindUpstream,
 			"the "+op+" document was refused: "+env.Resp.Quote(env.Errors[0].Message).String())
 	case *gitlabClient:
-		errs := make([]gitlabwire.DocError, 0, len(env.Errors))
-		for _, e := range env.Errors {
-			ge := gitlabwire.DocError{Message: e.Message}
-			ge.Extensions.Code = e.Type
-			errs = append(errs, ge)
-		}
-		if denied := d.deniedDocument(ctx, op, env.Resp, errs); denied != nil {
-			return denied
-		}
-		d.countEnvelope(env.Resp, errs)
-		return d.core.Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, "", codes.KindUpstream,
-			"the "+op+" document was refused: "+env.Resp.Quote(env.Errors[0].Message).String())
+		return d.documentFailure(ctx, op, env)
 	}
 	return localError(CodeRequestInvalid, "this family serves no GraphQL document")
+}
+
+// documentFailure is the failure of a seam document's envelope that the
+// envelope rule did not answer: the fine-grained denial first, else the
+// document's own upstream failure.
+func (c *gitlabClient) documentFailure(ctx context.Context, op string, env *link.Envelope) error {
+	errs := make([]gitlabwire.DocError, 0, len(env.Errors))
+	for _, e := range env.Errors {
+		ge := gitlabwire.DocError{Message: e.Message}
+		ge.Extensions.Code = e.Type
+		errs = append(errs, ge)
+	}
+	if denied := c.deniedDocument(ctx, op, env.Resp, errs); denied != nil {
+		return denied
+	}
+	c.countEnvelope(env.Resp, errs)
+	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, "", codes.KindUpstream,
+		"the "+op+" document was refused: "+env.Resp.Quote(env.Errors[0].Message).String())
 }
 
 func (s seamConn) MovedRepo(name string, id int64) any {

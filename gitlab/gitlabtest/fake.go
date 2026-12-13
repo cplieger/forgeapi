@@ -1003,6 +1003,22 @@ func (f *Fake) archive(archived bool) func(http.ResponseWriter, *http.Request, *
 	}
 }
 
+// served answers the documents the fake's areas serve, false for one the
+// base answers itself.
+func (f *Fake) served(w http.ResponseWriter, r *http.Request, req *docRequest, complexity map[string]any) bool {
+	switch req.OperationName {
+	case "PRList", "PRRead":
+		f.pullDocument(w, r, &req.Variables, complexity)
+	case "RerunHead":
+		f.rerunHead(w, r, &req.Variables, complexity)
+	case docSetDraft, "AddReviewers":
+		f.mutation(w, r, req.OperationName, &req.Variables)
+	default:
+		return false
+	}
+	return true
+}
+
 // docRequest is the part of a GraphQL request the fake reads.
 type docRequest struct {
 	OperationName string       `json:"operationName"`
@@ -1035,15 +1051,7 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	complexity := map[string]any{"score": 3, "limit": 250}
-	switch req.OperationName {
-	case "PRList", "PRRead":
-		f.pullDocument(w, r, &req.Variables, complexity)
-		return
-	case "RerunHead":
-		f.rerunHead(w, r, &req.Variables, complexity)
-		return
-	case docSetDraft, "AddReviewers":
-		f.mutation(w, r, req.OperationName, &req.Variables)
+	if f.served(w, r, &req, complexity) {
 		return
 	}
 	f.mu.Lock()

@@ -65,10 +65,9 @@ func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, e
 	if !ok {
 		return Answer{}, x.Require(ctx, op)
 	}
-	variant := e.Variants[0]
-	row, ok := e.Row(cmp.Or(d.Row, variant.Row))
-	if !ok || !row.Document || row.Text == "" {
-		return Answer{}, link.ErrorOf(local(e.Op(), "this operation declares no such document row"))
+	variant, row, err := documentRow(e, d)
+	if err != nil {
+		return Answer{}, err
 	}
 	req, err := x.compose(e.Op(), &row, d)
 	if err != nil {
@@ -97,6 +96,17 @@ func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, e
 		return Answer{}, x.sentFailure(fe, &row)
 	}
 	return a, nil
+}
+
+// documentRow is the variant d takes of e and the document row it sends,
+// or the refusal of a row e lacks, before any request.
+func documentRow(e *spec.Entry, d *Doc) (spec.Variant, spec.Row, error) {
+	variant := e.Variants[0]
+	row, ok := e.Row(cmp.Or(d.Row, variant.Row))
+	if !ok || !row.Document || row.Text == "" {
+		return variant, spec.Row{}, link.ErrorOf(local(e.Op(), "this operation declares no such document row"))
+	}
+	return variant, row, nil
 }
 
 // compose is d as the document row sends it, or the refusal of a value the
