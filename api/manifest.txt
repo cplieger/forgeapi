@@ -302,8 +302,8 @@ CredKind: creds.AppJWTSource.Kind
 CredKind.String: creds.fileWriter.record
 CredKindAppInstallation: creds.AppSource.Kind
 CredKindAppJWT: creds.AppJWTSource.Kind
-CredKindRotatingOAuth: creds.RevokeRecord
-CredKindStatic: creds.RevokeRecord
+CredKindRotatingOAuth: creds.Record.Standing
+CredKindStatic: creds.Record.Standing
 CredKindUnknown: creds.StoredSource.Kind
 CredReconnectRequired: creds.AppSource.State
 CredRefreshDue: creds.AppSource.State
@@ -997,6 +997,15 @@ DeviceGrant.VerificationURI: creds.Example (test)
 DeviceGrant.VerificationURIComplete: creds.TestACompleteURIOnAnotherOriginIsDropped (test)
 DigestDestination: creds.NewStoredSource
 DigestGrant: creds.NewAppSource
+EndCannotRefresh: creds.EndReason.text
+EndExpired: creds.EndReason.text
+EndGrantLapsed: creds.EndReason.text
+EndNone: creds.EndReason.text
+EndReason: creds.EndNone
+EndReason.String: creds.TestEndReasonString (test)
+EndReason.text: creds.StoredSource.stateOf
+EndRefused: creds.EndReason.text
+EndSpent: creds.EndReason.text
 Entry: creds.FileStore.Load
 Entry.AbsentAt: creds.Snapshot.Load
 Entry.Present: creds.Snapshot.Load
@@ -1106,18 +1115,19 @@ Record.Binding: creds.Record.sameStoredState
 Record.ClientID: creds.Record.Equal
 Record.Destination: creds.Record.fieldZero
 Record.Equal: creds.custodial
-Record.Expiry: creds.Record.sameTimes
+Record.Expiry: creds.Record.Standing
 Record.Family: creds.Record.Equal
 Record.GrantDigest: creds.Record.sameStoredState
 Record.Issued: creds.Record.sameTimes
 Record.IssuerCreated: creds.Record.sameTimes
 Record.Kind: creds.Record.Equal
-Record.RefreshExpiry: creds.Record.sameTimes
+Record.RefreshExpiry: creds.Record.Standing
 Record.RefreshToken: creds.Record.Equal
 Record.Revision: creds.Record.sameStoredState
 Record.Scopes: creds.Record.Equal
 Record.Settings: creds.Record.fieldZero
 Record.SettingsRevision: creds.Record.sameStoredState
+Record.Standing: creds.StoredSource.stateOf
 Record.Token: creds.Record.Equal
 Record.Usability: creds.Record.Equal
 Record.WebBaseURL: creds.Record.Equal
@@ -1171,12 +1181,13 @@ StoredSource.State: creds.CommittedSource.State
 StoredSource.StoredToken: creds.CommittedSource.Acquire
 StoredSource.Token: creds.TestABeforeRefusalReleasesTheClaim (test)
 StoredSource.facts: creds.CommittedSource.Acquire
+StoredSource.stateOf: creds.StoredSource.State
 Usability: creds.Record
 Usability.String: creds.fileWriter.record
 UsabilityReconnectRequired: creds.Usability.String
-UsabilityRefreshing: creds.Usability.String
-UsabilitySpent: creds.StoredSource.stateOf
-UsabilityUnmarked: creds.StoredSource.stateOf
+UsabilityRefreshing: creds.Record.Standing
+UsabilitySpent: creds.Record.Standing
+UsabilityUnmarked: creds.Record.Standing
 WithCounters: creds.TestABeforeRefusalReleasesTheClaim (test)
 WithFloor: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 WithLogger: creds.TestAClaimNotInCustodyIsMarkedSpent (test)

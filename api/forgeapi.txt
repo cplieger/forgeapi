@@ -1044,6 +1044,14 @@ func (d *DeviceGrant) VerificationURI() string
 func (d *DeviceGrant) VerificationURIComplete() string
 func DigestDestination(conn forgeapi.Connection, opts ...forgeapi.Option) (DestinationDigest, error)
 func DigestGrant(sel Installation, g AppGrant) [32]byte
+const EndCannotRefresh EndReason = iota + 2
+const EndExpired EndReason = iota + 1
+const EndGrantLapsed EndReason = iota + 3
+const EndNone EndReason = iota
+type EndReason int
+func (r EndReason) String() string
+const EndRefused EndReason = iota + 5
+const EndSpent EndReason = iota + 4
 type Entry struct {
 	Record Record
 	AbsentAt uint64
@@ -1184,6 +1192,7 @@ type Record struct {
 	SettingsRevision uint64
 }
 func (r *Record) Equal(o *Record) bool
+func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason)
 const RepositoriesAll RepositorySelection = iota + 1
 const RepositoriesSelected RepositorySelection = iota + 2
 const RepositoriesUnknown RepositorySelection = iota
