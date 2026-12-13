@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -198,7 +197,7 @@ func TestAnAttemptAdmittedPendingWhoseBeforeRunsAfterTheJoin(t *testing.T) {
 	known := joinedGovernor(clock, 50, reg, q)
 	known.settle(mustTake(t, known, 1, 0), "ListRepos", "core", answered(51, reset))
 	g := ledgerGovernor(clock, 50)
-	g.bound.Store(&binding{acct: g.bound.Load().acct, quota: pendingQuota(&url.URL{Scheme: "https", Host: "host"})})
+	g.bound.Store(&binding{acct: g.bound.Load().acct, quota: pendingQuota("https://host")})
 	pending := g.quota()
 	res := mustTake(t, g, 1, 0)
 	g.join(q, reg.account(q))

@@ -2,9 +2,9 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to v3.0.0-dev.47
+## Upgrading to v3.0.0-dev.50
 
-This dev tag brings back issues, labels, commit statuses, runs, releases and tags on `*forgeapi.Client`, adds the writes beside them, and adds the `gitlab/ci` and `gitea/actions` extension packages, the `run` writes of `github/actions`, and the fakes `gitlab/gitlabtest` and `gitea/giteatest`. Pull requests and the merge arrive in a later dev tag. Four changes reach code written against `v3.0.0-dev.46`.
+This dev tag brings back issues, labels, commit statuses, runs, releases and tags on `*forgeapi.Client`, adds the writes beside them, and adds the `gitlab/ci` and `gitea/actions` extension packages, the `run` writes of `github/actions`, and the fakes `gitlab/gitlabtest` and `gitea/giteatest`. Pull requests and the merge arrive in a later dev tag. Four changes reach code written against `v3.0.0-dev.49`.
 
 The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with its route and price in its godoc:
 
@@ -18,8 +18,8 @@ The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with it
 ### Edits, in order
 
 1. Replace `Repository.Private` with `Repository.Visibility`: `VisibilityPrivate`, `VisibilityPublic` or the new `VisibilityInternal`. A GitHub Enterprise internal repository and a GitLab internal project now read `VisibilityInternal` where `Private` was true, and on Gitea and Forgejo a public repository under a private owner reads `VisibilityInternal` where `Private` was false. `WithVisibility(VisibilityPrivate)` no longer lists internal repositories; pass `WithVisibility(VisibilityInternal)` for them.
-2. Expect a cancelled run or check to read `CheckCancelled` and a skipped one `CheckSkipped` in `Run.Conclusion` and `github/actions`' job conclusions, where `v3.0.0-dev.46` read both as `CheckNeutral`. Add the two members, and `CheckPending`, to any exhaustive switch over `CheckState`.
-3. Expect `ListRepos(WithOwner(user))` on a GitLab user whose first page of projects is empty, under `WithVisibility` only where the user has no project at any level, to carry `Page.Partial` with `PartialProfileHidden`, since GitLab answers a private profile the same way, and `ListAll` over it to answer `CodeListIncomplete`, where `v3.0.0-dev.46` answered an empty complete page.
+2. Expect a cancelled run or check to read `CheckCancelled` and a skipped one `CheckSkipped` in `Run.Conclusion` and `github/actions`' job conclusions, where `v3.0.0-dev.49` read both as `CheckNeutral`. Add the two members, and `CheckPending`, to any exhaustive switch over `CheckState`.
+3. Expect `ListRepos(WithOwner(user))` on a GitLab user whose first page of projects is empty, under `WithVisibility` only where the user has no project at any level, to carry `Page.Partial` with `PartialProfileHidden`, since GitLab answers a private profile the same way, and `ListAll` over it to answer `CodeListIncomplete`, where `v3.0.0-dev.49` answered an empty complete page.
 4. Expect `CapCanPush` of an archived GitHub, Gitea or Forgejo repository to answer no, as GitLab's already did, and a GitHub write to an archived repository, such as a `github/actions` variable write, to be refused with `CodeRepoArchived` where it was a forbidden with no code.
 
 ### From v3.0.0-dev.16
@@ -33,6 +33,16 @@ A consumer still on `v3.0.0-dev.16` that waited for the work-item operations doe
 5. Call `ListRuns` and `RerunFailedRun` with their `v3.0.0-dev.16` arguments, `WithSince` included. Read a run's state from `Run.State`, now a `RunState` (queued, in progress, waiting or completed), and its result from `Run.Conclusion`, the `CheckState` that `v3.0.0-dev.16` held in `Run.State`.
 6. Store a `CheckState` by its `String` spelling: `CheckNeutral` is now 3 and `CheckPending` 4, where `v3.0.0-dev.16` numbered them the other way.
 7. Call `ListReleases` and `CreateRelease` with their `v3.0.0-dev.16` arguments. On GitLab, a `NewRelease` with `Draft` or `Prerelease` set is refused with `CodeRequestInvalid` before any request, where `v3.0.0-dev.16` dropped both and created a published release.
+
+## Upgrading to v3.0.0-dev.49
+
+This dev tag makes every `github/githubtest` fake an instance of its own, so two fakes in one process share no account and no hold. The API is unchanged.
+
+### Edits, in order
+
+1. In a test that uses `github/githubtest`, expect a hold from one fake to hold only that fake's clients and credential sources. In `v3.0.0-dev.48` it also held the clients of every other github.com fake in the process on the same account.
+2. To make two clients share an account, build both from one fake. Use `Fake.Client`, or use the connection and every option that `Fake.Connection` returns, since one of those options gives the fake its identity.
+3. In an `AttemptHook` on a fake's client, compare `Attempt.Instance` and `Quota.Instance` with each other, not with a fixed string. They are now the fake's web base followed by a path of its own, such as `/fake3`.
 
 ## Upgrading to v3.0.0-dev.45
 

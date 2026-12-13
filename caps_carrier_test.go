@@ -44,7 +44,7 @@ func TestASupportAnswerIsACopy(t *testing.T) {
 // TestCapsAnswersACopy edits the first Caps answer's pacing windows on a walked
 // github.com client, whose scope detection holds, and reads the second answer.
 func TestCapsAnswersACopy(t *testing.T) {
-	driver, err := githubOpen(&Connection{WebBaseURL: "https://github.com", Credential: githubTestCredential{}}, time.Now)
+	driver, err := githubOpen(staticConn(t, Connection{WebBaseURL: "https://github.com"}, githubTestToken), time.Now)
 	if err != nil {
 		t.Fatalf("Setup: githubOpen(github.com) = %v", err)
 	}

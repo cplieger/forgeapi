@@ -3,6 +3,8 @@ package forgeapi
 import (
 	"context"
 	"log/slog"
+	"strconv"
+	"sync/atomic"
 
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
@@ -18,6 +20,16 @@ func init() {
 	link.AppConnection = linkAppConnection
 	link.Observers = linkObservers
 	link.ListSettings = linkListSettings
+	link.FakeInstance = linkFakeInstance
+}
+
+// fakes numbers every link.FakeInstance answer of the process.
+var fakes atomic.Int64
+
+// linkFakeInstance is the option behind link.FakeInstance.
+func linkFakeInstance() any {
+	mount := "/fake" + strconv.FormatInt(fakes.Add(1), 10)
+	return optionFunc(func(s *transport.Settings) { s.InstanceMount = mount })
 }
 
 // linkListSettings is resolveList behind link.ListSettings's type. opts is a

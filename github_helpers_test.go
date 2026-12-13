@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"log/slog"
 	"maps"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/go/masked"
 )
 
 // The canonical subject these tests address. The selector is the owner-and-name pair
@@ -29,18 +29,26 @@ const (
 	githubTestToken    = "unit-placeholder"
 )
 
-// githubTestCredential is the source every client here is built with, because injection is
-// mandatory and a client without one is refused at construction.
-type githubTestCredential struct{}
-
-func (githubTestCredential) Token(context.Context) (string, error) { return githubTestToken, nil }
-func (githubTestCredential) Kind() CredKind                        { return CredKindStatic }
-func (githubTestCredential) State() CredState                      { return CredValid }
+// staticConn is conn with a static source of token built for it under opts as
+// its credential, the source every client here is built with, because
+// injection is mandatory and a client without one is refused at construction.
+func staticConn(t testing.TB, conn Connection, token string, opts ...Option) *Connection {
+	t.Helper()
+	src, err := NewStaticSource(conn, masked.NewSecret(token), opts...)
+	if err != nil {
+		t.Fatalf("Setup: NewStaticSource: %v", err)
+	}
+	conn.Credential = src
+	return &conn
+}
 
 // githubInstance is one test's stand-in for a GitHub instance: the requests that arrived,
 // the credential and the version pin each carried, the bodies of the mutations and the
 // documents that were posted.
 type githubInstance struct {
+	// own is the instance identity every client of it takes, from
+	// [FakeInstance].
+	own      Option
 	server   *httptest.Server
 	headers  http.Header
 	bodies   map[string]string
@@ -57,6 +65,7 @@ type githubInstance struct {
 
 func githubNewInstance() *githubInstance {
 	return &githubInstance{
+		own:      FakeInstance(),
 		headers:  http.Header{},
 		bodies:   map[string]string{},
 		types:    map[string]string{},
@@ -194,13 +203,15 @@ func githubNewHarnessOver(t *testing.T, in *githubInstance, opts ...Option) *git
 	t.Helper()
 	h := &githubHarness{instance: in, spy: githubNewSpy(), logs: &bytes.Buffer{}}
 	base := []Option{
+		in.own,
 		WithWireTransport(in.server.Client().Transport),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),
 		WithCounters(h.spy.counters()),
 		WithLogger(slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 	}
-	client, err := githubOpen(&Connection{WebBaseURL: in.server.URL, Credential: githubTestCredential{}}, time.Now, append(base, opts...)...)
+	opts = append(base, opts...)
+	client, err := githubOpen(staticConn(t, Connection{WebBaseURL: in.server.URL}, githubTestToken, opts...), time.Now, opts...)
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}

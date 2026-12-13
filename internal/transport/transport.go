@@ -1086,7 +1086,7 @@ func (c *Conn) Bind(kind QuotaKind, id int64) {
 // instance's anonymous account, the one its credential names before any token
 // ([Accounted]), or else a pending account of its own.
 func (c *Conn) firstBinding(set *Settings, web *url.URL) *binding {
-	q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
+	q := Quota{Instance: instanceOf(web) + set.InstanceMount, Kind: QuotaAnonymous}
 	if !set.Anonymous {
 		q.Kind = QuotaPending
 		if a, ok := set.Credential.(Accounted); ok {
@@ -1094,7 +1094,7 @@ func (c *Conn) firstBinding(set *Settings, web *url.URL) *binding {
 		}
 	}
 	if q.Kind == QuotaPending {
-		return &binding{acct: newQuotaAccount(), quota: pendingQuota(web)}
+		return &binding{acct: newQuotaAccount(), quota: pendingQuota(q.Instance)}
 	}
 	return &binding{acct: c.registry.account(q), quota: q}
 }

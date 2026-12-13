@@ -39,8 +39,7 @@ func TestAnInstanceIsItsOriginAndMount(t *testing.T) {
 // TestEachClientStartsOnAPendingQuotaOfItsOwn holds a client whose account is
 // unknown to an account no other client shares.
 func TestEachClientStartsOnAPendingQuotaOfItsOwn(t *testing.T) {
-	u, _ := url.Parse("https://host/a")
-	first, second := pendingQuota(u), pendingQuota(u)
+	first, second := pendingQuota("https://host/a"), pendingQuota("https://host/a")
 	if first.Kind != QuotaPending || first.Instance != "https://host/a" || first.ID == 0 {
 		t.Errorf("pendingQuota = %+v, want QuotaPending on https://host/a with a serial", first)
 	}

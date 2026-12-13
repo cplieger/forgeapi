@@ -110,7 +110,7 @@ func TestTheCoreRefusesWhatDestinationOfRefuses(t *testing.T) {
 			c.WebBaseURL, c.Family = "https://github.com", forgeapi.FamilyGitLab
 		}},
 		{name: "a credential", want: forgeapi.CodeConnectionInvalid, edit: func(c *forgeapi.Connection) {
-			c.Credential = probeCredential{}
+			c.Credential = mustStatic(t, *c, forgeapi.WithPrivateAddresses(true))
 		}},
 		{name: "anonymous", want: forgeapi.CodeConnectionInvalid, edit: func(c *forgeapi.Connection) {
 			c.Anonymous = true

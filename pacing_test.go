@@ -16,7 +16,7 @@ import (
 func TestEveryProductAnswersItsPublishedPacing(t *testing.T) {
 	routes := map[string]string{githubMetaRoute: `{}`, githubVersionsRoute: githubServedVersions}
 	t.Run("github_com", func(t *testing.T) {
-		driver, err := githubOpen(&Connection{WebBaseURL: "https://github.com", Credential: githubTestCredential{}}, time.Now,
+		driver, err := githubOpen(staticConn(t, Connection{WebBaseURL: "https://github.com"}, githubTestToken), time.Now,
 			WithLogger(slog.New(slog.DiscardHandler)))
 		if err != nil {
 			t.Fatalf("Setup: githubOpen(github.com) = %v", err)

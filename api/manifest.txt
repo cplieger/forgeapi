@@ -569,7 +569,7 @@ NewRelease.ReleasedAt: forgeapi.gitlabClient.createRelease
 NewRelease.TagMessage: forgeapi.giteaClient.createRelease
 NewRelease.TagName: forgeapi.checkNewRelease
 NewRelease.Target: forgeapi.giteaClient.createRelease
-NewStaticSource: actions.ExampleListWorkflowRuns (test)
+NewStaticSource: githubtest.Fake.Client
 NewTag: forgeapi.Client.CreateTag
 NewTag.Message: forgeapi.giteaClient.createTag
 NewTag.Name: forgeapi.checkNewTag
@@ -931,6 +931,7 @@ gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabClient.normalizeRun: forgeapi.gitlabClient.listedRuns
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.userIssues
+linkFakeInstance: forgeapi.init
 localError: forgeapi.Client.GrantCaps
 newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners

@@ -50,7 +50,7 @@ func TestOpenRefusesAConnectionNamingNeitherOrBothCredentialAndAnonymous(t *test
 		naming string
 	}{
 		"neither": {forgeapi.Connection{WebBaseURL: srv.URL}, "neither"},
-		"both":    {forgeapi.Connection{WebBaseURL: srv.URL, Credential: probeCredential{}, Anonymous: true}, "both"},
+		"both":    {forgeapi.Connection{WebBaseURL: srv.URL, Credential: unboundCredential{}, Anonymous: true}, "both"},
 	}
 	for name, tc := range cases {
 		for _, family := range everyFamily {
@@ -267,10 +267,8 @@ func TestACredentialedConnectionSendsOnlyItsSourcesIdentity(t *testing.T) {
 	for _, fake := range identityFakes {
 		t.Run(fake.name, func(t *testing.T) {
 			f := newIdentityFake(t, fake.header, fake.routes)
-			conn := f.connection()
-			conn.Credential = probeCredential{}
-			client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithPrivateAddresses(true),
-				forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+			opts := []forgeapi.Option{forgeapi.WithPrivateAddresses(true), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
+			client, err := forgeapi.Open(t.Context(), withStatic(t, f.connection(), opts...), opts...)
 			if err != nil {
 				t.Fatalf("Open = %v, want a client", err)
 			}
@@ -284,7 +282,7 @@ func TestACredentialedConnectionSendsOnlyItsSourcesIdentity(t *testing.T) {
 			paths := slices.Clone(f.paths)
 			f.mu.Unlock()
 			for i, id := range got {
-				want := []string{"Authorization: Bearer observation-placeholder"}
+				want := []string{"Authorization: Bearer " + staticSourceToken}
 				if paths[i] == "/swagger.v1.json" {
 					want = nil
 				}

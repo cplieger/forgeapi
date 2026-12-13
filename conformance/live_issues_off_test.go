@@ -73,9 +73,12 @@ func TestLiveAGitHubRepositoryWithIssuesOffAnswersUnsupported(t *testing.T) {
 	}
 	tap := &answerTap{next: &http.Transport{}, suffix: "/issues"}
 	wire := &counting{next: tap}
-	client, err := guard(func() (*forgeapi.Client, error) {
-		return newClient(p, forgeapi.Connection{WebBaseURL: base, Credential: staticCredential(token)}, liveOptions(base, wire)...)
-	})
+	opts := liveOptions(base, wire)
+	conn, err := static(pin(forgeapi.Connection{WebBaseURL: base}, family(p)), token, opts...)
+	if err != nil {
+		t.Fatalf("Setup: NewStaticSource for %s: %v", base, err)
+	}
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, opts...) })
 	if err != nil {
 		t.Fatalf("Setup: GitHub client for %s: %v", base, err)
 	}

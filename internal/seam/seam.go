@@ -480,6 +480,19 @@ func AppKeyValid(issuer string, pem masked.Secret) bool {
 	return err == nil
 }
 
+// FakeInstance is an option a test fake passes to all its clients and
+// credential sources to be an instance of its own. It appends a path no
+// other answer in the process names to their instance identity and leaves
+// their web base URL unchanged, so they share no account and no hold with
+// another fake's clients.
+func FakeInstance() forgeapi.Option {
+	own, ok := link.FakeInstance().(forgeapi.Option)
+	if !ok {
+		panic("seam: link.FakeInstance answers a forgeapi.Option")
+	}
+	return own
+}
+
 // Unmapped counts and logs value, read in field, as a member outside the
 // mapping table of an enumeration the extension decodes, as the base counts
 // its own.

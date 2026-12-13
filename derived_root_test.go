@@ -67,8 +67,14 @@ func (r *recipient) paths() []string {
 	return out
 }
 
+// fakeInstances is each fake server's instance identity, so every client of
+// one server shares its accounts and no other server's.
+var fakeInstances sync.Map
+
 func fakeOpts(srv *httptest.Server) []forgeapi.Option {
+	own, _ := fakeInstances.LoadOrStore(srv, forgeapi.FakeInstance())
 	return []forgeapi.Option{
+		own.(forgeapi.Option),
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),

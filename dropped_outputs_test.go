@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -360,17 +359,27 @@ func plantedClient(t *testing.T, product spec.Product, srv *httptest.Server, cre
 	t.Helper()
 	opts := append([]Option{WithWireTransport(srv.Client().Transport), WithPlaintextHTTP(true), WithPrivateAddresses(true)}, out.options()...)
 	if product == spec.GitLab {
-		c, err := gitlabOpen(&Connection{WebBaseURL: srv.URL, Credential: cmp.Or(cred, CredentialSource(gitlabTestCredential{}))}, time.Now, opts...)
+		c, err := gitlabOpen(plantedConn(t, srv, cred, gitlabTestToken, opts), time.Now, opts...)
 		if err != nil {
 			t.Fatalf("Setup: gitlabOpen = %v", err)
 		}
 		return &Client{d: c}, c.core
 	}
-	c, err := githubOpen(&Connection{WebBaseURL: srv.URL, Credential: cmp.Or(cred, CredentialSource(githubTestCredential{}))}, time.Now, opts...)
+	c, err := githubOpen(plantedConn(t, srv, cred, githubTestToken, opts), time.Now, opts...)
 	if err != nil {
 		t.Fatalf("Setup: githubOpen = %v", err)
 	}
 	return &Client{d: c}, c.core
+}
+
+// plantedConn is the connection to srv carrying cred, or a static source of
+// token where cred is nil.
+func plantedConn(t *testing.T, srv *httptest.Server, cred CredentialSource, token string, opts []Option) *Connection {
+	t.Helper()
+	if cred != nil {
+		return &Connection{WebBaseURL: srv.URL, Credential: cred}
+	}
+	return staticConn(t, Connection{WebBaseURL: srv.URL}, token, opts...)
 }
 
 // plantedHeldEntry reads tc's row twice into held's type, the second served

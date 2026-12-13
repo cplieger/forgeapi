@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/go/masked"
 )
 
 // The canonical subject. Every fixture on every product carries these values,
@@ -224,22 +225,28 @@ func defaultLiveRef(p spec.Product) string {
 	return ""
 }
 
-// credential is the source every credentialed case supplies.
-type credential struct {
-	token string
-	kind  forgeapi.CredKind
-	state forgeapi.CredState
+// placeholderToken is the offline token, a placeholder rather than a secret.
+const placeholderToken = "conformance-placeholder"
+
+// static is conn carrying a [forgeapi.StaticSource] of token built for conn
+// under opts, so the client must open with the same opts and family pin.
+func static(conn forgeapi.Connection, token string, opts ...forgeapi.Option) (forgeapi.Connection, error) {
+	src, err := forgeapi.NewStaticSource(conn, masked.NewSecret(token), opts...)
+	if err != nil {
+		return forgeapi.Connection{}, err
+	}
+	conn.Credential = src
+	return conn, nil
 }
 
-func (c credential) Token(context.Context) (string, error) { return c.token, nil }
-func (c credential) Kind() forgeapi.CredKind               { return c.kind }
-func (c credential) State() forgeapi.CredState             { return c.state }
+// unboundCredential is the placeholder token bound to no destination, for a
+// case whose base [forgeapi.NewStaticSource] refuses, so that the refusal the
+// case reads is Open's own.
+type unboundCredential struct{}
 
-// staticCredential is the offline and credentialed-live source: a static token,
-// valid, whose value is a placeholder rather than a secret.
-func staticCredential(token string) credential {
-	return credential{token: token, kind: forgeapi.CredKindStatic, state: forgeapi.CredValid}
-}
+func (unboundCredential) Token(context.Context) (string, error) { return placeholderToken, nil }
+func (unboundCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
+func (unboundCredential) State() forgeapi.CredState             { return forgeapi.CredValid }
 
 // fixture is one case's offline wire: the provenance line and the routes the server
 // answers.

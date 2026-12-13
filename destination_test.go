@@ -197,8 +197,7 @@ func TestEveryContainmentSettingIsPartOfTheDestination(t *testing.T) {
 		}
 	})
 	t.Run("credential_is_not_part", func(t *testing.T) {
-		conn := base
-		conn.Credential = probeCredential{}
+		conn := withStatic(t, base)
 		if mustDestination(t, conn) != want {
 			t.Error("the credential changed the destination")
 		}

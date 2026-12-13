@@ -77,7 +77,7 @@ func afterOpen(h forgeapi.AttemptHook) forgeapi.Option {
 
 func openGitea(t *testing.T, srv *httptest.Server, opts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
-	return openGiteaWith(t, srv, probeCredential{}, opts...)
+	return openGiteaWith(t, srv, nil, opts...)
 }
 
 // openGiteaWith is openGitea with src as the connection's credential.
@@ -90,7 +90,8 @@ func openGiteaWith(t *testing.T, srv *httptest.Server, src forgeapi.CredentialSo
 	return client
 }
 
-// tryGitea is [forgeapi.Open] on srv pinned to the Gitea family with src.
+// tryGitea is [forgeapi.Open] on srv pinned to the Gitea family with src, or
+// with a static source built for the connection where src is nil.
 func tryGitea(t *testing.T, srv *httptest.Server, src forgeapi.CredentialSource, opts ...forgeapi.Option) (*forgeapi.Client, error) {
 	t.Helper()
 	opts = append([]forgeapi.Option{
@@ -99,7 +100,11 @@ func tryGitea(t *testing.T, srv *httptest.Server, src forgeapi.CredentialSource,
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}, opts...)
-	client, err := forgeapi.Open(t.Context(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: src}, forgeapi.FamilyGitea), opts...)
+	conn := pin(forgeapi.Connection{WebBaseURL: srv.URL, Credential: src}, forgeapi.FamilyGitea)
+	if src == nil {
+		conn = withStatic(t, conn, opts...)
+	}
+	client, err := forgeapi.Open(t.Context(), conn, opts...)
 	if err == nil {
 		t.Cleanup(client.Close)
 	}
@@ -183,7 +188,7 @@ func TestTheHookIsToldWhetherEachAttemptLeftAndHowItRead(t *testing.T) {
 	})
 	t.Run("a_refused_dial", func(t *testing.T) {
 		var seen []forgeapi.Answer
-		_, err := tryGitea(t, closed, probeCredential{}, forgeapi.WithRetries(0), forgeapi.WithAttemptHook(forgeapi.AttemptHook{
+		_, err := tryGitea(t, closed, nil, forgeapi.WithRetries(0), forgeapi.WithAttemptHook(forgeapi.AttemptHook{
 			After: func(_ context.Context, _ forgeapi.Attempt, ans forgeapi.Answer) { seen = append(seen, ans) },
 		}))
 		if err == nil {
@@ -300,7 +305,7 @@ func TestAConsumersSourceRefusalCarriesOnlyItsMachineFields(t *testing.T) {
 func TestASourcePassingOnAnInnerRefusalKeepsItBehindTheWrapper(t *testing.T) {
 	const planted = "planted-credential-4567"
 	srv, sent := giteaAnswering(t, 4000, `{"id":42,"login":"octo"}`)
-	_, innerErr := tryGitea(t, srv, probeCredential{}, forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
+	_, innerErr := tryGitea(t, srv, nil, forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(context.Context, forgeapi.Attempt) error {
 		return hookDetail{err: errRefusalSentinel, secret: planted}
 	}}))
 	var innerFE *forgeapi.Error
