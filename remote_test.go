@@ -87,6 +87,8 @@ func TestParseRemoteRefusals(t *testing.T) {
 		{"dotted capital I in an scp host", "git@g\u0130thub.com:owner/repo.git"},
 		{"Kelvin sign in an https host", "https://bitbuc\u212Aet.org/owner/repo"},
 		{"Kelvin sign in an scp host", "git@bitbuc\u212Aet.org:owner/repo.git"},
+		{"Kelvin sign in a GitLab https host", "https://gitlab.\u212Aom/owner/repo"},
+		{"Kelvin sign in a GitLab scp host", "git@gitlab.\u212Aom:owner/repo.git"},
 		{"long s in an https host", "https://git.\u017Fr.ht/~owner/repo"},
 		{"long s in an scp host", "git@git.\u017Fr.ht:~owner/repo"},
 	}
