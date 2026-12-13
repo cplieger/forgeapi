@@ -1614,6 +1614,8 @@ type PullRequest struct {
 	BaseRef string
 	BaseSHA string
 	MergeBase string
+	MergedBy string
+	MergeCommit string
 	Requested []string
 	Labels []int64
 	Reviews []Review
@@ -1623,6 +1625,8 @@ type PullRequest struct {
 	Draft bool
 	Merged bool
 	Mergeable bool
+	ChecksPending bool
+	Scheduled bool
 }
 type Pulls struct {
 	// contains unexported members

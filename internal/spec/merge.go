@@ -65,15 +65,57 @@ func mergeEntries() []Entry {
 	for _, p := range []Product{GitLab, Gitea, Forgejo} {
 		out = append(out, Entry{Method: methodMergeResult, Product: p, Support: Unsupported, Needs: "background_merge"})
 	}
-	for _, p := range []Product{Gitea, Forgejo} {
-		out = append(out,
-			Entry{Method: methodMergePR, Product: p, Support: Unsupported, Needs: capMerge},
-			Entry{Method: methodMergeStatus, Product: p, Support: Unsupported, Needs: capMerge},
-			Entry{Method: methodCancelAutoMerge, Product: p, Support: Unsupported, Needs: capMerge},
-		)
-	}
-	return out
+	return append(append(out, giteaMergeEntries(Gitea)...), giteaMergeEntries(Forgejo)...)
 }
+
+// giteaMergeEntries is the merge, the merge state and the cancel on the
+// Gitea family product p.
+func giteaMergeEntries(p Product) []Entry {
+	const (
+		pull    = "GET /repos/{owner}/{repo}/pulls/{index}"
+		repo    = "GET /repos/{owner}/{repo}"
+		merge   = "POST /repos/{owner}/{repo}/pulls/{index}/merge"
+		cancel  = "DELETE /repos/{owner}/{repo}/pulls/{index}/merge"
+		read    = "GET /api/v1/repos/{owner}/{repo}/pulls/{index}, its base.repo_id other than the confirmed RepoForgeID refused moved, repo_ref_stale, a repository answering from another address refused moved with its new home from GET /api/v1/repos/{owner}/{repo} once"
+		compare = "merged answers merged, closed not_mergeable, a head.sha other than HeadSHA stale_head and another base.ref merge_target_changed, all before any write"
+	)
+	preflight := func(name string) Row {
+		row := baseRead(p, name)
+		row.Exchange = ExchangePreflight
+		return row
+	}
+	waiting := "Not all required status checks successful"
+	if p == Forgejo {
+		waiting = "not allowed to merge [reason: Not all required status checks successful]"
+	}
+	return []Entry{
+		{
+			Method: methodMergePR, Product: p, Variants: one("MergePR", pull),
+			Rows: []Row{preflight(pull), preflight(repo), baseWrite(p, merge)},
+			Exercises: read + "; " + compare + "; at the default intent GET /api/v1/repos/{owner}/{repo} for its default_merge_style, one the repository does not allow refused strategy_required; POST /api/v1/repos/{owner}/{repo}/pulls/{index}/merge with Do, head_commit_id, merge_title_field, merge_message_field, merge_commit_id under manually-merged and delete_branch_after_merge, never force_merge, 200 merged, 409 head out of date stale_head, every other 405 and 409 not_mergeable with its message; " +
+				"under AutoMerge, which needs ArmLatestHead since the scheduled merge stores no head, only after that merge's 405 whose message is exactly " + strconvQuote(waiting) + ", the pull request read once more and compared again, then the same route with merge_when_checks_succeed, 201 armed (routers/api/v1/repo/pull.go MergePullRequest at the pinned release); a 403 or 404 to a merge sent with delete_branch_after_merge outcome_unknown, since the handler answers them after its merge",
+			Requests: Requests{Min: 2, Max: 6}, Preflights: 4, Support: Supported,
+		},
+		{
+			Method: methodMergeStatus, Product: p, Variants: one("MergeStatus", pull),
+			Rows:      []Row{baseRead(p, pull), baseRead(p, repo)},
+			Exercises: "GET /api/v1/repos/{owner}/{repo}/pulls/{index}, whose merged, merge_commit_sha and merged_by it answers; base.repo_id other than the recorded id refused moved, repo_ref_stale, with no state; a repository answering from another address answers Moved with its new home from GET /api/v1/repos/{owner}/{repo} once",
+			Requests:  Requests{Min: 1, Max: 2}, Support: Supported,
+			Departures: []Departure{
+				{Field: "AutoMergeArmed", Kind: CannotSupply, Says: "SupportUnknown: no pull read answers a scheduled merge (routers/api/v1/repo/pull.go)"},
+			},
+		},
+		{
+			Method: methodCancelAutoMerge, Product: p, Variants: one("CancelAutoMerge", pull),
+			Rows:      []Row{preflight(pull), baseWrite(p, cancel)},
+			Exercises: read + "; a pull request merged or closed answered nil, a head.sha other than HeadSHA stale_head and another base.ref merge_target_changed, all before any write; then DELETE /api/v1/repos/{owner}/{repo}/pulls/{index}/merge, an empty 204 answered nil, any other success outcome_unknown; a 404, which answers nothing scheduled and no such pull request alike, followed by the read once more, the confirmed repository answering nil and another or none moved, repo_ref_stale (routers/api/v1/repo/pull.go CancelScheduledAutoMerge at the pinned release)",
+			Requests:  Requests{Min: 2, Max: 4}, Preflights: 2, Support: Supported,
+		},
+	}
+}
+
+// strconvQuote is s in double quotes.
+func strconvQuote(s string) string { return `"` + s + `"` }
 
 // gitlabMergeEntries is the merge, the merge state and the cancel on GitLab,
 // every read and write addressed by the confirmed project's id.

@@ -931,9 +931,8 @@ func TestEveryTableEntryHasOneCase(t *testing.T) {
 // TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn holds
 // [forgeapi.RepoAffordances.MergeStrategies] to what the repository allows on the
 // family whose record carries one flag per merge style: a style is listed when its
-// flag is true and never when it is false or absent, and the manually-merged style,
-// which records a merge made outside the forge and takes a commit
-// MergeRequest does not carry, is not a strategy whatever its flag says.
+// flag is true and never when it is false or absent, the manually-merged style
+// among them, whose flag only Gitea's record carries.
 // The flag-to-style pairs are Gitea's swagger's (`Repository` and
 // `MergePullRequestOption`).
 func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
@@ -949,9 +948,11 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 		name  string
 		flags map[string]bool
 		want  []string
+		only  spec.Product
 	}{
 		{name: "captured_record", want: []string{"merge", "squash"}},
-		{name: "every_style_on", flags: allOn, want: []string{"fast-forward-only", "merge", "rebase", "rebase-merge", "squash"}},
+		{name: "every_style_on", flags: allOn, only: spec.Gitea, want: []string{"fast-forward-only", "manually-merged", "merge", "rebase", "rebase-merge", "squash"}},
+		{name: "every_style_on", flags: allOn, only: spec.Forgejo, want: []string{"fast-forward-only", "merge", "rebase", "rebase-merge", "squash"}},
 		{
 			name:  "merge_commits_off_rebase_on",
 			flags: map[string]bool{"allow_merge_commits": false, "allow_rebase": true},
@@ -959,6 +960,9 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 		},
 	} {
 		for _, p := range []spec.Product{spec.Gitea, spec.Forgejo} {
+			if test.only != "" && test.only != p {
+				continue
+			}
 			t.Run(string(p)+"_"+test.name, func(t *testing.T) {
 				f, err := loadFixture(p, op.method)
 				if err != nil {

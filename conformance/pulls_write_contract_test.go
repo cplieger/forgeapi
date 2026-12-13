@@ -160,6 +160,7 @@ var mergeOperations = []operation{
 			return []check{
 				eq("State", g.State, forgeapi.PRStateOpen), eq("WebURL", g.WebURL, prWebURL), eq("MergeCommit", g.MergeCommit, ""),
 				eq("MergedBy", g.MergedBy, ""), eq("AutoMergeArmed", g.AutoMergeArmed, forgeapi.SupportNo), eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("AutoMerge", g.AutoMerge, (*forgeapi.AutoMergeRequest)(nil)),
 			}
 		},
 	},

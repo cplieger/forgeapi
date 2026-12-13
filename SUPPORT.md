@@ -49,10 +49,10 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.SubmitReview` | supported | supported | supported | supported |
 | `Client.RequestReview` | supported | supported | supported | supported |
 | `Client.UpdateBranch` | supported | supported | supported | supported |
-| `Client.MergePR` | supported | supported | unsupported | unsupported |
+| `Client.MergePR` | supported | supported | supported | supported |
 | `Client.MergeResult` | supported | unsupported | unsupported | unsupported |
-| `Client.MergeStatus` | supported | supported | unsupported | unsupported |
-| `Client.CancelAutoMerge` | supported | supported | unsupported | unsupported |
+| `Client.MergeStatus` | supported | supported | supported | supported |
+| `Client.CancelAutoMerge` | supported | supported | supported | supported |
 | `Client.ListRuns` | supported | supported | supported | supported |
 | `Client.ReadRun` | supported | supported | supported | supported |
 | `Client.RerunFailedRun` | supported | supported | supported | supported |
@@ -218,10 +218,10 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `RequestReview` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `UpdateBranch:merge` | with Rebase false | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `UpdateBranch:rebase` | with Rebase | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `MergePR` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `MergePR` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `MergeResult` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
-| `MergeStatus` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
-| `CancelAutoMerge` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `MergeStatus` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CancelAutoMerge` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRuns` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadRun` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `RerunFailedRun` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |

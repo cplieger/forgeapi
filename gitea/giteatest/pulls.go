@@ -40,6 +40,10 @@ type PullRequest struct {
 	// head behind its target where the two differ (services/convert/pull.go:94,169).
 	BaseSHA   string
 	MergeBase string
+	// MergedBy is the login of the account that merged it, and MergeCommit
+	// the commit that merge made.
+	MergedBy    string
+	MergeCommit string
 	// Requested is the logins of the users asked to review it whose request
 	// stands (services/convert/pull.go:121-132).
 	Requested []string
@@ -54,6 +58,11 @@ type PullRequest struct {
 	Draft          bool
 	Merged         bool
 	Mergeable      bool
+	// ChecksPending is a required status check not yet passed, which the
+	// merge's branch protection waits on, and Scheduled a merge set to run
+	// when the checks pass.
+	ChecksPending bool
+	Scheduled     bool
 }
 
 // Review is one pull request review (gitea-src modules/structs/pull_review.go).
@@ -230,6 +239,7 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 		"base": branch(pr.BaseRef, pr.BaseSHA), "head": branch(pr.HeadRef, pr.HeadSHA), "merge_base": pr.MergeBase,
 		"requested_reviewers": requested, keyMergedAt: stamp(pr.MergedAt), keyClosedAt: stamp(pr.ClosedAt), keyDueDate: stamp(pr.DueDate),
 		keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
+		"merge_commit_sha": nullString(pr.MergeCommit), "merged_by": s.mergedBy(pr),
 	}
 }
 
@@ -412,6 +422,8 @@ func (s *Pulls) reviewRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST "+one+"/reviews", authed(in(s.withHeld(s.review))))
 	m.HandleFunc("POST "+one+"/requested_reviewers", authed(in(s.withHeld(s.requestReviewers))))
 	m.HandleFunc("POST "+one+"/update", authed(in(s.withHeld(s.update))))
+	m.HandleFunc("POST "+one+"/merge", s.f.writing(in(s.withHeld(s.merge))))
+	m.HandleFunc("DELETE "+one+"/merge", authed(in(s.withHeld(s.cancel))))
 }
 
 // withHeld answers the route's pull request to next with s.mu held, 404

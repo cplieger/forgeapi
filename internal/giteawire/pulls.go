@@ -21,6 +21,8 @@ type (
 		Mergeable      *bool       `json:"mergeable"`
 		Merged         bool        `json:"merged"`
 		MergedAt       *time.Time  `json:"merged_at"`
+		MergeCommitSHA *string     `json:"merge_commit_sha"`
+		MergedBy       *User       `json:"merged_by"`
 		Base           *PullBranch `json:"base"`
 		Head           *PullBranch `json:"head"`
 		MergeBase      string      `json:"merge_base"`

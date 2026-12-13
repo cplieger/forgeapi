@@ -51,7 +51,7 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 	})
 	f.Pulls.Add(repo, &giteatest.PullRequest{
 		Number: 1, Title: "Example pull request", Body: "Example body.", State: "open", Author: "example-user",
-		HeadRef: "example-feature", HeadSHA: sha, BaseRef: "main", Labels: []int64{31}, Comments: 2, ReviewComments: 1, Mergeable: true,
+		HeadRef: "example-feature", HeadSHA: sha, BaseRef: "main", Labels: []int64{31}, Comments: 2, ReviewComments: 1, Mergeable: true, Scheduled: true,
 		BaseSHA: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", MergeBase: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
 		Requested: []string{"example-user"}, DueDate: day.Add(19 * 24 * time.Hour),
 		Reviews: []giteatest.Review{
@@ -100,6 +100,8 @@ var fileQueries = map[string]string{
 // drives it, as the products' option structs name its members
 // (gitea-src modules/structs/*.go).
 var writeRequests = map[string]string{
+	"POST /api/v1/repos/example/example/pulls/1/merge":                     `{"Do":"merge","head_commit_id":"` + sha + `"}`,
+	"DELETE /api/v1/repos/example/example/pulls/1/merge":                   ``,
 	"POST /api/v1/repos/example/example/issues":                            `{"title":"Example issue","body":"Example issue body.","labels":[31]}`,
 	"PATCH /api/v1/repos/example/example/issues/1":                         `{"state":"closed"}`,
 	"PUT /api/v1/repos/example/example/issues/1/lock":                      `{"lock_reason":"resolved","reason":"resolved"}`,
@@ -436,6 +438,32 @@ func TestFakeServesTheTargetBranchAMergeBlockReads(t *testing.T) {
 				if got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: n}); err != nil || got.Action.MergeBlocked != want {
 					t.Errorf("ReadPR(%d) = (%+v, %v), want %v", n, got.Action, err, want)
 				}
+			}
+		})
+	}
+}
+
+// The fake arms after the merge's waiting reason, refuses a second
+// schedule, and cancels, as each product's merge handler does.
+func TestFakeArmsRefusesASecondScheduleAndCancels(t *testing.T) {
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
+		t.Run(p.String(), func(t *testing.T) {
+			f := giteatest.New(t, p)
+			f.SetUser(&giteatest.User{ID: 1, Login: "example-user"})
+			f.AddRepo(&giteatest.Repo{ID: 3, Owner: "example", Name: "example", DefaultBranch: "main"})
+			f.Pulls.Add("example/example", &giteatest.PullRequest{Number: 1, Title: "t", State: "open", Author: "example-user", HeadRef: "f", HeadSHA: sha, BaseRef: "main", ChecksPending: true})
+			c := f.Client(t, "example-token")
+			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example/example"}
+			req := forgeapi.MergeRequest{RepoForgeID: 3, HeadSHA: sha, BaseRef: "main", Intent: forgeapi.IntentNoSquash, AutoMerge: true, ArmLatestHead: true}
+			got, err := c.MergePR(t.Context(), ref, forgeapi.PRRef{Number: 1}, req)
+			if err != nil || got.State != forgeapi.MergeArmed {
+				t.Fatalf("MergePR = (%+v, %v), want armed after the waiting reason", got, err)
+			}
+			if again, err := c.MergePR(t.Context(), ref, forgeapi.PRRef{Number: 1}, req); err != nil || again.State != forgeapi.MergeRefused {
+				t.Errorf("MergePR again = (%+v, %v), want the standing schedule's 409 refused", again, err)
+			}
+			if err := c.CancelAutoMerge(t.Context(), ref, forgeapi.PRRef{Number: 1}, forgeapi.CancelRequest{RepoForgeID: 3, HeadSHA: sha, BaseRef: "main"}); err != nil {
+				t.Errorf("CancelAutoMerge = %v, want nil", err)
 			}
 		})
 	}
