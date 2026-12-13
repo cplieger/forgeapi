@@ -387,7 +387,7 @@ func (s *Pipelines) headOf(projectID int64, sha string) any {
 	}
 	gid := "gid://gitlab/Project/" + strconv.FormatInt(projectID, 10)
 	return map[string]any{
-		keyID: "gid://gitlab/Ci::Pipeline/" + strconv.FormatInt(latest.ID, 10), "status": strings.ToUpper(latest.Status),
+		keyID: "gid://gitlab/Ci::Pipeline/" + strconv.FormatInt(latest.ID, 10), keyStatus: strings.ToUpper(latest.Status),
 		keyProject: map[string]any{keyID: gid},
 	}
 }

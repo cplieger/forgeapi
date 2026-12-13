@@ -185,13 +185,13 @@ type MergeOutcome struct { //nolint:govet // fieldalignment: field order is the 
 // Per forge:
 //
 //	GitHub   the MergeTarget document (MergeTargetEnterprise on GHES, without the stack selection no GHES schema defines): the repository's databaseId, nameWithOwner and allowed methods, the pull request's node id, state, headRefOid, baseRefName, mergeStateStatus, isMergeQueueEnabled and on github.com stackEntry; a databaseId other than RepoForgeID refused moved, repo_ref_stale, naming the confirmed id; another nameWithOwner refused moved with its new home from GET /repositories/{id} once; merged since answers merged, closed not_mergeable, a stack stack_required and a merge queue queue_required naming github/merge.Merge, a head other than HeadSHA stale_head, another base merge_target_changed, all before any write; IntentDefault sends the one method the repository allows, several or none refused strategy_required; on github.com PUT /repos/{owner}/{repo}/pulls/{number}/merge-async with sha, merge_method, merge_action default and bypass_rules false, 202 pending accepted with its ticket, 200 merged or enqueued, 409 adopted where the pending request's options match and merge_pending where they differ, 400 not_mergeable, 422 validation; on GHES PUT /repos/{owner}/{repo}/pulls/{number}/merge with sha and merge_method, sent only where mergeStateStatus is CLEAN, HAS_HOOKS or UNSTABLE, UNKNOWN refused not_mergeable and retryable, BLOCKED, BEHIND, DIRTY and DRAFT not_mergeable; under AutoMerge, where the pull request cannot merge now, the EnableAutoMerge document, enablePullRequestAutoMerge by pullRequestId with expectedHeadOid the head read; a write never follows a redirect; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests
-//	GitLab   no route: this product carries no such verb, so the call is refused; needs merge
+//	GitLab   on self-managed GitLab GET /api/v4/metadata first, sent fresh before any other request whatever version is held, its version choosing the request, a refused or failed read answered before any write and held 10 minutes, during which the call sends nothing; gitlab.com sends none; GET /api/v4/projects/{project_id} by the confirmed RepoForgeID, a project at another path refused moved, repo_ref_stale, with its new home, then GET /api/v4/projects/{project_id}/merge_requests/{iid}; merge_trains_enabled true refused queue_required naming gitlab/merge.Merge, merged answers merged, another state not_mergeable, a sha other than HeadSHA stale_head, another target_branch merge_target_changed, a squash the merge request's flags would not apply strategy_not_allowed, all before any write; a merge now from 19.2 sent only where detailed_merge_status is mergeable, ci_still_running or ci_must_pass refused checks_pending, or already_armed where merge_when_pipeline_succeeds is set, and every other status not_mergeable; PUT /api/v4/projects/{project_id}/merge_requests/{iid}/merge with sha, should_remove_source_branch where DeleteBranch is set, merge_commit_message and squash_commit_message from CommitMessage, and auto_merge=true on a merge now from 19.2 and on an arm from 17.11, merge_when_pipeline_succeeds=true on an arm below 17.11; the merge request merged answers merged, open and set to merge armed, where the project read carried merge_trains_enabled on Enterprise Edition after GET /api/v4/projects/{project_id}/merge_trains/merge_requests/{iid}, a car answering routed; 405 and 422 not_mergeable, 409 stale_head (lib/api/merge_requests.rb:906-951 at v19.6.3-ee), 3 to 5 requests
 //	Gitea    no route: this product carries no such verb, so the call is refused; needs merge
 //	Forgejo  no route: this product carries no such verb, so the call is refused; needs merge
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	MergePR  GitHub graphql, estimate 1, 1 point
+//	MergePR  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1
 func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreatePR takes its NewPullRequest
 	if err := checkPRRef(pr); err != nil {
 		return MergeOutcome{}, err
@@ -347,13 +347,19 @@ func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t Merg
 // Per forge:
 //
 //	GitHub   the MergeState document: the repository's databaseId and nameWithOwner, the pull request's state, url, mergeCommit, mergedBy and autoMergeRequest with when, by whom, the method, headline, body and author email; a databaseId other than the confirmed one refused moved, repo_ref_stale, with no state; another nameWithOwner answers Moved with the new home from GET /repositories/{id} once; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests
-//	GitLab   no route: this product carries no such verb, so the call is refused; needs merge
+//	GitLab   GET /api/v4/projects/{project_id}/merge_requests/{iid} by the recorded project id, so a project now at the address is never read: its state, merge or squash commit, merge_user and merge_when_pipeline_succeeds; where the reference names another path, Moved with the project from GET /api/v4/projects/{project_id} once, 1 to 2 requests
 //	Gitea    no route: this product carries no such verb, so the call is refused; needs merge
 //	Forgejo  no route: this product carries no such verb, so the call is refused; needs merge
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	MergeStatus  GitHub graphql, estimate 1, 1 point
+//	MergeStatus  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1
+//
+// GitLab departs from the normalized contract:
+//
+//	MergedByKind         cannot supply  AccountKindUnknown: merge_user is a UserBasic, which carries no bot flag (lib/api/entities/user_basic.rb)
+//	AutoMerge.EnabledAt  cannot supply  zero: the record states who set the auto-merge (merge_user) and not when
+//	AutoMerge.Method     cannot supply  empty: the project's merge method decides
 func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoForgeID int64) (MergeStatus, error) {
 	if err := checkPRRef(pr); err != nil {
 		return MergeStatus{}, err
@@ -377,13 +383,13 @@ func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoFo
 // Per forge:
 //
 //	GitHub   the MergeTarget document (MergeTargetEnterprise on GHES), with the merge's compares: another repository id refused moved, a stack stack_required and a merge queue queue_required naming github/merge.CancelAutoMerge, a head other than HeadSHA stale_head, another base merge_target_changed, all before any write; a pull request merged, closed or with no autoMergeRequest answers nil with no write; else the DisableAutoMerge document, disablePullRequestAutoMerge by pullRequestId; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests
-//	GitLab   no route: this product carries no such verb, so the call is refused; needs merge
+//	GitLab   on gitlab.com refused request_invalid before any request, as auto-merge on a project that can run a merge train is cancelled on GitLab's page; on self-managed GitLab GET /api/v4/metadata first, sent fresh before any other request whatever version is held, its version choosing the request, a refused or failed read answered before any write and held 10 minutes, during which the call sends nothing; gitlab.com sends none, an answer naming Enterprise Edition or no edition refused request_invalid; GET /api/v4/projects/{project_id} by the confirmed RepoForgeID, a project at another path refused moved, repo_ref_stale, with its new home, then GET /api/v4/projects/{project_id}/merge_requests/{iid}, a project read carrying merge_trains_enabled refused request_invalid, a merge request merged, closed or not set to merge answered nil, a sha other than HeadSHA stale_head and another target_branch merge_target_changed, all before any write; then POST /api/v4/projects/{project_id}/merge_requests/{iid}/cancel_auto_merge from 19.5, POST .../cancel_merge_when_pipeline_succeeds below it, a 409 answered nil (lib/api/merge_requests.rb:980-1030 at v19.6.3-ee), 0 to 4 requests
 //	Gitea    no route: this product carries no such verb, so the call is refused; needs merge
 //	Forgejo  no route: this product carries no such verb, so the call is refused; needs merge
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
-//	CancelAutoMerge  GitHub graphql, estimate 1, 1 point
+//	CancelAutoMerge  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1
 func (c *Client) CancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef, req CancelRequest) error {
 	if err := checkPRRef(pr); err != nil {
 		return err

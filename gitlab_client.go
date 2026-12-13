@@ -30,6 +30,9 @@ type gitlabClient struct {
 	// answered it.
 	account int64
 	mu      sync.Mutex
+	// dotcom is whether the API base is gitlab.com's, which runs GitLab's
+	// newest release on Enterprise Edition and serves no version floor.
+	dotcom bool
 }
 
 // gitlabNew builds the driver on the real clock; [Open] states its refusals.
@@ -66,7 +69,7 @@ func gitlabOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gitl
 		core.Close()
 		return nil, errGitLabRoot()
 	}
-	c := &gitlabClient{core: core, credential: credential, documentURL: document}
+	c := &gitlabClient{core: core, credential: credential, documentURL: document, dotcom: transport.EqualASCIIFold(core.APIBase().Hostname(), "gitlab.com")}
 	c.versions = newVersionHolder(core, clock, c.readVersion)
 	return c, nil
 }

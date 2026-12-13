@@ -226,6 +226,7 @@ CloseReason.String: an interface's String
 CloseReasonUnknown: forgeapi.checkClose
 CloseReopened: forgeapi.githubCloseReasons
 CodeAPIVersionRetired: forgeapi.Codes
+CodeAlreadyArmed: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
 CodeAnswerMismatch: apps.ConvertManifest
 CodeAppGrantInvalid: creds.AppSource.minted
@@ -234,6 +235,7 @@ CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
 CodeCapabilityUnsupported: actions.InboundDomains
+CodeChecksPending: forgeapi.Codes
 CodeConnectionInvalid: creds.NewAppJWTSource
 CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
@@ -648,7 +650,7 @@ MergeRequest.BaseRef: forgeapi.checkMergeRequest
 MergeRequest.CommitAuthorEmail: forgeapi.githubClient.arm
 MergeRequest.CommitMessage: forgeapi.githubClient.arm
 MergeRequest.CommitTitle: forgeapi.githubClient.arm
-MergeRequest.DeleteBranch: forgeapi.refuseMergeInputs
+MergeRequest.DeleteBranch: forgeapi.gitlabMergeBody
 MergeRequest.HeadSHA: forgeapi.checkMergeRequest
 MergeRequest.Intent: forgeapi.checkMergeRequest
 MergeRequest.ManualCommit: forgeapi.refuseMergeInputs
@@ -1143,8 +1145,10 @@ githubSinceWalk.mint: forgeapi.githubClient.runsSince
 githubSinceWalkAt: forgeapi.githubClient.runsSince
 gitlabCaps: forgeapi.gitlabClient.connectionCaps
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
+gitlabClient.directOn: forgeapi.gitlabClient.listPRs
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabClient.normalizeRun: forgeapi.gitlabClient.listedRuns
+gitlabClient.readVersion: forgeapi.gitlabOpen
 gitlabIssuesSupport: forgeapi.gitlabNormalizeAffordances
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.forkPath
@@ -1155,6 +1159,7 @@ newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
 sameOrigin: forgeapi.githubClient.uploadTarget
+versionHolder.fresh: forgeapi.gitlabClient.edition
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
 versionHolder.outcome: forgeapi.versionHolder.detected

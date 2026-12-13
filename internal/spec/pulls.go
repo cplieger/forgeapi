@@ -40,10 +40,16 @@ func gitlabPullChecks(prefix string) []Departure {
 		{Field: prefix + "Action.ChecksPassing", Kind: CannotSupply, Says: "0: the head pipeline's status is one value with no check under it, so no count is read"},
 		{Field: prefix + "Action.ChecksTotal", Kind: CannotSupply, Says: "0: the head pipeline's status is one value with no check under it, so no count is read"},
 		{Field: prefix + "Action.Approvals", Kind: DiffersInShape, Says: "approvedBy's count, every approval standing on the merge request, which a later request for changes does not withdraw"},
-		{Field: prefix + "Action.DirectMerge", Kind: CannotSupply, Says: "SupportUnknown: the merge request carries no merge train setting, which the project read holds"},
-		{Field: prefix + "Action.DirectCancel", Kind: CannotSupply, Says: "SupportUnknown: the merge request carries no merge train setting, which the project read holds"},
+		{Field: prefix + "Action.DirectCancel", Kind: CannotSupply, Says: "SupportUnknown on a self-managed project whose read carries no merge_trains_enabled, where only the cancel's own version read can tell Community Edition; SupportNo with request_invalid where the read carries it, trains on or off, and on gitlab.com"},
 	}
 }
+
+// gitlabProject is the project read GitLab's pull request reads send for
+// the merge path, and gitlabDirect what they read from it.
+const (
+	gitlabProject = "GET /projects/{id}"
+	gitlabDirect  = "then GET /api/v4/projects/{project_id} once, whose merge_trains_enabled true makes each row's DirectMerge no with queue_required; a read that fails leaves each row's DirectMerge and DirectCancel unknown"
+)
 
 // giteaPullGaps is what the Gitea family's pull record does not carry.
 func giteaPullGaps(prefix string) []Departure {
@@ -103,18 +109,18 @@ func pullsEntries() []Entry {
 			Requests{Min: 1, Max: 5}, append([]Departure{
 				{Field: "Partial", Kind: DiffersInShape, Says: "forbidden with no verdict and no count where GitHub refused the rollup to a fine-grained token holding no Checks permission"},
 			}, whole(pullGitLabTimes, pullBuildTimes, pullDueDate)...)),
-		entry(methodListPRs, GitLab, "PRList", []Row{doc("PRList", PoolGitLabAPI, 1, 0)},
-			"the PRList document, project(fullPath).mergeRequests by state, sort UPDATED_DESC, at most 100 rows a page, each row's head pipeline status, approvals, reviewers with their review states, the requested ones those not yet reviewed, beside the query's currentUser, and labels; Page.RepoForgeID from project.id, a gid://gitlab/Project/ id, any other form refused validation, and each row's projectId held to it; a project whose fullPath differs from the path sent answers answer_mismatch",
-			Requests{Min: 0, Max: 1, Paged: true}, append(append(gitlabPullChecks("Items[]."),
+		entry(methodListPRs, GitLab, "PRList", []Row{doc("PRList", PoolGitLabAPI, 1, 0), baseRead(GitLab, gitlabProject)},
+			"the PRList document, project(fullPath).mergeRequests by state, sort UPDATED_DESC, at most 100 rows a page, each row's head pipeline status, approvals, reviewers with their review states, the requested ones those not yet reviewed, beside the query's currentUser, and labels; Page.RepoForgeID from project.id, a gid://gitlab/Project/ id, any other form refused validation, and each row's projectId held to it; a project whose fullPath differs from the path sent answers answer_mismatch; "+gitlabDirect,
+			Requests{Min: 0, Max: 2, Paged: true}, append(append(gitlabPullChecks("Items[]."),
 				Departure{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the document selects no count"}),
 				items(pullGitHubTimes, pullDueDate, []Departure{
 					{Field: "LatestBuildStartedAt", Kind: CannotSupply, Says: "zero: the document's MergeRequest carries no build time, which ReadPR reads from the merge requests API"},
 					{Field: "LatestBuildFinishedAt", Kind: CannotSupply, Says: "zero: the document's MergeRequest carries no build time, which ReadPR reads from the merge requests API"},
 					{Field: "FirstDeployedToProductionAt", Kind: CannotSupply, Says: "zero: the document's MergeRequest carries no deployment time, which ReadPR reads from the merge requests API"},
 				})...)),
-		entry(methodReadPR, GitLab, "PRRead", []Row{doc("PRRead", PoolGitLabAPI, 1, 0), baseRead(GitLab, "GET /projects/{id}/merge_requests/{iid}")},
-			"the PRRead document, project(fullPath).mergeRequest(iid); a resolved project with no such iid answers pr_not_found; then GET /api/v4/projects/{id}/merge_requests/{iid} by the project id the document answered, for the build and deployment times only that answer carries, which a token unable to read builds reads null",
-			Requests{Min: 1, Max: 2}, append(gitlabPullChecks(""), whole(pullGitHubTimes, pullDueDate)...)),
+		entry(methodReadPR, GitLab, "PRRead", []Row{doc("PRRead", PoolGitLabAPI, 1, 0), baseRead(GitLab, "GET /projects/{id}/merge_requests/{iid}"), baseRead(GitLab, gitlabProject)},
+			"the PRRead document, project(fullPath).mergeRequest(iid); a resolved project with no such iid answers pr_not_found; then GET /api/v4/projects/{id}/merge_requests/{iid} by the project id the document answered, for the build and deployment times only that answer carries, which a token unable to read builds reads null; "+gitlabDirect,
+			Requests{Min: 1, Max: 3}, append(gitlabPullChecks(""), whole(pullGitHubTimes, pullDueDate)...)),
 	)
 	return append(append(entries, gitea(Gitea, issueGitea)...), gitea(Forgejo, issueForgejo)...)
 }
@@ -154,6 +160,7 @@ func myPRsEntries() []Entry {
 		}
 	}
 	gitlabDs := append(append(slices.DeleteFunc(gitlabPullChecks("Items[]."), func(d Departure) bool { return d.Field == "Items[].Action.Approvals" }),
+		Departure{Field: "Items[].Action.DirectMerge", Kind: CannotSupply, Says: "SupportUnknown: the rows come from many projects, so the merge reads its own project and decides"},
 		Departure{Field: totalOnUser, Kind: CannotSupply, Says: "nil: the walk reads one route per project and none states the user's total"}),
 		items(pullGitHubTimes, pullBuildTimes, pullDueDate)...)
 	gitlabDs = append(gitlabDs, pullNoHead("CheckUnknown: the list row carries no head pipeline", "Items[].Action.Checks")...)

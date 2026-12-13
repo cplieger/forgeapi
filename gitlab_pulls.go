@@ -107,7 +107,33 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	if result.Partial {
 		page.Partial = c.partial(PartialGraphQLPartial, len(page.Items))
 	}
+	if len(page.Items) > 0 {
+		c.directOn(ctx, op, forgeID, page.Items)
+	}
 	return page, nil
+}
+
+// directOn sets whether the base merges and cancels each of items, rows of
+// project forgeID, directly, from one project read: a train refuses the
+// merge, and a project that can run one, trains on or off, or any gitlab.com
+// project, refuses the cancel. A read that fails leaves each row unknown.
+func (c *gitlabClient) directOn(ctx context.Context, op string, forgeID int64, items []PullRequest) {
+	var p gitlabwire.RestProject
+	if _, err := c.readJSON(ctx, op, gitlabProjectRow, []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(forgeID, 10))}, &p); err != nil {
+		return
+	}
+	merge, mergeCode := SupportYes, ""
+	if p.MergeTrains != nil && *p.MergeTrains {
+		merge, mergeCode = SupportNo, CodeQueueRequired
+	}
+	cancel, cancelCode := SupportUnknown, ""
+	if p.MergeTrains != nil || c.dotcom {
+		cancel, cancelCode = SupportNo, CodeRequestInvalid
+	}
+	for i := range items {
+		a := &items[i].Action
+		a.DirectMerge, a.DirectMergeRefusal, a.DirectCancel, a.DirectCancelRefusal = merge, mergeCode, cancel, cancelCode
+	}
 }
 
 // gitlabPullsVars is the list document's variables: the state where one is
@@ -193,7 +219,9 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	if set.skipReviews {
 		item.Action.Approvals, item.Action.ChangesRequested = CountUnknown, CountUnknown
 	}
-	return item, nil
+	one := []PullRequest{item}
+	c.directOn(ctx, op, forgeID, one)
+	return one[0], nil
 }
 
 // normalizePull is the document merge request normalizer, or the refusal of

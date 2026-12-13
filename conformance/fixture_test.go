@@ -3,6 +3,7 @@ package conformance
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -228,6 +229,7 @@ func resolvePlaceholders(path string, p spec.Product) string {
 		"{name}", labelName,
 		"{label_id}", "{}",
 		"{uuid}", "{}",
+		"{project_id}", strconv.Itoa(repoForgeID),
 		"{tag}", releaseTag,
 	).Replace(path)
 }

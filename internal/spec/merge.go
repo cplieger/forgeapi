@@ -61,13 +61,64 @@ func mergeEntries() []Entry {
 			Requests:  Requests{Min: 1, Max: 3}, Preflights: 1, Support: Supported,
 		},
 	)
+	out = append(out, gitlabMergeEntries()...)
 	for _, p := range []Product{GitLab, Gitea, Forgejo} {
+		out = append(out, Entry{Method: methodMergeResult, Product: p, Support: Unsupported, Needs: "background_merge"})
+	}
+	for _, p := range []Product{Gitea, Forgejo} {
 		out = append(out,
 			Entry{Method: methodMergePR, Product: p, Support: Unsupported, Needs: capMerge},
-			Entry{Method: methodMergeResult, Product: p, Support: Unsupported, Needs: "background_merge"},
 			Entry{Method: methodMergeStatus, Product: p, Support: Unsupported, Needs: capMerge},
 			Entry{Method: methodCancelAutoMerge, Product: p, Support: Unsupported, Needs: capMerge},
 		)
 	}
 	return out
+}
+
+// gitlabMergeEntries is the merge, the merge state and the cancel on GitLab,
+// every read and write addressed by the confirmed project's id.
+func gitlabMergeEntries() []Entry {
+	const (
+		project = "GET /projects/{id}"
+		mr      = "GET /projects/{id}/merge_requests/{iid}"
+		merge   = "PUT /projects/{id}/merge_requests/{iid}/merge"
+		car     = "GET /projects/{id}/merge_trains/merge_requests/{iid}"
+		cancel  = "POST /projects/{id}/merge_requests/{iid}/cancel_auto_merge"
+		older   = "POST /projects/{id}/merge_requests/{iid}/cancel_merge_when_pipeline_succeeds"
+		fresh   = "on self-managed GitLab GET /api/v4/metadata first, sent fresh before any other request whatever version is held, its version choosing the request, a refused or failed read answered before any write and held 10 minutes, during which the call sends nothing; gitlab.com sends none"
+		reads   = "GET /api/v4/projects/{project_id} by the confirmed RepoForgeID, a project at another path refused moved, repo_ref_stale, with its new home, then GET /api/v4/projects/{project_id}/merge_requests/{iid}"
+	)
+	preflight := func(name string) Row {
+		row := baseRead(GitLab, name)
+		row.Exchange = ExchangePreflight
+		return row
+	}
+	metadata := preflight("GET /metadata")
+	return []Entry{
+		{
+			Method: methodMergePR, Product: GitLab, Variants: one("MergePR", "GET /metadata"),
+			Rows: []Row{metadata, preflight(project), preflight(mr), baseWrite(GitLab, merge), preflight(car)},
+			Exercises: fresh + "; " + reads + "; merge_trains_enabled true refused queue_required naming gitlab/merge.Merge, merged answers merged, another state not_mergeable, a sha other than HeadSHA stale_head, another target_branch merge_target_changed, a squash the merge request's flags would not apply strategy_not_allowed, all before any write; " +
+				"a merge now from 19.2 sent only where detailed_merge_status is mergeable, ci_still_running or ci_must_pass refused checks_pending, or already_armed where merge_when_pipeline_succeeds is set, and every other status not_mergeable; " +
+				"PUT /api/v4/projects/{project_id}/merge_requests/{iid}/merge with sha, should_remove_source_branch where DeleteBranch is set, merge_commit_message and squash_commit_message from CommitMessage, and auto_merge=true on a merge now from 19.2 and on an arm from 17.11, merge_when_pipeline_succeeds=true on an arm below 17.11; the merge request merged answers merged, open and set to merge armed, where the project read carried merge_trains_enabled on Enterprise Edition after GET /api/v4/projects/{project_id}/merge_trains/merge_requests/{iid}, a car answering routed; 405 and 422 not_mergeable, 409 stale_head (lib/api/merge_requests.rb:906-951 at v19.6.3-ee)",
+			Requests: Requests{Min: 3, Max: 5}, Preflights: 4, Support: Supported,
+		},
+		{
+			Method: methodMergeStatus, Product: GitLab, Variants: one("MergeStatus", mr),
+			Rows:      []Row{baseRead(GitLab, mr), baseRead(GitLab, project)},
+			Exercises: "GET /api/v4/projects/{project_id}/merge_requests/{iid} by the recorded project id, so a project now at the address is never read: its state, merge or squash commit, merge_user and merge_when_pipeline_succeeds; where the reference names another path, Moved with the project from GET /api/v4/projects/{project_id} once",
+			Requests:  Requests{Min: 1, Max: 2}, Support: Supported,
+			Departures: []Departure{
+				{Field: "MergedByKind", Kind: CannotSupply, Says: "AccountKindUnknown: merge_user is a UserBasic, which carries no bot flag (lib/api/entities/user_basic.rb)"},
+				{Field: "AutoMerge.EnabledAt", Kind: CannotSupply, Says: "zero: the record states who set the auto-merge (merge_user) and not when"},
+				{Field: "AutoMerge.Method", Kind: CannotSupply, Says: "empty: the project's merge method decides"},
+			},
+		},
+		{
+			Method: methodCancelAutoMerge, Product: GitLab, Variants: one("CancelAutoMerge", "GET /metadata"),
+			Rows:      []Row{metadata, preflight(project), preflight(mr), baseWrite(GitLab, cancel), baseWrite(GitLab, older)},
+			Exercises: "on gitlab.com refused request_invalid before any request, as auto-merge on a project that can run a merge train is cancelled on GitLab's page; " + fresh + ", an answer naming Enterprise Edition or no edition refused request_invalid; " + reads + ", a project read carrying merge_trains_enabled refused request_invalid, a merge request merged, closed or not set to merge answered nil, a sha other than HeadSHA stale_head and another target_branch merge_target_changed, all before any write; then POST /api/v4/projects/{project_id}/merge_requests/{iid}/cancel_auto_merge from 19.5, POST .../cancel_merge_when_pipeline_succeeds below it, a 409 answered nil (lib/api/merge_requests.rb:980-1030 at v19.6.3-ee)",
+			Requests:  Requests{Min: 0, Max: 4}, Preflights: 3, Support: Supported,
+		},
+	}
 }

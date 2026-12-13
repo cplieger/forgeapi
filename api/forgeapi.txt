@@ -244,6 +244,7 @@ func (r CloseReason) String() string
 const CloseReasonUnknown CloseReason = iota
 const CloseReopened CloseReason = iota + 4
 const CodeAPIVersionRetired = "api_version_retired"
+const CodeAlreadyArmed = "already_armed"
 const CodeAnonymousRefused = "anonymous_refused"
 const CodeAnswerMismatch = "answer_mismatch"
 const CodeAppGrantInvalid = "app_grant_invalid"
@@ -252,6 +253,7 @@ const CodeAttemptRefused = "attempt_refused"
 const CodeBranchCannotMerge = "branch_cannot_merge"
 const CodeBudgetInvalid = "budget_invalid"
 const CodeCapabilityUnsupported = "capability_unsupported"
+const CodeChecksPending = "checks_pending"
 const CodeConnectionInvalid = "connection_invalid"
 const CodeCredentialChanged = "credential_changed"
 const CodeCursorInvalid = "cursor_invalid"
@@ -2602,6 +2604,7 @@ type MergeRequest struct {
 	SourceProject string
 	TargetBranch string
 	HeadSHA string
+	MergedBy string
 	DetailedMergeStatus string
 	PipelineStatus string
 	Labels []string
@@ -2614,6 +2617,9 @@ type MergeRequest struct {
 	Draft bool
 	Mergeable bool
 	AutoMerge bool
+	Squash bool
+	SquashOnMerge bool
+	OnTrain bool
 }
 type MergeRequests struct {
 	// contains unexported members

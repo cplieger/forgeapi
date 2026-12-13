@@ -280,6 +280,14 @@ const (
 	// request to merge the pull request is pending with other options; the
 	// message quotes them. Kind is [KindConflict] and Retryable true.
 	MergePending = "merge_pending"
+	// ChecksPending is a GitLab merge refused before any write because the
+	// merge request's pipeline has not passed and no auto-merge is set; the
+	// remedy is merging when checks pass. Kind is [KindNotMergeable].
+	ChecksPending = "checks_pending"
+	// AlreadyArmed is a GitLab merge refused before any write because the
+	// merge request is already set to merge when its checks pass. Kind is
+	// [KindNotMergeable].
+	AlreadyArmed = "already_armed"
 	// MergeRefused is a merge the forge accepted and then refused when it
 	// ran, a background merge's failed result; the message quotes the
 	// forge's. Kind is [KindNotMergeable].

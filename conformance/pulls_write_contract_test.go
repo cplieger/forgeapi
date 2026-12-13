@@ -148,6 +148,9 @@ var mergeOperations = []operation{
 	{
 		method: "Client.MergeStatus",
 		zero:   forgeapi.MergeStatus{},
+		// A merged or armed merge request's fields, which the canonical open
+		// one leaves unset, are asserted by the GitLab merge state test.
+		errorArms: []string{"MergedByKind", "AutoMerge.EnabledAt", "AutoMerge.Method"},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.MergeStatus(ctx, s.repo, s.pr, s.forgeID)
 		},

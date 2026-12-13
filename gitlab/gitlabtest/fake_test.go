@@ -51,7 +51,7 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 	f.MergeRequests.Add(projectID, &gitlabtest.MergeRequest{
 		IID: 1, Title: "Example pull request", Description: "Example body.", State: "opened", Author: "example-user",
 		SourceBranch: "example-feature", SourceProject: "example/example", TargetBranch: "main", HeadSHA: sha,
-		Mergeable: true, DetailedMergeStatus: "MERGEABLE", PipelineStatus: "SUCCESS", Labels: []string{"example-label"}, Notes: 3,
+		Mergeable: true, AutoMerge: true, DetailedMergeStatus: "MERGEABLE", PipelineStatus: "SUCCESS", Labels: []string{"example-label"}, Notes: 3,
 		Approvals: 2, Reviewers: []gitlabtest.Reviewer{{UserID: 100, State: "APPROVED"}, {UserID: 101, State: "REQUESTED_CHANGES"}, {UserID: user.ID, State: "UNREVIEWED"}},
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 		PreparedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), MergeAfter: time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
@@ -89,6 +89,8 @@ var readQueries = map[string]string{
 // writeRequests is each write route of the fixtures with the body that
 // drives it, as GitLab's API documentation states the route's parameters.
 var writeRequests = map[string]string{
+	"PUT /api/v4/projects/3/merge_requests/1/merge":                             `{"sha":"` + sha + `"}`,
+	"POST /api/v4/projects/3/merge_requests/1/cancel_auto_merge":                ``,
 	"POST /api/v4/projects/example%2Fexample/issues":                            `{"title":"Example issue","description":"Example issue body.","labels":["example-label"],"due_date":"2026-01-20"}`,
 	"PUT /api/v4/projects/example%2Fexample/issues/1":                           `{"state_event":"close"}`,
 	"POST /api/v4/projects/example%2Fexample/issues/1/notes":                    `{"body":"Example comment."}`,
@@ -320,5 +322,45 @@ func TestFakeServesTheMergeRequestReads(t *testing.T) {
 	var fe *forgeapi.Error
 	if _, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 2}); !errors.As(err, &fe) || fe.Code != forgeapi.CodePRNotFound {
 		t.Errorf("ReadPR(2) = %v, want %s", err, forgeapi.CodePRNotFound)
+	}
+}
+
+// The fake merges, arms onto a train and cancels as GitLab's merge routes
+// do, read back through the client.
+func TestFakeMergesArmsAndCancels(t *testing.T) {
+	const head = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+	for _, test := range []struct {
+		name       string
+		enterprise bool
+		trains     bool
+		pipeline   string
+		auto       bool
+		want       forgeapi.MergeOutcomeState
+	}{
+		{name: "merge_now", enterprise: true, want: forgeapi.MergeMerged},
+		{name: "arm", pipeline: "RUNNING", auto: true, want: forgeapi.MergeArmed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := gitlabtest.New(t)
+			f.SetMetadata("19.6.3-ee", "2fa7bc5d", test.enterprise)
+			f.SetUser(&gitlabtest.User{ID: 1, Username: "example-user", Name: "Example User"})
+			f.AddProject(&gitlabtest.Project{ID: 3, Path: "example/example", Name: "example", AccessLevel: 40, SquashOption: "default_off", MergeTrains: test.trains})
+			f.MergeRequests.Add(3, &gitlabtest.MergeRequest{IID: 1, State: "opened", HeadSHA: head, TargetBranch: "main", SourceBranch: "feature", Title: "t", DetailedMergeStatus: "MERGEABLE", Mergeable: true, PipelineStatus: test.pipeline})
+			c := f.Client(t, "glpat-example")
+			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: "example/example"}
+			got, err := c.MergePR(t.Context(), ref, forgeapi.PRRef{Number: 1}, forgeapi.MergeRequest{RepoForgeID: 3, HeadSHA: head, BaseRef: "main", AutoMerge: test.auto})
+			if err != nil || got.State != test.want {
+				t.Fatalf("MergePR = (%+v, %v), want %s", got, err, test.want)
+			}
+			if !test.auto {
+				return
+			}
+			if err := c.CancelAutoMerge(t.Context(), ref, forgeapi.PRRef{Number: 1}, forgeapi.CancelRequest{RepoForgeID: 3, HeadSHA: head, BaseRef: "main"}); err != nil {
+				t.Fatalf("CancelAutoMerge = %v, want nil on Community Edition", err)
+			}
+			if st, err := c.MergeStatus(t.Context(), ref, forgeapi.PRRef{Number: 1}, 3); err != nil || st.AutoMergeArmed != forgeapi.SupportNo {
+				t.Errorf("MergeStatus after the cancel = (%+v, %v), want nothing armed", st, err)
+			}
+		})
 	}
 }

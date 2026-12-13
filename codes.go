@@ -248,6 +248,14 @@ const (
 	// request to merge the pull request is pending with other options; the
 	// message quotes them. Kind is [KindConflict] and Retryable true.
 	CodeMergePending = codes.MergePending
+	// CodeChecksPending is a GitLab merge refused before any write because the
+	// merge request's pipeline has not passed and no auto-merge is set; the
+	// remedy is merging when checks pass. Kind is [KindNotMergeable].
+	CodeChecksPending = codes.ChecksPending
+	// CodeAlreadyArmed is a GitLab merge refused before any write because the
+	// merge request is already set to merge when its checks pass. Kind is
+	// [KindNotMergeable].
+	CodeAlreadyArmed = codes.AlreadyArmed
 	// CodeMergeRefused is a merge the forge accepted and then refused when it
 	// ran, a background merge's failed result; the message quotes the
 	// forge's. Kind is [KindNotMergeable].
@@ -447,6 +455,8 @@ func Codes() []string {
 		CodeStackRequired,
 		CodeMergeTargetChanged,
 		CodeMergePending,
+		CodeChecksPending,
+		CodeAlreadyArmed,
 		CodeMergeRefused,
 		CodeTicketExpired,
 		CodeTicketNotVisible,

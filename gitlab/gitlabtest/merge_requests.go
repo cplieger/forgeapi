@@ -42,6 +42,9 @@ type MergeRequest struct {
 	SourceProject string
 	TargetBranch  string
 	HeadSHA       string
+	// MergedBy is the username of the account that merged it or set its
+	// auto-merge.
+	MergedBy string
 	// DetailedMergeStatus is a DetailedMergeStatusEnum member, such as
 	// "MERGEABLE" (merge_requests/detailed_merge_status_enum.rb).
 	DetailedMergeStatus string
@@ -62,6 +65,13 @@ type MergeRequest struct {
 	Draft     bool
 	Mergeable bool
 	AutoMerge bool
+	// Squash is the merge request's own squash flag, and SquashOnMerge
+	// whether GitLab squashes it, the project's option applied
+	// (lib/api/entities/merge_request_basic.rb:270-276).
+	Squash        bool
+	SquashOnMerge bool
+	// OnTrain is a car on the project's merge train for it.
+	OnTrain bool
 }
 
 // Reviewer is one reviewer of a merge request: its user id and its
@@ -105,7 +115,7 @@ func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews b
 		source = map[string]any{keyDocPath: mr.SourceProject}
 	}
 	if mr.PipelineStatus != "" {
-		pipeline = map[string]any{"status": mr.PipelineStatus}
+		pipeline = map[string]any{keyStatus: mr.PipelineStatus}
 	}
 	node := map[string]any{
 		"iid": strconv.Itoa(mr.IID), "projectId": p.ID, keyTitle: mr.Title, keyDescription: mr.Description,
@@ -199,12 +209,7 @@ func (s *MergeRequests) read(w http.ResponseWriter, r *http.Request, p *Project)
 		notFound(w, "Merge Request")
 		return
 	}
-	mr := &rows[i]
-	send(w, map[string]any{
-		keyIID: mr.IID, keyProjectID: p.ID, "title": mr.Title,
-		"latest_build_started_at": stamp(mr.BuildStartedAt), "latest_build_finished_at": stamp(mr.BuildFinishedAt),
-		"first_deployed_to_production_at": stamp(mr.DeployedAt),
-	})
+	send(w, s.mergeRecord(p.ID, p.Path, &rows[i]))
 }
 
 // projectByPath is the project at full path, compared ignoring case as
@@ -328,9 +333,9 @@ func (s *MergeRequests) row(p *Project, mr *MergeRequest, labels map[string]Labe
 		"web_url":    s.f.WebURL() + "/" + p.Path + "/-/merge_requests/" + iid,
 		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), "merged_at": stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),
-		keySource: mr.SourceBranch, "target_branch": mr.TargetBranch, "sha": mr.HeadSHA,
-		"detailed_merge_status": strings.ToLower(mr.DetailedMergeStatus), "merge_when_pipeline_succeeds": mr.AutoMerge,
+		keySource: mr.SourceBranch, keyTargetBranch: mr.TargetBranch, keySHA: mr.HeadSHA,
+		keyDetailedStatus: strings.ToLower(mr.DetailedMergeStatus), keyMWPS: mr.AutoMerge,
 		keyLabels: rowLabels, keyNotes: mr.Notes,
-		"references": map[string]any{keyShort: "!" + iid, keyRelative: p.Path + "!" + iid, keyFull: p.Path + "!" + iid},
+		keyReferences: map[string]any{keyShort: "!" + iid, keyRelative: p.Path + "!" + iid, keyFull: p.Path + "!" + iid},
 	}
 }
