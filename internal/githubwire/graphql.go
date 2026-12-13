@@ -85,6 +85,10 @@ type DocError struct {
 // notFoundType is the discriminator GitHub sends for a node no one holds.
 const notFoundType = "NOT_FOUND"
 
+// ForbiddenType is the discriminator GitHub sends for a node the credential
+// may not read.
+const ForbiddenType = "FORBIDDEN"
+
 // on reports whether the error's path starts at the root field named.
 func (e *DocError) on(field string) bool {
 	var path []json.RawMessage

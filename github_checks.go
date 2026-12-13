@@ -232,7 +232,7 @@ func (c *githubClient) rollupCommit(ctx context.Context, op string, result *gith
 func githubRollupRefusal(errs []githubwire.DocError) PartialReason {
 	for i := range errs {
 		path := errs[i].ErrorPath()
-		if errs[i].Type != "FORBIDDEN" || len(path) <= len(githubRollupPath) || !slices.Equal(path[:len(githubRollupPath)], githubRollupPath) {
+		if errs[i].Type != githubwire.ForbiddenType || len(path) <= len(githubRollupPath) || !slices.Equal(path[:len(githubRollupPath)], githubRollupPath) {
 			return PartialGraphQLPartial
 		}
 	}

@@ -62,7 +62,7 @@ func githubPlace(errs []githubwire.DocError, prefix []string, rows bool) githubP
 		switch {
 		case !ok:
 			out.other = true
-		case rollup && errs[i].Type == "FORBIDDEN":
+		case rollup && errs[i].Type == githubwire.ForbiddenType:
 			if out.refused == nil {
 				out.refused = map[int]bool{}
 			}
