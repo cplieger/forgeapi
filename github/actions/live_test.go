@@ -2,6 +2,7 @@ package actions_test
 
 import (
 	"context"
+	"math"
 	"os"
 	"path"
 	"strconv"
@@ -69,9 +70,13 @@ func TestLiveActions(t *testing.T) {
 		}
 	})
 	t.Run("a_runner_the_repository_does_not_hold", func(t *testing.T) {
-		_, err := actions.ReadRunner(t.Context(), c, actions.RepoScope(repo), 1)
+		// GitHub answers the single-runner read 200 for the hosted runners
+		// that ran the repository's jobs, small sequential ids the runner list
+		// never shows (measured 2026-12-13: ids 1, 2, 3 and 17), so only an id
+		// GitHub never assigns is one the repository does not hold.
+		_, err := actions.ReadRunner(t.Context(), c, actions.RepoScope(repo), math.MaxInt64)
 		if e := asError(t, err); e.Kind != forgeapi.KindNotFound || e.Code != forgeapi.CodeGone {
-			t.Errorf("ReadRunner(1) = (%v, %q), want not found, %q", e.Kind, e.Code, forgeapi.CodeGone)
+			t.Errorf("ReadRunner(MaxInt64) = (%v, %q), want not found, %q", e.Kind, e.Code, forgeapi.CodeGone)
 		}
 	})
 	t.Run("a_variable_set_read_and_deleted", func(t *testing.T) { liveVariable(t, c, repo) })
