@@ -115,7 +115,7 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 
 ### A stored credential's standing
 
-`rec.Standing(now)` answers where a record you loaded sits, by the rule its stored source serves it by, without building a source. It answers `CredValid`, `CredRefreshDue` once the token is inside its refresh lead and a refresh can be sent, including after the token expired, or `CredReconnectRequired` with the `EndReason` that ended the record:
+`rec.Standing(now)` answers where a record you loaded sits, from the record alone, without building a source. It answers `CredValid`, `CredRefreshDue` once the token is inside its refresh lead and a refresh can be sent, including after the token expired, or `CredReconnectRequired` with the `EndReason` that ended the record:
 
 - `EndExpired`: the token expired and nothing can refresh it.
 - `EndCannotRefresh`: the record is of a kind a stored source does not serve, or a rotating record states no expiry.
@@ -123,7 +123,7 @@ A rotating record due within its refresh lead is refreshed under a claim the sto
 - `EndSpent`: a refresh rotated the pair and its successor was lost.
 - `EndRefused`: the issuer refused a refresh.
 
-The reason is `EndNone` for the other two states. A record whose refresh is in flight reads `CredRefreshDue`. A record never answers `CredRefreshing`: only a source's `State` knows that a refresh of its own is being sent.
+The reason is `EndNone` for the other two states. A record under a refresh claim reads `CredRefreshDue`. The record alone cannot tell a refresh in flight from one a stopped process left; a stored source marks the second spent at its next `Token`, and the record then reads `EndSpent`. A record never answers `CredRefreshing`: only a source's `State` knows that a refresh of its own is being sent.
 
 ## Device sign-in
 

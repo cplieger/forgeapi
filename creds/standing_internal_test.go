@@ -192,7 +192,11 @@ func TestARecordLoadedWhileItsRefreshIsInFlightIsDue(t *testing.T) {
 		_, err := src.Token(t.Context())
 		done <- err
 	}()
-	<-arrived
+	select {
+	case <-arrived:
+	case err := <-done:
+		t.Fatalf("Token returned %v before it reached the issuer", err)
+	}
 	during, loadErr := s.Load("k")
 	close(release)
 	if err := <-done; err != nil || loadErr != nil {
@@ -207,6 +211,23 @@ func TestARecordLoadedWhileItsRefreshIsInFlightIsDue(t *testing.T) {
 	after := mustLoad(t, s, "k")
 	if state, reason := after.Record.Standing(time.Now()); state != forgeapi.CredValid || reason != EndNone {
 		t.Errorf("Standing after the refresh = %v, %v, want valid, none", state, reason)
+	}
+}
+
+func TestAClaimAnEndedProcessLeftIsDueUntilItsOwnerSpendsIt(t *testing.T) {
+	dir := storeDir(t)
+	endedClaim(t, dir, "k")
+	s := openStore(t, dir)
+	loaded := mustLoad(t, s, "k")
+	if state, reason := loaded.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone {
+		t.Errorf("Standing of the loaded claim = %v, %v, want refresh_due, none", state, reason)
+	}
+	e, _, err := ownerLoad(t, s, "k")
+	if err != nil {
+		t.Fatalf("the owner's load = %v", err)
+	}
+	if state, reason := e.Record.Standing(time.Now()); state != forgeapi.CredReconnectRequired || reason != EndSpent {
+		t.Errorf("Standing after the owner's load = %v, %v, want reconnect_required, spent", state, reason)
 	}
 }
 

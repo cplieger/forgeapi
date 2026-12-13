@@ -71,14 +71,14 @@ func (r EndReason) text() string {
 	return ""
 }
 
-// Standing answers where r sits at now by its [StoredSource]'s rule:
-// [forgeapi.CredValid], [forgeapi.CredRefreshDue], or
-// [forgeapi.CredReconnectRequired] with the [EndReason] that ended it, which
-// is [EndNone] otherwise. It never answers [forgeapi.CredRefreshing], a
-// source's live state: a record whose refresh is in flight is due. A rotating
-// record is due within its lead (five minutes, or half its lifetime from
-// Issued where shorter), past its expiry too, while a refresh can be sent;
-// with no refresh token or no refresh grant it is valid until it expires.
+// Standing answers where r sits at now, read on its own: [forgeapi.CredValid],
+// [forgeapi.CredRefreshDue], or [forgeapi.CredReconnectRequired] with the
+// [EndReason] that ended it, [EndNone] otherwise. It never answers
+// [forgeapi.CredRefreshing], a source's live state: a record under a refresh
+// claim is due, though its source's next [StoredSource.Token] spends one an
+// ended process left. A rotating record is due within its lead (five minutes,
+// or half its lifetime from Issued where shorter), past expiry too, while a
+// refresh can be sent; with no refresh token or grant it is valid until expiry.
 func (r *Record) Standing(now time.Time) (forgeapi.CredState, EndReason) {
 	switch {
 	case r.Usability == UsabilitySpent:
