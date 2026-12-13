@@ -1185,7 +1185,7 @@ StoredSource.stateOf: creds.StoredSource.State
 Usability: creds.Record
 Usability.String: creds.fileWriter.record
 UsabilityReconnectRequired: creds.Usability.String
-UsabilityRefreshing: creds.Usability.String
+UsabilityRefreshing: creds.Record.Standing
 UsabilitySpent: creds.Record.Standing
 UsabilityUnmarked: creds.Record.Standing
 WithCounters: creds.TestABeforeRefusalReleasesTheClaim (test)

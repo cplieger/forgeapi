@@ -3,8 +3,8 @@
 package creds
 
 import (
+	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,13 +14,15 @@ import (
 
 // standingRows are a record for every branch of the standing rule at now,
 // each an edit of a GitLab rotating record issued ten hours before now and
-// valid for one more hour, under the shipped lead.
+// valid for one more hour, under the shipped lead. unreachable is a record
+// a source's state never reads as it stands, since its peek answers first.
 var standingRows = []struct {
-	edit   func(r *Record, now time.Time)
-	name   string
-	family forgeapi.Family
-	state  forgeapi.CredState
-	reason EndReason
+	edit        func(r *Record, now time.Time)
+	name        string
+	family      forgeapi.Family
+	state       forgeapi.CredState
+	reason      EndReason
+	unreachable bool
 }{
 	{name: "a static token stating no expiry", edit: static(time.Time{}), state: forgeapi.CredValid},
 	{name: "a static token before its expiry", edit: staticFor(time.Second), state: forgeapi.CredValid},
@@ -83,7 +85,7 @@ var standingRows = []struct {
 	}, state: forgeapi.CredReconnectRequired, reason: EndRefused},
 	{name: "a rotating record under a refresh claim", edit: func(r *Record, _ time.Time) {
 		r.Usability = UsabilityRefreshing
-	}, state: forgeapi.CredReconnectRequired, reason: EndRefused},
+	}, state: forgeapi.CredRefreshDue, unreachable: true},
 	{name: "a record carrying an unknown mark", edit: func(r *Record, _ time.Time) {
 		r.Usability = UsabilityRefreshing + 1
 	}, state: forgeapi.CredReconnectRequired, reason: EndRefused},
@@ -128,9 +130,31 @@ func TestStanding(t *testing.T) {
 	}
 }
 
+// refusal is the fields of a source's refusal a reader branches on, zero
+// for no refusal.
+type refusal struct {
+	code string
+	text string
+	kind forgeapi.ErrorKind
+}
+
+func refusalOf(err error) refusal {
+	if err == nil {
+		return refusal{}
+	}
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok {
+		return refusal{text: err.Error()}
+	}
+	return refusal{code: fe.Code, text: fe.Message, kind: fe.Kind}
+}
+
 func TestAStoredSourceReadsARecordAsStandingDoes(t *testing.T) {
 	now := time.Now()
 	for _, row := range standingRows {
+		if row.unreachable {
+			continue
+		}
 		t.Run(row.name, func(t *testing.T) {
 			src, rec := standingSource(t, familyOf(row.family), now, row.edit)
 			state, reason := rec.Standing(now)
@@ -138,13 +162,51 @@ func TestAStoredSourceReadsARecordAsStandingDoes(t *testing.T) {
 			if got != state {
 				t.Errorf("the source's state = %v, Standing's %v", got, state)
 			}
+			var want refusal
 			switch {
-			case reason != EndNone && (codeOf(err) != forgeapi.CodeReconnectRequired || !strings.Contains(err.Error(), reason.text())):
-				t.Errorf("the source's refusal = %v, want CodeReconnectRequired naming %q", err, reason.text())
-			case state == forgeapi.CredValid && err != nil:
-				t.Errorf("the source's refusal = %v, want none for a valid record", err)
+			case reason != EndNone:
+				want = refusal{code: forgeapi.CodeReconnectRequired, text: reason.text(), kind: forgeapi.KindUnauthorized}
+			case state == forgeapi.CredRefreshDue && !now.Before(rec.Expiry):
+				want = refusal{text: textDueExpired, kind: forgeapi.KindTransient}
+			}
+			if r := refusalOf(err); r != want {
+				t.Errorf("the source's refusal = %+v, want %+v", r, want)
 			}
 		})
+	}
+}
+
+func TestARecordLoadedWhileItsRefreshIsInFlightIsDue(t *testing.T) {
+	arrived, release := make(chan struct{}), make(chan struct{})
+	f := newFakeIssuer(t, func(w http.ResponseWriter, r *http.Request) {
+		close(arrived)
+		<-release
+		answerJSON(http.StatusOK, rotation("bearer"))(w, r)
+	})
+	s := openStore(t, storeDir(t))
+	conn, opts := connection(f.srv, forgeapi.FamilyGitLab), issuerOptions()
+	made := mustCreate(t, s, "k", 0, dueRecord(t, conn, opts))
+	src := mustSource(t, conn, s, "k", made.Binding, opts)
+	done := make(chan error, 1)
+	go func() {
+		_, err := src.Token(t.Context())
+		done <- err
+	}()
+	<-arrived
+	during, loadErr := s.Load("k")
+	close(release)
+	if err := <-done; err != nil || loadErr != nil {
+		t.Fatalf("the refreshing Token = %v, the Load during it = %v", err, loadErr)
+	}
+	if mark := during.Record.Usability; mark != UsabilityRefreshing {
+		t.Fatalf("Setup: the record during the refresh is %s, want refreshing", mark)
+	}
+	if state, reason := during.Record.Standing(time.Now()); state != forgeapi.CredRefreshDue || reason != EndNone {
+		t.Errorf("Standing during the refresh = %v, %v, want refresh_due, none", state, reason)
+	}
+	after := mustLoad(t, s, "k")
+	if state, reason := after.Record.Standing(time.Now()); state != forgeapi.CredValid || reason != EndNone {
+		t.Errorf("Standing after the refresh = %v, %v, want valid, none", state, reason)
 	}
 }
 

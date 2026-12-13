@@ -11,7 +11,8 @@ import (
 // namedUnknowns are the enumerations, by package path and type name, whose
 // unknown member carries its domain's word for not knowing: no version read
 // yet, no known instance, no account known yet, a request that may have left,
-// no mark recorded on a stored credential, a stored credential not ended.
+// no mark recorded on a stored credential; and an output-only reason whose
+// zero is its "not ended" answer, never a decoded field.
 var namedUnknowns = map[string]string{
 	modulePath + ".VersionState":    "VersionUnread",
 	modulePath + ".Instance":        "InstanceOther",
