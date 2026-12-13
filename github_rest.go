@@ -2,9 +2,11 @@ package forgeapi
 
 import (
 	"context"
+	"encoding/base64"
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -250,6 +252,9 @@ func (c *githubClient) listQuery(op, scope string, set *transport.ListSettings) 
 // bound admitting no page answers [githubClient.unpagedList]'s continuation
 // and marker with nothing sent.
 func (c *githubClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
+	if declared, ok := spec.Physical(spec.GitHub, req.Op, row); ok && githubKeyset(&declared) {
+		return c.keysetList(ctx, row, scope, set, req, decode)
+	}
 	query, walk, err := c.listQuery(req.Op, scope, set)
 	if err != nil {
 		return "", nil, err
@@ -281,6 +286,107 @@ func (c *githubClient) restList(ctx context.Context, row, scope string, set *tra
 		partial.OmittedAtLeast = *rows.Window - served
 	}
 	return next, partial, nil
+}
+
+// githubKeysetPrefix opens the continuation of a REST list GitHub pages by
+// an after cursor alone: the page it reads, then the cursor base64url.
+const githubKeysetPrefix = "k"
+
+// githubKeyAfter is the cursor parameter of a list GitHub pages by cursor.
+const githubKeyAfter = "after"
+
+// githubKeyset reports whether row is a list GitHub pages by its after
+// cursor and no page number, as the Dependabot alert list
+// (https://docs.github.com/en/rest/dependabot/alerts#list-dependabot-alerts-for-a-repository).
+func githubKeyset(row *spec.Row) bool {
+	return slices.Contains(row.Query, githubKeyAfter) && !slices.Contains(row.Query, githubKeyPage)
+}
+
+// keysetList is [githubClient.restList] on a list GitHub pages by cursor:
+// each continuation carries the after cursor the page's next link names,
+// which the next page sends.
+func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
+	call := c.core.PageCall(req.Op, scope, set)
+	page, after, err := githubKeysetAt(call, Cursor(set.After))
+	if err != nil {
+		return "", nil, err
+	}
+	if bounded, ok := c.unpagedList[struct{}](githubKeysetMint(call, page, after)); ok {
+		return bounded.Next, bounded.Partial, nil
+	}
+	if req.Query == nil {
+		req.Query = url.Values{}
+	}
+	req.Query.Set(githubKeyPerPage, strconv.Itoa(min(set.PageBound, githubRestPerPageMax)))
+	if after != "" {
+		req.Query.Set(githubKeyAfter, after)
+	}
+	req.Page = page
+	resp, err := c.send(ctx, row, req)
+	if err != nil {
+		return "", nil, err
+	}
+	rows, err := decode(resp)
+	if err != nil {
+		return "", nil, err
+	}
+	var next Cursor
+	switch cursor, linked := githubNextAfter(resp.Header); {
+	case cursor != "":
+		next = githubKeysetMint(call, page+1, cursor)
+	case linked:
+		return "", nil, c.core.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, CodeAnswerMismatch, codes.KindUpstream,
+			transport.Own("the next page's link names no after cursor"))
+	}
+	return next, c.listPartial(resp, rows.Answered, next, page), nil
+}
+
+// githubKeysetMint is the continuation reading page at cursor after.
+func githubKeysetMint(call transport.PageCall, page int, after string) Cursor {
+	return Cursor(call.MintPosition(githubKeysetPrefix, strconv.Itoa(page), base64.RawURLEncoding.EncodeToString([]byte(after))))
+}
+
+// githubKeysetAt is the page and after cursor a keyset continuation call
+// minted names, page 1 with no cursor for none.
+func githubKeysetAt(call transport.PageCall, c Cursor) (page int, after string, err error) {
+	if c == "" {
+		return 1, "", nil
+	}
+	if invalid := ValidateCursor(c); invalid != nil {
+		return 0, "", invalid
+	}
+	if !strings.HasPrefix(string(c), githubKeysetPrefix) {
+		return 0, "", transport.Local(CodeCursorInvalid, "continuation was minted by another of this family's lists, so it names no position here")
+	}
+	position, err := call.ResumePosition(transport.Cursor(c), githubKeysetPrefix, 2)
+	if err != nil {
+		return 0, "", err
+	}
+	page, err = strconv.Atoi(position[0])
+	raw, decoded := base64.RawURLEncoding.DecodeString(position[1])
+	if err != nil || decoded != nil || page < 1 || (page > 1) != (len(raw) > 0) {
+		return 0, "", transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
+	}
+	return page, string(raw), nil
+}
+
+// githubNextAfter is the after cursor the header's next link names, and
+// whether it names a next link at all.
+func githubNextAfter(header http.Header) (string, bool) {
+	for _, value := range header.Values(githubHeaderLink) {
+		for field := range strings.SplitSeq(value, ",") {
+			target, rel, ok := strings.Cut(field, ";")
+			if !ok || !strings.Contains(rel, `rel="next"`) {
+				continue
+			}
+			u, err := url.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
+			if err != nil {
+				return "", true
+			}
+			return u.Query().Get(githubKeyAfter), true
+		}
+	}
+	return "", false
 }
 
 // githubRestWalk is where one call of a REST list stands: the call its continuations name,

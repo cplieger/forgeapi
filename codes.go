@@ -288,6 +288,24 @@ const (
 	// unmerged, so the credential may have lost sight of it. Kind is
 	// [KindNotFound] and Retryable true; the caller keeps the ticket.
 	CodeTicketNotVisible = codes.TicketNotVisible
+	// CodeTierRequired is a call the forge refused because the repository's
+	// plan or tier does not include the feature, where its answer says so:
+	// GitHub code scanning without Code Security. Kind is
+	// [KindUnsupported].
+	CodeTierRequired = codes.TierRequired
+	// CodeFeatureOff is a call the forge refused because the repository turned
+	// the feature off or never ran it, where its answer says so: GitHub code
+	// scanning with no analysis. Kind is [KindUnsupported].
+	CodeFeatureOff = codes.FeatureOff
+	// CodeRoleRequired is a credential that holds the scope the route needs on
+	// an account whose role on the repository is below the route's;
+	// [Error.Needs] names the forge's lowest role that suffices. Kind is
+	// [KindForbidden].
+	CodeRoleRequired = codes.RoleRequired
+	// CodeAnswerAmbiguous is an answer the forge documents with several
+	// meanings the library cannot tell apart; the message names them. Kind
+	// is [KindNotFound].
+	CodeAnswerAmbiguous = codes.AnswerAmbiguous
 	// CodeStrategyNotAllowed is a merge strategy outside the family's own set,
 	// refused before any request. Kind is [KindUnknown].
 	CodeStrategyNotAllowed = codes.StrategyNotAllowed
@@ -483,6 +501,10 @@ func Codes() []string {
 		CodeMergeRefused,
 		CodeTicketExpired,
 		CodeTicketNotVisible,
+		CodeTierRequired,
+		CodeFeatureOff,
+		CodeRoleRequired,
+		CodeAnswerAmbiguous,
 		CodeStrategyNotAllowed,
 		CodeStrategyRequired,
 		CodeCursorInvalid,

@@ -1242,6 +1242,10 @@ type Request struct {
 	// the family decodes the outcome from it. A 304 is never one: the read cache
 	// settles every 304.
 	Answers []int
+	// Problem is what an answer at a status of 400 or more Answers lists
+	// decodes into, where its body is not Into's shape: an error object
+	// beside a list's array. Nil decodes every answer into Into.
+	Problem any
 	// Row is the row the exchange sends, which names the pool it is charged
 	// to and its price; the zero row is charged to no pool at estimate 1.
 	Row      Row
@@ -1522,13 +1526,21 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
 		return out, &undecodable{cause: refused}
 	}
-	if req.Into != nil {
-		if err := decode(out.Body, req.Into); err != nil {
+	if into := answerInto(req, out.Status); into != nil {
+		if err := decode(out.Body, into); err != nil {
 			return out, &undecodable{cause: err}
 		}
 	}
 	x.Keep(resp, body, func() ([]byte, error) { return ownedBody(req.Into) })
 	return out, nil
+}
+
+// answerInto is where req's answer at status decodes.
+func answerInto(req *Request, status int) any {
+	if req.Problem != nil && status >= http.StatusBadRequest {
+		return req.Problem
+	}
+	return req.Into
 }
 
 // bodyLimit is the most of an answer's body this request reads.
@@ -2247,6 +2259,12 @@ func (c *Conn) fail(op, code string, kind codes.Kind, status int, message Quoted
 // hold the instance's words: [Conn.quoterOf] quotes it.
 func (c *Conn) Fail(ctx context.Context, op string, ex Exchange, answer *Response, code string, kind codes.Kind, message string) *Failure {
 	return c.FailQuoted(ctx, op, ex, answer, code, kind, c.quoterOf(answer).quote(message))
+}
+
+// Refused is the refusal this family's mapping gives answer, a status req
+// listed among its Answers, as it would had req listed none.
+func (c *Conn) Refused(ctx context.Context, req *Request, answer *Response) error {
+	return c.upstreamError(ctx, req, answer, time.Now())
 }
 
 // FailQuoted is [Conn.Fail] for a message already quoted.

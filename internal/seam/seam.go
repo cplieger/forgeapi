@@ -85,6 +85,10 @@ type Call struct {
 	// Answers are the statuses of 300 or more the extension reads as an
 	// answer rather than as the base's refusal.
 	Answers []int
+	// Problem is what an answer at a status of 400 or more Answers lists
+	// decodes into, where its body is not the answer type's shape: a
+	// list's error object. Nil decodes it as every answer.
+	Problem any
 	// Secrets are the values the call carries beyond the credential, in its
 	// path or its body: every text quoted from its answer redacts each.
 	Secrets []masked.Secret
@@ -107,6 +111,7 @@ type Call struct {
 type Answer struct {
 	refuse func(code string, said transport.Quoted) *transport.Failure
 	quote  func(text string) transport.Quoted
+	base   func() error
 	// Moved is a list document's move: its answer named the repository
 	// under another name. Nil otherwise.
 	Moved  *forgeapi.Move
@@ -123,11 +128,16 @@ func Say(text string) Words { return Words{q: transport.Own(text)} }
 // Refuse is the extension's own refusal of a status it read as an answer:
 // code, which must be a root Code* constant [codes.Answered] gives a kind,
 // at that kind, with the answer's status and figures, words as its message
-// and the row's Needs column as [forgeapi.Error.Needs].
+// and, on a role or scope refusal, the row's Needs column as
+// [forgeapi.Error.Needs].
 func (a Answer) Refuse(code string, words Words) *forgeapi.Error {
 	e, _ := link.ErrorOf(a.refuse(code, words.q)).(*forgeapi.Error)
 	return e
 }
+
+// Refused is the base's own refusal of this answer, as it maps the status
+// on a call that lists none among its Answers.
+func (a Answer) Refused() error { return errorOf(a.base()) }
 
 // RefuseQuoting is [Answer.Refuse] with the forge's own text said after
 // words, quoted as every answer's text is: one line, bounded, and every
@@ -397,13 +407,15 @@ func chosen(e *spec.Entry, call *Call) (string, spec.Row, bool) {
 // answer is resp as req's [Answer], its refusal carrying row's Needs.
 func (x *Conn) answer(ctx context.Context, row *spec.Row, req *transport.Request, resp *transport.Response) Answer {
 	wire := x.base.Wire()
-	return Answer{Status: resp.Status, quote: resp.Quote, refuse: func(code string, said transport.Quoted) *transport.Failure {
+	return Answer{Status: resp.Status, quote: resp.Quote, base: func() error { return wire.Refused(ctx, req, resp) }, refuse: func(code string, said transport.Quoted) *transport.Failure {
 		fe := wire.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, code, codes.Answered[code], said)
 		if code == codes.OutcomeUnknown {
 			fe.Retryable = false
 		}
 		for _, need := range row.Needs {
-			fe.Needs = append(fe.Needs, transport.Own(need))
+			if code == codes.RoleRequired || code == codes.ScopeInsufficient {
+				fe.Needs = append(fe.Needs, transport.Own(need))
+			}
 		}
 		return fe
 	}}
@@ -427,8 +439,8 @@ type Rows[T any] struct {
 // List reads one page of op's paged REST read on this client under opts as
 // a base page: call is the page's request, its page keys the walk's own, and
 // rows decodes each answer, held in a W, into the page's rows. Its
-// continuation names the operation, call's segments and the options, so
-// [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
+// continuation names the operation, its variant, call's segments and the
+// options, so [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
 // [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
 // [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
 // [forgeapi.CodeListSinceInvalid]. The row's query declares page and per_page.
@@ -439,7 +451,7 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 		return forgeapi.Page[T]{}, err
 	}
 	var got Rows[T]
-	next, partial, err := x.base.List(ctx, variant, row.Name, strings.Join(call.Segments, "/"), call.Runs, opts, req,
+	next, partial, err := x.base.List(ctx, variant, row.Name, variant+" "+strings.Join(call.Segments, "/"), call.Runs, opts, req,
 		func(resp *transport.Response) (link.PageRows, error) {
 			var decoded error
 			got, decoded = rows(x.answer(ctx, &row, req, resp), &held)
@@ -670,7 +682,7 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 		return nil, fe
 	}
 	return &transport.Request{
-		Op: op, Method: method, Built: path, Query: call.Query, Into: into, Answers: call.Answers,
+		Op: op, Method: method, Built: path, Query: call.Query, Into: into, Answers: call.Answers, Problem: call.Problem,
 		Body: call.Body, Secrets: call.Secrets,
 	}, nil
 }

@@ -246,6 +246,7 @@ const CloseReopened CloseReason = iota + 4
 const CodeAPIVersionRetired = "api_version_retired"
 const CodeAlreadyArmed = "already_armed"
 const CodeAnonymousRefused = "anonymous_refused"
+const CodeAnswerAmbiguous = "answer_ambiguous"
 const CodeAnswerMismatch = "answer_mismatch"
 const CodeAppGrantInvalid = "app_grant_invalid"
 const CodeAppKeyInvalid = "app_key_invalid"
@@ -259,6 +260,7 @@ const CodeCredentialChanged = "credential_changed"
 const CodeCursorInvalid = "cursor_invalid"
 const CodeFamilyMismatch = "family_mismatch"
 const CodeFamilyUndetected = "family_undetected"
+const CodeFeatureOff = "feature_off"
 const CodeGone = "gone"
 const CodeGrantConsumed = "grant_consumed"
 const CodeGrantDenied = "grant_denied"
@@ -302,6 +304,7 @@ const CodeRepoRefStale = "repo_ref_stale"
 const CodeRequestInvalid = "request_invalid"
 const CodeReserveHeld = "reserve_held"
 const CodeResponseTooLarge = "response_too_large"
+const CodeRoleRequired = "role_required"
 const CodeRunNotFailed = "run_not_failed"
 const CodeRunPageTruncated = "run_page_truncated"
 const CodeRunUndated = "run_undated"
@@ -318,6 +321,7 @@ const CodeStrategyRequired = "strategy_required"
 const CodeTLSRefused = "tls_refused"
 const CodeTicketExpired = "ticket_expired"
 const CodeTicketNotVisible = "ticket_not_visible"
+const CodeTierRequired = "tier_required"
 const CodeUnreachable = "instance_unreachable"
 const CodeValidation = "validation"
 const Codeberg Instance = iota + 3
@@ -2099,6 +2103,10 @@ func (a *Actions) SetSelfHostedPolicy(org, enabled string, repoIDs ...int64)
 func (a *Actions) SetVariable(scope string, v *Variable)
 func (a *Actions) Variable(scope, name string) (Variable, bool)
 func (a *Actions) Workflow(repo string, id int64) (Workflow, bool)
+type AlertClass string
+const AlertCode AlertClass = "code-scanning"
+const AlertDependabot AlertClass = "dependabot"
+const AlertSecret AlertClass = "secret-scanning"
 type App struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -2180,6 +2188,7 @@ type Fake struct {
 	Commits *Commits
 	Pulls *Pulls
 	Merge *Merge
+	Security *Security
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -2405,6 +2414,7 @@ type Repo struct {
 	Archived bool
 	Fork bool
 	Push bool
+	Admin bool
 	HasIssues bool
 	MergeCommit bool
 	SquashMerge bool
@@ -2450,6 +2460,12 @@ type RunnerLabel struct {
 	Type string
 	ID int64
 }
+type Security struct {
+	// contains unexported members
+}
+func (s *Security) Add(repo string, class AlertClass, record map[string]any)
+func (s *Security) FailPage(repo string, class AlertClass, page, status int)
+func (s *Security) SetState(repo string, class AlertClass, num int, state string)
 type Status struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -2645,6 +2661,226 @@ type Plan struct {
 }
 func ReadByID(ctx context.Context, c *forgeapi.Client, forgeID int64) (forgeapi.Owner, error)
 func ReadPlan(ctx context.Context, c *forgeapi.Client, org string) (Plan, error)
+
+## package security (./github/security)
+
+type Advisory struct {
+	PublishedAt time.Time
+	UpdatedAt time.Time
+	WithdrawnAt time.Time
+	CVSSv3 *CVSS
+	CVSSv4 *CVSS
+	EPSSPercentage *float64
+	EPSSPercentile *float64
+	CVE string
+	Description string
+	Weaknesses []Weakness
+	Identifiers []Identifier
+	References []string
+	Vulnerabilities []Vulnerability
+	Class AdvisoryClass
+}
+type AdvisoryClass int
+const AdvisoryGeneral AdvisoryClass = iota + 1
+const AdvisoryMalware AdvisoryClass = iota + 2
+const AdvisoryUnknown AdvisoryClass = iota
+type Bypass struct {
+	At time.Time
+	By *Person
+	Reviewer *Person
+	ReviewerComment string
+	RequestComment string
+	RequestURL string
+	Bypassed Flag
+}
+type CVSS struct {
+	Vector string
+	Score float64
+}
+type Class int
+const ClassCode Class = iota + 1
+const ClassDependency Class = iota + 2
+const ClassSecret Class = iota + 3
+const ClassUnknown Class = iota
+type Classification int
+const ClassificationGenerated Classification = iota + 2
+const ClassificationLibrary Classification = iota + 4
+const ClassificationSource Classification = iota + 1
+const ClassificationTest Classification = iota + 3
+const ClassificationUnknown Classification = iota
+func ConfirmFinding(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string) (Presence, error)
+type DependencyScope int
+type Feature int
+const FeatureCodeScanning Feature = iota + 1
+const FeatureDependabot Feature = iota + 2
+const FeatureSecretScanning Feature = iota + 3
+const FeatureUnknown Feature = iota
+type Finding struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Repo forgeapi.RepoRef
+	ID string
+	WebURL string
+	Tool Tool
+	Rule Rule
+	Instance Instance
+	LinkedPRs []LinkedPR
+	LinkedIssues []LinkedIssue
+	Package Package
+	Advisory Advisory
+	Secret Secret
+	Location Location
+	Class Class
+	Severity Severity
+	State State
+}
+type Flag int
+const FlagNo Flag = iota + 2
+const FlagUnknown Flag = iota
+const FlagYes Flag = iota + 1
+type Identifier struct {
+	Type, Value string
+}
+type Instance struct {
+	Ref string
+	CommitSHA string
+	Category string
+	Environment string
+	AnalysisKey string
+	Message string
+	Classifications []Classification
+	State State
+}
+type LinkedIssue struct {
+	Repo string
+	Title string
+	WebURL string
+	State string
+	Type string
+	Number int
+}
+type LinkedPR struct {
+	MergedAt time.Time
+	Repo string
+	Title string
+	WebURL string
+	Number int
+	State forgeapi.PRState
+	Draft bool
+}
+func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, opts ...forgeapi.ListOption) (forgeapi.Page[Finding], error)
+type Location struct {
+	Path string
+	CommitSHA string
+	BlobSHA string
+	URL string
+	WebURL string
+	WorkflowRunID int64
+	JobID int64
+	StartLine int
+	EndLine int
+	StartColumn int
+	EndColumn int
+	Kind LocationKind
+}
+const LocationActionsLog LocationKind = iota + 14
+const LocationCommit LocationKind = iota + 1
+const LocationDiscussionBody LocationKind = iota + 7
+const LocationDiscussionComment LocationKind = iota + 8
+const LocationDiscussionTitle LocationKind = iota + 6
+const LocationIssueBody LocationKind = iota + 4
+const LocationIssueComment LocationKind = iota + 5
+const LocationIssueTitle LocationKind = iota + 3
+type LocationKind int
+const LocationPullRequestBody LocationKind = iota + 10
+const LocationPullRequestComment LocationKind = iota + 11
+const LocationPullRequestReview LocationKind = iota + 12
+const LocationPullRequestReviewComment LocationKind = iota + 13
+const LocationPullRequestTitle LocationKind = iota + 9
+const LocationUnknown LocationKind = iota
+const LocationWikiCommit LocationKind = iota + 2
+func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
+type Package struct {
+	Ecosystem string
+	Name string
+	Manifest string
+	VersionRequirement string
+	VulnerableRange string
+	PatchedVersion string
+	Scope DependencyScope
+	Relationship Relationship
+}
+type Person struct {
+	Login string
+	ID int64
+	Kind forgeapi.AccountKind
+}
+type Presence int
+const PresenceClosed Presence = iota + 2
+const PresenceGone Presence = iota + 3
+const PresenceOpen Presence = iota + 1
+const PresenceUnknown Presence = iota
+type Relationship int
+const RelationshipDirect Relationship = iota + 1
+const RelationshipInconclusive Relationship = iota + 3
+const RelationshipTransitive Relationship = iota + 2
+const RelationshipUnknown Relationship = iota
+type Rule struct {
+	ID string
+	Summary string
+	Name string
+	Description string
+	Help string
+	HelpURI string
+	Tags []string
+}
+const ScopeDevelopment DependencyScope = iota + 1
+const ScopeRuntime DependencyScope = iota + 2
+const ScopeUnknown DependencyScope = iota
+type Secret struct {
+	Kind string
+	Provider string
+	ProviderSlug string
+	Bypass Bypass
+	Validity Validity
+	PubliclyLeaked Flag
+	MultiRepo Flag
+	Base64 Flag
+	MoreLocations bool
+}
+type Severity int
+const SeverityCritical Severity = iota + 1
+const SeverityHigh Severity = iota + 2
+const SeverityInfo Severity = iota + 5
+const SeverityLow Severity = iota + 4
+const SeverityMedium Severity = iota + 3
+const SeverityUnknown Severity = iota
+type State int
+const StateAutoDismissed State = iota + 4
+const StateDismissed State = iota + 2
+const StateFixed State = iota + 3
+const StateOpen State = iota + 1
+const StateResolved State = iota + 5
+const StateUnknown State = iota
+type Tool struct {
+	Name string
+	Version string
+	GUID string
+}
+type Validity int
+const ValidityActive Validity = iota + 1
+const ValidityInactive Validity = iota + 2
+const ValidityUnknown Validity = iota
+type Vulnerability struct {
+	Ecosystem string
+	Name string
+	VulnerableRange string
+	PatchedVersion string
+	Severity Severity
+}
+type Weakness struct {
+	ID, Name string
+}
 
 ## package ci (./gitlab/ci)
 

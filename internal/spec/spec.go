@@ -258,8 +258,8 @@ type Row struct {
 	// Needs is, on a version row, what a credential must carry to read the
 	// version, one entry per credential form, any one of which reads it:
 	// the requirement a refused read answers where the refusal named none.
-	// On an extension row it is what the row's own refusal of an answer
-	// names, where the forge's answer names nothing.
+	// On an extension row it is what the row's own role or scope refusal
+	// of an answer names, where the forge's answer names nothing.
 	Needs []string
 	// Dropped is each member name of the row's answer, at any depth, that
 	// carries a credential the forge sends and no decoder of the row may
@@ -994,10 +994,10 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{Name: "GET /repos/{owner}/{repo}/dependabot/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/dependabot/secrets", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/deployments", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
-			{Name: "GET /repos/{owner}/{repo}/hooks", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: []string{"secret"}},
+			{Name: "GET /repos/{owner}/{repo}/hooks", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: []string{memberSecret}},
 			{Name: "GET /repos/{owner}/{repo}/issues", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: droppedRepo},
 			{Name: "GET /repos/{owner}/{repo}/pulls", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: droppedRepo},
-			{Name: "GET /repos/{owner}/{repo}/secret-scanning/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page", "hide_secret"}, Dropped: []string{"secret"}},
+			{Name: "GET /repos/{owner}/{repo}/secret-scanning/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page", "hide_secret"}, Dropped: []string{memberSecret}},
 		},
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair, once per client; on the connection's first REST request, GET /versions first, which decides the API version pin; WithProbe on a fine-grained token reads GET /users/{owner}, one page of the owner's private repositories, and one read route per probed permission against the first one",
 		Requests:  Requests{Max: 4, PerName: 1, Named: "probed permission"},
@@ -1243,7 +1243,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), giteaActionsEntries()))
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), giteaActionsEntries()))
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

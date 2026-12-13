@@ -75,7 +75,8 @@ type User struct {
 }
 
 // Repo is one repository a [Fake] serves. The user reaches every repository
-// through GET /user/repos; Push is its push permission.
+// through GET /user/repos; Push is its push permission and Admin its
+// administrator role, which includes push.
 type Repo struct {
 	Name          string
 	Description   string
@@ -91,6 +92,7 @@ type Repo struct {
 	Archived    bool
 	Fork        bool
 	Push        bool
+	Admin       bool
 	HasIssues   bool
 	MergeCommit bool
 	SquashMerge bool
@@ -99,7 +101,7 @@ type Repo struct {
 
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
 // [forgeapi.Product]. It answers the base's owner and repository routes and
-// those [Issues], [Releases], [Commits], [Actions] and [Apps] serve from the
+// those [Issues], [Releases], [Commits], [Actions], [Apps] and [Security] serve from the
 // state a test sets, in GitHub's wire shapes and limit headers, refuses a
 // write to an archived repository as GitHub does, and records each request.
 // Its setters may be called while a client uses it.
@@ -122,6 +124,8 @@ type Fake struct {
 	Pulls *Pulls
 	// Merge is the merge queues and stack reads the fake serves.
 	Merge *Merge
+	// Security is the repositories' security alerts the fake serves.
+	Security *Security
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -251,7 +255,7 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 		tls:       tls,
 	}
 	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
-	f.Commits, f.Pulls, f.Merge = &Commits{f: f}, &Pulls{f: f}, &Merge{f: f}
+	f.Commits, f.Pulls, f.Merge, f.Security = &Commits{f: f}, &Pulls{f: f}, &Merge{f: f}, &Security{f: f}
 	f.routes()
 	if tls {
 		f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
@@ -586,6 +590,7 @@ func (f *Fake) routes() {
 	f.Releases.routes(m)
 	f.Commits.routes(m)
 	f.Pulls.restRoutes(m)
+	f.Security.routes(m)
 	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
 	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", f.writing(f.replaceTopics))
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
@@ -825,7 +830,7 @@ func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 		"topics": append([]string{}, r.Topics...), "is_template": false, "mirror_url": nil,
 		valuePrivate: r.Private, "archived": r.Archived, "fork": r.Fork,
 		"default_branch": r.DefaultBranch, "has_issues": r.HasIssues,
-		keyPermissions: map[string]any{"admin": false, "push": r.Push, "pull": true},
+		keyPermissions: map[string]any{"admin": r.Admin, "push": r.Push || r.Admin, "pull": true},
 	}
 	if full {
 		rec["allow_merge_commit"], rec["allow_squash_merge"], rec["allow_rebase_merge"] = r.MergeCommit, r.SquashMerge, r.RebaseMerge
@@ -1136,7 +1141,10 @@ func (f *Fake) repoLabels(w http.ResponseWriter, v *docVariables) {
 
 func (f *Fake) node(x *Repo) map[string]any {
 	permission := "READ"
-	if x.Push {
+	switch {
+	case x.Admin:
+		permission = "ADMIN"
+	case x.Push:
 		permission = "WRITE"
 	}
 	var branch any

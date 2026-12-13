@@ -320,6 +320,24 @@ const (
 	// unmerged, so the credential may have lost sight of it. Kind is
 	// [KindNotFound] and Retryable true; the caller keeps the ticket.
 	TicketNotVisible = "ticket_not_visible"
+	// TierRequired is a call the forge refused because the repository's
+	// plan or tier does not include the feature, where its answer says so:
+	// GitHub code scanning without Code Security. Kind is
+	// [KindUnsupported].
+	TierRequired = "tier_required"
+	// FeatureOff is a call the forge refused because the repository turned
+	// the feature off or never ran it, where its answer says so: GitHub code
+	// scanning with no analysis. Kind is [KindUnsupported].
+	FeatureOff = "feature_off"
+	// RoleRequired is a credential that holds the scope the route needs on
+	// an account whose role on the repository is below the route's;
+	// [Error.Needs] names the forge's lowest role that suffices. Kind is
+	// [KindForbidden].
+	RoleRequired = "role_required"
+	// AnswerAmbiguous is an answer the forge documents with several
+	// meanings the library cannot tell apart; the message names them. Kind
+	// is [KindNotFound].
+	AnswerAmbiguous = "answer_ambiguous"
 	// StrategyNotAllowed is a merge strategy outside the family's own set,
 	// refused before any request. Kind is [KindUnknown].
 	StrategyNotAllowed = "strategy_not_allowed"
@@ -500,4 +518,9 @@ var Answered = map[string]Kind{
 	StrategyRequired:   KindNotMergeable,
 	StrategyNotAllowed: KindNotMergeable,
 	OutcomeUnknown:     KindTransient,
+	// A findings read's refusal, after the role read that tells them apart.
+	TierRequired:    KindUnsupported,
+	FeatureOff:      KindUnsupported,
+	RoleRequired:    KindForbidden,
+	AnswerAmbiguous: KindNotFound,
 }

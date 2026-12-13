@@ -158,6 +158,13 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `merge.CancelAutoMerge` | supported | unsupported | unsupported | unsupported |
 | `merge.Dequeue` | supported | unsupported | unsupported | unsupported |
 
+## Extension `github/security`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `security.ListFindings` | supported | unsupported | unsupported | unsupported |
+| `security.ConfirmFinding` | supported | unsupported | unsupported | unsupported |
+
 ## Extension `gitlab/ci`
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
@@ -343,6 +350,12 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `merge.Status` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `merge.CancelAutoMerge` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `merge.Dequeue` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ListFindings:code` | ClassCode | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ListFindings:dependency` | ClassDependency | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ListFindings:secret` | ClassSecret | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ConfirmFinding:code` | ClassCode | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ConfirmFinding:dependency` | ClassDependency | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ConfirmFinding:secret` | ClassSecret | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ListTargets` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ReadTarget` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
