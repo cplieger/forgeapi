@@ -149,7 +149,7 @@ func (d *decodedSecret) UnmarshalJSON(b []byte) error {
 // one. token_type is required (RFC 6749 section 5.1) and compared without
 // case; any other type is not a token this package sends as a bearer.
 func (a *tokenAnswer) rotates() bool {
-	return strings.EqualFold(a.TokenType, "bearer") &&
+	return transport.EqualASCIIFold(a.TokenType, "bearer") &&
 		a.AccessToken != nil && a.RefreshToken != nil &&
 		a.ExpiresIn != nil && *a.ExpiresIn > 0 &&
 		(a.RefreshTokenExpiresIn == nil || *a.RefreshTokenExpiresIn > 0)

@@ -71,6 +71,22 @@ func TestGitHubResolveOwnerRefusesAnotherOwnersRecord(t *testing.T) {
 	}
 }
 
+// A login is ASCII on every forge, so a record whose login equals the one
+// asked for only under Unicode folding (U+017F as "s", U+212A as "k") names
+// another owner.
+func TestGitHubResolveOwnerRefusesARecordEqualOnlyUnderUnicodeFolding(t *testing.T) {
+	for login, answered := range map[string]string{"sam": "\u017Fam", "kiro": "\u212Airo"} {
+		t.Run(login, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{
+				"GET /api/v3/versions":       githubVersionsBody,
+				"GET /api/v3/users/" + login: `{"id":7,"login":"` + answered + `","type":"User"}`,
+			})
+			_, err := h.client.ResolveOwner(t.Context(), login)
+			resolveRefused(t, err, CodeAnswerMismatch, KindUpstream)
+		})
+	}
+}
+
 func TestGitHubResolveOwnerAnswersAnUnseenOwnerUnresolved(t *testing.T) {
 	h := githubNewHarness(t, map[string]string{"GET /api/v3/versions": githubVersionsBody, "GET /api/v3/users/ghost": `{"message":"Not Found"}`})
 	h.instance.statuses["GET /api/v3/users/ghost"] = http.StatusNotFound

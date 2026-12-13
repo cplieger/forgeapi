@@ -53,6 +53,21 @@ func TestPageCall_resumes_a_continuation_of_the_same_call_spelled_in_another_cas
 	}
 }
 
+// An owner folds by ASCII case alone, so a homograph owner names another call.
+func TestPageCall_resumes_no_continuation_of_an_owner_spelled_outside_ASCII(t *testing.T) {
+	for name, owners := range map[string][2]string{
+		"dotted capital I": {"g\u0130thub-org", "github-org"},
+		"Kelvin sign":      {"\u212Aube-org", "kube-org"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			minted := newPageCall(ProductGitHub, pageConnection, "ListMyPRs", pageRepo(""), pageSettings(t, withOwner(owners[0]))).Mint("p", 4)
+			if got, err := newPageCall(ProductGitHub, pageConnection, "ListMyPRs", pageRepo(""), pageSettings(t, withOwner(owners[1]))).Resume(minted, "p", 1); err == nil {
+				t.Errorf("Resume(%q) for owner %q = %v, want a refusal: it was minted for %q", minted, owners[1], got, owners[0])
+			}
+		})
+	}
+}
+
 // The bound a walk began at rides the refusal, since it is the one bound that
 // resumes the walk.
 func TestPageCall_refuses_another_bound_naming_the_one_the_walk_began_at(t *testing.T) {

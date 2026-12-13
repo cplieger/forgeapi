@@ -54,7 +54,7 @@ type Label struct { //nolint:govet // fieldalignment: field order is the reading
 // sends six hex digits bare, the other forges with a leading #, GitLab in
 // either case. Any other form reads empty.
 func labelColor(raw string) string {
-	hex := strings.ToLower(strings.TrimPrefix(raw, "#"))
+	hex := transport.FoldASCII(strings.TrimPrefix(raw, "#"))
 	if len(hex) != 6 || strings.Trim(hex, "0123456789abcdef") != "" {
 		return ""
 	}

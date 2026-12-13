@@ -298,5 +298,6 @@ func conclusion(x *seam.Conn, field seam.Words, raw string) forgeapi.CheckState 
 }
 
 // member folds an enumeration value onto the spelling the tables are keyed
-// on.
-func member(raw string) string { return strings.ToLower(strings.TrimSpace(raw)) }
+// on. A member is an ASCII name, so only ASCII case folds: a value outside
+// ASCII matches no member.
+func member(raw string) string { return seam.FoldASCII(strings.TrimSpace(raw)) }

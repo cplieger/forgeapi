@@ -139,7 +139,7 @@ func mediaType(header string) Quoted {
 		return Quoted{}
 	}
 	media, _, _ := strings.Cut(header, ";")
-	media = strings.ToLower(strings.TrimSpace(media))
+	media = FoldASCII(strings.TrimSpace(media))
 	if slices.Contains(mediaTypes, media) {
 		return own(media)
 	}

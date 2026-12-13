@@ -136,6 +136,7 @@ func TestALimitIsClassifiedPerProduct(t *testing.T) {
 		{name: "github_403_retry_after", product: ProductGitHub, status: http.StatusForbidden, header: retry, limited: true, secd: true},
 		{name: "github_403_secondary_message", product: ProductGitHub, status: http.StatusForbidden, header: http.Header{}, body: secondary, limited: true, secd: true},
 		{name: "github_403_phrase_outside_json", product: ProductGitHub, status: http.StatusForbidden, header: http.Header{}, body: []byte("secondary rate limit")},
+		{name: "github_403_phrase_outside_ascii", product: ProductGitHub, status: http.StatusForbidden, header: http.Header{}, body: []byte(`{"message":"You have exceeded a secondary rate l\u0130mit."}`)},
 		{name: "github_403_permission", product: ProductGitHub, status: http.StatusForbidden, header: http.Header{"X-Ratelimit-Remaining": {"10"}}},
 		{name: "github_200_at_zero", product: ProductGitHub, status: http.StatusOK, header: zero},
 		{name: "gitlab_429", product: ProductGitLab, status: http.StatusTooManyRequests, header: http.Header{}, limited: true},

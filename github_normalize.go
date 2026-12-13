@@ -36,8 +36,9 @@ func (c *githubClient) unmappedQuoted(field transport.Quoted, value string) {
 }
 
 // githubMember folds an enumeration value onto the spelling the tables are keyed on, which
-// is the lower-snake one both transports share.
-func githubMember(raw string) string { return strings.ToLower(strings.TrimSpace(raw)) }
+// is the lower-snake one both transports share. A member is an ASCII name, so only ASCII
+// case folds: a value outside ASCII matches no member.
+func githubMember(raw string) string { return transport.FoldASCII(strings.TrimSpace(raw)) }
 
 // githubSupportOf turns a boolean this product did send into a three-valued answer.
 func githubSupportOf(b bool) Support {

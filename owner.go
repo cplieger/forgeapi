@@ -30,10 +30,10 @@ func ownerKindOf(recordType string) OwnerKind {
 }
 
 // checkedOwner is o, answered on resp for login, once it is the owner login
-// named: a positive id and the login itself, ignoring case as every forge's
-// lookup does. Any other answer is [CodeAnswerMismatch].
+// named: a positive id and the login itself, ignoring ASCII case as every
+// forge's lookup does; every forge's login is ASCII, so no other fold applies. Any other answer is [CodeAnswerMismatch].
 func checkedOwner(ctx context.Context, conn *transport.Conn, op string, ex transport.Exchange, resp *transport.Response, login string, o Owner) (Owner, error) {
-	if o.ForgeID <= 0 || !strings.EqualFold(o.Login, login) {
+	if o.ForgeID <= 0 || !transport.EqualASCIIFold(o.Login, login) {
 		return Owner{}, conn.Fail(ctx, op, ex, resp, CodeAnswerMismatch, codes.KindUpstream,
 			"the owner record names another owner than the login asked for")
 	}

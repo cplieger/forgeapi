@@ -14,6 +14,7 @@ func TestTheSSOHeaderIsReadByItsFirstTokenAlone(t *testing.T) {
 		"required; url=https://github.com/orgs/example/sso?authorization_request=1": false,
 		"organizations=1; partial-results":                                          false,
 		"partial-results-later":                                                     false,
+		"partial-re\u017Fults":                                                      false,
 		"":                                                                          false,
 	} {
 		h := http.Header{}

@@ -3,6 +3,8 @@ package githubwire
 import (
 	"net/http"
 	"strings"
+
+	"github.com/cplieger/go/urlform"
 )
 
 // SSOWithheld reports whether an answer's X-GitHub-SSO header says GitHub left
@@ -13,5 +15,5 @@ import (
 func SSOWithheld(h http.Header) bool {
 	first, _, _ := strings.Cut(h.Get("X-GitHub-SSO"), ";")
 	first, _, _ = strings.Cut(first, ",")
-	return strings.EqualFold(strings.TrimSpace(first), "partial-results")
+	return urlform.EqualASCIIFold(strings.TrimSpace(first), "partial-results")
 }

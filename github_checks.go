@@ -152,7 +152,7 @@ func (c *githubClient) readRollup(ctx context.Context, op string, repo RepoRef, 
 // and answers the repository's forge id every later page must name.
 func (c *githubClient) anchorRollup(ctx context.Context, op string, repo RepoRef, r *githubwire.DocCommitRepo, out *CommitChecks) int64 {
 	out.Ref = r.Object.OID
-	if !strings.EqualFold(r.NameWithOwner, repo.Selector) {
+	if !transport.EqualASCIIFold(r.NameWithOwner, repo.Selector) {
 		out.Moved = &Move{ForgeID: r.DatabaseID, To: c.newHomeOf(ctx, op, r.DatabaseID)}
 	}
 	return r.DatabaseID

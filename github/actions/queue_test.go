@@ -139,6 +139,26 @@ func TestListQueuedRunsAnswersEveryRunThatHasNotFinished(t *testing.T) {
 	}
 }
 
+// A GitHub login is ASCII, so an owner spelled outside ASCII keeps those
+// bytes rather than lowercasing onto the login it resembles.
+func TestListQueuedRunsKeepsAReferencedOwnerOutsideASCIIApart(t *testing.T) {
+	c, f := dotCom(t)
+	w := run(1, "queued", "")
+	w.ReferencedWorkflows = []string{
+		"OCTO-\u0130NC/octo-repo/.github/workflows/a.yml@main",
+		"\u212AUBE/octo-repo/.github/workflows/b.yml@main",
+		"octo-inc/octo-repo/.github/workflows/c.yml@main",
+	}
+	f.Actions.AddRun(w)
+	page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("ListQueuedRuns = (%+v, %v), want one run", page.Items, err)
+	}
+	if got, want := page.Items[0].ReferencedOwners, []string{"octo-\u0130nc", "\u212Aube", "octo-inc"}; !slices.Equal(got, want) {
+		t.Errorf("ReferencedOwners = %q, want %q", got, want)
+	}
+}
+
 func TestListQueuedRunsAnswersARunEveryWalkMeetsOnce(t *testing.T) {
 	body := func(status, conclusion string) string {
 		return `{"total_count":1,"workflow_runs":[{"id":9,"status":"` + status + `","conclusion":` + conclusion +

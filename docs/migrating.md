@@ -2,6 +2,16 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.53
+
+This dev tag refuses a host outside ASCII wherever forgeapi reads one from a remote or a credential record, and compares logins and protocol words by ASCII case alone. Go's Unicode case folding reads some non-ASCII letters as ASCII ones, such as U+0130 as `i` and U+212A as `k`, so a homograph of a forge host previously matched that forge. The API is unchanged.
+
+### Edits, in order
+
+1. Expect `ParseRemote` to answer false for a remote whose host is not ASCII, in the URL and the scp form, where `v3.0.0-dev.52` answered it with the host lowercased. Name an internationalized host by its punycode form, such as `xn--bcher-kva.example`.
+2. In a `gitcred` credential directory, save a record whose web base names an internationalized host under its punycode form. A record whose web base host is not ASCII now answers no remote.
+3. Expect `github/actions` `QueuedRun.ReferencedOwners` to keep a non-ASCII byte of an owner as GitHub sent it, with only ASCII letters lowercased.
+
 ## Upgrading to v3.0.0-dev.51
 
 This dev tag brings back issues, labels, commit statuses, runs, releases and tags on `*forgeapi.Client`, adds the writes beside them, and adds the `gitlab/ci` and `gitea/actions` extension packages, the `run` writes of `github/actions`, and the fakes `gitlab/gitlabtest` and `gitea/giteatest`. Pull requests and the merge arrive in a later dev tag. Four changes reach code written against `v3.0.0-dev.50`.

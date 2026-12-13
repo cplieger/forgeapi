@@ -157,6 +157,25 @@ func TestListJobsCountsAValueOutsideItsTable(t *testing.T) {
 	}
 }
 
+// A member is an ASCII name, so a value outside ASCII is counted as unmapped
+// however it lowercases.
+func TestListJobsCountsAValueOutsideASCII(t *testing.T) {
+	var u unknowns
+	c, f := dotCom(t, forgeapi.WithCounters(u.counters()))
+	f.Actions.AddJob(&githubtest.Job{
+		Repo: "octo-org/octo-repo", RunID: 29679449, ID: 1, Status: "\u0130n_progress", Conclusion: "fa\u0130lure",
+		Steps: []githubtest.Step{{Name: "s", Number: 1, Status: "\u0130N_PROGRESS", Conclusion: "SK\u0130PPED"}},
+	})
+	page, err := actions.ListJobs(t.Context(), c, octoRepo, 29679449, actions.AttemptsLatest)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Status != actions.JobUnknown || page.Items[0].Conclusion != forgeapi.CheckUnknown {
+		t.Fatalf("ListJobs = (%+v, %v), want one job, unknown", page.Items, err)
+	}
+	want := []string{"job status (rest)", "job conclusion (rest)", "job step status (rest)", "job step conclusion (rest)"}
+	if got := u.seen(); !slices.Equal(got, want) {
+		t.Errorf("counted %q, want %q", got, want)
+	}
+}
+
 func TestListJobsRefusesAnInputItCannotSend(t *testing.T) {
 	c, f := dotCom(t)
 	for name, call := range map[string]func() error{
