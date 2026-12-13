@@ -42,19 +42,25 @@ func (c Class) one() string { return c.list() + "/{alert_number}" }
 // GitHub to leave the secret out.
 func (c Class) query() url.Values {
 	if c == ClassSecret {
-		return url.Values{"hide_secret": {"true"}}
+		return url.Values{"hide_secret": {valueTrue}}
 	}
 	return url.Values{}
 }
+
+// valueTrue is GitHub's spelling of a true query value.
+const valueTrue = "true"
 
 // errAnswered stops a list page whose answer is a refusal the call reads
 // itself.
 var errAnswered = errors.New("security: the page answered a refusal")
 
-// ListFindings is one page of repo's open findings of class, at most 100,
-// paged as every list: [forgeapi.ListAll] walks it whole, and only a walk
+// ListFindings is one page of repo's findings of class under filter, open
+// ones for a nil or zero [Filter], at most 100, paged as every list, the filter
+// folded into its continuation: [forgeapi.ListAll] walks it whole, and only a walk
 // that reached a page with no continuation is the repository's whole set.
-// ClassUnknown is refused [forgeapi.CodeRequestInvalid] before any request.
+// ClassUnknown is refused [forgeapi.CodeRequestInvalid] before any request,
+// and a filter member a GHES release below its floor does not take
+// [forgeapi.CodeCapabilityUnsupported].
 //
 // A refusal names its cause. A 403 that is not a limit is followed by one
 // read of the repository, whose permissions are the account's role: below
@@ -69,7 +75,7 @@ var errAnswered = errors.New("security: the page answered a refusal")
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/code-scanning/alerts, GET /repos/{owner}/{repo}/dependabot/alerts or GET /repos/{owner}/{repo}/secret-scanning/alerts?hide_secret=true, by the class, each with state=open; on a 403 that is not a limit, or code scanning's 404, then GET /repos/{owner}/{repo}, whose permissions name the account's role; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests per page
+//	GitHub   GET /repos/{owner}/{repo}/code-scanning/alerts, GET /repos/{owner}/{repo}/dependabot/alerts or GET /repos/{owner}/{repo}/secret-scanning/alerts?hide_secret=true, by the class, with the filter's state, open by default, and its other filters; on a 403 that is not a limit, or code scanning's 404, then GET /repos/{owner}/{repo}, whose permissions name the account's role; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests per page
 //	GitLab   no route: this product carries no such verb, so the call is refused
 //	Gitea    no route: this product carries no such verb, so the call is refused
 //	Forgejo  no route: this product carries no such verb, so the call is refused
@@ -79,7 +85,7 @@ var errAnswered = errors.New("security: the page answered a refusal")
 //	security.ListFindings:code  GitHub core, estimate 1, 1 point (ClassCode)
 //	security.ListFindings:dependency  GitHub core, estimate 1, 1 point (ClassDependency)
 //	security.ListFindings:secret  GitHub core, estimate 1, 1 point (ClassSecret)
-func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, opts ...forgeapi.ListOption) (forgeapi.Page[Finding], error) {
+func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, filter *Filter, opts ...forgeapi.ListOption) (forgeapi.Page[Finding], error) {
 	if class.variant() == "" {
 		return forgeapi.Page[Finding]{}, seam.Invalid(seam.Say("no alert class named"))
 	}
@@ -87,10 +93,18 @@ func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef
 	if err != nil {
 		return forgeapi.Page[Finding]{}, err
 	}
+	if filter == nil {
+		filter = &Filter{}
+	}
+	query, floored, err := filter.query(class)
+	if err != nil {
+		return forgeapi.Page[Finding]{}, err
+	}
 	x := seam.Of(c)
+	if refused := requireMembers(ctx, x, floored); refused != nil {
+		return forgeapi.Page[Finding]{}, refused
+	}
 	var problem wireProblem
-	query := class.query()
-	query.Set("state", "open")
 	call := &seam.Call{Variant: class.variant(), Segments: segments, Query: query, Answers: []int{http.StatusForbidden}, Problem: &problem}
 	if class != ClassDependency {
 		call.Answers = append(call.Answers, http.StatusNotFound)
@@ -107,7 +121,10 @@ func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef
 		page, err = listOf(ctx, x, call, opts, &refused, func(w *wireSecretAlert) Finding { return secretFinding(x, repo, w) })
 	}
 	if errors.Is(err, errAnswered) {
-		_, err = refusal(ctx, x, class, segments, refused, problem.Message, false)
+		_, err = refusal(class, segments, refused, problem.Message, false, func(call *seam.Call, into any) error {
+			_, read := x.Read(ctx, opListFindings, call, into)
+			return read
+		})
 	}
 	return page, err
 }
@@ -131,9 +148,10 @@ func listOf[W any](ctx context.Context, x *seam.Conn, call *seam.Call, opts []fo
 	})
 }
 
-// refusal is answer a, a 403 or 404 a read of class listed, as the read's
-// error, or on an addressed read the presence a 404 proves.
-func refusal(ctx context.Context, x *seam.Conn, class Class, segments []string, a seam.Answer, message string, addressed bool) (Presence, error) {
+// refusal is answer a, a 403 or 404 a read or write of class listed, as
+// its error, or on an addressed read the presence a 404 proves; read sends
+// the role read under the caller's own operation.
+func refusal(class Class, segments []string, a seam.Answer, message string, addressed bool, read func(*seam.Call, any) error) (Presence, error) {
 	if a.Status == http.StatusNotFound && class == ClassSecret {
 		return PresenceUnknown, a.Refuse(forgeapi.CodeAnswerAmbiguous,
 			seam.Say("GitHub answers 404 alike for a public repository, secret scanning turned off and no such alert"))
@@ -148,14 +166,7 @@ func refusal(ctx context.Context, x *seam.Conn, class Class, segments []string, 
 		}
 	}
 	var w wireRole
-	call := &seam.Call{Variant: class.variant(), Row: rowRole, Segments: segments}
-	var err error
-	if addressed {
-		_, err = x.Read(ctx, opConfirmFinding, call, &w)
-	} else {
-		_, err = x.Read(ctx, opListFindings, call, &w)
-	}
-	if err != nil {
+	if err := read(&seam.Call{Variant: class.variant(), Row: rowRole, Segments: segments}, &w); err != nil {
 		return PresenceUnknown, err
 	}
 	known := w.Permissions != nil
@@ -220,7 +231,17 @@ var (
 	}
 	advisoryClasses = map[string]AdvisoryClass{"general": AdvisoryGeneral, "malware": AdvisoryMalware}
 	validities      = map[string]Validity{"unknown": ValidityUnknown, "active": ValidityActive, "inactive": ValidityInactive}
-	prStates        = map[string]forgeapi.PRState{"open": forgeapi.PRStateOpen, "closed": forgeapi.PRStateClosed, "merged": forgeapi.PRStateMerged}
+	codeReasons     = map[string]Reason{
+		"false positive": ReasonFalsePositive, "won't fix": ReasonWontFix, "used in tests": ReasonUsedInTests, "mitigated": ReasonMitigated,
+	}
+	dependabotReasons = map[string]Reason{
+		"fix_started": ReasonFixStarted, "inaccurate": ReasonInaccurate, "no_bandwidth": ReasonNoBandwidth,
+		"not_used": ReasonNotUsed, "tolerable_risk": ReasonTolerableRisk,
+	}
+	secretReasons = map[string]Reason{
+		"false_positive": ReasonFalsePositive, "wont_fix": ReasonWontFix, "revoked": ReasonRevoked, "used_in_tests": ReasonUsedInTests,
+	}
+	prStates = map[string]forgeapi.PRState{"open": forgeapi.PRStateOpen, "closed": forgeapi.PRStateClosed, "merged": forgeapi.PRStateMerged}
 )
 
 // mapped is raw's member in table, the zero member for "", and raw counted
@@ -262,28 +283,22 @@ func codeFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireCodeAlert) Finding 
 	if w.Rule.SecuritySeverityLevel == "" {
 		severity = mapped(x, seam.Say("code scanning rule severity"), ruleSeverities, w.Rule.Severity)
 	}
-	in := &w.Instance
 	f := Finding{
-		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt, Repo: repo, ID: alertID(w.Number), WebURL: w.HTMLURL,
+		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt, FixedAt: w.FixedAt, Repo: repo, ID: alertID(w.Number), WebURL: w.HTMLURL,
 		Class: ClassCode, Severity: severity, State: mapped(x, seam.Say("code scanning alert state"), states, w.State),
-		Tool: Tool{Name: w.Tool.Name, Version: w.Tool.Version, GUID: w.Tool.GUID},
+		Closure: Closure{
+			At: w.DismissedAt, By: person(x, w.DismissedBy), ApprovedBy: person(x, w.ApprovedBy), Comment: w.DismissedComment,
+			Reason: mapped(x, seam.Say("code scanning dismissed reason"), codeReasons, w.DismissedReason),
+		},
+		Assignees: people(x, w.Assignees),
+		Tool:      Tool{Name: w.Tool.Name, Version: w.Tool.Version, GUID: w.Tool.GUID},
 		Rule: Rule{
 			ID: w.Rule.ID, Summary: w.Rule.Description, Name: w.Rule.Name, Description: w.Rule.FullDescription,
 			Help: w.Rule.Help, HelpURI: w.Rule.HelpURI, Tags: w.Rule.Tags,
 		},
-		Instance: Instance{
-			Ref: in.Ref, CommitSHA: in.CommitSHA, Category: in.Category, Environment: in.Environment, AnalysisKey: in.AnalysisKey,
-			Message: in.Message.Text, State: mapped(x, seam.Say("code scanning instance state"), states, in.State),
-		},
-		Location: Location{
-			Path: in.Location.Path, CommitSHA: in.CommitSHA, WebURL: in.HTMLURL,
-			StartLine: in.Location.StartLine, EndLine: in.Location.EndLine,
-			StartColumn: in.Location.StartColumn, EndColumn: in.Location.EndColumn,
-		},
+		Instance: instance(x, &w.Instance),
 	}
-	for _, raw := range in.Classifications {
-		f.Instance.Classifications = append(f.Instance.Classifications, mapped(x, seam.Say("code scanning classification"), classifications, raw))
-	}
+	f.Location = f.Instance.Location
 	for i := range w.LinkedPRs {
 		pr := &w.LinkedPRs[i]
 		f.LinkedPRs = append(f.LinkedPRs, LinkedPR{
@@ -300,6 +315,33 @@ func codeFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireCodeAlert) Finding 
 		f.LinkedIssues = append(f.LinkedIssues, issue)
 	}
 	return f
+}
+
+// instance is w as an Instance.
+func instance(x *seam.Conn, w *wireInstance) Instance {
+	in := Instance{
+		Ref: w.Ref, CommitSHA: w.CommitSHA, Category: w.Category, Environment: w.Environment, AnalysisKey: w.AnalysisKey,
+		Message: w.Message.Text, State: mapped(x, seam.Say("code scanning instance state"), states, w.State),
+		Location: Location{
+			Path: w.Location.Path, CommitSHA: w.CommitSHA, WebURL: w.HTMLURL,
+			StartLine: w.Location.StartLine, EndLine: w.Location.EndLine,
+			StartColumn: w.Location.StartColumn, EndColumn: w.Location.EndColumn,
+		},
+	}
+	for _, raw := range w.Classifications {
+		in.Classifications = append(in.Classifications, mapped(x, seam.Say("code scanning classification"), classifications, raw))
+	}
+	return in
+}
+
+func people(x *seam.Conn, ws []wireUser) []Person {
+	var out []Person
+	for i := range ws {
+		if p := person(x, &ws[i]); p != nil {
+			out = append(out, *p)
+		}
+	}
+	return out
 }
 
 func patched(w *wireVulnerability) string {
@@ -328,7 +370,12 @@ func dependabotFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireDependabotAle
 	adv, dep := &w.Advisory, &w.Dependency
 	severity := seam.Say("Dependabot advisory severity")
 	f := Finding{
-		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt, Repo: repo, ID: alertID(w.Number), WebURL: w.HTMLURL,
+		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt, FixedAt: w.FixedAt, AutoDismissedAt: w.AutoDismissedAt,
+		Repo: repo, ID: alertID(w.Number), WebURL: w.HTMLURL, Assignees: people(x, w.Assignees),
+		Closure: Closure{
+			At: w.DismissedAt, By: person(x, w.DismissedBy), Comment: w.DismissedComment,
+			Reason: mapped(x, seam.Say("Dependabot dismissed reason"), dependabotReasons, w.DismissedReason),
+		},
 		Class: ClassDependency, Severity: mapped(x, severity, severities, adv.Severity),
 		State: mapped(x, seam.Say("Dependabot alert state"), states, w.State),
 		Tool:  Tool{Name: "Dependabot"},
@@ -371,6 +418,10 @@ func dependabotFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireDependabotAle
 func secretFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireSecretAlert) Finding {
 	f := Finding{
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt, Repo: repo, ID: alertID(w.Number), WebURL: w.HTMLURL,
+		Closure: Closure{
+			At: w.ResolvedAt, By: person(x, w.ResolvedBy), Comment: w.ResolutionComment,
+			Reason: mapped(x, seam.Say("secret scanning resolution"), secretReasons, w.Resolution),
+		},
 		Class: ClassSecret, State: mapped(x, seam.Say("secret scanning alert state"), states, w.State),
 		Tool: Tool{Name: "Secret scanning"},
 		Rule: Rule{ID: w.SecretType, Summary: w.DisplayName},
@@ -385,6 +436,9 @@ func secretFinding(x *seam.Conn, repo forgeapi.RepoRef, w *wireSecretAlert) Find
 				Bypassed: flag(w.Bypassed),
 			},
 		},
+	}
+	if p := person(x, w.AssignedTo); p != nil {
+		f.Assignees = []Person{*p}
 	}
 	if w.First != nil {
 		f.Location = secretLocation(x, w.First)

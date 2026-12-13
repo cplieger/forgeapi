@@ -36,13 +36,24 @@ type securityClass struct {
 // secret scanning an administrator
 // (https://docs.github.com/en/rest/secret-scanning/secret-scanning#list-secret-scanning-alerts-for-a-repository).
 var securityClasses = []securityClass{
-	{"code", "ClassCode", "/repos/{owner}/{repo}/code-scanning/alerts", floorEvery, "push", alertList(queryPage, queryPerPage), false},
-	{"dependency", "ClassDependency", "/repos/{owner}/{repo}/dependabot/alerts", floorDependabotAlerts, "push", alertList(queryPerPage, "after"), false},
-	{"secret", "ClassSecret", "/repos/{owner}/{repo}/secret-scanning/alerts", floorSecretHidden, "admin", alertList(queryHideSecret, queryPage, queryPerPage), true},
+	{"code", "ClassCode", "/repos/{owner}/{repo}/code-scanning/alerts", floorEvery, "push", alertList(
+		queryPage, queryPerPage, "assignees", "tool_name", "tool_guid", "ref", "pr", "severity",
+	), false},
+	{"dependency", "ClassDependency", "/repos/{owner}/{repo}/dependabot/alerts", floorDependabotAlerts, "push", alertList(
+		queryPerPage, "after", queryAssignee, "ecosystem", "package", "manifest", "severity", "relationship",
+		"classification", "epss_percentage", "scope", "has",
+	), false},
+	{"secret", "ClassSecret", "/repos/{owner}/{repo}/secret-scanning/alerts", floorSecretHidden, "admin", alertList(
+		queryHideSecret, queryPage, queryPerPage, queryAssignee, "secret_type", "providers", "validity",
+		"is_bypassed", "is_publicly_leaked", "is_multi_repo",
+	), true},
 }
 
 // alertList is an alert list's query keys: its state filter, then rest.
 func alertList(rest ...string) []string { return append([]string{"state"}, rest...) }
+
+// queryAssignee is the assignee filter of the Dependabot and secret lists.
+const queryAssignee = "assignee"
 
 // queryHideSecret asks GitHub to leave a secret-scanning alert's secret
 // out of its answer.
@@ -57,7 +68,7 @@ const memberSecret = "secret"
 
 func securityEntries() []Entry {
 	list := Entry{
-		Exercises: "GET /repos/{owner}/{repo}/code-scanning/alerts, GET /repos/{owner}/{repo}/dependabot/alerts or GET /repos/{owner}/{repo}/secret-scanning/alerts?hide_secret=true, by the class, each with state=open; " +
+		Exercises: "GET /repos/{owner}/{repo}/code-scanning/alerts, GET /repos/{owner}/{repo}/dependabot/alerts or GET /repos/{owner}/{repo}/secret-scanning/alerts?hide_secret=true, by the class, with the filter's state, open by default, and its other filters; " +
 			"on a 403 that is not a limit, or code scanning's 404, then GET /repos/{owner}/{repo}, whose permissions name the account's role",
 		Requests: Requests{Min: 1, Max: 3, Paged: true},
 	}
@@ -66,7 +77,8 @@ func securityEntries() []Entry {
 			"on a 403 that is not a limit, or a code or Dependabot 404, then GET /repos/{owner}/{repo}, whose permissions name the account's role",
 		Requests: Requests{Min: 1, Max: 3},
 	}
-	for _, class := range securityClasses {
+	for i := range securityClasses {
+		class := &securityClasses[i]
 		row := githubRead("GET "+class.route, class.floor, class.query...)
 		row.Spans, row.Needs = SpansOne, []string{class.role}
 		var oneQuery []string
@@ -82,5 +94,61 @@ func securityEntries() []Entry {
 	role := githubRead(securityRole, floorEvery)
 	role.Dropped = droppedRepo
 	list.Rows, confirm.Rows = append(list.Rows, role), append(confirm.Rows, role)
-	return append(githubOnly(pkgSecurity, "security.ListFindings", &list), githubOnly(pkgSecurity, "security.ConfirmFinding", &confirm)...)
+	out := append(githubOnly(pkgSecurity, "security.ListFindings", &list), githubOnly(pkgSecurity, "security.ConfirmFinding", &confirm)...)
+	writes := securityWriteEntries(&role)
+	for i := range writes {
+		out = append(out, githubOnly(pkgSecurity, writes[i].Method, &writes[i])...)
+	}
+	return out
+}
+
+// securityWriteEntries are the alert writes and the lists of every place an
+// alert stands, each write followed on a 403 by role, the repository read.
+func securityWriteEntries(role *Row) []Entry {
+	const roleText = "; on a 403 that is not a limit, then GET /repos/{owner}/{repo}, whose permissions name the account's role"
+	patch := func(class *securityClass) Row {
+		row := githubWrite("PATCH "+class.route+"/{alert_number}", class.floor)
+		row.Needs = []string{class.role}
+		if class.hidden {
+			row.Dropped = droppedSecret
+		}
+		return row
+	}
+	classed := func(method, what string) Entry {
+		e := Entry{
+			Method: method, Requests: Requests{Min: 1, Max: 3},
+			Exercises: "PATCH /repos/{owner}/{repo}/code-scanning/alerts/{alert_number}, PATCH /repos/{owner}/{repo}/dependabot/alerts/{alert_number} or " +
+				"PATCH /repos/{owner}/{repo}/secret-scanning/alerts/{alert_number}, by the class, with " + what + ", sent once" + roleText,
+		}
+		for i := range securityClasses {
+			class := &securityClasses[i]
+			row := patch(class)
+			e.Variants = append(e.Variants, Variant{Name: method + ":" + class.name, Selects: class.selects, Row: row.Name})
+			e.Rows = append(e.Rows, row)
+		}
+		e.Rows = append(e.Rows, *role)
+		return e
+	}
+	secret := &securityClasses[2]
+	validity := func(method, what string) Entry {
+		row := patch(secret)
+		e := single(method, row.Name+" with "+what+", sent once"+roleText, Requests{Min: 1, Max: 3}, &row)
+		e.Method, e.Rows = method, append(e.Rows, *role)
+		return e
+	}
+	paged := func(method, route, floor, role string, query ...string) Entry {
+		row := githubRead("GET "+route, floor, append([]string{queryPage, queryPerPage}, query...)...)
+		row.Spans, row.Needs = SpansOne, []string{role}
+		e := single(method, row.Name, Requests{Min: 1, Max: 2, Paged: true}, &row)
+		e.Method = method
+		return e
+	}
+	return []Entry{
+		classed("security.SetState", "the state and its reason and comment"),
+		classed("security.Assign", "the assignees, or a secret alert's one assignee"),
+		validity("security.SetValidity", "the validity"),
+		validity("security.ClearValidity", "a null validity"),
+		paged("security.ListInstances", securityClasses[0].route+"/{alert_number}/instances", floorEvery, "push", "ref", "pr"),
+		paged("security.ListLocations", secret.route+"/{alert_number}/locations", secret.floor, "admin"),
+	}
 }

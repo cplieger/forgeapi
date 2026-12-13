@@ -7,4 +7,10 @@ import "github.com/cplieger/forgeapi/v3/internal/seam"
 var (
 	opListFindings   = seam.Lookup("github/security", "security.ListFindings")
 	opConfirmFinding = seam.Lookup("github/security", "security.ConfirmFinding")
+	opSetState       = seam.Lookup("github/security", "security.SetState")
+	opAssign         = seam.Lookup("github/security", "security.Assign")
+	opSetValidity    = seam.Lookup("github/security", "security.SetValidity")
+	opClearValidity  = seam.Lookup("github/security", "security.ClearValidity")
+	opListInstances  = seam.Lookup("github/security", "security.ListInstances")
+	opListLocations  = seam.Lookup("github/security", "security.ListLocations")
 )

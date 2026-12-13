@@ -35,7 +35,7 @@ func TestListFindingsReadsGitHubsCodeScanningExample(t *testing.T) {
 		f.Security.Add(repoName, githubtest.AlertCode, r)
 	}
 	n := len(f.Requests())
-	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode)
+	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, nil)
 	if err != nil {
 		t.Fatalf("ListFindings: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestListFindingsReadsGitHubsDependabotExample(t *testing.T) {
 	}
 	c := f.Client(t, "tok")
 	t.Run("the_open_alert", func(t *testing.T) {
-		page, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency)
+		page, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, nil)
 		if err != nil {
 			t.Fatalf("ListFindings: %v", err)
 		}
@@ -143,7 +143,7 @@ func TestListFindingsReadsGitHubsDependabotExample(t *testing.T) {
 	})
 	t.Run("the_dismissed_alert_reopened", func(t *testing.T) {
 		f.Security.SetState(repoName, githubtest.AlertDependabot, 2, "open")
-		page, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency)
+		page, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, nil)
 		if err != nil || len(page.Items) != 2 {
 			t.Fatalf("ListFindings = %d items, %v; want both", len(page.Items), err)
 		}
@@ -170,7 +170,7 @@ func TestListFindingsReadsGitHubsSecretScanningExampleWithoutTheSecret(t *testin
 	r["state"] = "open"
 	f.Security.Add(repoName, githubtest.AlertSecret, r)
 	n := len(f.Requests())
-	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassSecret)
+	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassSecret, nil)
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("ListFindings = %d items, %v; want the one alert", len(page.Items), err)
 	}
@@ -244,7 +244,7 @@ func TestAPlantedSecretReachesNoFindingLogOrError(t *testing.T) {
 				r["state"], r["secret"] = "open", planted
 				f.Security.Add(repoName, tc.alert, r)
 			}
-			page, err := security.ListFindings(t.Context(), c, widgetRef, tc.class)
+			page, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, nil)
 			if err != nil || len(page.Items) == 0 {
 				t.Fatalf("ListFindings = %d items, %v; want the alerts", len(page.Items), err)
 			}
@@ -256,7 +256,7 @@ func TestAPlantedSecretReachesNoFindingLogOrError(t *testing.T) {
 				t.Errorf("ConfirmFinding = %v, %v; want open", presence, err)
 			}
 			f.Answer("GET /repos/octo/widgets/"+string(tc.alert)+"/alerts", http.StatusForbidden, `{"message":"`+planted+`"}`)
-			if _, err := security.ListFindings(t.Context(), c, widgetRef, tc.class); err == nil || strings.Contains(err.Error(), planted) {
+			if _, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, nil); err == nil || strings.Contains(err.Error(), planted) {
 				t.Errorf("a refusal quoting the secret = %v, want an error that leaves it out", err)
 			}
 		})
@@ -298,11 +298,11 @@ func TestListFindingsPagesEachClassAsGitHubDoes(t *testing.T) {
 			}
 			c := f.Client(t, "tok")
 			n := len(f.Requests())
-			first, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, forgeapi.WithPageBound(100))
+			first, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, nil, forgeapi.WithPageBound(100))
 			if err != nil || len(first.Items) != 100 || first.Next == "" {
 				t.Fatalf("first page = %d items, next %q, %v; want 100 and a continuation", len(first.Items), first.Next, err)
 			}
-			second, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, forgeapi.WithPageBound(100), forgeapi.WithAfter(first.Next))
+			second, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, nil, forgeapi.WithPageBound(100), forgeapi.WithAfter(first.Next))
 			if err != nil || len(second.Items) != 1 || second.Next != "" {
 				t.Fatalf("second page = %d items, next %q, %v; want the 101st and no continuation", len(second.Items), second.Next, err)
 			}
@@ -328,7 +328,7 @@ func TestAWalkWhoseSecondPageFailsAnswersThatPagesError(t *testing.T) {
 	f.Security.FailPage(repoName, githubtest.AlertCode, 2, http.StatusBadGateway)
 	c := f.Client(t, "tok")
 	_, err := forgeapi.ListAll(t.Context(), func(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[security.Finding], error) {
-		return security.ListFindings(ctx, c, widgetRef, security.ClassCode, opts...)
+		return security.ListFindings(ctx, c, widgetRef, security.ClassCode, nil, opts...)
 	}, func(x security.Finding) string { return x.ID }, forgeapi.WithPageBound(100))
 	if e := asError(t, err); e.Status != http.StatusBadGateway {
 		t.Errorf("ListAll = %v, want the second page's 502", err)
@@ -340,7 +340,7 @@ func TestListFindingsRefusesAnUnknownClassBeforeAnyRequest(t *testing.T) {
 	c := f.Client(t, "tok")
 	n := len(f.Requests())
 	if e := asError(t, func() error {
-		_, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassUnknown)
+		_, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassUnknown, nil)
 		return err
 	}()); e.Code != forgeapi.CodeRequestInvalid {
 		t.Errorf("ListFindings(ClassUnknown) = %q, want request_invalid", e.Code)
@@ -393,7 +393,7 @@ func TestASecretsPlaceIsToldByTheMemberItsShapeRequires(t *testing.T) {
 		r["number"], r["first_location_detected"] = i+1, tc.place
 		f.Security.Add(repoName, githubtest.AlertSecret, r)
 	}
-	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassSecret)
+	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassSecret, nil)
 	if err != nil || len(page.Items) != len(cases) {
 		t.Fatalf("ListFindings = %d items, %v; want %d", len(page.Items), err, len(cases))
 	}
@@ -418,7 +418,7 @@ func TestAMemberOutsideTheSchemaOrNullIsUnknown(t *testing.T) {
 	inst := r["most_recent_instance"].(map[string]any)
 	inst["classifications"] = []any{"source", "generated", "library", "vendored"}
 	f.Security.Add(repoName, githubtest.AlertCode, r)
-	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode)
+	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, nil)
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("ListFindings = %d items, %v", len(page.Items), err)
 	}
@@ -428,14 +428,14 @@ func TestAMemberOutsideTheSchemaOrNullIsUnknown(t *testing.T) {
 	}
 	inst["state"] = "archived"
 	f.Security.Add(repoName, githubtest.AlertCode, r)
-	page, err = security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode)
+	page, err = security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, nil)
 	if err != nil || len(page.Items) != 1 || page.Items[0].Instance.State != security.StateUnknown {
 		t.Errorf("an instance state outside the schema = %+v, %v; want unknown", page.Items, err)
 	}
 	d := records(t, "dependabot-alerts-for-repository.json")[1]
 	d["dependency"].(map[string]any)["scope"] = nil
 	f.Security.Add(repoName, githubtest.AlertDependabot, d)
-	deps, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassDependency)
+	deps, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassDependency, nil)
 	if err != nil || len(deps.Items) != 1 || deps.Items[0].Package.Scope != security.ScopeUnknown {
 		t.Errorf("a null scope = %+v, %v; want unknown", deps.Items, err)
 	}
@@ -449,11 +449,11 @@ func TestAContinuationOfAnotherClassIsRefused(t *testing.T) {
 		}
 	}
 	c := f.Client(t, "tok")
-	code, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassCode, forgeapi.WithPageBound(2))
+	code, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassCode, nil, forgeapi.WithPageBound(2))
 	if err != nil || code.Next == "" {
 		t.Fatalf("code page = %v, %v; want a continuation", code.Next, err)
 	}
-	dep, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, forgeapi.WithPageBound(2))
+	dep, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, nil, forgeapi.WithPageBound(2))
 	if err != nil || dep.Next == "" {
 		t.Fatalf("Dependabot page = %v, %v; want a continuation", dep.Next, err)
 	}
@@ -462,7 +462,7 @@ func TestAContinuationOfAnotherClassIsRefused(t *testing.T) {
 		after forgeapi.Cursor
 		class security.Class
 	}{{code.Next, security.ClassDependency}, {code.Next, security.ClassSecret}, {dep.Next, security.ClassCode}, {dep.Next, security.ClassSecret}} {
-		_, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, forgeapi.WithPageBound(2), forgeapi.WithAfter(tc.after))
+		_, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, nil, forgeapi.WithPageBound(2), forgeapi.WithAfter(tc.after))
 		if e := asError(t, err); e.Code != forgeapi.CodeCursorInvalid {
 			t.Errorf("ListFindings(%d) with another class's continuation = %q, want cursor_invalid", tc.class, e.Code)
 		}

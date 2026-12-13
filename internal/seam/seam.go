@@ -389,6 +389,34 @@ func (x *Conn) gate(ctx context.Context, op Op, row *spec.Row) (context.Context,
 	return ctx, nil
 }
 
+// RequireMember is the refusal of a request member, a query key or body
+// member, that self-managed instances serve only from floor, a version in
+// library words, or never where floor is empty, with nothing of op's own sent: op's own refusal on a
+// product that serves none of it, nil on the hosted
+// instance, which runs its forge's newest release, and on a version at or
+// past floor, read first where the held state makes it due. It answers
+// [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported] and
+// the floor as its evidence.
+func (x *Conn) RequireMember(ctx context.Context, op Op, floor Words) error {
+	if _, _, ok := x.served(op); !ok {
+		return x.Require(ctx, op)
+	}
+	switch instance := x.client.Caps().Instance; {
+	case instance == forgeapi.GitHubDotCom || instance == forgeapi.GitLabDotCom:
+		return nil
+	case floor.q.String() == "":
+		return x.refuse(ctx, op, forgeapi.SupportNo, hostedOnly)
+	}
+	_, version, err := x.base.Version(ctx)
+	if err != nil {
+		return errorOf(err)
+	}
+	if at := floor.q.String(); !spec.VersionAtLeast(version, at) {
+		return x.refuse(ctx, op, forgeapi.SupportNo, below(at))
+	}
+	return nil
+}
+
 // chosen is the variant call takes of e and the row it sends: call's Row, or
 // the variant's start row where it names none.
 func chosen(e *spec.Entry, call *Call) (string, spec.Row, bool) {
@@ -439,8 +467,8 @@ type Rows[T any] struct {
 // List reads one page of op's paged REST read on this client under opts as
 // a base page: call is the page's request, its page keys the walk's own, and
 // rows decodes each answer, held in a W, into the page's rows. Its
-// continuation names the operation, its variant, call's segments and the
-// options, so [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
+// continuation names the operation, its variant, call's segments and query
+// and the options, so [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
 // [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
 // [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
 // [forgeapi.CodeListSinceInvalid]. The row's query declares page and per_page.
@@ -451,7 +479,7 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 		return forgeapi.Page[T]{}, err
 	}
 	var got Rows[T]
-	next, partial, err := x.base.List(ctx, variant, row.Name, variant+" "+strings.Join(call.Segments, "/"), call.Runs, opts, req,
+	next, partial, err := x.base.List(ctx, variant, row.Name, variant+" "+strings.Join(call.Segments, "/")+"?"+call.Query.Encode(), call.Runs, opts, req,
 		func(resp *transport.Response) (link.PageRows, error) {
 			var decoded error
 			got, decoded = rows(x.answer(ctx, &row, req, resp), &held)

@@ -2464,6 +2464,8 @@ type Security struct {
 	// contains unexported members
 }
 func (s *Security) Add(repo string, class AlertClass, record map[string]any)
+func (s *Security) AddInstance(repo string, num int, record map[string]any)
+func (s *Security) AddLocation(repo string, num int, record map[string]any)
 func (s *Security) FailPage(repo string, class AlertClass, page, status int)
 func (s *Security) SetState(repo string, class AlertClass, num int, state string)
 type Status struct {
@@ -2684,6 +2686,7 @@ type AdvisoryClass int
 const AdvisoryGeneral AdvisoryClass = iota + 1
 const AdvisoryMalware AdvisoryClass = iota + 2
 const AdvisoryUnknown AdvisoryClass = iota
+func Assign(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, logins []string) (Finding, error)
 type Bypass struct {
 	At time.Time
 	By *Person
@@ -2708,28 +2711,65 @@ const ClassificationLibrary Classification = iota + 4
 const ClassificationSource Classification = iota + 1
 const ClassificationTest Classification = iota + 3
 const ClassificationUnknown Classification = iota
+func ClearValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string) (Finding, error)
+type Closure struct {
+	At time.Time
+	By *Person
+	ApprovedBy *Person
+	Comment string
+	Reason Reason
+}
+type CodeFilter struct {
+	ToolName string
+	ToolGUID string
+	Ref string
+	Severity string
+	PR int
+}
 func ConfirmFinding(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string) (Presence, error)
+type DependabotFilter struct {
+	EPSSPercentage string
+	Ecosystems []string
+	Packages []string
+	Manifests []string
+	Severities []Severity
+	Relationships []Relationship
+	Classes []AdvisoryClass
+	Scope DependencyScope
+	HasPatch bool
+}
 type DependencyScope int
 type Feature int
 const FeatureCodeScanning Feature = iota + 1
 const FeatureDependabot Feature = iota + 2
 const FeatureSecretScanning Feature = iota + 3
 const FeatureUnknown Feature = iota
+type Filter struct {
+	Assignee string
+	States []State
+	Code CodeFilter
+	Dependabot DependabotFilter
+	Secret SecretFilter
+}
 type Finding struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	FixedAt time.Time
+	AutoDismissedAt time.Time
 	Repo forgeapi.RepoRef
+	Tool Tool
 	ID string
 	WebURL string
-	Tool Tool
 	Rule Rule
-	Instance Instance
+	Closure Closure
+	Assignees []Person
 	LinkedPRs []LinkedPR
 	LinkedIssues []LinkedIssue
-	Package Package
 	Advisory Advisory
+	Package Package
 	Secret Secret
 	Location Location
+	Instance Instance
 	Class Class
 	Severity Severity
 	State State
@@ -2749,7 +2789,12 @@ type Instance struct {
 	AnalysisKey string
 	Message string
 	Classifications []Classification
+	Location Location
 	State State
+}
+type InstanceFilter struct {
+	Ref string
+	PR int
 }
 type LinkedIssue struct {
 	Repo string
@@ -2768,7 +2813,9 @@ type LinkedPR struct {
 	State forgeapi.PRState
 	Draft bool
 }
-func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, opts ...forgeapi.ListOption) (forgeapi.Page[Finding], error)
+func ListFindings(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, filter *Filter, opts ...forgeapi.ListOption) (forgeapi.Page[Finding], error)
+func ListInstances(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, filter InstanceFilter, opts ...forgeapi.ListOption) (forgeapi.Page[Instance], error)
+func ListLocations(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, opts ...forgeapi.ListOption) (forgeapi.Page[Location], error)
 type Location struct {
 	Path string
 	CommitSHA string
@@ -2820,6 +2867,18 @@ const PresenceClosed Presence = iota + 2
 const PresenceGone Presence = iota + 3
 const PresenceOpen Presence = iota + 1
 const PresenceUnknown Presence = iota
+type Reason int
+const ReasonFalsePositive Reason = iota + 1
+const ReasonFixStarted Reason = iota + 5
+const ReasonInaccurate Reason = iota + 6
+const ReasonMitigated Reason = iota + 4
+const ReasonNoBandwidth Reason = iota + 7
+const ReasonNotUsed Reason = iota + 8
+const ReasonRevoked Reason = iota + 10
+const ReasonTolerableRisk Reason = iota + 9
+const ReasonUnknown Reason = iota
+const ReasonUsedInTests Reason = iota + 3
+const ReasonWontFix Reason = iota + 2
 type Relationship int
 const RelationshipDirect Relationship = iota + 1
 const RelationshipInconclusive Relationship = iota + 3
@@ -2848,6 +2907,16 @@ type Secret struct {
 	Base64 Flag
 	MoreLocations bool
 }
+type SecretFilter struct {
+	Types []string
+	Providers []string
+	Validities []Validity
+	Bypassed Flag
+	PubliclyLeaked bool
+	MultiRepo bool
+}
+func SetState(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string, change StateChange) (Finding, error)
+func SetValidity(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, id string, v Validity) (Finding, error)
 type Severity int
 const SeverityCritical Severity = iota + 1
 const SeverityHigh Severity = iota + 2
@@ -2857,6 +2926,12 @@ const SeverityMedium Severity = iota + 3
 const SeverityUnknown Severity = iota
 type State int
 const StateAutoDismissed State = iota + 4
+type StateChange struct {
+	Comment string
+	State State
+	Reason Reason
+	DismissalRequest bool
+}
 const StateDismissed State = iota + 2
 const StateFixed State = iota + 3
 const StateOpen State = iota + 1

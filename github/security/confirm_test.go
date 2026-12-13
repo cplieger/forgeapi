@@ -62,7 +62,7 @@ func TestAFindingsRefusalNamesItsCause(t *testing.T) {
 			f.Answer(tc.route, tc.status, tc.body)
 			c := f.Client(t, "tok")
 			n := len(f.Requests())
-			_, err := security.ListFindings(t.Context(), c, widgetRef, tc.class)
+			_, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, nil)
 			e := asError(t, err)
 			if e.Code != tc.code || e.Status != tc.status || !slices.Equal(e.Needs, tc.needs) {
 				t.Errorf("err = (%q, %d, needs %v), want (%q, %d, needs %v)", e.Code, e.Status, e.Needs, tc.code, tc.status, tc.needs)
@@ -78,7 +78,7 @@ func TestAFindingsRefusalOutsideItsCausesIsTheBases(t *testing.T) {
 	t.Run("a_403_naming_no_plan_with_the_role_held", func(t *testing.T) {
 		f := estate(t, forgeapi.ProductGitHubCom, roleWrite)
 		f.Answer(codeList, http.StatusForbidden, `{"message":"Resource not accessible by personal access token"}`)
-		_, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode)
+		_, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, nil)
 		if e := asError(t, err); e.Kind != forgeapi.KindForbidden || e.Code == forgeapi.CodeRoleRequired || e.Code == forgeapi.CodeTierRequired {
 			t.Errorf("err = (%v, %q), want the base's forbidden mapping", e.Kind, e.Code)
 		}
@@ -88,7 +88,7 @@ func TestAFindingsRefusalOutsideItsCausesIsTheBases(t *testing.T) {
 		f.Answer(depList, http.StatusNotFound, `{"message":"Not Found"}`)
 		c := f.Client(t, "tok")
 		n := len(f.Requests())
-		_, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency)
+		_, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, nil)
 		if e := asError(t, err); e.Kind != forgeapi.KindNotFound || e.Code == forgeapi.CodeFeatureOff {
 			t.Errorf("err = (%v, %q), want the base's not-found mapping", e.Kind, e.Code)
 		}
@@ -107,7 +107,7 @@ func TestAFindingsRefusalOutsideItsCausesIsTheBases(t *testing.T) {
 		f.Answer(codeList, limit.Status, string(limit.Body))
 		c := f.Client(t, "tok")
 		n := len(f.Requests())
-		_, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassCode)
+		_, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassCode, nil)
 		if e := asError(t, err); e.Kind != forgeapi.KindRateLimited {
 			t.Errorf("err kind = %v, want rate_limited: %+v", e.Kind, e)
 		}
@@ -221,7 +221,7 @@ func TestStoredAlertReopenedBehindTheWalkIsConfirmedOpen(t *testing.T) {
 		f.Security.Add(repoName, githubtest.AlertCode, r)
 	}
 	c := f.Client(t, "tok")
-	first, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassCode, forgeapi.WithPageBound(50))
+	first, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassCode, nil, forgeapi.WithPageBound(50))
 	if err != nil {
 		t.Fatalf("first page: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestStoredAlertReopenedBehindTheWalkIsConfirmedOpen(t *testing.T) {
 		if after == "" {
 			break
 		}
-		if page, err = security.ListFindings(t.Context(), c, widgetRef, security.ClassCode, forgeapi.WithPageBound(50), forgeapi.WithAfter(after)); err != nil {
+		if page, err = security.ListFindings(t.Context(), c, widgetRef, security.ClassCode, nil, forgeapi.WithPageBound(50), forgeapi.WithAfter(after)); err != nil {
 			t.Fatalf("later page: %v", err)
 		}
 		after = page.Next

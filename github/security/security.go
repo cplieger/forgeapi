@@ -207,6 +207,47 @@ const (
 	PresenceGone
 )
 
+// Reason is why an alert was closed, each member one some class takes
+// (https://docs.github.com/en/rest/code-scanning/code-scanning#update-a-code-scanning-alert,
+// https://docs.github.com/en/rest/dependabot/alerts#update-a-dependabot-alert,
+// https://docs.github.com/en/rest/secret-scanning/secret-scanning#update-a-secret-scanning-alert).
+type Reason int
+
+// The Reason members, with the classes that take each.
+const (
+	// ReasonUnknown is the zero value: no reason, or one outside this
+	// table, which is counted and logged.
+	ReasonUnknown Reason = iota
+	// ReasonFalsePositive, ReasonWontFix and ReasonUsedInTests are code
+	// scanning's and secret scanning's.
+	ReasonFalsePositive
+	ReasonWontFix
+	ReasonUsedInTests
+	// ReasonMitigated is code scanning's.
+	ReasonMitigated
+	// ReasonFixStarted, ReasonInaccurate, ReasonNoBandwidth, ReasonNotUsed
+	// and ReasonTolerableRisk are Dependabot's.
+	ReasonFixStarted
+	ReasonInaccurate
+	ReasonNoBandwidth
+	ReasonNotUsed
+	ReasonTolerableRisk
+	// ReasonRevoked is secret scanning's.
+	ReasonRevoked
+)
+
+// Closure is how a closed alert was closed: dismissed or resolved by a
+// person, zero on an open one.
+type Closure struct {
+	At time.Time
+	// By closed it and ApprovedBy approved a code-scanning dismissal, nil
+	// where GitHub names none.
+	By         *Person
+	ApprovedBy *Person
+	Comment    string
+	Reason     Reason
+}
+
 // Person is an account GitHub names on an alert.
 type Person struct {
 	Login string
@@ -265,7 +306,7 @@ type Location struct {
 	Kind LocationKind
 }
 
-// Instance is a code-scanning alert's most recent instance.
+// Instance is one place a code-scanning alert stands.
 type Instance struct {
 	Ref         string
 	CommitSHA   string
@@ -275,6 +316,7 @@ type Instance struct {
 	// Message is the instance's own text.
 	Message         string
 	Classifications []Classification
+	Location        Location
 	State           State
 }
 
@@ -393,21 +435,31 @@ type Finding struct {
 	CreatedAt time.Time
 	// UpdatedAt is zero where GitHub sent none.
 	UpdatedAt time.Time
-	Repo      forgeapi.RepoRef
+	// FixedAt is when a code-scanning or Dependabot alert was fixed, and
+	// AutoDismissedAt when a rule dismissed a Dependabot alert; zero where
+	// it was not.
+	FixedAt         time.Time
+	AutoDismissedAt time.Time
+	Repo            forgeapi.RepoRef
+	Tool            Tool
 	// ID is the alert's number, stable within Repo and Class.
-	ID     string
-	WebURL string
-	Tool   Tool
-	Rule   Rule
-	// Instance, LinkedPRs and LinkedIssues are code scanning's.
-	Instance     Instance
+	ID      string
+	WebURL  string
+	Rule    Rule
+	Closure Closure
+	// Assignees are the accounts assigned to it: at most one on a secret
+	// alert.
+	Assignees []Person
+	// Instance, its most recent, LinkedPRs and LinkedIssues are code
+	// scanning's.
 	LinkedPRs    []LinkedPR
 	LinkedIssues []LinkedIssue
 	// Package and Advisory are Dependabot's.
-	Package  Package
 	Advisory Advisory
+	Package  Package
 	Secret   Secret
 	Location Location
+	Instance Instance
 	Class    Class
 	Severity Severity
 	State    State

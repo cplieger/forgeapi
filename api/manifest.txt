@@ -1887,7 +1887,8 @@ Advisory.WithdrawnAt: security.dependabotFinding
 AdvisoryClass: security.Advisory
 AdvisoryGeneral: security.states
 AdvisoryMalware: security.states
-AdvisoryUnknown: security.TestListFindingsReadsGitHubsDependabotExample (test)
+AdvisoryUnknown: security.TestAFilterTheClassDoesNotTakeIsRefusedBeforeAnyRequest (test)
+Assign: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
 Bypass: security.Secret
 Bypass.At: security.secretFinding
 Bypass.By: security.secretFinding
@@ -1899,10 +1900,10 @@ Bypass.ReviewerComment: security.secretFinding
 CVSS: security.Advisory
 CVSS.Score: security.cvss
 CVSS.Vector: security.cvss
-Class: security.ClassUnknown
+Class: security.Assign
 ClassCode: security.Class.list
 ClassDependency: security.Class.list
-ClassSecret: security.Class.list
+ClassSecret: security.Assign
 ClassUnknown: security.Class.variant
 Classification: security.ClassificationUnknown
 ClassificationGenerated: security.states
@@ -1910,17 +1911,50 @@ ClassificationLibrary: security.states
 ClassificationSource: security.states
 ClassificationTest: security.states
 ClassificationUnknown: security.TestAMemberOutsideTheSchemaOrNullIsUnknown (test)
+ClearValidity: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
+Closure: security.Finding
+Closure.ApprovedBy: security.codeFinding
+Closure.At: security.codeFinding
+Closure.By: security.codeFinding
+Closure.Comment: security.codeFinding
+Closure.Reason: security.codeFinding
+CodeFilter: security.Filter
+CodeFilter.PR: security.Filter.code
+CodeFilter.Ref: security.Filter.code
+CodeFilter.Severity: security.Filter.code
+CodeFilter.ToolGUID: security.Filter.code
+CodeFilter.ToolName: security.Filter.code
 ConfirmFinding: security.TestAPlantedSecretReachesNoFindingLogOrError (test)
-DependencyScope: security.Package
+DependabotFilter: security.Filter
+DependabotFilter.Classes: security.DependabotFilter.set
+DependabotFilter.EPSSPercentage: security.DependabotFilter.set
+DependabotFilter.Ecosystems: security.DependabotFilter.set
+DependabotFilter.HasPatch: security.DependabotFilter.set
+DependabotFilter.Manifests: security.DependabotFilter.set
+DependabotFilter.Packages: security.DependabotFilter.set
+DependabotFilter.Relationships: security.DependabotFilter.set
+DependabotFilter.Scope: security.DependabotFilter.set
+DependabotFilter.Severities: security.DependabotFilter.set
+DependencyScope: security.DependabotFilter
 Feature: security.FeatureUnknown
 FeatureCodeScanning: security.Offered
 FeatureDependabot: security.Offered
 FeatureSecretScanning: security.Offered
 FeatureUnknown: security.TestOfferedAnswersEachClassOnEachProduct (test)
-Finding: security.ListFindings
+Filter: security.ListFindings
+Filter.Assignee: security.Filter.code
+Filter.Code: security.Filter.code
+Filter.Dependabot: security.Filter.code
+Filter.Secret: security.Filter.code
+Filter.States: security.Filter.states
+Finding: security.Assign
 Finding.Advisory: security.dependabotFinding
+Finding.Assignees: security.codeFinding
+Finding.AutoDismissedAt: security.dependabotFinding
 Finding.Class: security.codeFinding
+Finding.Closure: security.codeFinding
 Finding.CreatedAt: security.codeFinding
+Finding.FixedAt: security.codeFinding
 Finding.ID: security.codeFinding
 Finding.Instance: security.codeFinding
 Finding.LinkedIssues: security.codeFinding
@@ -1936,21 +1970,25 @@ Finding.Tool: security.codeFinding
 Finding.UpdatedAt: security.codeFinding
 Finding.WebURL: security.codeFinding
 Flag: security.Bypass
-FlagNo: security.flag
-FlagUnknown: security.flag
-FlagYes: security.flag
+FlagNo: security.Filter.secret
+FlagUnknown: security.SecretFilter.set
+FlagYes: security.Filter.secret
 Identifier: security.Advisory
 Identifier.Type: security.dependabotFinding
 Identifier.Value: security.dependabotFinding
 Instance: security.Finding
-Instance.AnalysisKey: security.codeFinding
-Instance.Category: security.codeFinding
-Instance.Classifications: security.codeFinding
-Instance.CommitSHA: security.codeFinding
-Instance.Environment: security.codeFinding
-Instance.Message: security.codeFinding
-Instance.Ref: security.codeFinding
-Instance.State: security.codeFinding
+Instance.AnalysisKey: security.instance
+Instance.Category: security.instance
+Instance.Classifications: security.instance
+Instance.CommitSHA: security.instance
+Instance.Environment: security.instance
+Instance.Location: security.codeFinding
+Instance.Message: security.instance
+Instance.Ref: security.instance
+Instance.State: security.instance
+InstanceFilter: security.ListInstances
+InstanceFilter.PR: security.ListInstances
+InstanceFilter.Ref: security.ListInstances
 LinkedIssue: security.Finding
 LinkedIssue.Number: security.codeFinding
 LinkedIssue.Repo: security.codeFinding
@@ -1966,36 +2004,38 @@ LinkedPR.Repo: security.codeFinding
 LinkedPR.State: security.codeFinding
 LinkedPR.Title: security.codeFinding
 LinkedPR.WebURL: security.codeFinding
-ListFindings: security.TestAContinuationOfAnotherClassIsRefused (test)
+ListFindings: security.TestAClosedFilterReadsHowEachAlertClosed (test)
+ListInstances: security.TestListInstancesListsEveryPlaceAnAlertStands (test)
+ListLocations: security.TestListLocationsListsEveryPlaceASecretWasFound (test)
 Location: security.Finding
 Location.BlobSHA: security.secretLocation
-Location.CommitSHA: security.codeFinding
-Location.EndColumn: security.codeFinding
-Location.EndLine: security.codeFinding
+Location.CommitSHA: security.instance
+Location.EndColumn: security.instance
+Location.EndLine: security.instance
 Location.JobID: security.secretLocation
-Location.Kind: security.secretLocation
-Location.Path: security.codeFinding
-Location.StartColumn: security.codeFinding
-Location.StartLine: security.codeFinding
+Location.Kind: security.ListLocations
+Location.Path: security.instance
+Location.StartColumn: security.instance
+Location.StartLine: security.instance
 Location.URL: security.secretLocation
-Location.WebURL: security.codeFinding
+Location.WebURL: security.instance
 Location.WorkflowRunID: security.secretLocation
-LocationActionsLog: security.secretLocation
-LocationCommit: security.secretLocation
-LocationDiscussionBody: security.secretLocation
-LocationDiscussionComment: security.secretLocation
-LocationDiscussionTitle: security.secretLocation
-LocationIssueBody: security.secretLocation
-LocationIssueComment: security.secretLocation
-LocationIssueTitle: security.secretLocation
+LocationActionsLog: security.locationKinds
+LocationCommit: security.locationKinds
+LocationDiscussionBody: security.locationKinds
+LocationDiscussionComment: security.locationKinds
+LocationDiscussionTitle: security.locationKinds
+LocationIssueBody: security.locationKinds
+LocationIssueComment: security.locationKinds
+LocationIssueTitle: security.locationKinds
 LocationKind: security.Location
-LocationPullRequestBody: security.secretLocation
-LocationPullRequestComment: security.secretLocation
-LocationPullRequestReview: security.secretLocation
-LocationPullRequestReviewComment: security.secretLocation
-LocationPullRequestTitle: security.secretLocation
+LocationPullRequestBody: security.locationKinds
+LocationPullRequestComment: security.locationKinds
+LocationPullRequestReview: security.locationKinds
+LocationPullRequestReviewComment: security.locationKinds
+LocationPullRequestTitle: security.locationKinds
 LocationUnknown: security.TestASecretsPlaceIsToldByTheMemberItsShapeRequires (test)
-LocationWikiCommit: security.secretLocation
+LocationWikiCommit: security.locationKinds
 Offered: security.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
 Package: security.Finding
 Package.Ecosystem: security.dependabotFinding
@@ -2015,7 +2055,19 @@ PresenceClosed: security.ConfirmFinding
 PresenceGone: security.refusal
 PresenceOpen: security.ConfirmFinding
 PresenceUnknown: security.ConfirmFinding
-Relationship: security.Package
+Reason: security.Closure
+ReasonFalsePositive: security.states
+ReasonFixStarted: security.states
+ReasonInaccurate: security.states
+ReasonMitigated: security.states
+ReasonNoBandwidth: security.states
+ReasonNotUsed: security.states
+ReasonRevoked: security.states
+ReasonTolerableRisk: security.states
+ReasonUnknown: security.StateChange.check
+ReasonUsedInTests: security.states
+ReasonWontFix: security.states
+Relationship: security.DependabotFilter
 RelationshipDirect: security.states
 RelationshipInconclusive: security.states
 RelationshipTransitive: security.states
@@ -2030,7 +2082,7 @@ Rule.Summary: security.codeFinding
 Rule.Tags: security.codeFinding
 ScopeDevelopment: security.states
 ScopeRuntime: security.states
-ScopeUnknown: security.TestAMemberOutsideTheSchemaOrNullIsUnknown (test)
+ScopeUnknown: security.DependabotFilter.set
 Secret: security.Finding
 Secret.Base64: security.secretFinding
 Secret.Bypass: security.secretFinding
@@ -2041,27 +2093,41 @@ Secret.Provider: security.secretFinding
 Secret.ProviderSlug: security.secretFinding
 Secret.PubliclyLeaked: security.secretFinding
 Secret.Validity: security.secretFinding
-Severity: security.Finding
+SecretFilter: security.Filter
+SecretFilter.Bypassed: security.Filter.secret
+SecretFilter.MultiRepo: security.Filter.secret
+SecretFilter.Providers: security.Filter.secret
+SecretFilter.PubliclyLeaked: security.Filter.secret
+SecretFilter.Types: security.Filter.secret
+SecretFilter.Validities: security.Filter.secret
+SetState: security.TestASecretWritesAnswerNeverReachesTheFinding (test)
+SetValidity: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
+Severity: security.DependabotFilter
 SeverityCritical: security.states
 SeverityHigh: security.states
 SeverityInfo: security.states
 SeverityLow: security.states
 SeverityMedium: security.states
 SeverityUnknown: security.TestListFindingsReadsGitHubsSecretScanningExampleWithoutTheSecret (test)
-State: security.Finding
-StateAutoDismissed: security.closed
-StateDismissed: security.closed
-StateFixed: security.closed
+State: security.Filter
+StateAutoDismissed: security.Filter.states
+StateChange: security.SetState
+StateChange.Comment: security.StateChange.body
+StateChange.DismissalRequest: security.StateChange.body
+StateChange.Reason: security.StateChange.body
+StateChange.State: security.StateChange.body
+StateDismissed: security.Filter.states
+StateFixed: security.Filter.states
 StateOpen: security.ConfirmFinding
-StateResolved: security.closed
-StateUnknown: security.TestAMemberOutsideTheSchemaOrNullIsUnknown (test)
+StateResolved: security.Filter.states
+StateUnknown: security.TestAFilterTheClassDoesNotTakeIsRefusedBeforeAnyRequest (test)
 Tool: security.Finding
 Tool.GUID: security.codeFinding
 Tool.Name: security.codeFinding
 Tool.Version: security.codeFinding
 Validity: security.Secret
-ValidityActive: security.states
-ValidityInactive: security.states
+ValidityActive: security.SetValidity
+ValidityInactive: security.SetValidity
 ValidityUnknown: security.states
 Vulnerability: security.Advisory
 Vulnerability.Ecosystem: security.dependabotFinding

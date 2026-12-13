@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
@@ -43,13 +42,7 @@ var closed = map[Class][]State{
 //	security.ConfirmFinding:dependency  GitHub core, estimate 1, 1 point (ClassDependency)
 //	security.ConfirmFinding:secret  GitHub core, estimate 1, 1 point (ClassSecret)
 func ConfirmFinding(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, class Class, id string) (Presence, error) {
-	if class.variant() == "" {
-		return PresenceUnknown, seam.Invalid(seam.Say("no alert class named"))
-	}
-	if n, err := strconv.Atoi(id); err != nil || n < 1 || strconv.Itoa(n) != id {
-		return PresenceUnknown, seam.Invalid(seam.Say("the id is not an alert number"))
-	}
-	segments, err := seam.RepoSegments(repo)
+	segments, err := target(repo, class, id)
 	if err != nil {
 		return PresenceUnknown, err
 	}
@@ -60,7 +53,7 @@ func ConfirmFinding(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoR
 		Number int    `json:"number"`
 	}
 	call := &seam.Call{
-		Variant: class.variant(), Segments: append(segments, id), Query: class.query(),
+		Variant: class.variant(), Segments: segments, Query: class.query(),
 		Answers: []int{http.StatusForbidden, http.StatusNotFound}, Problem: &problem,
 	}
 	a, err := x.Read(ctx, opConfirmFinding, call, &w)
@@ -68,7 +61,10 @@ func ConfirmFinding(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoR
 	case err != nil:
 		return PresenceUnknown, err
 	case a.Status >= http.StatusBadRequest:
-		return refusal(ctx, x, class, segments, a, problem.Message, true)
+		return refusal(class, segments[:2], a, problem.Message, true, func(call *seam.Call, into any) error {
+			_, err := x.Read(ctx, opConfirmFinding, call, into)
+			return err
+		})
 	case alertID(w.Number) != id:
 		return PresenceUnknown, a.Refuse(forgeapi.CodeAnswerMismatch, seam.Say("the answer names another alert than the number asked for"))
 	}

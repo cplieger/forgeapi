@@ -30,9 +30,16 @@ type wireCodeLocation struct {
 }
 
 type wireCodeAlert struct {
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Tool      struct {
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	FixedAt          time.Time  `json:"fixed_at"`
+	DismissedAt      time.Time  `json:"dismissed_at"`
+	DismissedBy      *wireUser  `json:"dismissed_by"`
+	ApprovedBy       *wireUser  `json:"dismissal_approved_by"`
+	DismissedReason  string     `json:"dismissed_reason"`
+	DismissedComment string     `json:"dismissed_comment"`
+	Assignees        []wireUser `json:"assignees"`
+	Tool             struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
 		GUID    string `json:"guid"`
@@ -69,21 +76,8 @@ type wireCodeAlert struct {
 		HTMLURL    string   `json:"html_url"`
 		Number     int      `json:"number"`
 	} `json:"linked_issues"`
-	Instance struct {
-		Ref         string `json:"ref"`
-		AnalysisKey string `json:"analysis_key"`
-		Environment string `json:"environment"`
-		Category    string `json:"category"`
-		State       string `json:"state"`
-		CommitSHA   string `json:"commit_sha"`
-		HTMLURL     string `json:"html_url"`
-		Message     struct {
-			Text string `json:"text"`
-		} `json:"message"`
-		Classifications []string         `json:"classifications"`
-		Location        wireCodeLocation `json:"location"`
-	} `json:"most_recent_instance"`
-	Number int `json:"number"`
+	Instance wireInstance `json:"most_recent_instance"`
+	Number   int          `json:"number"`
 }
 
 type wirePackage struct {
@@ -124,10 +118,17 @@ func (n *number) UnmarshalJSON(b []byte) error {
 }
 
 type wireDependabotAlert struct {
-	Vulnerability wireVulnerability `json:"security_vulnerability"`
-	CreatedAt     time.Time         `json:"created_at"`
-	UpdatedAt     time.Time         `json:"updated_at"`
-	Dependency    struct {
+	Vulnerability    wireVulnerability `json:"security_vulnerability"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+	FixedAt          time.Time         `json:"fixed_at"`
+	AutoDismissedAt  time.Time         `json:"auto_dismissed_at"`
+	DismissedAt      time.Time         `json:"dismissed_at"`
+	DismissedBy      *wireUser         `json:"dismissed_by"`
+	DismissedReason  string            `json:"dismissed_reason"`
+	DismissedComment string            `json:"dismissed_comment"`
+	Assignees        []wireUser        `json:"assignees"`
+	Dependency       struct {
 		Package            wirePackage `json:"package"`
 		ManifestPath       string      `json:"manifest_path"`
 		VersionRequirement string      `json:"version_requirement"`
@@ -201,28 +202,55 @@ type wireSecretLocation struct {
 }
 
 type wireSecretAlert struct {
-	CreatedAt       time.Time           `json:"created_at"`
-	UpdatedAt       time.Time           `json:"updated_at"`
-	BypassedAt      time.Time           `json:"push_protection_bypassed_at"`
-	Bypassed        *bool               `json:"push_protection_bypassed"`
-	BypassedBy      *wireUser           `json:"push_protection_bypassed_by"`
-	Reviewer        *wireUser           `json:"push_protection_bypass_request_reviewer"`
-	PubliclyLeaked  *bool               `json:"publicly_leaked"`
-	MultiRepo       *bool               `json:"multi_repo"`
-	Base64          *bool               `json:"is_base64_encoded"`
-	First           *wireSecretLocation `json:"first_location_detected"`
-	HTMLURL         string              `json:"html_url"`
-	State           string              `json:"state"`
-	SecretType      string              `json:"secret_type"`
-	DisplayName     string              `json:"secret_type_display_name"`
-	Provider        string              `json:"provider"`
-	ProviderSlug    string              `json:"provider_slug"`
-	ReviewerComment string              `json:"push_protection_bypass_request_reviewer_comment"`
-	RequestComment  string              `json:"push_protection_bypass_request_comment"`
-	RequestURL      string              `json:"push_protection_bypass_request_html_url"`
-	Validity        string              `json:"validity"`
-	Number          int                 `json:"number"`
-	MoreLocations   bool                `json:"has_more_locations"`
+	CreatedAt         time.Time           `json:"created_at"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+	ResolvedAt        time.Time           `json:"resolved_at"`
+	ResolvedBy        *wireUser           `json:"resolved_by"`
+	AssignedTo        *wireUser           `json:"assigned_to"`
+	Resolution        string              `json:"resolution"`
+	ResolutionComment string              `json:"resolution_comment"`
+	BypassedAt        time.Time           `json:"push_protection_bypassed_at"`
+	Bypassed          *bool               `json:"push_protection_bypassed"`
+	BypassedBy        *wireUser           `json:"push_protection_bypassed_by"`
+	Reviewer          *wireUser           `json:"push_protection_bypass_request_reviewer"`
+	PubliclyLeaked    *bool               `json:"publicly_leaked"`
+	MultiRepo         *bool               `json:"multi_repo"`
+	Base64            *bool               `json:"is_base64_encoded"`
+	First             *wireSecretLocation `json:"first_location_detected"`
+	HTMLURL           string              `json:"html_url"`
+	State             string              `json:"state"`
+	SecretType        string              `json:"secret_type"`
+	DisplayName       string              `json:"secret_type_display_name"`
+	Provider          string              `json:"provider"`
+	ProviderSlug      string              `json:"provider_slug"`
+	ReviewerComment   string              `json:"push_protection_bypass_request_reviewer_comment"`
+	RequestComment    string              `json:"push_protection_bypass_request_comment"`
+	RequestURL        string              `json:"push_protection_bypass_request_html_url"`
+	Validity          string              `json:"validity"`
+	Number            int                 `json:"number"`
+	MoreLocations     bool                `json:"has_more_locations"`
+}
+
+// wireLocation is one place a secret stands, its kind named.
+type wireLocation struct {
+	Type    string             `json:"type"`
+	Details wireSecretLocation `json:"details"`
+}
+
+// wireInstance is one place a code-scanning alert stands.
+type wireInstance struct {
+	Ref         string `json:"ref"`
+	AnalysisKey string `json:"analysis_key"`
+	Environment string `json:"environment"`
+	Category    string `json:"category"`
+	State       string `json:"state"`
+	CommitSHA   string `json:"commit_sha"`
+	HTMLURL     string `json:"html_url"`
+	Message     struct {
+		Text string `json:"text"`
+	} `json:"message"`
+	Classifications []string         `json:"classifications"`
+	Location        wireCodeLocation `json:"location"`
 }
 
 // wireProblem is GitHub's error body.

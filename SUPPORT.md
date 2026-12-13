@@ -164,6 +164,12 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | --- | --- | --- | --- | --- |
 | `security.ListFindings` | supported | unsupported | unsupported | unsupported |
 | `security.ConfirmFinding` | supported | unsupported | unsupported | unsupported |
+| `security.SetState` | supported | unsupported | unsupported | unsupported |
+| `security.Assign` | supported | unsupported | unsupported | unsupported |
+| `security.SetValidity` | supported | unsupported | unsupported | unsupported |
+| `security.ClearValidity` | supported | unsupported | unsupported | unsupported |
+| `security.ListInstances` | supported | unsupported | unsupported | unsupported |
+| `security.ListLocations` | supported | unsupported | unsupported | unsupported |
 
 ## Extension `gitlab/ci`
 
@@ -356,6 +362,16 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `security.ConfirmFinding:code` | ClassCode | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `security.ConfirmFinding:dependency` | ClassDependency | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `security.ConfirmFinding:secret` | ClassSecret | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.SetState:code` | ClassCode | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.SetState:dependency` | ClassDependency | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.SetState:secret` | ClassSecret | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.Assign:code` | ClassCode | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.Assign:dependency` | ClassDependency | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.Assign:secret` | ClassSecret | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.SetValidity` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.ClearValidity` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.ListInstances` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ListLocations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ListTargets` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ReadTarget` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
