@@ -128,8 +128,13 @@ func newModuleLoader(t *testing.T) *moduleLoader {
 		paths = append(paths, f[0])
 	}
 	for _, path := range paths {
-		l.pkg(path, "")
 		p := l.pkgs[path]
+		// A package of tests alone is in no build and the base ships without
+		// it, so a use there would make the golden differ with it absent.
+		if len(p.files) == 0 {
+			continue
+		}
+		l.pkg(path, "")
 		if len(p.tests) > 0 {
 			l.pkg(path, path)
 		}
