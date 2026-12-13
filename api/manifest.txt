@@ -659,7 +659,7 @@ Page.Moved: forgeapi.giteaClient.listIssues
 Page.Next: actions.union.walk
 Page.Partial: actions.ListQueuedRuns
 Page.RepoForgeID: forgeapi.giteaClient.listPRs
-Page.Total: forgeapi.giteaClient.listIssues
+Page.Total: forgeapi.acrossPage
 ParseRemote: forgeapi.ExampleParseRemote (test)
 Partial: actions.union
 Partial.Fetched: forgeapi.giteaClient.partial

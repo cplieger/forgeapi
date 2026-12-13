@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -49,50 +50,84 @@ func (c *gitlabClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return bounded, nil
 	}
 	query.Set("scope", "created_by_me")
-	return c.issuePage(ctx, op, "GET /issues", []transport.Part{transport.Literal("/issues")}, query, walk)
+	return acrossPage(ctx, c, op, gitlabIssuesAcross(c), "GET /issues", []transport.Part{transport.Literal("/issues")}, query, walk)
 }
 
-// issuePage reads one page of an issue route whose rows name their own
-// projects.
-func (c *gitlabClient) issuePage(ctx context.Context, op, row string, route []transport.Part, query url.Values, walk gitlabRestWalk) (Page[Issue], error) {
-	query.Set(keyState, gitlabOpenItems)
-	query.Set("with_labels_details", "true")
-	var rows []gitlabwire.RestIssue
+// gitlabAcross is one kind of open item a cross-repository list reads: its
+// rows' wire type R, their normalizer at home, or at the project the row's
+// own reference names where home is zero, its route segment under a project
+// or group, and the list's name in a refusal.
+type gitlabAcross[R, T any] struct {
+	normalize func(r *R, home RepoRef) T
+	segment   string
+	list      string
+}
+
+// gitlabIssuesAcross is the issue kind.
+func gitlabIssuesAcross(c *gitlabClient) gitlabAcross[gitlabwire.RestIssue, Issue] {
+	return gitlabAcross[gitlabwire.RestIssue, Issue]{segment: "/issues", list: "the issue list", normalize: func(r *gitlabwire.RestIssue, home RepoRef) Issue {
+		if home.Selector == "" {
+			home = gitlabReferenced(r.References)
+		}
+		return c.normalizeIssue(r, home)
+	}}
+}
+
+// readAcross is one page of kind's rows at route, normalized at home.
+func readAcross[R, T any](ctx context.Context, c *gitlabClient, op string, kind gitlabAcross[R, T], row string, route []transport.Part, query url.Values, home RepoRef) ([]T, *transport.Response, error) {
+	var rows []R
 	resp, err := c.readListed(ctx, op, row, route, query, nil, &rows)
 	if err != nil {
-		return Page[Issue]{}, err
+		return nil, nil, err
+	}
+	items := make([]T, 0, len(rows))
+	for i := range rows {
+		items = append(items, kind.normalize(&rows[i], home))
+	}
+	return items, resp, nil
+}
+
+// acrossPage reads one page of a route of kind whose rows name their own
+// projects.
+func acrossPage[R, T any](ctx context.Context, c *gitlabClient, op string, kind gitlabAcross[R, T], row string, route []transport.Part, query url.Values, walk gitlabRestWalk) (Page[T], error) {
+	query.Set(keyState, gitlabOpenItems)
+	query.Set("with_labels_details", "true")
+	items, resp, err := readAcross(ctx, c, op, kind, row, route, query, RepoRef{})
+	if err != nil {
+		return Page[T]{}, err
 	}
 	total, ok := statedTotal(resp.Header, "X-Total")
 	if !ok {
-		return Page[Issue]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
-			codes.KindUpstream, "the issue list answered an X-Total that is not a count")
-	}
-	items := make([]Issue, 0, len(rows))
-	for i := range rows {
-		items = append(items, c.normalizeIssue(&rows[i], gitlabReferenced(&rows[i])))
+		return Page[T]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
+			codes.KindUpstream, kind.list+" answered an X-Total that is not a count")
 	}
 	next := walk.next(resp.Header)
-	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total}, nil
+	return Page[T]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total}, nil
 }
 
-// gitlabReferenced is the project an issue row names in its full reference,
-// a family-only reference where it names none.
-func gitlabReferenced(r *gitlabwire.RestIssue) RepoRef {
-	if r.References == nil {
+// gitlabReferenced is the project a row's references name in their full
+// reference, a family-only reference where they name none.
+func gitlabReferenced(r *gitlabwire.References) RepoRef {
+	if r == nil {
 		return RepoRef{Family: FamilyGitLab}
 	}
-	path, _, found := strings.Cut(r.References.Full, "#")
+	path, _, found := strings.Cut(r.Full, "#")
 	if !found || ValidateSelector(FamilyGitLab, path) != nil {
 		return RepoRef{Family: FamilyGitLab}
 	}
 	return gitlabRepoRef(path)
 }
 
-// ownerIssues is the cross-repository issue list under an owner scope: a
-// group's open issues by the group route, or a user's by its projects, one
-// page of projects a page. The owner's kind is read on every page, and a
-// continuation of the other walk is refused.
+// ownerIssues is the cross-repository issue list under an owner scope.
 func (c *gitlabClient) ownerIssues(ctx context.Context, op string, set *transport.ListSettings) (Page[Issue], error) {
+	return ownerItems(ctx, c, op, set, gitlabIssuesAcross(c), url.Values{})
+}
+
+// ownerItems is a cross-repository list of kind under an owner scope, each
+// route sent filter: a group's open items by the group route, or a user's
+// by its projects, one page of projects a page. The owner's kind is read on
+// every page, and a continuation of the other walk is refused.
+func ownerItems[R, T any](ctx context.Context, c *gitlabClient, op string, set *transport.ListSettings, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
 	pc := c.core.PageCall(op, RepoRef{}.Encode(), set)
 	after := Cursor(set.After)
 	userWalk := strings.HasPrefix(string(after), gitlabAcrossCursorPrefix)
@@ -105,23 +140,24 @@ func (c *gitlabClient) ownerIssues(ctx context.Context, op string, set *transpor
 		walk, err = gitlabRestWalkAt(pc, after)
 	}
 	if err != nil {
-		return Page[Issue]{}, err
+		return Page[T]{}, err
 	}
-	if bounded, ok := c.unpagedList[Issue](after); ok {
+	if bounded, ok := c.unpagedList[T](after); ok {
 		return bounded, nil
 	}
 	ns, err := c.ownerLookup(ctx, op, set.Owner)
 	switch {
 	case err != nil:
-		return Page[Issue]{}, err
+		return Page[T]{}, err
 	case ns.group != "" && !userWalk:
 		query := url.Values{gitlabKeyPage: {strconv.Itoa(walk.page)}, gitlabKeyPerPage: {strconv.Itoa(set.PageBound)}}
-		route := []transport.Part{transport.Literal("/groups/"), transport.ProjectPath(ns.group), transport.Literal("/issues")}
-		return c.issuePage(ctx, op, "GET /groups/{id}/issues", route, query, walk)
+		maps.Copy(query, filter)
+		route := []transport.Part{transport.Literal("/groups/"), transport.ProjectPath(ns.group), transport.Literal(kind.segment)}
+		return acrossPage(ctx, c, op, kind, "GET /groups/{id}"+kind.segment, route, query, walk)
 	case ns.user != "" && (userWalk || after == ""):
-		return c.userIssues(ctx, op, pc, ns.user, at)
+		return userItems(ctx, c, op, pc, ns.user, at, kind, filter)
 	}
-	return Page[Issue]{}, transport.Local(CodeCursorInvalid, "continuation was minted for another kind of owner than this one now is")
+	return Page[T]{}, transport.Local(CodeCursorInvalid, "continuation was minted for another kind of owner than this one now is")
 }
 
 // gitlabUserWalkAt reads a user namespace walk's position from its
@@ -140,56 +176,54 @@ func gitlabUserWalkAt(pc transport.PageCall, c Cursor) ([3]int, error) {
 	return [3]int{pos[0], pos[1], pos[2]}, nil
 }
 
-// userIssues reads one page of a user namespace walk at at, the project
-// page, the project on it and its item page: the page's projects, each
-// one's open items from the walk's item page, ending at a project whose
+// userItems reads one page of a user namespace walk of kind at at, the
+// project page, the project on it and its item page: the page's projects,
+// each one's open items from the walk's item page, ending at a project whose
 // items continue. An empty first page of projects is GitLab's answer for a
 // private profile too ("List a user's projects", doc/api/projects.md), so it
 // is marked [PartialProfileHidden].
-func (c *gitlabClient) userIssues(ctx context.Context, op string, pc transport.PageCall, user string, at [3]int) (Page[Issue], error) {
+func userItems[R, T any](ctx context.Context, c *gitlabClient, op string, pc transport.PageCall, user string, at [3]int, kind gitlabAcross[R, T], filter url.Values) (Page[T], error) {
 	var projects []gitlabwire.RestProjectID
 	resp, err := c.readListed(ctx, op, "GET /users/{owner}/projects",
 		[]transport.Part{transport.Literal("/users/"), transport.Segment(user), transport.Literal("/projects")},
 		url.Values{"simple": {memberTrue}, gitlabKeyPage: {strconv.Itoa(at[0])}, gitlabKeyPerPage: {strconv.Itoa(gitlabProjectsPerPage)}}, nil, &projects)
 	if err != nil {
-		return Page[Issue]{}, err
+		return Page[T]{}, err
 	}
 	if at[0] == 1 && len(projects) == 0 {
-		return Page[Issue]{Partial: c.profileHidden()}, nil
+		return Page[T]{Partial: c.profileHidden()}, nil
 	}
-	var items []Issue
+	var items []T
 	for j := at[1]; j < len(projects); j++ {
 		page := 1
 		if j == at[1] {
 			page = at[2]
 		}
-		route := []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(projects[j].ID, 10)), transport.Literal("/issues")}
+		route := []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(projects[j].ID, 10)), transport.Literal(kind.segment)}
 		query := url.Values{
 			keyState: {gitlabOpenItems}, "with_labels_details": {"true"},
 			gitlabKeyPage: {strconv.Itoa(page)}, gitlabKeyPerPage: {strconv.Itoa(gitlabItemsPerPage)},
 		}
-		var rows []gitlabwire.RestIssue
-		answer, err := c.readListed(ctx, op, "GET /projects/{id}/issues", route, query, nil, &rows)
+		maps.Copy(query, filter)
+		rows, answer, err := readAcross(ctx, c, op, kind, "GET /projects/{id}"+kind.segment, route, query, gitlabRepoRef(projects[j].PathWithNamespace))
 		if err != nil {
-			return Page[Issue]{}, err
+			return Page[T]{}, err
 		}
-		for i := range rows {
-			items = append(items, c.normalizeIssue(&rows[i], gitlabRepoRef(projects[j].PathWithNamespace)))
-		}
+		items = append(items, rows...)
 		if next, more := gitlabNextPage(answer.Header); more {
-			return c.walkPage(items, Cursor(pc.Mint(gitlabAcrossCursorPrefix, at[0], j, next)), at[0]), nil
+			return walkPage(c, items, Cursor(pc.Mint(gitlabAcrossCursorPrefix, at[0], j, next)), at[0]), nil
 		}
 	}
 	var next Cursor
 	if _, more := gitlabNextPage(resp.Header); more {
 		next = Cursor(pc.Mint(gitlabAcrossCursorPrefix, at[0]+1, 0, 1))
 	}
-	return c.walkPage(items, next, at[0]), nil
+	return walkPage(c, items, next, at[0]), nil
 }
 
 // walkPage is one page of a user namespace walk at project page pages.
-func (c *gitlabClient) walkPage(items []Issue, next Cursor, pages int) Page[Issue] {
-	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, pages)}
+func walkPage[T any](c *gitlabClient, items []T, next Cursor, pages int) Page[T] {
+	return Page[T]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, pages)}
 }
 
 // profileHidden is the marker of an empty first page of a user's projects,
