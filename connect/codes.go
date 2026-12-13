@@ -107,7 +107,7 @@ func owner() *httpwire.Owner {
 			"ErrConfigInvalid": ErrConfigInvalid, "ErrVersionInvalid": ErrVersionInvalid,
 			"ErrDeviceNotFound": ErrDeviceNotFound, "ErrDeviceBusy": ErrDeviceBusy,
 			"ErrDevicePending": ErrDevicePending, "ErrGrantConsumed": ErrGrantConsumed,
-			"ErrNotAuthorized": ErrNotAuthorized,
+			"ErrNotAuthorized": ErrNotAuthorized, "ErrClosed": ErrClosed,
 		},
 		Types: map[string]reflect.Type{"MissingGrantsError": reflect.TypeFor[*MissingGrantsError]()},
 		Outside: map[string]string{
@@ -116,6 +116,7 @@ func owner() *httpwire.Owner {
 			"ErrConfigInvalid":    "New answers it at start, before any row is built",
 			"ErrVersionInvalid":   "the binder refuses a malformed version as bad_query before forge.remove's handler",
 			"ErrCapsInsufficient": "a save answers it as a MissingGrantsError, which carries the grants",
+			"ErrClosed":           "an app closes its Connector as it stops serving, so a row racing that answers internal_error",
 		},
 		Codes: ownerCodes,
 	}
@@ -181,13 +182,13 @@ func wireError(err error) error {
 		return err
 	}
 	e := &httpwire.Error{Code: baseCode(fe), Reason: fe.Code}
-	switch e.Code {
-	case codeStoreFailed:
+	if e.Code == codeStoreFailed {
 		if fe.Retryable {
 			e.Code = codeStoreDown
 		}
 		e.Reason = ""
-	case codeRateLimited:
+	}
+	if e.Code == codeRateLimited {
 		e.RetryAfter = max(fe.RetryAfter, time.Second)
 	}
 	return e

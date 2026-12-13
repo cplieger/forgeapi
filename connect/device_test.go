@@ -27,15 +27,16 @@ const dotCom = "https://github.com"
 // every other request to api, a githubtest fake, where one is set.
 type deviceWire struct {
 	api *url.URL
-	// hold, where set, keeps each device-code request waiting until it
-	// closes, counting it in entered first.
-	hold    chan struct{}
-	entered chan struct{}
-	codes   string
-	polls   []string
-	sent    []string
-	n       int
-	mu      sync.Mutex
+	// hold and pollHold, where set, keep each device-code request and each
+	// poll waiting until they close, counting it in entered first.
+	hold     chan struct{}
+	pollHold chan struct{}
+	entered  chan struct{}
+	codes    string
+	polls    []string
+	sent     []string
+	n        int
+	mu       sync.Mutex
 }
 
 func newDeviceWire(codes string, polls ...string) *deviceWire {
@@ -107,10 +108,13 @@ func (w *deviceWire) RoundTrip(r *http.Request) (*http.Response, error) {
 func (w *deviceWire) holding(path string) chan struct{} {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if path != "/login/device/code" {
-		return nil
+	switch path {
+	case "/login/device/code":
+		return w.hold
+	case "/login/oauth/access_token":
+		return w.pollHold
 	}
-	return w.hold
+	return nil
 }
 
 // count is how many requests of what ("start" or "poll") left.
@@ -683,4 +687,99 @@ func TestADeviceDraftNamesNoOtherCredential(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCloseEndsEverySignInAndWaitsForItsPoller(t *testing.T) {
+	t.Run("a poller waiting out its interval", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c, w, _ := inBubble(t, codesOf(dotCom+"/login/device", 5, 900))
+			dev := mustStart(t, c, person, deviceDraft("forge"))
+			start := time.Now()
+			c.Close()
+			if d := time.Since(start); d != 0 {
+				t.Errorf("Close returned after %v; want at once", d)
+			}
+			time.Sleep(time.Minute)
+			if n := w.count("poll"); n != 0 {
+				t.Errorf("a closed sign-in sent %d polls; want 0", n)
+			}
+			if _, err := c.ReadDevice(person, dev.Handle); !errors.Is(err, ErrClosed) {
+				t.Errorf("ReadDevice after Close = %v; want ErrClosed", err)
+			}
+		})
+	})
+	t.Run("a poller in a poll", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c, w, _ := inBubble(t, codesOf(dotCom+"/login/device", 5, 900))
+			w.pollHold, w.entered = make(chan struct{}), make(chan struct{}, 1)
+			mustStart(t, c, person, deviceDraft("forge"))
+			<-w.entered
+			closed := make(chan struct{})
+			go func() {
+				c.Close()
+				close(closed)
+			}()
+			synctest.Wait()
+			select {
+			case <-closed:
+				t.Fatal("Close returned while the poller's poll was in flight")
+			default:
+			}
+			close(w.pollHold)
+			<-closed
+			if n := w.count("poll"); n != 1 {
+				t.Errorf("the poller sent %d polls; want the 1 in flight at Close", n)
+			}
+		})
+	})
+	t.Run("a swept sign-in's poller in a poll", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			w := newDeviceWire(codesOf(dotCom+"/login/device", 5, 60), tokenPoll)
+			w.pollHold, w.entered = make(chan struct{}), make(chan struct{}, 1)
+			c := deviceConnector(t, testStore(t), w, func(cfg *Config) {
+				cfg.ClientOptions = append(cfg.ClientOptions, forgeapi.WithOperationTimeout(10*time.Minute))
+			})
+			dev := mustStart(t, c, person, deviceDraft("forge"))
+			h := c.devices.held[dev.Handle]
+			<-w.entered
+			time.Sleep(time.Minute + deviceSweepGrace)
+			if _, err := c.ReadDevice(person, dev.Handle); !errors.Is(err, ErrDeviceNotFound) {
+				t.Fatalf("ReadDevice once swept = %v; want ErrDeviceNotFound", err)
+			}
+			close(w.pollHold)
+			synctest.Wait()
+			h.mu.Lock()
+			state, token := h.state, h.rec.Token.Reveal()
+			h.mu.Unlock()
+			if state != handleEnded || token != "" {
+				t.Errorf("the swept handle is %v holding %q; want it ended, holding no grant", state, token)
+			}
+			start := time.Now()
+			c.Close()
+			if d := time.Since(start); d != 0 {
+				t.Errorf("Close returned after %v; want at once", d)
+			}
+		})
+	})
+	t.Run("a start in flight", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			c, w, _ := inBubble(t, codesOf(dotCom+"/login/device", 5, 900))
+			w.hold, w.entered = make(chan struct{}), make(chan struct{}, 1)
+			started := make(chan error, 1)
+			go func() {
+				_, err := c.StartDevice(t.Context(), person, deviceDraft("forge"), deviceRequest)
+				started <- err
+			}()
+			<-w.entered
+			c.Close()
+			close(w.hold)
+			if err := <-started; !errors.Is(err, ErrClosed) {
+				t.Errorf("a start answered after Close = %v; want ErrClosed", err)
+			}
+			time.Sleep(time.Minute)
+			if n := w.count("poll"); n != 0 || len(c.devices.held) != 0 || len(c.devices.starting) != 0 {
+				t.Errorf("after Close: %d polls, %d handles, %d reservations; want none", n, len(c.devices.held), len(c.devices.starting))
+			}
+		})
+	})
 }

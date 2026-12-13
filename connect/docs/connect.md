@@ -1,6 +1,6 @@
 # connect's rows
 
-connect serves a forge connection's lifecycle as six httpwire rows. This page covers each row, what it answers, the codes it can refuse with, the version a remove takes, a retarget and a device sign-in, for anyone wiring connect into an app or writing its client.
+connect serves a forge connection's lifecycle as seven httpwire rows. This page covers each row, what it answers, the codes it can refuse with, the version a remove takes, a retarget and a device sign-in, for anyone wiring connect into an app or writing its client.
 
 ## The rows
 
@@ -14,6 +14,7 @@ Each path is relative to the table's `Prefix`, `/api` for a product table.
 | `forge.remove` | `DELETE /forges/{key}?version=` | `Rows.Change` | `revoked`, whether the forge ended the removed token |
 | `forge.device.start` | `POST /forges/devices/start` | `Rows.Access` | a device sign-in: its handle, the user code, the verification page, the expiry and the poll interval in milliseconds |
 | `forge.device.read` | `GET /forges/devices/{handle}/read` | `Rows.Access` | the same sign-in, as far as it got: `polling`, `granted`, `saved` with the version, or `ended` with the code that ended it |
+| `forge.device.cancel` | `DELETE /forges/devices/{handle}` | `Rows.Access` | `204` with no body: the sign-in ended and its place freed |
 
 A request body carries your own connection type under `connection`, beside connect's members: the `key`, a pasted `token`, a sign-in's `device` handle and an optional `probe` of an `owner` and its `needs`. A draft with no `token` and no `device` keeps the saved credential, or carries an App key that your `Draft` sets.
 
@@ -44,11 +45,17 @@ After the removal commits, connect asks the forge once to end the token, and `re
 
 ## A retarget
 
-A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.start` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A retarget sends the saved token as saved and never refreshes it, so a token marked for reconnection, past its expiry or whose refresh token lapsed answers `reconnect_required` with nothing sent, even where the store would refresh it at the saved destination.
+A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.start` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A retarget sends the saved token as saved and never refreshes it, so connect reads the saved record's standing through `creds.Record.Standing` before anything is sent:
+
+- a record the store reads as ended answers `reconnect_required`, and connect logs one Warn line with the end reason and no token;
+- a token past its expiry answers `reconnect_required` too, logged as `expired_unrefreshed`, even where the store would refresh it at the saved destination;
+- a token a refresh is replacing waits for that refresh and is read again: the refreshed token is sent, a claim a stopped process left is spent and answers `reconnect_required`, a refresh still claimed after the wait answers `connection_busy`, and a record replaced meanwhile answers `connection_changed`;
+- a rotating token that states no expiry answers `reconnect_required`, as the store refuses it;
+- a token not yet due for a refresh is sent, even where its refresh token lapsed, since the token itself is still valid.
 
 ## A device sign-in
 
-`forge.device.start` runs the same retarget gate, then starts an OAuth device grant for the OAuth application `Rows.Grant` names, on GitHub or GitLab over `https`. One server-side poller per handle polls at the grant's own interval; `forge.device.read` reads its state and never polls. A handle is its starter's alone: another principal or session reads `not_found`, as an unknown or swept handle does. A principal holds at most 16 sign-ins and the process 256, every sign-in counting until a minute after its code expires, and a start past either answers `forge_device_busy`. No row cancels a sign-in: an app that offers a cancel frees its place at once through `Connector.CancelDevice`. `forge.check` and `forge.save` take the handle as the draft's `device`; one save consumes it, and any other request on it answers `grant_consumed`.
+`forge.device.start` runs the same retarget gate, then starts an OAuth device grant for the OAuth application `Rows.Grant` names, on GitHub or GitLab over `https`. One server-side poller per handle polls at the grant's own interval; `forge.device.read` reads its state and never polls. A handle is its starter's alone: another principal or session reads `not_found`, as an unknown or swept handle does. A principal holds at most 16 sign-ins and the process 256, every sign-in counting until a minute after its code expires, and a start past either answers `forge_device_busy`. `forge.device.cancel` ends a sign-in whatever its state and frees its place at once, sending nothing to the forge, as `Connector.CancelDevice` does in Go; a grant the person approves after it is handed to nobody, and the handle then reads `not_found` on every row. `forge.check` and `forge.save` take the handle as the draft's `device`; one save consumes it, and any other request on it answers `grant_consumed`.
 
 ## The codes
 
@@ -56,8 +63,8 @@ Every code but httpwire's own comes from connect's adapter, so it is in the cata
 
 | Code | Status | When |
 | --- | --- | --- |
-| `connection_changed` | 409 | the ticket does not open or names something else, the key moved since the check, or a remove's version is stale |
-| `connection_busy` | 409 | a token refresh of the connection met the save twice; `Retry-After` 1 s |
+| `connection_changed` | 409 | the ticket does not open or names something else, the key moved since the check or while a retarget waited for a refresh, or a remove's version is stale |
+| `connection_busy` | 409 | a token refresh of the connection met the save twice, or a retarget met a refresh of the saved token still claimed after waiting for it; `Retry-After` 1 s |
 | `connection_invalid` | 422 | the draft or its connection is refused; `reason` is forgeapi's code, or `draft` |
 | `reconnect_required` | 409 | the saved credential can no longer be used |
 | `connection_forbidden` | 403 | `Config.Authorize` refused the caller with an error wrapping `ErrNotAuthorized`, on `forge.save`, `forge.remove`, or a `forge.check` or `forge.device.start` sending a kept secret to a new destination; nothing sent or written. Any other `Authorize` error answers `internal_error` |

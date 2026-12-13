@@ -25,6 +25,9 @@ type Detected struct {
 //
 //nolint:gocritic // hugeParam: read once per request, as forgeapi.Open takes it
 func (c *Connector) Detect(ctx context.Context, conn forgeapi.Connection) (Detected, error) {
+	if err := c.open(); err != nil {
+		return Detected{}, err
+	}
 	conn.Credential, conn.Anonymous = nil, true
 	cl, err := forgeapi.Open(ctx, conn, c.cfg.ClientOptions...)
 	if err != nil {

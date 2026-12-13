@@ -1212,6 +1212,7 @@
                         "reconnect_required",
                         "forge_device_pending",
                         "grant_consumed",
+                        "connection_busy",
                         "wire_mismatch",
                         "account_mismatch"
                       ],
@@ -1257,12 +1258,18 @@
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, connection_busy, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
                 "pre_lookup": true,
                 "remediation": "Another account is signed in on this server now; reload, then act again as that account or sign in again.",
+                "status": 409
+              },
+              "connection_busy": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "The connection's token is being refreshed; send the request again after the Retry-After delay.",
                 "status": 409
               },
               "connection_changed": {
@@ -3796,6 +3803,595 @@
             "open": true
           }
         }
+      }
+    },
+    "/api/forges/devices/{handle}": {
+      "delete": {
+        "description": "Ends the caller's device sign-in whatever its state and frees its place at once, sending nothing to the forge; a grant the person approves after it is handed to nobody. A handle another caller started, one already cancelled, or one that ended and was swept answers not_found.",
+        "operationId": "forge.device.cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string",
+              "x-max-bytes": 64,
+              "x-min-bytes": 1
+            }
+          },
+          {
+            "in": "header",
+            "name": "Wire-Version",
+            "required": false,
+            "schema": {
+              "maxLength": 16,
+              "minLength": 16,
+              "pattern": "^[\\x20-\\x7E]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account the request was built for, as an RFC 9651 String: the Account-Hint of the answer the screen was built from, \"\" signed out. Required on a write by a signed-in session; a write with no principal may omit it. A request authenticated by anything but a session must omit it. A malformed value, or one naming another account, is refused account_mismatch.",
+            "in": "header",
+            "name": "Account-Expect",
+            "required": false,
+            "schema": {
+              "minLength": 2,
+              "pattern": "^[\\x20-\\x7E]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "format": "uri-reference",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "idempotency_key_unsupported"
+                      ],
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": []
+                    },
+                    "fields": {
+                      "items": {
+                        "$ref": "#/components/schemas/EnvelopeField"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "retry_after_ms": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "upstream": {
+                      "$ref": "#/components/schemas/Upstream"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "remediation",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request: idempotency_key_unsupported",
+            "x-error-codes": {
+              "idempotency_key_unsupported": {
+                "no_effect": true,
+                "pre_lookup": true,
+                "remediation": "Resend without the Idempotency-Key header; this endpoint does not take one.",
+                "status": 400
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "auth_required"
+                      ],
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": []
+                    },
+                    "fields": {
+                      "items": {
+                        "$ref": "#/components/schemas/EnvelopeField"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "retry_after_ms": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "upstream": {
+                      "$ref": "#/components/schemas/Upstream"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "remediation",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unauthorized: auth_required",
+            "x-error-codes": {
+              "auth_required": {
+                "no_effect": true,
+                "pre_lookup": true,
+                "remediation": "Sign in, then resend the request.",
+                "status": 401
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "host_not_allowed"
+                      ],
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": []
+                    },
+                    "fields": {
+                      "items": {
+                        "$ref": "#/components/schemas/EnvelopeField"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "retry_after_ms": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "upstream": {
+                      "$ref": "#/components/schemas/Upstream"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "remediation",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Forbidden: host_not_allowed",
+            "x-error-codes": {
+              "host_not_allowed": {
+                "no_effect": false,
+                "remediation": "Use one of the server's configured host names.",
+                "status": 403
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "not_found",
+                        "invalid_path"
+                      ],
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": []
+                    },
+                    "fields": {
+                      "items": {
+                        "$ref": "#/components/schemas/EnvelopeField"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "retry_after_ms": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "upstream": {
+                      "$ref": "#/components/schemas/Upstream"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "remediation",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found: not_found, invalid_path",
+            "x-error-codes": {
+              "invalid_path": {
+                "no_effect": true,
+                "remediation": "Check the path's values; nothing is served at them.",
+                "status": 404
+              },
+              "not_found": {
+                "no_effect": false,
+                "remediation": "Check the path; nothing is served at it.",
+                "status": 404
+              }
+            }
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "method_not_allowed"
+                      ],
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": []
+                    },
+                    "fields": {
+                      "items": {
+                        "$ref": "#/components/schemas/EnvelopeField"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "retry_after_ms": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "upstream": {
+                      "$ref": "#/components/schemas/Upstream"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "remediation",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Method Not Allowed: method_not_allowed",
+            "x-error-codes": {
+              "method_not_allowed": {
+                "no_effect": false,
+                "remediation": "Resend with a method the Allow header lists.",
+                "status": 405
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "wire_mismatch",
+                        "account_mismatch"
+                      ],
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": []
+                    },
+                    "fields": {
+                      "items": {
+                        "$ref": "#/components/schemas/EnvelopeField"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "retry_after_ms": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "upstream": {
+                      "$ref": "#/components/schemas/Upstream"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "remediation",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict: wire_mismatch, account_mismatch",
+            "x-error-codes": {
+              "account_mismatch": {
+                "no_effect": true,
+                "pre_lookup": true,
+                "remediation": "Another account is signed in on this server now; reload, then act again as that account or sign in again.",
+                "status": 409
+              },
+              "wire_mismatch": {
+                "no_effect": true,
+                "pre_lookup": true,
+                "remediation": "Reload the client: the server's API changed since it loaded.",
+                "status": 409
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "rate_limited"
+                      ],
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": []
+                    },
+                    "fields": {
+                      "items": {
+                        "$ref": "#/components/schemas/EnvelopeField"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "retry_after_ms": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "upstream": {
+                      "$ref": "#/components/schemas/Upstream"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "remediation",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Too Many Requests: rate_limited",
+            "x-error-codes": {
+              "rate_limited": {
+                "no_effect": true,
+                "pre_lookup": true,
+                "remediation": "Wait for the Retry-After delay, then retry.",
+                "status": 429
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "internal_error",
+                        "internal_not_run"
+                      ],
+                      "type": "string"
+                    },
+                    "detail": {
+                      "enum": []
+                    },
+                    "fields": {
+                      "items": {
+                        "$ref": "#/components/schemas/EnvelopeField"
+                      },
+                      "type": "array"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "remediation": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "retry_after_ms": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "upstream": {
+                      "$ref": "#/components/schemas/Upstream"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "remediation",
+                    "request_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal Server Error: internal_error, internal_not_run",
+            "x-error-codes": {
+              "internal_error": {
+                "no_effect": false,
+                "remediation": "The request may have run: check its result before sending it again; if it fails again, report its request id.",
+                "status": 500
+              },
+              "internal_not_run": {
+                "no_effect": true,
+                "pre_lookup": true,
+                "remediation": "The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.",
+                "status": 500
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": [
+              "admin"
+            ]
+          },
+          {
+            "key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Cancel a device sign-in",
+        "x-access": {
+          "class": "scoped",
+          "scope": "admin"
+        },
+        "x-adapter": "connect"
       }
     },
     "/api/forges/devices/{handle}/read": {

@@ -258,7 +258,7 @@ func (rc *rowsCase) checkAndSave(t *testing.T, token string) string {
 	return saved.Version
 }
 
-func TestTheAdapterMountsSixForgeRows(t *testing.T) {
+func TestTheAdapterMountsSevenForgeRows(t *testing.T) {
 	rc := newRowsCase(t, nil)
 	var names []string
 	for _, ep := range rc.api.Table().Endpoints {
@@ -266,7 +266,7 @@ func TestTheAdapterMountsSixForgeRows(t *testing.T) {
 			names = append(names, ep.Name)
 		}
 	}
-	want := []string{connect.RowDetect, connect.RowCheck, connect.RowSave, connect.RowRemove, connect.RowDeviceStart, connect.RowDeviceRead}
+	want := []string{connect.RowDetect, connect.RowCheck, connect.RowSave, connect.RowRemove, connect.RowDeviceStart, connect.RowDeviceRead, connect.RowDeviceCancel}
 	if !slices.Equal(names, want) {
 		t.Errorf("rows = %q, want %q", names, want)
 	}
@@ -465,6 +465,23 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 	})
 }
 
+// TestTheRowsSendingASavedTokenAnswerBusy holds connection_busy on the rows
+// that send a kept token, which a retarget meets while a refresh holds it,
+// and off forge.device.start, whose draft keeps no token.
+func TestTheRowsSendingASavedTokenAnswerBusy(t *testing.T) {
+	a, err := connect.Adapter(&connect.Connector{}, rowsFor())
+	if err != nil {
+		t.Fatalf("Adapter = %v", err)
+	}
+	busy := map[string]bool{connect.RowCheck: true, connect.RowSave: true, connect.RowDeviceStart: false}
+	for _, ep := range a.Endpoints {
+		want, ok := busy[ep.Name]
+		if ok && slices.Contains(ep.Codes, "connection_busy") != want {
+			t.Errorf("%s lists connection_busy = %t; want %t", ep.Name, !want, want)
+		}
+	}
+}
+
 // TestADeviceStartRetargetAsksTheSaveAuthority keeps a saved gateway
 // header for another web base: a session whose Authorize refuses is
 // answered connection_forbidden, with nothing sent.
@@ -554,6 +571,13 @@ func TestTheDeviceRows(t *testing.T) {
 			t.Errorf("forge.device.read = %d %s, want not_found", a.status, a.body)
 		}
 	})
+	t.Run("cancelling_an_unknown_handle", func(t *testing.T) {
+		rc := newRowsCase(t, nil)
+		a := rc.send(t, http.MethodDelete, "/api/forges/devices/nope", "", "s1", "")
+		if a.status != http.StatusNotFound || a.env.Code != "not_found" {
+			t.Errorf("forge.device.cancel = %d %s, want not_found", a.status, a.body)
+		}
+	})
 	t.Run("no_oauth_application", func(t *testing.T) {
 		rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) { r.Grant = nil })
 		a := rc.send(t, http.MethodPost, "/api/forges/devices/start", `{"key":"forge","connection":`+rc.conn("")+`}`, "s1", "")
@@ -594,5 +618,86 @@ func TestDetectOverTheRow(t *testing.T) {
 	var got connect.DetectResult
 	if err := json.Unmarshal(a.body, &got); a.status != http.StatusOK || err != nil || got.Family != "github" || got.Product != "ghes" {
 		t.Errorf("forge.detect = %d %s, want a GHES github", a.status, a.body)
+	}
+}
+
+// pendingGrant answers github.com's device-code endpoint and every poll as
+// pending, so each sign-in it starts stays polling.
+type pendingGrant struct{}
+
+func (pendingGrant) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		_, _ = io.Copy(io.Discard, r.Body)
+	}
+	status, body := http.StatusNotFound, `{"message":"Not Found"}`
+	switch r.URL.Path {
+	case "/login/device/code":
+		status, body = http.StatusOK, `{"device_code":"device-1","user_code":"WDJB-MJHT","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}`
+	case "/login/oauth/access_token":
+		status, body = http.StatusBadRequest, `{"error":"authorization_pending"}`
+	}
+	return &http.Response{
+		StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(body)), Request: r, ContentLength: -1,
+	}, nil
+}
+
+// TestCancelOverTheRowFreesAPlace fills the principal's sign-ins, then
+// cancels one: another session's cancel is not_found, the starter's
+// answers 204 with no body, the handle then reads not_found, and the
+// freed place takes a new start.
+func TestCancelOverTheRowFreesAPlace(t *testing.T) {
+	opts := []forgeapi.Option{forgeapi.WithWireTransport(pendingGrant{}), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
+	rc := newRowsCaseOn(t, githubtest.New(t, forgeapi.ProductGHES), opts, nil, nil)
+	t.Cleanup(rc.c.Close)
+	body := `{"key":"forge","connection":{"web_base_url":"https://github.com","family":"github"}}`
+	start := func() answer { return rc.send(t, http.MethodPost, "/api/forges/devices/start", body, "s1", "") }
+	var handles []string
+	for range 16 {
+		a := start()
+		var dev connect.DeviceResult
+		if err := json.Unmarshal(a.body, &dev); a.status != http.StatusOK || err != nil {
+			t.Fatalf("Setup: forge.device.start = %d %s", a.status, a.body)
+		}
+		handles = append(handles, dev.Handle)
+	}
+	if a := start(); a.status != http.StatusTooManyRequests || a.env.Code != "forge_device_busy" {
+		t.Fatalf("Setup: a 17th forge.device.start = %d %s, want forge_device_busy", a.status, a.body)
+	}
+	path := "/api/forges/devices/" + handles[0]
+	if a := rc.send(t, http.MethodDelete, path, "", "s2", ""); a.status != http.StatusNotFound || a.env.Code != "not_found" {
+		t.Errorf("forge.device.cancel by another session = %d %s, want not_found", a.status, a.body)
+	}
+	if a := rc.send(t, http.MethodGet, path+"/read", "", "s1", ""); a.status != http.StatusOK {
+		t.Errorf("forge.device.read after another session's cancel = %d %s, want the sign-in kept", a.status, a.body)
+	}
+	if a := rc.send(t, http.MethodDelete, path, "", "s1", ""); a.status != http.StatusNoContent || len(a.body) != 0 {
+		t.Errorf("forge.device.cancel = %d %q, want 204 with no body", a.status, a.body)
+	}
+	for method, target := range map[string]string{http.MethodGet: path + "/read", http.MethodDelete: path} {
+		if a := rc.send(t, method, target, "", "s1", ""); a.status != http.StatusNotFound || a.env.Code != "not_found" {
+			t.Errorf("%s %s after the cancel = %d %s, want not_found", method, target, a.status, a.body)
+		}
+	}
+	if a := start(); a.status != http.StatusOK {
+		t.Errorf("forge.device.start after the cancel = %d %s, want the freed place taken", a.status, a.body)
+	}
+}
+
+// TestCancelHasTheStartsAccess builds the rows with a distinct Change, so
+// forge.device.cancel answers to Access as forge.device.start does.
+func TestCancelHasTheStartsAccess(t *testing.T) {
+	rows := rowsFor()
+	rows.Change = httpwire.Access{Class: httpwire.Scoped, Scope: "owner", Schemes: wirefixture.Access.Schemes}
+	a, err := connect.Adapter(&connect.Connector{}, rows)
+	if err != nil {
+		t.Fatalf("Adapter = %v", err)
+	}
+	access := map[string]httpwire.Access{}
+	for _, ep := range a.Endpoints {
+		access[ep.Name] = ep.Access
+	}
+	if got, want := access[connect.RowDeviceCancel], access[connect.RowDeviceStart]; got.Scope != want.Scope || got.Class != want.Class {
+		t.Errorf("forge.device.cancel's access = %+v, want forge.device.start's %+v", got, want)
 	}
 }

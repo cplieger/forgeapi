@@ -59,6 +59,9 @@ func (c *Connector) Save(ctx context.Context, caller Caller, d *Draft, ticket st
 }
 
 func (c *Connector) save(ctx context.Context, caller *Caller, d *Draft, ticket string, settings []byte) (Version, error) {
+	if err := c.open(); err != nil {
+		return Version{}, err
+	}
 	if err := ctx.Err(); err != nil {
 		return Version{}, err
 	}
@@ -98,7 +101,7 @@ func (c *Connector) save(ctx context.Context, caller *Caller, d *Draft, ticket s
 	if err != nil {
 		return Version{}, err
 	}
-	if err := c.require(&ck.Caps); err != nil {
+	if err := c.require(ck.Caps.Grant.Support); err != nil {
 		return Version{}, err
 	}
 	in := recordInput{secret: secretOf(d, &cand), account: account.Login, settings: set, target: cand.target, from: cand.from}
@@ -137,12 +140,12 @@ func (e *authorityError) Error() string { return "connect: Authorize: " + e.err.
 
 func (e *authorityError) Unwrap() error { return e.err }
 
-// require refuses caps reading any [Config].Require grant as
-// [forgeapi.SupportNo], naming each such grant.
-func (c *Connector) require(caps *Caps) error {
+// require refuses where support, the check's grant answer, reads any
+// [Config].Require grant as [forgeapi.SupportNo], naming each such grant.
+func (c *Connector) require(support func(forgeapi.GrantCap) (forgeapi.Support, forgeapi.Evidence)) error {
 	var missing []forgeapi.GrantCap
 	for _, g := range c.cfg.Require {
-		if s, _ := caps.Grant.Support(g); s == forgeapi.SupportNo {
+		if s, _ := support(g); s == forgeapi.SupportNo {
 			missing = append(missing, g)
 		}
 	}
@@ -271,6 +274,9 @@ func (s *save) landed(e *creds.Entry) (Version, error) {
 		same = r.Kind == s.cand.kind && (r.Kind == forgeapi.CredKindAppInstallation || s.printed(r, t.cred))
 	case fromStore:
 		same = r.Kind == t.kind && (r.Binding == t.expected.binding || r.Kind != forgeapi.CredKindAppInstallation && s.printed(r, t.stored))
+	case fromDevice:
+		// A device save's resend is decided by [save.replay], so an entry
+		// that moved under this attempt holds another write.
 	}
 	if !same {
 		return Version{}, ErrConnectionChanged

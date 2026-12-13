@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -136,12 +137,15 @@ type SupportEntry struct {
 // Check reads what d's credential can do at d's destination and answers it
 // with the ticket a save of the same draft takes back. A draft keeping a saved
 // secret passes the retained-secret gate first, and a retarget [Config].Authorize,
-// nothing sent before them. A refusal is [ErrDraftInvalid], a store failure,
-// the gate's, Authorize's, the base's error from the forge, a
-// [Check]'s own, or a device sign-in's: [ErrDevicePending], [ErrGrantConsumed],
-// [ErrDeviceNotFound], the grant's end, or [ErrConnectionChanged], ending it,
-// for another key, destination or entry than the start's.
+// nothing sent before them. A refusal is [ErrDraftInvalid], a store failure, the
+// gate's, Authorize's, the base's forge error, a [Check]'s own, [ErrConnectionChanged]
+// for an entry moved during a retarget's refresh wait, or a device sign-in's:
+// [ErrDevicePending], [ErrGrantConsumed], [ErrDeviceNotFound], the grant's end, or
+// [ErrConnectionChanged], ending it, for another key, destination or entry than the start's.
 func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
+	if err := c.open(); err != nil {
+		return Checked{}, err
+	}
 	if err := ctx.Err(); err != nil {
 		return Checked{}, err
 	}
@@ -168,6 +172,7 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	}
 	ck, _, err := c.read(ctx, opCheck, d, &cand, &e)
 	if err != nil {
+		c.report(err)
 		return Checked{}, err
 	}
 	t := ticket{
@@ -201,6 +206,11 @@ func (c *Connector) storedPrint(d *Draft, rec *creds.Record) ([32]byte, error) {
 func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candidate, e *creds.Entry) (Checked, forgeapi.Account, error) {
 	conn := d.Connection
 	src, err := c.source(op, d, cand, e)
+	if errors.Is(err, ErrConnectionBusy) {
+		if err = c.awaitRefresh(ctx, op, d.Key, cand.target.family, e); err == nil {
+			src, err = c.source(op, d, cand, e)
+		}
+	}
 	if err != nil {
 		return Checked{}, forgeapi.Account{}, err
 	}
@@ -285,16 +295,47 @@ func (c *Connector) source(op string, d *Draft, cand *candidate, e *creds.Entry)
 	return src, nil
 }
 
-// usable refuses, under op, a saved token a retarget would send as saved:
-// a record a refresh marked, a token past its expiry, or one whose refresh
-// token lapsed, so the connection ends with it. A retarget never refreshes,
-// so it refuses an expired rotating token the store would refresh.
+// awaitRefresh waits for the store's refresh of key to land, which spends a
+// claim a writer that has ended left, and reloads e, answering
+// [ErrConnectionChanged] where the entry moved meanwhile. Nothing of the
+// request is written yet, so a store error is a read's.
+func (c *Connector) awaitRefresh(ctx context.Context, op, key string, family forgeapi.Family, e *creds.Entry) error {
+	if err := c.cfg.Store.AwaitRefresh(ctx, key); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return readError(op, family, err)
+	}
+	next, err := c.cfg.Store.LoadSettled(key)
+	if err != nil {
+		return readError(op, family, err)
+	}
+	if expectationOf(next) != expectationOf(*e) {
+		return ErrConnectionChanged
+	}
+	*e = next
+	return nil
+}
+
+// usable refuses, under op, a saved token a retarget would send as saved,
+// never refreshed: a record [creds.Record.Standing] reads as ended, or a
+// token past its expiry that only the store's refresh could renew, each
+// logged with its reason; and a record under the store's refresh claim
+// [ErrConnectionBusy], which [Connector.read] waits out once.
 func (c *Connector) usable(op string, rec *creds.Record) error {
 	now := c.now()
-	live := func(t time.Time) bool { return t.IsZero() || now.Before(t) }
-	if rec.Usability == creds.UsabilityUnmarked && live(rec.Expiry) && live(rec.RefreshExpiry) {
+	state, end := rec.Standing(now)
+	reason := end.String()
+	switch {
+	case state == forgeapi.CredReconnectRequired:
+	case rec.Usability == creds.UsabilityRefreshing:
+		return ErrConnectionBusy
+	case !rec.Expiry.IsZero() && !now.Before(rec.Expiry):
+		reason = reasonUnrefreshed
+	default:
 		return nil
 	}
+	c.logger().Warn("connect retarget refused the saved token", "op", op, "family", rec.Family.String(), "reason", reason)
 	return &forgeapi.Error{
 		Op: op, Code: forgeapi.CodeReconnectRequired, Family: rec.Family, Kind: forgeapi.KindUnauthorized,
 		Message: textUnusable,

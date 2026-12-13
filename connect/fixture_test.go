@@ -73,8 +73,9 @@ type operation struct {
 			} `json:"schema"`
 		} `json:"content"`
 	} `json:"requestBody"`
-	OperationID string      `json:"operationId"`
-	Parameters  []parameter `json:"parameters"`
+	Responses   map[string]json.RawMessage `json:"responses"`
+	OperationID string                     `json:"operationId"`
+	Parameters  []parameter                `json:"parameters"`
 }
 
 type parameter struct {
@@ -143,6 +144,31 @@ func TestTheDocumentTakesNoIfMatch(t *testing.T) {
 	name := ref[len("#/components/schemas/"):]
 	if !slices.Contains(d.Components.Schemas[name].Required, "check_ticket") {
 		t.Errorf("forge.save's body %s requires %q, want check_ticket among them", name, d.Components.Schemas[name].Required)
+	}
+}
+
+// TestTheDocumentCancelsByHandle holds forge.device.cancel to its contract:
+// the handle in the path, 204 with no body, and 404 for a handle the
+// caller does not hold.
+func TestTheDocumentCancelsByHandle(t *testing.T) {
+	d := readFixture(t)
+	if _, ok := d.Paths["/api/forges/devices/{handle}"]["delete"]; !ok {
+		t.Fatal("the document has no DELETE /api/forges/devices/{handle}")
+	}
+	op := d.op(t, connect.RowDeviceCancel)
+	if !slices.Contains(op.Parameters, parameter{Name: "handle", In: "path", Required: true}) {
+		t.Errorf("forge.device.cancel parameters = %+v, want the handle in the path", op.Parameters)
+	}
+	if op.RequestBody != nil {
+		t.Error("forge.device.cancel takes a body, want none")
+	}
+	for _, status := range []string{"204", "404"} {
+		if _, ok := op.Responses[status]; !ok {
+			t.Errorf("forge.device.cancel answers no %s", status)
+		}
+	}
+	if _, ok := op.Responses["200"]; ok {
+		t.Error("forge.device.cancel answers 200, want 204 with no body")
 	}
 }
 

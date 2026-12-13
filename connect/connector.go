@@ -23,8 +23,8 @@ type Connector struct {
 	// now is the clock a ticket's expiry and a kept token's are judged by.
 	now     func() time.Time
 	locks   keyLocks
-	devices devices
 	cfg     Config
+	devices devices
 	k       [32]byte
 }
 
@@ -59,4 +59,28 @@ func New(cfg Config) (*Connector, error) { //nolint:gocritic // hugeParam: read 
 	c := &Connector{cfg: cfg, tickets: sealed.NewEphemeral(), now: time.Now}
 	_, _ = rand.Read(c.k[:]) // crypto/rand.Read never answers an error
 	return c, nil
+}
+
+// Close ends every device sign-in the Connector holds and returns once each
+// one's poller has returned. Every later call that answers an error answers
+// [ErrClosed]; a second Close does nothing. A call already running at Close
+// is neither waited for nor cancelled, so close the store only once the
+// rows stopped being served.
+func (c *Connector) Close() {
+	for _, h := range c.devices.close() {
+		h.mu.Lock()
+		h.endLocked(ErrClosed)
+		h.mu.Unlock()
+	}
+	c.devices.pollers.Wait()
+}
+
+// open answers [ErrClosed] once Close ran.
+func (c *Connector) open() error {
+	c.devices.mu.Lock()
+	defer c.devices.mu.Unlock()
+	if c.devices.closed {
+		return ErrClosed
+	}
+	return nil
 }
