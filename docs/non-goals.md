@@ -34,9 +34,9 @@ The person connecting states a proxy on each connection. A proxy read from the e
 
 A polling cycle is one consumer's control flow. Putting it here would publish one tool's loop in an API that another tool could neither use nor remove.
 
-## Changing security findings
+## Uploading analysis results or configuring a scanner
 
-forgeapi lists a repository's open security findings in two extension packages, which arrive in a later v3 dev tag: GitHub's code scanning (CodeQL and other tools), Dependabot and secret-scanning alerts in `github/security`, and GitLab's vulnerability findings in `gitlab/security`. It does not dismiss, reopen or resolve a finding, upload analysis results, or configure a scanner. Dismissing a finding is a judgement about the code, made where the code and the finding's history are shown, on the forge's own page.
+`github/security` and `gitlab/security` read a repository's security findings and change a finding's state, and `github/security` also its assignees and a secret's validity. Neither uploads analysis results, such as a SARIF file, or turns on or configures a scanner. An upload states what the code contains, which the tool that analysed it produces, and a scanner's setup belongs to the repository's own settings.
 
 ## The OAuth authorization-code grant
 

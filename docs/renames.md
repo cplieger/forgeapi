@@ -9,9 +9,10 @@ GitHub's REST API, GitLab, Gitea and Forgejo answer the old address of a renamed
 - `ReadRepo` follows the redirect and answers the repository from its new home, by `ByRef` and by `ByForgeID`; its `Ref` names the new address.
 - `RepoAffordances` refuses with `CodeRepoRefStale` under `KindMoved` and describes the move in `Error.Moved`. It never answers `KindNotFound` for a move it detected.
 - A write follows no redirect. Answered 301, 302, 303, 307 or 308, whatever its method and wherever the `Location` points, it refuses with `CodeRepoRefStale` under `KindMoved` before anything is sent to the new address. The write did not land there, so sending it once to the new home is safe.
-- A list (`ListIssues`, `ListLabels`, `ListRuns`, `ListReleases`, `ListTags`) and `CommitStatus` follow the redirect and answer from the new home, naming the move in `Page.Moved` or `CommitChecks.Moved`.
-- A read of one item, `ReadIssue`, `ReadRun`, `LatestRelease` and `ReleaseByTag`, refuses with `CodeRepoRefStale` under `KindMoved` with `Error.Moved`, since an item number read at the new home could name another item than the one you held.
+- A list (`ListPRs`, `ListIssues`, `ListLabels`, `ListRuns`, `ListReleases`, `ListTags`) and `CommitStatus` follow the redirect and answer from the new home, naming the move in `Page.Moved` or `CommitChecks.Moved`.
+- A read of one item, `ReadPR`, `ReadIssue`, `ReadRun`, `LatestRelease` and `ReleaseByTag`, refuses with `CodeRepoRefStale` under `KindMoved` with `Error.Moved`, since an item number read at the new home could name another item than the one you held.
 - Any read whose redirect leads to a refusal is refused the same way too.
+- `MergePR`, `CancelAutoMerge`, `MergeStatus` and `MergeResult` compare the repository they read with the forge id the caller confirmed. Another repository at the address, one created after the confirmed one was moved or deleted, refuses with `CodeRepoRefStale` under `KindMoved` and nothing written, so a merge never lands on a replacement. A rename or transfer of the confirmed repository itself refuses a merge or a cancel the same way, with `Error.Moved` naming the new home, while `MergeStatus` and `MergeResult` answer from the new home and name it in `Moved`. `github/merge` and `gitlab/merge` compare the same way. `ListMyPRs`, like `ListMyIssues`, addresses no repository and never sets `Page.Moved`.
 
 Forgejo answers the old address with a 404 when the credential cannot read the new home, and that stays `KindNotFound`.
 

@@ -494,14 +494,14 @@ func WithAfter(c Cursor) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.After = transport.Cursor(c) })
 }
 
-// WithOwner scopes [Client.ListRepos] to one owner's repositories and
-// [Client.ListMyIssues] to every open issue in them: a login, or on GitLab a
-// group's full path. An unresolved owner answers [CodeOwnerUnresolved], or an
+// WithOwner scopes [Client.ListRepos] to one owner's repositories, and
+// [Client.ListMyPRs] and [Client.ListMyIssues] to every open pull request or
+// issue in them: a login, or on GitLab a group's full path. An unresolved owner answers [CodeOwnerUnresolved], or an
 // empty page where the per-forge block says so; one outside [ValidateOwner]'s
 // form is [CodeListOwnerInvalid] before any request, and [Client.ListOwners]
 // refuses the option [CodeRequestInvalid].
 //
-// Default: the credential's own reach, and the issues its account filed.
+// Default: the credential's own reach, and the items its account opened.
 func WithOwner(owner string) ListOption {
 	return listOptionFunc(func(ls *transport.ListSettings) {
 		ls.Owner = owner

@@ -25,14 +25,14 @@ Removing an exported function is a breaking change. During the `v3.0.0-dev.N` se
 | `gitlab/ci` | GitLab | the manual jobs a pipeline waits on, started | only GitLab holds a pipeline on a manual job | this tag |
 | `gitea/actions` | Gitea, Forgejo | a whole run started again (Gitea from 1.26, Forgejo from 17), a run held for approval let go (Gitea from 28; Forgejo's API has none, so it answers `SupportNo` there before any request) | GitLab has no whole-run rerun, and only GitHub and Gitea serve an approval | this tag |
 | `github/apps` | GitHub | the App, its installations and their repositories, a user's installations, the manifest conversion | only GitHub has Apps | this tag |
-| `github/security` | GitHub | code scanning, Dependabot and secret-scanning alerts | Gitea and Forgejo serve no findings | a later dev tag |
-| `gitlab/security` | GitLab | vulnerability findings | the same | a later dev tag |
-| `github/merge` | GitHub | merge queues and stacked pull requests | Gitea and Forgejo have neither | a later dev tag |
-| `gitlab/merge` | GitLab | merge trains | the same | a later dev tag |
+| `github/security` | GitHub | code scanning, Dependabot and secret-scanning alerts, their places, and their state, assignee and validity writes | Gitea and Forgejo serve no findings | this tag |
+| `gitlab/security` | GitLab | a project's, group's or instance dashboard's vulnerability findings and their state writes | the same | this tag |
+| `github/merge` | GitHub | merge queues and stacked pull requests: a pull request's place on its queue, the stack a merge takes with it, the queue's configuration, and the merge, enqueue, auto-merge, cancel and dequeue through them | Gitea and Forgejo have neither | this tag |
+| `gitlab/merge` | GitLab | merge trains: where a merge request stands on its train, the train's finished cars, and the add to the train | the same | this tag |
 
 A package under `gitea/` serves Gitea and Forgejo, each product by its own rows, and tells them apart by the product detected when the client opened.
 
-Each package's functions take the base client as their second argument, `func F(ctx context.Context, c *forgeapi.Client, …)`, and answer base types where one exists, such as `forgeapi.Owner` and `*forgeapi.Error`. A function called on a client of another family, or on a product below its route's version floor, answers `KindUnsupported` with `CodeCapabilityUnsupported` and its `Evidence` before any request. A package whose support can be known before a call exports `Offered(c, f)`, which answers the `Support` and `Evidence` for a `Feature` from what the client holds and sends nothing. `github/owners`, `github/actions`, `github/apps`, `gitlab/ci` and `gitea/actions` export it.
+Each package's functions take the base client as their second argument, `func F(ctx context.Context, c *forgeapi.Client, …)`, and answer base types where one exists, such as `forgeapi.Owner` and `*forgeapi.Error`. A function called on a client of another family, or on a product below its route's version floor, answers `KindUnsupported` with `CodeCapabilityUnsupported` and its `Evidence` before any request. A package whose support can be known before a call exports `Offered(c, f)`, which answers the `Support` and `Evidence` for a `Feature` from what the client holds and sends nothing. Every package listed above exports it except `gitlab/security`, whose findings depend on the tier, the role, the project's setting and a fine-grained token's grants, which only GitLab's answer shows, so `ListFindings` sorts that answer instead.
 
 Where GitHub documents no closed set of values for a member, the package answers it as an open string, never as an enumeration that would guess the members: a runner's `Status` (`Online` is true where it reads `online`), an organization plan's `Name`, an installation's `TargetType` and the operating-system keys of a workflow's `Usage.Billable`. Compare them yourself, and expect a value you have not seen.
 
@@ -42,7 +42,7 @@ Where two forges' packages do one job, the pairs `github/security` with `gitlab/
 
 ## A forge's own merge path
 
-A GitHub merge queue, a GitHub stack and a GitLab merge train each change whether and what a merge merges. The base merge arrives in a later dev tag. It reads its target first and, where one of these applies, refuses before any write with `KindNotMergeable` and `CodeQueueRequired` or `CodeStackRequired`, naming the extension function that merges through it. It never sends a merge around a queue, a train or a stack its read found.
+A GitHub merge queue, a GitHub stack and a GitLab merge train each change whether and what a merge merges. The base merge, `Client.MergePR`, and `Client.CancelAutoMerge` read their target first and, where one of these applies, refuses before any write with `KindNotMergeable` and `CodeQueueRequired` or `CodeStackRequired`, naming the extension function that merges or cancels through it. Neither sends a write around a queue, a train or a stack its read found. Each pull request row says the same before any call: `ActionState.DirectMerge` and `DirectCancel` answer whether the base merges or cancels it, and `DirectMergeRefusal` and `DirectCancelRefusal` name the code it would refuse with.
 
 ## What every extension guarantees
 
