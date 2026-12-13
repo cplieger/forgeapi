@@ -200,10 +200,7 @@ func defaultPort(scheme string) string {
 }
 
 func allowedScheme(scheme string, set *Settings) bool {
-	if scheme == schemeHTTPS {
-		return true
-	}
-	return scheme == schemeHTTP && set.PlaintextHTTP
+	return slices.Contains(schemesOf(set), scheme)
 }
 
 func schemesOf(set *Settings) []string {
