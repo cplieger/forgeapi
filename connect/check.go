@@ -161,7 +161,8 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 		return Checked{}, err
 	}
 	if cand.from == fromDevice {
-		if _, err = c.grantedFor(opCheck, &caller, d, &cand, &e); err != nil {
+		err = c.grantedFor(opCheck, &caller, d, &cand, &e)
+		if err != nil {
 			return Checked{}, err
 		}
 	}

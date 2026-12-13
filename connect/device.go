@@ -309,18 +309,18 @@ func (h *handle) granted(op string, d *Draft, cand *candidate, e creds.Entry) (c
 }
 
 // grantedFor reads the granted record of d's handle for caller into cand,
-// answering the handle, or the refusal [handle.granted] answers.
-func (c *Connector) grantedFor(op string, caller *Caller, d *Draft, cand *candidate, e *creds.Entry) (*handle, error) {
+// answering the refusal [handle.granted] answers.
+func (c *Connector) grantedFor(op string, caller *Caller, d *Draft, cand *candidate, e *creds.Entry) error {
 	h, err := c.devices.lookup(caller, d.Credential.Device, c.now())
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rec, err := h.granted(op, d, cand, *e)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	cand.granted, cand.kind = &rec, rec.Kind
-	return h, nil
+	return nil
 }
 
 // grantConsumed answers [ErrGrantConsumed] inside
