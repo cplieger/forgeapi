@@ -45,7 +45,6 @@ const (
 	accountEmail = "example-user@forge.example"
 	accountWeb   = "https://forge.example/example-user"
 	remaining    = 4990
-	lastCost     = 1
 )
 
 // The canonical times, the instants the fixtures spell in their own products'
@@ -113,10 +112,13 @@ type subject struct {
 	tag   string
 	// issueUnnamed is why a live subject names no issue, empty offline.
 	issueUnnamed string
-	repo         forgeapi.RepoRef
-	edit         forgeapi.RepoEdit
-	issue        forgeapi.IssueRef
-	run          forgeapi.RunRef
+	// preludeSent is the requests the case's prelude sent, as the wire
+	// counted them.
+	preludeSent int
+	repo        forgeapi.RepoRef
+	edit        forgeapi.RepoEdit
+	issue       forgeapi.IssueRef
+	run         forgeapi.RunRef
 }
 
 // canonicalSubject is the subject every offline case addresses.

@@ -249,7 +249,9 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 			op.resolve(t, client, &s)
 		}
 		if prelude := op.prelude; prelude != "" {
+			sent := wire.n.Load()
 			runLivePrelude(t, e, prelude, client, s)
+			s.preludeSent = int(wire.n.Load() - sent)
 		}
 		before := wire.n.Load()
 		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
