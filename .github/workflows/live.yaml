@@ -137,6 +137,9 @@ jobs:
           FORGEAPI_LIVE_GITHUB_PR: "15"
           FORGEAPI_LIVE_GITHUB_ISSUE: "16"
           FORGEAPI_LIVE_GITHUB_LABEL: forgeapi-a
+          # The same issues-off repository; a fine-grained token reads any public
+          # repository, so it needs no access to this one.
+          FORGEAPI_LIVE_GITHUB_NO_ISSUES: cplieger-bot/forgeapi-sandbox-no-issues
           FORGEAPI_LIVE_GITHUB_TOKEN: ${{ secrets.FORGEAPI_LIVE_GITHUB_FG_TOKEN }}
           # Both GitHub jobs share the run id; the suffix keeps each job's names its own.
           FORGEAPI_LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}-fg

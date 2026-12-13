@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"runtime"
-	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -20,14 +19,6 @@ import (
 // by someone else replaced it during that Token's refresh.
 const maxTurns = 2
 
-// refreshLead is how long before its expiry a rotating record is due. It is
-// a variable so a test can move a record from fresh to due without waiting.
-var refreshLead = func() *atomic.Int64 {
-	var lead atomic.Int64
-	lead.Store(int64(5 * time.Minute))
-	return &lead
-}()
-
 const (
 	opToken       = "Token"
 	opStoredToken = "StoredToken"
@@ -35,7 +26,7 @@ const (
 	textStoreFailed     = "the credential store failed"
 	textGone            = "the stored record is gone"
 	textOtherConnection = "the stored record is for another connection"
-	textUnopenable      = "the stored credential opens under no key the store holds"
+	textUnopenable      = "the stored credential does not open under the store's keys for this record"
 	textForeignClaim    = "a refresh of an ended process may have been processed"
 	textSpent           = "the stored credential is spent: the issuer rotated it and the pair it issued was lost"
 	textRefusedGrant    = "the issuer refused a refresh of the stored credential"
@@ -272,12 +263,11 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 			return masked.Secret{}, refused
 		}
 		rec := e.Record
-		switch st, text := standingOf(&rec, time.Now()); st {
-		case standValid:
+		switch state, end := rec.Standing(time.Now()); {
+		case end != EndNone:
+			return masked.Secret{}, s.reconnect(opToken, end.text())
+		case state == forgeapi.CredValid:
 			return rec.Token, nil
-		case standEnded:
-			return masked.Secret{}, s.reconnect(opToken, text)
-		case standDue:
 		}
 		token, again, err := s.refresh(ctx, &b, c, &rec)
 		if !again {
@@ -382,15 +372,14 @@ func (s *StoredSource) stateOf(v *view, now time.Time) (forgeapi.CredState, erro
 		return forgeapi.CredRefreshDue, s.refusal(opStoredToken, "", codes.KindTransient, textHeld)
 	}
 	rec := &v.entry.Record
-	switch st, text := standingOf(rec, now); {
-	case st == standEnded:
-		return forgeapi.CredReconnectRequired, s.reconnect(opStoredToken, text)
-	case st == standDue && expired(rec, now):
-		return forgeapi.CredRefreshDue, s.refusal(opStoredToken, "", codes.KindTransient, textDueExpired)
-	case st == standDue:
-		return forgeapi.CredRefreshDue, nil
+	state, end := rec.Standing(now)
+	switch {
+	case end != EndNone:
+		return state, s.reconnect(opStoredToken, end.text())
+	case state == forgeapi.CredRefreshDue && expired(rec, now):
+		return state, s.refusal(opStoredToken, "", codes.KindTransient, textDueExpired)
 	}
-	return forgeapi.CredValid, nil
+	return state, nil
 }
 
 // check refuses an entry that holds no credential of this source's: none,
@@ -406,61 +395,6 @@ func (s *StoredSource) check(op string, e *Entry) error {
 		return s.reconnect(op, textOtherConnection)
 	}
 	return nil
-}
-
-// standing is where a stored record sits against its kind and expiry.
-type standing int
-
-const (
-	standValid standing = iota
-	standDue
-	standEnded
-)
-
-// standingOf reads rec at now, with the reason an ended record names. A
-// marked record is never handed out or refreshed. A rotating record states
-// its expiry, so one stating none reads as ended; with no refresh token, or
-// on a family with no refresh grant, it is valid until it expires.
-func standingOf(rec *Record, now time.Time) (st standing, reason string) {
-	switch {
-	case rec.Usability == UsabilitySpent:
-		return standEnded, textSpent
-	case rec.Usability != UsabilityUnmarked:
-		return standEnded, textRefusedGrant
-	case rec.Kind == forgeapi.CredKindStatic && expired(rec, now):
-		return standEnded, textExpired
-	case rec.Kind == forgeapi.CredKindStatic:
-		return standValid, ""
-	case rec.Kind != forgeapi.CredKindRotatingOAuth || rec.Expiry.IsZero():
-		return standEnded, textKind
-	case fresh(rec, now):
-		return standValid, ""
-	}
-	if _, ok := tokenPath(rec.Family); !ok || rec.RefreshToken.IsZero() {
-		if expired(rec, now) {
-			return standEnded, textExpired
-		}
-		return standValid, ""
-	}
-	if !rec.RefreshExpiry.IsZero() && !now.Before(rec.RefreshExpiry) {
-		return standEnded, textLapsed
-	}
-	return standDue, ""
-}
-
-func expired(rec *Record, now time.Time) bool {
-	return !rec.Expiry.IsZero() && !now.Before(rec.Expiry)
-}
-
-// fresh reports whether rec's token is outside its refresh lead at now: the
-// lead, or half the token's lifetime where that is shorter, so a short-lived
-// token is not due on arrival.
-func fresh(rec *Record, now time.Time) bool {
-	lead := time.Duration(refreshLead.Load())
-	if life := rec.Expiry.Sub(rec.Issued); !rec.Issued.IsZero() && life > 0 {
-		lead = min(lead, life/2)
-	}
-	return rec.Expiry.Sub(now) > lead
 }
 
 // failed answers a store's err as the source does, logging its DiagID

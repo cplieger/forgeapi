@@ -97,13 +97,13 @@ The store reads and writes only its own two files. It never opens `credentials.j
 
 Every secret a record holds is sealed at rest with [`github.com/cplieger/go/sealed/v2`](https://pkg.go.dev/github.com/cplieger/go/sealed/v2) under the `*sealed.Sealer` your app passes with `creds.WithSealer`, usually its key file's. A store opened without one, or with a `Sealer` that holds no key, answers `creds.ErrNoSealer`; nothing is ever written in clear instead.
 
-The record's `token`, `refresh_token`, `destination` and `settings` are each sealed on their own with `SealAtRest`, under the purpose `forgeapi/creds/<family>/<web base URL>/<field>`. A sealed value moved into another field, or into a record of another family or web base, does not open, so editing a record's `Family` or `WebBaseURL` in the file makes its secrets unopenable. The other fields stay clear and are not covered: someone who can write the file can change a record's expiry, scopes, usability, issue times, account or client id. They are not secrets, and the clear form lets an operator read the file while diagnosing.
+The record's `token`, `refresh_token`, `destination` and `settings` are each sealed on their own with `SealAtRest`, under a purpose that binds the value to the record's family, the field, the store's id, the record's web base URL, the key the record is stored under, and its `Binding`. A sealed value moved into another field, into another record, into a record created again at the same key under a new `Binding`, or into another store's file, does not open, so editing a record's `Family`, `WebBaseURL` or `binding` in the file makes its secrets unopenable. A copy of the whole file, as a backup and its restore make, keeps the store's id and every record at its own key and `Binding`, so its values open wherever the same key file's `Sealer` reads it. The other fields stay clear and are not covered: someone who can write the file can change a record's expiry, scopes, usability, issue times, account or client id. They are not secrets, and the clear form lets an operator read the file while diagnosing.
 
-A value that opens under no key the `Sealer` holds leaves its field zero, and the entry's `Unopenable` is true; the file keeps the value as it is. A `Remove`, or a `Replace` taking a new `Binding`, clears it, which means reconnecting that connection.
+A value that does not open, sealed under no key the `Sealer` holds or for another record or store, leaves its field zero, and the entry's `Unopenable` is true; the file keeps the value as it is. A `Remove`, or a `Replace` taking a new `Binding`, clears it, which means reconnecting that connection.
 
 ### Rotating the key
 
-sealed's `rotate-key` gives the key file a new key and keeps the old one as the previous key, with the app stopped. Pass `creds.ResealHook(dir, creds.WithSealer(...))` in the hooks map of `sealed.RotateInput`: it opens the directory inside each call, seals every stale value again under its own purpose, and names a value that opens under no key by its record's family and binding, such as `github/7`, never its web base. Once the app is running again, every read of a record through the writer seals that record's stale values again and writes them back, and `FileStore.PendingCount(ctx, in)` answers how many values still open only under the previous key, for sealed's `RetireInput`. A read-only store answers a stale value and leaves it as it is; `Snapshot.Stale()` counts them. [sealed's rotation guide](https://github.com/cplieger/go/blob/main/sealed/docs/rotation.md) gives the order of the steps.
+sealed's `rotate-key` gives the key file a new key and keeps the old one as the previous key, with the app stopped. Pass `creds.ResealHook(dir, creds.WithSealer(...))` in the hooks map of `sealed.RotateInput`: it opens the directory inside each call, seals every stale value again under its own purpose, bound to the same record, and names a value that does not open by its record's family and binding, such as `github/7`, never its web base. Once the app is running again, every read of a record through the writer seals that record's stale values again and writes them back, and `FileStore.PendingCount(ctx, in)` answers how many values still open only under the previous key, for sealed's `RetireInput`. A read-only store answers a stale value and leaves it as it is; `Snapshot.Stale()` counts them. [sealed's rotation guide](https://github.com/cplieger/go/blob/main/sealed/docs/rotation.md) gives the order of the steps.
 
 ## Stored sources
 
@@ -112,6 +112,18 @@ sealed's `rotate-key` gives the key file a new key and keeps the old one as the 
 A rotating record due within its refresh lead is refreshed under a claim the store commits before the refresh is sent and settles after it, so no refresh token is sent twice, across a crash included. A refresh the issuer may have processed and whose answer was lost marks the record spent. `StoredToken()` answers the committed token without refreshing, and `Committed()` answers a source that serves it with the same identity, for a client that must never refresh on its own.
 
 `creds.WithCounters` and `creds.WithLogger` receive the store's and its sources' events: `Counters.NonDurableCredentialWrite`, and `Counters.RefreshOutcome` at each refresh's end. Every counter and log line runs once the call that reported it released its locks, so it may call the store. A caller holding a lock of its own uses `FileStore.Deferred(events)` and runs them with `events.Deliver()` once it released it.
+
+### A stored credential's standing
+
+`rec.Standing(now)` answers where a record you loaded sits, from the record alone, without building a source. It answers `CredValid`, `CredRefreshDue` once the token is inside its refresh lead and a refresh can be sent, including after the token expired, or `CredReconnectRequired` with the `EndReason` that ended the record:
+
+- `EndExpired`: the token expired and nothing can refresh it.
+- `EndCannotRefresh`: the record is of a kind a stored source does not serve, or a rotating record states no expiry.
+- `EndGrantLapsed`: the record is due and its refresh token is past its own expiry.
+- `EndSpent`: a refresh rotated the pair and its successor was lost.
+- `EndRefused`: the issuer refused a refresh.
+
+The reason is `EndNone` for the other two states. A record under a refresh claim reads `CredRefreshDue`. The record alone cannot tell a refresh in flight from one a stopped process left; a stored source marks the second spent at its next `Token`, and the record then reads `EndSpent`. A record never answers `CredRefreshing`: only a source's `State` knows that a refresh of its own is being sent.
 
 ## Device sign-in
 
