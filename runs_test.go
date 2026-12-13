@@ -34,8 +34,8 @@ func runCode(t *testing.T, err error) string {
 }
 
 // Every status GitLab declares (AVAILABLE_STATUSES,
-// app/models/concerns/ci/has_status.rb:9-23 at v19.6.3-ee) in the state FA
-// §5.2 places it, a completed one's result by COMPLETED_STATUSES (:26).
+// app/models/concerns/ci/has_status.rb:9-23 at v19.6.3-ee) in its RunState,
+// a completed one's result by COMPLETED_STATUSES (:26).
 func TestGitLabMapsEveryPipelineStatus(t *testing.T) {
 	for _, test := range []struct {
 		status  string
