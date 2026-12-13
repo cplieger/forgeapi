@@ -70,8 +70,6 @@ type MergeRequest struct {
 	// (lib/api/entities/merge_request_basic.rb:270-276).
 	Squash        bool
 	SquashOnMerge bool
-	// OnTrain is a car on the project's merge train for it.
-	OnTrain bool
 }
 
 // Reviewer is one reviewer of a merge request: its user id and its
@@ -86,6 +84,7 @@ type Reviewer struct {
 type MergeRequests struct {
 	f    *Fake
 	held map[int64][]MergeRequest
+	cars map[int64][]Car
 	mu   sync.Mutex
 }
 
@@ -331,7 +330,7 @@ func (s *MergeRequests) row(p *Project, mr *MergeRequest, labels map[string]Labe
 		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, keyDraft: mr.Draft,
 		keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot}, "reviewers": reviewers,
 		"web_url":    s.f.WebURL() + "/" + p.Path + "/-/merge_requests/" + iid,
-		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), "merged_at": stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
+		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), keyMergedAt: stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),
 		keySource: mr.SourceBranch, keyTargetBranch: mr.TargetBranch, keySHA: mr.HeadSHA,
 		keyDetailedStatus: strings.ToLower(mr.DetailedMergeStatus), keyMWPS: mr.AutoMerge,

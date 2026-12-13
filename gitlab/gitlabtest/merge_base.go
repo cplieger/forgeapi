@@ -29,13 +29,12 @@ func (s *MergeRequests) mergeRecord(id int64, path string, mr *MergeRequest) map
 	}
 }
 
-// mergeRoutes routes the merge, the auto-merge cancels and the car read.
+// mergeRoutes routes the merge and the auto-merge cancels.
 func (s *MergeRequests) mergeRoutes(m *http.ServeMux) {
 	const one = "/projects/{id}/merge_requests/{iid}"
 	m.HandleFunc("PUT "+one+"/merge", s.f.writing(s.trained(s.merge)))
 	m.HandleFunc("POST "+one+"/cancel_auto_merge", s.f.writing(s.trained(s.cancel)))
 	m.HandleFunc("POST "+one+"/cancel_merge_when_pipeline_succeeds", s.f.writing(s.trained(s.cancelOld)))
-	m.HandleFunc("GET /projects/{id}/merge_trains/merge_requests/{iid}", authed(s.trained(s.car)))
 }
 
 // trainState is what a merge route reads of the project beside its merge
@@ -85,7 +84,8 @@ func (s *MergeRequests) merge(w http.ResponseWriter, r *http.Request, t trainSta
 	pipelineDone := mr.PipelineStatus == "" || mr.PipelineStatus == "SUCCESS"
 	switch {
 	case (body.AutoMerge || body.Legacy) && t.trains:
-		mr.AutoMerge, mr.OnTrain, mr.MergedBy = true, true, s.f.login()
+		mr.AutoMerge, mr.MergedBy = true, s.f.login()
+		s.f.Merge.join(t.id, &Car{ID: s.f.nextID(), IID: mr.IID, TargetBranch: mr.TargetBranch, User: s.f.login()})
 	case (body.AutoMerge || body.Legacy) && !pipelineDone:
 		mr.AutoMerge, mr.MergedBy = true, s.f.login()
 	case body.AutoMerge || body.Legacy || mr.Mergeable:
@@ -109,28 +109,19 @@ func (s *MergeRequests) cancel(w http.ResponseWriter, _ *http.Request, t trainSt
 		apiError(w, http.StatusConflict, "Can't cancel the automatic merge")
 		return
 	}
-	mr.AutoMerge, mr.OnTrain = false, false
+	mr.AutoMerge = false
+	s.f.Merge.leave(t.id, mr.IID)
 	sendAt(w, http.StatusCreated, s.mergeRecord(t.id, t.path, mr))
 }
 
 // cancelOld answers the deprecated cancel with its status hash, 201 either
 // way (gitlab-src lib/api/merge_requests.rb:998-1004).
-func (s *MergeRequests) cancelOld(w http.ResponseWriter, _ *http.Request, _ trainState, mr *MergeRequest) {
+func (s *MergeRequests) cancelOld(w http.ResponseWriter, _ *http.Request, t trainState, mr *MergeRequest) {
 	if !mr.AutoMerge {
 		sendAt(w, http.StatusCreated, map[string]any{keyStatus: "error", keyMessage: "Can't cancel the automatic merge", "http_status": 406})
 		return
 	}
-	mr.AutoMerge, mr.OnTrain = false, false
+	mr.AutoMerge = false
+	s.f.Merge.leave(t.id, mr.IID)
 	sendAt(w, http.StatusCreated, map[string]any{keyStatus: "success"})
-}
-
-// car answers the merge train status of the merge request, 404 where no
-// car is on the train for it (gitlab-src ee/lib/api/merge_trains.rb:110-118,
-// ee/lib/api/entities/merge_trains/car.rb:7-39).
-func (s *MergeRequests) car(w http.ResponseWriter, _ *http.Request, t trainState, mr *MergeRequest) {
-	if !mr.OnTrain {
-		notFound(w, "Merge Train Merge Request")
-		return
-	}
-	send(w, map[string]any{keyID: int64(mr.IID), keyStatus: "idle", keyTargetBranch: mr.TargetBranch, keyProjectID: t.id})
 }

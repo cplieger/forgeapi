@@ -339,6 +339,13 @@ func TestRefuseCarriesTheRowsNeeds(t *testing.T) {
 			e.Op != opReadThing || e.Retryable || e.DiagID == "" || e.Needs != nil {
 			t.Errorf("Refuse = %+v, want the code at its kind on the 404, with no Needs", e)
 		}
+		if e := a.Refuse(forgeapi.CodeOutcomeUnknown, seam.Say("unread")); e.Kind != forgeapi.KindTransient || e.Retryable {
+			t.Errorf("Refuse(outcome_unknown) = (%v, retryable %v), want transient and never retryable: the write is reconciled by reading", e.Kind, e.Retryable)
+		}
+		e = a.RefuseQuoting(forgeapi.CodeOwnerUnresolved, seam.Say("the forge said"), "no thing for "+seamToken)
+		if !strings.HasPrefix(e.Message, "the forge said: ") || !strings.Contains(e.Message, "no thing for") || strings.Contains(e.Message, seamToken) {
+			t.Errorf("RefuseQuoting = %q, want the words, then the forge's text quoted with the credential redacted", e.Message)
+		}
 	})
 	t.Run("a_row_declaring_a_need", func(t *testing.T) {
 		a, err := conn.Read(t.Context(), seam.Lookup(pkgSeam, opReadPlan), &seam.Call{Segments: []string{"org"}}, &thing{})

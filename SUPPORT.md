@@ -164,6 +164,16 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | --- | --- | --- | --- | --- |
 | `ci.PlayManualJobs` | unsupported | supported | unsupported | unsupported |
 
+## Extension `gitlab/merge`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `merge.ListTargets` | unsupported | supported | unsupported | unsupported |
+| `merge.ReadTarget` | unsupported | supported | unsupported | unsupported |
+| `merge.Merge` | unsupported | supported | unsupported | unsupported |
+| `merge.Status` | unsupported | supported | unsupported | unsupported |
+| `merge.ListCompleted` | unsupported | supported | unsupported | unsupported |
+
 ## Extension `gitea/actions`
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
@@ -334,6 +344,11 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `merge.CancelAutoMerge` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `merge.Dequeue` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.ListTargets` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.ReadTarget` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.Merge` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.Status` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.ListCompleted` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `actions.RerunRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | `service`, estimate 1 |
 | `actions.ApproveRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | sends nothing |
 

@@ -38,12 +38,18 @@ type Conn interface {
 	// invalid request with nothing sent.
 	SendAsApp(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, int64, error)
 	// List opens req.Op's call as variant and sends req as one page of a
-	// REST list declared as its row named row, under opts, a
+	// GitHub or GitLab REST list declared as its row named row, under opts, a
 	// []forgeapi.ListOption, its continuation naming scope beside the
 	// operation and the options; runs says the list is of runs, which alone
 	// takes a run state. decode reads a page's answer. It answers the
 	// continuation and the page's partial marker, a *forgeapi.Partial or nil.
 	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (PageRows, error)) (next string, partial any, err error)
+	// FreshVersion is a GitLab instance's version read now as the own
+	// preflight of variant's operation, never the held one, for a write whose request
+	// the version chooses: the held refusal or failure inside its window with
+	// nothing sent, and "" with nothing sent on gitlab.com, which runs
+	// GitLab's newest release. Any other family refuses it with nothing sent.
+	FreshVersion(ctx context.Context, variant string) (string, error)
 	// Document sends req, a GraphQL document the seam built, as variant's
 	// row named row through the client's own document route, and answers
 	// its envelope, or the failure no envelope answers: a throttle, the

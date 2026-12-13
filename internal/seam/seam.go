@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -77,6 +78,10 @@ type Call struct {
 	// a GitHub environment's, each sent percent-escaped as one argument
 	// rather than held to a segment's bytes.
 	Names []int
+	// Refs are the indexes of Segments holding a branch or tag name, each
+	// sent as one argument with its "/" encoded and refused
+	// [forgeapi.CodeRefInvalid] where it is no ref ([IsRef]).
+	Refs []int
 	// Answers are the statuses of 300 or more the extension reads as an
 	// answer rather than as the base's refusal.
 	Answers []int
@@ -87,6 +92,11 @@ type Call struct {
 	// [forgeapi.WithRunState], folded into its continuation; the call's
 	// Query carries the state as the row spells it.
 	Runs bool
+	// Unsettled says a write's answer of 500 or more, a limit aside, may
+	// follow its effect, since a handler can fail after it: it answers
+	// [forgeapi.CodeOutcomeUnknown], transient and not retryable, rather
+	// than the base's refusal.
+	Unsettled bool
 	// Project says Segments[0] holds a GitLab project's namespace path,
 	// sent as one argument with its separators encoded ([GitLabProject]).
 	Project bool
@@ -96,6 +106,7 @@ type Call struct {
 // [Answer.Refuse] builds from it.
 type Answer struct {
 	refuse func(code string, said transport.Quoted) *transport.Failure
+	quote  func(text string) transport.Quoted
 	// Moved is a list document's move: its answer named the repository
 	// under another name. Nil otherwise.
 	Moved  *forgeapi.Move
@@ -115,6 +126,14 @@ func Say(text string) Words { return Words{q: transport.Own(text)} }
 // and the row's Needs column as [forgeapi.Error.Needs].
 func (a Answer) Refuse(code string, words Words) *forgeapi.Error {
 	e, _ := link.ErrorOf(a.refuse(code, words.q)).(*forgeapi.Error)
+	return e
+}
+
+// RefuseQuoting is [Answer.Refuse] with the forge's own text said after
+// words, quoted as every answer's text is: one line, bounded, and every
+// secret the exchange carries redacted.
+func (a Answer) RefuseQuoting(code string, words Words, said string) *forgeapi.Error {
+	e, _ := link.ErrorOf(a.refuse(code, transport.Own(words.q.String()+": "+a.quote(said).String()))).(*forgeapi.Error)
 	return e
 }
 
@@ -303,6 +322,9 @@ func (x *Conn) exchange(ctx context.Context, op Op, call *Call, into any, k kind
 		return Answer{}, err
 	}
 	resp, err := x.base.Send(ctx, variant, row.Name, req)
+	if fe, ok := errors.AsType[*transport.Failure](err); ok && k == writes && call.Unsettled && fe.Status >= http.StatusInternalServerError && fe.Kind != codes.KindRateLimited {
+		fe.Code, fe.Kind, fe.Retryable = codes.OutcomeUnknown, codes.KindTransient, false
+	}
 	if err != nil {
 		return Answer{}, errorOf(err)
 	}
@@ -375,8 +397,11 @@ func chosen(e *spec.Entry, call *Call) (string, spec.Row, bool) {
 // answer is resp as req's [Answer], its refusal carrying row's Needs.
 func (x *Conn) answer(ctx context.Context, row *spec.Row, req *transport.Request, resp *transport.Response) Answer {
 	wire := x.base.Wire()
-	return Answer{Status: resp.Status, refuse: func(code string, said transport.Quoted) *transport.Failure {
+	return Answer{Status: resp.Status, quote: resp.Quote, refuse: func(code string, said transport.Quoted) *transport.Failure {
 		fe := wire.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, code, codes.Answered[code], said)
+		if code == codes.OutcomeUnknown {
+			fe.Retryable = false
+		}
 		for _, need := range row.Needs {
 			fe.Needs = append(fe.Needs, transport.Own(need))
 		}
@@ -531,6 +556,10 @@ func (x *Conn) DecodeGitHubActorKind(typename string) forgeapi.AccountKind {
 	return kind
 }
 
+// IsRef reports whether v is a branch or tag name a route may carry as one
+// argument: what a [Call]'s Refs segment admits.
+func IsRef(v string) bool { return transport.CheckPathValue(v, codes.RefInvalid) == nil }
+
 // FoldASCII is s with its ASCII letters lowercased and every other byte
 // kept, the one case fold an extension applies to a value from outside.
 func FoldASCII(s string) string { return transport.FoldASCII(s) }
@@ -625,6 +654,8 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 			parts = append(parts, transport.ProjectPath(call.Segments[next]))
 		case slices.Contains(call.Names, next):
 			parts = append(parts, transport.Name(call.Segments[next]))
+		case slices.Contains(call.Refs, next):
+			parts = append(parts, transport.Ref(call.Segments[next]))
 		default:
 			parts = append(parts, transport.Segment(call.Segments[next]))
 		}

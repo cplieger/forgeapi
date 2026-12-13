@@ -223,11 +223,6 @@ func pullEditsEntries() []Entry {
 		giteaUpdate     = "POST /repos/{owner}/{repo}/pulls/{index}/update"
 		giteaMovedRead  = "; where the repository moved, the 301 the read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written"
 	)
-	preflight := func(p Product, name string) Row {
-		row := baseRead(p, name)
-		row.Exchange = ExchangePreflight
-		return row
-	}
 	mutation := func(p Product, name string) Row {
 		row := Row{Name: name, Exchange: ExchangeWrite, Replay: ReplayNone, Credential: CredentialRequired, Document: true, Estimate: 1, Redirect: RedirectNone}
 		if p == GitHub {

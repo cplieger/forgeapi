@@ -5,6 +5,12 @@ package spec
 
 const pkgMerge = "github/merge"
 
+// The merge and status operations both merge packages spell alike.
+const (
+	methodQueueMerge  = "merge.Merge"
+	methodQueueStatus = "merge.Status"
+)
+
 // floorMergeQueue is the first GHES release whose GraphQL schema defines
 // MergeQueue and PullRequest.isMergeQueueEnabled
 // (https://docs.github.com/public/ghes-3.19/schema.docs-enterprise.graphql);
@@ -179,8 +185,8 @@ func githubMergeWriteEntries(doc func(name, text string, scope Scope) Row) []Ent
 		compare = "a head other than the confirmed one stale_head, another base merge_target_changed, and a stack other than the confirmed one, its presence, trunk, members in order and their heads, merges_with_changed, all before any write"
 	)
 	ops := []extensionOp{
-		{"merge.Merge", Entry{
-			Variants: one("merge.Merge", "QueueActionEnterprise"),
+		{methodQueueMerge, Entry{
+			Variants: one(methodQueueMerge, "QueueActionEnterprise"),
 			Rows:     []Row{action("QueueAction", true), action("QueueActionEnterprise", false), async, enqueue, arm, armEnterprise},
 			Exercises: reads + "merged since answers merged, closed not_mergeable, a pull request with neither a queue nor a stack capability_unsupported naming MergePR, a stack whose own entry lies past the 100 read stack_too_deep and one with a member below unreadable stack_unreadable, " + compare + ", and a queue other than the confirmed one merge_path_changed; " +
 				"on a queue without AutoMerge, a strategy or an intent other than the default refused strategy_not_allowed before any request; the arm's fallback method, and a stacked direct merge's method, the one the repository allows for the intent, several refused strategy_required; " +
@@ -189,8 +195,8 @@ func githubMergeWriteEntries(doc func(name, text string, scope Scope) Row) []Ent
 				"under AutoMerge, where the pull request cannot merge now, the QueueArm document (QueueArmEnterprise on GHES), enablePullRequestAutoMerge by pullRequestId with expectedHeadOid, the method, and on a stack includeStack, answered enqueued or armed as its payload shows; a mutation refused with errors and no data not_mergeable with GitHub's message, one answering data beside errors outcome_unknown",
 			Requests: Requests{Min: 1, Max: 2}, Preflights: 1,
 		}},
-		{"merge.Status", Entry{
-			Variants: one("merge.Status", "QueueStateEnterprise"),
+		{methodQueueStatus, Entry{
+			Variants: one(methodQueueStatus, "QueueStateEnterprise"),
 			Rows:     []Row{state("QueueState", true), state("QueueStateEnterprise", false), result},
 			Exercises: "with a ticket, on github.com GET /repos/{owner}/{repo}/pulls/{number}/merge-async/{uuid}, whose pending answers accepted with the ticket re-minted, merged merged, failed refused merge_refused with GitHub's message, and enqueued the pull request's entry read by the QueueState document, a pull request with none since answered as its state is; a 404 reads the QueueState document and answers merged where it merged, ticket_not_visible as Followup on accepted with the same ticket up to 24 hours after the ticket's last pending answer, ticket_expired past them; a ticket minted for another connection, repository id or pull request, and any ticket on GHES, refused cursor_invalid before any request; " +
 				"without one, the QueueState document (QueueStateEnterprise on GHES): merged, enqueued with its entry, armed, or not queued, with the state it read; every QueueState document's databaseId other than the recorded one refused moved, repo_ref_stale, and another nameWithOwner refused moved",
@@ -212,7 +218,7 @@ func githubMergeWriteEntries(doc func(name, text string, scope Scope) Row) []Ent
 	}
 	out := make([]Entry, 0, len(ops)*len(Products))
 	for i := range ops {
-		if ops[i].method == "merge.Merge" || ops[i].method == "merge.Status" {
+		if ops[i].method == methodQueueMerge || ops[i].method == methodQueueStatus {
 			out = append(out, githubOnly(pkgMerge, ops[i].method, &ops[i].entry)...)
 			continue
 		}

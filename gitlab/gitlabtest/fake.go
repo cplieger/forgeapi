@@ -77,6 +77,7 @@ const (
 	stateOpened       = "opened"
 	stateMerged       = "merged"
 	keyTargetBranch   = "target_branch"
+	keyMergedAt       = "merged_at"
 	keyDetailedStatus = "detailed_merge_status"
 	keyReferences     = "references"
 	keyMWPS           = "merge_when_pipeline_succeeds"
@@ -195,6 +196,8 @@ type Fake struct {
 	Releases *Releases
 	// MergeRequests is the projects' merge requests.
 	MergeRequests *MergeRequests
+	// Merge is the projects' merge trains.
+	Merge *Merge
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -239,6 +242,7 @@ func New(t testing.TB) *Fake {
 		metadata:  metadata{version: "19.6.3-ee", revision: "2fa7bc5d", enterprise: true},
 	}
 	f.Issues, f.Pipelines, f.Releases, f.MergeRequests = &Issues{f: f}, &Pipelines{f: f}, &Releases{f: f}, &MergeRequests{f: f}
+	f.Merge = &Merge{s: f.MergeRequests}
 	f.routes()
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -475,6 +479,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("POST /projects/{id}/unarchive", authed(f.withProject(f.archive(false))))
 	m.HandleFunc("GET /projects/{id}/merge_requests/{iid}", f.withProject(f.MergeRequests.read))
 	f.MergeRequests.mergeRoutes(m)
+	f.Merge.routes(m)
 	f.MergeRequests.lists(m)
 	f.MergeRequests.writes(m)
 	f.MergeRequests.reviewWrites(m)

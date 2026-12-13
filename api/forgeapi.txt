@@ -2663,6 +2663,19 @@ func PlayManualJobs(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoR
 
 ## package gitlabtest (./gitlab/gitlabtest)
 
+type Car struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	MergedAt time.Time
+	TargetBranch string
+	Status string
+	PipelineStatus string
+	User string
+	ID int64
+	PipelineID int64
+	Duration int64
+	IID int
+}
 type Commit struct {
 	CommittedAt time.Time
 	SHA string
@@ -2674,6 +2687,7 @@ type Fake struct {
 	Pipelines *Pipelines
 	Releases *Releases
 	MergeRequests *MergeRequests
+	Merge *Merge
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -2747,6 +2761,10 @@ type Link struct {
 	LinkType string
 	ID int64
 }
+type Merge struct {
+	// contains unexported members
+}
+func (m *Merge) AddCar(projectID int64, car *Car)
 type MergeRequest struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -2780,7 +2798,6 @@ type MergeRequest struct {
 	AutoMerge bool
 	Squash bool
 	SquashOnMerge bool
-	OnTrain bool
 }
 type MergeRequests struct {
 	// contains unexported members
@@ -2899,4 +2916,68 @@ type User struct {
 	ID int64
 	NamespaceID int64
 	Bot bool
+}
+
+## package merge (./gitlab/merge)
+
+const DurationUnknown time.Duration = -1
+type Entry struct {
+	EnqueuedAt time.Time
+	UpdatedAt time.Time
+	MergedAt time.Time
+	Branch string
+	AddedBy string
+	PipelineURL string
+	State EntryState
+	Position int
+	PipelineID int64
+	Duration time.Duration
+}
+const EntryChecking EntryState = iota + 3
+const EntryMergeable EntryState = iota + 4
+const EntryMerging EntryState = iota + 6
+const EntryNone EntryState = iota + 1
+type EntryState int
+const EntryUnknown EntryState = iota
+const EntryUnmergeable EntryState = iota + 5
+const EntryWaiting EntryState = iota + 2
+type Feature int
+const FeatureTrain Feature = iota + 1
+const FeatureUnknown Feature = iota
+func ListCompleted(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, opts ...forgeapi.ListOption) (forgeapi.Page[Target], error)
+func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, inLine []int) (forgeapi.Page[Target], error)
+func Merge(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int, req Request) (Outcome, error)
+func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
+type Outcome struct {
+	Refusal *forgeapi.Error
+	Followup *forgeapi.Error
+	Entry Entry
+	State OutcomeState
+	Observed forgeapi.PRState
+	Attributed bool
+}
+const OutcomeArmed OutcomeState = iota + 3
+const OutcomeEnqueued OutcomeState = iota + 2
+const OutcomeMerged OutcomeState = iota + 1
+const OutcomeNotQueued OutcomeState = iota + 4
+const OutcomeRefused OutcomeState = iota + 5
+type OutcomeState int
+const OutcomeUnknown OutcomeState = iota
+const PositionUnknown = -1
+func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int) (Target, error)
+type Request struct {
+	HeadSHA string
+	BaseRef string
+	RepoForgeID int64
+	Intent forgeapi.MergeIntent
+	AutoMerge bool
+}
+func Status(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, mr int, repoForgeID int64) (Outcome, error)
+type Target struct {
+	HeadSHA string
+	WebURL string
+	Entry Entry
+	PR int
+	State forgeapi.PRState
+	Queue bool
 }

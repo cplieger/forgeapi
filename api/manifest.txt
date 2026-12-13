@@ -1862,3 +1862,63 @@ Plan: owners.ReadPlan
 Plan.Name: owners.ReadPlan
 ReadByID: owners.TestAVersionHeldAnswerCarriesItsState (test)
 ReadPlan: owners.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+
+## package merge (github.com/cplieger/forgeapi/v3/gitlab/merge)
+
+DurationUnknown: merge.none
+Entry: merge.Outcome
+Entry.AddedBy: merge.train.entry
+Entry.Branch: merge.ListTargets
+Entry.Duration: merge.none
+Entry.EnqueuedAt: merge.train.entry
+Entry.MergedAt: merge.train.entry
+Entry.PipelineID: merge.train.entry
+Entry.PipelineURL: merge.train.entry
+Entry.Position: merge.none
+Entry.State: merge.ListTargets
+Entry.UpdatedAt: merge.train.entry
+EntryChecking: merge.train.fresh
+EntryMergeable: merge.train.fresh
+EntryMerging: merge.ListTargets
+EntryNone: merge.none
+EntryState: merge.Entry
+EntryUnknown: merge.train.fresh
+EntryUnmergeable: merge.train.fresh
+EntryWaiting: merge.train.entry
+Feature: merge.FeatureUnknown
+FeatureTrain: merge.Offered
+FeatureUnknown: merge.TestTheFirstReadReadsTheVersionOnce (test)
+ListCompleted: merge.TestListCompletedPagesTheFinishedCarsNewestFirst (test)
+ListTargets: merge.TestListTargetsAnswersEveryActiveCarByGitLabsRule (test)
+Merge: merge.TestMergeAddsTheMergeRequestToTheTrain (test)
+Offered: merge.TestEveryFunctionRefusesAnInstanceBelowTheTrainFloor (test)
+Outcome: merge.Merge
+Outcome.Attributed: merge.train.add
+Outcome.Entry: merge.Status
+Outcome.Followup: merge.train.add
+Outcome.Observed: merge.Status
+Outcome.Refusal: merge.refused
+Outcome.State: merge.Status
+OutcomeArmed: merge.Status
+OutcomeEnqueued: merge.train.add
+OutcomeMerged: merge.Status
+OutcomeNotQueued: merge.Status
+OutcomeRefused: merge.refused
+OutcomeState: merge.Outcome
+OutcomeUnknown: merge.TestMergeMapsTheAddsRefusals (test)
+PositionUnknown: merge.none
+ReadTarget: merge.TestACarStatusOutsideTheTableIsUnknown (test)
+Request: merge.Merge
+Request.AutoMerge: merge.Merge
+Request.BaseRef: merge.checkMerge
+Request.HeadSHA: merge.checkMerge
+Request.Intent: merge.checkMerge
+Request.RepoForgeID: merge.Merge
+Status: merge.TestEveryFunctionRefusesAnInstanceBelowTheTrainFloor (test)
+Target: merge.ListCompleted
+Target.Entry: merge.ListTargets
+Target.HeadSHA: merge.onNoTrain
+Target.PR: merge.onNoTrain
+Target.Queue: merge.onNoTrain
+Target.State: merge.onNoTrain
+Target.WebURL: merge.onNoTrain
