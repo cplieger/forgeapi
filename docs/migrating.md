@@ -2,13 +2,13 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to v3.0.0-dev.47
+## Upgrading to v3.0.0-dev.49
 
 This dev tag makes every `github/githubtest` fake an instance of its own, so two fakes in one process share no account and no hold. The API is unchanged.
 
 ### Edits, in order
 
-1. In a test that uses `github/githubtest`, expect a hold from one fake to hold only that fake's clients and credential sources. In `v3.0.0-dev.46` it also held the clients of every other github.com fake in the process on the same account.
+1. In a test that uses `github/githubtest`, expect a hold from one fake to hold only that fake's clients and credential sources. In `v3.0.0-dev.48` it also held the clients of every other github.com fake in the process on the same account.
 2. To make two clients share an account, build both from one fake. Use `Fake.Client`, or use the connection and every option that `Fake.Connection` returns, since one of those options gives the fake its identity.
 3. In an `AttemptHook` on a fake's client, compare `Attempt.Instance` and `Quota.Instance` with each other, not with a fixed string. They are now the fake's web base followed by a path of its own, such as `/fake3`.
 
