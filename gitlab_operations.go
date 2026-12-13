@@ -168,8 +168,7 @@ type gitlabOwnerRoutes struct {
 
 // ownerRoutes addresses an owner. A name with any letter in it is its own address on
 // both routes, the user route only for one segment. A name of digits alone, which both
-// routes read as a numeric id, is resolved by name first, at one request more, and a
-// lookup answered only in part chooses no route: a resolver error nulls its member.
+// routes read as a numeric id, is resolved by name first, at one request more.
 func (c *gitlabClient) ownerRoutes(ctx context.Context, op, owner string) (gitlabOwnerRoutes, error) {
 	if strings.Trim(owner, "0123456789") != "" {
 		routes := gitlabOwnerRoutes{group: owner}
@@ -178,6 +177,16 @@ func (c *gitlabClient) ownerRoutes(ctx context.Context, op, owner string) (gitla
 		}
 		return routes, nil
 	}
+	return c.ownerLookup(ctx, op, owner)
+}
+
+// ownerLookup resolves owner by name through the OwnerLookup document to the
+// numeric ids of the group whose full path, and the user whose username, it
+// is. GitLab answers it for any group or user the token can see, where GET
+// /namespaces/{id} answers 404 to a token that neither owns the namespace
+// nor is a member (lib/api/helpers.rb:290-294). A lookup answered only in
+// part chooses no route: a resolver error nulls its member.
+func (c *gitlabClient) ownerLookup(ctx context.Context, op, owner string) (gitlabOwnerRoutes, error) {
 	var payload gitlabwire.OwnerPayload
 	result, err := c.execute(ctx, op, gitlabwire.OwnerLookup, map[string]any{gitlabwire.VarFullPath: owner, "username": owner}, &payload)
 	if err != nil {
