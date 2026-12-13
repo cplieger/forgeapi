@@ -4,6 +4,7 @@ package link
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
@@ -43,6 +44,21 @@ type Conn interface {
 	// takes a run state. decode reads a page's answer. It answers the
 	// continuation and the page's partial marker, a *forgeapi.Partial or nil.
 	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (PageRows, error)) (next string, partial any, err error)
+	// Document sends req, a GraphQL document the seam built, as variant's
+	// row named row through the client's own document route, and answers
+	// its envelope, or the failure no envelope answers: a throttle, the
+	// transport's own, a body that is no envelope, a request refused with
+	// no data.
+	Document(ctx context.Context, variant, row string, req *transport.Request) (Envelope, error)
+	// DocumentFailure is the base's mapping of req's envelope errors on the
+	// family: its throttle, its denial, else the first entry quoted.
+	DocumentFailure(ctx context.Context, req *transport.Request, env *Envelope) error
+	// MovedRepo is the repository a document named by name and id, a
+	// *forgeapi.Repository.
+	MovedRepo(name string, id int64) any
+	// MovedError is fe, a move refusal, carrying to, a *forgeapi.Repository
+	// or nil, as its new home.
+	MovedError(fe *transport.Failure, to any) error
 	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
 	Run(w *githubwire.WorkflowRun) any
 	// Repo is w as the root decodes a GitHub repository record, a
@@ -56,6 +72,23 @@ type Conn interface {
 	// Partial is a counted *forgeapi.Partial for reason, a
 	// forgeapi.PartialReason, with fetched rows read.
 	Partial(reason, fetched int) any
+}
+
+// Envelope is a document's answer: its response, its data member as sent,
+// empty where it was absent and "null" where it was spelled so, and its
+// errors.
+type Envelope struct {
+	Resp   *transport.Response
+	Data   json.RawMessage
+	Errors []DocError
+}
+
+// DocError is one envelope error: its message, GitHub's type or GitLab's
+// extension code, and its path as names and indices joined by ".".
+type DocError struct {
+	Message string
+	Type    string
+	Path    string
 }
 
 // AppWired is a creds acquisition: AppWire is the App JWT transport of the

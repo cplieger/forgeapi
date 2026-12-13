@@ -267,6 +267,19 @@ type Row struct {
 	// A name starting "/" is a member of the answer's top-level object
 	// alone, so a member below it may decode into a map.
 	Dropped []string
+	// Text is an extension document row's GraphQL document, which the seam
+	// sends and an extension never writes; a base document's text is its
+	// family wire package's.
+	Text string
+	// Scope is which repository a document row's answer names: none for a
+	// mutation, which addresses its node by id, else one or a list's.
+	Scope Scope
+	// Repeat is a document row's repeated alias block, nil for none.
+	Repeat *Repeat
+	// Absent is each path of a document row whose NOT_FOUND, with null
+	// data there, is the answer for no such node; "{i}" stands for a
+	// repeated alias's index.
+	Absent []string
 	// Estimate is the primary units one exchange spends in Pool, reserved
 	// whole before it is sent: 1 for a request, and for a GitHub document the
 	// points GitHub's prediction rule gives its text.
@@ -290,6 +303,28 @@ type Row struct {
 	// a client of one refuses it before any request.
 	HostedOnly bool
 	Document   bool
+}
+
+// Scope is which repository a document row's answer names, which the seam
+// compares with the addressed one.
+type Scope string
+
+// The Scope members.
+const (
+	ScopeNone   Scope = ""
+	ScopeList   Scope = "list"
+	ScopeSingle Scope = "single"
+)
+
+// Repeat is a document's repeated alias block: Block, with "{i}" the
+// alias's index, sent once per value under Parent at the text's "{repeat}"
+// mark, each value bound as the Int! variable Var plus the index, which the
+// text's "{repeat-vars}" mark declares; at most Max.
+type Repeat struct {
+	Parent string
+	Block  string
+	Var    string
+	Max    int
 }
 
 // Spans is a GitHub REST list row's owner reach.

@@ -96,6 +96,9 @@ type Call struct {
 // [Answer.Refuse] builds from it.
 type Answer struct {
 	refuse func(code string, said transport.Quoted) *transport.Failure
+	// Moved is a list document's move: its answer named the repository
+	// under another name. Nil otherwise.
+	Moved  *forgeapi.Move
 	Status int
 }
 

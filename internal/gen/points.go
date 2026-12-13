@@ -154,6 +154,9 @@ func declaredRow(p spec.Product, row *spec.Row) error {
 		return nil
 	}
 	text, ok := documents[row.Name]
+	if row.Text != "" {
+		text, ok = widest(row), true
+	}
 	if !ok {
 		return fmt.Errorf("%q is no document this package reads", row.Name)
 	}
@@ -165,6 +168,22 @@ func declaredRow(p spec.Product, row *spec.Row) error {
 		return fmt.Errorf("estimates %d, its document predicts %d", row.Estimate, predicted)
 	}
 	return nil
+}
+
+// widest is a document row's text at its most aliases, which its estimate
+// is held to: the seam's expansion of the repeated block, Max times.
+func widest(row *spec.Row) string {
+	if row.Repeat == nil {
+		return row.Text
+	}
+	blocks, decls := make([]string, row.Repeat.Max), make([]string, row.Repeat.Max)
+	for i := range row.Repeat.Max {
+		idx := strconv.Itoa(i)
+		blocks[i] = strings.ReplaceAll(row.Repeat.Block, "{i}", idx)
+		decls[i] = "$" + row.Repeat.Var + idx + ": Int!"
+	}
+	text := strings.Replace(row.Text, "{repeat}", strings.Join(blocks, "\n"), 1)
+	return strings.Replace(text, "{repeat-vars}", strings.Join(decls, ", "), 1)
 }
 
 // predictedPoints is GitHub's prediction of a query's primary points: the

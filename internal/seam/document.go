@@ -1,0 +1,356 @@
+package seam
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/link"
+	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
+)
+
+// Doc is what an extension says about one GraphQL document: only values.
+// The row holds the text, the repeated alias block, the absence paths and
+// the scope.
+type Doc struct {
+	// Vars names only variables the row's text declares.
+	Vars map[string]any
+	// Row names the operation's document row, empty for its variant's
+	// start row.
+	Row string
+	// Repo is a repository-scoped row's repository: the seam sets the
+	// document's owner and name (GitHub) or full path (GitLab) from it and
+	// compares the answer's name with it, letter case aside. Empty on a row
+	// whose Scope is none.
+	Repo forgeapi.RepoRef
+	// Repeat is one value per repeated alias, at most the row's maximum.
+	Repeat []int
+	// RepoForgeID is the repository the person confirmed or the caller
+	// stored, compared with the answer's id before anything is decoded; 0
+	// where the call holds none.
+	RepoForgeID int64
+	// Later marks a document after a call's first, which addresses the
+	// repository the first answered: one naming yet another fails the call.
+	Later bool
+}
+
+// declared is a document's variable declarations, "$name:".
+var declared = regexp.MustCompile(`\$([A-Za-z_][A-Za-z0-9_]*)\s*:`)
+
+// Document sends the row's own GraphQL document with d's values, as a
+// query (Read's terms) or a mutation (Write's), under the envelope rule: a
+// NOT_FOUND at one of the row's declared absence paths with null data
+// there is an answer, every other error entry fails the exchange and
+// decodes nothing, and on a mutation data beside any error is an unknown
+// outcome, since its root may have run. On a row with a repeated alias
+// block into is a *[]*T filled one element per Repeat value in order, nil
+// where the alias answered absent; on any other row into is the data.
+func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, error) {
+	e, _, ok := x.served(op)
+	if !ok {
+		return Answer{}, x.Require(ctx, op)
+	}
+	variant := e.Variants[0]
+	row, ok := e.Row(cmp.Or(d.Row, variant.Row))
+	if !ok || !row.Document || row.Text == "" {
+		return Answer{}, link.ErrorOf(local(e.Op(), "this operation declares no such document row"))
+	}
+	req, err := x.compose(e.Op(), &row, d)
+	if err != nil {
+		return Answer{}, errorOf(err)
+	}
+	env, err := x.base.Document(ctx, variant.Name, row.Name, req)
+	if err != nil {
+		return Answer{}, x.sentFailure(err, &row)
+	}
+	if failed := x.envelopeFailure(ctx, req, &row, &env, d); failed != nil {
+		return Answer{}, failed
+	}
+	a := x.answer(ctx, &row, req, env.Resp)
+	if row.Scope != spec.ScopeNone {
+		moved, refused := x.moveCheck(ctx, e.Op(), &row, &env, d)
+		if refused != nil {
+			return Answer{}, refused
+		}
+		a.Moved = moved
+	}
+	if err := decodeInto(&row, &env, d, into); err != nil {
+		fe := x.base.Wire().FailDecode(ctx, e.Op(), transport.Document(http.MethodPost), env.Resp, err)
+		return Answer{}, x.sentFailure(fe, &row)
+	}
+	return a, nil
+}
+
+// compose is d as the document row sends it, or the refusal of a value the
+// row does not admit, before any request.
+func (x *Conn) compose(op string, row *spec.Row, d *Doc) (*transport.Request, error) {
+	family, err := x.admit(op, row, d)
+	if err != nil {
+		return nil, err
+	}
+	text, vars := expand(row, d.Repeat)
+	switch {
+	case row.Scope == spec.ScopeNone:
+	case family == forgeapi.FamilyGitLab:
+		vars["fullPath"] = d.Repo.Selector
+	default:
+		owner, name, _ := strings.Cut(d.Repo.Selector, "/")
+		vars["owner"], vars["name"] = owner, name
+	}
+	names := map[string]bool{}
+	for _, m := range declared.FindAllStringSubmatch(text, -1) {
+		names[m[1]] = true
+	}
+	for name, v := range d.Vars {
+		if _, bound := vars[name]; bound || !names[name] {
+			return nil, local(op, "this document declares no variable of that name that the call sets")
+		}
+		vars[name] = v
+	}
+	return &transport.Request{
+		Op: op, Method: http.MethodPost, Document: true,
+		Body: map[string]any{"operationName": documentName(text), "query": text, "variables": vars},
+	}, nil
+}
+
+// admit is the family whose repository a document row addresses, or the
+// refusal of a repository, an id or a repeated value the row does not take.
+func (x *Conn) admit(op string, row *spec.Row, d *Doc) (forgeapi.Family, error) {
+	family := forgeapi.FamilyGitHub
+	if x.base.Product() == spec.GitLab {
+		family = forgeapi.FamilyGitLab
+	}
+	scoped := row.Scope != spec.ScopeNone
+	switch {
+	case !scoped && (d.Repo.Selector != "" || d.RepoForgeID != 0):
+		return family, local(op, "this document addresses no repository, so it takes neither one nor its id")
+	case scoped && d.Repo.Selector == "":
+		return family, local(op, "this document reads one repository, which the call names")
+	case row.Repeat == nil && len(d.Repeat) > 0, row.Repeat != nil && (len(d.Repeat) == 0 || len(d.Repeat) > row.Repeat.Max):
+		return family, local(op, "this document's repeated block takes one value per alias, at least one and at most its maximum")
+	case scoped:
+		return family, familyRepo(family, d.Repo)
+	}
+	return family, nil
+}
+
+// expand is the row's text with its repeated block written once per value,
+// each value bound as its alias's Int! variable.
+func expand(row *spec.Row, values []int) (text string, vars map[string]any) {
+	vars = map[string]any{}
+	if row.Repeat == nil {
+		return row.Text, vars
+	}
+	blocks, decls := make([]string, len(values)), make([]string, len(values))
+	for i, n := range values {
+		idx := strconv.Itoa(i)
+		blocks[i] = strings.ReplaceAll(row.Repeat.Block, "{i}", idx)
+		decls[i] = "$" + row.Repeat.Var + idx + ": Int!"
+		vars[row.Repeat.Var+idx] = n
+	}
+	text = strings.Replace(row.Text, "{repeat}", strings.Join(blocks, "\n"), 1)
+	return strings.Replace(text, "{repeat-vars}", strings.Join(decls, ", "), 1), vars
+}
+
+// documentName is the operation name a document's text declares.
+func documentName(text string) string {
+	fields := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '(' || r == '{' || r == '\n' })
+	if len(fields) < 2 {
+		return ""
+	}
+	return fields[1]
+}
+
+// sentFailure is err as the caller's error, on a mutation row a 2xx answer
+// that could not be read, or a status of 500 or more, being the unknown
+// outcome: the root may have run.
+func (x *Conn) sentFailure(err error, row *spec.Row) error {
+	fe, ok := errors.AsType[*transport.Failure](err)
+	acted := ok && (fe.Status/100 == 2 || fe.Status >= http.StatusInternalServerError) && fe.Kind != codes.KindRateLimited
+	if acted && row.Exchange == spec.ExchangeWrite && fe.Code != codes.OutcomeUnknown {
+		fe.Code, fe.Kind, fe.Retryable = codes.OutcomeUnknown, codes.KindTransient, false
+	}
+	if ok {
+		return link.ErrorOf(fe)
+	}
+	return errorOf(err)
+}
+
+// envelopeFailure is the envelope rule's verdict on env, nil where it
+// answers: every error entry at a declared absence path with null data
+// there, or no entry at all.
+func (x *Conn) envelopeFailure(ctx context.Context, req *transport.Request, row *spec.Row, env *link.Envelope, d *Doc) error {
+	if len(env.Errors) == 0 {
+		return nil
+	}
+	mutation := row.Exchange == spec.ExchangeWrite
+	if !mutation && allAbsent(row, env, d) {
+		return nil
+	}
+	failed := x.base.DocumentFailure(ctx, req, env)
+	if !mutation || len(env.Data) == 0 {
+		return errorOf(failed)
+	}
+	fe, ok := errors.AsType[*transport.Failure](failed)
+	if !ok {
+		return errorOf(failed)
+	}
+	fe.Code, fe.Kind, fe.Retryable = codes.OutcomeUnknown, codes.KindTransient, false
+	return link.ErrorOf(fe)
+}
+
+// allAbsent reports every error entry a NOT_FOUND at one of the row's
+// absence paths whose data is null.
+func allAbsent(row *spec.Row, env *link.Envelope, d *Doc) bool {
+	paths := absencePaths(row, d)
+	for _, e := range env.Errors {
+		if e.Type != "NOT_FOUND" || !slices.Contains(paths, e.Path) || !nullAt(env.Data, e.Path) {
+			return false
+		}
+	}
+	return true
+}
+
+// absencePaths is the row's absence paths with each repeated index named.
+func absencePaths(row *spec.Row, d *Doc) []string {
+	var out []string
+	for _, p := range row.Absent {
+		if !strings.Contains(p, "{i}") {
+			out = append(out, p)
+			continue
+		}
+		for i := range d.Repeat {
+			out = append(out, strings.ReplaceAll(p, "{i}", strconv.Itoa(i)))
+		}
+	}
+	return out
+}
+
+// nullAt reports the data at path, names joined by ".", sent as null: an
+// alias the answer left out, or data that is null above it, is no answer.
+func nullAt(data json.RawMessage, path string) bool {
+	v, ok := at(data, path)
+	return ok && string(v) == "null"
+}
+
+// at is the data at path, false where a step is missing.
+func at(data json.RawMessage, path string) (json.RawMessage, bool) {
+	cur := data
+	for step := range strings.SplitSeq(path, ".") {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(cur, &obj) != nil {
+			return nil, false
+		}
+		next, ok := obj[step]
+		if !ok {
+			return nil, false
+		}
+		cur = next
+	}
+	return cur, true
+}
+
+// docRepo is a repository-scoped answer's repository: GitHub's
+// nameWithOwner and databaseId, GitLab's fullPath and global id.
+type docRepo struct {
+	NameWithOwner string `json:"nameWithOwner"`
+	FullPath      string `json:"fullPath"`
+	GlobalID      string `json:"id"`
+	DatabaseID    int64  `json:"databaseId"`
+}
+
+// moveCheck compares the answer's repository with the addressed one: the id
+// first, where the call holds one, a different one refused moved with the
+// confirmed id; then the name, letter case aside, a different one answered
+// Moved on a list row and refused on a single row or a call's later
+// document.
+func (x *Conn) moveCheck(ctx context.Context, op string, row *spec.Row, env *link.Envelope, d *Doc) (*forgeapi.Move, error) {
+	root := "repository"
+	if x.base.Product() == spec.GitLab {
+		root = "project"
+	}
+	raw, ok := at(env.Data, root)
+	var r docRepo
+	if !ok || json.Unmarshal(raw, &r) != nil {
+		return nil, x.fail(ctx, op, env, codes.Validation, codes.KindUpstream, "the document answered no repository")
+	}
+	name, id := r.NameWithOwner, r.DatabaseID
+	if root == "project" {
+		name = r.FullPath
+		id, _ = strconv.ParseInt(strings.TrimPrefix(r.GlobalID, "gid://gitlab/Project/"), 10, 64)
+	}
+	switch {
+	case name == "" || id <= 0:
+		return nil, x.fail(ctx, op, env, codes.Validation, codes.KindUpstream, "the document answered a repository without its name or its id")
+	case d.RepoForgeID != 0 && id != d.RepoForgeID:
+		fe := x.base.Wire().Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, codes.RepoRefStale, codes.KindMoved,
+			"the repository at this address is not the one you confirmed: it moved, and another took its place")
+		fe.Moved = &transport.Move{ForgeID: d.RepoForgeID}
+		return nil, link.ErrorOf(fe)
+	case transport.EqualASCIIFold(name, d.Repo.Selector):
+		return nil, nil
+	}
+	to := x.base.MovedRepo(name, id)
+	if row.Scope == spec.ScopeList && !d.Later {
+		home, _ := to.(*forgeapi.Repository)
+		return &forgeapi.Move{ForgeID: id, To: home}, nil
+	}
+	fe := x.base.Wire().Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, codes.RepoRefStale, codes.KindMoved,
+		"the repository answered under another name, which is a rename or a transfer; re-point the reference that was stored")
+	fe.Moved = &transport.Move{ForgeID: id}
+	return nil, x.base.MovedError(fe, to)
+}
+
+// fail is the failure of an answer the seam itself read wrong.
+func (x *Conn) fail(ctx context.Context, op string, env *link.Envelope, code string, kind codes.Kind, words string) error {
+	return link.ErrorOf(x.base.Wire().Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, code, kind, words))
+}
+
+// decodeInto decodes env's data into into: whole, or on a repeated block
+// one element per alias under its parent, nil where the alias is null.
+func decodeInto(row *spec.Row, env *link.Envelope, d *Doc, into any) error {
+	if into == nil {
+		return nil
+	}
+	if row.Repeat == nil {
+		return json.Unmarshal(env.Data, into)
+	}
+	list := reflect.ValueOf(into)
+	if list.Kind() != reflect.Pointer || list.Elem().Kind() != reflect.Slice || list.Elem().Type().Elem().Kind() != reflect.Pointer {
+		return errors.New("a repeated document decodes into a pointer to a slice of pointers")
+	}
+	parent, ok := at(env.Data, row.Repeat.Parent)
+	if !ok {
+		return errors.New("the document answered no " + row.Repeat.Parent)
+	}
+	var aliases map[string]json.RawMessage
+	if err := json.Unmarshal(parent, &aliases); err != nil {
+		return err
+	}
+	alias, _, _ := strings.Cut(row.Repeat.Block, "{i}")
+	elem := list.Elem().Type().Elem()
+	out := reflect.MakeSlice(list.Elem().Type(), len(d.Repeat), len(d.Repeat))
+	for i := range d.Repeat {
+		raw := aliases[alias+strconv.Itoa(i)]
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		v := reflect.New(elem.Elem())
+		if err := json.Unmarshal(raw, v.Interface()); err != nil {
+			return err
+		}
+		out.Index(i).Set(v)
+	}
+	list.Elem().Set(out)
+	return nil
+}

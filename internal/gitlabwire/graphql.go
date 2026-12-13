@@ -86,4 +86,5 @@ type DocError struct {
 	Extensions struct {
 		Code string `json:"code"`
 	} `json:"extensions"`
+	Path json.RawMessage `json:"path"`
 }
