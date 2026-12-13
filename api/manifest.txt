@@ -255,9 +255,11 @@ CodeListOwnerInvalid: forgeapi.Codes
 CodeListReviewsInvalid: forgeapi.Codes
 CodeListSinceInvalid: forgeapi.Codes
 CodeListStateInvalid: forgeapi.Codes
+CodeMergePathChanged: forgeapi.Codes
 CodeMergePending: forgeapi.Codes
 CodeMergeRefused: forgeapi.Codes
 CodeMergeTargetChanged: forgeapi.Codes
+CodeMergesWithChanged: forgeapi.Codes
 CodeMissingSHA: forgeapi.Codes
 CodeMutationsDisabled: forgeapi.Codes
 CodeNotMergeable: forgeapi.Codes
@@ -289,6 +291,8 @@ CodeScopeInsufficient: forgeapi.Codes
 CodeScopeNotVisible: actions.ReadRunner
 CodeSourceFailed: forgeapi.Codes
 CodeStackRequired: forgeapi.Codes
+CodeStackTooDeep: forgeapi.Codes
+CodeStackUnreadable: forgeapi.Codes
 CodeStaleHead: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeStrategyNotAllowed: forgeapi.Codes
@@ -343,7 +347,7 @@ ConnectionCap: forgeapi.CapRerunChecks
 ConnectionCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
 ConnectionCaps: forgeapi.Client.Caps
 ConnectionCaps.Family: forgeapi.giteaCaps
-ConnectionCaps.Field: forgeapi.TestAKeyWithNoVerdictIsUnknown (test)
+ConnectionCaps.Field: merge.checkMerge
 ConnectionCaps.Instance: forgeapi.Client.Caps
 ConnectionCaps.Pacing: forgeapi.Client.Caps
 ConnectionCaps.Product: forgeapi.giteaCaps
@@ -641,7 +645,7 @@ MergeOutcome.State: forgeapi.giteaClient.mergeStyle
 MergeOutcome.Ticket: forgeapi.githubClient.asyncConflict
 MergeOutcomeState: forgeapi.MergeOutcome
 MergeOutcomeState.String: an interface's String
-MergeOutcomeUnknown: forgeapi.TestAMergeResultNotFoundIsReadByThePullRequestAndTheTicketsAge (test)
+MergeOutcomeUnknown: merge.outcomeOf
 MergeRefused: forgeapi.giteaClient.mergeStyle
 MergeRequest: forgeapi.Client.MergePR
 MergeRequest.ArmLatestHead: forgeapi.refuseMergeInputs
@@ -1745,8 +1749,17 @@ UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (
 
 ## package merge (github.com/cplieger/forgeapi/v3/github/merge)
 
+CancelAutoMerge: merge.TestAMergeOnAReplacedRepositoryWritesNothing (test)
+CancelRequest: merge.CancelAutoMerge
+CancelRequest.BaseRef: merge.readConfirmed
+CancelRequest.HeadSHA: merge.readConfirmed
+CancelRequest.MergesWith: merge.readConfirmed
+CancelRequest.MergesWithHeads: merge.readConfirmed
+CancelRequest.RepoForgeID: merge.readConfirmed
+CancelRequest.Trunk: merge.readConfirmed
+Dequeue: merge.TestAMergeOnAReplacedRepositoryWritesNothing (test)
 DurationUnknown: merge.entry
-Entry: merge.Target
+Entry: merge.Outcome
 Entry.BaseCommit: merge.entry
 Entry.Branch: merge.entry
 Entry.EnqueuedAt: merge.entry
@@ -1757,13 +1770,13 @@ Entry.HeadCommit: merge.entry
 Entry.Jump: merge.entry
 Entry.Position: merge.entry
 Entry.Solo: merge.entry
-Entry.State: merge.entry
+Entry.State: merge.CancelAutoMerge
 EntryChecking: merge.entryStates
 EntryLocked: merge.entryStates
 EntryMergeable: merge.entryStates
-EntryNone: merge.entry
+EntryNone: merge.CancelAutoMerge
 EntryState: merge.Entry
-EntryUnknown: merge.TestEveryEntryStateMapsToItsMember (test)
+EntryUnknown: merge.outcomeOf
 EntryUnmergeable: merge.entryStates
 EntryWaiting: merge.entryStates
 Feature: merge.FeatureUnknown
@@ -1771,11 +1784,28 @@ FeatureQueue: merge.Offered
 FeatureStack: merge.Offered
 FeatureUnknown: merge.Offered
 ListTargets: merge.TestARenamedRepositoryWithAStackOfEleven (test)
+Merge: merge.TestAMergeOnAReplacedRepositoryWritesNothing (test)
 MergingAllGreen: merge.mergingStrategies
 MergingHeadGreen: merge.mergingStrategies
 MergingStrategy: merge.MergingUnknown
 MergingUnknown: merge.TestReadQueueAnswersTheBranchQueue (test)
-Offered: merge.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+Offered: merge.checkConfirmed
+Outcome: merge.Merge
+Outcome.Attributed: merge.Status
+Outcome.Entry: merge.Merge
+Outcome.Followup: merge.outcomeOf
+Outcome.Observed: merge.outcomeOf
+Outcome.Refusal: merge.mutationOutcome
+Outcome.State: merge.Merge
+Outcome.Ticket: merge.outcomeOf
+OutcomeAccepted: merge.outcomeOf
+OutcomeArmed: merge.action.arm
+OutcomeEnqueued: merge.Status
+OutcomeMerged: merge.Merge
+OutcomeNotQueued: merge.state.outcome
+OutcomeRefused: merge.outcomeOf
+OutcomeState: merge.Outcome
+OutcomeUnknown: merge.TestAMutationsErrorsAnswerByWhetherDataCame (test)
 PositionUnknown: merge.entry
 Queue: merge.ReadQueue
 Queue.Config: merge.ReadQueue
@@ -1790,22 +1820,36 @@ QueueConfig.MergingStrategy: merge.ReadQueue
 QueueConfig.MinimumEntriesToMerge: merge.ReadQueue
 QueueConfig.MinimumEntriesToMergeWaitTime: merge.ReadQueue
 ReadQueue: merge.TestGHESReadsTheQueueFrom319WithoutAStack (test)
-ReadTarget: merge.TestARenamedRepositoryWithAStackOfEleven (test)
+ReadTarget: merge.TestAMutationsErrorsAnswerByWhetherDataCame (test)
+Request: merge.Merge
+Request.ArmLatestHead: merge.checkMerge
+Request.AutoMerge: merge.Merge
+Request.BaseRef: merge.action.mergeRefusal
+Request.HeadSHA: merge.action.async
+Request.Intent: merge.action.method
+Request.Jump: merge.Merge
+Request.MergesWith: merge.action.mergeRefusal
+Request.MergesWithHeads: merge.action.mergeRefusal
+Request.Queue: merge.action.mergeRefusal
+Request.RepoForgeID: merge.Merge
+Request.Strategy: merge.action.method
+Request.Trunk: merge.action.mergeRefusal
 Stack: merge.Target
-Stack.Armed: merge.target
-Stack.ArmedBy: merge.target
-Stack.Heads: merge.stackOf
-Stack.MergesWith: merge.stackOf
-Stack.Readable: merge.stackOf
-Stack.Trunk: merge.target
+Stack.Armed: merge.CancelAutoMerge
+Stack.ArmedBy: merge.CancelAutoMerge
+Stack.Heads: merge.action.differs
+Stack.MergesWith: merge.action.differs
+Stack.Readable: merge.action.differs
+Stack.Trunk: merge.action.branch
+Status: merge.TestAMergeOnAReplacedRepositoryWritesNothing (test)
 Target: merge.ListTargets
-Target.BaseRef: merge.target
-Target.Entry: merge.target
-Target.HeadSHA: merge.target
-Target.PR: merge.target
-Target.Queue: merge.target
-Target.Stack: merge.target
-Target.State: merge.target
+Target.BaseRef: merge.action.branch
+Target.Entry: merge.CancelAutoMerge
+Target.HeadSHA: merge.action.differs
+Target.PR: merge.action.async
+Target.Queue: merge.Merge
+Target.Stack: merge.CancelAutoMerge
+Target.State: merge.Merge
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 

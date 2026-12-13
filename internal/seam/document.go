@@ -39,6 +39,11 @@ type Doc struct {
 	// stored, compared with the answer's id before anything is decoded; 0
 	// where the call holds none.
 	RepoForgeID int64
+	// NotMergeable says a mutation that GitHub answered with errors and no
+	// data below 500, so it took no effect, is a merge refusal:
+	// [forgeapi.CodeNotMergeable] with GitHub's message, instead of the
+	// base's upstream failure.
+	NotMergeable bool
 	// Later marks a document after a call's first, which addresses the
 	// repository the first answered: one naming yet another fails the call.
 	Later bool
@@ -135,6 +140,8 @@ func (x *Conn) admit(op string, row *spec.Row, d *Doc) (forgeapi.Family, error) 
 	}
 	scoped := row.Scope != spec.ScopeNone
 	switch {
+	case d.NotMergeable && row.Exchange != spec.ExchangeWrite:
+		return family, local(op, "only a mutation is refused as a merge")
 	case !scoped && (d.Repo.Selector != "" || d.RepoForgeID != 0):
 		return family, local(op, "this document addresses no repository, so it takes neither one nor its id")
 	case scoped && d.Repo.Selector == "":
@@ -202,6 +209,11 @@ func (x *Conn) envelopeFailure(ctx context.Context, req *transport.Request, row 
 	}
 	failed := x.base.DocumentFailure(ctx, req, env)
 	if !mutation || len(env.Data) == 0 {
+		fe, ok := errors.AsType[*transport.Failure](failed)
+		if ok && mutation && d.NotMergeable && fe.Kind == codes.KindUpstream && fe.Code == "" && fe.Status < http.StatusInternalServerError {
+			fe.Code, fe.Kind = codes.NotMergeable, codes.KindNotMergeable
+			return link.ErrorOf(fe)
+		}
 		return errorOf(failed)
 	}
 	fe, ok := errors.AsType[*transport.Failure](failed)

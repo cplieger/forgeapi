@@ -153,6 +153,10 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `merge.ListTargets` | supported | unsupported | unsupported | unsupported |
 | `merge.ReadTarget` | supported | unsupported | unsupported | unsupported |
 | `merge.ReadQueue` | supported | unsupported | unsupported | unsupported |
+| `merge.Merge` | supported | unsupported | unsupported | unsupported |
+| `merge.Status` | supported | unsupported | unsupported | unsupported |
+| `merge.CancelAutoMerge` | supported | unsupported | unsupported | unsupported |
+| `merge.Dequeue` | supported | unsupported | unsupported | unsupported |
 
 ## Extension `gitlab/ci`
 
@@ -325,6 +329,10 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `merge.ListTargets` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `merge.ReadTarget` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `merge.ReadQueue` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.Merge` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.Status` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.CancelAutoMerge` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.Dequeue` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `actions.RerunRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | `service`, estimate 1 |
 | `actions.ApproveRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | sends nothing |

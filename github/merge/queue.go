@@ -73,7 +73,7 @@ type wireQueue struct {
 }
 
 // mergeMethods maps GitHub's PullRequestMergeMethod.
-var mergeMethods = map[string]string{"MERGE": "merge", "SQUASH": "squash", "REBASE": "rebase"}
+var mergeMethods = map[string]string{"MERGE": methodMerge, "SQUASH": methodSquash, "REBASE": methodRebase}
 
 // mergingStrategies maps GitHub's MergeQueueMergingStrategy.
 var mergingStrategies = map[string]MergingStrategy{"ALLGREEN": MergingAllGreen, "HEADGREEN": MergingHeadGreen}

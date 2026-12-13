@@ -276,6 +276,25 @@ const (
 	// own read before any write. Kind is [KindConflict]; the remedy is a
 	// fresh read and a new confirmation.
 	MergeTargetChanged = "merge_target_changed"
+	// MergePathChanged is a merge queue turned on or off for a pull request
+	// since the caller read it, found by the call's own read before any
+	// write, so a confirmation to join a queue never merges directly and a
+	// confirmed direct merge never joins one. Kind is [KindConflict].
+	MergePathChanged = "merge_path_changed"
+	// MergesWithChanged is a stack whose pull requests below the one merged
+	// or cancelled differ from those the caller confirmed: grown, shrunk,
+	// reordered, moved to another trunk, a member pushed to, or the stack
+	// appeared or gone. Kind is [KindConflict].
+	MergesWithChanged = "merges_with_changed"
+	// StackTooDeep is a stacked pull request whose own entry lies past what
+	// one read of its stack answers, so what its merge takes with it cannot
+	// be confirmed; it is merged on the forge's page. Kind is
+	// [KindUnsupported].
+	StackTooDeep = "stack_too_deep"
+	// StackUnreadable is a stack the read answered with a member below the
+	// pull request missing, hidden or repeated, so what its merge takes with
+	// it cannot be confirmed. Kind is [KindUnsupported].
+	StackUnreadable = "stack_unreadable"
 	// MergePending is a merge the forge refused because another client's
 	// request to merge the pull request is pending with other options; the
 	// message quotes them. Kind is [KindConflict] and Retryable true.
@@ -457,8 +476,8 @@ const (
 )
 
 // Answered is each code an extension may refuse an answer it read with, at
-// the one kind the code rides; a code whose kind depends on where it arose
-// is not one.
+// the one kind the code rides on an answer; a code whose kind on an answer
+// depends on where it arose is not one.
 var Answered = map[string]Kind{
 	OwnerUnresolved:    KindNotFound,
 	RepoOrPRNotVisible: KindNotFound,
@@ -470,4 +489,15 @@ var Answered = map[string]Kind{
 	// An answer that lacks what the operation reads says the instance does
 	// not serve it, where no status tells that.
 	CapabilityUnsupported: KindUnsupported,
+	// A merge's own read or the forge's answer to its write.
+	NotMergeable:       KindNotMergeable,
+	StaleHead:          KindConflict,
+	MergeTargetChanged: KindConflict,
+	MergePathChanged:   KindConflict,
+	MergesWithChanged:  KindConflict,
+	StackTooDeep:       KindUnsupported,
+	StackUnreadable:    KindUnsupported,
+	StrategyRequired:   KindNotMergeable,
+	StrategyNotAllowed: KindNotMergeable,
+	OutcomeUnknown:     KindTransient,
 }

@@ -38,6 +38,20 @@ func every() []call {
 			_, _, err := merge.ReadQueue(ctx, c, widgetRef, "main")
 			return err
 		}},
+		{name: "merge.Merge", run: func(ctx context.Context, c *forgeapi.Client) error {
+			_, err := merge.Merge(ctx, c, widgetRef, 1, merge.Request{RepoForgeID: repoID, HeadSHA: queueHead, BaseRef: "main", Queue: true})
+			return err
+		}},
+		{name: "merge.Status", run: func(ctx context.Context, c *forgeapi.Client) error {
+			_, err := merge.Status(ctx, c, widgetRef, 1, repoID, "")
+			return err
+		}},
+		{name: "merge.CancelAutoMerge", run: func(ctx context.Context, c *forgeapi.Client) error {
+			return merge.CancelAutoMerge(ctx, c, widgetRef, 1, merge.CancelRequest{RepoForgeID: repoID, HeadSHA: queueHead, BaseRef: "main"})
+		}},
+		{name: "merge.Dequeue", run: func(ctx context.Context, c *forgeapi.Client) error {
+			return merge.Dequeue(ctx, c, widgetRef, 1, merge.CancelRequest{RepoForgeID: repoID, HeadSHA: queueHead, BaseRef: "main"})
+		}},
 	}
 }
 

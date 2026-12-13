@@ -75,6 +75,38 @@ type Conn interface {
 	// Partial is a counted *forgeapi.Partial for reason, a
 	// forgeapi.PartialReason, with fetched rows read.
 	Partial(reason, fetched int) any
+	// MergeAsync sends req, a GitHub merge-async write the seam built from
+	// variant's row named row, and maps its answer as the base's merge
+	// does: a 409's pending request compared with sent, and a ticket bound
+	// to sent's repository id and pull request. It answers a
+	// forgeapi.MergeOutcome.
+	MergeAsync(ctx context.Context, variant, row string, req *transport.Request, sent *AsyncSent) (any, error)
+	// Ticket is merge ticket t's handle and repository id where this
+	// connection minted it for pull request pr, else its refusal.
+	Ticket(pr int, t string) (Ticket, error)
+	// MergeResult sends req, GitHub's result read of ticket t for pull
+	// request pr built from variant's row named row, and maps its answer
+	// as the base's does, follow reading the pull request's state, a
+	// forgeapi.PRState, where the answer rests on it. It answers a
+	// forgeapi.MergeOutcome.
+	MergeResult(ctx context.Context, variant, row string, req *transport.Request, pr int, t string, follow func(context.Context) (any, error)) (any, error)
+}
+
+// AsyncSent is what one merge-async request asked: its head, its method,
+// empty where it sent none, its action, and the repository id and pull
+// request a ticket from its answer is bound to.
+type AsyncSent struct {
+	Head    string
+	Method  string
+	Action  string
+	ForgeID int64
+	PR      int
+}
+
+// Ticket is a merge ticket's handle and the repository id it is bound to.
+type Ticket struct {
+	UUID    string
+	ForgeID int64
 }
 
 // Envelope is a document's answer: its response, its data member as sent,

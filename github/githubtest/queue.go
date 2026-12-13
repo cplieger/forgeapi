@@ -174,6 +174,18 @@ func (m *Merge) document(w http.ResponseWriter, name string, v *docVariables) bo
 		m.stackPageDocument(w, v)
 	case "QueueConfig":
 		m.queueConfig(w, v)
+	case "QueueAction", "QueueActionEnterprise":
+		m.queueAction(w, v)
+	case "QueueState", "QueueStateEnterprise":
+		m.queueState(w, v)
+	case "QueueEnqueue":
+		m.f.Pulls.enqueue(w, v)
+	case "QueueArm", "QueueArmEnterprise":
+		m.f.Pulls.queueArm(w, v)
+	case "QueueDisarm", "QueueDisarmEnterprise":
+		m.f.Pulls.disarm(w, v)
+	case "QueueDequeue":
+		m.f.Pulls.dequeue(w, v)
 	default:
 		return false
 	}
@@ -262,11 +274,18 @@ func (s *Pulls) coveringArm(repo string, pr *PullRequest, stack bool) any {
 	return nil
 }
 
-// queueTarget is pr as the targets documents select it, s.mu held.
+// queueTarget is pr as the targets documents select it, its stack's
+// first 10 entries, s.mu held.
 func (s *Pulls) queueTarget(repo string, pr *PullRequest, stack bool) map[string]any {
+	return s.queueTargetFirst(repo, pr, stack, 10)
+}
+
+// queueTargetFirst is pr as a targets document selects it with its stack's
+// first entries, s.mu held.
+func (s *Pulls) queueTargetFirst(repo string, pr *PullRequest, stack bool, first int) map[string]any {
 	node := map[string]any{
 		keyID: nodeID(repo, pr), keyNumber: pr.Number, keyState: pr.State, keyHeadRefOID: pr.HeadSHA, keyBaseRefName: pr.BaseRef,
-		keyQueueEnabled: pr.MergeQueue, "mergeQueueEntry": queueEntryOf(pr.QueueEntry), keyAutoMergeRequest: s.coveringArm(repo, pr, stack),
+		keyQueueEnabled: pr.MergeQueue, keyQueueEntry: queueEntryOf(pr.QueueEntry), keyAutoMergeRequest: s.coveringArm(repo, pr, stack),
 	}
 	if !stack {
 		return node
@@ -274,7 +293,7 @@ func (s *Pulls) queueTarget(repo string, pr *PullRequest, stack bool) map[string
 	node["stackEntry"], node["stack"] = s.stackOf(pr), nil
 	if pr.StackPosition > 0 {
 		members := s.stackMembers(repo, pr)
-		node["stack"] = map[string]any{keyBaseRefName: members[0].BaseRef, "entries": s.stackPage(repo, pr, 0, 10)}
+		node["stack"] = map[string]any{keyBaseRefName: members[0].BaseRef, "entries": s.stackPage(repo, pr, 0, first)}
 	}
 	return node
 }
@@ -363,7 +382,7 @@ func (m *Merge) queueConfig(w http.ResponseWriter, v *docVariables) {
 		if c := q.Config; c != nil {
 			config = map[string]any{
 				"checkResponseTimeout": c.CheckResponseTimeout, "maximumEntriesToBuild": c.MaximumEntriesToBuild, "maximumEntriesToMerge": c.MaximumEntriesToMerge,
-				"mergeMethod": c.MergeMethod, "mergingStrategy": c.MergingStrategy, "minimumEntriesToMerge": c.MinimumEntriesToMerge,
+				keyArmMethod: c.MergeMethod, "mergingStrategy": c.MergingStrategy, "minimumEntriesToMerge": c.MinimumEntriesToMerge,
 				"minimumEntriesToMergeWaitTime": c.MinimumEntriesToMergeWaitTime,
 			}
 		}
@@ -373,4 +392,172 @@ func (m *Merge) queueConfig(w http.ResponseWriter, v *docVariables) {
 		data["mergeQueue"] = map[string]any{keyURL: m.f.web + "/" + repo + "/queue/" + branch, "nextEntryEstimatedTimeToMerge": next, "configuration": config}
 	}
 	m.f.sendDocument(w, 1, map[string]any{keyRepository: data})
+}
+
+// queueAction answers the QueueAction document, a write's target read: the
+// repository's allowed methods and the pull request as the targets
+// documents select it, with its merge state and its stack's first 100
+// entries.
+func (m *Merge) queueAction(w http.ResponseWriter, v *docVariables) {
+	repo, r, ok := m.addressed(v)
+	if !ok {
+		m.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+v.Owner+"/"+v.Name+"'.")
+		return
+	}
+	s := m.f.Pulls
+	s.mu.Lock()
+	data := map[string]any{
+		keyDatabaseID: r.ID, keyNameWithOwner: repo, keyPullRequest: nil,
+		keyMergeAllowed: r.MergeCommit, keySquashAllowed: r.SquashMerge, keyRebaseAllowed: r.RebaseMerge,
+	}
+	var errs []any
+	if j := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == v.Number }); j >= 0 {
+		pr := &s.held[repo][j]
+		node := s.queueTargetFirst(repo, pr, v.stack, 100)
+		node["mergeStateStatus"] = pr.MergeState
+		data[keyPullRequest] = node
+	} else {
+		errs = append(errs, map[string]any{keyType: typeNotFound, keyPath: []string{keyRepository, keyPullRequest}, keyMessage: "Could not resolve to a PullRequest with the number of " + strconv.Itoa(v.Number) + "."})
+	}
+	s.mu.Unlock()
+	m.f.sendDocumentErrors(w, 1, map[string]any{keyRepository: data}, errs)
+}
+
+// queueState answers the QueueState document: the pull request's state,
+// base, queue entry, its stack's trunk on github.com and whether an
+// auto-merge is set.
+func (m *Merge) queueState(w http.ResponseWriter, v *docVariables) {
+	repo, r, ok := m.addressed(v)
+	if !ok {
+		m.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+v.Owner+"/"+v.Name+"'.")
+		return
+	}
+	s := m.f.Pulls
+	s.mu.Lock()
+	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyPullRequest: nil}
+	var errs []any
+	if j := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == v.Number }); j >= 0 {
+		pr := &s.held[repo][j]
+		node := map[string]any{keyState: pr.State, keyBaseRefName: pr.BaseRef, keyQueueEntry: queueEntryOf(pr.QueueEntry), keyAutoMergeRequest: s.armOf(pr)}
+		if v.stack {
+			node["stack"] = nil
+			if pr.StackPosition > 0 {
+				node["stack"] = map[string]any{keyBaseRefName: s.stackMembers(repo, pr)[0].BaseRef}
+			}
+		}
+		data[keyPullRequest] = node
+	} else {
+		errs = append(errs, map[string]any{keyType: typeNotFound, keyPath: []string{keyRepository, keyPullRequest}, keyMessage: "Could not resolve to a PullRequest with the number of " + strconv.Itoa(v.Number) + "."})
+	}
+	s.mu.Unlock()
+	m.f.sendDocumentErrors(w, 1, map[string]any{keyRepository: data}, errs)
+}
+
+// refuseMutation answers mutation field's call refused: null data under it
+// and one error of GitHub type typ.
+func refuseMutation(w http.ResponseWriter, field, typ, message string) {
+	send(w, map[string]any{keyDocData: map[string]any{field: nil}, keyErrors: []any{map[string]any{keyType: typ, keyPath: []string{field}, keyMessage: message}}})
+}
+
+// join puts pr on its base branch's merge queue in repo, at the front where
+// jump is set and else at the back, s.mu held.
+func (s *Pulls) join(repo string, pr *PullRequest, jump bool) {
+	position := 1
+	for i := range s.held[repo] {
+		other := &s.held[repo][i]
+		if other.QueueEntry == nil || other.BaseRef != pr.BaseRef || other == pr {
+			continue
+		}
+		if jump {
+			other.QueueEntry.Position++
+		} else {
+			position = max(position, other.QueueEntry.Position+1)
+		}
+	}
+	pr.QueueEntry = &QueueEntry{
+		EnqueuedAt: s.f.now(), State: "QUEUED", Enqueuer: s.f.login(), EnqueuerType: typeUser,
+		HeadCommit: pr.HeadSHA, Position: position, Jump: jump,
+	}
+}
+
+// enqueue answers the QueueEnqueue document: the pull request put on its
+// merge queue, or refused where it holds another head or its branch has
+// no queue
+// (https://docs.github.com/en/graphql/reference/mutations#enqueuepullrequest).
+func (s *Pulls) enqueue(w http.ResponseWriter, v *docVariables) {
+	const field = "enqueuePullRequest"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	repo, pr := s.nodeOf(v.ID)
+	switch {
+	case pr == nil:
+		refuseMutation(w, field, typeNotFound, "Could not resolve to a node with the global id of '"+v.ID+"'")
+	case v.Head != "" && v.Head != pr.HeadSHA:
+		refuseMutation(w, field, "UNPROCESSABLE", "Expected head oid does not match")
+	case !pr.MergeQueue:
+		refuseMutation(w, field, "UNPROCESSABLE", "Merge queue is not enabled for this branch")
+	default:
+		s.join(repo, pr, v.Jump)
+		send(w, map[string]any{keyDocData: map[string]any{field: map[string]any{keyQueueEntry: queueEntryOf(pr.QueueEntry)}}})
+	}
+}
+
+// queueArm answers the QueueArm document: the pull request armed with the
+// method, the auto-merge request covering its stack where includeStack is
+// set, answered with its queue entry and its auto-merge request; one that
+// can merge now, or holds another head, is refused
+// (https://docs.github.com/en/graphql/reference/mutations#enablepullrequestautomerge).
+func (s *Pulls) queueArm(w http.ResponseWriter, v *docVariables) {
+	const field = "enablePullRequestAutoMerge"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, pr := s.nodeOf(v.ID)
+	switch {
+	case pr == nil:
+		refuseMutation(w, field, typeNotFound, "Could not resolve to a node with the global id of '"+v.ID+"'")
+	case slices.Contains(mergeableNow, pr.MergeState):
+		refuseMutation(w, field, "UNPROCESSABLE", "Pull request is in "+pr.MergeState+" status")
+	case v.Head != "" && v.Head != pr.HeadSHA:
+		refuseMutation(w, field, "UNPROCESSABLE", "Expected head oid does not match")
+	default:
+		pr.AutoMerge, pr.ArmMethod, pr.ArmStack, pr.UpdatedAt = true, v.Method, v.IncludeStack, s.f.now()
+		send(w, map[string]any{keyDocData: map[string]any{field: map[string]any{keyPullRequest: map[string]any{
+			keyQueueEnabled: pr.MergeQueue, keyQueueEntry: queueEntryOf(pr.QueueEntry),
+			keyAutoMergeRequest: map[string]any{keyEnabledAt: stamp(pr.UpdatedAt), keyArmMethod: v.Method},
+		}}}})
+	}
+}
+
+// dequeue answers the QueueDequeue document: the pull request taken off its
+// merge queue, answered with the entry it held, or refused where it is on
+// none
+// (https://docs.github.com/en/graphql/reference/mutations#dequeuepullrequest).
+func (s *Pulls) dequeue(w http.ResponseWriter, v *docVariables) {
+	const field = "dequeuePullRequest"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, pr := s.nodeOf(v.ID)
+	switch {
+	case pr == nil:
+		refuseMutation(w, field, typeNotFound, "Could not resolve to a node with the global id of '"+v.ID+"'")
+	case pr.QueueEntry == nil:
+		refuseMutation(w, field, "UNPROCESSABLE", "Pull request is not in the merge queue")
+	default:
+		held := queueEntryOf(pr.QueueEntry)
+		pr.QueueEntry, pr.UpdatedAt = nil, s.f.now()
+		send(w, map[string]any{keyDocData: map[string]any{field: map[string]any{keyQueueEntry: held}}})
+	}
+}
+
+// nodeOf is the repository and pull request of node id, nil for none, s.mu
+// held.
+func (s *Pulls) nodeOf(id string) (string, *PullRequest) {
+	for repo := range s.held {
+		for i := range s.held[repo] {
+			if nodeID(repo, &s.held[repo][i]) == id {
+				return repo, &s.held[repo][i]
+			}
+		}
+	}
+	return "", nil
 }

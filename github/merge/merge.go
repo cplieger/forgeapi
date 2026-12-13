@@ -1,7 +1,8 @@
-// Package merge reads GitHub's merge queues and pull request stacks, the
-// paths the base's [forgeapi.Client.MergePR] refuses to go around: a pull
-// request's place on its branch's queue, the stack a merge would take with
-// it, and a queue's own configuration.
+// Package merge reads and merges through GitHub's merge queues and pull
+// request stacks, the paths the base's [forgeapi.Client.MergePR] refuses to
+// go around: a pull request's place on its branch's queue, the stack a
+// merge would take with it, a queue's own configuration, and the merge,
+// enqueue, auto-merge, cancel and dequeue through them.
 // It answers github.com and GHES (the queue from 3.19, the oldest
 // Enterprise Server schema defining it; stacks on github.com alone); on any
 // other product every function answers [forgeapi.KindUnsupported] with
@@ -26,8 +27,8 @@ type Feature int
 // The features. FeatureUnknown, the zero value, names none.
 const (
 	FeatureUnknown Feature = iota
-	// FeatureQueue is the merge queue: [ListTargets], [ReadTarget] and
-	// [ReadQueue].
+	// FeatureQueue is the merge queue: [ListTargets], [ReadTarget],
+	// [ReadQueue], [Merge], [Status], [CancelAutoMerge] and [Dequeue].
 	FeatureQueue
 	// FeatureStack is a target's [Stack], which only github.com answers.
 	FeatureStack
@@ -41,7 +42,7 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 	x := seam.Of(c)
 	switch f {
 	case FeatureQueue:
-		return x.SupportAll(opListTargets, opReadTarget, opReadQueue)
+		return x.SupportAll(opListTargets, opReadTarget, opReadQueue, opMerge, opStatus, opCancelAutoMerge, opDequeue)
 	case FeatureStack:
 		return x.SupportRow(opReadTarget, rowStackPage)
 	case FeatureUnknown:

@@ -5,7 +5,11 @@ package merge
 import "github.com/cplieger/forgeapi/v3/internal/seam"
 
 var (
-	opListTargets = seam.Lookup("github/merge", "merge.ListTargets")
-	opReadTarget  = seam.Lookup("github/merge", "merge.ReadTarget")
-	opReadQueue   = seam.Lookup("github/merge", "merge.ReadQueue")
+	opListTargets     = seam.Lookup("github/merge", "merge.ListTargets")
+	opReadTarget      = seam.Lookup("github/merge", "merge.ReadTarget")
+	opReadQueue       = seam.Lookup("github/merge", "merge.ReadQueue")
+	opMerge           = seam.Lookup("github/merge", "merge.Merge")
+	opStatus          = seam.Lookup("github/merge", "merge.Status")
+	opCancelAutoMerge = seam.Lookup("github/merge", "merge.CancelAutoMerge")
+	opDequeue         = seam.Lookup("github/merge", "merge.Dequeue")
 )

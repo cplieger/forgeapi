@@ -433,6 +433,17 @@ func (f *Fake) Answer(route string, status int, body string) {
 	f.overrides[route] = reply{status: status, body: body}
 }
 
+// AnswerDocument makes every GraphQL document of operation name answer
+// status and body, whatever the state holds, for a case no state produces.
+func (f *Fake) AnswerDocument(name string, status int, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.overrides[documentPrefix+name] = reply{status: status, body: body}
+}
+
+// documentPrefix keys an [Fake.AnswerDocument] reply beside the routes'.
+const documentPrefix = "document "
+
 // APIURL is the fake's REST API root, the server's address on github.com and
 // its /api/v3 on GHES, for a request sent outside a client.
 func (f *Fake) APIURL() string {
@@ -914,13 +925,17 @@ type docVariables struct {
 	Query       string   `json:"q"`
 	ID          string   `json:"id"`
 	Head        string   `json:"head"`
+	Method      string   `json:"method"`
 	States      []string `json:"states"`
 	// aliases are a repeated document's n0, n1 and on, in order.
 	aliases    []int
 	First      int  `json:"first"`
 	Number     int  `json:"number"`
 	MergeState bool `json:"mergeState"`
-	Reviews    bool `json:"reviews"`
+	Jump       bool `json:"jump"`
+	// IncludeStack is a mutation's stack switch, the variable "stack".
+	IncludeStack bool `json:"stack"`
+	Reviews      bool `json:"reviews"`
 	// stack is whether the document selects the stack entry, which only
 	// github.com's schema defines.
 	stack bool
@@ -949,7 +964,7 @@ func variables(raw map[string]json.RawMessage) (docVariables, error) {
 // entry its schema lacks.
 var enterpriseDocuments = map[string]bool{
 	"PRListEnterprise": true, "PRReadEnterprise": true, "PRMineEnterprise": true, "MergeTargetEnterprise": true,
-	"QueueTargetsEnterprise": true, "QueueTargetEnterprise": true,
+	"QueueTargetsEnterprise": true, "QueueTargetEnterprise": true, "QueueActionEnterprise": true, "QueueStateEnterprise": true,
 }
 
 // typename is the GraphQL member naming an object's type.
@@ -965,7 +980,14 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the request is no GraphQL document"}}})
 		return
 	}
-	if f.Merge.document(w, req.OperationName, &req.Variables) {
+	f.mu.Lock()
+	over, overridden := f.overrides[documentPrefix+req.OperationName]
+	f.mu.Unlock()
+	if overridden {
+		raw(w, over.status, over.body)
+		return
+	}
+	if f.Merge.document(w, req.OperationName, &req.Variables) || f.Pulls.document(w, req.OperationName, &req.Variables) {
 		return
 	}
 	switch req.OperationName {
@@ -977,22 +999,6 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		f.rollup(w, &req.Variables)
 	case "IssueMine":
 		f.issueSearch(w, &req.Variables)
-	case "PRList", "PRListEnterprise":
-		f.Pulls.list(w, &req.Variables)
-	case "PRRead", "PRReadEnterprise":
-		f.Pulls.read(w, &req.Variables)
-	case "PRMine", "PRMineEnterprise":
-		f.Pulls.search(w, &req.Variables)
-	case "MergeTarget", "MergeTargetEnterprise":
-		f.Pulls.target(w, &req.Variables)
-	case docEnableAutoMerge:
-		f.Pulls.arm(w, &req.Variables)
-	case "DisableAutoMerge":
-		f.Pulls.disarm(w, &req.Variables)
-	case "MergeState":
-		f.Pulls.state(w, &req.Variables)
-	case docMarkReady, docConvertToDraft, docUpdateBranch:
-		f.Pulls.mutate(w, req.OperationName, &req.Variables)
 	default:
 		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, the pull request reads, MergeTarget, the pull request mutations and the merge queue documents alone"}}})
 	}
@@ -1149,7 +1155,7 @@ func (f *Fake) node(x *Repo) map[string]any {
 		"pushedAt": x.UpdatedAt.UTC().Format(time.RFC3339), "archivedAt": nil,
 		"repositoryTopics": map[string]any{keyNodes: topics}, "defaultBranchRef": branch,
 		"hasIssuesEnabled": x.HasIssues, "viewerPermission": permission,
-		"mergeCommitAllowed": x.MergeCommit, "squashMergeAllowed": x.SquashMerge, "rebaseMergeAllowed": x.RebaseMerge,
+		keyMergeAllowed: x.MergeCommit, keySquashAllowed: x.SquashMerge, keyRebaseAllowed: x.RebaseMerge,
 	}
 }
 

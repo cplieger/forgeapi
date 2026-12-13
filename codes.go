@@ -244,6 +244,25 @@ const (
 	// own read before any write. Kind is [KindConflict]; the remedy is a
 	// fresh read and a new confirmation.
 	CodeMergeTargetChanged = codes.MergeTargetChanged
+	// CodeMergePathChanged is a merge queue turned on or off for a pull request
+	// since the caller read it, found by the call's own read before any
+	// write, so a confirmation to join a queue never merges directly and a
+	// confirmed direct merge never joins one. Kind is [KindConflict].
+	CodeMergePathChanged = codes.MergePathChanged
+	// CodeMergesWithChanged is a stack whose pull requests below the one merged
+	// or cancelled differ from those the caller confirmed: grown, shrunk,
+	// reordered, moved to another trunk, a member pushed to, or the stack
+	// appeared or gone. Kind is [KindConflict].
+	CodeMergesWithChanged = codes.MergesWithChanged
+	// CodeStackTooDeep is a stacked pull request whose own entry lies past what
+	// one read of its stack answers, so what its merge takes with it cannot
+	// be confirmed; it is merged on the forge's page. Kind is
+	// [KindUnsupported].
+	CodeStackTooDeep = codes.StackTooDeep
+	// CodeStackUnreadable is a stack the read answered with a member below the
+	// pull request missing, hidden or repeated, so what its merge takes with
+	// it cannot be confirmed. Kind is [KindUnsupported].
+	CodeStackUnreadable = codes.StackUnreadable
 	// CodeMergePending is a merge the forge refused because another client's
 	// request to merge the pull request is pending with other options; the
 	// message quotes them. Kind is [KindConflict] and Retryable true.
@@ -454,6 +473,10 @@ func Codes() []string {
 		CodeQueueRequired,
 		CodeStackRequired,
 		CodeMergeTargetChanged,
+		CodeMergePathChanged,
+		CodeMergesWithChanged,
+		CodeStackTooDeep,
+		CodeStackUnreadable,
 		CodeMergePending,
 		CodeChecksPending,
 		CodeAlreadyArmed,

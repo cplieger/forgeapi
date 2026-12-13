@@ -1,6 +1,7 @@
 package githubtest
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -22,6 +23,11 @@ const (
 	keyAutoMergeRequest = "autoMergeRequest"
 	keyMergeMethod      = "merge_method"
 	typeNotFound        = "NOT_FOUND"
+	keyMergeAllowed     = "mergeCommitAllowed"
+	keySquashAllowed    = "squashMergeAllowed"
+	keyRebaseAllowed    = "rebaseMergeAllowed"
+	keyArmMethod        = "mergeMethod"
+	keyQueueEntry       = "mergeQueueEntry"
 )
 
 // mergeableNow is the mergeStateStatus members GitHub describes as
@@ -59,7 +65,7 @@ func (s *Pulls) target(w http.ResponseWriter, v *docVariables) {
 	defer s.mu.Unlock()
 	data := map[string]any{
 		keyDatabaseID: r.ID, keyNameWithOwner: repo,
-		"mergeCommitAllowed": r.MergeCommit, "squashMergeAllowed": r.SquashMerge, "rebaseMergeAllowed": r.RebaseMerge,
+		keyMergeAllowed: r.MergeCommit, keySquashAllowed: r.SquashMerge, keyRebaseAllowed: r.RebaseMerge,
 		keyPullRequest: nil,
 	}
 	if i := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == v.Number }); i >= 0 {
@@ -116,11 +122,15 @@ func (s *Pulls) byNode(id string) *PullRequest {
 type mergeBody struct {
 	SHA         string `json:"sha"`
 	MergeMethod string `json:"merge_method"`
+	MergeAction string `json:"merge_action"`
 }
 
 // mergeAsync answers github.com's merge: 200 on one already merged, 400 on
-// a closed one, else 202 with the pending request's handle, merging it at
-// once where its head is the pinned one and no merge queue takes it
+// a closed one, else 202 with the pending request's handle, its result
+// enqueued and the pull request on its queue where a merge queue takes it,
+// merged where its head is the pinned one and none does, and failed for
+// merge_action merge_queue on a branch with no queue, an answer GitHub's
+// description does not give
 // (https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10#merge-a-pull-request-asynchronously).
 func (s *Pulls) mergeAsync(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
 	var body mergeBody
@@ -138,16 +148,19 @@ func (s *Pulls) mergeAsync(w http.ResponseWriter, r *http.Request, pr *PullReque
 		return
 	}
 	pr.MergeRequest, pr.MergeResult = "00000000-0000-4000-8000-"+strconv.FormatInt(int64(100000000000+pr.Number), 10), resultFailed
+	action := cmp.Or(body.MergeAction, "default")
 	switch {
-	case pr.MergeQueue:
+	case pr.MergeQueue && body.SHA == pr.HeadSHA:
 		pr.MergeResult = resultEnqueued
+		s.join(r.PathValue("owner")+"/"+r.PathValue("repo"), pr, false)
+	case action == "merge_queue":
 	case body.SHA == pr.HeadSHA:
 		pr.State, pr.MergedAt, pr.MergedBy, pr.MergeResult = docMerged, s.f.now(), s.f.login(), keyMerged
 	}
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(map[string]any{keyStatus: resultPending, keyDetails: map[string]any{
 		keyMessage: "Merge request enqueued.", "uuid": pr.MergeRequest,
-		keyMergeMethod: body.MergeMethod, "merge_action": "default", "expected_head_sha": body.SHA, "bypass_rules": false,
+		keyMergeMethod: body.MergeMethod, "merge_action": action, "expected_head_sha": body.SHA, "bypass_rules": false,
 	}})
 }
 
@@ -213,7 +226,7 @@ func (s *Pulls) state(w http.ResponseWriter, v *docVariables) {
 		}
 		if pr.AutoMerge {
 			auto = map[string]any{
-				keyEnabledAt: stamp(pr.UpdatedAt), "enabledBy": map[string]any{keyLogin: s.f.login()}, "mergeMethod": "MERGE",
+				keyEnabledAt: stamp(pr.UpdatedAt), "enabledBy": map[string]any{keyLogin: s.f.login()}, keyArmMethod: "MERGE",
 				"commitHeadline": nil, "commitBody": nil, "authorEmail": nil,
 			}
 		}
@@ -237,6 +250,6 @@ func (s *Pulls) disarm(w http.ResponseWriter, v *docVariables) {
 		send(w, map[string]any{keyDocData: map[string]any{field: nil}, keyErrors: []any{map[string]any{keyType: typeNotFound, keyPath: []string{field}, keyMessage: "Could not resolve to a node with the global id of '" + v.ID + "'"}}})
 		return
 	}
-	pr.AutoMerge, pr.UpdatedAt = false, s.f.now()
+	pr.AutoMerge, pr.ArmStack, pr.UpdatedAt = false, false, s.f.now()
 	send(w, map[string]any{keyDocData: map[string]any{field: map[string]any{keyPullRequest: map[string]any{keyAutoMergeRequest: nil}}}})
 }

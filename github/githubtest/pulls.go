@@ -47,7 +47,10 @@ type PullRequest struct {
 	MergeResult  string
 	// MergedBy is the login of the account that merged it.
 	MergedBy string
-	Labels   []Label
+	// ArmMethod is the merge method an arm set, a PullRequestMergeMethod
+	// member.
+	ArmMethod string
+	Labels    []Label
 	// Reviews are the latest opinionated review states, one per reviewer:
 	// "APPROVED" or "CHANGES_REQUESTED".
 	Reviews []string
@@ -61,8 +64,10 @@ type PullRequest struct {
 	StackPosition int
 	Stack         int
 	Draft         bool
-	// AutoMerge arms the pull request's auto-merge request.
+	// AutoMerge arms the pull request's auto-merge request, and ArmStack
+	// says an arm set covers the stack below it.
 	AutoMerge bool
+	ArmStack  bool
 	// MergeQueue is whether a merge queue takes its base branch.
 	MergeQueue bool
 }
@@ -81,13 +86,45 @@ func (s *Pulls) Add(repo string, pr *PullRequest) {
 	if s.held == nil {
 		s.held = map[string][]PullRequest{}
 	}
+	s.held[repo] = append(s.held[repo], copyPull(pr))
+}
+
+// Get is a copy of pull request number of repository repo, the zero value
+// where it holds none.
+func (s *Pulls) Get(repo string, number int) PullRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.held[repo] {
+		if s.held[repo][i].Number == number {
+			return copyPull(&s.held[repo][i])
+		}
+	}
+	return PullRequest{}
+}
+
+// Set replaces the pull request of pr's number in repository repo with a
+// copy of pr, adding it where it holds none.
+func (s *Pulls) Set(repo string, pr *PullRequest) {
+	s.mu.Lock()
+	i := slices.IndexFunc(s.held[repo], func(held PullRequest) bool { return held.Number == pr.Number })
+	if i >= 0 {
+		s.held[repo][i] = copyPull(pr)
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	s.Add(repo, pr)
+}
+
+// copyPull is pr with its slices and its queue entry copied.
+func copyPull(pr *PullRequest) PullRequest {
 	held := *pr
 	held.Labels, held.Reviews, held.Requested = slices.Clone(pr.Labels), slices.Clone(pr.Reviews), slices.Clone(pr.Requested)
 	if pr.QueueEntry != nil {
 		entry := *pr.QueueEntry
 		held.QueueEntry = &entry
 	}
-	s.held[repo] = append(s.held[repo], held)
+	return held
 }
 
 // node is pr as the PRList and PRRead documents select it, its head's
@@ -280,6 +317,33 @@ func (s *Pulls) restRoutes(m *http.ServeMux) {
 	m.HandleFunc("PUT "+pull+"/merge-async", s.f.writing(s.withPull(s.mergeAsync)))
 	m.HandleFunc("PUT "+pull+"/merge", s.f.writing(s.withPull(s.mergeSync)))
 	m.HandleFunc("GET "+pull+"/merge-async/{uuid}", authed(s.withPull(s.mergeResult)))
+}
+
+// document answers the pull request documents name names, false for
+// another: the reads in either edition, the merge's target and state, and
+// the pull request mutations.
+func (s *Pulls) document(w http.ResponseWriter, name string, v *docVariables) bool {
+	switch name {
+	case "PRList", "PRListEnterprise":
+		s.list(w, v)
+	case "PRRead", "PRReadEnterprise":
+		s.read(w, v)
+	case "PRMine", "PRMineEnterprise":
+		s.search(w, v)
+	case "MergeTarget", "MergeTargetEnterprise":
+		s.target(w, v)
+	case docEnableAutoMerge:
+		s.arm(w, v)
+	case "DisableAutoMerge":
+		s.disarm(w, v)
+	case "MergeState":
+		s.state(w, v)
+	case docMarkReady, docConvertToDraft, docUpdateBranch:
+		s.mutate(w, name, v)
+	default:
+		return false
+	}
+	return true
 }
 
 // nodeID is pr's GraphQL node id in repo, which its mutations address it by.

@@ -89,22 +89,13 @@ type wirePull struct {
 	Queue       bool   `json:"isMergeQueueEnabled"`
 }
 
-// ListTargets is the merge path of each pull request in prs, in that order,
-// read from repo, whose id the caller stored as repoForgeID: one row for
-// each number that names a pull request, whatever its state, and none for
-// a number that names none. It reads exactly the pull requests named, so a
-// caller names those it shows on a queue or stack path and those it last
-// saw on a queue: one whose row answers EntryNone on the head it stored
-// left the queue. The answer is one page, never continued.
-//
-// A repository renamed before the call answers every row with the page's
-// Moved; a repository at the address whose id is not repoForgeID, or one
-// renamed again between the call's documents, fails the call with
-// [forgeapi.KindMoved], [forgeapi.CodeRepoRefStale] and no rows. Any error
-// fails the call with no rows: a partial answer would make a pull request
-// in an unread document look absent. repoForgeID must be positive and every
-// number positive and named once, else [forgeapi.CodeRequestInvalid]
-// before any request; an empty prs answers an empty page and sends nothing.
+// ListTargets is the merge path of each pull request in prs, in order, read
+// from repo, whose id the caller stored as repoForgeID: one row per number
+// naming a pull request, whatever its state, in one page never continued.
+// A rename answers the page's Moved; another id at the address, or a second
+// rename mid-call, [forgeapi.KindMoved]. Any error answers no rows. A bad id
+// or number is [forgeapi.CodeRequestInvalid] before any request, and an
+// empty prs sends nothing.
 //
 // Per forge:
 //
@@ -221,7 +212,7 @@ func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, 
 			DatabaseID  int64     `json:"databaseId"`
 		} `json:"repository"`
 	}
-	a, err := x.Document(ctx, opReadTarget, &seam.Doc{Row: row, Repo: repo, Vars: map[string]any{"number": pr}}, &out)
+	a, err := x.Document(ctx, opReadTarget, &seam.Doc{Row: row, Repo: repo, Vars: map[string]any{varNumber: pr}}, &out)
 	if err != nil {
 		return Target{}, err
 	}
@@ -239,7 +230,8 @@ func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, 
 // document answered, compared with its id.
 type pager func(d *seam.Doc, into any) error
 
-// target is w as a row, its stack's further entries read through page.
+// target is w as a row, its stack's further entries read through page, or
+// only those its answer holds where page is nil.
 func target(x *seam.Conn, w *wirePull, page pager) (Target, error) {
 	t := Target{
 		PR: w.Number, State: prState(x, w.State), HeadSHA: w.HeadRefOID, BaseRef: w.BaseRefName, Queue: w.Queue,
@@ -248,9 +240,12 @@ func target(x *seam.Conn, w *wirePull, page pager) (Target, error) {
 	if w.Stack == nil {
 		return t, nil
 	}
-	nodes, whole, err := stackNodes(w, page)
-	if err != nil {
-		return Target{}, err
+	nodes, whole := w.Stack.Entries.Nodes, true
+	if page != nil {
+		var err error
+		if nodes, whole, err = stackNodes(w, page); err != nil {
+			return Target{}, err
+		}
 	}
 	own := 0
 	if w.StackEntry != nil {
@@ -284,7 +279,7 @@ func stackNodes(w *wirePull, send pager) ([]*wireStackNode, bool, error) {
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
-		vars := map[string]any{"number": w.Number, "cursor": info.EndCursor}
+		vars := map[string]any{varNumber: w.Number, "cursor": info.EndCursor}
 		if err := send(&seam.Doc{Row: rowStackPage, Vars: vars}, &page); err != nil {
 			return nil, false, err
 		}
