@@ -743,7 +743,7 @@ func TestAClaimOverAValueUnderNoKeyIsRefused(t *testing.T) {
 	closeStore(t, w)
 	data := fileOf(t, dir)
 	held := decoded(t, codecSealer(), data).records["k"].sealed[fieldRefreshToken]
-	putFile(t, dir, edit(t, data, held, sealFor(t, sealed.NewEphemeral(), made.Family, made.WebBaseURL, fieldRefreshToken, "refresh-1")))
+	putFile(t, dir, edit(t, data, held, sealFor(t, sealed.NewEphemeral(), "k", made.Binding, made.Family, made.WebBaseURL, fieldRefreshToken, "refresh-1")))
 	s := openStore(t, dir)
 	before := fileOf(t, dir)
 	c := mustAcquire(t, s, "k")

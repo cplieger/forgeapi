@@ -94,7 +94,7 @@ func judge(s *sealed.Sealer, st *fileState) sealed.ResealPending {
 			if r.sealed[f] == "" {
 				continue
 			}
-			_, current, err := s.OpenAtRest(purposeOf(r.rec.Family, r.rec.WebBaseURL, f), r.sealed[f])
+			_, current, err := s.OpenAtRest(purposeOf(key, &r.rec, f), r.sealed[f])
 			switch {
 			case err != nil && !named:
 				p.Unopenable = append(p.Unopenable, r.rec.Family.String()+"/"+strconv.FormatUint(r.rec.Binding, 10))

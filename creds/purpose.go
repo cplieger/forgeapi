@@ -1,7 +1,8 @@
 package creds
 
 import (
-	"github.com/cplieger/forgeapi/v3"
+	"strconv"
+
 	"github.com/cplieger/go/sealed/v2"
 )
 
@@ -21,10 +22,15 @@ const (
 // makes every value sealed under it unopenable.
 var fieldNames = [fieldCount]string{"token", "refresh_token", "destination", "settings"}
 
-// purposeOf is what a record's field is sealed for: the store's prefix, the
-// record's family and web base URL, and the field. A family's spelling and a
-// field's never hold "/", so the part between them is the web base URL whole.
-// Changing the encoding makes every stored value unopenable.
-func purposeOf(family forgeapi.Family, webBase string, f field) sealed.Purpose {
-	return sealed.Purpose("forgeapi/creds/" + family.String() + "/" + webBase + "/" + fieldNames[f])
+// purposeOf is what field f of rec, stored at key, is sealed for: the
+// store's prefix, the record's family and the field, then its web base URL,
+// key and Binding, each as its byte length in decimal, a colon and its
+// bytes. A family's spelling and a field's never hold "/", so no two part
+// lists share a purpose. Changing the encoding makes every stored value
+// unopenable.
+func purposeOf(key string, rec *Record, f field) sealed.Purpose {
+	return sealed.Purpose("forgeapi/creds/" + rec.Family.String() + "/" + fieldNames[f] + "/" +
+		lengthPrefixed(rec.WebBaseURL) + lengthPrefixed(key) + lengthPrefixed(strconv.FormatUint(rec.Binding, 10)))
 }
+
+func lengthPrefixed(s string) string { return strconv.Itoa(len(s)) + ":" + s }

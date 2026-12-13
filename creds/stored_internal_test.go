@@ -514,7 +514,7 @@ func TestARecordUnderNoKeyIsReconnectRequired(t *testing.T) {
 	closeStore(t, first)
 	data := fileOf(t, dir)
 	st := decoded(t, codecSealer(), data)
-	foreign := sealFor(t, sealed.NewEphemeral(), made.Family, made.WebBaseURL, fieldToken, made.Token.Reveal())
+	foreign := sealFor(t, sealed.NewEphemeral(), "k", made.Binding, made.Family, made.WebBaseURL, fieldToken, made.Token.Reveal())
 	putFile(t, dir, edit(t, data, st.records["k"].sealed[fieldToken], foreign))
 
 	s := openStore(t, dir)

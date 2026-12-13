@@ -99,9 +99,9 @@ func sameState(a, b *fileState) bool {
 	return true
 }
 
-func sealFor(t testing.TB, s *sealed.Sealer, family forgeapi.Family, web string, f field, payload string) string {
+func sealFor(t testing.TB, s *sealed.Sealer, key string, binding uint64, family forgeapi.Family, web string, f field, payload string) string {
 	t.Helper()
-	v, err := s.SealAtRest(purposeOf(family, web, f), []byte(payload))
+	v, err := s.SealAtRest(purposeOf(key, &Record{Family: family, WebBaseURL: web, Binding: binding}, f), []byte(payload))
 	if err != nil {
 		t.Fatalf("Setup: SealAtRest = %v", err)
 	}
@@ -152,12 +152,12 @@ func TestTheDecoderRefuses(t *testing.T) {
 	storeText := `"store":"` + base64.RawURLEncoding.EncodeToString(st.store[:]) + `"`
 	settingsOfA := func(payload string) func([]byte) []byte {
 		return func(d []byte) []byte {
-			return edit(t, d, aSettings, sealFor(t, s, forgeapi.FamilyGitHub, "https://github.com", fieldSettings, payload))
+			return edit(t, d, aSettings, sealFor(t, s, "a", 1, forgeapi.FamilyGitHub, "https://github.com", fieldSettings, payload))
 		}
 	}
 	destinationOfA := func(payload string) func([]byte) []byte {
 		return func(d []byte) []byte {
-			return edit(t, d, aDest, sealFor(t, s, forgeapi.FamilyGitHub, "https://github.com", fieldDestination, payload))
+			return edit(t, d, aDest, sealFor(t, s, "a", 1, forgeapi.FamilyGitHub, "https://github.com", fieldDestination, payload))
 		}
 	}
 	replace := func(old, new string) func([]byte) []byte {
@@ -290,7 +290,7 @@ func TestBoundedSecrets(t *testing.T) {
 			if data, err := encodeFile(s, st); !errors.Is(err, ErrRecordInvalid) || data != nil {
 				t.Errorf("encodeFile = %v, want ErrRecordInvalid", err)
 			}
-			data := edit(t, valid, aToken, sealFor(t, s, forgeapi.FamilyGitHub, "https://github.com", fieldToken, token))
+			data := edit(t, valid, aToken, sealFor(t, s, "a", 1, forgeapi.FamilyGitHub, "https://github.com", fieldToken, token))
 			if _, err := decodeFile(s, data); !errors.Is(err, ErrFileInvalid) {
 				t.Errorf("decodeFile = %v, want ErrFileInvalid", err)
 			}
@@ -418,7 +418,7 @@ func TestAnUnopenableValueIsWrittenBackAsItIs(t *testing.T) {
 	s := codecSealer()
 	valid := encoded(t, s, codecState(t))
 	other := sealed.NewEphemeral()
-	foreign := sealFor(t, other, forgeapi.FamilyGitHub, "https://github.com", fieldToken, "foreign")
+	foreign := sealFor(t, other, "a", 1, forgeapi.FamilyGitHub, "https://github.com", fieldToken, "foreign")
 	aToken := decoded(t, s, valid).records["a"].sealed[fieldToken]
 	got := decoded(t, s, edit(t, valid, aToken, foreign))
 	if got.records["a"].open[fieldToken] != openUnopenable {

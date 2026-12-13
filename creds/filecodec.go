@@ -40,8 +40,9 @@ const (
 	openCurrent
 	// openStale opened under the previous key only.
 	openStale
-	// openUnopenable opened under no key the sealer holds; the record's field
-	// is zero and the file's value is kept as it is.
+	// openUnopenable did not open, under no key the sealer holds or for no
+	// purpose of this record and field; the record's field is zero and the
+	// file's value is kept as it is.
 	openUnopenable
 )
 
@@ -192,7 +193,7 @@ func (w *fileWriter) file(st *fileState) {
 	w.token(jsontext.BeginObject)
 	for _, key := range slices.Sorted(maps.Keys(st.records)) {
 		w.token(jsontext.String(key))
-		w.record(st.records[key])
+		w.record(key, st.records[key])
 	}
 	w.token(jsontext.EndObject)
 	w.token(jsontext.String("absent"))
@@ -204,7 +205,7 @@ func (w *fileWriter) file(st *fileState) {
 	w.token(jsontext.EndObject)
 }
 
-func (w *fileWriter) record(r *row) {
+func (w *fileWriter) record(key string, r *row) {
 	rec := &r.rec
 	if !slices.Contains(marks, rec.Usability) && rec.Usability != UsabilityUnmarked && w.err == nil {
 		w.err = ErrRecordInvalid
@@ -213,8 +214,8 @@ func (w *fileWriter) record(r *row) {
 	w.text("kind", rec.Kind.String())
 	w.text("family", rec.Family.String())
 	w.text("web_base_url", rec.WebBaseURL)
-	w.secret(r, fieldToken, rec.Token)
-	w.secret(r, fieldRefreshToken, rec.RefreshToken)
+	w.secret(key, r, fieldToken, rec.Token)
+	w.secret(key, r, fieldRefreshToken, rec.RefreshToken)
 	w.instant("issued", rec.Issued)
 	w.instant("issuer_created", rec.IssuerCreated)
 	w.instant("expiry", rec.Expiry)
@@ -232,26 +233,26 @@ func (w *fileWriter) record(r *row) {
 	if rec.Usability != UsabilityUnmarked {
 		w.text("usability", rec.Usability.String())
 	}
-	w.sealed(r, fieldDestination, rec.Destination.sum[:])
+	w.sealed(key, r, fieldDestination, rec.Destination.sum[:])
 	w.text("grant_digest", b64.EncodeToString(rec.GrantDigest[:]))
-	w.sealed(r, fieldSettings, rec.Settings.Reveal())
+	w.sealed(key, r, fieldSettings, rec.Settings.Reveal())
 	w.counter("settings_revision", rec.SettingsRevision)
 	w.counter("binding", rec.Binding)
 	w.counter("revision", rec.Revision)
 	w.token(jsontext.EndObject)
 }
 
-func (w *fileWriter) secret(r *row, f field, s masked.Secret) {
+func (w *fileWriter) secret(key string, r *row, f field, s masked.Secret) {
 	if r.sealed[f] != "" || !s.IsZero() {
-		w.sealed(r, f, []byte(s.Reveal()))
+		w.sealed(key, r, f, []byte(s.Reveal()))
 	}
 }
 
-func (w *fileWriter) sealed(r *row, f field, payload []byte) {
+func (w *fileWriter) sealed(key string, r *row, f field, payload []byte) {
 	value := r.sealed[f]
 	if value == "" && w.err == nil {
 		var err error
-		value, err = w.sealer.SealAtRest(purposeOf(r.rec.Family, r.rec.WebBaseURL, f), payload)
+		value, err = w.sealer.SealAtRest(purposeOf(key, &r.rec, f), payload)
 		switch {
 		case errors.Is(err, sealed.ErrNoKey):
 			w.err = ErrNoSealer
@@ -480,7 +481,7 @@ func (r *fileReader) records() (map[string]*row, error) {
 		}
 		raw = bytes.Clone(raw)
 		sub := fileReader{dec: jsontext.NewDecoder(bytes.NewReader(raw)), sealer: r.sealer}
-		rw, err := sub.record()
+		rw, err := sub.record(key)
 		if err != nil {
 			return err
 		}
@@ -631,7 +632,7 @@ func validToken(b []byte) bool {
 	return true
 }
 
-func (r *fileReader) record() (*row, error) {
+func (r *fileReader) record(key string) (*row, error) {
 	var raw rawRecord
 	err := r.object(func(name string) error {
 		m, ok := recordMembers[name]
@@ -644,7 +645,7 @@ func (r *fileReader) record() (*row, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.build(&raw)
+	return r.build(key, &raw)
 }
 
 func spelled[T interface{ String() string }](members []T, s string) (T, bool) {
@@ -657,7 +658,7 @@ func spelled[T interface{ String() string }](members []T, s string) (T, bool) {
 	return zero, false
 }
 
-func (r *fileReader) build(raw *rawRecord) (*row, error) {
+func (r *fileReader) build(key string, raw *rawRecord) (*row, error) {
 	kind, okKind := spelled(storedKinds, raw.kind)
 	family, okFamily := spelled(families, raw.family)
 	sh := shapes[kind]
@@ -684,17 +685,18 @@ func (r *fileReader) build(raw *rawRecord) (*row, error) {
 		if raw.sealed[f] == "" {
 			continue
 		}
-		if err := r.openField(rw, f); err != nil {
+		if err := r.openField(key, rw, f); err != nil {
 			return nil, err
 		}
 	}
 	return rw, nil
 }
 
-// openField opens one sealed value into the row's record. A value no key
-// opens leaves the field zero and is reported, not refused.
-func (r *fileReader) openField(rw *row, f field) error {
-	payload, current, err := r.sealer.OpenAtRest(purposeOf(rw.rec.Family, rw.rec.WebBaseURL, f), rw.sealed[f])
+// openField opens one sealed value of the record stored at key into the
+// row's record. A value that does not open leaves the field zero and is
+// reported, not refused.
+func (r *fileReader) openField(key string, rw *row, f field) error {
+	payload, current, err := r.sealer.OpenAtRest(purposeOf(key, &rw.rec, f), rw.sealed[f])
 	switch {
 	case errors.Is(err, sealed.ErrNoKey):
 		return ErrNoSealer
