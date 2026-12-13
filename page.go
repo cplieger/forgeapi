@@ -26,29 +26,14 @@ type Cursor string
 //
 // The empty Cursor is valid and means the first page.
 func ValidateCursor(c Cursor) error {
-	if c == "" {
-		return nil
-	}
-	if len(c) > transport.MaxPathValueBytes {
+	switch {
+	case len(c) > transport.MaxPathValueBytes:
 		return localError(CodeCursorInvalid, "continuation is over the byte cap")
-	}
-	for i := range len(c) {
-		if !isCursorByte(c[i]) {
-			return localError(CodeCursorInvalid, "continuation carries a byte outside this library's encoding")
-		}
+	case !transport.ValidCursor(transport.Cursor(c)):
+		return localError(CodeCursorInvalid, "continuation carries a byte outside this library's encoding")
 	}
 	return nil
 }
-
-// isCursorByte reports whether one byte is in the class this library's own
-// continuation encoding uses. The check is over the class alone: a cursor is
-// opaque by contract, so validating it by parsing would be interpreting a value
-// this type says nobody interprets.
-func isCursorByte(b byte) bool {
-	return cursorBytes[b]
-}
-
-var cursorBytes = byteClass("-_.=:")
 
 // PartialReason is why a result is incomplete.
 type PartialReason int

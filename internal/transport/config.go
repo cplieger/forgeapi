@@ -88,6 +88,34 @@ func (e *SourceRefusal) Unwrap() error { return e.Refusal }
 // same string.
 type Cursor string
 
+// ValidCursor reports whether c is empty or within [MaxPathValueBytes] and
+// made of the bytes this library's continuation encoding uses: ASCII letters,
+// digits and "-_.=:". The check is over the class alone, since a cursor is
+// opaque by contract.
+func ValidCursor(c Cursor) bool {
+	if len(c) > MaxPathValueBytes {
+		return false
+	}
+	for i := range len(c) {
+		if !cursorBytes[c[i]] {
+			return false
+		}
+	}
+	return true
+}
+
+var cursorBytes = func() (class [256]bool) {
+	for _, span := range [...][2]byte{{'a', 'z'}, {'A', 'Z'}, {'0', '9'}} {
+		for b := span[0]; b <= span[1]; b++ {
+			class[b] = true
+		}
+	}
+	for _, b := range []byte("-_.=:") {
+		class[b] = true
+	}
+	return class
+}()
+
 // Product is the family a connection serves, its members in the root's order.
 type Product int
 
