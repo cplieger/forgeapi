@@ -99,15 +99,6 @@ var headersBothHalvesWrite = []string{"User-Agent"}
 // connection carrying one would act as an account the library never paces.
 var forgeAuthenticationHeaders = []string{"Cookie", "Private-Token", "Job-Token", "Sudo"}
 
-// probeCredential is the credential source the observation drives the client with.
-// Injection is mandatory, and the token is what the arriving Authorization header is
-// built from, so a builder that stops injecting it moves the observed set.
-type probeCredential struct{}
-
-func (probeCredential) Token(context.Context) (string, error) { return "observation-placeholder", nil }
-func (probeCredential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
-func (probeCredential) State() forgeapi.CredState             { return forgeapi.CredValid }
-
 // TestReservedHeadersHoldTheHeadersThatArrive drives real requests through THIS
 // LIBRARY's own request builder to an httptest server and holds
 // [forgeapi.ReservedHeaders] to the header set that ARRIVES, which is the one
@@ -231,7 +222,7 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			conn := forgeapi.Connection{WebBaseURL: srv.URL, Credential: probeCredential{}}
+			conn := forgeapi.Connection{WebBaseURL: srv.URL}
 			opts := []forgeapi.Option{
 				forgeapi.WithWireTransport(srv.Client().Transport),
 				forgeapi.WithPlaintextHTTP(true),
@@ -244,11 +235,10 @@ func TestReservedHeadersHoldTheHeadersThatArrive(t *testing.T) {
 				conn = forgeapi.Connection{
 					WebBaseURL: srv.URL, Proxy: proxy.url,
 					ProxyUsername: "forge-client", ProxyPassword: masked.NewSecret("observation-placeholder"),
-					Credential: probeCredential{},
 				}
 				opts = opts[1:]
 			}
-			client, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea), opts...)
+			client, err := forgeapi.Open(context.Background(), withStatic(t, pin(conn, forgeapi.FamilyGitea), opts...), opts...)
 			if err != nil {
 				t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 			}
@@ -300,14 +290,14 @@ func TestAConsumerHeaderArrivesBesideTheLibrarysOwn(t *testing.T) {
 	conn := forgeapi.Connection{
 		WebBaseURL: srv.URL,
 		Headers:    []forgeapi.Header{{Name: "X-Gateway-Secret", Value: masked.NewSecret("gateway-literal")}},
-		Credential: probeCredential{},
 	}
-	client, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea),
+	opts := []forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-	)
+	}
+	client, err := forgeapi.Open(context.Background(), withStatic(t, pin(conn, forgeapi.FamilyGitea), opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 	}
@@ -339,12 +329,13 @@ func TestAConnectionMutatedAfterConstructionDoesNotChangeWhatIsSent(t *testing.T
 	defer srv.Close()
 
 	headers := []forgeapi.Header{{Name: "X-Allowed", Value: masked.NewSecret("allowed")}}
-	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, Headers: headers, Credential: probeCredential{}}, forgeapi.FamilyGitea),
+	opts := []forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
 		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-	)
+	}
+	client, err := forgeapi.Open(context.Background(), withStatic(t, pin(forgeapi.Connection{WebBaseURL: srv.URL, Headers: headers}, forgeapi.FamilyGitea), opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: forgeapi.Open(%q): %v", srv.URL, err)
 	}
@@ -432,7 +423,7 @@ func TestTheForgesAuthenticationAndReplayHeadersAreRefusedBeforeAnyRequest(t *te
 		call func(forgeapi.Connection) error
 	}{
 		{name: "Open", call: func(conn forgeapi.Connection) error {
-			conn.Credential = probeCredential{}
+			conn.Credential = unboundCredential{}
 			client, err := forgeapi.Open(t.Context(), conn, opts...)
 			if client != nil {
 				client.Close()

@@ -312,7 +312,7 @@ Move: forgeapi.Error
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
 NeedSignIn: forgeapi.TestAHeldErrorIsACopy (test)
-NewStaticSource: actions.ExampleListWorkflowRuns (test)
+NewStaticSource: githubtest.Fake.Client
 Open: githubtest.Fake.Client
 Option: creds.AppSource
 Owner: apps.App
@@ -574,6 +574,7 @@ gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabNormalizeRepo
+linkFakeInstance: forgeapi.init
 localError: forgeapi.Client.GrantCaps
 newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners

@@ -205,17 +205,26 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	}
 
 	wire := &counting{next: &http.Transport{}}
+	opts := liveOptions(base, wire)
 	conn := forgeapi.Connection{WebBaseURL: base, Anonymous: true}
+	if op.open == nil {
+		// The source is bound to the family pin newClient opens with.
+		conn = pin(conn, family(e.Product))
+	}
 	if token != "" {
-		conn.Credential, conn.Anonymous = staticCredential(token), false
+		conn.Anonymous = false
+		var err error
+		if conn, err = static(conn, token, opts...); err != nil {
+			t.Fatalf("Setup: NewStaticSource for %s: %v", base, err)
+		}
 	}
 	var got any
 	var callErr error
 	var spent int
 	if op.open != nil {
-		got, spent, callErr = openLive(t, e, op, conn, liveOptions(base, wire))
+		got, spent, callErr = openLive(t, e, op, conn, opts)
 	} else {
-		client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, liveOptions(base, wire)...) })
+		client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, opts...) })
 		if err != nil {
 			t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
 		}

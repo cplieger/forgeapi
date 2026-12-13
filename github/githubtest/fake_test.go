@@ -245,6 +245,46 @@ func TestAnAnonymousClientReadsOnlyPublicState(t *testing.T) {
 	}
 }
 
+// TestTwoFakesShareNoHold holds a fake to an instance of its own: a limit
+// one fake answers holds the account on that fake alone, for every client
+// of it, so a client of another fake in the process, on the same account,
+// still sends.
+func TestTwoFakesShareNoHold(t *testing.T) {
+	limited := `{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again.","status":"403"}`
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitHubCom, forgeapi.ProductGHES} {
+		t.Run(p.String(), func(t *testing.T) {
+			for name, tok := range map[string]string{"anonymous": "", "signed_in": "ghp_example"} {
+				t.Run(name, func(t *testing.T) {
+					open := func(f *githubtest.Fake) *forgeapi.Client {
+						c := f.Client(t, tok)
+						if tok != "" {
+							if _, err := c.Whoami(t.Context()); err != nil {
+								t.Fatalf("Setup: Whoami = %v", err)
+							}
+						}
+						return c
+					}
+					held := seeded(t, p)
+					held.Answer("GET /repositories/3", http.StatusForbidden, limited)
+					if e := asError(t, func() error { _, err := open(held).ReadRepo(t.Context(), forgeapi.ByForgeID(3)); return err }()); e.Kind != forgeapi.KindRateLimited {
+						t.Fatalf("Setup: ReadRepo on the limited fake = %v, want rate limited", e)
+					}
+					if e := asError(t, func() error { _, err := open(held).ReadRepo(t.Context(), forgeapi.ByForgeID(3)); return err }()); e.Code != forgeapi.CodeReserveHeld {
+						t.Errorf("ReadRepo by a second client of the limited fake = %v, want the hold", e)
+					}
+					other := seeded(t, p)
+					if _, err := open(other).ReadRepo(t.Context(), forgeapi.ByForgeID(3)); err != nil {
+						t.Errorf("ReadRepo on another fake = %v, want the repository", err)
+					}
+					if n := other.Sent("GET /repositories/3"); n != 1 {
+						t.Errorf("the other fake was sent %d reads, want 1", n)
+					}
+				})
+			}
+		})
+	}
+}
+
 // TestFakesAnswerAsRecorded holds every route the fake serves to the shape of
 // the conformance fixture recorded for it: each member a fixture's body holds,
 // the fake's answer holds with the same JSON type.

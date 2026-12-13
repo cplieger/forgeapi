@@ -132,6 +132,14 @@ const (
 // nothing sent. The caller closes the answer. The root sets it at init.
 var Core func(conn, opts any, cred transport.Credential, at CoreAt) (*transport.Conn, error)
 
+// FakeInstance is an option, a forgeapi.Option, giving a client or a
+// credential source an instance identity no other answer of FakeInstance in
+// the process gives. It appends a path of its own to the instance identity
+// and leaves the web base URL unchanged. Accounts are process-wide and keyed by instance, so a test fake passing
+// one to all its clients shares no account and no hold with another fake.
+// Only a test fake calls it. The root sets it at init.
+var FakeInstance func() any
+
 // Observers answers the logger and the counters opts, a []forgeapi.Option,
 // resolve to, the logger [slog.Default] where none is set, for a package
 // that opens no connection. The root sets it at init.

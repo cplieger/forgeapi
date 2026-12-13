@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/link"
 )
 
 // rehost sends every request to f's server, wherever it is addressed, so a
@@ -27,7 +28,7 @@ func TestTheEnterpriseLookupSendsItsPathWithTheJWT(t *testing.T) {
 	f.answer("POST "+dotcomMintPath, mintedAnswer("ghs_x"))
 	conn := forgeapi.Connection{WebBaseURL: "https://github.com", Family: forgeapi.FamilyGitHub}
 	s, err := NewAppSource(conn, testAppKey(t, "123456"), AppSourceConfig{Installation: InstallationOfEnterprise("bigco"), Grant: FullGrant()},
-		appOptions(forgeapi.WithWireTransport(rehost{f}))...)
+		appOptions(link.FakeInstance().(forgeapi.Option), forgeapi.WithWireTransport(rehost{f}))...)
 	if err != nil {
 		t.Fatalf("Setup: NewAppSource = %v", err)
 	}

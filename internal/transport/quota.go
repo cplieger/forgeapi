@@ -36,8 +36,8 @@ const (
 // share an ID.
 var serials atomic.Int64
 
-func pendingQuota(web *url.URL) Quota {
-	return Quota{Instance: instanceOf(web), Kind: QuotaPending, ID: serials.Add(1)}
+func pendingQuota(instance string) Quota {
+	return Quota{Instance: instance, Kind: QuotaPending, ID: serials.Add(1)}
 }
 
 // instanceOf is an instance's identity: its web origin as [originPart]

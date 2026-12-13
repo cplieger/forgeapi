@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/go/masked"
 )
 
 // Expected values: GitHub's REST answers and its API version pin
@@ -160,11 +161,17 @@ func (f *fake) arrivals() []arrival {
 	return slices.Clone(f.got)
 }
 
-type credential struct{}
-
-func (credential) Token(context.Context) (string, error) { return seamToken, nil }
-func (credential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
-func (credential) State() forgeapi.CredState             { return forgeapi.CredValid }
+// static is conn with a static source of seamToken built for it under opts as
+// its credential.
+func static(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option) forgeapi.Connection {
+	t.Helper()
+	src, err := forgeapi.NewStaticSource(conn, masked.NewSecret(seamToken), opts...)
+	if err != nil {
+		t.Fatalf("Setup: NewStaticSource: %v", err)
+	}
+	conn.Credential = src
+	return conn
+}
 
 var (
 	githubWitness = http.Header{"X-Github-Request-Id": {"ID"}}
@@ -180,9 +187,11 @@ func open(t *testing.T, f *fake, family forgeapi.Family) (*seam.Conn, int) {
 // openRetrying is open with retries retries of a read.
 func openRetrying(t *testing.T, f *fake, family forgeapi.Family, retries int) (*seam.Conn, int) {
 	t.Helper()
-	client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: f.srv.URL, Family: family, Credential: credential{}},
+	opts := []forgeapi.Option{
 		forgeapi.WithWireTransport(f.srv.Client().Transport), forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(retries), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+		forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(retries), forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+	}
+	client, err := forgeapi.Open(t.Context(), static(t, forgeapi.Connection{WebBaseURL: f.srv.URL, Family: family}, opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}
@@ -199,8 +208,10 @@ func githubFake(t *testing.T, routes map[string]reply) *fake {
 // openDotCom is a client on github.com, every request answered by f.
 func openDotCom(t *testing.T, f *fake) *seam.Conn {
 	t.Helper()
-	client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: "https://github.com", Credential: credential{}},
-		forgeapi.WithWireTransport(rerouted{f}), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	opts := []forgeapi.Option{
+		seam.FakeInstance(), forgeapi.WithWireTransport(rerouted{f}), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+	}
+	client, err := forgeapi.Open(t.Context(), static(t, forgeapi.Connection{WebBaseURL: "https://github.com"}, opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}

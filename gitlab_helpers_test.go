@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"log/slog"
 	"maps"
@@ -24,18 +23,13 @@ const (
 	gitlabTestToken    = "unit-placeholder"
 )
 
-// gitlabTestCredential is the source every client here is built with, because injection
-// is mandatory and a client without one is refused at construction.
-type gitlabTestCredential struct{}
-
-func (gitlabTestCredential) Token(context.Context) (string, error) { return gitlabTestToken, nil }
-func (gitlabTestCredential) Kind() CredKind                        { return CredKindStatic }
-func (gitlabTestCredential) State() CredState                      { return CredValid }
-
 // gitlabInstance is one test's stand-in for a GitLab instance: the requests that arrived,
 // the credential each carried, the bodies of the mutations and the documents that
 // were posted.
 type gitlabInstance struct {
+	// own is the instance identity every client of it takes, from
+	// [FakeInstance].
+	own       Option
 	server    *httptest.Server
 	headers   http.Header
 	bodies    map[string]string
@@ -51,6 +45,7 @@ type gitlabInstance struct {
 // gitlabNewInstance is an instance with nothing recorded and no answer header set.
 func gitlabNewInstance() *gitlabInstance {
 	return &gitlabInstance{
+		own:      FakeInstance(),
 		headers:  http.Header{},
 		bodies:   map[string]string{},
 		queries:  map[string]url.Values{},
@@ -197,13 +192,15 @@ func gitlabNewHarnessOver(t *testing.T, in *gitlabInstance, opts ...Option) *git
 	t.Helper()
 	h := &gitlabHarness{instance: in, spy: gitlabNewSpy(), logs: &bytes.Buffer{}}
 	base := []Option{
+		in.own,
 		WithWireTransport(in.server.Client().Transport),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),
 		WithCounters(h.spy.counters()),
 		WithLogger(slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 	}
-	client, err := gitlabOpen(&Connection{WebBaseURL: in.server.URL, Credential: gitlabTestCredential{}}, time.Now, append(base, opts...)...)
+	opts = append(base, opts...)
+	client, err := gitlabOpen(staticConn(t, Connection{WebBaseURL: in.server.URL}, gitlabTestToken, opts...), time.Now, opts...)
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}

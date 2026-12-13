@@ -117,7 +117,8 @@ func (f *ghesFake) atReserve(reset time.Time) {
 func ghesVersionClient(t *testing.T, f *ghesFake, clock *versionClock, opts ...Option) *githubClient {
 	t.Helper()
 	base := []Option{WithWireTransport(f.server.Client().Transport), WithPlaintextHTTP(true), WithPrivateAddresses(true), WithRetries(0)}
-	c, err := githubOpen(&Connection{WebBaseURL: f.server.URL, Credential: githubTestCredential{}}, clock.now, append(base, opts...)...)
+	opts = append(base, opts...)
+	c, err := githubOpen(staticConn(t, Connection{WebBaseURL: f.server.URL}, githubTestToken, opts...), clock.now, opts...)
 	if err != nil {
 		t.Fatalf("Setup: githubOpen(%q): %v", f.server.URL, err)
 	}

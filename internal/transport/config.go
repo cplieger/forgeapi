@@ -169,6 +169,11 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 	PrivateAddresses bool
 	PlaintextHTTP    bool
 	ReadCacheBytes   int64
+	// InstanceMount is a path the connection's instance identity carries
+	// after the one its web base names, so that a test fake is an instance of
+	// its own whatever base it names. The web base URL is unchanged. Only a
+	// test fake sets it, through link.FakeInstance.
+	InstanceMount string
 }
 
 // Budget is the governor's state for one connection.

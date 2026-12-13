@@ -77,9 +77,9 @@ func TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath(t *testing.T) {
 			t.Run(string(p)+"_"+field, func(t *testing.T) {
 				tr := newTrap(t)
 				for _, form := range malformedBases(tr) {
-					conn := forgeapi.Connection{WebBaseURL: form.base, APIBaseURL: tr.srv.URL + apiRoot(p)}
+					conn := forgeapi.Connection{WebBaseURL: form.base, APIBaseURL: tr.srv.URL + apiRoot(p), Credential: unboundCredential{}}
 					if field == "APIBaseURL" {
-						conn = forgeapi.Connection{WebBaseURL: tr.srv.URL, APIBaseURL: form.base}
+						conn = forgeapi.Connection{WebBaseURL: tr.srv.URL, APIBaseURL: form.base, Credential: unboundCredential{}}
 					}
 					client, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(tr.srv)...) })
 					if err == nil {
@@ -101,7 +101,7 @@ func TestEveryConstructorRefusesAUserinfoBaseBeforeThePlaintextPosture(t *testin
 		t.Run(string(p), func(t *testing.T) {
 			tr := newTrap(t)
 			opts := append(offlineOptions(tr.srv), forgeapi.WithPlaintextHTTP(false))
-			conn := forgeapi.Connection{WebBaseURL: "http://user@" + tr.host(), APIBaseURL: tr.srv.URL + apiRoot(p)}
+			conn := forgeapi.Connection{WebBaseURL: "http://user@" + tr.host(), APIBaseURL: tr.srv.URL + apiRoot(p), Credential: unboundCredential{}}
 			_, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, opts...) })
 			checkBaseRefused(t, tr, "New on "+string(p)+" with web base http://user@ and no plaintext opt-in", err)
 		})
@@ -126,9 +126,9 @@ func TestFamilyDetectionRefusesABaseThatIsNotAnOriginAndAPath(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			tr := newTrap(t)
 			for _, form := range malformedBases(tr) {
-				conn := forgeapi.Connection{WebBaseURL: form.base, Credential: offlineCredential}
+				conn := forgeapi.Connection{WebBaseURL: form.base, Credential: unboundCredential{}}
 				if field == "APIBaseURL" {
-					conn = forgeapi.Connection{WebBaseURL: tr.srv.URL, APIBaseURL: form.base, Credential: offlineCredential}
+					conn = forgeapi.Connection{WebBaseURL: tr.srv.URL, APIBaseURL: form.base, Credential: unboundCredential{}}
 				}
 				_, err := forgeapi.Open(t.Context(), conn, offlineOptions(tr.srv)...)
 				checkBaseRefused(t, tr, "Open with "+field+" "+form.name, err)

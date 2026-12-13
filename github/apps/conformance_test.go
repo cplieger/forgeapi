@@ -112,11 +112,17 @@ func TestTheCasesCallEveryFunctionOfThePackage(t *testing.T) {
 // allFeatures is every Feature this package names.
 var allFeatures = []apps.Feature{apps.FeatureApp, apps.FeatureInstallations, apps.FeatureUserInstallations, apps.FeatureManifestConversion}
 
-type credential struct{}
-
-func (credential) Token(context.Context) (string, error) { return appJWT, nil }
-func (credential) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
-func (credential) State() forgeapi.CredState             { return forgeapi.CredValid }
+// static is conn with a static source of appJWT built for it under opts as
+// its credential.
+func static(t *testing.T, conn forgeapi.Connection, opts ...forgeapi.Option) forgeapi.Connection {
+	t.Helper()
+	src, err := forgeapi.NewStaticSource(conn, masked.NewSecret(appJWT), opts...)
+	if err != nil {
+		t.Fatalf("Setup: NewStaticSource: %v", err)
+	}
+	conn.Credential = src
+	return conn
+}
 
 // foreign is a client of product p, one of the families this package does
 // not serve, on a server answering p's witness, and the count of requests
@@ -147,9 +153,11 @@ func foreign(t *testing.T, p forgeapi.Product) (*forgeapi.Client, func() int32) 
 	if p == forgeapi.ProductGitLab {
 		family = forgeapi.FamilyGitLab
 	}
-	c, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Family: family, Credential: credential{}},
+	opts := []forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport), forgeapi.WithPlaintextHTTP(true),
-		forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+		forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+	}
+	c, err := forgeapi.Open(t.Context(), static(t, forgeapi.Connection{WebBaseURL: srv.URL, Family: family}, opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: Open: %v", err)
 	}

@@ -66,7 +66,9 @@ type Attempt struct {
 // paths of one host never do.
 type Quota struct {
 	// Instance is the instance's web origin, scheme and host lowercased and
-	// a default port dropped, followed by its web base's mount path.
+	// a default port dropped, followed by its web base's mount path. A
+	// client of a github/githubtest fake carries a path naming that fake
+	// after it.
 	Instance string
 	// Kind is what ID names.
 	Kind QuotaKind
