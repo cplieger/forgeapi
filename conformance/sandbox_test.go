@@ -570,10 +570,12 @@ func TestEveryNameTheRunGivesCarriesTheLanesMarkAndTheRun(t *testing.T) {
 }
 
 // sandboxIssues is a Gitea-family sandbox holding issues and nothing else,
-// enough for the lane to list it and to close what it finds.
+// enough for the lane to list it and to close what it finds. The listing also
+// serves each stale issue as open while its own read says closed.
 type sandboxIssues struct {
-	open map[int]string
-	mu   sync.Mutex
+	open  map[int]string
+	stale map[int]string
+	mu    sync.Mutex
 }
 
 func (sb *sandboxIssues) add(n int, title string) {
@@ -602,9 +604,23 @@ func (sb *sandboxIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for n, title := range sb.open {
 			rows = append(rows, map[string]any{"number": n, "title": title})
 		}
+		for n, title := range sb.stale {
+			rows = append(rows, map[string]any{"number": n, "title": title})
+		}
 		if err := json.NewEncoder(w).Encode(rows); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
+	case r.Method == http.MethodGet && strings.HasPrefix(rest, "/issues/"):
+		n, err := strconv.Atoi(strings.TrimPrefix(rest, "/issues/"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		state := "closed"
+		if _, ok := sb.open[n]; ok {
+			state = "open"
+		}
+		_, _ = fmt.Fprintf(w, `{"number":%d,"state":%q}`, n, state)
 	case r.Method == http.MethodGet:
 		_, _ = w.Write([]byte("[]"))
 	case r.Method == http.MethodPatch && strings.HasPrefix(rest, "/issues/"):
@@ -749,6 +765,45 @@ func TestTheLaneArchivesOnlyOnceTheRepositoryShowsIt(t *testing.T) {
 			}
 			if len(logged) != 1 || !strings.Contains(logged[0], "X-GitHub-Request-Id EXAMPLE:1") {
 				t.Errorf("archive(true) logged %q, want the one retried 422 with its request id", logged)
+			}
+		})
+	}
+}
+
+// An issue the run made and closed that the open listing still serves is a
+// stale listing row, which the issue's own read shows closed: the run leaves
+// the sandbox as found and logs the row. A stale row without the lane's mark
+// is not the lane's to judge, so the run still fails naming it.
+func TestTheLaneSetsAsideAStaleListingRowOnlyWhereItCarriesTheMark(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		title  string
+		passes bool
+	}{
+		{name: "carrying_the_lanes_mark", title: laneMark + laneRun() + " Example issue", passes: true},
+		{name: "carrying_no_mark", title: "Someone's own issue", passes: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sb := &sandboxIssues{open: map[int]string{1: "Seed issue"}, stale: map[int]string{}}
+			srv := httptest.NewServer(sb)
+			t.Cleanup(srv.Close)
+			l := newLane(spec.Gitea, srv.URL, "lane-placeholder", selector)
+			var logged []string
+			l.logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+			before, err := l.state(t.Context())
+			if err != nil {
+				t.Fatalf("Setup: listing the sandbox: %v", err)
+			}
+			sb.mu.Lock()
+			sb.stale[2] = test.title
+			sb.mu.Unlock()
+
+			_, err = l.restore(t.Context(), &before)
+			if test.passes && (err != nil || len(logged) != 1 || !strings.Contains(logged[0], "stale listing row: issue 2")) {
+				t.Errorf("restore with %q listed open and closed = (%v, logged %q), want nil and the stale row logged", test.title, err, logged)
+			}
+			if !test.passes && (err == nil || !strings.Contains(err.Error(), "still differs")) {
+				t.Errorf("restore with %q listed open and closed = %v, want a failure saying the sandbox still differs", test.title, err)
 			}
 		})
 	}

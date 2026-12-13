@@ -1115,7 +1115,14 @@ func bracketSandbox(t *testing.T, p spec.Product) {
 // left, and fails with what the sweep could not remove where the sandbox still
 // differs after it.
 func (l *lane) restore(ctx context.Context, before *laneState) (laneState, error) {
-	after, err := l.state(ctx)
+	list := func() (laneState, error) {
+		st, err := l.state(ctx)
+		if err == nil {
+			err = l.dropStale(ctx, before, &st)
+		}
+		return st, err
+	}
+	after, err := list()
 	if err != nil {
 		return after, fmt.Errorf("listing the sandbox after the run: %w", err)
 	}
@@ -1127,7 +1134,7 @@ func (l *lane) restore(ctx context.Context, before *laneState) (laneState, error
 	if err := l.sweep(ctx); err != nil {
 		return after, errors.Join(failure, fmt.Errorf("removing what it left under the lane's marks: %w", err))
 	}
-	swept, err := l.state(ctx)
+	swept, err := list()
 	if err != nil {
 		return after, errors.Join(failure, fmt.Errorf("listing the sandbox after removing what it left: %w", err))
 	}
@@ -1135,4 +1142,32 @@ func (l *lane) restore(ctx context.Context, before *laneState) (laneState, error
 		return swept, errors.Join(failure, fmt.Errorf("and after removing what carried the lane's marks it still differs: %s", strings.Join(still, "; ")))
 	}
 	return swept, errors.Join(failure, errors.New("what carried the lane's marks was removed, so the sandbox is as the run found it"))
+}
+
+// dropStale removes from st each open issue the run's opening listing did not
+// hold that carries the lane's mark and whose own read says closed. GitHub's
+// open listing keeps serving an issue labelled and then closed at once for a
+// minute or more, so the issue's own read is the truth for it. An issue
+// without the mark is never dropped.
+func (l *lane) dropStale(ctx context.Context, before, st *laneState) error {
+	var kept []laneItem
+	for _, it := range st.issues {
+		if !laneOwned(it.title) || slices.Contains(before.issues, it) {
+			kept = append(kept, it)
+			continue
+		}
+		var record struct {
+			State string `json:"state"`
+		}
+		if _, err := l.call(ctx, http.MethodGet, l.issuePath(it.number), nil, &record); err != nil {
+			return err
+		}
+		if record.State != "closed" {
+			kept = append(kept, it)
+			continue
+		}
+		l.logf("stale listing row: issue %d %q is listed open and reads closed", it.number, it.title)
+	}
+	st.issues = kept
+	return nil
 }
