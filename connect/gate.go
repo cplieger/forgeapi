@@ -10,7 +10,7 @@ import (
 
 // gate refuses, where d keeps a saved secret of e, key's settled entry,
 // before a transport is built: no saved record [ErrConnectionChanged], one
-// that opens under no key [ErrReconnectRequired], a kept credential of
+// whose secret does not open [ErrReconnectRequired], a kept credential of
 // another form [ErrDraftInvalid], and one saved for another family,
 // destination or grant [ErrSecretRetarget] unless caller authorised it. It
 // compares with what the record holds, never a digest recomputed under

@@ -15,7 +15,8 @@ var (
 	// until the person authorises it ([Caller].Retarget).
 	ErrSecretRetarget = errors.New("connect: a kept secret would go to a new destination")
 	// ErrReconnectRequired is a draft keeping a secret of a saved record that
-	// opens under no key the store holds; connecting it again recovers.
+	// does not open under the store's keys for that record; connecting it
+	// again recovers.
 	ErrReconnectRequired = errors.New("connect: the saved connection must be connected again")
 	// ErrOutcomeUnknown is a save or remove whose write may or may not have
 	// landed; sending the same request again decides it. It arrives inside a

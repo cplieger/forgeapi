@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.59
+
+This dev tag binds each sealed value of a stored credential to the store's id, the key the record is stored under and its `Binding`, so a value copied into another record, into a record created again at the same key, or into another store's file, a store started again with `ResetFileStore` included, no longer opens. The API is unchanged.
+
+### Edits, in order
+
+1. Reconnect each stored credential. A value stored before this tag no longer opens: its record loads with `Entry.Unopenable` true, and its `StoredSource` answers `CodeReconnectRequired` before any request, as for a value sealed under no key the store holds. `Remove` the record, or `Replace` it with a `Binding` of 0, and save it again.
+2. Rotate the key only once every stored credential is reconnected. Until then sealed's `rotate-key` with `creds.ResealHook` in its hooks stops with `ErrUnopenable`, naming each record not yet reconnected by its family and binding.
+
 ## Upgrading to v3.0.0-dev.53
 
 This dev tag refuses a host outside ASCII wherever forgeapi reads one from a remote or a credential record, and compares logins and protocol words by ASCII case alone. Go's Unicode case folding reads some non-ASCII letters as ASCII ones, such as U+0130 as `i` and U+212A as `k`, so a homograph of a forge host previously matched that forge. The API is unchanged.

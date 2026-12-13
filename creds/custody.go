@@ -422,7 +422,7 @@ func rowBytes(r *row) int {
 	}
 	var buf bytes.Buffer
 	w := fileWriter{enc: jsontext.NewEncoder(&buf)}
-	w.record(&m)
+	w.record("", &m)
 	return buf.Len()
 }
 
