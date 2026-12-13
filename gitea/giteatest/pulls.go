@@ -518,9 +518,21 @@ func (s *Pulls) update(w http.ResponseWriter, r *http.Request, _ string, pr *Pul
 // (gitea-src models/issues/pull.go:648-669, modules/setting/repository.go:229).
 func workInProgress(title string) bool {
 	for _, prefix := range []string{"WIP:", "[WIP]"} {
-		if len(title) >= len(prefix) && strings.EqualFold(title[:len(prefix)], prefix) {
+		if len(title) >= len(prefix) && asciiLower(title[:len(prefix)]) == asciiLower(prefix) {
 			return true
 		}
 	}
 	return false
+}
+
+// asciiLower is s with its ASCII letters lowercased, as the products' own
+// prefix compare folds (gitea-src modules/util/string.go AsciiEqualFold).
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }

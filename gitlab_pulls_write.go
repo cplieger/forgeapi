@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -164,7 +163,7 @@ func (c *gitlabClient) rerunTarget(ctx context.Context, op string, repo RepoRef,
 	case run == nil:
 		return 0, 0, refuse(CodeRunNotFailed, codes.KindConflict,
 			"the merge request answered no pipeline of its head, which it omits where none ran on the head yet or this caller cannot view the project's pipelines")
-	case !strings.EqualFold(run.Status, "failed") && !strings.EqualFold(run.Status, "canceled"):
+	case !transport.EqualASCIIFold(run.Status, "failed") && !transport.EqualASCIIFold(run.Status, "canceled"):
 		return 0, 0, refuse(CodeRunNotFailed, codes.KindConflict, "the merge request's head pipeline did not fail and was not canceled")
 	}
 	pipeline, ok := gitlabGidNumber(run.ID)

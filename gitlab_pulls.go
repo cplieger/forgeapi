@@ -140,7 +140,7 @@ func (c *gitlabClient) pullsProject(ctx context.Context, op string, result *gitl
 	case !ok || !strings.HasPrefix(gid, "gid://gitlab/Project/"):
 		return 0, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
 			"the document answered a project id that is not a gid://gitlab/Project/ id")
-	case !strings.EqualFold(path, repo.Selector):
+	case !transport.EqualASCIIFold(path, repo.Selector):
 		return 0, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
 			"the document answered another project than the path it was sent")
 	case empty:
@@ -217,11 +217,11 @@ func (c *gitlabClient) normalizePull(ctx context.Context, op string, result *git
 		Comments: countOf(n.UserNotesCount), CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, Draft: n.Draft,
 		MergedAt: timeOf(n.MergedAt), ClosedAt: timeOf(n.ClosedAt), PreparedAt: timeOf(n.PreparedAt), MergeAfter: timeOf(n.MergeAfter),
 		ReviewRequested: gitlabReviewRequested(n.Reviewers, viewer),
-		State:           memberOf(c.core, "merge request state (document)", strings.ToLower(n.State), gitlabPRStates),
+		State:           memberOf(c.core, "merge request state (document)", transport.FoldASCII(n.State), gitlabPRStates),
 		Action: ActionState{
 			Mergeable:        gitlabSupport(n.Mergeable),
 			AutoMergeArmed:   gitlabSupportOf(n.AutoMergeEnabled),
-			MergeBlocked:     memberOf(c.core, "detailed merge status (document)", strings.ToLower(n.DetailedMergeStatus), gitlabMergeStatuses),
+			MergeBlocked:     memberOf(c.core, "detailed merge status (document)", transport.FoldASCII(n.DetailedMergeStatus), gitlabMergeStatuses),
 			Approvals:        CountUnknown,
 			ChangesRequested: gitlabChangesRequested(n.Reviewers),
 		},

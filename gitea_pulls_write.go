@@ -213,32 +213,11 @@ var giteaWIPPrefixes = []string{"WIP:", "[WIP]"}
 // space after it, false where it carries none of the defaults.
 func giteaDraftless(title string) (string, bool) {
 	for _, prefix := range giteaWIPPrefixes {
-		if len(title) >= len(prefix) && asciiFoldEqual(title[:len(prefix)], prefix) {
+		if len(title) >= len(prefix) && transport.EqualASCIIFold(title[:len(prefix)], prefix) {
 			return strings.TrimLeft(title[len(prefix):], " "), true
 		}
 	}
 	return title, false
-}
-
-// asciiFoldEqual reports whether a and b are equal under ASCII case
-// folding alone.
-func asciiFoldEqual(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range len(a) {
-		x, y := a[i], b[i]
-		if 'A' <= x && x <= 'Z' {
-			x += 'a' - 'A'
-		}
-		if 'A' <= y && y <= 'Z' {
-			y += 'a' - 'A'
-		}
-		if x != y {
-			return false
-		}
-	}
-	return true
 }
 
 // setDraft edits the title's work-in-progress prefix, the products' only

@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
@@ -168,7 +167,7 @@ func (c *gitlabClient) normalizeRESTPull(r *gitlabwire.RestPullRow, repo RepoRef
 		SourceBranch: r.SourceBranch, TargetBranch: r.TargetBranch, WebURL: r.WebURL, HeadSHA: r.SHA,
 		Labels: gitlabLabels(r.Labels), Comments: countOf(r.UserNotesCount), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		MergedAt: timeOf(r.MergedAt), ClosedAt: timeOf(r.ClosedAt), PreparedAt: timeOf(r.PreparedAt), MergeAfter: timeOf(r.MergeAfter),
-		Draft: r.Draft, State: memberOf(c.core, "merge request state (rest)", strings.ToLower(r.State), gitlabPRStates),
+		Draft: r.Draft, State: memberOf(c.core, "merge request state (rest)", transport.FoldASCII(r.State), gitlabPRStates),
 		Action: ActionState{
 			Mergeable: SupportUnknown, Checks: CheckUnknown, AutoMergeArmed: gitlabSupport(r.AutoMerge),
 			MergeBlocked: memberOf(c.core, "detailed merge status (rest)", r.DetailedMergeStatus, gitlabMergeStatuses),

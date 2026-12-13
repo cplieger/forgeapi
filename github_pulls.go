@@ -141,7 +141,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	}
 	home := repo
 	page := Page[PullRequest]{RepoForgeID: r.DatabaseID, Next: githubDocumentNext(pc, r.Pulls.PageInfo), Total: new(r.Pulls.TotalCount)}
-	if !strings.EqualFold(r.NameWithOwner, repo.Selector) {
+	if !transport.EqualASCIIFold(r.NameWithOwner, repo.Selector) {
 		page.Moved = &Move{ForgeID: r.DatabaseID, To: c.newHomeOf(ctx, op, r.DatabaseID)}
 		home = githubRepoRef(r.NameWithOwner)
 	}
@@ -200,7 +200,7 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	if err != nil {
 		return PullRequest{}, err
 	}
-	if !strings.EqualFold(r.NameWithOwner, repo.Selector) {
+	if !transport.EqualASCIIFold(r.NameWithOwner, repo.Selector) {
 		fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeRepoRefStale, codes.KindMoved,
 			"the repository answered under another name, which on this product is a rename or a transfer; re-point the reference that was stored")
 		return PullRequest{}, movedError(fe, r.DatabaseID, c.newHomeOf(ctx, op, r.DatabaseID))
