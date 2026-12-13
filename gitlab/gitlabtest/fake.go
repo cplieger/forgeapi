@@ -1,7 +1,6 @@
 package gitlabtest
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/masked"
 )
 
 // The paths below a fake's mount: GitLab's REST root and its GraphQL
@@ -218,19 +218,24 @@ func New(t testing.TB) *Fake {
 	return f
 }
 
-// Client is a client on f, authenticating with tok, or anonymous where tok
-// is empty, with no retry, on [Fake.Connection] and its options, opts
-// applied last. It closes at t's end.
+// Client is a client on f, authenticating with tok through a
+// [forgeapi.StaticSource], or anonymous where tok is empty, with no retry, on
+// [Fake.Connection] and its options, opts applied last. It closes at t's end.
 func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
 	conn, reach := f.Connection()
 	base := append([]forgeapi.Option{forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}, reach...)
+	opts = append(base, opts...)
 	if tok == "" {
 		conn.Anonymous = true
 	} else {
-		conn.Credential = token(tok)
+		src, err := forgeapi.NewStaticSource(conn, masked.NewSecret(tok), opts...)
+		if err != nil {
+			t.Fatalf("gitlabtest: NewStaticSource: %v", err)
+		}
+		conn.Credential = src
 	}
-	c, err := forgeapi.Open(t.Context(), conn, append(base, opts...)...)
+	c, err := forgeapi.Open(t.Context(), conn, opts...)
 	if err != nil {
 		t.Fatalf("gitlabtest: Open: %v", err)
 	}
@@ -253,13 +258,6 @@ func (f *Fake) WebURL() string { return f.srv.URL + f.mount }
 
 // APIURL is the instance's REST root, for a request sent outside a client.
 func (f *Fake) APIURL() string { return f.WebURL() + restRoot }
-
-// token is a static token.
-type token string
-
-func (t token) Token(context.Context) (string, error) { return string(t), nil }
-func (token) Kind() forgeapi.CredKind                 { return forgeapi.CredKindStatic }
-func (token) State() forgeapi.CredState               { return forgeapi.CredValid }
 
 // SetUser makes a copy of u the account every token authenticates as, and
 // adds its personal namespace.

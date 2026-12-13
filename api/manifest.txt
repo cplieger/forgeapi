@@ -569,7 +569,7 @@ NewRelease.ReleasedAt: forgeapi.gitlabClient.createRelease
 NewRelease.TagMessage: forgeapi.giteaClient.createRelease
 NewRelease.TagName: forgeapi.checkNewRelease
 NewRelease.Target: forgeapi.giteaClient.createRelease
-NewStaticSource: githubtest.Fake.Client
+NewStaticSource: giteatest.Fake.Client
 NewTag: forgeapi.Client.CreateTag
 NewTag.Message: forgeapi.giteaClient.createTag
 NewTag.Name: forgeapi.checkNewTag
