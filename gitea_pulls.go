@@ -75,12 +75,9 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 	if moved != nil {
 		home = moved.To.Ref
 	}
-	items := c.pullRows(rows, home, set.State == transport.ListStateMerged)
-	if err := c.foldRows(ctx, op, addr, items, !set.SkipReviews); err != nil {
+	items, err := c.readRows(ctx, op, addr, rows, home, &set)
+	if err != nil {
 		return Page[PullRequest]{}, err
-	}
-	for i := range items {
-		unread(&items[i], &set)
 	}
 	if set.State == transport.ListStateMerged {
 		total = nil
@@ -89,6 +86,19 @@ func (c *giteaClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOpt
 	return Page[PullRequest]{
 		Items: items, Next: next, Moved: moved, RepoForgeID: forgeID, Total: total, Partial: c.pagePartial(len(items), next, walk.page),
 	}, nil
+}
+
+// readRows is a list page's rows normalized at home, each folded, and what
+// set asked not to read answered unknown.
+func (c *giteaClient) readRows(ctx context.Context, op string, addr *giteaAddress, rows []giteawire.Pull, home RepoRef, set *transport.ListSettings) ([]PullRequest, error) {
+	items := c.pullRows(rows, home, set.State == transport.ListStateMerged)
+	if err := c.foldRows(ctx, op, addr, items, !set.SkipReviews); err != nil {
+		return nil, err
+	}
+	for i := range items {
+		unread(&items[i], set)
+	}
+	return items, nil
 }
 
 // pullRows is rows normalized at home, the unmerged ones dropped where
@@ -322,23 +332,30 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 			"the pull request read answered no base repository")
 	}
 	item := c.normalizePull(&record, repo)
-	if item.HeadSHA != "" {
-		checks, err := c.foldAt(ctx, op, addr, item.HeadSHA, c.core.Budget().StatusPages)
-		if err != nil {
-			return PullRequest{}, err
-		}
-		item.Action.setChecks(&checks)
-		item.Partial = checks.Partial
-	}
-	if !set.skipReviews {
-		if err := c.applyReviews(ctx, op, addr, &item); err != nil {
-			return PullRequest{}, err
-		}
+	if err := c.readOne(ctx, op, addr, &item, set.skipReviews); err != nil {
+		return PullRequest{}, err
 	}
 	if addr.successor != nil {
 		return PullRequest{}, c.stale(ctx, op, addr.answer, nil, 0)
 	}
 	return item, nil
+}
+
+// readOne is a single read's checks, up to [Budget.StatusPages] pages, and
+// its reviews unless skipReviews, put on item.
+func (c *giteaClient) readOne(ctx context.Context, op string, addr *giteaAddress, item *PullRequest, skipReviews bool) error {
+	if item.HeadSHA != "" {
+		checks, err := c.foldAt(ctx, op, addr, item.HeadSHA, c.core.Budget().StatusPages)
+		if err != nil {
+			return err
+		}
+		item.Action.setChecks(&checks)
+		item.Partial = checks.Partial
+	}
+	if skipReviews {
+		return nil
+	}
+	return c.applyReviews(ctx, op, addr, item)
 }
 
 // normalizePull is the pull record normalizer, its checks and reviews unread.
