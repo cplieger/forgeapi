@@ -34,7 +34,7 @@ import (
 // Forgejo departs from the normalized contract:
 //
 //	Support(CapRerunChecks), before 17  cannot supply  no: the swagger document declares no re-run verb before Forgejo 17, so RerunScope is unknown
-//	RerunScope()                        cannot supply  RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route
+//	RerunScope(), from 17               cannot supply  RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) { //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 	conn.snapshot()
 	instance, err := knownInstance(&conn, opts)

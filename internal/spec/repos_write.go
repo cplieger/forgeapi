@@ -27,7 +27,7 @@ func repoAnswer(p Product, archive bool) []Departure {
 			})
 		}
 	case Gitea:
-		out = append(out, Departure{Field: "Owner.Kind", Kind: CannotSupply, Says: "OwnerUnknown before 28, whose repository record states no owner type, where ReadRepo reads the owner; from 28 the record's"})
+		out = append(out, Departure{Field: "Owner.Kind, before 28", Kind: CannotSupply, Says: "OwnerUnknown before 28, whose repository record states no owner type, where ReadRepo reads the owner; from 28 the record's"})
 	case Forgejo:
 		out = append(out, Departure{Field: "Owner.Kind", Kind: CannotSupply, Says: "OwnerUnknown: the repository record states no owner type, where ReadRepo reads the owner"})
 	case GitHub:

@@ -262,7 +262,7 @@ var workItemOperations = []operation{
 	{
 		method:    "Client.ListRuns",
 		zero:      forgeapi.Page[forgeapi.Run]{},
-		errorArms: []string{"Next, under a since bound", "Items[].CreatedAt, before 28", "Items[].UpdatedAt, before 28"},
+		errorArms: []string{"Next, under a since bound"},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.ListRuns(ctx, s.repo)
 		},
@@ -278,10 +278,9 @@ var workItemOperations = []operation{
 		},
 	},
 	{
-		method:    "Client.ReadRun",
-		zero:      forgeapi.Run{},
-		resolve:   resolveRun,
-		errorArms: []string{"CreatedAt, before 28", "UpdatedAt, before 28"},
+		method:  "Client.ReadRun",
+		zero:    forgeapi.Run{},
+		resolve: resolveRun,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.ReadRun(ctx, s.repo, s.run)
 		},

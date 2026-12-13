@@ -102,7 +102,7 @@ func releaseFields(p Product, prefix string) []Departure {
 		add("Target", DiffersInShape, "commit.id, the commit the tag points to (lib/api/entities/release.rb:12), which a reader without code access is not sent, where the others answer the branch or commit the release was created at")
 		add("PublishedAt", DiffersInSpelling, "released_at, which lies ahead of now on an upcoming release")
 	case Gitea:
-		none("AuthorKind", "AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type")
+		none("AuthorKind, before 28", "AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type")
 		add("PublishedAt", DiffersInShape, "before 28 the creation time, the release record holding no publication time (services/convert/release.go:29 at v1.27.3); from 28 the publication time; zero for a draft")
 	case Forgejo:
 		none("AuthorKind", "AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3)")
