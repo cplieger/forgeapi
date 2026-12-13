@@ -1,0 +1,164 @@
+package connect_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/cplieger/forgeapi/connect"
+	"github.com/cplieger/forgeapi/connect/internal/wirefixture"
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/wiregen/v3"
+)
+
+// fixturePath is the committed document wiregen writes for the fixture
+// table; regenerate it with UPDATE_GOLDEN=1 go test -run TestWireFixture .
+const fixturePath = "testdata/openapi.gen.json"
+
+// generate answers the document wiregen writes for the fixture table.
+func generate(t *testing.T) []byte {
+	t.Helper()
+	a, err := connect.Adapter(&connect.Connector{}, rowsFor())
+	if err != nil {
+		t.Fatalf("Adapter = %v", err)
+	}
+	tb, err := wirefixture.Table(a)
+	if err != nil {
+		t.Fatalf("Table = %v", err)
+	}
+	d, err := httpwire.Derive(tb, wirefixture.GuardCodes)
+	if err != nil {
+		t.Fatalf("Derive = %v", err)
+	}
+	dir := t.TempDir()
+	doc := filepath.Join(dir, "openapi.gen.json")
+	reg := wirefixture.Registry(d)
+	if err := reg.Generate(t.Context(), wiregen.WithTSDir(dir), wiregen.WithOpenAPIFiles(doc)); err != nil {
+		t.Fatalf("Generate = %v", err)
+	}
+	got, err := os.ReadFile(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestWireFixture(t *testing.T) {
+	got := generate(t)
+	if os.Getenv("UPDATE_GOLDEN") == "1" {
+		if err := os.WriteFile(fixturePath, got, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("regenerated %s: review the diff and run again without UPDATE_GOLDEN", fixturePath)
+	}
+	want, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatalf("reading %s (regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .): %v", fixturePath, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s is not what wiregen writes for the fixture table; regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .", fixturePath)
+	}
+}
+
+// operation is one operation of the fixture document, as these tests read
+// it.
+type operation struct {
+	RequestBody *struct {
+		Content map[string]struct {
+			Schema struct {
+				Ref string `json:"$ref"`
+			} `json:"schema"`
+		} `json:"content"`
+	} `json:"requestBody"`
+	OperationID string      `json:"operationId"`
+	Parameters  []parameter `json:"parameters"`
+}
+
+type parameter struct {
+	Name     string `json:"name"`
+	In       string `json:"in"`
+	Required bool   `json:"required"`
+}
+
+type document struct {
+	Paths      map[string]map[string]operation `json:"paths"`
+	Components struct {
+		Schemas map[string]struct {
+			Enum     []string `json:"enum"`
+			Required []string `json:"required"`
+		} `json:"schemas"`
+	} `json:"components"`
+}
+
+func readFixture(t *testing.T) document {
+	t.Helper()
+	b, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d document
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatalf("the fixture document = %v", err)
+	}
+	return d
+}
+
+func (d *document) op(t *testing.T, id string) operation {
+	t.Helper()
+	for _, methods := range d.Paths {
+		for _, o := range methods {
+			if o.OperationID == id {
+				return o
+			}
+		}
+	}
+	t.Fatalf("the document has no operation %s", id)
+	return operation{}
+}
+
+// TestTheDocumentTakesNoIfMatch holds the generated contract to the
+// preconditions the rows take: forge.save's ticket in its body and
+// forge.remove's version as a required query key, neither an If-Match.
+func TestTheDocumentTakesNoIfMatch(t *testing.T) {
+	d := readFixture(t)
+	for _, id := range []string{connect.RowSave, connect.RowRemove} {
+		for _, p := range d.op(t, id).Parameters {
+			if p.Name == "If-Match" {
+				t.Errorf("%s takes If-Match, want none", id)
+			}
+		}
+	}
+	rm := d.op(t, connect.RowRemove)
+	if !slices.Contains(rm.Parameters, parameter{Name: "version", In: "query", Required: true}) {
+		t.Errorf("forge.remove parameters = %+v, want a required version query key", rm.Parameters)
+	}
+	sv := d.op(t, connect.RowSave)
+	if sv.RequestBody == nil {
+		t.Fatal("forge.save has no request body")
+	}
+	ref := sv.RequestBody.Content["application/json"].Schema.Ref
+	name := ref[len("#/components/schemas/"):]
+	if !slices.Contains(d.Components.Schemas[name].Required, "check_ticket") {
+		t.Errorf("forge.save's body %s requires %q, want check_ticket among them", name, d.Components.Schemas[name].Required)
+	}
+}
+
+func TestTheDocumentClosesConnectsEnums(t *testing.T) {
+	d := readFixture(t)
+	for name, values := range map[string][]string{
+		"Support":        connect.Support("").Values(),
+		"TokenKind":      connect.TokenKind("").Values(),
+		"EvidenceSource": connect.EvidenceSource("").Values(),
+		"OwnerKind":      connect.OwnerKind("").Values(),
+		"Family":         connect.Family("").Values(),
+		"Product":        connect.Product("").Values(),
+		"DeviceStatus":   connect.DeviceStatus("").Values(),
+	} {
+		if got := d.Components.Schemas[name].Enum; !slices.Equal(got, values) {
+			t.Errorf("components.schemas.%s.enum = %q, want %q", name, got, values)
+		}
+	}
+}

@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,12 +25,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
 	"github.com/cplieger/go/sealed/v2"
-	"github.com/cplieger/go/wiregen/v3"
 )
-
-func wiregenOptions(dir, doc string) []wiregen.Option {
-	return []wiregen.Option{wiregen.WithTSDir(dir), wiregen.WithOpenAPIFiles(doc)}
-}
 
 // hint is the fixture session's account hint, and expect the Account-Expect
 // a session's write names it with.
@@ -69,32 +63,9 @@ type unlimited struct{}
 
 func (unlimited) Take(string) (time.Duration, bool) { return 0, true }
 
-// fixtureDoc is the fixture table's document, generated once per run.
-var fixtureDoc = sync.OnceValues(func() ([]byte, error) {
-	a, err := connect.Adapter(&connect.Connector{}, rowsFor())
-	if err != nil {
-		return nil, err
-	}
-	tb, err := wirefixture.Table(a)
-	if err != nil {
-		return nil, err
-	}
-	d, err := httpwire.Derive(tb, wirefixture.GuardCodes)
-	if err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp("", "connect-wire")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	doc := filepath.Join(dir, "openapi.gen.json")
-	reg := wirefixture.Registry(d)
-	if err := reg.Generate(context.Background(), wiregenOptions(dir, doc)...); err != nil {
-		return nil, err
-	}
-	return os.ReadFile(doc)
-})
+// fixtureDoc is the committed fixture document, which TestWireFixture
+// holds to what wiregen writes.
+func fixtureDoc() ([]byte, error) { return os.ReadFile(fixturePath) }
 
 // rowsFor answers the fixture's Rows: the caller from the admitted
 // principal, the draft from a fixture Conn, and a GitHub OAuth application.
@@ -147,9 +118,16 @@ type rowsCase struct {
 
 func newRowsCase(t *testing.T, mod func(*connect.Rows[wirefixture.Conn])) *rowsCase {
 	t.Helper()
-	rc := &rowsCase{}
-	rc.fake = githubtest.New(t, forgeapi.ProductGHES)
-	rc.fake.SetUser(&githubtest.User{Login: "person", ID: 7, Scopes: []string{"repo", "read:org"}})
+	f := githubtest.New(t, forgeapi.ProductGHES)
+	f.SetUser(&githubtest.User{Login: "person", ID: 7, Scopes: []string{"repo", "read:org"}})
+	return newRowsCaseOn(t, f, forgeOptions, mod)
+}
+
+// newRowsCaseOn is the fixture API over a Connector whose clients reach f
+// under opts.
+func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, mod func(*connect.Rows[wirefixture.Conn])) *rowsCase {
+	t.Helper()
+	rc := &rowsCase{fake: f}
 	rc.web = strings.TrimSuffix(rc.fake.APIURL(), "/api/v3")
 	s, err := creds.OpenFileStore(filepath.Join(t.TempDir(), "credentials"), creds.WithSealer(sealed.New([32]byte{9})), creds.WithLogger(slog.New(slog.DiscardHandler)))
 	if err != nil {
@@ -158,7 +136,7 @@ func newRowsCase(t *testing.T, mod func(*connect.Rows[wirefixture.Conn])) *rowsC
 	t.Cleanup(func() { _ = s.Close() })
 	rc.store = s
 	rc.c, err = connect.New(connect.Config{
-		Store: s, ClientOptions: forgeOptions, Logger: slog.New(slog.DiscardHandler),
+		Store: s, ClientOptions: opts, Logger: slog.New(slog.DiscardHandler),
 		Commit: func(ctx context.Context, fn func(context.Context) error) error {
 			rc.commits.Add(1)
 			return fn(ctx)
