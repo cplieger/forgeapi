@@ -44,6 +44,7 @@ func tokenPath(family forgeapi.Family) (string, bool) {
 		return "/login/oauth/access_token", true
 	case forgeapi.FamilyGitLab:
 		return "/oauth/token", true
+	case forgeapi.FamilyUnknown, forgeapi.FamilyGitea:
 	}
 	return "", false
 }

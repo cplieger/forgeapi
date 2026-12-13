@@ -107,6 +107,7 @@ func (r RepositorySelection) String() string {
 		return "all"
 	case RepositoriesSelected:
 		return "selected"
+	case RepositoriesUnknown:
 	}
 	return "unknown"
 }

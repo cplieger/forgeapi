@@ -125,6 +125,7 @@ func (h *versionHolder) answer() (string, *transport.Failure, bool) {
 			return h.version, nil, true
 		}
 		return "", h.failure, true
+	case VersionUnread:
 	}
 	return "", nil, false
 }

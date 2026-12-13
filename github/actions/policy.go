@@ -38,6 +38,7 @@ func (e Enabled) String() string {
 		return spellSelected
 	case EnabledNone:
 		return "none"
+	case EnabledUnknown:
 	}
 	return nameUnknown
 }

@@ -138,6 +138,8 @@ func pageVerdict[T any](page *Page[T]) error {
 		return listIncomplete(codes.KindForbidden, false, message)
 	case PartialResultWindow:
 		return listIncomplete(codes.KindUpstream, false, message)
+	case PartialUnknown, PartialBudget, PartialGraphQLPartial, PartialPaginationCap,
+		PartialLabelsNotApplied, PartialForbidden:
 	}
 	return listIncomplete(codes.KindUpstream, true, message)
 }

@@ -236,6 +236,7 @@ func nilSigner(signer crypto.Signer) bool {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Func, reflect.Chan:
 		return v.IsNil()
+	default:
+		return false
 	}
-	return false
 }

@@ -35,6 +35,7 @@ func (k LabelKind) String() string {
 		return "read-only"
 	case LabelCustom:
 		return "custom"
+	case LabelUnknown:
 	}
 	return nameUnknown
 }

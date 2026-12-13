@@ -21,6 +21,8 @@ func Retryable(kind codes.Kind, status int) bool {
 	switch kind {
 	case codes.KindTransient, codes.KindRateLimited, codes.KindDeferred:
 		return true
+	case codes.KindUnknown, codes.KindUnauthorized, codes.KindForbidden, codes.KindNotFound,
+		codes.KindNotMergeable, codes.KindConflict, codes.KindUpstream, codes.KindMoved, codes.KindUnsupported:
 	}
 	return httpclient.IsRetryableStatus(status)
 }
@@ -46,8 +48,9 @@ func failureOf(err error) (code string, kind codes.Kind, reason string) {
 			return codes.PrivateAddressRefused, codes.KindUpstream, "the address dialled is outside this connection's address policy"
 		case ssrf.KindBadPort:
 			return codes.RedirectPortRefused, codes.KindUpstream, "the port dialled is outside this connection's allowlist"
+		default:
+			return "", codes.KindUpstream, "the address check refused the address dialled"
 		}
-		return "", codes.KindUpstream, "the address check refused the address dialled"
 	}
 	return codes.Unreachable, codes.KindTransient, reasonOf(err)
 }
@@ -141,11 +144,12 @@ func reasonOf(err error) string {
 		return "the connection was closed or reset"
 	case httpclient.CauseTimeout:
 		return "the attempt timed out"
+	default:
+		if class := reduced.Error(); slices.Contains(namedFailures, class) {
+			return class
+		}
+		return transportFailure
 	}
-	if class := reduced.Error(); slices.Contains(namedFailures, class) {
-		return class
-	}
-	return transportFailure
 }
 
 // namedFailures are the renderings of [httpclient.LogSafeError] that reasonOf
@@ -217,8 +221,9 @@ func unsentCause(err error, code string, wrote bool) bool {
 		switch pe.Reason {
 		case ssrf.ProxyLookupFailed, ssrf.ProxyDialFailed, ssrf.ProxyTimeout, ssrf.ProxyUnavailable:
 			return true
+		default:
+			return false
 		}
-		return false
 	}
 	switch code {
 	case codes.PrivateAddressRefused, codes.RedirectPortRefused, "":
@@ -227,9 +232,10 @@ func unsentCause(err error, code string, wrote bool) bool {
 		switch httpclient.CauseOf(httpclient.LogSafeError(err)) {
 		case httpclient.CauseDNS, httpclient.CauseRefused, httpclient.CauseTimeout:
 			return true
+		default:
+			op, ok := errors.AsType[*net.OpError](err)
+			return ok && op.Op == "dial"
 		}
-		op, ok := errors.AsType[*net.OpError](err)
-		return ok && op.Op == "dial"
 	}
 	return false
 }

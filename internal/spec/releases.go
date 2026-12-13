@@ -107,6 +107,7 @@ func releaseFields(p Product, prefix string) []Departure {
 	case Forgejo:
 		none("AuthorKind", "AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3)")
 		add("PublishedAt", DiffersInShape, "the creation time, the release record holding no publication time (services/convert/release.go:30 at v17.0.3); zero for a draft")
+	case GitHub:
 	}
 	return out
 }

@@ -277,6 +277,7 @@ func (s *StoredSource) token(ctx context.Context) (masked.Secret, error) {
 			return rec.Token, nil
 		case standEnded:
 			return masked.Secret{}, s.reconnect(opToken, text)
+		case standDue:
 		}
 		token, again, err := s.refresh(ctx, &b, c, &rec)
 		if !again {
@@ -307,6 +308,7 @@ func (s *StoredSource) refresh(ctx context.Context, b *observe.Batch, c *custody
 		return s.settle(b, c, &claim, &r)
 	case verdictUnsent, verdictDeclined:
 		return s.release(b, c, &r)
+	case verdictRefused, verdictSpent:
 	}
 	if _, ok, err := w.owe(b, c, &r.owed); err == nil && !ok {
 		return masked.Secret{}, true, nil

@@ -1793,6 +1793,7 @@ func resends(r Replay) int {
 		return len(replayWaits)
 	case ReplayOnce:
 		return 1
+	case ReplayNone:
 	}
 	return 0
 }

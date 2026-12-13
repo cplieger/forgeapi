@@ -58,6 +58,7 @@ func (c *githubClient) listOwners(ctx context.Context, opts ...ListOption) (Page
 			return Page[Owner]{}, walkErr
 		}
 		return c.appUserOwners(ctx, op, &walk, &set)
+	case TokenUnknown, TokenClassic, TokenOAuth, TokenAppInstallation:
 	}
 	if memberErr != nil {
 		return Page[Owner]{}, memberErr

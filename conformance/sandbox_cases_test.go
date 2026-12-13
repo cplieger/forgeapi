@@ -387,6 +387,7 @@ func (l *lane) lockIssue(ctx context.Context, n int) error {
 	case spec.Forgejo:
 		_, err := l.call(ctx, http.MethodPut, l.issuePath(n)+"/lock", map[string]string{"reason": "resolved"}, nil)
 		return err
+	case spec.GitHub, spec.Gitea:
 	}
 	_, err := l.call(ctx, http.MethodPut, l.issuePath(n)+"/lock", map[string]string{"lock_reason": "resolved"}, nil)
 	return err

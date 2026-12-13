@@ -60,6 +60,7 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 		)
 	case FeatureManifestConversion:
 		return x.Support(opConvertManifest)
+	case FeatureUnknown:
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}
 }

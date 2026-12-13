@@ -126,6 +126,7 @@ func (o *plantedOutputs) text() string {
 				walk(it.Key())
 				walk(it.Value())
 			}
+		default:
 		}
 	}
 	for _, v := range o.values {

@@ -93,6 +93,7 @@ func deviceEndpointsOf(family forgeapi.Family) (deviceEndpoints, bool) {
 		return deviceEndpoints{codes: "/login/device/code", page: "/login/device"}, true
 	case forgeapi.FamilyGitLab:
 		return deviceEndpoints{codes: "/oauth/authorize_device", page: "/oauth/device"}, true
+	case forgeapi.FamilyUnknown, forgeapi.FamilyGitea:
 	}
 	return deviceEndpoints{}, false
 }

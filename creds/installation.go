@@ -121,6 +121,7 @@ func (in *Installation) lookup(op string) *transport.Request {
 		req.Path = "/enterprises/" + in.name + "/installation"
 	case selectOnly:
 		req.Path, req.Query = "/app/installations", url.Values{"per_page": {strconv.Itoa(maxListedInstallations)}}
+	case selectByID:
 	}
 	return req
 }

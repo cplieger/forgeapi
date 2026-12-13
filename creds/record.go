@@ -44,6 +44,7 @@ func (u Usability) String() string {
 		return "spent"
 	case UsabilityRefreshing:
 		return "refreshing"
+	case UsabilityReconnectRequired:
 	}
 	return "reconnect_required"
 }

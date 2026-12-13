@@ -824,7 +824,7 @@ TokenAddresses.Addrs: forgeapi.TestGitLabWhoamiStatesTheTokensDatesAndAddresses 
 TokenAddresses.Format: the standard library's Format
 TokenAddresses.LogValue: the standard library's LogValue
 TokenAddresses.MarshalJSON: the standard library's MarshalJSON
-TokenAppInstallation: forgeapi.githubClient.sendREST
+TokenAppInstallation: forgeapi.githubClient.listOwners
 TokenAppUser: forgeapi.githubClient.listOwners
 TokenClassic: forgeapi.giteaClient.whoami
 TokenFacts: forgeapi.Account
@@ -835,8 +835,8 @@ TokenFacts.LastUsedIPs: forgeapi.gitlabTokenFacts
 TokenFineGrained: forgeapi.githubClient.listOwners
 TokenKind: forgeapi.Account
 TokenKind.String: forgeapi.githubClient.probeGrant
-TokenOAuth: forgeapi.githubClient.probeGrant
-TokenUnknown: forgeapi.githubClient.probeGrant
+TokenOAuth: forgeapi.githubClient.listOwners
+TokenUnknown: forgeapi.githubClient.listOwners
 TriggerManual: forgeapi.giteaRunEvents
 TriggerMergeQueue: forgeapi.githubWorkflowEvents
 TriggerOther: forgeapi.giteaRunEvents
@@ -853,7 +853,7 @@ VersionRead: forgeapi.seamConn.Held
 VersionRefused: forgeapi.versionHolder.answer
 VersionState: forgeapi.ConnectionCaps
 VersionState.String: forgeapi.TestVersionStateSpelling (test)
-VersionUnread: forgeapi.versionHolder.detected
+VersionUnread: forgeapi.versionHolder.answer
 Visibility: forgeapi.RepoEdit
 Visibility.String: forgeapi.githubClient.editRepo
 VisibilityInternal: apps.ReadInstallationRepo
@@ -1123,7 +1123,7 @@ Record.Usability: creds.Record.Equal
 Record.WebBaseURL: creds.Record.Equal
 RepositoriesAll: creds.RepositorySelection.String
 RepositoriesSelected: creds.RepositorySelection.String
-RepositoriesUnknown: creds.TestARepositorySelectionSpellsGitHubsWord (test)
+RepositoriesUnknown: creds.RepositorySelection.String
 RepositorySelection: creds.InstallationToken
 RepositorySelection.String: creds.TestARepositorySelectionSpellsGitHubsWord (test)
 ResealHook: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
@@ -1173,7 +1173,7 @@ StoredSource.Token: creds.TestABeforeRefusalReleasesTheClaim (test)
 StoredSource.facts: creds.CommittedSource.Acquire
 Usability: creds.Record
 Usability.String: creds.fileWriter.record
-UsabilityReconnectRequired: creds.issuer.refusal
+UsabilityReconnectRequired: creds.Usability.String
 UsabilityRefreshing: creds.Usability.String
 UsabilitySpent: creds.StoredSource.stateOf
 UsabilityUnmarked: creds.StoredSource.stateOf
@@ -1221,7 +1221,7 @@ Attempts: actions.AttemptsUnknown
 Attempts.String: actions.ListJobs
 AttemptsAll: actions.Attempts.String
 AttemptsLatest: actions.Attempts.String
-AttemptsUnknown: actions.TestListJobsRefusesAnInputItCannotSend (test)
+AttemptsUnknown: actions.Attempts.String
 CreateRunnerGroup: actions.TestCreateRunnerGroupSendsEmptyListsAsEmptyArrays (test)
 DeleteRunner: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 DeleteRunnerGroup: actions.TestDeleteRunnerGroupReadsAGroupAlreadyDeletedAsDeleted (test)
@@ -1247,7 +1247,7 @@ Enabled.String: actions.SelfHostedPolicy
 EnabledAll: actions.Enabled.String
 EnabledNone: actions.Enabled.String
 EnabledSelected: actions.Enabled.String
-EnabledUnknown: actions.SelfHostedPolicy
+EnabledUnknown: actions.Enabled.String
 EnvVariables: actions.TestAnEnvironmentsNameIsSentPercentEscaped (test)
 Feature: actions.FeatureUnknown
 FeatureApproveRun: actions.Offered
@@ -1258,7 +1258,7 @@ FeatureRerunRun: actions.Offered
 FeatureRunnerGroups: actions.Offered
 FeatureRunners: actions.Offered
 FeatureSelfHostedPolicy: actions.Offered
-FeatureUnknown: actions.TestOfferedAnswersEachFeatureOnEachProduct (test)
+FeatureUnknown: actions.Offered
 FeatureVariables: actions.Offered
 FeatureWorkflowUsage: actions.Offered
 FeatureWorkflows: actions.Offered
@@ -1303,7 +1303,7 @@ LabelCustom: actions.LabelKind.String
 LabelKind: actions.Label
 LabelKind.String: an interface's String
 LabelReadOnly: actions.LabelKind.String
-LabelUnknown: actions.labels
+LabelUnknown: actions.LabelKind.String
 ListJobs: actions.TestListJobsCountsAValueOutsideASCII (test)
 ListQueuedRuns: actions.TestListQueuedRunsAnswersARunEveryWalkMeetsOnce (test)
 ListRunnerGroupRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
@@ -1481,7 +1481,7 @@ Feature: apps.FeatureUnknown
 FeatureApp: apps.Offered
 FeatureInstallations: apps.Offered
 FeatureManifestConversion: apps.Offered
-FeatureUnknown: apps.TestOfferedAnswersEachFeatureOnEachProduct (test)
+FeatureUnknown: apps.Offered
 FeatureUserInstallations: apps.Offered
 Installation: apps.ListInstallations
 Installation.AllRepositories: apps.installation
@@ -1527,7 +1527,7 @@ UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (
 Feature: owners.FeatureUnknown
 FeatureByID: owners.Offered
 FeaturePlan: owners.Offered
-FeatureUnknown: owners.TestOfferedAnswersFromWhatTheClientHolds (test)
+FeatureUnknown: owners.Offered
 Offered: owners.TestAVersionHeldAnswerCarriesItsState (test)
 Plan: owners.ReadPlan
 Plan.Name: owners.ReadPlan
