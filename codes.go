@@ -232,7 +232,7 @@ const (
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads
 	// [Client.Caps] and [Client.GrantCaps] first never reaches it. An answer
-	// saying the feature is off where it was asked, as GitHub's 410 on a
+	// saying the feature is off, as GitHub's 410 to an issue write on a
 	// repository whose issues are disabled, carries it with the answer's status.
 	CodeCapabilityUnsupported = codes.CapabilityUnsupported
 	// CodeAttemptRefused is an attempt whose [AttemptHook.Before] answered an
@@ -319,9 +319,9 @@ const (
 	// A narrowed grant for an installation a lookup answered as an enterprise
 	// one is refused at the mint, nothing sent.
 	CodeAppGrantInvalid = codes.AppGrantInvalid
-	// CodeGone is a 404 on an object whose scope the credential is shown to see,
-	// so the object itself is gone: deleted, or replaced under a new id. Kind
-	// is [KindNotFound] and Retryable false.
+	// CodeGone is the object itself gone, deleted or replaced under a new id: a
+	// 404 on an object whose scope the credential is shown to see, or GitHub's
+	// 410 on an issue read. Kind is [KindNotFound] and Retryable false.
 	CodeGone = codes.Gone
 	// CodeScopeNotVisible is a 404 the credential's reach explains rather than
 	// the object's absence: the scope it was asked under answered 404 too.

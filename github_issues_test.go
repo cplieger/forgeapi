@@ -252,16 +252,42 @@ func TestGitHubListIssuesOnAMovedRepositoryNamesItsNewHome(t *testing.T) {
 	}
 }
 
-// GitHub answers the issue routes of a repository whose issues are turned
-// off with 410 Gone ("Get an issue" lists it among the route's answers),
-// echoing the version it served the refusal under.
-func TestGitHubAnIssueRouteAnswering410IsUnsupported(t *testing.T) {
-	h := githubNewHarness(t, map[string]string{githubVersionsRoute: githubServedVersions, githubIssuesRoute: `{"message":"Issues are disabled for this repo"}`})
+// "Create an issue" documents a 410 Gone where the repository has its issues
+// turned off, echoing the version it served the refusal under.
+func TestGitHubCreateIssueAnswering410IsUnsupported(t *testing.T) {
+	const route = "POST /api/v3/repos/example/example/issues"
+	h := githubNewHarness(t, map[string]string{githubVersionsRoute: githubServedVersions, route: `{"message":"Issues are disabled for this repo"}`})
+	h.instance.status(route, http.StatusGone)
+	h.instance.answerHeaders(route, http.Header{githubwire.HeaderVersionSelected: {githubwire.APIVersion}})
+	_, err := h.client.CreateIssue(t.Context(), githubTestRef(), NewIssue{Title: "t"})
+	var fe *Error
+	if !githubAsError(err, &fe) || fe.Code != CodeCapabilityUnsupported || fe.Kind != KindUnsupported || fe.Status != http.StatusGone {
+		t.Fatalf("CreateIssue answered 410 = %v, want %s at %v with the status", err, CodeCapabilityUnsupported, KindUnsupported)
+	}
+}
+
+// "Get an issue" documents a 410 for an issue deleted from a repository the
+// caller reads; a repository with its issues turned off answers the read 404.
+func TestGitHubReadIssueAnswering410IsGone(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubVersionsRoute: githubServedVersions, githubIssueRoute: `{"message":"gone"}`})
+	h.instance.status(githubIssueRoute, http.StatusGone)
+	h.instance.answerHeaders(githubIssueRoute, http.Header{githubwire.HeaderVersionSelected: {githubwire.APIVersion}})
+	_, err := h.client.ReadIssue(t.Context(), githubTestRef(), IssueRef{Number: 1347})
+	var fe *Error
+	if !githubAsError(err, &fe) || fe.Code != CodeGone || fe.Kind != KindNotFound || fe.Status != http.StatusGone {
+		t.Fatalf("ReadIssue answered 410 = %v, want %s at %v with the status", err, CodeGone, KindNotFound)
+	}
+}
+
+// The issue list documents no 410, and answers 200 with an empty page where
+// the repository has its issues turned off, so a 410 there is no capability's.
+func TestGitHubListIssuesAnswering410IsNoCapabilityRefusal(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubVersionsRoute: githubServedVersions, githubIssuesRoute: `{"message":"gone"}`})
 	h.instance.status(githubIssuesRoute, http.StatusGone)
 	h.instance.answerHeaders(githubIssuesRoute, http.Header{githubwire.HeaderVersionSelected: {githubwire.APIVersion}})
 	_, err := h.client.ListIssues(t.Context(), githubTestRef())
 	var fe *Error
-	if !githubAsError(err, &fe) || fe.Code != CodeCapabilityUnsupported || fe.Kind != KindUnsupported || fe.Status != http.StatusGone {
-		t.Fatalf("ListIssues answered 410 = %v, want %s at %v with the status", err, CodeCapabilityUnsupported, KindUnsupported)
+	if !githubAsError(err, &fe) || fe.Code != "" || fe.Kind != KindNotFound || fe.Status != http.StatusGone {
+		t.Fatalf("ListIssues answered 410 = %v, want %v with no code and the status", err, KindNotFound)
 	}
 }
