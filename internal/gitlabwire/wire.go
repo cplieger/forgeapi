@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/cplieger/go/urlform"
 )
 
 // The GraphQL wire shapes. No struct serves both transports: a merge request's
@@ -174,7 +176,7 @@ func ExposedStrategies(r *RestProject) []string {
 	if r.MergeMethod != "" {
 		out = append(out, r.MergeMethod)
 	}
-	if squash := strings.ToLower(r.SquashOption); squash != "" && squash != "never" {
+	if squash := urlform.FoldHostASCII(r.SquashOption); squash != "" && squash != "never" {
 		out = append(out, "squash")
 	}
 	return out

@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/urlform"
 )
 
 // Product is the product an answer came from. Its members are in the
@@ -239,9 +240,9 @@ func refusalMessage(body []byte) (message string, unread bool) {
 }
 
 // SecondaryMessage reports whether a message is the one GitHub answers a
-// secondary limit with: it carries [secondaryTerm] in any case.
+// secondary limit with: it carries [secondaryTerm] in any ASCII case.
 func SecondaryMessage(message string) bool {
-	return strings.Contains(strings.ToLower(message), secondaryTerm)
+	return strings.Contains(urlform.FoldHostASCII(message), secondaryTerm)
 }
 
 // EnvelopeError is one error of a GitHub document's envelope, as a limit

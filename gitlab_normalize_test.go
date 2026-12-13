@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 )
 
 // TestGitLabAPushTheRoleAllowsIsHeldToTheTokensScopes holds CapCanPush on
@@ -76,5 +78,15 @@ func TestGitLabAFailedTokenRouteReadFailsTheRepositoryRead(t *testing.T) {
 	h.instance.status(gitlabTokenRoute, http.StatusInternalServerError)
 	if _, err := h.client.ReadRepo(t.Context(), ByRef(gitlabRepoRef(gitlabTestSelector))); err == nil {
 		t.Error("ReadRepo after the token route answered 500 = nil, want the 500's error")
+	}
+}
+
+// GitLab's access levels are the ASCII words disabled, private and enabled,
+// so a level spelled outside ASCII is unknown however it lowercases.
+func TestGitLabAnIssuesAccessLevelOutsideASCIIIsUnknown(t *testing.T) {
+	for _, level := range []string{"d\u0130sabled", "pr\u0130vate", "DISABLED\u0130"} {
+		if got := gitlabIssuesSupport(&gitlabwire.RestProject{IssuesAccessLevel: level}); got != SupportUnknown {
+			t.Errorf("gitlabIssuesSupport(issues_access_level %q) = %v, want unknown", level, got)
+		}
 	}
 }

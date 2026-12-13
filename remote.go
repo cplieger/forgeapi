@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // maxRemoteBytes bounds a remote before it is parsed. git's own URL buffers are
@@ -13,7 +15,7 @@ const maxRemoteBytes = 2048
 
 // Remote is the repository a git remote names, in one canonical spelling.
 type Remote struct {
-	// Host is lowercased, with no user and no port; an IPv6 literal keeps its brackets.
+	// Host is ASCII, lowercased, with no user and no port; an IPv6 literal keeps brackets.
 	Host string
 	// Path is the repository path with its case kept, no ".git" and no surrounding "/".
 	Path string
@@ -27,9 +29,9 @@ type Remote struct {
 // remote with no host (a local path), one past 2,048 bytes, git's
 // <transport>::<address> helper form, a URL with a query, a fragment or an escaped
 // slash, and one it cannot name canonically: invalid UTF-8, an ASCII control, "?",
-// "#", "%" or "\" in the host or path, an empty, "." or ".." segment, a host that
-// does not read back as a URL host, or a key that would not read back as itself
-// through its https form.
+// "#", "%" or "\" in the host or path, an empty, "." or ".." segment, a host outside
+// ASCII (name an internationalised one by its punycode form, xn--bcher-kva.example)
+// or not reading back as a URL host, or a key not reading back through its https form.
 func ParseRemote(raw string) (Remote, bool) {
 	if len(raw) > maxRemoteBytes {
 		return Remote{}, false
@@ -46,7 +48,10 @@ func ParseRemote(raw string) (Remote, bool) {
 	if !readable(host) || !readable(p) || !cleanPath(p) {
 		return Remote{}, false
 	}
-	host = strings.ToLower(host)
+	if !transport.ASCIIHost(host) {
+		return Remote{}, false
+	}
+	host = transport.FoldASCII(host)
 	key := host + "/" + p
 	// A read-back trims whitespace from the ends of the key and strips a ".git".
 	if !urlHost(host) || strings.TrimSpace(key) != key || strings.HasSuffix(p, ".git") {
@@ -92,7 +97,7 @@ func splitRemote(s string) (remoteParts, bool) {
 		return remoteParts{host: host, path: p}, ok
 	}
 	u, err := url.Parse(s)
-	if err != nil || strings.ContainsAny(s, "?#") || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
+	if err != nil || strings.ContainsAny(s, "?#") || strings.Contains(transport.FoldASCII(u.EscapedPath()), "%2f") {
 		return remoteParts{}, false
 	}
 	host := u.Hostname()

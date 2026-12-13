@@ -61,6 +61,8 @@ func TestOnlyGitHubsBareOriginDerivesThePublicAPI(t *testing.T) {
 		{web: "https://github.com/mount", api: "https://github.com/mount/api/v3"},
 		{web: "https://www.github.com:8443/mount", api: "https://www.github.com:8443/mount/api/v3"},
 		{web: "http://github.com", api: "http://github.com/api/v3"},
+		{web: "https://g\u0130thub.com", api: "https://g%C4%B0thub.com/api/v3"},
+		{web: "https://api.g\u0130thub.com", api: "https://api.g%C4%B0thub.com/api/v3"},
 	} {
 		t.Run(test.web, func(t *testing.T) {
 			web, err := url.Parse(test.web)
@@ -94,6 +96,8 @@ func TestOnlyANeitherGitHubNorGHEOriginIsAnEnterpriseServer(t *testing.T) {
 		{name: "a name ending past ghe.com", web: "https://octo.ghe.com.example", server: true},
 		{name: "an appliance", web: "https://forge.example", server: true},
 		{name: "a github.com mount", web: "https://github.com/mount", server: true},
+		{name: "a dotted capital I in github.com", web: "https://g\u0130thub.com", server: true},
+		{name: "a Kelvin sign in a GHE.com subdomain", web: "https://\u212Aube.ghe.com", server: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			u, err := url.Parse(test.web)

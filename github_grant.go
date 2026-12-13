@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
@@ -83,7 +82,7 @@ func (c *githubClient) probeReach(ctx context.Context, op, account, owner string
 	row, path, query := "GET /orgs/{owner}/repos", "/orgs/"+owner+"/repos", url.Values{"type": {githubPrivate}, githubKeyPerPage: {"1"}}
 	switch {
 	case o.Kind == OwnerOrg:
-	case o.Kind == OwnerUser && strings.EqualFold(o.Login, account):
+	case o.Kind == OwnerUser && transport.EqualASCIIFold(o.Login, account):
 		row, path, query = "GET /user/repos", githubPathUserRepos, url.Values{"visibility": {githubPrivate}, "affiliation": {"owner"}, githubKeyPerPage: {"1"}}
 	default:
 		return RepoRef{}, verdict{s: SupportUnknown, ev: Evidence{

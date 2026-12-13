@@ -51,7 +51,7 @@ func connectionOf(base *url.URL) string { return instanceOf(base) }
 // originPart is base's scheme lowercased and its host folded ([foldHost]),
 // with its port where it is not the scheme's default.
 func originPart(base *url.URL) string {
-	scheme := strings.ToLower(base.Scheme)
+	scheme := FoldASCII(base.Scheme)
 	host := foldHost(base.Hostname())
 	if port := base.Port(); port != "" && port != defaultPort(scheme) {
 		host = net.JoinHostPort(host, port)
@@ -66,8 +66,7 @@ func originPart(base *url.URL) string {
 func newPageCall(family Product, connection, op, repo string, set *ListSettings) PageCall {
 	scope := "author"
 	if set.OwnerSet {
-		// The owner's shared form is ASCII, so this is the derived identifier's fold.
-		scope = "owner:" + strings.ToLower(set.Owner)
+		scope = "owner:" + FoldASCII(set.Owner)
 	}
 	filter := ""
 	if set.Visibility != visibilityAny {

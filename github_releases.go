@@ -508,19 +508,20 @@ func (c *githubClient) uploadTarget(ctx context.Context, op string, repo RepoRef
 	return root.String(), nil
 }
 
-// sameOrigin reports whether a and b name one scheme, host and port, a
+// sameOrigin reports whether a and b name one scheme, ASCII host and port, a
 // scheme's default port spelled or not.
 func sameOrigin(a, b *url.URL) bool {
 	port := func(u *url.URL) string {
 		if p := u.Port(); p != "" {
 			return p
 		}
-		if strings.EqualFold(u.Scheme, "http") {
+		if transport.EqualASCIIFold(u.Scheme, "http") {
 			return "80"
 		}
 		return "443"
 	}
-	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
+	return transport.ASCIIHost(a.Hostname()) && transport.EqualASCIIFold(a.Scheme, b.Scheme) &&
+		transport.EqualASCIIFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
 }
 
 func (c *githubClient) deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error {

@@ -803,7 +803,7 @@ func CheckHeaders(headers []Header) error {
 			return local(codes.ConnectionInvalid, "a header entry is not a well-formed field name and value")
 		}
 		for _, r := range reserved {
-			if strings.EqualFold(h.Name, r) {
+			if EqualASCIIFold(h.Name, r) {
 				return &Failure{Code: codes.HeaderReserved, Message: own("header " + h.Name + " is written beneath the consumer")}
 			}
 		}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // NewIssue is the issue [Client.CreateIssue] files.
@@ -60,14 +62,14 @@ func checkClose(req IssueClose, takesReason bool) error {
 }
 
 // labelsNotApplied is the marker of a created item whose labels lack a name
-// asked for, compared ignoring case as GitHub and GitLab match label names,
-// nil where every name was applied.
+// asked for, compared ignoring ASCII case as GitHub and GitLab match label
+// names, nil where every name was applied.
 func labelsNotApplied(asked []string, got []Label) *Partial {
 	missing := 0
 	for _, name := range asked {
 		found := false
 		for i := range got {
-			found = found || strings.EqualFold(got[i].Name, name)
+			found = found || transport.EqualASCIIFold(got[i].Name, name)
 		}
 		if !found {
 			missing++

@@ -498,6 +498,10 @@ func FakeInstance() forgeapi.Option {
 // its own.
 func (x *Conn) Unmapped(field Words, value string) { x.base.Unmapped(field.q, value) }
 
+// FoldASCII is s with its ASCII letters lowercased and every other byte
+// kept, the one case fold an extension applies to a value from outside.
+func FoldASCII(s string) string { return transport.FoldASCII(s) }
+
 // Partial is a list's partial marker for reason, counted as the base counts
 // its own: fetched rows read and at least omitted left.
 func (x *Conn) Partial(reason forgeapi.PartialReason, fetched, omitted int) *forgeapi.Partial {

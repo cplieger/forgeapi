@@ -209,6 +209,32 @@ func TestGitHubAFineGrainedProbeOfItsOwnAccountListsItsOwnPrivateRepositories(t 
 	}
 }
 
+// A token's account equal to the probed user only under Unicode folding is
+// another user, whose private repositories the own-account listing never
+// reaches.
+func TestGitHubAFineGrainedProbeOfAnAccountEqualOnlyUnderUnicodeFoldingIsAnotherUser(t *testing.T) {
+	for owner, account := range map[string]string{"sam": "\u017Fam", "kiro": "\u212Airo"} {
+		t.Run(owner, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{
+				githubUserRoute:              `{"id":42,"login":"` + account + `"}`,
+				"GET /api/v3/users/" + owner: `{"id":43,"login":"` + owner + `","type":"User"}`,
+				githubUserReposRoute:         githubProbeRepos, githubProbePulls: `[]`,
+			})
+			githubReopen(t, h, tokens("github_pat_placeholder"))
+			grant, err := h.client.GrantCaps(t.Context(), WithProbe(owner, "pull_requests:read"))
+			if err != nil {
+				t.Fatalf("GrantCaps = %v", err)
+			}
+			if s, _ := grant.Reaches(); s != SupportUnknown {
+				t.Errorf("Reaches = %v, want unknown: the account is not the probed user", s)
+			}
+			if slices.Contains(h.instance.arrived(), githubUserReposRoute) {
+				t.Errorf("the probe reached %v, want no own-account listing", h.instance.arrived())
+			}
+		})
+	}
+}
+
 func TestGitHubAFineGrainedProbeThatCannotNameARepositoryReadsNoPermission(t *testing.T) {
 	cases := []struct {
 		name   string
