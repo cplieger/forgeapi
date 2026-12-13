@@ -104,7 +104,7 @@ jobs:
           fi
           # The Actions cases set a repository variable, which the fine-grained
           # token holds no Variables permission for, so they run in this job alone.
-          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./github/owners/ ./github/actions/
+          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./github/owners/ ./github/actions/ ./github/security/
 
   # The same cases through a fine-grained token. It runs after the classic job, never
   # beside it: both write to one sandbox, and each run's opening sweep removes every
@@ -184,7 +184,85 @@ jobs:
             echo "::error title=live lane::no FORGEAPI_LIVE_GITLAB_TOKEN in the live environment, so no credentialed GitLab case can run"
             exit 1
           fi
-          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/
+          # The findings and train cases need a Premium or Ultimate project, which
+          # the lane does not hold; they skip as pending and docs/testing.md says why.
+          go test -count=1 -v -timeout 25m -run 'TestLive' ./conformance/ ./gitlab/security/ ./gitlab/merge/
+
+  # The GitLab cases through a fine-grained token granted Project: Read and Merge
+  # Request: Read on the sandbox and nothing else. The classic token sets each case up;
+  # the fine-grained one is the client under test. It runs after the gitlab job, since
+  # both write to one sandbox and each run's opening sweep removes the other's objects.
+  gitlab-fine-grained:
+    name: live (GitLab, fine-grained token)
+    needs: gitlab
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    environment: live
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Run the live lane
+        env:
+          FORGEAPI_LIVE_GITLAB_URL: https://gitlab.com
+          FORGEAPI_LIVE_GITLAB_REPO: forgeapi-live/nested/sandbox
+          FORGEAPI_LIVE_GITLAB_SANDBOX: forgeapi-live/nested/sandbox
+          FORGEAPI_LIVE_GITLAB_REF: main
+          FORGEAPI_LIVE_GITLAB_TOKEN: ${{ secrets.FORGEAPI_LIVE_GITLAB_TOKEN }}
+          FORGEAPI_LIVE_GITLAB_FG_TOKEN: ${{ secrets.GITLAB_FINE_GRAINED_TOKEN }}
+          FORGEAPI_LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}-fg
+        run: |
+          set -euo pipefail
+          if [ -z "${FORGEAPI_LIVE_GITLAB_TOKEN}" ] || [ -z "${FORGEAPI_LIVE_GITLAB_FG_TOKEN}" ]; then
+            echo "::error title=live lane::no FORGEAPI_LIVE_GITLAB_TOKEN or GITLAB_FINE_GRAINED_TOKEN in the live environment, so no fine-grained GitLab case can run"
+            exit 1
+          fi
+          go test -count=1 -v -timeout 25m -run 'TestLiveAFineGrained|TestLiveFindingsForAFineGrained' ./conformance/ ./gitlab/security/
+
+  # The organisation sandbox whose main a ruleset's merge queue guards, reached as the
+  # GitHub App installed there. Until the App and its key are in the live environment
+  # every case skips as pending, so this job passes having recorded nothing, and
+  # docs/testing.md says so.
+  escarcelle:
+    name: live (GitHub, escarcelle merge queue)
+    needs: github-fine-grained
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    environment: live
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Run the live lane
+        env:
+          FORGEAPI_LIVE_ESCARCELLE_SANDBOX: escarcelle/forgeapi-sandbox
+          FORGEAPI_LIVE_ESCARCELLE_RULESET: "27647531"
+          FORGEAPI_LIVE_ESCARCELLE_PR: ${{ vars.FORGEAPI_LIVE_ESCARCELLE_PR }}
+          FORGEAPI_LIVE_ESCARCELLE_APP_CLIENT_ID: ${{ secrets.FORGEAPI_LIVE_ESCARCELLE_APP_CLIENT_ID }}
+          FORGEAPI_LIVE_ESCARCELLE_INSTALLATION_ID: ${{ secrets.FORGEAPI_LIVE_ESCARCELLE_INSTALLATION_ID }}
+          FORGEAPI_LIVE_ESCARCELLE_APP_KEY: ${{ secrets.FORGEAPI_LIVE_ESCARCELLE_APP_KEY }}
+          FORGEAPI_LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          go test -count=1 -v -timeout 25m -run 'TestLive' ./github/merge/
 
   # The self-hosted products, one matrix entry per supported release that publishes an
   # image: Gitea's current stable, Forgejo's current stable and Forgejo's LTS. No entry
@@ -356,7 +434,7 @@ jobs:
   # dispatched run has a maintainer watching it already.
   notify:
     name: notify
-    needs: [github-classic, github-fine-grained, gitlab, instance]
+    needs: [github-classic, github-fine-grained, escarcelle, gitlab, gitlab-fine-grained, instance]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
