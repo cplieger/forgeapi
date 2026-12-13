@@ -38,6 +38,9 @@ type giteaClient struct {
 	// connection holds none.
 	maxItems int
 	forgejo  bool
+	// account is the credential's own user id, zero until an identity read
+	// answered it.
+	account int64
 	// product is the one the detection witness named, unknown until the family
 	// is established.
 	product Product

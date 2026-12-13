@@ -29,21 +29,32 @@ var gitlabPRStates = map[string]PRState{
 	gitlabStateOpened: PRStateOpen, "locked": PRStateOpen, stateClosedName: PRStateClosed, memberMerged: PRStateMerged,
 }
 
-// gitlabMergeStatuses maps a merge request's detailedMergeStatus
-// (app/graphql/types/merge_requests/detailed_merge_status_enum.rb at
-// v19.6.3-ee, and its ee/ prepend).
+// gitlabMergeStatuses maps a merge request's detailed merge status, totally
+// over the GraphQL DetailedMergeStatus names, lowered, and the REST values
+// where the two differ (app/graphql/types/merge_requests/
+// detailed_merge_status_enum.rb:9-74 and its ee/ prepend at v19.6.3-ee, whose
+// value: is the REST spelling, doc/api/merge_requests.md:1331-1356). A status
+// still being computed reads unknown.
 var gitlabMergeStatuses = map[string]MergeBlockReason{
 	"mergeable": MergeBlockNone, "unchecked": MergeBlockUnknown, "checking": MergeBlockUnknown,
 	memberPreparing: MergeBlockUnknown, "approvals_syncing": MergeBlockUnknown,
 	"draft_status": MergeBlockDraft, "conflict": MergeBlockConflicts, "need_rebase": MergeBlockBehind,
-	"ci_must_pass": MergeBlockChecksFailing, "external_status_checks": MergeBlockChecksFailing,
-	"ci_still_running": MergeBlockChecksRunning, "security_policy_pipeline_check": MergeBlockChecksRunning,
-	"commits_status": MergeBlockBlocked, "discussions_not_resolved": MergeBlockBlocked, "not_open": MergeBlockBlocked,
-	"not_approved": MergeBlockBlocked, "blocked_status": MergeBlockBlocked, "jira_association": MergeBlockBlocked,
-	"locked_paths": MergeBlockBlocked, "locked_lfs_files": MergeBlockBlocked, "merge_time": MergeBlockBlocked,
-	"security_policies_violations": MergeBlockBlocked, "title_not_matching": MergeBlockBlocked,
-	"requested_changes": MergeBlockBlocked,
+	"ci_must_pass": MergeBlockChecksFailing, "ci_still_running": MergeBlockChecksRunning,
+	"commits_status": MergeBlockSourceBranch, "discussions_not_resolved": MergeBlockDiscussions, "not_open": MergeBlockNotOpen,
+	"not_approved": MergeBlockApprovals, "requested_changes": MergeBlockChangesRequested,
+	"locked_paths": MergeBlockLockedPaths, "locked_lfs_files": MergeBlockLockedFiles, "merge_time": MergeBlockMergeTime,
+	"security_policy_pipeline_check": MergeBlockPolicyPipelines,
+	"blocked_status":                 MergeBlockDependencies, "merge_request_blocked": MergeBlockDependencies,
+	"external_status_checks": MergeBlockExternalChecks, "status_checks_must_pass": MergeBlockExternalChecks,
+	"jira_association": MergeBlockJiraIssue, "jira_association_missing": MergeBlockJiraIssue,
+	"security_policies_violations": MergeBlockPolicyViolations, "security_policy_violations": MergeBlockPolicyViolations,
+	"title_not_matching": MergeBlockTitle, "title_regex": MergeBlockTitle,
 }
+
+// gitlabAwaiting is the review states of a reviewer whose review is still
+// asked for: not yet reviewed, or a review started and not submitted
+// (app/graphql/types/merge_request_review_state_enum.rb:8-19 at v19.6.3-ee).
+var gitlabAwaiting = map[string]bool{"UNREVIEWED": true, "REVIEW_STARTED": true}
 
 func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error) {
 	const op = "ListPRs"
@@ -83,7 +94,7 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	home := gitlabRepoRef(p.FullPath)
 	page := Page[PullRequest]{RepoForgeID: forgeID, Items: make([]PullRequest, 0, len(p.Pulls.Nodes))}
 	for i := range p.Pulls.Nodes {
-		item, err := c.normalizePull(ctx, op, &result, &p.Pulls.Nodes[i], home, forgeID)
+		item, err := c.normalizePull(ctx, op, &result, &p.Pulls.Nodes[i], home, forgeID, payload.CurrentUser)
 		if err != nil {
 			return Page[PullRequest]{}, err
 		}
@@ -169,8 +180,11 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 		return PullRequest{}, c.core.Fail(ctx, op, ex, result.Answer, CodePRNotFound, codes.KindNotFound,
 			"the project resolved and holds no merge request of that iid")
 	}
-	item, err := c.normalizePull(ctx, op, &result, p.Pull, gitlabRepoRef(p.FullPath), forgeID)
+	item, err := c.normalizePull(ctx, op, &result, p.Pull, gitlabRepoRef(p.FullPath), forgeID, payload.CurrentUser)
 	if err != nil {
+		return PullRequest{}, err
+	}
+	if err := c.pullTimes(ctx, op, &item); err != nil {
 		return PullRequest{}, err
 	}
 	if result.Partial {
@@ -186,7 +200,7 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 // a row naming another project than forgeID or an iid that is not a number.
 // The head pipeline's status is one value with no checks under it, so the
 // fold carries the verdict and no count.
-func (c *gitlabClient) normalizePull(ctx context.Context, op string, result *gitlabDocResult, n *gitlabwire.DocPull, repo RepoRef, forgeID int64) (PullRequest, error) {
+func (c *gitlabClient) normalizePull(ctx context.Context, op string, result *gitlabDocResult, n *gitlabwire.DocPull, repo RepoRef, forgeID int64, viewer *gitlabwire.DocID) (PullRequest, error) {
 	number, err := strconv.Atoi(n.IID)
 	ex := transport.Document(http.MethodPost)
 	switch {
@@ -201,7 +215,9 @@ func (c *gitlabClient) normalizePull(ctx context.Context, op string, result *git
 		Ref: PRRef{Number: number}, Repo: repo, RepoForgeID: n.ProjectID, Title: n.Title, Body: n.Description,
 		SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch, WebURL: n.WebURL, HeadSHA: n.DiffHeadSHA,
 		Comments: countOf(n.UserNotesCount), CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, Draft: n.Draft,
-		State: memberOf(c.core, "merge request state (document)", strings.ToLower(n.State), gitlabPRStates),
+		MergedAt: timeOf(n.MergedAt), ClosedAt: timeOf(n.ClosedAt), PreparedAt: timeOf(n.PreparedAt), MergeAfter: timeOf(n.MergeAfter),
+		ReviewRequested: gitlabReviewRequested(n.Reviewers, viewer),
+		State:           memberOf(c.core, "merge request state (document)", strings.ToLower(n.State), gitlabPRStates),
 		Action: ActionState{
 			Mergeable:        gitlabSupport(n.Mergeable),
 			AutoMergeArmed:   gitlabSupportOf(n.AutoMergeEnabled),
@@ -245,6 +261,42 @@ func (c *gitlabClient) pullLabels(out *PullRequest, n *gitlabwire.DocPull) {
 	if out.Partial == nil && n.Reviewers != nil && n.Reviewers.PageInfo.HasNextPage {
 		out.Partial = c.partial(PartialPaginationCap, len(n.Reviewers.Nodes))
 	}
+}
+
+// gitlabReviewRequested reports whether viewer is among in's reviewers whose
+// review is still asked for.
+func gitlabReviewRequested(in *gitlabwire.DocReviewers, viewer *gitlabwire.DocID) bool {
+	if in == nil || viewer == nil || viewer.ID == "" {
+		return false
+	}
+	for _, r := range in.Nodes {
+		if r.ID == viewer.ID && r.Interaction != nil && gitlabAwaiting[r.Interaction.ReviewState] {
+			return true
+		}
+	}
+	return false
+}
+
+// pullTimes puts on item the times only the merge requests API's single
+// answer carries, read by the project id the document answered, or refuses
+// an answer of another merge request.
+func (c *gitlabClient) pullTimes(ctx context.Context, op string, item *PullRequest) error {
+	var record gitlabwire.RestPull
+	route := []transport.Part{
+		transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(item.RepoForgeID, 10)),
+		transport.Literal("/merge_requests/"), transport.Segment(strconv.Itoa(item.Ref.Number)),
+	}
+	resp, err := c.readJSON(ctx, op, "GET /projects/{id}/merge_requests/{iid}", route, &record)
+	if err != nil {
+		return err
+	}
+	if record.ProjectID != item.RepoForgeID || record.IID != item.Ref.Number {
+		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the merge request read by id answered another merge request than the document")
+	}
+	item.LatestBuildStartedAt, item.LatestBuildFinishedAt = timeOf(record.LatestBuildStartedAt), timeOf(record.LatestBuildFinishedAt)
+	item.FirstDeployedToProductionAt = timeOf(record.FirstDeployedToProductionAt)
+	return nil
 }
 
 // gitlabChangesRequested is how many reviewers' review state requests

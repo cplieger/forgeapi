@@ -339,6 +339,7 @@ func (c *githubClient) normalizePull(n *githubwire.DocPull, repo RepoRef, forgeI
 		Ref: PRRef{Number: n.Number}, Repo: repo, RepoForgeID: forgeID, Title: n.Title, Body: n.Body,
 		SourceBranch: n.HeadRefName, TargetBranch: n.BaseRefName, WebURL: n.URL, HeadSHA: n.HeadRefOID,
 		Comments: countOf(n.Comments), CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, Draft: n.IsDraft,
+		MergedAt: timeOf(n.MergedAt), ClosedAt: timeOf(n.ClosedAt), BodyEditedAt: timeOf(n.LastEditedAt), PublishedAt: timeOf(n.PublishedAt),
 		State: githubMapped(c, "pull request state (document)", n.State, githubPRStates),
 		Action: ActionState{
 			Mergeable:      githubMapped(c, "mergeable (document)", n.Mergeable, githubMergeable),
@@ -357,7 +358,27 @@ func (c *githubClient) normalizePull(n *githubwire.DocPull, repo RepoRef, forgeI
 		out.Labels = githubLabels(n.Labels.Nodes)
 	}
 	out.Action.Approvals, out.Action.ChangesRequested = githubReviewCounts(n.Reviews)
+	c.reviewRequested(&out, n.ReviewRequests)
 	return out
+}
+
+// reviewRequested sets out.ReviewRequested from the review requests read,
+// marking out [PartialPaginationCap] where they continue past the page and
+// none read names the credential's account.
+func (c *githubClient) reviewRequested(out *PullRequest, r *githubwire.DocRequests) {
+	if r == nil {
+		return
+	}
+	for _, n := range r.Nodes {
+		if n.Reviewer != nil && n.Reviewer.IsViewer {
+			out.ReviewRequested = true
+			return
+		}
+	}
+	if r.TotalCount > len(r.Nodes) {
+		out.Partial = c.partial(PartialPaginationCap, len(r.Nodes))
+		out.Partial.OmittedAtLeast = r.TotalCount - len(r.Nodes)
+	}
 }
 
 // githubReviewCounts is the approving and change-requesting reviewers among

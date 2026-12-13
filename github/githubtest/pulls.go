@@ -13,8 +13,14 @@ import (
 type PullRequest struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
-	Title     string
-	Body      string
+	// MergedAt, ClosedAt, EditedAt and PublishedAt are the zero time
+	// answered as null.
+	MergedAt    time.Time
+	ClosedAt    time.Time
+	EditedAt    time.Time
+	PublishedAt time.Time
+	Title       string
+	Body        string
 	// State is "OPEN", "CLOSED" or "MERGED".
 	State string
 	// Author is the author's login and AuthorType its Actor type, "User",
@@ -34,10 +40,13 @@ type PullRequest struct {
 	Labels     []Label
 	// Reviews are the latest opinionated review states, one per reviewer:
 	// "APPROVED" or "CHANGES_REQUESTED".
-	Reviews  []string
-	Number   int
-	Comments int
-	Draft    bool
+	Reviews []string
+	// Requested are the logins of the users asked to review it, the fake's
+	// own user answered isViewer true.
+	Requested []string
+	Number    int
+	Comments  int
+	Draft     bool
 	// AutoMerge arms the pull request's auto-merge request.
 	AutoMerge bool
 }
@@ -57,7 +66,7 @@ func (s *Pulls) Add(repo string, pr *PullRequest) {
 		s.held = map[string][]PullRequest{}
 	}
 	held := *pr
-	held.Labels, held.Reviews = slices.Clone(pr.Labels), slices.Clone(pr.Reviews)
+	held.Labels, held.Reviews, held.Requested = slices.Clone(pr.Labels), slices.Clone(pr.Reviews), slices.Clone(pr.Requested)
 	s.held[repo] = append(s.held[repo], held)
 }
 
@@ -72,6 +81,10 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 	for _, r := range pr.Reviews {
 		reviews = append(reviews, map[string]any{keyState: r})
 	}
+	requests := make([]map[string]any, 0, min(len(pr.Requested), 10))
+	for _, login := range pr.Requested[:min(len(pr.Requested), 10)] {
+		requests = append(requests, map[string]any{"requestedReviewer": map[string]any{typename: typeUser, "isViewer": login == s.f.login()}})
+	}
 	var head, auto any
 	if pr.HeadRepo != "" {
 		head = map[string]any{keyNameWithOwner: pr.HeadRepo}
@@ -82,8 +95,10 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 	node := map[string]any{
 		keyNumber: pr.Number, keyTitle: pr.Title, keyBody: pr.Body, keyURL: s.f.web + "/" + repo + "/pull/" + strconv.Itoa(pr.Number),
 		keyCreatedDoc: stamp(pr.CreatedAt), keyUpdatedDoc: stamp(pr.UpdatedAt), "isDraft": pr.Draft, keyState: pr.State,
-		keyAuthor:     map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
-		"headRefName": pr.HeadRef, "headRepository": head, "baseRefName": pr.BaseRef, "headRefOid": pr.HeadSHA,
+		"mergedAt": stamp(pr.MergedAt), "closedAt": stamp(pr.ClosedAt), "lastEditedAt": stamp(pr.EditedAt), "publishedAt": stamp(pr.PublishedAt),
+		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
+		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
+		"headRefName":    pr.HeadRef, "headRepository": head, "baseRefName": pr.BaseRef, "headRefOid": pr.HeadSHA,
 		"autoMergeRequest": auto, "labels": map[string]any{keyTotalCount: len(labels), keyNodes: labels},
 		"totalCommentsCount": pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{

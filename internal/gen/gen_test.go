@@ -321,6 +321,26 @@ func TestPredictedPointsFollowsGitHubsRule(t *testing.T) {
 	}
 }
 
+// TestAPullRequestPageCountsItsReviewRequests holds the PRList document to
+// GitHub's request count: a page of 25 rows asks pullRequests once and, per
+// row, labels, reviews, review requests, the last commit and its one
+// context, 126 requests, which GitHub's rule rounds to 1 point
+// (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#primary-rate-limit).
+func TestAPullRequestPageCountsItsReviewRequests(t *testing.T) {
+	toks := tokens(strings.Replace(documents["PRList"], "first: $first", "first: 25", 1))
+	var w walk
+	for i := 0; i < len(toks); i++ {
+		next, err := w.step(toks, i)
+		if err != nil {
+			t.Fatalf("walking PRList: %v", err)
+		}
+		i = next
+	}
+	if w.requests != 126 || (w.requests+50)/100 != 1 {
+		t.Errorf("PRList at 25 rows counts %d requests, want 126 at 1 point", w.requests)
+	}
+}
+
 // TestEveryRowIsDeclared holds every entry's rows to the check go generate
 // runs first, and that check to each refusal it owes.
 func TestEveryRowIsDeclared(t *testing.T) {

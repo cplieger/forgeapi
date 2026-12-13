@@ -39,6 +39,10 @@ const (
 // The members GitLab's records share.
 const (
 	keyID          = "id"
+	keyComplexity  = "queryComplexity"
+	keyHasNextPage = "hasNextPage"
+	keyNodes       = "nodes"
+	keyPageInfo    = "pageInfo"
 	keyIID         = "iid"
 	keyName        = "name"
 	keyPath        = "path"
@@ -451,6 +455,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("PUT /projects/{id}", f.writing(f.editProject))
 	m.HandleFunc("POST /projects/{id}/archive", authed(f.withProject(f.archive(true))))
 	m.HandleFunc("POST /projects/{id}/unarchive", authed(f.withProject(f.archive(false))))
+	m.HandleFunc("GET /projects/{id}/merge_requests/{iid}", f.withProject(f.MergeRequests.read))
 	m.HandleFunc("POST /graphql", f.document)
 	f.Issues.routes(m)
 	f.Pipelines.routes(m)
@@ -575,6 +580,16 @@ func (f *Fake) author() map[string]any {
 		return nil
 	}
 	return f.userBasic(f.user.ID, f.user.Username, f.user.Name)
+}
+
+// userID is the fake's user's id, zero before [Fake.SetUser].
+func (f *Fake) userID() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.user == nil {
+		return 0
+	}
+	return f.user.ID
 }
 
 // login is the fake's user's username, empty before [Fake.SetUser].
@@ -1001,7 +1016,7 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(f.user.NamespaceID, 10), keyDocPath: f.user.Username},
 			}
 		}
-		send(w, map[string]any{keyData: map[string]any{"currentUser": current, "queryComplexity": complexity}})
+		send(w, map[string]any{keyData: map[string]any{"currentUser": current, keyComplexity: complexity}})
 	case "OwnerLookup":
 		var group, user any
 		if ns, ok := f.namespaceAt(req.Variables.FullPath); ok && ns.Kind == forgeapi.OwnerOrg && ns.Path == req.Variables.FullPath {
@@ -1013,7 +1028,7 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(ns.ID, 10)},
 			}
 		}
-		send(w, map[string]any{keyData: map[string]any{"group": group, "user": user, "queryComplexity": complexity}})
+		send(w, map[string]any{keyData: map[string]any{"group": group, "user": user, keyComplexity: complexity}})
 	default:
 		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace, OwnerLookup, PRList and PRRead alone"}}})
 	}

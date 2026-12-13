@@ -51,8 +51,11 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 		IID: 1, Title: "Example pull request", Description: "Example body.", State: "opened", Author: "example-user",
 		SourceBranch: "example-feature", SourceProject: "example/example", TargetBranch: "main", HeadSHA: sha,
 		Mergeable: true, DetailedMergeStatus: "MERGEABLE", PipelineStatus: "SUCCESS", Labels: []string{"example-label"}, Notes: 3,
-		Approvals: 2, ReviewStates: []string{"APPROVED", "REQUESTED_CHANGES", "UNREVIEWED"},
+		Approvals: 2, Reviewers: []gitlabtest.Reviewer{{UserID: 100, State: "APPROVED"}, {UserID: 101, State: "REQUESTED_CHANGES"}, {UserID: user.ID, State: "UNREVIEWED"}},
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		PreparedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), MergeAfter: time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+		BuildStartedAt: time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC), BuildFinishedAt: time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC),
+		DeployedAt: time.Date(2026, 1, 1, 3, 0, 0, 0, time.UTC),
 	})
 	f.Pipelines.Add(projectID, &gitlabtest.Pipeline{
 		ID: 31, IID: 4, Ref: "main", SHA: sha, Status: "running", Source: "push", Name: "build", User: "example-user",
@@ -298,8 +301,12 @@ func TestFakeServesTheMergeRequestReads(t *testing.T) {
 	if page, err := c.ListPRs(t.Context(), exampleRef, forgeapi.WithState(forgeapi.ListStateMerged)); err != nil || len(page.Items) != 0 {
 		t.Errorf("ListPRs(merged) = (%+v, %v), want none", page, err)
 	}
-	if got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 1}); err != nil || got.Title != "Example pull request" {
-		t.Errorf("ReadPR(1) = (%+v, %v), want it", got, err)
+	if !page.Items[0].ReviewRequested || page.Items[0].PreparedAt.IsZero() {
+		t.Errorf("ListPRs row = %+v, want the user's own review asked for and its prepared time", page.Items[0])
+	}
+	got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 1})
+	if err != nil || got.Title != "Example pull request" || !got.LatestBuildFinishedAt.Equal(time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)) {
+		t.Errorf("ReadPR(1) = (%+v, %v), want it with the single answer's build times", got, err)
 	}
 	var fe *forgeapi.Error
 	if _, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 2}); !errors.As(err, &fe) || fe.Code != forgeapi.CodePRNotFound {

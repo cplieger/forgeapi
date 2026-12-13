@@ -5,10 +5,11 @@ import "time"
 // mergeRequestFields is the merge request selection both documents share,
 // its merge state behind gate. reviewers' max page size is
 // Issuable::MAX_NUMBER_OF_ASSIGNEES_OR_REVIEWERS, 100
-// (app/graphql/types/merge_request_type.rb:292-297 at v19.6.3-ee).
+// (app/graphql/types/merge_request_type.rb:292-297 at v19.6.3-ee); they are
+// read whatever $reviews says, since they name the requested reviewers.
 func mergeRequestFields(gate string) string {
 	return `
-      iid projectId title description webUrl createdAt updatedAt state draft
+      iid projectId title description webUrl createdAt updatedAt mergedAt closedAt preparedAt mergeAfter state draft
       author { username bot }
       sourceBranch sourceProject { fullPath } targetBranch diffHeadSha
       mergeable` + gate + `
@@ -17,7 +18,7 @@ func mergeRequestFields(gate string) string {
       labels(first: 100) { count pageInfo { hasNextPage } nodes { title color description } }
       userNotesCount
       approvedBy @include(if: $reviews) { count }
-      reviewers(first: 100) @include(if: $reviews) { pageInfo { hasNextPage } nodes { mergeRequestInteraction { reviewState } } }
+      reviewers(first: 100) { pageInfo { hasNextPage } nodes { id mergeRequestInteraction { reviewState } } }
       headPipeline { status }`
 }
 
@@ -34,6 +35,7 @@ var PRList = Document{
       }
     }
   }
+  currentUser { id }
   queryComplexity { score limit }
 }
 `,
@@ -49,6 +51,7 @@ var PRRead = Document{
     mergeRequest(iid: $iid) {` + mergeRequestFields("") + `
     }
   }
+  currentUser { id }
   queryComplexity { score limit }
 }
 `,
@@ -56,9 +59,16 @@ var PRRead = Document{
 
 // The merge request documents' wire shapes.
 type (
-	// ProjectPullsPayload is [PRList]'s data.
+	// ProjectPullsPayload is [PRList]'s data; CurrentUser is nil on an
+	// anonymous request.
 	ProjectPullsPayload struct {
-		Project *PullsProject `json:"project"`
+		Project     *PullsProject `json:"project"`
+		CurrentUser *DocID        `json:"currentUser"`
+	}
+
+	// DocID is a node selected for its global id.
+	DocID struct {
+		ID string `json:"id"`
 	}
 
 	// PullsProject is the project [PRList] answered.
@@ -82,7 +92,8 @@ type (
 
 	// ProjectPullPayload is [PRRead]'s data.
 	ProjectPullPayload struct {
-		Project *PullProject `json:"project"`
+		Project     *PullProject `json:"project"`
+		CurrentUser *DocID       `json:"currentUser"`
 	}
 
 	// PullProject is the project [PRRead] answered; Pull is nil where it
@@ -102,6 +113,10 @@ type (
 		WebURL              string        `json:"webUrl"`
 		CreatedAt           time.Time     `json:"createdAt"`
 		UpdatedAt           time.Time     `json:"updatedAt"`
+		MergedAt            *time.Time    `json:"mergedAt"`
+		ClosedAt            *time.Time    `json:"closedAt"`
+		PreparedAt          *time.Time    `json:"preparedAt"`
+		MergeAfter          *time.Time    `json:"mergeAfter"`
 		State               string        `json:"state"`
 		Draft               bool          `json:"draft"`
 		Author              *DocAuthor    `json:"author"`
@@ -155,15 +170,29 @@ type (
 		PageInfo PageInfo      `json:"pageInfo"`
 	}
 
-	// DocReviewer is one reviewer's interaction with the merge request.
+	// DocReviewer is one reviewer, by its global id, and its interaction
+	// with the merge request.
 	DocReviewer struct {
 		Interaction *struct {
 			ReviewState string `json:"reviewState"`
 		} `json:"mergeRequestInteraction"`
+		ID string `json:"id"`
 	}
 
 	// DocPipeline is a merge request's head pipeline.
 	DocPipeline struct {
 		Status string `json:"status"`
+	}
+
+	// RestPull is the times the merge requests API's single answer adds to
+	// the documents' (lib/api/entities/merge_request.rb:24-49 at
+	// v19.6.3-ee), each null where its build or deployment never happened
+	// or the token cannot read builds.
+	RestPull struct {
+		LatestBuildStartedAt        *time.Time `json:"latest_build_started_at"`
+		LatestBuildFinishedAt       *time.Time `json:"latest_build_finished_at"`
+		FirstDeployedToProductionAt *time.Time `json:"first_deployed_to_production_at"`
+		IID                         int        `json:"iid"`
+		ProjectID                   int64      `json:"project_id"`
 	}
 )

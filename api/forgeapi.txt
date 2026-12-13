@@ -439,6 +439,8 @@ const FamilyGitLab Family = iota + 2
 const FamilyGitea Family = iota + 3
 const FamilyUnknown Family = iota
 type Field string
+const FieldMergeBlocked Field = "merge_blocked"
+const FieldReviewRequested Field = "review_requested"
 const FieldRunCreatedAt Field = "run_created_at"
 const FieldRunWaitingOn Field = "run_waiting_on"
 func Fields() []Field
@@ -594,15 +596,29 @@ const LockResolved LockReason = iota + 3
 const LockSpam LockReason = iota + 4
 const LockTooHeated LockReason = iota + 2
 const MaxRedirectHops = 5
+const MergeBlockApprovals MergeBlockReason = iota + 8
 const MergeBlockBehind MergeBlockReason = iota + 6
 const MergeBlockBlocked MergeBlockReason = iota + 7
+const MergeBlockChangesRequested MergeBlockReason = iota + 9
 const MergeBlockChecksFailing MergeBlockReason = iota + 4
 const MergeBlockChecksRunning MergeBlockReason = iota + 5
 const MergeBlockConflicts MergeBlockReason = iota + 3
+const MergeBlockDependencies MergeBlockReason = iota + 11
+const MergeBlockDiscussions MergeBlockReason = iota + 10
 const MergeBlockDraft MergeBlockReason = iota + 2
+const MergeBlockExternalChecks MergeBlockReason = iota + 12
+const MergeBlockJiraIssue MergeBlockReason = iota + 15
+const MergeBlockLockedFiles MergeBlockReason = iota + 17
+const MergeBlockLockedPaths MergeBlockReason = iota + 16
+const MergeBlockMergeTime MergeBlockReason = iota + 18
 const MergeBlockNone MergeBlockReason = iota + 1
+const MergeBlockNotOpen MergeBlockReason = iota + 14
+const MergeBlockPolicyPipelines MergeBlockReason = iota + 20
+const MergeBlockPolicyViolations MergeBlockReason = iota + 19
 type MergeBlockReason int
 func (m MergeBlockReason) String() string
+const MergeBlockSourceBranch MergeBlockReason = iota + 13
+const MergeBlockTitle MergeBlockReason = iota + 21
 const MergeBlockUnknown MergeBlockReason = iota
 type Move struct {
 	ForgeID int64
@@ -756,8 +772,19 @@ type PullRequest struct {
 	Comments int
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	MergedAt time.Time
+	ClosedAt time.Time
+	BodyEditedAt time.Time
+	PublishedAt time.Time
+	DueDate time.Time
+	PreparedAt time.Time
+	MergeAfter time.Time
+	LatestBuildStartedAt time.Time
+	LatestBuildFinishedAt time.Time
+	FirstDeployedToProductionAt time.Time
 	State PRState
 	Draft bool
+	ReviewRequested bool
 	Action ActionState
 	Partial *Partial
 }
@@ -1361,6 +1388,13 @@ type Asset struct {
 	Size int64
 	DownloadCount int64
 }
+type Branch struct {
+	Name string
+	StatusCheckContexts []string
+	RequiredApprovals int64
+	Protected bool
+	EnableStatusCheck bool
+}
 type Checks struct {
 	// contains unexported members
 }
@@ -1443,6 +1477,9 @@ type Org struct {
 type PullRequest struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	MergedAt time.Time
+	ClosedAt time.Time
+	DueDate time.Time
 	Title string
 	Body string
 	State string
@@ -1450,6 +1487,9 @@ type PullRequest struct {
 	HeadRef string
 	HeadSHA string
 	BaseRef string
+	BaseSHA string
+	MergeBase string
+	Requested []string
 	Labels []int64
 	Reviews []Review
 	Number int
@@ -1463,6 +1503,7 @@ type Pulls struct {
 	// contains unexported members
 }
 func (s *Pulls) Add(repo string, pr *PullRequest)
+func (s *Pulls) AddBranch(repo string, b *Branch)
 type Release struct {
 	CreatedAt time.Time
 	PublishedAt time.Time
@@ -1518,6 +1559,7 @@ type Review struct {
 	ReviewerID int64
 	ID int64
 	Stale bool
+	Official bool
 	Dismissed bool
 }
 type Run struct {
@@ -2121,6 +2163,10 @@ type PendingDeployment struct {
 type PullRequest struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	MergedAt time.Time
+	ClosedAt time.Time
+	EditedAt time.Time
+	PublishedAt time.Time
 	Title string
 	Body string
 	State string
@@ -2134,6 +2180,7 @@ type PullRequest struct {
 	MergeState string
 	Labels []Label
 	Reviews []string
+	Requested []string
 	Number int
 	Comments int
 	Draft bool
@@ -2412,6 +2459,13 @@ type Link struct {
 type MergeRequest struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	MergedAt time.Time
+	ClosedAt time.Time
+	PreparedAt time.Time
+	MergeAfter time.Time
+	BuildStartedAt time.Time
+	BuildFinishedAt time.Time
+	DeployedAt time.Time
 	Title string
 	Description string
 	State string
@@ -2423,7 +2477,7 @@ type MergeRequest struct {
 	DetailedMergeStatus string
 	PipelineStatus string
 	Labels []string
-	ReviewStates []string
+	Reviewers []Reviewer
 	IID int
 	Notes int
 	Approvals int
@@ -2514,6 +2568,10 @@ type Request struct {
 	Query string
 	Body string
 	Authorized bool
+}
+type Reviewer struct {
+	State string
+	UserID int64
 }
 type Status struct {
 	CreatedAt time.Time

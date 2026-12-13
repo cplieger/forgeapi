@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded ReadPR response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the totalCommentsCount key cut from a recorded ReadPR response, read 2026-11-16, its count replaced with the canonical subject's; the latestOpinionatedReviews key cut from a recorded PRRead response, read 2026-11-16, its states replaced with the canonical subject's two approvals and one change request; adapted to the PRList and PRRead documents at this tag: repository.databaseId set to the canonical repository id 3, the author's __typename, the labels' totalCount and the rollup's totalCount and per-state count arrays added from GitHub's published GraphQL schema (PullRequest, StatusCheckRollupContextConnection), read 2026-12-13, the count arrays stating the two passing contexts the nodes carry; viewerPermission, merged, mergeQueueEntry and the rollup's state dropped, which the documents no longer select",
+  "//": "cut from a recorded ReadPR response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the totalCommentsCount key cut from a recorded ReadPR response, read 2026-11-16, its count replaced with the canonical subject's; the latestOpinionatedReviews key cut from a recorded PRRead response, read 2026-11-16, its states replaced with the canonical subject's two approvals and one change request; adapted to the PRList and PRRead documents at this tag: repository.databaseId set to the canonical repository id 3, the author's __typename, the labels' totalCount and the rollup's totalCount and per-state count arrays added from GitHub's published GraphQL schema (PullRequest, StatusCheckRollupContextConnection), read 2026-12-13, the count arrays stating the two passing contexts the nodes carry; viewerPermission, merged, mergeQueueEntry and the rollup's state dropped, which the documents no longer select; mergedAt, closedAt, lastEditedAt, publishedAt and reviewRequests added as the PullRequest and ReviewRequest objects of GitHub's public GraphQL schema declare them, read 2026-12-12, with the canonical subject's edit and publish times and one review request naming the credential's account",
   "routes": [
     {
       "graphql": true,
@@ -102,6 +102,21 @@
                           ]
                         }
                       }
+                    }
+                  }
+                ]
+              },
+              "mergedAt": null,
+              "closedAt": null,
+              "lastEditedAt": "2026-01-02T00:00:00Z",
+              "publishedAt": "2026-01-01T00:00:00Z",
+              "reviewRequests": {
+                "totalCount": 1,
+                "nodes": [
+                  {
+                    "requestedReviewer": {
+                      "__typename": "User",
+                      "isViewer": true
                     }
                   }
                 ]

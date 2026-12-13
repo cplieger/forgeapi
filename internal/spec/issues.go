@@ -39,14 +39,17 @@ const (
 	fieldRef         = "Ref"
 	ownerLookupRow   = "OwnerLookup"
 	fieldAuthorKind  = "AuthorKind"
+	fieldEditedAt    = "BodyEditedAt"
+	fieldPublishedAt = "PublishedAt"
+	fieldDueDate     = "DueDate"
 )
 
 // The departures every product's issue rows share by field.
 var (
 	issueBodyTimesGitHub = []Departure{
-		{Field: "BodyEditedAt", Kind: CannotSupply, Says: "zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds"},
-		{Field: "PublishedAt", Kind: CannotSupply, Says: "zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds"},
-		{Field: "DueDate", Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
+		{Field: fieldEditedAt, Kind: CannotSupply, Says: "zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds"},
+		{Field: fieldPublishedAt, Kind: CannotSupply, Says: "zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds"},
+		{Field: fieldDueDate, Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
 	}
 	issueGitLabOnly = []Departure{
 		{Field: "DuplicateOf", Kind: CannotSupply, Says: "zero: no record names a duplicate"},
@@ -54,8 +57,8 @@ var (
 		{Field: "Type", Kind: CannotSupply, Says: "IssueTypeUnknown: no record carries a work item type"},
 	}
 	issueGitHubOnly = []Departure{
-		{Field: "BodyEditedAt", Kind: CannotSupply, Says: "zero: the issue record carries no edit time"},
-		{Field: "PublishedAt", Kind: CannotSupply, Says: "zero: the issue record carries no publish time"},
+		{Field: fieldEditedAt, Kind: CannotSupply, Says: "zero: the issue record carries no edit time"},
+		{Field: fieldPublishedAt, Kind: CannotSupply, Says: "zero: the issue record carries no publish time"},
 		{Field: "CloseReason", Kind: CannotSupply, Says: "CloseReasonUnknown: the issue record carries no reason"},
 		{Field: "TypeName", Kind: CannotSupply, Says: "empty: the issue record carries no organization-defined type"},
 		{Field: "LockReason", Kind: CannotSupply, Says: "LockReasonUnknown: the issue record carries no lock reason"},
@@ -204,7 +207,7 @@ func myIssuesEntries() []Entry {
 			Exercises: "the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories; every page is Indexed, and a walk past the search's 1,000th result ends with result_window",
 			Requests:  Requests{Min: 0, Max: 1, Paged: true}, Support: Supported,
 			Departures: append(items([]Departure{
-				{Field: "DueDate", Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
+				{Field: fieldDueDate, Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
 				{Field: "MovedTo", Kind: CannotSupply, Says: "zero: no record names an issue it moved to"},
 				{Field: "Type", Kind: CannotSupply, Says: "IssueTypeUnknown: no record carries a work item type"},
 			}),

@@ -6,10 +6,11 @@ import "time"
 // check contexts paged by contextsPage. mergeable and mergeStateStatus
 // answer different questions: GitHub answers MERGEABLE beside BLOCKED.
 // latestOpinionatedReviews is already the latest opinionated review per
-// reviewer, and labels(first: 100) is GitHub's per-row label limit.
+// reviewer, and labels(first: 100) is GitHub's per-row label limit. A
+// review request leaves reviewRequests once its reviewer reviews.
 func pullRequestFields(contextsPage string) string {
 	return `
-        number title body url createdAt updatedAt isDraft state
+        number title body url createdAt updatedAt mergedAt closedAt lastEditedAt publishedAt isDraft state
         author { __typename login }
         headRefName headRepository { nameWithOwner } baseRefName headRefOid
         mergeable @include(if: $mergeState)
@@ -18,6 +19,7 @@ func pullRequestFields(contextsPage string) string {
         labels(first: 100) { totalCount nodes { name color description } }
         totalCommentsCount
         latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state } }
+        reviewRequests(first: 10) { totalCount nodes { requestedReviewer { __typename ... on User { isViewer } } } }
         commits(last: 1) {
           nodes {
             commit {
@@ -127,6 +129,10 @@ type (
 		URL              string          `json:"url"`
 		CreatedAt        time.Time       `json:"createdAt"`
 		UpdatedAt        time.Time       `json:"updatedAt"`
+		MergedAt         *time.Time      `json:"mergedAt"`
+		ClosedAt         *time.Time      `json:"closedAt"`
+		LastEditedAt     *time.Time      `json:"lastEditedAt"`
+		PublishedAt      *time.Time      `json:"publishedAt"`
 		IsDraft          bool            `json:"isDraft"`
 		State            string          `json:"state"`
 		Author           *DocActor       `json:"author"`
@@ -140,6 +146,7 @@ type (
 		Labels           *DocLabels      `json:"labels"`
 		Comments         *int            `json:"totalCommentsCount"`
 		Reviews          *DocReviews     `json:"latestOpinionatedReviews"`
+		ReviewRequests   *DocRequests    `json:"reviewRequests"`
 		Commits          *DocPullCommits `json:"commits"`
 	}
 
@@ -159,6 +166,25 @@ type (
 	// DocReview is one review's state.
 	DocReview struct {
 		State string `json:"state"`
+	}
+
+	// DocRequests is a pull request's first review requests.
+	DocRequests struct {
+		Nodes      []DocRequest `json:"nodes"`
+		TotalCount int          `json:"totalCount"`
+	}
+
+	// DocRequest is one review request; Reviewer is nil where the
+	// credential cannot read the reviewer.
+	DocRequest struct {
+		Reviewer *DocReviewer `json:"requestedReviewer"`
+	}
+
+	// DocReviewer is a requested reviewer, IsViewer set on a User that is
+	// the credential's own account.
+	DocReviewer struct {
+		Typename string `json:"__typename"`
+		IsViewer bool   `json:"isViewer"`
 	}
 
 	// DocPullCommits is a pull request's last commit.

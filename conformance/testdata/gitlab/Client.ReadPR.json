@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded read-pr response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the userNotesCount key cut from a recorded ReadPR response, read 2026-11-16, its count replaced with the canonical subject's; the approvedBy and reviewers keys cut from a recorded PRRead response, read 2026-11-16, their count and review states replaced with the canonical subject's two approvals and one change request; adapted to the PRList and PRRead documents at this tag: project.id set to the global id of project 3 and each merge request's projectId to 3, the canonical repository id, and the author's bot, labels' count and pageInfo added, from GitLab's ProjectType and MergeRequestType GraphQL types at v19.6.3-ee; userPermissions, mergedAt and the head pipeline's sha dropped, which the documents no longer select",
+  "//": "cut from a recorded read-pr response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the userNotesCount key cut from a recorded ReadPR response, read 2026-11-16, its count replaced with the canonical subject's; the approvedBy and reviewers keys cut from a recorded PRRead response, read 2026-11-16, their count and review states replaced with the canonical subject's two approvals and one change request; adapted to the PRList and PRRead documents at this tag: project.id set to the global id of project 3 and each merge request's projectId to 3, the canonical repository id, and the author's bot, labels' count and pageInfo added, from GitLab's ProjectType and MergeRequestType GraphQL types at v19.6.3-ee; userPermissions, mergedAt and the head pipeline's sha dropped, which the documents no longer select; mergedAt, closedAt, preparedAt and mergeAfter added from GitLab's MergeRequestType at v19.6.3-ee with the canonical subject's prepared and merge-after times, each reviewer's id added, a third reviewer, the credential's account, awaiting review as MergeRequestReviewState's UNREVIEWED, and the query's currentUser from QueryType; the merge requests API's single answer built from GitLab's API Entities MergeRequest at v19.6.3-ee, trimmed to the keys the case reads, with the canonical subject's build and deployment times",
   "routes": [
     {
       "graphql": true,
@@ -63,14 +63,23 @@
                   {
                     "mergeRequestInteraction": {
                       "reviewState": "APPROVED"
-                    }
+                    },
+                    "id": "gid://gitlab/User/100"
                   },
                   {
                     "mergeRequestInteraction": {
                       "reviewState": "REQUESTED_CHANGES"
-                    }
+                    },
+                    "id": "gid://gitlab/User/101"
                   },
                   {
+                    "mergeRequestInteraction": {
+                      "reviewState": "UNREVIEWED"
+                    },
+                    "id": "gid://gitlab/User/102"
+                  },
+                  {
+                    "id": "gid://gitlab/User/42",
                     "mergeRequestInteraction": {
                       "reviewState": "UNREVIEWED"
                     }
@@ -80,10 +89,32 @@
               "headPipeline": {
                 "status": "SUCCESS"
               },
-              "projectId": 3
+              "projectId": 3,
+              "mergedAt": null,
+              "closedAt": null,
+              "preparedAt": "2026-01-01T00:00:00Z",
+              "mergeAfter": "2026-01-20T00:00:00Z"
             }
+          },
+          "currentUser": {
+            "id": "gid://gitlab/User/42"
           }
         }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v4/projects/3/merge_requests/1",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "iid": 1,
+        "project_id": 3,
+        "latest_build_started_at": "2026-01-01T01:00:00Z",
+        "latest_build_finished_at": "2026-01-01T02:00:00Z",
+        "first_deployed_to_production_at": "2026-01-01T03:00:00Z"
       }
     }
   ]

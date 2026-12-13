@@ -40,7 +40,7 @@ ActionState.ChecksPending: forgeapi.ActionState.setChecks
 ActionState.ChecksSkipped: forgeapi.ActionState.setChecks
 ActionState.ChecksTotal: forgeapi.ActionState.setChecks
 ActionState.ChecksUnknown: forgeapi.ActionState.setChecks
-ActionState.MergeBlocked: forgeapi.giteaClient.normalizePull
+ActionState.MergeBlocked: forgeapi.giteaClient.mergeBlocks
 ActionState.Mergeable: forgeapi.giteaClient.normalizePull
 Answer: forgeapi.AttemptHook
 Answer.Billed: forgeapi.answerOf
@@ -412,6 +412,8 @@ FamilyGitLab: creds.NewStoredSource
 FamilyGitea: creds.NewStoredSource
 FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
+FieldMergeBlocked: forgeapi.Fields
+FieldReviewRequested: forgeapi.Fields
 FieldRunCreatedAt: forgeapi.Fields
 FieldRunWaitingOn: forgeapi.Fields
 Fields: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
@@ -550,15 +552,29 @@ LockResolved: forgeapi.giteaLockReasonsSent
 LockSpam: forgeapi.checkLock
 LockTooHeated: forgeapi.giteaLockReasonsSent
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+MergeBlockApprovals: forgeapi.giteaMergeBlock
 MergeBlockBehind: forgeapi.githubMergeStates
 MergeBlockBlocked: forgeapi.githubMergeStates
-MergeBlockChecksFailing: forgeapi.githubMergeStates
-MergeBlockChecksRunning: forgeapi.gitlabMergeStatuses
+MergeBlockChangesRequested: forgeapi.gitlabMergeStatuses
+MergeBlockChecksFailing: forgeapi.giteaCombine
+MergeBlockChecksRunning: forgeapi.giteaCombine
 MergeBlockConflicts: forgeapi.githubMergeStates
-MergeBlockDraft: forgeapi.githubMergeStates
-MergeBlockNone: forgeapi.githubMergeStates
+MergeBlockDependencies: forgeapi.gitlabMergeStatuses
+MergeBlockDiscussions: forgeapi.gitlabMergeStatuses
+MergeBlockDraft: forgeapi.giteaClient.mergeBlocks
+MergeBlockExternalChecks: forgeapi.gitlabMergeStatuses
+MergeBlockJiraIssue: forgeapi.gitlabMergeStatuses
+MergeBlockLockedFiles: forgeapi.gitlabMergeStatuses
+MergeBlockLockedPaths: forgeapi.gitlabMergeStatuses
+MergeBlockMergeTime: forgeapi.gitlabMergeStatuses
+MergeBlockNone: forgeapi.giteaCombine
+MergeBlockNotOpen: forgeapi.giteaClient.mergeBlocks
+MergeBlockPolicyPipelines: forgeapi.gitlabMergeStatuses
+MergeBlockPolicyViolations: forgeapi.gitlabMergeStatuses
 MergeBlockReason: forgeapi.ActionState
 MergeBlockReason.String: an interface's String
+MergeBlockSourceBranch: forgeapi.gitlabMergeStatuses
+MergeBlockTitle: forgeapi.gitlabMergeStatuses
 MergeBlockUnknown: forgeapi.giteaClient.normalizePull
 Move: forgeapi.CommitChecks
 Move.ForgeID: forgeapi.errorOf
@@ -684,15 +700,26 @@ PullRequest.Action: forgeapi.giteaClient.applyReviews
 PullRequest.Author: forgeapi.giteaClient.normalizePull
 PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
 PullRequest.Body: forgeapi.giteaClient.normalizePull
+PullRequest.BodyEditedAt: forgeapi.githubClient.normalizePull
+PullRequest.ClosedAt: forgeapi.giteaClient.normalizePull
 PullRequest.Comments: forgeapi.giteaClient.normalizePull
 PullRequest.CreatedAt: forgeapi.giteaClient.normalizePull
 PullRequest.Draft: forgeapi.giteaClient.normalizePull
+PullRequest.DueDate: forgeapi.giteaClient.normalizePull
+PullRequest.FirstDeployedToProductionAt: forgeapi.gitlabClient.pullTimes
 PullRequest.HeadSHA: forgeapi.giteaClient.normalizePull
 PullRequest.Labels: forgeapi.giteaClient.normalizePull
+PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
+PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
+PullRequest.MergeAfter: forgeapi.gitlabClient.normalizePull
+PullRequest.MergedAt: forgeapi.giteaClient.normalizePull
 PullRequest.Partial: forgeapi.giteaClient.applyReviews
+PullRequest.PreparedAt: forgeapi.gitlabClient.normalizePull
+PullRequest.PublishedAt: forgeapi.githubClient.normalizePull
 PullRequest.Ref: forgeapi.giteaClient.applyReviews
 PullRequest.Repo: forgeapi.giteaClient.normalizePull
 PullRequest.RepoForgeID: forgeapi.giteaClient.normalizePull
+PullRequest.ReviewRequested: forgeapi.giteaClient.reviewRequested
 PullRequest.SourceBranch: forgeapi.giteaClient.normalizePull
 PullRequest.SourceRepo: forgeapi.giteaClient.normalizePull
 PullRequest.State: forgeapi.giteaClient.normalizePull
@@ -975,6 +1002,8 @@ giteaClient.resolveSwagger: forgeapi.giteaClient.connectionCaps
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
 giteaClient.witness: forgeapi.openPinned
 giteaMajor: forgeapi.giteaClient.typedUsers
+giteaMergeBlock: forgeapi.giteaClient.mergeBlocks
+giteaOfficialOf: forgeapi.giteaClient.applyReviews
 giteaOpen: forgeapi.giteaNew
 giteaRepoRef: forgeapi.giteaClient.listMyIssues
 githubClient.capsOf: forgeapi.githubClient.connectionCaps

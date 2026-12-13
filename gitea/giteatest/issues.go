@@ -358,7 +358,7 @@ func setDeadline(w http.ResponseWriter, r *http.Request, _ string, is *Issue) {
 	if body.DueDate != nil {
 		is.DueDate = body.DueDate.UTC()
 	}
-	sendAt(w, http.StatusCreated, map[string]any{"due_date": stamp(is.DueDate)})
+	sendAt(w, http.StatusCreated, map[string]any{keyDueDate: stamp(is.DueDate)})
 }
 
 // lock sets the issue's lock and answers 204; Forgejo's lock requires a
@@ -484,7 +484,7 @@ func (s *Issues) record(repo string, is *Issue) map[string]any {
 		keyWebURL: s.f.WebURL() + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyNumber: is.Number,
 		keyUser: s.f.person(is.Author), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyState: is.State,
 		"is_locked": is.Locked, "comments": is.Comments, keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt),
-		"closed_at": stamp(is.ClosedAt), "due_date": stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
+		"closed_at": stamp(is.ClosedAt), keyDueDate: stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
 	}
 }
 

@@ -217,9 +217,9 @@ func TestGitLabListPRsReadsEachRowAndItsProject(t *testing.T) {
 	if got.Ref.Number != 5 || got.RepoForgeID != 42 || page.RepoForgeID != 42 || got.AuthorKind != AccountKindBot || !got.Draft || got.Comments != 2 {
 		t.Errorf("ListPRs row = %+v page id %d, want iid 5, project 42, a bot's draft", got, page.RepoForgeID)
 	}
-	if a := got.Action; a.Checks != CheckPending || a.ChecksTotal != 0 || a.Mergeable != SupportNo || a.MergeBlocked != MergeBlockBlocked ||
+	if a := got.Action; a.Checks != CheckPending || a.ChecksTotal != 0 || a.Mergeable != SupportNo || a.MergeBlocked != MergeBlockApprovals ||
 		a.AutoMergeArmed != SupportYes || a.Approvals != 1 || a.ChangesRequested != 1 {
-		t.Errorf("ListPRs row action = %+v, want a running pipeline with no count, not_approved read blocked, armed, one approval and one change request", a)
+		t.Errorf("ListPRs row action = %+v, want a running pipeline with no count, not_approved read as missing approvals, armed, one approval and one change request", a)
 	}
 	if got.SourceRepo != gitlabRepoRef(gitlabTestSelector) {
 		t.Errorf("ListPRs row source = %+v, want the project itself", got.SourceRepo)
@@ -252,16 +252,25 @@ func TestGitLabReadPRAnswersANumberTheProjectLacksAsNotFound(t *testing.T) {
 }
 
 func TestGitLabMapsEveryDetailedMergeStatusItsSchemaDeclares(t *testing.T) {
-	// app/graphql/types/merge_requests/detailed_merge_status_enum.rb and its
-	// ee/ prepend at v19.6.3-ee.
-	for _, member := range []string{
-		"APPROVALS_SYNCING", "BLOCKED_STATUS", "CHECKING", "CI_MUST_PASS", "CI_STILL_RUNNING", "COMMITS_STATUS", "CONFLICT",
-		"DISCUSSIONS_NOT_RESOLVED", "DRAFT_STATUS", "JIRA_ASSOCIATION", "LOCKED_LFS_FILES", "LOCKED_PATHS", "MERGEABLE",
-		"MERGE_TIME", "NEED_REBASE", "NOT_APPROVED", "NOT_OPEN", "PREPARING", "REQUESTED_CHANGES", "SECURITY_POLICY_PIPELINE_CHECK",
-		"TITLE_NOT_MATCHING", "UNCHECKED", "EXTERNAL_STATUS_CHECKS", "SECURITY_POLICIES_VIOLATIONS",
+	// Each GraphQL name of app/graphql/types/merge_requests/
+	// detailed_merge_status_enum.rb:9-74 and its ee/ prepend at v19.6.3-ee,
+	// beside its REST value where the two differ, to the cause its
+	// description names (doc/api/merge_requests.md:1331-1356).
+	for member, want := range map[string]MergeBlockReason{
+		"UNCHECKED": MergeBlockUnknown, "CHECKING": MergeBlockUnknown, "PREPARING": MergeBlockUnknown, "APPROVALS_SYNCING": MergeBlockUnknown,
+		"MERGEABLE": MergeBlockNone, "COMMITS_STATUS": MergeBlockSourceBranch, "CI_MUST_PASS": MergeBlockChecksFailing,
+		"CI_STILL_RUNNING": MergeBlockChecksRunning, "DISCUSSIONS_NOT_RESOLVED": MergeBlockDiscussions, "DRAFT_STATUS": MergeBlockDraft,
+		"NOT_OPEN": MergeBlockNotOpen, "NOT_APPROVED": MergeBlockApprovals, "CONFLICT": MergeBlockConflicts, "NEED_REBASE": MergeBlockBehind,
+		"LOCKED_PATHS": MergeBlockLockedPaths, "LOCKED_LFS_FILES": MergeBlockLockedFiles, "MERGE_TIME": MergeBlockMergeTime,
+		"REQUESTED_CHANGES": MergeBlockChangesRequested, "SECURITY_POLICY_PIPELINE_CHECK": MergeBlockPolicyPipelines,
+		"BLOCKED_STATUS": MergeBlockDependencies, "merge_request_blocked": MergeBlockDependencies,
+		"EXTERNAL_STATUS_CHECKS": MergeBlockExternalChecks, "status_checks_must_pass": MergeBlockExternalChecks,
+		"JIRA_ASSOCIATION": MergeBlockJiraIssue, "jira_association_missing": MergeBlockJiraIssue,
+		"SECURITY_POLICIES_VIOLATIONS": MergeBlockPolicyViolations, "security_policy_violations": MergeBlockPolicyViolations,
+		"TITLE_NOT_MATCHING": MergeBlockTitle, "title_regex": MergeBlockTitle,
 	} {
-		if _, ok := gitlabMergeStatuses[strings.ToLower(member)]; !ok {
-			t.Errorf("gitlabMergeStatuses has no row for DetailedMergeStatus %s", member)
+		if got, ok := gitlabMergeStatuses[strings.ToLower(member)]; !ok || got != want {
+			t.Errorf("gitlabMergeStatuses[%s] = (%v, %t), want %v", member, got, ok, want)
 		}
 	}
 }

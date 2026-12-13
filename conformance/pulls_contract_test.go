@@ -3,6 +3,7 @@ package conformance
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -14,6 +15,13 @@ const (
 	prBody       = "Example body."
 	prWebURL     = "https://forge.example/example/example/pull/1"
 	sourceBranch = "example-feature"
+)
+
+// The canonical pull request's build and deployment times.
+var (
+	buildStartedAt  = time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+	buildFinishedAt = time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
+	deployedAt      = time.Date(2026, 1, 1, 3, 0, 0, 0, time.UTC)
 )
 
 // pullOperations is the contract's pull request reads.
@@ -28,7 +36,11 @@ var pullOperations = []operation{
 		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.PullRequest]).Items) },
 		expect: func(p spec.Product, got any) []check {
 			g := got.(forgeapi.Page[forgeapi.PullRequest])
-			return append(pullChecks("Items[].", p, first(g.Items)), []check{
+			row := first(g.Items)
+			return append(pullChecks("Items[].", p, row), []check{
+				eq("Items[].LatestBuildStartedAt", row.LatestBuildStartedAt, time.Time{}),
+				eq("Items[].LatestBuildFinishedAt", row.LatestBuildFinishedAt, time.Time{}),
+				eq("Items[].FirstDeployedToProductionAt", row.FirstDeployedToProductionAt, time.Time{}),
 				eq("Next", g.Next, forgeapi.Cursor("")),
 				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
 				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
@@ -44,7 +56,14 @@ var pullOperations = []operation{
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.ReadPR(ctx, s.repo, s.pr)
 		},
-		expect: func(p spec.Product, got any) []check { return pullChecks("", p, got.(forgeapi.PullRequest)) },
+		expect: func(p spec.Product, got any) []check {
+			g := got.(forgeapi.PullRequest)
+			return append(pullChecks("", p, g),
+				eq("LatestBuildStartedAt", g.LatestBuildStartedAt, buildStartedAt),
+				eq("LatestBuildFinishedAt", g.LatestBuildFinishedAt, buildFinishedAt),
+				eq("FirstDeployedToProductionAt", g.FirstDeployedToProductionAt, deployedAt),
+			)
+		},
 	},
 }
 
@@ -70,8 +89,16 @@ func pullChecks(prefix string, p spec.Product, g forgeapi.PullRequest) []check {
 		eq(prefix+"Comments", g.Comments, commentCount),
 		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
 		eq(prefix+"UpdatedAt", g.UpdatedAt, updatedAt),
+		eq(prefix+"MergedAt", g.MergedAt, time.Time{}),
+		eq(prefix+"ClosedAt", g.ClosedAt, time.Time{}),
+		eq(prefix+"BodyEditedAt", g.BodyEditedAt, updatedAt),
+		eq(prefix+"PublishedAt", g.PublishedAt, createdAt),
+		eq(prefix+"DueDate", g.DueDate, dueDate),
+		eq(prefix+"PreparedAt", g.PreparedAt, createdAt),
+		eq(prefix+"MergeAfter", g.MergeAfter, dueDate),
 		eq(prefix+"State", g.State, forgeapi.PRStateOpen),
 		eq(prefix+"Draft", g.Draft, false),
+		eq(prefix+"ReviewRequested", g.ReviewRequested, true),
 		eq(prefix+"Action.Mergeable", g.Action.Mergeable, forgeapi.SupportYes),
 		eq(prefix+"Action.Checks", g.Action.Checks, forgeapi.CheckPassing),
 		eq(prefix+"Action.ChecksPassing", g.Action.ChecksPassing, 2),

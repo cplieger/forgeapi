@@ -23,6 +23,7 @@ func (c *giteaClient) whoami(ctx context.Context) (Account, error) {
 		return Account{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
 	}
 	c.core.Bind(transport.QuotaAccount, user.ID)
+	c.holdAccount(user.ID)
 	_, kind := c.author(&user)
 	return Account{
 		ID:         user.ID,

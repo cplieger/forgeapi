@@ -21,14 +21,26 @@ const (
 type PullRequest struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
-	Title     string
-	Body      string
+	// MergedAt, ClosedAt and DueDate are the zero time answered as null
+	// (modules/structs/pull.go:67,83,90).
+	MergedAt time.Time
+	ClosedAt time.Time
+	DueDate  time.Time
+	Title    string
+	Body     string
 	// State is "open" or "closed"; a merged one is closed with Merged set.
 	State   string
 	Author  string
 	HeadRef string
 	HeadSHA string
 	BaseRef string
+	// BaseSHA is the target branch's head and MergeBase the merge base, a
+	// head behind its target where the two differ (services/convert/pull.go:94,169).
+	BaseSHA   string
+	MergeBase string
+	// Requested is the logins of the users asked to review it whose request
+	// stands (services/convert/pull.go:121-132).
+	Requested []string
 	// Labels is the ids of the labels it carries.
 	Labels  []int64
 	Reviews []Review
@@ -50,14 +62,42 @@ type Review struct {
 	ReviewerID int64
 	ID         int64
 	Stale      bool
-	Dismissed  bool
+	// Official marks a review the target branch's protection counts
+	// (models/issues/review.go:477-505).
+	Official  bool
+	Dismissed bool
+}
+
+// Branch is one branch's record as GET /repos/{owner}/{repo}/branches/{branch}
+// answers it (services/convert/convert.go:65-119): Protected and the rule's
+// required approvals and status contexts, which an unprotected branch
+// answers empty.
+type Branch struct {
+	Name                string
+	StatusCheckContexts []string
+	RequiredApprovals   int64
+	Protected           bool
+	EnableStatusCheck   bool
 }
 
 // Pulls is the pull request state a [Fake] serves, by "owner/name".
 type Pulls struct {
-	f    *Fake
-	held map[string][]PullRequest
-	mu   sync.Mutex
+	f        *Fake
+	held     map[string][]PullRequest
+	branches map[string][]Branch
+	mu       sync.Mutex
+}
+
+// AddBranch adds a copy of b to repository repo, "owner/name".
+func (s *Pulls) AddBranch(repo string, b *Branch) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.branches == nil {
+		s.branches = map[string][]Branch{}
+	}
+	held := *b
+	held.StatusCheckContexts = slices.Clone(b.StatusCheckContexts)
+	s.branches[repo] = append(s.branches[repo], held)
 }
 
 // Add adds a copy of pr to repository repo, "owner/name".
@@ -68,7 +108,7 @@ func (s *Pulls) Add(repo string, pr *PullRequest) {
 		s.held = map[string][]PullRequest{}
 	}
 	held := *pr
-	held.Labels, held.Reviews = slices.Clone(pr.Labels), slices.Clone(pr.Reviews)
+	held.Labels, held.Reviews, held.Requested = slices.Clone(pr.Labels), slices.Clone(pr.Reviews), slices.Clone(pr.Requested)
 	s.held[repo] = append(s.held[repo], held)
 }
 
@@ -77,6 +117,32 @@ func (s *Pulls) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls", in(s.list))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}", in(s.withPull(s.read)))
 	m.HandleFunc("GET /repos/{owner}/{repo}/pulls/{index}/reviews", in(s.withPull(s.reviews)))
+	m.HandleFunc("GET /repos/{owner}/{repo}/branches/{branch...}", in(s.branch))
+}
+
+// branch answers one branch's record, 404 where the repository holds none
+// of that name (routers/api/v1/repo/branch.go:32-90 GetBranch).
+func (s *Pulls) branch(w http.ResponseWriter, r *http.Request, repo string) {
+	s.mu.Lock()
+	i := slices.IndexFunc(s.branches[repo], func(b Branch) bool { return b.Name == r.PathValue("branch") })
+	var b Branch
+	if i >= 0 {
+		b = s.branches[repo][i]
+	}
+	s.mu.Unlock()
+	if i < 0 {
+		notFound(w)
+		return
+	}
+	contexts := b.StatusCheckContexts
+	if contexts == nil {
+		contexts = []string{}
+	}
+	send(w, map[string]any{
+		keyName: b.Name, "protected": b.Protected, "required_approvals": b.RequiredApprovals,
+		"enable_status_check": b.EnableStatusCheck, "status_check_contexts": contexts,
+		"user_can_push": true, "user_can_merge": true,
+	})
 }
 
 // list answers the repository's pull requests in the state the query
@@ -129,7 +195,7 @@ func (s *Pulls) reviews(w http.ResponseWriter, repo string, pr *PullRequest) {
 	out := make([]map[string]any, 0, len(pr.Reviews))
 	for _, rv := range pr.Reviews {
 		out = append(out, map[string]any{
-			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID}, keyState: rv.State, "stale": rv.Stale, "dismissed": rv.Dismissed,
+			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID}, keyState: rv.State, "stale": rv.Stale, "official": rv.Official, "dismissed": rv.Dismissed,
 			keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
 		})
 	}
@@ -150,12 +216,17 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 	branch := func(ref, sha string) map[string]any {
 		return map[string]any{"label": ref, "ref": ref, "sha": sha, "repo_id": repoID, "repo": repoRec}
 	}
+	requested := make([]map[string]any, 0, len(pr.Requested))
+	for _, login := range pr.Requested {
+		requested = append(requested, s.f.person(login))
+	}
 	return map[string]any{
 		keyID: int64(pr.Number) + 1000, keyURL: s.f.APIURL() + "/repos/" + repo + "/pulls/" + strconv.Itoa(pr.Number), keyNumber: pr.Number,
 		keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number), keyUser: s.f.person(pr.Author),
 		keyTitle: pr.Title, keyBody: pr.Body, keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, "draft": pr.Draft,
 		"comments": pr.Comments, "review_comments": pr.ReviewComments, "mergeable": pr.Mergeable, "merged": pr.Merged,
-		"base": branch(pr.BaseRef, ""), "head": branch(pr.HeadRef, pr.HeadSHA),
+		"base": branch(pr.BaseRef, pr.BaseSHA), "head": branch(pr.HeadRef, pr.HeadSHA), "merge_base": pr.MergeBase,
+		"requested_reviewers": requested, "merged_at": stamp(pr.MergedAt), "closed_at": stamp(pr.ClosedAt), keyDueDate: stamp(pr.DueDate),
 		keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
 	}
 }

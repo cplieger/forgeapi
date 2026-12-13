@@ -39,6 +39,7 @@ const (
 // The members the products' records share.
 const (
 	keyID          = "id"
+	keyDueDate     = "due_date"
 	keyName        = "name"
 	keyLogin       = "login"
 	keyFullName    = "full_name"

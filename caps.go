@@ -74,6 +74,13 @@ const (
 	// tells a run held for approval from one held by a concurrency group
 	// nowhere, so such a run reads [RunQueued]; yes on every other product.
 	FieldRunWaitingOn Field = "run_waiting_on"
+	// FieldReviewRequested is whether a pull request row carries
+	// [PullRequest.ReviewRequested]: yes on every product.
+	FieldReviewRequested Field = "review_requested"
+	// FieldMergeBlocked is whether a pull request row carries why a merge is
+	// refused, [ActionState.MergeBlocked]: yes on every product, Gitea and
+	// Forgejo reading it from the target branch's protection.
+	FieldMergeBlocked Field = "merge_blocked"
 )
 
 // GrantCap names one thing a credential may be able to do on its instance.
@@ -385,6 +392,13 @@ func (c *ConnectionCaps) hold(k ConnectionCap, s Support, ev Evidence) {
 // created_at and updated_at (modules/structs/repo_actions.go at v28.4.0).
 const giteaRunDated = "28"
 
+// mergeBlockedDetail is FieldMergeBlocked's evidence, by whether the product
+// reads it from the branch protection.
+var mergeBlockedDetail = map[bool]string{
+	false: "this product's pull request record states why a merge is refused",
+	true:  "read from the target branch's protection, its required checks against the head's statuses and its required approvals against the official reviews",
+}
+
 // withFields holds caps' field verdicts, read from its product and the
 // version it holds.
 func withFields(caps *ConnectionCaps) {
@@ -392,8 +406,10 @@ func withFields(caps *ConnectionCaps) {
 		return
 	}
 	caps.fields = map[Field]verdict{
-		FieldRunCreatedAt: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "every run record of this product carries its creation time"}},
-		FieldRunWaitingOn: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's run record tells a run held for a person"}},
+		FieldRunCreatedAt:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "every run record of this product carries its creation time"}},
+		FieldRunWaitingOn:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's run record tells a run held for a person"}},
+		FieldReviewRequested: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's pull request record names its requested reviewers"}},
+		FieldMergeBlocked:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: mergeBlockedDetail[caps.Product == ProductGitea || caps.Product == ProductForgejo]}},
 	}
 	if caps.Product != ProductGitea {
 		return

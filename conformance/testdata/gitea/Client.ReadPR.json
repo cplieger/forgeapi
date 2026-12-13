@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded read_pr response beside a recorded commit_status response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the last three routes are connection setup, which this case runs first because a page it reads asks for at most the instance's stated maximum page size: the version and the API document as the connection read's own fixture serves them, and that maximum, cut from a recorded settings_api response, the answer gitea.com gave anonymously, read 2026-10-02; the comments and review_comments keys cut from a recorded ReadPR response, read 2026-11-16, their counts replaced with the canonical subject's; the reviews route answered as a recorded list_pull_reviews response, the answer gitea.com gave anonymously, read 2026-11-16, trimmed to the user id, state, id, dismissed and stale keys, its reviews replaced with the canonical subject's two approvals, one change request and one review request; adapted to this tag: each pull record's base and head repo_id set to the canonical repository id 3 (the PRBranchInfo API struct at Gitea v1.27.3 and Forgejo v17.0.3), the list's and the status route's X-Total-Count added as those routes set it; the version, API document and settings routes are Client.CommitStatus.json's",
+  "//": "cut from a recorded read_pr response beside a recorded commit_status response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the last three routes are connection setup, which this case runs first because a page it reads asks for at most the instance's stated maximum page size: the version and the API document as the connection read's own fixture serves them, and that maximum, cut from a recorded settings_api response, the answer gitea.com gave anonymously, read 2026-10-02; the comments and review_comments keys cut from a recorded ReadPR response, read 2026-11-16, their counts replaced with the canonical subject's; the reviews route answered as a recorded list_pull_reviews response, the answer gitea.com gave anonymously, read 2026-11-16, trimmed to the user id, state, id, dismissed and stale keys, its reviews replaced with the canonical subject's two approvals, one change request and one review request; adapted to this tag: each pull record's base and head repo_id set to the canonical repository id 3 (the PRBranchInfo API struct at Gitea v1.27.3 and Forgejo v17.0.3), the list's and the status route's X-Total-Count added as those routes set it; the version, API document and settings routes are Client.CommitStatus.json's; merged_at, closed_at, due_date, merge_base, base.sha and requested_reviewers added as the PullRequest and PRBranchInfo API structs at Gitea v1.27.3 and Forgejo v17.0.3 declare them, with the canonical subject's due date and the credential's account as its one requested reviewer; the target branch route built from convert.ToBranch at those releases for an unprotected branch, and the identity route Client.Whoami.json's",
   "routes": [
     {
       "method": "GET",
@@ -44,8 +44,19 @@
           "repo": {
             "full_name": "example/example"
           },
-          "repo_id": 3
-        }
+          "repo_id": 3,
+          "sha": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+        },
+        "merged_at": null,
+        "closed_at": null,
+        "due_date": "2026-01-20T00:00:00Z",
+        "merge_base": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+        "requested_reviewers": [
+          {
+            "id": 42,
+            "login": "example-user"
+          }
+        ]
       }
     },
     {
@@ -122,6 +133,39 @@
           "stale": false
         }
       ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/branches/main",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "name": "main",
+        "protected": false,
+        "required_approvals": 0,
+        "enable_status_check": false,
+        "status_check_contexts": [],
+        "user_can_push": true,
+        "user_can_merge": true
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/user",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 42,
+        "login": "example-user",
+        "full_name": "Example User",
+        "email": "example-user@forge.example",
+        "html_url": "https://forge.example/example-user",
+        "created": "2026-01-01T00:00:00Z"
+      }
     },
     {
       "method": "GET",

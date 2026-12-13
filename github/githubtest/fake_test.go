@@ -56,6 +56,7 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 		HeadRef: "example-feature", HeadRepo: "example/example", BaseRef: "main", HeadSHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
 		Mergeable: "MERGEABLE", MergeState: "CLEAN", Labels: []githubtest.Label{{Name: "example-label", Color: "ededed", Description: "Example label."}},
 		Reviews: []string{"APPROVED", "CHANGES_REQUESTED", "APPROVED"}, Comments: 3, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
+		EditedAt: time.Unix(2, 0), PublishedAt: time.Unix(1, 0), Requested: []string{"example-user"},
 	})
 	f.Commits.Add("example/example", &githubtest.Commit{SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Branches: []string{"main"}})
 	f.Commits.AddStatus("example/example", "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", &githubtest.Status{
@@ -124,6 +125,9 @@ func TestFakeServesThePullRequestReads(t *testing.T) {
 	pr := page.Items[0]
 	if pr.Action.Checks != forgeapi.CheckPassing || pr.Action.ChecksTotal != 1 || pr.Action.Approvals != 2 || pr.Action.ChangesRequested != 1 || pr.Action.MergeBlocked != forgeapi.MergeBlockNone {
 		t.Errorf("ListPRs row = %+v, want the one passing status, two approvals, one change request and nothing blocking", pr.Action)
+	}
+	if !pr.ReviewRequested || !pr.BodyEditedAt.Equal(time.Unix(2, 0)) {
+		t.Errorf("ListPRs row = %+v, want the user's own review asked for and the body's edit time", pr)
 	}
 	if page, err := c.ListPRs(t.Context(), ref, forgeapi.WithState(forgeapi.ListStateClosed)); err != nil || len(page.Items) != 0 {
 		t.Errorf("ListPRs(closed) = (%+v, %v), want none", page, err)

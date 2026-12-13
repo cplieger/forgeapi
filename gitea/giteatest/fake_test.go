@@ -52,6 +52,8 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 	f.Pulls.Add(repo, &giteatest.PullRequest{
 		Number: 1, Title: "Example pull request", Body: "Example body.", State: "open", Author: "example-user",
 		HeadRef: "example-feature", HeadSHA: sha, BaseRef: "main", Labels: []int64{31}, Comments: 2, ReviewComments: 1, Mergeable: true,
+		BaseSHA: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", MergeBase: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+		Requested: []string{"example-user"}, DueDate: day.Add(19 * 24 * time.Hour),
 		Reviews: []giteatest.Review{
 			{ID: 1, ReviewerID: 1, State: "APPROVED"},
 			{ID: 2, ReviewerID: 2, State: "REQUEST_CHANGES"},
@@ -60,6 +62,7 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 		},
 		CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
 	})
+	f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "main"})
 	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main"}})
 	f.Checks.AddStatus(repo, sha, &giteatest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
@@ -379,8 +382,11 @@ func TestFakeServesThePullRequestReads(t *testing.T) {
 			if err != nil || len(page.Items) != 1 || page.RepoForgeID != example.ID {
 				t.Fatalf("ListPRs = (%+v, %v), want the one pull request of repository %d", page, err, example.ID)
 			}
-			if a := page.Items[0].Action; a.Checks != forgeapi.CheckPassing || a.Approvals != 2 || a.ChangesRequested != 1 {
-				t.Errorf("ListPRs row action = %+v, want the passing status, two approvals and one change request", a)
+			if a := page.Items[0].Action; a.Checks != forgeapi.CheckPassing || a.Approvals != 2 || a.ChangesRequested != 1 || a.MergeBlocked != forgeapi.MergeBlockNone {
+				t.Errorf("ListPRs row action = %+v, want the passing status, two approvals, one change request and an unprotected target", a)
+			}
+			if !page.Items[0].ReviewRequested || page.Items[0].DueDate.IsZero() {
+				t.Errorf("ListPRs row = %+v, want the user's own review asked for and the due date", page.Items[0])
 			}
 			if page, err := c.ListPRs(t.Context(), exampleRef, forgeapi.WithState(forgeapi.ListStateClosed)); err != nil || len(page.Items) != 0 {
 				t.Errorf("ListPRs(closed) = (%+v, %v), want none", page, err)
@@ -391,6 +397,31 @@ func TestFakeServesThePullRequestReads(t *testing.T) {
 			var fe *forgeapi.Error
 			if _, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 2}); !errors.As(err, &fe) || fe.Code != forgeapi.CodeRepoOrPRNotVisible {
 				t.Errorf("ReadPR(2) = %v, want %s", err, forgeapi.CodeRepoOrPRNotVisible)
+			}
+		})
+	}
+}
+
+// A protected target counts only official approvals not dismissed
+// (models/issues/pull.go:766-781), and an unknown branch is a 404
+// (routers/api/v1/repo/branch.go:32-90), which leaves the block unknown.
+func TestFakeServesTheTargetBranchAMergeBlockReads(t *testing.T) {
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
+		t.Run(p.String(), func(t *testing.T) {
+			f := seeded(t, p)
+			f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "release", Protected: true, RequiredApprovals: 2, EnableStatusCheck: true, StatusCheckContexts: []string{"example/build"}})
+			for _, n := range []int{2, 3} {
+				f.Pulls.Add(repo, &giteatest.PullRequest{
+					Number: n, Title: "t", State: "open", Author: "example-user", HeadRef: "f", HeadSHA: sha, BaseRef: []string{"", "", "release", "gone"}[n],
+					Mergeable: true, BaseSHA: "b1", MergeBase: "b1",
+					Reviews: []giteatest.Review{{ID: 1, ReviewerID: 1, State: "APPROVED", Official: true}, {ID: 2, ReviewerID: 2, State: "APPROVED"}},
+				})
+			}
+			c := f.Client(t, "example-token")
+			for n, want := range map[int]forgeapi.MergeBlockReason{2: forgeapi.MergeBlockApprovals, 3: forgeapi.MergeBlockUnknown} {
+				if got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: n}); err != nil || got.Action.MergeBlocked != want {
+					t.Errorf("ReadPR(%d) = (%+v, %v), want %v", n, got.Action, err, want)
+				}
 			}
 		})
 	}
