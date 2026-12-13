@@ -1036,6 +1036,14 @@ func bracketSandbox(t *testing.T, p spec.Product) {
 	if !ok {
 		return
 	}
+	bracketLane(t, l)
+}
+
+// bracketLane is bracketSandbox's sweep, opening listing and closing check
+// on the sandbox l reaches.
+func bracketLane(t *testing.T, l *lane) {
+	t.Helper()
+	p := l.product
 	if err := l.sweep(t.Context()); err != nil {
 		t.Fatalf("Setup: removing what an earlier run left under the lane's marks in %s on %s: %v", l.repo, p, err)
 	}
