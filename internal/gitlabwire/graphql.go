@@ -34,11 +34,13 @@ type Document struct {
 	Text string
 }
 
-// OwnerLookup resolves an owner named by digits alone, which every namespace
-// route reads as a numeric id (lib/api/helpers.rb find_group,
-// app/finders/user_finder.rb), to the ids those routes take; it decodes into
-// [OwnerPayload]. Groups and users share one namespace of paths, so at most one
-// member answers. No REST route resolves such a name.
+// OwnerLookup resolves an owner by name to its group or user id; it decodes
+// into [OwnerPayload]. The routes of an owner named by digits alone take it,
+// since every namespace route reads such a name as a numeric id
+// (lib/api/helpers.rb find_group, app/finders/user_finder.rb), and so does the
+// cross-repository issue list's owner scope, since GitLab answers it for any
+// group or user the token can see. Groups and users share one namespace of
+// paths, so at most one member answers.
 var OwnerLookup = Document{
 	Name: "OwnerLookup",
 	Text: `query OwnerLookup($fullPath: ID!, $username: String!) {

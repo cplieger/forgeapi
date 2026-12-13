@@ -307,6 +307,7 @@ func TestGitHubAReleaseWriteFindsADraftOnTheReleaseList(t *testing.T) {
 		{name: "two_drafts", rows: "[" + draft(41, "v1") + "," + draft(42, "v1") + "]", code: CodeRequestInvalid},
 		{name: "no_release", rows: "[" + draft(40, "v2") + "]", kind: KindNotFound},
 		{name: "past_the_page_budget", rows: "[" + draft(40, "v2") + "]", link: `<https://forge.example/api/v3/repositories/1/releases?page=2>; rel="next"`, code: CodeListIncomplete},
+		{name: "found_before_the_page_budget", rows: "[" + draft(41, "v1") + "]", link: `<https://forge.example/api/v3/repositories/1/releases?page=2>; rel="next"`, deletes: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, map[string]string{byTag: `{"message":"Not Found"}`, list: test.rows, deleted: ""}, WithListPages(1))

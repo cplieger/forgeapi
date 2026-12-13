@@ -413,8 +413,10 @@ func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRe
 // draftRecord is repo's one draft of tag on the release list, read up to
 // the list page budget: the by-tag read's refusal unread where the whole
 // list carries no such row, [CodeListIncomplete] where the budget ended the
-// list first, and [CodeRequestInvalid] where two drafts carry the tag, each
-// with nothing written.
+// list before any release of the tag, and [CodeRequestInvalid] where two
+// drafts the lookup read carry the tag, each with nothing written. A draft
+// read before the budget ends the list is written, since refusing every cut
+// list would refuse each draft write past the budget's releases.
 func (c *githubClient) draftRecord(ctx context.Context, op string, repo RepoRef, tag string, unread error) (githubwire.RestRelease, error) {
 	set := transport.ListSettings{PageBound: githubRestPerPageMax}
 	var cut bool

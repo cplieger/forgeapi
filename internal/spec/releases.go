@@ -24,7 +24,7 @@ const (
 	githubReleasePageMax = 25
 	// githubDraft is how a GitHub release write finds a draft, which the
 	// by-tag read does not serve.
-	githubDraft = "where that read answers 404, as it does for a draft, GET /repos/{owner}/{repo}/releases at 25 a page up to the list page budget for the one release of the tag, refused list_incomplete where the budget ends the list first and request_invalid where two drafts carry the tag, nothing written"
+	githubDraft = "where that read answers 404, as it does for a draft, GET /repos/{owner}/{repo}/releases at 25 a page up to the list page budget for the one release of the tag, refused list_incomplete where the budget ends the list before any release of the tag and request_invalid where two drafts the lookup read carry the tag, nothing written"
 	// githubDraftPreflights is a GitHub release write's preflight
 	// allowance: the by-tag read and either the moved repository's read or
 	// a draft's lookup at the default list page budget.
