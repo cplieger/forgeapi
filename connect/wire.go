@@ -264,6 +264,7 @@ func ownerKindOf(k forgeapi.OwnerKind) OwnerKind {
 		return "user"
 	case forgeapi.OwnerOrg:
 		return "org"
+	case forgeapi.OwnerUnknown:
 	}
 	return unknown
 }
@@ -281,6 +282,7 @@ func deviceResult(dev *Device) DeviceResult {
 		r.Version = &v
 	case DeviceEnded:
 		r.Ended = endedCode(dev.Err)
+	case DevicePolling, DeviceGranted:
 	}
 	return r
 }
@@ -293,6 +295,7 @@ func deviceStatusOf(s DeviceState) DeviceStatus {
 		return "saved"
 	case DeviceEnded:
 		return "ended"
+	case DevicePolling:
 	}
 	return "polling"
 }

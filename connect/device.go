@@ -317,10 +317,11 @@ func (h *handle) granted(op string, d *Draft, cand *candidate, e creds.Entry) (c
 		return creds.Record{}, h.end
 	case handleSaved, handleUnknown:
 		return creds.Record{}, grantConsumed(op, h.family)
-	}
-	if h.key != d.Key || h.live != cand.target.live || expectationOf(e) != h.expected {
-		h.endLocked(ErrConnectionChanged)
-		return creds.Record{}, ErrConnectionChanged
+	case handleGranted:
+		if h.key != d.Key || h.live != cand.target.live || expectationOf(e) != h.expected {
+			h.endLocked(ErrConnectionChanged)
+			return creds.Record{}, ErrConnectionChanged
+		}
 	}
 	return h.rec, nil
 }

@@ -182,13 +182,13 @@ func wireError(err error) error {
 		return err
 	}
 	e := &httpwire.Error{Code: baseCode(fe), Reason: fe.Code}
-	switch e.Code {
-	case codeStoreFailed:
+	if e.Code == codeStoreFailed {
 		if fe.Retryable {
 			e.Code = codeStoreDown
 		}
 		e.Reason = ""
-	case codeRateLimited:
+	}
+	if e.Code == codeRateLimited {
 		e.RetryAfter = max(fe.RetryAfter, time.Second)
 	}
 	return e

@@ -274,6 +274,9 @@ func (s *save) landed(e *creds.Entry) (Version, error) {
 		same = r.Kind == s.cand.kind && (r.Kind == forgeapi.CredKindAppInstallation || s.printed(r, t.cred))
 	case fromStore:
 		same = r.Kind == t.kind && (r.Binding == t.expected.binding || r.Kind != forgeapi.CredKindAppInstallation && s.printed(r, t.stored))
+	case fromDevice:
+		// A device save's resend is decided by [save.replay], so an entry
+		// that moved under this attempt holds another write.
 	}
 	if !same {
 		return Version{}, ErrConnectionChanged
