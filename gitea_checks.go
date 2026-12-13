@@ -46,8 +46,23 @@ func (c *giteaClient) commitStatus(ctx context.Context, repo RepoRef, ref string
 	if err := checkStatusTarget(repo, ref, giteaCheckRepo); err != nil {
 		return CommitChecks{}, err
 	}
+	addr := &giteaAddress{named: repo}
+	out, err := c.foldAt(ctx, op, addr, ref, c.core.Budget().StatusPages)
+	if err != nil {
+		return CommitChecks{}, err
+	}
+	moved, err := c.listMoved(ctx, op, addr)
+	if err != nil {
+		return CommitChecks{}, err
+	}
+	out.Moved = moved
+	return out, nil
+}
+
+// foldAt folds ref's latest statuses at addr over at most bound pages, with
+// no verdict where a page past bound holds more.
+func (c *giteaClient) foldAt(ctx context.Context, op string, addr *giteaAddress, ref string, bound int) (CommitChecks, error) {
 	out := CommitChecks{Ref: ref}
-	bound := c.core.Budget().StatusPages
 	if bound <= 0 {
 		out.Partial = c.partial(PartialPaginationCap, 0)
 		return out, nil
@@ -56,7 +71,6 @@ func (c *giteaClient) commitStatus(ctx context.Context, repo RepoRef, ref string
 	if err != nil {
 		return CommitChecks{}, err
 	}
-	addr := &giteaAddress{named: repo}
 	for page := 1; ; page++ {
 		more, failed := c.statusPage(ctx, op, addr, ref, page, limit, &out)
 		if failed != nil {
@@ -70,11 +84,6 @@ func (c *giteaClient) commitStatus(ctx context.Context, repo RepoRef, ref string
 			break
 		}
 	}
-	moved, err := c.listMoved(ctx, op, addr)
-	if err != nil {
-		return CommitChecks{}, err
-	}
-	out.Moved = moved
 	if out.Partial != nil {
 		out.unfolded(out.Partial)
 		return out, nil
