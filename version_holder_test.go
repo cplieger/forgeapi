@@ -561,3 +561,64 @@ func TestDetectionPublishesIntoTheHolder(t *testing.T) {
 		t.Errorf("need = %v after %d reads, want the held failure after the detection read alone", err, f.count())
 	}
 }
+
+// A write's fresh read and an ordinary read overlap, in both orders: each
+// answers its own read, and the version held is the later-admitted read's,
+// whichever answers last.
+func TestOverlappingVersionReadsHoldTheLaterAdmittedOne(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		freshFirst  bool
+		fresh, need string
+		held        string
+	}{
+		{name: "fresh_admitted_first", freshFirst: true, fresh: "17.10.0-ee", need: "17.11.0-ee", held: "17.11.0-ee"},
+		{name: "need_admitted_first", fresh: "17.11.0-ee", need: "17.10.0-ee", held: "17.11.0-ee"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stall := make(chan struct{})
+			first, second := test.need, test.fresh
+			if test.freshFirst {
+				first, second = test.fresh, test.need
+			}
+			f := newVersionFake(t, gitlabVersionRoute,
+				versionReply{body: `{"version":"` + first + `"}`, stall: stall},
+				versionReply{body: `{"version":"` + second + `"}`})
+			c := gitlabVersionClient(t, f, newVersionClock())
+			freshRead := func(ctx context.Context) (versionAnswer, error) { return c.readVersion(ctx) }
+			var wg sync.WaitGroup
+			var freshGot versionAnswer
+			var needGot string
+			runFresh := func() {
+				got, err := c.versions.fresh(t.Context(), "MergePR", freshRead)
+				if err != nil {
+					t.Errorf("fresh = %v", err)
+				}
+				freshGot = got
+			}
+			runNeed := func() {
+				_, v, err := c.versions.need(t.Context())
+				if err != nil {
+					t.Errorf("need = %v", err)
+				}
+				needGot = v
+			}
+			one, two := runNeed, runFresh
+			if test.freshFirst {
+				one, two = runFresh, runNeed
+			}
+			wg.Go(one)
+			<-f.arrived
+			two()
+			<-f.arrived
+			close(stall)
+			wg.Wait()
+			if freshGot.raw != test.fresh || needGot != test.need {
+				t.Errorf("fresh answered %q and need %q, want each its own read's %q and %q", freshGot.raw, needGot, test.fresh, test.need)
+			}
+			if version, _ := c.versions.held(); version != test.held {
+				t.Errorf("held = %q, want the later-admitted read's %q", version, test.held)
+			}
+		})
+	}
+}
