@@ -111,6 +111,8 @@ type subject struct {
 	// merges from and into.
 	source string
 	target string
+	// reviewer is the login a review request the case sends asks.
+	reviewer string
 	// issueUnnamed is why a live subject names no issue, empty offline.
 	issueUnnamed string
 	repo         forgeapi.RepoRef
@@ -123,13 +125,14 @@ type subject struct {
 // canonicalSubject is the subject every offline case addresses.
 func canonicalSubject(p spec.Product) subject {
 	return subject{
-		product: p,
-		ref:     headSHA,
-		label:   labelName,
-		tag:     releaseTag,
-		source:  sourceBranch,
-		target:  targetBranch,
-		repo:    repoRef(p),
+		product:  p,
+		ref:      headSHA,
+		label:    labelName,
+		tag:      releaseTag,
+		source:   sourceBranch,
+		target:   targetBranch,
+		reviewer: "example-reviewer",
+		repo:     repoRef(p),
 		edit: forgeapi.RepoEdit{
 			Description: new(repoDesc), Visibility: new(forgeapi.VisibilityPublic), Topics: &[]string{repoTopic}, DefaultBranch: new(targetBranch),
 		},
@@ -145,6 +148,7 @@ func liveSubject(p spec.Product) subject {
 	s := canonicalSubject(p)
 	s.repo = liveRepo(p, env(p, "REPO", defaultLiveRepo(p)))
 	s.ref = env(p, "REF", defaultLiveRef(p))
+	s.reviewer = env(p, "REVIEWER", "")
 	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
 	return s
 }

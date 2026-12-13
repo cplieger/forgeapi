@@ -29,7 +29,7 @@ var githubPRListStates = map[transport.ListState][]string{
 // hooks, so nothing blocks it.
 var githubMergeStates = map[string]MergeBlockReason{
 	"clean": MergeBlockNone, "has_hooks": MergeBlockNone, "dirty": MergeBlockConflicts, "behind": MergeBlockBehind,
-	memberBlocked: MergeBlockBlocked, "unstable": MergeBlockChecksFailing, "draft": MergeBlockDraft, nameUnknown: MergeBlockUnknown,
+	memberBlocked: MergeBlockBlocked, "unstable": MergeBlockChecksFailing, memberDraft: MergeBlockDraft, nameUnknown: MergeBlockUnknown,
 }
 
 // githubMergeable maps a pull request's mergeable, totally over GitHub's

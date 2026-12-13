@@ -93,6 +93,9 @@ AttemptHook.After: forgeapi.WithAttemptHook
 AttemptHook.Before: forgeapi.WithAttemptHook
 BoundSource: creds._
 BoundSource.Destination: forgeapi.checkBound
+BranchUpdate: forgeapi.Client.UpdateBranch
+BranchUpdate.HeadSHA: forgeapi.Client.UpdateBranch
+BranchUpdate.Rebase: forgeapi.branchVariant
 Budget: forgeapi.DefaultBudget
 Budget.ListPages: forgeapi.DefaultBudget
 Budget.MutationConcurrency: forgeapi.DefaultBudget
@@ -159,6 +162,7 @@ Client.DeleteReleaseAsset: conformance.workItemOperations (test)
 Client.DeleteTag: conformance.workItemOperations (test)
 Client.EditIssue: conformance.workItemOperations (test)
 Client.EditLabel: conformance.workItemOperations (test)
+Client.EditPR: conformance.pullEditOperations (test)
 Client.EditRelease: conformance.workItemOperations (test)
 Client.EditRepo: conformance.repoWriteOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
@@ -184,12 +188,16 @@ Client.RemoveLabels: conformance.workItemOperations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
 Client.ReopenPR: conformance.pullWriteOperations (test)
 Client.RepoAffordances: conformance.operations (test)
+Client.RequestReview: conformance.pullEditOperations (test)
 Client.RerunFailedChecks: conformance.pullWriteOperations (test)
 Client.RerunFailedRun: conformance.TestAForgejoBefore17RefusesTheReRunWithNoRequestOfItsOwn (test)
 Client.ResolveOwner: conformance.operations (test)
 Client.SetCommitStatus: conformance.workItemOperations (test)
+Client.SetDraft: conformance.pullEditOperations (test)
+Client.SubmitReview: conformance.pullEditOperations (test)
 Client.UnarchiveRepo: conformance.repoWriteOperations (test)
 Client.UnlockIssue: conformance.workItemOperations (test)
+Client.UpdateBranch: conformance.pullEditOperations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CloseCompleted: forgeapi.checkClose
 CloseDuplicate: forgeapi.checkClose
@@ -638,6 +646,10 @@ NewRelease.ReleasedAt: forgeapi.gitlabClient.createRelease
 NewRelease.TagMessage: forgeapi.giteaClient.createRelease
 NewRelease.TagName: forgeapi.checkNewRelease
 NewRelease.Target: forgeapi.giteaClient.createRelease
+NewReview: forgeapi.Client.SubmitReview
+NewReview.Body: forgeapi.checkReview
+NewReview.Event: forgeapi.checkReview
+NewReview.HeadSHA: forgeapi.checkReview
 NewStaticSource: giteatest.Fake.Client
 NewTag: forgeapi.Client.CreateTag
 NewTag.Message: forgeapi.giteaClient.createTag
@@ -654,6 +666,11 @@ OwnerKind: forgeapi.Owner
 OwnerOrg: forgeapi.giteaClient.listOwners
 OwnerUnknown: forgeapi.giteaClient.recordOwnerKind
 OwnerUser: forgeapi.giteaClient.ownNamespace
+PREdit: forgeapi.Client.EditPR
+PREdit.Body: forgeapi.checkPREdit
+PREdit.DueDate: forgeapi.checkPREdit
+PREdit.MergeAfter: forgeapi.checkPREdit
+PREdit.Title: forgeapi.checkPREdit
 PRRef: forgeapi.Client.ClosePR
 PRRef.Number: forgeapi.LabelTarget.number
 PRState: forgeapi.PRStateUnknown
@@ -858,6 +875,12 @@ ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultUnknown: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 ResultUnsent: creds.TestAFreshJWTClientSendsEveryRead (test)
+ReviewApprove: forgeapi.giteaReviewEvents
+ReviewComment: forgeapi.checkReview
+ReviewEvent: forgeapi.NewReview
+ReviewEvent.String: forgeapi.reviewVariant
+ReviewEventUnknown: forgeapi.checkReview
+ReviewRequestChanges: forgeapi.giteaReviewEvents
 ReviewsOption: forgeapi.WithReviews
 RotationCursor: forgeapi.BudgetState
 Run: actions.ListWorkflowRuns

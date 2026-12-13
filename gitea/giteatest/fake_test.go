@@ -125,7 +125,10 @@ var writeRequests = map[string]string{
 	"PATCH /api/v1/repos/example/example":                                  `{"description":"Example repository."}`,
 	"PUT /api/v1/repos/example/example/topics":                             `{"topics":["example"]}`,
 	"POST /api/v1/repos/example/example/pulls":                             `{"head":"example-other","base":"main","title":"Example pull request","body":"Example body.","labels":[31]}`,
-	"PATCH /api/v1/repos/example/example/pulls/1":                          `{"state":"closed"}`,
+	"PATCH /api/v1/repos/example/example/pulls/1":                          `{"title":"WIP: Example pull request"}`,
+	"POST /api/v1/repos/example/example/pulls/1/reviews":                   `{"event":"COMMENT","body":"Example comment."}`,
+	"POST /api/v1/repos/example/example/pulls/1/requested_reviewers":       `{"reviewers":["example-reviewer"]}`,
+	"POST /api/v1/repos/example/example/pulls/1/update":                    ``,
 }
 
 // writeQueries is the query a write is sent with.

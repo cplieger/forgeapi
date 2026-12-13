@@ -12,7 +12,10 @@ import (
 )
 
 // documents is the text of every GitHub document a row names.
-var documents = map[string]string{githubwire.RepoOwned.Name: githubwire.RepoOwned.Text, githubwire.IssueMine.Name: githubwire.IssueMine.Text, githubwire.RepoLabels.Name: githubwire.RepoLabels.Text, githubwire.CommitRollup.Name: githubwire.CommitRollup.Text, githubwire.PRList.Name: githubwire.PRList.Text, githubwire.PRRead.Name: githubwire.PRRead.Text, githubwire.PRMine.Name: githubwire.PRMine.Text}
+var documents = map[string]string{
+	githubwire.RepoOwned.Name: githubwire.RepoOwned.Text, githubwire.IssueMine.Name: githubwire.IssueMine.Text, githubwire.RepoLabels.Name: githubwire.RepoLabels.Text, githubwire.CommitRollup.Name: githubwire.CommitRollup.Text, githubwire.PRList.Name: githubwire.PRList.Text, githubwire.PRRead.Name: githubwire.PRRead.Text, githubwire.PRMine.Name: githubwire.PRMine.Text,
+	githubwire.MarkReady.Name: githubwire.MarkReady.Text, githubwire.ConvertToDraft.Name: githubwire.ConvertToDraft.Text, githubwire.UpdateBranch.Name: githubwire.UpdateBranch.Text,
+}
 
 // connectionLimit is the most rows GitHub lets a connection's first or last
 // argument ask for, which a variable argument is predicted at

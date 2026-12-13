@@ -197,7 +197,7 @@ func (s *Pulls) reviews(w http.ResponseWriter, repo string, pr *PullRequest) {
 	out := make([]map[string]any, 0, len(pr.Reviews))
 	for _, rv := range pr.Reviews {
 		out = append(out, map[string]any{
-			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID}, keyState: rv.State, "stale": rv.Stale, "official": rv.Official, "dismissed": rv.Dismissed,
+			keyID: rv.ID, keyUser: map[string]any{keyID: rv.ReviewerID}, keyState: rv.State, keyStale: rv.Stale, keyOfficial: rv.Official, keyDismissed: rv.Dismissed,
 			keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(rv.ID, 10),
 		})
 	}
@@ -313,7 +313,7 @@ func (s *Pulls) create(w http.ResponseWriter, r *http.Request, repo string) {
 	}
 	now, login := s.f.now(), s.f.login()
 	pr := PullRequest{
-		Title: *body.Title, State: valueOpen, Author: login, HeadRef: body.Head, HeadSHA: head.SHA, BaseRef: body.Base,
+		Title: *body.Title, Draft: workInProgress(*body.Title), State: valueOpen, Author: login, HeadRef: body.Head, HeadSHA: head.SHA, BaseRef: body.Base,
 		BaseSHA: base.SHA, MergeBase: base.SHA, Labels: slices.Clone(body.Labels), Mergeable: true, CreatedAt: now, UpdatedAt: now,
 	}
 	if body.Body != nil {
@@ -382,6 +382,7 @@ func (s *Pulls) edit(w http.ResponseWriter, r *http.Request, repo string) {
 	set(&pr.Title, body.Title)
 	set(&pr.Body, body.Body)
 	set(&pr.DueDate, body.DueDate)
+	pr.Draft = workInProgress(pr.Title)
 	now := s.f.now()
 	switch {
 	case body.State == nil:
@@ -401,4 +402,125 @@ func set[T any](field, v *T) {
 	if v != nil {
 		*field = *v
 	}
+}
+
+// reviewRoutes routes a pull request's review, review request and branch
+// update.
+func (s *Pulls) reviewRoutes(m *http.ServeMux) {
+	in := s.f.inRepo
+	const one = "/repos/{owner}/{repo}/pulls/{index}"
+	m.HandleFunc("POST "+one+"/reviews", authed(in(s.withHeld(s.review))))
+	m.HandleFunc("POST "+one+"/requested_reviewers", authed(in(s.withHeld(s.requestReviewers))))
+	m.HandleFunc("POST "+one+"/update", authed(in(s.withHeld(s.update))))
+}
+
+// withHeld answers the route's pull request to next with s.mu held, 404
+// where the repository holds none.
+func (s *Pulls) withHeld(next func(http.ResponseWriter, *http.Request, string, *PullRequest)) func(http.ResponseWriter, *http.Request, string) {
+	return func(w http.ResponseWriter, r *http.Request, repo string) {
+		number, err := strconv.Atoi(r.PathValue("index"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == number })
+		if err != nil || i < 0 {
+			notFound(w)
+			return
+		}
+		next(w, r, repo, &s.held[repo][i])
+	}
+}
+
+// review records a review by the fake's user and answers it with 200; an
+// approval or a request for changes of the user's own pull request, or a
+// comment with no body, answers 422
+// (gitea-src routers/api/v1/repo/pull_review.go:466-580, :673-712).
+func (s *Pulls) review(w http.ResponseWriter, r *http.Request, repo string, pr *PullRequest) {
+	var body struct {
+		Event    string `json:"event"`
+		Body     string `json:"body"`
+		CommitID string `json:"commit_id"`
+	}
+	login := s.f.login()
+	switch {
+	case json.NewDecoder(r.Body).Decode(&body) != nil:
+		apiError(w, http.StatusUnprocessableEntity, "invalid review")
+		return
+	case (body.Event == "APPROVED" || body.Event == "REQUEST_CHANGES") && pr.Author == login:
+		apiError(w, http.StatusUnprocessableEntity, "approve your own pull is not allowed")
+		return
+	case body.Event == "COMMENT" && body.Body == "":
+		apiError(w, http.StatusUnprocessableEntity, "review event COMMENT requires a body or a comment")
+		return
+	case body.Event != "APPROVED" && body.Event != "REQUEST_CHANGES" && body.Event != "COMMENT":
+		apiError(w, http.StatusUnprocessableEntity, "unknown review event")
+		return
+	}
+	id := int64(len(pr.Reviews)) + 80
+	pr.Reviews = append(pr.Reviews, Review{ID: id, State: body.Event})
+	commit := body.CommitID
+	if commit == "" {
+		commit = pr.HeadSHA
+	}
+	send(w, map[string]any{
+		keyID: id, keyUser: s.f.person(login), keyBody: body.Body, keyState: body.Event, "commit_id": commit,
+		keyStale: commit != pr.HeadSHA, keyOfficial: false, keyDismissed: false,
+		keyWebURL:      s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number) + "#issuecomment-" + strconv.FormatInt(id, 10),
+		"submitted_at": stamp(s.f.now()),
+	})
+}
+
+// requestReviewers asks each login named, beside those already asked, and
+// answers each request's review with 201; the fake holds no user directory,
+// so every login resolves
+// (gitea-src routers/api/v1/repo/pull_review.go:759-966).
+func (s *Pulls) requestReviewers(w http.ResponseWriter, r *http.Request, _ string, pr *PullRequest) {
+	var body struct {
+		Reviewers []string `json:"reviewers"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Reviewers) == 0 {
+		apiError(w, http.StatusUnprocessableEntity, "no reviewers")
+		return
+	}
+	out := make([]map[string]any, 0, len(body.Reviewers))
+	for _, login := range body.Reviewers {
+		if !slices.Contains(pr.Requested, login) {
+			pr.Requested = append(pr.Requested, login)
+		}
+		id := int64(len(pr.Reviews)) + 80
+		pr.Reviews = append(pr.Reviews, Review{ID: id, State: "REQUEST_REVIEW"})
+		out = append(out, map[string]any{keyID: id, keyUser: s.f.person(login), keyState: "REQUEST_REVIEW", keyStale: false, keyOfficial: false, keyDismissed: false})
+	}
+	sendAt(w, http.StatusCreated, out)
+}
+
+// update brings the head up to its base and answers an empty 200; a merged
+// or closed pull request answers 422, and a style other than merge or
+// rebase 422 (gitea-src routers/api/v1/repo/pull.go:1183-1294).
+func (s *Pulls) update(w http.ResponseWriter, r *http.Request, _ string, pr *PullRequest) {
+	style := r.URL.Query().Get("style")
+	switch {
+	case pr.Merged:
+		apiError(w, http.StatusUnprocessableEntity, "pull request is already merged")
+		return
+	case pr.State != valueOpen:
+		apiError(w, http.StatusUnprocessableEntity, "pull request is already closed")
+		return
+	case style != "" && style != "merge" && style != "rebase":
+		apiError(w, http.StatusUnprocessableEntity, "unknown update style")
+		return
+	}
+	pr.MergeBase, pr.UpdatedAt = pr.BaseSHA, s.f.now()
+	w.WriteHeader(http.StatusOK)
+}
+
+// workInProgress reports a title under one of the default work-in-progress
+// prefixes, compared ignoring ASCII case, which marks a draft
+// (gitea-src models/issues/pull.go:648-669, modules/setting/repository.go:229).
+func workInProgress(title string) bool {
+	for _, prefix := range []string{"WIP:", "[WIP]"} {
+		if len(title) >= len(prefix) && strings.EqualFold(title[:len(prefix)], prefix) {
+			return true
+		}
+	}
+	return false
 }

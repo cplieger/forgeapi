@@ -116,9 +116,9 @@ const (
 // "policy_pipelines" or "title".
 func (m MergeBlockReason) String() string {
 	return nameOf([]string{
-		nameUnknown, "none", "draft", "conflicts", "checks_failing", "checks_running", "behind", memberBlocked,
+		nameUnknown, "none", memberDraft, "conflicts", "checks_failing", "checks_running", "behind", memberBlocked,
 		"approvals", "changes_requested", "discussions", "dependencies", "external_checks", "source_branch", "not_open",
-		"jira_issue", "locked_paths", "locked_files", "merge_time", "policy_violations", "policy_pipelines", "title",
+		"jira_issue", "locked_paths", "locked_files", "merge_time", "policy_violations", "policy_pipelines", keyTitle,
 	}, m)
 }
 
@@ -557,14 +557,13 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 	return v, errOf(err)
 }
 
-// ListMyPRs lists one page of the open pull requests the account opened, in
-// every repository it can read, or under [WithOwner] every open pull
-// request in that owner's repositories; under [WithReviewRequested] the
-// open pull requests asking for the account's review in their place. It
-// takes [WithOwner], [WithReviewRequested], [WithMergeState], [WithReviews],
-// [WithPageBound] and [WithAfter]. Each row names its own repository in
-// [PullRequest.Repo] and [PullRequest.RepoForgeID]; whether a row carries
-// its head commit and [ActionState] is [FieldMyPRsHead]'s.
+// ListMyPRs lists one page of the open pull requests the account opened in
+// every repository it reads, under [WithOwner] every one in that owner's
+// repositories, under [WithReviewRequested] those asking for its review. It
+// also takes [WithMergeState], [WithReviews], [WithPageBound] and
+// [WithAfter]. Each row names its repository in [PullRequest.Repo] and
+// [PullRequest.RepoForgeID]; [FieldMyPRsHead] says whether it carries its
+// head commit and [ActionState].
 //
 // Per forge:
 //

@@ -275,3 +275,38 @@ type RestPullRecord struct {
 	FirstDeployedToProductionAt *time.Time `json:"first_deployed_to_production_at"`
 	RestPullRow
 }
+
+// The merge request mutations, each answering its payload's errors
+// (app/graphql/mutations/merge_requests/set_draft.rb, request_changes.rb
+// and set_reviewers.rb at v19.6.3-ee, the operation mode a
+// MutationOperationModeEnum member). A mutation's root selects no query
+// complexity.
+var (
+	SetDraft = Document{
+		Name: "SetDraft",
+		Text: `mutation SetDraft($projectPath: ID!, $iid: String!, $draft: Boolean!) {
+  mergeRequestSetDraft(input: {projectPath: $projectPath, iid: $iid, draft: $draft}) { errors }
+}
+`,
+	}
+	RequestChanges = Document{
+		Name: "RequestChanges",
+		Text: `mutation RequestChanges($projectPath: ID!, $iid: String!) {
+  mergeRequestRequestChanges(input: {projectPath: $projectPath, iid: $iid}) { errors }
+}
+`,
+	}
+	AddReviewers = Document{
+		Name: "AddReviewers",
+		Text: `mutation AddReviewers($projectPath: ID!, $iid: String!, $reviewers: [String!]!) {
+  mergeRequestSetReviewers(input: {projectPath: $projectPath, iid: $iid, reviewerUsernames: $reviewers, operationMode: APPEND}) { errors }
+}
+`,
+	}
+)
+
+// MutationPayload is a merge request mutation's data: its one root field's
+// errors, null where the mutation resolved nothing.
+type MutationPayload map[string]*struct {
+	Errors []string `json:"errors"`
+}

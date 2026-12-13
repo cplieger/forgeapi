@@ -162,7 +162,7 @@ func (c *gitlabClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	set := resolveRead(opts)
 	var payload gitlabwire.ProjectPullPayload
 	result, err := c.execute(ctx, op, gitlabwire.PRRead, map[string]any{
-		gitlabwire.VarFullPath: repo.Selector, "iid": strconv.Itoa(pr.Number), varReviews: !set.skipReviews,
+		gitlabwire.VarFullPath: repo.Selector, varIID: strconv.Itoa(pr.Number), varReviews: !set.skipReviews,
 	}, &payload)
 	if err != nil {
 		return PullRequest{}, err

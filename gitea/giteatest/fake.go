@@ -69,6 +69,9 @@ const (
 	keyLimit       = "limit"
 	stateOpen      = "open"
 	stateClosed    = "closed"
+	keyDismissed   = "dismissed"
+	keyOfficial    = "official"
+	keyStale       = "stale"
 	valueTrue      = "true"
 	valuePublic    = "public"
 	keyCreated     = "created"
@@ -405,6 +408,7 @@ func (f *Fake) routes() {
 	f.Releases.routes(m)
 	f.Pulls.routes(m)
 	f.Pulls.writeRoutes(m)
+	f.Pulls.reviewRoutes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	f.mux = m
 }

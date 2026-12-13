@@ -40,6 +40,7 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 	f := gitlabtest.New(t)
 	f.SetUser(&user)
 	f.Add(group)
+	f.Add(gitlabtest.Namespace{ID: 43, UserID: 43, Path: "example-reviewer", Name: "example-reviewer", Kind: forgeapi.OwnerUser})
 	f.AddProject(&project)
 	f.Issues.AddLabel(projectID, gitlabtest.Label{ID: 31, Name: "example-label", Color: "#EDEDED", Description: "Example label."})
 	f.Issues.Add(projectID, &gitlabtest.Issue{
@@ -110,6 +111,8 @@ var writeRequests = map[string]string{
 	"POST /api/v4/projects/example%2Fexample/merge_requests":                    `{"title":"Example pull request","description":"Example body.","source_branch":"example-feature","target_branch":"main","labels":["example-label"]}`,
 	"PUT /api/v4/projects/example%2Fexample/merge_requests/1":                   `{"state_event":"close"}`,
 	"POST /api/v4/projects/3/pipelines/{}/retry":                                ``,
+	"POST /api/v4/projects/example%2Fexample/merge_requests/1/notes":            `{"body":"Example comment."}`,
+	"PUT /api/v4/projects/example%2Fexample/merge_requests/1/rebase":            ``,
 }
 
 // documentRequests is the document each fixture holding one sends, by the
@@ -120,6 +123,8 @@ var (
 		"Client.ListOwners.json":        `{"operationName":"CurrentNamespace","variables":{}}`,
 		"Client.ListPRs.json":           `{"operationName":"PRList","variables":{"fullPath":"example/example","state":"opened","first":100,"mergeState":true,"reviews":true}}`,
 		"Client.ReadPR.json":            `{"operationName":"PRRead","variables":{"fullPath":"example/example","iid":"1","reviews":true}}`,
+		"Client.SetDraft.json":          `{"operationName":"SetDraft","variables":{"projectPath":"example/example","iid":"1","draft":true}}`,
+		"Client.RequestReview.json":     `{"operationName":"AddReviewers","variables":{"projectPath":"example/example","iid":"1","reviewers":["example-reviewer"]}}`,
 		"Client.RerunFailedChecks.json": `{"operationName":"RerunHead","variables":{"fullPath":"example/example","iid":"1"}}`,
 	}
 	unserved = map[string]string{

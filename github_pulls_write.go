@@ -206,3 +206,133 @@ func (c *githubClient) pullHead(ctx context.Context, op string, repo RepoRef, pr
 	}
 	return record.Head.SHA, nil
 }
+
+func (c *githubClient) editPR(ctx context.Context, repo RepoRef, pr PRRef, req *PREdit) (PullRequest, error) {
+	const op = "EditPR"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return PullRequest{}, err
+	}
+	if err := checkPREdit(req, prInputs{}); err != nil {
+		return PullRequest{}, err
+	}
+	body := struct {
+		Title *string `json:"title,omitempty"`
+		Body  *string `json:"body,omitempty"`
+	}{req.Title, req.Body}
+	return c.writePull(ctx, op, githubPullEditRow, http.MethodPatch, repo, githubPullRoute(pr), body)
+}
+
+// githubReviewEvents is the review route's event for each review
+// (https://docs.github.com/en/rest/pulls/reviews?apiVersion=2026-03-10#create-a-review-for-a-pull-request).
+var githubReviewEvents = map[ReviewEvent]string{ReviewApprove: "APPROVE", ReviewRequestChanges: "REQUEST_CHANGES", ReviewComment: "COMMENT"}
+
+func (c *githubClient) submitReview(ctx context.Context, repo RepoRef, pr PRRef, req *NewReview) error {
+	const op = "SubmitReview"
+	ctx = call(ctx, c.core, op, reviewVariant(req.Event))
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	body := struct {
+		Event    string `json:"event"`
+		Body     string `json:"body,omitempty"`
+		CommitID string `json:"commit_id,omitempty"`
+	}{githubReviewEvents[req.Event], req.Body, req.HeadSHA}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/pulls/{number}/reviews", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, githubPullRoute(pr)+"/reviews"), Body: body,
+	})
+	return err
+}
+
+func (c *githubClient) requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error {
+	const op = "RequestReview"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/pulls/{number}/requested_reviewers", &transport.Request{
+		Op: op, Method: http.MethodPost, Path: githubRepoRoute(repo, githubPullRoute(pr)+"/requested_reviewers"),
+		Body: struct {
+			Reviewers []string `json:"reviewers"`
+		}{logins},
+	})
+	return err
+}
+
+// setDraft reads the pull request for its node id and draft flag, then
+// sends the mutation that moves it, none where it is already as asked.
+func (c *githubClient) setDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error {
+	const op = "SetDraft"
+	ctx = call(ctx, c.core, op, op)
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	record, err := c.pullRecord(ctx, op, repo, pr)
+	if err != nil || record.Draft == draft {
+		return err
+	}
+	doc := githubwire.MarkReady
+	if draft {
+		doc = githubwire.ConvertToDraft
+	}
+	return c.mutate(ctx, op, doc, map[string]any{"id": record.NodeID})
+}
+
+func (c *githubClient) updateBranch(ctx context.Context, repo RepoRef, pr PRRef, req BranchUpdate) error {
+	const op = "UpdateBranch"
+	ctx = call(ctx, c.core, op, branchVariant(req))
+	if err := githubCheckRepo(repo); err != nil {
+		return err
+	}
+	if !req.Rebase {
+		body := struct {
+			ExpectedHeadSHA string `json:"expected_head_sha,omitempty"`
+		}{req.HeadSHA}
+		_, err := c.send(ctx, "PUT /repos/{owner}/{repo}/pulls/{number}/update-branch", &transport.Request{
+			Op: op, Method: http.MethodPut, Path: githubRepoRoute(repo, githubPullRoute(pr)+"/update-branch"), Body: body,
+		})
+		return err
+	}
+	// The REST route only merges; the rebase is the GraphQL mutation's, by
+	// the pull request's node id.
+	record, err := c.pullRecord(ctx, op, repo, pr)
+	if err != nil {
+		return err
+	}
+	vars := map[string]any{"id": record.NodeID, "method": "REBASE"}
+	if req.HeadSHA != "" {
+		vars["head"] = req.HeadSHA
+	}
+	return c.mutate(ctx, op, githubwire.UpdateBranch, vars)
+}
+
+// pullRecord is pr's REST record, a record naming no node id refused.
+func (c *githubClient) pullRecord(ctx context.Context, op string, repo RepoRef, pr PRRef) (githubwire.RestPull, error) {
+	var record githubwire.RestPull
+	var moved githubRename
+	resp, err := c.readMovedJSON(ctx, op, "GET /repos/{owner}/{repo}/pulls/{number}", githubRepoRoute(repo, githubPullRoute(pr)), nil, &record, &moved)
+	switch {
+	case err != nil:
+		return record, err
+	case moved.read:
+		return record, c.stale(ctx, op, resp, &moved)
+	case record.NodeID == "":
+		return record, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
+			"the pull request answered no node id, which its mutations address it by")
+	}
+	return record, nil
+}
+
+// mutate sends one pull request mutation, an answer carrying errors beside
+// its data refused as the document's own failure.
+func (c *githubClient) mutate(ctx context.Context, op string, doc githubwire.Document, vars map[string]any) error {
+	var out githubwire.DocMutationPayload
+	result, err := c.execute(ctx, op, doc, vars, &out)
+	if err != nil {
+		return err
+	}
+	if result.Partial {
+		return c.refuseDocument(ctx, op, doc, result.Answer, result.Errors)
+	}
+	return nil
+}

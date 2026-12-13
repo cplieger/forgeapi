@@ -39,6 +39,27 @@ var pullLiveMutations = map[string]liveMutation{
 		fixes: func(s subject) map[string]any { return openedPR(s, forgeapi.PRStateOpen) },
 	},
 	"Client.RerunFailedChecks": {prepare: prepareChecksRerun},
+	"Client.EditPR": {
+		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-edit") },
+		fixes:   func(s subject) map[string]any { return openedPR(s, forgeapi.PRStateOpen) },
+	},
+	"Client.SetDraft": {
+		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-draft") },
+	},
+	"Client.SubmitReview": {
+		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-review") },
+	},
+	"Client.RequestReview": {
+		prepare: func(t *testing.T, l *lane, s *subject) {
+			if s.reviewer == "" {
+				t.Skipf("%s names no account the sandbox can ask for a review", liveVar(s.product, "REVIEWER"))
+			}
+			openLanePR(t, l, s, "pr-request")
+		},
+	},
+	"Client.UpdateBranch": {
+		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-update") },
+	},
 }
 
 // openedPR is what the lane fixes on a pull request it opened under the

@@ -904,6 +904,8 @@ type docVariables struct {
 	Name        string   `json:"name"`
 	Ref         string   `json:"ref"`
 	Query       string   `json:"q"`
+	ID          string   `json:"id"`
+	Head        string   `json:"head"`
 	States      []string `json:"states"`
 	First       int      `json:"first"`
 	Number      int      `json:"number"`
@@ -916,7 +918,7 @@ const typename = "__typename"
 
 // document answers the documents the base sends: RepoOwned, RepoLabels,
 // CommitRollup, IssueMine, PRList, PRRead and PRMine, each cursor an offset into
-// the rows.
+// the rows, and the pull request mutations.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -938,15 +940,17 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		f.Pulls.read(w, &req.Variables)
 	case "PRMine":
 		f.Pulls.search(w, &req.Variables)
+	case docMarkReady, docConvertToDraft, docUpdateBranch:
+		f.Pulls.mutate(w, req.OperationName, &req.Variables)
 	default:
-		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, PRList, PRRead and PRMine alone"}}})
+		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, PRList, PRRead, PRMine, MarkReady, ConvertToDraft and UpdateBranch alone"}}})
 	}
 }
 
 // sendDocument answers data under the rate-limit block the documents select.
 func (f *Fake) sendDocument(w http.ResponseWriter, first int, data map[string]any) {
 	data[keyRateLimit] = map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1}
-	send(w, map[string]any{"data": data})
+	send(w, map[string]any{keyDocData: data})
 }
 
 // window is the offsets v's first and after select from n rows.
@@ -1002,7 +1006,7 @@ func (f *Fake) repoOwned(w http.ResponseWriter, v *docVariables) {
 // as the owner document's miss is recorded.
 func (f *Fake) sendDocumentError(w http.ResponseWriter, first int, field, message string) {
 	send(w, map[string]any{
-		"data": map[string]any{
+		keyDocData: map[string]any{
 			keyRateLimit: map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1},
 			field:        nil,
 		},

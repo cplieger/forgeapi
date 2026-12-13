@@ -96,6 +96,8 @@ const (
 	eventReopen    = "reopen"
 	keyRelative    = "relative"
 	keyShort       = "short"
+	keyErrors      = "errors"
+	docSetDraft    = "SetDraft"
 	keyBot         = "bot"
 )
 
@@ -469,6 +471,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("GET /projects/{id}/merge_requests/{iid}", f.withProject(f.MergeRequests.read))
 	f.MergeRequests.lists(m)
 	f.MergeRequests.writes(m)
+	f.MergeRequests.reviewWrites(m)
 	m.HandleFunc("POST /graphql", f.document)
 	f.Issues.routes(m)
 	f.Pipelines.routes(m)
@@ -994,18 +997,22 @@ type docRequest struct {
 
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
-	State      *string `json:"state"`
-	After      *string `json:"after"`
-	FullPath   string  `json:"fullPath"`
-	Username   string  `json:"username"`
-	IID        string  `json:"iid"`
-	First      int     `json:"first"`
-	MergeState bool    `json:"mergeState"`
-	Reviews    bool    `json:"reviews"`
+	State    *string `json:"state"`
+	After    *string `json:"after"`
+	FullPath string  `json:"fullPath"`
+	Username string  `json:"username"`
+	IID      string  `json:"iid"`
+	// ProjectPath, Reviewers and Draft are the mutations' arguments.
+	ProjectPath string   `json:"projectPath"`
+	Reviewers   []string `json:"reviewers"`
+	First       int      `json:"first"`
+	MergeState  bool     `json:"mergeState"`
+	Reviews     bool     `json:"reviews"`
+	Draft       bool     `json:"draft"`
 }
 
 // document answers the base's documents: CurrentNamespace, OwnerLookup,
-// PRList, PRRead and RerunHead, each with its query complexity
+// PRList, PRRead, RerunHead and the SetDraft and AddReviewers mutations, each with its query complexity
 // (https://docs.gitlab.com/api/graphql/reference/#query-type).
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
@@ -1020,6 +1027,9 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		return
 	case "RerunHead":
 		f.rerunHead(w, r, &req.Variables, complexity)
+		return
+	case docSetDraft, "AddReviewers":
+		f.mutation(w, r, req.OperationName, &req.Variables)
 		return
 	}
 	f.mu.Lock()
@@ -1047,6 +1057,6 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		}
 		send(w, map[string]any{keyData: map[string]any{"group": group, "user": user, keyComplexity: complexity}})
 	default:
-		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace, OwnerLookup, PRList, PRRead and RerunHead alone"}}})
+		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace, OwnerLookup, PRList, PRRead, RerunHead, SetDraft and AddReviewers alone"}}})
 	}
 }

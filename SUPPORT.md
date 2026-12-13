@@ -44,6 +44,11 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.ClosePR` | supported | supported | supported | supported |
 | `Client.ReopenPR` | supported | supported | supported | supported |
 | `Client.RerunFailedChecks` | supported | supported | supported | supported |
+| `Client.EditPR` | supported | supported | supported | supported |
+| `Client.SetDraft` | supported | supported | supported | supported |
+| `Client.SubmitReview` | supported | supported | supported | supported |
+| `Client.RequestReview` | supported | supported | supported | supported |
+| `Client.UpdateBranch` | supported | supported | supported | supported |
 | `Client.ListRuns` | supported | supported | supported | supported |
 | `Client.ReadRun` | supported | supported | supported | supported |
 | `Client.RerunFailedRun` | supported | supported | supported | supported |
@@ -201,6 +206,14 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `ClosePR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReopenPR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `RerunFailedChecks` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `EditPR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SetDraft` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SubmitReview:approve` | with ReviewApprove | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SubmitReview:request_changes` | with ReviewRequestChanges | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SubmitReview:comment` | with ReviewComment | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `RequestReview` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `UpdateBranch:merge` | with Rebase false | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `UpdateBranch:rebase` | with Rebase | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRuns` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadRun` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `RerunFailedRun` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |

@@ -118,6 +118,7 @@ type (
 	// create, update and single read answer.
 	RestPull struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
 		Number         int          `json:"number"`
+		NodeID         string       `json:"node_id"`
 		State          string       `json:"state"`
 		Title          string       `json:"title"`
 		Body           string       `json:"body"`
@@ -317,3 +318,37 @@ func (p *DocPullSearchPayload) Cost() int {
 func (p *DocPullPayload) Cost() int {
 	return p.RateLimit.charged()
 }
+
+// The pull request mutations, addressed by the pull request's node id
+// (fpt schema: markPullRequestReadyForReview, convertPullRequestToDraft,
+// updatePullRequestBranch). A mutation's root selects no rate limit.
+var (
+	MarkReady = Document{
+		Name: "MarkReady",
+		Text: `mutation MarkReady($id: ID!) {
+  markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } }
+}
+`,
+	}
+	ConvertToDraft = Document{
+		Name: "ConvertToDraft",
+		Text: `mutation ConvertToDraft($id: ID!) {
+  convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } }
+}
+`,
+	}
+	UpdateBranch = Document{
+		Name: "UpdateBranch",
+		Text: `mutation UpdateBranch($id: ID!, $head: GitObjectID, $method: PullRequestBranchUpdateMethod) {
+  updatePullRequestBranch(input: {pullRequestId: $id, expectedHeadOid: $head, updateMethod: $method}) { pullRequest { headRefOid } }
+}
+`,
+	}
+)
+
+// DocMutationPayload is a pull request mutation's data, which the caller
+// reads for no field.
+type DocMutationPayload map[string]any
+
+// Cost is zero: a mutation's root selects no rate limit.
+func (DocMutationPayload) Cost() int { return 0 }

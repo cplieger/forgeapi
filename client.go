@@ -72,6 +72,11 @@ type driver interface {
 	closePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 	reopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 	rerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
+	editPR(ctx context.Context, repo RepoRef, pr PRRef, req *PREdit) (PullRequest, error)
+	setDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error
+	submitReview(ctx context.Context, repo RepoRef, pr PRRef, req *NewReview) error
+	requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error
+	updateBranch(ctx context.Context, repo RepoRef, pr PRRef, req BranchUpdate) error
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

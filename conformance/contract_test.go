@@ -320,7 +320,7 @@ var operations = slices.Concat([]operation{
 			}
 		},
 	},
-}, workItemOperations, pullOperations, pullWriteOperations, repoWriteOperations)
+}, workItemOperations, pullOperations, pullWriteOperations, pullEditOperations, repoWriteOperations)
 
 // repoChecks is the canonical repository, as a single read answers it.
 func repoChecks(p spec.Product, g forgeapi.Repository) []check {

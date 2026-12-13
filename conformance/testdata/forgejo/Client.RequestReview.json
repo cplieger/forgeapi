@@ -1,0 +1,71 @@
+{
+  "//": "cut from the review records the review request route answers with 201 at the pinned release's API structs and routes, read 2026-12-12; owner, repository, login, ids, URLs and times replaced with the canonical subject, one REQUEST_REVIEW of the canonical reviewer; the version, API document and settings routes are Client.ReadPR.json's",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/v1/repos/example/example/pulls/1/requested_reviewers",
+      "status": 201,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "id": 81,
+          "user": {
+            "id": 43,
+            "login": "example-reviewer"
+          },
+          "state": "REQUEST_REVIEW",
+          "stale": false,
+          "official": false,
+          "dismissed": false
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "16.0.0+gitea-1.22.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Forgejo API",
+          "version": "16.0.0+gitea-1.22.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs/{run_id}/logs": {
+            "get": {
+              "operationId": "repoGetActionRunLogs"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50
+      }
+    }
+  ]
+}
