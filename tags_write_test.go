@@ -105,6 +105,28 @@ func TestGiteaCreateTagSendsItsOption(t *testing.T) {
 	}
 }
 
+// Gitea 28 answers an annotated tag's message as git stores it, ending in
+// the newline git appends (measured on Gitea 28.0.0, 13 Dec).
+func TestGiteaATagMessageIsTheMessageSentWithoutGitsNewline(t *testing.T) {
+	const (
+		create = "POST /api/v1/repos/example/example/tags"
+		tags   = "GET /api/v1/repos/example/example/tags"
+	)
+	h := giteaNewHarness(t, map[string]string{
+		create: `{"name":"v1","message":"Example tag.\n","commit":{"sha":"` + tagCommit + `"}}`,
+		tags:   `[{"name":"v1","message":"Example tag.\n","commit":{"sha":"a"}},{"name":"v2","message":"Two.\n\n","commit":{"sha":"b"}}]`,
+	})
+	h.instance.headers.Set("X-Total-Count", "2")
+	got, err := h.client.CreateTag(t.Context(), giteaTestRef(), NewTag{Name: "v1", Target: "main", Message: "Example tag."})
+	if err != nil || got.Message != "Example tag." {
+		t.Fatalf("CreateTag = (%+v, %v), want the message sent", got, err)
+	}
+	page, err := h.client.ListTags(t.Context(), giteaTestRef())
+	if err != nil || len(page.Items) != 2 || page.Items[0].Message != "Example tag." || page.Items[1].Message != "Two.\n" {
+		t.Fatalf("ListTags = (%+v, %v), want each message less one trailing newline", page.Items, err)
+	}
+}
+
 func TestDeleteTagAddressesTheTagEachForgesWay(t *testing.T) {
 	github := githubNewHarness(t, map[string]string{"DELETE /api/v3/repos/example/example/git/refs/tags/release/v1": ``})
 	github.instance.status("DELETE /api/v3/repos/example/example/git/refs/tags/release/v1", 204)

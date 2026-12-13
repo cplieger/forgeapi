@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/giteawire"
@@ -211,7 +212,7 @@ func (c *giteaClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOp
 	}
 	items := make([]Tag, 0, len(rows))
 	for i := range rows {
-		t := Tag{Name: rows[i].Name, Message: rows[i].Message}
+		t := Tag{Name: rows[i].Name, Message: giteaTagMessage(rows[i].Message)}
 		if rows[i].Commit != nil {
 			t.Commit = rows[i].Commit.SHA
 		}
@@ -223,6 +224,10 @@ func (c *giteaClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOp
 	next := walk.next(len(rows))
 	return Page[Tag]{Items: items, Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved, Total: total}, nil
 }
+
+// giteaTagMessage is an annotated tag's message as it was sent: Gitea 28
+// answers it as git stores it, with the one newline git appends.
+func giteaTagMessage(stored string) string { return strings.TrimSuffix(stored, "\n") }
 
 func (c *giteaClient) createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error) {
 	const op = "CreateTag"
@@ -244,7 +249,7 @@ func (c *giteaClient) createTag(ctx context.Context, repo RepoRef, req *NewTag) 
 	}); err != nil {
 		return Tag{}, err
 	}
-	out := Tag{Name: record.Name, Message: record.Message}
+	out := Tag{Name: record.Name, Message: giteaTagMessage(record.Message)}
 	if record.Commit != nil {
 		out.Commit = record.Commit.SHA
 	}

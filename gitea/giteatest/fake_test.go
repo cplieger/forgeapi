@@ -358,3 +358,31 @@ func TestTheCombinedStateIsTheProductsRule(t *testing.T) {
 		})
 	}
 }
+
+// Gitea 28 answers an annotated tag's message as git stores it, ending in
+// the newline git appends; 1.27 and Forgejo answer it as sent (measured
+// on Gitea 28.0.0, 13 Dec).
+func TestGitea28AnswersATagMessageAsGitStoresIt(t *testing.T) {
+	for _, c := range []struct {
+		name, version, want string
+		p                   forgeapi.Product
+	}{
+		{name: "gitea_1.27", p: forgeapi.ProductGitea, want: "Example tag."},
+		{name: "gitea_28", p: forgeapi.ProductGitea, version: "28.0.0", want: "Example tag.\n"},
+		{name: "forgejo_17", p: forgeapi.ProductForgejo, want: "Example tag."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := seeded(t, c.p)
+			if c.version != "" {
+				f.SetVersion(c.version)
+			}
+			status, got := send(t, http.MethodGet, f.APIURL()+"/repos/"+repo+"/tags", "")
+			var rows []struct {
+				Message string `json:"message"`
+			}
+			if status != http.StatusOK || json.Unmarshal(got, &rows) != nil || len(rows) != 1 || rows[0].Message != c.want {
+				t.Errorf("GET tags = %d %s, want one tag with message %q", status, got, c.want)
+			}
+		})
+	}
+}
