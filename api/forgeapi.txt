@@ -104,6 +104,14 @@ type AttemptHook struct {
 	Before func(ctx context.Context, a Attempt) error
 	After func(ctx context.Context, a Attempt, ans Answer)
 }
+type AutoMergeRequest struct {
+	EnabledAt time.Time
+	EnabledBy string
+	Method string
+	CommitTitle string
+	CommitMessage string
+	CommitAuthorEmail string
+}
 type BoundSource interface {
 	Destination() Destination
 }
@@ -133,6 +141,11 @@ type BudgetState struct {
 }
 func ByForgeID(id int64) RepoSelector
 func ByRef(repo RepoRef) RepoSelector
+type CancelRequest struct {
+	HeadSHA string
+	BaseRef string
+	RepoForgeID int64
+}
 const CapCanPush RepoCap = "can_push"
 const CapHasIssues RepoCap = "has_issues"
 const CapPacing ConnectionCap = "pacing"
@@ -165,6 +178,7 @@ func (c *Client) AddLabels(ctx context.Context, repo RepoRef, target LabelTarget
 func (c *Client) AddReleaseAsset(ctx context.Context, repo RepoRef, tag string, req NewAsset) (Asset, error)
 func (c *Client) ArchiveRepo(ctx context.Context, repo RepoRef) (Repository, error)
 func (c *Client) BudgetState() BudgetState
+func (c *Client) CancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef, req CancelRequest) error
 func (c *Client) CancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
@@ -199,6 +213,8 @@ func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption)
 func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
 func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
 func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error)
+func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error)
+func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoForgeID int64) (MergeStatus, error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
@@ -256,6 +272,7 @@ const CodeListReviewsInvalid = "list_reviews_invalid"
 const CodeListSinceInvalid = "list_since_invalid"
 const CodeListStateInvalid = "list_state_invalid"
 const CodeMergePending = "merge_pending"
+const CodeMergeRefused = "merge_refused"
 const CodeMergeTargetChanged = "merge_target_changed"
 const CodeMissingSHA = "missing_sha"
 const CodeMutationsDisabled = "mutations_disabled"
@@ -293,6 +310,8 @@ const CodeStoreFailed = "store_failed"
 const CodeStrategyNotAllowed = "strategy_not_allowed"
 const CodeStrategyRequired = "strategy_required"
 const CodeTLSRefused = "tls_refused"
+const CodeTicketExpired = "ticket_expired"
+const CodeTicketNotVisible = "ticket_not_visible"
 const CodeUnreachable = "instance_unreachable"
 const CodeValidation = "validation"
 const Codeberg Instance = iota + 3
@@ -664,6 +683,7 @@ type MergeOutcome struct {
 	Ticket MergeTicket
 	Attributed bool
 	Followup *Error
+	Observed PRState
 }
 type MergeOutcomeState int
 func (m MergeOutcomeState) String() string
@@ -684,6 +704,16 @@ type MergeRequest struct {
 	ManualCommit string
 }
 const MergeRouted MergeOutcomeState = iota + 4
+type MergeStatus struct {
+	State PRState
+	MergeCommit string
+	MergedBy string
+	MergedByKind AccountKind
+	AutoMergeArmed Support
+	AutoMerge *AutoMergeRequest
+	WebURL string
+	Moved *Move
+}
 type MergeTicket string
 type Move struct {
 	ForgeID int64
@@ -2271,15 +2301,18 @@ type PullRequest struct {
 	HeadSHA string
 	Mergeable string
 	MergeState string
+	MergeRequest string
+	MergeResult string
+	MergedBy string
 	Labels []Label
 	Reviews []string
 	Requested []string
 	Number int
 	Comments int
+	StackPosition int
 	Draft bool
 	AutoMerge bool
 	MergeQueue bool
-	StackPosition int
 }
 type Pulls struct {
 	// contains unexported members

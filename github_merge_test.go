@@ -25,7 +25,7 @@ const (
 // baseRefName, mergeStateStatus, isMergeQueueEnabled, stackEntry).
 type mergeTarget struct {
 	ID, Name, State, Head, Base, Status string
-	Merge, Squash, Rebase, Queue        bool
+	Merge, Squash, Rebase, Queue, Armed bool
 	Stack                               *int
 }
 
@@ -34,7 +34,10 @@ func canonicalTarget() mergeTarget {
 }
 
 func (m mergeTarget) answer() string {
-	stack := "null"
+	stack, armed := "null", "null"
+	if m.Armed {
+		armed = `{"enabledAt":"2026-01-01T00:00:00Z"}`
+	}
 	if m.Stack != nil {
 		stack = `{"position":` + itoa(*m.Stack) + `}`
 	}
@@ -46,6 +49,7 @@ func (m mergeTarget) answer() string {
 			"pullRequest": map[string]any{
 				"id": "PR_node9", "state": m.State, "headRefOid": m.Head, "baseRefName": m.Base,
 				"mergeStateStatus": m.Status, "isMergeQueueEnabled": m.Queue, "stackEntry": json.RawMessage(stack),
+				"autoMergeRequest": json.RawMessage(armed),
 			},
 		},
 	}})

@@ -74,6 +74,9 @@ type driver interface {
 	rerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
 	editPR(ctx context.Context, repo RepoRef, pr PRRef, req *PREdit) (PullRequest, error)
 	mergePR(ctx context.Context, repo RepoRef, pr PRRef, req *MergeRequest) (MergeOutcome, error)
+	mergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error)
+	mergeStatus(ctx context.Context, repo RepoRef, pr PRRef, forgeID int64) (MergeStatus, error)
+	cancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef, req *CancelRequest) error
 	setDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error
 	submitReview(ctx context.Context, repo RepoRef, pr PRRef, req *NewReview) error
 	requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error

@@ -70,6 +70,10 @@ type operation struct {
 	method   string
 	prelude  string
 	mutation bool
+	// dotcom runs the case's GitHub cell on a github.com connection, its
+	// requests answered by the fixture server, for an operation only
+	// github.com serves.
+	dotcom bool
 	// readsIssue is a read of the subject's one issue, which a live lane runs
 	// only where its ISSUE variable names one.
 	readsIssue bool

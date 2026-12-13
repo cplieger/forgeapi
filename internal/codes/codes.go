@@ -280,6 +280,19 @@ const (
 	// request to merge the pull request is pending with other options; the
 	// message quotes them. Kind is [KindConflict] and Retryable true.
 	MergePending = "merge_pending"
+	// MergeRefused is a merge the forge accepted and then refused when it
+	// ran, a background merge's failed result; the message quotes the
+	// forge's. Kind is [KindNotMergeable].
+	MergeRefused = "merge_refused"
+	// TicketExpired is a merge ticket whose result the forge no longer
+	// holds: past its retention, on a pull request read open or closed and
+	// unmerged. Kind is [KindNotFound]; the ticket has ended.
+	TicketExpired = "ticket_expired"
+	// TicketNotVisible is a merge ticket whose result the forge did not
+	// show inside its retention, on a pull request read open or closed and
+	// unmerged, so the credential may have lost sight of it. Kind is
+	// [KindNotFound] and Retryable true; the caller keeps the ticket.
+	TicketNotVisible = "ticket_not_visible"
 	// StrategyNotAllowed is a merge strategy outside the family's own set,
 	// refused before any request. Kind is [KindUnknown].
 	StrategyNotAllowed = "strategy_not_allowed"

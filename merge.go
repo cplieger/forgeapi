@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // MergeIntent is what the caller wants a merge to do to the history.
@@ -158,6 +159,10 @@ type MergeOutcome struct { //nolint:govet // fieldalignment: field order is the 
 	// could not be read in full, or a read after it failed: State is what
 	// the write's answer proved, and the caller reconciles by reading.
 	Followup *Error
+	// Observed is the pull request's state a follow-up read found, where
+	// the outcome rests on one, as on a ticket whose result GitHub no
+	// longer shows; [PRStateUnknown] elsewhere.
+	Observed PRState
 }
 
 // MergePR merges one open pull request as req asks, after reading its
@@ -180,9 +185,9 @@ type MergeOutcome struct { //nolint:govet // fieldalignment: field order is the 
 // Per forge:
 //
 //	GitHub   the MergeTarget document (MergeTargetEnterprise on GHES, without the stack selection no GHES schema defines): the repository's databaseId, nameWithOwner and allowed methods, the pull request's node id, state, headRefOid, baseRefName, mergeStateStatus, isMergeQueueEnabled and on github.com stackEntry; a databaseId other than RepoForgeID refused moved, repo_ref_stale, naming the confirmed id; another nameWithOwner refused moved with its new home from GET /repositories/{id} once; merged since answers merged, closed not_mergeable, a stack stack_required and a merge queue queue_required naming github/merge.Merge, a head other than HeadSHA stale_head, another base merge_target_changed, all before any write; IntentDefault sends the one method the repository allows, several or none refused strategy_required; on github.com PUT /repos/{owner}/{repo}/pulls/{number}/merge-async with sha, merge_method, merge_action default and bypass_rules false, 202 pending accepted with its ticket, 200 merged or enqueued, 409 adopted where the pending request's options match and merge_pending where they differ, 400 not_mergeable, 422 validation; on GHES PUT /repos/{owner}/{repo}/pulls/{number}/merge with sha and merge_method, sent only where mergeStateStatus is CLEAN, HAS_HOOKS or UNSTABLE, UNKNOWN refused not_mergeable and retryable, BLOCKED, BEHIND, DIRTY and DRAFT not_mergeable; under AutoMerge, where the pull request cannot merge now, the EnableAutoMerge document, enablePullRequestAutoMerge by pullRequestId with expectedHeadOid the head read; a write never follows a redirect; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests
-//	GitLab   no route: this product carries no such verb, so the call is refused
-//	Gitea    no route: this product carries no such verb, so the call is refused
-//	Forgejo  no route: this product carries no such verb, so the call is refused
+//	GitLab   no route: this product carries no such verb, so the call is refused; needs merge
+//	Gitea    no route: this product carries no such verb, so the call is refused; needs merge
+//	Forgejo  no route: this product carries no such verb, so the call is refused; needs merge
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -234,4 +239,157 @@ func refuseMergeInputs(req *MergeRequest, takes mergeInputs, pins Support) error
 		return localError(CodeRequestInvalid, "this forge's arm merges the latest commit once checks pass; confirm that and send ArmLatestHead")
 	}
 	return nil
+}
+
+// CancelRequest is the auto-merge cancel the person confirmed, as
+// [Client.CancelAutoMerge] sends it. Each field is the value the confirmed
+// row showed, compared with what the call's own read finds before any
+// write, and a zero or empty one is refused [CodeRequestInvalid] before any
+// request.
+type CancelRequest struct {
+	// HeadSHA is the head the row showed armed.
+	HeadSHA string
+	// BaseRef is the branch the row showed it merging into.
+	BaseRef string
+	// RepoForgeID is the confirmed repository's forge id.
+	RepoForgeID int64
+}
+
+// checkCancelRequest refuses a cancel missing what the person confirmed.
+func checkCancelRequest(req *CancelRequest) error {
+	switch {
+	case req.RepoForgeID <= 0:
+		return localError(CodeRequestInvalid, "a cancel names no confirmed repository id (CancelRequest.RepoForgeID)")
+	case req.HeadSHA == "":
+		return localError(CodeRequestInvalid, "a cancel names no confirmed head commit (CancelRequest.HeadSHA)")
+	case req.BaseRef == "":
+		return localError(CodeRequestInvalid, "a cancel names no confirmed target branch (CancelRequest.BaseRef)")
+	}
+	return ValidateRef(req.HeadSHA)
+}
+
+// AutoMergeRequest is an armed auto-merge as the forge states it. Only
+// GitHub states every field; a field another forge does not send is zero.
+type AutoMergeRequest struct {
+	// EnabledAt is when it was armed.
+	EnabledAt time.Time
+	// EnabledBy is the login of the account that armed it.
+	EnabledBy string
+	// Method is the merge method it will use, in the family's spelling.
+	Method string
+	// CommitTitle and CommitMessage are the merge commit's title and
+	// message, empty for the forge's own.
+	CommitTitle   string
+	CommitMessage string
+	// CommitAuthorEmail is the email the merge commit will be authored
+	// with, empty for the arming account's own.
+	CommitAuthorEmail string
+}
+
+// MergeStatus is one pull request's merge state, as [Client.MergeStatus]
+// reads it to reconcile a merge, an arm or a cancel.
+type MergeStatus struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the state first
+	// State is open, closed or merged.
+	State PRState
+	// MergeCommit is the commit the merge made, empty before a merge.
+	MergeCommit string
+	// MergedBy is the login of the account that merged it, and
+	// MergedByKind its kind; empty before a merge or where the forge names
+	// none.
+	MergedBy     string
+	MergedByKind AccountKind
+	// AutoMergeArmed is whether an auto-merge is armed, [SupportUnknown]
+	// where the read cannot tell.
+	AutoMergeArmed Support
+	// AutoMerge is the armed auto-merge, nil where none is or the forge
+	// states none.
+	AutoMerge *AutoMergeRequest
+	// WebURL is the pull request's page.
+	WebURL string
+	// Moved is set where the repository answered under another name, the
+	// same repository by its forge id moved there.
+	Moved *Move
+}
+
+// MergeResult reads the result of a [MergeAccepted] merge by its ticket. A
+// pending answer carries the ticket re-minted, which replaces the stored
+// one; a ticket ends only at a terminal answer (merged, refused, routed,
+// or [CodeTicketExpired]), and every error keeps it. The ticket the caller
+// polls is the one its own store holds for the action, never one a client
+// handed back. An empty ticket is refused [CodeRequestInvalid], and one
+// minted for another connection, repository or pull request
+// [CodeCursorInvalid], before any request.
+//
+// Per forge:
+//
+//	GitHub   on github.com GET /repos/{owner}/{repo}/pulls/{number}/merge-async/{uuid}, whose pending answers accepted with the ticket re-minted, merged merged, failed refused merge_refused with GitHub's message, enqueued routed or, where the pull request has merged since, merged; a 404 reads the MergeState document: the repository's databaseId and nameWithOwner, the pull request's state, url, mergeCommit, mergedBy and autoMergeRequest with when, by whom, the method, headline, body and author email; a databaseId other than the confirmed one refused moved, repo_ref_stale, with no state; another nameWithOwner answers Moved with the new home from GET /repositories/{id} once, and answers merged where it merged, ticket_not_visible as Followup on accepted with the same ticket up to 24 hours after the ticket's last pending answer, ticket_expired past them; on GHES, which runs no merge in the background, any ticket refused cursor_invalid before any request, as is one minted for another connection, repository or pull request; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 4 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused; needs background_merge
+//	Gitea    no route: this product carries no such verb, so the call is refused; needs background_merge
+//	Forgejo  no route: this product carries no such verb, so the call is refused; needs background_merge
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	MergeResult  GitHub core, estimate 1, 1 point
+func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error) {
+	if err := checkPRRef(pr); err != nil {
+		return MergeOutcome{}, err
+	}
+	v, err := c.d.mergeResult(ctx, repo, pr, t)
+	return v, errOf(err)
+}
+
+// MergeStatus reads one pull request's merge state, compared in the same
+// read with repoForgeID, the repository the caller confirmed or recorded:
+// another repository at the address answers [KindMoved] with
+// [CodeRepoRefStale] and no state. A zero repoForgeID is refused
+// [CodeRequestInvalid] before any request.
+//
+// Per forge:
+//
+//	GitHub   the MergeState document: the repository's databaseId and nameWithOwner, the pull request's state, url, mergeCommit, mergedBy and autoMergeRequest with when, by whom, the method, headline, body and author email; a databaseId other than the confirmed one refused moved, repo_ref_stale, with no state; another nameWithOwner answers Moved with the new home from GET /repositories/{id} once; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused; needs merge
+//	Gitea    no route: this product carries no such verb, so the call is refused; needs merge
+//	Forgejo  no route: this product carries no such verb, so the call is refused; needs merge
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	MergeStatus  GitHub graphql, estimate 1, 1 point
+func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoForgeID int64) (MergeStatus, error) {
+	if err := checkPRRef(pr); err != nil {
+		return MergeStatus{}, err
+	}
+	if repoForgeID <= 0 {
+		return MergeStatus{}, localError(CodeRequestInvalid, "a merge status read names no confirmed repository id")
+	}
+	v, err := c.d.mergeStatus(ctx, repo, pr, repoForgeID)
+	return v, errOf(err)
+}
+
+// CancelAutoMerge cancels one pull request's armed auto-merge after reading
+// its target, as [Client.MergePR] does, and refusing before any write a
+// replaced repository, a moved head, a retarget, and a target whose merge
+// a queue, train or stack decides, the refusal naming the extension
+// function that cancels there. A pull request with no armed auto-merge, or
+// no longer open, is answered nil with no write. Between the read and the
+// write the arm could be set again or the pull request retargeted, which
+// no cancel route can guard.
+//
+// Per forge:
+//
+//	GitHub   the MergeTarget document (MergeTargetEnterprise on GHES), with the merge's compares: another repository id refused moved, a stack stack_required and a merge queue queue_required naming github/merge.CancelAutoMerge, a head other than HeadSHA stale_head, another base merge_target_changed, all before any write; a pull request merged, closed or with no autoMergeRequest answers nil with no write; else the DisableAutoMerge document, disablePullRequestAutoMerge by pullRequestId; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused; needs merge
+//	Gitea    no route: this product carries no such verb, so the call is refused; needs merge
+//	Forgejo  no route: this product carries no such verb, so the call is refused; needs merge
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	CancelAutoMerge  GitHub graphql, estimate 1, 1 point
+func (c *Client) CancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef, req CancelRequest) error {
+	if err := checkPRRef(pr); err != nil {
+		return err
+	}
+	if err := checkCancelRequest(&req); err != nil {
+		return err
+	}
+	return errOf(c.d.cancelAutoMerge(ctx, repo, pr, &req))
 }

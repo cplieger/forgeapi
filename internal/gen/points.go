@@ -17,6 +17,7 @@ var documents = map[string]string{
 	githubwire.MarkReady.Name: githubwire.MarkReady.Text, githubwire.ConvertToDraft.Name: githubwire.ConvertToDraft.Text, githubwire.UpdateBranch.Name: githubwire.UpdateBranch.Text,
 	githubwire.PRListEnterprise.Name: githubwire.PRListEnterprise.Text, githubwire.PRReadEnterprise.Name: githubwire.PRReadEnterprise.Text, githubwire.PRMineEnterprise.Name: githubwire.PRMineEnterprise.Text,
 	githubwire.MergeTarget.Name: githubwire.MergeTarget.Text, githubwire.MergeTargetEnterprise.Name: githubwire.MergeTargetEnterprise.Text, githubwire.EnableAutoMerge.Name: githubwire.EnableAutoMerge.Text,
+	githubwire.MergeState.Name: githubwire.MergeState.Text, githubwire.DisableAutoMerge.Name: githubwire.DisableAutoMerge.Text,
 }
 
 // connectionLimit is the most rows GitHub lets a connection's first or last

@@ -227,6 +227,7 @@ func resolvePlaceholders(path string, p spec.Product) string {
 		"{run}", "{}",
 		"{name}", labelName,
 		"{label_id}", "{}",
+		"{uuid}", "{}",
 		"{tag}", releaseTag,
 	).Replace(path)
 }

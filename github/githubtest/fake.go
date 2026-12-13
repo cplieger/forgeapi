@@ -924,7 +924,7 @@ var enterpriseDocuments = map[string]bool{"PRListEnterprise": true, "PRReadEnter
 const typename = "__typename"
 
 // document answers the documents the base sends: RepoOwned, RepoLabels,
-// CommitRollup, IssueMine, PRList, PRRead, PRMine and MergeTarget in either
+// CommitRollup, IssueMine, MergeState, PRList, PRRead, PRMine and MergeTarget in either
 // edition, each cursor an offset into the rows, and the pull request mutations.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
@@ -952,6 +952,10 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		f.Pulls.target(w, &req.Variables)
 	case docEnableAutoMerge:
 		f.Pulls.arm(w, &req.Variables)
+	case "DisableAutoMerge":
+		f.Pulls.disarm(w, &req.Variables)
+	case "MergeState":
+		f.Pulls.state(w, &req.Variables)
 	case docMarkReady, docConvertToDraft, docUpdateBranch:
 		f.Pulls.mutate(w, req.OperationName, &req.Variables)
 	default:
@@ -1022,7 +1026,7 @@ func (f *Fake) sendDocumentError(w http.ResponseWriter, first int, field, messag
 			keyRateLimit: map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1},
 			field:        nil,
 		},
-		keyErrors: []any{map[string]any{keyType: "NOT_FOUND", keyPath: []string{field}, keyMessage: message}},
+		keyErrors: []any{map[string]any{keyType: typeNotFound, keyPath: []string{field}, keyMessage: message}},
 	})
 }
 

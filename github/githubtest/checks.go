@@ -193,7 +193,7 @@ func (f *Fake) rollup(w http.ResponseWriter, v *docVariables) {
 	s.mu.Unlock()
 	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyObject: nil}
 	if found {
-		data[keyObject] = map[string]any{typename: "Commit", "oid": c.SHA, "statusCheckRollup": s.rollupOf(repo, c.SHA, v)}
+		data[keyObject] = map[string]any{typename: "Commit", keyOID: c.SHA, "statusCheckRollup": s.rollupOf(repo, c.SHA, v)}
 	}
 	f.sendDocument(w, v.First, map[string]any{keyRepository: data})
 }

@@ -95,6 +95,13 @@ Attempt.Write: forgeapi.attemptOf
 AttemptHook: forgeapi.WithAttemptHook
 AttemptHook.After: forgeapi.WithAttemptHook
 AttemptHook.Before: forgeapi.WithAttemptHook
+AutoMergeRequest: forgeapi.MergeStatus
+AutoMergeRequest.CommitAuthorEmail: forgeapi.githubClient.mergeState
+AutoMergeRequest.CommitMessage: forgeapi.githubClient.mergeState
+AutoMergeRequest.CommitTitle: forgeapi.githubClient.mergeState
+AutoMergeRequest.EnabledAt: forgeapi.githubClient.mergeState
+AutoMergeRequest.EnabledBy: forgeapi.githubClient.mergeState
+AutoMergeRequest.Method: forgeapi.githubClient.mergeState
 BoundSource: creds._
 BoundSource.Destination: forgeapi.checkBound
 BranchUpdate: forgeapi.Client.UpdateBranch
@@ -120,6 +127,10 @@ BudgetState.Reset: forgeapi.budgetOf
 BudgetState.RotationCursor: forgeapi.budgetOf
 ByForgeID: forgeapi.TestAnAnonymousGiteaFamilyReadRepoCountsItsRequests (test)
 ByRef: conformance.operations (test)
+CancelRequest: forgeapi.Client.CancelAutoMerge
+CancelRequest.BaseRef: forgeapi.checkCancelRequest
+CancelRequest.HeadSHA: forgeapi.checkCancelRequest
+CancelRequest.RepoForgeID: forgeapi.checkCancelRequest
 CapCanPush: forgeapi.RepoCapabilities
 CapHasIssues: forgeapi.RepoCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
@@ -149,6 +160,7 @@ Client.AddLabels: conformance.workItemOperations (test)
 Client.AddReleaseAsset: conformance.workItemOperations (test)
 Client.ArchiveRepo: conformance.repoWriteOperations (test)
 Client.BudgetState: conformance.operations (test)
+Client.CancelAutoMerge: conformance.mergeOperations (test)
 Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: forgeapi.seamConn.Product
 Client.Close: forgeapi.openPinned
@@ -183,6 +195,8 @@ Client.ListRuns: conformance.resolveRun (test)
 Client.ListTags: conformance.workItemOperations (test)
 Client.LockIssue: conformance.workItemOperations (test)
 Client.MergePR: conformance.mergeOperations (test)
+Client.MergeResult: conformance.mergeOperations (test)
+Client.MergeStatus: conformance.mergeOperations (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
 Client.ReadPR: conformance.pullOperations (test)
@@ -240,6 +254,7 @@ CodeListReviewsInvalid: forgeapi.Codes
 CodeListSinceInvalid: forgeapi.Codes
 CodeListStateInvalid: forgeapi.Codes
 CodeMergePending: forgeapi.Codes
+CodeMergeRefused: forgeapi.Codes
 CodeMergeTargetChanged: forgeapi.Codes
 CodeMissingSHA: forgeapi.Codes
 CodeMutationsDisabled: forgeapi.Codes
@@ -262,7 +277,7 @@ CodeRepoArchived: forgeapi.Codes
 CodeRepoOrPRNotVisible: forgeapi.Codes
 CodeRepoRefInvalid: forgeapi.Codes
 CodeRepoRefStale: forgeapi.Codes
-CodeRequestInvalid: forgeapi.Client.ReadRepo
+CodeRequestInvalid: forgeapi.Client.MergeStatus
 CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: creds.heldCode
 CodeRunNotFailed: forgeapi.Codes
@@ -277,6 +292,8 @@ CodeStoreFailed: creds.StoredSource.failed
 CodeStrategyNotAllowed: forgeapi.Codes
 CodeStrategyRequired: forgeapi.Codes
 CodeTLSRefused: forgeapi.Codes
+CodeTicketExpired: forgeapi.Codes
+CodeTicketNotVisible: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
 CodeValidation: creds.grant.answered
 Codeberg: forgeapi.knownInstances
@@ -616,12 +633,13 @@ MergeMerged: forgeapi.githubClient.asyncOutcome
 MergeOutcome: forgeapi.Client.MergePR
 MergeOutcome.Attributed: forgeapi.githubClient.arm
 MergeOutcome.Followup: forgeapi.githubClient.asyncOutcome
+MergeOutcome.Observed: forgeapi.githubClient.mergeResult
 MergeOutcome.Refusal: forgeapi.githubClient.arm
 MergeOutcome.State: forgeapi.githubClient.arm
 MergeOutcome.Ticket: forgeapi.githubClient.asyncConflict
 MergeOutcomeState: forgeapi.MergeOutcome
 MergeOutcomeState.String: an interface's String
-MergeOutcomeUnknown: forgeapi.TestAnArmMergesWhatCanMergeNowAndArmsTheRest (test)
+MergeOutcomeUnknown: forgeapi.TestAMergeResultNotFoundIsReadByThePullRequestAndTheTicketsAge (test)
 MergeRefused: forgeapi.githubClient.arm
 MergeRequest: forgeapi.Client.MergePR
 MergeRequest.ArmLatestHead: forgeapi.refuseMergeInputs
@@ -637,7 +655,16 @@ MergeRequest.ManualCommit: forgeapi.refuseMergeInputs
 MergeRequest.RepoForgeID: forgeapi.checkMergeRequest
 MergeRequest.Strategy: forgeapi.githubClient.mergeMethod
 MergeRouted: forgeapi.githubClient.asyncOutcome
-MergeTicket: forgeapi.MergeOutcome
+MergeStatus: forgeapi.Client.MergeStatus
+MergeStatus.AutoMerge: forgeapi.githubClient.mergeState
+MergeStatus.AutoMergeArmed: forgeapi.githubClient.mergeState
+MergeStatus.MergeCommit: forgeapi.githubClient.mergeState
+MergeStatus.MergedBy: forgeapi.githubClient.mergeState
+MergeStatus.MergedByKind: forgeapi.githubClient.mergeState
+MergeStatus.Moved: forgeapi.githubClient.mergeState
+MergeStatus.State: forgeapi.githubClient.mergeResult
+MergeStatus.WebURL: forgeapi.githubClient.mergeState
+MergeTicket: forgeapi.Client.MergeResult
 Move: forgeapi.CommitChecks
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
@@ -716,9 +743,9 @@ PREdit.Body: forgeapi.checkPREdit
 PREdit.DueDate: forgeapi.checkPREdit
 PREdit.MergeAfter: forgeapi.checkPREdit
 PREdit.Title: forgeapi.checkPREdit
-PRRef: forgeapi.Client.ClosePR
+PRRef: forgeapi.Client.CancelAutoMerge
 PRRef.Number: forgeapi.LabelTarget.number
-PRState: forgeapi.PRStateUnknown
+PRState: forgeapi.MergeOutcome
 PRState.String: an interface's String
 PRStateClosed: forgeapi.giteaPRRecordStates
 PRStateMerged: forgeapi.giteaClient.normalizePull

@@ -248,6 +248,19 @@ const (
 	// request to merge the pull request is pending with other options; the
 	// message quotes them. Kind is [KindConflict] and Retryable true.
 	CodeMergePending = codes.MergePending
+	// CodeMergeRefused is a merge the forge accepted and then refused when it
+	// ran, a background merge's failed result; the message quotes the
+	// forge's. Kind is [KindNotMergeable].
+	CodeMergeRefused = codes.MergeRefused
+	// CodeTicketExpired is a merge ticket whose result the forge no longer
+	// holds: past its retention, on a pull request read open or closed and
+	// unmerged. Kind is [KindNotFound]; the ticket has ended.
+	CodeTicketExpired = codes.TicketExpired
+	// CodeTicketNotVisible is a merge ticket whose result the forge did not
+	// show inside its retention, on a pull request read open or closed and
+	// unmerged, so the credential may have lost sight of it. Kind is
+	// [KindNotFound] and Retryable true; the caller keeps the ticket.
+	CodeTicketNotVisible = codes.TicketNotVisible
 	// CodeStrategyNotAllowed is a merge strategy outside the family's own set,
 	// refused before any request. Kind is [KindUnknown].
 	CodeStrategyNotAllowed = codes.StrategyNotAllowed
@@ -434,6 +447,9 @@ func Codes() []string {
 		CodeStackRequired,
 		CodeMergeTargetChanged,
 		CodeMergePending,
+		CodeMergeRefused,
+		CodeTicketExpired,
+		CodeTicketNotVisible,
 		CodeStrategyNotAllowed,
 		CodeStrategyRequired,
 		CodeCursorInvalid,

@@ -122,6 +122,8 @@ type subject struct {
 	run          forgeapi.RunRef
 	// forgeID is the repository's forge id, which a merge confirms.
 	forgeID int64
+	// ticket is the merge ticket a prelude's merge answered.
+	ticket forgeapi.MergeTicket
 }
 
 // canonicalSubject is the subject every offline case addresses.

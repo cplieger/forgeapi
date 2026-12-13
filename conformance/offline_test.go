@@ -253,26 +253,33 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	}
 	srv, rec := newFixtureServer(t, e.Product, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
+	wire := offlineOptions(srv)
+	if op.dotcom && e.Product == spec.GitHub {
+		conn = forgeapi.Connection{WebBaseURL: "https://github.com"}
+		wire = append(wire, forgeapi.WithWireTransport(toFixture(t, srv)))
+	}
 	attempts := &attemptLog{}
 	s := canonicalSubject(e.Product)
 	var got any
 	var callErr error
 	before, first := 0, 0
 	if op.open != nil {
-		opts := append(offlineOptions(srv), attempts.hook())
+		opts := append(wire, attempts.hook())
 		if conn, err = static(conn, placeholderToken, opts...); err != nil {
 			t.Fatalf("Setup: NewStaticSource: %v", err)
 		}
 		got, callErr = guard(func() (any, error) { return op.open(t.Context(), conn, opts) })
 	} else {
 		client, err := guard(func() (*forgeapi.Client, error) {
-			return newClient(e.Product, conn, append(offlineOptions(srv), attempts.hook())...)
+			return newClient(e.Product, conn, append(wire, attempts.hook())...)
 		})
 		if err != nil {
 			t.Fatalf("Setup: %s client: %v", e.Product, err)
 		}
-		if prelude := op.prelude; prelude != "" {
-			runPrelude(t, e, prelude, client, s)
+		if prelude := op.prelude; prelude != "" && !refuses(e) {
+			if merged, ok := runPrelude(t, e, prelude, client, s).(forgeapi.MergeOutcome); ok {
+				s.ticket = merged.Ticket
+			}
 		}
 		before, first = rec.count(), attempts.len()
 		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
@@ -547,16 +554,38 @@ func TestEveryRequestDecisionTheDesignNamesIsStated(t *testing.T) {
 // needs: a resolved capability, or a response carrying the budget signal the
 // governor reports. Its failure is reported as a setup failure, because a case
 // whose prelude did not run is asserting nothing about its own operation.
-func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) {
+func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) any {
 	t.Helper()
 	pre, ok := operationFor(method)
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
+	got, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) })
+	if err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
 	}
+	return got
 }
+
+// toFixture sends every request to srv whatever host it names, which is how
+// a github.com connection reaches the fixture server.
+func toFixture(t *testing.T, srv *httptest.Server) http.RoundTripper {
+	t.Helper()
+	base, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("Setup: the fixture server's address %q: %v", srv.URL, err)
+	}
+	next := srv.Client().Transport
+	return roundTrip(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host = base.Scheme, base.Host
+		return next.RoundTrip(r)
+	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // ownAttempts are the attempts of product p's family, which drop the reads
 // Open's walk sent to the families asked before it.

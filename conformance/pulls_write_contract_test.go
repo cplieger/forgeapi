@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"context"
+	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -130,4 +131,52 @@ var mergeOperations = []operation{
 			return []check{eq("State", g.State, forgeapi.MergeMerged), eq("Attributed", g.Attributed, true), eq("Refusal", g.Refusal == nil, true)}
 		},
 	},
+	{
+		method:   "Client.MergeResult",
+		zero:     forgeapi.MergeOutcome{},
+		mutation: true,
+		dotcom:   true,
+		prelude:  "Client.MergePR",
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.MergeResult(ctx, s.repo, s.pr, s.ticket)
+		},
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.MergeOutcome)
+			return []check{eq("State", g.State, forgeapi.MergeMerged), eq("Attributed", g.Attributed, true), eq("Refusal", g.Refusal == nil, true)}
+		},
+	},
+	{
+		method: "Client.MergeStatus",
+		zero:   forgeapi.MergeStatus{},
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.MergeStatus(ctx, s.repo, s.pr, s.forgeID)
+		},
+		resolve: resolveMerge,
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.MergeStatus)
+			return []check{
+				eq("State", g.State, forgeapi.PRStateOpen), eq("WebURL", g.WebURL, prWebURL), eq("MergeCommit", g.MergeCommit, ""),
+				eq("MergedBy", g.MergedBy, ""), eq("AutoMergeArmed", g.AutoMergeArmed, forgeapi.SupportNo), eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+			}
+		},
+	},
+	{
+		method:   "Client.CancelAutoMerge",
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return nil, c.CancelAutoMerge(ctx, s.repo, s.pr, forgeapi.CancelRequest{RepoForgeID: s.forgeID, HeadSHA: s.ref, BaseRef: s.target})
+		},
+	},
+}
+
+// resolveMerge points a live merge state read at the newest pull request
+// of the live repository and that repository's forge id.
+func resolveMerge(t *testing.T, c *forgeapi.Client, s *subject) {
+	t.Helper()
+	resolvePR(t, c, s)
+	r, err := c.ReadRepo(t.Context(), forgeapi.ByRef(s.repo))
+	if err != nil {
+		t.Fatalf("Setup: reading %s for its forge id: %v", s.repo.Selector, err)
+	}
+	s.forgeID = r.ForgeID
 }

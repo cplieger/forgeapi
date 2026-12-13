@@ -39,7 +39,13 @@ type PullRequest struct {
 	// MergeStateStatus member such as "CLEAN" or "BLOCKED".
 	Mergeable  string
 	MergeState string
-	Labels     []Label
+	// MergeRequest is the handle of its background merge, and MergeResult
+	// that merge's result, "pending", "merged", "enqueued" or "failed".
+	MergeRequest string
+	MergeResult  string
+	// MergedBy is the login of the account that merged it.
+	MergedBy string
+	Labels   []Label
 	// Reviews are the latest opinionated review states, one per reviewer:
 	// "APPROVED" or "CHANGES_REQUESTED".
 	Reviews []string
@@ -48,14 +54,14 @@ type PullRequest struct {
 	Requested []string
 	Number    int
 	Comments  int
-	Draft     bool
+	// StackPosition is its place in a stack, zero for none, which only
+	// github.com's schema answers.
+	StackPosition int
+	Draft         bool
 	// AutoMerge arms the pull request's auto-merge request.
 	AutoMerge bool
-	// MergeQueue is whether a merge queue takes its base branch, and
-	// StackPosition its place in a stack, zero for none, which only
-	// github.com's schema answers.
-	MergeQueue    bool
-	StackPosition int
+	// MergeQueue is whether a merge queue takes its base branch.
+	MergeQueue bool
 }
 
 // Pulls is the pull request state a [Fake] serves.
@@ -97,7 +103,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		head = map[string]any{keyNameWithOwner: pr.HeadRepo}
 	}
 	if pr.AutoMerge {
-		auto = map[string]any{"enabledAt": stamp(pr.UpdatedAt)}
+		auto = map[string]any{keyEnabledAt: stamp(pr.UpdatedAt)}
 	}
 	node := map[string]any{
 		keyNumber: pr.Number, keyTitle: pr.Title, keyBody: pr.Body, keyURL: s.f.web + "/" + repo + "/pull/" + strconv.Itoa(pr.Number),
@@ -106,11 +112,11 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
 		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
 		"headRefName":    pr.HeadRef, "headRepository": head, "baseRefName": pr.BaseRef, keyHeadRefOID: pr.HeadSHA,
-		"autoMergeRequest": auto, keyLabels: map[string]any{keyTotalCount: len(labels), keyNodes: labels},
+		keyAutoMergeRequest: auto, keyLabels: map[string]any{keyTotalCount: len(labels), keyNodes: labels},
 		"isMergeQueueEnabled": pr.MergeQueue,
 		"totalCommentsCount":  pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{
-			"oid": pr.HeadSHA, "statusCheckRollup": s.f.Commits.rollupOf(repo, pr.HeadSHA, v),
+			keyOID: pr.HeadSHA, "statusCheckRollup": s.f.Commits.rollupOf(repo, pr.HeadSHA, v),
 		}}}},
 	}
 	if v.MergeState {
@@ -266,6 +272,7 @@ func (s *Pulls) restRoutes(m *http.ServeMux) {
 	m.HandleFunc("PUT "+pull+"/update-branch", s.f.writing(s.withPull(s.updateBranch)))
 	m.HandleFunc("PUT "+pull+"/merge-async", s.f.writing(s.withPull(s.mergeAsync)))
 	m.HandleFunc("PUT "+pull+"/merge", s.f.writing(s.withPull(s.mergeSync)))
+	m.HandleFunc("GET "+pull+"/merge-async/{uuid}", authed(s.withPull(s.mergeResult)))
 }
 
 // nodeID is pr's GraphQL node id in repo, which its mutations address it by.
@@ -357,7 +364,7 @@ func (s *Pulls) mutate(w http.ResponseWriter, name string, v *docVariables) {
 	defer s.mu.Unlock()
 	pr := s.byNode(v.ID)
 	if pr == nil {
-		send(w, map[string]any{keyDocData: map[string]any{field: nil}, keyErrors: []any{map[string]any{keyType: "NOT_FOUND", keyPath: []string{field}, keyMessage: "Could not resolve to a node with the global id of '" + v.ID + "'"}}})
+		send(w, map[string]any{keyDocData: map[string]any{field: nil}, keyErrors: []any{map[string]any{keyType: typeNotFound, keyPath: []string{field}, keyMessage: "Could not resolve to a node with the global id of '" + v.ID + "'"}}})
 		return
 	}
 	if name == docUpdateBranch && v.Head != "" && v.Head != pr.HeadSHA {
@@ -391,7 +398,7 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 	}
 	var auto any
 	if pr.AutoMerge {
-		auto = map[string]any{"merge_method": "merge"}
+		auto = map[string]any{keyMergeMethod: "merge"}
 	}
 	state := valueOpen
 	if pr.State != docOpen {

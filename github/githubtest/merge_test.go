@@ -74,3 +74,40 @@ func TestFakeAnswersAQueueAStackAndAnArm(t *testing.T) {
 		})
 	}
 }
+
+// A github.com merge's ticket reads its result, and the merge state names
+// who merged it.
+func TestFakeReadsAMergesResultAndState(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	c := f.Client(t, "ghp_example")
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	pr := forgeapi.PRRef{Number: 1}
+	merged, err := c.MergePR(t.Context(), ref, pr, mergeRequest())
+	if err != nil || merged.Ticket == "" {
+		t.Fatalf("MergePR = (%+v, %v), want an accepted merge with its ticket", merged, err)
+	}
+	if got, err := c.MergeResult(t.Context(), ref, pr, merged.Ticket); err != nil || got.State != forgeapi.MergeMerged || !got.Attributed {
+		t.Errorf("MergeResult = (%+v, %v), want merged by this request", got, err)
+	}
+	st, err := c.MergeStatus(t.Context(), ref, pr, 3)
+	if err != nil || st.State != forgeapi.PRStateMerged || st.MergedBy != user.Login || st.MergeCommit != mergeHead {
+		t.Errorf("MergeStatus = (%+v, %v), want merged by %s at the head", st, err, user.Login)
+	}
+}
+
+func TestFakeCancelsAnArmedAutoMerge(t *testing.T) {
+	f := githubtest.New(t, forgeapi.ProductGHES)
+	f.SetUser(&user)
+	f.AddRepo(&repo)
+	f.Pulls.Add("example/example", &githubtest.PullRequest{
+		Number: 1, State: "OPEN", HeadSHA: mergeHead, BaseRef: "main", HeadRef: "example-feature", Title: "Example pull request", MergeState: "BLOCKED", AutoMerge: true,
+	})
+	c := f.Client(t, "ghp_example")
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	if err := c.CancelAutoMerge(t.Context(), ref, forgeapi.PRRef{Number: 1}, forgeapi.CancelRequest{RepoForgeID: 3, HeadSHA: mergeHead, BaseRef: "main"}); err != nil {
+		t.Fatalf("CancelAutoMerge = %v, want nil", err)
+	}
+	if st, err := c.MergeStatus(t.Context(), ref, forgeapi.PRRef{Number: 1}, 3); err != nil || st.AutoMergeArmed != forgeapi.SupportNo {
+		t.Errorf("MergeStatus after the cancel = (%+v, %v), want nothing armed", st, err)
+	}
+}

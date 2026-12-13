@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,7 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	})
 	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v1.0.0", Commit: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"})
 	f.Pulls.Add("example/example", &githubtest.PullRequest{
+		MergeRequest: "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42", MergeResult: "merged", AutoMerge: true,
 		Number: 1, Title: "Example pull request", Body: "Example body.", State: "OPEN", Author: "example-user", AuthorType: "User",
 		HeadRef: "example-feature", HeadRepo: "example/example", BaseRef: "main", HeadSHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
 		Mergeable: "MERGEABLE", MergeState: "CLEAN", Labels: []githubtest.Label{{Name: "example-label", Color: "ededed", Description: "Example label."}},
@@ -346,20 +348,25 @@ var writeRequests = map[string]recordedRequest{
 	"POST /repos/example/example/pulls/1/requested_reviewers":       {body: `{"reviewers":["example-reviewer"]}`},
 	"PUT /repos/example/example/pulls/1/update-branch":              {},
 	"PUT /repos/example/example/pulls/1/merge":                      {body: `{"sha":"` + sha + `","merge_method":"merge"}`},
+	"PUT /repos/example/example/pulls/1/merge-async":                {body: `{"sha":"` + sha + `","merge_method":"merge","merge_action":"default","bypass_rules":false}`},
 	"PUT /repos/example/example/topics":                             {body: `{"names":["example"]}`},
 }
 
 // documentRequests is the document each fixture holding one sends, by the
 // fixture's file name.
 var documentRequests = map[string]string{
-	"Client.CommitStatus.json": `{"operationName":"CommitRollup","variables":{"owner":"example","name":"example","ref":"` + sha + `","first":100}}`,
-	"Client.ListLabels.json":   `{"operationName":"RepoLabels","variables":{"owner":"example","name":"example","first":100}}`,
-	"Client.ListMyIssues.json": `{"operationName":"IssueMine","variables":{"q":"type:issue author:@me state:open","first":100}}`,
-	"Client.ListMyPRs.json":    `{"operationName":"PRMine","variables":{"q":"type:pr author:@me state:open","first":15,"mergeState":true,"reviews":true}}`,
-	"Client.ListPRs.json":      `{"operationName":"PRList","variables":{"owner":"example","name":"example","first":30,"states":["OPEN"],"mergeState":true,"reviews":true}}`,
-	"Client.SetDraft.json":     `{"operationName":"ConvertToDraft","variables":{"id":"PR_example/example#1"}}`,
-	"Client.MergePR.json":      `{"operationName":"MergeTargetEnterprise","variables":{"owner":"example","name":"example","number":1}}`,
-	"Client.ReadPR.json":       `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":1,"mergeState":true,"reviews":true}}`,
+	"Client.CommitStatus.json":      `{"operationName":"CommitRollup","variables":{"owner":"example","name":"example","ref":"` + sha + `","first":100}}`,
+	"Client.ListLabels.json":        `{"operationName":"RepoLabels","variables":{"owner":"example","name":"example","first":100}}`,
+	"Client.ListMyIssues.json":      `{"operationName":"IssueMine","variables":{"q":"type:issue author:@me state:open","first":100}}`,
+	"Client.ListMyPRs.json":         `{"operationName":"PRMine","variables":{"q":"type:pr author:@me state:open","first":15,"mergeState":true,"reviews":true}}`,
+	"Client.ListPRs.json":           `{"operationName":"PRList","variables":{"owner":"example","name":"example","first":30,"states":["OPEN"],"mergeState":true,"reviews":true}}`,
+	"Client.SetDraft.json":          `{"operationName":"ConvertToDraft","variables":{"id":"PR_example/example#1"}}`,
+	"Client.MergePR.json":           `{"operationName":"MergeTargetEnterprise","variables":{"owner":"example","name":"example","number":1}}`,
+	"Client.MergeResult.json":       `{"operationName":"MergeTarget","variables":{"owner":"example","name":"example","number":1}}`,
+	"Client.MergeStatus.json":       `{"operationName":"MergeState","variables":{"owner":"example","name":"example","number":1}}`,
+	"Client.CancelAutoMerge.json":   `{"operationName":"MergeTargetEnterprise","variables":{"owner":"example","name":"example","number":1}}`,
+	"Client.CancelAutoMerge.json#2": `{"operationName":"DisableAutoMerge","variables":{"id":"PR_example/example#1"}}`,
+	"Client.ReadPR.json":            `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":1,"mergeState":true,"reviews":true}}`,
 }
 
 // fixtureRoute is one route a conformance fixture records.
@@ -433,10 +440,17 @@ func TestFakesAnswerAsRecorded(t *testing.T) {
 		if err := json.Unmarshal(b, &fx); err != nil {
 			t.Fatalf("Setup: decoding %s: %v", file, err)
 		}
+		documents := 0
 		for _, w := range fx.Routes {
 			name := filepath.Base(file) + "_" + w.Method + strings.ReplaceAll(w.Path, "/", "_")
+			key := filepath.Base(file)
+			if w.GraphQL {
+				if documents++; documents > 1 {
+					key += "#" + strconv.Itoa(documents)
+				}
+			}
 			t.Run(name, func(t *testing.T) {
-				answerAsRecorded(t, filepath.Base(file), &w)
+				answerAsRecorded(t, key, &w)
 			})
 			checked++
 		}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
@@ -39,6 +40,7 @@ var githubNotMergeableNow = map[string]string{
 }
 
 const (
+	githubVarNumber     = "number"
 	githubMergeAsyncRow = "PUT /repos/{owner}/{repo}/pulls/{number}/merge-async"
 	githubMergeRow      = "PUT /repos/{owner}/{repo}/pulls/{number}/merge"
 	githubMergeFunc     = "github/merge.Merge"
@@ -112,7 +114,7 @@ func (c *githubClient) mergeTarget(ctx context.Context, op string, repo RepoRef,
 	owner, name, _ := strings.Cut(repo.Selector, "/")
 	doc := c.edition(githubwire.MergeTarget, githubwire.MergeTargetEnterprise)
 	var payload githubwire.DocTargetPayload
-	result, err := c.execute(ctx, op, doc, map[string]any{githubVarOwner: owner, paramName: name, "number": pr.Number}, &payload)
+	result, err := c.execute(ctx, op, doc, map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number}, &payload)
 	if err != nil {
 		return githubTarget{}, err
 	}
@@ -149,28 +151,41 @@ func (c *githubClient) mergeTarget(ctx context.Context, op string, repo RepoRef,
 // closed, stacked, queued, a head pushed since, a retarget. via names the
 // extension function a stack or a queue merges through.
 func (c *githubClient) targetVerdict(ctx context.Context, op string, t *githubTarget, head, base, via string) (MergeOutcome, bool) {
-	p := t.pull
-	switch transport.FoldASCII(p.State) {
+	switch transport.FoldASCII(t.pull.State) {
 	case memberMerged:
 		return MergeOutcome{State: MergeMerged}, true
 	case stateClosedName:
 		return c.refusedMerge(ctx, op, githubReadEx, t.answer, CodeNotMergeable, codes.KindNotMergeable, "this pull request is closed"), true
 	}
-	switch direct, code := githubDirect(p.MergeQueue, p.StackEntry != nil); {
-	case direct == SupportNo && code == CodeStackRequired:
-		return c.refusedMerge(ctx, op, githubReadEx, t.answer, code, codes.KindNotMergeable,
-			"this pull request sits in a stack, whose merge takes the open pull requests below it; merge it with "+via), true
-	case direct == SupportNo:
-		return c.refusedMerge(ctx, op, githubReadEx, t.answer, code, codes.KindNotMergeable,
-			"a merge queue decides this pull request's merge; merge it with "+via), true
-	case !transport.EqualASCIIFold(p.HeadRefOID, head):
-		return c.refusedMerge(ctx, op, githubReadEx, t.answer, CodeStaleHead, codes.KindConflict,
-			"this pull request's head moved since you confirmed it; read it again"), true
-	case p.BaseRefName != base:
-		return c.refusedMerge(ctx, op, githubReadEx, t.answer, CodeMergeTargetChanged, codes.KindConflict,
-			"this pull request now merges into "+t.answer.Quote(p.BaseRefName).String()+", not the branch you confirmed; check it again"), true
+	code, kind, words := githubTargetFact(t, head, base, via, githubStaleMerge)
+	if code == "" {
+		return MergeOutcome{}, false
 	}
-	return MergeOutcome{}, false
+	return c.refusedMerge(ctx, op, githubReadEx, t.answer, code, kind, words), true
+}
+
+// The words a moved head is refused with, by the write it stops.
+const (
+	githubStaleMerge  = "this pull request's head moved since you confirmed it; read it again"
+	githubStaleCancel = "this pull request was pushed to since you looked; its auto-merge may have been set again on the new head: check it again"
+)
+
+// githubTargetFact is the refusal an open pull request's read gives a write
+// on it before any write, empty where none: a stack, a merge queue (both
+// whatever the head), a head other than head, a base other than base.
+func githubTargetFact(t *githubTarget, head, base, via, stale string) (code string, kind codes.Kind, words string) {
+	p := t.pull
+	switch direct, refusal := githubDirect(p.MergeQueue, p.StackEntry != nil); {
+	case direct == SupportNo && refusal == CodeStackRequired:
+		return refusal, codes.KindNotMergeable, "this pull request sits in a stack, whose merge takes the open pull requests below it; use " + via
+	case direct == SupportNo:
+		return refusal, codes.KindNotMergeable, "a merge queue decides this pull request's merge; use " + via
+	case !transport.EqualASCIIFold(p.HeadRefOID, head):
+		return CodeStaleHead, codes.KindConflict, stale
+	case p.BaseRefName != base:
+		return CodeMergeTargetChanged, codes.KindConflict, "this pull request now merges into " + t.answer.Quote(p.BaseRefName).String() + ", not the branch you confirmed; check it again"
+	}
+	return "", codes.KindUnknown, ""
 }
 
 // mergeMethod is the method the merge sends: the strategy named, the one
@@ -386,16 +401,54 @@ type githubBinding struct {
 	pr      PRRef
 }
 
+// githubTicket is a ticket's contents.
+type githubTicket struct {
+	at         time.Time
+	provenance string
+	uuid       string
+	bound      githubBinding
+}
+
+// ticketCall is the call a ticket's digest names: this connection, bound's
+// repository id and pull request.
+func (c *githubClient) ticketCall(bound githubBinding) transport.PageCall {
+	return c.core.PageCall("MergeTicket", strconv.FormatInt(bound.forgeID, 10)+"#"+strconv.Itoa(bound.pr.Number), &transport.ListSettings{})
+}
+
 // mintTicket is the ticket for a pending merge's handle, bound to this
-// connection and bound, ok false
-// for a handle the ticket cannot carry.
+// connection and bound and stamped now, ok false for a handle that is not
+// a UUID, which the result route's path carries.
 func (c *githubClient) mintTicket(bound githubBinding, provenance, uuid string) (MergeTicket, bool) {
-	if uuid == "" || strings.ContainsAny(uuid, ". ") || len(uuid) > 64 {
+	if uuid == "" || len(uuid) > 64 || strings.Trim(uuid, "0123456789abcdefABCDEF-") != "" {
 		return "", false
 	}
 	at := strconv.FormatInt(c.now().Unix(), 10)
-	call := c.core.PageCall("MergeTicket", strconv.FormatInt(bound.forgeID, 10)+"#"+strconv.Itoa(bound.pr.Number), &transport.ListSettings{})
-	return MergeTicket(call.MintPosition(githubTicketPrefix, provenance, at, uuid)), true
+	id := strconv.FormatInt(bound.forgeID, 10)
+	return MergeTicket(c.ticketCall(bound).MintPosition(githubTicketPrefix, provenance, at, uuid, id)), true
+}
+
+// readTicket is t's contents, refused [CodeCursorInvalid] where this
+// connection did not mint it for pr.
+func (c *githubClient) readTicket(pr PRRef, t MergeTicket) (githubTicket, error) {
+	invalid := localError(CodeCursorInvalid, "the ticket was not minted by this connection for this pull request")
+	parts := strings.Split(string(t), ".")
+	if len(parts) != 6 || parts[0]+"." != githubTicketPrefix {
+		return githubTicket{}, invalid
+	}
+	forgeID, err := strconv.ParseInt(parts[4], 10, 64)
+	if err != nil || forgeID <= 0 {
+		return githubTicket{}, invalid
+	}
+	bound := githubBinding{forgeID: forgeID, pr: pr}
+	fields, err := c.ticketCall(bound).ResumePosition(transport.Cursor(t), githubTicketPrefix, 4)
+	if err != nil {
+		return githubTicket{}, invalid
+	}
+	at, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil || (fields[0] != githubTicketOwn && fields[0] != githubTicketAdopted) {
+		return githubTicket{}, invalid
+	}
+	return githubTicket{at: time.Unix(at, 0), provenance: fields[0], uuid: fields[2], bound: bound}, nil
 }
 
 // mergeSync is GHES's synchronous merge, its only merge route, sent only on

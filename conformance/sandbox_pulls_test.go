@@ -43,7 +43,9 @@ var pullLiveMutations = map[string]liveMutation{
 		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-edit") },
 		fixes:   func(s subject) map[string]any { return openedPR(s, forgeapi.PRStateOpen) },
 	},
-	"Client.MergePR": {prepare: prepareMerge},
+	"Client.MergePR":         {prepare: prepareMerge},
+	"Client.MergeResult":     {prepare: prepareMerge},
+	"Client.CancelAutoMerge": {prepare: prepareMerge},
 	"Client.SetDraft": {
 		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-draft") },
 	},

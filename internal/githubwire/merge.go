@@ -1,5 +1,7 @@
 package githubwire
 
+import "time"
+
 // MergeTarget is what a merge reads before its write, decoded into
 // [DocTargetPayload]: the repository's id and allowed methods, and the pull
 // request's node id, state, head, target branch, whether a merge queue
@@ -18,7 +20,7 @@ func mergeTarget(name, stack string) Document {
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
     pullRequest(number: $number) {
-      id state headRefOid baseRefName mergeStateStatus isMergeQueueEnabled` + stack + `
+      id state headRefOid baseRefName mergeStateStatus isMergeQueueEnabled autoMergeRequest { enabledAt }` + stack + `
     }
   }
 }
@@ -38,7 +40,64 @@ var EnableAutoMerge = Document{
 `,
 }
 
+// DisableAutoMerge cancels a pull request's armed auto-merge (fpt schema
+// disablePullRequestAutoMerge, DisablePullRequestAutoMergeInput).
+var DisableAutoMerge = Document{
+	Name: "DisableAutoMerge",
+	Text: `mutation DisableAutoMerge($id: ID!) {
+  disablePullRequestAutoMerge(input: {pullRequestId: $id}) { pullRequest { autoMergeRequest { enabledAt } } }
+}
+`,
+}
+
+// MergeState is one pull request's merge state, decoded into
+// [DocStatePayload]: its state, merge commit and merging account, and its
+// armed auto-merge with every fact GitHub states of it (fpt schema
+// PullRequest.mergeCommit, mergedBy, autoMergeRequest; AutoMergeRequest).
+var MergeState = Document{
+	Name:    "MergeState",
+	Absence: RepositoryRoot,
+	Text: `query MergeState($owner: String!, $name: String!, $number: Int!) {` + rateLimitSelection + `
+  repository(owner: $owner, name: $name) {
+    databaseId nameWithOwner
+    pullRequest(number: $number) {
+      state url mergeCommit { oid } mergedBy { __typename login }
+      autoMergeRequest { enabledAt enabledBy { login } mergeMethod commitHeadline commitBody authorEmail }
+    }
+  }
+}
+`,
+}
+
 type (
+	// DocStatePayload is [MergeState]'s data.
+	DocStatePayload struct {
+		RateLimit  *DocRateLimit `json:"rateLimit"`
+		Repository *struct {
+			Pull *struct {
+				MergeCommit *struct {
+					OID string `json:"oid"`
+				} `json:"mergeCommit"`
+				MergedBy  *DocActor    `json:"mergedBy"`
+				AutoMerge *DocArmFacts `json:"autoMergeRequest"`
+				State     string       `json:"state"`
+				URL       string       `json:"url"`
+			} `json:"pullRequest"`
+			NameWithOwner string `json:"nameWithOwner"`
+			DatabaseID    int64  `json:"databaseId"`
+		} `json:"repository"`
+	}
+
+	// DocArmFacts is an armed auto-merge as [MergeState] selects it.
+	DocArmFacts struct {
+		EnabledAt *time.Time `json:"enabledAt"`
+		EnabledBy *DocActor  `json:"enabledBy"`
+		Headline  *string    `json:"commitHeadline"`
+		Body      *string    `json:"commitBody"`
+		Email     *string    `json:"authorEmail"`
+		Method    string     `json:"mergeMethod"`
+	}
+
 	// DocTargetPayload is [MergeTarget]'s data.
 	DocTargetPayload struct {
 		RateLimit  *DocRateLimit  `json:"rateLimit"`
@@ -64,6 +123,7 @@ type (
 		BaseRefName      string         `json:"baseRefName"`
 		MergeStateStatus string         `json:"mergeStateStatus"`
 		MergeQueue       bool           `json:"isMergeQueueEnabled"`
+		AutoMerge        *DocAutoMerge  `json:"autoMergeRequest"`
 		StackEntry       *DocStackEntry `json:"stackEntry"`
 	}
 
@@ -104,3 +164,8 @@ func (p *DocTargetPayload) Cost() int {
 
 // Cost is zero: a mutation's root selects no rate limit.
 func (DocArmPayload) Cost() int { return 0 }
+
+// Cost is the points the document charged, as its rate-limit block states.
+func (p *DocStatePayload) Cost() int {
+	return p.RateLimit.charged()
+}
