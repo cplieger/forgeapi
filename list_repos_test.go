@@ -51,7 +51,10 @@ func (f *repoListForge) serve(t *testing.T) *httptest.Server {
 		}
 		f.mu.Lock()
 		f.sent = append(f.sent, repoListSent{key: key, query: r.URL.Query(), body: string(body)})
-		a, ok := f.answers[key]
+		a, ok := f.answers[key+"?"+r.URL.RawQuery]
+		if !ok {
+			a, ok = f.answers[key]
+		}
 		f.mu.Unlock()
 		if !ok {
 			a = repoListAnswer{status: http.StatusNotFound, body: `{"message":"Not Found"}`}
@@ -234,30 +237,65 @@ func TestWithVisibilityIsSentAsTheForgesFilterWhereItHasOne(t *testing.T) {
 	})
 }
 
-// GitLab answers a private profile's projects as an empty list ("List a
-// user's projects", doc/api/projects.md), so only an empty first page the
-// route served is marked; a page the private filter emptied is not.
+// GitLab answers a private profile's projects as an empty list, and its
+// visibility parameter holds the list to one level ("List a user's
+// projects", doc/api/projects.md), so an empty first page is hidden only
+// where no filter was sent or the user's projects at every level are empty
+// too; a page the private filter emptied on the client is not.
 func TestGitLabAUserNamespacesEmptyFirstPageIsProfileHidden(t *testing.T) {
-	userRoute := "GET /api/v4/users/example/projects"
+	const (
+		userRoute = "GET /api/v4/users/example/projects"
+		probe     = userRoute + "?page=1&per_page=1"
+	)
 	for _, test := range []struct {
-		name   string
-		body   string
-		hidden bool
+		answers map[string]repoListAnswer
+		name    string
+		opts    []ListOption
+		sent    int
+		hidden  bool
 	}{
-		{name: "an_empty_list", body: repoRows(), hidden: true},
-		{name: "a_list_the_private_filter_emptied", body: repoRows(gitlabListRow(3, "public"))},
+		{name: "an_unfiltered_empty_list", answers: map[string]repoListAnswer{userRoute: {body: repoRows()}}, sent: 1, hidden: true},
+		{
+			name: "a_filtered_empty_list_of_a_user_with_projects", opts: []ListOption{WithVisibility(VisibilityPrivate)}, sent: 2,
+			answers: map[string]repoListAnswer{userRoute: {body: repoRows()}, probe: {body: repoRows(gitlabListRow(3, "public"))}},
+		},
+		{
+			name: "a_filtered_empty_list_of_a_hidden_profile", opts: []ListOption{WithVisibility(VisibilityPrivate)}, sent: 2, hidden: true,
+			answers: map[string]repoListAnswer{userRoute: {body: repoRows()}, probe: {body: repoRows()}},
+		},
+		{
+			name: "a_list_the_private_filter_emptied", opts: []ListOption{WithVisibility(VisibilityPrivate)}, sent: 1,
+			answers: map[string]repoListAnswer{userRoute: {body: repoRows(gitlabListRow(3, "public"))}},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newRepoListForge(map[string]repoListAnswer{userRoute: {body: test.body}})
-			page, err := repoListClient(t, "gitlab", f, "").ListRepos(t.Context(), WithOwner("example"), WithVisibility(VisibilityPrivate))
+			f := newRepoListForge(test.answers)
+			page, err := repoListClient(t, "gitlab", f, "").ListRepos(t.Context(), append([]ListOption{WithOwner("example")}, test.opts...)...)
 			if err != nil || len(page.Items) != 0 {
 				t.Fatalf("ListRepos = (%+v, %v), want no rows", page, err)
 			}
 			if hidden := page.Partial != nil && page.Partial.Reason == PartialProfileHidden; hidden != test.hidden {
 				t.Errorf("ListRepos = partial %+v, want profile_hidden %t", page.Partial, test.hidden)
 			}
+			sent := 0
+			for _, key := range f.keys() {
+				if key == userRoute {
+					sent++
+				}
+			}
+			if sent != test.sent {
+				t.Errorf("ListRepos sent the user route %d times, want %d", sent, test.sent)
+			}
 		})
 	}
+	t.Run("list_all_of_a_filtered_empty_list", func(t *testing.T) {
+		f := newRepoListForge(map[string]repoListAnswer{userRoute: {body: repoRows()}, probe: {body: repoRows(gitlabListRow(3, "public"))}})
+		c := repoListClient(t, "gitlab", f, "")
+		rows, err := ListAll(t.Context(), c.ListRepos, func(r Repository) int64 { return r.ForgeID }, WithOwner("example"), WithVisibility(VisibilityPrivate))
+		if err != nil || len(rows) != 0 {
+			t.Errorf("ListAll = (%+v, %v), want the whole empty list", rows, err)
+		}
+	})
 }
 
 // GitLab's projects routes take visibility as public, internal or private

@@ -145,15 +145,29 @@ func gitlabVisibilityQuery(query url.Values, set *transport.ListSettings) {
 // userProjects reads one page of the owner's personal namespace. An empty
 // first page is [PartialProfileHidden]: GitLab answers a private profile's
 // projects as an empty list ("List a user's projects", doc/api/projects.md).
+// Under a visibility filter an empty first page is also a user with no
+// project at that level, so one unfiltered project tells the two apart.
 func (c *gitlabClient) userProjects(ctx context.Context, op string, owner gitlabOwnerRoutes, query url.Values, set *transport.ListSettings, walk gitlabRestWalk) (Page[Repository], error) {
 	if owner.user == "" {
 		return Page[Repository]{}, c.ownerUnresolved(ctx, op, owner.lookup)
 	}
-	page, rows, err := c.projectRows(ctx, op, "GET /users/{owner}/projects", []transport.Part{transport.Literal("/users/"), transport.Segment(owner.user), transport.Literal("/projects")}, query, set, walk)
-	if err == nil && walk.page == 1 && rows == 0 {
-		page.Partial = c.profileHidden()
+	route := []transport.Part{transport.Literal("/users/"), transport.Segment(owner.user), transport.Literal("/projects")}
+	page, rows, err := c.projectRows(ctx, op, "GET /users/{owner}/projects", route, query, set, walk)
+	if err != nil || walk.page != 1 || rows != 0 {
+		return page, err
 	}
-	return page, err
+	if set.VisibilitySet {
+		var probed []gitlabwire.RestProjectID
+		probe := url.Values{gitlabKeyPage: {"1"}, gitlabKeyPerPage: {"1"}}
+		if _, err := c.readListed(ctx, op, "GET /users/{owner}/projects", route, probe, set, &probed); err != nil {
+			return Page[Repository]{}, err
+		}
+		if len(probed) != 0 {
+			return page, nil
+		}
+	}
+	page.Partial = c.profileHidden()
+	return page, nil
 }
 
 // gitlabOwnerRoutes is where an owner-scoped list addresses its owner: the group
