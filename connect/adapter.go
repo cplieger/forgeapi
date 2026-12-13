@@ -15,12 +15,13 @@ import (
 
 // The rows [Adapter] answers, by name, for an AdapterUse's Mount and Skip.
 const (
-	RowDetect      = "forge.detect"
-	RowCheck       = "forge.check"
-	RowSave        = "forge.save"
-	RowRemove      = "forge.remove"
-	RowDeviceStart = "forge.device.start"
-	RowDeviceRead  = "forge.device.read"
+	RowDetect       = "forge.detect"
+	RowCheck        = "forge.check"
+	RowSave         = "forge.save"
+	RowRemove       = "forge.remove"
+	RowDeviceStart  = "forge.device.start"
+	RowDeviceRead   = "forge.device.read"
+	RowDeviceCancel = "forge.device.cancel"
 )
 
 // adapterName is the adapter's name in a table, each row's provenance.
@@ -73,6 +74,7 @@ func Adapter[D any](c *Connector, rows Rows[D]) (*httpwire.Adapter, error) {
 			httpwire.Bind(RowDetect, h.detect), httpwire.Bind(RowCheck, h.check),
 			httpwire.Bind(RowSave, h.save), httpwire.Bind(RowRemove, h.remove),
 			httpwire.Bind(RowDeviceStart, h.start), httpwire.Bind(RowDeviceRead, h.read),
+			httpwire.Bind(RowDeviceCancel, h.cancel),
 		},
 	}, nil
 }
@@ -151,6 +153,13 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 			Description: "Answers how far the caller's device sign-in got, sending nothing to the forge. A handle another caller started, or one that ended and was swept, answers not_found.",
 			Params:      reflect.TypeFor[HandleParams](), Response: reflect.TypeFor[DeviceResult](),
 			Codes: []errcode.Code{codeNotFound},
+		},
+		{
+			Name: RowDeviceCancel, Method: http.MethodDelete, Path: "/forges/devices/{handle}", Access: rows.Access, Adapter: adapterName,
+			Summary:     "Cancel a device sign-in",
+			Description: "Ends the caller's device sign-in whatever its state and frees its place at once, sending nothing to the forge; a grant the person approves after it is handed to nobody. A handle another caller started, one already cancelled, or one that ended and was swept answers not_found.",
+			Params:      reflect.TypeFor[HandleParams](),
+			Codes:       []errcode.Code{codeNotFound},
 		},
 	}
 }
@@ -261,6 +270,14 @@ func (h *handlers[D]) read(ctx context.Context, call httpwire.Call[HandleParams,
 		return DeviceResult{}, err
 	}
 	return deviceResult(&dev), nil
+}
+
+func (h *handlers[D]) cancel(ctx context.Context, call httpwire.Call[HandleParams, noneQ, noneB, noneH]) (httpwire.None, error) {
+	caller, err := h.caller(ctx)
+	if err != nil {
+		return httpwire.None{}, err
+	}
+	return httpwire.None{}, h.c.CancelDevice(caller, string(call.Params.Handle))
 }
 
 // caller answers the consumer's Caller, Retarget unset.

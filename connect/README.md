@@ -2,7 +2,7 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/forgeapi/connect.svg)](https://pkg.go.dev/github.com/cplieger/forgeapi/connect) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/forgeapi?filename=connect%2Fgo.mod)](https://github.com/cplieger/forgeapi/blob/main/connect/go.mod)
 
-connect is the server half of connecting a forge account in your Go app: it detects the forge, runs a device sign-in, checks what a credential can do, and saves, removes or moves a connection, as six [httpwire](https://pkg.go.dev/github.com/cplieger/go/httpwire) rows over forgeapi and its `creds` store.
+connect is the server half of connecting a forge account in your Go app: it detects the forge, runs a device sign-in, checks what a credential can do, and saves, removes or moves a connection, as seven [httpwire](https://pkg.go.dev/github.com/cplieger/go/httpwire) rows over forgeapi and its `creds` store.
 
 It is its own module beside forgeapi, so an app that does not serve these rows never builds httpwire. It is in development: its `connect/v1.0.0-dev.N` tags change without notice until its first stable tag. It is licensed under Apache-2.0.
 
@@ -47,7 +47,7 @@ if err != nil {
 }
 table.Adapters = append(table.Adapters, httpwire.AdapterUse{Adapter: adapter, Mount: []string{
     connect.RowDetect, connect.RowCheck, connect.RowSave, connect.RowRemove,
-    connect.RowDeviceStart, connect.RowDeviceRead,
+    connect.RowDeviceStart, connect.RowDeviceRead, connect.RowDeviceCancel,
 }})
 ```
 

@@ -64,6 +64,7 @@ func Table(a *httpwire.Adapter) (*httpwire.Table, error) {
 		},
 		Adapters: []httpwire.AdapterUse{{Adapter: a, Mount: []string{
 			connect.RowDetect, connect.RowCheck, connect.RowSave, connect.RowRemove, connect.RowDeviceStart, connect.RowDeviceRead,
+			connect.RowDeviceCancel,
 		}}},
 	}, nil
 }

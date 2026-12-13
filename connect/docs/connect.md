@@ -1,6 +1,6 @@
 # connect's rows
 
-connect serves a forge connection's lifecycle as six httpwire rows. This page covers each row, what it answers, the codes it can refuse with, the version a remove takes, a retarget and a device sign-in, for anyone wiring connect into an app or writing its client.
+connect serves a forge connection's lifecycle as seven httpwire rows. This page covers each row, what it answers, the codes it can refuse with, the version a remove takes, a retarget and a device sign-in, for anyone wiring connect into an app or writing its client.
 
 ## The rows
 
@@ -14,6 +14,7 @@ Each path is relative to the table's `Prefix`, `/api` for a product table.
 | `forge.remove` | `DELETE /forges/{key}?version=` | `Rows.Change` | `revoked`, whether the forge ended the removed token |
 | `forge.device.start` | `POST /forges/devices/start` | `Rows.Access` | a device sign-in: its handle, the user code, the verification page, the expiry and the poll interval in milliseconds |
 | `forge.device.read` | `GET /forges/devices/{handle}/read` | `Rows.Access` | the same sign-in, as far as it got: `polling`, `granted`, `saved` with the version, or `ended` with the code that ended it |
+| `forge.device.cancel` | `DELETE /forges/devices/{handle}` | `Rows.Access` | `204` with no body: the sign-in ended and its place freed |
 
 A request body carries your own connection type under `connection`, beside connect's members: the `key`, a pasted `token`, a sign-in's `device` handle and an optional `probe` of an `owner` and its `needs`. A draft with no `token` and no `device` keeps the saved credential, or carries an App key that your `Draft` sets.
 
@@ -48,7 +49,7 @@ A draft that keeps a saved secret and names another destination or App grant tha
 
 ## A device sign-in
 
-`forge.device.start` runs the same retarget gate, then starts an OAuth device grant for the OAuth application `Rows.Grant` names, on GitHub or GitLab over `https`. One server-side poller per handle polls at the grant's own interval; `forge.device.read` reads its state and never polls. A handle is its starter's alone: another principal or session reads `not_found`, as an unknown or swept handle does. A principal holds at most 16 sign-ins and the process 256, every sign-in counting until a minute after its code expires, and a start past either answers `forge_device_busy`. No row cancels a sign-in: an app that offers a cancel frees its place at once through `Connector.CancelDevice`. `forge.check` and `forge.save` take the handle as the draft's `device`; one save consumes it, and any other request on it answers `grant_consumed`.
+`forge.device.start` runs the same retarget gate, then starts an OAuth device grant for the OAuth application `Rows.Grant` names, on GitHub or GitLab over `https`. One server-side poller per handle polls at the grant's own interval; `forge.device.read` reads its state and never polls. A handle is its starter's alone: another principal or session reads `not_found`, as an unknown or swept handle does. A principal holds at most 16 sign-ins and the process 256, every sign-in counting until a minute after its code expires, and a start past either answers `forge_device_busy`. `forge.device.cancel` ends a sign-in whatever its state and frees its place at once, sending nothing to the forge, as `Connector.CancelDevice` does in Go; a grant the person approves after it is handed to nobody, and the handle then reads `not_found` on every row. `forge.check` and `forge.save` take the handle as the draft's `device`; one save consumes it, and any other request on it answers `grant_consumed`.
 
 ## The codes
 
