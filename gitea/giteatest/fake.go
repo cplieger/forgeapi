@@ -390,7 +390,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("GET /repositories/{id}", authed(f.repoByID))
 	m.HandleFunc("GET /repos/{owner}/{repo}", f.withRepo(f.readRepo))
 	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.withRepo(f.editRepo)))
-	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", authed(f.withRepo(f.replaceTopics)))
+	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", authed(f.withRepo(replaceTopics)))
 	f.Issues.routes(m)
 	f.Checks.routes(m)
 	f.Releases.routes(m)
@@ -590,7 +590,7 @@ func (f *Fake) whoami(w http.ResponseWriter, _ *http.Request) {
 	send(w, f.userRecord(u))
 }
 
-func (f *Fake) orgRecord(o *Org) map[string]any {
+func orgRecord(o *Org) map[string]any {
 	visibility := o.Visibility
 	if visibility == "" {
 		visibility = valuePublic
@@ -607,7 +607,7 @@ func (f *Fake) myOrgs(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	rows := make([]map[string]any, 0, len(f.orgs))
 	for i := range f.orgs {
-		rows = append(rows, f.orgRecord(&f.orgs[i]))
+		rows = append(rows, orgRecord(&f.orgs[i]))
 	}
 	f.mu.Unlock()
 	send(w, paged(w, r, rows))
@@ -626,7 +626,7 @@ func (f *Fake) org(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	send(w, f.orgRecord(&o))
+	send(w, orgRecord(&o))
 }
 
 // userByLogin answers the user of that login, or an organization of it as
@@ -809,7 +809,7 @@ func (f *Fake) editRepo(w http.ResponseWriter, r *http.Request, x *Repo) {
 
 // replaceTopics makes the body's topics the repository's, lower case, and
 // answers 204 (gitea-src routers/api/v1/repo/topic.go:75-132).
-func (f *Fake) replaceTopics(w http.ResponseWriter, r *http.Request, x *Repo) {
+func replaceTopics(w http.ResponseWriter, r *http.Request, x *Repo) {
 	var body struct {
 		Topics []string `json:"topics"`
 	}

@@ -109,7 +109,7 @@ var liveMutations = map[string]liveMutation{
 	},
 	"Client.SetCommitStatus": {
 		prepare: func(t *testing.T, l *lane, s *subject) {
-			_, s.ref = mustBranchWithCommit(t, l, laneName("status"))
+			s.ref = mustBranchWithCommit(t, l, laneName("status"))
 		},
 		fixes: func(subject) map[string]any {
 			return map[string]any{
@@ -302,15 +302,15 @@ func carriesLabel(ctx context.Context, l *lane, s subject, want bool) error {
 }
 
 // mustBranchWithCommit makes a branch one commit ahead of the default branch,
-// registers its removal, and answers the branch and the commit.
-func mustBranchWithCommit(t *testing.T, l *lane, name string) (branch, sha string) {
+// registers its removal, and answers the commit.
+func mustBranchWithCommit(t *testing.T, l *lane, name string) string {
 	t.Helper()
 	sha, err := l.createBranchWithCommit(t.Context(), name)
 	if err != nil {
 		t.Fatalf("Setup: creating the branch %s with a commit: %v", name, err)
 	}
 	l.later(t, "deleting the branch "+name, func(ctx context.Context) error { return l.deleteBranch(ctx, name) })
-	return name, sha
+	return sha
 }
 
 // runWait is how long a case waits for the sandbox's own CI: the product's
@@ -339,7 +339,7 @@ func runWait(t *testing.T, s *subject, what string) time.Duration {
 func prepareRerun(t *testing.T, l *lane, s *subject) {
 	t.Helper()
 	bound := runWait(t, s, "no run ever finishes there with a failed job to re-run")
-	_, sha := mustBranchWithCommit(t, l, laneCIName("rerun"))
+	sha := mustBranchWithCommit(t, l, laneCIName("rerun"))
 	v, err := l.waitForRuns(t.Context(), sha, bound, func(v runVerdict) bool { return v.finished })
 	switch {
 	case err != nil:
@@ -363,7 +363,7 @@ func prepareRerun(t *testing.T, l *lane, s *subject) {
 func prepareCancel(t *testing.T, l *lane, s *subject) {
 	t.Helper()
 	bound := runWait(t, s, "no run ever starts there to cancel")
-	_, sha := mustBranchWithCommit(t, l, laneCIName("cancel"))
+	sha := mustBranchWithCommit(t, l, laneCIName("cancel"))
 	v, err := l.waitForRuns(t.Context(), sha, bound, func(v runVerdict) bool { return v.first != 0 })
 	switch {
 	case err != nil:

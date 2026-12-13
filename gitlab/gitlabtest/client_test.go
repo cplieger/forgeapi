@@ -214,7 +214,9 @@ func TestFakeAnswersTheMetadataAsSet(t *testing.T) {
 			Version string `json:"version"`
 			Error   string `json:"error"`
 		}
-		_ = decodeInto(resp, &body)
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("decoding GET /metadata: %v", err)
+		}
 		return resp.StatusCode, body.Version + body.Error
 	}
 	f.SetMetadata("18.4.0", "abcdef1", false)
@@ -262,10 +264,6 @@ func TestAnAnonymousClientReadsOnlyPublicProjects(t *testing.T) {
 	if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
 		t.Errorf("ReadRepo of the private project = %v, want not found", e.Kind)
 	}
-}
-
-func decodeInto(resp *http.Response, v any) error {
-	return json.NewDecoder(resp.Body).Decode(v)
 }
 
 // GitLab answers GET /namespaces/{id} only to the namespace's owner or a

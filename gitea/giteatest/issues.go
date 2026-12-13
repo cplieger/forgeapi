@@ -104,8 +104,6 @@ func (s *Issues) Labels(scope string) []Label {
 	return slices.Clone(s.labels[scope])
 }
 
-func repoOf(r *http.Request) string { return r.PathValue("owner") + "/" + r.PathValue("repo") }
-
 func (s *Issues) routes(m *http.ServeMux) {
 	const one = "/repos/{owner}/{repo}/issues/{index}"
 	in := s.f.inRepo
@@ -114,7 +112,7 @@ func (s *Issues) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /repos/{owner}/{repo}/issues", s.f.writing(in(s.create)))
 	m.HandleFunc("GET "+one, in(s.withIssue(s.read)))
 	m.HandleFunc("PATCH "+one, authed(in(s.withIssue(s.edit))))
-	m.HandleFunc("POST "+one+"/deadline", authed(in(s.withIssue(s.deadline))))
+	m.HandleFunc("POST "+one+"/deadline", authed(in(s.withIssue(setDeadline))))
 	m.HandleFunc("PUT "+one+"/lock", authed(in(s.withIssue(s.lock(true)))))
 	m.HandleFunc("DELETE "+one+"/lock", authed(in(s.withIssue(s.lock(false)))))
 	m.HandleFunc("POST "+one+"/comments", authed(in(s.withIssue(s.comment))))
@@ -334,9 +332,9 @@ func (s *Issues) edit(w http.ResponseWriter, r *http.Request, repo string, is *I
 	sendAt(w, http.StatusCreated, s.record(repo, is))
 }
 
-// deadline sets or, with a null due_date, clears the due date and answers
+// setDeadline sets or, with a null due_date, clears the due date and answers
 // it 201 (gitea-src routers/api/v1/api.go:1612, modules/structs/issue.go:134-145).
-func (s *Issues) deadline(w http.ResponseWriter, r *http.Request, _ string, is *Issue) {
+func setDeadline(w http.ResponseWriter, r *http.Request, _ string, is *Issue) {
 	var body struct {
 		DueDate *time.Time `json:"due_date"`
 	}

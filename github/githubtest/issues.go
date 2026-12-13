@@ -117,11 +117,11 @@ func (s *Issues) routes(m *http.ServeMux) {
 	m.HandleFunc("POST /repos/{owner}/{repo}/issues", s.f.writing(s.create))
 	m.HandleFunc("GET "+issue, authed(s.read))
 	m.HandleFunc("PATCH "+issue, s.f.writing(s.withIssue(s.update)))
-	m.HandleFunc("PUT "+issue+"/lock", s.f.writing(s.withIssue(s.lock(true))))
-	m.HandleFunc("DELETE "+issue+"/lock", s.f.writing(s.withIssue(s.lock(false))))
+	m.HandleFunc("PUT "+issue+"/lock", s.f.writing(s.withIssue(lockIssue(true))))
+	m.HandleFunc("DELETE "+issue+"/lock", s.f.writing(s.withIssue(lockIssue(false))))
 	m.HandleFunc("POST "+issue+"/comments", s.f.writing(s.withIssue(s.comment)))
 	m.HandleFunc("POST "+issue+"/labels", s.f.writing(s.withIssue(s.addLabels)))
-	m.HandleFunc("DELETE "+issue+"/labels/{name}", s.f.writing(s.withIssue(s.removeLabel)))
+	m.HandleFunc("DELETE "+issue+"/labels/{name}", s.f.writing(s.withIssue(removeLabel)))
 	m.HandleFunc("GET /repos/{owner}/{repo}/labels", authed(s.listLabels))
 	m.HandleFunc("POST /repos/{owner}/{repo}/labels", s.f.writing(s.createLabel))
 	m.HandleFunc("PATCH /repos/{owner}/{repo}/labels/{name}", s.f.writing(s.withLabel(s.updateLabel)))
@@ -307,9 +307,9 @@ func (s *Issues) update(w http.ResponseWriter, r *http.Request, is *Issue) {
 	send(w, s.f.issueRecord(repoOf(r), is))
 }
 
-// lock sets the issue's lock, with the lock_reason a lock names, and
+// lockIssue sets the issue's lock, with the lock_reason a lock names, and
 // answers 204 (https://docs.github.com/en/rest/issues/issues#lock-an-issue).
-func (s *Issues) lock(locked bool) func(http.ResponseWriter, *http.Request, *Issue) {
+func lockIssue(locked bool) func(http.ResponseWriter, *http.Request, *Issue) {
 	return func(w http.ResponseWriter, r *http.Request, is *Issue) {
 		var body struct {
 			Reason string `json:"lock_reason"`
@@ -359,23 +359,23 @@ func (s *Issues) addLabels(w http.ResponseWriter, r *http.Request, is *Issue) {
 			is.Labels = append(is.Labels, l)
 		}
 	}
-	s.sendLabels(w, is)
+	sendIssueLabels(w, is)
 }
 
 // removeLabel removes the named label and answers the issue's remaining
 // labels, 404 "Label does not exist" where the issue carries none of that
 // name (https://docs.github.com/en/rest/issues/labels#remove-a-label-from-an-issue).
-func (s *Issues) removeLabel(w http.ResponseWriter, r *http.Request, is *Issue) {
+func removeLabel(w http.ResponseWriter, r *http.Request, is *Issue) {
 	i := slices.IndexFunc(is.Labels, func(l Label) bool { return l.Name == r.PathValue("name") })
 	if i < 0 {
 		raw(w, http.StatusNotFound, `{"message":"Label does not exist","documentation_url":"https://docs.github.com/rest/issues/labels#remove-a-label-from-an-issue","status":"404"}`)
 		return
 	}
 	is.Labels = slices.Delete(is.Labels, i, i+1)
-	s.sendLabels(w, is)
+	sendIssueLabels(w, is)
 }
 
-func (s *Issues) sendLabels(w http.ResponseWriter, is *Issue) {
+func sendIssueLabels(w http.ResponseWriter, is *Issue) {
 	rows := make([]map[string]any, 0, len(is.Labels))
 	for i := range is.Labels {
 		rows = append(rows, labelRecord(&is.Labels[i]))
