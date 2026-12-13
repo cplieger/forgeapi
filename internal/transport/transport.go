@@ -272,6 +272,9 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	if set.WireTransport != nil {
 		base = set.WireTransport
 	}
+	if set.WireTap != nil {
+		base = tapped{next: base, tap: set.WireTap}
+	}
 	base = wireBody{next: base}
 	// The price counter sits at the wire, beneath the retry round tripper, which
 	// is the only position that sees what a call SENT rather than what it was

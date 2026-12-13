@@ -206,6 +206,11 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 	PrivateAddresses bool
 	PlaintextHTTP    bool
 	ReadCacheBytes   int64
+	// WireTap, where set, is told of every invocation of the wire the
+	// transport built, beneath the price counter, the cache guard and the
+	// attempt hook, so containment and the redirect policy still apply to
+	// what it sees. Only internal/livetap sets it.
+	WireTap func(WireRecord)
 	// InstanceMount is a path the connection's instance identity carries
 	// after the one its web base names, so that a test fake is an instance of
 	// its own whatever base it names. The web base URL is unchanged. Only a
@@ -447,3 +452,13 @@ func ReservedHeaders() []string {
 // Own is text this module wrote as a [Quoted], never redacted; text must be a
 // constant of the module.
 func Own(text string) Quoted { return own(text) }
+
+// WireRecord is one invocation of a connection's wire as [Settings.WireTap]
+// sees it: the request's method and escaped path as sent, and the answer's
+// status, 0 where none arrived. It carries no query, header, body or
+// credential.
+type WireRecord struct {
+	Method string
+	Path   string
+	Status int
+}

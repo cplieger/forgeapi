@@ -214,6 +214,11 @@ var Core func(conn, opts any, cred transport.Credential, at CoreAt) (*transport.
 // Only a test fake calls it. The root sets it at init.
 var FakeInstance func() any
 
+// WireTap is an option, a forgeapi.Option, that tells tap of every
+// invocation of the wire the client's transport builds. Only
+// internal/livetap calls it. The root sets it at init.
+var WireTap func(tap func(transport.WireRecord)) any
+
 // Observers answers the logger and the counters opts, a []forgeapi.Option,
 // resolve to, the logger [slog.Default] where none is set, for a package
 // that opens no connection. The root sets it at init.

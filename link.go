@@ -21,6 +21,7 @@ func init() {
 	link.Observers = linkObservers
 	link.ListSettings = linkListSettings
 	link.FakeInstance = linkFakeInstance
+	link.WireTap = linkWireTap
 }
 
 // fakes numbers every link.FakeInstance answer of the process.
@@ -30,6 +31,11 @@ var fakes atomic.Int64
 func linkFakeInstance() any {
 	mount := "/fake" + strconv.FormatInt(fakes.Add(1), 10)
 	return optionFunc(func(s *transport.Settings) { s.InstanceMount = mount })
+}
+
+// linkWireTap is the option behind link.WireTap.
+func linkWireTap(tap func(transport.WireRecord)) any {
+	return optionFunc(func(s *transport.Settings) { s.WireTap = tap })
 }
 
 // linkListSettings is resolveList behind link.ListSettings's type. opts is a
