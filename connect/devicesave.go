@@ -115,7 +115,7 @@ func (s *save) device(ctx context.Context, d *Draft, ticket string, h *handle) (
 	if err != nil {
 		return Version{}, err
 	}
-	err = s.c.require(&ck.Caps)
+	err = s.c.require(ck.Caps.Grant.Support)
 	if err != nil {
 		return Version{}, err
 	}

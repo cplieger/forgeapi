@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -216,6 +217,50 @@ func TestARetargetRefusesATokenTheStoreHandsToNoOne(t *testing.T) {
 				t.Errorf("the forges saw %d requests; want none", n)
 			}
 		})
+	}
+}
+
+// TestARetargetRefusesATokenARefreshHolds stalls the store's own refresh of
+// a saved rotating token, so the record carries the store's refreshing mark,
+// and retargets the token meanwhile.
+func TestARetargetRefusesATokenARefreshHolds(t *testing.T) {
+	saved, moved := newRefreshingForge(t), newForge(t, 0)
+	saved.mu.Lock()
+	saved.reached, saved.stall = make(chan struct{}), make(chan struct{})
+	saved.mu.Unlock()
+	release := sync.OnceFunc(func() { close(saved.stall) })
+	t.Cleanup(release)
+	store := testStore(t)
+	tg := mustTarget(t, saved.conn(), [32]byte{}, forgeOptions...)
+	now := time.Now()
+	rec := tg.record(&creds.Record{
+		Kind: forgeapi.CredKindRotatingOAuth, Token: masked.NewSecret("ghu_1"), RefreshToken: masked.NewSecret("ghr_1"),
+		ClientID: "Iv1.client", Issued: now.Add(-8 * time.Hour), Expiry: now.Add(time.Minute), RefreshExpiry: now.Add(time.Hour),
+	}, "person", settingsOf(t, `{}`))
+	if _, ok, err := store.Create("forge", 0, rec); err != nil || !ok {
+		t.Fatalf("Setup: Create = %v, %v", ok, err)
+	}
+	c := forgeConnector(t, store, nil)
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Check(t.Context(), person, &Draft{Key: "forge", Connection: saved.conn(), Keep: Keep{Credential: true}})
+		done <- err
+	}()
+	<-saved.reached
+	if e := mustLoad(t, store, "forge"); e.Record.Usability != creds.UsabilityRefreshing {
+		t.Fatalf("Setup: the stored record is %s; want refreshing", e.Record.Usability)
+	}
+	d := &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}}
+	_, err := c.Check(t.Context(), Caller{Principal: person.Principal, Session: person.Session, Retarget: true}, d)
+	release()
+	if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReconnectRequired || fe.Op != opCheck || strings.Contains(err.Error(), "ghu_1") {
+		t.Errorf("Check = %v; want %s of Check naming no token", err, forgeapi.CodeReconnectRequired)
+	}
+	if n := len(moved.Requests()); n != 0 {
+		t.Errorf("the moved forge saw %d requests; want none", n)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("the refreshing Check = %v; want it answered", err)
 	}
 }
 

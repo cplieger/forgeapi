@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/masked"
 )
 
@@ -641,9 +644,13 @@ func TestSaveRefusesItsDraftBeforeAnyRequest(t *testing.T) {
 
 // refreshingForge fronts a GHES fake with a token endpoint rotating its
 // refresh token, so a stored rotating record refreshes on its way there.
+// A non-nil stall holds each refresh until it is closed, after signalling
+// reached.
 type refreshingForge struct {
 	*fakeForge
 	srv       *httptest.Server
+	reached   chan struct{}
+	stall     chan struct{}
 	refreshes int
 	mu        sync.Mutex
 }
@@ -660,6 +667,13 @@ func newRefreshingForge(t *testing.T) *refreshingForge {
 		if r.URL.Path != "/login/oauth/access_token" {
 			proxy.ServeHTTP(w, r)
 			return
+		}
+		f.mu.Lock()
+		reached, stall := f.reached, f.stall
+		f.mu.Unlock()
+		if stall != nil {
+			reached <- struct{}{}
+			<-stall
 		}
 		f.mu.Lock()
 		f.refreshes++
@@ -815,6 +829,41 @@ func TestALandedSaveIsToldByWhatTheRecordHolds(t *testing.T) {
 	t.Run("an absence", func(t *testing.T) {
 		if _, err := saveOf(drafts[fromPerson], ticket{}).landed(&creds.Entry{AbsentAt: 3}); !errors.Is(err, ErrConnectionChanged) {
 			t.Errorf("landed = %v; want ErrConnectionChanged", err)
+		}
+	})
+}
+
+// TestRequireRefusesAGrantReadAsNotHeld drives require over a hand-built
+// grant answer, since no shipped family reads a grant as SupportNo.
+func TestRequireRefusesAGrantReadAsNotHeld(t *testing.T) {
+	answer := func(no ...forgeapi.GrantCap) func(forgeapi.GrantCap) (forgeapi.Support, forgeapi.Evidence) {
+		return func(g forgeapi.GrantCap) (forgeapi.Support, forgeapi.Evidence) {
+			if slices.Contains(no, g) {
+				return forgeapi.SupportNo, forgeapi.Evidence{}
+			}
+			return forgeapi.SupportUnknown, forgeapi.Evidence{}
+		}
+	}
+	c := &Connector{cfg: Config{Require: []forgeapi.GrantCap{forgeapi.CapReadMergeState}}}
+	t.Run("a grant read as not held", func(t *testing.T) {
+		err := c.require(answer(forgeapi.CapReadMergeState))
+		m, ok := errors.AsType[*MissingGrantsError](err)
+		if !ok || !errors.Is(err, ErrCapsInsufficient) || !slices.Equal(m.Grants, []forgeapi.GrantCap{forgeapi.CapReadMergeState}) {
+			t.Fatalf("require = %v; want a MissingGrantsError naming read_merge_state", err)
+		}
+		i := slices.IndexFunc(ownerCodes, func(o httpwire.OwnerCode) bool { return o.Type == reflect.TypeOf(wireError(err)) })
+		if i < 0 {
+			t.Fatalf("no owner code answers %T", err)
+		}
+		e := ownerCodes[i].Answer(err, time.Now())
+		d, ok := e.Detail.(CapsDetail)
+		if e.Code != "forge_caps_insufficient" || !ok || !slices.Equal(d.Missing, []string{"read_merge_state"}) {
+			t.Errorf("answer = %+v; want forge_caps_insufficient naming read_merge_state", e)
+		}
+	})
+	t.Run("a grant read as unknown", func(t *testing.T) {
+		if err := c.require(answer()); err != nil {
+			t.Errorf("require = %v; want nil", err)
 		}
 	})
 }
