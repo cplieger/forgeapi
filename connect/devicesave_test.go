@@ -357,6 +357,32 @@ func TestADeviceSaveWhoseStoreCouldNotReadWroteNothing(t *testing.T) {
 	}
 }
 
+// TestADeviceSaveWhoseFirstReadFailsKeepsTheSignIn fails the device save's
+// read before any write: it answers a retryable store failure, never an
+// unknown outcome, with nothing sent or written, and the sign-in stays
+// granted for the same request sent again.
+func TestADeviceSaveWhoseFirstReadFailsKeepsTheSignIn(t *testing.T) {
+	store := newScriptedStore(testStore(t), nil)
+	a := newApproved(t, store, nil)
+	sent := len(a.f.Requests())
+	store.setLoadErr(creds.ErrStorageFailed)
+	_, err := a.c.Save(t.Context(), person, a.d, a.ticket, []byte(`{}`))
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || fe.Code != forgeapi.CodeStoreFailed || !fe.Retryable || fe.Op != opSave || errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("Save over a store that cannot read = %v; want a retryable store failure of %s, never an unknown outcome", err, opSave)
+	}
+	if store.writes() != 0 || len(a.f.Requests()) != sent {
+		t.Errorf("Save wrote %d time(s) and sent %d request(s); want none", store.writes(), len(a.f.Requests())-sent)
+	}
+	store.setLoadErr(nil)
+	if dev := readState(t, a); dev.State != DeviceGranted {
+		t.Errorf("the sign-in reads %v; want granted", dev.State)
+	}
+	if _, err := a.c.Save(t.Context(), person, a.d, a.ticket, []byte(`{}`)); err != nil || store.writes() != 1 {
+		t.Errorf("the same request = %v with %d writes; want it saved by one write", err, store.writes())
+	}
+}
+
 // TestADeviceSaveAsksTheSaveAuthorityFirst refuses the save of an approved
 // sign-in: it answers ErrNotAuthorized with nothing sent or written, and
 // the sign-in stays granted for a principal that may save it.
