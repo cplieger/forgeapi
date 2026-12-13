@@ -61,3 +61,35 @@ func TestNewKeepsItsOwnCopyOfTheConfig(t *testing.T) {
 		t.Errorf("the Connector's config moved with the caller's slices: %+v", c.cfg)
 	}
 }
+
+func TestEveryCallAfterCloseAnswersErrClosed(t *testing.T) {
+	store := testStore(t)
+	saved := saveToken(t, store, "forge", forgeapi.Connection{WebBaseURL: dotCom, Family: forgeapi.FamilyGitHub}, forgeOptions, "ghp_saved")
+	c := forgeConnector(t, store, nil)
+	v := c.VersionOf(saved)
+	d := deviceDraft("forge")
+	calls := map[string]func() error{
+		"Detect": func() error { _, err := c.Detect(t.Context(), d.Connection); return err },
+		"Check":  func() error { _, err := c.Check(t.Context(), person, d); return err },
+		"Save":   func() error { _, err := c.Save(t.Context(), person, d, "ticket", []byte(`{}`)); return err },
+		"Remove": func() error { _, err := c.Remove(t.Context(), person, "forge", v); return err },
+		"Version": func() error {
+			_, _, err := c.Version(t.Context(), "forge")
+			return err
+		},
+		"StartDevice":  func() error { _, err := c.StartDevice(t.Context(), person, d, deviceRequest); return err },
+		"ReadDevice":   func() error { _, err := c.ReadDevice(person, "handle"); return err },
+		"CancelDevice": func() error { return c.CancelDevice(person, "handle") },
+	}
+	for _, round := range []string{"after Close", "after a second Close"} {
+		c.Close()
+		for name, call := range calls {
+			if err := call(); !errors.Is(err, ErrClosed) {
+				t.Errorf("%s %s = %v; want ErrClosed", name, round, err)
+			}
+		}
+	}
+	if e := mustLoad(t, store, "forge"); !e.Present || c.VersionOf(e.Record) != v {
+		t.Errorf("the saved record moved after Close: present %v", e.Present)
+	}
+}

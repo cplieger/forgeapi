@@ -59,6 +59,9 @@ func (c *Connector) Save(ctx context.Context, caller Caller, d *Draft, ticket st
 }
 
 func (c *Connector) save(ctx context.Context, caller *Caller, d *Draft, ticket string, settings []byte) (Version, error) {
+	if err := c.open(); err != nil {
+		return Version{}, err
+	}
 	if err := ctx.Err(); err != nil {
 		return Version{}, err
 	}

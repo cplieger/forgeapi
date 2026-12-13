@@ -37,6 +37,9 @@ func (c *Connector) Remove(ctx context.Context, caller Caller, key string, v Ver
 }
 
 func (c *Connector) remove(ctx context.Context, r *removal) error {
+	if err := c.open(); err != nil {
+		return err
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -124,7 +126,11 @@ type devices struct {
 	// starting counts each principal's starts whose device-code request is
 	// in flight.
 	starting map[string]int
-	mu       sync.Mutex
+	// pollers counts the running pollers; admit adds each under mu while
+	// closed is false, so close's Wait sees every one.
+	pollers sync.WaitGroup
+	mu      sync.Mutex
+	closed  bool
 }
 
 // StartDevice starts a device sign-in for d's key and destination with the
@@ -136,6 +142,9 @@ type devices struct {
 // save. A refusal is [ErrDraftInvalid], a store failure, the gate's,
 // Authorize's, [ErrDeviceBusy], or the base's of the connection or grant.
 func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, req creds.GrantRequest) (Device, error) {
+	if err := c.open(); err != nil {
+		return Device{}, err
+	}
 	if err := ctx.Err(); err != nil {
 		return Device{}, err
 	}
@@ -156,8 +165,9 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	if err != nil {
 		return Device{}, err
 	}
-	if !c.devices.reserve(caller.Principal, c.now()) {
-		return Device{}, ErrDeviceBusy
+	err = c.devices.reserve(caller.Principal, c.now())
+	if err != nil {
+		return Device{}, err
 	}
 	g, err := creds.StartDeviceGrant(ctx, d.Connection, t.family, req, c.cfg.ClientOptions...)
 	if err != nil {
@@ -170,8 +180,15 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 		live: t.live, expected: expectationOf(e), expires: g.Expires(), family: t.family,
 		grant: g, halt: halt, state: handlePolling,
 	}
-	c.devices.admit(caller.Principal, h)
-	go h.poll(pctx)
+	if !c.devices.admit(caller.Principal, h) {
+		halt()
+		g.Close()
+		return Device{}, ErrClosed
+	}
+	go func() {
+		defer c.devices.pollers.Done()
+		h.poll(pctx)
+	}()
 	return h.view(), nil
 }
 
@@ -332,11 +349,15 @@ func grantConsumed(op string, family forgeapi.Family) error {
 	}
 }
 
-// reserve holds a place for a start by principal, false where the
-// principal or the process holds its bound, every handle counted; admit
-// releases it.
-func (ds *devices) reserve(principal string, now time.Time) bool {
+// reserve holds a place for a start by principal, refusing [ErrClosed]
+// after close and [ErrDeviceBusy] where the principal or the process holds
+// its bound, every handle counted; admit releases it.
+func (ds *devices) reserve(principal string, now time.Time) error {
 	ds.mu.Lock()
+	defer ds.mu.Unlock()
+	if ds.closed {
+		return ErrClosed
+	}
 	ds.sweepLocked(now)
 	all, mine := len(ds.held), ds.starting[principal]
 	for _, h := range ds.held {
@@ -347,42 +368,62 @@ func (ds *devices) reserve(principal string, now time.Time) bool {
 	for _, n := range ds.starting {
 		all += n
 	}
-	ok := all < devicesPerProcess && mine < devicesPerPrincipal
-	if ok {
-		if ds.starting == nil {
-			ds.starting = map[string]int{}
-		}
-		ds.starting[principal]++
+	if all >= devicesPerProcess || mine >= devicesPerPrincipal {
+		return ErrDeviceBusy
 	}
-	ds.mu.Unlock()
-	return ok
+	if ds.starting == nil {
+		ds.starting = map[string]int{}
+	}
+	ds.starting[principal]++
+	return nil
 }
 
-// admit releases principal's reserved place, holding h in it where h is
-// not nil.
-func (ds *devices) admit(principal string, h *handle) {
+// admit releases principal's reserved place, holding h in it and counting
+// its poller where h is not nil, false where close ran since the reserve.
+func (ds *devices) admit(principal string, h *handle) bool {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 	ds.starting[principal]--
 	if ds.starting[principal] == 0 {
 		delete(ds.starting, principal)
 	}
-	if h == nil {
-		return
+	if h == nil || ds.closed {
+		return false
 	}
 	if ds.held == nil {
 		ds.held = map[string]*handle{}
 	}
 	ds.held[h.id] = h
+	ds.pollers.Add(1)
+	return true
 }
 
-// lookup answers caller's handle id, [ErrDeviceNotFound] for one it does
-// not hold or another principal's or session's.
+// close marks ds closed and answers the handles it held, nil where it was
+// closed already.
+func (ds *devices) close() []*handle {
+	ds.mu.Lock()
+	defer ds.mu.Unlock()
+	if ds.closed {
+		return nil
+	}
+	ds.closed = true
+	hs := slices.Collect(maps.Values(ds.held))
+	ds.held = nil
+	return hs
+}
+
+// lookup answers caller's handle id, [ErrClosed] after close and
+// [ErrDeviceNotFound] for one it does not hold or another principal's or
+// session's.
 func (ds *devices) lookup(caller *Caller, id string, now time.Time) (*handle, error) {
 	ds.mu.Lock()
+	closed := ds.closed
 	ds.sweepLocked(now)
 	h := ds.held[id]
 	ds.mu.Unlock()
+	if closed {
+		return nil, ErrClosed
+	}
 	if h == nil || h.principal != caller.Principal || h.session != caller.Session {
 		return nil, ErrDeviceNotFound
 	}
@@ -415,11 +456,15 @@ func (ds *devices) endKey(key string) {
 	}
 }
 
-// sweepLocked drops every handle whose grant expired a grace ago, whatever
-// its state; its poller ended at the expiry.
+// sweepLocked ends and drops every handle whose grant expired a grace ago,
+// whatever its state, so a poll still in flight is cancelled and a grant it
+// wins is handed to nobody.
 func (ds *devices) sweepLocked(now time.Time) {
 	for id, h := range ds.held {
 		if !now.Before(h.expires.Add(deviceSweepGrace)) {
+			h.mu.Lock()
+			h.endLocked(ErrDeviceNotFound)
+			h.mu.Unlock()
 			delete(ds.held, id)
 		}
 	}

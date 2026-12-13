@@ -43,6 +43,9 @@ func (c *Connector) VersionOf(r creds.Record) Version {
 // LoadSettled, and false where key holds an acknowledged absence. A store
 // error is answered as the store gave it.
 func (c *Connector) Version(ctx context.Context, key string) (Version, bool, error) {
+	if err := c.open(); err != nil {
+		return Version{}, false, err
+	}
 	if err := ctx.Err(); err != nil {
 		return Version{}, false, err
 	}

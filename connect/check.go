@@ -142,6 +142,9 @@ type SupportEntry struct {
 // [ErrDeviceNotFound], the grant's end, or [ErrConnectionChanged], ending it,
 // for another key, destination or entry than the start's.
 func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked, error) {
+	if err := c.open(); err != nil {
+		return Checked{}, err
+	}
 	if err := ctx.Err(); err != nil {
 		return Checked{}, err
 	}

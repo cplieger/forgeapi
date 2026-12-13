@@ -34,4 +34,6 @@ var (
 	// ErrNotAuthorized is what a [Config].Authorize refusal of the
 	// principal's save authority wraps; nothing is sent or written.
 	ErrNotAuthorized = errors.New("connect: the principal may not change connections")
+	// ErrClosed is a call on a [Connector] after its Close.
+	ErrClosed = errors.New("connect: the Connector is closed")
 )

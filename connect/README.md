@@ -61,6 +61,7 @@ An app that saves connections through its own settings screen skips `forge.remov
 
 - `New` builds a `Connector` from a `Config`, and `Adapter` answers its rows for a table.
 - `Connector.Detect`, `Check`, `Save` and `Remove` are the rows' work in Go; `StartDevice`, `ReadDevice` and `CancelDevice` run a device sign-in.
+- `Connector.Close` ends every device sign-in and waits for its poller to return; every later call answers `ErrClosed`.
 - `Connector.Version` answers a saved connection's `Version`, whose text form `forge.remove` takes back.
 - `Checked.Result` answers a check as its wire record, `CheckResult`.
 
