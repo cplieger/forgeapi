@@ -121,6 +121,10 @@ type Namespace struct {
 	// UserID is a user namespace's user, zero for a group.
 	UserID int64
 	Kind   forgeapi.OwnerKind
+	// Outsider makes the fake's user no member of this group, which GET
+	// /namespaces/{id} then answers 404 while the OwnerLookup document,
+	// every group a fake holds being public, still finds it.
+	Outsider bool
 }
 
 // Project is one project a [Fake] serves. Its namespace is the one whose
@@ -678,11 +682,19 @@ func (f *Fake) namespaceRecord(ns *Namespace) map[string]any {
 	}
 }
 
-// namespace answers one namespace by path or id
-// (gitlab-src lib/api/namespaces.rb:82).
+// namespace answers one namespace by path or id, 404 unless the token's
+// user owns it or is a member of the group
+// (gitlab-src lib/api/namespaces.rb:82, lib/api/helpers.rb:290-294,
+// app/policies/namespaces/user_namespace_policy.rb:11-18,
+// app/policies/group_policy.rb:178).
 func (f *Fake) namespace(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	ns, ok := f.namespaceAt(r.PathValue("id"))
+	if ns.Kind == forgeapi.OwnerUser {
+		ok = ok && f.user != nil && ns.UserID == f.user.ID
+	} else {
+		ok = ok && !ns.Outsider
+	}
 	f.mu.Unlock()
 	if !ok {
 		notFound(w, "Namespace")

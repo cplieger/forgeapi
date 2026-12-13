@@ -88,49 +88,6 @@ func gitlabReferenced(r *gitlabwire.RestIssue) RepoRef {
 	return gitlabRepoRef(path)
 }
 
-// gitlabNamespace is an owner as the cross-repository walk addresses it: a
-// group's route id, a user's, and the answer the kind was read on.
-type gitlabNamespace struct {
-	answer      *transport.Response
-	group, user string
-}
-
-// namespaceOf reads owner's kind: a name with any letter in it from GET
-// /namespaces/{owner}, whose kind is user or group and whose full path is
-// a user's username; a name of digits alone, which that route reads as an
-// id, by name through the OwnerLookup document, a group before a user.
-func (c *gitlabClient) namespaceOf(ctx context.Context, op, owner string) (gitlabNamespace, error) {
-	if strings.Trim(owner, "0123456789") == "" {
-		routes, err := c.ownerRoutes(ctx, op, owner)
-		if err != nil {
-			return gitlabNamespace{}, err
-		}
-		if routes.group != "" {
-			return gitlabNamespace{answer: routes.lookup, group: routes.group}, nil
-		}
-		return gitlabNamespace{answer: routes.lookup, user: routes.user}, nil
-	}
-	path, err := transport.BuildPath(transport.Literal("/namespaces/"), transport.ProjectPath(owner))
-	if err != nil {
-		return gitlabNamespace{}, err
-	}
-	var ns gitlabwire.RestNamespace
-	resp, err := c.do(ctx, declare(c.core, "GET /namespaces/{owner}", &transport.Request{
-		Op: op, Method: http.MethodGet, Built: path, Page: 1, OwnerStatus: http.StatusNotFound, Into: &ns,
-	}))
-	if err != nil {
-		return gitlabNamespace{}, err
-	}
-	switch ns.Kind {
-	case memberUser:
-		return gitlabNamespace{answer: resp, user: ns.FullPath}, nil
-	case "group":
-		return gitlabNamespace{answer: resp, group: ns.FullPath}, nil
-	}
-	return gitlabNamespace{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-		"the namespace record is neither a user nor a group")
-}
-
 // ownerIssues is the cross-repository issue list under an owner scope: a
 // group's open issues by the group route, or a user's by its projects, one
 // page of projects a page. The owner's kind is read on every page, and a
@@ -153,7 +110,7 @@ func (c *gitlabClient) ownerIssues(ctx context.Context, op string, set *transpor
 	if bounded, ok := c.unpagedList[Issue](after); ok {
 		return bounded, nil
 	}
-	ns, err := c.namespaceOf(ctx, op, set.Owner)
+	ns, err := c.ownerLookup(ctx, op, set.Owner)
 	switch {
 	case err != nil:
 		return Page[Issue]{}, err

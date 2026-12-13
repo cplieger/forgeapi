@@ -117,6 +117,7 @@ func TestGitHubASearchRowThatIsNoIssueIsRefusedUnlessAnErrorExplainsIt(t *testin
 const (
 	gitlabNamespacesRoute = "GET /api/v4/namespaces/"
 	gitlabProjectIssues   = `[{"id":41,"iid":23,"state":"opened"}]`
+	gitlabAliceLookup     = `{"data":{"group":null,"user":{"id":"gid://gitlab/User/456","username":"alice","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/900"}},"queryComplexity":{"score":3,"limit":200}}}`
 )
 
 func TestGitLabListMyIssuesReadsTheAccountsIssues(t *testing.T) {
@@ -131,68 +132,74 @@ func TestGitLabListMyIssuesReadsTheAccountsIssues(t *testing.T) {
 	}
 }
 
-// GitLab numbers namespaces apart from users, and the user projects route
-// reads digits as a user id, so a user owner is addressed by its username,
-// or for a login of digits alone by the user id the OwnerLookup document
-// names, never by the namespace id or the login.
-func TestGitLabListMyIssuesAddressesAUserByItsUsernameOrUserID(t *testing.T) {
-	for _, test := range []struct {
-		name, owner, lookup, want string
-	}{
-		{name: "a_named_user", owner: "alice", want: "GET /api/v4/users/alice/projects"},
-		{
-			name: "a_user_whose_login_is_digits", owner: "123", want: "GET /api/v4/users/456/projects",
-			lookup: `{"data":{"group":null,"user":{"id":"gid://gitlab/User/456","username":"123","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/900"}},"queryComplexity":{"score":3,"limit":200}}}`,
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
+// GitLab numbers namespaces apart from users, and GET /namespaces/{id}
+// answers only the token's own user and its groups (lib/api/helpers.rb:290-294),
+// so a user owner is resolved by name through the OwnerLookup document and
+// addressed by the user id it names, never by the namespace id or the login.
+func TestGitLabListMyIssuesAddressesAUserByTheUserIDItsLookupNames(t *testing.T) {
+	for _, owner := range []string{"alice", "123"} {
+		t.Run(owner, func(t *testing.T) {
+			const want = "GET /api/v4/users/456/projects"
 			h := gitlabNewHarness(t, map[string]string{
-				gitlabNamespacesRoute + "alice":      `{"id":900,"kind":"user","full_path":"alice"}`,
-				gitlabDocumentRoute + " OwnerLookup": test.lookup,
-				test.want:                            `[{"id":5,"path_with_namespace":"` + test.owner + `/tool"}]`,
-				"GET /api/v4/projects/5/issues":      gitlabProjectIssues,
-				"GET /api/v4/users/900/projects":     `[]`,
+				gitlabDocumentRoute + " OwnerLookup": `{"data":{"group":null,"user":{"id":"gid://gitlab/User/456","username":"` + owner +
+					`","namespace":{"id":"gid://gitlab/Namespaces::UserNamespace/900"}},"queryComplexity":{"score":3,"limit":200}}}`,
+				want:                            `[{"id":5,"path_with_namespace":"` + owner + `/tool"}]`,
+				"GET /api/v4/projects/5/issues": gitlabProjectIssues,
 			})
-			page, err := h.client.ListMyIssues(t.Context(), WithOwner(test.owner))
-			if err != nil || len(page.Items) != 1 || page.Items[0].Repo != gitlabRepoRef(test.owner+"/tool") {
-				t.Fatalf("ListMyIssues(WithOwner(%q)) = (%+v, %v), want the project's one issue", test.owner, page, err)
+			page, err := h.client.ListMyIssues(t.Context(), WithOwner(owner))
+			if err != nil || len(page.Items) != 1 || page.Items[0].Repo != gitlabRepoRef(owner+"/tool") {
+				t.Fatalf("ListMyIssues(WithOwner(%q)) = (%+v, %v), want the project's one issue", owner, page, err)
 			}
-			arrived := h.instance.arrived()
-			for _, wrong := range []string{"GET /api/v4/users/900/projects", "GET /api/v4/users/123/projects", "GET /api/v4/groups/123/issues"} {
-				for _, got := range arrived {
-					if got == wrong {
-						t.Errorf("ListMyIssues sent %s, want %s alone", wrong, test.want)
-					}
+			for _, got := range h.instance.arrived() {
+				if strings.HasPrefix(got, gitlabNamespacesRoute) || strings.HasPrefix(got, "GET /api/v4/users/") && got != want || strings.HasPrefix(got, "GET /api/v4/groups/") {
+					t.Errorf("ListMyIssues sent %s, want the lookup then %s", got, want)
 				}
 			}
 			q := h.instance.queries["GET /api/v4/projects/5/issues"]
-			if q.Get("state") != "opened" || q.Get("per_page") != "100" || h.instance.queries[test.want].Get("simple") != "true" || h.instance.queries[test.want].Get("per_page") != "20" {
-				t.Errorf("the walk sent %v and %v, want simple projects 20 a page and their open issues 100 a page", h.instance.queries[test.want], q)
+			if q.Get("state") != "opened" || q.Get("per_page") != "100" || h.instance.queries[want].Get("simple") != "true" || h.instance.queries[want].Get("per_page") != "20" {
+				t.Errorf("the walk sent %v and %v, want simple projects 20 a page and their open issues 100 a page", h.instance.queries[want], q)
 			}
 		})
 	}
 }
 
-func TestGitLabListMyIssuesReadsAGroupWhosePathIsDigitsByItsID(t *testing.T) {
-	h := gitlabNewHarness(t, map[string]string{
-		gitlabDocumentRoute + " OwnerLookup": `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"123","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`,
-		"GET /api/v4/groups/789/issues":      `[{"id":41,"iid":23,"state":"opened","references":{"full":"123/tool#23"}}]`,
-	})
-	page, err := h.client.ListMyIssues(t.Context(), WithOwner("123"))
-	if err != nil || len(page.Items) != 1 {
-		t.Fatalf("ListMyIssues(WithOwner(123)) = (%+v, %v), want the group's issue", page, err)
+// The group is resolved by its full path, a subgroup's or a name of digits
+// alone, and its issues read by the id the lookup names.
+func TestGitLabListMyIssuesReadsAGroupByTheIDItsLookupNames(t *testing.T) {
+	for _, owner := range []string{"123", "parent/child"} {
+		t.Run(strings.ReplaceAll(owner, "/", "_"), func(t *testing.T) {
+			h := gitlabNewHarness(t, map[string]string{
+				gitlabDocumentRoute + " OwnerLookup": `{"data":{"group":{"id":"gid://gitlab/Group/789","fullPath":"` + owner + `","webUrl":"w"},"user":null,"queryComplexity":{"score":3,"limit":200}}}`,
+				"GET /api/v4/groups/789/issues":      `[{"id":41,"iid":23,"state":"opened","references":{"full":"` + owner + `/tool#23"}}]`,
+			})
+			page, err := h.client.ListMyIssues(t.Context(), WithOwner(owner))
+			if err != nil || len(page.Items) != 1 {
+				t.Fatalf("ListMyIssues(WithOwner(%q)) = (%+v, %v), want the group's issue", owner, page, err)
+			}
+			for _, got := range h.instance.arrived() {
+				if strings.HasPrefix(got, gitlabNamespacesRoute) || strings.HasPrefix(got, "GET /api/v4/groups/") && got != "GET /api/v4/groups/789/issues" {
+					t.Errorf("ListMyIssues sent %s, want the group's id route", got)
+				}
+			}
+		})
 	}
-	for _, got := range h.instance.arrived() {
-		if got == "GET /api/v4/groups/123/issues" {
-			t.Errorf("ListMyIssues sent %s, want the group's id route", got)
-		}
+}
+
+func TestGitLabListMyIssuesRefusesAnOwnerTheLookupFindsNot(t *testing.T) {
+	h := gitlabNewHarness(t, map[string]string{
+		gitlabDocumentRoute + " OwnerLookup": `{"data":{"group":null,"user":null,"queryComplexity":{"score":3,"limit":200}}}`,
+	})
+	_, err := h.client.ListMyIssues(t.Context(), WithOwner("nobody"))
+	var fe *Error
+	if !gitlabAsError(err, &fe) || fe.Code != CodeOwnerUnresolved {
+		t.Errorf("ListMyIssues of an owner no lookup finds = %v, want %s", err, CodeOwnerUnresolved)
 	}
 }
 
 func TestGitLabAnEmptyUserProjectListIsProfileHidden(t *testing.T) {
 	h := gitlabNewHarness(t, map[string]string{
-		gitlabNamespacesRoute + "alice":    `{"id":900,"kind":"user","full_path":"alice"}`,
-		"GET /api/v4/users/alice/projects": `[]`,
+		gitlabDocumentRoute + " OwnerLookup": gitlabAliceLookup,
+		"GET /api/v4/users/456/projects":     `[]`,
 	})
 	page, err := h.client.ListMyIssues(t.Context(), WithOwner("alice"))
 	if err != nil {
@@ -205,10 +212,10 @@ func TestGitLabAnEmptyUserProjectListIsProfileHidden(t *testing.T) {
 
 func TestGitLabAUserWalkContinuesInsideAProjectAndOntoTheNextProjectPage(t *testing.T) {
 	h := gitlabNewHarness(t, map[string]string{
-		gitlabNamespacesRoute + "alice":    `{"id":900,"kind":"user","full_path":"alice"}`,
-		"GET /api/v4/users/alice/projects": `[{"id":5,"path_with_namespace":"alice/a"},{"id":6,"path_with_namespace":"alice/b"}]`,
-		"GET /api/v4/projects/5/issues":    gitlabProjectIssues,
-		"GET /api/v4/projects/6/issues":    gitlabProjectIssues,
+		gitlabDocumentRoute + " OwnerLookup": gitlabAliceLookup,
+		"GET /api/v4/users/456/projects":     `[{"id":5,"path_with_namespace":"alice/a"},{"id":6,"path_with_namespace":"alice/b"}]`,
+		"GET /api/v4/projects/5/issues":      gitlabProjectIssues,
+		"GET /api/v4/projects/6/issues":      gitlabProjectIssues,
 	})
 	h.instance.answerHeader("X-Next-Page", "2")
 	page, err := h.client.ListMyIssues(t.Context(), WithOwner("alice"))
@@ -220,7 +227,7 @@ func TestGitLabAUserWalkContinuesInsideAProjectAndOntoTheNextProjectPage(t *test
 	if err != nil || len(page.Items) != 2 || page.Next != "" {
 		t.Fatalf("ListMyIssues resumed = (%+v, %v), want project a's second page and project b's", page, err)
 	}
-	if got := h.instance.queries["GET /api/v4/users/alice/projects"].Get("page"); got != "1" {
+	if got := h.instance.queries["GET /api/v4/users/456/projects"].Get("page"); got != "1" {
 		t.Errorf("the resumed walk read project page %s, want 1 again", got)
 	}
 }

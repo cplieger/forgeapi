@@ -267,3 +267,36 @@ func TestAnAnonymousClientReadsOnlyPublicProjects(t *testing.T) {
 func decodeInto(resp *http.Response, v any) error {
 	return json.NewDecoder(resp.Body).Decode(v)
 }
+
+// GitLab answers GET /namespaces/{id} only to the namespace's owner or a
+// group's member (lib/api/helpers.rb:290-294), and the OwnerLookup document
+// to any signed-in user (app/policies/user_policy.rb:20, group_policy.rb:135),
+// so another user's issues and a public group's are listed by a stranger.
+func TestFakeListsAnotherUsersAndAPublicGroupsIssuesToAStranger(t *testing.T) {
+	f := seeded(t)
+	f.Add(gitlabtest.Namespace{ID: 90, Path: "alice", Name: "Alice", UserID: 91, Kind: forgeapi.OwnerUser})
+	f.Add(gitlabtest.Namespace{ID: 80, Path: "outside", Name: "outside", Kind: forgeapi.OwnerOrg, Outsider: true})
+	for id, path := range map[int64]string{5: "alice/tool", 6: "outside/tool"} {
+		f.AddProject(&gitlabtest.Project{ID: id, Path: path, Name: "tool", DefaultBranch: "main", Visibility: "public", IssuesEnabled: true})
+		f.Issues.Add(id, &gitlabtest.Issue{ID: 100 + id, IID: 1, Title: "Theirs", State: "opened", IssueType: "issue", Author: "alice"})
+	}
+	c := f.Client(t, "glpat-example")
+	for _, test := range []struct{ owner, repo string }{{"alice", "alice/tool"}, {"outside", "outside/tool"}} {
+		page, err := c.ListMyIssues(t.Context(), forgeapi.WithOwner(test.owner))
+		if err != nil || len(page.Items) != 1 || page.Items[0].Repo.Selector != test.repo {
+			t.Errorf("ListMyIssues(WithOwner(%q)) = (%+v, %v), want the one open issue of %s", test.owner, page, err, test.repo)
+		}
+	}
+	for _, route := range []string{"/namespaces/alice", "/namespaces/outside"} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+route, http.NoBody)
+		req.Header.Set("Private-Token", "glpat-example")
+		got, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", route, err)
+		}
+		got.Body.Close()
+		if got.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s with the token = %d, want 404 to a non-owner, non-member", route, got.StatusCode)
+		}
+	}
+}

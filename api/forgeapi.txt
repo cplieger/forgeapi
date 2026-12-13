@@ -2279,6 +2279,7 @@ type Namespace struct {
 	ID int64
 	UserID int64
 	Kind forgeapi.OwnerKind
+	Outsider bool
 }
 func New(t testing.TB) *Fake
 type Pipeline struct {
