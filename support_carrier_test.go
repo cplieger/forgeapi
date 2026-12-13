@@ -82,7 +82,12 @@ func TestEverySupportAnswerCarriesEvidence(t *testing.T) {
 		}
 	}
 
-	for _, path := range run(t, "go", "list", "./...") {
+	for _, line := range run(t, "go", "list", "-f", `{{.ImportPath}}{{"\t"}}{{len .GoFiles}}`, "./...") {
+		path, files, _ := strings.Cut(line, "\t")
+		// A package of tests alone has no export data and no surface.
+		if files == "0" {
+			continue
+		}
 		pkg, err := imp.Import(path)
 		if err != nil {
 			t.Fatalf("Setup: importing %s: %v", path, err)

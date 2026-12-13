@@ -1925,7 +1925,7 @@ CodeFilter.Ref: security.Filter.code
 CodeFilter.Severity: security.Filter.code
 CodeFilter.ToolGUID: security.Filter.code
 CodeFilter.ToolName: security.Filter.code
-ConfirmFinding: security.TestAPlantedSecretReachesNoFindingLogOrError (test)
+ConfirmFinding: rowcontract.testPresence (test)
 DependabotFilter: security.Filter
 DependabotFilter.Classes: security.DependabotFilter.set
 DependabotFilter.EPSSPercentage: security.DependabotFilter.set
@@ -2005,7 +2005,7 @@ LinkedPR.Repo: security.codeFinding
 LinkedPR.State: security.codeFinding
 LinkedPR.Title: security.codeFinding
 LinkedPR.WebURL: security.codeFinding
-ListFindings: security.TestAClosedFilterReadsHowEachAlertClosed (test)
+ListFindings: rowcontract.testGitHubFindings (test)
 ListInstances: security.TestListInstancesListsEveryPlaceAnAlertStands (test)
 ListLocations: security.TestListLocationsListsEveryPlaceASecretWasFound (test)
 Location: security.Finding
@@ -2109,7 +2109,7 @@ SeverityHigh: security.states
 SeverityInfo: security.states
 SeverityLow: security.states
 SeverityMedium: security.states
-SeverityUnknown: security.TestListFindingsReadsGitHubsSecretScanningExampleWithoutTheSecret (test)
+SeverityUnknown: rowcontract.ghClasses (test)
 State: security.Filter
 StateAutoDismissed: security.Filter.states
 StateChange: security.SetState
@@ -2121,7 +2121,7 @@ StateDismissed: security.Filter.states
 StateFixed: security.Filter.states
 StateOpen: security.ConfirmFinding
 StateResolved: security.Filter.states
-StateUnknown: security.TestAFilterTheClassDoesNotTakeIsRefusedBeforeAnyRequest (test)
+StateUnknown: rowcontract.ghClasses (test)
 Tool: security.Finding
 Tool.GUID: security.codeFinding
 Tool.Name: security.codeFinding
@@ -2215,7 +2215,7 @@ ClassDependency: security.Class.variant
 ClassOther: security.Class.variant
 ClassSecret: security.Class.variant
 ClassUnknown: security.Class.variant
-ConfirmFinding: security.TestConfirmFindingKeepsAFindingThatReopenedMidWalk (test)
+ConfirmFinding: rowcontract.testPresence (test)
 Coverage: security.CoverageUnknown
 CoverageComplete: security.walk.answer
 CoverageUnknown: security.TestACountAboveTheRowsIsIncomplete (test)
@@ -2278,7 +2278,7 @@ Flag: security.Finding
 FlagNo: security.flag
 FlagUnknown: security.flag
 FlagYes: security.flag
-GroupScope: security.TestAGroupReadsEveryProjectBelowIt (test)
+GroupScope: rowcontract.testGitLabFindings (test)
 Identifier: security.Finding
 Identifier.ID: security.walk.finding
 Identifier.Name: security.walk.finding
@@ -2300,7 +2300,7 @@ LinkedMR.IID: security.walk.finding
 LinkedMR.State: security.walk.finding
 LinkedMR.Title: security.walk.finding
 LinkedMR.WebURL: security.walk.finding
-ListFindings: security.TestACountAboveTheRowsIsIncomplete (test)
+ListFindings: rowcontract.holdGitLabFinding (test)
 Person: security.Finding
 Person.ID: security.wirePerson.person
 Person.Username: security.wirePerson.person
@@ -2309,7 +2309,7 @@ PresenceClosed: security.ConfirmFinding
 PresenceGone: security.ConfirmFinding
 PresenceOpen: security.ConfirmFinding
 PresenceUnknown: security.ConfirmFinding
-ProjectScope: security.TestACountAboveTheRowsIsIncomplete (test)
+ProjectScope: rowcontract.testGitLabFindings (test)
 Reason: security.Finding
 ReasonAcceptableRisk: security.reasonNames
 ReasonFalsePositive: security.reasonNames
@@ -2348,7 +2348,7 @@ StateConfirmed: security.severities
 StateDismissed: security.severities
 StateOpen: security.severities
 StateResolved: security.severities
-StateUnknown: security.TestAStateOutsideTheFourIsRefusedBeforeAnyRequest (test)
+StateUnknown: rowcontract.ghClasses (test)
 Status: security.SetState
 Status.ConfirmedAt: security.SetState
 Status.ConfirmedBy: security.SetState
