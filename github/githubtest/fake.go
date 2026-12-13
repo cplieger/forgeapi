@@ -120,6 +120,8 @@ type Fake struct {
 	Commits *Commits
 	// Pulls is the repositories' pull requests the fake serves.
 	Pulls *Pulls
+	// Merge is the merge queues and stack reads the fake serves.
+	Merge *Merge
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -184,6 +186,10 @@ const (
 	keyHasNextPage     = "hasNextPage"
 	keyUpdatedDoc      = "updatedAt"
 	keyPageInfo        = "pageInfo"
+	keyPosition        = "position"
+	keyBaseRefName     = "baseRefName"
+	keyQueueEnabled    = "isMergeQueueEnabled"
+	keyCost            = "cost"
 	typeUser           = "User"
 	valueOpen          = "open"
 	valueClosed        = "closed"
@@ -245,7 +251,7 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 		tls:       tls,
 	}
 	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
-	f.Commits, f.Pulls = &Commits{f: f}, &Pulls{f: f}
+	f.Commits, f.Pulls, f.Merge = &Commits{f: f}, &Pulls{f: f}, &Merge{f: f}
 	f.routes()
 	if tls {
 		f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
@@ -891,13 +897,15 @@ func (f *Fake) userOrgs(w http.ResponseWriter, r *http.Request) {
 
 // docRequest is the part of a GraphQL request the fake reads.
 type docRequest struct {
-	OperationName string       `json:"operationName"`
-	Variables     docVariables `json:"variables"`
+	Variables     map[string]json.RawMessage `json:"variables"`
+	OperationName string                     `json:"operationName"`
 }
 
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
 	After       *string  `json:"after"`
+	Cursor      *string  `json:"cursor"`
+	Branch      *string  `json:"branch"`
 	ChecksAfter *string  `json:"checksAfter"`
 	Privacy     *string  `json:"privacy"`
 	Owner       string   `json:"owner"`
@@ -907,32 +915,59 @@ type docVariables struct {
 	ID          string   `json:"id"`
 	Head        string   `json:"head"`
 	States      []string `json:"states"`
-	First       int      `json:"first"`
-	Number      int      `json:"number"`
-	MergeState  bool     `json:"mergeState"`
-	Reviews     bool     `json:"reviews"`
+	// aliases are a repeated document's n0, n1 and on, in order.
+	aliases    []int
+	First      int  `json:"first"`
+	Number     int  `json:"number"`
+	MergeState bool `json:"mergeState"`
+	Reviews    bool `json:"reviews"`
 	// stack is whether the document selects the stack entry, which only
 	// github.com's schema defines.
 	stack bool
 }
 
+// variables is a document's variables as the fake reads them.
+func variables(raw map[string]json.RawMessage) (docVariables, error) {
+	var v docVariables
+	whole, err := json.Marshal(raw)
+	if err == nil {
+		err = json.Unmarshal(whole, &v)
+	}
+	for i := 0; err == nil; i++ {
+		n, ok := raw["n"+strconv.Itoa(i)]
+		if !ok {
+			break
+		}
+		var number int
+		err = json.Unmarshal(n, &number)
+		v.aliases = append(v.aliases, number)
+	}
+	return v, err
+}
+
 // enterpriseDocuments are the documents GHES is sent, without the stack
 // entry its schema lacks.
-var enterpriseDocuments = map[string]bool{"PRListEnterprise": true, "PRReadEnterprise": true, "PRMineEnterprise": true, "MergeTargetEnterprise": true}
+var enterpriseDocuments = map[string]bool{
+	"PRListEnterprise": true, "PRReadEnterprise": true, "PRMineEnterprise": true, "MergeTargetEnterprise": true,
+	"QueueTargetsEnterprise": true, "QueueTargetEnterprise": true,
+}
 
 // typename is the GraphQL member naming an object's type.
 const typename = "__typename"
 
 // document answers the documents the base sends: RepoOwned, RepoLabels,
 // CommitRollup, IssueMine, MergeState, PRList, PRRead, PRMine and MergeTarget in either
-// edition, each cursor an offset into the rows, and the pull request mutations.
+// edition, each cursor an offset into the rows, and the pull request mutations;
+// and github/merge's queue and stack documents.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
-	var req docRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	req, err := readDocument(r)
+	if err != nil {
 		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the request is no GraphQL document"}}})
 		return
 	}
-	req.Variables.stack = !enterpriseDocuments[req.OperationName]
+	if f.Merge.document(w, req.OperationName, &req.Variables) {
+		return
+	}
 	switch req.OperationName {
 	case "RepoOwned":
 		f.repoOwned(w, &req.Variables)
@@ -959,14 +994,50 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	case docMarkReady, docConvertToDraft, docUpdateBranch:
 		f.Pulls.mutate(w, req.OperationName, &req.Variables)
 	default:
-		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, the pull request reads, MergeTarget and the pull request mutations alone"}}})
+		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, the pull request reads, MergeTarget, the pull request mutations and the merge queue documents alone"}}})
 	}
+}
+
+// docCall is a document request's operation name and variables.
+type docCall struct {
+	OperationName string
+	Variables     docVariables
+}
+
+// readDocument is r's document call.
+func readDocument(r *http.Request) (docCall, error) {
+	var doc docRequest
+	var req docCall
+	err := json.NewDecoder(r.Body).Decode(&doc)
+	if err == nil {
+		req.OperationName = doc.OperationName
+		req.Variables, err = variables(doc.Variables)
+	}
+	req.Variables.stack = !enterpriseDocuments[req.OperationName]
+	return req, err
+}
+
+// rateLimit is the rate-limit block the documents select, first nodes
+// asked for.
+func (f *Fake) rateLimit(first int) map[string]any {
+	return map[string]any{keyCost: 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1}
 }
 
 // sendDocument answers data under the rate-limit block the documents select.
 func (f *Fake) sendDocument(w http.ResponseWriter, first int, data map[string]any) {
-	data[keyRateLimit] = map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1}
+	data[keyRateLimit] = f.rateLimit(first)
 	send(w, map[string]any{keyDocData: data})
+}
+
+// sendDocumentErrors answers data under the rate-limit block, beside errs
+// where there are any.
+func (f *Fake) sendDocumentErrors(w http.ResponseWriter, first int, data map[string]any, errs []any) {
+	if len(errs) == 0 {
+		f.sendDocument(w, first, data)
+		return
+	}
+	data[keyRateLimit] = f.rateLimit(first)
+	send(w, map[string]any{keyDocData: data, keyErrors: errs})
 }
 
 // window is the offsets v's first and after select from n rows.
@@ -1023,7 +1094,7 @@ func (f *Fake) repoOwned(w http.ResponseWriter, v *docVariables) {
 func (f *Fake) sendDocumentError(w http.ResponseWriter, first int, field, message string) {
 	send(w, map[string]any{
 		keyDocData: map[string]any{
-			keyRateLimit: map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1},
+			keyRateLimit: f.rateLimit(first),
 			field:        nil,
 		},
 		keyErrors: []any{map[string]any{keyType: typeNotFound, keyPath: []string{field}, keyMessage: message}},

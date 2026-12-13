@@ -146,6 +146,14 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `apps.RemoveUserInstallationRepo` | supported | unsupported | unsupported | unsupported |
 | `apps.ConvertManifest` | supported | unsupported | unsupported | unsupported |
 
+## Extension `github/merge`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `merge.ListTargets` | supported | unsupported | unsupported | unsupported |
+| `merge.ReadTarget` | supported | unsupported | unsupported | unsupported |
+| `merge.ReadQueue` | supported | unsupported | unsupported | unsupported |
+
 ## Extension `gitlab/ci`
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
@@ -314,6 +322,9 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `apps.AddUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.RemoveUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.ConvertManifest` | every call | `integration_manifest`, estimate 1, 5 points, served anonymously | sends nothing | sends nothing | sends nothing |
+| `merge.ListTargets` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.ReadTarget` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.ReadQueue` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `actions.RerunRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | `service`, estimate 1 |
 | `actions.ApproveRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | sends nothing |

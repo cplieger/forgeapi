@@ -132,7 +132,15 @@ func Invalid(words Words) error {
 // answers [forgeapi.SupportUnknown] until a read of the instance's version
 // answered, with the held refusal's evidence, its Needs among it.
 func (x *Conn) Support(op Op) (forgeapi.Support, forgeapi.Evidence) {
-	s, ev, _ := x.verdict(op)
+	s, ev, _ := x.verdict(op, "")
+	return s, ev
+}
+
+// SupportRow is [Conn.Support]'s verdict on row of op's entry rather than
+// its start row: a part of the operation only some products serve. It
+// sends nothing.
+func (x *Conn) SupportRow(op Op, row string) (forgeapi.Support, forgeapi.Evidence) {
+	s, ev, _ := x.verdict(op, row)
 	return s, ev
 }
 
@@ -164,7 +172,7 @@ func ID(n int64) (string, error) {
 // [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported], or
 // the held version refusal or failure itself. It sends nothing.
 func (x *Conn) Require(ctx context.Context, op Op) error {
-	s, ev, held := x.verdict(op)
+	s, ev, held := x.verdict(op, "")
 	switch {
 	case s == forgeapi.SupportYes:
 		return nil
@@ -174,10 +182,14 @@ func (x *Conn) Require(ctx context.Context, op Op) error {
 	return x.refuse(ctx, op, s, ev)
 }
 
-// verdict is op's support, its evidence and, while the version state
-// decides it, the refusal or failure held beside it.
-func (x *Conn) verdict(op Op) (forgeapi.Support, forgeapi.Evidence, *transport.Failure) {
-	_, row, ok := x.served(op)
+// verdict is op's support on its row named, its start row where name is
+// empty, its evidence and, while the version state decides it, the refusal
+// or failure held beside it.
+func (x *Conn) verdict(op Op, name string) (forgeapi.Support, forgeapi.Evidence, *transport.Failure) {
+	e, row, ok := x.served(op)
+	if ok && name != "" {
+		row, ok = e.Row(name)
+	}
 	if !ok {
 		return forgeapi.SupportNo, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "this library carries no such operation for this product"}, nil
 	}
@@ -511,6 +523,13 @@ func FakeInstance() forgeapi.Option {
 // mapping table of an enumeration the extension decodes, as the base counts
 // its own.
 func (x *Conn) Unmapped(field Words, value string) { x.base.Unmapped(field.q, value) }
+
+// DecodeGitHubActorKind is an Actor's __typename as the base decodes an
+// author's kind, an unknown type counted as the base counts its own.
+func (x *Conn) DecodeGitHubActorKind(typename string) forgeapi.AccountKind {
+	kind, _ := x.base.ActorKind(typename).(forgeapi.AccountKind)
+	return kind
+}
 
 // FoldASCII is s with its ASCII letters lowercased and every other byte
 // kept, the one case fold an extension applies to a value from outside.

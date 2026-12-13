@@ -66,6 +66,9 @@ type Conn interface {
 	Repo(w *githubwire.RestRepo) (any, bool)
 	// Owner is w as the root decodes a GitHub account: a forgeapi.Owner.
 	Owner(w *githubwire.RestAccount) any
+	// ActorKind is a GitHub Actor's __typename as the root decodes an
+	// author's kind: a forgeapi.AccountKind.
+	ActorKind(typename string) any
 	// Unmapped counts and logs value, read in field, as an enumeration
 	// member outside its mapping table.
 	Unmapped(field transport.Quoted, value string)

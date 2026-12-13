@@ -47,14 +47,14 @@ type Doc struct {
 // declared is a document's variable declarations, "$name:".
 var declared = regexp.MustCompile(`\$([A-Za-z_][A-Za-z0-9_]*)\s*:`)
 
-// Document sends the row's own GraphQL document with d's values, as a
-// query (Read's terms) or a mutation (Write's), under the envelope rule: a
-// NOT_FOUND at one of the row's declared absence paths with null data
-// there is an answer, every other error entry fails the exchange and
-// decodes nothing, and on a mutation data beside any error is an unknown
-// outcome, since its root may have run. On a row with a repeated alias
-// block into is a *[]*T filled one element per Repeat value in order, nil
-// where the alias answered absent; on any other row into is the data.
+// Document sends the row's own GraphQL document with d's values, refused
+// as [Conn.Read] refuses a row, under the envelope rule: a NOT_FOUND at one
+// of the row's absence paths with null data there is an answer, any other
+// error entry fails the exchange and decodes nothing, and on a mutation
+// data beside an error is an unknown outcome, since its root may have run.
+// On a row with a repeated alias block into is a *[]*T, one element per
+// Repeat value in order, nil where the alias answered absent; on any other
+// row into is the data.
 func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, error) {
 	e, _, ok := x.served(op)
 	if !ok {
@@ -68,6 +68,9 @@ func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, e
 	req, err := x.compose(e.Op(), &row, d)
 	if err != nil {
 		return Answer{}, errorOf(err)
+	}
+	if ctx, err = x.gate(ctx, op, &row); err != nil {
+		return Answer{}, err
 	}
 	env, err := x.base.Document(ctx, variant.Name, row.Name, req)
 	if err != nil {

@@ -2175,6 +2175,7 @@ type Fake struct {
 	Releases *Releases
 	Commits *Commits
 	Pulls *Pulls
+	Merge *Merge
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -2273,6 +2274,14 @@ type Manifest struct {
 	WebhookSecret string
 	App App
 }
+type Merge struct {
+	// contains unexported members
+}
+func (m *Merge) FailAlias(repo string, number int, typ, message string)
+func (m *Merge) HideInStack(repo string, number int)
+func (m *Merge) MoveAfter(from, to string, after int)
+func (m *Merge) ReplaceAfter(repo string, id int64, after int)
+func (m *Merge) SetQueue(repo, branch string, q *Queue)
 func New(t testing.TB, p forgeapi.Product) *Fake
 func NewTLS(t testing.TB, p forgeapi.Product) *Fake
 type Owners struct {
@@ -2290,6 +2299,7 @@ type PendingDeployment struct {
 	CanApprove bool
 }
 type PullRequest struct {
+	QueueEntry *QueueEntry
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	MergedAt time.Time
@@ -2316,6 +2326,7 @@ type PullRequest struct {
 	Number int
 	Comments int
 	StackPosition int
+	Stack int
 	Draft bool
 	AutoMerge bool
 	MergeQueue bool
@@ -2324,6 +2335,31 @@ type Pulls struct {
 	// contains unexported members
 }
 func (s *Pulls) Add(repo string, pr *PullRequest)
+type Queue struct {
+	Config *QueueConfig
+	NextEstimate *int
+}
+type QueueConfig struct {
+	MergeMethod string
+	MergingStrategy string
+	CheckResponseTimeout int
+	MinimumEntriesToMergeWaitTime int
+	MaximumEntriesToBuild int
+	MaximumEntriesToMerge int
+	MinimumEntriesToMerge int
+}
+type QueueEntry struct {
+	EnqueuedAt time.Time
+	Estimate *int
+	State string
+	Enqueuer string
+	EnqueuerType string
+	HeadCommit string
+	BaseCommit string
+	Position int
+	Jump bool
+	Solo bool
+}
 type Release struct {
 	CreatedAt time.Time
 	PublishedAt time.Time
@@ -2474,6 +2510,75 @@ type WorkflowRun struct {
 	RunNumber int64
 	RepoID int64
 	WorkflowID int64
+}
+
+## package merge (./github/merge)
+
+const DurationUnknown time.Duration = -1
+type Entry struct {
+	EnqueuedAt time.Time
+	Branch string
+	Enqueuer string
+	HeadCommit string
+	BaseCommit string
+	EnqueuerKind forgeapi.AccountKind
+	State EntryState
+	Position int
+	EstimatedTimeToMerge time.Duration
+	Jump bool
+	Solo bool
+}
+const EntryChecking EntryState = iota + 3
+const EntryLocked EntryState = iota + 6
+const EntryMergeable EntryState = iota + 4
+const EntryNone EntryState = iota + 1
+type EntryState int
+const EntryUnknown EntryState = iota
+const EntryUnmergeable EntryState = iota + 5
+const EntryWaiting EntryState = iota + 2
+type Feature int
+const FeatureQueue Feature = iota + 1
+const FeatureStack Feature = iota + 2
+const FeatureUnknown Feature = iota
+func ListTargets(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, repoForgeID int64, prs []int) (forgeapi.Page[Target], error)
+const MergingAllGreen MergingStrategy = iota + 1
+const MergingHeadGreen MergingStrategy = iota + 2
+type MergingStrategy int
+const MergingUnknown MergingStrategy = iota
+func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence)
+const PositionUnknown = -1
+type Queue struct {
+	Config *QueueConfig
+	URL string
+	NextEntryEstimatedTimeToMerge time.Duration
+}
+type QueueConfig struct {
+	MergeMethod string
+	CheckResponseTimeout time.Duration
+	MinimumEntriesToMergeWaitTime time.Duration
+	MaximumEntriesToBuild int
+	MaximumEntriesToMerge int
+	MinimumEntriesToMerge int
+	MergingStrategy MergingStrategy
+}
+func ReadQueue(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, branch string) (Queue, bool, error)
+func ReadTarget(ctx context.Context, c *forgeapi.Client, repo forgeapi.RepoRef, pr int) (Target, error)
+type Stack struct {
+	Trunk string
+	MergesWith []int
+	Heads []string
+	ArmedBy int
+	Armed bool
+	Readable bool
+}
+type Target struct {
+	Stack *Stack
+	HeadSHA string
+	BaseRef string
+	Entry Entry
+	PR int
+	State forgeapi.PRState
+	Queue bool
 }
 
 ## package owners (./github/owners)

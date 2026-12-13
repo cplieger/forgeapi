@@ -13,8 +13,10 @@ import (
 // PullRequest is one pull request as GitHub's PullRequest GraphQL type
 // answers it (https://docs.github.com/en/graphql/reference/objects#pullrequest).
 type PullRequest struct {
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// QueueEntry is its merge queue entry, nil for none.
+	QueueEntry *QueueEntry
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 	// MergedAt, ClosedAt, EditedAt and PublishedAt are the zero time
 	// answered as null.
 	MergedAt    time.Time
@@ -54,9 +56,10 @@ type PullRequest struct {
 	Requested []string
 	Number    int
 	Comments  int
-	// StackPosition is its place in a stack, zero for none, which only
-	// github.com's schema answers.
+	// StackPosition is its place in stack Stack, 1 the bottom and zero for
+	// none, which only github.com's schema answers.
 	StackPosition int
+	Stack         int
 	Draft         bool
 	// AutoMerge arms the pull request's auto-merge request.
 	AutoMerge bool
@@ -80,6 +83,10 @@ func (s *Pulls) Add(repo string, pr *PullRequest) {
 	}
 	held := *pr
 	held.Labels, held.Reviews, held.Requested = slices.Clone(pr.Labels), slices.Clone(pr.Reviews), slices.Clone(pr.Requested)
+	if pr.QueueEntry != nil {
+		entry := *pr.QueueEntry
+		held.QueueEntry = &entry
+	}
 	s.held[repo] = append(s.held[repo], held)
 }
 
@@ -111,10 +118,10 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		"mergedAt": stamp(pr.MergedAt), "closedAt": stamp(pr.ClosedAt), "lastEditedAt": stamp(pr.EditedAt), "publishedAt": stamp(pr.PublishedAt),
 		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
 		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
-		"headRefName":    pr.HeadRef, "headRepository": head, "baseRefName": pr.BaseRef, keyHeadRefOID: pr.HeadSHA,
+		"headRefName":    pr.HeadRef, "headRepository": head, keyBaseRefName: pr.BaseRef, keyHeadRefOID: pr.HeadSHA,
 		keyAutoMergeRequest: auto, keyLabels: map[string]any{keyTotalCount: len(labels), keyNodes: labels},
-		"isMergeQueueEnabled": pr.MergeQueue,
-		"totalCommentsCount":  pr.Comments,
+		keyQueueEnabled:      pr.MergeQueue,
+		"totalCommentsCount": pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{
 			keyOID: pr.HeadSHA, "statusCheckRollup": s.f.Commits.rollupOf(repo, pr.HeadSHA, v),
 		}}}},

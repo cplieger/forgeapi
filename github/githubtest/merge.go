@@ -42,7 +42,7 @@ func (s *Pulls) stackOf(pr *PullRequest) any {
 	if pr.StackPosition == 0 {
 		return nil
 	}
-	return map[string]any{"position": pr.StackPosition}
+	return map[string]any{keyPosition: pr.StackPosition}
 }
 
 // target answers the MergeTarget document: the repository's id and allowed
@@ -65,8 +65,8 @@ func (s *Pulls) target(w http.ResponseWriter, v *docVariables) {
 	if i := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == v.Number }); i >= 0 {
 		pr := &s.held[repo][i]
 		node := map[string]any{
-			keyID: nodeID(repo, pr), keyState: pr.State, keyHeadRefOID: pr.HeadSHA, "baseRefName": pr.BaseRef,
-			"mergeStateStatus": pr.MergeState, "isMergeQueueEnabled": pr.MergeQueue, keyAutoMergeRequest: s.armOf(pr),
+			keyID: nodeID(repo, pr), keyState: pr.State, keyHeadRefOID: pr.HeadSHA, keyBaseRefName: pr.BaseRef,
+			"mergeStateStatus": pr.MergeState, keyQueueEnabled: pr.MergeQueue, keyAutoMergeRequest: s.armOf(pr),
 		}
 		if v.stack {
 			node["stackEntry"] = s.stackOf(pr)

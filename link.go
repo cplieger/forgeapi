@@ -192,6 +192,10 @@ func (seamConn) Owner(w *githubwire.RestAccount) any {
 	return Owner{ForgeID: w.ID, Login: w.Login, Kind: ownerKindOf(w.Type), WebURL: w.WebURL}
 }
 
+func (s seamConn) ActorKind(typename string) any {
+	return githubMapped(s.github(), "actor type", typename, githubAccountKinds)
+}
+
 func (s seamConn) Unmapped(field transport.Quoted, value string) {
 	s.github().unmappedQuoted(field, value)
 }

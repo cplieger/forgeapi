@@ -17,6 +17,7 @@ var (
 	opDocList     = "seamtest.DocList"
 	opDocAliases  = "seamtest.DocAliases"
 	opDocMutation = "seamtest.DocMutation"
+	opDocParts    = "seamtest.DocParts"
 )
 
 func init() {
@@ -43,6 +44,10 @@ func init() {
 	aliases.Absent = []string{"repository.pr{i}"}
 	aliases.Repeat = &spec.Repeat{Parent: "repository", Block: "pr{i}: pullRequest(number: $n{i}) { number }", Var: "n", Max: 3}
 	mutation := doc("DocMutation", `mutation DocMutation($id: ID!) { doThing(input: {id: $id}) { thing { name } } }`, spec.ScopeNone, spec.ExchangeWrite, spec.PoolCore)
+	hosted := doc("DocHosted", `query DocHosted { rateLimit { cost } viewer { login } }`, spec.ScopeNone, spec.ExchangeRead, spec.PoolCore)
+	hosted.HostedOnly = true
+	floored := doc("DocFloored", `query DocFloored { rateLimit { cost } viewer { login } }`, spec.ScopeNone, spec.ExchangeRead, spec.PoolCore)
+	floored.Floor = "3.19"
 	gitlab := doc("DocList", `query DocList($fullPath: ID!) { project(fullPath: $fullPath) { id fullPath } }`, spec.ScopeList, spec.ExchangeRead, spec.PoolGitLabAPI)
 	gitlab.Points = 0
 	entry := func(method string, p spec.Product, rows ...spec.Row) spec.Entry {
@@ -56,6 +61,7 @@ func init() {
 		entry(opDocList, spec.GitHub, list),
 		entry(opDocAliases, spec.GitHub, aliases),
 		entry(opDocMutation, spec.GitHub, mutation),
+		entry(opDocParts, spec.GitHub, floored, hosted),
 		entry(opDocList, spec.GitLab, gitlab),
 	)
 }
@@ -335,4 +341,38 @@ func TestAGitLabDocumentAnswersTheBasesDenialFirst(t *testing.T) {
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// A document row only github.com serves, or one under its version floor, is
+// refused on GHES as a REST row is: the floor after the version read, with
+// nothing of the row's own sent.
+func TestADocumentRowIsGatedAsARESTRowIs(t *testing.T) {
+	const meta = "GET /api/v3/meta"
+	for name, test := range map[string]struct {
+		version, row, floor string
+		served              bool
+	}{
+		"hosted_only":       {version: "3.20.0", row: "DocHosted"},
+		"below_the_floor":   {version: "3.18.2", row: "DocFloored", floor: "3.19"},
+		"at_or_above_floor": {version: "3.19.0", row: "DocFloored", served: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := githubFake(t, map[string]reply{meta: {body: `{"installed_version":"` + test.version + `"}`}, "POST /api/graphql": {body: `{"data":{"viewer":{"login":"x"}}}`}})
+			conn, _ := open(t, f, forgeapi.FamilyGitHub)
+			_, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocParts), &seam.Doc{Row: test.row}, &json.RawMessage{})
+			if test.served {
+				if err != nil || f.sent("POST /api/graphql") != 1 {
+					t.Errorf("Document = %v after %d documents, want the answer", err, f.sent("POST /api/graphql"))
+				}
+				return
+			}
+			e := asError(t, err)
+			if e.Kind != forgeapi.KindUnsupported || e.Code != forgeapi.CodeCapabilityUnsupported || e.Evidence.Floor != test.floor {
+				t.Errorf("Document = (%v, %q, floor %q), want unsupported, floor %q", e.Kind, e.Code, e.Evidence.Floor, test.floor)
+			}
+			if n := f.sent("POST /api/graphql"); n != 0 {
+				t.Errorf("sent %d documents, want none", n)
+			}
+		})
+	}
 }

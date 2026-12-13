@@ -752,7 +752,7 @@ PRState.String: an interface's String
 PRStateClosed: forgeapi.giteaPRRecordStates
 PRStateMerged: forgeapi.giteaClient.mergeStatus
 PRStateOpen: forgeapi.giteaPRRecordStates
-PRStateUnknown: forgeapi.TestGitHubCountsAPullRequestStateOutsideItsSchema (test)
+PRStateUnknown: merge.prState
 Pacing: forgeapi.ConnectionCaps
 Pacing.CPU: forgeapi.withPacing
 Pacing.CPUGraphQL: forgeapi.withPacing
@@ -1742,6 +1742,70 @@ ReadInstallationRepo: apps.TestARepositorysCloneTokenReachesNoOutput (test)
 RemoveUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositories (test)
 SuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
+
+## package merge (github.com/cplieger/forgeapi/v3/github/merge)
+
+DurationUnknown: merge.entry
+Entry: merge.Target
+Entry.BaseCommit: merge.entry
+Entry.Branch: merge.entry
+Entry.EnqueuedAt: merge.entry
+Entry.Enqueuer: merge.entry
+Entry.EnqueuerKind: merge.entry
+Entry.EstimatedTimeToMerge: merge.entry
+Entry.HeadCommit: merge.entry
+Entry.Jump: merge.entry
+Entry.Position: merge.entry
+Entry.Solo: merge.entry
+Entry.State: merge.entry
+EntryChecking: merge.entryStates
+EntryLocked: merge.entryStates
+EntryMergeable: merge.entryStates
+EntryNone: merge.entry
+EntryState: merge.Entry
+EntryUnknown: merge.TestEveryEntryStateMapsToItsMember (test)
+EntryUnmergeable: merge.entryStates
+EntryWaiting: merge.entryStates
+Feature: merge.FeatureUnknown
+FeatureQueue: merge.Offered
+FeatureStack: merge.Offered
+FeatureUnknown: merge.Offered
+ListTargets: merge.TestARenamedRepositoryWithAStackOfEleven (test)
+MergingAllGreen: merge.mergingStrategies
+MergingHeadGreen: merge.mergingStrategies
+MergingStrategy: merge.MergingUnknown
+MergingUnknown: merge.TestReadQueueAnswersTheBranchQueue (test)
+Offered: merge.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+PositionUnknown: merge.entry
+Queue: merge.ReadQueue
+Queue.Config: merge.ReadQueue
+Queue.NextEntryEstimatedTimeToMerge: merge.ReadQueue
+Queue.URL: merge.ReadQueue
+QueueConfig: merge.Queue
+QueueConfig.CheckResponseTimeout: merge.ReadQueue
+QueueConfig.MaximumEntriesToBuild: merge.ReadQueue
+QueueConfig.MaximumEntriesToMerge: merge.ReadQueue
+QueueConfig.MergeMethod: merge.ReadQueue
+QueueConfig.MergingStrategy: merge.ReadQueue
+QueueConfig.MinimumEntriesToMerge: merge.ReadQueue
+QueueConfig.MinimumEntriesToMergeWaitTime: merge.ReadQueue
+ReadQueue: merge.TestGHESReadsTheQueueFrom319WithoutAStack (test)
+ReadTarget: merge.TestARenamedRepositoryWithAStackOfEleven (test)
+Stack: merge.Target
+Stack.Armed: merge.target
+Stack.ArmedBy: merge.target
+Stack.Heads: merge.stackOf
+Stack.MergesWith: merge.stackOf
+Stack.Readable: merge.stackOf
+Stack.Trunk: merge.target
+Target: merge.ListTargets
+Target.BaseRef: merge.target
+Target.Entry: merge.target
+Target.HeadSHA: merge.target
+Target.PR: merge.target
+Target.Queue: merge.target
+Target.Stack: merge.target
+Target.State: merge.target
 
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 
