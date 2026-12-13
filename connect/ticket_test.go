@@ -155,8 +155,7 @@ func TestTicketPayloadRoundTrips(t *testing.T) {
 	cases := map[string]func([]byte) []byte{
 		"short":           func(b []byte) []byte { return b[:len(b)-1] },
 		"long":            func(b []byte) []byte { return append(b, 0) },
-		"another format":  func(b []byte) []byte { b[0] = ticketFormat + 1; return b },
-		"a presence of 2": func(b []byte) []byte { b[2] = 2; return b },
+		"a presence of 2": func(b []byte) []byte { b[1] = 2; return b },
 	}
 	for name, mod := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
+	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed/v2"
 )
@@ -244,5 +245,87 @@ func TestCheckAnswersTheStoresRefusal(t *testing.T) {
 	})
 	if n := len(f.Requests()); n != 0 {
 		t.Errorf("the forge saw %d requests; want none", n)
+	}
+}
+
+// TestAReadBeforeAnyWriteAnswersAStoreFailure fails the load a check, a
+// save's preflight and a device start read before writing anything: each
+// answers a retryable store failure, never an unknown outcome.
+func TestAReadBeforeAnyWriteAnswersAStoreFailure(t *testing.T) {
+	foreign := errors.New("wrapper said secret-text")
+	for name, fault := range map[string]error{
+		"a storage failure":           creds.ErrStorageFailed,
+		"an unsettled write":          creds.ErrNotAcknowledged,
+		"an error naming no sentinel": foreign,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newForge(t, 0)
+			store := newScriptedStore(testStore(t), nil)
+			c := forgeConnector(t, store, nil)
+			d := patDraft(f, "ghp_one")
+			ticket := mustCheck(t, c, person, d).Ticket
+			sent := len(f.Requests())
+			store.setLoadErr(fault)
+			w := newDeviceWire(codesOf(dotCom+"/login/device", 5, 900))
+			dc := deviceConnector(t, store, w, nil)
+			for op, run := range map[string]func() error{
+				opCheck: func() error { _, err := c.Check(t.Context(), person, d); return err },
+				opSave:  func() error { _, err := c.Save(t.Context(), person, d, ticket, []byte(`{}`)); return err },
+				opStartDevice: func() error {
+					_, err := dc.StartDevice(t.Context(), person, deviceDraft("forge"), deviceRequest)
+					return err
+				},
+			} {
+				err := run()
+				fe, ok := errors.AsType[*forgeapi.Error](err)
+				if !ok || fe.Code != forgeapi.CodeStoreFailed || !fe.Retryable || fe.Op != op || errors.Is(err, ErrOutcomeUnknown) {
+					t.Errorf("%s = %v; want a retryable store failure of %s, never an unknown outcome", op, err, op)
+				}
+				if errors.Is(err, foreign) || strings.Contains(err.Error(), "secret-text") {
+					t.Errorf("%s = %v; carries the wrapper's error", op, err)
+				}
+				if e, ok := errors.AsType[*httpwire.Error](wireError(err)); !ok || e.Code != codeStoreDown {
+					t.Errorf("%s on the wire = %v; want %s", op, wireError(err), codeStoreDown)
+				}
+			}
+			if store.writes() != 0 || len(f.Requests()) != sent || w.count("start") != 0 {
+				t.Errorf("%d write(s), %d forge request(s), %d start(s); want none", store.writes(), len(f.Requests())-sent, w.count("start"))
+			}
+		})
+	}
+}
+
+// TestUsableRefusesWhatARetargetCannotSend holds, by a fixed clock, each
+// saved token a retarget may not send as saved, stamped with the caller's
+// operation.
+func TestUsableRefusesWhatARetargetCannotSend(t *testing.T) {
+	now := time.Unix(1_900_000_000, 0)
+	c := &Connector{now: func() time.Time { return now }}
+	live := creds.Record{Kind: forgeapi.CredKindRotatingOAuth, Family: forgeapi.FamilyGitLab, Expiry: now.Add(time.Hour), RefreshExpiry: now.Add(24 * time.Hour)}
+	for _, test := range []struct {
+		edit    func(*creds.Record)
+		name    string
+		refused bool
+	}{
+		{name: "live", edit: func(*creds.Record) {}},
+		{name: "stating no expiry", edit: func(r *creds.Record) { r.Expiry, r.RefreshExpiry = time.Time{}, time.Time{} }},
+		{name: "marked refreshing", edit: func(r *creds.Record) { r.Usability = creds.UsabilityRefreshing }, refused: true},
+		{name: "past its expiry", edit: func(r *creds.Record) { r.Expiry = now }, refused: true},
+		{name: "past its refresh token's expiry", edit: func(r *creds.Record) { r.RefreshExpiry = now }, refused: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rec := live
+			test.edit(&rec)
+			err := c.usable(opSave, &rec)
+			if !test.refused {
+				if err != nil {
+					t.Errorf("usable = %v; want nil", err)
+				}
+				return
+			}
+			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReconnectRequired || fe.Op != opSave || fe.Family != forgeapi.FamilyGitLab {
+				t.Errorf("usable = %#v; want %s of Save for gitlab", err, forgeapi.CodeReconnectRequired)
+			}
+		})
 	}
 }

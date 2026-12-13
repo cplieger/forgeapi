@@ -3,7 +3,9 @@ package connect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -352,6 +354,33 @@ func TestADeviceSaveWhoseStoreCouldNotReadWroteNothing(t *testing.T) {
 	}
 	if _, err := a.c.Save(t.Context(), person, a.d, a.ticket, []byte(`{}`)); err != nil || store.writes() != 1 {
 		t.Errorf("the same request = %v with %d writes; want it saved by one write", err, store.writes())
+	}
+}
+
+// TestADeviceSaveAsksTheSaveAuthorityFirst refuses the save of an approved
+// sign-in: it answers ErrNotAuthorized with nothing sent or written, and
+// the sign-in stays granted for a principal that may save it.
+func TestADeviceSaveAsksTheSaveAuthorityFirst(t *testing.T) {
+	store := newScriptedStore(testStore(t), nil)
+	var deny atomic.Bool
+	a := newApproved(t, store, func(cfg *Config) {
+		cfg.Authorize = func(context.Context, string) error {
+			if deny.Load() {
+				return fmt.Errorf("%w: a viewer", ErrNotAuthorized)
+			}
+			return nil
+		}
+	})
+	deny.Store(true)
+	sent := len(a.f.Requests())
+	if _, err := a.c.Save(t.Context(), person, a.d, a.ticket, []byte(`{}`)); !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("Save = %v; want ErrNotAuthorized", err)
+	}
+	if store.writes() != 0 || len(a.f.Requests()) != sent {
+		t.Errorf("Save wrote %d time(s) and sent %d request(s); want none", store.writes(), len(a.f.Requests())-sent)
+	}
+	if dev := readState(t, a); dev.State != DeviceGranted {
+		t.Errorf("the sign-in reads %v; want granted", dev.State)
 	}
 }
 

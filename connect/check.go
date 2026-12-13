@@ -136,8 +136,8 @@ type SupportEntry struct {
 // Check reads what d's credential can do at d's destination and answers it
 // with the ticket a save of the same draft takes back. A draft keeping a saved
 // secret passes the retained-secret gate first, and a retarget [Config].Authorize,
-// nothing sent before them. A refusal is [ErrDraftInvalid], a store failure as
-// Save answers it, the gate's, Authorize's, the base's error from the forge, a
+// nothing sent before them. A refusal is [ErrDraftInvalid], a store failure,
+// the gate's, Authorize's, the base's error from the forge, a
 // [Check]'s own, or a device sign-in's: [ErrDevicePending], [ErrGrantConsumed],
 // [ErrDeviceNotFound], the grant's end, or [ErrConnectionChanged], ending it,
 // for another key, destination or entry than the start's.
@@ -152,7 +152,7 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	scope := c.cfg.Store.Scope()
 	e, err := c.cfg.Store.LoadSettled(d.Key)
 	if err != nil {
-		err = c.loadError(opCheck, cand.target.family, err)
+		err = c.readError(opCheck, cand.target.family, err)
 		c.report(err)
 		return Checked{}, err
 	}
@@ -165,7 +165,7 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 			return Checked{}, err
 		}
 	}
-	ck, _, err := c.read(ctx, d, &cand, &e)
+	ck, _, err := c.read(ctx, opCheck, d, &cand, &e)
 	if err != nil {
 		return Checked{}, err
 	}
@@ -197,9 +197,9 @@ func (c *Connector) storedPrint(d *Draft, rec *creds.Record) ([32]byte, error) {
 // read opens a client for d's candidate and reads its caps, then runs the
 // consumer's checks on the same client. It answers the account the forge
 // named, which an App installation, reading no account, leaves zero.
-func (c *Connector) read(ctx context.Context, d *Draft, cand *candidate, e *creds.Entry) (Checked, forgeapi.Account, error) {
+func (c *Connector) read(ctx context.Context, op string, d *Draft, cand *candidate, e *creds.Entry) (Checked, forgeapi.Account, error) {
 	conn := d.Connection
-	src, err := c.source(d, cand, e)
+	src, err := c.source(op, d, cand, e)
 	if err != nil {
 		return Checked{}, forgeapi.Account{}, err
 	}
@@ -235,13 +235,13 @@ func (c *Connector) read(ctx context.Context, d *Draft, cand *candidate, e *cred
 	return Checked{Caps: caps, Checks: answers}, account, nil
 }
 
-// source builds the credential the check sends: a device sign-in's
-// granted token, the person's token or App key, a kept token through the
-// store where the record is saved for this destination, and the saved token
-// alone for a retarget the person authorised, so no refresh of it goes to
-// the new destination. That token is refused where the store would hand it
-// to no one, as the store refuses it at the saved destination.
-func (c *Connector) source(d *Draft, cand *candidate, e *creds.Entry) (forgeapi.CredentialSource, error) {
+// source builds the credential op sends: a device sign-in's granted
+// token, the person's token or App key, a kept token through the store
+// where the record is saved for this destination, and for a retarget the
+// person authorised the saved token as saved, never refreshed, so no
+// refresh of it goes to the new destination; [Connector.usable] decides
+// whether that token may go.
+func (c *Connector) source(op string, d *Draft, cand *candidate, e *creds.Entry) (forgeapi.CredentialSource, error) {
 	conn, opts := d.Connection, c.cfg.ClientOptions
 	switch {
 	case cand.granted != nil:
@@ -274,7 +274,7 @@ func (c *Connector) source(d *Draft, cand *candidate, e *creds.Entry) (forgeapi.
 		}
 		return src, nil
 	}
-	if err := c.usable(&e.Record); err != nil {
+	if err := c.usable(op, &e.Record); err != nil {
 		return nil, err
 	}
 	src, err := forgeapi.NewStaticSource(conn, e.Record.Token, opts...)
@@ -284,14 +284,18 @@ func (c *Connector) source(d *Draft, cand *candidate, e *creds.Entry) (forgeapi.
 	return src, nil
 }
 
-// usable refuses rec's token where the store hands it out to no one: a
-// record a refresh marked, or a token past its expiry.
-func (c *Connector) usable(rec *creds.Record) error {
-	if rec.Usability == creds.UsabilityUnmarked && (rec.Expiry.IsZero() || c.now().Before(rec.Expiry)) {
+// usable refuses, under op, a saved token a retarget would send as saved:
+// a record a refresh marked, a token past its expiry, or one whose refresh
+// token lapsed, so the connection ends with it. A retarget never refreshes,
+// so it refuses an expired rotating token the store would refresh.
+func (c *Connector) usable(op string, rec *creds.Record) error {
+	now := c.now()
+	live := func(t time.Time) bool { return t.IsZero() || now.Before(t) }
+	if rec.Usability == creds.UsabilityUnmarked && live(rec.Expiry) && live(rec.RefreshExpiry) {
 		return nil
 	}
 	return &forgeapi.Error{
-		Op: opCheck, Code: forgeapi.CodeReconnectRequired, Family: rec.Family, Kind: forgeapi.KindUnauthorized,
+		Op: op, Code: forgeapi.CodeReconnectRequired, Family: rec.Family, Kind: forgeapi.KindUnauthorized,
 		Message: textUnusable,
 	}
 }

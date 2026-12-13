@@ -21,8 +21,10 @@ type Config struct {
 	// Authorize answers the principal's save authority as it stands now. It
 	// runs before a save or removal and again inside Commit's fn, and before a
 	// check or device start sends a kept secret to a new destination. It may
-	// read the store, never save or remove through this Connector. nil admits
-	// every authenticated principal.
+	// read the store, never save or remove through this Connector. A refusal
+	// wraps [ErrNotAuthorized], which a row answers connection_forbidden; a
+	// row answers any other error internal_error. nil admits every
+	// authenticated principal.
 	Authorize func(ctx context.Context, principal string) error
 	// Owner is the consumer's account that owns the connections; a
 	// single-owner consumer leaves it empty.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -283,7 +284,7 @@ func TestTheAdapterCarriesItsCodes(t *testing.T) {
 		"connection_changed", "connection_busy", "connection_invalid", "reconnect_required", "store_failed",
 		"grant_consumed", "forge_device_pending", "forge_device_busy", "forge_device_unsupported", "forge_device_expired",
 		"forge_device_denied", "forge_caps_insufficient", "forge_token_invalid", "forge_app_key_invalid",
-		"forge_unknown_product", "forge_unreachable", "forge_rate_limited", "forge_refused",
+		"forge_unknown_product", "forge_unreachable", "forge_rate_limited", "forge_refused", "connection_forbidden",
 	} {
 		if _, ok := cat.Lookup(code); !ok || cat.Adapter(code) != "connect" {
 			t.Errorf("catalog %s = %v from %q, want it from connect", code, ok, cat.Adapter(code))
@@ -434,13 +435,28 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 		}
 	})
 	t.Run("a_session_without_save_authority", func(t *testing.T) {
-		rc.deny = errors.New("no save authority")
+		rc.deny = fmt.Errorf("%w: a viewer", connect.ErrNotAuthorized)
 		defer func() { rc.deny = nil }()
 		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
-		if a.env.Code != "internal_error" || len(other.Requests()) != 0 {
-			t.Errorf("forge.check = %d %s after %d request(s), want Authorize's refusal and none", a.status, a.body, len(other.Requests()))
+		if a.status != http.StatusForbidden || a.env.Code != "connection_forbidden" || len(other.Requests()) != 0 {
+			t.Errorf("forge.check = %d %s after %d request(s), want connection_forbidden and none", a.status, a.body, len(other.Requests()))
 		}
 	})
+	for name, deny := range map[string]error{
+		"an_Authorize_error_that_is_no_refusal": errors.New("the role table is unavailable"),
+		"an_Authorize_error_carrying_a_forge_code": &forgeapi.Error{
+			Code: forgeapi.CodeConnectionInvalid, Kind: forgeapi.KindUnauthorized, Message: "role lookup failed",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rc.deny = deny
+			defer func() { rc.deny = nil }()
+			a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
+			if a.status != http.StatusInternalServerError || a.env.Code != "internal_error" || len(other.Requests()) != 0 {
+				t.Errorf("forge.check = %d %s after %d request(s), want internal_error and none", a.status, a.body, len(other.Requests()))
+			}
+		})
+	}
 	t.Run("a_session_that_may_act", func(t *testing.T) {
 		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
 		if a.status != http.StatusOK || len(other.Requests()) == 0 {
@@ -450,8 +466,8 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 }
 
 // TestADeviceStartRetargetAsksTheSaveAuthority keeps a saved gateway
-// header for another web base: a session whose Authorize refuses gets that
-// refusal, a plain error answering internal_error, with nothing sent.
+// header for another web base: a session whose Authorize refuses is
+// answered connection_forbidden, with nothing sent.
 func TestADeviceStartRetargetAsksTheSaveAuthority(t *testing.T) {
 	rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) {
 		draft := r.Draft
@@ -467,11 +483,49 @@ func TestADeviceStartRetargetAsksTheSaveAuthority(t *testing.T) {
 	rc.checkAndSave(t, "ghp_saved")
 	other := githubtest.New(t, forgeapi.ProductGHES)
 	web := strings.TrimSuffix(other.APIURL(), "/api/v3")
-	rc.deny = errors.New("no save authority")
+	rc.deny = connect.ErrNotAuthorized
 	body := `{"key":"forge","connection":{"web_base_url":"` + web + `","family":"github","note":"gw"}}`
 	a := rc.send(t, http.MethodPost, "/api/forges/devices/start", body, "s1", "")
-	if a.env.Code != "internal_error" || len(other.Requests()) != 0 {
-		t.Errorf("forge.device.start = %d %s after %d request(s), want Authorize's refusal and none", a.status, a.body, len(other.Requests()))
+	if a.status != http.StatusForbidden || a.env.Code != "connection_forbidden" || len(other.Requests()) != 0 {
+		t.Errorf("forge.device.start = %d %s after %d request(s), want connection_forbidden and none", a.status, a.body, len(other.Requests()))
+	}
+}
+
+// TestSaveAndRemoveAnswerAnAuthorizeRefusal refuses a session the save
+// authority after a check: forge.save and forge.remove answer
+// connection_forbidden with nothing sent, committed or removed.
+func TestSaveAndRemoveAnswerAnAuthorizeRefusal(t *testing.T) {
+	rc := newRowsCase(t, nil)
+	v := rc.checkAndSave(t, "ghp_saved")
+	draft := `"key":"forge","connection":` + rc.conn(`,"note":"n"`) + `,"token":"ghp_next"`
+	ck := rc.send(t, http.MethodPost, "/api/forges/check", `{`+draft+`}`, "s1", "")
+	var res struct {
+		Ticket string `json:"check_ticket"`
+	}
+	if err := json.Unmarshal(ck.body, &res); ck.status != http.StatusOK || err != nil {
+		t.Fatalf("Setup: forge.check = %d %s", ck.status, ck.body)
+	}
+	rc.deny = fmt.Errorf("%w: a viewer", connect.ErrNotAuthorized)
+	before, commits := len(rc.fake.Requests()), rc.commits.Load()
+	for row, send := range map[string]func() answer{
+		"forge.save": func() answer {
+			return rc.send(t, http.MethodPost, "/api/forges/save", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+		},
+		"forge.remove": func() answer {
+			return rc.send(t, http.MethodDelete, "/api/forges/forge?version="+v, "", "s1", "")
+		},
+	} {
+		t.Run(row, func(t *testing.T) {
+			if a := send(); a.status != http.StatusForbidden || a.env.Code != "connection_forbidden" {
+				t.Errorf("%s = %d %s, want connection_forbidden", row, a.status, a.body)
+			}
+		})
+	}
+	if len(rc.fake.Requests()) != before || rc.commits.Load() != commits {
+		t.Errorf("the rows sent %d request(s) and ran %d commit(s), want none", len(rc.fake.Requests())-before, rc.commits.Load()-commits)
+	}
+	if got, ok, err := rc.c.Version(t.Context(), "forge"); err != nil || !ok || got.String() != v {
+		t.Errorf("Version = %v, %v, %v, want the saved %s kept", got, ok, err, v)
 	}
 }
 

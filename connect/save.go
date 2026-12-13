@@ -85,7 +85,7 @@ func (c *Connector) save(ctx context.Context, caller *Caller, d *Draft, ticket s
 	s.ticket = &t
 	e, err := c.cfg.Store.LoadSettled(d.Key)
 	if err != nil {
-		return Version{}, c.loadError(opSave, cand.target.family, err)
+		return Version{}, c.readError(opSave, cand.target.family, err)
 	}
 	if !t.holds(s.scope, e) {
 		return s.landed(&e)
@@ -94,7 +94,7 @@ func (c *Connector) save(ctx context.Context, caller *Caller, d *Draft, ticket s
 	if err != nil {
 		return Version{}, err
 	}
-	ck, account, err := c.read(ctx, d, &cand, &e)
+	ck, account, err := c.read(ctx, opSave, d, &cand, &e)
 	if err != nil {
 		return Version{}, err
 	}
@@ -122,8 +122,20 @@ func (c *Connector) authorize(ctx context.Context, caller *Caller) error {
 	if c.cfg.Authorize == nil {
 		return nil
 	}
-	return c.cfg.Authorize(ctx, caller.Principal)
+	if err := c.cfg.Authorize(ctx, caller.Principal); err != nil {
+		return &authorityError{err: err}
+	}
+	return nil
 }
+
+// authorityError is a [Config].Authorize error, which a row answers by
+// [ErrNotAuthorized] alone, never by a code or sentinel the hook's error
+// carries.
+type authorityError struct{ err error }
+
+func (e *authorityError) Error() string { return "connect: Authorize: " + e.err.Error() }
+
+func (e *authorityError) Unwrap() error { return e.err }
 
 // require refuses caps reading any [Config].Require grant as
 // [forgeapi.SupportNo], naming each such grant.

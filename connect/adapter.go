@@ -82,11 +82,11 @@ var (
 	forgeCodes = []errcode.Code{codeUnreachable, codeRateLimited, codeRefused, codeInvalid, codeUnknownProduct}
 	draftCodes = append(append([]errcode.Code{}, forgeCodes...),
 		codeTokenInvalid, codeAppKeyInvalid, codeChanged, codeReconnect, codeNotFound, codeDevicePending,
-		codeConsumed, codeDeviceExpired, codeDeviceDenied, codeStoreDown, codeStoreFailed, codeOutcome)
-	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeBusy, codeCaps)
+		codeConsumed, codeDeviceExpired, codeDeviceDenied, codeStoreDown, codeStoreFailed, codeForbidden)
+	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeBusy, codeCaps, codeOutcome)
 	startCodes = append(append([]errcode.Code{}, forgeCodes...),
-		codeDeviceBusy, codeDeviceUnsupported, codeChanged, codeReconnect, codeStoreDown, codeStoreFailed, codeOutcome)
-	removeCodes = []errcode.Code{codeChanged, codeInvalid, codeOutcome, codeStoreDown, codeStoreFailed}
+		codeDeviceBusy, codeDeviceUnsupported, codeChanged, codeReconnect, codeStoreDown, codeStoreFailed, codeForbidden)
+	removeCodes = []errcode.Code{codeChanged, codeInvalid, codeOutcome, codeStoreDown, codeStoreFailed, codeForbidden}
 )
 
 // reasonCodes are the codes wireError answers with the base's code as

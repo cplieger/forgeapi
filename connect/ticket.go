@@ -11,19 +11,14 @@ import (
 	"github.com/cplieger/go/sealed/v2"
 )
 
-// ticketTTL is how long a check's ticket opens, a device grant's 15-minute
-// ceiling.
+// ticketTTL is how long a check's ticket opens.
 const ticketTTL = 15 * time.Minute
 
 const ticketPurpose sealed.Purpose = "github.com/cplieger/forgeapi/connect check ticket"
 
-// ticketFormat leads every ticket payload, so a change of layout refuses the
-// tickets sealed before it.
-const ticketFormat = 2
-
-// ticketLen is the payload's fixed length: the format, kind and presence
-// bytes, four 8-byte counters, the 16-byte scope and seven digests.
-const ticketLen = 3 + 4*8 + 16 + 7*32
+// ticketLen is the payload's fixed length: the kind and presence bytes,
+// four 8-byte counters, the 16-byte scope and seven digests.
+const ticketLen = 2 + 4*8 + 16 + 7*32
 
 // ticket is what a check binds for the save that follows it.
 type ticket struct {
@@ -82,7 +77,7 @@ func (t *ticket) encode() []byte {
 	if t.expected.present {
 		present = 1
 	}
-	b = append(b, ticketFormat, byte(t.kind), present) //nolint:gosec // G115: CredKind's members are 0 to 4
+	b = append(b, byte(t.kind), present) //nolint:gosec // G115: CredKind's members are 0 to 4
 	b = binary.BigEndian.AppendUint64(b, t.expected.binding)
 	b = binary.BigEndian.AppendUint64(b, t.expected.settingsRevision)
 	b = binary.BigEndian.AppendUint64(b, t.expected.absentAt)
@@ -96,18 +91,18 @@ func (t *ticket) encode() []byte {
 
 // decodeTicket reads [ticket.encode]'s payload, false for any other bytes.
 func decodeTicket(b []byte) (ticket, bool) {
-	if len(b) != ticketLen || b[0] != ticketFormat || b[2] > 1 {
+	if len(b) != ticketLen || b[1] > 1 {
 		return ticket{}, false
 	}
-	t := ticket{kind: forgeapi.CredKind(b[1])}
+	t := ticket{kind: forgeapi.CredKind(b[0])}
 	t.expected = expectation{
-		present:          b[2] == 1,
-		binding:          binary.BigEndian.Uint64(b[3:]),
-		settingsRevision: binary.BigEndian.Uint64(b[11:]),
-		absentAt:         binary.BigEndian.Uint64(b[19:]),
+		present:          b[1] == 1,
+		binding:          binary.BigEndian.Uint64(b[2:]),
+		settingsRevision: binary.BigEndian.Uint64(b[10:]),
+		absentAt:         binary.BigEndian.Uint64(b[18:]),
 	}
-	t.expires = int64(binary.BigEndian.Uint64(b[27:])) //nolint:gosec // G115: encode wrote an int64
-	b = b[35:]
+	t.expires = int64(binary.BigEndian.Uint64(b[26:])) //nolint:gosec // G115: encode wrote an int64
+	b = b[34:]
 	copy(t.scope[:], b[:16])
 	b = b[16:]
 	for _, d := range []*[32]byte{&t.who, &t.dest, &t.cred, &t.stored, &t.grant, &t.probe, &t.kept} {

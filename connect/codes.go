@@ -34,6 +34,7 @@ const (
 	codeUnreachable       errcode.Code = "forge_unreachable"
 	codeRateLimited       errcode.Code = "forge_rate_limited"
 	codeRefused           errcode.Code = "forge_refused"
+	codeForbidden         errcode.Code = "connection_forbidden"
 
 	codeNotFound   errcode.Code = "not_found"
 	codeOutcome    errcode.Code = "outcome_unknown"
@@ -70,6 +71,7 @@ func specs() map[errcode.Code]httpwire.Spec {
 		codeUnreachable:       {Status: http.StatusBadGateway, Remediation: "Check that the forge is reachable from the app, then send the request again.", NoEffect: true},
 		codeRateLimited:       {Status: http.StatusTooManyRequests, Remediation: "The forge limits this credential's requests; send the request again after the Retry-After delay.", NoEffect: true},
 		codeRefused:           {Status: http.StatusUnprocessableEntity, Remediation: "The forge refused the request the reason names; fix the credential's access, then check it again.", NoEffect: true},
+		codeForbidden:         {Status: http.StatusForbidden, Remediation: "Ask an account that may change the app's forge connections to make this change.", NoEffect: true},
 	}
 }
 
@@ -105,6 +107,7 @@ func owner() *httpwire.Owner {
 			"ErrConfigInvalid": ErrConfigInvalid, "ErrVersionInvalid": ErrVersionInvalid,
 			"ErrDeviceNotFound": ErrDeviceNotFound, "ErrDeviceBusy": ErrDeviceBusy,
 			"ErrDevicePending": ErrDevicePending, "ErrGrantConsumed": ErrGrantConsumed,
+			"ErrNotAuthorized": ErrNotAuthorized,
 		},
 		Types: map[string]reflect.Type{"MissingGrantsError": reflect.TypeFor[*MissingGrantsError]()},
 		Outside: map[string]string{
@@ -129,6 +132,7 @@ var ownerCodes = []httpwire.OwnerCode{
 		}
 		return &httpwire.Error{Code: codeCaps, Detail: d}
 	}},
+	{Err: ErrNotAuthorized, Code: codeForbidden},
 	{Err: ErrConnectionChanged, Code: codeChanged},
 	{Err: ErrDraftInvalid, Code: codeInvalid, Answer: func(error, time.Time) *httpwire.Error {
 		return &httpwire.Error{Code: codeInvalid, Reason: reasonDraft}
@@ -159,11 +163,19 @@ var (
 	}
 )
 
-// wireError answers err as a row returns it: a connect sentinel as itself,
-// for the owner to map; a base error as connect's code for it, with the
-// base's code as its reason; any other error as itself, which answers
-// internal_error unless it is an *httpwire.Error the row lists.
+// wireError answers err as a row returns it: an Authorize error as
+// [ErrNotAuthorized] where it wraps it, else as one that answers
+// internal_error; a connect sentinel as itself, for the owner to map; a
+// base error as connect's code for it, with the base's code as its reason;
+// any other error as itself, which answers internal_error unless it is an
+// *httpwire.Error the row lists.
 func wireError(err error) error {
+	if _, ok := errors.AsType[*authorityError](err); ok {
+		if errors.Is(err, ErrNotAuthorized) {
+			return ErrNotAuthorized
+		}
+		return errAuthorizeFailed
+	}
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok || sentinelCode(err) != "" {
 		return err
@@ -180,6 +192,10 @@ func wireError(err error) error {
 	}
 	return e
 }
+
+// errAuthorizeFailed is a row's Authorize error that is no refusal; it
+// wraps nothing, so no code the hook's error carries reaches the answer.
+var errAuthorizeFailed = errors.New("connect: Authorize failed")
 
 // baseCode answers the code a base error is answered with.
 func baseCode(fe *forgeapi.Error) errcode.Code {

@@ -44,7 +44,7 @@ After the removal commits, connect asks the forge once to end the token, and `re
 
 ## A retarget
 
-A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.start` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A kept token the store would hand to no one, marked for reconnection or past its expiry, answers `reconnect_required` with nothing sent.
+A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.start` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A retarget sends the saved token as saved and never refreshes it, so a token marked for reconnection, past its expiry or whose refresh token lapsed answers `reconnect_required` with nothing sent, even where the store would refresh it at the saved destination.
 
 ## A device sign-in
 
@@ -60,8 +60,9 @@ Every code but httpwire's own comes from connect's adapter, so it is in the cata
 | `connection_busy` | 409 | a token refresh of the connection met the save twice; `Retry-After` 1 s |
 | `connection_invalid` | 422 | the draft or its connection is refused; `reason` is forgeapi's code, or `draft` |
 | `reconnect_required` | 409 | the saved credential can no longer be used |
-| `store_failed` | 503 | the credential store cannot take the write, nothing written: it was lost or closed, which a restart recovers, or it is full, which removing connections recovers; `store_unavailable` (503, `Retry-After` 5 s) where it may recover by itself |
-| `outcome_unknown` | 502 | the write may have landed; send the same request again |
+| `connection_forbidden` | 403 | `Config.Authorize` refused the caller with an error wrapping `ErrNotAuthorized`, on `forge.save`, `forge.remove`, or a `forge.check` or `forge.device.start` sending a kept secret to a new destination; nothing sent or written. Any other `Authorize` error answers `internal_error` |
+| `store_failed` | 503 | the credential store failed, nothing written: it was lost or closed, which a restart recovers, or it is full, which removing connections recovers; `store_unavailable` (503, `Retry-After` 5 s) where it may recover by itself |
+| `outcome_unknown` | 502 | on `forge.save` and `forge.remove`, the write may have landed; send the same request again |
 | `grant_consumed` | 409 | an earlier request saved this device sign-in |
 | `forge_device_pending` | 409 | the person has not approved the sign-in yet |
 | `forge_device_busy` | 429 | too many sign-ins are in progress |

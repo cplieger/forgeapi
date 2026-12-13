@@ -31,4 +31,7 @@ var (
 	// ErrCapsInsufficient is a save whose credential the forge reads as
 	// lacking a grant [Config].Require names; nothing is stored.
 	ErrCapsInsufficient = errors.New("connect: the credential lacks a required grant")
+	// ErrNotAuthorized is what a [Config].Authorize refusal of the
+	// principal's save authority wraps; nothing is sent or written.
+	ErrNotAuthorized = errors.New("connect: the principal may not change connections")
 )

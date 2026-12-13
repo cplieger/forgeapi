@@ -100,7 +100,7 @@ func (s *save) device(ctx context.Context, d *Draft, ticket string, h *handle) (
 	s.ticket = &t
 	e, err := s.c.cfg.Store.LoadSettled(s.key)
 	if err != nil {
-		return Version{}, s.c.loadError(opSave, s.cand.target.family, err)
+		return Version{}, s.c.readError(opSave, s.cand.target.family, err)
 	}
 	rec, err := h.granted(opSave, d, s.cand, e)
 	if err != nil {
@@ -111,7 +111,7 @@ func (s *save) device(ctx context.Context, d *Draft, ticket string, h *handle) (
 	if err != nil {
 		return Version{}, err
 	}
-	ck, account, err := s.c.read(ctx, d, s.cand, &e)
+	ck, account, err := s.c.read(ctx, opSave, d, s.cand, &e)
 	if err != nil {
 		return Version{}, err
 	}

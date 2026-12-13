@@ -53,6 +53,8 @@ table.Adapters = append(table.Adapters, httpwire.AdapterUse{Adapter: adapter, Mo
 
 `ConnectionWire` is your own wire type for a connection: its address and the settings your app keeps beside the token. `Draft` turns it into a `connect.Draft`, filling in every secret the draft keeps from the saved connection's settings, and answers the settings JSON a save stores. Register connect's enums (`Support`, `TokenKind`, `EvidenceSource`, `OwnerKind`, `Family`, `Product`, `DeviceStatus`) with `wiregen.StringEnum`.
 
+`Authorize` answers whether a principal may save or remove connections. Return an error wrapping `connect.ErrNotAuthorized` to refuse one: the rows answer it `connection_forbidden` (403), and any other error `internal_error`.
+
 An app that saves connections through its own settings screen skips `forge.remove` in `AdapterUse.Skip` and calls `Connector.Remove` with the version `Connector.Version` answered.
 
 ## API

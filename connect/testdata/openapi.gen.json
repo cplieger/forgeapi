@@ -1005,6 +1005,7 @@
                     "code": {
                       "enum": [
                         "forge_device_denied",
+                        "connection_forbidden",
                         "person_required",
                         "host_not_allowed"
                       ],
@@ -1050,8 +1051,14 @@
                 }
               }
             },
-            "description": "Forbidden: forge_device_denied, person_required, host_not_allowed",
+            "description": "Forbidden: forge_device_denied, connection_forbidden, person_required, host_not_allowed",
             "x-error-codes": {
+              "connection_forbidden": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "Ask an account that may change the app's forge connections to make this change.",
+                "status": 403
+              },
               "forge_device_denied": {
                 "adapter": "connect",
                 "no_effect": true,
@@ -1690,8 +1697,7 @@
                   "properties": {
                     "code": {
                       "enum": [
-                        "forge_unreachable",
-                        "outcome_unknown"
+                        "forge_unreachable"
                       ],
                       "type": "string"
                     },
@@ -1735,17 +1741,12 @@
                 }
               }
             },
-            "description": "Bad Gateway: forge_unreachable, outcome_unknown",
+            "description": "Bad Gateway: forge_unreachable",
             "x-error-codes": {
               "forge_unreachable": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Check that the forge is reachable from the app, then send the request again.",
-                "status": 502
-              },
-              "outcome_unknown": {
-                "no_effect": false,
-                "remediation": "The request may have run. Read its result before you send it again.",
                 "status": 502
               }
             }
@@ -3001,6 +3002,7 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "connection_forbidden",
                         "person_required",
                         "host_not_allowed"
                       ],
@@ -3046,8 +3048,14 @@
                 }
               }
             },
-            "description": "Forbidden: person_required, host_not_allowed",
+            "description": "Forbidden: connection_forbidden, person_required, host_not_allowed",
             "x-error-codes": {
+              "connection_forbidden": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "Ask an account that may change the app's forge connections to make this change.",
+                "status": 403
+              },
               "host_not_allowed": {
                 "no_effect": false,
                 "remediation": "Use one of the server's configured host names.",
@@ -3611,8 +3619,7 @@
                   "properties": {
                     "code": {
                       "enum": [
-                        "forge_unreachable",
-                        "outcome_unknown"
+                        "forge_unreachable"
                       ],
                       "type": "string"
                     },
@@ -3656,17 +3663,12 @@
                 }
               }
             },
-            "description": "Bad Gateway: forge_unreachable, outcome_unknown",
+            "description": "Bad Gateway: forge_unreachable",
             "x-error-codes": {
               "forge_unreachable": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Check that the forge is reachable from the app, then send the request again.",
-                "status": 502
-              },
-              "outcome_unknown": {
-                "no_effect": false,
-                "remediation": "The request may have run. Read its result before you send it again.",
                 "status": 502
               }
             }
@@ -4592,6 +4594,7 @@
                     "code": {
                       "enum": [
                         "forge_device_denied",
+                        "connection_forbidden",
                         "person_required",
                         "host_not_allowed"
                       ],
@@ -4637,8 +4640,14 @@
                 }
               }
             },
-            "description": "Forbidden: forge_device_denied, person_required, host_not_allowed",
+            "description": "Forbidden: forge_device_denied, connection_forbidden, person_required, host_not_allowed",
             "x-error-codes": {
+              "connection_forbidden": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "Ask an account that may change the app's forge connections to make this change.",
+                "status": 403
+              },
               "forge_device_denied": {
                 "adapter": "connect",
                 "no_effect": true,
@@ -5672,6 +5681,7 @@
                   "properties": {
                     "code": {
                       "enum": [
+                        "connection_forbidden",
                         "host_not_allowed"
                       ],
                       "type": "string"
@@ -5716,8 +5726,14 @@
                 }
               }
             },
-            "description": "Forbidden: host_not_allowed",
+            "description": "Forbidden: connection_forbidden, host_not_allowed",
             "x-error-codes": {
+              "connection_forbidden": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "Ask an account that may change the app's forge connections to make this change.",
+                "status": 403
+              },
               "host_not_allowed": {
                 "no_effect": false,
                 "remediation": "Use one of the server's configured host names.",

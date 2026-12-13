@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	textStoreFailed    = "the credential store refused the write; nothing was written"
+	textStoreFailed    = "the credential store failed; nothing was written"
 	textOutcomeUnknown = "the write may or may not have landed; send the same request again"
 	textUnusable       = "the saved token can no longer be used; connect the account again"
 )
@@ -60,16 +60,32 @@ func (c *Connector) storeError(op string, family forgeapi.Family, err error) err
 	return c.unknown(op, family, nil)
 }
 
-// loadError answers err, which a LoadSettled answered, as its class: a key
-// the store refuses is the draft's, a lost store a store failure, and
-// anything else unknown, since LoadSettled fails only where it could not
-// settle a write that is outstanding.
-func (c *Connector) loadError(op string, family forgeapi.Family, err error) error {
+// readError answers err, which a LoadSettled ahead of any write of the
+// request answered, as its class: a key the store refuses is the draft's,
+// a lost store a store failure the next request meets again, and anything
+// else a store failure a later request may not meet, since nothing was
+// written.
+func (c *Connector) readError(op string, family forgeapi.Family, err error) error {
 	switch {
 	case errors.Is(err, creds.ErrRecordInvalid):
 		return fmt.Errorf("%w: the key must be 1 to 256 bytes of UTF-8 with no control character", ErrDraftInvalid)
 	case errors.Is(err, creds.ErrWriterLost), errors.Is(err, creds.ErrClosed), errors.Is(err, creds.ErrRolledBack):
 		return c.storeFailed(op, family, err, false)
+	case errors.Is(err, creds.ErrNotAcknowledged), isAny(err, passingStore):
+		return c.storeFailed(op, family, err, true)
+	}
+	return c.storeFailed(op, family, nil, true)
+}
+
+// loadError answers err, which a LoadSettled inside a commit or deciding an
+// earlier write answered, as [Connector.readError] does for a refused key
+// or a lost store, and anything else as unknown, since LoadSettled fails
+// only where it could not settle a write that is outstanding.
+func (c *Connector) loadError(op string, family forgeapi.Family, err error) error {
+	switch {
+	case errors.Is(err, creds.ErrRecordInvalid), errors.Is(err, creds.ErrWriterLost),
+		errors.Is(err, creds.ErrClosed), errors.Is(err, creds.ErrRolledBack):
+		return c.readError(op, family, err)
 	case errors.Is(err, creds.ErrNotAcknowledged), isAny(err, passingStore):
 		return c.unknown(op, family, err)
 	}
@@ -95,8 +111,9 @@ func (c *Connector) report(err error) {
 	}
 }
 
-// storeFailed answers a write refused with nothing written as
-// [forgeapi.CodeStoreFailed] with a fresh DiagID.
+// storeFailed answers a store failure with nothing written as
+// [forgeapi.CodeStoreFailed] with a fresh DiagID, holding err, which may
+// be nil.
 func (c *Connector) storeFailed(op string, family forgeapi.Family, err error, retryable bool) error {
 	id := diagID()
 	kind := forgeapi.KindTransient
