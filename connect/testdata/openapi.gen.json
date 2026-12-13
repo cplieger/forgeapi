@@ -1212,6 +1212,7 @@
                         "reconnect_required",
                         "forge_device_pending",
                         "grant_consumed",
+                        "connection_busy",
                         "wire_mismatch",
                         "account_mismatch"
                       ],
@@ -1257,12 +1258,18 @@
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, connection_busy, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
                 "pre_lookup": true,
                 "remediation": "Another account is signed in on this server now; reload, then act again as that account or sign in again.",
+                "status": 409
+              },
+              "connection_busy": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "The connection's token is being refreshed; send the request again after the Retry-After delay.",
                 "status": 409
               },
               "connection_changed": {

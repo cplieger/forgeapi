@@ -45,7 +45,13 @@ After the removal commits, connect asks the forge once to end the token, and `re
 
 ## A retarget
 
-A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.start` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A retarget sends the saved token as saved and never refreshes it, so a token marked for reconnection, past its expiry or whose refresh token lapsed answers `reconnect_required` with nothing sent, even where the store would refresh it at the saved destination.
+A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.start` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A retarget sends the saved token as saved and never refreshes it, so connect reads the saved record's standing through `creds.Record.Standing` before anything is sent:
+
+- a record the store reads as ended answers `reconnect_required`, and connect logs one Warn line with the end reason and no token;
+- a token past its expiry answers `reconnect_required` too, logged as `expired_unrefreshed`, even where the store would refresh it at the saved destination;
+- a token a refresh is replacing waits for that refresh and is read again: the refreshed token is sent, a claim a stopped process left is spent and answers `reconnect_required`, a refresh still claimed after the wait answers `connection_busy`, and a record replaced meanwhile answers `connection_changed`;
+- a rotating token that states no expiry answers `reconnect_required`, as the store refuses it;
+- a token not yet due for a refresh is sent, even where its refresh token lapsed, since the token itself is still valid.
 
 ## A device sign-in
 
@@ -57,8 +63,8 @@ Every code but httpwire's own comes from connect's adapter, so it is in the cata
 
 | Code | Status | When |
 | --- | --- | --- |
-| `connection_changed` | 409 | the ticket does not open or names something else, the key moved since the check, or a remove's version is stale |
-| `connection_busy` | 409 | a token refresh of the connection met the save twice; `Retry-After` 1 s |
+| `connection_changed` | 409 | the ticket does not open or names something else, the key moved since the check or while a retarget waited for a refresh, or a remove's version is stale |
+| `connection_busy` | 409 | a token refresh of the connection met the save twice, or a retarget met a refresh of the saved token still claimed after waiting for it; `Retry-After` 1 s |
 | `connection_invalid` | 422 | the draft or its connection is refused; `reason` is forgeapi's code, or `draft` |
 | `reconnect_required` | 409 | the saved credential can no longer be used |
 | `connection_forbidden` | 403 | `Config.Authorize` refused the caller with an error wrapping `ErrNotAuthorized`, on `forge.save`, `forge.remove`, or a `forge.check` or `forge.device.start` sending a kept secret to a new destination; nothing sent or written. Any other `Authorize` error answers `internal_error` |

@@ -4,8 +4,8 @@ import "errors"
 
 // The refusals connect answers in Go.
 var (
-	// ErrConnectionChanged is a save or remove of a connection that is no
-	// longer the one the person checked or loaded; checking again recovers.
+	// ErrConnectionChanged is a check, save or remove of a connection that is
+	// no longer the one the person checked or loaded; checking again recovers.
 	ErrConnectionChanged = errors.New("connect: the connection changed")
 	// ErrDraftInvalid is a draft refused before any forge request; its text
 	// names the field, never a value.
@@ -22,7 +22,8 @@ var (
 	// [forgeapi.Error] carrying [forgeapi.CodeOutcomeUnknown] and a DiagID.
 	ErrOutcomeUnknown = errors.New("connect: the outcome of the write is unknown")
 	// ErrConnectionBusy is a save that met a token refresh of the connection
-	// twice; it may be sent again in a second.
+	// twice, or a retarget of a saved token a refresh still holds once connect
+	// waited for it; it may be sent again in a second.
 	ErrConnectionBusy = errors.New("connect: a token refresh is in flight")
 	// ErrCommitMisuse is what a [Config].Commit that ran fn a second time, or
 	// after it returned, receives from that run, with nothing read or

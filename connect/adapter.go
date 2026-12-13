@@ -84,8 +84,8 @@ var (
 	forgeCodes = []errcode.Code{codeUnreachable, codeRateLimited, codeRefused, codeInvalid, codeUnknownProduct}
 	draftCodes = append(append([]errcode.Code{}, forgeCodes...),
 		codeTokenInvalid, codeAppKeyInvalid, codeChanged, codeReconnect, codeNotFound, codeDevicePending,
-		codeConsumed, codeDeviceExpired, codeDeviceDenied, codeStoreDown, codeStoreFailed, codeForbidden)
-	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeBusy, codeCaps, codeOutcome)
+		codeConsumed, codeDeviceExpired, codeDeviceDenied, codeStoreDown, codeStoreFailed, codeForbidden, codeBusy)
+	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeCaps, codeOutcome)
 	startCodes = append(append([]errcode.Code{}, forgeCodes...),
 		codeDeviceBusy, codeDeviceUnsupported, codeChanged, codeReconnect, codeStoreDown, codeStoreFailed, codeForbidden)
 	removeCodes = []errcode.Code{codeChanged, codeInvalid, codeOutcome, codeStoreDown, codeStoreFailed, codeForbidden}

@@ -465,6 +465,23 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 	})
 }
 
+// TestTheRowsSendingASavedTokenAnswerBusy holds connection_busy on the rows
+// that send a kept token, which a retarget meets while a refresh holds it,
+// and off forge.device.start, whose draft keeps no token.
+func TestTheRowsSendingASavedTokenAnswerBusy(t *testing.T) {
+	a, err := connect.Adapter(&connect.Connector{}, rowsFor())
+	if err != nil {
+		t.Fatalf("Adapter = %v", err)
+	}
+	busy := map[string]bool{connect.RowCheck: true, connect.RowSave: true, connect.RowDeviceStart: false}
+	for _, ep := range a.Endpoints {
+		want, ok := busy[ep.Name]
+		if ok && slices.Contains(ep.Codes, "connection_busy") != want {
+			t.Errorf("%s lists connection_busy = %t; want %t", ep.Name, !want, want)
+		}
+	}
+}
+
 // TestADeviceStartRetargetAsksTheSaveAuthority keeps a saved gateway
 // header for another web base: a session whose Authorize refuses is
 // answered connection_forbidden, with nothing sent.
