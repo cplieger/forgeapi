@@ -161,8 +161,8 @@ var operations = slices.Concat([]operation{
 	{
 		method: "Client.ResolveOwner",
 		zero:   forgeapi.Owner{},
-		invoke: func(ctx context.Context, c *forgeapi.Client, _ subject) (any, error) {
-			return c.ResolveOwner(ctx, owner)
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ResolveOwner(ctx, s.owner)
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.Owner)
