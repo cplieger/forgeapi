@@ -50,7 +50,8 @@ type Rows[D any] struct {
 	Grant func(ctx context.Context, draft *Draft) (creds.GrantRequest, error)
 	// Access admits forge.detect, forge.check and the device rows, and
 	// Change admits forge.save and forge.remove, the two that change a
-	// stored credential.
+	// stored credential. A check or device start sending a kept secret to a
+	// new destination also needs [Config].Authorize.
 	Access, Change httpwire.Access
 }
 
@@ -81,10 +82,10 @@ var (
 	forgeCodes = []errcode.Code{codeUnreachable, codeRateLimited, codeRefused, codeInvalid, codeUnknownProduct}
 	draftCodes = append(append([]errcode.Code{}, forgeCodes...),
 		codeTokenInvalid, codeAppKeyInvalid, codeChanged, codeReconnect, codeNotFound, codeDevicePending,
-		codeConsumed, codeDeviceExpired, codeDeviceDenied, codeStoreDown, codeStoreFailed)
-	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeBusy, codeCaps, codeOutcome)
+		codeConsumed, codeDeviceExpired, codeDeviceDenied, codeStoreDown, codeStoreFailed, codeOutcome)
+	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeBusy, codeCaps)
 	startCodes = append(append([]errcode.Code{}, forgeCodes...),
-		codeDeviceBusy, codeDeviceUnsupported, codeChanged, codeReconnect, codeStoreDown, codeStoreFailed)
+		codeDeviceBusy, codeDeviceUnsupported, codeChanged, codeReconnect, codeStoreDown, codeStoreFailed, codeOutcome)
 	removeCodes = []errcode.Code{codeChanged, codeInvalid, codeOutcome, codeStoreDown, codeStoreFailed}
 )
 

@@ -1,9 +1,13 @@
 package connect
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
@@ -145,6 +149,99 @@ func TestTheGateRefusesARecordThatNoLongerOpens(t *testing.T) {
 	if _, err := c.Check(t.Context(), person, &Draft{Key: "forge", Connection: f.conn(), Keep: Keep{Credential: true}}); !errors.Is(err, ErrReconnectRequired) {
 		t.Errorf("Check = %v; want ErrReconnectRequired", err)
 	}
+	if n := len(f.Requests()); n != 0 {
+		t.Errorf("the forge saw %d requests; want none", n)
+	}
+}
+
+// errNoSaveAuthority is an Authorize refusal.
+var errNoSaveAuthority = errors.New("no save authority")
+
+func TestARetargetAsksTheSaveAuthority(t *testing.T) {
+	saved, moved := newForge(t, 0), newForge(t, 0)
+	store := testStore(t)
+	saveToken(t, store, "forge", saved.conn(), forgeOptions, "ghp_saved")
+	asked := 0
+	c := forgeConnector(t, store, func(cfg *Config) {
+		cfg.Authorize = func(context.Context, string) error {
+			asked++
+			return errNoSaveAuthority
+		}
+	})
+	retarget := Caller{Principal: person.Principal, Session: person.Session, Retarget: true}
+	t.Run("a kept token for another host", func(t *testing.T) {
+		d := &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}}
+		if _, err := c.Check(t.Context(), retarget, d); !errors.Is(err, errNoSaveAuthority) {
+			t.Errorf("Check = %v; want Authorize's refusal", err)
+		}
+		if n := len(moved.Requests()); n != 0 {
+			t.Errorf("the new host saw %d requests; want none", n)
+		}
+	})
+	t.Run("a kept token at its saved host", func(t *testing.T) {
+		asked = 0
+		d := &Draft{Key: "forge", Connection: saved.conn(), Keep: Keep{Credential: true}}
+		if _, err := c.Check(t.Context(), retarget, d); err != nil || asked != 0 {
+			t.Errorf("Check = %v with Authorize asked %d times; want the check answered and Authorize not asked", err, asked)
+		}
+	})
+}
+
+func TestARetargetRefusesATokenTheStoreHandsToNoOne(t *testing.T) {
+	for _, test := range []struct {
+		mark func(*creds.Record)
+		name string
+	}{
+		{name: "reconnect required", mark: func(r *creds.Record) { r.Usability = creds.UsabilityReconnectRequired }},
+		{name: "spent", mark: func(r *creds.Record) { r.Usability = creds.UsabilitySpent }},
+		{name: "expired", mark: func(r *creds.Record) { r.Expiry = time.Now().Add(-time.Minute) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			saved, moved := newForge(t, 0), newForge(t, 0)
+			store := testStore(t)
+			tg := mustTarget(t, saved.conn(), [32]byte{}, forgeOptions...)
+			rec := tg.record(&creds.Record{Kind: forgeapi.CredKindStatic, Token: masked.NewSecret("ghp_saved")}, "person", settingsOf(t, `{}`))
+			test.mark(&rec)
+			if _, ok, err := store.Create("forge", 0, rec); err != nil || !ok {
+				t.Fatalf("Setup: Create = %v, %v", ok, err)
+			}
+			c := forgeConnector(t, store, nil)
+			d := &Draft{Key: "forge", Connection: moved.conn(), Keep: Keep{Credential: true}}
+			_, err := c.Check(t.Context(), Caller{Principal: person.Principal, Session: person.Session, Retarget: true}, d)
+			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReconnectRequired || strings.Contains(err.Error(), "ghp_saved") {
+				t.Errorf("Check = %v; want %s naming no token", err, forgeapi.CodeReconnectRequired)
+			}
+			if n := len(moved.Requests()) + len(saved.Requests()); n != 0 {
+				t.Errorf("the forges saw %d requests; want none", n)
+			}
+		})
+	}
+}
+
+func TestCheckAnswersTheStoresRefusal(t *testing.T) {
+	f := newForge(t, 0)
+	t.Run("a key the store refuses", func(t *testing.T) {
+		c := forgeConnector(t, testStore(t), nil)
+		d := &Draft{Key: "a\x01b", Connection: f.conn(), Keep: Keep{Credential: true}}
+		if _, err := c.Check(t.Context(), person, d); !errors.Is(err, ErrDraftInvalid) {
+			t.Errorf("Check = %v; want ErrDraftInvalid", err)
+		}
+	})
+	t.Run("a closed store", func(t *testing.T) {
+		store := testStore(t)
+		var logs strings.Builder
+		c := forgeConnector(t, store, func(cfg *Config) { cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })
+		if err := store.Close(); err != nil {
+			t.Fatalf("Setup: Close = %v", err)
+		}
+		_, err := c.Check(t.Context(), person, patDraft(f, "ghp_one"))
+		if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeStoreFailed || fe.Op != opCheck || fe.Retryable {
+			t.Errorf("Check = %v; want a store failure of Check, not retryable", err)
+		}
+		if !strings.Contains(logs.String(), "op=Check") || strings.Count(logs.String(), "\n") != 1 {
+			t.Errorf("logs = %q; want one line for the Check", logs.String())
+		}
+	})
 	if n := len(f.Requests()); n != 0 {
 		t.Errorf("the forge saw %d requests; want none", n)
 	}

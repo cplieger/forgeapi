@@ -18,9 +18,11 @@ type Config struct {
 	// store commits its own, and must run fn synchronously, at most once, before
 	// it returns. nil runs fn under the Connector's own per-key lock.
 	Commit func(ctx context.Context, fn func(ctx context.Context) error) error
-	// Authorize answers the principal's save authority as it stands now; it runs
-	// inside Commit's fn and may read the store, never save or remove through
-	// this Connector. nil admits every authenticated principal.
+	// Authorize answers the principal's save authority as it stands now. It
+	// runs before a save or removal and again inside Commit's fn, and before a
+	// check or device start sends a kept secret to a new destination. It may
+	// read the store, never save or remove through this Connector. nil admits
+	// every authenticated principal.
 	Authorize func(ctx context.Context, principal string) error
 	// Owner is the consumer's account that owns the connections; a
 	// single-owner consumer leaves it empty.

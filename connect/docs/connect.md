@@ -44,7 +44,7 @@ After the removal commits, connect asks the forge once to end the token, and `re
 
 ## A retarget
 
-A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved.
+A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.start` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A kept token the store would hand to no one, marked for reconnection or past its expiry, answers `reconnect_required` with nothing sent.
 
 ## A device sign-in
 

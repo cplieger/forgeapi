@@ -20,7 +20,7 @@ type Connector struct {
 	// keys the fingerprints they carry: a ticket outlives no restart, so the
 	// person checks again after one.
 	tickets *sealed.Sealer
-	// now is the clock a ticket's expiry is set and judged by.
+	// now is the clock a ticket's expiry and a kept token's are judged by.
 	now     func() time.Time
 	locks   keyLocks
 	devices devices

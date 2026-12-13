@@ -15,6 +15,7 @@ import (
 const (
 	textStoreFailed    = "the credential store refused the write; nothing was written"
 	textOutcomeUnknown = "the write may or may not have landed; send the same request again"
+	textUnusable       = "the saved token can no longer be used; connect the account again"
 )
 
 func (c *Connector) logger() *slog.Logger {
@@ -76,12 +77,12 @@ func (c *Connector) loadError(op string, family forgeapi.Family, err error) erro
 }
 
 // report logs err at Warn where it is connect's own store failure or
-// unknown outcome, naming the operation, family, code and DiagID. Save and
-// Remove call it as they return, so no line is written while Config.Commit
-// or a store holds a lock.
+// unknown outcome, naming the operation, family, code and DiagID. Each
+// operation calls it outside Config.Commit, so no line is written while
+// Commit or a store holds a lock.
 func (c *Connector) report(err error) {
 	var fe *forgeapi.Error
-	if !errors.As(err, &fe) || fe.Op != opSave && fe.Op != opRemove {
+	if !errors.As(err, &fe) || !slices.Contains(connectOps, fe.Op) {
 		return
 	}
 	switch fe.Code {

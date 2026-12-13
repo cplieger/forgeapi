@@ -10,10 +10,14 @@ import (
 )
 
 const (
-	opCheck  = "Check"
-	opSave   = "Save"
-	opRemove = "Remove"
+	opCheck       = "Check"
+	opStartDevice = "StartDevice"
+	opSave        = "Save"
+	opRemove      = "Remove"
 )
+
+// connectOps are the operations whose errors connect builds itself.
+var connectOps = []string{opCheck, opStartDevice, opSave, opRemove}
 
 // writeAttempts bounds a commit's writes: a write that loses only to a
 // token refresh is built again over the refreshed record, and one losing

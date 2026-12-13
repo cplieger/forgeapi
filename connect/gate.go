@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -27,6 +28,20 @@ func gate(caller *Caller, d *Draft, t *target, e *creds.Entry) error {
 		return fmt.Errorf("%w: the kept credential is not of the saved connection's form", ErrDraftInvalid)
 	case !t.heldBy(&e.Record) && !caller.Retarget:
 		return ErrSecretRetarget
+	}
+	return nil
+}
+
+// retargetGate runs [gate] for a check or a device start and, where the
+// person's word let a kept secret go to a new destination, asks
+// [Config].Authorize too: sending a saved secret elsewhere takes the
+// authority a save of it takes. Save asks it in its own preflight.
+func (c *Connector) retargetGate(ctx context.Context, caller *Caller, d *Draft, t *target, e *creds.Entry) error {
+	if err := gate(caller, d, t, e); err != nil {
+		return err
+	}
+	if d.Keep.any() && !t.heldBy(&e.Record) {
+		return c.authorize(ctx, caller)
 	}
 	return nil
 }

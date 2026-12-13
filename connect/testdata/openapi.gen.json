@@ -1690,7 +1690,8 @@
                   "properties": {
                     "code": {
                       "enum": [
-                        "forge_unreachable"
+                        "forge_unreachable",
+                        "outcome_unknown"
                       ],
                       "type": "string"
                     },
@@ -1734,12 +1735,17 @@
                 }
               }
             },
-            "description": "Bad Gateway: forge_unreachable",
+            "description": "Bad Gateway: forge_unreachable, outcome_unknown",
             "x-error-codes": {
               "forge_unreachable": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Check that the forge is reachable from the app, then send the request again.",
+                "status": 502
+              },
+              "outcome_unknown": {
+                "no_effect": false,
+                "remediation": "The request may have run. Read its result before you send it again.",
                 "status": 502
               }
             }
@@ -3605,7 +3611,8 @@
                   "properties": {
                     "code": {
                       "enum": [
-                        "forge_unreachable"
+                        "forge_unreachable",
+                        "outcome_unknown"
                       ],
                       "type": "string"
                     },
@@ -3649,12 +3656,17 @@
                 }
               }
             },
-            "description": "Bad Gateway: forge_unreachable",
+            "description": "Bad Gateway: forge_unreachable, outcome_unknown",
             "x-error-codes": {
               "forge_unreachable": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Check that the forge is reachable from the app, then send the request again.",
+                "status": 502
+              },
+              "outcome_unknown": {
+                "no_effect": false,
+                "remediation": "The request may have run. Read its result before you send it again.",
                 "status": 502
               }
             }

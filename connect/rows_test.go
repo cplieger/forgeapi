@@ -24,6 +24,7 @@ import (
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/httpwire/httpwiretest"
+	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed/v2"
 )
 
@@ -107,10 +108,12 @@ var forgeOptions = []forgeapi.Option{
 // rowsCase is the fixture API over a Connector reaching a GHES fake, with
 // the Connector's Commit counted.
 type rowsCase struct {
-	api     *httpwire.API
-	c       *connect.Connector
-	store   *creds.FileStore
-	fake    *githubtest.Fake
+	api   *httpwire.API
+	c     *connect.Connector
+	store *creds.FileStore
+	fake  *githubtest.Fake
+	// deny, where set, is what Config.Authorize answers.
+	deny    error
 	web     string
 	commits atomic.Int32
 	step    atomic.Bool
@@ -137,6 +140,7 @@ func newRowsCaseOn(t *testing.T, f *githubtest.Fake, opts []forgeapi.Option, mod
 	rc.store = s
 	rc.c, err = connect.New(connect.Config{
 		Store: s, ClientOptions: opts, Logger: slog.New(slog.DiscardHandler),
+		Authorize: func(context.Context, string) error { return rc.deny },
 		Commit: func(ctx context.Context, fn func(context.Context) error) error {
 			rc.commits.Add(1)
 			return fn(ctx)
@@ -420,12 +424,63 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 			t.Errorf("forge.check = %d %s after %d request(s), want the step-up refusal and none", a.status, a.body, len(other.Requests()))
 		}
 	})
+	t.Run("a_session_without_save_authority", func(t *testing.T) {
+		rc.deny = errors.New("no save authority")
+		defer func() { rc.deny = nil }()
+		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
+		if a.env.Code != "internal_error" || len(other.Requests()) != 0 {
+			t.Errorf("forge.check = %d %s after %d request(s), want Authorize's refusal and none", a.status, a.body, len(other.Requests()))
+		}
+	})
 	t.Run("a_session_that_may_act", func(t *testing.T) {
 		a := rc.send(t, http.MethodPost, "/api/forges/check", body, "s1", "")
 		if a.status != http.StatusOK || len(other.Requests()) == 0 {
 			t.Errorf("forge.check = %d %s after %d request(s), want the check at the new base", a.status, a.body, len(other.Requests()))
 		}
 	})
+}
+
+// TestADeviceStartRetargetAsksTheSaveAuthority keeps a saved gateway
+// header for another web base: a session whose Authorize refuses gets that
+// refusal, a plain error answering internal_error, with nothing sent.
+func TestADeviceStartRetargetAsksTheSaveAuthority(t *testing.T) {
+	rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) {
+		draft := r.Draft
+		r.Draft = func(ctx context.Context, key string, c *wirefixture.Conn) (*connect.Draft, []byte, error) {
+			d, settings, err := draft(ctx, key, c)
+			if err == nil && c.Note == "gw" {
+				d.Connection.Headers = []forgeapi.Header{{Name: "X-Gateway", Value: masked.NewSecret("gw")}}
+				d.Keep.Headers = []string{"X-Gateway"}
+			}
+			return d, settings, err
+		}
+	})
+	rc.checkAndSave(t, "ghp_saved")
+	other := githubtest.New(t, forgeapi.ProductGHES)
+	web := strings.TrimSuffix(other.APIURL(), "/api/v3")
+	rc.deny = errors.New("no save authority")
+	body := `{"key":"forge","connection":{"web_base_url":"` + web + `","family":"github","note":"gw"}}`
+	a := rc.send(t, http.MethodPost, "/api/forges/devices/start", body, "s1", "")
+	if a.env.Code != "internal_error" || len(other.Requests()) != 0 {
+		t.Errorf("forge.device.start = %d %s after %d request(s), want Authorize's refusal and none", a.status, a.body, len(other.Requests()))
+	}
+}
+
+// TestAKeyTheStoreRefusesIsTheDrafts sends a key with a control character,
+// which the wire's bounds admit and the store refuses.
+func TestAKeyTheStoreRefusesIsTheDrafts(t *testing.T) {
+	rc := newRowsCase(t, nil)
+	for row, extra := range map[string]string{"/api/forges/check": `,"token":"ghp_one"`, "/api/forges/devices/start": ""} {
+		t.Run(strings.ReplaceAll(row, "/", "_"), func(t *testing.T) {
+			a := rc.send(t, http.MethodPost, row, `{"key":"a\u0001b","connection":`+rc.conn("")+extra+`}`, "s1", "")
+			if a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_invalid" || a.env.Reason != "draft" {
+				t.Errorf("%s = %d %s, want connection_invalid for the draft", row, a.status, a.body)
+			}
+		})
+	}
+	if n := len(rc.fake.Requests()); n != 0 {
+		t.Errorf("the forge saw %d requests; want none", n)
+	}
 }
 
 func TestTheDeviceRows(t *testing.T) {

@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -514,6 +515,43 @@ func TestStartDeviceRefusesBeforeAnyRequest(t *testing.T) {
 				t.Errorf("a refused start holds %d handles and %d reservations; want none", len(c.devices.held), len(c.devices.starting))
 			}
 		})
+	}
+}
+
+func TestADeviceRetargetAsksTheSaveAuthority(t *testing.T) {
+	w := newDeviceWire(codesOf(dotCom+"/login/device", 5, 900))
+	store := testStore(t)
+	saveToken(t, store, "kept", forgeapi.Connection{WebBaseURL: "https://ghe.example", Family: forgeapi.FamilyGitHub}, w.options(), "ghp_saved")
+	c := deviceConnector(t, store, w, func(cfg *Config) {
+		cfg.Authorize = func(context.Context, string) error { return errNoSaveAuthority }
+	})
+	d := deviceDraft("kept")
+	d.Keep.Headers = []string{"X-Gateway"}
+	d.Connection.Headers = []forgeapi.Header{{Name: "X-Gateway", Value: masked.NewSecret("gw")}}
+	if _, err := c.StartDevice(t.Context(), Caller{Principal: person.Principal, Session: person.Session, Retarget: true}, d, deviceRequest); !errors.Is(err, errNoSaveAuthority) {
+		t.Errorf("StartDevice = %v; want Authorize's refusal", err)
+	}
+	if n := w.count("start"); n != 0 || len(c.devices.starting) != 0 {
+		t.Errorf("starts sent = %d with %d reservations; want none", n, len(c.devices.starting))
+	}
+}
+
+func TestStartDeviceAnswersTheStoresRefusal(t *testing.T) {
+	w := newDeviceWire(codesOf(dotCom+"/login/device", 5, 900))
+	store := testStore(t)
+	c := deviceConnector(t, store, w, nil)
+	if _, err := c.StartDevice(t.Context(), person, deviceDraft("a\x01b"), deviceRequest); !errors.Is(err, ErrDraftInvalid) {
+		t.Errorf("StartDevice of a key the store refuses = %v; want ErrDraftInvalid", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("Setup: Close = %v", err)
+	}
+	_, err := c.StartDevice(t.Context(), person, deviceDraft("forge"), deviceRequest)
+	if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeStoreFailed || fe.Op != opStartDevice {
+		t.Errorf("StartDevice over a closed store = %v; want a store failure of StartDevice", err)
+	}
+	if n := w.count("start"); n != 0 {
+		t.Errorf("starts sent = %d; want 0", n)
 	}
 }
 
