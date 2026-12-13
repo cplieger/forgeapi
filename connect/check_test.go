@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -102,14 +103,14 @@ func TestCheckAnswersTheGrantThroughTheAccessors(t *testing.T) {
 		}
 		for i, k := range keys {
 			s, e := want.Support(k)
-			if g := r.Grant[i]; g.Key != string(k) || g.Support != s || g.Evidence.Detail != e.Detail {
+			if g := r.Grant[i]; g.Key != string(k) || g.Support != Support(s.String()) || !reflect.DeepEqual(g.Evidence, evidenceOf(e)) {
 				t.Errorf("Grant[%d] = %+v; want %s %v %q", i, g, k, s, e.Detail)
 			}
 		}
 	})
 	t.Run("the probed owner's reach", func(t *testing.T) {
 		s, e := want.Reaches()
-		if r.Reach == nil || r.Reach.Key != "org001" || r.Reach.Support != s || r.Reach.Evidence.Detail != e.Detail {
+		if r.Reach == nil || r.Reach.Key != "org001" || r.Reach.Support != Support(s.String()) || r.Reach.Evidence.Detail != e.Detail {
 			t.Errorf("Reach = %+v; want org001 %v %q", r.Reach, s, e.Detail)
 		}
 	})
@@ -117,7 +118,7 @@ func TestCheckAnswersTheGrantThroughTheAccessors(t *testing.T) {
 		var keys []string
 		for _, p := range r.Permissions {
 			s, e := want.Holds(p.Key)
-			if p.Support != s || p.Evidence.Detail != e.Detail {
+			if p.Support != Support(s.String()) || p.Evidence.Detail != e.Detail {
 				t.Errorf("Permissions %q = %v %q; want %v %q", p.Key, p.Support, p.Evidence.Detail, s, e.Detail)
 			}
 			keys = append(keys, p.Key)
@@ -132,7 +133,7 @@ func TestCheckAnswersTheGrantThroughTheAccessors(t *testing.T) {
 		}
 	})
 	t.Run("the token kind and a ticket", func(t *testing.T) {
-		if r.Credential != forgeapi.TokenClassic || r.Ticket == "" {
+		if r.Credential != "classic" || r.Ticket == "" {
 			t.Errorf("Credential = %v, ticket %q; want classic and a ticket", r.Credential, r.Ticket)
 		}
 	})

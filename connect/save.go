@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
-	"fmt"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/creds"
@@ -123,12 +122,16 @@ func (c *Connector) authorize(ctx context.Context, caller *Caller) error {
 }
 
 // require refuses caps reading any [Config].Require grant as
-// [forgeapi.SupportNo].
+// [forgeapi.SupportNo], naming each such grant.
 func (c *Connector) require(caps *Caps) error {
+	var missing []forgeapi.GrantCap
 	for _, g := range c.cfg.Require {
 		if s, _ := caps.Grant.Support(g); s == forgeapi.SupportNo {
-			return fmt.Errorf("%w: %s", ErrCapsInsufficient, g)
+			missing = append(missing, g)
 		}
+	}
+	if missing != nil {
+		return &MissingGrantsError{Grants: missing}
 	}
 	return nil
 }

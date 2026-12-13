@@ -54,7 +54,6 @@ func New(cfg Config) (*Connector, error) { //nolint:gocritic // hugeParam: read 
 		}
 	}
 	cfg.Checks = slices.Clone(cfg.Checks)
-	cfg.Omit = slices.Clone(cfg.Omit)
 	cfg.ClientOptions = slices.Clone(cfg.ClientOptions)
 	cfg.Require = slices.Clone(cfg.Require)
 	c := &Connector{cfg: cfg, tickets: sealed.NewEphemeral(), now: time.Now}

@@ -28,8 +28,6 @@ type Config struct {
 	// Checks are the consumer's forge-specific facts, run after connect's own
 	// reads in this order; each Name is unique.
 	Checks []Check
-	// Omit names the rows the Connector neither serves nor declares.
-	Omit []string
 	// ClientOptions are passed to every client the Connector opens.
 	ClientOptions []forgeapi.Option
 	// Connection answers the connection a removed record was saved for, from

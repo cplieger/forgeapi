@@ -51,7 +51,7 @@ func TestNewRefusesAnInvalidConfig(t *testing.T) {
 func TestNewKeepsItsOwnCopyOfTheConfig(t *testing.T) {
 	checks := []Check{{Name: "app_access", Run: noopCheck}}
 	require := []forgeapi.GrantCap{forgeapi.GrantCapabilities()[0]}
-	c, err := New(Config{Store: testStore(t), Checks: checks, Require: require, Omit: []string{"forge.remove"}})
+	c, err := New(Config{Store: testStore(t), Checks: checks, Require: require})
 	if err != nil {
 		t.Fatalf("New = %v", err)
 	}

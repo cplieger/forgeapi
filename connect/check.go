@@ -45,16 +45,16 @@ type CheckResult struct {
 	Reach *SupportEntry `json:"reach,omitempty"`
 	// Token is what the forge states about the token itself; absent where it
 	// states nothing, as every family but GitLab does.
-	Token  *TokenResult     `json:"token,omitempty"`
-	Ticket string           `json:"check_ticket"`
-	Owners []forgeapi.Owner `json:"owners"`
+	Token      *TokenResult `json:"token,omitempty"`
+	Ticket     string       `json:"check_ticket"`
+	Credential TokenKind    `json:"credential"`
+	Owners     []Owner      `json:"owners"`
 	// Grant holds one entry per forgeapi.GrantCapabilities key, in its order.
 	Grant []SupportEntry `json:"grant"`
 	// Permissions holds one entry per probed permission, in request order.
-	Permissions   []SupportEntry     `json:"permissions"`
-	Checks        []CheckAnswer      `json:"checks"`
-	Credential    forgeapi.TokenKind `json:"credential"`
-	OwnersPartial bool               `json:"owners_partial"`
+	Permissions   []SupportEntry `json:"permissions"`
+	Checks        []CheckAnswer  `json:"checks"`
+	OwnersPartial bool           `json:"owners_partial"`
 }
 
 // LogValue renders r with its token as a placeholder and without its
@@ -66,7 +66,7 @@ func (r CheckResult) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.Any("reach", r.Reach), slog.Any("owners", r.Owners), slog.Any("grant", r.Grant),
 		slog.Any("permissions", r.Permissions), slog.Any("checks", r.Checks),
-		slog.String("credential", r.Credential.String()), slog.Bool("owners_partial", r.OwnersPartial),
+		slog.String("credential", string(r.Credential)), slog.Bool("owners_partial", r.OwnersPartial),
 	}
 	if r.Token != nil {
 		attrs = append(attrs, slog.Any("token", r.Token))
@@ -128,9 +128,9 @@ func tokenResult(facts *forgeapi.TokenFacts) *TokenResult {
 // SupportEntry is one verdict: a grant key, the probed owner's login or a
 // permission, with its support and the evidence for it.
 type SupportEntry struct {
-	Key      string            `json:"key"`
-	Evidence forgeapi.Evidence `json:"evidence"`
-	Support  forgeapi.Support  `json:"support"`
+	Key      string   `json:"key"`
+	Support  Support  `json:"support"`
+	Evidence Evidence `json:"evidence"`
 }
 
 // Check reads what d's credential can do at d's destination and answers it
@@ -306,27 +306,29 @@ func (c *Connector) runChecks(ctx context.Context, cl *forgeapi.Client, caps *Ca
 func (ck *Checked) Result() CheckResult {
 	g := ck.Caps.Grant
 	r := CheckResult{
-		Ticket: ck.Ticket, Owners: slices.Clone(ck.Caps.Owners), Checks: slices.Clone(ck.Checks),
-		Credential: ck.Caps.Credential, OwnersPartial: ck.Caps.OwnersPartial,
+		Ticket: ck.Ticket, Owners: ownersOf(ck.Caps.Owners), Checks: slices.Clone(ck.Checks),
+		Credential: TokenKind(ck.Caps.Credential.String()), OwnersPartial: ck.Caps.OwnersPartial,
 		Grant: []SupportEntry{}, Permissions: []SupportEntry{}, Token: tokenResult(ck.Caps.TokenFacts),
-	}
-	if r.Owners == nil {
-		r.Owners = []forgeapi.Owner{}
 	}
 	if r.Checks == nil {
 		r.Checks = []CheckAnswer{}
 	}
 	for _, k := range forgeapi.GrantCapabilities() {
-		s, e := g.Support(k)
-		r.Grant = append(r.Grant, SupportEntry{Key: string(k), Support: s, Evidence: e})
+		r.Grant = append(r.Grant, entryOf(string(k))(g.Support(k)))
 	}
 	if ck.Caps.Probed != "" {
-		s, e := g.Reaches()
-		r.Reach = &SupportEntry{Key: ck.Caps.Probed, Support: s, Evidence: e}
+		e := entryOf(ck.Caps.Probed)(g.Reaches())
+		r.Reach = &e
 	}
 	for _, p := range ck.Caps.Permissions {
-		s, e := g.Holds(p)
-		r.Permissions = append(r.Permissions, SupportEntry{Key: p, Support: s, Evidence: e})
+		r.Permissions = append(r.Permissions, entryOf(p)(g.Holds(p)))
 	}
 	return r
+}
+
+// entryOf answers the wire entry under key for a verdict.
+func entryOf(key string) func(forgeapi.Support, forgeapi.Evidence) SupportEntry {
+	return func(s forgeapi.Support, e forgeapi.Evidence) SupportEntry {
+		return SupportEntry{Key: key, Support: Support(s.String()), Evidence: evidenceOf(e)}
+	}
 }

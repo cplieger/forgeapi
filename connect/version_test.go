@@ -249,3 +249,11 @@ func TestConnectorVersionAnswersTheStoreError(t *testing.T) {
 		}
 	})
 }
+
+func TestVersionBytesIsItsTextsLength(t *testing.T) {
+	v := VersionOf([16]byte{1}, creds.Record{Binding: 2, SettingsRevision: 3})
+	lo, hi := v.Bytes()
+	if n := len(v.String()); lo != n || hi != n {
+		t.Errorf("Bytes = %d, %d, want the text's %d", lo, hi, n)
+	}
+}

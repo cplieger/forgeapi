@@ -93,6 +93,10 @@ func (v Version) MarshalText() ([]byte, error) {
 	return []byte(v.String()), nil
 }
 
+// Bytes bounds a version's text, which is always versionLen bytes in
+// unpadded base64url.
+func (Version) Bytes() (lo, hi int) { return 43, 43 }
+
 // UnmarshalText reads b as [ParseVersion] does.
 func (v *Version) UnmarshalText(b []byte) error {
 	p, err := ParseVersion(string(b))
