@@ -30,7 +30,7 @@ func TestSelfHostedPolicyAnswersEachDocumentedSetting(t *testing.T) {
 func TestSelfHostedPolicyCountsASettingOutsideItsTable(t *testing.T) {
 	var u unknowns
 	c, f := dotCom(t, forgeapi.WithCounters(u.counters()))
-	f.Answer("GET "+policyRoute, http.StatusOK, `{"enabled_repositories":"some"}`)
+	f.Answer("GET "+policyRoute, http.StatusOK, nil, `{"enabled_repositories":"some"}`)
 	if got, err := actions.SelfHostedPolicy(t.Context(), c, "octo-org"); err != nil || got != actions.EnabledUnknown {
 		t.Errorf("SelfHostedPolicy = (%v, %v), want unknown", got, err)
 	}

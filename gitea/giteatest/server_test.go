@@ -1,0 +1,60 @@
+package giteatest_test
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/gitea/giteatest"
+)
+
+// get sends one unauthenticated GET to url outside any forgeapi client and
+// answers its status.
+func get(t *testing.T, url string) (int, error) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		return 0, err
+	}
+	resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
+func TestNewServerServesUntilItsClose(t *testing.T) {
+	f, err := giteatest.NewServer(forgeapi.ProductForgejo)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	url := f.WebURL() + "/api/v1/version"
+	if _, err := get(t, url); err != nil {
+		f.Close()
+		t.Fatalf("GET /version: %v, want an answer before Close", err)
+	}
+	if len(f.Requests()) != 1 {
+		t.Errorf("Requests() = %d, want the one GET recorded", len(f.Requests()))
+	}
+	f.Close()
+	if _, err := get(t, url); err == nil {
+		t.Error("a request after Close was answered, want the server stopped")
+	}
+	if _, err := giteatest.NewServer(forgeapi.ProductGitHubCom); err == nil {
+		t.Error("NewServer(ProductGitHubCom) answered a fake, want an error")
+	}
+}
+
+func TestNewClosesTheFakeAtTheTestsEnd(t *testing.T) {
+	var url string
+	t.Run("using", func(t *testing.T) {
+		url = giteatest.New(t, forgeapi.ProductGitea).WebURL() + "/api/v1/version"
+		if _, err := get(t, url); err != nil {
+			t.Fatalf("GET /version: %v, want an answer while the test runs", err)
+		}
+	})
+	if _, err := get(t, url); err == nil {
+		t.Error("a request after the test ended was answered, want the fake closed")
+	}
+}

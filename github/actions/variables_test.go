@@ -241,7 +241,7 @@ func TestSetVariableSendsAnOrganizationVariableWhole(t *testing.T) {
 // name held, 409, which the call does not resend.
 func TestSetVariableAnswersACreateRaceAsAConflict(t *testing.T) {
 	client, f := dotCom(t)
-	f.Answer("PATCH "+repoVariables+"/USERNAME", http.StatusNotFound, `{"message":"Not Found"}`)
+	f.Answer("PATCH "+repoVariables+"/USERNAME", http.StatusNotFound, nil, `{"message":"Not Found"}`)
 	f.Actions.SetVariable("octocat/Hello-World", &githubtest.Variable{Name: "USERNAME", Value: "raced"})
 	err := actions.SetVariable(t.Context(), client, repoVars, &actions.VariableValue{Name: "USERNAME", Value: "octocat"})
 	if e := asError(t, err); e.Kind != forgeapi.KindConflict || e.Status != http.StatusConflict {

@@ -59,7 +59,7 @@ func TestAFindingsRefusalNamesItsCause(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := estate(t, forgeapi.ProductGitHubCom, tc.role)
-			f.Answer(tc.route, tc.status, tc.body)
+			f.Answer(tc.route, tc.status, nil, tc.body)
 			c := f.Client(t, "tok")
 			n := len(f.Requests())
 			_, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, nil)
@@ -77,7 +77,7 @@ func TestAFindingsRefusalNamesItsCause(t *testing.T) {
 func TestAFindingsRefusalOutsideItsCausesIsTheBases(t *testing.T) {
 	t.Run("a_403_naming_no_plan_with_the_role_held", func(t *testing.T) {
 		f := estate(t, forgeapi.ProductGitHubCom, roleWrite)
-		f.Answer(codeList, http.StatusForbidden, `{"message":"Resource not accessible by personal access token"}`)
+		f.Answer(codeList, http.StatusForbidden, nil, `{"message":"Resource not accessible by personal access token"}`)
 		_, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, nil)
 		if e := asError(t, err); e.Kind != forgeapi.KindForbidden || e.Code == forgeapi.CodeRoleRequired || e.Code == forgeapi.CodeTierRequired {
 			t.Errorf("err = (%v, %q), want the base's forbidden mapping", e.Kind, e.Code)
@@ -85,7 +85,7 @@ func TestAFindingsRefusalOutsideItsCausesIsTheBases(t *testing.T) {
 	})
 	t.Run("dependabots_404_sends_no_role_read", func(t *testing.T) {
 		f := estate(t, forgeapi.ProductGitHubCom, roleWrite)
-		f.Answer(depList, http.StatusNotFound, `{"message":"Not Found"}`)
+		f.Answer(depList, http.StatusNotFound, nil, `{"message":"Not Found"}`)
 		c := f.Client(t, "tok")
 		n := len(f.Requests())
 		_, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, nil)
@@ -104,7 +104,7 @@ func TestAFindingsRefusalOutsideItsCausesIsTheBases(t *testing.T) {
 			}
 		}
 		f := estate(t, forgeapi.ProductGitHubCom, roleRead)
-		f.Answer(codeList, limit.Status, string(limit.Body))
+		f.Answer(codeList, limit.Status, nil, string(limit.Body))
 		c := f.Client(t, "tok")
 		n := len(f.Requests())
 		_, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassCode, nil)
@@ -191,7 +191,7 @@ func TestConfirmFindingNeverReadsALostPermissionAsADeparture(t *testing.T) {
 	})
 	t.Run("a_502", func(t *testing.T) {
 		f := estate(t, forgeapi.ProductGitHubCom, roleWrite)
-		f.Answer(codeList+"/4", http.StatusBadGateway, `{"message":"Bad Gateway"}`)
+		f.Answer(codeList+"/4", http.StatusBadGateway, nil, `{"message":"Bad Gateway"}`)
 		presence, err := security.ConfirmFinding(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, "4")
 		if presence != security.PresenceUnknown || asError(t, err).Status != http.StatusBadGateway {
 			t.Errorf("ConfirmFinding = %v, %v; want unknown and the 502", presence, err)

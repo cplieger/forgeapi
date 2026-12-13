@@ -480,7 +480,7 @@ func TestMergeMapsEveryMergeAsyncAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := estate(t, forgeapi.ProductGitHubCom, false)
 			f.Pulls.Add(repoName, queued())
-			f.Answer(asyncRoute, test.status, test.body)
+			f.Answer(asyncRoute, test.status, nil, test.body)
 			c := f.Client(t, "ghp_example")
 			out, err := merge.Merge(t.Context(), c, widgetRef, 1, queueRequest())
 			if test.kind != 0 {

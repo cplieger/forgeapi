@@ -1562,6 +1562,7 @@ func (f *Fake) AddOrg(o Org)
 func (f *Fake) AddRepo(r *Repo)
 func (f *Fake) Answer(route string, status int, header http.Header, body string)
 func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgeapi.Client
+func (f *Fake) Close()
 func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option)
 func (f *Fake) Repo(owner, name string) (Repo, bool)
 func (f *Fake) Requests() []Request
@@ -1611,6 +1612,7 @@ type LimitCase struct {
 }
 func LimitCases() []LimitCase
 func New(t testing.TB, p forgeapi.Product) *Fake
+func NewServer(p forgeapi.Product) (*Fake, error)
 type Org struct {
 	Login string
 	FullName string
@@ -2203,9 +2205,10 @@ type Fake struct {
 }
 func (f *Fake) APIURL() string
 func (f *Fake) AddRepo(r *Repo)
-func (f *Fake) Answer(route string, status int, body string)
+func (f *Fake) Answer(route string, status int, header http.Header, body string)
 func (f *Fake) AnswerDocument(name string, status int, body string)
 func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgeapi.Client
+func (f *Fake) Close()
 func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option)
 func (f *Fake) Repo(owner, name string) (Repo, bool)
 func (f *Fake) Requests() []Request
@@ -2307,7 +2310,9 @@ func (m *Merge) MoveAfter(from, to string, after int)
 func (m *Merge) ReplaceAfter(repo string, id int64, after int)
 func (m *Merge) SetQueue(repo, branch string, q *Queue)
 func New(t testing.TB, p forgeapi.Product) *Fake
+func NewServer(p forgeapi.Product) (*Fake, error)
 func NewTLS(t testing.TB, p forgeapi.Product) *Fake
+func NewTLSServer(p forgeapi.Product) (*Fake, error)
 type Owners struct {
 	// contains unexported members
 }
@@ -3017,6 +3022,7 @@ func (f *Fake) Add(ns Namespace)
 func (f *Fake) AddProject(p *Project)
 func (f *Fake) Answer(route string, status int, header http.Header, body string)
 func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgeapi.Client
+func (f *Fake) Close()
 func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option)
 func (f *Fake) Project(path string) (Project, bool)
 func (f *Fake) RefuseMetadata(refused bool)
@@ -3134,6 +3140,7 @@ type Namespace struct {
 	Outsider bool
 }
 func New(t testing.TB) *Fake
+func NewServer() (*Fake, error)
 type Pipeline struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time

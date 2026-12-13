@@ -49,7 +49,7 @@ repos, err := client.ListRepos(ctx, forgeapi.WithPageBound(1))
 
 - `Open` detects which forge a URL points at, unless the connection pins `Family` or names a known instance. [Connecting to a forge](docs/connecting.md) covers what detection costs.
 - An instance on a private network or on plain `http` is refused until you pass `forgeapi.WithPrivateAddresses(true)` or `forgeapi.WithPlaintextHTTP(true)`. Plain HTTP sends the token and every request in cleartext.
-- `forgeapi.WithMutations(false)` makes a client read-only. In tests, `forgeapi.WithWireTransport` takes an `http.RoundTripper` that answers requests without a network, and `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest` hold fake GitHub, GitLab, and Gitea and Forgejo instances.
+- `forgeapi.WithMutations(false)` makes a client read-only. In tests, `forgeapi.WithWireTransport` takes an `http.RoundTripper` that answers requests without a network, and `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest` hold fake GitHub, GitLab, and Gitea and Forgejo instances, which a binary outside `go test` can start with `NewServer`. [Testing](docs/testing.md) covers them.
 - A connection carries its credential as a `CredentialSource`, or sets `Anonymous: true`. `NewStaticSource` is the source for a token that never changes, and the `creds` package holds stored, device sign-in and GitHub App sources. [Credentials](docs/credentials.md) covers them.
 
 ## API

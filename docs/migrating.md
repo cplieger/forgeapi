@@ -4,14 +4,19 @@ This page lists, newest first, what each breaking release of forgeapi changed an
 
 ## Upgrading to v3.0.0-dev.60
 
-This dev tag brings back pull requests and the merge on `*forgeapi.Client`, adds the writes beside them, and adds the `github/merge`, `gitlab/merge`, `github/security` and `gitlab/security` extension packages. Nothing on the normal path of code written against `v3.0.0-dev.59` changes. Off it, a GitLab GraphQL document that an instance's schema refuses, as an old release's or a Community Edition's can, now fails with `CodeSchemaRefused` under `KindUnsupported`, the instance's messages in its evidence, where it failed as an upstream error with no code.
+This dev tag brings back pull requests and the merge on `*forgeapi.Client`, adds the writes beside them, and adds the `github/merge`, `gitlab/merge`, `github/security` and `gitlab/security` extension packages, and gives the fakes a constructor a binary can call. One test helper changes for code written against `v3.0.0-dev.59`, and nothing on a client's normal path does. Off that path, a GitLab GraphQL document that an instance's schema refuses, as an old release's or a Community Edition's can, now fails with `CodeSchemaRefused` under `KindUnsupported`, the instance's messages in its evidence, where it failed as an upstream error with no code.
 
 The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with its route and price in its godoc:
 
 - Pull requests: `ListPRs`, `ListMyPRs`, `ReadPR`, `CreatePR`, `EditPR`, `ClosePR`, `ReopenPR`, `SetDraft`, `SubmitReview`, `RequestReview`, `UpdateBranch` and `RerunFailedChecks`, with the list options `WithMergeState`, `WithReviews` and `WithReviewRequested`, the read option `WithReviews`, and the client options `WithStatusReadsPerInterval`, `WithStatusTimePerInterval` and `WithRotationCursor`.
 - The merge: `MergePR`, `MergeResult`, `MergeStatus` and `CancelAutoMerge`.
 - In `github/merge`: `ReadTarget`, `ListTargets`, `ReadQueue`, `Merge`, `Status`, `CancelAutoMerge` and `Dequeue`. In `gitlab/merge`: `ReadTarget`, `ListTargets`, `ListCompleted`, `Merge` and `Status`.
+- In the fakes: `NewServer` in `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest`, `githubtest.NewTLSServer`, and `Fake.Close` on each.
 - In `github/security`: `ListFindings`, `ListInstances`, `ListLocations`, `ConfirmFinding`, `SetState`, `Assign`, `SetValidity` and `ClearValidity`. In `gitlab/security`: `ListFindings` over `ProjectScope`, `GroupScope` or `InstanceScope`, `ConfirmFinding` and `SetState`.
+
+### Edits, in order
+
+1. Pass `githubtest.Fake.Answer` a header as its third argument, `nil` for the answer `v3.0.0-dev.59` gave, as `gitlabtest` and `giteatest` already take one. A header it names replaces the fake's own of that name.
 
 ### From v3.0.0-dev.16
 

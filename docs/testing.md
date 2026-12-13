@@ -4,7 +4,7 @@ forgeapi is tested in two lanes.
 
 ## The offline lane
 
-`go test ./...` needs no network and no credential. Each family's tests run against in-process fakes: `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest` (which answers as Gitea or Forgejo). The conformance suite in `conformance/` replays recorded fixtures under `conformance/testdata/<product>/` through every operation's spec row and checks its price, its route and its error contract. Pull-request CI runs this lane.
+`go test ./...` needs no network and no credential. Each family's tests run against in-process fakes: `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest` (which answers as Gitea or Forgejo). Each fake's `New` closes it at the test's end. A binary that drives a fake outside `go test`, such as an app's functional build, starts one with `NewServer` (and `githubtest.NewTLSServer`), which answers an error where no loopback port can be had, and stops it with `Fake.Close`. `Fake.Answer` makes one route answer a status, headers and a body no state produces; on `githubtest` a header it names, such as `Retry-After` or an `X-RateLimit-*` figure, replaces the fake's own of that name. The conformance suite in `conformance/` replays recorded fixtures under `conformance/testdata/<product>/` through every operation's spec row and checks its price, its route and its error contract. Pull-request CI runs this lane.
 
 The GitLab fakes for merge trains and vulnerabilities are built from GitLab's own source at `v19.6.3-ee`, since those features need a Premium or Ultimate project. Each answer they give names the GitLab file and line it reproduces.
 

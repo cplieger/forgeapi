@@ -105,7 +105,7 @@ func TestReadByIDRefusesWhatIsNoAccountByThatID(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			client, f := dotCom(t, token)
-			f.Answer(byID, c.status, c.body)
+			f.Answer(byID, c.status, nil, c.body)
 			got, err := owners.ReadByID(t.Context(), client, 42)
 			e := asError(t, err)
 			if e.Kind != c.kind || e.Code != c.code || e.Status != c.status || got != (forgeapi.Owner{}) {
@@ -149,7 +149,7 @@ func TestReadPlanAnswersThePlanOrTheMissingGrant(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			client, f := dotCom(t, token)
 			if c.body != "" {
-				f.Answer(orgRead, http.StatusOK, c.body)
+				f.Answer(orgRead, http.StatusOK, nil, c.body)
 			}
 			got, err := owners.ReadPlan(t.Context(), client, "acme")
 			e := asError(t, err)

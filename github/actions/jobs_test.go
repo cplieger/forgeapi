@@ -38,7 +38,7 @@ func utc(hour, minute, second int) time.Time {
 
 func TestListJobsDecodesTheDocumentedJob(t *testing.T) {
 	c, f := dotCom(t)
-	f.Answer(jobsPath, http.StatusOK, documentedJobs)
+	f.Answer(jobsPath, http.StatusOK, nil, documentedJobs)
 	page, err := actions.ListJobs(t.Context(), c, octoRepo, 29679449, actions.AttemptsLatest)
 	if err != nil || len(page.Items) != 1 {
 		t.Fatalf("ListJobs = (%+v, %v), want the one job", page, err)

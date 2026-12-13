@@ -38,7 +38,7 @@ const documentedGroups = `{"total_count":3,"runner_groups":[` +
 
 func TestReadRunnerGroupDecodesTheDocumentedGroup(t *testing.T) {
 	c, f := dotCom(t)
-	f.Answer("GET "+groupRoute, http.StatusOK, documentedGroup)
+	f.Answer("GET "+groupRoute, http.StatusOK, nil, documentedGroup)
 	got, err := actions.ReadRunnerGroup(t.Context(), c, "octo-org", 2)
 	want := actions.RunnerGroup{
 		ID: 2, Name: "octo-runner-group", Visibility: actions.VisibilitySelected, AllowsPublicRepos: true,
@@ -53,7 +53,7 @@ func TestReadRunnerGroupDecodesTheDocumentedGroup(t *testing.T) {
 
 func TestListRunnerGroupsAnswersTheDocumentedPage(t *testing.T) {
 	c, f := dotCom(t)
-	f.Answer("GET "+groupsRoute, http.StatusOK, documentedGroups)
+	f.Answer("GET "+groupsRoute, http.StatusOK, nil, documentedGroups)
 	page, err := actions.ListRunnerGroups(t.Context(), c, "octo-org")
 	if err != nil || len(page.Items) != 3 || page.Total == nil || *page.Total != 3 {
 		t.Fatalf("ListRunnerGroups = (%+v, %v), want the three documented groups", page, err)

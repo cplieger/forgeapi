@@ -177,7 +177,7 @@ func TestSetStateRefusesWhatTheClassDoesNotTakeBeforeAnyRequest(t *testing.T) {
 
 func TestAnAlertWriteIsSentOnceAndItsLostAnswerIsUnknown(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGitHubCom, roleAdmin)
-	f.Answer("PATCH /repos/octo/widgets/code-scanning/alerts/4", http.StatusBadGateway, `{"message":"Bad Gateway"}`)
+	f.Answer("PATCH /repos/octo/widgets/code-scanning/alerts/4", http.StatusBadGateway, nil, `{"message":"Bad Gateway"}`)
 	c := f.Client(t, "tok", forgeapi.WithRetries(3))
 	n := len(f.Requests())
 	_, err := security.SetState(t.Context(), c, widgetRef, security.ClassCode, "4", security.StateChange{State: security.StateDismissed, Reason: security.ReasonMitigated})
@@ -192,7 +192,7 @@ func TestAnAlertWriteIsSentOnceAndItsLostAnswerIsUnknown(t *testing.T) {
 func TestAnAlertWritesRefusalNamesItsCause(t *testing.T) {
 	t.Run("below_the_role", func(t *testing.T) {
 		f := seeded(t, forgeapi.ProductGitHubCom, roleWrite)
-		f.Answer("PATCH /repos/octo/widgets/secret-scanning/alerts/42", http.StatusForbidden, `{"message":"Must have admin rights to Repository."}`)
+		f.Answer("PATCH /repos/octo/widgets/secret-scanning/alerts/42", http.StatusForbidden, nil, `{"message":"Must have admin rights to Repository."}`)
 		c := f.Client(t, "tok")
 		n := len(f.Requests())
 		_, err := security.SetState(t.Context(), c, widgetRef, security.ClassSecret, "42", security.StateChange{State: security.StateResolved, Reason: security.ReasonRevoked})
@@ -206,7 +206,7 @@ func TestAnAlertWritesRefusalNamesItsCause(t *testing.T) {
 	})
 	t.Run("the_role_held", func(t *testing.T) {
 		f := seeded(t, forgeapi.ProductGitHubCom, roleWrite)
-		f.Answer("PATCH /repos/octo/widgets/code-scanning/alerts/4", http.StatusForbidden, `{"message":"Resource not accessible by integration"}`)
+		f.Answer("PATCH /repos/octo/widgets/code-scanning/alerts/4", http.StatusForbidden, nil, `{"message":"Resource not accessible by integration"}`)
 		_, err := security.Assign(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, "4", []string{"octo-user"})
 		if e := asError(t, err); e.Kind != forgeapi.KindForbidden || e.Code == forgeapi.CodeRoleRequired {
 			t.Errorf("err = (%v, %q), want the base's forbidden mapping", e.Kind, e.Code)

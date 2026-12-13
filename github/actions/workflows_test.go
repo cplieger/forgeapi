@@ -37,7 +37,7 @@ func pacific(t *testing.T, s string) time.Time {
 
 func TestReadWorkflowDecodesTheDocumentedWorkflow(t *testing.T) {
 	client, f := dotCom(t)
-	f.Answer("GET "+octoWorkflows+"/161335", http.StatusOK, documentedWorkflow)
+	f.Answer("GET "+octoWorkflows+"/161335", http.StatusOK, nil, documentedWorkflow)
 	got, err := actions.ReadWorkflow(t.Context(), client, octoRepo, "161335")
 	want := actions.Workflow{
 		CreatedAt: pacific(t, "2020-01-08T23:48:37.000-08:00"), UpdatedAt: pacific(t, "2020-01-08T23:50:21.000-08:00"),
@@ -73,7 +73,7 @@ func TestReadWorkflowNamesAWorkflowByItsFile(t *testing.T) {
 func TestListWorkflowsAnswersTheDocumentedPage(t *testing.T) {
 	client, f := dotCom(t)
 	second := `{"id":269289,"node_id":"MDE4OldvcmtmbG93IFNlY29uZGFyeTI2OTI4OQ==","name":"Linter","path":".github/workflows/linter.yaml","state":"active","created_at":"2020-01-08T23:48:37.000-08:00","updated_at":"2020-01-08T23:50:21.000-08:00","url":"https://api.github.com/repos/octo-org/octo-repo/actions/workflows/269289","html_url":"https://github.com/octo-org/octo-repo/blob/master/.github/workflows/269289","badge_url":"https://github.com/octo-org/octo-repo/workflows/Linter/badge.svg"}`
-	f.Answer("GET "+octoWorkflows, http.StatusOK, `{"total_count":2,"workflows":[`+documentedWorkflow+`,`+second+`]}`)
+	f.Answer("GET "+octoWorkflows, http.StatusOK, nil, `{"total_count":2,"workflows":[`+documentedWorkflow+`,`+second+`]}`)
 	page, err := actions.ListWorkflows(t.Context(), client, octoRepo)
 	if err != nil || len(page.Items) != 2 || page.Total == nil || *page.Total != 2 {
 		t.Fatalf("ListWorkflows = (%+v, %v), want the two documented workflows", page, err)
@@ -134,7 +134,7 @@ func TestEnableAndDisableWorkflowChangeItsState(t *testing.T) {
 
 func TestDispatchWorkflowAnswersTheRunGitHubStarted(t *testing.T) {
 	client, f := dotCom(t)
-	f.Answer("POST "+octoWorkflows+"/161335/dispatches", http.StatusOK,
+	f.Answer("POST "+octoWorkflows+"/161335/dispatches", http.StatusOK, nil,
 		`{"workflow_run_id":1,"run_url":"https://api.github.com/repos/octo-org/octo-repo/actions/runs/1","html_url":"https://github.com/octo-org/octo-repo/actions/runs/1"}`)
 	got, err := actions.DispatchWorkflow(t.Context(), client, octoRepo, "161335", &actions.Dispatch{
 		Ref: "topic-branch", Inputs: map[string]string{"name": "Mona the Octocat", "home": "San Francisco, CA"},
@@ -227,7 +227,7 @@ func TestAWorkflowRunListRefusesASinceBound(t *testing.T) {
 
 func TestWorkflowUsageAnswersTheDocumentedFigures(t *testing.T) {
 	client, f := dotCom(t)
-	f.Answer("GET "+octoWorkflows+"/161335/timing", http.StatusOK,
+	f.Answer("GET "+octoWorkflows+"/161335/timing", http.StatusOK, nil,
 		`{"billable":{"UBUNTU":{"total_ms":180000},"MACOS":{"total_ms":240000},"WINDOWS":{"total_ms":300000}}}`)
 	got, err := actions.WorkflowUsage(t.Context(), client, octoRepo, "161335")
 	want := map[string]time.Duration{"UBUNTU": 3 * time.Minute, "MACOS": 4 * time.Minute, "WINDOWS": 5 * time.Minute}
@@ -390,7 +390,7 @@ func TestListWorkflowRunsLeavesOutARunAnsweredInAnotherState(t *testing.T) {
 	for _, state := range []forgeapi.RunState{forgeapi.RunQueued, forgeapi.RunInProgress} {
 		t.Run(state.String(), func(t *testing.T) {
 			client, f := dotCom(t)
-			f.Answer("GET "+helloRuns, http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":9,"status":"completed","conclusion":"success",`+
+			f.Answer("GET "+helloRuns, http.StatusOK, nil, `{"total_count":1,"workflow_runs":[{"id":9,"status":"completed","conclusion":"success",`+
 				`"event":"push","repository":{"id":1296269,"full_name":"octocat/Hello-World"}}]}`)
 			page, err := actions.ListWorkflowRuns(t.Context(), client, helloWorld, "build.yml", forgeapi.WithRunState(state))
 			if err != nil || len(page.Items) != 0 {

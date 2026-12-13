@@ -1,11 +1,14 @@
 package githubtest
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -214,6 +217,7 @@ const (
 )
 
 type reply struct {
+	header http.Header
 	body   string
 	status int
 }
@@ -221,26 +225,48 @@ type reply struct {
 // Owners is a [Fake]'s accounts and plans.
 type Owners struct{ f *Fake }
 
-// New is a fake answering as product p, ProductGitHubCom or ProductGHES, over
-// plaintext HTTP. It serves GET /versions with 2022-11-28 and 2026-03-10,
-// and as GHES installed_version 3.20.0 on GET /meta.
+// New is [NewServer] for a test, closed at t's end.
 func New(t testing.TB, p forgeapi.Product) *Fake {
 	t.Helper()
-	return newFake(t, p, false)
+	return closedAtEnd(t)(NewServer(p))
 }
 
-// NewTLS is [New] served over HTTPS, HTTP/2 offered, under the server's own
-// certificate, which [Fake.Connection] hands over, for a GitHub App source:
-// one refuses a plaintext connection.
+// NewTLS is [NewTLSServer] for a test, closed at t's end.
 func NewTLS(t testing.TB, p forgeapi.Product) *Fake {
 	t.Helper()
-	return newFake(t, p, true)
+	return closedAtEnd(t)(NewTLSServer(p))
 }
 
-func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
-	t.Helper()
+// NewServer is a fake answering as product p, ProductGitHubCom or
+// ProductGHES, over plaintext HTTP, until [Fake.Close]; another product is
+// an error. It serves GET /versions with 2022-11-28 and 2026-03-10, and as
+// GHES installed_version 3.20.0 on GET /meta.
+func NewServer(p forgeapi.Product) (*Fake, error) { return newFake(p, false) }
+
+// NewTLSServer is [NewServer] over HTTPS, HTTP/2 offered, under the server's
+// own certificate, which [Fake.Connection] hands over, for a GitHub App
+// source: one refuses a plaintext connection.
+func NewTLSServer(p forgeapi.Product) (*Fake, error) { return newFake(p, true) }
+
+// Close stops f's server and waits for the requests it is answering.
+func (f *Fake) Close() { f.srv.Close() }
+
+// closedAtEnd answers a constructor's fake, closed at t's end, or ends the
+// test with the constructor's error.
+func closedAtEnd(t testing.TB) func(*Fake, error) *Fake {
+	return func(f *Fake, err error) *Fake {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(f.Close)
+		return f
+	}
+}
+
+func newFake(p forgeapi.Product, tls bool) (*Fake, error) {
 	if p != forgeapi.ProductGitHubCom && p != forgeapi.ProductGHES {
-		t.Fatalf("githubtest.New(%v): want ProductGitHubCom or ProductGHES", p)
+		return nil, fmt.Errorf("githubtest: product %v, want ProductGitHubCom or ProductGHES", p)
 	}
 	f := &Fake{
 		product:   p,
@@ -257,18 +283,33 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
 	f.Commits, f.Pulls, f.Merge, f.Security = &Commits{f: f}, &Pulls{f: f}, &Merge{f: f}, &Security{f: f}
 	f.routes()
-	if tls {
-		f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
-		f.srv.EnableHTTP2 = true
-		f.srv.StartTLS()
-	} else {
-		f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	srv, err := serveOn(http.HandlerFunc(f.serve), tls)
+	if err != nil {
+		return nil, err
 	}
-	t.Cleanup(f.srv.Close)
+	f.srv = srv
 	if p == forgeapi.ProductGHES {
 		f.web = f.srv.URL
 	}
-	return f
+	return f, nil
+}
+
+// serveOn serves h on a loopback port of its own, over TLS with HTTP/2
+// offered where tls is set. httptest's own constructors panic where no port
+// can be had, which a binary's [NewServer] answers as an error instead.
+func serveOn(h http.Handler, tls bool) (*httptest.Server, error) {
+	l, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("githubtest: listening on loopback: %w", err)
+	}
+	s := &httptest.Server{Listener: l, Config: &http.Server{Handler: h, ReadHeaderTimeout: time.Minute}}
+	if tls {
+		s.EnableHTTP2 = true
+		s.StartTLS()
+	} else {
+		s.Start()
+	}
+	return s, nil
 }
 
 // Client is a client on f, authenticating with tok through a
@@ -429,12 +470,14 @@ func (f *Fake) SetMetaStatus(status int) {
 	f.metaStatus = status
 }
 
-// Answer makes route ("GET /user/42", below the API root) answer status and
-// body, whatever the state holds, for a case no state produces.
-func (f *Fake) Answer(route string, status int, body string) {
+// Answer makes route ("GET /user/42", below the API root) answer status,
+// header and body, whatever the state holds, for a case no state produces. A
+// header named in header, such as Retry-After or an x-ratelimit-* figure,
+// replaces the fake's own; the fake's other headers stay.
+func (f *Fake) Answer(route string, status int, header http.Header, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.overrides[route] = reply{status: status, body: body}
+	f.overrides[route] = reply{status: status, header: header.Clone(), body: body}
 }
 
 // AnswerDocument makes every GraphQL document of operation name answer
@@ -536,6 +579,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		h.Set(selectedHeader, pinned)
 	}
 	if overridden {
+		maps.Copy(h, over.header)
 		raw(w, over.status, over.body)
 		return
 	}

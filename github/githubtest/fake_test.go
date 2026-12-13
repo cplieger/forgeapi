@@ -398,7 +398,7 @@ func TestTwoFakesShareNoHold(t *testing.T) {
 						return c
 					}
 					held := seeded(t, p)
-					held.Answer("GET /repositories/3", http.StatusForbidden, limited)
+					held.Answer("GET /repositories/3", http.StatusForbidden, nil, limited)
 					if e := asError(t, func() error { _, err := open(held).ReadRepo(t.Context(), forgeapi.ByForgeID(3)); return err }()); e.Kind != forgeapi.KindRateLimited {
 						t.Fatalf("Setup: ReadRepo on the limited fake = %v, want rate limited", e)
 					}

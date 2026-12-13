@@ -20,7 +20,7 @@ const recordedMeta = `{"verifiable_password_authentication":false,"domains":{"we
 
 func TestInboundDomainsAnswersBothListsToAnAnonymousClient(t *testing.T) {
 	f := githubtest.New(t, forgeapi.ProductGitHubCom)
-	f.Answer("GET /meta", http.StatusOK, recordedMeta)
+	f.Answer("GET /meta", http.StatusOK, nil, recordedMeta)
 	got, err := actions.InboundDomains(t.Context(), f.Client(t, ""))
 	if err != nil || !slices.Equal(got.Full, []string{"github.com", "api.github.com", "codeload.github.com"}) ||
 		!slices.Equal(got.Wildcard, []string{"*.githubusercontent.com", "*.core.windows.net"}) {

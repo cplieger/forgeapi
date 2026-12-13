@@ -801,7 +801,7 @@ func testOutcomes(t *testing.T) {
 			}
 			f.Pulls.Add(ghRepo, pr)
 			if tc.answer != "" {
-				f.Answer(async, tc.status, tc.answer)
+				f.Answer(async, tc.status, nil, tc.answer)
 			}
 			c := f.Client(t, secret)
 			var out ghmerge.Outcome

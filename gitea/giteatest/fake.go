@@ -1,10 +1,13 @@
 package giteatest
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -201,11 +204,22 @@ type reply struct {
 // its own: a hold a test installs on one never binds a fake on its port.
 var mounts atomic.Int64
 
-// New is a fake answering as product p, ProductGitea as Gitea 1.27.3 or
-// ProductForgejo as Forgejo 17.0.3, the releases its answers are read
-// from, over plaintext HTTP. It closes at t's end.
+// New is [NewServer] for a test, closed at t's end.
 func New(t testing.TB, p forgeapi.Product) *Fake {
 	t.Helper()
+	f, err := NewServer(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.Close)
+	return f
+}
+
+// NewServer is a fake answering as product p, ProductGitea as Gitea 1.27.3
+// or ProductForgejo as Forgejo 17.0.3, the releases its answers are read
+// from, over plaintext HTTP, until [Fake.Close]; another product is an
+// error.
+func NewServer(p forgeapi.Product) (*Fake, error) {
 	f := &Fake{product: p, overrides: map[string]reply{}, mount: "/fake" + strconv.FormatInt(mounts.Add(1), 10)}
 	switch p {
 	case forgeapi.ProductGitea:
@@ -213,14 +227,33 @@ func New(t testing.TB, p forgeapi.Product) *Fake {
 	case forgeapi.ProductForgejo:
 		f.version = "17.0.3+gitea-1.22.0"
 	default:
-		t.Fatalf("giteatest.New(%v): want ProductGitea or ProductForgejo", p)
+		return nil, fmt.Errorf("giteatest: product %v, want ProductGitea or ProductForgejo", p)
 	}
 	f.Issues, f.Checks, f.Releases, f.Pulls = &Issues{f: f}, &Checks{f: f}, &Releases{f: f}, &Pulls{f: f}
 	f.routes()
-	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
-	t.Cleanup(f.srv.Close)
-	return f
+	srv, err := serveOn(http.HandlerFunc(f.serve))
+	if err != nil {
+		return nil, err
+	}
+	f.srv = srv
+	return f, nil
 }
+
+// serveOn serves h on a loopback port of its own. httptest's own
+// constructors panic where no port can be had, which a binary's
+// [NewServer] answers as an error instead.
+func serveOn(h http.Handler) (*httptest.Server, error) {
+	l, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("giteatest: listening on loopback: %w", err)
+	}
+	s := &httptest.Server{Listener: l, Config: &http.Server{Handler: h, ReadHeaderTimeout: time.Minute}}
+	s.Start()
+	return s, nil
+}
+
+// Close stops f's server and waits for the requests it is answering.
+func (f *Fake) Close() { f.srv.Close() }
 
 // Client is a client on f, authenticating with tok through a
 // [forgeapi.StaticSource], or anonymous where tok is empty, with no retry, on

@@ -255,7 +255,7 @@ func TestAPlantedSecretReachesNoFindingLogOrError(t *testing.T) {
 			if presence != security.PresenceOpen || err != nil {
 				t.Errorf("ConfirmFinding = %v, %v; want open", presence, err)
 			}
-			f.Answer("GET /repos/octo/widgets/"+string(tc.alert)+"/alerts", http.StatusForbidden, `{"message":"`+planted+`"}`)
+			f.Answer("GET /repos/octo/widgets/"+string(tc.alert)+"/alerts", http.StatusForbidden, nil, `{"message":"`+planted+`"}`)
 			if _, err := security.ListFindings(t.Context(), c, widgetRef, tc.class, nil); err == nil || strings.Contains(err.Error(), planted) {
 				t.Errorf("a refusal quoting the secret = %v, want an error that leaves it out", err)
 			}

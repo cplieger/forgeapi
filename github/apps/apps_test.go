@@ -69,7 +69,7 @@ func appClient(t *testing.T, opts ...forgeapi.Option) (*forgeapi.Client, *github
 
 func TestReadAppDecodesTheDocumentedApp(t *testing.T) {
 	c, f := appClient(t)
-	f.Answer("GET /app", http.StatusOK, example(t, "app.json"))
+	f.Answer("GET /app", http.StatusOK, nil, example(t, "app.json"))
 	got, err := apps.ReadApp(t.Context(), c)
 	stamp := at(t, "2017-07-08T16:18:44-04:00")
 	want := apps.App{
@@ -122,7 +122,7 @@ func documentedInstallation(t *testing.T, selected bool) apps.Installation {
 
 func TestReadInstallationDecodesTheDocumentedInstallation(t *testing.T) {
 	c, f := appClient(t)
-	f.Answer("GET /app/installations/1", http.StatusOK, example(t, "installation.json"))
+	f.Answer("GET /app/installations/1", http.StatusOK, nil, example(t, "installation.json"))
 	got, err := apps.ReadInstallation(t.Context(), c, 1)
 	if want := documentedInstallation(t, true); err != nil || mustJSON(t, got) != mustJSON(t, want) || !got.SuspendedAt.IsZero() {
 		t.Errorf("ReadInstallation = (%+v, %v), want %+v", got, err, want)
@@ -131,7 +131,7 @@ func TestReadInstallationDecodesTheDocumentedInstallation(t *testing.T) {
 
 func TestListInstallationsAnswersTheDocumentedPage(t *testing.T) {
 	c, f := appClient(t)
-	f.Answer("GET /app/installations", http.StatusOK, "["+example(t, "installation.json")+"]")
+	f.Answer("GET /app/installations", http.StatusOK, nil, "["+example(t, "installation.json")+"]")
 	page, err := apps.ListInstallations(t.Context(), c)
 	if err != nil || len(page.Items) != 1 || page.Next != "" {
 		t.Fatalf("ListInstallations = (%+v, %v), want the one documented installation and no next page", page, err)
@@ -144,7 +144,7 @@ func TestListInstallationsAnswersTheDocumentedPage(t *testing.T) {
 func TestListUserInstallationsAnswersTheDocumentedPage(t *testing.T) {
 	f := githubtest.New(t, forgeapi.ProductGitHubCom)
 	c := f.Client(t, "ghu_example")
-	f.Answer("GET /user/installations", http.StatusOK, example(t, "user-installations.json"))
+	f.Answer("GET /user/installations", http.StatusOK, nil, example(t, "user-installations.json"))
 	page, err := apps.ListUserInstallations(t.Context(), c)
 	if err != nil || len(page.Items) != 2 || page.Total == nil || *page.Total != 2 {
 		t.Fatalf("ListUserInstallations = (%+v, %v), want the two documented installations of a total of 2", page, err)
@@ -158,7 +158,7 @@ func TestListUserInstallationsAnswersTheDocumentedPage(t *testing.T) {
 
 func TestAnEnterpriseAccountIsAnInstallationOfNoOwnerKind(t *testing.T) {
 	c, f := appClient(t)
-	f.Answer("GET /app/installations/5", http.StatusOK,
+	f.Answer("GET /app/installations/5", http.StatusOK, nil,
 		`{"id":5,"account":{"id":11,"slug":"octo-business","name":"Octo Business","html_url":"https://github.com/enterprises/octo-business"},`+
 			`"repository_selection":"all","target_type":"Enterprise","suspended_by":{"login":"monalisa","id":3,"type":"User"},`+
 			`"suspended_at":"2018-02-09T20:51:14Z"}`)
@@ -174,7 +174,7 @@ func TestARepositorySelectionOutsideTheTableIsCounted(t *testing.T) {
 	c, f := appClient(t, forgeapi.WithCounters(forgeapi.Counters{UnknownEnumValue: func(_ forgeapi.Family, field string) {
 		fields = append(fields, field)
 	}}))
-	f.Answer("GET /app/installations/5", http.StatusOK, `{"id":5,"repository_selection":"some","account":{"login":"octocat","id":1,"type":"User"}}`)
+	f.Answer("GET /app/installations/5", http.StatusOK, nil, `{"id":5,"repository_selection":"some","account":{"login":"octocat","id":1,"type":"User"}}`)
 	got, err := apps.ReadInstallation(t.Context(), c, 5)
 	if err != nil || got.AllRepositories {
 		t.Errorf("ReadInstallation = (%+v, %v), want an installation not on every repository", got, err)
@@ -224,7 +224,7 @@ func TestAnInstallationIsSuspendedUnsuspendedAndDeleted(t *testing.T) {
 
 func TestAnInstallationWriteAnswered5xxIsSentOnce(t *testing.T) {
 	c, f := appClient(t, forgeapi.WithRetries(2))
-	f.Answer("PUT /app/installations/42/suspended", http.StatusBadGateway, `{"message":"Bad Gateway"}`)
+	f.Answer("PUT /app/installations/42/suspended", http.StatusBadGateway, nil, `{"message":"Bad Gateway"}`)
 	err := apps.SuspendInstallation(t.Context(), c, 42)
 	if e := asError(t, err); e.Kind == forgeapi.KindNotFound || f.Sent("PUT /app/installations/42/suspended") != 1 {
 		t.Errorf("SuspendInstallation = %v after %d sends, want a refusal after one", err, f.Sent("PUT /app/installations/42/suspended"))
