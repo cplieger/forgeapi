@@ -1,0 +1,298 @@
+package connect
+
+import (
+	"slices"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+)
+
+// unknown is every wire enum's member for a value the forge left untold.
+const unknown = "unknown"
+
+// enumOf answers s as a member of E's closed list, unknown where the list
+// lacks it, so a value a later forgeapi adds never escapes the list.
+func enumOf[E interface {
+	~string
+	Values() []string
+}](s string) E {
+	var e E
+	if slices.Contains(e.Values(), s) {
+		return E(s)
+	}
+	return E(unknown)
+}
+
+// Support is a verdict on the wire: "yes", "no" or "unknown".
+type Support string
+
+// Values answers the verdicts, in the document's order.
+func (Support) Values() []string { return []string{unknown, "yes", "no"} }
+
+// TokenKind is what the forge calls the checked token, on the wire.
+type TokenKind string
+
+// Values answers the token kinds, in the document's order.
+func (TokenKind) Values() []string {
+	return []string{unknown, "classic", "fine_grained", "oauth", "app_user", "app_installation"}
+}
+
+// EvidenceSource is where a verdict's evidence came from, on the wire.
+type EvidenceSource string
+
+// Values answers the evidence sources, in the document's order.
+func (EvidenceSource) Values() []string {
+	return []string{unknown, "default", "metadata", "probe", "response-body", "response-header", "swagger", "version"}
+}
+
+// OwnerKind is what an owner is on its forge, on the wire.
+type OwnerKind string
+
+// Values answers the owner kinds, in the document's order.
+func (OwnerKind) Values() []string { return []string{unknown, "user", "org"} }
+
+// Family is a forge's family on the wire.
+type Family string
+
+// Values answers the families, in the document's order.
+func (Family) Values() []string { return []string{unknown, "github", "gitlab", "gitea"} }
+
+// Product is a forge's product on the wire.
+type Product string
+
+// Values answers the products, in the document's order.
+func (Product) Values() []string {
+	return []string{unknown, "github.com", "ghes", "gitlab", "gitea", "forgejo"}
+}
+
+// DeviceStatus is how far a device sign-in got, on the wire.
+type DeviceStatus string
+
+// Values answers the device sign-in states, in the document's order.
+func (DeviceStatus) Values() []string { return []string{"polling", "granted", "saved", "ended"} }
+
+// maxSafe is the largest integer a JavaScript number holds exactly.
+const maxSafe = 1<<53 - 1
+
+// ForgeID is an owner's numeric id on its forge.
+type ForgeID int64
+
+// Range bounds a ForgeID.
+func (ForgeID) Range() (lo, hi int64) { return 0, maxSafe }
+
+// Millis is a duration in milliseconds.
+type Millis int64
+
+// Range bounds a Millis.
+func (Millis) Range() (lo, hi int64) { return 0, maxSafe }
+
+// Evidence is what a verdict rests on: its source, the library's own words
+// for it, the version floor it names and the permissions it says are
+// needed.
+type Evidence struct {
+	Source EvidenceSource `json:"source"`
+	Detail string         `json:"detail"`
+	Floor  string         `json:"floor"`
+	Needs  []string       `json:"needs"`
+}
+
+// Owner is an account or organization the checked account reaches.
+type Owner struct {
+	Login   string    `json:"login"`
+	WebURL  string    `json:"web_url"`
+	Kind    OwnerKind `json:"kind"`
+	ForgeID ForgeID   `json:"forge_id"`
+}
+
+// Key is a connection's key, 1 to 256 bytes.
+type Key string
+
+// Bytes bounds a Key.
+func (Key) Bytes() (lo, hi int) { return 1, 256 }
+
+// Token is a token the person pastes, 1 to 8 KiB.
+type Token string
+
+// Bytes bounds a Token.
+func (Token) Bytes() (lo, hi int) { return 1, 8192 }
+
+// Handle names a device sign-in, as forge.device.start answered it.
+type Handle string
+
+// Bytes bounds a Handle.
+func (Handle) Bytes() (lo, hi int) { return 1, 64 }
+
+// Ticket is forge.check's sealed ticket, which forge.save takes back.
+type Ticket string
+
+// Bytes bounds a Ticket.
+func (Ticket) Bytes() (lo, hi int) { return 1, 2048 }
+
+// Login is an owner's login a probe names.
+type Login string
+
+// Bytes bounds a Login.
+func (Login) Bytes() (lo, hi int) { return 1, 255 }
+
+// Need is one permission or scope a probe asks for, as the forge spells it.
+type Need string
+
+// Bytes bounds a Need.
+func (Need) Bytes() (lo, hi int) { return 1, 128 }
+
+// Needs are a probe's permissions, in request order.
+type Needs []Need
+
+// Count bounds a Needs.
+func (Needs) Count() (lo, hi int) { return 0, 32 }
+
+// ProbeRequest asks whether the credential reaches Owner and holds each of
+// Needs there.
+type ProbeRequest struct {
+	Owner Login `json:"owner"`
+	Needs Needs `json:"needs,omitempty"`
+}
+
+// DetectRequest is forge.detect's body: the connection to read the forge of.
+type DetectRequest[D any] struct {
+	Connection D `json:"connection"`
+}
+
+// DraftRequest is forge.check's body: the connection, the credential it
+// carries and the probe. A draft with no token and no device sign-in keeps
+// the saved credential, or carries an App key in Connection.
+type DraftRequest[D any] struct {
+	Connection D             `json:"connection"`
+	Probe      *ProbeRequest `json:"probe,omitempty"`
+	Token      *Token        `json:"token,omitempty"`
+	Device     *Handle       `json:"device,omitempty"`
+	Key        Key           `json:"key"`
+}
+
+// SaveRequest is forge.save's body: the draft forge.check was answered for,
+// with the ticket it answered.
+type SaveRequest[D any] struct {
+	Connection D             `json:"connection"`
+	Probe      *ProbeRequest `json:"probe,omitempty"`
+	Token      *Token        `json:"token,omitempty"`
+	Device     *Handle       `json:"device,omitempty"`
+	Key        Key           `json:"key"`
+	Ticket     Ticket        `json:"check_ticket"`
+}
+
+// StartRequest is forge.device.start's body: the connection a device
+// sign-in is for.
+type StartRequest[D any] struct {
+	Connection D   `json:"connection"`
+	Key        Key `json:"key"`
+}
+
+// KeyParams names a connection in a path.
+type KeyParams struct {
+	Key Key `json:"key"`
+}
+
+// HandleParams names a device sign-in in a path.
+type HandleParams struct {
+	Handle Handle `json:"handle"`
+}
+
+// RemoveQuery is forge.remove's query: the version the person confirmed.
+type RemoveQuery struct {
+	Version Version `json:"version"`
+}
+
+// DetectResult is forge.detect's answer.
+type DetectResult struct {
+	WebBaseURL string  `json:"web_base_url"`
+	APIBaseURL string  `json:"api_base_url"`
+	Version    string  `json:"version"`
+	Family     Family  `json:"family"`
+	Product    Product `json:"product"`
+}
+
+// SaveResult is forge.save's answer: the saved connection's version.
+type SaveResult struct {
+	Version Version `json:"version"`
+}
+
+// RemoveResult is forge.remove's answer: whether the forge ended the
+// removed token.
+type RemoveResult struct {
+	Revoked bool `json:"revoked"`
+}
+
+// DeviceResult is a device sign-in as forge.device.start and
+// forge.device.read answer it.
+type DeviceResult struct {
+	// Version is the saved connection's, once State is "saved".
+	Version *Version `json:"version,omitempty"`
+	// Ended is the code of the error that ended the sign-in, once State is
+	// "ended".
+	Ended                   string       `json:"ended,omitempty"`
+	ExpiresAt               time.Time    `json:"expires_at"`
+	Handle                  string       `json:"handle"`
+	UserCode                string       `json:"user_code"`
+	VerificationURI         string       `json:"verification_uri"`
+	VerificationURIComplete string       `json:"verification_uri_complete,omitempty"`
+	State                   DeviceStatus `json:"state"`
+	Interval                Millis       `json:"interval_ms"`
+}
+
+// evidenceOf answers e on the wire.
+func evidenceOf(e forgeapi.Evidence) Evidence {
+	src := enumOf[EvidenceSource](e.Source.String())
+	needs := e.Needs
+	if needs == nil {
+		needs = []string{}
+	}
+	return Evidence{Source: src, Detail: e.Detail, Floor: e.Floor, Needs: append([]string(nil), needs...)}
+}
+
+// ownersOf answers owners on the wire, never nil.
+func ownersOf(owners []forgeapi.Owner) []Owner {
+	out := make([]Owner, 0, len(owners))
+	for _, o := range owners {
+		out = append(out, Owner{Login: o.Login, WebURL: o.WebURL, ForgeID: ForgeID(o.ForgeID), Kind: ownerKindOf(o.Kind)})
+	}
+	return out
+}
+
+func ownerKindOf(k forgeapi.OwnerKind) OwnerKind {
+	switch k {
+	case forgeapi.OwnerUser:
+		return "user"
+	case forgeapi.OwnerOrg:
+		return "org"
+	}
+	return unknown
+}
+
+// deviceResult answers dev on the wire.
+func deviceResult(dev *Device) DeviceResult {
+	r := DeviceResult{
+		Handle: dev.Handle, UserCode: dev.UserCode, VerificationURI: dev.VerificationURI,
+		VerificationURIComplete: dev.VerificationURIComplete, ExpiresAt: dev.Expires,
+		Interval: Millis(dev.Interval.Milliseconds()), State: deviceStatusOf(dev.State),
+	}
+	switch dev.State {
+	case DeviceSaved:
+		v := dev.Version
+		r.Version = &v
+	case DeviceEnded:
+		r.Ended = endedCode(dev.Err)
+	}
+	return r
+}
+
+func deviceStatusOf(s DeviceState) DeviceStatus {
+	switch s {
+	case DeviceGranted:
+		return "granted"
+	case DeviceSaved:
+		return "saved"
+	case DeviceEnded:
+		return "ended"
+	}
+	return "polling"
+}

@@ -1,0 +1,239 @@
+package connect
+
+import (
+	"errors"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/httpwire"
+)
+
+// The codes connect's rows answer: its own, and httpwire's built-in ones it
+// answers by name.
+const (
+	codeChanged           errcode.Code = "connection_changed"
+	codeBusy              errcode.Code = "connection_busy"
+	codeInvalid           errcode.Code = "connection_invalid"
+	codeReconnect         errcode.Code = "reconnect_required"
+	codeStoreFailed       errcode.Code = "store_failed"
+	codeConsumed          errcode.Code = "grant_consumed"
+	codeDevicePending     errcode.Code = "forge_device_pending"
+	codeDeviceBusy        errcode.Code = "forge_device_busy"
+	codeDeviceUnsupported errcode.Code = "forge_device_unsupported"
+	codeDeviceExpired     errcode.Code = "forge_device_expired"
+	codeDeviceDenied      errcode.Code = "forge_device_denied"
+	codeCaps              errcode.Code = "forge_caps_insufficient"
+	codeTokenInvalid      errcode.Code = "forge_token_invalid"
+	codeAppKeyInvalid     errcode.Code = "forge_app_key_invalid"
+	codeUnknownProduct    errcode.Code = "forge_unknown_product"
+	codeUnreachable       errcode.Code = "forge_unreachable"
+	codeRateLimited       errcode.Code = "forge_rate_limited"
+	codeRefused           errcode.Code = "forge_refused"
+	codeForbidden         errcode.Code = "connection_forbidden"
+
+	codeNotFound   errcode.Code = "not_found"
+	codeOutcome    errcode.Code = "outcome_unknown"
+	codeStoreDown  errcode.Code = "store_unavailable"
+	actionRetarget              = "secret_retarget"
+	reasonDraft                 = "draft"
+	busyRetry                   = time.Second
+)
+
+// CapsDetail is forge_caps_insufficient's detail: the grant keys the forge
+// reads the credential as lacking.
+type CapsDetail struct {
+	Missing []string `json:"missing"`
+}
+
+// specs are connect's codes as the catalog takes them.
+func specs() map[errcode.Code]httpwire.Spec {
+	return map[errcode.Code]httpwire.Spec{
+		codeChanged:           {Status: http.StatusConflict, Remediation: "Read the connection again, check it, then save or remove it.", NoEffect: true},
+		codeBusy:              {Status: http.StatusConflict, Remediation: "The connection's token is being refreshed; send the request again after the Retry-After delay.", NoEffect: true},
+		codeInvalid:           {Status: http.StatusUnprocessableEntity, Remediation: "Fix the connection the reason names, then check it again.", NoEffect: true},
+		codeReconnect:         {Status: http.StatusConflict, Remediation: "Connect the forge account again: its saved credential can no longer be used.", NoEffect: true},
+		codeStoreFailed:       {Status: http.StatusServiceUnavailable, Remediation: "Nothing was written: restart the app if its credential store was lost or closed, or remove connections if the store is full.", NoEffect: true},
+		codeConsumed:          {Status: http.StatusConflict, Remediation: "Read the connection: an earlier request saved this sign-in.", NoEffect: true},
+		codeDevicePending:     {Status: http.StatusConflict, Remediation: "Approve the sign-in on the forge, then send the request again.", NoEffect: true},
+		codeDeviceBusy:        {Status: http.StatusTooManyRequests, Remediation: "Finish a sign-in in progress, or wait for one to expire, then start another.", NoEffect: true},
+		codeDeviceUnsupported: {Status: http.StatusBadRequest, Remediation: "Connect this forge with a token: it offers no device sign-in here.", NoEffect: true},
+		codeDeviceExpired:     {Status: http.StatusGone, Remediation: "Start the sign-in again.", NoEffect: true},
+		codeDeviceDenied:      {Status: http.StatusForbidden, Remediation: "Start the sign-in again and approve it on the forge.", NoEffect: true},
+		codeCaps:              {Status: http.StatusUnprocessableEntity, Remediation: "Use a credential that holds the grants the detail names.", NoEffect: true, Detail: reflect.TypeFor[CapsDetail]()},
+		codeTokenInvalid:      {Status: http.StatusBadRequest, Remediation: "Use a token the forge accepts: this one was refused as not signed in.", NoEffect: true},
+		codeAppKeyInvalid:     {Status: http.StatusBadRequest, Remediation: "Fix the App key, its App id or its installation, then check it again.", NoEffect: true},
+		codeUnknownProduct:    {Status: http.StatusBadRequest, Remediation: "Check the address: it names no forge this app can connect.", NoEffect: true},
+		codeUnreachable:       {Status: http.StatusBadGateway, Remediation: "Check that the forge is reachable from the app, then send the request again.", NoEffect: true},
+		codeRateLimited:       {Status: http.StatusTooManyRequests, Remediation: "The forge limits this credential's requests; send the request again after the Retry-After delay.", NoEffect: true},
+		codeRefused:           {Status: http.StatusUnprocessableEntity, Remediation: "The forge refused the request the reason names; fix the credential's access, then check it again.", NoEffect: true},
+		codeForbidden:         {Status: http.StatusForbidden, Remediation: "Ask an account that may change the app's forge connections to make this change.", NoEffect: true},
+	}
+}
+
+// MissingGrantsError is a save whose credential the forge reads as lacking
+// each of Grants; errors.Is reports it as [ErrCapsInsufficient].
+type MissingGrantsError struct {
+	Grants []forgeapi.GrantCap
+}
+
+func (e *MissingGrantsError) Error() string {
+	var b strings.Builder
+	b.WriteString(ErrCapsInsufficient.Error() + ":")
+	for _, g := range e.Grants {
+		b.WriteString(" " + string(g))
+	}
+	return b.String()
+}
+
+// Is reports target as [ErrCapsInsufficient].
+func (*MissingGrantsError) Is(target error) bool { return target == ErrCapsInsufficient }
+
+// owner maps connect's sentinels and error types to their codes; it is the
+// table-level owner of the adapter, so each answers only on a row whose
+// Codes list it.
+func owner() *httpwire.Owner {
+	return &httpwire.Owner{
+		Name: "connect",
+		Sentinels: map[string]error{
+			"ErrConnectionChanged": ErrConnectionChanged, "ErrDraftInvalid": ErrDraftInvalid,
+			"ErrSecretRetarget": ErrSecretRetarget, "ErrReconnectRequired": ErrReconnectRequired,
+			"ErrOutcomeUnknown": ErrOutcomeUnknown, "ErrConnectionBusy": ErrConnectionBusy,
+			"ErrCommitMisuse": ErrCommitMisuse, "ErrCapsInsufficient": ErrCapsInsufficient,
+			"ErrConfigInvalid": ErrConfigInvalid, "ErrVersionInvalid": ErrVersionInvalid,
+			"ErrDeviceNotFound": ErrDeviceNotFound, "ErrDeviceBusy": ErrDeviceBusy,
+			"ErrDevicePending": ErrDevicePending, "ErrGrantConsumed": ErrGrantConsumed,
+			"ErrNotAuthorized": ErrNotAuthorized,
+		},
+		Types: map[string]reflect.Type{"MissingGrantsError": reflect.TypeFor[*MissingGrantsError]()},
+		Outside: map[string]string{
+			"ErrSecretRetarget":   "a row answers it as the person action secret_retarget, through RequirePerson",
+			"ErrCommitMisuse":     "it reaches only the consumer's own Commit, never a row's answer",
+			"ErrConfigInvalid":    "New answers it at start, before any row is built",
+			"ErrVersionInvalid":   "the binder refuses a malformed version as bad_query before forge.remove's handler",
+			"ErrCapsInsufficient": "a save answers it as a MissingGrantsError, which carries the grants",
+		},
+		Codes: ownerCodes,
+	}
+}
+
+// ownerCodes is the one table of what each sentinel answers; endedCode reads
+// it too.
+var ownerCodes = []httpwire.OwnerCode{
+	{Type: reflect.TypeFor[*MissingGrantsError](), Code: codeCaps, Answer: func(err error, _ time.Time) *httpwire.Error {
+		m, _ := errors.AsType[*MissingGrantsError](err)
+		d := CapsDetail{Missing: []string{}}
+		for _, g := range m.Grants {
+			d.Missing = append(d.Missing, string(g))
+		}
+		return &httpwire.Error{Code: codeCaps, Detail: d}
+	}},
+	{Err: ErrNotAuthorized, Code: codeForbidden},
+	{Err: ErrConnectionChanged, Code: codeChanged},
+	{Err: ErrDraftInvalid, Code: codeInvalid, Answer: func(error, time.Time) *httpwire.Error {
+		return &httpwire.Error{Code: codeInvalid, Reason: reasonDraft}
+	}},
+	{Err: ErrReconnectRequired, Code: codeReconnect},
+	{Err: ErrOutcomeUnknown, Code: codeOutcome},
+	{Err: ErrConnectionBusy, Code: codeBusy, Answer: func(error, time.Time) *httpwire.Error {
+		return &httpwire.Error{Code: codeBusy, RetryAfter: busyRetry}
+	}},
+	{Err: ErrDeviceNotFound, Code: codeNotFound},
+	{Err: ErrDeviceBusy, Code: codeDeviceBusy},
+	{Err: ErrDevicePending, Code: codeDevicePending},
+	{Err: ErrGrantConsumed, Code: codeConsumed},
+}
+
+// The base's codes a row answers as connection_invalid or by a device code
+// of its own; every other base code goes by its kind.
+var (
+	invalidCodes = []string{
+		forgeapi.CodeConnectionInvalid, forgeapi.CodeRequestInvalid, forgeapi.CodePlaintextRefused,
+		forgeapi.CodePrivateAddressRefused, forgeapi.CodeHeaderReserved, forgeapi.CodeTLSRefused,
+	}
+	baseCodes = map[string]errcode.Code{
+		forgeapi.CodeFamilyUndetected: codeUnknownProduct, forgeapi.CodeFamilyMismatch: codeUnknownProduct,
+		forgeapi.CodeGrantUnsupported: codeDeviceUnsupported, forgeapi.CodeGrantExpired: codeDeviceExpired,
+		forgeapi.CodeGrantDenied: codeDeviceDenied, forgeapi.CodeAppKeyInvalid: codeAppKeyInvalid,
+		forgeapi.CodeAppGrantInvalid: codeAppKeyInvalid, forgeapi.CodeReconnectRequired: codeReconnect,
+	}
+)
+
+// wireError answers err as a row returns it: an Authorize error as
+// [ErrNotAuthorized] where it wraps it, else as one that answers
+// internal_error; a connect sentinel as itself, for the owner to map; a
+// base error as connect's code for it, with the base's code as its reason;
+// any other error as itself, which answers internal_error unless it is an
+// *httpwire.Error the row lists.
+func wireError(err error) error {
+	if _, ok := errors.AsType[*authorityError](err); ok {
+		if errors.Is(err, ErrNotAuthorized) {
+			return ErrNotAuthorized
+		}
+		return errAuthorizeFailed
+	}
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || sentinelCode(err) != "" {
+		return err
+	}
+	e := &httpwire.Error{Code: baseCode(fe), Reason: fe.Code}
+	switch e.Code {
+	case codeStoreFailed:
+		if fe.Retryable {
+			e.Code = codeStoreDown
+		}
+		e.Reason = ""
+	case codeRateLimited:
+		e.RetryAfter = max(fe.RetryAfter, time.Second)
+	}
+	return e
+}
+
+// errAuthorizeFailed is a row's Authorize error that is no refusal; it
+// wraps nothing, so no code the hook's error carries reaches the answer.
+var errAuthorizeFailed = errors.New("connect: Authorize failed")
+
+// baseCode answers the code a base error is answered with.
+func baseCode(fe *forgeapi.Error) errcode.Code {
+	if c, ok := baseCodes[fe.Code]; ok {
+		return c
+	}
+	switch {
+	case fe.Code == forgeapi.CodeStoreFailed:
+		return codeStoreFailed
+	case slices.Contains(invalidCodes, fe.Code):
+		return codeInvalid
+	case fe.Kind == forgeapi.KindUnauthorized:
+		return codeTokenInvalid
+	case fe.Kind == forgeapi.KindRateLimited || fe.Kind == forgeapi.KindDeferred:
+		return codeRateLimited
+	case fe.Kind == forgeapi.KindTransient:
+		return codeUnreachable
+	}
+	return codeRefused
+}
+
+// sentinelCode answers the code ownerCodes gives err, "" for none.
+func sentinelCode(err error) errcode.Code {
+	for _, oc := range ownerCodes {
+		if oc.Err != nil && errors.Is(err, oc.Err) {
+			return oc.Code
+		}
+	}
+	return ""
+}
+
+// endedCode answers the code an ended sign-in's error is answered with.
+func endedCode(err error) string {
+	if c := sentinelCode(err); c != "" {
+		return string(c)
+	}
+	if fe, ok := errors.AsType[*forgeapi.Error](err); ok {
+		return string(baseCode(fe))
+	}
+	return "internal_error"
+}

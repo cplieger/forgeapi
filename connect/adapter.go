@@ -1,0 +1,328 @@
+package connect
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"reflect"
+	"slices"
+
+	"github.com/cplieger/forgeapi/v3/creds"
+	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/masked"
+)
+
+// The rows [Adapter] answers, by name, for an AdapterUse's Mount and Skip.
+const (
+	RowDetect      = "forge.detect"
+	RowCheck       = "forge.check"
+	RowSave        = "forge.save"
+	RowRemove      = "forge.remove"
+	RowDeviceStart = "forge.device.start"
+	RowDeviceRead  = "forge.device.read"
+)
+
+// adapterName is the adapter's name in a table, each row's provenance.
+const adapterName = "connect"
+
+// draftBody is the body cap of a row carrying a draft: the 64 KiB a save's
+// settings may hold, beside the connection's certificates and keys.
+const draftBody = 256 << 10
+
+// Rows is what connect's HTTP rows need beside the [Connector]. D is the
+// consumer's own wire type for a connection: its address, the secrets it
+// keeps or supplies and its settings, as the consumer's settings hold them.
+type Rows[D any] struct {
+	// Caller answers who sends the request, from the principal the
+	// consumer's guard admitted. connect sets Retarget itself.
+	Caller func(ctx context.Context) (Caller, error)
+	// Draft answers the draft d stands for under key ("" on forge.detect),
+	// with its Connection, App key and Keep set and every kept secret filled
+	// in from the saved connection's settings, and the settings a save
+	// stores. connect sets the draft's key, token, device sign-in and probe
+	// from the request. An error wrapping [ErrDraftInvalid] answers
+	// connection_invalid, an *httpwire.Error of a code the row lists answers
+	// itself, and any other error internal_error.
+	Draft func(ctx context.Context, key string, d *D) (draft *Draft, settings []byte, err error)
+	// Grant answers the OAuth application a device sign-in of draft asks
+	// for; nil answers forge.device.start forge_device_unsupported.
+	Grant func(ctx context.Context, draft *Draft) (creds.GrantRequest, error)
+	// Access admits forge.detect, forge.check and the device rows, and
+	// Change admits forge.save and forge.remove, the two that change a
+	// stored credential. A check or device start sending a kept secret to a
+	// new destination also needs [Config].Authorize.
+	Access, Change httpwire.Access
+}
+
+// Adapter answers connect's rows over c as one httpwire adapter, with their
+// bindings, codes and connect's owner; a table lists it in one AdapterUse
+// naming each row in Mount or Skip. It refuses a nil Connector, Caller or
+// Draft with [ErrConfigInvalid].
+func Adapter[D any](c *Connector, rows Rows[D]) (*httpwire.Adapter, error) {
+	if c == nil || rows.Caller == nil || rows.Draft == nil {
+		return nil, errors.Join(ErrConfigInvalid, errors.New("connect: Adapter needs a Connector, Caller and Draft"))
+	}
+	h := &handlers[D]{c: c, rows: rows}
+	return &httpwire.Adapter{
+		Name:      adapterName,
+		Specs:     specs(),
+		Owners:    []*httpwire.Owner{owner()},
+		Endpoints: endpoints[D](&rows),
+		Bindings: []httpwire.Binding{
+			httpwire.Bind(RowDetect, h.detect), httpwire.Bind(RowCheck, h.check),
+			httpwire.Bind(RowSave, h.save), httpwire.Bind(RowRemove, h.remove),
+			httpwire.Bind(RowDeviceStart, h.start), httpwire.Bind(RowDeviceRead, h.read),
+		},
+	}, nil
+}
+
+// The codes each row answers itself or through connect's owner.
+var (
+	forgeCodes = []errcode.Code{codeUnreachable, codeRateLimited, codeRefused, codeInvalid, codeUnknownProduct}
+	draftCodes = append(append([]errcode.Code{}, forgeCodes...),
+		codeTokenInvalid, codeAppKeyInvalid, codeChanged, codeReconnect, codeNotFound, codeDevicePending,
+		codeConsumed, codeDeviceExpired, codeDeviceDenied, codeStoreDown, codeStoreFailed, codeForbidden)
+	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeBusy, codeCaps, codeOutcome)
+	startCodes = append(append([]errcode.Code{}, forgeCodes...),
+		codeDeviceBusy, codeDeviceUnsupported, codeChanged, codeReconnect, codeStoreDown, codeStoreFailed, codeForbidden)
+	removeCodes = []errcode.Code{codeChanged, codeInvalid, codeOutcome, codeStoreDown, codeStoreFailed, codeForbidden}
+)
+
+// reasonCodes are the codes wireError answers with the base's code as
+// their reason, and connection_invalid's own "draft".
+var reasonCodes = []errcode.Code{
+	codeUnreachable, codeRateLimited, codeRefused, codeInvalid, codeUnknownProduct, codeTokenInvalid,
+	codeAppKeyInvalid, codeReconnect, codeDeviceExpired, codeDeviceDenied, codeDeviceUnsupported,
+}
+
+func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
+	// reasons marks each of codes that carries the base's code as its
+	// reason, which no closed list can name.
+	reasons := func(codes []errcode.Code) map[errcode.Code]httpwire.ReasonSet {
+		m := map[errcode.Code]httpwire.ReasonSet{}
+		for _, c := range codes {
+			if slices.Contains(reasonCodes, c) {
+				m[c] = httpwire.ReasonSet{Open: true}
+			}
+		}
+		return m
+	}
+	retarget := []string{actionRetarget}
+	return []httpwire.Endpoint{
+		{
+			Name: RowDetect, Method: http.MethodPost, Path: "/forges/detect", Access: rows.Access, Adapter: adapterName,
+			Summary:     "Detect a forge",
+			Description: "Reads, anonymously, which forge the connection's web base names, and answers its family, product, version and bases. A connection carrying a header, client certificate or proxy login is refused connection_invalid with nothing sent: check it instead.",
+			Request:     reflect.TypeFor[DetectRequest[D]](), Response: reflect.TypeFor[DetectResult](),
+			Codes: forgeCodes, Reasons: reasons(forgeCodes), MaxBody: draftBody,
+		},
+		{
+			Name: RowCheck, Method: http.MethodPost, Path: "/forges/check", Access: rows.Access, Adapter: adapterName,
+			Summary:     "Check a connection's credential",
+			Description: "Reads what the draft's credential can do at its destination: the account's owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the check_ticket forge.save takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
+			Request:     reflect.TypeFor[DraftRequest[D]](), Response: reflect.TypeFor[CheckResult](),
+			Codes: draftCodes, Reasons: reasons(draftCodes), MaxBody: draftBody, PersonActions: retarget,
+		},
+		{
+			Name: RowSave, Method: http.MethodPost, Path: "/forges/save", Access: rows.Change, Adapter: adapterName,
+			Summary:     "Save a checked connection",
+			Description: "Checks the draft again and saves it with its settings where the key still holds what forge.check saw, answering the saved connection's version. The check_ticket is the precondition: a connection changed since the check answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
+			Request:     reflect.TypeFor[SaveRequest[D]](), Response: reflect.TypeFor[SaveResult](),
+			Codes: saveCodes, Reasons: reasons(saveCodes), MaxBody: draftBody, PersonActions: retarget,
+		},
+		{
+			Name: RowRemove, Method: http.MethodDelete, Path: "/forges/{key}", Access: rows.Change, Adapter: adapterName,
+			Summary:     "Remove a connection",
+			Description: "Removes the connection where it is still at the version the person confirmed, then asks the forge, once, to end its token; revoked says whether it did. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
+			Params:      reflect.TypeFor[KeyParams](), Query: reflect.TypeFor[RemoveQuery](), Response: reflect.TypeFor[RemoveResult](),
+			Codes: removeCodes, Reasons: reasons(removeCodes),
+		},
+		{
+			Name: RowDeviceStart, Method: http.MethodPost, Path: "/forges/devices/start", Access: rows.Access, Adapter: adapterName,
+			Summary:     "Start a device sign-in",
+			Description: "Starts an OAuth device sign-in for the draft's key and destination and answers its handle, the user code and the page the person approves it on. The server polls the forge; forge.device.read reads how far it got, and forge.check and forge.save take the handle as the draft's device.",
+			Request:     reflect.TypeFor[StartRequest[D]](), Response: reflect.TypeFor[DeviceResult](),
+			Codes: startCodes, Reasons: reasons(startCodes), MaxBody: draftBody, PersonActions: retarget,
+		},
+		{
+			Name: RowDeviceRead, Method: http.MethodGet, Path: "/forges/devices/{handle}/read", Access: rows.Access, Adapter: adapterName,
+			Summary:     "Read a device sign-in",
+			Description: "Answers how far the caller's device sign-in got, sending nothing to the forge. A handle another caller started, or one that ended and was swept, answers not_found.",
+			Params:      reflect.TypeFor[HandleParams](), Response: reflect.TypeFor[DeviceResult](),
+			Codes: []errcode.Code{codeNotFound},
+		},
+	}
+}
+
+type handlers[D any] struct {
+	c    *Connector
+	rows Rows[D]
+}
+
+type (
+	noneP = httpwire.None
+	noneQ = httpwire.None
+	noneB = httpwire.None
+	noneH = httpwire.None
+)
+
+func (h *handlers[D]) detect(ctx context.Context, call httpwire.Call[noneP, noneQ, DetectRequest[D], noneH]) (DetectResult, error) {
+	d, _, err := h.consumerDraft(ctx, "", &call.Body.Connection)
+	if err != nil {
+		return DetectResult{}, err
+	}
+	got, err := h.c.Detect(ctx, d.Connection)
+	if err != nil {
+		return DetectResult{}, wireError(err)
+	}
+	return DetectResult{
+		WebBaseURL: got.WebBaseURL, APIBaseURL: got.APIBaseURL, Version: got.Version,
+		Family: enumOf[Family](got.Family.String()), Product: enumOf[Product](got.Product.String()),
+	}, nil
+}
+
+func (h *handlers[D]) check(ctx context.Context, call httpwire.Call[noneP, noneQ, DraftRequest[D], noneH]) (CheckResult, error) {
+	b := &call.Body
+	d, _, err := h.draft(ctx, b.Key, &b.Connection, b.Token, b.Device, b.Probe)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	var ck Checked
+	err = h.asPerson(ctx, func(caller Caller) (err error) {
+		ck, err = h.c.Check(ctx, caller, d)
+		return err
+	})
+	if err != nil {
+		return CheckResult{}, err
+	}
+	return ck.Result(), nil
+}
+
+func (h *handlers[D]) save(ctx context.Context, call httpwire.Call[noneP, noneQ, SaveRequest[D], noneH]) (SaveResult, error) {
+	b := &call.Body
+	d, settings, err := h.draft(ctx, b.Key, &b.Connection, b.Token, b.Device, b.Probe)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	var v Version
+	err = h.asPerson(ctx, func(caller Caller) (err error) {
+		v, err = h.c.Save(ctx, caller, d, string(b.Ticket), settings)
+		return err
+	})
+	if err != nil {
+		return SaveResult{}, err
+	}
+	return SaveResult{Version: v}, nil
+}
+
+func (h *handlers[D]) remove(ctx context.Context, call httpwire.Call[KeyParams, RemoveQuery, noneB, noneH]) (RemoveResult, error) {
+	caller, err := h.caller(ctx)
+	if err != nil {
+		return RemoveResult{}, err
+	}
+	removed, err := h.c.Remove(ctx, caller, string(call.Params.Key), call.Query.Version)
+	if err != nil {
+		return RemoveResult{}, wireError(err)
+	}
+	return RemoveResult(removed), nil
+}
+
+func (h *handlers[D]) start(ctx context.Context, call httpwire.Call[noneP, noneQ, StartRequest[D], noneH]) (DeviceResult, error) {
+	if h.rows.Grant == nil {
+		return DeviceResult{}, &httpwire.Error{Code: codeDeviceUnsupported}
+	}
+	d, _, err := h.draft(ctx, call.Body.Key, &call.Body.Connection, nil, nil, nil)
+	if err != nil {
+		return DeviceResult{}, err
+	}
+	req, err := h.rows.Grant(ctx, d)
+	if err != nil {
+		return DeviceResult{}, err
+	}
+	var dev Device
+	err = h.asPerson(ctx, func(caller Caller) (err error) {
+		dev, err = h.c.StartDevice(ctx, caller, d, req)
+		return err
+	})
+	if err != nil {
+		return DeviceResult{}, err
+	}
+	return deviceResult(&dev), nil
+}
+
+func (h *handlers[D]) read(ctx context.Context, call httpwire.Call[HandleParams, noneQ, noneB, noneH]) (DeviceResult, error) {
+	caller, err := h.caller(ctx)
+	if err != nil {
+		return DeviceResult{}, err
+	}
+	dev, err := h.c.ReadDevice(caller, string(call.Params.Handle))
+	if err != nil {
+		return DeviceResult{}, err
+	}
+	return deviceResult(&dev), nil
+}
+
+// caller answers the consumer's Caller, Retarget unset.
+func (h *handlers[D]) caller(ctx context.Context) (Caller, error) {
+	caller, err := h.rows.Caller(ctx)
+	caller.Retarget = false
+	return caller, err
+}
+
+// consumerDraft answers Rows.Draft's draft under key, refusing none.
+func (h *handlers[D]) consumerDraft(ctx context.Context, key string, conn *D) (*Draft, []byte, error) {
+	d, settings, err := h.rows.Draft(ctx, key, conn)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case d == nil:
+		return nil, nil, errors.Join(ErrDraftInvalid, errors.New("connect: Draft answered no draft"))
+	}
+	return d, settings, nil
+}
+
+// draft answers the consumer's draft under key with the request's own
+// credential and probe set.
+func (h *handlers[D]) draft(ctx context.Context, key Key, conn *D, token *Token, device *Handle, probe *ProbeRequest) (*Draft, []byte, error) {
+	d, settings, err := h.consumerDraft(ctx, string(key), conn)
+	if err != nil {
+		return nil, nil, err
+	}
+	d.Key = string(key)
+	if token != nil {
+		d.Credential.Token = masked.NewSecret(string(*token))
+	}
+	if device != nil {
+		d.Credential.Device = string(*device)
+	}
+	d.Probe = nil
+	if probe != nil {
+		d.Probe = &Probe{Owner: string(probe.Owner)}
+		for _, n := range probe.Needs {
+			d.Probe.Needs = append(d.Probe.Needs, string(n))
+		}
+	}
+	return d, settings, nil
+}
+
+// asPerson runs fn as the caller, and once more with Retarget set where it
+// refused a kept secret's new destination and the person may authorise
+// that: a key is refused person_required, a session past its step-up
+// window the guard's step-up code. fn's gate refuses before anything is
+// sent or written, so the first run left nothing to undo.
+func (h *handlers[D]) asPerson(ctx context.Context, fn func(Caller) error) error {
+	caller, err := h.caller(ctx)
+	if err != nil {
+		return err
+	}
+	err = fn(caller)
+	if !errors.Is(err, ErrSecretRetarget) {
+		return wireError(err)
+	}
+	if err := httpwire.RequirePerson(ctx, actionRetarget); err != nil {
+		return err
+	}
+	caller.Retarget = true
+	return wireError(fn(caller))
+}
