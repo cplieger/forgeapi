@@ -1,0 +1,29 @@
+{
+  "//": "cut from the pipeline responses GitLab documents in its pipelines API documentation at v19.6.3-ee (List project pipelines, Retrieve a single pipeline), read 2026-12-12, its keys checked against the PipelineBasicWithMetadata and PipelineWithMetadata API entities at that tag; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v4/projects/example%2Fexample/pipelines",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Total": "1"
+      },
+      "body": [
+        {
+          "id": 31,
+          "iid": 4,
+          "project_id": 7,
+          "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+          "ref": "main",
+          "status": "success",
+          "source": "push",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-02T00:00:00Z",
+          "web_url": "https://forge.example/example/example/actions/runs/31",
+          "name": "build"
+        }
+      ]
+    }
+  ]
+}

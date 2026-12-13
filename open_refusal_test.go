@@ -43,11 +43,12 @@ func countingInstance(t *testing.T, status int, header http.Header) (*httptest.S
 // send it to every family and answer family_undetected.
 func TestOpenAnswersAProxysRefusalUnchanged(t *testing.T) {
 	proxy := startRefusingProxy(t, "407 Proxy Authentication Required")
-	conn := forgeapi.Connection{
-		WebBaseURL: "https://93.184.216.34", Credential: openCredential{}, Proxy: proxy.url,
+	opts := []forgeapi.Option{forgeapi.WithRetries(2), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
+	conn := withStatic(t, forgeapi.Connection{
+		WebBaseURL: "https://93.184.216.34", Proxy: proxy.url,
 		ProxyUsername: "owner", ProxyPassword: masked.NewSecret("wrong"),
-	}
-	core, family, err := openFamily(t.Context(), conn, forgeapi.WithRetries(2), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	}, opts...)
+	core, family, err := openFamily(t.Context(), conn, opts...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open through a refusing proxy = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
 	}
@@ -68,11 +69,12 @@ func TestOpenAnswersAProxysRefusalUnchanged(t *testing.T) {
 // refusal after two tunnel requests, never asking for Gitea's.
 func TestOpenAnswersAProxysRefusalToGitHubsReadUnchanged(t *testing.T) {
 	proxy := startRestartingProxy(t, "407 Proxy Authentication Required")
-	conn := forgeapi.Connection{
-		WebBaseURL: "https://93.184.216.34", Credential: openCredential{}, Proxy: proxy.url,
+	opts := []forgeapi.Option{forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
+	conn := withStatic(t, forgeapi.Connection{
+		WebBaseURL: "https://93.184.216.34", Proxy: proxy.url,
 		ProxyUsername: "owner", ProxyPassword: masked.NewSecret("wrong"),
-	}
-	_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	}, opts...)
+	_, _, err := openFamily(t.Context(), conn, opts...)
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok || fe.Code != forgeapi.CodeProxyRefused || fe.Retryable {
 		t.Fatalf("Open through a restarting proxy = %v, want code %q, not retryable", err, forgeapi.CodeProxyRefused)
@@ -93,7 +95,8 @@ func TestOpenAnswersARefusedAttemptUnchanged(t *testing.T) {
 		attempts.Add(1)
 		return refusal
 	}})
-	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, append(openOptions(srv), hook)...)
+	opts := append(openOptions(srv), hook)
+	core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open with every attempt refused = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
 	}
@@ -121,7 +124,7 @@ func TestOpenCarriesTheLastReadsFigures(t *testing.T) {
 	header := http.Header{"Ratelimit": {"r=0;t=60"}, "Retry-After": {"30"}}
 	srv, _ := countingInstance(t, http.StatusTooManyRequests, header)
 	before := time.Now()
-	_, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, openOptions(srv)...)
+	_, _, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...), openOptions(srv)...)
 	var fe *forgeapi.Error
 	if !errors.As(err, &fe) || fe.Code != forgeapi.CodeFamilyUndetected {
 		t.Fatalf("Open against a throttle = %v, want code %q", err, forgeapi.CodeFamilyUndetected)
@@ -154,7 +157,7 @@ func TestOpenAnswersADeferredReadUnchanged(t *testing.T) {
 		}
 	})
 	opts := append(ownPoolOptions(), forgeapi.WithMutationReserve(250))
-	core, family, err := openFamily(t.Context(), trackedConnection(srv, forgeapi.FamilyUnknown), opts...)
+	core, family, err := openFamily(t.Context(), trackedConnection(t, srv, forgeapi.FamilyUnknown), opts...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open with GitHub's versions read deferred = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
 	}
@@ -211,7 +214,7 @@ func TestOpenAnswersAnIdentifiedProductsCapabilityFailureUnchanged(t *testing.T)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, openOptions(srv)...)
+	core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...), openOptions(srv)...)
 	if core != nil || family != forgeapi.FamilyUnknown {
 		t.Errorf("Open against a refused API document = (%v, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
 	}
@@ -243,7 +246,8 @@ func TestOpenRefusesABudgetItCannotCarry(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, sent := countingInstance(t, http.StatusOK, nil)
-			_, _, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, append(openOptions(srv), opt)...)
+			opts := append(openOptions(srv), opt)
+			_, _, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
 			if problem := localRefusal(err, forgeapi.CodeBudgetInvalid); problem != nil {
 				t.Errorf("Open with %s: %v", name, problem)
 			}

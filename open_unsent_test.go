@@ -42,8 +42,8 @@ func TestOpenEndsTheWalkOnAFailureBeforeTheRequestReachedTheInstance(t *testing.
 		addr := l.Addr().String()
 		_ = l.Close()
 		count, sent := countingAttempts()
-		conn := forgeapi.Connection{WebBaseURL: "https://" + addr, Credential: openCredential{}}
-		_, _, err = openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithPrivateAddresses(true), count, quiet)
+		opts := []forgeapi.Option{forgeapi.WithRetries(0), forgeapi.WithPrivateAddresses(true), count, quiet}
+		_, _, err = openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: "https://" + addr}, opts...), opts...)
 		assertWalkEnded(t, err, forgeapi.CodeUnreachable, forgeapi.KindTransient, true)
 		if got := sent.Load(); got != 1 {
 			t.Errorf("Open sent %d attempt(s) at an address nothing accepts, want 1: no later family's read", got)
@@ -59,8 +59,9 @@ func TestOpenEndsTheWalkOnAFailureBeforeTheRequestReachedTheInstance(t *testing.
 		}
 		srv.Start()
 		t.Cleanup(srv.Close)
-		conn := forgeapi.Connection{WebBaseURL: strings.Replace(srv.URL, "http://", "https://", 1), Credential: openCredential{}}
-		_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(2), forgeapi.WithPrivateAddresses(true), quiet)
+		opts := []forgeapi.Option{forgeapi.WithRetries(2), forgeapi.WithPrivateAddresses(true), quiet}
+		conn := withStatic(t, forgeapi.Connection{WebBaseURL: strings.Replace(srv.URL, "http://", "https://", 1)}, opts...)
+		_, _, err := openFamily(t.Context(), conn, opts...)
 		assertWalkEnded(t, err, forgeapi.CodeTLSRefused, forgeapi.KindUpstream, false)
 		if got := conns.Load(); got != 1 {
 			t.Errorf("Open opened %d connection(s) to an instance answering plain HTTP, want 1: no later family's read", got)
@@ -74,8 +75,8 @@ func TestOpenEndsTheWalkOnAFailureBeforeTheRequestReachedTheInstance(t *testing.
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
 		for range 20 {
 			count, sent := countingAttempts()
-			conn := forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}, CABytes: cert}
-			_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithPrivateAddresses(true), count, quiet)
+			opts := []forgeapi.Option{forgeapi.WithRetries(0), forgeapi.WithPrivateAddresses(true), count, quiet}
+			_, _, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL, CABytes: cert}, opts...), opts...)
 			assertWalkEnded(t, err, forgeapi.CodeTLSRefused, forgeapi.KindUpstream, false)
 			if got := sent.Load(); got != 1 {
 				t.Fatalf("Open sent %d attempt(s) to an instance refusing the handshake, want 1: no later family's read", got)
@@ -84,8 +85,8 @@ func TestOpenEndsTheWalkOnAFailureBeforeTheRequestReachedTheInstance(t *testing.
 	})
 	t.Run("a_proxy_that_could_not_reach_the_forge", func(t *testing.T) {
 		proxy := startRefusingProxy(t, "502 Bad Gateway")
-		conn := forgeapi.Connection{WebBaseURL: "https://93.184.216.34", Credential: openCredential{}, Proxy: proxy.url}
-		_, _, err := openFamily(t.Context(), conn, forgeapi.WithRetries(0), quiet)
+		opts := []forgeapi.Option{forgeapi.WithRetries(0), quiet}
+		_, _, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: "https://93.184.216.34", Proxy: proxy.url}, opts...), opts...)
 		assertWalkEnded(t, err, forgeapi.CodeUnreachable, forgeapi.KindTransient, true)
 		if got := proxy.targets(); len(got) != 1 {
 			t.Errorf("the proxy was asked for %v, want one tunnel: no later family's read", got)
@@ -118,8 +119,8 @@ func TestOpenAsksTheNextFamilyWhereTheInstanceClosedTheConnectionAfterTheRequest
 		}
 	}))
 	t.Cleanup(srv.Close)
-	conn := forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}
-	_, _, err := openFamily(t.Context(), conn, append(openOptions(srv), forgeapi.WithRetries(0))...)
+	opts := append(openOptions(srv), forgeapi.WithRetries(0))
+	_, _, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok || fe.Code != forgeapi.CodeFamilyUndetected {
 		t.Fatalf("Open on an instance closing every connection after the request = %v, want code %q", err, forgeapi.CodeFamilyUndetected)
@@ -151,10 +152,13 @@ func TestOpenAnswersTheOperationDeadlineThatEndedADetectionReadBeforeItsRequest(
 	t.Cleanup(func() { _ = l.Close() })
 	count, sent := countingAttempts()
 	const deadline = 300 * time.Millisecond
-	conn := forgeapi.Connection{WebBaseURL: "https://" + l.Addr().String(), Credential: openCredential{}}
+	opts := []forgeapi.Option{
+		forgeapi.WithRetries(0), forgeapi.WithOperationTimeout(deadline),
+		forgeapi.WithPrivateAddresses(true), count, forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
+	}
+	conn := withStatic(t, forgeapi.Connection{WebBaseURL: "https://" + l.Addr().String()}, opts...)
 	started := time.Now()
-	_, _, err = openFamily(t.Context(), conn, forgeapi.WithRetries(0), forgeapi.WithOperationTimeout(deadline),
-		forgeapi.WithPrivateAddresses(true), count, forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	_, _, err = openFamily(t.Context(), conn, opts...)
 	elapsed := time.Since(started)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Open on a host that takes no TLS handshake = %v, want %v", err, context.DeadlineExceeded)

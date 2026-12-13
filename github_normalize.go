@@ -23,12 +23,16 @@ var (
 // enumeration member's shape ([transport.Conn.Enumerated]). The field names the TRANSPORT as well as the enumeration, because
 // the two send the same members in two cases and which one grew is the first thing a
 // maintainer needs.
-func (c *githubClient) unmapped(field, value string) {
+func (c *githubClient) unmapped(field, value string) { c.unmappedQuoted(transport.Own(field), value) }
+
+// unmappedQuoted is [githubClient.unmapped] for a field named in library
+// words.
+func (c *githubClient) unmappedQuoted(field transport.Quoted, value string) {
 	if counters := c.core.Counters(); counters.UnknownEnumValue != nil {
-		counters.UnknownEnumValue(transport.ProductGitHub, transport.Own(field))
+		counters.UnknownEnumValue(transport.ProductGitHub, field)
 	}
 	c.core.Logger().Warn("forgeapi unmapped enumeration value",
-		"family", FamilyGitHub.String(), "field", field, "value", c.core.Enumerated(nil, value))
+		"family", FamilyGitHub.String(), "field", field.String(), "value", c.core.Enumerated(nil, value))
 }
 
 // githubMember folds an enumeration value onto the spelling the tables are keyed on, which
@@ -62,20 +66,48 @@ func githubRepoRef(selector string) RepoRef {
 	return ref
 }
 
-// githubNormalizeRepo is the repository normalizer.
-func githubNormalizeRepo(r *githubwire.RestRepo) Repository {
+// githubRepoVisibilities maps a repository's visibility, totally over the REST
+// visibility's "public, private, or internal" and the schema's
+// RepositoryVisibility, folded.
+var githubRepoVisibilities = map[string]Visibility{
+	githubPrivate: VisibilityPrivate, memberPublic: VisibilityPublic, memberInternal: VisibilityInternal,
+}
+
+// githubNormalizeRepo is the repository normalizer, unmapped values counted
+// and logged on core. A record with no visibility key reads its private
+// flag, which counts an internal repository private: the schema does not
+// require the key.
+func githubNormalizeRepo(core *transport.Conn, r *githubwire.RestRepo) Repository {
+	visibility := memberOf(core, "repository visibility (rest)", githubMember(r.Visibility), githubRepoVisibilities)
+	switch {
+	case r.Visibility != "":
+	case r.Private:
+		visibility = VisibilityPrivate
+	default:
+		visibility = VisibilityPublic
+	}
+	var parent RepoRef
+	if r.Parent != nil && r.Parent.FullName != "" {
+		parent = githubRepoRef(r.Parent.FullName)
+	}
 	return Repository{
 		Ref:         githubRepoRef(r.FullName),
 		Description: r.Description,
 		WebURL:      r.WebURL,
 		CloneURL:    r.CloneURL,
 		UpdatedAt:   r.UpdatedAt,
+		CreatedAt:   r.CreatedAt,
+		PushedAt:    timeOf(r.PushedAt),
+		Parent:      parent,
+		Topics:      r.Topics,
 		Owner:       Owner{ForgeID: r.Owner.ID, Login: r.Owner.Login, Kind: ownerKindOf(r.Owner.Type), WebURL: r.Owner.WebURL},
 		Affordances: githubNormalizeAffordances(r),
 		ForgeID:     r.ID,
-		Private:     r.Private,
+		Visibility:  visibility,
 		Archived:    r.Archived,
 		Fork:        r.Fork,
+		IsTemplate:  r.IsTemplate,
+		Mirror:      r.MirrorURL != "",
 	}
 }
 
@@ -87,7 +119,7 @@ func githubNormalizeAffordances(r *githubwire.RestRepo) RepoAffordances {
 		MergeStrategies: githubwire.ExposedStrategies(r),
 		caps: map[RepoCap]verdict{
 			CapHasIssues: {s: githubSupportOfPointer(r.HasIssues), ev: githubAffordanceEvidence(r.HasIssues != nil, "has_issues")},
-			CapCanPush:   {s: githubPushSupport(r.Permissions), ev: githubAffordanceEvidence(r.Permissions != nil, "permissions.push")},
+			CapCanPush:   archivedOr(r.Archived, &verdict{s: githubPushSupport(r.Permissions), ev: githubAffordanceEvidence(r.Permissions != nil, "permissions.push")}),
 		},
 		DefaultBranch: r.DefaultBranch,
 	}
@@ -105,25 +137,41 @@ func (c *githubClient) normalizeOwnedRepo(r *githubwire.DocOwnedRepo, owner Owne
 	strategies := githubwire.ExposedStrategies(&githubwire.RestRepo{
 		AllowMergeCommit: r.MergeCommitAllowed, AllowSquashMerge: r.SquashMergeAllowed, AllowRebaseMerge: r.RebaseMergeAllowed,
 	})
+	var parent RepoRef
+	if r.Parent != nil && r.Parent.NameWithOwner != "" {
+		parent = githubRepoRef(r.Parent.NameWithOwner)
+	}
+	topics := make([]string, 0, len(r.Topics.Nodes))
+	for _, n := range r.Topics.Nodes {
+		topics = append(topics, n.Topic.Name)
+	}
 	return Repository{
 		Ref:         githubRepoRef(r.NameWithOwner),
 		Description: r.Description,
 		WebURL:      r.URL,
 		CloneURL:    r.URL + ".git",
 		UpdatedAt:   r.UpdatedAt,
+		CreatedAt:   r.CreatedAt,
+		PushedAt:    timeOf(r.PushedAt),
+		ArchivedAt:  timeOf(r.ArchivedAt),
+		Parent:      parent,
+		Topics:      topics,
 		Affordances: RepoAffordances{
 			MergeStrategies: strategies,
 			caps: map[RepoCap]verdict{
 				CapHasIssues: {s: githubSupportOfPointer(r.HasIssuesEnabled), ev: githubAffordanceEvidence(r.HasIssuesEnabled != nil, "hasIssuesEnabled")},
-				CapCanPush:   {s: c.viewerPush(r.ViewerPermission), ev: githubAffordanceEvidence(r.ViewerPermission != "", "viewerPermission")},
+				CapCanPush:   archivedOr(r.IsArchived, &verdict{s: c.viewerPush(r.ViewerPermission), ev: githubAffordanceEvidence(r.ViewerPermission != "", "viewerPermission")}),
 			},
 			DefaultBranch: branch,
 		},
-		Owner:    owner,
-		ForgeID:  r.DatabaseID,
-		Private:  r.IsPrivate,
-		Archived: r.IsArchived,
-		Fork:     r.IsFork,
+		Owner:      owner,
+		ForgeID:    r.DatabaseID,
+		Visibility: githubMapped(c, "repository visibility (document)", r.Visibility, githubRepoVisibilities),
+		Archived:   r.IsArchived,
+		Fork:       r.IsFork,
+		IsTemplate: r.IsTemplate,
+		Mirror:     r.IsMirror,
+		Empty:      r.IsEmpty,
 	}
 }
 
@@ -169,8 +217,7 @@ func githubPushSupport(p *githubwire.RestPermissions) Support {
 	return githubSupportOf(p.Push)
 }
 
-// githubMapper is this product's error mapping, [githubwire.Mapping] for every
-// operation.
-func githubMapper(_ string, status int, header http.Header, member transport.Member) transport.Verdict {
-	return githubwire.Mapping(status, header, member)
+// githubMapper is this product's error mapping, [githubwire.Mapping].
+func githubMapper(op string, status int, header http.Header, member transport.Member) transport.Verdict {
+	return githubwire.Mapping(op, status, header, member)
 }

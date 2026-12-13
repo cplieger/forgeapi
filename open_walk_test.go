@@ -54,7 +54,7 @@ func TestOpenAsksTheNextFamilyWhereARefusedReadOutlivesItsOperationDeadline(t *t
 	t.Cleanup(srv.Close)
 	opts := append(openOptions(srv), forgeapi.WithOperationTimeout(500*time.Millisecond))
 
-	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, opts...)
+	core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
 	if err != nil {
 		t.Fatalf("Open on a Gitea instance whose GitLab read outlives its deadline = error %v, want %v: %v", err, forgeapi.FamilyGitea, seen)
 	}
@@ -88,7 +88,7 @@ func TestOpenRefusesAnInstanceWhereEveryFamilysReadOutlivesItsOperationDeadline(
 	t.Cleanup(srv.Close)
 	opts := append(openOptions(srv), forgeapi.WithOperationTimeout(200*time.Millisecond))
 
-	core, family, err := openFamily(t.Context(), forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, opts...)
+	core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
 	if ctxErr := t.Context().Err(); ctxErr != nil {
 		t.Fatalf("Setup: the caller's context ended during detection: %v", ctxErr)
 	}
@@ -160,7 +160,7 @@ func TestOpenAnswersTheContextsSentinelWhereItEndsInTheDetectedFamilysLaterRead(
 			}))
 			t.Cleanup(srv.Close)
 
-			core, family, err := openFamily(ctx, forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, openOptions(srv)...)
+			core, family, err := openFamily(ctx, withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...), openOptions(srv)...)
 			mu.Lock()
 			defer mu.Unlock()
 			if !slices.Contains(seen, cutAt) {
@@ -224,7 +224,7 @@ func TestEachFamilysConnectionReadAnswersTheContextsSentinelWhereItEndsInALaterR
 				}
 			}))
 			t.Cleanup(srv.Close)
-			conn := forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}
+			conn := withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, openOptions(srv)...)
 			if _, err := forgeapi.Open(ctx, conn, openOptions(srv)...); !errors.Is(err, context.Canceled) {
 				t.Errorf("%s Open cancelled at %s = error %v, want %v", name, cutAt, err, context.Canceled)
 			}
@@ -280,7 +280,8 @@ func TestOpenAsksNoLaterFamilyOnceTheCallersContextEnded(t *testing.T) {
 			var records bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-			_, _, err := openFamily(ctx, forgeapi.Connection{WebBaseURL: srv.URL, Credential: openCredential{}}, append(openOptions(srv), forgeapi.WithLogger(logger))...)
+			opts := append(openOptions(srv), forgeapi.WithLogger(logger))
+			_, _, err := openFamily(ctx, withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("Open cancelled at %s = error %v, want %v", test.cutAt, err, context.Canceled)
 			}

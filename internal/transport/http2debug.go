@@ -3,11 +3,15 @@ package transport
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 // initialEnv records whether Go's HTTP/2 debug log may be on. Go's HTTP/2
@@ -57,9 +61,49 @@ func http2Untraced() bool {
 }
 
 // secretBearing reports whether every request on this connection's wire
-// carries a secret: a credential, a connection header or a proxy login.
-func secretBearing(conn *Config, set *Settings) bool {
-	return set.Credential != nil || len(conn.Headers) > 0 || conn.ProxyUsername != ""
+// carries a secret: a credential, a connection header or a proxy login, or,
+// on a credential's own connection, the form or answer of a sign-in.
+func secretBearing(conn *Config, set *Settings, opts *Options) bool {
+	return set.Credential != nil || len(conn.Headers) > 0 || conn.ProxyUsername != "" || opts.Credentialless
+}
+
+// wires are a connection's two wires. On a connection whose every request
+// carries a secret the open wire is protected and is the only one; on any
+// other, an exchange declaring a secret of its own ([Request.Secrets]) takes a
+// protected wire built from the same settings on the first such exchange, so
+// the open wire keeps HTTP/2 for the rest. A substitute wire takes every
+// exchange, and neither is used.
+type wires struct {
+	open    *http.Transport
+	build   func() *http.Transport
+	guarded atomic.Pointer[http.Transport]
+	once    sync.Once
+}
+
+func newWires(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error)) *wires {
+	bearing := secretBearing(conn, set, opts)
+	w := &wires{open: newWire(set, opts, ports, tlsCfg, proxy, set.WireTransport == nil && bearing)}
+	if set.WireTransport == nil && !bearing {
+		s, o := *set, *opts
+		w.build = func() *http.Transport { return newWire(&s, &o, ports, tlsCfg, proxy, true) }
+	}
+	return w
+}
+
+func (w *wires) RoundTrip(r *http.Request) (*http.Response, error) {
+	if w.build == nil || !exchangeOf(r.Context()).secret {
+		return w.open.RoundTrip(r)
+	}
+	w.once.Do(func() { w.guarded.Store(w.build()) })
+	return w.guarded.Load().RoundTrip(r)
+}
+
+// CloseIdleConnections closes both wires' idle connections.
+func (w *wires) CloseIdleConnections() {
+	w.open.CloseIdleConnections()
+	if p := w.guarded.Load(); p != nil {
+		p.CloseIdleConnections()
+	}
 }
 
 // protectWire keeps a secret-bearing wire's requests out of Go's own log. Go's

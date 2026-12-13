@@ -30,6 +30,41 @@ type driver interface {
 	holder() *versionHolder
 	grantCaps(ctx context.Context, probe grantProbe) (GrantCaps, error)
 	repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
+	listIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
+	readIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
+	listMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
+	createIssue(ctx context.Context, repo RepoRef, req *NewIssue) (Issue, error)
+	closeIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
+	reopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
+	editIssue(ctx context.Context, repo RepoRef, issue IssueRef, req *IssueEdit) (Issue, error)
+	lockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
+	unlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error
+	addComment(ctx context.Context, repo RepoRef, issue IssueRef, req NewComment) (Comment, error)
+	listLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
+	addLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
+	removeLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
+	createLabel(ctx context.Context, repo RepoRef, req *NewLabel) (Label, error)
+	editLabel(ctx context.Context, repo RepoRef, name string, req *LabelEdit) (Label, error)
+	deleteLabel(ctx context.Context, repo RepoRef, name string) error
+	commitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
+	setCommitStatus(ctx context.Context, repo RepoRef, sha string, req *NewCommitStatus) (CheckContext, error)
+	listRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
+	readRun(ctx context.Context, repo RepoRef, run RunRef) (Run, error)
+	rerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
+	cancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error
+	listReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error)
+	latestRelease(ctx context.Context, repo RepoRef) (Release, error)
+	releaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error)
+	createRelease(ctx context.Context, repo RepoRef, req *NewRelease) (Release, error)
+	listTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
+	editRelease(ctx context.Context, repo RepoRef, tag string, req *ReleaseEdit) (Release, error)
+	deleteRelease(ctx context.Context, repo RepoRef, tag string) error
+	createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error)
+	deleteTag(ctx context.Context, repo RepoRef, name string) error
+	addReleaseAsset(ctx context.Context, repo RepoRef, tag string, req *NewAsset) (Asset, error)
+	deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error
+	editRepo(ctx context.Context, repo RepoRef, req *RepoEdit) (Repository, error)
+	archiveRepo(ctx context.Context, repo RepoRef, archived bool) (Repository, error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.
@@ -60,9 +95,15 @@ type driver interface {
 //	Scopes                     cannot supply  nil: the user route carries no scope list among its 41 keys, and the token route's scopes describe one token rather than the grant
 //	error, scope insufficient  not measured   unmeasured, needs a GitLab token holding no user read: the fine-grained token measured holds User: Read and the user route answered it 200
 //
-// Gitea and Forgejo depart from the normalized contract:
+// Gitea departs from the normalized contract:
 //
 //	Scopes  cannot supply  nil: the user route carries no scope list and its response no scope header
+//	Kind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//
+// Forgejo departs from the normalized contract:
+//
+//	Scopes  cannot supply  nil: the user route carries no scope list and its response no scope header
+//	Kind    cannot supply  AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one
 func (c *Client) Whoami(ctx context.Context) (Account, error) {
 	v, err := c.d.whoami(ctx)
 	return v, errOf(err)
@@ -89,14 +130,13 @@ func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error) 
 	return v, errOf(err)
 }
 
-// ListOwners answers the account's own namespace, first on the first page
-// alone, then every organization or group it belongs to. It takes [WithAfter]
-// and [WithPageBound] and refuses [WithOwner] with [CodeRequestInvalid]; at
-// bound 1 the first page is the own namespace alone. [PartialTokenScoped]
-// marks a page whose credential reaches only part of the account's owners,
-// an App user token's walk answers [CodeListChanged] where its organizations
-// change between its two lists, and a read held or throttled after the own
-// namespace marks it [PartialReserveHeld] or [PartialRateLimited].
+// ListOwners answers the account's own namespace, alone on the first page,
+// then every organization or group it belongs to. It takes [WithAfter] and
+// [WithPageBound] and refuses [WithOwner] with [CodeRequestInvalid].
+// [PartialTokenScoped] marks a page the credential reaches only in part, and
+// [PartialReserveHeld] or [PartialRateLimited] a read held after the own
+// namespace; an App user token's walk answers [CodeListChanged] where its
+// organizations change between its two lists.
 //
 // Per forge:
 //
@@ -136,13 +176,24 @@ func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner
 //	ReadRepo:path  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously (a ByRef selector)
 //	ReadRepo:id  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1; Forgejo service, estimate 1 (a ByForgeID selector)
 //
+// GitHub departs from the normalized contract:
+//
+//	ArchivedAt  cannot supply  zero: the REST repository record carries no archive time; the owner-scoped list's document reads archivedAt
+//	Empty       cannot supply  false: the REST repository record carries no emptiness; the owner-scoped list's document reads isEmpty
+//
 // GitLab departs from the normalized contract:
 //
 //	Ref                                         differs in spelling  namespace path selector
 //	Affordances.Support(CapHasIssues)           differs in shape     varies by permission
 //	Affordances.Support(CapCanPush)             differs in shape     from a role integer, held to the token's scopes
 //	Affordances.Support(CapHasIssues).Evidence  cannot supply        no source on the row, anonymous
-//	Private                                     differs in shape     visibility string, no private key
+//	PushedAt                                    cannot supply        zero: the project entities carry no push time; last_activity_at is UpdatedAt
+//	ArchivedAt                                  cannot supply        zero: the project entities carry archived and no archive time (lib/api/entities/project.rb:49)
+//	IsTemplate                                  cannot supply        false: a GitLab project carries no template flag
+//
+// Gitea and Forgejo depart from the normalized contract:
+//
+//	PushedAt  cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error) {
 	if sel.byID && sel.forgeID <= 0 {
 		return Repository{}, localError(CodeRequestInvalid, "a forge id is a positive number")
@@ -151,40 +202,35 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 	return v, errOf(err)
 }
 
-// ListRepos returns repositories accessible to the authenticated account.
-//
-// Under [WithOwner] it returns every repository that owner owns which the
-// credential can see instead, private ones included where it can, archived
-// repositories and forks included, each row carrying [Repository.Archived] and
-// [Repository.Fork]. A GitLab group's projects include its subgroups' and exclude
-// projects shared into it. An owner the instance does not resolve answers
-// [CodeOwnerUnresolved].
-//
-// [WithVisibility] holds the list to private or public repositories. Every row
-// carries its [Repository.ForgeID] and its [Repository.Owner], kind included,
-// and a row lacking either id or the owner's login fails the page with
-// [CodeValidation]. [Page.Total] is set where the forge states a count of the
-// rows it answers, and nil where it states none or rows are dropped after
-// reading.
+// ListRepos returns the account's repositories, or under [WithOwner] every
+// repository of that owner the credential sees, archived and forks included; a
+// GitLab group's include its subgroups' and no shared projects, and an owner
+// not found answers [CodeOwnerUnresolved]. [WithVisibility] narrows to private
+// or public. A row lacking its [Repository.ForgeID] or owner login fails the
+// page with [CodeValidation]; [Page.Total] is the forge's own count, nil where
+// it states none or rows were dropped.
 //
 // Per forge:
 //
-//	GitHub   GET /user/repos, under WithVisibility with visibility=private or public; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, under WithVisibility with privacy PRIVATE or PUBLIC, PRIVATE counting an internal repository private; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests per page
-//	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility(VisibilityPublic) each route with visibility=public, and under WithVisibility(VisibilityPrivate) with no visibility, the public rows dropped after reading, since the parameter names one level and an internal project is private too; X-Total states the page's Total but under the private filter; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push, 1 to 3 requests per page
+//	GitHub   GET /user/repos, under WithVisibility with visibility=public, or private for the private and internal filters, the route's private counting an internal repository, the rows of the other dropped after reading, so a page can hold fewer rows than its bound; under an owner scope the RepoOwned document, repositoryOwner(login: {owner}) with ownerAffiliations [OWNER], which resolves a user and an organization alike, its repositoryTopics at their most of 20, under WithVisibility with privacy PUBLIC, or PRIVATE for the private and internal filters, the rows of the other dropped the same way; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 2 requests per page
+//	GitLab   GET /api/v4/projects; under an owner scope GET /api/v4/groups/{owner}/projects with include_subgroups=true and with_shared=false, and where that answers 404 for a one-segment owner, GET /api/v4/users/{owner}/projects, the user's personal namespace, on the first page alone, since the continuation names the route; an owner named by digits alone, which every namespace route reads as a numeric id, is first resolved by name through the OwnerLookup document to the id the route takes, one request more on every page, the group or the user it names read with no fallback; under WithVisibility each route with visibility=private, public or internal, GitLab's three levels; an empty first page of the user route is marked profile_hidden, GitLab's answer for a private profile too, except under WithVisibility where GET /api/v4/users/{owner}/projects with per_page=1 and no filter, one request more, answers a project, so the user owns none at that level; X-Total states the page's Total; where a project's role allows a push, GET /api/v4/personal_access_tokens/self once per client, whose scopes say whether the token may push, 1 to 4 requests per page
 //	Gitea    GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; on Gitea before 28, whose record's owner states no kind, GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, once per distinct owner on the page; from 28 the record's owner type; neither route filters by visibility, so WithVisibility drops rows after reading; X-Total-Count on GET /api/v1/user/repos states the page's Total but under WithVisibility, 1 to 2 requests per page plus up to 2 per distinct owner
 //	Forgejo  GET /api/v1/user/repos; under an owner scope GET /api/v1/users/{owner}/repos, which resolves a user and an organization alike and pages before it drops the rows the caller has no unit access to, so its walk continues while the pages read cover fewer rows than X-Total-Count; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the record's owner states no kind, so GET /api/v1/orgs/{owner}, then GET /api/v1/users/{owner} where that answers 404, once per distinct owner on the page; neither route filters by visibility, so WithVisibility drops rows after reading; X-Total-Count on GET /api/v1/user/repos states the page's Total but under WithVisibility, 1 to 2 requests per page plus one to 2 per distinct owner
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
 //	ListRepos:credential  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
-//	ListRepos:owner  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
-//	ListRepos:digitowner  GitHub graphql, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
+//	ListRepos:owner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListRepos:digitowner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
 //
 // GitHub departs from the normalized contract:
 //
 //	Items[].Affordances.MergeStrategies     cannot supply     empty: absent on a listing row without an owner scope
 //	Items[].CloneURL, under an owner scope  differs in shape  the document has no HTTPS clone field, so it is the repository url with .git appended
 //	Total                                   cannot supply     nil: neither the listing route nor the owner document states a total
+//	Items[].ArchivedAt                      cannot supply     zero: the REST repository record carries no archive time; the owner-scoped list's document reads archivedAt
+//	Items[].Empty                           cannot supply     false: the REST repository record carries no emptiness; the owner-scoped list's document reads isEmpty
+//	Items[].Parent                          cannot supply     zero without WithOwner: the list's rows are the repository schema, which carries no parent; ReadRepo and the owner-scoped list's document read it
 //
 // GitLab departs from the normalized contract:
 //
@@ -193,8 +239,14 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 //	Items[].Affordances.Support(CapCanPush)                             differs in shape     from a role integer, held to the token's scopes
 //	Items[].Affordances.Support(CapCanPush), under a group owner scope  cannot supply        SupportUnknown: the group route answers its rows without the permissions object the other two routes carry
 //	Items[].Affordances.Support(CapHasIssues).Evidence                  cannot supply        no source on the row, anonymous
-//	Items[].Private                                                     differs in shape     visibility string, no private key
-//	error, owner unresolved                                             cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, so such an owner reads as owning nothing
+//	error, owner unresolved                                             cannot supply        no refusal for a user whose profile is private: the user route answers it an empty list, which the page marks profile_hidden, since it is no proof of a user owning nothing
+//	Items[].PushedAt                                                    cannot supply        zero: the project entities carry no push time; last_activity_at is UpdatedAt
+//	Items[].ArchivedAt                                                  cannot supply        zero: the project entities carry archived and no archive time (lib/api/entities/project.rb:49)
+//	Items[].IsTemplate                                                  cannot supply        false: a GitLab project carries no template flag
+//
+// Gitea and Forgejo depart from the normalized contract:
+//
+//	Items[].PushedAt  cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
 //
 // GitHub sends this, where a wrong default would change the request silently:
 //
@@ -203,7 +255,7 @@ func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, er
 // GitLab sends this, where a wrong default would change the request silently:
 //
 //	membership  query  the projects the account is a member of, never every project the instance makes visible
-//	visibility  query  every visibility, unless WithVisibility(VisibilityPublic) names the public one
+//	visibility  query  every visibility, unless WithVisibility names one
 func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error) {
 	v, err := c.d.listRepos(ctx, opts...)
 	return v, errOf(err)
@@ -215,20 +267,18 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 func (c *Client) Caps() ConnectionCaps {
 	caps := c.d.heldCaps()
 	caps.Version, caps.VersionState = c.d.holder().held()
+	withFields(&caps)
 	caps.Pacing.Writes = slices.Clone(caps.Pacing.Writes)
 	caps.Instance = c.instance
 	return caps
 }
 
-// GrantCaps reports what this credential can do on it. The answer is held
-// for the client's life, since its token never changes.
-//
-// [WithProbe] also asks whether the credential reaches an owner and holds
-// each named permission. A token stating its scopes (GitHub's classic and
-// OAuth tokens, any GitLab personal token) answers from them with no probe:
-// a named scope is held, any other unknown. A GitHub fine-grained token is
-// probed with reads only, so a write or admin level is unknown. Gitea and
-// Forgejo state nothing and answer unknown.
+// GrantCaps reports what this credential can do, held for the client's life.
+// [WithProbe] also asks whether it reaches an owner and holds each named
+// permission. A token stating its scopes (GitHub classic and OAuth, any GitLab
+// personal token) answers from them: a named scope is held, any other unknown.
+// A GitHub fine-grained token is probed with reads only, so a write or admin
+// level is unknown. Gitea and Forgejo state nothing and answer unknown.
 //
 // Per forge:
 //
@@ -331,16 +381,12 @@ func (c *Client) BudgetState() BudgetState {
 	return budgetOf(&b)
 }
 
-// PoolOf is the pool variant v's first exchange draws on, from its row for
-// this connection's product, before any answer: the row's answer naming another
-// of the product's known pools refines it until an answer names the row's own
-// again. v is a variant the operation's godoc lists with the inputs that select
-// it ("ListRepos:credential" without WithOwner, "ListRepos:owner" with it); an
-// operation with one variant is its own name, and the instance's version read
-// is instanceVersion. On the Gitea family it is
-// [PoolService], the whole service. ok is false, and the pool empty, for
-// anything else: an operation's bare name where its inputs choose between
-// variants, a method that sends nothing (BudgetState, PoolOf, Close), or no
+// PoolOf is the pool variant v's first exchange draws on, from its row, before
+// any answer; an answer naming another known pool refines it until one names
+// the row's own. v is a variant the operation's godoc lists ("ListRepos:owner"
+// under WithOwner), an operation's name where it has one, or instanceVersion.
+// On the Gitea family it is [PoolService]. ok is false, the pool empty, for a
+// bare name whose inputs choose a variant, a method that sends nothing, or no
 // operation of this client. No I/O; safe concurrently.
 func (c *Client) PoolOf(v string) (pool string, ok bool) {
 	conn := c.d.wire()

@@ -78,7 +78,7 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 	if err := c.resolveVersion(ctx); err != nil {
 		return ConnectionCaps{}, err
 	}
-	swagger, err := c.resolveSwagger(ctx)
+	swagger, err := c.resolveSwagger(ctx, op)
 	if err != nil {
 		return c.identified(), err
 	}
@@ -322,7 +322,7 @@ func (c *giteaClient) witness(ctx context.Context, want Product) error {
 	var doc *giteaSwaggerDoc
 	if !forgejo && namedBy == "" {
 		var err error
-		if doc, err = c.resolveSwagger(ctx); err != nil {
+		if doc, err = c.resolveSwagger(ctx, op); err != nil {
 			return err
 		}
 	}
@@ -384,7 +384,7 @@ func (c *giteaClient) identified() ConnectionCaps {
 // call and never per repository: a repeated read of a document this size would
 // dominate every other figure in the budget. Its absence is unknown rather than an
 // error.
-func (c *giteaClient) resolveSwagger(ctx context.Context) (*giteaSwaggerDoc, error) {
+func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteaSwaggerDoc, error) {
 	c.mu.Lock()
 	cached := c.swagger
 	c.mu.Unlock()
@@ -393,7 +393,7 @@ func (c *giteaClient) resolveSwagger(ctx context.Context) (*giteaSwaggerDoc, err
 	}
 	target := strings.TrimSuffix(c.core.WebBase().String(), "/") + "/swagger.v1.json"
 	req := declare(c.core, "GET /swagger.v1.json", &transport.Request{
-		Op: "Open", Method: http.MethodGet, AbsoluteURL: target,
+		Op: op, Method: http.MethodGet, AbsoluteURL: target,
 		MaxBytes: giteaMaxSwaggerBytes,
 	})
 	resp, err := c.core.Do(ctx, req)

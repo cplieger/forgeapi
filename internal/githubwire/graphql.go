@@ -37,7 +37,10 @@ var RepoOwned = Document{
     repositories(first: $first, after: $after, ownerAffiliations: [OWNER], privacy: $privacy) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        databaseId nameWithOwner description url isPrivate isArchived isFork updatedAt
+        databaseId nameWithOwner description url visibility isArchived isFork isTemplate isMirror isEmpty
+        parent { nameWithOwner }
+        createdAt updatedAt pushedAt archivedAt
+        repositoryTopics(first: 20) { nodes { topic { name } } }
         defaultBranchRef { name }
         hasIssuesEnabled viewerPermission mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
       }

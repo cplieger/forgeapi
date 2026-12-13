@@ -46,7 +46,7 @@ func TestAProxysOwnPortOpensNoPortToTheForge(t *testing.T) {
 				t.Errorf("the proxy accepted %d connection(s), want 1: the first request's, none for the hop", got)
 			}
 
-			conn, err := c.wire.DialTLSContext(t.Context(), "tcp", net.JoinHostPort("forge.example.com", proxyPort))
+			conn, err := c.wire.open.DialTLSContext(t.Context(), "tcp", net.JoinHostPort("forge.example.com", proxyPort))
 			if err == nil {
 				_ = conn.Close()
 			}

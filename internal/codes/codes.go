@@ -102,14 +102,21 @@ const (
 	// NotMergeable is a refusal whose cause upstream did not name.
 	NotMergeable = "not_mergeable"
 	// Validation is a request upstream rejected as invalid, or a response
-	// body this library could not decode. Kind and Status say which end the
-	// shape came from.
+	// body this library could not decode, or a label name a write could not
+	// resolve on a read that answered the whole label list. Kind and Status
+	// say which end the shape came from.
 	Validation = "validation"
+	// LabelPageTruncated is that unresolved label name where the label page
+	// read, at the most rows the instance serves on one page, came back full,
+	// so the name may exist past it. The message names the page size.
+	LabelPageTruncated = "label_page_truncated"
 	// BranchCannotMerge is one product's refusal naming the branch rather
 	// than the request.
 	BranchCannotMerge = "branch_cannot_merge"
 	// RepoArchived is a mutation against an archived repository: permanent
 	// until an operator unarchives it, so never retried or reported as a conflict.
+	// GitHub answers it with its read-only message and Gitea and Forgejo with
+	// 423; GitLab's 403 names no cause, so there it is the plain forbidden.
 	RepoArchived = "repo_archived"
 	// ScopeInsufficient is a credential the instance authenticated and refused
 	// for a permission or scope the operation needs. It rides [KindForbidden],
@@ -208,6 +215,23 @@ const (
 	// refused before any request, and an owner on a list with no owner scope,
 	// or a path where the family's owner is one name, refused by the list.
 	ListOwnerInvalid = "list_owner_invalid"
+	// ListStateInvalid is a [WithState] filter no list takes, refused before
+	// any request, or one this list has no state for, such as
+	// [ListStateMerged] on [Client.ListIssues], refused by the list.
+	ListStateInvalid = "list_state_invalid"
+	// ListSinceInvalid is a [WithSince] bound of the zero time, refused
+	// before any request, or the bound on a list of something other than
+	// runs, refused by the list.
+	ListSinceInvalid = "list_since_invalid"
+	// RunUndated is a run row with no creation time on a run list held to a
+	// [WithSince] bound, which cannot be held to it. Read with no bound, the
+	// row answers a zero [Run.CreatedAt]. Kind is [KindUpstream].
+	RunUndated = "run_undated"
+	// RunNotFailed is a re-run refused before any write because the run it
+	// addresses neither failed nor was cancelled, where the forge would start
+	// it again whatever its result. It rides [KindConflict], and the remedy
+	// is reading the run again.
+	RunNotFailed = "run_not_failed"
 	// CursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
@@ -240,8 +264,9 @@ const (
 	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads
-	// [Client.Caps] and [Client.GrantCaps] first never
-	// reaches it.
+	// [Client.Caps] and [Client.GrantCaps] first never reaches it. An answer
+	// saying the feature is off where it was asked, as GitHub's 410 on a
+	// repository whose issues are disabled, carries it with the answer's status.
 	CapabilityUnsupported = "capability_unsupported"
 
 	// AttemptRefused is an attempt whose [AttemptHook.Before] answered an
@@ -295,8 +320,8 @@ const (
 	// CredentialChanged is a source whose credential's identity would change,
 	// such as a GitHub App installed again under another installation id. Kind
 	// is [KindConflict] and Retryable false. Status is that of the answer that
-	// named the other identity, and zero on every later call of the source,
-	// which answers it with nothing sent. The remedy is a new source, which
+	// named the other identity, on every later call of the source too, which
+	// answers it again with nothing sent. The remedy is a new source, which
 	// code builds with no person involved.
 	CredentialChanged = "credential_changed" //nolint:gosec // G101: an error code's spelling, no credential
 
@@ -337,6 +362,19 @@ const (
 	// A narrowed grant for an installation a lookup answered as an enterprise
 	// one is refused at the mint, nothing sent.
 	AppGrantInvalid = "app_grant_invalid"
+
+	// The codes below are an extension package's readings of a status the
+	// base maps by kind alone.
+
+	// Gone is a 404 on an object whose scope the credential is shown to see,
+	// so the object itself is gone: deleted, or replaced under a new id. Kind
+	// is [KindNotFound] and Retryable false.
+	Gone = "gone"
+	// ScopeNotVisible is a 404 the credential's reach explains rather than
+	// the object's absence: the scope it was asked under answered 404 too.
+	// Kind is [KindNotFound] and Retryable false; the remedy is a credential
+	// that sees the scope.
+	ScopeNotVisible = "scope_not_visible"
 )
 
 // Answered is each code an extension may refuse an answer it read with, at
@@ -347,4 +385,10 @@ var Answered = map[string]Kind{
 	RepoOrPRNotVisible: KindNotFound,
 	AnswerMismatch:     KindUpstream,
 	ScopeInsufficient:  KindForbidden,
+	AppKeyInvalid:      KindUnknown,
+	Gone:               KindNotFound,
+	ScopeNotVisible:    KindNotFound,
+	// An answer that lacks what the operation reads says the instance does
+	// not serve it, where no status tells that.
+	CapabilityUnsupported: KindUnsupported,
 }

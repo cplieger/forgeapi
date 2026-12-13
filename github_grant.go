@@ -84,7 +84,7 @@ func (c *githubClient) probeReach(ctx context.Context, op, account, owner string
 	switch {
 	case o.Kind == OwnerOrg:
 	case o.Kind == OwnerUser && strings.EqualFold(o.Login, account):
-		row, path, query = "GET /user/repos", "/user/repos", url.Values{"visibility": {githubPrivate}, "affiliation": {"owner"}, githubKeyPerPage: {"1"}}
+		row, path, query = "GET /user/repos", githubPathUserRepos, url.Values{"visibility": {githubPrivate}, "affiliation": {"owner"}, githubKeyPerPage: {"1"}}
 	default:
 		return RepoRef{}, verdict{s: SupportUnknown, ev: Evidence{
 			Source: EvidenceProbe,

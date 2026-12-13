@@ -136,7 +136,7 @@ func TestEveryProductStatesItsPacing(t *testing.T) {
 	}
 }
 
-// TestEveryVariantNamesAKnownPool holds the pool mapping total (6497): every
+// TestEveryVariantNamesAKnownPool holds the pool mapping total: every
 // operation a product sends has variants, each starting on a row of the
 // entry, and every row names one of the product's pool constants, the Gitea
 // family's the whole service; an operation with one
@@ -285,25 +285,35 @@ func TestTheIdentityWitnessAndGrantReadsFollowNoRedirect(t *testing.T) {
 }
 
 // TestOnlyTheAnonymousReadsAreServedAnonymously holds the anonymous rows to
-// the reads an anonymous connection is served, by product: the connection
-// read Open's detection sends, ResolveOwner where the forge answers its route
-// anonymously (GitLab's namespace route authenticates, so not there), and
-// ReadRepo, whose by-id route authenticates on the Gitea family. Every other
-// operation answers an anonymous connection CodeAnonymousRefused before any
-// request, and the Gitea family's document probe carries no credential on any
-// connection.
+// the reads an anonymous connection is served, by product: Open's detection
+// read, ResolveOwner where the forge's route answers anonymously (not GitLab's
+// namespace route), ReadRepo, whose by-id route authenticates on the Gitea
+// family, GitHub's Actions inbound domains from its metadata route, and the
+// release and tag reads. Every
+// other operation answers an anonymous connection CodeAnonymousRefused before
+// any request, and the Gitea family's document probe carries no credential.
 func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 	anonymous := map[string][]Product{
-		"Open":                Products[:],
-		"Client.ResolveOwner": {GitHub, Gitea, Forgejo},
-		"Client.ReadRepo":     Products[:],
-		"owners.ReadByID":     {GitHub},
+		"Open":                   Products[:],
+		"Client.ResolveOwner":    {GitHub, Gitea, Forgejo},
+		"Client.ReadRepo":        Products[:],
+		"owners.ReadByID":        {GitHub},
+		"actions.InboundDomains": {GitHub},
+		// A public repository's releases and tags answer an anonymous
+		// caller: GitLab's lib/api/releases.rb:111 and tags.rb:54
+		// allow_public_access, the Gitea family's reqRepoReader groups
+		// (routers/api/v1/api.go:1332, :1416 at v1.27.3; :916, :1008 at
+		// Forgejo v17.0.3).
+		"Client.ListReleases":  Products[:],
+		"Client.LatestRelease": Products[:],
+		"Client.ReleaseByTag":  Products[:],
+		"Client.ListTags":      Products[:],
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {
 			want := CredentialRequired
 			switch {
-			case row.Name == "GET /swagger.v1.json":
+			case row.Name == "GET /swagger.v1.json", e.Method == "apps.ConvertManifest" && e.Product == GitHub:
 				want = CredentialNever
 			case e.Method == "Client.ReadRepo" && row.Name == "GET /repositories/{id}" && (e.Product == Gitea || e.Product == Forgejo):
 			case slices.Contains(anonymous[e.Method], e.Product):
@@ -311,6 +321,18 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 			}
 			if row.Credential != want {
 				t.Errorf("%s on %s: row %q credential %q, want %q", e.Method, e.Product, row.Name, row.Credential, want)
+			}
+		}
+	}
+}
+
+// TestAWholeGrantRowNeedsTheCredential holds that every whole-grant row
+// is sent only with the credential, whose source's facts the transport reads.
+func TestAWholeGrantRowNeedsTheCredential(t *testing.T) {
+	for _, e := range Table {
+		for _, row := range e.Rows {
+			if row.WholeGrant && row.Credential != CredentialRequired {
+				t.Errorf("%s on %s: whole-grant row %q credential %q, want %q", e.Method, e.Product, row.Name, row.Credential, CredentialRequired)
 			}
 		}
 	}

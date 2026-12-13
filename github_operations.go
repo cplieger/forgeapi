@@ -3,10 +3,12 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
+	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -21,8 +23,8 @@ const (
 // githubVisibilities is the REST listing's visibility parameter for each
 // filter, and githubPrivacies the owner document's privacy argument.
 var (
-	githubVisibilities = map[transport.Visibility]string{transport.VisibilityPrivate: "private", transport.VisibilityPublic: "public"}
-	githubPrivacies    = map[transport.Visibility]string{transport.VisibilityPrivate: "PRIVATE", transport.VisibilityPublic: "PUBLIC"}
+	githubVisibilities = map[transport.Visibility]string{transport.VisibilityPrivate: githubPrivate, transport.VisibilityPublic: memberPublic, transport.VisibilityInternal: githubPrivate}
+	githubPrivacies    = map[transport.Visibility]string{transport.VisibilityPrivate: "PRIVATE", transport.VisibilityPublic: "PUBLIC", transport.VisibilityInternal: "PRIVATE"}
 )
 
 // This product reports the credential's
@@ -55,6 +57,8 @@ func (c *githubClient) whoami(ctx context.Context) (Account, error) {
 		Email:      user.Email,
 		WebURL:     user.WebURL,
 		Scopes:     scopes,
+		CreatedAt:  user.CreatedAt,
+		Kind:       githubMapped(c, "account type (rest)", user.Type, githubAccountKinds),
 		Credential: tokenKindOf(c.credential, githubTokenKind),
 	}, nil
 }
@@ -72,42 +76,41 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
+	if err = takesNoRunFilter(&set, op); err == nil {
+		err = takesNoItemFilter(&set, op)
+	}
+	if err != nil {
+		return Page[Repository]{}, err
+	}
 	ctx = choose(ctx, c.core, listVariant(&set))
 	if set.OwnerSet {
 		return c.ownedRepos(ctx, op, &set)
 	}
-	query, walk, err := c.listQuery(op, RepoRef{}, &set)
-	if err != nil {
-		return Page[Repository]{}, err
-	}
-	if bounded, ok := c.unpagedList[Repository](walk.here()); ok {
-		return bounded, nil
-	}
+	query := url.Values{}
 	if v, ok := githubVisibilities[set.Visibility]; ok {
 		query.Set("visibility", v)
 	}
 	var rows []githubwire.RestRepo
-	resp, err := c.readJSON(ctx, op, "GET /user/repos", "/user/repos", query, &rows)
+	var items []Repository
+	req := &transport.Request{Op: op, Method: http.MethodGet, Path: githubPathUserRepos, Query: query, Into: &rows}
+	next, partial, err := c.restList(ctx, "GET /user/repos", RepoRef{}.Encode(), &set, req, func(resp *transport.Response) (link.PageRows, error) {
+		items = make([]Repository, 0, len(rows))
+		for i := range rows {
+			if rows[i].FullName == "" {
+				return link.PageRows{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
+			}
+			repo := githubNormalizeRepo(c.core, &rows[i])
+			if !repoRowOK(&repo) {
+				return link.PageRows{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
+			}
+			items = append(items, repo)
+		}
+		return link.PageRows{Answered: len(rows)}, nil
+	})
 	if err != nil {
 		return Page[Repository]{}, err
 	}
-	items := make([]Repository, 0, len(rows))
-	for i := range rows {
-		if rows[i].FullName == "" {
-			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
-		}
-		repo := githubNormalizeRepo(&rows[i])
-		if !repoRowOK(&repo) {
-			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
-		}
-		items = append(items, repo)
-	}
-	next := walk.nextAfter(resp, len(rows))
-	return Page[Repository]{
-		Items:   items,
-		Next:    next,
-		Partial: c.listPartial(resp, len(rows), next, walk.page),
-	}, nil
+	return Page[Repository]{Items: visibleRows(&set, items), Next: next, Partial: partial}, nil
 }
 
 // ownedRepos is the repository listing under an owner scope: one owner's repositories
@@ -163,7 +166,7 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		}
 		items = append(items, repo)
 	}
-	page := Page[Repository]{Items: items, Next: githubDocumentNext(call, rows.PageInfo)}
+	page := Page[Repository]{Items: visibleRows(set, items), Next: githubDocumentNext(call, rows.PageInfo)}
 	if result.Partial {
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
 	}
@@ -218,5 +221,5 @@ func (c *githubClient) readRepo(ctx context.Context, sel RepoSelector) (Reposito
 	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
 		return Repository{}, err
 	}
-	return githubNormalizeRepo(&record), nil
+	return githubNormalizeRepo(c.core, &record), nil
 }

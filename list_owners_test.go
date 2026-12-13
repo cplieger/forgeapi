@@ -583,7 +583,7 @@ func TestASourcesHoldAfterTheOwnNamespaceIsTheCallsError(t *testing.T) {
 }
 
 func TestAnAppUserOwnerContinuationRefusesAPageAnIntMayNotHold(t *testing.T) {
-	c, err := githubOpen(&Connection{WebBaseURL: "https://forge.example", Credential: githubTestCredential{}}, time.Now)
+	c, err := githubOpen(staticConn(t, Connection{WebBaseURL: "https://forge.example"}, githubTestToken), time.Now)
 	if err != nil {
 		t.Fatalf("Setup: githubOpen: %v", err)
 	}

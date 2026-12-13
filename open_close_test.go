@@ -138,10 +138,12 @@ func trackedInstance(t *testing.T, product detectedProduct, hold func(http.Heade
 	return srv, ct
 }
 
-// trackedConnection reaches srv, trusting its certificate.
-func trackedConnection(srv *httptest.Server, family forgeapi.Family) forgeapi.Connection {
+// trackedConnection reaches srv, trusting its certificate, with a static
+// source built for it under [ownPoolOptions], which every caller opens with.
+func trackedConnection(t *testing.T, srv *httptest.Server, family forgeapi.Family) forgeapi.Connection {
+	t.Helper()
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-	return forgeapi.Connection{WebBaseURL: srv.URL, CABytes: ca, Family: family, Credential: openCredential{}}
+	return withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL, CABytes: ca, Family: family}, ownPoolOptions()...)
 }
 
 // answered reports whether a call reached the instance and was answered: the
@@ -166,7 +168,7 @@ func ownPoolOptions() []forgeapi.Option {
 // connections close, and the answered client's stays open for its next call.
 func TestOpenReleasesTheClientsOfTheFamiliesItRejects(t *testing.T) {
 	srv, conns := trackedInstance(t, detectedProducts["Gitea"], nil)
-	_, family, err := openFamily(t.Context(), trackedConnection(srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
+	_, family, err := openFamily(t.Context(), trackedConnection(t, srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
 	if err != nil || family != forgeapi.FamilyGitea {
 		t.Fatalf("Open on a Gitea instance = (%v, %v), want the Gitea family", family, err)
 	}
@@ -180,7 +182,7 @@ func TestOpenReleasesTheClientsOfTheFamiliesItRejects(t *testing.T) {
 // detection left idle rather than dialing a new one.
 func TestOpenKeepsThePoolOfTheClientItAnswers(t *testing.T) {
 	srv, conns := trackedInstance(t, detectedProducts["Gitea"], nil)
-	core, _, err := openFamily(t.Context(), trackedConnection(srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
+	core, _, err := openFamily(t.Context(), trackedConnection(t, srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
 	if err != nil {
 		t.Fatalf("Setup: Open on a Gitea instance = %v", err)
 	}
@@ -212,7 +214,7 @@ func TestOpenReleasesTheClientWhoseReadAnsweredBeforeTheCallersContextEnded(t *t
 		return nil
 	}})
 	opts := append(ownPoolOptions(), afterGitHub)
-	core, _, err := openFamily(ctx, trackedConnection(srv, forgeapi.FamilyUnknown), opts...)
+	core, _, err := openFamily(ctx, trackedConnection(t, srv, forgeapi.FamilyUnknown), opts...)
 	if !errors.Is(err, context.Canceled) || core != nil {
 		t.Fatalf("Open with the context ended after GitHub's read answered = (%v, %v), want no client and context.Canceled", core, err)
 	}
@@ -242,7 +244,7 @@ func TestOpenReleasesEveryClientItBuiltWhenTheCallersContextEnds(t *testing.T) {
 			mu.Unlock()
 		}
 	})
-	core, _, err := openFamily(ctx, trackedConnection(srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
+	core, _, err := openFamily(ctx, trackedConnection(t, srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
 	if !errors.Is(err, context.Canceled) || core != nil {
 		t.Fatalf("Open with the context ended during GitHub's read = (%v, %v), want no client and context.Canceled", core, err)
 	}
@@ -274,7 +276,7 @@ func TestAConnectionSnapshotKeepsItsTrustAnchors(t *testing.T) {
 	for _, family := range familyClients {
 		t.Run(family.product, func(t *testing.T) {
 			srv, _ := trackedInstance(t, detectedProducts[family.product], nil)
-			conn := trackedConnection(srv, family.family)
+			conn := trackedConnection(t, srv, family.family)
 			client, err := forgeapi.Open(t.Context(), conn, ownPoolOptions()...)
 			if err != nil {
 				t.Fatalf("Setup: %s's client: %v", family.product, err)
@@ -294,7 +296,7 @@ func TestCloseReleasesTheClientsPool(t *testing.T) {
 	for _, family := range familyClients {
 		t.Run(family.product, func(t *testing.T) {
 			srv, conns := trackedInstance(t, detectedProducts[family.product], nil)
-			client, err := forgeapi.Open(t.Context(), trackedConnection(srv, family.family), ownPoolOptions()...)
+			client, err := forgeapi.Open(t.Context(), trackedConnection(t, srv, family.family), ownPoolOptions()...)
 			if err != nil {
 				t.Fatalf("Setup: %s's client: %v", family.product, err)
 			}
@@ -319,7 +321,7 @@ func TestACallAfterCloseDialsAfresh(t *testing.T) {
 	for _, family := range familyClients {
 		t.Run(family.product, func(t *testing.T) {
 			srv, conns := trackedInstance(t, detectedProducts[family.product], nil)
-			client, err := forgeapi.Open(t.Context(), trackedConnection(srv, family.family), ownPoolOptions()...)
+			client, err := forgeapi.Open(t.Context(), trackedConnection(t, srv, family.family), ownPoolOptions()...)
 			if err != nil {
 				t.Fatalf("Setup: %s's client: %v", family.product, err)
 			}
@@ -339,7 +341,7 @@ func TestACallAfterCloseDialsAfresh(t *testing.T) {
 // detected its family releases what it holds without knowing which family that is.
 func TestTheClientOpenAnswersReleasesItsPoolWithClose(t *testing.T) {
 	srv, conns := trackedInstance(t, detectedProducts["Gitea"], nil)
-	core, _, err := openFamily(t.Context(), trackedConnection(srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
+	core, _, err := openFamily(t.Context(), trackedConnection(t, srv, forgeapi.FamilyUnknown), ownPoolOptions()...)
 	if err != nil {
 		t.Fatalf("Setup: Open on a Gitea instance = %v", err)
 	}

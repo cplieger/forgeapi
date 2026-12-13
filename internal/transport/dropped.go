@@ -38,9 +38,10 @@ func (m member) fills(dropped string) bool {
 	return strings.EqualFold(m.name, dropped)
 }
 
-// walked caches each answer type's [members] by type; a row's verdict is
-// taken against its own dropped names on every request.
-var walked sync.Map
+// walked and rooted cache each answer type's [members] by type, at any depth
+// and at its top level; a row's verdict is taken against its own dropped
+// names on every request.
+var walked, rooted sync.Map
 
 var (
 	// readerTypes are the methods the decoder hands a value's whole text,
@@ -71,18 +72,19 @@ func (e *readsDroppedError) Error() string { return e.why }
 
 // droppedRead is why v's type can fill a member name row drops, empty where it
 // can fill none: by encoding/json's case-folding match, at any depth, or as
-// any name a map, an interface or a method in [readerTypes] takes.
+// any name a map, an interface or a method in [readerTypes] takes. A name
+// starting "/" is a member of the answer's top-level object alone (RFC 6901),
+// which only the type's own members fill, so a map below them reads none.
 func droppedRead(row *Row, v any) string {
 	if v == nil || len(row.Dropped) == 0 {
 		return ""
 	}
 	t := reflect.TypeOf(v)
-	m, ok := walked.Load(t)
-	if !ok {
-		m, _ = walked.LoadOrStore(t, walk(t))
-	}
-	fills, _ := m.(*members)
 	for _, dropped := range row.Dropped {
+		fills := membersOf(&walked, t, walk)
+		if top, ok := strings.CutPrefix(dropped, "/"); ok {
+			dropped, fills = top, membersOf(&rooted, t, ownMembers)
+		}
 		if fills.open {
 			return "the request's answer type " + shape(t) + " can read any member, and its row drops " + dropped
 		}
@@ -93,6 +95,37 @@ func droppedRead(row *Row, v any) string {
 		}
 	}
 	return ""
+}
+
+// membersOf is t's members as find gathers them, held in cache.
+func membersOf(cache *sync.Map, t reflect.Type, find func(reflect.Type) *members) *members {
+	m, ok := cache.Load(t)
+	if !ok {
+		m, _ = cache.LoadOrStore(t, find(t))
+	}
+	fills, _ := m.(*members)
+	return fills
+}
+
+// ownMembers is the members type t fills of the object it decodes itself,
+// none below them.
+func ownMembers(t reflect.Type) *members {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch {
+	case t != timeType && slices.ContainsFunc(readerTypes, reflect.PointerTo(t).Implements),
+		t.Kind() == reflect.Map, t.Kind() == reflect.Interface:
+		return &members{open: true}
+	case t.Kind() != reflect.Struct:
+		return &members{}
+	}
+	fields, open := fieldsOf(t)
+	m := &members{open: open}
+	for _, f := range fields {
+		m.names = append(m.names, f.member)
+	}
+	return m
 }
 
 // shape is t's name with no struct tag in it, since a tag is text no refusal

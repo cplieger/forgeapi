@@ -230,7 +230,7 @@ func TestTheEnvironmentsProxyVariablesAreNeverRead(t *testing.T) {
 	// the claim is the resolved transport's own proxy function, which is nil
 	// exactly where the connection stated none, and that nil is what makes the
 	// variables unreachable at every destination rather than at this one.
-	if c.wire.Proxy != nil {
+	if c.wire.open.Proxy != nil {
 		t.Error("the assembled transport carries a proxy function for a connection that stated no proxy, want none: a fallback there is the whole environment reachable from a connection record that shows nothing")
 	}
 }
@@ -240,12 +240,12 @@ func TestTheEnvironmentsProxyVariablesAreNeverRead(t *testing.T) {
 // retry dials a new connection rather than waiting on the dead one again.
 func TestWirePingWindowFitsHeaderTimeout(t *testing.T) {
 	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"})
-	if c.wire.HTTP2 == nil {
+	if c.wire.open.HTTP2 == nil {
 		t.Fatal("the assembled transport carries no HTTP2 config, want the safe transport's PING health check")
 	}
-	window := c.wire.HTTP2.SendPingTimeout + c.wire.HTTP2.PingTimeout
-	if window <= 0 || window >= c.wire.ResponseHeaderTimeout {
-		t.Errorf("SendPingTimeout + PingTimeout = %v, want above 0 and below ResponseHeaderTimeout %v", window, c.wire.ResponseHeaderTimeout)
+	window := c.wire.open.HTTP2.SendPingTimeout + c.wire.open.HTTP2.PingTimeout
+	if window <= 0 || window >= c.wire.open.ResponseHeaderTimeout {
+		t.Errorf("SendPingTimeout + PingTimeout = %v, want above 0 and below ResponseHeaderTimeout %v", window, c.wire.open.ResponseHeaderTimeout)
 	}
 }
 
@@ -930,7 +930,7 @@ func openPipedConn(t *testing.T, web string, serve func(net.Conn), extra ...opti
 	if err != nil {
 		t.Fatalf("Setup: Open(%q): %v", web, err)
 	}
-	c.wire.DialContext = func(context.Context, string, string) (net.Conn, error) {
+	c.wire.open.DialContext = func(context.Context, string, string) (net.Conn, error) {
 		client, server := net.Pipe()
 		go serve(server)
 		return client, nil

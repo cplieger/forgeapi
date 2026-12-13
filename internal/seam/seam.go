@@ -5,17 +5,22 @@
 package seam
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/creds"
 	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/go/masked"
 )
 
 // Conn is an extension's handle on one client's connection. Only [Of]
@@ -30,35 +35,61 @@ func Of(c *forgeapi.Client) *Conn { return &Conn{client: c, base: link.ConnOf(c)
 
 // Op is one extension operation of the spec table. [Lookup] is its only
 // constructor.
-type Op struct{ method, name string }
+type Op struct{ pkg, method, name string }
 
-// Lookup is the operation the spec table holds under the method name name,
-// called only from an extension package's generated zz_ops.go. It panics on
-// a name no extension entry holds, so a missing row fails every test of the
-// package at init.
-func Lookup(name string) Op {
+// Lookup is the operation the spec table holds for extension package pkg,
+// its module-relative path, under the method name name, called only from
+// that package's generated zz_ops.go: two families' packages of one name
+// spell their operations alike. It panics on a pair no entry holds, so a
+// missing row fails every test of the package at init.
+func Lookup(pkg, name string) Op {
 	for i := range spec.Table {
-		if e := &spec.Table[i]; e.Method == name && e.Package != "" {
-			return Op{method: e.Method, name: e.Op()}
+		if e := &spec.Table[i]; e.Method == name && e.Package == pkg && pkg != "" {
+			return Op{pkg: pkg, method: e.Method, name: e.Op()}
 		}
 	}
-	panic("seam: the spec table holds no extension operation " + name)
+	panic("seam: the spec table holds no operation " + name + " of " + pkg)
 }
 
 // Call is what an extension says about one exchange. The row holds the
 // method, the route, the pool, the price and the credential, redirect and
 // replay policies.
 type Call struct {
+	// Body is the request's JSON body, nil for none.
+	Body any
 	// Query holds only keys the row declares; any other is refused
 	// [forgeapi.CodeRequestInvalid] with nothing sent.
 	Query url.Values
+	// Row names the entry's row the exchange sends, empty for the row its
+	// variant starts on; a name the entry lacks is refused
+	// [forgeapi.CodeRequestInvalid] with nothing sent.
+	Row string
+	// Variant is the alternative of the entry's variant the call takes,
+	// "org" for "actions.ReadRunner:org", empty for the entry's first; one
+	// the entry lacks is refused [forgeapi.CodeRequestInvalid] with nothing
+	// sent.
+	Variant string
 	// Segments fill the row's route placeholders in order, each checked and
 	// escaped as one path segment; a count other than the route's is
 	// refused [forgeapi.CodeRequestInvalid] with nothing sent.
 	Segments []string
+	// Names are the indexes of Segments holding a free-form name, such as
+	// a GitHub environment's, each sent percent-escaped as one argument
+	// rather than held to a segment's bytes.
+	Names []int
 	// Answers are the statuses of 300 or more the extension reads as an
 	// answer rather than as the base's refusal.
 	Answers []int
+	// Secrets are the values the call carries beyond the credential, in its
+	// path or its body: every text quoted from its answer redacts each.
+	Secrets []masked.Secret
+	// Runs says a [List] call lists workflow runs, so it takes
+	// [forgeapi.WithRunState], folded into its continuation; the call's
+	// Query carries the state as the row spells it.
+	Runs bool
+	// Project says Segments[0] holds a GitLab project's namespace path,
+	// sent as one argument with its separators encoded ([GitLabProject]).
+	Project bool
 }
 
 // Answer is one exchange's answer: its status, and the refusal
@@ -84,6 +115,15 @@ func (a Answer) Refuse(code string, words Words) *forgeapi.Error {
 	return e
 }
 
+// Invalid is the local refusal of an input an extension cannot send, before
+// any request: [forgeapi.CodeRequestInvalid] with words as its message and,
+// as every local refusal, no operation.
+func Invalid(words Words) error {
+	fe := transport.Local(codes.RequestInvalid, "")
+	fe.Message = words.q
+	return link.ErrorOf(fe)
+}
+
 // Support is op's verdict on this client and the evidence behind it, from
 // what the client holds; it sends nothing. A row under a version floor
 // answers [forgeapi.SupportUnknown] until a read of the instance's version
@@ -91,6 +131,30 @@ func (a Answer) Refuse(code string, words Words) *forgeapi.Error {
 func (x *Conn) Support(op Op) (forgeapi.Support, forgeapi.Evidence) {
 	s, ev, _ := x.verdict(op)
 	return s, ev
+}
+
+// SupportAll is the first of ops' [Conn.Support] verdicts that is not
+// [forgeapi.SupportYes], with its evidence, or the last op's; it sends
+// nothing.
+func (x *Conn) SupportAll(ops ...Op) (forgeapi.Support, forgeapi.Evidence) {
+	var s forgeapi.Support
+	var ev forgeapi.Evidence
+	for _, op := range ops {
+		if s, ev = x.Support(op); s != forgeapi.SupportYes {
+			break
+		}
+	}
+	return s, ev
+}
+
+// ID is a positive id as a route segment, or the refusal
+// [forgeapi.CodeRequestInvalid] of one that is not positive, which names no
+// record GitHub holds, before any request.
+func ID(n int64) (string, error) {
+	if n < 1 {
+		return "", Invalid(Say("the id is not positive"))
+	}
+	return strconv.FormatInt(n, 10), nil
 }
 
 // Require is [Conn.Support]'s verdict as a refusal, nil where op is served:
@@ -114,6 +178,9 @@ func (x *Conn) verdict(op Op) (forgeapi.Support, forgeapi.Evidence, *transport.F
 	if !ok {
 		return forgeapi.SupportNo, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "this library carries no such operation for this product"}, nil
 	}
+	if row.HostedOnly && !x.Hosted() {
+		return forgeapi.SupportNo, hostedOnly, nil
+	}
 	floor := x.floor(&row)
 	if floor == "" {
 		return forgeapi.SupportYes, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "served on every version of this product"}, nil
@@ -130,6 +197,13 @@ func (x *Conn) verdict(op Op) (forgeapi.Support, forgeapi.Evidence, *transport.F
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceMetadata, Detail: "the instance's version is not read yet"}, nil
 }
+
+// hostedOnly is the evidence of a row only github.com serves.
+var hostedOnly = forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "served on github.com alone: no self-managed release lists the route"}
+
+// Hosted reports whether this client's instance is github.com, which serves
+// routes and request members no GHES release lists.
+func (x *Conn) Hosted() bool { return x.client.Caps().Instance == forgeapi.GitHubDotCom }
 
 func below(floor string) forgeapi.Evidence {
 	return forgeapi.Evidence{Source: forgeapi.EvidenceVersion, Detail: "served from " + floor, Floor: floor}
@@ -154,38 +228,126 @@ func (x *Conn) floor(row *spec.Row) string {
 	return row.Floor
 }
 
-// Read sends op's row on this client as a read and decodes its answer into
-// into: a 2xx answer, or one at a status call lists. Any other status is the
-// base's refusal. A row under a version floor reads the instance's version
-// first where the held state is due, and is refused below the floor with
-// nothing of its own sent. It answers nil, a *forgeapi.Error or a context
-// error.
-func (x *Conn) Read(ctx context.Context, op Op, call Call, into any) (Answer, error) {
-	e, row, ok := x.served(op)
+// Read sends call's row of op on this client as a read and decodes its
+// answer into into: a 2xx answer, or one at a status call lists. Any other
+// status is the base's refusal. A row under a version floor reads the
+// instance's version first where the held state is due, and is refused below
+// the floor with nothing of its own sent. It answers nil, a *forgeapi.Error
+// or a context error.
+func (x *Conn) Read(ctx context.Context, op Op, call *Call, into any) (Answer, error) {
+	return x.exchange(ctx, op, call, into, reads)
+}
+
+// ReadAsApp is [Conn.Read]'s checks and answer for a request sent by
+// [link.Conn.SendAsApp] under the App's JWT, with the installation id of the
+// App source the client's token came from. A client whose source is no creds
+// App source is refused [forgeapi.CodeRequestInvalid] with nothing sent.
+func (x *Conn) ReadAsApp(ctx context.Context, op Op, call *Call, into any) (Answer, int64, error) {
+	ctx, variant, row, req, err := x.prepare(ctx, op, call, into, reads)
+	if err != nil {
+		return Answer{}, 0, err
+	}
+	resp, installation, err := x.base.SendAsApp(ctx, variant, row.Name, req)
+	if err != nil {
+		return Answer{}, 0, errorOf(err)
+	}
+	return x.answer(ctx, &row, req, resp), installation, nil
+}
+
+// Write is [Conn.Read] for a row declared a write: sent once with the
+// write mark and never retried, its outcome unknown
+// ([forgeapi.CodeOutcomeUnknown]) where the forge may have acted with no
+// answer read. A row that is not a REST write is refused
+// [forgeapi.CodeRequestInvalid] with nothing sent.
+func (x *Conn) Write(ctx context.Context, op Op, call *Call, into any) (Answer, error) {
+	return x.exchange(ctx, op, call, into, writes)
+}
+
+// An exchange's kind, which its row must declare.
+type kind int
+
+const (
+	reads kind = iota
+	writes
+)
+
+// admits reports whether row is a REST exchange of kind k.
+func (k kind) admits(row *spec.Row) bool {
+	switch {
+	case row.Document:
+		return false
+	case k == writes:
+		return row.Exchange == spec.ExchangeWrite
+	}
+	return row.Exchange == spec.ExchangeRead || row.Exchange == spec.ExchangePreflight
+}
+
+func (x *Conn) exchange(ctx context.Context, op Op, call *Call, into any, k kind) (Answer, error) {
+	ctx, variant, row, req, err := x.prepare(ctx, op, call, into, k)
+	if err != nil {
+		return Answer{}, err
+	}
+	resp, err := x.base.Send(ctx, variant, row.Name, req)
+	if err != nil {
+		return Answer{}, errorOf(err)
+	}
+	return x.answer(ctx, &row, req, resp), nil
+}
+
+// prepare is the request call makes of op's row on this client, with the
+// context its exchange is sent on and the variant it is sent as, or the
+// refusal of a call the row does not admit, of a row that is not of kind k,
+// or of a version under the row's floor, each with nothing of the row's own
+// sent.
+func (x *Conn) prepare(ctx context.Context, op Op, call *Call, into any, k kind) (context.Context, string, spec.Row, *transport.Request, error) {
+	e, _, ok := x.served(op)
 	if !ok {
-		return Answer{}, x.Require(ctx, op)
+		return ctx, "", spec.Row{}, nil, x.Require(ctx, op)
 	}
-	if row.Document || row.Exchange != spec.ExchangeRead && row.Exchange != spec.ExchangePreflight {
-		return Answer{}, link.ErrorOf(local(e.Op(), "this operation's row is not a REST read"))
+	variant, row, ok := chosen(e, call)
+	if !ok {
+		return ctx, "", spec.Row{}, nil, link.ErrorOf(local(e.Op(), "this operation declares no such variant or row"))
 	}
-	req, fe := request(e.Op(), &row, &call, into)
+	if !k.admits(&row) {
+		return ctx, "", spec.Row{}, nil, link.ErrorOf(local(e.Op(), "this operation's row is not a REST exchange of this kind"))
+	}
+	req, fe := request(e.Op(), &row, call, into)
 	if fe != nil {
-		return Answer{}, link.ErrorOf(fe)
+		return ctx, "", spec.Row{}, nil, link.ErrorOf(fe)
+	}
+	if row.HostedOnly && !x.Hosted() {
+		return ctx, "", spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, hostedOnly)
 	}
 	if floor := x.floor(&row); floor != "" {
 		var version string
 		var err error
 		if ctx, version, err = x.base.Version(ctx); err != nil {
-			return Answer{}, errorOf(err)
+			return ctx, "", spec.Row{}, nil, errorOf(err)
 		}
 		if !spec.VersionAtLeast(version, floor) {
-			return Answer{}, x.refuse(ctx, op, forgeapi.SupportNo, below(floor))
+			return ctx, "", spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, below(floor))
 		}
 	}
-	resp, err := x.base.Send(ctx, e.Variants[0].Name, row.Name, req)
-	if err != nil {
-		return Answer{}, errorOf(err)
+	return ctx, variant, row, req, nil
+}
+
+// chosen is the variant call takes of e and the row it sends: call's Row, or
+// the variant's start row where it names none.
+func chosen(e *spec.Entry, call *Call) (string, spec.Row, bool) {
+	v := e.Variants[0]
+	if call.Variant != "" {
+		i := slices.IndexFunc(e.Variants, func(v spec.Variant) bool { return v.Name == e.Method+":"+call.Variant })
+		if i < 0 {
+			return "", spec.Row{}, false
+		}
+		v = e.Variants[i]
 	}
+	row, ok := e.Row(cmp.Or(call.Row, v.Row))
+	return v.Name, row, ok
+}
+
+// answer is resp as req's [Answer], its refusal carrying row's Needs.
+func (x *Conn) answer(ctx context.Context, row *spec.Row, req *transport.Request, resp *transport.Response) Answer {
 	wire := x.base.Wire()
 	return Answer{Status: resp.Status, refuse: func(code string, said transport.Quoted) *transport.Failure {
 		fe := wire.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, code, codes.Answered[code], said)
@@ -193,7 +355,193 @@ func (x *Conn) Read(ctx context.Context, op Op, call Call, into any) (Answer, er
 			fe.Needs = append(fe.Needs, transport.Own(need))
 		}
 		return fe
-	}}, nil
+	}}
+}
+
+// Rows is one list page as an extension decoded it.
+type Rows[T any] struct {
+	// Total is the forge's stated count of the whole list, nil where it
+	// states none.
+	Total *int
+	// Window is the count GitHub states for a route that serves at most a
+	// window of it, where the rows cannot be held to Total.
+	Window *int
+	// Items are the rows the page answers.
+	Items []T
+	// Answered is how many rows the forge's page held before any was
+	// dropped, which says whether the page was full.
+	Answered int
+}
+
+// List reads one page of op's paged REST read on this client under opts as
+// a base page: call is the page's request, its page keys the walk's own, and
+// rows decodes each answer, held in a W, into the page's rows. Its
+// continuation names the operation, call's segments and the options, so
+// [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
+// [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
+// [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
+// [forgeapi.CodeListSinceInvalid]. The row's query declares page and per_page.
+func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forgeapi.ListOption, rows func(Answer, *W) (Rows[T], error)) (forgeapi.Page[T], error) {
+	var held W
+	ctx, variant, row, req, err := x.prepare(ctx, op, call, &held, reads)
+	if err != nil {
+		return forgeapi.Page[T]{}, err
+	}
+	var got Rows[T]
+	next, partial, err := x.base.List(ctx, variant, row.Name, strings.Join(call.Segments, "/"), call.Runs, opts, req,
+		func(resp *transport.Response) (link.PageRows, error) {
+			var decoded error
+			got, decoded = rows(x.answer(ctx, &row, req, resp), &held)
+			return link.PageRows{Answered: got.Answered, Window: got.Window}, decoded
+		})
+	if err != nil {
+		return forgeapi.Page[T]{}, errorOf(err)
+	}
+	page := forgeapi.Page[T]{Items: got.Items, Next: forgeapi.Cursor(next), Total: got.Total}
+	page.Partial, _ = partial.(*forgeapi.Partial)
+	return page, nil
+}
+
+// Listing is a list call's options as every list resolves them.
+type Listing struct {
+	// After is the continuation the call resumes at, empty for the first
+	// page.
+	After forgeapi.Cursor
+	// PageBound is the rows a page asks for.
+	PageBound int
+	// State is the run state [forgeapi.WithRunState] names, where StateSet.
+	State    forgeapi.RunState
+	StateSet bool
+}
+
+// Resolve is opts resolved as every list resolves them, or the refusal a
+// list answers them with, with nothing sent; no extension list takes
+// [forgeapi.WithSince] or [forgeapi.WithTagPrefix].
+func Resolve(opts []forgeapi.ListOption) (Listing, error) {
+	set, err := link.ListSettings(opts)
+	if err != nil {
+		return Listing{}, errorOf(err)
+	}
+	if set.SinceSet {
+		return Listing{}, link.ErrorOf(transport.Local(codes.ListSinceInvalid, "an extension list takes no WithSince"))
+	}
+	if set.TagPrefixSet {
+		return Listing{}, link.ErrorOf(transport.Local(codes.RequestInvalid, "an extension list takes no WithTagPrefix"))
+	}
+	return Listing{
+		After: forgeapi.Cursor(set.After), PageBound: set.PageBound,
+		State: forgeapi.RunState(set.RunState), StateSet: set.RunStateSet,
+	}, nil
+}
+
+// The GitHub wire shapes the base decodes for an extension, named here
+// because an extension may import no internal package but this one
+// (https://docs.github.com/en/rest/actions/workflow-runs).
+type (
+	// GitHubRun is one workflow run.
+	GitHubRun = githubwire.WorkflowRun
+	// GitHubRuns is one page of a workflow run list.
+	GitHubRuns = githubwire.WorkflowRuns
+	// GitHubRepoRecord is one repository record.
+	GitHubRepoRecord = githubwire.RestRepo
+	// GitHubAccount is a user, an organization or an enterprise: an App's
+	// owner or an installation's account.
+	GitHubAccount = githubwire.RestAccount
+)
+
+// DecodeGitHubRun is w as the base decodes a GitHub workflow run, an unknown
+// status, conclusion or event counted as the base counts its own.
+func (x *Conn) DecodeGitHubRun(w *GitHubRun) forgeapi.Run {
+	run, _ := x.base.Run(w).(forgeapi.Run)
+	return run
+}
+
+// DecodeGitHubRepo is w as the base decodes a GitHub repository record, false
+// where the record names no repository the base answers: an empty full
+// name, no positive id or no addressable owner.
+func (x *Conn) DecodeGitHubRepo(w *GitHubRepoRecord) (forgeapi.Repository, bool) {
+	held, ok := x.base.Repo(w)
+	repo, _ := held.(forgeapi.Repository)
+	return repo, ok
+}
+
+// DecodeGitHubOwner is w as the base decodes a GitHub account. An
+// enterprise, which carries a slug and no login, answers no login and
+// [forgeapi.OwnerUnknown].
+func (x *Conn) DecodeGitHubOwner(w *GitHubAccount) forgeapi.Owner {
+	owner, _ := x.base.Owner(w).(forgeapi.Owner)
+	return owner
+}
+
+// AppKeyValid reports whether pem is a private key the App GitHub names
+// issuer can sign with, by the rules [creds.ParseAppKeyPEM] holds.
+func AppKeyValid(issuer string, pem masked.Secret) bool {
+	_, err := creds.ParseAppKeyPEM(issuer, []byte(pem.Reveal()))
+	return err == nil
+}
+
+// FakeInstance is an option a test fake passes to all its clients and
+// credential sources to be an instance of its own. It appends a path no
+// other answer in the process names to their instance identity and leaves
+// their web base URL unchanged, so they share no account and no hold with
+// another fake's clients.
+func FakeInstance() forgeapi.Option {
+	own, ok := link.FakeInstance().(forgeapi.Option)
+	if !ok {
+		panic("seam: link.FakeInstance answers a forgeapi.Option")
+	}
+	return own
+}
+
+// Unmapped counts and logs value, read in field, as a member outside the
+// mapping table of an enumeration the extension decodes, as the base counts
+// its own.
+func (x *Conn) Unmapped(field Words, value string) { x.base.Unmapped(field.q, value) }
+
+// Partial is a list's partial marker for reason, counted as the base counts
+// its own: fetched rows read and at least omitted left.
+func (x *Conn) Partial(reason forgeapi.PartialReason, fetched, omitted int) *forgeapi.Partial {
+	p, _ := x.base.Partial(int(reason), fetched).(*forgeapi.Partial)
+	p.OmittedAtLeast = omitted
+	return p
+}
+
+// RepoSegments is repo's owner and name as two route segments, or the
+// refusal [forgeapi.CodeRepoRefInvalid] of a reference that is not a GitHub
+// repository's, with nothing sent.
+func RepoSegments(repo forgeapi.RepoRef) ([]string, error) {
+	return ownerAndName(forgeapi.FamilyGitHub, repo)
+}
+
+// GiteaRepoSegments is [RepoSegments] for a Gitea or Forgejo repository.
+func GiteaRepoSegments(repo forgeapi.RepoRef) ([]string, error) {
+	return ownerAndName(forgeapi.FamilyGitea, repo)
+}
+
+func ownerAndName(f forgeapi.Family, repo forgeapi.RepoRef) ([]string, error) {
+	if err := familyRepo(f, repo); err != nil {
+		return nil, err
+	}
+	owner, name, _ := strings.Cut(repo.Selector, "/")
+	return []string{owner, name}, nil
+}
+
+// GitLabProject is the call naming GitLab project repo, its namespace path
+// as its first segment, then rest, or the refusal
+// [forgeapi.CodeRepoRefInvalid] of a reference of another family or one
+// that is not a GitLab project path, before any request.
+func GitLabProject(repo forgeapi.RepoRef, rest ...string) (*Call, error) {
+	if err := familyRepo(forgeapi.FamilyGitLab, repo); err != nil {
+		return nil, err
+	}
+	return &Call{Segments: append([]string{repo.Selector}, rest...), Project: true}, nil
+}
+
+func familyRepo(f forgeapi.Family, repo forgeapi.RepoRef) error {
+	if repo.Family != forgeapi.FamilyUnknown && repo.Family != f {
+		return link.ErrorOf(transport.Local(codes.RepoRefInvalid, "repository reference belongs to another family"))
+	}
+	return forgeapi.ValidateSelector(f, repo.Selector)
 }
 
 // served is op's entry on this client's product and the row its variant
@@ -202,7 +550,7 @@ func (x *Conn) served(op Op) (*spec.Entry, spec.Row, bool) {
 	product := x.base.Product()
 	for i := range spec.Table {
 		e := &spec.Table[i]
-		if e.Method != op.method || e.Product != product {
+		if e.Method != op.method || e.Package != op.pkg || e.Product != product {
 			continue
 		}
 		if e.Support != spec.Supported || len(e.Variants) == 0 {
@@ -235,7 +583,14 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 		if next == len(call.Segments) {
 			break
 		}
-		parts = append(parts, transport.Segment(call.Segments[next]))
+		switch {
+		case call.Project && next == 0:
+			parts = append(parts, transport.ProjectPath(call.Segments[next]))
+		case slices.Contains(call.Names, next):
+			parts = append(parts, transport.Name(call.Segments[next]))
+		default:
+			parts = append(parts, transport.Segment(call.Segments[next]))
+		}
 		next++
 	}
 	if next != strings.Count(template, "{") || next != len(call.Segments) {
@@ -246,7 +601,10 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 		fe.Op = op
 		return nil, fe
 	}
-	return &transport.Request{Op: op, Method: method, Built: path, Query: call.Query, Into: into, Answers: call.Answers}, nil
+	return &transport.Request{
+		Op: op, Method: method, Built: path, Query: call.Query, Into: into, Answers: call.Answers,
+		Body: call.Body, Secrets: call.Secrets,
+	}, nil
 }
 
 func local(op, message string) *transport.Failure {

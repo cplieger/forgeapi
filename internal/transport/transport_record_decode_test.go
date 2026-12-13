@@ -98,8 +98,8 @@ func TestADecodeLineCarriesItsClassAndNoInput(t *testing.T) {
 		{name: "a_string_into_a_number", body: `{"n":"` + path + `"}`, want: `^decoding response: a value of the wrong JSON type at byte \d+$`},
 		{name: "a_string_that_is_not_unicode", body: "{\"name\":\"" + path + "\xff\"}", want: `^decoding response: a string that is not Unicode text at byte \d+$`},
 		{name: "a_cut_document", body: `{"name":"` + path, want: `^decoding response: malformed JSON at byte \d+$`},
-		{name: "a_repeated_credential_name", body: `{"` + token + `":1,"` + token + `":2}`, want: `^decoding response: a member name repeated$`},
-		{name: "a_second_value", body: `{"name":"x"} "` + path + `"`, want: `^decoding response: data after the value$`},
+		{name: "a_repeated_credential_name", body: `{"` + token + `":1,"` + token + `":2}`, want: `^decoding response: a member name repeated at byte \d+$`},
+		{name: "a_second_value", body: `{"name":"x"} "` + path + `"`, want: `^decoding response: data after the value at byte \d+$`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -164,9 +164,11 @@ func TestADecodeLineCarriesTheOffsetTheDecoderReports(t *testing.T) {
 		body string
 		want string
 	}{
-		{name: "a_string_that_is_not_unicode", body: "{\"name\":\"a\xff\"}", want: "decoding response: a string that is not Unicode text at byte " + strconv.Itoa(len(`{"name"`))},
-		{name: "a_later_string_that_is_not_unicode", body: "{\"id\":1,\"name\":\"a\xff\"}", want: "decoding response: a string that is not Unicode text at byte " + strconv.Itoa(len(`{"id":1,"name"`))},
+		{name: "a_string_that_is_not_unicode", body: "{\"name\":\"a\xff\"}", want: "decoding response: a string that is not Unicode text at byte " + strconv.Itoa(len(`{"name":`))},
+		{name: "a_later_string_that_is_not_unicode", body: "{\"id\":1,\"name\":\"a\xff\"}", want: "decoding response: a string that is not Unicode text at byte " + strconv.Itoa(len(`{"id":1,"name":`))},
 		{name: "a_trailing_comma", body: `{"name":"x",}`, want: "decoding response: malformed JSON at byte " + strconv.Itoa(len(`{"name":"x"`))},
+		{name: "a_repeated_member", body: `{"name":"x","name":"y"}`, want: "decoding response: a member name repeated at byte " + strconv.Itoa(len(`{"name":"x",`))},
+		{name: "a_second_value", body: `{"name":"x"} 1`, want: "decoding response: data after the value at byte " + strconv.Itoa(len(`{"name":"x"} `))},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var into struct {

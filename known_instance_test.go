@@ -65,7 +65,7 @@ func forgeFake(t *testing.T, header http.Header, routes map[string]string) *rero
 func openOnWire(t *testing.T, conn forgeapi.Connection, wire http.RoundTripper) (*forgeapi.Client, error) {
 	t.Helper()
 	conn.Credential = newBearerSource()
-	client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithWireTransport(wire),
+	client, err := forgeapi.Open(t.Context(), conn, forgeapi.FakeInstance(), forgeapi.WithWireTransport(wire),
 		forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
 	if err == nil {
 		t.Cleanup(client.Close)
@@ -352,8 +352,8 @@ func TestAKnownInstanceReachesAProxyByName(t *testing.T) {
 	} {
 		t.Run(test.want, func(t *testing.T) {
 			proxy := startConnectProxy(t, "")
-			client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: test.web, Proxy: proxy.url, Credential: probeCredential{}},
-				forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+			opts := []forgeapi.Option{forgeapi.WithPrivateAddresses(true), forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler))}
+			client, err := forgeapi.Open(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: test.web, Proxy: proxy.url}, opts...), opts...)
 			if err == nil {
 				_, err = client.Whoami(t.Context())
 				client.Close()

@@ -7,6 +7,7 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
+	"github.com/cplieger/go/masked"
 )
 
 // AppJWTSource is the [forgeapi.CredentialSource] of one GitHub App's own
@@ -75,6 +76,12 @@ func (s *AppJWTSource) Token(ctx context.Context) (string, error) {
 // Acquire answers Token's JWT with the App's identity, the same for the
 // source's life, and its numeric App ID where the issuer is one.
 func (s *AppJWTSource) Acquire(ctx context.Context) (forgeapi.Acquisition, error) {
+	if link.Peeked(ctx) {
+		if s.app > 0 {
+			return newAcquisition(masked.Secret{}, s.facts()), nil
+		}
+		return nil, nil
+	}
 	jwt, err := s.key.sign(ctx, opToken)
 	if err != nil {
 		return nil, err

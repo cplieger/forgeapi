@@ -301,15 +301,8 @@ func (g *governor) take(name string, units, floor int) (*reservation, heldPool, 
 
 // check is take's verdict with nothing reserved. The caller holds a's lock.
 func (g *governor) check(a *quotaAccount, names []string, units, floor int, now time.Time) (heldPool, bool) {
-	for _, n := range names {
-		until := a.holds[n]
-		if now.Before(a.every) && a.every.After(until) {
-			until = a.every
-		}
-		if !now.Before(until) {
-			continue
-		}
-		return heldPool{name: n, remaining: budgetRemainingUnknown, until: until, spent: true}, false
+	if held, ok := a.holding(names, now); ok {
+		return held, false
 	}
 	for _, n := range names {
 		p, ok := a.pools[n]
@@ -331,6 +324,30 @@ func (g *governor) check(a *quotaAccount, names []string, units, floor int, now 
 		return heldPool{name: n, remaining: remaining, reset: p.reset, spent: floor == 0}, false
 	}
 	return heldPool{}, true
+}
+
+// holding is the hold an answer stated that stands at now on the first of
+// names it holds. The caller holds a's lock.
+func (a *quotaAccount) holding(names []string, now time.Time) (heldPool, bool) {
+	for _, n := range names {
+		until := a.holds[n]
+		if now.Before(a.every) && a.every.After(until) {
+			until = a.every
+		}
+		if now.Before(until) {
+			return heldPool{name: n, remaining: budgetRemainingUnknown, until: until, spent: true}, true
+		}
+	}
+	return heldPool{}, false
+}
+
+// standing is the hold that stands, at the send, on a pool res reserved, on
+// the account res counts on then: a join since its admission may have moved
+// it onto an account an earlier answer holds.
+func (g *governor) standing(res *reservation) (heldPool, bool) {
+	a := res.lock(g)
+	defer a.mu.Unlock()
+	return a.holding(res.pools, g.now())
 }
 
 func (g *governor) deferred(op string) {

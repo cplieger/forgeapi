@@ -2,6 +2,92 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.51
+
+This dev tag brings back issues, labels, commit statuses, runs, releases and tags on `*forgeapi.Client`, adds the writes beside them, and adds the `gitlab/ci` and `gitea/actions` extension packages, the `run` writes of `github/actions`, and the fakes `gitlab/gitlabtest` and `gitea/giteatest`. Pull requests and the merge arrive in a later dev tag. Four changes reach code written against `v3.0.0-dev.50`.
+
+The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with its route and price in its godoc:
+
+- Issues: `ListIssues`, `ListMyIssues`, `ReadIssue`, `CreateIssue`, `EditIssue`, `CloseIssue`, `ReopenIssue`, `LockIssue`, `UnlockIssue` and `AddComment`, with the list options `WithState` and `WithLabels`.
+- Labels: `ListLabels`, `AddLabels`, `RemoveLabels`, `CreateLabel`, `EditLabel` and `DeleteLabel`.
+- Checks and runs: `CommitStatus`, `SetCommitStatus`, `ListRuns`, `ReadRun`, `RerunFailedRun` and `CancelRun`, with the list option `WithSince`.
+- Releases and tags: `ListReleases`, `LatestRelease`, `ReleaseByTag`, `CreateRelease`, `EditRelease`, `DeleteRelease`, `AddReleaseAsset`, `DeleteReleaseAsset`, `ListTags`, `CreateTag` and `DeleteTag`, with the list option `WithTagPrefix`.
+- Repositories: `EditRepo`, `ArchiveRepo` and `UnarchiveRepo`.
+- In `github/actions`: `RerunRun`, `ApproveRun`, `PendingDeployments` and `ReviewDeployments`. In `gitlab/ci`: `PlayManualJobs`. In `gitea/actions`: `RerunRun` and `ApproveRun`, which answers `SupportNo` on Forgejo before any request.
+
+### Edits, in order
+
+1. Replace `Repository.Private` with `Repository.Visibility`: `VisibilityPrivate`, `VisibilityPublic` or the new `VisibilityInternal`. A GitHub Enterprise internal repository and a GitLab internal project now read `VisibilityInternal` where `Private` was true, and on Gitea and Forgejo a public repository under a private owner reads `VisibilityInternal` where `Private` was false. `WithVisibility(VisibilityPrivate)` no longer lists internal repositories; pass `WithVisibility(VisibilityInternal)` for them.
+2. Expect a cancelled run or check to read `CheckCancelled` and a skipped one `CheckSkipped` in `Run.Conclusion` and `github/actions`' job conclusions, where `v3.0.0-dev.50` read both as `CheckNeutral`. Add the two members, and `CheckPending`, to any exhaustive switch over `CheckState`.
+3. Expect `ListRepos(WithOwner(user))` on a GitLab user whose first page of projects is empty, under `WithVisibility` only where the user has no project at any level, to carry `Page.Partial` with `PartialProfileHidden`, since GitLab answers a private profile the same way, and `ListAll` over it to answer `CodeListIncomplete`, where `v3.0.0-dev.50` answered an empty complete page.
+4. Expect `CapCanPush` of an archived GitHub, Gitea or Forgejo repository to answer no, as GitLab's already did, and a GitHub write to an archived repository, such as a `github/actions` variable write, to be refused with `CodeRepoArchived` where it was a forbidden with no code.
+
+### From v3.0.0-dev.16
+
+A consumer still on `v3.0.0-dev.16` that waited for the work-item operations does the edits of every section from `v3.0.0-dev.17` on, then these. Each operation is now a method on the `*forgeapi.Client` that `Open` answers, in place of the family client's method or the `Issues`, `Labels`, `Checks` and `Releases` interfaces.
+
+1. Call `ListIssues`, `ListMyIssues`, `ReadIssue`, `CreateIssue` and `ReopenIssue` with their `v3.0.0-dev.16` arguments. `ListIssues` refuses `ListStateMerged` with `CodeListStateInvalid`, and `ListMyIssues` refuses `WithState` with `CodeRequestInvalid`, since it lists open issues alone.
+2. Pass `CloseIssue` a fourth argument, `forgeapi.IssueClose{}` for the close `v3.0.0-dev.16` sent, or with `Reason` set to the close reason GitHub records; another forge refuses a reason with `CodeRequestInvalid` before any request.
+3. Call `ListLabels`, `AddLabels` and `RemoveLabels` with their `v3.0.0-dev.16` arguments.
+4. Call `CommitStatus` with its `v3.0.0-dev.16` arguments, and read `CommitChecks.Moved` where it read `CommitChecks.Successor`.
+5. Call `ListRuns` and `RerunFailedRun` with their `v3.0.0-dev.16` arguments, `WithSince` included. Read a run's state from `Run.State`, now a `RunState` (queued, in progress, waiting or completed), and its result from `Run.Conclusion`, the `CheckState` that `v3.0.0-dev.16` held in `Run.State`.
+6. Store a `CheckState` by its `String` spelling: `CheckNeutral` is now 3 and `CheckPending` 4, where `v3.0.0-dev.16` numbered them the other way.
+7. Call `ListReleases` and `CreateRelease` with their `v3.0.0-dev.16` arguments. On GitLab, a `NewRelease` with `Draft` or `Prerelease` set is refused with `CodeRequestInvalid` before any request, where `v3.0.0-dev.16` dropped both and created a published release.
+
+## Upgrading to v3.0.0-dev.49
+
+This dev tag makes every `github/githubtest` fake an instance of its own, so two fakes in one process share no account and no hold. The API is unchanged.
+
+### Edits, in order
+
+1. In a test that uses `github/githubtest`, expect a hold from one fake to hold only that fake's clients and credential sources. In `v3.0.0-dev.48` it also held the clients of every other github.com fake in the process on the same account.
+2. To make two clients share an account, build both from one fake. Use `Fake.Client`, or use the connection and every option that `Fake.Connection` returns, since one of those options gives the fake its identity.
+3. In an `AttemptHook` on a fake's client, compare `Attempt.Instance` and `Quota.Instance` with each other, not with a fixed string. They are now the fake's web base followed by a path of its own, such as `/fake3`.
+
+## Upgrading to v3.0.0-dev.45
+
+This dev tag sends no request while a hold an earlier answer stated stands on the account the request spends. The API is unchanged.
+
+Every client of one account on one instance shares that account's holds. A client whose source names its account before any token is held from its first attempt, before `AttemptHook.Before` runs. Its first `Before` carries that account as `Quota`, with no `Joined`. Such a source is a `creds` App source whose installation is known at `Open`, or a `creds` App JWT source whose key names its App by its numeric App ID.
+
+Any other client learns its account from its first token, or from `Whoami` for a user account. Its attempts now meet that account's holds right before the send.
+
+A held attempt that already ran `Before` gets its one `After` with `DispatchUnsent` and `ResultUnsent`. A `creds` App source's own lookups and mints meet its App's holds where its key names the App by its numeric App ID. A key that names the App by its client ID gives the source no App account, so its lookups and mints meet no other source's hold. `AppSource.Revoke` under a hold on its installation sends nothing and answers `CodeReserveHeld` with `Error.Source` set. A revoke that sent nothing keeps the cached token for a retry, unless a 401 dropped it meanwhile.
+
+### Edits, in order
+
+1. Expect `CodeReserveHeld`, with `KindDeferred`, `Status` 0 and the held pool's figures, from an attempt on an account under a hold, with nothing sent, where `v3.0.0-dev.44` sent it.
+
+## Upgrading to v3.0.0-dev.41
+
+This dev tag makes `apps.ReadInstallationRepo` tell a public repository the installation holds from one it does not. The API is unchanged.
+
+### Edits, in order
+
+1. Expect `apps.ReadInstallationRepo` to answer `KindNotFound` with `CodeGone` for a public repository the installation does not hold, where `v3.0.0-dev.40` answered the repository. GitHub serves a public repository to any token, so the read now also sends `GET /repos/{owner}/{repo}/installation` under the App's JWT for a public repository, and reads a 404 or another installation's id there as the repository gone. The read costs 1 to 3 requests, where it cost 1 to 2. A private repository is read as before.
+
+## Upgrading to v3.0.0-dev.38
+
+This dev tag adds GitHub's Actions and Apps extension packages, `github/actions` and `github/apps`, and the run types they answer. A consumer of `v3.0.0-dev.37` makes no edit: the root package, `creds`, `gitcred`, `github/owners` and `github/githubtest` only gain names, and every operation they already had answers as before, except the two changes below.
+
+The added names:
+
+- In `forgeapi`: `Run`, `RunRef`, `RunState` (`RunUnknown`, `RunQueued`, `RunInProgress`, `RunWaiting`, `RunCompleted`), `CheckState` (`CheckUnknown`, `CheckPassing`, `CheckFailing`, `CheckNeutral`), `WaitReason` (`WaitUnknown`, `WaitApproval`, `WaitForkApproval`), `RunTrigger` (`TriggerUnknown`, `TriggerPush`, `TriggerPullRequest`, `TriggerSchedule`, `TriggerManual`, `TriggerOther`, `TriggerMergeQueue`), the list option `WithRunState`, and the codes `CodeGone` and `CodeScopeNotVisible`, which `Codes()` now lists. Every list of the base package refuses `WithRunState` with `CodeRequestInvalid` before any request: only a list of runs takes it.
+- In `github/githubtest`: `NewTLS`, `Fake.Connection`, `Fake.Actions`, `Fake.Apps`, `EnvScope` and the record types the two fakes hold. A fake's existing routes answer as before.
+- The packages `github/actions` and `github/apps`, whose functions [Extensions](extensions.md) lists.
+
+Two changes reach existing code without an edit. The first is on the wire: the connection `creds` opens with no credential for its OAuth exchanges with the forge, the device sign-in's start and poll, a stored source's refresh and `RevokeRecord`'s revocation of a GitLab device sign-in, now keeps no idle HTTP/1 connection and speaks HTTP/1.1 alone where Go's HTTP/2 debug log may be on (`GODEBUG=http2debug=1` or `2`), as a connection holding a credential already did. Its answers are unchanged.
+
+The second is in the facts a source reports: a `creds` App source whose grant names no repository now reports `SourceFacts.WholeGrant` on every acquisition, where `v3.0.0-dev.37` reported it only when GitHub answered `repository_selection` "all". An installation set to selected repositories, and a GitHub Enterprise Server answer that names no selection, now report the whole grant too, since the token reaches every repository the installation does. A consumer that reads `Acquisition.Facts()` itself sees the new value. A grant that names `Repositories` or `RepositoryIDs` still reports no whole grant.
+
+## Upgrading to v3.0.0-dev.36
+
+This dev tag answers each call inside a credential source's hold of a refusal with that refusal's status and figures, where `v3.0.0-dev.31` to `v3.0.0-dev.35` answered `Status` 0 and no figures. The API is unchanged.
+
+### Edits, in order
+
+1. Expect a `creds` source's held repeat to carry the refusal's `Error.Status` and its figures in `Error.Pool`, `Error.Remaining`, `Error.Reset` and `Error.Secondary`, where it answered 0. An App source's call after a refused mint answers that mint's status again, such as its 422. A call after a reinstall ended the source answers `CodeCredentialChanged` with the lookup's status again. A `Poll` after a poll's answer ended the grant answers that status again. `Error.RetryAfter` stays the time the hold has left, zero once a reinstall ended the source. Pace requests from `Client.BudgetState`, not from a repeated error's figures.
+
 ## Upgrading to v3.0.0-dev.31
 
 This dev tag gives a credential source's failure the status of the forge's answer to the source's own request, where `v3.0.0-dev.17` to `v3.0.0-dev.30` answered `Status` 0 for every source's failure. The API is unchanged.
@@ -47,7 +133,7 @@ A consumer still on `v3.0.0-dev.13` for its credentials takes every section from
 
 ### The stored source
 
-1. Replace `creds.NewStoredSource(store, key, conn, opts...)` with `creds.NewStoredSource(conn, store, key, binding, opts...)`, `binding` being the committed record's `Binding`. Expect `CodeReconnectRequired` from a source whose record's `Binding`, destination, `WebBaseURL` or `Family` is not its own, so a connection whose API base, CA, client certificate, proxy or options changed is saved again before its source hands out a token.
+1. Replace `creds.NewStoredSource(store, key, conn, opts...)` with `creds.NewStoredSource(conn, store, key, binding, opts...)`, `binding` being the committed record's `Binding`. Set `conn.Family` to the record's family, `FamilyGitHub`, `FamilyGitLab` or `FamilyGitea`: the source refuses a `conn` with no family with `CodeConnectionInvalid`, where the old source accepted one. Expect `CodeReconnectRequired` from a source whose record's `Binding`, destination, `WebBaseURL` or `Family` is not its own, so a connection whose API base, CA, client certificate, proxy or options changed is saved again before its source hands out a token.
 2. Hand a client the `*creds.StoredSource` itself, or `src.Committed()` for a client that must never refresh on its own, never a type of your own that holds the source in a field: the client passes a refreshed token only from a source that vouches its identity, and ends one that does not at its first refresh with `CodeReconnectRequired`. A refresh keeps the client's account, so no `Whoami` follows it.
 
 ### The device sign-in
@@ -58,7 +144,7 @@ A consumer still on `v3.0.0-dev.13` for its credentials takes every section from
 
 ### GitHub App sources
 
-1. Keep `creds.ParseAppKeyPEM`, `creds.NewAppKey`, the `Installation` selectors, `creds.AppGrant`, `creds.AppSourceConfig` and `creds.NewAppSource(conn, key, cfg, opts...)` as they are. Expect `CodeConnectionInvalid` for a `conn` that sets `Credential` or `Anonymous`, and `CodePlaintextRefused` for a plaintext base.
+1. Keep `creds.ParseAppKeyPEM`, `creds.NewAppKey`, the `Installation` selectors, `creds.AppGrant`, `creds.AppSourceConfig` and `creds.NewAppSource(conn, key, cfg, opts...)` as they are, and set `Family: forgeapi.FamilyGitHub` on `conn`, which an App source now requires. Expect `CodeConnectionInvalid` for a `conn` that pins another family or none, or that sets `Credential` or `Anonymous`, and `CodePlaintextRefused` for a plaintext base.
 2. Reveal the JWT where a string is needed: `(*AppKey).JWT(ctx)` now answers a `masked.Secret`, so a function taking `func(context.Context) (string, error)` gets `func(ctx context.Context) (string, error) { j, err := key.JWT(ctx); return j.Reveal(), err }`.
 3. Expect a mint that may have reached GitHub, a 5xx or a lost answer, to be sent once per call and answer `KindTransient` with `Retryable` true, where the old source sent it again inside the call; retry on your next run. A mint that left nothing, such as a refused dial, is still sent again inside the call.
 4. Build a new source where `Token`, `Resolve` or `Mint` answers `CodeCredentialChanged`: a source that looks its installation up keeps that id for its life, and after a 404 ends on another id, a reinstall, where the old source followed the new id. An `InstallationByID` source never answers it.

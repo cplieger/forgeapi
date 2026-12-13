@@ -30,3 +30,13 @@ func RepoCapabilities() []RepoCap {
 		CapCanPush,
 	}
 }
+
+// Fields returns every field key in declaration order, the
+// list a caller walks to read each of the scope's support answers. A release
+// only adds a key.
+func Fields() []Field {
+	return []Field{
+		FieldRunCreatedAt,
+		FieldRunWaitingOn,
+	}
+}

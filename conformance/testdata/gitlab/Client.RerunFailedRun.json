@@ -1,0 +1,24 @@
+{
+  "//": "cut from the pipeline response GitLab documents for \"Retry jobs in a pipeline\" in its pipelines API documentation at v19.6.3-ee, whose retry route presents the Pipeline entity with 201, read 2026-12-12; trimmed to the fields the documented answer and the canonical subject share; ids, URLs and times replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/v4/projects/example%2Fexample/pipelines/{}/retry",
+      "status": 201,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 31,
+        "iid": 4,
+        "project_id": 3,
+        "status": "pending",
+        "ref": "main",
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-02T00:00:00Z",
+        "web_url": "https://forge.example/example/example/-/pipelines/31"
+      }
+    }
+  ]
+}

@@ -145,7 +145,7 @@ type Conn struct { //nolint:govet // fieldalignment: the field order is this typ
 	refused         func(status int, member Member) bool
 	apiBase         *url.URL
 	web             *url.URL
-	wire            *http.Transport
+	wire            *wires
 	read            *http.Client
 	mutate          *http.Client
 	gov             *governor
@@ -263,7 +263,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 		return nil, nil, err
 	}
 
-	wire := newWire(conn, set, opts, allowedPorts(set, web, apiBase), tlsCfg, proxy)
+	wire := newWires(conn, set, opts, allowedPorts(set, web, apiBase), tlsCfg, proxy)
 
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
@@ -307,12 +307,7 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	}
 	c.witness.Store(witnessFirst(opts.Witness))
 	c.gov = newGovernor(set, &c.counters, opts.Family, opts.Clock, opts.PoolParent)
-	if set.Anonymous {
-		q := Quota{Instance: instanceOf(web), Kind: QuotaAnonymous}
-		c.gov.bound.Store(&binding{acct: c.registry.account(q), quota: q})
-	} else {
-		c.gov.bound.Store(&binding{acct: newQuotaAccount(), quota: pendingQuota(web)})
-	}
+	c.gov.bound.Store(c.firstBinding(set, web))
 	c.cache = httpcache.New(httpcache.Config{Held: familyFields, MaxBytes: cmp.Or(set.ReadCacheBytes, -1), FreeNotModified: opts.FreeNotModified})
 
 	// The attempt hook sits beneath the retry layer, so it sees one call per
@@ -692,7 +687,7 @@ func loggerOf(set *Settings) *slog.Logger {
 // arithmetic a resolved budget cannot carry.
 func checkBudget(set *Settings) error {
 	b := set.Bounds
-	negatives := []int{b.ListPages, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
+	negatives := []int{b.ListPages, b.StatusPages, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
 	for _, n := range negatives {
 		if n < 0 {
 			return local(codes.BudgetInvalid, "a budget option is negative")
@@ -968,10 +963,11 @@ func addressPolicy(set *Settings) ssrf.AddressPolicy {
 	return ssrf.IsPublicAddr
 }
 
-// newWire is the connection's http.Transport: ssrf's dial under this
+// newWire is one of the connection's http.Transports: ssrf's dial under this
 // connection's address policy and ports, through its proxy when one is set,
-// with the dial bound on every dial path.
-func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error)) *http.Transport {
+// with the dial bound on every dial path, and protected where it is to carry
+// a secret ([protectWire]).
+func newWire(set *Settings, opts *Options, ports []uint16, tlsCfg *tls.Config, proxy func(*http.Request) (*url.URL, error), protected bool) *http.Transport {
 	dialOpts := []ssrf.TransportOption{
 		ssrf.WithAddressPolicy(addressPolicy(set)),
 		ssrf.WithAllowedPorts(ports...),
@@ -989,11 +985,13 @@ func newWire(conn *Config, set *Settings, opts *Options, ports []uint16, tlsCfg 
 		)
 	}
 	wire := ssrf.SafeTransport(dialOpts...)
-	wire.TLSClientConfig = tlsCfg
+	// Each wire takes its own copy: Go's HTTP/2 setup adds "h2" to the
+	// config's NextProtos, which would make a later HTTP/1 wire offer it.
+	wire.TLSClientConfig = tlsCfg.Clone()
 	wire.TLSHandshakeTimeout = handshakeTimeout
 	wire.ResponseHeaderTimeout = headerTimeout
 	wire.MaxIdleConnsPerHost = set.Bounds.ReadConcurrency + set.Bounds.MutationConcurrency
-	if set.WireTransport == nil && secretBearing(conn, set) {
+	if protected {
 		protectWire(wire, loggerOf(set))
 	}
 	// Under a proxy net/http dials https through DialTLSContext alone, so the
@@ -1084,6 +1082,23 @@ func (c *Conn) Bind(kind QuotaKind, id int64) {
 	c.gov.join(q, c.registry.account(q))
 }
 
+// firstBinding is the account a client's first attempt is admitted on: the
+// instance's anonymous account, the one its credential names before any token
+// ([Accounted]), or else a pending account of its own.
+func (c *Conn) firstBinding(set *Settings, web *url.URL) *binding {
+	q := Quota{Instance: instanceOf(web) + set.InstanceMount, Kind: QuotaAnonymous}
+	if !set.Anonymous {
+		q.Kind = QuotaPending
+		if a, ok := set.Credential.(Accounted); ok {
+			q.Kind, q.ID = a.Account()
+		}
+	}
+	if q.Kind == QuotaPending {
+		return &binding{acct: newQuotaAccount(), quota: pendingQuota(q.Instance)}
+	}
+	return &binding{acct: c.registry.account(q), quota: q}
+}
+
 // Logger is the injected logger, for the family's own lines.
 func (c *Conn) Logger() *slog.Logger { return c.logger }
 
@@ -1164,7 +1179,7 @@ func (c *Conn) ForgeIDIn(address string) int64 {
 func (c *Conn) Price(cost int) { c.gov.price(cost) }
 
 // Close releases this connection's pool, the idle connections of the ssrf
-// transport Open built, and empties its read cache. A substitute
+// transports Open built, and empties its read cache. A substitute
 // wire is its author's, so Close never reaches it.
 func (c *Conn) Close() {
 	c.wire.CloseIdleConnections()
@@ -1178,9 +1193,17 @@ type Request struct {
 	// [Request.NoCredential] request with no Body; [Conn.Do] refuses either
 	// other pairing before anything is sent.
 	Form url.Values
+	// Raw is a body sent as these bytes under ContentType, a release
+	// asset's own bytes or a multipart form the family built; [Conn.Do]
+	// refuses it beside a JSON or form body, or with no ContentType,
+	// before anything is sent.
+	Raw         []byte
+	ContentType string
 	// Secrets are values the request carries beyond the connection's own, a
-	// form's refresh token or device code: every text quoted from its answer
-	// ([Response.Quote], the failure's message) redacts each.
+	// form's refresh token or device code, or a code in its path: every text
+	// quoted from its answer ([Response.Quote], the failure's message)
+	// redacts each, and the request takes the connection's protected wire
+	// ([wires]).
 	Secrets []masked.Secret
 	// Into is the value [Conn.Do] decodes a successful answer's body into, inside
 	// the operation's deadline; an undecodable body is the call's error. On a GET,
@@ -1233,6 +1256,10 @@ type Request struct {
 	// held answer is consulted or kept for it: every answer is the
 	// instance's own 200, with the headers that answer carries.
 	Unconditional bool
+	// WholeGrant says the answer is read as the installation's whole grant:
+	// each attempt is refused unsent, [codes.RequestInvalid], where the token
+	// its source answered does not report that grant ([SourceFacts]).
+	WholeGrant bool
 	// Exchange is what this exchange does on the instance, as its row declares;
 	// the mutation gate, the client, the interval, the read cache, the reserve
 	// and the hook's write mark read it, never the method or the context. The
@@ -1580,7 +1607,8 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 // undeclared refuses a request whose row declared no exchange kind or no replay
 // policy, or a replay its kind never takes: a write is resent at most once and
 // a mint never, by the transport. It refuses a form body beside a JSON body or
-// on a request carrying the credential, which a form's own secrets replace.
+// on a request carrying the credential, which a form's own secrets replace,
+// and a raw body beside either or naming no content type.
 func (c *Conn) undeclared(req *Request) *Failure {
 	var why string
 	switch {
@@ -1597,9 +1625,26 @@ func (c *Conn) undeclared(req *Request) *Failure {
 	case len(req.Form) > 0 && !req.NoCredential:
 		why = "a form body is never sent with the connection's credential"
 	default:
+		why = rawRefusal(req)
+	}
+	if why == "" {
 		return nil
 	}
 	return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0, own(why))
+}
+
+// rawRefusal is why req's raw body cannot be sent as req names it, empty
+// where it can or req names none.
+func rawRefusal(req *Request) string {
+	switch {
+	case req.Raw == nil:
+		return ""
+	case req.Body != nil || len(req.Form) > 0:
+		return "the request names a raw body beside a JSON or form body"
+	case req.ContentType == "":
+		return "the request names a raw body and no content type"
+	}
+	return ""
 }
 
 // unroutable refuses a request that names its path twice, or whose path the
@@ -1793,6 +1838,8 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	var payload []byte
 	contentType := "application/json"
 	switch {
+	case req.Raw != nil:
+		payload, contentType = req.Raw, req.ContentType
 	case len(req.Form) > 0:
 		payload, contentType = []byte(req.Form.Encode()), "application/x-www-form-urlencoded"
 	case req.Body != nil:
@@ -1868,9 +1915,10 @@ func (c *Conn) authorize(r *http.Request, op string, decl *declared) (*http.Requ
 // token is the source's token for one attempt, or the refusal that sends it
 // nowhere: a write dispatched after its call's preflight whose source is not
 // ready, which would wait on a refresh between the last read and the write; a
-// source's failure; or a zero token with no error, which would otherwise send
-// an authenticated call as an anonymous one. The operation's own context
-// ending answers its sentinel.
+// source's failure; a zero token with no error, which would otherwise send
+// an authenticated call as an anonymous one; or, on a whole-grant request, a
+// token whose facts do not report the whole grant. The operation's own
+// context ending answers its sentinel.
 func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Secret, error) {
 	if decl.kind == ExchangeWrite && preflighted(ctx) && !c.credential.Ready() {
 		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.SourceFailed, codes.KindTransient,
@@ -1885,6 +1933,9 @@ func (c *Conn) token(ctx context.Context, op string, decl *declared) (masked.Sec
 	case acq.Token.IsZero():
 		return masked.Secret{}, &unsentAttemptError{err: c.sourceFail(op, codes.ReconnectRequired, codes.KindUnauthorized,
 			"the credential source answered no token")}
+	case decl.wholeGrant && !acq.Facts.WholeGrant:
+		return masked.Secret{}, &unsentAttemptError{err: c.fail(op, codes.RequestInvalid, codes.KindUnknown, 0,
+			own("the installation inventory needs the installation's whole grant: this client's source does not report it for its token"))}
 	}
 	switch f := acq.Facts; {
 	case f.Installation > 0:
@@ -2304,15 +2355,19 @@ func decodeText(cause error) Quoted {
 	if syntax, ok := errors.AsType[*json.SyntaxError](cause); ok {
 		return own(prefix + "malformed JSON" + atByte(syntax.Offset))
 	}
+	var at string
+	if positioned, ok := errors.AsType[*jsonx.OffsetError](cause); ok {
+		at = atByte(int64(positioned.Offset))
+	}
 	switch {
 	case errors.Is(cause, jsonx.ErrDuplicateKey):
-		return own(prefix + "a member name repeated")
+		return own(prefix + "a member name repeated" + at)
 	case errors.Is(cause, jsonx.ErrTrailingData):
-		return own(prefix + "data after the value")
+		return own(prefix + "data after the value" + at)
 	case errors.Is(cause, jsonx.ErrInvalidUTF8):
-		return own(prefix + "a string that is not Unicode text" + atByte(endingNumber(cause)))
+		return own(prefix + "a string that is not Unicode text" + at)
 	case errors.Is(cause, jsonx.ErrMalformed):
-		return own(prefix + "malformed JSON" + atByte(endingNumber(cause)))
+		return own(prefix + "malformed JSON" + at)
 	}
 	return own(prefix + "a value its type refused")
 }
@@ -2337,19 +2392,6 @@ func atByte(offset int64) string {
 		return ""
 	}
 	return " at byte " + strconv.FormatInt(offset, 10)
-}
-
-// endingNumber is the number err's text ends with, 0 for none. jsonx states the
-// offset of an invalid string or a malformed document only in its error's
-// text, so the digits alone are read off it.
-func endingNumber(err error) int64 {
-	text := err.Error()
-	head := strings.TrimRightFunc(text, func(r rune) bool { return r >= '0' && r <= '9' })
-	n, parsed := strconv.ParseInt(text[len(head):], 10, 64)
-	if parsed != nil {
-		return 0
-	}
-	return n
 }
 
 // refusal records a failure this library produced instead of a request and returns it,
@@ -2482,21 +2524,34 @@ func IsUnsent(err error) bool {
 	return ok && fe.Unsent
 }
 
-// UnsentWatch records that a request under its context ended on that context
-// before any of it was written, which the context sentinel it answers cannot
-// carry.
-type UnsentWatch struct{ ended atomic.Bool }
+// UnsentWatch watches each exchange sent on its context ([WatchUnsent]): it
+// records that one ended on that context before any of it was written, which
+// the context sentinel it answers cannot carry, and runs its written callback
+// as each attempt writes its first header.
+type UnsentWatch struct {
+	written func()
+	ended   atomic.Bool
+}
 
 type unsentWatchKey struct{}
 
-// WatchUnsent returns ctx carrying a new [UnsentWatch], and the watch.
-func WatchUnsent(ctx context.Context) (context.Context, *UnsentWatch) {
-	w := new(UnsentWatch)
+// WatchUnsent returns ctx carrying a new [UnsentWatch], and the watch. It
+// watches each exchange sent on ctx itself, never a request an exchange's
+// attempt hook or credential source sends on that exchange's context. A
+// non-nil written runs as each watched attempt writes its first header.
+func WatchUnsent(ctx context.Context, written func()) (context.Context, *UnsentWatch) {
+	w := &UnsentWatch{written: written}
 	return context.WithValue(ctx, unsentWatchKey{}, w), w
 }
 
-// Ended reports whether a request under the watch's context ended on that
-// context before any of it was written.
+func (w *UnsentWatch) wrote() {
+	if w != nil && w.written != nil {
+		w.written()
+	}
+}
+
+// Ended reports whether an exchange the watch watches ended on its context
+// before any of it was written.
 func (w *UnsentWatch) Ended() bool { return w.ended.Load() }
 
 // IsThrottled reports whether an error is a throttle the INSTANCE answered the

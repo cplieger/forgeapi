@@ -18,14 +18,24 @@ const ForgejoMarker = "+gitea-"
 type (
 	// User is a user record.
 	User struct {
-		Login    string `json:"login"`
-		FullName string `json:"full_name"`
-		Email    string `json:"email"`
-		WebURL   string `json:"html_url"`
-		// Type is absent on Forgejo, measured on codeberg.org 2026-10-11.
-		Type   string   `json:"type"`
+		Created  time.Time `json:"created"`
+		Login    string    `json:"login"`
+		FullName string    `json:"full_name"`
+		Email    string    `json:"email"`
+		WebURL   string    `json:"html_url"`
+		// Type is absent before Gitea 28 and on Forgejo
+		// (modules/structs/user.go at v1.27.3, v28.4.0 and v17.0.3).
+		Type string `json:"type"`
+		// IsBot is absent on Forgejo 17 and on Gitea, and sent by Forgejo's
+		// development branch (modules/structs/user.go:51 at fd3f0d9b).
+		IsBot  *bool    `json:"is_bot"`
 		Scopes []string `json:"scopes"`
 		ID     int64    `json:"id"`
+	}
+
+	// RepoName is a repository named alone, a fork's parent.
+	RepoName struct {
+		FullName string `json:"full_name"`
 	}
 
 	// Org is an organization record, which carries no page URL.
@@ -47,13 +57,21 @@ type (
 		Description   string       `json:"description"`
 		WebURL        string       `json:"html_url"`
 		CloneURL      string       `json:"clone_url"`
+		CreatedAt     time.Time    `json:"created_at"`
 		UpdatedAt     time.Time    `json:"updated_at"`
+		ArchivedAt    time.Time    `json:"archived_at"`
+		Parent        *RepoName    `json:"parent"`
+		Topics        []string     `json:"topics"`
 		DefaultBranch string       `json:"default_branch"`
 		Permissions   *Permissions `json:"permissions"`
 		HasIssues     *bool        `json:"has_issues"`
 		Private       bool         `json:"private"`
+		Internal      bool         `json:"internal"`
 		Archived      bool         `json:"archived"`
 		Fork          bool         `json:"fork"`
+		Template      bool         `json:"template"`
+		Mirror        bool         `json:"mirror"`
+		Empty         bool         `json:"empty"`
 
 		// The merge-strategy flags. An absent flag reads false, which is its
 		// meaning: a product whose record does not carry a style's flag does not
@@ -121,3 +139,23 @@ func ExposedStrategies(r *Repo) []string {
 func APIRoot(web *url.URL) string {
 	return strings.TrimSuffix(web.String(), "/") + "/api/v1"
 }
+
+// The commit status wire shapes (modules/structs/status.go at Gitea v1.27.3
+// and Forgejo v17.0.3).
+type (
+	// Status is one commit status.
+	Status struct {
+		CreatedAt   time.Time `json:"created_at"`
+		UpdatedAt   time.Time `json:"updated_at"`
+		Context     string    `json:"context"`
+		Description string    `json:"description"`
+		TargetURL   string    `json:"target_url"`
+		Status      string    `json:"status"`
+	}
+
+	// CombinedStatus is one page of a commit's latest statuses.
+	CombinedStatus struct {
+		SHA      string   `json:"sha"`
+		Statuses []Status `json:"statuses"`
+	}
+)

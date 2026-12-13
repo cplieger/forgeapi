@@ -166,3 +166,22 @@ func TestPageCall_resumes_a_wide_position_as_it_was_minted(t *testing.T) {
 		t.Errorf("ResumeWide(MintWide(%v)) reading %d numbers = nil error, want the continuation refused", want, len(want)+1)
 	}
 }
+
+// A continuation names the run state it was minted under, so a walk under
+// another state, or under none, cannot resume it.
+func TestPageCall_refuses_a_continuation_minted_under_another_run_state(t *testing.T) {
+	under := func(state RunState) *ListSettings {
+		return pageSettings(t, func(s *ListSettings) { s.RunState, s.RunStateSet = state, true })
+	}
+	minted := newPageCall(ProductGitHub, pageConnection, "ListWorkflowRuns", pageRepo("example/repo"), under(RunQueued)).Mint("p", 2)
+	for name, set := range map[string]*ListSettings{"another state": under(RunCompleted), "no state": pageSettings(t)} {
+		_, err := newPageCall(ProductGitHub, pageConnection, "ListWorkflowRuns", pageRepo("example/repo"), set).Resume(minted, "p", 1)
+		var fe *Failure
+		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
+			t.Errorf("Resume under %s = %v, want code %q", name, err, codes.CursorInvalid)
+		}
+	}
+	if _, err := newPageCall(ProductGitHub, pageConnection, "ListWorkflowRuns", pageRepo("example/repo"), under(RunQueued)).Resume(minted, "p", 1); err != nil {
+		t.Errorf("Resume under the minting state = %v, want the position", err)
+	}
+}

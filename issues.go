@@ -1,0 +1,598 @@
+package forgeapi
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
+)
+
+// IssueRef addresses one issue within a repository.
+type IssueRef struct {
+	// Number is the issue number the forge's own routes take: GitLab's
+	// project-scoped iid, every other forge's number.
+	Number int
+}
+
+// IssueState is the state of one issue.
+type IssueState int
+
+// The IssueState members.
+const (
+	// IssueStateUnknown is the zero value: the forge sent a state outside its
+	// mapping table, which is counted and logged.
+	IssueStateUnknown IssueState = iota
+	// IssueStateOpen is open.
+	IssueStateOpen
+	// IssueStateClosed is closed.
+	IssueStateClosed
+)
+
+// String returns the member's spelling: "unknown", "open" or "closed".
+func (i IssueState) String() string {
+	return nameOf([]string{nameUnknown, stateOpenName, stateClosedName}, i)
+}
+
+var _ fmt.Stringer = IssueState(0)
+
+// The spellings the item states share.
+const (
+	stateOpenName   = "open"
+	stateClosedName = "closed"
+)
+
+// CloseReason is why an issue reached its state, as GitHub records it.
+type CloseReason int
+
+// The CloseReason members, GitHub's IssueStateReason
+// (https://docs.github.com/en/graphql/reference/enums#issuestatereason).
+const (
+	// CloseReasonUnknown is the zero value: the forge records no reason, as
+	// on an issue never closed, or one outside the mapping table, which is
+	// counted and logged.
+	CloseReasonUnknown CloseReason = iota
+	// CloseCompleted is an issue closed as done.
+	CloseCompleted
+	// CloseNotPlanned is an issue closed as not planned.
+	CloseNotPlanned
+	// CloseDuplicate is an issue closed as a duplicate of another.
+	CloseDuplicate
+	// CloseReopened is the reason GitHub records on an issue opened again
+	// after a close.
+	CloseReopened
+)
+
+// String returns the member's spelling: "unknown", "completed",
+// "not_planned", "duplicate" or "reopened".
+func (r CloseReason) String() string {
+	return nameOf([]string{nameUnknown, memberCompleted, memberNotPlan, memberDuplicate, "reopened"}, r)
+}
+
+var _ fmt.Stringer = CloseReason(0)
+
+// LockReason is why an issue's conversation was locked, as GitHub records
+// it.
+type LockReason int
+
+// The LockReason members, GitHub's LockReason
+// (https://docs.github.com/en/graphql/reference/enums#lockreason).
+const (
+	// LockReasonUnknown is the zero value: no reason recorded, as on an
+	// unlocked issue or one locked with none, or one outside the mapping
+	// table, which is counted and logged.
+	LockReasonUnknown LockReason = iota
+	// LockOffTopic is a conversation locked as off topic.
+	LockOffTopic
+	// LockTooHeated is a conversation locked as too heated.
+	LockTooHeated
+	// LockResolved is a conversation locked as resolved.
+	LockResolved
+	// LockSpam is a conversation locked as spam.
+	LockSpam
+)
+
+// String returns the member's spelling: "unknown", "off_topic",
+// "too_heated", "resolved" or "spam".
+func (r LockReason) String() string {
+	return nameOf([]string{nameUnknown, "off_topic", "too_heated", memberResolved, memberSpam}, r)
+}
+
+var _ fmt.Stringer = LockReason(0)
+
+// IssueType is the kind of work item a GitLab issue is.
+type IssueType int
+
+// The IssueType members, GitLab's issue types
+// (app/models/work_items/types_framework/provider.rb, the base types an
+// issue can take).
+const (
+	// IssueTypeUnknown is the zero value: the forge sent no type, as every
+	// forge but GitLab, or one outside the mapping table, which is counted
+	// and logged.
+	IssueTypeUnknown IssueType = iota
+	// IssueTypeIssue is a plain issue.
+	IssueTypeIssue
+	// IssueTypeIncident is an incident.
+	IssueTypeIncident
+	// IssueTypeTestCase is a test case.
+	IssueTypeTestCase
+	// IssueTypeRequirement is a requirement.
+	IssueTypeRequirement
+	// IssueTypeTask is a task.
+	IssueTypeTask
+	// IssueTypeTicket is a service-desk ticket.
+	IssueTypeTicket
+)
+
+// String returns the member's spelling: "unknown", "issue", "incident",
+// "test_case", "requirement", "task" or "ticket".
+func (t IssueType) String() string {
+	return nameOf([]string{nameUnknown, "issue", "incident", "test_case", "requirement", "task", "ticket"}, t)
+}
+
+var _ fmt.Stringer = IssueType(0)
+
+// IssueLink names an issue by its repository's forge id and its number
+// there, which is how GitLab names a related issue.
+type IssueLink struct {
+	// RepoForgeID is the forge id of the repository the issue lives in.
+	RepoForgeID int64
+	// Ref is the issue's number there.
+	Ref IssueRef
+}
+
+// Issue is one issue. A field only some forges send is zero on the others,
+// its godoc naming the ones that send it.
+type Issue struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, addressing first
+	// Ref addresses it.
+	Ref IssueRef
+	// Repo is the repository it belongs to.
+	Repo RepoRef
+	// ForgeID is the issue's own id on the instance, positive, which a move
+	// within the instance does not keep.
+	ForgeID int64
+	// Title is its title.
+	Title string
+	// Body is its description.
+	Body string
+	// Author is the login of the account that filed it, empty where the
+	// forge names none, as for a deleted account.
+	Author string
+	// AuthorKind is the kind of account Author is.
+	AuthorKind AccountKind
+	// WebURL is its page on the instance.
+	WebURL string
+	// Labels are the labels on it.
+	Labels []Label
+	// Comments is the number of comments people wrote on it, system notes
+	// excluded, or [CountUnknown] where the read does not carry it.
+	Comments int
+	// CreatedAt is when it was filed.
+	CreatedAt time.Time
+	// UpdatedAt is its last update.
+	UpdatedAt time.Time
+	// ClosedAt is when it was last closed, zero on an open issue.
+	ClosedAt time.Time
+	// BodyEditedAt is when its description was last edited, zero where it
+	// never was. Only GitHub sends it, on a document read.
+	BodyEditedAt time.Time
+	// PublishedAt is when it was published. Only GitHub sends it, on a
+	// document read.
+	PublishedAt time.Time
+	// DueDate is when it is due, zero where none is set: GitLab sends a day,
+	// read as midnight UTC, Gitea and Forgejo an instant.
+	DueDate time.Time
+	// State is open or closed.
+	State IssueState
+	// CloseReason is why it reached its state. Only GitHub sends it.
+	CloseReason CloseReason
+	// DuplicateOf is the issue it was closed as a duplicate of, zero where
+	// none or where the credential cannot read that issue. Only GitLab sends
+	// it.
+	DuplicateOf IssueLink
+	// MovedTo is the forge id of the issue it was moved to, zero where it
+	// was not moved. Only GitLab sends it.
+	MovedTo int64
+	// Type is the kind of work item it is. Only GitLab sends it.
+	Type IssueType
+	// TypeName is the name of the issue type its organization defined, empty
+	// where it has none. Only GitHub sends it.
+	TypeName string
+	// Locked reports a conversation locked to collaborators.
+	Locked bool
+	// LockReason is why it was locked. Only GitHub sends it.
+	LockReason LockReason
+	// Partial is set on the issue a write answers where the forge did only
+	// part of what the write asked, nil otherwise and on every read.
+	Partial *Partial
+}
+
+// AccountKind is what kind of account authored an item.
+type AccountKind int
+
+// The AccountKind members, one per account type a forge names: GitHub's
+// Actor implementations, Gitea's user types from 28.
+const (
+	// AccountKindUnknown is the zero value: the answer named no kind, or one
+	// outside the mapping table, which is counted and logged.
+	AccountKindUnknown AccountKind = iota
+	// AccountKindUser is a person's account.
+	AccountKindUser
+	// AccountKindBot is an account the forge marks as a bot, such as a
+	// GitHub App, whose login on some routes carries no "[bot]" suffix.
+	AccountKindBot
+	// AccountKindOrganization is an organization acting as an author.
+	AccountKindOrganization
+	// AccountKindMannequin is GitHub's stand-in for an account an import
+	// brought over and nobody has claimed.
+	AccountKindMannequin
+	// AccountKindEnterpriseUser is a GitHub account an enterprise manages.
+	AccountKindEnterpriseUser
+)
+
+// String returns the member's spelling: "unknown", "user", "bot",
+// "organization", "mannequin" or "enterprise_user".
+func (a AccountKind) String() string {
+	return nameOf([]string{nameUnknown, memberUser, "bot", "organization", "mannequin", "enterprise_user"}, a)
+}
+
+var _ fmt.Stringer = AccountKind(0)
+
+// CountUnknown is the value of a count field whose read did not carry it,
+// [Issue.Comments]. It is negative because zero is a count.
+const CountUnknown = -1
+
+// ListState filters an item list by state.
+type ListState int
+
+// The ListState members.
+const (
+	// ListStateUnknown is the zero value, which no list takes.
+	ListStateUnknown ListState = iota
+	// ListStateOpen lists open items, the default.
+	ListStateOpen
+	// ListStateClosed lists closed items.
+	ListStateClosed
+	// ListStateMerged lists merged pull requests; an issue list refuses it.
+	ListStateMerged
+	// ListStateAll lists every state.
+	ListStateAll
+)
+
+// String returns the member's spelling: "unknown", "open", "closed",
+// "merged" or "all".
+func (l ListState) String() string {
+	return nameOf([]string{nameUnknown, stateOpenName, stateClosedName, "merged", memberAll}, l)
+}
+
+var _ fmt.Stringer = ListState(0)
+
+// WithState holds an item list to the items in state s. [ListStateUnknown] or a
+// value no member holds is refused with [CodeListStateInvalid] before any
+// request, as is a state the list has no items in; the option on a list of
+// something other than items is refused with [CodeRequestInvalid]. A
+// continuation names its state ([WithAfter]).
+//
+// Default: [ListStateOpen].
+func WithState(s ListState) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.State = transport.ListState(s)
+		ls.StateSet = true
+	})
+}
+
+// WithLabels holds an issue list to issues carrying names: every one on
+// GitLab, any one on Gitea and Forgejo, which drop a name the repository
+// lacks, and on GitHub as its labels parameter reads them, which its
+// documentation does not say. A name empty or holding a comma, every forge's
+// separator, is refused with [CodeRequestInvalid] before any request, as is
+// the option on another list; a continuation names its labels ([WithAfter]).
+//
+// Default: no label filter, which an empty names also sets.
+func WithLabels(names ...string) ListOption {
+	held := append([]string(nil), names...)
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.Labels = held
+		ls.LabelsSet = len(held) > 0
+	})
+}
+
+// checkItemFilters refuses a state no member holds and a label filter a
+// forge cannot carry.
+func checkItemFilters(s *transport.ListSettings) error {
+	if s.StateSet && (s.State < transport.ListStateOpen || s.State > transport.ListStateAll) {
+		return localError(CodeListStateInvalid, "state is none of open, closed, merged or all")
+	}
+	for _, n := range s.Labels {
+		if n == "" || strings.Contains(n, ",") {
+			return localError(CodeRequestInvalid, "a label name in the filter is empty or holds a comma, which every forge's filter reads as a separator")
+		}
+	}
+	return nil
+}
+
+// takesNoItemFilter refuses a state or label filter on list, a list of
+// something other than issues, and a tag prefix ([takesNoTagFilter]).
+func takesNoItemFilter(set *transport.ListSettings, list string) error {
+	switch {
+	case set.StateSet:
+		return localError(CodeRequestInvalid, list+" lists no issues and takes no WithState")
+	case set.LabelsSet:
+		return localError(CodeRequestInvalid, list+" lists no issues and takes no WithLabels")
+	}
+	return takesNoTagFilter(set, list)
+}
+
+// issueListing resolves one issue list's options: an owner scope, a
+// visibility and a run state refused, a merged state refused
+// [CodeListStateInvalid], and the state defaulted to open, so a continuation
+// minted without [WithState] resumes under WithState(ListStateOpen).
+func issueListing(set *transport.ListSettings, list string) error {
+	switch {
+	case set.OwnerSet:
+		return localError(CodeRequestInvalid, list+" lists one repository's issues and takes no WithOwner")
+	case set.VisibilitySet:
+		return localError(CodeRequestInvalid, list+" takes no WithVisibility")
+	case set.StateSet && set.State == transport.ListStateMerged:
+		return localError(CodeListStateInvalid, "an issue is never merged, so "+list+" takes no ListStateMerged")
+	}
+	if err := takesNoRunFilter(set, list); err != nil {
+		return err
+	}
+	if err := takesNoTagFilter(set, list); err != nil {
+		return err
+	}
+	if !set.StateSet {
+		set.State, set.StateSet = transport.ListStateOpen, true
+	}
+	return nil
+}
+
+// acrossListing resolves one cross-repository list's options, which take an
+// owner scope and refuse a visibility, a run state, a state and labels: the
+// list is of open items.
+func acrossListing(set *transport.ListSettings, list string) error {
+	switch {
+	case set.VisibilitySet:
+		return localError(CodeRequestInvalid, list+" takes no WithVisibility")
+	case set.StateSet:
+		return localError(CodeRequestInvalid, list+" lists open items alone and takes no WithState")
+	case set.LabelsSet:
+		return localError(CodeRequestInvalid, list+" takes no WithLabels")
+	}
+	if err := takesNoTagFilter(set, list); err != nil {
+		return err
+	}
+	return takesNoRunFilter(set, list)
+}
+
+// checkIssueRef refuses an issue number no forge assigns.
+func checkIssueRef(issue IssueRef) error {
+	if issue.Number <= 0 {
+		return localError(CodeRepoRefInvalid, "the issue number is not positive")
+	}
+	return nil
+}
+
+// ListIssues lists one page of repo's issues, never its pull requests, in
+// the forge's default order. It takes [WithState], [WithLabels],
+// [WithPageBound] and [WithAfter]. Where repo moved, the rows are its new
+// home's and [Page.Moved] names it.
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/issues with state open, closed or all and labels, GitHub's comma-separated label filter, whose population is issues and pull requests both, so a row carrying a pull_request key is dropped and a page can hold fewer rows than its bound; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests per page
+//	GitLab   GET /api/v4/projects/{id}/issues with state opened, closed or all, since the route's own default is all, with_labels_details=true for the labels' colours, and labels, every one of which a row carries; no issue_type filter, so an incident, a test case or a task is a row whose Type says so; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home; X-Total states the page's Total, 1 to 2 requests per page
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed, 1 to 3 requests per page
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues with type=issues, state open, closed or all and labels, the issue search's any-label filter, which drops a name the repository does not define; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; the route reads the issue indexer (routers/api/v1/repo/issue.go ListIssues), so every page is Indexed, 1 to 3 requests per page
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ListIssues  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitHub departs from the normalized contract:
+//
+//	Items[].BodyEditedAt  cannot supply  zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds
+//	Items[].PublishedAt   cannot supply  zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds
+//	Items[].DueDate       cannot supply  zero: GitHub's issues carry no due date
+//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Total                 cannot supply  nil: the route states no total
+//
+// GitLab departs from the normalized contract:
+//
+//	Items[].Ref           differs in spelling  iid int, the project's own sequence
+//	Items[].State         differs in spelling  state string, opened
+//	Items[].AuthorKind    cannot supply        AccountKindUnknown: the author is a UserBasic, which carries no bot key (lib/api/entities/issue_basic.rb:25, user_basic.rb)
+//	Items[].BodyEditedAt  cannot supply        zero: the issue record carries no edit time
+//	Items[].PublishedAt   cannot supply        zero: the issue record carries no publish time
+//	Items[].CloseReason   cannot supply        CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName      cannot supply        empty: the issue record carries no organization-defined type
+//	Items[].LockReason    cannot supply        LockReasonUnknown: the issue record carries no lock reason
+//
+// Gitea departs from the normalized contract:
+//
+//	Items[].AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Items[].BodyEditedAt  cannot supply  zero: the issue record carries no edit time
+//	Items[].PublishedAt   cannot supply  zero: the issue record carries no publish time
+//	Items[].CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName      cannot supply  empty: the issue record carries no organization-defined type
+//	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//
+// Forgejo departs from the normalized contract:
+//
+//	Items[].AuthorKind    cannot supply  AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one
+//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Items[].BodyEditedAt  cannot supply  zero: the issue record carries no edit time
+//	Items[].PublishedAt   cannot supply  zero: the issue record carries no publish time
+//	Items[].CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName      cannot supply  empty: the issue record carries no organization-defined type
+//	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error) {
+	v, err := c.d.listIssues(ctx, repo, opts...)
+	return v, errOf(err)
+}
+
+// ListMyIssues lists one page of the open issues the account filed, in every
+// repository it can read, or under [WithOwner] every open issue in that
+// owner's repositories. It takes [WithOwner], [WithPageBound] and
+// [WithAfter]. Each row names its own repository in [Issue.Repo].
+//
+// Per forge:
+//
+//	GitHub   the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories; every page is Indexed, and a walk past the search's 1,000th result ends with result_window, 0 to 1 request per page
+//	GitLab   GET /api/v4/issues with scope=created_by_me and state=opened; under an owner scope the owner's kind first, by name through the OwnerLookup document, which answers any group or user the token can see where GET /api/v4/namespaces/{owner} answers only the token's own user and its groups, a group before a user; a group's open issues by GET /api/v4/groups/{id}/issues with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true and per_page=20, then each project's GET /api/v4/projects/{id}/issues with state=opened and per_page=100, the page ending at a project whose issues continue, so a page can hold more rows than its bound; an empty first page of a user's projects, GitLab's answer for a private profile too, is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference, 1 to 22 requests per page
+//	Gitea    GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total, 1 to 2 requests per page
+//	Forgejo  GET /api/v1/repos/issues/search with type=issues and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open issue in that owner's repositories; before the first page, GET /api/v1/settings/api where the client holds no max_response_items, which Open's walk reads and a pinned connection does not; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; X-Total-Count states the page's Total, 1 to 2 requests per page
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ListMyIssues:credential  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
+//	ListMyIssues:owner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListMyIssues:digitowner  GitHub graphql, estimate 2, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
+//
+// GitHub departs from the normalized contract:
+//
+//	Items[].DueDate          cannot supply  zero: GitHub's issues carry no due date
+//	Items[].MovedTo          cannot supply  zero: no record names an issue it moved to
+//	Items[].Type             cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Total                    cannot supply  nil: the issueCount counts results the search's window does not serve past the 1,000th
+//	error, owner unresolved  cannot supply  empty: an owner the search index holds no account for answers issueCount 0 and no error
+//
+// GitLab departs from the normalized contract:
+//
+//	Items[].Ref                        differs in spelling  iid int, the project's own sequence
+//	Items[].State                      differs in spelling  state string, opened
+//	Items[].AuthorKind                 cannot supply        AccountKindUnknown: the author is a UserBasic, which carries no bot key (lib/api/entities/issue_basic.rb:25, user_basic.rb)
+//	Items[].BodyEditedAt               cannot supply        zero: the issue record carries no edit time
+//	Items[].PublishedAt                cannot supply        zero: the issue record carries no publish time
+//	Items[].CloseReason                cannot supply        CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName                   cannot supply        empty: the issue record carries no organization-defined type
+//	Items[].LockReason                 cannot supply        LockReasonUnknown: the issue record carries no lock reason
+//	Total, under a user's owner scope  cannot supply        nil: the walk reads one route per project and none states the user's total
+//
+// Gitea departs from the normalized contract:
+//
+//	Items[].AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Items[].BodyEditedAt  cannot supply  zero: the issue record carries no edit time
+//	Items[].PublishedAt   cannot supply  zero: the issue record carries no publish time
+//	Items[].CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName      cannot supply  empty: the issue record carries no organization-defined type
+//	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//
+// Forgejo departs from the normalized contract:
+//
+//	Items[].AuthorKind    cannot supply  AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one
+//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Items[].BodyEditedAt  cannot supply  zero: the issue record carries no edit time
+//	Items[].PublishedAt   cannot supply  zero: the issue record carries no publish time
+//	Items[].CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName      cannot supply  empty: the issue record carries no organization-defined type
+//	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
+	v, err := c.d.listMyIssues(ctx, opts...)
+	return v, errOf(err)
+}
+
+// ReadIssue reads one issue by its number. A number naming a pull request
+// answers [KindNotFound]. An issue transferred to another repository is read
+// where it now lives, [Issue.Repo] naming that repository; a repository that
+// moved answers [CodeRepoRefStale] with [Error.Moved].
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests
+//	GitLab   GET /api/v4/projects/{id}/issues/{iid}; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries, 1 to 2 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries, 1 to 2 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries, 1 to 2 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ReadIssue  GitHub core, estimate 1, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1
+//
+// GitHub departs from the normalized contract:
+//
+//	BodyEditedAt  cannot supply  zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds
+//	PublishedAt   cannot supply  zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds
+//	DueDate       cannot supply  zero: GitHub's issues carry no due date
+//	DuplicateOf   cannot supply  zero: no record names a duplicate
+//	MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//
+// GitLab departs from the normalized contract:
+//
+//	Ref                   differs in spelling  iid int, the project's own sequence
+//	State                 differs in spelling  state string, opened
+//	AuthorKind            cannot supply        AccountKindUnknown: the author is a UserBasic, which carries no bot key (lib/api/entities/issue_basic.rb:25, user_basic.rb)
+//	BodyEditedAt          cannot supply        zero: the issue record carries no edit time
+//	PublishedAt           cannot supply        zero: the issue record carries no publish time
+//	CloseReason           cannot supply        CloseReasonUnknown: the issue record carries no reason
+//	TypeName              cannot supply        empty: the issue record carries no organization-defined type
+//	LockReason            cannot supply        LockReasonUnknown: the issue record carries no lock reason
+//	Labels[].Color        cannot supply        empty: the single read answers its labels as names (lib/api/entities/issue_basic.rb:13-19), the label detail parameter belonging to the list routes
+//	Labels[].Description  cannot supply        empty: the single read answers its labels as names
+//
+// Gitea departs from the normalized contract:
+//
+//	AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	DuplicateOf   cannot supply  zero: no record names a duplicate
+//	MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	BodyEditedAt  cannot supply  zero: the issue record carries no edit time
+//	PublishedAt   cannot supply  zero: the issue record carries no publish time
+//	CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	TypeName      cannot supply  empty: the issue record carries no organization-defined type
+//	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//
+// Forgejo departs from the normalized contract:
+//
+//	AuthorKind    cannot supply  AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one
+//	DuplicateOf   cannot supply  zero: no record names a duplicate
+//	MovedTo       cannot supply  zero: no record names an issue it moved to
+//	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
+//	BodyEditedAt  cannot supply  zero: the issue record carries no edit time
+//	PublishedAt   cannot supply  zero: the issue record carries no publish time
+//	CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	TypeName      cannot supply  empty: the issue record carries no organization-defined type
+//	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
+	v, err := c.d.readIssue(ctx, repo, issue)
+	return v, errOf(err)
+}
+
+// memberOf maps raw, a forge's spelling read in field, through table on
+// conn: an absent value unknown and uncounted, a value outside table unknown
+// and counted.
+func memberOf[T ~int](conn *transport.Conn, field, raw string, table map[string]T) T {
+	if raw == "" {
+		return 0
+	}
+	v, ok := table[raw]
+	if !ok {
+		unmappedOn(conn, field, raw)
+	}
+	return v
+}
+
+// unmappedOn counts and logs raw, a value read in field no table on conn
+// maps.
+func unmappedOn(conn *transport.Conn, field, raw string) {
+	if counters := conn.Counters(); counters.UnknownEnumValue != nil {
+		counters.UnknownEnumValue(conn.Product(), transport.Own(field))
+	}
+	conn.Logger().Warn("forgeapi unmapped enumeration value",
+		"family", Family(conn.Product()).String(), "field", field, "value", conn.Enumerated(nil, raw))
+}

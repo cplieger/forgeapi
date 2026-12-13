@@ -352,7 +352,7 @@ func TestListAllEndsWhereTheSourceChangesItsTokenBetweenPages(t *testing.T) {
 	route := giteaUserReposRoute
 	in := giteaPagedServer(t, map[string][]string{route: {"[" + giteaRepoNamed("one", 1) + "]", "[" + giteaRepoNamed("two", 2) + "]"}}, 0)
 	src := &switchingSource{}
-	client, err := giteaOpen(&Connection{WebBaseURL: in.server.URL, Credential: src}, time.Now,
+	client, err := giteaOpen(&Connection{WebBaseURL: in.server.URL, Credential: src}, time.Now, in.own,
 		WithWireTransport(in.server.Client().Transport), WithPlaintextHTTP(true), WithPrivateAddresses(true))
 	if err != nil {
 		t.Fatalf("Setup: giteaOpen: %v", err)

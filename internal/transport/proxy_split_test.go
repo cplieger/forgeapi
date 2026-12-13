@@ -101,7 +101,7 @@ func TestADirectDialIsRefusedAtThePrivateAddressItDialed(t *testing.T) {
 		t.Fatalf("Setup: Open: %v", err)
 	}
 	t.Cleanup(c.Close)
-	conn, err := c.wire.DialContext(t.Context(), "tcp", l.Addr().String())
+	conn, err := c.wire.open.DialContext(t.Context(), "tcp", l.Addr().String())
 	if err == nil {
 		_ = conn.Close()
 		t.Fatal("a dial to a loopback address on a public connection = connected, want it refused")

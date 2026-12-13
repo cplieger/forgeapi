@@ -1,0 +1,258 @@
+package githubtest
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// Commit is one commit of a repository a [Fake] serves, which the commit
+// route and the CommitRollup document resolve by its id, by a branch of
+// Branches, or by a tag naming it.
+type Commit struct {
+	SHA      string
+	Message  string
+	Branches []string
+}
+
+// Status is one commit status
+// (https://docs.github.com/en/rest/commits/statuses).
+type Status struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	// State is "error", "failure", "pending" or "success".
+	State       string
+	Context     string
+	Description string
+	TargetURL   string
+	ID          int64
+}
+
+// CheckRun is one check run on a commit, as the CommitRollup document's
+// CheckRun answers it.
+type CheckRun struct {
+	StartedAt time.Time
+	// CompletedAt is the zero time answered as null.
+	CompletedAt time.Time
+	Name        string
+	// Status is the REST status, "queued", "in_progress", "completed" or
+	// the others GitHub names.
+	Status string
+	// Conclusion is the REST conclusion of a completed run, "" answered as
+	// null.
+	Conclusion string
+	DetailsURL string
+}
+
+// Commits is the commits, statuses and check runs a [Fake] serves.
+type Commits struct {
+	f        *Fake
+	commits  map[string][]Commit
+	statuses map[string][]Status
+	checks   map[string][]CheckRun
+	mu       sync.Mutex
+	lastID   int64
+}
+
+// Add adds a copy of c to repository repo, "owner/name".
+func (s *Commits) Add(repo string, c *Commit) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.commits == nil {
+		s.commits = map[string][]Commit{}
+	}
+	held := *c
+	held.Branches = slices.Clone(c.Branches)
+	s.commits[repo] = append(s.commits[repo], held)
+}
+
+// AddStatus adds st to commit sha of repo, newest last.
+func (s *Commits) AddStatus(repo, sha string, st *Status) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.statuses == nil {
+		s.statuses = map[string][]Status{}
+	}
+	s.statuses[repo+"@"+sha] = append(s.statuses[repo+"@"+sha], *st)
+	s.lastID = max(s.lastID, st.ID)
+}
+
+// AddCheckRun adds run to commit sha of repo.
+func (s *Commits) AddCheckRun(repo, sha string, run *CheckRun) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.checks == nil {
+		s.checks = map[string][]CheckRun{}
+	}
+	s.checks[repo+"@"+sha] = append(s.checks[repo+"@"+sha], *run)
+}
+
+// Statuses is every status of commit sha of repo, oldest first.
+func (s *Commits) Statuses(repo, sha string) []Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.statuses[repo+"@"+sha])
+}
+
+func (s *Commits) routes(m *http.ServeMux) {
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", authed(s.read))
+	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
+}
+
+// resolve is the commit ref names in repo: a commit's id, one of its
+// branches, or a tag at it; s.mu is held.
+func (s *Commits) resolve(repo, ref string) (Commit, bool) {
+	held := s.commits[repo]
+	if i := slices.IndexFunc(held, func(c Commit) bool { return c.SHA == ref || slices.Contains(c.Branches, ref) }); i >= 0 {
+		return held[i], true
+	}
+	for _, t := range s.f.Releases.Tags(repo) {
+		if t.Name == ref {
+			if i := slices.IndexFunc(held, func(c Commit) bool { return c.SHA == t.Commit }); i >= 0 {
+				return held[i], true
+			}
+		}
+	}
+	return Commit{}, false
+}
+
+// read answers the commit a ref names, 422 where none
+// (https://docs.github.com/en/rest/commits/commits#get-a-commit).
+func (s *Commits) read(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	c, ok := s.resolve(repoOf(r), r.PathValue("ref"))
+	s.mu.Unlock()
+	if !ok {
+		raw(w, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+r.PathValue("ref")+`","documentation_url":"https://docs.github.com/rest/commits/commits#get-a-commit","status":"422"}`)
+		return
+	}
+	send(w, map[string]any{
+		keySHA: c.SHA, keyWebURL: s.f.web + "/" + repoOf(r) + "/commit/" + c.SHA,
+		keyCommit: map[string]any{keyMessage: c.Message},
+	})
+}
+
+// statusStates is the states a status write takes
+// (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status).
+var statusStates = []string{"error", "failure", "pending", "success"}
+
+// setStatus adds a status to a commit the fake holds, its context
+// "default" where the body names none, 422 for another state or an
+// unknown commit.
+func (s *Commits) setStatus(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		State       string `json:"state"`
+		TargetURL   string `json:"target_url"`
+		Description string `json:"description"`
+		Context     string `json:"context"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || !slices.Contains(statusStates, body.State) {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	if body.Context == "" {
+		body.Context = keyDefault
+	}
+	now, login, userID := s.f.now(), s.f.login(), s.f.userID()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	repo, sha := repoOf(r), r.PathValue("sha")
+	if _, ok := s.resolve(repo, sha); !ok {
+		raw(w, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+sha+`","documentation_url":"https://docs.github.com/rest/commits/statuses#create-a-commit-status","status":"422"}`)
+		return
+	}
+	s.lastID++
+	st := Status{ID: s.lastID, State: body.State, Context: body.Context, Description: body.Description, TargetURL: body.TargetURL, CreatedAt: now, UpdatedAt: now}
+	if s.statuses == nil {
+		s.statuses = map[string][]Status{}
+	}
+	s.statuses[repo+"@"+sha] = append(s.statuses[repo+"@"+sha], st)
+	sendAt(w, http.StatusCreated, map[string]any{
+		keyID: st.ID, keyURL: s.f.APIURL() + "/repos/" + repo + "/statuses/" + sha, keyState: st.State,
+		keyDescription: st.Description, "target_url": st.TargetURL, "context": st.Context,
+		keyCreatedAt: stamp(now), keyUpdatedAt: stamp(now), "creator": map[string]any{keyLogin: login, keyID: userID, keyType: typeUser},
+	})
+}
+
+// rollup answers the CommitRollup document: the newest status of each
+// context and every check run of the commit the expression names, a page
+// of them under first and after, with the whole set's counts by state.
+func (f *Fake) rollup(w http.ResponseWriter, v *docVariables) {
+	repo := v.Owner + "/" + v.Name
+	r, ok := f.docRepo(repo)
+	if !ok {
+		f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		return
+	}
+	s := f.Commits
+	s.mu.Lock()
+	c, found := s.resolve(repo, v.Ref)
+	var nodes []map[string]any
+	statusCounts, checkCounts := map[string]int{}, map[string]int{}
+	if found {
+		nodes, statusCounts = newestContexts(s.statuses[repo+"@"+c.SHA])
+		for _, run := range s.checks[repo+"@"+c.SHA] {
+			state := run.Status
+			if state == "completed" {
+				state = run.Conclusion
+			}
+			checkCounts[upper(state)]++
+			nodes = append(nodes, map[string]any{
+				typename: "CheckRun", keyName: run.Name, "status": upper(run.Status), keyConclusion: nullable(upper(run.Conclusion)),
+				"detailsUrl": run.DetailsURL, "startedAt": stamp(run.StartedAt), "completedAt": stamp(run.CompletedAt),
+			})
+		}
+	}
+	s.mu.Unlock()
+	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyObject: nil}
+	if found {
+		var rollup any
+		if len(nodes) > 0 {
+			start, end := window(v, len(nodes))
+			rollup = map[string]any{"contexts": map[string]any{
+				keyTotalCount: len(nodes), "checkRunCountsByState": counts(checkCounts), "statusContextCountsByState": counts(statusCounts),
+				keyPageInfo: map[string]any{keyHasNextPage: end < len(nodes), keyEndCursor: strconv.Itoa(end)},
+				keyNodes:    nodes[start:end],
+			}}
+		}
+		data[keyObject] = map[string]any{typename: "Commit", "oid": c.SHA, "statusCheckRollup": rollup}
+	}
+	f.sendDocument(w, v.First, map[string]any{keyRepository: data})
+}
+
+// newestContexts is the newest status of each context, as a StatusContext
+// node, and the count of each GraphQL state among them.
+func newestContexts(held []Status) (nodes []map[string]any, counted map[string]int) {
+	counted = map[string]int{}
+	seen := map[string]bool{}
+	for i := len(held) - 1; i >= 0; i-- {
+		st := &held[i]
+		if seen[st.Context] {
+			continue
+		}
+		seen[st.Context] = true
+		counted[upper(st.State)]++
+		nodes = append(nodes, map[string]any{
+			typename: "StatusContext", "context": st.Context, keyDescription: st.Description, "targetUrl": st.TargetURL,
+			keyState: upper(st.State), keyCreatedDoc: stamp(st.CreatedAt),
+		})
+	}
+	return nodes, counted
+}
+
+// counts is a count map as a count array, in a fixed order.
+func counts(by map[string]int) []map[string]any {
+	keys := make([]string, 0, len(by))
+	for k := range by {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, map[string]any{keyState: k, "count": by[k]})
+	}
+	return out
+}

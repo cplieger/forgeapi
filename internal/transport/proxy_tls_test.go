@@ -51,7 +51,7 @@ func TestTheForgesClientCertificateGoesOnlyToTheForge(t *testing.T) {
 			}
 			t.Cleanup(c.Close)
 			if !proxied {
-				c.wire.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				c.wire.open.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 					if addr != forgeAddr {
 						return nil, errors.New("no route to " + addr)
 					}
@@ -124,7 +124,7 @@ func stalledConn(t *testing.T, peer *stalledPeer, hook AttemptHook, extra ...opt
 		t.Fatalf("Setup: Open: %v", err)
 	}
 	t.Cleanup(c.Close)
-	c.wire.DialContext = peer.dial
+	c.wire.open.DialContext = peer.dial
 	return c
 }
 
@@ -271,7 +271,7 @@ func TestAStalledHandshakeInATunnelIsUnreachable(t *testing.T) {
 	t.Cleanup(func() { _ = silent.Close(); held.Wait() })
 	p := startProxy(t, proxySpec{scheme: schemeHTTP, forge: silent.Addr().String()})
 	c := proxiedConn(t, forgeURL, p, testDNS(), ca)
-	c.wire.TLSHandshakeTimeout = 200 * time.Millisecond
+	c.wire.open.TLSHandshakeTimeout = 200 * time.Millisecond
 	started := time.Now()
 	err = readRepo(t, c)
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

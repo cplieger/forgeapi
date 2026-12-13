@@ -27,6 +27,14 @@ var (
 	}
 )
 
+// issue is the canonical issue the conformance fixtures carry.
+var issue = githubtest.Issue{
+	ID: 11, Number: 1, State: "open", StateReason: "reopened", Title: "Example issue", Body: "Example issue body.",
+	Author: "example-user", AuthorType: "User", CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	UpdatedAt: repo.UpdatedAt, Labels: []githubtest.Label{{Name: "example-label", Color: "ededed", Description: "Example label."}},
+	Comments: 3, Locked: true, LockReason: "resolved", Type: "Bug",
+}
+
 // seeded is a fake answering as p with the canonical subject: the user, its
 // organization, and one repository the organization owns.
 func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
@@ -35,6 +43,25 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	f.SetUser(&user)
 	f.Owners.Add(org)
 	f.AddRepo(&repo)
+	f.Issues.Add("example/example", &issue)
+	f.Issues.AddLabel("example/example", &githubtest.Label{ID: 31, Name: "example-label", Color: "ededed", Description: "Example label.", Default: true})
+	f.Releases.Add("example/example", &githubtest.Release{
+		ID: 41, TagName: "v1.0.0", Target: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Name: "Example release", Body: "Example release notes.",
+		Author: "example-user", Immutable: true, CreatedAt: time.Unix(1, 0), PublishedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
+		Assets: []githubtest.Asset{{ID: 51, Name: "example.tar.gz", ContentType: "application/gzip", Size: 1024, DownloadCount: 5, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0)}},
+	})
+	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v1.0.0", Commit: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"})
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Branches: []string{"main"}})
+	f.Commits.AddStatus("example/example", "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", &githubtest.Status{
+		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1",
+		CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
+	})
+	f.Actions.AddRun(&githubtest.WorkflowRun{
+		Repo: "example/example", RepoID: 7, ID: 31, RunNumber: 4, Name: "build", DisplayTitle: "Example run",
+		Path: ".github/workflows/build.yml@main", HeadBranch: "main", HeadSHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+		Event: "push", Status: "in_progress", WebURL: "https://forge.example/example/example/actions/runs/31",
+		CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(1, 0), StartedAt: time.Unix(1, 0), CommittedAt: time.Unix(1, 0),
+	})
 	return f
 }
 
@@ -245,16 +272,111 @@ func TestAnAnonymousClientReadsOnlyPublicState(t *testing.T) {
 	}
 }
 
-// TestFakesAnswerAsRecorded holds every route the fake serves to the shape of
-// the conformance fixture recorded for it: each member a fixture's body holds,
-// the fake's answer holds with the same JSON type.
+// sha is the canonical subject's commit.
+const sha = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+
+// recordedRequest is what a fixture route is sent with: a write's body, as
+// GitHub's REST pages document the route's parameters, and an upload's
+// query and type.
+type recordedRequest struct {
+	body, query, contentType string
+}
+
+// writeRequests is each write route of the fixtures, keyed by its method
+// and path, with the request that drives it.
+var writeRequests = map[string]recordedRequest{
+	"POST /repos/example/example/issues":                            {body: `{"title":"Example issue","body":"Example issue body.","type":"Bug","labels":["example-label"]}`},
+	"PATCH /repos/example/example/issues/1":                         {body: `{"state":"closed","state_reason":"completed"}`},
+	"PUT /repos/example/example/issues/1/lock":                      {body: `{"lock_reason":"resolved"}`},
+	"DELETE /repos/example/example/issues/1/lock":                   {},
+	"POST /repos/example/example/issues/1/comments":                 {body: `{"body":"Example comment."}`},
+	"POST /repos/example/example/issues/1/labels":                   {body: `{"labels":["example-label"]}`},
+	"DELETE /repos/example/example/issues/1/labels/example-label":   {},
+	"POST /repos/example/example/labels":                            {body: `{"name":"other-label","color":"ededed","description":"Example label."}`},
+	"PATCH /repos/example/example/labels/example-label":             {body: `{"description":"Example label."}`},
+	"DELETE /repos/example/example/labels/example-label":            {},
+	"POST /repos/example/example/releases":                          {body: `{"tag_name":"v1.0.1","name":"Example release","draft":false,"prerelease":false}`},
+	"PATCH /repos/example/example/releases/41":                      {body: `{"name":"Example release"}`},
+	"DELETE /repos/example/example/releases/41":                     {},
+	"POST /api/uploads/repos/example/example/releases/41/assets":    {body: "example bytes", query: "name=other.tar.gz", contentType: "application/gzip"},
+	"DELETE /repos/example/example/releases/assets/51":              {},
+	"POST /repos/example/example/git/tags":                          {body: `{"tag":"v1.0.1","message":"Example tag.","object":"` + sha + `","type":"commit"}`},
+	"POST /repos/example/example/git/refs":                          {body: `{"ref":"refs/tags/v1.0.1","sha":"` + sha + `"}`},
+	"DELETE /repos/example/example/git/refs/tags/v1.0.0":            {},
+	"POST /repos/example/example/statuses/" + sha:                   {body: `{"state":"success","context":"example/build","description":"Example build."}`},
+	"POST /repos/example/example/actions/runs/{}/cancel":            {},
+	"POST /repos/example/example/actions/runs/{}/rerun-failed-jobs": {},
+	"PATCH /repos/example/example":                                  {body: `{"description":"Example repository."}`},
+	"PUT /repos/example/example/topics":                             {body: `{"names":["example"]}`},
+}
+
+// documentRequests is the document each fixture holding one sends, by the
+// fixture's file name.
+var documentRequests = map[string]string{
+	"Client.CommitStatus.json": `{"operationName":"CommitRollup","variables":{"owner":"example","name":"example","ref":"` + sha + `","first":100}}`,
+	"Client.ListLabels.json":   `{"operationName":"RepoLabels","variables":{"owner":"example","name":"example","first":100}}`,
+	"Client.ListMyIssues.json": `{"operationName":"IssueMine","variables":{"q":"type:issue author:@me state:open","first":100}}`,
+}
+
+// fixtureRoute is one route a conformance fixture records.
+type fixtureRoute struct {
+	Method  string          `json:"method"`
+	Path    string          `json:"path"`
+	Body    json.RawMessage `json:"body"`
+	Status  int             `json:"status"`
+	GraphQL bool            `json:"graphql"`
+}
+
+// TestTwoFakesShareNoHold holds a fake to an instance of its own: a limit
+// one fake answers holds the account on that fake alone, for every client
+// of it, so a client of another fake in the process, on the same account,
+// still sends.
+func TestTwoFakesShareNoHold(t *testing.T) {
+	limited := `{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again.","status":"403"}`
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitHubCom, forgeapi.ProductGHES} {
+		t.Run(p.String(), func(t *testing.T) {
+			for name, tok := range map[string]string{"anonymous": "", "signed_in": "ghp_example"} {
+				t.Run(name, func(t *testing.T) {
+					open := func(f *githubtest.Fake) *forgeapi.Client {
+						c := f.Client(t, tok)
+						if tok != "" {
+							if _, err := c.Whoami(t.Context()); err != nil {
+								t.Fatalf("Setup: Whoami = %v", err)
+							}
+						}
+						return c
+					}
+					held := seeded(t, p)
+					held.Answer("GET /repositories/3", http.StatusForbidden, limited)
+					if e := asError(t, func() error { _, err := open(held).ReadRepo(t.Context(), forgeapi.ByForgeID(3)); return err }()); e.Kind != forgeapi.KindRateLimited {
+						t.Fatalf("Setup: ReadRepo on the limited fake = %v, want rate limited", e)
+					}
+					if e := asError(t, func() error { _, err := open(held).ReadRepo(t.Context(), forgeapi.ByForgeID(3)); return err }()); e.Code != forgeapi.CodeReserveHeld {
+						t.Errorf("ReadRepo by a second client of the limited fake = %v, want the hold", e)
+					}
+					other := seeded(t, p)
+					if _, err := open(other).ReadRepo(t.Context(), forgeapi.ByForgeID(3)); err != nil {
+						t.Errorf("ReadRepo on another fake = %v, want the repository", err)
+					}
+					if n := other.Sent("GET /repositories/3"); n != 1 {
+						t.Errorf("the other fake was sent %d reads, want 1", n)
+					}
+				})
+			}
+		})
+	}
+}
+
+// TestFakesAnswerAsRecorded holds every route the conformance fixtures
+// record to the fake's answer on a freshly seeded fake: the recorded status,
+// and each member the fixture's body holds, held by the fake's with the
+// same JSON type.
 func TestFakesAnswerAsRecorded(t *testing.T) {
 	dir := filepath.Join("..", "..", "conformance", "testdata", "github")
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("Setup: no fixtures under %s: %v", dir, err)
 	}
-	f := seeded(t, forgeapi.ProductGHES)
 	checked := 0
 	for _, file := range files {
 		b, err := os.ReadFile(file)
@@ -262,44 +384,77 @@ func TestFakesAnswerAsRecorded(t *testing.T) {
 			t.Fatalf("Setup: %v", err)
 		}
 		var fx struct {
-			Routes []struct {
-				Method  string          `json:"method"`
-				Path    string          `json:"path"`
-				Body    json.RawMessage `json:"body"`
-				GraphQL bool            `json:"graphql"`
-			} `json:"routes"`
+			Routes []fixtureRoute `json:"routes"`
 		}
 		if err := json.Unmarshal(b, &fx); err != nil {
 			t.Fatalf("Setup: decoding %s: %v", file, err)
 		}
 		for _, w := range fx.Routes {
-			if w.GraphQL || w.Method != http.MethodGet {
-				continue
-			}
-			t.Run(filepath.Base(file)+strings.ReplaceAll(w.Path, "/", "_"), func(t *testing.T) {
-				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+w.Path, http.NoBody)
-				if err != nil {
-					t.Fatalf("Setup: %v", err)
-				}
-				req.Header.Set("Authorization", "Bearer ghp_example")
-				resp, err := http.DefaultClient.Do(req)
-				if err != nil {
-					t.Fatalf("GET %s: %v", w.Path, err)
-				}
-				defer resp.Body.Close()
-				got, _ := io.ReadAll(resp.Body)
-				if resp.StatusCode != http.StatusOK {
-					t.Fatalf("GET %s = %d %s, want 200", w.Path, resp.StatusCode, got)
-				}
-				for _, d := range shapeDiff("", decode(t, w.Body), decode(t, got)) {
-					t.Errorf("GET %s: %s", w.Path, d)
-				}
+			name := filepath.Base(file) + "_" + w.Method + strings.ReplaceAll(w.Path, "/", "_")
+			t.Run(name, func(t *testing.T) {
+				answerAsRecorded(t, filepath.Base(file), &w)
 			})
 			checked++
 		}
 	}
-	if checked < 7 {
-		t.Errorf("checked %d recorded routes, want every GET route of the fixtures", checked)
+	if checked < 60 {
+		t.Errorf("checked %d recorded routes, want every route of the fixtures", checked)
+	}
+}
+
+// answerAsRecorded sends w's request to a freshly seeded fake and holds
+// the answer to w's status and shape.
+func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
+	t.Helper()
+	f := seeded(t, forgeapi.ProductGHES)
+	root := strings.TrimSuffix(f.APIURL(), "/api/v3")
+	method, target, req := w.Method, f.APIURL()+strings.ReplaceAll(w.Path, "/{}", "/31"), recordedRequest{}
+	switch {
+	case w.GraphQL:
+		body, ok := documentRequests[file]
+		if !ok {
+			t.Fatalf("Setup: no document request for %s", file)
+		}
+		method, target, req = http.MethodPost, root+"/api/graphql", recordedRequest{body: body}
+	case strings.HasPrefix(w.Path, "/api/uploads/"):
+		target = root + w.Path
+		fallthrough
+	case w.Method != http.MethodGet:
+		r, ok := writeRequests[w.Method+" "+w.Path]
+		if !ok {
+			t.Fatalf("Setup: no request for %s %s", w.Method, w.Path)
+		}
+		req = r
+	}
+	if req.query != "" {
+		target += "?" + req.query
+	}
+	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(req.body))
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	r.Header.Set("Authorization", "Bearer ghp_example")
+	if req.contentType != "" {
+		r.Header.Set("Content-Type", req.contentType)
+	}
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, w.Path, err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	want := w.Status
+	if want == 0 {
+		want = http.StatusOK
+	}
+	if resp.StatusCode != want {
+		t.Fatalf("%s %s = %d %s, want %d", method, w.Path, resp.StatusCode, got, want)
+	}
+	if len(w.Body) == 0 || string(w.Body) == "null" {
+		return
+	}
+	for _, d := range shapeDiff("", decode(t, w.Body), decode(t, got)) {
+		t.Errorf("%s %s: %s", method, w.Path, d)
 	}
 }
 

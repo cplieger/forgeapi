@@ -2,10 +2,15 @@ package creds
 
 import (
 	"context"
+	"crypto"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -151,7 +156,7 @@ func (q *quotas) onInstallation42(t *testing.T) {
 const identityRepo = `{"id":3,"full_name":"example/a","owner":{"id":7,"login":"example","type":"Organization","html_url":"https://forge.example/example"}}`
 
 // identityClient is a client of s on f with a read cache.
-func identityClient(t *testing.T, f *appFake, s *AppSource, q *quotas) *forgeapi.Client {
+func identityClient(t *testing.T, f *appFake, s forgeapi.CredentialSource, q *quotas) *forgeapi.Client {
 	t.Helper()
 	f.answer("GET /api/v3/versions", answerJSON(http.StatusOK, `["2026-03-10"]`, "X-GitHub-Request-Id", "1"))
 	conn := f.conn()
@@ -162,6 +167,98 @@ func identityClient(t *testing.T, f *appFake, s *AppSource, q *quotas) *forgeapi
 	}
 	t.Cleanup(c.Close)
 	return c
+}
+
+// countedSigner is an RSA key as an opaque crypto.Signer, counting its
+// signatures.
+type countedSigner struct {
+	key *rsa.PrivateKey
+	n   *atomic.Int32
+}
+
+func (s countedSigner) Public() crypto.PublicKey { return s.key.Public() }
+
+func (s countedSigner) Sign(r io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	s.n.Add(1)
+	return s.key.Sign(r, digest, opts)
+}
+
+// TestAClientOfAHeldAccountSendsNothing: a client whose source names its
+// account before any token, an installation by its ID or an App JWT source's
+// App, sends and signs nothing from Open on under that account's hold and runs
+// no Before; nor does its App source send a mint under a hold on the App.
+func TestAClientOfAHeldAccountSendsNothing(t *testing.T) {
+	var signs atomic.Int32
+	throttle := answerJSON(http.StatusTooManyRequests, `{}`, "Retry-After", "600")
+	holdApp := func(t *testing.T) *appFake {
+		f := newAppFake(t, throttle)
+		if _, err := newApp(t, f, InstallationByID(42)).Token(t.Context()); err == nil {
+			t.Fatal("Setup: Token = nil, want the 429 holding the App's account")
+		}
+		f.script(mintedAnswer("ghs_one"))
+		return f
+	}
+	byID := func(t *testing.T, f *appFake) forgeapi.CredentialSource { return newApp(t, f, InstallationByID(42)) }
+	tests := []struct {
+		hold    func(t *testing.T) *appFake
+		source  func(t *testing.T, f *appFake) forgeapi.CredentialSource
+		name    string
+		befores int
+		bySrc   bool
+	}{
+		{name: "the_installation_held", source: byID, hold: func(t *testing.T) *appFake {
+			f, s := revoked(t, throttle)
+			if err := s.Revoke(t.Context()); err == nil {
+				t.Fatal("Setup: Revoke = nil, want the 429 holding installation 42")
+			}
+			return f
+		}},
+		{name: "the_app_held", source: byID, hold: holdApp, befores: 1, bySrc: true},
+		{name: "the_app_held_under_its_jwt", hold: holdApp, source: func(t *testing.T, f *appFake) forgeapi.CredentialSource {
+			pk, err := mintKey()
+			if err != nil {
+				t.Fatalf("Setup: rsa.GenerateKey: %v", err)
+			}
+			key, err := NewAppKey("123456", countedSigner{key: pk, n: &signs})
+			if err != nil {
+				t.Fatalf("Setup: NewAppKey = %v", err)
+			}
+			s, err := NewAppJWTSource(f.conn(), key, appOptions()...)
+			if err != nil {
+				t.Fatalf("Setup: NewAppJWTSource = %v", err)
+			}
+			return s
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			f := test.hold(t)
+			f.mu.Lock()
+			before := len(f.seen)
+			f.mu.Unlock()
+			var q quotas
+			c := identityClient(t, f, test.source(t, f), &q)
+			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/a", DisplayPath: "example/a"}
+			_, err := c.ReadRepo(t.Context(), forgeapi.ByRef(ref))
+			if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != forgeapi.CodeReserveHeld || fe.Kind != forgeapi.KindDeferred || fe.Source != test.bySrc {
+				t.Errorf("ReadRepo under the hold = %v, want %q deferred with Source %v", err, forgeapi.CodeReserveHeld, test.bySrc)
+			}
+			f.mu.Lock()
+			sent := slices.Clone(f.seen[before:])
+			f.mu.Unlock()
+			if len(sent) != 0 {
+				t.Errorf("GitHub saw %q, want nothing", sent)
+			}
+			if n := signs.Load(); n != 0 {
+				t.Errorf("the App key signed %d time(s), want none", n)
+			}
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			if len(q.befores) != test.befores {
+				t.Errorf("Before ran %d time(s), want %d", len(q.befores), test.befores)
+			}
+		})
+	}
 }
 
 func identityRead(t *testing.T, c *forgeapi.Client) {
@@ -313,8 +410,8 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 		w := &warnLines{}
 		s := refusedMint(t, f, InstallationOfOrg("example"), forgeapi.WithLogger(slog.New(w)))
 		f.answer(lookupRoute, answerJSON(http.StatusOK, `{"id":43,"app_id":7}`))
-		_, err := s.Token(t.Context())
-		fe := sourceRefusal(t, err, forgeapi.CodeCredentialChanged, http.StatusOK)
+		_, changed := s.Token(t.Context())
+		fe := sourceRefusal(t, changed, forgeapi.CodeCredentialChanged, http.StatusOK)
 		if fe.Kind != forgeapi.KindConflict || fe.Retryable {
 			t.Errorf("the reinstall answered Kind %v, Retryable %v, want a conflict not retried", fe.Kind, fe.Retryable)
 		}
@@ -333,9 +430,10 @@ func TestAReinstallEndsASelectorSource(t *testing.T) {
 			"Mint":    func() error { _, err := s.Mint(t.Context()); return err },
 		}
 		for name, call := range calls {
-			sourceRefusal(t, call(), forgeapi.CodeCredentialChanged, 0)
-			if err := call(); codeOfErr(err) != forgeapi.CodeCredentialChanged {
-				t.Errorf("%s again = %v, want CodeCredentialChanged", name, err)
+			for range 2 {
+				if fe := SameAnswer(t, changed, call()); fe.RetryAfter != 0 {
+					t.Errorf("%s = RetryAfter %v, want zero: a reinstall's refusal never passes", name, fe.RetryAfter)
+				}
 			}
 		}
 		f.mu.Lock()
@@ -479,7 +577,8 @@ func TestTheAppSourcesFactsAreItsGrants(t *testing.T) {
 	}{
 		"a whole grant answered all":      {mint: mintsInTurn(), grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
 		"permissions alone answered all":  {mint: mintsInTurn(), grant: AppGrant{Permissions: read}, in: byID, issuer: "123456", app: 123456, whole: true},
-		"a whole grant answered selected": {mint: selected, grant: FullGrant(), in: byID, issuer: "123456", app: 123456},
+		"a whole grant answered selected": {mint: selected, grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
+		"a whole grant answered neither":  {mint: grantAnswer(`"permissions":{}`), grant: FullGrant(), in: byID, issuer: "123456", app: 123456, whole: true},
 		"named repositories":              {mint: mintsInTurn(), grant: AppGrant{Permissions: read, Repositories: []string{"a"}}, in: byID, issuer: "123456", app: 123456},
 		"repository ids":                  {mint: mintsInTurn(), grant: AppGrant{Permissions: read, RepositoryIDs: []int64{1}}, in: byID, issuer: "123456", app: 123456},
 		"a client ID issuer looked up":    {mint: mintsInTurn(), grant: FullGrant(), in: ofOrg, issuer: "Iv1.client", target: "Organization", app: 7, whole: true},

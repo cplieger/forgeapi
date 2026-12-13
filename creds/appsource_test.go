@@ -25,10 +25,8 @@ type mintingFake struct {
 
 func newMintingFake(t *testing.T) *mintingFake {
 	t.Helper()
-	g := newGitHubFake(t)
-	f := &mintingFake{githubFake: g}
-	repos := g.srv.Config.Handler
-	g.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f := &mintingFake{githubFake: &githubFake{}}
+	f.start(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest, isApp := strings.CutPrefix(r.URL.Path, "/api/v3/app/installations/")
 		id, isMint := strings.CutSuffix(rest, "/access_tokens")
 		if r.Method == http.MethodPost && isApp && isMint {
@@ -44,8 +42,8 @@ func newMintingFake(t *testing.T) *mintingFake {
 				`","repository_selection":"all"}`)
 			return
 		}
-		repos.ServeHTTP(w, r)
-	})
+		f.serve(w, r)
+	}))
 	return f
 }
 

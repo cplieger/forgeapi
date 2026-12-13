@@ -25,13 +25,13 @@ import (
 // openOn opens a client of family over srv with hook installed.
 func openOn(t *testing.T, srv *httptest.Server, family forgeapi.Family, apiRoot string, opts ...forgeapi.Option) *forgeapi.Client {
 	t.Helper()
-	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot, Credential: staticToken{}}, family),
-		append([]forgeapi.Option{
-			forgeapi.WithWireTransport(srv.Client().Transport),
-			forgeapi.WithPlaintextHTTP(true),
-			forgeapi.WithPrivateAddresses(true),
-			forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		}, opts...)...)
+	opts = append([]forgeapi.Option{
+		forgeapi.WithWireTransport(srv.Client().Transport),
+		forgeapi.WithPlaintextHTTP(true),
+		forgeapi.WithPrivateAddresses(true),
+		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
+	}, opts...)
+	client, err := forgeapi.Open(context.Background(), withStatic(t, pin(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot}, family), opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: forgeapi.Open: %v", err)
 	}
@@ -104,13 +104,13 @@ func TestPoolOfAnswersOneVersionVariant(t *testing.T) {
 var localNames = []string{
 	"Client.Caps", "Client.BudgetState", "Client.PoolOf", "Client.Close",
 	"PersonAction", "WithAttemptHook", "WithProbe", "ListAll", "Codes", "ReservedHeaders", "ReadLimit",
-	"DefaultBudget", "WithMutations", "WithListPages",
+	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages",
 	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
 	"WithMutationInterval", "WithMutationReserve",
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
-	"WithOwner", "WithVisibility", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
-	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities",
+	"WithOwner", "WithVisibility", "WithRunState", "WithSince", "WithState", "WithLabels", "WithTagPrefix", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
+	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities", "Fields",
 }
 
 // TestEveryExportedFunctionIsAnOperationOrLocal holds the pool mapping from

@@ -21,12 +21,6 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
-type staticToken struct{}
-
-func (staticToken) Token(context.Context) (string, error) { return "placeholder", nil }
-func (staticToken) Kind() forgeapi.CredKind               { return forgeapi.CredKindStatic }
-func (staticToken) State() forgeapi.CredState             { return forgeapi.CredValid }
-
 // stub is a GitHub answering every request with one status, header and body,
 // recording each request it receives and each rate limit the client counts.
 type stub struct {
@@ -52,12 +46,14 @@ func newStub(t *testing.T, status int, header http.Header, body []byte) *stub {
 		defer s.mu.Unlock()
 		s.limited++
 	}}
-	client, err := forgeapi.Open(context.Background(), pin(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + "/api/v3", Credential: staticToken{}}, forgeapi.FamilyGitHub),
+	opts := []forgeapi.Option{
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithCounters(counters),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
-		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+		forgeapi.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
+	}
+	client, err := forgeapi.Open(context.Background(), withStatic(t, pin(forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + "/api/v3"}, forgeapi.FamilyGitHub), opts...), opts...)
 	if err != nil {
 		t.Fatalf("Setup: forgeapi.Open: %v", err)
 	}

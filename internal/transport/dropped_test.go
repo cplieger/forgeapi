@@ -101,6 +101,9 @@ type (
 	droppedPromotedFrom struct {
 		droppedFrom
 	}
+	droppedEmbeddedMap struct {
+		Rest map[string]string `json:",embed"`
+	}
 	droppedOtherFrom struct {
 		Name string `json:"name"`
 	}
@@ -187,6 +190,14 @@ func TestARequestWhoseAnswerTypeCanReadADroppedMemberIsRefusedBeforeSending(t *t
 		{name: "a_row_dropping_another_name", into: new(droppedLeaf), dropped: []string{"runners_token"}},
 		{name: "a_map_on_a_row_dropping_none", into: new(map[string]any)},
 		{name: "no_answer_type", dropped: []string{"secret"}},
+		{name: "a_top_level_member", into: new(droppedLeaf), dropped: []string{"/secret"}, refused: true},
+		{name: "a_top_level_member_promoted", into: new(droppedEmbedded), dropped: []string{"/secret"}, refused: true},
+		{name: "a_top_level_member_of_a_map", into: new(map[string]any), dropped: []string{"/secret"}, refused: true},
+		{name: "a_top_level_member_of_an_unmarshaler", into: new(droppedReader), dropped: []string{"/secret"}, refused: true},
+		{name: "a_top_level_member_of_an_embedded_map", into: new(droppedEmbeddedMap), dropped: []string{"/secret"}, refused: true},
+		{name: "a_top_level_name_below_a_map", into: new(droppedNestedMap), dropped: []string{"/secret"}},
+		{name: "a_top_level_name_below_an_unmarshaler", into: new(droppedRaw), dropped: []string{"/secret"}},
+		{name: "a_top_level_name_below_a_struct", into: new(droppedArray), dropped: []string{"/secret"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var sent atomic.Int32

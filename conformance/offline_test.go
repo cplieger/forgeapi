@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
@@ -108,6 +110,11 @@ func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, bool) 
 // no route answers is recorded and answered with a status the library maps to a
 // failure, so a family reaching an undocumented route fails the case and names the
 // route it reached rather than passing on a body it was not meant to see.
+// originToken is the fixture body text that stands for the test server's
+// own origin, which an answer naming an address the client compares with
+// its connection carries: the server's port is chosen when it starts.
+const originToken = "{origin}"
+
 func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server, *recorder) {
 	t.Helper()
 	rec := &recorder{spent: make([]int, len(f.Routes))}
@@ -137,7 +144,7 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 			w.Header().Set(k, v)
 		}
 		w.WriteHeader(route.Status)
-		if _, err := w.Write(route.payload()); err != nil {
+		if _, err := w.Write(bytes.ReplaceAll(route.payload(), []byte(originToken), []byte("http://"+r.Host))); err != nil {
 			t.Errorf("Setup: writing the fixture response for %s %s: %v", r.Method, r.URL.EscapedPath(), err)
 		}
 	}))
@@ -148,43 +155,51 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 // newClient builds the family client that serves one product. Gitea and Forgejo
 // take the same package, which is the family-versus-product distinction: what
 // tells them apart is the instance, and offline that is the fixture. A conn
-// with no Credential gets the offline placeholder.
+// with neither Credential nor Anonymous gets the placeholder token's
+// StaticSource, built for the pinned connection under opts.
 func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option) (*forgeapi.Client, error) {
-	if conn.Credential == nil {
-		conn.Credential = offlineCredential
+	f := family(p)
+	if f == forgeapi.FamilyUnknown {
+		return nil, fmt.Errorf("no family serves product %q", p)
 	}
-	switch p {
-	case spec.GitHub:
-		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitHub), opts...)
-		if err != nil {
+	conn = pin(conn, f)
+	if conn.Credential == nil && !conn.Anonymous {
+		var err error
+		if conn, err = static(conn, placeholderToken, opts...); err != nil {
 			return nil, err
 		}
-		return c, nil
-	case spec.GitLab:
-		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitLab), opts...)
-		if err != nil {
-			return nil, err
-		}
-		return c, nil
-	case spec.Gitea, spec.Forgejo:
-		c, err := forgeapi.Open(context.Background(), pin(conn, forgeapi.FamilyGitea), opts...)
-		if err != nil {
-			return nil, err
-		}
-		return c, nil
 	}
-	return nil, fmt.Errorf("no family serves product %q", p)
+	return forgeapi.Open(context.Background(), conn, opts...)
 }
 
-// offlineCredential is the source every offline connection carries.
-var offlineCredential = staticCredential("conformance-placeholder")
+// An anonymous connection reaches Open as it is: newClient binds no placeholder
+// token to it, because Open refuses a connection that sets both a Credential and
+// Anonymous. This is the shape the live lane opens when no token is named.
+func TestNewClientOpensAnAnonymousConnection(t *testing.T) {
+	for _, p := range []spec.Product{spec.GitHub, spec.GitLab} {
+		t.Run(string(p), func(t *testing.T) {
+			srv := httptest.NewServer(http.NotFoundHandler())
+			t.Cleanup(srv.Close)
+			conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p), Anonymous: true}
+			if _, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(srv)...) }); err != nil {
+				t.Errorf("newClient(%s, anonymous connection) = %v, want a client", p, err)
+			}
+		})
+	}
+}
+
+// instances is each fixture server's instance identity, so every client of
+// one server shares its accounts and no other server's.
+var instances sync.Map
 
 // offlineOptions is the option set every offline case passes. Transport injection
 // is mandatory and never falls back to the default client, and the two
 // per-connection statements are what let a case address a loopback server over
 // plaintext at all.
 func offlineOptions(srv *httptest.Server) []forgeapi.Option {
+	own, _ := instances.LoadOrStore(srv, seam.FakeInstance())
 	return []forgeapi.Option{
+		own.(forgeapi.Option),
 		forgeapi.WithWireTransport(srv.Client().Transport),
 		forgeapi.WithPlaintextHTTP(true),
 		forgeapi.WithPrivateAddresses(true),
@@ -244,10 +259,11 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	var callErr error
 	before, first := 0, 0
 	if op.open != nil {
-		conn.Credential = offlineCredential
-		got, callErr = guard(func() (any, error) {
-			return op.open(t.Context(), conn, append(offlineOptions(srv), attempts.hook()))
-		})
+		opts := append(offlineOptions(srv), attempts.hook())
+		if conn, err = static(conn, placeholderToken, opts...); err != nil {
+			t.Fatalf("Setup: NewStaticSource: %v", err)
+		}
+		got, callErr = guard(func() (any, error) { return op.open(t.Context(), conn, opts) })
 	} else {
 		client, err := guard(func() (*forgeapi.Client, error) {
 			return newClient(e.Product, conn, append(offlineOptions(srv), attempts.hook())...)
@@ -291,8 +307,9 @@ func checkPin(t *testing.T, e spec.Entry, sends []sent) {
 	if e.Product != spec.GitHub {
 		return
 	}
-	read := false
+	read, rest := false, false
 	for _, s := range sends {
+		rest = rest || s.path != "/graphql"
 		want := ""
 		if read && s.path != "/graphql" {
 			want = "2026-03-10"
@@ -302,7 +319,7 @@ func checkPin(t *testing.T, e spec.Entry, sends []sent) {
 		}
 		read = read || strings.HasSuffix(s.path, "/versions")
 	}
-	if !read && len(sends) > 0 {
+	if !read && rest {
 		t.Errorf("%s on GitHub sent %v with no versions read, want it before the first REST request", e.Method, sends)
 	}
 }
@@ -334,16 +351,17 @@ func (l *attemptLog) since(n int) []forgeapi.Attempt {
 	return slices.Clone(l.seen[n:])
 }
 
-// checkAttempts is the wire half of the pool mapping (6497): every attempt of
-// the call carries one of its entry's variants, the first the pool and price
-// of the row that variant starts on, and every one the pool and price of a
-// row its operation declares on the product; an entry mapping no variant
-// sends no attempt.
+// checkAttempts is the wire half of the pool mapping: every attempt of the
+// call carries one of its entry's variants, the first after any versions read
+// ([startsAt]) the pool and price of the row that variant starts on, and every
+// one the pool, price and write mark of a row its operation declares on the
+// product; an entry mapping no variant sends no attempt.
 func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 	t.Helper()
 	if len(e.Variants) == 0 && len(attempts) > 0 {
 		t.Errorf("%s on %s maps no variant and sent %d attempt(s): %+v", e.Method, e.Product, len(attempts), attempts)
 	}
+	lead := startsAt(e, attempts)
 	for i, a := range attempts {
 		_, start, ok := spec.Start(e.Product, a.Variant)
 		if !ok || !slices.ContainsFunc(e.Variants, func(v spec.Variant) bool { return v.Name == a.Variant }) {
@@ -353,7 +371,7 @@ func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 		if a.Pool == "" {
 			t.Errorf("%s on %s: attempt %d (%s, %s) carries no pool", e.Method, e.Product, a.Seq, a.Op, a.Variant)
 		}
-		if i == 0 && !charged(&start, a) {
+		if i == lead && !charged(&start, a) {
 			t.Errorf("%s on %s: first attempt %+v, want its variant's row %+v", e.Method, e.Product, a, start)
 		}
 		if !slices.ContainsFunc(rowsOf(e.Product, a.Op), func(r spec.Row) bool { return charged(&r, a) }) {
@@ -362,9 +380,26 @@ func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 	}
 }
 
-// charged reports whether attempt a carries row's pool and price.
+// startsAt is the index of the attempt a call's own first row sends: GitHub's
+// versions read goes before it on a connection that holds no pin, charged as
+// itself where that row is a write.
+func startsAt(e spec.Entry, attempts []forgeapi.Attempt) int {
+	if len(attempts) == 0 {
+		return 0
+	}
+	_, start, ok := spec.Start(e.Product, attempts[0].Variant)
+	versions := slices.IndexFunc(e.Rows, func(r spec.Row) bool { return r.Name == "GET /versions" })
+	n := 0
+	for ok && versions >= 0 && n < len(attempts) && !charged(&start, attempts[n]) && charged(&e.Rows[versions], attempts[n]) {
+		n++
+	}
+	return n
+}
+
+// charged reports whether attempt a carries row's pool and price, and the
+// write mark exactly where row is a write.
 func charged(row *spec.Row, a forgeapi.Attempt) bool {
-	return a.Pool == row.Pool && a.Estimate == row.Estimate && a.Points == row.Points
+	return a.Pool == row.Pool && a.Estimate == row.Estimate && a.Points == row.Points && a.Write == (row.Exchange == spec.ExchangeWrite)
 }
 
 // rowsOf is every row operation op declares on product p.
@@ -783,6 +818,15 @@ func TestEveryCaseRejectsAZeroAnswer(t *testing.T) {
 	}
 }
 
+// answerChecks is the checks op's contract declares on product p's answer,
+// none for an operation that answers an error alone.
+func answerChecks(op operation, p spec.Product) []check {
+	if op.expect == nil {
+		return nil
+	}
+	return op.expect(p, op.zero)
+}
+
 // TestEveryAssertableDepartureIsAsserted holds the suite to the claim that it
 // asserts each product's departures: every table row that is not an unmeasured
 // cell names a field, and some case's contract has to declare that field, or the
@@ -804,7 +848,7 @@ func TestEveryAssertableDepartureIsAsserted(t *testing.T) {
 			continue
 		}
 		declared := map[string]bool{}
-		for _, c := range op.expect(e.Product, op.zero) {
+		for _, c := range answerChecks(op, e.Product) {
 			declared[c.path] = true
 		}
 		for _, path := range op.errorArms {

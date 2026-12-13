@@ -284,7 +284,7 @@ func TestABlackholedDialAnswersUnreachable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := openPipedConn(t, "http://forge.example", drain, withRetries(2), withOperationTimeout(time.Hour))
 		dials := &atomic.Int64{}
-		c.wire.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		c.wire.open.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 			dials.Add(1)
 			timer := time.NewTimer(dialTimeout)
 			defer timer.Stop()

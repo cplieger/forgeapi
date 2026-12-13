@@ -1,0 +1,308 @@
+package forgeapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Expected values come from each forge's commit status sources at its pin:
+// GitHub's GraphQL schema (StatusState, CheckStatusState, CheckConclusionState,
+// the rollup's per-state counts) and "Create a commit status" at 2026-03-10;
+// GitLab v19.6.3-ee lib/api/commit_statuses.rb (:59, :98-100),
+// lib/api/entities/commit_status.rb (:19, :22, :25) and has_status.rb:9-23;
+// Gitea v1.27.3 and Forgejo v17.0.3 modules/structs/status.go and
+// routers/api/v1/repo/status.go, and Gitea main's running status.
+
+const githubTestSHA = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+
+// githubRollupAnswer is a CommitRollup answer of one page whose contexts are
+// nodes, with the per-state count arrays counts, and a next page at end where
+// end is not empty.
+func githubRollupAnswer(counts, end string, nodes ...string) string {
+	return `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"` + githubTestSHA + `",` +
+		`"statusCheckRollup":{"contexts":{"totalCount":446,` + counts + `,"pageInfo":{"hasNextPage":` + strconv.FormatBool(end != "") + `,"endCursor":"` + end + `"},` +
+		`"nodes":[` + strings.Join(nodes, ",") + `]}}}}}}`
+}
+
+func TestGitHubCommitStatusFoldsTheCommitItsRefNames(t *testing.T) {
+	h := githubNewHarness(t, map[string]string{githubGraphQLRoute: githubRollupAnswer(
+		`"checkRunCountsByState":[{"state":"NEUTRAL","count":1}],"statusContextCountsByState":[{"state":"SUCCESS","count":1}]`, "",
+		`{"__typename":"StatusContext","context":"ci/build","state":"SUCCESS","createdAt":"2026-01-01T00:00:00Z"}`,
+		`{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"NEUTRAL","startedAt":"2026-01-01T00:01:00Z","completedAt":"2026-01-01T00:02:00Z"}`,
+	)})
+	got, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main")
+	if err != nil {
+		t.Fatalf("CommitStatus(main) = %v, want the fold", err)
+	}
+	if got.Ref != githubTestSHA || got.State != CheckPassing || got.Passing != 1 || got.Neutral != 1 || got.Total != 2 {
+		t.Errorf("CommitStatus(main) = %+v, want the resolved commit, passing over one passing and one neutral check", got)
+	}
+	if len(got.Contexts) != 2 || got.Contexts[0].CreatedAt.IsZero() || got.Contexts[1].StartedAt.IsZero() || got.Contexts[1].FinishedAt.IsZero() {
+		t.Errorf("CommitStatus contexts = %+v, want the status's createdAt and the check run's startedAt and completedAt", got.Contexts)
+	}
+	if vars := githubSearchSent(t, h); vars["ref"] != "main" || vars["first"] != float64(100) {
+		t.Errorf("CommitStatus sent %v, want the ref as its expression and 100 a page", vars)
+	}
+}
+
+func TestGitHubCommitStatusStopsAtItsPageBoundWithTheVerdictExact(t *testing.T) {
+	h := githubNewHarness(t, nil)
+	var afters []any
+	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var sent struct {
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			t.Errorf("Setup: decoding the document: %v", err)
+		}
+		afters = append(afters, sent.Variables["after"])
+		n := strconv.Itoa(len(afters))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(githubRollupAnswer(`"checkRunCountsByState":[],"statusContextCountsByState":[{"state":"SUCCESS","count":446}]`, "c"+n,
+			`{"__typename":"StatusContext","context":"ci/`+n+`","state":"SUCCESS"}`)))
+	})
+	got, err := h.client.CommitStatus(t.Context(), githubTestRef(), githubTestSHA)
+	if err != nil {
+		t.Fatalf("CommitStatus = %v, want the fold", err)
+	}
+	if len(afters) != DefaultStatusPages || afters[0] != nil || afters[1] != "c1" {
+		t.Errorf("CommitStatus read pages after %v, want %d pages, each after the last one's cursor", afters, DefaultStatusPages)
+	}
+	if got.Partial == nil || got.Partial.Reason != PartialPaginationCap || len(got.Contexts) != DefaultStatusPages {
+		t.Errorf("CommitStatus at the bound = partial %+v with %d contexts, want the page cap and one name per page", got.Partial, len(got.Contexts))
+	}
+	if got.State != CheckPassing || got.Passing != 446 || got.Total != 446 {
+		t.Errorf("CommitStatus at the bound = %v, %d of %d passing, want the whole collection's counts", got.State, got.Passing, got.Total)
+	}
+}
+
+func TestGitHubCommitStatusMarksWhatItsErrorsLeftOut(t *testing.T) {
+	answer := strings.TrimSuffix(githubRollupAnswer(`"checkRunCountsByState":[{"state":"SUCCESS","count":1}],"statusContextCountsByState":[]`, ""), "}")
+	for _, test := range []struct {
+		name, kind string
+		path       string
+		want       PartialReason
+	}{
+		{name: "refused_checks", kind: "FORBIDDEN", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, want: PartialForbidden},
+		{name: "a_failed_resolver", kind: "INTERNAL", path: `["repository","object","statusCheckRollup","contexts","nodes"]`, want: PartialGraphQLPartial},
+		{name: "forbidden_outside_the_rollup", kind: "FORBIDDEN", path: `["repository","object","oid"]`, want: PartialGraphQLPartial},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: answer + `,"errors":[{"type":"` + test.kind + `","message":"Resource not accessible by personal access token","path":` + test.path + `}]}`})
+			got, err := h.client.CommitStatus(t.Context(), githubTestRef(), githubTestSHA)
+			if err != nil {
+				t.Fatalf("CommitStatus beside a %s error = %v, want the answer", test.kind, err)
+			}
+			if got.Partial == nil || got.Partial.Reason != test.want || got.State != CheckUnknown || got.Total != 0 || got.Passing != 0 {
+				t.Errorf("CommitStatus beside a %s error = %+v, want %v with no verdict and no count", test.kind, got, test.want)
+			}
+		})
+	}
+}
+
+func TestGitHubCommitStatusAtAnObjectThatIsNoCommitIsRefused(t *testing.T) {
+	for _, object := range []string{`{"__typename":"Tree"}`, `{"__typename":"Blob"}`, `{"__typename":"Tag"}`, `null`} {
+		t.Run(object, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":` + object + `}}}`})
+			_, err := h.client.CommitStatus(t.Context(), githubTestRef(), "bc57e2925a714c5f5696def079e395507a19424e")
+			var fe *Error
+			if !githubAsError(err, &fe) || fe.Code != CodeRefInvalid || fe.Kind != KindNotFound {
+				t.Errorf("CommitStatus at %s = %v, want %s, not found", object, err, CodeRefInvalid)
+			}
+		})
+	}
+	h := githubNewHarness(t, map[string]string{githubGraphQLRoute: `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"` + githubTestSHA + `","statusCheckRollup":null}}}}`})
+	got, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main")
+	if err != nil || got.State != CheckUnknown || got.Total != 0 || got.Ref != githubTestSHA || got.Partial != nil {
+		t.Errorf("CommitStatus at a commit with no checks = (%+v, %v), want unknown over nothing, naming the commit", got, err)
+	}
+}
+
+func TestACommitStatusBoundOfZeroSendsNothing(t *testing.T) {
+	h := githubNewHarness(t, nil, WithStatusPages(0))
+	got, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main")
+	if err != nil || got.Partial == nil || got.Partial.Reason != PartialPaginationCap || got.State != CheckUnknown || h.instance.count() != 0 {
+		t.Errorf("CommitStatus under WithStatusPages(0) = (%+v, %v) after %d request(s), want the page cap and nothing sent", got, err, h.instance.count())
+	}
+}
+
+func TestGitHubMapsEveryCheckStateItsSchemaDeclares(t *testing.T) {
+	for _, test := range []struct {
+		table   map[string]CheckState
+		members []string
+	}{
+		{githubStatusStates, []string{"ERROR", "EXPECTED", "FAILURE", "PENDING", "SUCCESS"}},
+		{githubCheckRunStates, []string{
+			"ACTION_REQUIRED", "CANCELLED", "COMPLETED", "FAILURE", "IN_PROGRESS", "NEUTRAL", "PENDING", "QUEUED",
+			"SKIPPED", "STALE", "STARTUP_FAILURE", "SUCCESS", "TIMED_OUT", "WAITING", "REQUESTED",
+		}},
+	} {
+		for _, m := range test.members {
+			if _, ok := test.table[githubMember(m)]; !ok {
+				t.Errorf("%s, a member of GitHub's schema, is not mapped", m)
+			}
+		}
+	}
+	for raw, want := range map[string]CheckState{
+		"SUCCESS": CheckPassing, "FAILURE": CheckFailing, "TIMED_OUT": CheckFailing, "ACTION_REQUIRED": CheckFailing,
+		"NEUTRAL": CheckNeutral, "SKIPPED": CheckSkipped, "CANCELLED": CheckCancelled, "STALE": CheckNeutral,
+		"QUEUED": CheckPending, "IN_PROGRESS": CheckPending,
+	} {
+		if got := githubCheckRunStates[githubMember(raw)]; got != want {
+			t.Errorf("check run %s = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestGitLabCommitStatusReadsTheFullCommitItsRefNames(t *testing.T) {
+	commit := "GET /api/v4/projects/" + gitlabTestEncoded + "/repository/commits/feature%2Fx"
+	statuses := "GET /api/v4/projects/" + gitlabTestEncoded + "/repository/commits/" + githubTestSHA + "/statuses"
+	h := gitlabNewHarness(t, map[string]string{
+		commit: `{"id":"` + githubTestSHA + `"}`,
+		statuses: `[{"id":1,"name":"test","status":"failed","created_at":"2026-01-01T00:00:00Z"},` +
+			`{"id":2,"name":"build","status":"success","created_at":"2026-01-01T00:00:00Z","started_at":"2026-01-01T00:01:00Z","finished_at":"2026-01-01T00:02:00Z"},` +
+			`{"id":3,"name":"test","status":"success","created_at":"2026-01-01T00:00:00Z"}]`,
+	})
+	got, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), "feature/x")
+	if err != nil {
+		t.Fatalf("CommitStatus(feature/x) = %v, want the fold", err)
+	}
+	if got.Ref != githubTestSHA || got.State != CheckPassing || got.Total != 2 || len(got.Contexts) != 2 || got.Contexts[0].Name != "test" {
+		t.Errorf("CommitStatus = %+v, want the commit read's id and each name once at its latest status", got)
+	}
+	if b := got.Contexts[1]; b.StartedAt.IsZero() || b.FinishedAt.IsZero() || b.CreatedAt.IsZero() {
+		t.Errorf("CommitStatus build = %+v, want its three times", b)
+	}
+	if q := h.instance.queries[commit]; q.Get("stats") != "false" {
+		t.Errorf("the commit read sent %v, want stats=false", q)
+	}
+	if q := h.instance.queries[statuses]; q.Get("per_page") != "100" || q.Get("page") != "1" {
+		t.Errorf("the status read sent %v, want page 1 of 100", q)
+	}
+	h = gitlabNewHarness(t, map[string]string{statuses: `[]`})
+	if _, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), githubTestSHA); err != nil || len(h.instance.arrived()) != 1 {
+		t.Errorf("CommitStatus at a full commit id = %v after %v, want the status read alone", err, h.instance.arrived())
+	}
+	h = gitlabNewHarness(t, map[string]string{commit: `{"id":"1f0e7b3"}`})
+	if _, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), "feature/x"); err == nil || len(h.instance.arrived()) != 1 {
+		t.Errorf("CommitStatus whose commit read names no full id = %v after %v, want refused with no status read", err, h.instance.arrived())
+	}
+}
+
+func TestGitLabCommitStatusAtItsPageBoundHasNoVerdict(t *testing.T) {
+	h := gitlabNewHarness(t, nil)
+	pages := 0
+	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages++
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Next-Page", strconv.Itoa(pages+1))
+		_, _ = w.Write([]byte(`[{"id":` + strconv.Itoa(pages) + `,"name":"job` + strconv.Itoa(pages) + `","status":"success"}]`))
+	})
+	got, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), githubTestSHA)
+	if err != nil {
+		t.Fatalf("CommitStatus = %v, want the partial fold", err)
+	}
+	if pages != DefaultStatusPages || got.Partial == nil || got.Partial.Reason != PartialPaginationCap || got.State != CheckUnknown || got.Total != 0 || len(got.Contexts) != pages {
+		t.Errorf("CommitStatus after %d page(s) = %+v, want %d pages, the page cap and no verdict over part of the statuses", pages, got, DefaultStatusPages)
+	}
+}
+
+func TestGitLabMapsEveryStatusItsModelDeclares(t *testing.T) {
+	for _, s := range []string{
+		"created", "waiting_for_resource", "preparing", "waiting_for_callback", "pending", "running",
+		"success", "failed", "canceling", "canceled", "skipped", "manual", "scheduled",
+	} {
+		if _, ok := gitlabCheckStates[s]; !ok {
+			t.Errorf("%s, a status of GitLab's AVAILABLE_STATUSES, is not mapped", s)
+		}
+	}
+}
+
+func TestGiteaCommitStatusFoldsEveryPageOfTheLatestStatuses(t *testing.T) {
+	const route = "GET /api/v1/repos/example/example/commits/feature%2Fx/status"
+	h := giteaNewHarness(t, map[string]string{route: `{"sha":"` + githubTestSHA + `","state":"success","statuses":[` +
+		`{"context":"build","status":"running","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"},{"context":"lint","status":"warning"}]}`})
+	h.instance.answerHeader("X-Total-Count", "2")
+	got, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "feature/x")
+	if err != nil {
+		t.Fatalf("CommitStatus = %v, want the fold", err)
+	}
+	if got.Ref != githubTestSHA || got.State != CheckPending || got.Pending != 1 || got.Neutral != 1 || got.Unknown != 0 {
+		t.Errorf("CommitStatus = %+v, want running read pending and the combined state never trusted", got)
+	}
+	if c := got.Contexts[0]; c.CreatedAt.IsZero() || c.UpdatedAt.IsZero() {
+		t.Errorf("CommitStatus build = %+v, want both its times", c)
+	}
+	if q := h.instance.queries[route]; q.Get("limit") != strconv.Itoa(giteaTestMaxItems) || q.Get("page") != "1" {
+		t.Errorf("CommitStatus sent %v, want page 1 at the stated maximum", q)
+	}
+	h = giteaNewHarness(t, nil)
+	pages := 0
+	h.instance.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages++
+		rows := make([]string, giteaTestMaxItems)
+		for i := range rows {
+			rows[i] = `{"context":"c` + strconv.Itoa(pages*100+i) + `","status":"success"}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Total-Count", "500")
+		_, _ = w.Write([]byte(`{"sha":"` + githubTestSHA + `","statuses":[` + strings.Join(rows, ",") + `]}`))
+	})
+	got, err = h.client.CommitStatus(t.Context(), giteaTestRef(), githubTestSHA)
+	if err != nil || pages != DefaultStatusPages || got.Partial == nil || got.Partial.Reason != PartialPaginationCap || got.State != CheckUnknown {
+		t.Errorf("CommitStatus over 500 statuses = (%+v, %v) after %d page(s), want the page cap at %d pages and no verdict", got.Partial, err, pages, DefaultStatusPages)
+	}
+}
+
+func TestSetCommitStatusSendsEachForgesStateOrRefusesIt(t *testing.T) {
+	takes := map[string]map[StatusState]string{
+		"github": {StatusError: "error", StatusFailure: "failure", StatusPending: "pending", StatusSuccess: "success"},
+		"gitlab": {StatusPending: "pending", StatusRunning: "running", StatusSuccess: "success", StatusFailure: "failed", StatusCanceled: "canceled", StatusSkipped: "skipped"},
+		"gitea":  {StatusPending: "pending", StatusSuccess: "success", StatusError: "error", StatusFailure: "failure", StatusWarning: "warning", StatusSkipped: "skipped"},
+	}
+	const (
+		githubRoute = "POST /api/v3/repos/example/example/statuses/" + githubTestSHA
+		gitlabRoute = "POST /api/v4/projects/" + gitlabTestEncoded + "/statuses/" + githubTestSHA
+		giteaRoute  = "POST /api/v1/repos/example/example/statuses/" + githubTestSHA
+	)
+	for forge, states := range takes {
+		for s := StatusUnknown; s <= StatusSkipped; s++ {
+			t.Run(forge+"_"+s.String(), func(t *testing.T) {
+				req := NewCommitStatus{Context: "ci/build", State: s}
+				var sent func() (string, int)
+				var err error
+				switch forge {
+				case "github":
+					h := githubNewHarness(t, map[string]string{githubRoute: `{"state":"success","context":"ci/build"}`, githubVersionsRoute: githubServedVersions})
+					_, err = h.client.SetCommitStatus(t.Context(), githubTestRef(), githubTestSHA, req)
+					sent = func() (string, int) { return h.instance.bodies[githubRoute], h.instance.count() }
+				case "gitlab":
+					h := gitlabNewHarness(t, map[string]string{gitlabRoute: `{"status":"success","name":"ci/build"}`})
+					_, err = h.client.SetCommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), githubTestSHA, req)
+					sent = func() (string, int) { return h.instance.bodies[gitlabRoute], h.instance.count() }
+				default:
+					h := giteaNewHarness(t, map[string]string{giteaRoute: `{"status":"success","context":"ci/build"}`})
+					_, err = h.client.SetCommitStatus(t.Context(), giteaTestRef(), githubTestSHA, req)
+					sent = func() (string, int) { return h.instance.bodies[giteaRoute], len(h.instance.arrived()) }
+				}
+				body, requests := sent()
+				want, ok := states[s]
+				var fe *Error
+				switch {
+				case !ok && (!githubAsError(err, &fe) || fe.Code != CodeRequestInvalid || requests != 0):
+					t.Errorf("SetCommitStatus(%v) = %v after %d request(s), want refused %s with nothing sent", s, err, requests, CodeRequestInvalid)
+				case ok && err != nil:
+					t.Errorf("SetCommitStatus(%v) = %v, want the status set", s, err)
+				case ok:
+					got := sentJSON(t, body)
+					if got["state"] != want || (got["context"] != "ci/build" && got["name"] != "ci/build") {
+						t.Errorf("SetCommitStatus(%v) sent %v, want state %q and the context", s, got, want)
+					}
+				}
+			})
+		}
+	}
+}

@@ -19,6 +19,42 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.GrantCaps` | supported | supported | supported | supported |
 | `Client.RepoAffordances` | supported | supported | supported | supported |
 | `Client.BudgetState` | supported | supported | supported | supported |
+| `Client.ListIssues` | supported | supported | supported | supported |
+| `Client.ReadIssue` | supported | supported | supported | supported |
+| `Client.ListMyIssues` | supported | supported | supported | supported |
+| `Client.CreateIssue` | supported | supported | supported | supported |
+| `Client.CloseIssue` | supported | supported | supported | supported |
+| `Client.ReopenIssue` | supported | supported | supported | supported |
+| `Client.EditIssue` | supported | supported | supported | supported |
+| `Client.LockIssue` | supported | supported | supported | supported |
+| `Client.UnlockIssue` | supported | supported | supported | supported |
+| `Client.AddComment` | supported | supported | supported | supported |
+| `Client.ListLabels` | supported | supported | supported | supported |
+| `Client.AddLabels` | supported | supported | supported | supported |
+| `Client.RemoveLabels` | supported | supported | supported | supported |
+| `Client.CreateLabel` | supported | supported | supported | supported |
+| `Client.EditLabel` | supported | supported | supported | supported |
+| `Client.DeleteLabel` | supported | supported | supported | supported |
+| `Client.CommitStatus` | supported | supported | supported | supported |
+| `Client.SetCommitStatus` | supported | supported | supported | supported |
+| `Client.ListRuns` | supported | supported | supported | supported |
+| `Client.ReadRun` | supported | supported | supported | supported |
+| `Client.RerunFailedRun` | supported | supported | supported | supported |
+| `Client.CancelRun` | supported | supported | supported | supported |
+| `Client.ListReleases` | supported | supported | supported | supported |
+| `Client.LatestRelease` | supported | supported | supported | supported |
+| `Client.ReleaseByTag` | supported | supported | supported | supported |
+| `Client.CreateRelease` | supported | supported | supported | supported |
+| `Client.ListTags` | supported | supported | supported | supported |
+| `Client.EditRelease` | supported | supported | supported | supported |
+| `Client.DeleteRelease` | supported | supported | supported | supported |
+| `Client.CreateTag` | supported | supported | supported | supported |
+| `Client.DeleteTag` | supported | supported | supported | supported |
+| `Client.AddReleaseAsset` | supported | supported | supported | supported |
+| `Client.DeleteReleaseAsset` | supported | supported | supported | supported |
+| `Client.EditRepo` | supported | supported | supported | supported |
+| `Client.ArchiveRepo` | supported | supported | supported | supported |
+| `Client.UnarchiveRepo` | supported | supported | supported | supported |
 
 ## Extension `github/owners`
 
@@ -26,6 +62,86 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | --- | --- | --- | --- | --- |
 | `owners.ReadByID` | supported | unsupported | unsupported | unsupported |
 | `owners.ReadPlan` | supported | unsupported | unsupported | unsupported |
+
+## Extension `github/actions`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `actions.ListQueuedRuns` | supported | unsupported | unsupported | unsupported |
+| `actions.ListJobs` | supported | unsupported | unsupported | unsupported |
+| `actions.ReadRunner` | supported | unsupported | unsupported | unsupported |
+| `actions.ListRunners` | supported | unsupported | unsupported | unsupported |
+| `actions.DeleteRunner` | supported | unsupported | unsupported | unsupported |
+| `actions.AddRunnerLabels` | supported | unsupported | unsupported | unsupported |
+| `actions.SetRunnerLabels` | supported | unsupported | unsupported | unsupported |
+| `actions.RemoveCustomRunnerLabels` | supported | unsupported | unsupported | unsupported |
+| `actions.RemoveRunnerLabel` | supported | unsupported | unsupported | unsupported |
+| `actions.ListRunnerGroups` | supported | unsupported | unsupported | unsupported |
+| `actions.ReadRunnerGroup` | supported | unsupported | unsupported | unsupported |
+| `actions.CreateRunnerGroup` | supported | unsupported | unsupported | unsupported |
+| `actions.UpdateRunnerGroup` | supported | unsupported | unsupported | unsupported |
+| `actions.DeleteRunnerGroup` | supported | unsupported | unsupported | unsupported |
+| `actions.ListRunnerGroupRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.SetRunnerGroupRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.ListRunnerGroupRunners` | supported | unsupported | unsupported | unsupported |
+| `actions.SetRunnerGroupRunners` | supported | unsupported | unsupported | unsupported |
+| `actions.AddRunnerGroupRunner` | supported | unsupported | unsupported | unsupported |
+| `actions.RemoveRunnerGroupRunner` | supported | unsupported | unsupported | unsupported |
+| `actions.SelfHostedPolicy` | supported | unsupported | unsupported | unsupported |
+| `actions.SetSelfHostedPolicy` | supported | unsupported | unsupported | unsupported |
+| `actions.ListSelfHostedRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.SetSelfHostedRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.AddSelfHostedRepo` | supported | unsupported | unsupported | unsupported |
+| `actions.RemoveSelfHostedRepo` | supported | unsupported | unsupported | unsupported |
+| `actions.InboundDomains` | supported | unsupported | unsupported | unsupported |
+| `actions.ListVariables` | supported | unsupported | unsupported | unsupported |
+| `actions.ReadVariable` | supported | unsupported | unsupported | unsupported |
+| `actions.SetVariable` | supported | unsupported | unsupported | unsupported |
+| `actions.DeleteVariable` | supported | unsupported | unsupported | unsupported |
+| `actions.ListVariableRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.SetVariableRepos` | supported | unsupported | unsupported | unsupported |
+| `actions.ListWorkflows` | supported | unsupported | unsupported | unsupported |
+| `actions.ReadWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.EnableWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.DisableWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.DispatchWorkflow` | supported | unsupported | unsupported | unsupported |
+| `actions.WorkflowUsage` | supported | unsupported | unsupported | unsupported |
+| `actions.ListWorkflowRuns` | supported | unsupported | unsupported | unsupported |
+| `actions.RerunRun` | supported | unsupported | unsupported | unsupported |
+| `actions.ApproveRun` | supported | unsupported | unsupported | unsupported |
+| `actions.PendingDeployments` | supported | unsupported | unsupported | unsupported |
+| `actions.ReviewDeployments` | supported | unsupported | unsupported | unsupported |
+
+## Extension `github/apps`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `apps.ReadApp` | supported | unsupported | unsupported | unsupported |
+| `apps.ListInstallations` | supported | unsupported | unsupported | unsupported |
+| `apps.ReadInstallation` | supported | unsupported | unsupported | unsupported |
+| `apps.DeleteInstallation` | supported | unsupported | unsupported | unsupported |
+| `apps.SuspendInstallation` | supported | unsupported | unsupported | unsupported |
+| `apps.UnsuspendInstallation` | supported | unsupported | unsupported | unsupported |
+| `apps.ListInstallationRepos` | supported | unsupported | unsupported | unsupported |
+| `apps.ReadInstallationRepo` | supported | unsupported | unsupported | unsupported |
+| `apps.ListUserInstallations` | supported | unsupported | unsupported | unsupported |
+| `apps.ListUserInstallationRepos` | supported | unsupported | unsupported | unsupported |
+| `apps.AddUserInstallationRepo` | supported | unsupported | unsupported | unsupported |
+| `apps.RemoveUserInstallationRepo` | supported | unsupported | unsupported | unsupported |
+| `apps.ConvertManifest` | supported | unsupported | unsupported | unsupported |
+
+## Extension `gitlab/ci`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `ci.PlayManualJobs` | unsupported | supported | unsupported | unsupported |
+
+## Extension `gitea/actions`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `actions.RerunRun` | unsupported | unsupported | supported | supported |
+| `actions.ApproveRun` | unsupported | unsupported | supported | unsupported |
 
 ## Rate-limit pools
 
@@ -40,13 +156,129 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `ReadRepo:path` | a ByRef selector | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `ReadRepo:id` | a ByForgeID selector | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRepos:credential` | without WithOwner | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
-| `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRepos:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRepos:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `Open` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
 | `GrantCaps` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `RepoAffordances` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `owners.ReadByID` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
 | `owners.ReadPlan` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `ListIssues` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ReadIssue` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyIssues:credential` | without WithOwner | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyIssues:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyIssues:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 2, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreateIssue:nolabels` | with no Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreateIssue:labels` | with Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CloseIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ReopenIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `EditIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `LockIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `UnlockIssue` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `AddComment` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListLabels` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `AddLabels` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `RemoveLabels` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreateLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `EditLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `DeleteLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CommitStatus` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SetCommitStatus` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListRuns` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ReadRun` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `RerunFailedRun` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CancelRun:cancel` | with Force false | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CancelRun:force-cancel` | with Force | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListReleases` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `LatestRelease` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ReleaseByTag` | every call | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `CreateRelease` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListTags:all` | without WithTagPrefix | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `ListTags:prefix` | WithTagPrefix | `core`, estimate 1, 1 point, served anonymously | `throttle_authenticated_api`, estimate 1, served anonymously | `service`, estimate 1, served anonymously | `service`, estimate 1, served anonymously |
+| `EditRelease` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `DeleteRelease` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreateTag` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `DeleteTag` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `AddReleaseAsset` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `DeleteReleaseAsset` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `EditRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ArchiveRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `UnarchiveRepo` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `actions.ListQueuedRuns` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListJobs` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadRunner:repo` | a RepoScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadRunner:org` | an OrgScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListRunners:repo` | a RepoScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListRunners:org` | an OrgScope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteRunner:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteRunner:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.AddRunnerLabels:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.AddRunnerLabels:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.SetRunnerLabels:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.SetRunnerLabels:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.RemoveCustomRunnerLabels:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.RemoveCustomRunnerLabels:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.RemoveRunnerLabel:repo` | a RepoScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.RemoveRunnerLabel:org` | an OrgScope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListRunnerGroups` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadRunnerGroup` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.CreateRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.UpdateRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteRunnerGroup` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListRunnerGroupRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetRunnerGroupRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListRunnerGroupRunners` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetRunnerGroupRunners` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.AddRunnerGroupRunner` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.RemoveRunnerGroupRunner` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.SelfHostedPolicy` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetSelfHostedPolicy` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListSelfHostedRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetSelfHostedRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.AddSelfHostedRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.RemoveSelfHostedRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.InboundDomains` | every call | `core`, estimate 1, 1 point, served anonymously | sends nothing | sends nothing | sends nothing |
+| `actions.ListVariables:repo` | a RepoVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListVariables:org` | an OrgVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListVariables:env` | an EnvVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadVariable:repo` | a RepoVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadVariable:org` | an OrgVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadVariable:env` | an EnvVariables scope | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetVariable:repo` | a RepoVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.SetVariable:org` | an OrgVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.SetVariable:env` | an EnvVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteVariable:repo` | a RepoVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteVariable:org` | an OrgVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DeleteVariable:env` | an EnvVariables scope | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListVariableRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.SetVariableRepos` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ListWorkflows` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReadWorkflow` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.EnableWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DisableWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.DispatchWorkflow` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.WorkflowUsage` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ListWorkflowRuns` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.RerunRun` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.ApproveRun` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `actions.PendingDeployments` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `actions.ReviewDeployments` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `apps.ReadApp` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `apps.ListInstallations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `apps.ReadInstallation` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `apps.DeleteInstallation` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `apps.SuspendInstallation` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `apps.UnsuspendInstallation` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `apps.ListInstallationRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `apps.ReadInstallationRepo` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `apps.ListUserInstallations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `apps.ListUserInstallationRepos` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `apps.AddUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `apps.RemoveUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `apps.ConvertManifest` | every call | `integration_manifest`, estimate 1, 5 points, served anonymously | sends nothing | sends nothing | sends nothing |
+| `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `actions.RerunRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | `service`, estimate 1 |
+| `actions.ApproveRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | sends nothing |
 
 ## Published pacing
 

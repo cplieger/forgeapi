@@ -161,7 +161,7 @@ func TestTheAtRestDigestCoversEveryContainmentField(t *testing.T) {
 		})
 	}
 	t.Run("credential_is_not_part", func(t *testing.T) {
-		conn := forgeapi.Connection{WebBaseURL: web, Credential: probeCredential{}}
+		conn := withStatic(t, forgeapi.Connection{WebBaseURL: web})
 		if atRest(t, conn) != atRest(t, forgeapi.Connection{WebBaseURL: web}) {
 			t.Error("the credential changed the stored digest")
 		}

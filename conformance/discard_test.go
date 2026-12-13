@@ -61,7 +61,8 @@ func (w *statusWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// whoamiOver calls Whoami on p's client over wire with source as its credential.
+// whoamiOver calls Whoami on p's client over wire with source as its credential,
+// or with [newClient]'s placeholder StaticSource when source is nil.
 func whoamiOver(t *testing.T, p spec.Product, wire http.RoundTripper, source forgeapi.CredentialSource) error {
 	t.Helper()
 	client, err := newClient(p, forgeapi.Connection{WebBaseURL: "https://forge.example", Credential: source},
@@ -92,7 +93,7 @@ func TestEveryFamilyTellsDiscardOfA401(t *testing.T) {
 			})
 			t.Run("a_source_without_discard", func(t *testing.T) {
 				wire := &statusWire{status: http.StatusUnauthorized}
-				if err := whoamiOver(t, p, wire, staticCredential("conformance-placeholder")); err == nil {
+				if err := whoamiOver(t, p, wire, nil); err == nil {
 					t.Error("Whoami answered 401 = nil, want the 401's error")
 				}
 				if got := wire.sent.Load(); got != 1 {

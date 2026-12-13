@@ -304,8 +304,8 @@ func openCanaryConn(t *testing.T, web string, peer canaryPeer, hook AttemptHook,
 		t.Fatalf("Setup: Open(%q): %v", web, err)
 	}
 	t.Cleanup(c.Close)
-	dial := c.wire.DialContext
-	c.wire.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+	dial := c.wire.open.DialContext
+	c.wire.open.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		if peer.stalled {
 			client, server := net.Pipe()
 			go drain(server)

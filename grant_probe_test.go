@@ -42,7 +42,7 @@ const (
 func githubReopen(t *testing.T, h *githubHarness, src CredentialSource) {
 	t.Helper()
 	in := h.instance
-	client, err := githubOpen(&Connection{WebBaseURL: in.server.URL, Credential: src}, time.Now,
+	client, err := githubOpen(&Connection{WebBaseURL: in.server.URL, Credential: src}, time.Now, in.own,
 		WithWireTransport(in.server.Client().Transport), WithPlaintextHTTP(true), WithPrivateAddresses(true))
 	if err != nil {
 		t.Fatalf("Setup: open: %v", err)
@@ -54,7 +54,7 @@ func githubReopen(t *testing.T, h *githubHarness, src CredentialSource) {
 func gitlabReopen(t *testing.T, h *gitlabHarness, src CredentialSource) {
 	t.Helper()
 	in := h.instance
-	client, err := gitlabOpen(&Connection{WebBaseURL: in.server.URL, Credential: src}, time.Now,
+	client, err := gitlabOpen(&Connection{WebBaseURL: in.server.URL, Credential: src}, time.Now, in.own,
 		WithWireTransport(in.server.Client().Transport), WithPlaintextHTTP(true), WithPrivateAddresses(true))
 	if err != nil {
 		t.Fatalf("Setup: open: %v", err)

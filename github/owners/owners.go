@@ -65,7 +65,7 @@ type account struct {
 //	owners.ReadByID  GitHub core, estimate 1, 1 point, served anonymously
 func ReadByID(ctx context.Context, c *forgeapi.Client, forgeID int64) (forgeapi.Owner, error) {
 	var rec account
-	a, err := seam.Of(c).Read(ctx, opReadByID, seam.Call{
+	a, err := seam.Of(c).Read(ctx, opReadByID, &seam.Call{
 		Segments: []string{strconv.FormatInt(forgeID, 10)},
 		Answers:  []int{http.StatusNotFound},
 	}, &rec)
@@ -94,7 +94,8 @@ func kindOf(recordType string) forgeapi.OwnerKind {
 
 // Plan is an organization's GitHub plan.
 type Plan struct {
-	// Name is GitHub's plan name: "free", "team", "enterprise".
+	// Name is GitHub's plan name, such as "free" or "team", an open string
+	// GitHub enumerates no members of; compare it yourself.
 	Name string
 }
 
@@ -123,7 +124,7 @@ type organization struct {
 //	owners.ReadPlan  GitHub core, estimate 1, 1 point
 func ReadPlan(ctx context.Context, c *forgeapi.Client, org string) (Plan, error) {
 	var rec organization
-	a, err := seam.Of(c).Read(ctx, opReadPlan, seam.Call{Segments: []string{org}}, &rec)
+	a, err := seam.Of(c).Read(ctx, opReadPlan, &seam.Call{Segments: []string{org}}, &rec)
 	if err != nil {
 		return Plan{}, err
 	}

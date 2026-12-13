@@ -91,7 +91,7 @@ func TestGitLabAMovedProjectIsRefusedMovedWithItsForgeID(t *testing.T) {
 				old:                      {location: "/api/v4/projects/9"},
 				"GET /api/v4/projects/9": test.home,
 			})
-			h := gitlabNewHarnessOver(t, &gitlabInstance{server: srv})
+			h := gitlabNewHarnessOver(t, &gitlabInstance{own: FakeInstance(), server: srv})
 			_, err := h.client.RepoAffordances(t.Context(), gitlabRepoRef(gitlabTestSelector))
 			checkMoved(t, "RepoAffordances on a moved project", err, 9, test.want)
 			if got := sent(); len(got) != 2 {
@@ -109,7 +109,7 @@ func TestGitHubAMovedRepositoryKeepsItsForgeIDWhenItsNewHomeIsUnreadable(t *test
 		"GET /api/v3/repos/" + githubTestSelector: {location: "/api/v3/repositories/42"},
 		"GET /api/v3/repositories/42":             {status: http.StatusNotFound, body: `{"message":"Not Found"}`},
 	})
-	h := githubNewHarnessOver(t, &githubInstance{server: srv})
+	h := githubNewHarnessOver(t, &githubInstance{own: FakeInstance(), server: srv})
 	_, err := h.client.RepoAffordances(t.Context(), githubTestRef())
 	checkMoved(t, "RepoAffordances on a moved repository", err, 42, "")
 	if got := sent(); len(got) != 4 {

@@ -40,6 +40,14 @@ type Credential interface {
 	Ready() bool
 }
 
+// Accounted is a [Credential] naming, before any token, the account every
+// token it answers spends, a positive ID of a kind other than [QuotaPending],
+// or QuotaPending for none: its client is admitted on that account from its
+// first attempt, so no attempt runs Before or a mint under the account's hold.
+type Accounted interface {
+	Account() (kind QuotaKind, id int64)
+}
+
 // Acquired is one token with the facts its source reported of it in the same
 // answer, so the facts describe the token sent.
 type Acquired struct {
@@ -139,6 +147,7 @@ type Counters struct {
 // Bounds are the per-operation knobs, resolved.
 type Bounds struct {
 	ListPages           int
+	StatusPages         int
 	Retries             int
 	ReadConcurrency     int
 	MutationConcurrency int
@@ -161,6 +170,11 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 	PrivateAddresses bool
 	PlaintextHTTP    bool
 	ReadCacheBytes   int64
+	// InstanceMount is a path the connection's instance identity carries
+	// after the one its web base names, so that a test fake is an instance of
+	// its own whatever base it names. The web base URL is unchanged. Only a
+	// test fake sets it, through link.FakeInstance.
+	InstanceMount string
 }
 
 // Budget is the governor's state for one connection.
@@ -182,12 +196,22 @@ type PoolState struct {
 
 // ListSettings is one list call's paging settings.
 type ListSettings struct {
+	Since         time.Time
 	After         Cursor
 	Owner         string
+	TagPrefix     string
+	Labels        []string
 	PageBound     int
 	Visibility    Visibility
+	RunState      RunState
+	State         ListState
 	OwnerSet      bool
 	VisibilitySet bool
+	RunStateSet   bool
+	StateSet      bool
+	LabelsSet     bool
+	SinceSet      bool
+	TagPrefixSet  bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility
@@ -199,6 +223,30 @@ const (
 	visibilityAny Visibility = iota
 	VisibilityPrivate
 	VisibilityPublic
+	VisibilityInternal
+)
+
+// RunState is a run list's state filter, numbered as the root RunState is.
+type RunState int
+
+// The RunState members a filter takes.
+const (
+	RunQueued RunState = iota + 1
+	RunInProgress
+	RunWaiting
+	RunCompleted
+)
+
+// ListState is an item list's state filter, numbered as the root ListState
+// is.
+type ListState int
+
+// The ListState members.
+const (
+	ListStateOpen ListState = iota + 1
+	ListStateClosed
+	ListStateMerged
+	ListStateAll
 )
 
 // Move is a repository's move as the transport reads it from a Location: its

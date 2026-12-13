@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -29,10 +30,70 @@ type Conn interface {
 	// named row, as the client's own reads are sent: on GitHub, after the
 	// connection's versions read.
 	Send(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, error)
+	// SendAsApp opens req.Op's call as variant and sends req declared as row
+	// on the App JWT transport of the creds App source whose acquisition the
+	// client last admitted, with no versions read or pin, and answers that
+	// source's installation id. A client holding none refuses req as an
+	// invalid request with nothing sent.
+	SendAsApp(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, int64, error)
+	// List opens req.Op's call as variant and sends req as one page of a
+	// REST list declared as its row named row, under opts, a
+	// []forgeapi.ListOption, its continuation naming scope beside the
+	// operation and the options; runs says the list is of runs, which alone
+	// takes a run state. decode reads a page's answer. It answers the
+	// continuation and the page's partial marker, a *forgeapi.Partial or nil.
+	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (PageRows, error)) (next string, partial any, err error)
+	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
+	Run(w *githubwire.WorkflowRun) any
+	// Repo is w as the root decodes a GitHub repository record, a
+	// forgeapi.Repository, and whether the record names one it answers.
+	Repo(w *githubwire.RestRepo) (any, bool)
+	// Owner is w as the root decodes a GitHub account: a forgeapi.Owner.
+	Owner(w *githubwire.RestAccount) any
+	// Unmapped counts and logs value, read in field, as an enumeration
+	// member outside its mapping table.
+	Unmapped(field transport.Quoted, value string)
+	// Partial is a counted *forgeapi.Partial for reason, a
+	// forgeapi.PartialReason, with fetched rows read.
+	Partial(reason, fetched int) any
+}
+
+// AppWired is a creds acquisition: AppWire is the App JWT transport of the
+// App source that minted its token, nil for any other source.
+type AppWired interface {
+	AppWire() *transport.Conn
+}
+
+// PageRows is what a list page's answer held.
+type PageRows struct {
+	// Window is the count the forge states for a route that serves at most
+	// a window of it, nil for any other route.
+	Window *int
+	// Answered is how many rows the forge's page held before any was
+	// dropped.
+	Answered int
+}
+
+type peekKey struct{}
+
+// Peeking is ctx marked so a creds App or App JWT source's Acquire answers,
+// sending and signing nothing, an acquisition with no token carrying the
+// facts the source holds before any token, or nil where they name no account.
+func Peeking(ctx context.Context) context.Context { return context.WithValue(ctx, peekKey{}, true) }
+
+// Peeked reports whether ctx is [Peeking]'s.
+func Peeked(ctx context.Context) bool {
+	peek, _ := ctx.Value(peekKey{}).(bool)
+	return peek
 }
 
 // ConnOf is the Conn of c, a *forgeapi.Client. The root sets it at init.
 var ConnOf func(c any) Conn
+
+// ListSettings is opts, a []forgeapi.ListOption, resolved as every list
+// resolves them, or the refusal a list answers them with. The root sets it
+// at init.
+var ListSettings func(opts any) (transport.ListSettings, error)
 
 // ErrorOf turns a transport failure into the root's error: nil for nil, else
 // a *forgeapi.Error. The root sets it at init.
@@ -70,6 +131,14 @@ const (
 // setting Credential or Anonymous, and one whose family is unknown, with
 // nothing sent. The caller closes the answer. The root sets it at init.
 var Core func(conn, opts any, cred transport.Credential, at CoreAt) (*transport.Conn, error)
+
+// FakeInstance is an option, a forgeapi.Option, giving a client or a
+// credential source an instance identity no other answer of FakeInstance in
+// the process gives. It appends a path of its own to the instance identity
+// and leaves the web base URL unchanged. Accounts are process-wide and keyed by instance, so a test fake passing
+// one to all its clients shares no account and no hold with another fake.
+// Only a test fake calls it. The root sets it at init.
+var FakeInstance func() any
 
 // Observers answers the logger and the counters opts, a []forgeapi.Option,
 // resolve to, the logger [slog.Default] where none is set, for a package

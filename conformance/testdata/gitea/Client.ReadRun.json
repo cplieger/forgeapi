@@ -1,0 +1,79 @@
+{
+  "//": "cut from the run shape Gitea v28.4.0 serves, its ActionWorkflowRun API struct filled by its run converter and ToActionsStatus at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs and times replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/actions/runs/{}",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 31,
+        "url": "https://forge.example/api/v1/repos/example/example/actions/runs/31",
+        "previous_attempt_url": null,
+        "html_url": "https://forge.example/example/example/actions/runs/31",
+        "display_title": "Example run",
+        "path": "build.yml@refs/heads/main",
+        "event": "push",
+        "run_attempt": 1,
+        "run_number": 4,
+        "repository_id": 7,
+        "head_sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "head_branch": "main",
+        "status": "completed",
+        "conclusion": "success",
+        "pull_requests": [],
+        "started_at": "2026-01-01T00:01:00Z",
+        "completed_at": "2026-01-01T00:02:00Z",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-02T00:00:00Z"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "28.4.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Gitea API",
+          "version": "28.4.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs": {
+            "get": {
+              "operationId": "getWorkflowRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": {
+            "post": {
+              "operationId": "rerunFailedWorkflowRun"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

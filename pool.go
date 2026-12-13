@@ -34,8 +34,8 @@ func choose(ctx context.Context, conn *transport.Conn, v string) context.Context
 }
 
 // declare is req declared as row name of req.Op on conn's product: the
-// row's exchange kind, replay, credential and redirect policies, pool, price,
-// query keys and stated literals, and an owner-spanning page sent
+// row's exchange kind, replay, credential, grant and redirect policies, pool,
+// price, query keys and stated literals, and an owner-spanning page sent
 // unconditional, which only the GitHub client relaxes, for an App's token. A
 // row the spec does not declare leaves req undeclared, which the transport
 // refuses before anything is sent.
@@ -47,7 +47,7 @@ func declare(conn *transport.Conn, name string, req *transport.Request) *transpo
 	}
 	req.Exchange, req.Replay, req.Row = exchanges[row.Exchange], replays[row.Replay], wireRow(&row)
 	req.NoRedirect, req.NoCredential = row.Redirect == spec.RedirectNone, row.Credential == spec.CredentialNever
-	req.Unconditional = row.Spans == spec.SpansOwners
+	req.Unconditional, req.WholeGrant = row.Spans == spec.SpansOwners, row.WholeGrant
 	stated(p, &row, req)
 	return req
 }
@@ -89,16 +89,38 @@ var (
 	}
 )
 
-// listVariant is the ListRepos variant s selects: the credential's list, an
-// owner's, or an owner of digits alone, which GitLab resolves by name first.
-func listVariant(s *transport.ListSettings) string {
+// listVariant is the ListRepos variant s selects ([listVariantOf]).
+func listVariant(s *transport.ListSettings) string { return listVariantOf("ListRepos", s) }
+
+// listVariantOf is the variant s selects of op, a list an owner can scope:
+// the credential's list, an owner's, or an owner of digits alone, which
+// GitLab resolves by name first.
+func listVariantOf(op string, s *transport.ListSettings) string {
 	switch {
 	case !s.OwnerSet:
-		return "ListRepos:credential"
+		return op + ":credential"
 	case strings.Trim(s.Owner, "0123456789") == "":
-		return "ListRepos:digitowner"
+		return op + ":digitowner"
 	}
-	return "ListRepos:owner"
+	return op + ":owner"
+}
+
+// tagVariant is the ListTags variant s selects: every tag, or the tags
+// under a prefix.
+func tagVariant(s *transport.ListSettings) string {
+	if s.TagPrefixSet {
+		return "ListTags:prefix"
+	}
+	return "ListTags:all"
+}
+
+// createVariant is the variant of a creation naming labels: on the Gitea
+// family it starts on the label read that resolves them.
+func createVariant(op string, labels []string) string {
+	if len(labels) > 0 {
+		return op + ":labels"
+	}
+	return op + ":nolabels"
 }
 
 // specProduct is the spec column whose variants a connection of product p

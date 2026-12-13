@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
+	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
 )
@@ -31,6 +32,7 @@ func adapt(conn *Connection, opts []Option, p transport.Product) (transport.Cred
 		}
 		sum := d.Digest()
 		a.acquire, a.destination = acq.Acquire, string(sum[:])
+		a.account, a.accountID = namedAccount(src, acq)
 	}
 	if d, ok := src.(Discarder); ok {
 		return discardingAdapter{sourceAdapter: a, discard: d.Discard}, nil
@@ -55,13 +57,27 @@ type sourceAdapter struct {
 	acquire func(context.Context) (Acquisition, error)
 	// end is the refusal every attempt answers once the client's use of src
 	// ended, nil before.
-	end         func() *transport.SourceRefusal
-	first       masked.Secret
-	identity    string
-	destination string
-	mu          sync.Mutex
-	product     limits.Product
+	end func() *transport.SourceRefusal
+	// app and installation are the App JWT transport and the installation
+	// of the last admitted acquisition, nil and 0 where it carried none.
+	app          *transport.Conn
+	first        masked.Secret
+	identity     string
+	destination  string
+	installation int64
+	// account and accountID are what src names before any token,
+	// QuotaPending where it names none.
+	account   transport.QuotaKind
+	accountID int64
+	mu        sync.Mutex
+	product   limits.Product
 }
+
+var _ transport.Accounted = (*sourceAdapter)(nil)
+
+// Account is the account src names before any token, so the client is
+// admitted on it from its first attempt.
+func (a *sourceAdapter) Account() (kind transport.QuotaKind, id int64) { return a.account, a.accountID }
 
 func (a *sourceAdapter) Token(ctx context.Context) (transport.Acquired, error) {
 	if end := a.ended(); end != nil {
@@ -91,7 +107,38 @@ func (a *sourceAdapter) Token(ctx context.Context) (transport.Acquired, error) {
 		a.mu.Unlock()
 		return transport.Acquired{}, end()
 	}
-	return a.keep(acq, facts.Identity)
+	kept, err := a.keep(acq, facts.Identity)
+	if w, ok := got.(link.AppWired); ok && err == nil {
+		a.mu.Lock()
+		a.app, a.installation = w.AppWire(), facts.Installation
+		a.mu.Unlock()
+	}
+	return kept, err
+}
+
+// peekedSources name the creds sources that answer [link.Peeking]: those
+// whose account can be known before any token.
+var peekedSources = []string{"AppSource", "AppJWTSource"}
+
+// namedAccount is the account src, a creds App or App JWT source, names
+// before any token, read through acq under [link.Peeking], and QuotaPending
+// for any other source, which is never asked. [checkBound] has held src to
+// the client's destination.
+func namedAccount(src CredentialSource, acq Acquirer) (kind transport.QuotaKind, id int64) {
+	t := reflect.TypeOf(src)
+	if t.Kind() != reflect.Pointer || t.Elem().PkgPath() != admittedPath || !slices.Contains(peekedSources, t.Elem().Name()) {
+		return transport.QuotaPending, 0
+	}
+	got, err := acq.Acquire(link.Peeking(context.Background()))
+	_, facts, ok := admitted(got)
+	switch {
+	case err != nil || !ok:
+	case facts.Installation > 0:
+		return transport.QuotaInstallation, facts.Installation
+	case facts.App > 0:
+		return transport.QuotaApp, facts.App
+	}
+	return transport.QuotaPending, 0
 }
 
 // refusal is src's failure as the transport reads it: the operation's own
@@ -146,13 +193,8 @@ func (a *sourceAdapter) keep(acq transport.Acquired, identity string) (transport
 // token the client sends. It is unknown before cred answered one and for a
 // credential the root did not wrap.
 func tokenKindOf(cred transport.Credential, classify func(token string) TokenKind) TokenKind {
-	var a *sourceAdapter
-	switch c := cred.(type) {
-	case *sourceAdapter:
-		a = c
-	case discardingAdapter:
-		a = c.sourceAdapter
-	default:
+	a := adapterOf(cred)
+	if a == nil {
 		return TokenUnknown
 	}
 	a.mu.Lock()
@@ -162,6 +204,30 @@ func tokenKindOf(cred transport.Credential, classify func(token string) TokenKin
 		return TokenUnknown
 	}
 	return classify(first.Reveal())
+}
+
+// appWireOf is the App JWT transport and the installation of the last
+// acquisition cred admitted, nil and 0 where it holds none.
+func appWireOf(cred transport.Credential) (app *transport.Conn, installation int64) {
+	a := adapterOf(cred)
+	if a == nil {
+		return nil, 0
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.app, a.installation
+}
+
+// adapterOf is the adapter cred is, nil for a credential the root did not
+// wrap.
+func adapterOf(cred transport.Credential) *sourceAdapter {
+	switch c := cred.(type) {
+	case *sourceAdapter:
+		return c
+	case discardingAdapter:
+		return c.sourceAdapter
+	}
+	return nil
 }
 
 func (a *sourceAdapter) ended() func() *transport.SourceRefusal {

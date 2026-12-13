@@ -1,0 +1,27 @@
+{
+  "//": "cut from the 202 with an empty object GitHub documents for \"Cancel a workflow run\" in its REST description for API version 2026-03-10, read 2026-12-12; the versions route is Open.json's",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/repos/example/example/actions/runs/{}/cancel",
+      "status": 202,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {}
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

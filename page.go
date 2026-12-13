@@ -76,9 +76,9 @@ const (
 	// PartialResultWindow means the route stopped serving rows while its own stated
 	// total says more, and no continuation reaches them. It rides [Page.Partial] on
 	// the page where the walk ends, the one response-level reason that arrives
-	// WITHOUT a [Cursor]. [Partial.Fetched] counts the rows the whole walk answered,
-	// and [Partial.OmittedAtLeast] is a lower bound on the stated rows it did not
-	// answer. A consumer renders it as a list holding more rows than the route
+	// WITHOUT a [Cursor]. [Partial.Fetched] counts the rows the route served over
+	// the whole walk, and [Partial.OmittedAtLeast] is a lower bound on the stated
+	// rows it did not serve. A consumer renders it as a list holding more rows than the route
 	// serves, never as a complete one; docs/pagination.md names its lists.
 	PartialResultWindow
 	// PartialSSOWithheld means GitHub left out the rows of organizations
@@ -98,13 +98,29 @@ const (
 	// marked. [Partial.Pool] names the held pool. A whole call held answers
 	// [CodeReserveHeld] instead.
 	PartialReserveHeld
+	// PartialProfileHidden means GitLab answered an empty list of a user's
+	// projects, which is also its answer for a user whose profile is private,
+	// so the empty page is not proven empty. Listing with the credential's own
+	// membership reads such a user's projects.
+	PartialProfileHidden
+	// PartialLabelsNotApplied means a creation made its item without some of
+	// the labels it named, which every forge drops with no error where the
+	// account may not set them. It rides the created item: [Partial.Fetched]
+	// counts the names applied and [Partial.OmittedAtLeast] those missing.
+	PartialLabelsNotApplied
+	// PartialForbidden means the forge refused part of an item to this
+	// credential and answered the rest, as GitHub refuses a commit's checks
+	// to a fine-grained token without the Checks permission. It rides the
+	// item's own marker; the operation's per-forge block names the part.
+	PartialForbidden
 )
 
 // String returns the member's wire spelling: "unknown", "budget",
 // "rate_limited", "graphql_partial", "pagination_cap", "result_window",
-// "sso_withheld", "token_scoped" or "reserve_held".
+// "sso_withheld", "token_scoped", "reserve_held", "profile_hidden",
+// "labels_not_applied" or "forbidden".
 func (p PartialReason) String() string {
-	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held"}, p)
+	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held", "profile_hidden", "labels_not_applied", "forbidden"}, p)
 }
 
 var _ fmt.Stringer = PartialReason(0)
@@ -118,7 +134,8 @@ type Partial struct {
 	// Reason is why the result stopped short.
 	Reason PartialReason
 	// Fetched is how many items were actually read. On [PartialResultWindow]
-	// it counts the whole walk rather than one page.
+	// it counts every row the route served over the whole walk, one the list
+	// dropped or met twice included, rather than one page.
 	Fetched int
 	// OmittedAtLeast is a lower bound on what was left, because upstream
 	// rarely says how much remains.
@@ -147,4 +164,9 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	// Total is the count of rows the forge states for the whole list, nil
 	// where it states none or the list answers other rows than it counts.
 	Total *int
+	// Indexed reports a page served from the forge's search index, which can
+	// lag, so an item missing here is unconfirmed until a single read
+	// ([Client.ReadIssue]) reads it. The per-forge block of each list says
+	// where it is true.
+	Indexed bool
 }
