@@ -69,6 +69,8 @@ const (
 	memberSchedule   = "schedule"
 	memberRequested  = "requested"
 	memberBlocked    = "blocked"
+	memberBehind     = "behind"
+	memberDefault    = "default"
 	keyStatus        = "status"
 )
 

@@ -51,6 +51,11 @@ type PullRequest struct {
 	Draft     bool
 	// AutoMerge arms the pull request's auto-merge request.
 	AutoMerge bool
+	// MergeQueue is whether a merge queue takes its base branch, and
+	// StackPosition its place in a stack, zero for none, which only
+	// github.com's schema answers.
+	MergeQueue    bool
+	StackPosition int
 }
 
 // Pulls is the pull request state a [Fake] serves.
@@ -100,15 +105,19 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		"mergedAt": stamp(pr.MergedAt), "closedAt": stamp(pr.ClosedAt), "lastEditedAt": stamp(pr.EditedAt), "publishedAt": stamp(pr.PublishedAt),
 		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
 		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
-		"headRefName":    pr.HeadRef, "headRepository": head, "baseRefName": pr.BaseRef, "headRefOid": pr.HeadSHA,
+		"headRefName":    pr.HeadRef, "headRepository": head, "baseRefName": pr.BaseRef, keyHeadRefOID: pr.HeadSHA,
 		"autoMergeRequest": auto, keyLabels: map[string]any{keyTotalCount: len(labels), keyNodes: labels},
-		"totalCommentsCount": pr.Comments,
+		"isMergeQueueEnabled": pr.MergeQueue,
+		"totalCommentsCount":  pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{
 			"oid": pr.HeadSHA, "statusCheckRollup": s.f.Commits.rollupOf(repo, pr.HeadSHA, v),
 		}}}},
 	}
 	if v.MergeState {
 		node["mergeable"], node["mergeStateStatus"] = pr.Mergeable, pr.MergeState
+	}
+	if v.stack {
+		node["stackEntry"] = s.stackOf(pr)
 	}
 	if v.Reviews {
 		node["latestOpinionatedReviews"] = map[string]any{keyTotalCount: len(reviews), keyNodes: reviews}
@@ -165,7 +174,7 @@ func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 		pr = s.held[repo][i]
 	}
 	s.mu.Unlock()
-	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, "pullRequest": nil}
+	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyPullRequest: nil}
 	if i >= 0 {
 		page := *v
 		page.First, page.After = 100, v.ChecksAfter
@@ -255,6 +264,8 @@ func (s *Pulls) restRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST "+pull+"/reviews", s.f.writing(s.withPull(s.review)))
 	m.HandleFunc("POST "+pull+"/requested_reviewers", s.f.writing(s.withPull(s.requestReviewers)))
 	m.HandleFunc("PUT "+pull+"/update-branch", s.f.writing(s.withPull(s.updateBranch)))
+	m.HandleFunc("PUT "+pull+"/merge-async", s.f.writing(s.withPull(s.mergeAsync)))
+	m.HandleFunc("PUT "+pull+"/merge", s.f.writing(s.withPull(s.mergeSync)))
 }
 
 // nodeID is pr's GraphQL node id in repo, which its mutations address it by.
@@ -344,14 +355,7 @@ func (s *Pulls) mutate(w http.ResponseWriter, name string, v *docVariables) {
 	field := map[string]string{docMarkReady: "markPullRequestReadyForReview", docConvertToDraft: "convertPullRequestToDraft", docUpdateBranch: "updatePullRequestBranch"}[name]
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var pr *PullRequest
-	for repo := range s.held {
-		for i := range s.held[repo] {
-			if nodeID(repo, &s.held[repo][i]) == v.ID {
-				pr = &s.held[repo][i]
-			}
-		}
-	}
+	pr := s.byNode(v.ID)
 	if pr == nil {
 		send(w, map[string]any{keyDocData: map[string]any{field: nil}, keyErrors: []any{map[string]any{keyType: "NOT_FOUND", keyPath: []string{field}, keyMessage: "Could not resolve to a node with the global id of '" + v.ID + "'"}}})
 		return
@@ -397,7 +401,7 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 		keyNumber: pr.Number, keyNodeID: nodeID(repo, pr), keyState: state, keyTitle: pr.Title, keyBody: pr.Body,
 		keyUser:   map[string]any{keyLogin: pr.Author, keyType: pr.AuthorType},
 		keyWebURL: s.f.web + "/" + repo + "/pull/" + strconv.Itoa(pr.Number), keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
-		"closed_at": stamp(pr.ClosedAt), "merged_at": stamp(pr.MergedAt), "merged": pr.State == "MERGED", "draft": pr.Draft,
+		"closed_at": stamp(pr.ClosedAt), "merged_at": stamp(pr.MergedAt), keyMerged: pr.State == docMerged, "draft": pr.Draft,
 		keyLabels: labels, keyComments: pr.Comments, "review_comments": 0, "head": side(pr.HeadRef, pr.HeadSHA, pr.HeadRepo),
 		"base": side(pr.BaseRef, "", repo), "auto_merge": auto, "mergeable": nil, "mergeable_state": "unknown",
 	}
@@ -482,7 +486,7 @@ func (s *Pulls) update(w http.ResponseWriter, r *http.Request, pr *PullRequest) 
 		Base  *string `json:"base"`
 	}
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.State != nil && *body.State != valueOpen && *body.State != valueClosed ||
-		body.State != nil && *body.State == valueOpen && pr.State == "MERGED" {
+		body.State != nil && *body.State == valueOpen && pr.State == docMerged {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return
 	}

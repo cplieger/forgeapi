@@ -116,7 +116,7 @@ const (
 // "policy_pipelines" or "title".
 func (m MergeBlockReason) String() string {
 	return nameOf([]string{
-		nameUnknown, "none", memberDraft, "conflicts", "checks_failing", "checks_running", "behind", memberBlocked,
+		nameUnknown, "none", memberDraft, "conflicts", "checks_failing", "checks_running", memberBehind, memberBlocked,
 		"approvals", "changes_requested", "discussions", "dependencies", "external_checks", "source_branch", "not_open",
 		"jira_issue", "locked_paths", "locked_files", "merge_time", "policy_violations", "policy_pipelines", keyTitle,
 	}, m)
@@ -127,7 +127,7 @@ var _ fmt.Stringer = MergeBlockReason(0)
 // ActionState is what one pull request's own controls need: whether it can
 // merge, what its checks say and what is in the way. Its check counts are
 // the fold [CommitChecks] states over the head commit's checks.
-type ActionState struct {
+type ActionState struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the merge verdict first
 	// Mergeable reports whether the forge would merge it as it stands,
 	// [SupportUnknown] where the read left it out or the forge has not
 	// computed it.
@@ -156,6 +156,20 @@ type ActionState struct {
 	// requirements are met, [SupportUnknown] where the read cannot tell,
 	// which is never disarmed.
 	AutoMergeArmed Support
+	// DirectMerge is whether [Client.MergePR] can merge it: [SupportNo]
+	// where a merge queue, train or stack decides its merge, with the code
+	// the base would answer in DirectMergeRefusal, and [SupportUnknown]
+	// where the row cannot tell, in which case the call reads and decides.
+	DirectMerge Support
+	// DirectMergeRefusal is [CodeQueueRequired] or [CodeStackRequired]
+	// where DirectMerge is [SupportNo], else empty.
+	DirectMergeRefusal string
+	// DirectCancel is whether the base's cancel of an auto-merge sends its
+	// cancel, on the terms of DirectMerge.
+	DirectCancel Support
+	// DirectCancelRefusal is the code the base's cancel would answer where
+	// DirectCancel is [SupportNo], else empty.
+	DirectCancelRefusal string
 	// MergeBlocked is why a merge is refused, or [MergeBlockNone].
 	MergeBlocked MergeBlockReason
 	// Approvals is how many reviewers' latest opinionated review, one that
@@ -434,7 +448,7 @@ func unread(item *PullRequest, set *transport.ListSettings) {
 //
 // Per forge:
 //
-//	GitHub   the PRList document, repository(owner, name).pullRequests by state, newest update first, at most 30 rows a page, each row's head commit rollup with one context beside the per-state count arrays, which keep the verdict and counts exact while the names stop at one, marked pagination_cap, and its first 10 review requests, a row whose requests continue with none naming the credential's account marked pagination_cap; Page.RepoForgeID from repository.databaseId; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads its new home, and before it, on the connection's first REST request, GET /versions, which decides the API version pin, 0 to 3 requests per page
+//	GitHub   the PRList document (PRListEnterprise on GHES, without the stack selection no GHES schema defines), repository(owner, name).pullRequests by state, newest update first, at most 30 rows a page, each row's head commit rollup with one context beside the per-state count arrays, which keep the verdict and counts exact while the names stop at one, marked pagination_cap, and its first 10 review requests, a row whose requests continue with none naming the credential's account marked pagination_cap; Page.RepoForgeID from repository.databaseId; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads its new home, and before it, on the connection's first REST request, GET /versions, which decides the API version pin, 0 to 3 requests per page
 //	GitLab   the PRList document, project(fullPath).mergeRequests by state, sort UPDATED_DESC, at most 100 rows a page, each row's head pipeline status, approvals, reviewers with their review states, the requested ones those not yet reviewed, beside the query's currentUser, and labels; Page.RepoForgeID from project.id, a gid://gitlab/Project/ id, any other form refused validation, and each row's projectId held to it; a project whose fullPath differs from the path sent answers answer_mismatch, 0 to 1 request per page
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/pulls with state open, closed or all and sort=recentupdate, merged read as closed with the unmerged rows dropped; GET /api/v1/settings/api first where the client holds no max_response_items; then each row's head statuses, GET /api/v1/repos/{owner}/{repo}/commits/{sha}/status, one page, and its reviews, GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, one page, unless WithReviews(false), read in rotation order from the row after the client's RotationCursor; a row past StatusReadsPerInterval or StatusTimePerInterval is marked budget, and one the governor holds, a throttle answers or the deadline cuts, with every row not reached, reserve_held, rate_limited or budget; Page.RepoForgeID from the rows' base.repo_id, rows naming two answer_mismatch, and on a page with no row from GET /api/v1/repos/{owner}/{repo}; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; unless WithMergeState(false), each open row's merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}, once per distinct target branch; GET /api/v1/user once per connection where a row names requested reviewers, to tell the credential's own account among them, 1 to 4 requests per page plus up to 3 per row
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/pulls with state open, closed or all and sort=recentupdate, merged read as closed with the unmerged rows dropped; GET /api/v1/settings/api first where the client holds no max_response_items; then each row's head statuses, GET /api/v1/repos/{owner}/{repo}/commits/{sha}/status, one page, and its reviews, GET /api/v1/repos/{owner}/{repo}/pulls/{index}/reviews, one page, unless WithReviews(false), read in rotation order from the row after the client's RotationCursor; a row past StatusReadsPerInterval or StatusTimePerInterval is marked budget, and one the governor holds, a throttle answers or the deadline cuts, with every row not reached, reserve_held, rate_limited or budget; Page.RepoForgeID from the rows' base.repo_id, rows naming two answer_mismatch, and on a page with no row from GET /api/v1/repos/{owner}/{repo}; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home; X-Total-Count states the page's Total; unless WithMergeState(false), each open row's merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}, once per distinct target branch; GET /api/v1/user once per connection where a row names requested reviewers, to tell the credential's own account among them, 1 to 4 requests per page plus up to 3 per row
@@ -457,6 +471,7 @@ func unread(item *PullRequest, set *transport.ListSettings) {
 //	Items[].ClosedAt                                             differs in shape  zero on a merged merge request: GitLab sets latest_closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Items[].Action.ChecksPassing, Items[].Action.ChecksTotal     cannot supply     0: the head pipeline's status is one value with no check under it, so no count is read
 //	Items[].Action.Approvals                                     differs in shape  approvedBy's count, every approval standing on the merge request, which a later request for changes does not withdraw
+//	Items[].Action.DirectMerge, Items[].Action.DirectCancel      cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	Total                                                        cannot supply     nil: the document selects no count
 //	Items[].BodyEditedAt                                         cannot supply     zero: the pull request record carries no edit time
 //	Items[].PublishedAt                                          cannot supply     zero: the pull request record carries no publish time
@@ -502,7 +517,7 @@ func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) 
 //
 // Per forge:
 //
-//	GitHub   the PRRead document, repository(owner, name).pullRequest(number), its first 10 review requests, its head commit rollup 100 contexts a page up to StatusPages pages, each later page held to the first page's repository id; a resolved repository with no such number answers pr_not_found; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads the new home the stale refusal carries, and before it, on the connection's first REST request, GET /versions, which decides the API version pin, 1 to 5 requests
+//	GitHub   the PRRead document (PRReadEnterprise on GHES, without the stack selection no GHES schema defines), repository(owner, name).pullRequest(number), its first 10 review requests, its head commit rollup 100 contexts a page up to StatusPages pages, each later page held to the first page's repository id; a resolved repository with no such number answers pr_not_found; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads the new home the stale refusal carries, and before it, on the connection's first REST request, GET /versions, which decides the API version pin, 1 to 5 requests
 //	GitLab   the PRRead document, project(fullPath).mergeRequest(iid); a resolved project with no such iid answers pr_not_found; then GET /api/v4/projects/{id}/merge_requests/{iid} by the project id the document answered, for the build and deployment times only that answer carries, which a token unable to read builds reads null, 1 to 2 requests
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/pulls/{index}, a number naming no pull request in a repository the credential reads answering repo_or_pr_not_visible as the 404 cannot tell them apart; then its head's statuses up to StatusPages pages and one page of its reviews unless WithReviews(false), a full page marking the read pagination_cap with both counts unknown; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries; its merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}; GET /api/v1/user once per connection where it names requested reviewers, to tell the credential's own account among them, 1 to 8 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/pulls/{index}, a number naming no pull request in a repository the credential reads answering repo_or_pr_not_visible as the 404 cannot tell them apart; then its head's statuses up to StatusPages pages and one page of its reviews unless WithReviews(false), a full page marking the read pagination_cap with both counts unknown; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries; its merge block from GET /api/v1/repos/{owner}/{repo}/branches/{branch}; GET /api/v1/user once per connection where it names requested reviewers, to tell the credential's own account among them, 1 to 8 requests
@@ -525,6 +540,7 @@ func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) 
 //	ClosedAt                                  differs in shape  zero on a merged merge request: GitLab sets latest_closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Action.ChecksPassing, Action.ChecksTotal  cannot supply     0: the head pipeline's status is one value with no check under it, so no count is read
 //	Action.Approvals                          differs in shape  approvedBy's count, every approval standing on the merge request, which a later request for changes does not withdraw
+//	Action.DirectMerge, Action.DirectCancel   cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                              cannot supply     zero: the pull request record carries no edit time
 //	PublishedAt                               cannot supply     zero: the pull request record carries no publish time
 //	DueDate                                   cannot supply     zero: pull requests carry no due date
@@ -567,7 +583,7 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //
 // Per forge:
 //
-//	GitHub   the PRMine search document, search(type: ISSUE) for type:pr author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open pull request in that owner's repositories, or user-review-requested:@me under WithReviewRequested, which drops a request once its reviewer reviews; at most 15 rows a page, each with PRList's selection and its repository's databaseId, which is RepoForgeID; every page is Indexed, and a walk past the search's 1,000th result ends with result_window, 0 to 1 request per page
+//	GitHub   the PRMine search document (PRMineEnterprise on GHES, without the stack selection no GHES schema defines), search(type: ISSUE) for type:pr author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open pull request in that owner's repositories, or user-review-requested:@me under WithReviewRequested, which drops a request once its reviewer reviews; at most 15 rows a page, each with PRList's selection and its repository's databaseId, which is RepoForgeID; every page is Indexed, and a walk past the search's 1,000th result ends with result_window, 0 to 1 request per page
 //	GitLab   GET /api/v4/merge_requests with scope=created_by_me and state=opened, or scope=reviews_for_me under WithReviewRequested; under an owner scope the owner's kind first, by name through the OwnerLookup document, a group before a user; a group's open merge requests by GET /api/v4/groups/{id}/merge_requests with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true and per_page=20, then each project's GET /api/v4/projects/{id}/merge_requests with state=opened and per_page=100, the page ending at a project whose merge requests continue; an empty first page of a user's projects is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference and its project_id, which is RepoForgeID; a fork row's source project by one GET /api/v4/projects/{id} per distinct fork, the zero reference where the token cannot read it; GET /api/v4/user once per connection where a row names reviewers, to tell the token's own user among them, 1 to 23 requests per page plus up to one per row
 //	Gitea    GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total, 1 to 2 requests per page
 //	Forgejo  GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total, 1 to 2 requests per page
@@ -593,6 +609,7 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //
 //	Items[].ClosedAt                                             differs in shape  zero on a merged merge request: GitLab sets latest_closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Items[].Action.ChecksPassing, Items[].Action.ChecksTotal     cannot supply     0: the head pipeline's status is one value with no check under it, so no count is read
+//	Items[].Action.DirectMerge, Items[].Action.DirectCancel      cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	Total, under a user's owner scope                            cannot supply     nil: the walk reads one route per project and none states the user's total
 //	Items[].BodyEditedAt                                         cannot supply     zero: the pull request record carries no edit time
 //	Items[].PublishedAt                                          cannot supply     zero: the pull request record carries no publish time

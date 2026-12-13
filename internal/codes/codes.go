@@ -260,6 +260,36 @@ const (
 	// where the write needs one, refused before any write. Kind is
 	// [KindUpstream].
 	MissingSHA = "missing_sha"
+	// QueueRequired is a base merge write that took no effect because a
+	// merge queue or train decides the pull request's merge, found by the
+	// call's read before any write or refused by the forge itself; the
+	// message names the extension function that merges through it. Kind is
+	// [KindNotMergeable].
+	QueueRequired = "queue_required"
+	// StackRequired is a base merge write on a pull request in a stack,
+	// whose merge takes the open pull requests below it, refused before any
+	// write; the message names the extension function that merges it. Kind
+	// is [KindNotMergeable].
+	StackRequired = "stack_required"
+	// MergeTargetChanged is a merge whose pull request now merges into a
+	// branch other than the one the caller confirmed, found by the call's
+	// own read before any write. Kind is [KindConflict]; the remedy is a
+	// fresh read and a new confirmation.
+	MergeTargetChanged = "merge_target_changed"
+	// MergePending is a merge the forge refused because another client's
+	// request to merge the pull request is pending with other options; the
+	// message quotes them. Kind is [KindConflict] and Retryable true.
+	MergePending = "merge_pending"
+	// StrategyNotAllowed is a merge strategy outside the family's own set,
+	// refused before any request. Kind is [KindUnknown].
+	StrategyNotAllowed = "strategy_not_allowed"
+	// StrategyRequired is a merge at [IntentDefault] on a repository whose
+	// record names no one configured merge: on GitHub one allowing several
+	// methods or none, on Gitea and Forgejo one whose default style is
+	// unset or not allowed. It is refused after the record read and before
+	// any write, the message naming what the record allows. Kind is
+	// [KindNotMergeable].
+	StrategyRequired = "strategy_required"
 	// CursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.

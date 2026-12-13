@@ -706,6 +706,11 @@ func checkDocument(t *testing.T, e spec.Entry, first sent) {
 		t.Errorf("%s on %s sent a body no document could be read from: %v", e.Method, e.Product, err)
 		return
 	}
+	// The fixtures are served from a self-hosted address, which reads as
+	// GHES, so a document whose GHES twin the table names is sent as it.
+	if strings.Contains(e.Exercises, want+"Enterprise on GHES") {
+		want += "Enterprise"
+	}
 	if probe.OperationName != want {
 		t.Errorf("%s on %s sent the %q document, want %q: that is the document the table names in %q",
 			e.Method, e.Product, probe.OperationName, want, e.Exercises)

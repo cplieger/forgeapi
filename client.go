@@ -73,6 +73,7 @@ type driver interface {
 	reopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 	rerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
 	editPR(ctx context.Context, repo RepoRef, pr PRRef, req *PREdit) (PullRequest, error)
+	mergePR(ctx context.Context, repo RepoRef, pr PRRef, req *MergeRequest) (MergeOutcome, error)
 	setDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error
 	submitReview(ctx context.Context, repo RepoRef, pr PRRef, req *NewReview) error
 	requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error

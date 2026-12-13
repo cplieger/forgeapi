@@ -43,6 +43,7 @@ var pullLiveMutations = map[string]liveMutation{
 		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-edit") },
 		fixes:   func(s subject) map[string]any { return openedPR(s, forgeapi.PRStateOpen) },
 	},
+	"Client.MergePR": {prepare: prepareMerge},
 	"Client.SetDraft": {
 		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-draft") },
 	},
@@ -76,6 +77,28 @@ func openLanePR(t *testing.T, l *lane, s *subject, kind string) {
 	titled(s)
 	s.source, s.target = laneName(kind), trunk(t, l)
 	mustBranchWithCommit(t, l, s.source)
+	n, err := l.openPR(t.Context(), s.prefix+prTitle, s.source, s.target)
+	if err != nil {
+		t.Fatalf("Setup: opening the pull request from %s: %v", s.source, err)
+	}
+	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
+	s.pr = forgeapi.PRRef{Number: n}
+}
+
+// prepareMerge opens a pull request into a branch the setup makes, never the
+// sandbox's trunk, and confirms its head, its base and the repository's id.
+func prepareMerge(t *testing.T, l *lane, s *subject) {
+	t.Helper()
+	titled(s)
+	base := laneName("merge-base")
+	mustBranchWithCommit(t, l, base)
+	s.source, s.target = laneName("merge"), base
+	s.ref = mustBranchWithCommit(t, l, s.source)
+	r, err := l.repository(t.Context())
+	if err != nil || r.ID <= 0 {
+		t.Fatalf("Setup: reading the sandbox's id = (%+v, %v), want one", r, err)
+	}
+	s.forgeID = r.ID
 	n, err := l.openPR(t.Context(), s.prefix+prTitle, s.source, s.target)
 	if err != nil {
 		t.Fatalf("Setup: opening the pull request from %s: %v", s.source, err)

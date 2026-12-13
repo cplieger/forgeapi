@@ -115,3 +115,19 @@ var pullEditOperations = []operation{
 		},
 	},
 }
+
+// mergeOperations is the contract's merge.
+var mergeOperations = []operation{
+	{
+		method:   "Client.MergePR",
+		zero:     forgeapi.MergeOutcome{},
+		mutation: true,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.MergePR(ctx, s.repo, s.pr, forgeapi.MergeRequest{RepoForgeID: s.forgeID, HeadSHA: s.ref, BaseRef: s.target, Intent: forgeapi.IntentNoSquash})
+		},
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.MergeOutcome)
+			return []check{eq("State", g.State, forgeapi.MergeMerged), eq("Attributed", g.Attributed, true), eq("Refusal", g.Refusal == nil, true)}
+		},
+	},
+}

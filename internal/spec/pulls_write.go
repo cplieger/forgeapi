@@ -27,18 +27,25 @@ func pullWrittenChecks(why string) []Departure {
 	return pullNoHead("CheckUnknown with no count: "+why, "Action.Checks", "Action.ChecksPassing", "Action.ChecksTotal")
 }
 
+// pullNoPath is a written record that cannot tell whether the base merges
+// or cancels on it directly.
+func pullNoPath(why string) []Departure {
+	return pullNoHead("SupportUnknown: "+why, "Action.DirectMerge", "Action.DirectCancel")
+}
+
 // pullAnswer is the departures of the pull request a product's write
 // answers, from its pull request record.
 func pullAnswer(p Product) []Departure {
 	switch p {
 	case GitHub:
 		return whole(pullWritten, pullWrittenChecks("the pull request record carries no check rollup"),
-			pullGitLabTimes, pullBuildTimes, pullDueDate, []Departure{
+			pullNoPath("the pull request record carries no merge queue or stack"), pullGitLabTimes, pullBuildTimes, pullDueDate, []Departure{
 				{Field: fieldEditedAt, Kind: CannotSupply, Says: "zero: the pull request record carries no edit time, which the GraphQL PullRequest's lastEditedAt holds"},
 				{Field: fieldPublishedAt, Kind: CannotSupply, Says: "zero: the pull request record carries no publish time, which the GraphQL PullRequest's publishedAt holds"},
 			})
 	case GitLab:
 		return whole(pullWritten, pullWrittenChecks("the write answers no head pipeline on a merge request it just changed, and its status is no fold"),
+			pullNoPath("the merge request carries no merge train setting, which the project read holds"),
 			pullGitHubTimes, pullDueDate, []Departure{
 				{Field: "ClosedAt", Kind: DiffersInShape, Says: "zero on a merged merge request: GitLab sets closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)"},
 				{Field: fieldLabelColor, Kind: CannotSupply, Says: "empty: the write answers its labels as names (lib/api/entities/merge_request_basic.rb)"},

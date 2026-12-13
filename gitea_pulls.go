@@ -398,7 +398,7 @@ func (c *giteaClient) normalizePull(r *giteawire.Pull, repo RepoRef) PullRequest
 		MergedAt: timeOf(r.MergedAt), ClosedAt: timeOf(r.ClosedAt), DueDate: timeOf(r.DueDate),
 		State: memberOf(c.core, "pull request state (rest)", r.State, giteaPRRecordStates),
 		Action: ActionState{
-			Mergeable: giteaSupport(r.Mergeable), AutoMergeArmed: SupportUnknown, MergeBlocked: MergeBlockUnknown,
+			Mergeable: giteaSupport(r.Mergeable), AutoMergeArmed: SupportUnknown, MergeBlocked: MergeBlockUnknown, DirectMerge: SupportYes, DirectCancel: SupportYes,
 			Approvals: CountUnknown, ChangesRequested: CountUnknown,
 		},
 	}
@@ -518,7 +518,7 @@ func (c *giteaClient) normalizeSearchedPull(r *giteawire.Issue) PullRequest {
 		MergedAt: timeOf(r.PullRequest.MergedAt), Draft: r.PullRequest.Draft,
 		State: memberOf(c.core, "pull request state (rest)", r.State, giteaPRRecordStates),
 		Action: ActionState{
-			Mergeable: SupportUnknown, AutoMergeArmed: SupportUnknown, MergeBlocked: MergeBlockUnknown,
+			Mergeable: SupportUnknown, AutoMergeArmed: SupportUnknown, MergeBlocked: MergeBlockUnknown, DirectMerge: SupportYes, DirectCancel: SupportYes,
 			Approvals: CountUnknown, ChangesRequested: CountUnknown,
 		},
 	}

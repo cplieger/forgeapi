@@ -911,20 +911,28 @@ type docVariables struct {
 	Number      int      `json:"number"`
 	MergeState  bool     `json:"mergeState"`
 	Reviews     bool     `json:"reviews"`
+	// stack is whether the document selects the stack entry, which only
+	// github.com's schema defines.
+	stack bool
 }
+
+// enterpriseDocuments are the documents GHES is sent, without the stack
+// entry its schema lacks.
+var enterpriseDocuments = map[string]bool{"PRListEnterprise": true, "PRReadEnterprise": true, "PRMineEnterprise": true, "MergeTargetEnterprise": true}
 
 // typename is the GraphQL member naming an object's type.
 const typename = "__typename"
 
 // document answers the documents the base sends: RepoOwned, RepoLabels,
-// CommitRollup, IssueMine, PRList, PRRead and PRMine, each cursor an offset into
-// the rows, and the pull request mutations.
+// CommitRollup, IssueMine, PRList, PRRead, PRMine and MergeTarget in either
+// edition, each cursor an offset into the rows, and the pull request mutations.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the request is no GraphQL document"}}})
 		return
 	}
+	req.Variables.stack = !enterpriseDocuments[req.OperationName]
 	switch req.OperationName {
 	case "RepoOwned":
 		f.repoOwned(w, &req.Variables)
@@ -934,16 +942,20 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		f.rollup(w, &req.Variables)
 	case "IssueMine":
 		f.issueSearch(w, &req.Variables)
-	case "PRList":
+	case "PRList", "PRListEnterprise":
 		f.Pulls.list(w, &req.Variables)
-	case "PRRead":
+	case "PRRead", "PRReadEnterprise":
 		f.Pulls.read(w, &req.Variables)
-	case "PRMine":
+	case "PRMine", "PRMineEnterprise":
 		f.Pulls.search(w, &req.Variables)
+	case "MergeTarget", "MergeTargetEnterprise":
+		f.Pulls.target(w, &req.Variables)
+	case docEnableAutoMerge:
+		f.Pulls.arm(w, &req.Variables)
 	case docMarkReady, docConvertToDraft, docUpdateBranch:
 		f.Pulls.mutate(w, req.OperationName, &req.Variables)
 	default:
-		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, PRList, PRRead, PRMine, MarkReady, ConvertToDraft and UpdateBranch alone"}}})
+		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, the pull request reads, MergeTarget and the pull request mutations alone"}}})
 	}
 }
 

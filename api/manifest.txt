@@ -40,6 +40,10 @@ ActionState.ChecksPending: forgeapi.ActionState.setChecks
 ActionState.ChecksSkipped: forgeapi.ActionState.setChecks
 ActionState.ChecksTotal: forgeapi.ActionState.setChecks
 ActionState.ChecksUnknown: forgeapi.ActionState.setChecks
+ActionState.DirectCancel: forgeapi.giteaClient.normalizePull
+ActionState.DirectCancelRefusal: forgeapi.githubClient.normalizePull
+ActionState.DirectMerge: forgeapi.giteaClient.normalizePull
+ActionState.DirectMergeRefusal: forgeapi.githubClient.normalizePull
 ActionState.MergeBlocked: forgeapi.giteaClient.mergeBlocks
 ActionState.Mergeable: forgeapi.giteaClient.normalizePull
 Answer: forgeapi.AttemptHook
@@ -178,6 +182,7 @@ Client.ListRepos: conformance.lists (test)
 Client.ListRuns: conformance.resolveRun (test)
 Client.ListTags: conformance.workItemOperations (test)
 Client.LockIssue: conformance.workItemOperations (test)
+Client.MergePR: conformance.mergeOperations (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
 Client.ReadPR: conformance.pullOperations (test)
@@ -234,6 +239,8 @@ CodeListOwnerInvalid: forgeapi.Codes
 CodeListReviewsInvalid: forgeapi.Codes
 CodeListSinceInvalid: forgeapi.Codes
 CodeListStateInvalid: forgeapi.Codes
+CodeMergePending: forgeapi.Codes
+CodeMergeTargetChanged: forgeapi.Codes
 CodeMissingSHA: forgeapi.Codes
 CodeMutationsDisabled: forgeapi.Codes
 CodeNotMergeable: forgeapi.Codes
@@ -245,6 +252,7 @@ CodePlaintextRefused: creds.StoredSource.openIssuer
 CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
 CodeProxyRefused: forgeapi.Codes
+CodeQueueRequired: forgeapi.Codes
 CodeReconnectRequired: creds.StoredSource.reconnect
 CodeRedirectHopCap: forgeapi.Codes
 CodeRedirectPortRefused: forgeapi.Codes
@@ -263,8 +271,11 @@ CodeRunUndated: forgeapi.Codes
 CodeScopeInsufficient: forgeapi.Codes
 CodeScopeNotVisible: actions.ReadRunner
 CodeSourceFailed: forgeapi.Codes
+CodeStackRequired: forgeapi.Codes
 CodeStaleHead: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
+CodeStrategyNotAllowed: forgeapi.Codes
+CodeStrategyRequired: forgeapi.Codes
 CodeTLSRefused: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
 CodeValidation: creds.grant.answered
@@ -428,6 +439,7 @@ FamilyGitLab: creds.NewStoredSource
 FamilyGitea: creds.NewStoredSource
 FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
+FieldArmPinsHead: forgeapi.Fields
 FieldMergeBlocked: forgeapi.Fields
 FieldMyPRsHead: forgeapi.Fields
 FieldReviewRequested: forgeapi.Fields
@@ -449,6 +461,9 @@ Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
 Instance.String: an interface's String
 InstanceOther: forgeapi.knownInstance
+IntentDefault: forgeapi.checkMergeRequest
+IntentNoSquash: forgeapi.checkMergeRequest
+IntentSquash: forgeapi.githubClient.mergeMethod
 Issue: forgeapi.Client.CloseIssue
 Issue.Author: forgeapi.giteaClient.normalizeIssue
 Issue.AuthorKind: forgeapi.giteaClient.normalizeIssue
@@ -569,6 +584,8 @@ LockResolved: forgeapi.giteaLockReasonsSent
 LockSpam: forgeapi.checkLock
 LockTooHeated: forgeapi.giteaLockReasonsSent
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+MergeAccepted: forgeapi.githubClient.asyncConflict
+MergeArmed: forgeapi.githubClient.arm
 MergeBlockApprovals: forgeapi.giteaMergeBlock
 MergeBlockBehind: forgeapi.githubMergeStates
 MergeBlockBlocked: forgeapi.githubMergeStates
@@ -593,6 +610,34 @@ MergeBlockReason.String: an interface's String
 MergeBlockSourceBranch: forgeapi.gitlabMergeStatuses
 MergeBlockTitle: forgeapi.gitlabMergeStatuses
 MergeBlockUnknown: forgeapi.giteaClient.normalizePull
+MergeIntent: forgeapi.IntentDefault
+MergeIntent.String: forgeapi.githubClient.mergeMethod
+MergeMerged: forgeapi.githubClient.asyncOutcome
+MergeOutcome: forgeapi.Client.MergePR
+MergeOutcome.Attributed: forgeapi.githubClient.arm
+MergeOutcome.Followup: forgeapi.githubClient.asyncOutcome
+MergeOutcome.Refusal: forgeapi.githubClient.arm
+MergeOutcome.State: forgeapi.githubClient.arm
+MergeOutcome.Ticket: forgeapi.githubClient.asyncConflict
+MergeOutcomeState: forgeapi.MergeOutcome
+MergeOutcomeState.String: an interface's String
+MergeOutcomeUnknown: forgeapi.TestAnArmMergesWhatCanMergeNowAndArmsTheRest (test)
+MergeRefused: forgeapi.githubClient.arm
+MergeRequest: forgeapi.Client.MergePR
+MergeRequest.ArmLatestHead: forgeapi.refuseMergeInputs
+MergeRequest.AutoMerge: forgeapi.githubClient.mergePR
+MergeRequest.BaseRef: forgeapi.checkMergeRequest
+MergeRequest.CommitAuthorEmail: forgeapi.githubClient.arm
+MergeRequest.CommitMessage: forgeapi.githubClient.arm
+MergeRequest.CommitTitle: forgeapi.githubClient.arm
+MergeRequest.DeleteBranch: forgeapi.refuseMergeInputs
+MergeRequest.HeadSHA: forgeapi.checkMergeRequest
+MergeRequest.Intent: forgeapi.checkMergeRequest
+MergeRequest.ManualCommit: forgeapi.refuseMergeInputs
+MergeRequest.RepoForgeID: forgeapi.checkMergeRequest
+MergeRequest.Strategy: forgeapi.githubClient.mergeMethod
+MergeRouted: forgeapi.githubClient.asyncOutcome
+MergeTicket: forgeapi.MergeOutcome
 Move: forgeapi.CommitChecks
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
@@ -725,9 +770,9 @@ PoolState.Reset: forgeapi.budgetOf
 Product: forgeapi.ConnectionCaps
 Product.String: actions.TestEveryFunctionIsServedOnGitHubComAndGHES320 (test)
 ProductForgejo: forgeapi.giteaCaps
-ProductGHES: forgeapi.githubClient.capsOf
-ProductGitHubCom: forgeapi.githubClient.capsOf
-ProductGitLab: forgeapi.gitlabCaps
+ProductGHES: forgeapi.armPinsHead
+ProductGitHubCom: forgeapi.armPinsHead
+ProductGitLab: forgeapi.armPinsHead
 ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
 PullRequest: forgeapi.Client.ClosePR
@@ -946,7 +991,7 @@ Support: actions.Offered
 Support.String: an interface's String
 SupportNo: forgeapi.archivedOr
 SupportUnknown: actions.Offered
-SupportYes: forgeapi.giteaClient.grantCaps
+SupportYes: forgeapi.armPinsHead
 Tag: forgeapi.Client.CreateTag
 Tag.Commit: forgeapi.giteaClient.createTag
 Tag.CreatedAt: forgeapi.gitlabClient.createTag
@@ -1052,11 +1097,13 @@ githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubClient.ensurePin: forgeapi.githubClient.listOwners
 githubClient.holdCaps: forgeapi.githubClient.connectionCaps
+githubClient.mintTicket: forgeapi.githubClient.asyncConflict
 githubClient.normalizeRun: forgeapi.githubClient.listedRuns
 githubClient.runState: forgeapi.githubClient.normalizeRun
 githubClient.runTrigger: forgeapi.githubClient.normalizeRun
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubDefinition: forgeapi.githubClient.normalizeRun
+githubDirect: forgeapi.githubClient.normalizePull
 githubListOptions: forgeapi.githubClient.listIssues
 githubMember: forgeapi.githubClient.checkState
 githubNew: forgeapi.detection

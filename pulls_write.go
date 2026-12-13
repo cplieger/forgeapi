@@ -111,6 +111,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull request record carries no check rollup
+//	Action.DirectMerge, Action.DirectCancel                  cannot supply  SupportUnknown: the pull request record carries no merge queue or stack
 //	PreparedAt                                               cannot supply  zero: the pull request record carries no prepared time
 //	MergeAfter                                               cannot supply  zero: the pull request record carries no merge-after time
 //	LatestBuildStartedAt, LatestBuildFinishedAt              cannot supply  zero: the pull request record carries no build time
@@ -126,6 +127,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //	ReviewRequested                                          cannot supply     false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply     CountUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply     CheckUnknown with no count: the write answers no head pipeline on a merge request it just changed, and its status is no fold
+//	Action.DirectMerge, Action.DirectCancel                  cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                                             cannot supply     zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply     zero: the pull request record carries no publish time
 //	DueDate                                                  cannot supply     zero: pull requests carry no due date
@@ -194,6 +196,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull request record carries no check rollup
+//	Action.DirectMerge, Action.DirectCancel                  cannot supply  SupportUnknown: the pull request record carries no merge queue or stack
 //	PreparedAt                                               cannot supply  zero: the pull request record carries no prepared time
 //	MergeAfter                                               cannot supply  zero: the pull request record carries no merge-after time
 //	LatestBuildStartedAt, LatestBuildFinishedAt              cannot supply  zero: the pull request record carries no build time
@@ -209,6 +212,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //	ReviewRequested                                          cannot supply     false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply     CountUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply     CheckUnknown with no count: the write answers no head pipeline on a merge request it just changed, and its status is no fold
+//	Action.DirectMerge, Action.DirectCancel                  cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                                             cannot supply     zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply     zero: the pull request record carries no publish time
 //	DueDate                                                  cannot supply     zero: pull requests carry no due date
@@ -273,6 +277,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull request record carries no check rollup
+//	Action.DirectMerge, Action.DirectCancel                  cannot supply  SupportUnknown: the pull request record carries no merge queue or stack
 //	PreparedAt                                               cannot supply  zero: the pull request record carries no prepared time
 //	MergeAfter                                               cannot supply  zero: the pull request record carries no merge-after time
 //	LatestBuildStartedAt, LatestBuildFinishedAt              cannot supply  zero: the pull request record carries no build time
@@ -288,6 +293,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //	ReviewRequested                                          cannot supply     false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply     CountUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply     CheckUnknown with no count: the write answers no head pipeline on a merge request it just changed, and its status is no fold
+//	Action.DirectMerge, Action.DirectCancel                  cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                                             cannot supply     zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply     zero: the pull request record carries no publish time
 //	DueDate                                                  cannot supply     zero: pull requests carry no due date
@@ -428,6 +434,7 @@ func checkPREdit(req *PREdit, takes prInputs) error {
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply  CountUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply  CheckUnknown with no count: the pull request record carries no check rollup
+//	Action.DirectMerge, Action.DirectCancel                  cannot supply  SupportUnknown: the pull request record carries no merge queue or stack
 //	PreparedAt                                               cannot supply  zero: the pull request record carries no prepared time
 //	MergeAfter                                               cannot supply  zero: the pull request record carries no merge-after time
 //	LatestBuildStartedAt, LatestBuildFinishedAt              cannot supply  zero: the pull request record carries no build time
@@ -443,6 +450,7 @@ func checkPREdit(req *PREdit, takes prInputs) error {
 //	ReviewRequested                                          cannot supply     false: a write's answer is not read for the account's review request; ReadPR reads it
 //	Action.Approvals, Action.ChangesRequested                cannot supply     CountUnknown: the record carries no reviews
 //	Action.Checks, Action.ChecksPassing, Action.ChecksTotal  cannot supply     CheckUnknown with no count: the write answers no head pipeline on a merge request it just changed, and its status is no fold
+//	Action.DirectMerge, Action.DirectCancel                  cannot supply     SupportUnknown: the merge request carries no merge train setting, which the project read holds
 //	BodyEditedAt                                             cannot supply     zero: the pull request record carries no edit time
 //	PublishedAt                                              cannot supply     zero: the pull request record carries no publish time
 //	DueDate                                                  cannot supply     zero: pull requests carry no due date

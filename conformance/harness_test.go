@@ -120,6 +120,8 @@ type subject struct {
 	issue        forgeapi.IssueRef
 	pr           forgeapi.PRRef
 	run          forgeapi.RunRef
+	// forgeID is the repository's forge id, which a merge confirms.
+	forgeID int64
 }
 
 // canonicalSubject is the subject every offline case addresses.
@@ -136,9 +138,10 @@ func canonicalSubject(p spec.Product) subject {
 		edit: forgeapi.RepoEdit{
 			Description: new(repoDesc), Visibility: new(forgeapi.VisibilityPublic), Topics: &[]string{repoTopic}, DefaultBranch: new(targetBranch),
 		},
-		issue: forgeapi.IssueRef{Number: issueNumber},
-		pr:    forgeapi.PRRef{Number: prNumber},
-		run:   forgeapi.RunRef{ID: runID},
+		issue:   forgeapi.IssueRef{Number: issueNumber},
+		pr:      forgeapi.PRRef{Number: prNumber},
+		run:     forgeapi.RunRef{ID: runID},
+		forgeID: repoForgeID,
 	}
 }
 

@@ -40,6 +40,8 @@ func gitlabPullChecks(prefix string) []Departure {
 		{Field: prefix + "Action.ChecksPassing", Kind: CannotSupply, Says: "0: the head pipeline's status is one value with no check under it, so no count is read"},
 		{Field: prefix + "Action.ChecksTotal", Kind: CannotSupply, Says: "0: the head pipeline's status is one value with no check under it, so no count is read"},
 		{Field: prefix + "Action.Approvals", Kind: DiffersInShape, Says: "approvedBy's count, every approval standing on the merge request, which a later request for changes does not withdraw"},
+		{Field: prefix + "Action.DirectMerge", Kind: CannotSupply, Says: "SupportUnknown: the merge request carries no merge train setting, which the project read holds"},
+		{Field: prefix + "Action.DirectCancel", Kind: CannotSupply, Says: "SupportUnknown: the merge request carries no merge train setting, which the project read holds"},
 	}
 }
 
@@ -91,13 +93,13 @@ func pullsEntries() []Entry {
 	}
 	entries := make([]Entry, 0, 8)
 	entries = append(entries,
-		entry(methodListPRs, GitHub, "PRList", []Row{doc("PRList", poolGraphQL, 6, 1), baseRead(GitHub, githubRepoID), githubVersions},
-			"the PRList document, repository(owner, name).pullRequests by state, newest update first, at most 30 rows a page, each row's head commit rollup with one context beside the per-state count arrays, which keep the verdict and counts exact while the names stop at one, marked pagination_cap, and its first 10 review requests, a row whose requests continue with none naming the credential's account marked pagination_cap; Page.RepoForgeID from repository.databaseId; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads its new home, and before it, on the connection's first REST request, GET /versions, which decides the API version pin",
+		entry(methodListPRs, GitHub, "PRList", []Row{doc("PRList", poolGraphQL, 6, 1), doc("PRListEnterprise", poolGraphQL, 6, 1), baseRead(GitHub, githubRepoID), githubVersions},
+			"the PRList document (PRListEnterprise on GHES, without the stack selection no GHES schema defines), repository(owner, name).pullRequests by state, newest update first, at most 30 rows a page, each row's head commit rollup with one context beside the per-state count arrays, which keep the verdict and counts exact while the names stop at one, marked pagination_cap, and its first 10 review requests, a row whose requests continue with none naming the credential's account marked pagination_cap; Page.RepoForgeID from repository.databaseId; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads its new home, and before it, on the connection's first REST request, GET /versions, which decides the API version pin",
 			Requests{Min: 0, Max: 3, Paged: true}, append([]Departure{
 				{Field: "Items[].Partial", Kind: DiffersInShape, Says: "forbidden with no verdict and no count on a row whose rollup GitHub refused a fine-grained token holding no Checks permission"},
 			}, items(pullGitLabTimes, pullBuildTimes, pullDueDate)...)),
-		entry(methodReadPR, GitHub, "PRRead", []Row{doc("PRRead", poolGraphQL, 1, 1), baseRead(GitHub, githubRepoID), githubVersions},
-			"the PRRead document, repository(owner, name).pullRequest(number), its first 10 review requests, its head commit rollup 100 contexts a page up to StatusPages pages, each later page held to the first page's repository id; a resolved repository with no such number answers pr_not_found; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads the new home the stale refusal carries, and before it, on the connection's first REST request, GET /versions, which decides the API version pin",
+		entry(methodReadPR, GitHub, "PRRead", []Row{doc("PRRead", poolGraphQL, 1, 1), doc("PRReadEnterprise", poolGraphQL, 1, 1), baseRead(GitHub, githubRepoID), githubVersions},
+			"the PRRead document (PRReadEnterprise on GHES, without the stack selection no GHES schema defines), repository(owner, name).pullRequest(number), its first 10 review requests, its head commit rollup 100 contexts a page up to StatusPages pages, each later page held to the first page's repository id; a resolved repository with no such number answers pr_not_found; where the answer names the repository under another nameWithOwner, GET /repositories/{id} once reads the new home the stale refusal carries, and before it, on the connection's first REST request, GET /versions, which decides the API version pin",
 			Requests{Min: 1, Max: 5}, append([]Departure{
 				{Field: "Partial", Kind: DiffersInShape, Says: "forbidden with no verdict and no count where GitHub refused the rollup to a fine-grained token holding no Checks permission"},
 			}, whole(pullGitLabTimes, pullBuildTimes, pullDueDate)...)),
@@ -134,6 +136,7 @@ func myPRsEntries() []Entry {
 		giteaSearch = "GET /repos/issues/search"
 		giteaText   = "GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total"
 	)
+	githubEnterprise := Row{Name: search + "Enterprise", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 6, Points: 1, Redirect: RedirectFollow}
 	githubDoc := Row{Name: search, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: poolGraphQL, Document: true, Estimate: 6, Points: 1, Redirect: RedirectFollow}
 	gitlabDoc := Row{Name: ownerLookupRow, Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow}
 	noReviews := pullNoHead("CountUnknown: the row carries no reviews", "Items[].Action.Approvals", "Items[].Action.ChangesRequested")
@@ -162,8 +165,8 @@ func myPRsEntries() []Entry {
 	return []Entry{
 		{
 			Method: methodMyPRs, Product: GitHub, Variants: ownerVariants("ListMyPRs", search, search, search),
-			Rows:      []Row{githubDoc},
-			Exercises: "the PRMine search document, search(type: ISSUE) for type:pr author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open pull request in that owner's repositories, or user-review-requested:@me under WithReviewRequested, which drops a request once its reviewer reviews; at most 15 rows a page, each with PRList's selection and its repository's databaseId, which is RepoForgeID; every page is Indexed, and a walk past the search's 1,000th result ends with result_window",
+			Rows:      []Row{githubDoc, githubEnterprise},
+			Exercises: "the PRMine search document (PRMineEnterprise on GHES, without the stack selection no GHES schema defines), search(type: ISSUE) for type:pr author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open pull request in that owner's repositories, or user-review-requested:@me under WithReviewRequested, which drops a request once its reviewer reviews; at most 15 rows a page, each with PRList's selection and its repository's databaseId, which is RepoForgeID; every page is Indexed, and a walk past the search's 1,000th result ends with result_window",
 			Requests:  Requests{Min: 0, Max: 1, Paged: true}, Support: Supported,
 			Departures: append(append([]Departure{
 				{Field: "Items[].Partial", Kind: DiffersInShape, Says: "forbidden with no verdict and no count on a row whose rollup GitHub refused a fine-grained token holding no Checks permission"},

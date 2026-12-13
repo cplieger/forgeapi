@@ -1,0 +1,237 @@
+package forgeapi
+
+import (
+	"context"
+	"fmt"
+)
+
+// MergeIntent is what the caller wants a merge to do to the history.
+//
+// Its zero value is a real request and not an unknown member: "merge as this
+// repository is configured to" is what a caller asks most often.
+type MergeIntent int
+
+// The MergeIntent members. A family spelling beyond them travels in
+// [MergeRequest.Strategy].
+const (
+	// IntentDefault merges as the repository is configured to: on GitLab
+	// by the project's merge method and squash options, on Gitea and
+	// Forgejo by the default merge style the repository record names and
+	// allows, and on GitHub, which configures only allowed methods, by the
+	// one method the record allows. A record that names no such style or
+	// allows several methods is refused with [CodeStrategyRequired] before
+	// any write, never merged by the forge's own default.
+	IntentDefault MergeIntent = iota
+	// IntentSquash asks for one commit.
+	IntentSquash
+	// IntentNoSquash asks for the branch's commits to survive.
+	IntentNoSquash
+)
+
+// String returns the member's spelling: "default", "squash" or "no_squash".
+func (m MergeIntent) String() string {
+	return nameOf([]string{memberDefault, memberSquash, "no_squash"}, m)
+}
+
+var _ fmt.Stringer = MergeIntent(0)
+
+// MergeRequest is one merge the person confirmed, as [Client.MergePR] sends
+// it. RepoForgeID, HeadSHA and BaseRef are the values the confirmed row
+// showed, never refilled from a later read: each is compared with what the
+// call's own read finds before any write, and a zero or empty one is
+// refused [CodeRequestInvalid] before any request.
+type MergeRequest struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the confirmed facts first
+	// RepoForgeID is the confirmed repository's forge id
+	// ([Repository.ForgeID]). A repository at the address holding another
+	// id answers [KindMoved] with [CodeRepoRefStale] and nothing written.
+	RepoForgeID int64
+	// HeadSHA is the head commit the person confirmed. A head that moved
+	// since answers [MergeRefused] with [CodeStaleHead] before any write,
+	// and the write pins it for the one round trip after the read.
+	HeadSHA string
+	// BaseRef is the branch the person confirmed the merge into. A pull
+	// request since retargeted answers [MergeRefused] with
+	// [CodeMergeTargetChanged] before any write.
+	BaseRef string
+	// Intent is the cross-forge intent; the zero value is [IntentDefault].
+	Intent MergeIntent
+	// Strategy is a family spelling from [RepoAffordances.MergeStrategies],
+	// empty for Intent alone. A spelling outside the family's closed set is
+	// refused [CodeStrategyNotAllowed] before any request; one the
+	// repository disables comes back as the forge's own refusal.
+	Strategy string
+	// DeleteBranch asks the forge to delete the source branch after the
+	// merge, on a forge whose merge takes it; elsewhere it is refused
+	// [CodeRequestInvalid] before any request.
+	DeleteBranch bool
+	// AutoMerge asks the forge to merge once the pull request's
+	// requirements pass, instead of now ([MergeArmed]).
+	AutoMerge bool
+	// ArmLatestHead says the person confirmed an arm that merges whatever
+	// head passes its checks later. Where [FieldArmPinsHead] is not
+	// [SupportYes], an AutoMerge request without it is refused
+	// [CodeRequestInvalid] before any request, so the strict arm is never
+	// sent to a scheduler that cannot keep it.
+	ArmLatestHead bool
+	// CommitTitle is the merge or squash commit's title, empty for the
+	// forge's own.
+	CommitTitle string
+	// CommitMessage is the merge or squash commit's message, empty for the
+	// forge's own.
+	CommitMessage string
+	// CommitAuthorEmail is the email the merge commit is authored with,
+	// empty for the account's own. Only GitHub's arm takes it; elsewhere it
+	// is refused [CodeRequestInvalid] before any request, and on a GitHub
+	// pull request that can merge now, which GitHub merges rather than arms,
+	// it answers [MergeRefused] with that code before any write.
+	CommitAuthorEmail string
+	// ManualCommit is the commit a pull request was merged by outside the
+	// forge, sent with the Gitea family's manually-merged strategy; any
+	// other merge refuses it [CodeRequestInvalid] before any request.
+	ManualCommit string
+}
+
+// MergeOutcomeState is what a merge did.
+type MergeOutcomeState int
+
+// The MergeOutcomeState members.
+const (
+	// MergeOutcomeUnknown is the zero value: a write may have taken effect
+	// and no answer says whether, carried with [CodeOutcomeUnknown] in
+	// [MergeOutcome.Refusal]. The caller reconciles by reading, never by
+	// sending the merge again.
+	MergeOutcomeUnknown MergeOutcomeState = iota
+	// MergeMerged means the pull request is merged.
+	MergeMerged
+	// MergeAccepted means the forge accepted the merge and runs it in the
+	// background; only github.com answers it, and [MergeOutcome.Ticket] is
+	// the handle [Client.MergeResult] reads.
+	MergeAccepted
+	// MergeArmed means the forge set an auto-merge: it merges once the
+	// requirements pass.
+	MergeArmed
+	// MergeRouted means the forge accepted the write and its answer showed
+	// the pull request on its merge queue or train at that moment: a
+	// historical observation, never current membership. The extension's
+	// Status reads membership; the merge is never sent again on it.
+	MergeRouted
+	// MergeRefused means nothing merged, for the reason in
+	// [MergeOutcome.Refusal].
+	MergeRefused
+)
+
+// String returns the member's spelling: "unknown", "merged", "accepted",
+// "armed", "routed" or "refused".
+func (m MergeOutcomeState) String() string {
+	return nameOf([]string{nameUnknown, memberMerged, "accepted", "armed", "routed", "refused"}, m)
+}
+
+var _ fmt.Stringer = MergeOutcomeState(0)
+
+// MergeTicket is github.com's handle for one background merge. It is
+// opaque and not a secret, bound to the connection's instance, the
+// repository's forge id and the pull request, and it carries whether this
+// call's own write minted it or it was adopted from an equivalent pending
+// request, and when the library last saw the merge pending. A ticket is
+// trusted only from the caller's own store: the caller keeps it with its
+// pending action and polls that stored value.
+type MergeTicket string
+
+// MergeOutcome is what a merge answers. A merge answers an outcome rather
+// than a bare error wherever the forge or the call's own read gave a
+// verdict; the error return is a failure no verdict came from (a refused
+// credential, a repository not visible, one that moved).
+type MergeOutcome struct { //nolint:govet // fieldalignment: field order is the reading order this type documents, the outcome first
+	// State is the outcome.
+	State MergeOutcomeState
+	// Refusal is set on [MergeRefused], and on [MergeOutcomeUnknown] with
+	// [CodeOutcomeUnknown].
+	Refusal *Error
+	// Ticket is set on [MergeAccepted] where the answer named the
+	// background merge's handle.
+	Ticket MergeTicket
+	// Attributed is true only where the forge's answer to this call's own
+	// write says the merge ran or was accepted, and false on a merge found
+	// already done, on an adopted ticket and on a state found by reading.
+	Attributed bool
+	// Followup is set where the write was accepted and its own answer
+	// could not be read in full, or a read after it failed: State is what
+	// the write's answer proved, and the caller reconciles by reading.
+	Followup *Error
+}
+
+// MergePR merges one open pull request as req asks, after reading its
+// target inside the call: the repository's id, the pull request's state,
+// head and target branch, and whether a merge queue, train or stack
+// decides its merge, where it sends nothing and answers [MergeRefused]
+// with [CodeQueueRequired] or [CodeStackRequired], its message naming the
+// extension function that merges through it. A merge takes one attempt
+// and never follows a redirect.
+//
+// The caller records the action as sent before the call, with the
+// confirmed values, and replaces it with the outcome after, so a process
+// that ends between the two reconciles by reading. Between the read and
+// the write the repository could be moved and replaced, or the pull
+// request retargeted; the head pin the write sends refuses a replacement
+// on any other head, and a retarget changes the branch the confirmed head
+// lands on, never its commits. The [AttemptHook]'s Before runs inside that
+// window, and its wait lengthens it.
+//
+// Per forge:
+//
+//	GitHub   the MergeTarget document (MergeTargetEnterprise on GHES, without the stack selection no GHES schema defines): the repository's databaseId, nameWithOwner and allowed methods, the pull request's node id, state, headRefOid, baseRefName, mergeStateStatus, isMergeQueueEnabled and on github.com stackEntry; a databaseId other than RepoForgeID refused moved, repo_ref_stale, naming the confirmed id; another nameWithOwner refused moved with its new home from GET /repositories/{id} once; merged since answers merged, closed not_mergeable, a stack stack_required and a merge queue queue_required naming github/merge.Merge, a head other than HeadSHA stale_head, another base merge_target_changed, all before any write; IntentDefault sends the one method the repository allows, several or none refused strategy_required; on github.com PUT /repos/{owner}/{repo}/pulls/{number}/merge-async with sha, merge_method, merge_action default and bypass_rules false, 202 pending accepted with its ticket, 200 merged or enqueued, 409 adopted where the pending request's options match and merge_pending where they differ, 400 not_mergeable, 422 validation; on GHES PUT /repos/{owner}/{repo}/pulls/{number}/merge with sha and merge_method, sent only where mergeStateStatus is CLEAN, HAS_HOOKS or UNSTABLE, UNKNOWN refused not_mergeable and retryable, BLOCKED, BEHIND, DIRTY and DRAFT not_mergeable; under AutoMerge, where the pull request cannot merge now, the EnableAutoMerge document, enablePullRequestAutoMerge by pullRequestId with expectedHeadOid the head read; a write never follows a redirect; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 3 requests
+//	GitLab   no route: this product carries no such verb, so the call is refused
+//	Gitea    no route: this product carries no such verb, so the call is refused
+//	Forgejo  no route: this product carries no such verb, so the call is refused
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	MergePR  GitHub graphql, estimate 1, 1 point
+func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error) { //nolint:gocritic // hugeParam: the request by value is the published signature's own, as CreatePR takes its NewPullRequest
+	if err := checkPRRef(pr); err != nil {
+		return MergeOutcome{}, err
+	}
+	if err := checkMergeRequest(&req); err != nil {
+		return MergeOutcome{}, err
+	}
+	v, err := c.d.mergePR(ctx, repo, pr, &req)
+	return v, errOf(err)
+}
+
+// checkMergeRequest refuses a request missing what the person confirmed,
+// or naming a head no path may carry.
+func checkMergeRequest(req *MergeRequest) error {
+	switch {
+	case req.RepoForgeID <= 0:
+		return localError(CodeRequestInvalid, "a merge names no confirmed repository id (MergeRequest.RepoForgeID)")
+	case req.HeadSHA == "":
+		return localError(CodeRequestInvalid, "a merge names no confirmed head commit (MergeRequest.HeadSHA)")
+	case req.BaseRef == "":
+		return localError(CodeRequestInvalid, "a merge names no confirmed target branch (MergeRequest.BaseRef)")
+	case req.Intent < IntentDefault || req.Intent > IntentNoSquash:
+		return localError(CodeRequestInvalid, "a merge names an intent outside MergeIntent")
+	}
+	return ValidateRef(req.HeadSHA)
+}
+
+// mergeInputs is which of a merge's optional inputs a product's merge
+// takes.
+type mergeInputs struct {
+	deleteBranch, authorEmail, manualCommit bool
+}
+
+// refuseMergeInputs refuses an optional input the product's merge cannot
+// take, and the strict arm on a product whose arm cannot keep a head pin.
+func refuseMergeInputs(req *MergeRequest, takes mergeInputs, pins Support) error {
+	switch {
+	case req.DeleteBranch && !takes.deleteBranch:
+		return localError(CodeRequestInvalid, "this forge's merge takes no branch deletion; its repository setting decides")
+	case req.CommitAuthorEmail != "" && (!takes.authorEmail || !req.AutoMerge):
+		return localError(CodeRequestInvalid, "only GitHub's auto-merge takes a commit author email")
+	case req.ManualCommit != "" && !takes.manualCommit:
+		return localError(CodeRequestInvalid, "a manual merge commit is taken only by the Gitea family's manually-merged strategy")
+	case req.AutoMerge && !req.ArmLatestHead && pins != SupportYes:
+		return localError(CodeRequestInvalid, "this forge's arm merges the latest commit once checks pass; confirm that and send ArmLatestHead")
+	}
+	return nil
+}

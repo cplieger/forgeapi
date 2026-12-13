@@ -28,7 +28,7 @@ var githubPRListStates = map[transport.ListState][]string{
 // marks deprecated. HAS_HOOKS is a clean merge on a branch with pre-receive
 // hooks, so nothing blocks it.
 var githubMergeStates = map[string]MergeBlockReason{
-	"clean": MergeBlockNone, "has_hooks": MergeBlockNone, "dirty": MergeBlockConflicts, "behind": MergeBlockBehind,
+	"clean": MergeBlockNone, "has_hooks": MergeBlockNone, "dirty": MergeBlockConflicts, memberBehind: MergeBlockBehind,
 	memberBlocked: MergeBlockBlocked, "unstable": MergeBlockChecksFailing, memberDraft: MergeBlockDraft, nameUnknown: MergeBlockUnknown,
 }
 
@@ -126,7 +126,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		states = s
 	}
 	var payload githubwire.DocPullsPayload
-	result, err := c.execute(ctx, op, githubwire.PRList, map[string]any{
+	result, err := c.execute(ctx, op, c.edition(githubwire.PRList, githubwire.PRListEnterprise), map[string]any{
 		githubVarOwner: owner, paramName: name,
 		githubVarFirst: min(set.PageBound, githubwire.PRListPageCeiling),
 		githubVarAfter: githubNullableString(after),
@@ -250,7 +250,7 @@ func (p *githubPlacement) add(q githubPlacement) {
 // first page's forgeID.
 func (c *githubClient) pullPage(ctx context.Context, op string, vars map[string]any, forgeID int64) (*githubwire.DocPullRepo, *githubDocResult, error) {
 	var payload githubwire.DocPullPayload
-	result, err := c.execute(ctx, op, githubwire.PRRead, vars, &payload)
+	result, err := c.execute(ctx, op, c.edition(githubwire.PRRead, githubwire.PRReadEnterprise), vars, &payload)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -347,6 +347,8 @@ func (c *githubClient) normalizePull(n *githubwire.DocPull, repo RepoRef, forgeI
 			MergeBlocked:   githubMapped(c, "merge state status (document)", n.MergeStateStatus, githubMergeStates),
 		},
 	}
+	out.Action.DirectMerge, out.Action.DirectMergeRefusal = githubDirect(n.MergeQueue, n.StackEntry != nil)
+	out.Action.DirectCancel, out.Action.DirectCancelRefusal = out.Action.DirectMerge, out.Action.DirectMergeRefusal
 	if n.Author != nil {
 		out.Author = n.Author.Login
 		out.AuthorKind = githubMapped(c, "author type (document)", n.Author.Typename, githubAccountKinds)
@@ -360,6 +362,19 @@ func (c *githubClient) normalizePull(n *githubwire.DocPull, repo RepoRef, forgeI
 	out.Action.Approvals, out.Action.ChangesRequested = githubReviewCounts(n.Reviews)
 	c.reviewRequested(&out, n.ReviewRequests)
 	return out
+}
+
+// githubDirect is whether the base merges or cancels on a pull request
+// directly, and the code it answers where a stack or a merge queue decides.
+// The stack is checked first, as a stack's queue form comes from its trunk.
+func githubDirect(queue, stacked bool) (direct Support, refusal string) {
+	switch {
+	case stacked:
+		return SupportNo, CodeStackRequired
+	case queue:
+		return SupportNo, CodeQueueRequired
+	}
+	return SupportYes, ""
 }
 
 // reviewRequested sets out.ReviewRequested from the review requests read,

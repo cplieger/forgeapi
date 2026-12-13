@@ -87,6 +87,13 @@ const (
 	// refused, [ActionState.MergeBlocked]: yes on every product, Gitea and
 	// Forgejo reading it from the target branch's protection.
 	FieldMergeBlocked Field = "merge_blocked"
+	// FieldArmPinsHead is whether an armed auto-merge is dropped by a later
+	// push, so it merges only the head it was armed on: yes on GitLab, which
+	// cancels it on new commits; unknown on GitHub, which documents that
+	// only for a push by an account without write access; no on Gitea and
+	// Forgejo, whose scheduled merge stores no head. Where it is not yes an
+	// arm needs [MergeRequest.ArmLatestHead].
+	FieldArmPinsHead Field = "arm_pins_head"
 )
 
 // GrantCap names one thing a credential may be able to do on its instance.
@@ -409,6 +416,17 @@ func myPRsHead(p Product) verdict {
 	return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the issue search rows carry no head commit (modules/structs/issue.go PullRequestMeta)"}}
 }
 
+// armPinsHead is FieldArmPinsHead's verdict on product p.
+func armPinsHead(p Product) verdict {
+	switch p {
+	case ProductGitHubCom, ProductGHES:
+		return verdict{s: SupportUnknown, ev: Evidence{Source: EvidenceDefault, Detail: "GitHub disables an auto-merge when an account without write permissions pushes, and documents nothing for a push by one with it (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request)"}}
+	case ProductGitLab:
+		return verdict{s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "GitLab cancels auto-merge when new commits reach the source branch (https://docs.gitlab.com/user/project/merge_requests/auto_merge/)"}}
+	}
+	return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the scheduled merge stores no head and merges the pull request's head when it fires (models/pull/automerge.go:53-66 at v1.27.3)"}}
+}
+
 // mergeBlockedDetail is FieldMergeBlocked's evidence, by whether the product
 // reads it from the branch protection.
 var mergeBlockedDetail = map[bool]string{
@@ -428,6 +446,7 @@ func withFields(caps *ConnectionCaps) {
 		FieldMyPRsHead:       myPRsHead(caps.Product),
 		FieldReviewRequested: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's pull request record names its requested reviewers"}},
 		FieldMergeBlocked:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: mergeBlockedDetail[caps.Product == ProductGitea || caps.Product == ProductForgejo]}},
+		FieldArmPinsHead:     armPinsHead(caps.Product),
 	}
 	if caps.Product != ProductGitea {
 		return

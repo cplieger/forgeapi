@@ -345,6 +345,7 @@ var writeRequests = map[string]recordedRequest{
 	"POST /repos/example/example/pulls/1/reviews":                   {body: `{"event":"COMMENT","body":"Example comment."}`},
 	"POST /repos/example/example/pulls/1/requested_reviewers":       {body: `{"reviewers":["example-reviewer"]}`},
 	"PUT /repos/example/example/pulls/1/update-branch":              {},
+	"PUT /repos/example/example/pulls/1/merge":                      {body: `{"sha":"` + sha + `","merge_method":"merge"}`},
 	"PUT /repos/example/example/topics":                             {body: `{"names":["example"]}`},
 }
 
@@ -357,6 +358,7 @@ var documentRequests = map[string]string{
 	"Client.ListMyPRs.json":    `{"operationName":"PRMine","variables":{"q":"type:pr author:@me state:open","first":15,"mergeState":true,"reviews":true}}`,
 	"Client.ListPRs.json":      `{"operationName":"PRList","variables":{"owner":"example","name":"example","first":30,"states":["OPEN"],"mergeState":true,"reviews":true}}`,
 	"Client.SetDraft.json":     `{"operationName":"ConvertToDraft","variables":{"id":"PR_example/example#1"}}`,
+	"Client.MergePR.json":      `{"operationName":"MergeTargetEnterprise","variables":{"owner":"example","name":"example","number":1}}`,
 	"Client.ReadPR.json":       `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":1,"mergeState":true,"reviews":true}}`,
 }
 

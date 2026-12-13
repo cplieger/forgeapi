@@ -270,6 +270,7 @@ func (l *lane) defaultBranch(ctx context.Context) (string, error) {
 // laneRepository is the sandbox's own record as the lane reads it; every
 // product spells these members alike.
 type laneRepository struct {
+	ID            int64  `json:"id"`
 	DefaultBranch string `json:"default_branch"`
 	Description   string `json:"description"`
 	Archived      bool   `json:"archived"`

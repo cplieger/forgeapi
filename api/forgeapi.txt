@@ -42,6 +42,10 @@ type ActionState struct {
 	ChecksUnknown int
 	ChecksTotal int
 	AutoMergeArmed Support
+	DirectMerge Support
+	DirectMergeRefusal string
+	DirectCancel Support
+	DirectCancelRefusal string
 	MergeBlocked MergeBlockReason
 	Approvals int
 	ChangesRequested int
@@ -194,6 +198,7 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 func (c *Client) ListRuns(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Run], error)
 func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Tag], error)
 func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error
+func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeRequest) (MergeOutcome, error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
@@ -250,6 +255,8 @@ const CodeListOwnerInvalid = "list_owner_invalid"
 const CodeListReviewsInvalid = "list_reviews_invalid"
 const CodeListSinceInvalid = "list_since_invalid"
 const CodeListStateInvalid = "list_state_invalid"
+const CodeMergePending = "merge_pending"
+const CodeMergeTargetChanged = "merge_target_changed"
 const CodeMissingSHA = "missing_sha"
 const CodeMutationsDisabled = "mutations_disabled"
 const CodeNotMergeable = "not_mergeable"
@@ -261,6 +268,7 @@ const CodePlaintextRefused = "plaintext_refused"
 const CodePollIntervalHeld = "poll_interval_held"
 const CodePrivateAddressRefused = "private_address_refused"
 const CodeProxyRefused = "proxy_refused"
+const CodeQueueRequired = "queue_required"
 const CodeReconnectRequired = "reconnect_required"
 const CodeRedirectHopCap = "redirect_hop_cap"
 const CodeRedirectPortRefused = "redirect_port_refused"
@@ -279,8 +287,11 @@ const CodeRunUndated = "run_undated"
 const CodeScopeInsufficient = "scope_insufficient"
 const CodeScopeNotVisible = "scope_not_visible"
 const CodeSourceFailed = "source_failed"
+const CodeStackRequired = "stack_required"
 const CodeStaleHead = "stale_head"
 const CodeStoreFailed = "store_failed"
+const CodeStrategyNotAllowed = "strategy_not_allowed"
+const CodeStrategyRequired = "strategy_required"
 const CodeTLSRefused = "tls_refused"
 const CodeUnreachable = "instance_unreachable"
 const CodeValidation = "validation"
@@ -456,6 +467,7 @@ const FamilyGitLab Family = iota + 2
 const FamilyGitea Family = iota + 3
 const FamilyUnknown Family = iota
 type Field string
+const FieldArmPinsHead Field = "arm_pins_head"
 const FieldMergeBlocked Field = "merge_blocked"
 const FieldMyPRsHead Field = "my_prs_head"
 const FieldReviewRequested Field = "review_requested"
@@ -482,6 +494,9 @@ type Header struct {
 type Instance int
 func (i Instance) String() string
 const InstanceOther Instance = iota
+const IntentDefault MergeIntent = iota
+const IntentNoSquash MergeIntent = iota + 2
+const IntentSquash MergeIntent = iota + 1
 type Issue struct {
 	Ref IssueRef
 	Repo RepoRef
@@ -614,6 +629,8 @@ const LockResolved LockReason = iota + 3
 const LockSpam LockReason = iota + 4
 const LockTooHeated LockReason = iota + 2
 const MaxRedirectHops = 5
+const MergeAccepted MergeOutcomeState = iota + 2
+const MergeArmed MergeOutcomeState = iota + 3
 const MergeBlockApprovals MergeBlockReason = iota + 8
 const MergeBlockBehind MergeBlockReason = iota + 6
 const MergeBlockBlocked MergeBlockReason = iota + 7
@@ -638,6 +655,36 @@ func (m MergeBlockReason) String() string
 const MergeBlockSourceBranch MergeBlockReason = iota + 13
 const MergeBlockTitle MergeBlockReason = iota + 21
 const MergeBlockUnknown MergeBlockReason = iota
+type MergeIntent int
+func (m MergeIntent) String() string
+const MergeMerged MergeOutcomeState = iota + 1
+type MergeOutcome struct {
+	State MergeOutcomeState
+	Refusal *Error
+	Ticket MergeTicket
+	Attributed bool
+	Followup *Error
+}
+type MergeOutcomeState int
+func (m MergeOutcomeState) String() string
+const MergeOutcomeUnknown MergeOutcomeState = iota
+const MergeRefused MergeOutcomeState = iota + 5
+type MergeRequest struct {
+	RepoForgeID int64
+	HeadSHA string
+	BaseRef string
+	Intent MergeIntent
+	Strategy string
+	DeleteBranch bool
+	AutoMerge bool
+	ArmLatestHead bool
+	CommitTitle string
+	CommitMessage string
+	CommitAuthorEmail string
+	ManualCommit string
+}
+const MergeRouted MergeOutcomeState = iota + 4
+type MergeTicket string
 type Move struct {
 	ForgeID int64
 	To *Repository
@@ -2231,6 +2278,8 @@ type PullRequest struct {
 	Comments int
 	Draft bool
 	AutoMerge bool
+	MergeQueue bool
+	StackPosition int
 }
 type Pulls struct {
 	// contains unexported members

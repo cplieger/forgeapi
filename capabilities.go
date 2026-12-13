@@ -41,5 +41,6 @@ func Fields() []Field {
 		FieldMyPRsHead,
 		FieldReviewRequested,
 		FieldMergeBlocked,
+		FieldArmPinsHead,
 	}
 }

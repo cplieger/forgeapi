@@ -7,8 +7,9 @@ import "time"
 // answer different questions: GitHub answers MERGEABLE beside BLOCKED.
 // latestOpinionatedReviews is already the latest opinionated review per
 // reviewer, and labels(first: 100) is GitHub's per-row label limit. A
-// review request leaves reviewRequests once its reviewer reviews.
-func pullRequestFields(contextsPage string) string {
+// review request leaves reviewRequests once its reviewer reviews. stack is
+// the stack selection, which only github.com's schema defines.
+func pullRequestFields(contextsPage, stack string) string {
 	return `
         number title body url createdAt updatedAt mergedAt closedAt lastEditedAt publishedAt isDraft state
         author { __typename login }
@@ -16,6 +17,7 @@ func pullRequestFields(contextsPage string) string {
         mergeable @include(if: $mergeState)
         mergeStateStatus @include(if: $mergeState)
         autoMergeRequest { enabledAt }
+        isMergeQueueEnabled` + stack + `
         labels(first: 100) { totalCount nodes { name color description } }
         totalCommentsCount
         latestOpinionatedReviews(first: 20) @include(if: $reviews) { totalCount nodes { state } }
@@ -46,22 +48,30 @@ func pullRequestFields(contextsPage string) string {
 // [DocPullsPayload], newest update first. Each row selects one check
 // context: the per-state counts describe the whole collection, so a row's
 // verdict is exact from any page, and a hundred contexts a row would
-// multiply the answer for names a list does not need.
-var PRList = Document{
-	Name:    "PRList",
-	Absence: RepositoryRoot,
-	Text: `query PRList($owner: String!, $name: String!, $first: Int!, $after: String, $states: [PullRequestState!], $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+// multiply the answer for names a list does not need. PRListEnterprise
+// is the same without the stack selection.
+var (
+	PRList           = prList("PRList", dotcomStack)
+	PRListEnterprise = prList("PRListEnterprise", "")
+)
+
+func prList(name, stack string) Document {
+	return Document{
+		Name:    name,
+		Absence: RepositoryRoot,
+		Text: `query ` + name + `($owner: String!, $name: String!, $first: Int!, $after: String, $states: [PullRequestState!], $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner
     pullRequests(first: $first, after: $after, states: $states, orderBy: {field: UPDATED_AT, direction: DESC}) {
       totalCount
       pageInfo { hasNextPage endCursor }
-      nodes {` + pullRequestFields("first: 1") + `
+      nodes {` + pullRequestFields("first: 1", stack) + `
       }
     }
   }
 }
 `,
+	}
 }
 
 // PRListPageCeiling is the most rows [PRList] asks for on one page: a page
@@ -72,22 +82,30 @@ const PRListPageCeiling = 30
 
 // PRMine is one page of a cross-repository pull request search, decoded
 // into [DocPullSearchPayload]; each row names its own repository and, like
-// [PRList]'s, selects one check context beside the per-state counts.
-var PRMine = Document{
-	Name: "PRMine",
-	Text: `query PRMine($q: String!, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+// [PRList]'s, selects one check context beside the per-state counts;
+// PRMineEnterprise is the same without the stack selection.
+var (
+	PRMine           = prMine("PRMine", dotcomStack)
+	PRMineEnterprise = prMine("PRMineEnterprise", "")
+)
+
+func prMine(name, stack string) Document {
+	return Document{
+		Name: name,
+		Text: `query ` + name + `($q: String!, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
     nodes {
       __typename
-      ... on PullRequest {` + pullRequestFields("first: 1") + `
+      ... on PullRequest {` + pullRequestFields("first: 1", stack) + `
         repository { databaseId nameWithOwner }
       }
     }
   }
 }
 `,
+	}
 }
 
 // PRMinePageCeiling is the most rows [PRMine] asks for on one page: a page
@@ -97,19 +115,31 @@ var PRMine = Document{
 const PRMinePageCeiling = 15
 
 // PRRead is one pull request, decoded into [DocPullPayload], its check
-// contexts paged from $checksAfter.
-var PRRead = Document{
-	Name:    "PRRead",
-	Absence: RepositoryRoot,
-	Text: `query PRRead($owner: String!, $name: String!, $number: Int!, $checksAfter: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+// contexts paged from $checksAfter; PRReadEnterprise is the same without
+// the stack selection.
+var (
+	PRRead           = prRead("PRRead", dotcomStack)
+	PRReadEnterprise = prRead("PRReadEnterprise", "")
+)
+
+func prRead(name, stack string) Document {
+	return Document{
+		Name:    name,
+		Absence: RepositoryRoot,
+		Text: `query ` + name + `($owner: String!, $name: String!, $number: Int!, $checksAfter: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner
-    pullRequest(number: $number) {` + pullRequestFields("first: 100, after: $checksAfter") + `
+    pullRequest(number: $number) {` + pullRequestFields("first: 100, after: $checksAfter", stack) + `
     }
   }
 }
 `,
+	}
 }
+
+// dotcomStack selects a pull request's place in a stack, which no GHES
+// schema through 3.23 defines (fpt schema PullRequest.stackEntry).
+const dotcomStack = " stackEntry { position }"
 
 // The pull request routes' wire shapes
 // (https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10).
@@ -237,11 +267,19 @@ type (
 		Mergeable        string          `json:"mergeable"`
 		MergeStateStatus string          `json:"mergeStateStatus"`
 		AutoMergeRequest *DocAutoMerge   `json:"autoMergeRequest"`
+		MergeQueue       bool            `json:"isMergeQueueEnabled"`
+		StackEntry       *DocStackEntry  `json:"stackEntry"`
 		Labels           *DocLabels      `json:"labels"`
 		Comments         *int            `json:"totalCommentsCount"`
 		Reviews          *DocReviews     `json:"latestOpinionatedReviews"`
 		ReviewRequests   *DocRequests    `json:"reviewRequests"`
 		Commits          *DocPullCommits `json:"commits"`
+	}
+
+	// DocStackEntry is a pull request's place in a stack; its presence is
+	// the stacked answer.
+	DocStackEntry struct {
+		Position int `json:"position"`
 	}
 
 	// DocAutoMerge is a pull request's armed auto-merge request; its
