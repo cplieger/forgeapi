@@ -66,6 +66,7 @@ func repoClient(t *testing.T, family Family, version string, routes map[string]r
 		in := gitlabNewInstance()
 		in.server = srv
 		return gitlabNewHarnessOver(t, in).client, sent
+	case FamilyUnknown, FamilyGitea:
 	}
 	in := giteaNewInstance()
 	in.server = srv

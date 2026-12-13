@@ -77,6 +77,7 @@ func apiRoot(p spec.Product) string {
 		return "/api/v4"
 	case spec.Gitea, spec.Forgejo:
 		return "/api/v1"
+	case spec.GitHub:
 	}
 	return ""
 }
@@ -459,6 +460,7 @@ func wanted(s *spec.Sent) (string, bool) {
 	switch s.Holds {
 	case spec.HoldsLiteral:
 		return s.Value, true
+	case spec.HoldsNothing:
 	}
 	return "", false
 }

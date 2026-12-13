@@ -131,6 +131,7 @@ func laneAPIRoot(p spec.Product, base string) string {
 		return base + "/api/v3"
 	case spec.GitLab:
 		return base + "/api/v4"
+	case spec.Gitea, spec.Forgejo:
 	}
 	return base + "/api/v1"
 }
@@ -351,6 +352,7 @@ func (l *lane) createBranchWithCommit(ctx context.Context, name string) (string,
 			err = fmt.Errorf("the commit on %s answered no id", name)
 		}
 		return commit.ID, err
+	case spec.Gitea, spec.Forgejo:
 	}
 	var file struct {
 		Commit struct {
@@ -534,6 +536,7 @@ func (l *lane) createTag(ctx context.Context, name string) error {
 	case spec.GitLab:
 		_, err := l.call(ctx, http.MethodPost, l.repoPath("/repository/tags"), map[string]string{"tag_name": name, "ref": trunk}, nil)
 		return err
+	case spec.Gitea, spec.Forgejo:
 	}
 	_, err = l.call(ctx, http.MethodPost, l.repoPath("/tags"), map[string]string{"tag_name": name, "target": trunk}, nil)
 	return err
@@ -596,6 +599,7 @@ func (l *lane) addAsset(ctx context.Context, r laneRelease, name string) error {
 	case spec.GitHub:
 		_, err := l.send(ctx, http.MethodPost, l.uploads+l.repoPath("/releases/"+strconv.FormatInt(r.id, 10)+"/assets")+query, []byte("example"), assetType, nil)
 		return err
+	case spec.Gitea, spec.Forgejo:
 	}
 	_, err := l.send(ctx, http.MethodPost, l.api+l.repoPath("/releases/"+strconv.FormatInt(r.id, 10)+"/assets")+query, []byte("example"), assetType, nil)
 	return err
@@ -723,6 +727,7 @@ func (l *lane) pageQuery() (string, int) {
 	switch l.product {
 	case spec.Gitea, spec.Forgejo:
 		return "limit=50", 50
+	case spec.GitHub, spec.GitLab:
 	}
 	return "per_page=100", 100
 }

@@ -40,6 +40,7 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 		return seam.Of(c).Support(opRerunRun)
 	case FeatureApproveRun:
 		return seam.Of(c).Support(opApproveRun)
+	case FeatureUnknown:
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}
 }

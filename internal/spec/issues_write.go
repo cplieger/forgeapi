@@ -38,6 +38,7 @@ func issueAnswer(p Product) []Departure {
 		})
 	case Gitea:
 		return whole(issueGitea, issueGitLabOnly, issueGitHubOnly)
+	case Forgejo:
 	}
 	return whole(issueForgejo, issueGitLabOnly, issueGitHubOnly)
 }

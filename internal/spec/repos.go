@@ -36,6 +36,7 @@ func accountFields(p Product) []Departure {
 		return []Departure{{Field: "Kind", Kind: CannotSupply, Says: "AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type"}}
 	case Forgejo:
 		return []Departure{{Field: "Kind", Kind: CannotSupply, Says: "AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one"}}
+	case GitHub, GitLab:
 	}
 	return nil
 }

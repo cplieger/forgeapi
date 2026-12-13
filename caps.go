@@ -419,6 +419,7 @@ func pacingSupport(s spec.Standing) (Support, Evidence) {
 		return SupportYes, Evidence{Source: EvidenceDefault, Detail: string(spec.Published)}
 	case spec.AdministratorSet:
 		return SupportUnknown, Evidence{Source: EvidenceDefault, Detail: string(spec.AdministratorSet)}
+	case spec.Unpublished:
 	}
 	return SupportNo, Evidence{Source: EvidenceDefault, Detail: string(spec.Unpublished)}
 }

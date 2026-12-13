@@ -465,6 +465,7 @@ func (s *AppSource) settle(f *appFailure) (forgeapi.CredState, error) {
 	case failRefused:
 		s.extend(&hold{until: now.Add(doubling(limitFirst, limitCeiling, s.refusedN)), refusal: *f.refusal})
 		s.refusedN++
+	case failCaller, failUnsent, failTransient:
 	}
 	if f.class == failEnded || f.class == failLimited || f.class == failRefused {
 		f.refusal.RetryAfter = s.wait.until.Sub(now)

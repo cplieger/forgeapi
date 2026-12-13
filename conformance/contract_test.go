@@ -305,6 +305,7 @@ var operations = slices.Concat([]operation{
 				cost++
 			case forgeapi.FamilyGitea:
 				cost += 2
+			case forgeapi.FamilyUnknown, forgeapi.FamilyGitLab:
 			}
 			return []check{
 				absent("Remaining", g.Remaining, remaining, forgeapi.BudgetRemainingUnknown),

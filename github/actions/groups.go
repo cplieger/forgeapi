@@ -39,6 +39,7 @@ func (v Visibility) String() string {
 		return spellSelected
 	case VisibilityPrivate:
 		return "private"
+	case VisibilityUnknown:
 	}
 	return nameUnknown
 }

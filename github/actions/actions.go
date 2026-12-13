@@ -104,6 +104,7 @@ func Offered(c *forgeapi.Client, f Feature) (forgeapi.Support, forgeapi.Evidence
 		return x.Support(opApproveRun)
 	case FeatureDeploymentReviews:
 		return x.SupportAll(opPendingDeployments, opReviewDeployments)
+	case FeatureUnknown:
 	}
 	return forgeapi.SupportUnknown, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "no feature named"}
 }

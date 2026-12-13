@@ -151,8 +151,9 @@ func shape(t reflect.Type) string {
 			return "interface {}"
 		}
 		return "interface {...}"
+	default:
+		return t.Kind().String()
 	}
-	return t.Kind().String()
 }
 
 // walk is the members type t can fill.
@@ -189,6 +190,7 @@ func (w *walker) visit(t reflect.Type) {
 			w.names = append(w.names, f.member)
 			w.visit(f.typ)
 		}
+	default:
 	}
 }
 
@@ -225,6 +227,7 @@ func fieldsOf(t reflect.Type) (dominant []field, open bool) {
 				seen[inner] = true
 			case anyName:
 				open = true
+			case nothing:
 			}
 		}
 	}

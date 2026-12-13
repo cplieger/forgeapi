@@ -732,6 +732,7 @@ func (rec *Record) setField(f field, payload []byte) error {
 			return ErrFileInvalid
 		}
 		rec.Settings = s
+	case fieldCount:
 	}
 	return nil
 }

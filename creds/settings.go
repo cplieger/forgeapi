@@ -92,8 +92,9 @@ func settingsValue(dec *jsontext.Decoder) (any, error) {
 		return tok.Bool(), nil
 	case 'n':
 		return json.RawMessage("null"), nil
+	default:
+		return nil, ErrRecordInvalid
 	}
-	return nil, ErrRecordInvalid
 }
 
 func settingsObject(dec *jsontext.Decoder) (map[string]any, error) {
