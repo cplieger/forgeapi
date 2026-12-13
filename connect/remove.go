@@ -68,7 +68,7 @@ type removal struct {
 func (r *removal) commit(ctx context.Context, store creds.Store) error {
 	e, err := store.LoadSettled(r.key)
 	if err != nil {
-		return r.c.loadError(opRemove, r.family, err)
+		return loadError(opRemove, r.family, err)
 	}
 	if e.Present {
 		r.family = e.Record.Family
@@ -86,13 +86,13 @@ func (r *removal) commit(ctx context.Context, store creds.Store) error {
 		ok, err := store.Remove(r.key, e.Record)
 		switch {
 		case err != nil:
-			return r.c.storeError(opRemove, r.family, err)
+			return storeError(opRemove, r.family, err)
 		case ok:
 			r.removed = &e.Record
 			return nil
 		}
 		if e, err = store.LoadSettled(r.key); err != nil {
-			return r.c.loadError(opRemove, r.family, err)
+			return loadError(opRemove, r.family, err)
 		}
 	}
 	return ErrConnectionChanged

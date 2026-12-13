@@ -104,7 +104,7 @@ func (c *Connector) settle(op string, family forgeapi.Family, out *committed) er
 	}
 	switch {
 	case !out.ran:
-		return c.storeFailed(op, family, out.commit, true)
+		return storeFailed(op, family, out.commit, true)
 	case out.fn == nil && out.commit != nil:
 		c.logger().Warn("connect Commit answered an error after the write was acknowledged", "op", op, "family", family.String())
 	}

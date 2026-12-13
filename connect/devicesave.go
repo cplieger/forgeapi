@@ -74,7 +74,7 @@ func (s *save) replay(h *handle, digest [32]byte) (Version, bool, error) {
 	}
 	e, err := s.c.cfg.Store.LoadSettled(s.key)
 	if err != nil {
-		return Version{}, false, s.c.loadError(opSave, family, err)
+		return Version{}, false, loadError(opSave, family, err)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -100,7 +100,7 @@ func (s *save) device(ctx context.Context, d *Draft, ticket string, h *handle) (
 	s.ticket = &t
 	e, err := s.c.cfg.Store.LoadSettled(s.key)
 	if err != nil {
-		return Version{}, s.c.readError(opSave, s.cand.target.family, err)
+		return Version{}, readError(opSave, s.cand.target.family, err)
 	}
 	rec, err := h.granted(opSave, d, s.cand, e)
 	if err != nil {

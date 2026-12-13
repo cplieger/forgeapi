@@ -152,7 +152,7 @@ func (c *Connector) Check(ctx context.Context, caller Caller, d *Draft) (Checked
 	scope := c.cfg.Store.Scope()
 	e, err := c.cfg.Store.LoadSettled(d.Key)
 	if err != nil {
-		err = c.readError(opCheck, cand.target.family, err)
+		err = readError(opCheck, cand.target.family, err)
 		c.report(err)
 		return Checked{}, err
 	}

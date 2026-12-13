@@ -30,9 +30,9 @@ func TestWireErrorAnswersEachRefusalWithItsCode(t *testing.T) {
 	}{
 		{name: "a_changed_connection", err: ErrConnectionChanged, code: codeChanged, owner: true},
 		{name: "a_consumed_grant", err: grantConsumed(opSave, forgeapi.FamilyGitHub), code: codeConsumed, owner: true},
-		{name: "an_unknown_outcome", err: (&Connector{}).unknown(opSave, forgeapi.FamilyGitHub, creds.ErrNotAcknowledged), code: codeOutcome, owner: true},
-		{name: "a_lost_store", err: (&Connector{}).storeFailed(opSave, forgeapi.FamilyGitHub, creds.ErrWriterLost, false), code: codeStoreFailed},
-		{name: "a_store_that_may_recover", err: (&Connector{}).storeFailed(opSave, forgeapi.FamilyGitHub, creds.ErrStorageFailed, true), code: codeStoreDown},
+		{name: "an_unknown_outcome", err: outcomeUnknown(opSave, forgeapi.FamilyGitHub, creds.ErrNotAcknowledged), code: codeOutcome, owner: true},
+		{name: "a_lost_store", err: storeFailed(opSave, forgeapi.FamilyGitHub, creds.ErrWriterLost, false), code: codeStoreFailed},
+		{name: "a_store_that_may_recover", err: storeFailed(opSave, forgeapi.FamilyGitHub, creds.ErrStorageFailed, true), code: codeStoreDown},
 		{name: "an_invalid_connection", err: base(forgeapi.CodeConnectionInvalid, forgeapi.KindUnknown), code: codeInvalid, reason: forgeapi.CodeConnectionInvalid},
 		{name: "plain_http", err: base(forgeapi.CodePlaintextRefused, forgeapi.KindUnknown), code: codeInvalid, reason: forgeapi.CodePlaintextRefused},
 		{name: "no_forge_at_the_address", err: base(forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown), code: codeUnknownProduct, reason: forgeapi.CodeFamilyUndetected},

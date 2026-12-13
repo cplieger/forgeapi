@@ -148,7 +148,7 @@ func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, re
 	}
 	e, err := c.cfg.Store.LoadSettled(d.Key)
 	if err != nil {
-		err = c.readError(opStartDevice, t.family, err)
+		err = readError(opStartDevice, t.family, err)
 		c.report(err)
 		return Device{}, err
 	}

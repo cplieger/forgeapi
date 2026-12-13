@@ -48,16 +48,16 @@ func isAny(err error, targets []error) bool {
 // consumer's own store wrapper answers one and connect cannot prove it
 // wrote nothing; otherwise a store failure, not retryable where the next
 // request over the same store meets it again.
-func (c *Connector) storeError(op string, family forgeapi.Family, err error) error {
+func storeError(op string, family forgeapi.Family, err error) error {
 	switch {
 	case errors.Is(err, creds.ErrNotAcknowledged):
-		return c.unknown(op, family, err)
+		return outcomeUnknown(op, family, err)
 	case isAny(err, lostStore):
-		return c.storeFailed(op, family, err, false)
+		return storeFailed(op, family, err, false)
 	case isAny(err, passingStore):
-		return c.storeFailed(op, family, err, true)
+		return storeFailed(op, family, err, true)
 	}
-	return c.unknown(op, family, nil)
+	return outcomeUnknown(op, family, nil)
 }
 
 // readError answers err, which a LoadSettled ahead of any write of the
@@ -65,31 +65,31 @@ func (c *Connector) storeError(op string, family forgeapi.Family, err error) err
 // a lost store a store failure the next request meets again, and anything
 // else a store failure a later request may not meet, since nothing was
 // written.
-func (c *Connector) readError(op string, family forgeapi.Family, err error) error {
+func readError(op string, family forgeapi.Family, err error) error {
 	switch {
 	case errors.Is(err, creds.ErrRecordInvalid):
 		return fmt.Errorf("%w: the key must be 1 to 256 bytes of UTF-8 with no control character", ErrDraftInvalid)
 	case errors.Is(err, creds.ErrWriterLost), errors.Is(err, creds.ErrClosed), errors.Is(err, creds.ErrRolledBack):
-		return c.storeFailed(op, family, err, false)
+		return storeFailed(op, family, err, false)
 	case errors.Is(err, creds.ErrNotAcknowledged), isAny(err, passingStore):
-		return c.storeFailed(op, family, err, true)
+		return storeFailed(op, family, err, true)
 	}
-	return c.storeFailed(op, family, nil, true)
+	return storeFailed(op, family, nil, true)
 }
 
 // loadError answers err, which a LoadSettled inside a commit or deciding an
-// earlier write answered, as [Connector.readError] does for a refused key
+// earlier write answered, as [readError] does for a refused key
 // or a lost store, and anything else as unknown, since LoadSettled fails
 // only where it could not settle a write that is outstanding.
-func (c *Connector) loadError(op string, family forgeapi.Family, err error) error {
+func loadError(op string, family forgeapi.Family, err error) error {
 	switch {
 	case errors.Is(err, creds.ErrRecordInvalid), errors.Is(err, creds.ErrWriterLost),
 		errors.Is(err, creds.ErrClosed), errors.Is(err, creds.ErrRolledBack):
-		return c.readError(op, family, err)
+		return readError(op, family, err)
 	case errors.Is(err, creds.ErrNotAcknowledged), isAny(err, passingStore):
-		return c.unknown(op, family, err)
+		return outcomeUnknown(op, family, err)
 	}
-	return c.unknown(op, family, nil)
+	return outcomeUnknown(op, family, nil)
 }
 
 // report logs err at Warn where it is connect's own store failure or
@@ -114,7 +114,7 @@ func (c *Connector) report(err error) {
 // storeFailed answers a store failure with nothing written as
 // [forgeapi.CodeStoreFailed] with a fresh DiagID, holding err, which may
 // be nil.
-func (c *Connector) storeFailed(op string, family forgeapi.Family, err error, retryable bool) error {
+func storeFailed(op string, family forgeapi.Family, err error, retryable bool) error {
 	id := diagID()
 	kind := forgeapi.KindTransient
 	if !retryable {
@@ -126,11 +126,11 @@ func (c *Connector) storeFailed(op string, family forgeapi.Family, err error, re
 	}
 }
 
-// unknown answers a write of unknown outcome as [ErrOutcomeUnknown] inside
-// [forgeapi.CodeOutcomeUnknown] with a fresh DiagID. cause is the creds
-// sentinel it rests on, or nil for an error connect does not know, whose
-// text goes nowhere.
-func (c *Connector) unknown(op string, family forgeapi.Family, cause error) error {
+// outcomeUnknown answers a write of unknown outcome as [ErrOutcomeUnknown]
+// inside [forgeapi.CodeOutcomeUnknown] with a fresh DiagID. cause is the
+// creds sentinel it rests on, or nil for an error connect does not know,
+// whose text goes nowhere.
+func outcomeUnknown(op string, family forgeapi.Family, cause error) error {
 	id := diagID()
 	refusal := ErrOutcomeUnknown
 	if cause != nil {

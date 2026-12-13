@@ -85,7 +85,7 @@ func (c *Connector) save(ctx context.Context, caller *Caller, d *Draft, ticket s
 	s.ticket = &t
 	e, err := c.cfg.Store.LoadSettled(d.Key)
 	if err != nil {
-		return Version{}, c.readError(opSave, cand.target.family, err)
+		return Version{}, readError(opSave, cand.target.family, err)
 	}
 	if !t.holds(s.scope, e) {
 		return s.landed(&e)
@@ -165,7 +165,7 @@ func (s *save) commit(ctx context.Context, in *recordInput) (Version, error) {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return Version{}, ctxErr
 		}
-		return Version{}, s.c.storeError(opSave, in.target.family, err)
+		return Version{}, storeError(opSave, in.target.family, err)
 	}
 	if v, err = s.attempt(ctx, in); errors.Is(err, creds.ErrRefreshInFlight) {
 		return Version{}, ErrConnectionBusy
@@ -195,7 +195,7 @@ func (s *save) write(ctx context.Context, store creds.Store, in *recordInput) (V
 	family := in.target.family
 	e, err := store.LoadSettled(s.key)
 	if err != nil {
-		return Version{}, s.c.loadError(opSave, family, err)
+		return Version{}, loadError(opSave, family, err)
 	}
 	if err := s.c.authorize(ctx, s.caller); err != nil {
 		return Version{}, err
@@ -225,7 +225,7 @@ func (s *save) write(ctx context.Context, store creds.Store, in *recordInput) (V
 			return VersionOf(s.scope, rec), nil
 		}
 		if e, err = store.LoadSettled(s.key); err != nil {
-			return Version{}, s.c.loadError(opSave, family, err)
+			return Version{}, loadError(opSave, family, err)
 		}
 		if !s.ticket.holds(s.scope, e) {
 			return Version{}, ErrConnectionChanged
@@ -241,7 +241,7 @@ func (s *save) refused(rec *creds.Record, err error) error {
 	if errors.Is(err, creds.ErrNotAcknowledged) {
 		s.attempted = rec.Binding
 	}
-	return s.c.storeError(opSave, s.cand.target.family, err)
+	return storeError(opSave, s.cand.target.family, err)
 }
 
 // put writes next over e: a Create at its absence, a Replace of its
