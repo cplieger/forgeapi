@@ -26,7 +26,10 @@ type gitlabClient struct {
 	// documentURL is where documents are posted, beside the API root; empty
 	// for a root not ending in /api/v4, refused once the family is witnessed.
 	documentURL string
-	mu          sync.Mutex
+	// account is the token's own user id, zero until an identity read
+	// answered it.
+	account int64
+	mu      sync.Mutex
 }
 
 // gitlabNew builds the driver on the real clock; [Open] states its refusals.

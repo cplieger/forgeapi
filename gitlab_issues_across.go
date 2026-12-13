@@ -106,16 +106,18 @@ func acrossPage[R, T any](ctx context.Context, c *gitlabClient, op string, kind 
 }
 
 // gitlabReferenced is the project a row's references name in their full
-// reference, a family-only reference where they name none.
+// reference, "<path>#<iid>" for an issue and "<path>!<iid>" for a merge
+// request (lib/api/entities/issuable_references.rb:14-16), a family-only
+// reference where they name none.
 func gitlabReferenced(r *gitlabwire.References) RepoRef {
 	if r == nil {
 		return RepoRef{Family: FamilyGitLab}
 	}
-	path, _, found := strings.Cut(r.Full, "#")
-	if !found || ValidateSelector(FamilyGitLab, path) != nil {
+	cut := strings.LastIndexAny(r.Full, "#!")
+	if cut < 0 || ValidateSelector(FamilyGitLab, r.Full[:cut]) != nil {
 		return RepoRef{Family: FamilyGitLab}
 	}
-	return gitlabRepoRef(path)
+	return gitlabRepoRef(r.Full[:cut])
 }
 
 // ownerIssues is the cross-repository issue list under an owner scope.

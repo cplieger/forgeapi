@@ -256,6 +256,10 @@ type ListSettings struct {
 	MergeStateSet  bool
 	SkipReviews    bool
 	ReviewsSet     bool
+	// ReviewRequested narrows a cross-repository pull request list to the
+	// ones asking for the account's review.
+	ReviewRequested    bool
+	ReviewRequestedSet bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility

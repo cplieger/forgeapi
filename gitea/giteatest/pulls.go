@@ -1,6 +1,7 @@
 package giteatest
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -223,10 +224,50 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 	return map[string]any{
 		keyID: int64(pr.Number) + 1000, keyURL: s.f.APIURL() + "/repos/" + repo + "/pulls/" + strconv.Itoa(pr.Number), keyNumber: pr.Number,
 		keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number), keyUser: s.f.person(pr.Author),
-		keyTitle: pr.Title, keyBody: pr.Body, keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, "draft": pr.Draft,
-		"comments": pr.Comments, "review_comments": pr.ReviewComments, "mergeable": pr.Mergeable, "merged": pr.Merged,
+		keyTitle: pr.Title, keyBody: pr.Body, keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, keyDraft: pr.Draft,
+		keyComments: pr.Comments, "review_comments": pr.ReviewComments, "mergeable": pr.Mergeable, keyMerged: pr.Merged,
 		"base": branch(pr.BaseRef, pr.BaseSHA), "head": branch(pr.HeadRef, pr.HeadSHA), "merge_base": pr.MergeBase,
-		"requested_reviewers": requested, "merged_at": stamp(pr.MergedAt), "closed_at": stamp(pr.ClosedAt), keyDueDate: stamp(pr.DueDate),
+		"requested_reviewers": requested, keyMergedAt: stamp(pr.MergedAt), keyClosedAt: stamp(pr.ClosedAt), keyDueDate: stamp(pr.DueDate),
 		keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
 	}
+}
+
+// search answers the issue search's pull request rows: the open pull
+// requests of every repository, or the owner's, that the account opened or,
+// under review_requested, is asked to review, each as an issue record naming
+// its repository and its PullRequestMeta (routers/api/v1/repo/issue.go:91-230
+// SearchIssues, modules/structs/issue.go:31-44).
+func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
+	q, login := r.URL.Query(), s.f.login()
+	owner, created, asked := q.Get(keyOwner), q.Get(keyCreated) == valueTrue, q.Get("review_requested") == valueTrue
+	s.f.mu.Lock()
+	ids := map[string]int64{}
+	for i := range s.f.repos {
+		if x := &s.f.repos[i]; owner == "" || strings.EqualFold(x.Owner, owner) {
+			ids[x.Owner+"/"+x.Name] = x.ID
+		}
+	}
+	s.f.mu.Unlock()
+	s.mu.Lock()
+	var rows []map[string]any
+	for _, repo := range slices.Sorted(maps.Keys(ids)) {
+		for i := range s.held[repo] {
+			pr := &s.held[repo][i]
+			if pr.State != valueOpen || created && pr.Author != login || asked && !slices.Contains(pr.Requested, login) {
+				continue
+			}
+			o, name, _ := strings.Cut(repo, "/")
+			page := s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(pr.Number)
+			meta := map[string]any{keyMerged: pr.Merged, keyMergedAt: stamp(pr.MergedAt), keyDraft: pr.Draft, keyWebURL: page}
+			rows = append(rows, map[string]any{
+				keyID: int64(pr.Number) + 1000, keyNumber: pr.Number, keyUser: s.f.person(pr.Author), keyTitle: pr.Title, keyBody: pr.Body,
+				keyLabels: s.f.Issues.labelRecords(repo, pr.Labels), keyState: pr.State, keyComments: pr.Comments,
+				keyWebURL: page, keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt), keyClosedAt: stamp(pr.ClosedAt),
+				keyDueDate: stamp(pr.DueDate), "pull_request": meta,
+				"repository": map[string]any{keyID: ids[repo], keyName: name, keyOwner: o, keyFullName: repo},
+			})
+		}
+	}
+	s.mu.Unlock()
+	send(w, paged(w, r, rows))
 }

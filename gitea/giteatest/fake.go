@@ -72,6 +72,12 @@ const (
 	valueTrue      = "true"
 	valuePublic    = "public"
 	keyCreated     = "created"
+	keyOwner       = "owner"
+	keyMerged      = "merged"
+	keyMergedAt    = "merged_at"
+	keyComments    = "comments"
+	keyClosedAt    = "closed_at"
+	keyDraft       = "draft"
 	keyAssets      = "assets"
 	keyOperationID = "operationId"
 	opGet          = "get"
@@ -709,7 +715,7 @@ func (f *Fake) repoRecord(x *Repo, perms bool) map[string]any {
 		ownerID = f.user.ID
 	}
 	rec := map[string]any{
-		keyID: x.ID, "owner": map[string]any{keyID: ownerID, keyLogin: x.Owner, keyWebURL: f.WebURL() + "/" + x.Owner},
+		keyID: x.ID, keyOwner: map[string]any{keyID: ownerID, keyLogin: x.Owner, keyWebURL: f.WebURL() + "/" + x.Owner},
 		keyName: x.Name, keyFullName: x.Owner + "/" + x.Name, keyDescription: x.Description, "empty": x.Empty,
 		keyPrivate: x.Private, "internal": x.Internal, "fork": x.Fork, "template": x.Template, "parent": nil, "mirror": x.Mirror,
 		keyWebURL: page, "clone_url": page + ".git", "default_branch": x.DefaultBranch, keyArchived: x.Archived,

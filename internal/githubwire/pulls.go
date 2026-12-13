@@ -70,6 +70,32 @@ var PRList = Document{
 // open pull requests, where 30 answered every attempt within 9.1 s.
 const PRListPageCeiling = 30
 
+// PRMine is one page of a cross-repository pull request search, decoded
+// into [DocPullSearchPayload]; each row names its own repository and, like
+// [PRList]'s, selects one check context beside the per-state counts.
+var PRMine = Document{
+	Name: "PRMine",
+	Text: `query PRMine($q: String!, $first: Int!, $after: String, $mergeState: Boolean!, $reviews: Boolean!) {` + rateLimitSelection + `
+  search(query: $q, type: ISSUE, first: $first, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      __typename
+      ... on PullRequest {` + pullRequestFields("first: 1") + `
+        repository { databaseId nameWithOwner }
+      }
+    }
+  }
+}
+`,
+}
+
+// PRMinePageCeiling is the most rows [PRMine] asks for on one page: a page
+// of 25 answered 502 on 2 of 5 attempts under an owner holding 57,746 open
+// pull requests, 20 answered in up to 10.2 s, and 15 answered every attempt
+// within 8.1 s.
+const PRMinePageCeiling = 15
+
 // PRRead is one pull request, decoded into [DocPullPayload], its check
 // contexts paged from $checksAfter.
 var PRRead = Document{
@@ -119,6 +145,33 @@ type (
 		Pull          *DocPull `json:"pullRequest"`
 		NameWithOwner string   `json:"nameWithOwner"`
 		DatabaseID    int64    `json:"databaseId"`
+	}
+
+	// DocPullSearchPayload is [PRMine]'s data.
+	DocPullSearchPayload struct {
+		RateLimit *DocRateLimit  `json:"rateLimit"`
+		Search    *DocPullSearch `json:"search"`
+	}
+
+	// DocPullSearch is one page of the search connection.
+	DocPullSearch struct {
+		PageInfo   DocPageInfo      `json:"pageInfo"`
+		Nodes      []*DocSearchPull `json:"nodes"`
+		IssueCount int              `json:"issueCount"`
+	}
+
+	// DocSearchPull is one search row, a pull request where Typename says
+	// so, naming its repository.
+	DocSearchPull struct {
+		DocPull
+		Repository *DocSearchRepo `json:"repository"`
+		Typename   string         `json:"__typename"`
+	}
+
+	// DocSearchRepo is the repository a search row belongs to.
+	DocSearchRepo struct {
+		NameWithOwner string `json:"nameWithOwner"`
+		DatabaseID    int64  `json:"databaseId"`
 	}
 
 	// DocPull is one pull request as the documents select it.
@@ -212,6 +265,11 @@ func (p *DocPull) Rollup() *DocRollup {
 
 // Cost is the points the document charged, as its rate-limit block states.
 func (p *DocPullsPayload) Cost() int {
+	return p.RateLimit.charged()
+}
+
+// Cost is the points the document charged, as its rate-limit block states.
+func (p *DocPullSearchPayload) Cost() int {
 	return p.RateLimit.charged()
 }
 

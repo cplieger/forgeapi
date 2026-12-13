@@ -327,8 +327,20 @@ func WithMergeState(read bool) ListOption {
 	})
 }
 
-// takesNoPullFilter refuses a merge-state or review choice on list, a list
-// of something other than pull requests.
+// WithReviewRequested sets whether [Client.ListMyPRs] lists the open pull
+// requests that ask for the account's review in place of the ones it
+// opened. Another list refuses it at either value with [CodeRequestInvalid]
+// before any request.
+//
+// Default: false.
+func WithReviewRequested(asked bool) ListOption {
+	return listOptionFunc(func(ls *transport.ListSettings) {
+		ls.ReviewRequested, ls.ReviewRequestedSet = asked, true
+	})
+}
+
+// takesNoPullFilter refuses a merge-state, review or review-request choice
+// on list, a list of something other than pull requests.
 func takesNoPullFilter(set *transport.ListSettings, list string) error {
 	switch {
 	case set.MergeStateSet:
@@ -336,7 +348,34 @@ func takesNoPullFilter(set *transport.ListSettings, list string) error {
 	case set.ReviewsSet:
 		return localError(CodeListReviewsInvalid, list+" lists no pull requests and takes no WithReviews")
 	}
+	return takesNoReviewRequest(set, list)
+}
+
+// takesNoReviewRequest refuses a review-request choice on list, which is not
+// the account's cross-repository pull request list.
+func takesNoReviewRequest(set *transport.ListSettings, list string) error {
+	if set.ReviewRequestedSet {
+		return localError(CodeRequestInvalid, list+" takes no WithReviewRequested")
+	}
 	return nil
+}
+
+// myPRsListing resolves the account's cross-repository pull request list
+// options: an owner scope, the merge-state and review choices and a review
+// request filter taken, the rest refused.
+func myPRsListing(set *transport.ListSettings, list string) error {
+	switch {
+	case set.VisibilitySet:
+		return localError(CodeRequestInvalid, list+" takes no WithVisibility")
+	case set.StateSet:
+		return localError(CodeRequestInvalid, list+" lists open pull requests alone and takes no WithState")
+	case set.LabelsSet:
+		return localError(CodeRequestInvalid, list+" takes no WithLabels")
+	}
+	if err := takesNoTagFilter(set, list); err != nil {
+		return err
+	}
+	return takesNoRunFilter(set, list)
 }
 
 // prListing resolves one repository's pull request list options: an owner
@@ -356,6 +395,9 @@ func prListing(set *transport.ListSettings, list string) error {
 		return err
 	}
 	if err := takesNoTagFilter(set, list); err != nil {
+		return err
+	}
+	if err := takesNoReviewRequest(set, list); err != nil {
 		return err
 	}
 	if !set.StateSet {
@@ -512,5 +554,88 @@ func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) 
 //	FirstDeployedToProductionAt                  cannot supply     zero: the pull request record carries no deployment time
 func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error) {
 	v, err := c.d.readPR(ctx, repo, pr, opts...)
+	return v, errOf(err)
+}
+
+// ListMyPRs lists one page of the open pull requests the account opened, in
+// every repository it can read, or under [WithOwner] every open pull
+// request in that owner's repositories; under [WithReviewRequested] the
+// open pull requests asking for the account's review in their place. It
+// takes [WithOwner], [WithReviewRequested], [WithMergeState], [WithReviews],
+// [WithPageBound] and [WithAfter]. Each row names its own repository in
+// [PullRequest.Repo] and [PullRequest.RepoForgeID]; whether a row carries
+// its head commit and [ActionState] is [FieldMyPRsHead]'s.
+//
+// Per forge:
+//
+//	GitHub   the PRMine search document, search(type: ISSUE) for type:pr author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open pull request in that owner's repositories, or user-review-requested:@me under WithReviewRequested, which drops a request once its reviewer reviews; at most 15 rows a page, each with PRList's selection and its repository's databaseId, which is RepoForgeID; every page is Indexed, and a walk past the search's 1,000th result ends with result_window, 0 to 1 request per page
+//	GitLab   GET /api/v4/merge_requests with scope=created_by_me and state=opened, or scope=reviews_for_me under WithReviewRequested; under an owner scope the owner's kind first, by name through the OwnerLookup document, a group before a user; a group's open merge requests by GET /api/v4/groups/{id}/merge_requests with state=opened; a user's by one page of its projects, GET /api/v4/users/{owner}/projects with simple=true and per_page=20, then each project's GET /api/v4/projects/{id}/merge_requests with state=opened and per_page=100, the page ending at a project whose merge requests continue; an empty first page of a user's projects is marked profile_hidden; every route with with_labels_details=true; each row names its project by its full reference and its project_id, which is RepoForgeID; a fork row's source project by one GET /api/v4/projects/{id} per distinct fork, the zero reference where the token cannot read it; GET /api/v4/user once per connection where a row names reviewers, to tell the token's own user among them, 1 to 23 requests per page plus up to one per row
+//	Gitea    GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total, 1 to 2 requests per page
+//	Forgejo  GET /api/v1/repos/issues/search with type=pulls and state=open, and created=true, the account's own, or owner={owner} under an owner scope, every open pull request in that owner's repositories, or review_requested=true under WithReviewRequested, whose condition drops a request the reviewer answered; before the first page, GET /api/v1/settings/api where the client holds no max_response_items; the route reads the issue indexer (routers/api/v1/repo/issue.go SearchIssues), so every page is Indexed; each row names its repository, whose id is RepoForgeID; X-Total-Count states the page's Total, 1 to 2 requests per page
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ListMyPRs:credential  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (without WithOwner)
+//	ListMyPRs:owner  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login with a character other than a digit)
+//	ListMyPRs:digitowner  GitHub graphql, estimate 6, 1 point; GitLab throttle_authenticated_api, estimate 1; Gitea service, estimate 1; Forgejo service, estimate 1 (WithOwner naming a login of digits alone)
+//
+// GitHub departs from the normalized contract:
+//
+//	Items[].Partial                                              differs in shape  forbidden with no verdict and no count on a row whose rollup GitHub refused a fine-grained token holding no Checks permission
+//	Items[].PreparedAt                                           cannot supply     zero: the pull request record carries no prepared time
+//	Items[].MergeAfter                                           cannot supply     zero: the pull request record carries no merge-after time
+//	Items[].LatestBuildStartedAt, Items[].LatestBuildFinishedAt  cannot supply     zero: the pull request record carries no build time
+//	Items[].FirstDeployedToProductionAt                          cannot supply     zero: the pull request record carries no deployment time
+//	Items[].DueDate                                              cannot supply     zero: pull requests carry no due date
+//	Total                                                        cannot supply     nil: the issueCount counts results the search's window does not serve past the 1,000th
+//	error, owner unresolved                                      cannot supply     empty: an owner the search index holds no account for answers issueCount 0 and no error
+//
+// GitLab departs from the normalized contract:
+//
+//	Items[].ClosedAt                                             differs in shape  zero on a merged merge request: GitLab sets latest_closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
+//	Items[].Action.ChecksPassing, Items[].Action.ChecksTotal     cannot supply     0: the head pipeline's status is one value with no check under it, so no count is read
+//	Total, under a user's owner scope                            cannot supply     nil: the walk reads one route per project and none states the user's total
+//	Items[].BodyEditedAt                                         cannot supply     zero: the pull request record carries no edit time
+//	Items[].PublishedAt                                          cannot supply     zero: the pull request record carries no publish time
+//	Items[].LatestBuildStartedAt, Items[].LatestBuildFinishedAt  cannot supply     zero: the pull request record carries no build time
+//	Items[].FirstDeployedToProductionAt                          cannot supply     zero: the pull request record carries no deployment time
+//	Items[].DueDate                                              cannot supply     zero: pull requests carry no due date
+//	Items[].Action.Checks                                        cannot supply     CheckUnknown: the list row carries no head pipeline
+//	Items[].Action.Mergeable                                     cannot supply     SupportUnknown: the list row carries no mergeable
+//	Items[].Action.Approvals, Items[].Action.ChangesRequested    cannot supply     CountUnknown: the row carries no reviews
+//	Items[].Action.MergeBlocked                                  differs in shape  the detailed_merge_status the merge request last stored, which a list read does not recheck (doc/api/merge_requests.md, single merge request response notes)
+//	Items[].ReviewRequested                                      differs in shape  the token's user among the row's reviewers, which a list row names with no review state, so a reviewer who already reviewed still reads asked
+//
+// Gitea departs from the normalized contract:
+//
+//	Items[].AuthorKind                                                                    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].BodyEditedAt                                                                  cannot supply  zero: the pull request record carries no edit time
+//	Items[].PublishedAt                                                                   cannot supply  zero: the pull request record carries no publish time
+//	Items[].PreparedAt                                                                    cannot supply  zero: the pull request record carries no prepared time
+//	Items[].MergeAfter                                                                    cannot supply  zero: the pull request record carries no merge-after time
+//	Items[].LatestBuildStartedAt, Items[].LatestBuildFinishedAt                           cannot supply  zero: the pull request record carries no build time
+//	Items[].FirstDeployedToProductionAt                                                   cannot supply  zero: the pull request record carries no deployment time
+//	Items[].HeadSHA, Items[].SourceBranch, Items[].SourceRepo, Items[].TargetBranch       cannot supply  empty: the issue search's row names no branch or head
+//	Items[].Action.Checks, Items[].Action.ChecksPassing, Items[].Action.ChecksTotal       cannot supply  CheckUnknown with no count: the issue search's row names no head to fold
+//	Items[].Action.Mergeable, Items[].Action.AutoMergeArmed, Items[].Action.MergeBlocked  cannot supply  unknown: the issue search's row carries no merge state
+//	Items[].Action.Approvals, Items[].Action.ChangesRequested                             cannot supply  CountUnknown: the row carries no reviews
+//	Items[].ReviewRequested                                                               cannot supply  false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true
+//
+// Forgejo departs from the normalized contract:
+//
+//	Items[].AuthorKind                                                                    cannot supply  AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one
+//	Items[].BodyEditedAt                                                                  cannot supply  zero: the pull request record carries no edit time
+//	Items[].PublishedAt                                                                   cannot supply  zero: the pull request record carries no publish time
+//	Items[].PreparedAt                                                                    cannot supply  zero: the pull request record carries no prepared time
+//	Items[].MergeAfter                                                                    cannot supply  zero: the pull request record carries no merge-after time
+//	Items[].LatestBuildStartedAt, Items[].LatestBuildFinishedAt                           cannot supply  zero: the pull request record carries no build time
+//	Items[].FirstDeployedToProductionAt                                                   cannot supply  zero: the pull request record carries no deployment time
+//	Items[].HeadSHA, Items[].SourceBranch, Items[].SourceRepo, Items[].TargetBranch       cannot supply  empty: the issue search's row names no branch or head
+//	Items[].Action.Checks, Items[].Action.ChecksPassing, Items[].Action.ChecksTotal       cannot supply  CheckUnknown with no count: the issue search's row names no head to fold
+//	Items[].Action.Mergeable, Items[].Action.AutoMergeArmed, Items[].Action.MergeBlocked  cannot supply  unknown: the issue search's row carries no merge state
+//	Items[].Action.Approvals, Items[].Action.ChangesRequested                             cannot supply  CountUnknown: the row carries no reviews
+//	Items[].ReviewRequested                                                               cannot supply  false: the issue search's row names no requested reviewer, so only WithReviewRequested's rows read true
+func (c *Client) ListMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error) {
+	v, err := c.d.listMyPRs(ctx, opts...)
 	return v, errOf(err)
 }

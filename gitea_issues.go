@@ -51,7 +51,7 @@ func (c *giteaClient) listIssues(ctx context.Context, repo RepoRef, opts ...List
 		return Page[Issue]{}, refused
 	}
 	query.Set(keyState, giteaIssueStates[set.State])
-	query.Set("type", memberIssues)
+	query.Set(keyType, memberIssues)
 	if set.LabelsSet {
 		query.Set("labels", strings.Join(set.Labels, ","))
 	}
@@ -198,7 +198,7 @@ func (c *giteaClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pag
 		bounded.Indexed = true
 		return bounded, nil
 	}
-	query := url.Values{"type": {memberIssues}, keyState: {stateOpenName}}
+	query := url.Values{keyType: {memberIssues}, keyState: {stateOpenName}}
 	if set.OwnerSet {
 		query.Set("owner", set.Owner)
 	} else {

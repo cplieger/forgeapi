@@ -31,17 +31,18 @@ func one(op, row string) []Variant { return []Variant{{Name: op, Row: row}} }
 
 // The work-item operations and the fields their departures name.
 const (
-	methodListIssues = "Client.ListIssues"
-	methodReadIssue  = "Client.ReadIssue"
-	methodMyIssues   = "Client.ListMyIssues"
-	totalOnUser      = "Total, under a user's owner scope"
-	fieldTotal       = "Total"
-	fieldRef         = "Ref"
-	ownerLookupRow   = "OwnerLookup"
-	fieldAuthorKind  = "AuthorKind"
-	fieldEditedAt    = "BodyEditedAt"
-	fieldPublishedAt = "PublishedAt"
-	fieldDueDate     = "DueDate"
+	methodListIssues     = "Client.ListIssues"
+	methodReadIssue      = "Client.ReadIssue"
+	methodMyIssues       = "Client.ListMyIssues"
+	totalOnUser          = "Total, under a user's owner scope"
+	fieldTotal           = "Total"
+	fieldRef             = "Ref"
+	ownerLookupRow       = "OwnerLookup"
+	fieldAuthorKind      = "AuthorKind"
+	fieldEditedAt        = "BodyEditedAt"
+	fieldPublishedAt     = "PublishedAt"
+	fieldDueDate         = "DueDate"
+	fieldOwnerUnresolved = "error, owner unresolved"
 )
 
 // The departures every product's issue rows share by field.
@@ -212,7 +213,7 @@ func myIssuesEntries() []Entry {
 				{Field: "Type", Kind: CannotSupply, Says: "IssueTypeUnknown: no record carries a work item type"},
 			}),
 				Departure{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the issueCount counts results the search's window does not serve past the 1,000th"},
-				Departure{Field: "error, owner unresolved", Kind: CannotSupply, Says: "empty: an owner the search index holds no account for answers issueCount 0 and no error"}),
+				Departure{Field: fieldOwnerUnresolved, Kind: CannotSupply, Says: "empty: an owner the search index holds no account for answers issueCount 0 and no error"}),
 		},
 		{
 			Method: methodMyIssues, Product: GitLab, Variants: ownerVariants("ListMyIssues", "GET /issues", ownerLookupRow, ownerLookupRow),

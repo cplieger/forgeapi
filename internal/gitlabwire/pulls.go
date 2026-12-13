@@ -184,6 +184,37 @@ type (
 		Status string `json:"status"`
 	}
 
+	// RestPullRow is a merge request row of the merge request lists, the
+	// MergeRequestBasic entity (lib/api/entities/merge_request_basic.rb at
+	// v19.6.3-ee); its labels are objects under with_labels_details.
+	RestPullRow struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+		IID                 int         `json:"iid"`
+		ProjectID           int64       `json:"project_id"`
+		Title               string      `json:"title"`
+		Description         string      `json:"description"`
+		State               string      `json:"state"`
+		Draft               bool        `json:"draft"`
+		Author              *RestUser   `json:"author"`
+		Reviewers           []RestUser  `json:"reviewers"`
+		WebURL              string      `json:"web_url"`
+		CreatedAt           time.Time   `json:"created_at"`
+		UpdatedAt           time.Time   `json:"updated_at"`
+		MergedAt            *time.Time  `json:"merged_at"`
+		ClosedAt            *time.Time  `json:"closed_at"`
+		PreparedAt          *time.Time  `json:"prepared_at"`
+		MergeAfter          *time.Time  `json:"merge_after"`
+		SourceBranch        string      `json:"source_branch"`
+		TargetBranch        string      `json:"target_branch"`
+		SourceProjectID     *int64      `json:"source_project_id"`
+		TargetProjectID     int64       `json:"target_project_id"`
+		SHA                 string      `json:"sha"`
+		DetailedMergeStatus string      `json:"detailed_merge_status"`
+		AutoMerge           *bool       `json:"merge_when_pipeline_succeeds"`
+		Labels              IssueLabels `json:"labels"`
+		UserNotesCount      *int        `json:"user_notes_count"`
+		References          *References `json:"references"`
+	}
+
 	// RestPull is the times the merge requests API's single answer adds to
 	// the documents' (lib/api/entities/merge_request.rb:24-49 at
 	// v19.6.3-ee), each null where its build or deployment never happened

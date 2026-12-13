@@ -396,7 +396,7 @@ func (s *Releases) record(repo string, rel *Release) map[string]any {
 		keyURL: api, keyWebURL: s.f.WebURL() + "/" + repo + "/releases/tag/" + rel.TagName,
 		"tarball_url": s.f.WebURL() + "/" + repo + "/archive/" + rel.TagName + ".tar.gz",
 		"zipball_url": s.f.WebURL() + "/" + repo + "/archive/" + rel.TagName + ".zip", "upload_url": api + "/assets",
-		"draft": rel.Draft, "prerelease": rel.Prerelease, keyCreatedAt: stamp(rel.CreatedAt), "published_at": stamp(rel.PublishedAt),
+		keyDraft: rel.Draft, "prerelease": rel.Prerelease, keyCreatedAt: stamp(rel.CreatedAt), "published_at": stamp(rel.PublishedAt),
 		"author": s.f.person(rel.Author), keyAssets: assets,
 	}
 	if s.f.forgejo() {

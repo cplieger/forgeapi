@@ -50,6 +50,28 @@ var pullOperations = []operation{
 		},
 	},
 	{
+		method:    "Client.ListMyPRs",
+		zero:      forgeapi.Page[forgeapi.PullRequest]{},
+		errorArms: []string{ownerUnresolved, "Total, under a user's owner scope"},
+		invoke: func(ctx context.Context, c *forgeapi.Client, _ subject) (any, error) {
+			return c.ListMyPRs(ctx)
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.PullRequest]).Items) },
+		expect: func(p spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.PullRequest])
+			row := first(g.Items)
+			return append(pullChecks("Items[].", p, row), []check{
+				eq("Items[].LatestBuildStartedAt", row.LatestBuildStartedAt, time.Time{}),
+				eq("Items[].LatestBuildFinishedAt", row.LatestBuildFinishedAt, time.Time{}),
+				eq("Items[].FirstDeployedToProductionAt", row.FirstDeployedToProductionAt, time.Time{}),
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Indexed", g.Indexed, p != spec.GitLab),
+				eq("Total", g.Total, new(1)),
+			}...)
+		},
+	},
+	{
 		method:  "Client.ReadPR",
 		zero:    forgeapi.PullRequest{},
 		resolve: resolvePR,
@@ -107,8 +129,8 @@ func pullChecks(prefix string, p spec.Product, g forgeapi.PullRequest) []check {
 		eq(prefix+"Action.ChecksTotal", g.Action.ChecksTotal, 2),
 		eq(prefix+"Action.AutoMergeArmed", g.Action.AutoMergeArmed, forgeapi.SupportNo),
 		eq(prefix+"Action.MergeBlocked", g.Action.MergeBlocked, forgeapi.MergeBlockNone),
-		eq(prefix+"Action.Approvals", g.Action.Approvals, 2),
-		eq(prefix+"Action.ChangesRequested", g.Action.ChangesRequested, 1),
+		absent(prefix+"Action.Approvals", g.Action.Approvals, 2, forgeapi.CountUnknown),
+		absent(prefix+"Action.ChangesRequested", g.Action.ChangesRequested, 1, forgeapi.CountUnknown),
 		eq(prefix+"Partial", g.Partial, (*forgeapi.Partial)(nil)),
 	}
 }

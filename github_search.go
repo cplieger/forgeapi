@@ -170,3 +170,98 @@ func githubDecodeSearchAfter(call transport.PageCall, c Cursor) (position string
 	}
 	return string(raw), served, nil
 }
+
+// githubPRSearchQuery is the account's cross-repository pull request
+// search: the pull requests it opened, or under an owner scope every one in
+// the owner's repositories, or those asking for its own review, open
+// (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests).
+func githubPRSearchQuery(set *transport.ListSettings) string {
+	switch {
+	case set.ReviewRequested && set.OwnerSet:
+		return "type:pr user:" + set.Owner + " user-review-requested:@me state:open"
+	case set.ReviewRequested:
+		return "type:pr user-review-requested:@me state:open"
+	}
+	return githubSearchQuery("pr", set)
+}
+
+// githubSearchPullsPath is where the search document answers its rows.
+var githubSearchPullsPath = []string{"search", "nodes"}
+
+func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error) {
+	const op = "ListMyPRs"
+	set, err := githubListOptions(opts)
+	if err == nil {
+		err = myPRsListing(&set, op)
+	}
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
+	pc := c.core.PageCall(op, RepoRef{}.Encode(), &set)
+	after, served, err := githubDecodeSearchAfter(pc, Cursor(set.After))
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	if bounded, ok := c.unpagedList[PullRequest](Cursor(set.After)); ok {
+		bounded.Indexed = true
+		return bounded, nil
+	}
+	var payload githubwire.DocPullSearchPayload
+	result, err := c.execute(ctx, op, githubwire.PRMine, map[string]any{
+		"q":            githubPRSearchQuery(&set),
+		githubVarFirst: min(set.PageBound, githubwire.PRMinePageCeiling),
+		githubVarAfter: githubNullableString(after),
+		varMergeState:  !set.SkipMergeState, varReviews: !set.SkipReviews,
+	}, &payload)
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	search, ex := payload.Search, transport.Document(http.MethodPost)
+	switch {
+	case search == nil:
+		return Page[PullRequest]{}, c.core.FailBody(ctx, op, ex, result.Answer, errGitHubSearchNull)
+	case search.IssueCount < 0:
+		return Page[PullRequest]{}, c.core.Fail(ctx, op, ex, result.Answer, CodeValidation, codes.KindUpstream,
+			"the search answered an issueCount below zero, which counts nothing")
+	}
+	items, err := c.searchedPulls(ctx, op, &result, search.Nodes, &set)
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	served += len(items)
+	page := Page[PullRequest]{Items: items, Next: githubSearchNext(pc, search.PageInfo, served), Indexed: true}
+	switch {
+	case result.Partial:
+		page.Partial = c.partial(PartialGraphQLPartial, len(items))
+	case page.Next == "" && search.IssueCount > served:
+		page.Partial = c.partial(PartialResultWindow, served)
+		page.Partial.OmittedAtLeast = search.IssueCount - served
+	}
+	return page, nil
+}
+
+// searchedPulls is a search page's pull request rows, each at the
+// repository it names and folded as [githubClient.listPRs] folds its own,
+// or the refusal of a row naming no repository with no error to say why.
+func (c *githubClient) searchedPulls(ctx context.Context, op string, result *githubDocResult, nodes []*githubwire.DocSearchPull, set *transport.ListSettings) ([]PullRequest, error) {
+	at := githubPlace(result.Errors, githubSearchPullsPath, true)
+	items := make([]PullRequest, 0, len(nodes))
+	for i, node := range nodes {
+		if node == nil || node.Typename != "PullRequest" || node.Repository == nil || node.Repository.DatabaseID <= 0 {
+			if !result.Partial {
+				return nil, c.core.Fail(ctx, op, transport.Document(http.MethodPost), result.Answer, CodeValidation, codes.KindUpstream,
+					"the search answered a row that is no pull request of a named repository with no error beside it to say why")
+			}
+			continue
+		}
+		item := c.normalizePull(&node.DocPull, githubRepoRef(node.Repository.NameWithOwner), node.Repository.DatabaseID)
+		var fold githubPullFold
+		c.add(&fold, node.Rollup(), true)
+		checks := c.settled(&fold)
+		c.applyChecks(&item, &checks, at.refused[i])
+		unread(&item, set)
+		items = append(items, item)
+	}
+	return items, nil
+}

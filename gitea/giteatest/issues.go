@@ -244,8 +244,12 @@ func (s *Issues) list(w http.ResponseWriter, r *http.Request, repo string) {
 // reads, under the owner the query names, as the search route does with
 // created=true (gitea-src routers/api/v1/repo/issue.go SearchIssues).
 func (s *Issues) search(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("type") == "pulls" {
+		s.f.Pulls.search(w, r)
+		return
+	}
 	q, login := filterOf(r), s.f.login()
-	owner, created := r.URL.Query().Get("owner"), r.URL.Query().Get(keyCreated) == valueTrue
+	owner, created := r.URL.Query().Get(keyOwner), r.URL.Query().Get(keyCreated) == valueTrue
 	s.f.mu.Lock()
 	type held struct {
 		full string
@@ -269,7 +273,7 @@ func (s *Issues) search(w http.ResponseWriter, r *http.Request) {
 			}
 			rec := s.record(x.full, is)
 			o, name, _ := strings.Cut(x.full, "/")
-			rec["repository"] = map[string]any{keyID: x.id, keyName: name, "owner": o, keyFullName: x.full}
+			rec["repository"] = map[string]any{keyID: x.id, keyName: name, keyOwner: o, keyFullName: x.full}
 			rows = append(rows, rec)
 		}
 	}
@@ -477,14 +481,14 @@ func (s *Issues) record(repo string, is *Issue) map[string]any {
 	}
 	var pull any
 	if is.PullRequest {
-		pull = map[string]any{"merged": false, "merged_at": nil, keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(is.Number)}
+		pull = map[string]any{keyMerged: false, keyMergedAt: nil, keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(is.Number)}
 	}
 	return map[string]any{
 		keyID: is.ID, keyURL: s.f.APIURL() + "/repos/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyWebURL: s.f.WebURL() + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyNumber: is.Number,
 		keyUser: s.f.person(is.Author), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyState: is.State,
-		"is_locked": is.Locked, "comments": is.Comments, keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt),
-		"closed_at": stamp(is.ClosedAt), keyDueDate: stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
+		"is_locked": is.Locked, keyComments: is.Comments, keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt),
+		keyClosedAt: stamp(is.ClosedAt), keyDueDate: stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
 	}
 }
 

@@ -67,6 +67,7 @@ type driver interface {
 	archiveRepo(ctx context.Context, repo RepoRef, archived bool) (Repository, error)
 	listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
 	readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
+	listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

@@ -456,6 +456,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("POST /projects/{id}/archive", authed(f.withProject(f.archive(true))))
 	m.HandleFunc("POST /projects/{id}/unarchive", authed(f.withProject(f.archive(false))))
 	m.HandleFunc("GET /projects/{id}/merge_requests/{iid}", f.withProject(f.MergeRequests.read))
+	f.MergeRequests.lists(m)
 	m.HandleFunc("POST /graphql", f.document)
 	f.Issues.routes(m)
 	f.Pipelines.routes(m)

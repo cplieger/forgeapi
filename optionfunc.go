@@ -63,6 +63,7 @@ const (
 	memberOther      = "other"
 	memberPackage    = "package"
 	memberTrue       = "true"
+	keyType          = "type"
 	memberFalse      = "false"
 	memberPull       = "pull_request"
 	memberSchedule   = "schedule"

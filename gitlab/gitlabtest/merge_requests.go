@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3"
 )
 
 // MergeRequest is one merge request a [Fake] serves, as GitLab's
@@ -49,8 +51,11 @@ type MergeRequest struct {
 	PipelineStatus string
 	Labels         []string
 	Reviewers      []Reviewer
-	IID            int
-	Notes          int
+	// SourceProjectID is the fork it is opened from, zero for its own
+	// project.
+	SourceProjectID int64
+	IID             int
+	Notes           int
 	// Approvals is how many users approved it (merge_request_type.rb:314).
 	Approvals int
 	AuthorBot bool
@@ -196,7 +201,7 @@ func (s *MergeRequests) read(w http.ResponseWriter, r *http.Request, p *Project)
 	}
 	mr := &rows[i]
 	send(w, map[string]any{
-		"iid": mr.IID, "project_id": p.ID, "title": mr.Title,
+		keyIID: mr.IID, "project_id": p.ID, "title": mr.Title,
 		"latest_build_started_at": stamp(mr.BuildStartedAt), "latest_build_finished_at": stamp(mr.BuildFinishedAt),
 		"first_deployed_to_production_at": stamp(mr.DeployedAt),
 	})
@@ -212,4 +217,120 @@ func (f *Fake) projectByPath(path string) (Project, bool) {
 		return Project{}, false
 	}
 	return f.projects[i], true
+}
+
+// lists routes the merge request lists: the instance-wide one, its default
+// scope created_by_me, and a group's and a project's, theirs all
+// (lib/api/merge_requests.rb:250-275, :307, :401).
+func (s *MergeRequests) lists(m *http.ServeMux) {
+	m.HandleFunc("GET /merge_requests", authed(func(w http.ResponseWriter, r *http.Request) {
+		s.sendAcross(w, r, "created_by_me", func(string, int64) bool { return true })
+	}))
+	m.HandleFunc("GET /groups/{id}/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+		s.f.mu.Lock()
+		ns, ok := s.f.namespaceAt(r.PathValue("id"))
+		s.f.mu.Unlock()
+		if !ok || ns.Kind != forgeapi.OwnerOrg {
+			notFound(w, "Group")
+			return
+		}
+		s.sendAcross(w, r, "all", func(path string, _ int64) bool { return strings.HasPrefix(path, ns.Path+"/") })
+	})
+	m.HandleFunc("GET /projects/{id}/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+		s.f.mu.Lock()
+		i := s.f.projectAt(r.PathValue("id"))
+		var id int64
+		ok := i >= 0 && readable(r, &s.f.projects[i])
+		if ok {
+			id = s.f.projects[i].ID
+		}
+		s.f.mu.Unlock()
+		if !ok {
+			notFound(w, "Project")
+			return
+		}
+		s.sendAcross(w, r, "all", func(_ string, project int64) bool { return project == id })
+	})
+}
+
+// sendAcross answers, a page at a time, the merge requests of every
+// readable project holds keeps that the query's state and scope select, the
+// scope defaulting to def: the user's own, those it reviews, or all
+// (doc/api/merge_requests.md:104), each as MergeRequestBasic answers it.
+func (s *MergeRequests) sendAcross(w http.ResponseWriter, r *http.Request, def string, holds func(path string, project int64) bool) {
+	q := r.URL.Query()
+	scope := q.Get("scope")
+	if scope == "" {
+		scope = def
+	}
+	login, me := s.f.login(), s.f.userID()
+	s.f.mu.Lock()
+	var projects []Project
+	for i := range s.f.projects {
+		if readable(r, &s.f.projects[i]) && holds(s.f.projects[i].Path, s.f.projects[i].ID) {
+			projects = append(projects, s.f.projects[i])
+		}
+	}
+	s.f.mu.Unlock()
+	var rows []map[string]any
+	for i := range projects {
+		labels := map[string]Label{}
+		for _, l := range s.f.Issues.Labels(projects[i].ID) {
+			labels[l.Name] = l
+		}
+		s.mu.Lock()
+		held := slices.Clone(s.held[projects[i].ID])
+		s.mu.Unlock()
+		for j := range held {
+			if selects(q.Get(keyState), scope, login, me, &held[j]) {
+				rows = append(rows, s.row(&projects[i], &held[j], labels))
+			}
+		}
+	}
+	send(w, paged(w, r, rows))
+}
+
+// selects reports whether state and scope select mr for the user login, id
+// me.
+func selects(state, scope, login string, me int64, mr *MergeRequest) bool {
+	switch {
+	case state != "" && state != "all" && state != mr.State:
+		return false
+	case scope == "created_by_me":
+		return mr.Author == login
+	case scope == "reviews_for_me":
+		return slices.ContainsFunc(mr.Reviewers, func(rv Reviewer) bool { return rv.UserID == me })
+	}
+	return true
+}
+
+// row is mr of project p as MergeRequestBasic answers it
+// (lib/api/entities/merge_request_basic.rb), its labels as objects.
+func (s *MergeRequests) row(p *Project, mr *MergeRequest, labels map[string]Label) map[string]any {
+	source := p.ID
+	if mr.SourceProjectID != 0 {
+		source = mr.SourceProjectID
+	}
+	rowLabels := make([]map[string]any, 0, len(mr.Labels))
+	for _, name := range mr.Labels {
+		l := labels[name]
+		rowLabels = append(rowLabels, map[string]any{keyName: name, "color": l.Color, keyDescription: l.Description})
+	}
+	reviewers := make([]map[string]any, 0, len(mr.Reviewers))
+	for _, rv := range mr.Reviewers {
+		reviewers = append(reviewers, map[string]any{keyID: rv.UserID})
+	}
+	iid := strconv.Itoa(mr.IID)
+	return map[string]any{
+		keyIID: mr.IID, "project_id": p.ID, "source_project_id": source, "target_project_id": p.ID,
+		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, "draft": mr.Draft,
+		"author": map[string]any{keyUsername: mr.Author, "bot": mr.AuthorBot}, "reviewers": reviewers,
+		"web_url":    s.f.WebURL() + "/" + p.Path + "/-/merge_requests/" + iid,
+		"created_at": stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), "merged_at": stamp(mr.MergedAt), "closed_at": stamp(mr.ClosedAt),
+		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),
+		"source_branch": mr.SourceBranch, "target_branch": mr.TargetBranch, "sha": mr.HeadSHA,
+		"detailed_merge_status": strings.ToLower(mr.DetailedMergeStatus), "merge_when_pipeline_succeeds": mr.AutoMerge,
+		"labels": rowLabels, "user_notes_count": mr.Notes,
+		"references": map[string]any{"short": "!" + iid, "relative": p.Path + "!" + iid, "full": p.Path + "!" + iid},
+	}
 }

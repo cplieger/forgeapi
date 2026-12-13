@@ -452,3 +452,79 @@ func giteaAsFailure(err error, out **transport.Failure) bool {
 	}
 	return ok
 }
+
+func (c *giteaClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error) {
+	const op = "ListMyPRs"
+	set, err := giteaListOptions(opts)
+	if err == nil {
+		err = myPRsListing(&set, op)
+	}
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	ctx = call(ctx, c.core, op, listVariantOf(op, &set))
+	walk, err := giteaPageWalkAt(c.core.PageCall(op, RepoRef{}.Encode(), &set), Cursor(set.After))
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	if bounded, ok := c.unpagedList[PullRequest](walk.here()); ok {
+		bounded.Indexed = true
+		return bounded, nil
+	}
+	query := url.Values{keyType: {"pulls"}, keyState: {stateOpenName}}
+	switch {
+	case set.ReviewRequested:
+		query.Set("review_requested", memberTrue)
+	case !set.OwnerSet:
+		query.Set("created", memberTrue)
+	}
+	if set.OwnerSet {
+		query.Set("owner", set.Owner)
+	}
+	var rows []giteawire.Issue
+	resp, err := c.readPageResponse(ctx, op, "GET /repos/issues/search", "/repos/issues/search", query, 0, &walk, set.PageBound, &rows)
+	if err != nil {
+		return Page[PullRequest]{}, err
+	}
+	total, ok := statedTotal(resp.Header, "X-Total-Count")
+	if !ok {
+		return Page[PullRequest]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
+			codes.KindUpstream, "the issue search answered an X-Total-Count that is not a count")
+	}
+	items := make([]PullRequest, 0, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		if r.PullRequest == nil || r.Repository == nil || r.Repository.ID <= 0 || ValidateSelector(FamilyGitea, r.Repository.FullName) != nil {
+			return Page[PullRequest]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
+				"the pull request search answered a row that is no pull request of a named repository")
+		}
+		item := c.normalizeSearchedPull(r)
+		item.ReviewRequested = set.ReviewRequested
+		unread(&item, &set)
+		items = append(items, item)
+	}
+	next := walk.next(len(rows))
+	return Page[PullRequest]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Total: total, Indexed: true}, nil
+}
+
+// normalizeSearchedPull is the issue search's pull request row normalizer:
+// the row names its repository and states no head, no merge state and no
+// review.
+func (c *giteaClient) normalizeSearchedPull(r *giteawire.Issue) PullRequest {
+	out := PullRequest{
+		Ref: PRRef{Number: r.Number}, Repo: giteaRepoRef(r.Repository.FullName), RepoForgeID: r.Repository.ID,
+		Title: r.Title, Body: r.Body, WebURL: r.WebURL, Labels: giteaLabels(r.Labels), Comments: countOf(r.Comments),
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, ClosedAt: timeOf(r.ClosedAt), DueDate: timeOf(r.DueDate),
+		MergedAt: timeOf(r.PullRequest.MergedAt), Draft: r.PullRequest.Draft,
+		State: memberOf(c.core, "pull request state (rest)", r.State, giteaPRRecordStates),
+		Action: ActionState{
+			Mergeable: SupportUnknown, AutoMergeArmed: SupportUnknown, MergeBlocked: MergeBlockUnknown,
+			Approvals: CountUnknown, ChangesRequested: CountUnknown,
+		},
+	}
+	if r.PullRequest.Merged {
+		out.State = PRStateMerged
+	}
+	out.Author, out.AuthorKind = c.author(r.User)
+	return out
+}

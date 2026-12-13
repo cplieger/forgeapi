@@ -90,6 +90,12 @@ var readQueries = map[string]string{
 	"GET /api/v1/repos/issues/search": "type=issues&state=open&created=true",
 }
 
+// fileQueries is the query a recorded read of one fixture is sent with
+// where it differs from readQueries'.
+var fileQueries = map[string]string{
+	"Client.ListMyPRs.json GET /api/v1/repos/issues/search": "type=pulls&state=open&created=true",
+}
+
 // writeRequests is each write route of the fixtures with the body that
 // drives it, as the products' option structs name its members
 // (gitea-src modules/structs/*.go).
@@ -173,7 +179,7 @@ func TestFakesAnswerAsRecorded(t *testing.T) {
 						continue
 					}
 					t.Run(filepath.Base(file)+"_"+w.Method+strings.ReplaceAll(w.Path, "/", "_"), func(t *testing.T) {
-						answerAsRecorded(t, p, version, &w)
+						answerAsRecorded(t, p, version, filepath.Base(file), &w)
 					})
 					checked++
 				}
@@ -201,7 +207,7 @@ func versionOf(routes []fixtureRoute) string {
 	return ""
 }
 
-func answerAsRecorded(t *testing.T, p forgeapi.Product, version string, w *fixtureRoute) {
+func answerAsRecorded(t *testing.T, p forgeapi.Product, version, file string, w *fixtureRoute) {
 	t.Helper()
 	f := seeded(t, p)
 	if version != "" {
@@ -217,6 +223,9 @@ func answerAsRecorded(t *testing.T, p forgeapi.Product, version string, w *fixtu
 	if w.Method == http.MethodGet {
 		if q, ok := readQueries[key]; ok {
 			target += "?" + q
+		}
+		if q, ok := fileQueries[file+" "+key]; ok {
+			target = strings.TrimSuffix(target, "?"+readQueries[key]) + "?" + q
 		}
 	} else {
 		req, ok := writeRequests[key]

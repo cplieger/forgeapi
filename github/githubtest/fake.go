@@ -914,7 +914,7 @@ type docVariables struct {
 const typename = "__typename"
 
 // document answers the documents the base sends: RepoOwned, RepoLabels,
-// CommitRollup, IssueMine, PRList and PRRead, each cursor an offset into
+// CommitRollup, IssueMine, PRList, PRRead and PRMine, each cursor an offset into
 // the rows.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
@@ -935,8 +935,10 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		f.Pulls.list(w, &req.Variables)
 	case "PRRead":
 		f.Pulls.read(w, &req.Variables)
+	case "PRMine":
+		f.Pulls.search(w, &req.Variables)
 	default:
-		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, PRList and PRRead alone"}}})
+		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, PRList, PRRead and PRMine alone"}}})
 	}
 }
 

@@ -164,6 +164,7 @@ Client.LatestRelease: conformance.workItemOperations (test)
 Client.ListIssues: conformance.TestLiveAGitHubRepositoryWithIssuesOffAnswersUnsupported (test)
 Client.ListLabels: conformance.workItemOperations (test)
 Client.ListMyIssues: conformance.workItemOperations (test)
+Client.ListMyPRs: conformance.pullOperations (test)
 Client.ListOwners: conformance.operations (test)
 Client.ListPRs: conformance.pullOperations (test)
 Client.ListReleases: conformance.firstRelease (test)
@@ -413,6 +414,7 @@ FamilyGitea: creds.NewStoredSource
 FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
 FieldMergeBlocked: forgeapi.Fields
+FieldMyPRsHead: forgeapi.Fields
 FieldReviewRequested: forgeapi.Fields
 FieldRunCreatedAt: forgeapi.Fields
 FieldRunWaitingOn: forgeapi.Fields
@@ -695,7 +697,7 @@ ProductGitHubCom: forgeapi.githubClient.capsOf
 ProductGitLab: forgeapi.gitlabCaps
 ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
-PullRequest: forgeapi.Client.ListPRs
+PullRequest: forgeapi.Client.ListMyPRs
 PullRequest.Action: forgeapi.giteaClient.applyReviews
 PullRequest.Author: forgeapi.giteaClient.normalizePull
 PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
@@ -719,7 +721,7 @@ PullRequest.PublishedAt: forgeapi.githubClient.normalizePull
 PullRequest.Ref: forgeapi.giteaClient.applyReviews
 PullRequest.Repo: forgeapi.giteaClient.normalizePull
 PullRequest.RepoForgeID: forgeapi.giteaClient.normalizePull
-PullRequest.ReviewRequested: forgeapi.giteaClient.reviewRequested
+PullRequest.ReviewRequested: forgeapi.giteaClient.listMyPRs
 PullRequest.SourceBranch: forgeapi.giteaClient.normalizePull
 PullRequest.SourceRepo: forgeapi.giteaClient.normalizePull
 PullRequest.State: forgeapi.giteaClient.normalizePull
@@ -982,6 +984,7 @@ WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (tes
 WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: giteatest.Fake.Client
+WithReviewRequested: forgeapi.TestGitHubListMyPRsSearchesWhatEachScopeAsksAndNamesEachRowsRepository (test)
 WithReviews: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
 WithRotationCursor: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithRunState: actions.ExampleListWorkflowRuns (test)
@@ -1031,7 +1034,7 @@ gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabClient.normalizeRun: forgeapi.gitlabClient.listedRuns
 gitlabIssuesSupport: forgeapi.gitlabNormalizeAffordances
 gitlabOpen: forgeapi.gitlabNew
-gitlabRepoRef: forgeapi.gitlabClient.listPRs
+gitlabRepoRef: forgeapi.gitlabClient.forkPath
 labelsNotApplied: forgeapi.Client.CreateIssue
 linkFakeInstance: forgeapi.init
 localError: forgeapi.Client.GrantCaps

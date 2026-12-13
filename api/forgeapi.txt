@@ -179,6 +179,7 @@ func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, erro
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
+func (c *Client) ListMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
 func (c *Client) ListOwners(ctx context.Context, opts ...ListOption) (Page[Owner], error)
 func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
 func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Release], error)
@@ -440,6 +441,7 @@ const FamilyGitea Family = iota + 3
 const FamilyUnknown Family = iota
 type Field string
 const FieldMergeBlocked Field = "merge_blocked"
+const FieldMyPRsHead Field = "my_prs_head"
 const FieldReviewRequested Field = "review_requested"
 const FieldRunCreatedAt Field = "run_created_at"
 const FieldRunWaitingOn Field = "run_waiting_on"
@@ -1071,6 +1073,7 @@ func WithProbe(owner string, needs ...string) GrantOption
 func WithReadCache(maxBytes int64) Option
 func WithReadConcurrency(n int) Option
 func WithRetries(n int) Option
+func WithReviewRequested(asked bool) ListOption
 func WithReviews(read bool) ReviewsOption
 func WithRotationCursor(c RotationCursor) Option
 func WithRunState(s RunState) ListOption
@@ -2478,6 +2481,7 @@ type MergeRequest struct {
 	PipelineStatus string
 	Labels []string
 	Reviewers []Reviewer
+	SourceProjectID int64
 	IID int
 	Notes int
 	Approvals int

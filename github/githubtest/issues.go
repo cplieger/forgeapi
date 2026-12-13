@@ -564,7 +564,7 @@ func qualifies(term, login, repo string, is *Issue) bool {
 	case "type":
 		return value == "issue" && !is.PullRequest || value == "pr" && is.PullRequest
 	case keyAuthor:
-		return value == "@me" && is.Author == login || value == is.Author
+		return value == valueMe && is.Author == login || value == is.Author
 	case keyUser:
 		return len(repo) > len(value) && repo[:len(value)] == value && repo[len(value)] == '/'
 	case keyState:

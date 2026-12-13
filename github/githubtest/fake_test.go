@@ -349,6 +349,7 @@ var documentRequests = map[string]string{
 	"Client.CommitStatus.json": `{"operationName":"CommitRollup","variables":{"owner":"example","name":"example","ref":"` + sha + `","first":100}}`,
 	"Client.ListLabels.json":   `{"operationName":"RepoLabels","variables":{"owner":"example","name":"example","first":100}}`,
 	"Client.ListMyIssues.json": `{"operationName":"IssueMine","variables":{"q":"type:issue author:@me state:open","first":100}}`,
+	"Client.ListMyPRs.json":    `{"operationName":"PRMine","variables":{"q":"type:pr author:@me state:open","first":15,"mergeState":true,"reviews":true}}`,
 	"Client.ListPRs.json":      `{"operationName":"PRList","variables":{"owner":"example","name":"example","first":30,"states":["OPEN"],"mergeState":true,"reviews":true}}`,
 	"Client.ReadPR.json":       `{"operationName":"PRRead","variables":{"owner":"example","name":"example","number":1,"mergeState":true,"reviews":true}}`,
 }

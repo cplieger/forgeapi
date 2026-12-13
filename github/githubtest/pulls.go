@@ -1,6 +1,7 @@
 package githubtest
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -170,4 +171,75 @@ func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 		data["pullRequest"] = s.node(repo, &pr, &page)
 	}
 	s.f.sendDocument(w, 1, map[string]any{keyRepository: data})
+}
+
+// search answers the PRMine document: the pull requests across the fake's
+// repositories its query's qualifiers select, of type:pr, author:@me or
+// user:<owner>, user-review-requested:@me and state:open
+// (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests),
+// each row naming its repository.
+func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
+	login := s.f.login()
+	s.mu.Lock()
+	repos := slices.Sorted(maps.Keys(s.held))
+	type hit struct {
+		repo string
+		pr   PullRequest
+	}
+	var hits []hit
+	for _, repo := range repos {
+		for i := range s.held[repo] {
+			if pullMatches(v.Query, login, repo, &s.held[repo][i]) {
+				hits = append(hits, hit{repo, s.held[repo][i]})
+			}
+		}
+	}
+	s.mu.Unlock()
+	start, end := window(v, len(hits))
+	one := *v
+	one.First, one.After = 1, nil
+	nodes := make([]map[string]any, 0, end-start)
+	for i := start; i < end; i++ {
+		r, _ := s.f.docRepo(hits[i].repo)
+		node := s.node(hits[i].repo, &hits[i].pr, &one)
+		node[typename], node[keyRepository] = "PullRequest", map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: hits[i].repo}
+		nodes = append(nodes, node)
+	}
+	s.f.sendDocument(w, v.First, map[string]any{"search": map[string]any{
+		"issueCount": len(hits), keyNodes: nodes,
+		keyPageInfo: map[string]any{keyHasNextPage: end < len(hits), keyEndCursor: strconv.Itoa(end)},
+	}})
+}
+
+// valueMe is the search qualifier value naming the account.
+const valueMe = "@me"
+
+// pullMatches reports whether pr, of repo, holds every qualifier of q.
+func pullMatches(q, login, repo string, pr *PullRequest) bool {
+	for _, term := range commaSeparated(spacesToCommas(q)) {
+		key, value := term, ""
+		for i := range len(term) {
+			if term[i] == ':' {
+				key, value = term[:i], term[i+1:]
+				break
+			}
+		}
+		var holds bool
+		switch key {
+		case "type":
+			holds = value == "pr"
+		case keyAuthor:
+			holds = value == valueMe && pr.Author == login || value == pr.Author
+		case keyUser:
+			holds = len(repo) > len(value) && repo[:len(value)] == value && repo[len(value)] == '/'
+		case "user-review-requested":
+			holds = value == valueMe && slices.Contains(pr.Requested, login)
+		case keyState:
+			holds = map[string]string{"open": "OPEN", "closed": "CLOSED"}[value] == pr.State
+		}
+		if !holds {
+			return false
+		}
+	}
+	return true
 }
