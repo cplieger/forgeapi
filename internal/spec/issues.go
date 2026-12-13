@@ -43,6 +43,8 @@ const (
 	fieldPublishedAt     = "PublishedAt"
 	fieldDueDate         = "DueDate"
 	fieldOwnerUnresolved = "error, owner unresolved"
+	fieldLabelColor      = "Labels[].Color"
+	fieldLabelDesc       = "Labels[].Description"
 )
 
 // The departures every product's issue rows share by field.
@@ -165,8 +167,8 @@ func issuesEntries() []Entry {
 			Exercises: "GET /api/v4/projects/{id}/issues/{iid}; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries",
 			Requests:  Requests{Min: 1, Max: 2}, Support: Supported,
 			Departures: whole(issueGitLab, issueGitHubOnly, []Departure{
-				{Field: "Labels[].Color", Kind: CannotSupply, Says: "empty: the single read answers its labels as names (lib/api/entities/issue_basic.rb:13-19), the label detail parameter belonging to the list routes"},
-				{Field: "Labels[].Description", Kind: CannotSupply, Says: "empty: the single read answers its labels as names"},
+				{Field: fieldLabelColor, Kind: CannotSupply, Says: "empty: the single read answers its labels as names (lib/api/entities/issue_basic.rb:13-19), the label detail parameter belonging to the list routes"},
+				{Field: fieldLabelDesc, Kind: CannotSupply, Says: "empty: the single read answers its labels as names"},
 			}),
 		},
 		giteaReadEntry(Gitea, issueGitea),

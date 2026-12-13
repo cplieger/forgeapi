@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -368,4 +369,25 @@ func (f *Fake) defaultBranch(projectID int64) string {
 		return f.projects[i].DefaultBranch
 	}
 	return ""
+}
+
+// headOf is project projectID's latest pipeline on sha as the PipelineType
+// document node answers it, nil where none ran there.
+func (s *Pipelines) headOf(projectID int64, sha string) any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var latest *Pipeline
+	for i := range s.pipelines[projectID] {
+		if pl := &s.pipelines[projectID][i]; pl.SHA == sha && (latest == nil || pl.ID > latest.ID) {
+			latest = pl
+		}
+	}
+	if latest == nil {
+		return nil
+	}
+	gid := "gid://gitlab/Project/" + strconv.FormatInt(projectID, 10)
+	return map[string]any{
+		keyID: "gid://gitlab/Ci::Pipeline/" + strconv.FormatInt(latest.ID, 10), "status": strings.ToUpper(latest.Status),
+		keyProject: map[string]any{keyID: gid},
+	}
 }

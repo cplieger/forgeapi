@@ -568,6 +568,7 @@ func (f *Fake) routes() {
 	f.Issues.routes(m)
 	f.Releases.routes(m)
 	f.Commits.routes(m)
+	f.Pulls.restRoutes(m)
 	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
 	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", f.writing(f.replaceTopics))
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
@@ -1029,7 +1030,7 @@ func (f *Fake) repoLabels(w http.ResponseWriter, v *docVariables) {
 	}
 	f.sendDocument(w, v.First, map[string]any{keyRepository: map[string]any{
 		keyDatabaseID: r.ID, keyNameWithOwner: repo,
-		"labels": map[string]any{
+		keyLabels: map[string]any{
 			keyTotalCount: len(held), keyNodes: nodes,
 			keyPageInfo: map[string]any{keyHasNextPage: end < len(held), keyEndCursor: strconv.Itoa(end)},
 		},

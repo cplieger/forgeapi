@@ -86,6 +86,17 @@ const (
 	statusPending  = "pending"
 	statusCanceled = "canceled"
 	statusRunning  = "running"
+	keyClosedAt    = "closed_at"
+	keySource      = "source_branch"
+	keyNotes       = "user_notes_count"
+	keyFull        = "full"
+	keyProject     = "project"
+	keyDraft       = "draft"
+	eventClose     = "close"
+	eventReopen    = "reopen"
+	keyRelative    = "relative"
+	keyShort       = "short"
+	keyBot         = "bot"
 )
 
 // Request is one request a [Fake] answered.
@@ -457,6 +468,7 @@ func (f *Fake) routes() {
 	m.HandleFunc("POST /projects/{id}/unarchive", authed(f.withProject(f.archive(false))))
 	m.HandleFunc("GET /projects/{id}/merge_requests/{iid}", f.withProject(f.MergeRequests.read))
 	f.MergeRequests.lists(m)
+	f.MergeRequests.writes(m)
 	m.HandleFunc("POST /graphql", f.document)
 	f.Issues.routes(m)
 	f.Pipelines.routes(m)
@@ -993,7 +1005,7 @@ type docVariables struct {
 }
 
 // document answers the base's documents: CurrentNamespace, OwnerLookup,
-// PRList and PRRead, each with its query complexity
+// PRList, PRRead and RerunHead, each with its query complexity
 // (https://docs.gitlab.com/api/graphql/reference/#query-type).
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
@@ -1002,8 +1014,12 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	complexity := map[string]any{"score": 3, "limit": 250}
-	if req.OperationName == "PRList" || req.OperationName == "PRRead" {
+	switch req.OperationName {
+	case "PRList", "PRRead":
 		f.pullDocument(w, r, &req.Variables, complexity)
+		return
+	case "RerunHead":
+		f.rerunHead(w, r, &req.Variables, complexity)
 		return
 	}
 	f.mu.Lock()
@@ -1031,6 +1047,6 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		}
 		send(w, map[string]any{keyData: map[string]any{"group": group, "user": user, keyComplexity: complexity}})
 	default:
-		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace, OwnerLookup, PRList and PRRead alone"}}})
+		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace, OwnerLookup, PRList, PRRead and RerunHead alone"}}})
 	}
 }

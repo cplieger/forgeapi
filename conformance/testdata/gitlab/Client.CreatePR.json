@@ -1,0 +1,51 @@
+{
+  "//": "cut from a recorded mutations-sandbox-bot response, read 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; the mutation's own answer, captured on 2026-10-02 on the GitLab sandbox as a bot account: the create answers head_pipeline null, merge_status checking, detailed_merge_status preparing, merge_when_pipeline_succeeds false and its labels as name strings; the user_notes_count key cut from a recorded single merge-request REST read response, read 2026-11-16, its count replaced with the canonical subject's; adapted to GitLab's API Entities MergeRequest at v19.6.3-ee, read 2026-12-12: each project id set to the canonical repository's, the author's bot, closed_at, prepared_at, merge_after and the three build and deployment times added, the build and deployment times null as on a merge request just opened",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/v4/projects/example%2Fexample/merge_requests",
+      "status": 201,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "iid": 1,
+        "project_id": 3,
+        "source_project_id": 3,
+        "target_project_id": 3,
+        "state": "opened",
+        "title": "Example pull request",
+        "description": "Example body.",
+        "author": {
+          "username": "example-user",
+          "bot": false
+        },
+        "web_url": "https://forge.example/example/example/pull/1",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-02T00:00:00Z",
+        "draft": false,
+        "labels": [
+          "example-label"
+        ],
+        "user_notes_count": 3,
+        "source_branch": "example-feature",
+        "target_branch": "main",
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "merge_status": "checking",
+        "detailed_merge_status": "preparing",
+        "merged_at": null,
+        "closed_at": null,
+        "prepared_at": "2026-01-01T00:00:00Z",
+        "merge_after": "2026-01-20T00:00:00Z",
+        "references": {
+          "full": "example/example!1"
+        },
+        "head_pipeline": null,
+        "merge_when_pipeline_succeeds": false,
+        "latest_build_started_at": null,
+        "latest_build_finished_at": null,
+        "first_deployed_to_production_at": null
+      }
+    }
+  ]
+}

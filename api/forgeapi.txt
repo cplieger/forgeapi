@@ -161,9 +161,11 @@ func (c *Client) CancelRun(ctx context.Context, repo RepoRef, run RunRef, req Ru
 func (c *Client) Caps() ConnectionCaps
 func (c *Client) Close()
 func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueClose) (Issue, error)
+func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 func (c *Client) CommitStatus(ctx context.Context, repo RepoRef, ref string) (CommitChecks, error)
 func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (Issue, error)
 func (c *Client) CreateLabel(ctx context.Context, repo RepoRef, req NewLabel) (Label, error)
+func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest) (PullRequest, error)
 func (c *Client) CreateRelease(ctx context.Context, repo RepoRef, req NewRelease) (Release, error)
 func (c *Client) CreateTag(ctx context.Context, repo RepoRef, req NewTag) (Tag, error)
 func (c *Client) DeleteLabel(ctx context.Context, repo RepoRef, name string) error
@@ -195,7 +197,9 @@ func (c *Client) ReadRun(ctx context.Context, repo RepoRef, run RunRef) (Run, er
 func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Release, error)
 func (c *Client) RemoveLabels(ctx context.Context, repo RepoRef, target LabelTarget, names []string) error
 func (c *Client) ReopenIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
+func (c *Client) ReopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
 func (c *Client) RepoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
+func (c *Client) RerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
 func (c *Client) RerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
 func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, req NewCommitStatus) (CheckContext, error)
@@ -237,6 +241,7 @@ const CodeListOwnerInvalid = "list_owner_invalid"
 const CodeListReviewsInvalid = "list_reviews_invalid"
 const CodeListSinceInvalid = "list_since_invalid"
 const CodeListStateInvalid = "list_state_invalid"
+const CodeMissingSHA = "missing_sha"
 const CodeMutationsDisabled = "mutations_disabled"
 const CodeNotMergeable = "not_mergeable"
 const CodeOutcomeUnknown = "outcome_unknown"
@@ -260,10 +265,12 @@ const CodeRequestInvalid = "request_invalid"
 const CodeReserveHeld = "reserve_held"
 const CodeResponseTooLarge = "response_too_large"
 const CodeRunNotFailed = "run_not_failed"
+const CodeRunPageTruncated = "run_page_truncated"
 const CodeRunUndated = "run_undated"
 const CodeScopeInsufficient = "scope_insufficient"
 const CodeScopeNotVisible = "scope_not_visible"
 const CodeSourceFailed = "source_failed"
+const CodeStaleHead = "stale_head"
 const CodeStoreFailed = "store_failed"
 const CodeTLSRefused = "tls_refused"
 const CodeUnreachable = "instance_unreachable"
@@ -656,6 +663,16 @@ type NewLabel struct {
 	Description string
 	Exclusive bool
 	Archived bool
+}
+type NewPullRequest struct {
+	SourceBranch string
+	TargetBranch string
+	Title string
+	Body string
+	Labels []string
+	Draft bool
+	DueDate time.Time
+	MergeAfter time.Time
 }
 type NewRelease struct {
 	TagName string

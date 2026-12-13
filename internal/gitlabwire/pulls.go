@@ -57,6 +57,24 @@ var PRRead = Document{
 `,
 }
 
+// RerunHead is a merge request's head and the pipeline GitLab matches to it
+// (app/graphql/types/merge_request_type.rb:35,210 at v19.6.3-ee, the
+// pipeline's project naming a fork's), decoded into [RerunHeadPayload].
+var RerunHead = Document{
+	Name: "RerunHead",
+	Text: `query RerunHead($fullPath: ID!, $iid: String!) {
+  project(fullPath: $fullPath) {
+    id fullPath
+    mergeRequest(iid: $iid) {
+      diffHeadSha
+      headPipeline { id status project { id } }
+    }
+  }
+  queryComplexity { score limit }
+}
+`,
+}
+
 // The merge request documents' wire shapes.
 type (
 	// ProjectPullsPayload is [PRList]'s data; CurrentUser is nil on an
@@ -94,6 +112,26 @@ type (
 	ProjectPullPayload struct {
 		Project     *PullProject `json:"project"`
 		CurrentUser *DocID       `json:"currentUser"`
+	}
+
+	// RerunHeadPayload is [RerunHead]'s data.
+	RerunHeadPayload struct {
+		Project *RerunProject `json:"project"`
+	}
+
+	// RerunProject is the project [RerunHead] answered; Pull is nil where it
+	// holds no merge request of that iid.
+	RerunProject struct {
+		Pull *struct {
+			HeadPipeline *struct {
+				Project *DocID `json:"project"`
+				ID      string `json:"id"`
+				Status  string `json:"status"`
+			} `json:"headPipeline"`
+			DiffHeadSHA string `json:"diffHeadSha"`
+		} `json:"mergeRequest"`
+		ID       string `json:"id"`
+		FullPath string `json:"fullPath"`
 	}
 
 	// PullProject is the project [PRRead] answered; Pull is nil where it
@@ -227,3 +265,13 @@ type (
 		ProjectID                   int64      `json:"project_id"`
 	}
 )
+
+// RestPullRecord is a merge request as the create and update routes answer
+// it, the MergeRequest entity: a list row's keys and the single answer's
+// times (lib/api/entities/merge_request.rb:24-49 at v19.6.3-ee).
+type RestPullRecord struct {
+	LatestBuildStartedAt        *time.Time `json:"latest_build_started_at"`
+	LatestBuildFinishedAt       *time.Time `json:"latest_build_finished_at"`
+	FirstDeployedToProductionAt *time.Time `json:"first_deployed_to_production_at"`
+	RestPullRow
+}

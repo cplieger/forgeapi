@@ -404,6 +404,7 @@ func (f *Fake) routes() {
 	f.Checks.routes(m)
 	f.Releases.routes(m)
 	f.Pulls.routes(m)
+	f.Pulls.writeRoutes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	f.mux = m
 }

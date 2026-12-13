@@ -260,7 +260,7 @@ func (s *Issues) sendAcross(w http.ResponseWriter, r *http.Request, holds func(s
 		for i := range s.held[p.id] {
 			if is := &s.held[p.id][i]; holds(p.path, is) {
 				rec := s.record(p, is, details)
-				rec["references"] = map[string]any{"short": "#" + strconv.Itoa(is.IID), "relative": p.path + "#" + strconv.Itoa(is.IID), "full": p.path + "#" + strconv.Itoa(is.IID)}
+				rec["references"] = map[string]any{keyShort: "#" + strconv.Itoa(is.IID), keyRelative: p.path + "#" + strconv.Itoa(is.IID), keyFull: p.path + "#" + strconv.Itoa(is.IID)}
 				rows = append(rows, rec)
 			}
 		}
@@ -366,7 +366,7 @@ const defaultLabelColor = "#6699cc"
 // (gitlab-src lib/api/issues.rb:423, :126-132, :441).
 func (s *Issues) update(w http.ResponseWriter, r *http.Request, p project, is *Issue) {
 	body, ok := decodeIssueBody(r)
-	if !ok || body.StateEvent != "" && body.StateEvent != "close" && body.StateEvent != "reopen" {
+	if !ok || body.StateEvent != "" && body.StateEvent != eventClose && body.StateEvent != eventReopen {
 		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "state_event does not have a valid value"})
 		return
 	}
@@ -388,9 +388,9 @@ func (s *Issues) update(w http.ResponseWriter, r *http.Request, p project, is *I
 	}
 	s.relabel(p.id, is, &body)
 	switch {
-	case body.StateEvent == "close" && is.State != stateClosed:
+	case body.StateEvent == eventClose && is.State != stateClosed:
 		is.State, is.ClosedAt = stateClosed, now
-	case body.StateEvent == "reopen" && is.State == stateClosed:
+	case body.StateEvent == eventReopen && is.State == stateClosed:
 		is.State, is.ClosedAt = stateOpened, time.Time{}
 	}
 	is.UpdatedAt = now
@@ -454,8 +454,8 @@ func (s *Issues) record(p project, is *Issue, details bool) map[string]any {
 	self := s.f.APIURL() + "/projects/" + strconv.FormatInt(p.id, 10) + "/issues/" + strconv.Itoa(is.IID)
 	return map[string]any{
 		keyID: is.ID, keyIID: is.IID, keyProjectID: p.id, keyTitle: is.Title, keyDescription: is.Description, keyState: is.State,
-		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), "closed_at": stamp(is.ClosedAt),
-		keyLabels: labels, keyAuthor: s.f.person(is.Author), "user_notes_count": is.Notes,
+		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), keyClosedAt: stamp(is.ClosedAt),
+		keyLabels: labels, keyAuthor: s.f.person(is.Author), keyNotes: is.Notes,
 		"due_date": nullable(is.DueDate), "discussion_locked": is.Locked, "issue_type": is.IssueType,
 		"type": upperType(is.IssueType), keyWebURL: page, "moved_to_id": moved,
 		keyLinks: map[string]any{keySelf: self, "notes": self + "/notes", "closed_as_duplicate_of": nil},

@@ -40,6 +40,10 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.ListPRs` | supported | supported | supported | supported |
 | `Client.ReadPR` | supported | supported | supported | supported |
 | `Client.ListMyPRs` | supported | supported | supported | supported |
+| `Client.CreatePR` | supported | supported | supported | supported |
+| `Client.ClosePR` | supported | supported | supported | supported |
+| `Client.ReopenPR` | supported | supported | supported | supported |
+| `Client.RerunFailedChecks` | supported | supported | supported | supported |
 | `Client.ListRuns` | supported | supported | supported | supported |
 | `Client.ReadRun` | supported | supported | supported | supported |
 | `Client.RerunFailedRun` | supported | supported | supported | supported |
@@ -192,6 +196,11 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `ListMyPRs:credential` | without WithOwner | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListMyPRs:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListMyPRs:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreatePR:nolabels` | with no Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreatePR:labels` | with Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ClosePR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ReopenPR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `RerunFailedChecks` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRuns` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadRun` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `RerunFailedRun` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |

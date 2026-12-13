@@ -63,7 +63,7 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 		CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
 	})
 	f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "main"})
-	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main"}})
+	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main", "example-feature", "example-other"}})
 	f.Checks.AddStatus(repo, sha, &giteatest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
 	})
@@ -124,6 +124,8 @@ var writeRequests = map[string]string{
 	"DELETE /api/v1/repos/example/example/tags/v1.0.0":                     ``,
 	"PATCH /api/v1/repos/example/example":                                  `{"description":"Example repository."}`,
 	"PUT /api/v1/repos/example/example/topics":                             `{"topics":["example"]}`,
+	"POST /api/v1/repos/example/example/pulls":                             `{"head":"example-other","base":"main","title":"Example pull request","body":"Example body.","labels":[31]}`,
+	"PATCH /api/v1/repos/example/example/pulls/1":                          `{"state":"closed"}`,
 }
 
 // writeQueries is the query a write is sent with.

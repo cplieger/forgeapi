@@ -1,6 +1,7 @@
 package githubtest
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
@@ -22,7 +23,7 @@ type PullRequest struct {
 	PublishedAt time.Time
 	Title       string
 	Body        string
-	// State is "OPEN", "CLOSED" or "MERGED".
+	// State is docOpen, docClosed or "MERGED".
 	State string
 	// Author is the author's login and AuthorType its Actor type, "User",
 	// "Bot" and the others.
@@ -100,7 +101,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		"reviewRequests": map[string]any{keyTotalCount: len(pr.Requested), keyNodes: requests},
 		keyAuthor:        map[string]any{typename: pr.AuthorType, keyLogin: pr.Author},
 		"headRefName":    pr.HeadRef, "headRepository": head, "baseRefName": pr.BaseRef, "headRefOid": pr.HeadSHA,
-		"autoMergeRequest": auto, "labels": map[string]any{keyTotalCount: len(labels), keyNodes: labels},
+		"autoMergeRequest": auto, keyLabels: map[string]any{keyTotalCount: len(labels), keyNodes: labels},
 		"totalCommentsCount": pr.Comments,
 		"commits": map[string]any{keyNodes: []any{map[string]any{keyCommit: map[string]any{
 			"oid": pr.HeadSHA, "statusCheckRollup": s.f.Commits.rollupOf(repo, pr.HeadSHA, v),
@@ -235,11 +236,200 @@ func pullMatches(q, login, repo string, pr *PullRequest) bool {
 		case "user-review-requested":
 			holds = value == valueMe && slices.Contains(pr.Requested, login)
 		case keyState:
-			holds = map[string]string{"open": "OPEN", "closed": "CLOSED"}[value] == pr.State
+			holds = map[string]string{"open": docOpen, "closed": docClosed}[value] == pr.State
 		}
 		if !holds {
 			return false
 		}
 	}
 	return true
+}
+
+// restRoutes routes the pull request REST routes: the record read, the
+// creation and the update.
+func (s *Pulls) restRoutes(m *http.ServeMux) {
+	const pull = "/repos/{owner}/{repo}/pulls/{pull_number}"
+	m.HandleFunc("GET "+pull, authed(s.withPull(s.readRecord)))
+	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", s.f.writing(s.create))
+	m.HandleFunc("PATCH "+pull, s.f.writing(s.withPull(s.update)))
+}
+
+// record is pr of repo as the pull-request REST schema answers it
+// (https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10#get-a-pull-request),
+// its mergeability the unsettled answer a write receives.
+func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
+	labels := make([]map[string]any, 0, len(pr.Labels))
+	for i := range pr.Labels {
+		labels = append(labels, map[string]any{keyName: pr.Labels[i].Name, keyColor: pr.Labels[i].Color, keyDescription: pr.Labels[i].Description})
+	}
+	side := func(ref, sha, full string) map[string]any {
+		var r any
+		if x, ok := s.f.docRepo(full); ok {
+			r = map[string]any{keyID: x.ID, keyFullName: full}
+		}
+		return map[string]any{"ref": ref, keySHA: sha, "repo": r}
+	}
+	var auto any
+	if pr.AutoMerge {
+		auto = map[string]any{"merge_method": "merge"}
+	}
+	state := valueOpen
+	if pr.State != docOpen {
+		state = valueClosed
+	}
+	return map[string]any{
+		keyNumber: pr.Number, keyState: state, keyTitle: pr.Title, keyBody: pr.Body,
+		keyUser:   map[string]any{keyLogin: pr.Author, keyType: pr.AuthorType},
+		keyWebURL: s.f.web + "/" + repo + "/pull/" + strconv.Itoa(pr.Number), keyCreatedAt: stamp(pr.CreatedAt), keyUpdatedAt: stamp(pr.UpdatedAt),
+		"closed_at": stamp(pr.ClosedAt), "merged_at": stamp(pr.MergedAt), "merged": pr.State == "MERGED", "draft": pr.Draft,
+		keyLabels: labels, keyComments: pr.Comments, "review_comments": 0, "head": side(pr.HeadRef, pr.HeadSHA, pr.HeadRepo),
+		"base": side(pr.BaseRef, "", repo), "auto_merge": auto, "mergeable": nil, "mergeable_state": "unknown",
+	}
+}
+
+// withPull answers the route's pull request to next with s.mu held, and 404
+// where the repository holds none.
+func (s *Pulls) withPull(next func(http.ResponseWriter, *http.Request, *PullRequest)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		number, err := strconv.Atoi(r.PathValue("pull_number"))
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i := slices.IndexFunc(s.held[repoOf(r)], func(pr PullRequest) bool { return pr.Number == number })
+		if err != nil || i < 0 {
+			raw(w, http.StatusNotFound, notFoundBody)
+			return
+		}
+		next(w, r, &s.held[repoOf(r)][i])
+	}
+}
+
+func (s *Pulls) readRecord(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
+	send(w, s.record(repoOf(r), pr))
+}
+
+// create opens a pull request under the next number of the repository's
+// one sequence of issues and pull requests, from a head branch the
+// repository holds, 422 for a missing title or head
+// (https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10#create-a-pull-request).
+func (s *Pulls) create(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+		Head  string `json:"head"`
+		Base  string `json:"base"`
+		Draft bool   `json:"draft"`
+	}
+	repo := repoOf(r)
+	decoded := json.NewDecoder(r.Body).Decode(&body) == nil
+	s.f.Commits.mu.Lock()
+	head, found := s.f.Commits.resolve(repo, body.Head)
+	s.f.Commits.mu.Unlock()
+	if !decoded || body.Title == "" || body.Base == "" || !found {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	now := s.f.now()
+	pr := PullRequest{
+		Title: body.Title, Body: body.Body, State: docOpen, Author: s.f.login(), AuthorType: typeUser,
+		HeadRef: body.Head, HeadRepo: repo, BaseRef: body.Base, HeadSHA: head.SHA, Draft: body.Draft,
+		Mergeable: "UNKNOWN", MergeState: "UNKNOWN", CreatedAt: now, UpdatedAt: now,
+	}
+	s.f.Issues.mu.Lock()
+	pr.Number = s.f.Issues.nextLocked(repo)
+	s.mu.Lock()
+	if s.held == nil {
+		s.held = map[string][]PullRequest{}
+	}
+	s.held[repo] = append(s.held[repo], pr)
+	s.mu.Unlock()
+	s.f.Issues.mu.Unlock()
+	sendAt(w, http.StatusCreated, s.record(repo, &pr))
+}
+
+// next is the number after repo's last pull request; s.mu is held.
+func (s *Pulls) next(repo string) int {
+	n := 1
+	for i := range s.held[repo] {
+		n = max(n, s.held[repo][i].Number+1)
+	}
+	return n
+}
+
+// update writes the fields the body names, a close stamping ClosedAt and a
+// reopen clearing it; a merged pull request is not reopened, 422
+// (https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10#update-a-pull-request).
+func (s *Pulls) update(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
+	var body struct {
+		Title *string `json:"title"`
+		Body  *string `json:"body"`
+		State *string `json:"state"`
+		Base  *string `json:"base"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.State != nil && *body.State != valueOpen && *body.State != valueClosed ||
+		body.State != nil && *body.State == valueOpen && pr.State == "MERGED" {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	set(&pr.Title, body.Title)
+	set(&pr.Body, body.Body)
+	set(&pr.BaseRef, body.Base)
+	now := s.f.now()
+	switch {
+	case body.State != nil && *body.State == valueClosed && pr.State == docOpen:
+		pr.State, pr.ClosedAt = docClosed, now
+	case body.State != nil && *body.State == valueOpen && pr.State == docClosed:
+		pr.State, pr.ClosedAt = docOpen, time.Time{}
+	}
+	pr.UpdatedAt = now
+	send(w, s.record(repoOf(r), pr))
+}
+
+// holds reports whether repo holds a pull request numbered number.
+func (s *Pulls) holds(repo string, number int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == number })
+}
+
+// addLabels is the issue label route on a pull request's number, which
+// GitHub's issue routes address too: the labels added, a label the
+// repository lacks created, the pull request's labels answered. The issue
+// lock is taken before the pull request lock, as everywhere in the fake.
+func (s *Pulls) addLabels(w http.ResponseWriter, r *http.Request, number int) {
+	var body struct {
+		Labels []string `json:"labels"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Labels) == 0 {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	repo := repoOf(r)
+	s.f.Issues.mu.Lock()
+	defer s.f.Issues.mu.Unlock()
+	labels := s.f.Issues.defined(repo, body.Labels)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == number })
+	if i < 0 {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	pr := &s.held[repo][i]
+	for _, l := range labels {
+		if !slices.ContainsFunc(pr.Labels, func(have Label) bool { return have.Name == l.Name }) {
+			pr.Labels = append(pr.Labels, l)
+		}
+	}
+	rows := make([]map[string]any, 0, len(pr.Labels))
+	for j := range pr.Labels {
+		rows = append(rows, labelRecord(&pr.Labels[j]))
+	}
+	send(w, rows)
+}
+
+// set writes *v to field where the body named v.
+func set[T any](field, v *T) {
+	if v != nil {
+		*field = *v
+	}
 }

@@ -120,7 +120,7 @@ func (s *Issues) routes(m *http.ServeMux) {
 	m.HandleFunc("PUT "+issue+"/lock", s.f.writing(s.withIssue(lockIssue(true))))
 	m.HandleFunc("DELETE "+issue+"/lock", s.f.writing(s.withIssue(lockIssue(false))))
 	m.HandleFunc("POST "+issue+"/comments", s.f.writing(s.withIssue(s.comment)))
-	m.HandleFunc("POST "+issue+"/labels", s.f.writing(s.withIssue(s.addLabels)))
+	m.HandleFunc("POST "+issue+"/labels", s.f.writing(s.labelItem))
 	m.HandleFunc("DELETE "+issue+"/labels/{name}", s.f.writing(s.withIssue(removeLabel)))
 	m.HandleFunc("GET /repos/{owner}/{repo}/labels", authed(s.listLabels))
 	m.HandleFunc("POST /repos/{owner}/{repo}/labels", s.f.writing(s.createLabel))
@@ -207,10 +207,7 @@ func (s *Issues) create(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	repo := repoOf(r)
-	number := 1
-	for i := range s.held[repo] {
-		number = max(number, s.held[repo][i].Number+1)
-	}
+	number := s.nextLocked(repo)
 	s.lastID++
 	is := Issue{
 		ID: s.lastID, Number: number, State: valueOpen, Title: body.Title, Body: body.Body, Type: body.Type,
@@ -221,6 +218,32 @@ func (s *Issues) create(w http.ResponseWriter, r *http.Request) {
 	}
 	s.held[repo] = append(s.held[repo], is)
 	sendAt(w, http.StatusCreated, s.f.issueRecord(repo, &is))
+}
+
+// nextLocked is the next number of repo's one sequence of issues and pull
+// requests; s.mu is held, and the pull request lock is taken after it.
+func (s *Issues) nextLocked(repo string) int {
+	number := 1
+	for i := range s.held[repo] {
+		number = max(number, s.held[repo][i].Number+1)
+	}
+	s.f.Pulls.mu.Lock()
+	defer s.f.Pulls.mu.Unlock()
+	return max(number, s.f.Pulls.next(repo))
+}
+
+// labelItem is the issue label route on the issue or the pull request its
+// number names.
+func (s *Issues) labelItem(w http.ResponseWriter, r *http.Request) {
+	number, err := strconv.Atoi(r.PathValue("issue_number"))
+	s.mu.Lock()
+	issue := slices.ContainsFunc(s.held[repoOf(r)], func(is Issue) bool { return is.Number == number })
+	s.mu.Unlock()
+	if err == nil && !issue && s.f.Pulls.holds(repoOf(r), number) {
+		s.f.Pulls.addLabels(w, r, number)
+		return
+	}
+	s.withIssue(s.addLabels)(w, r)
 }
 
 // defined is the repository's label for each of names, a label added to
@@ -499,7 +522,7 @@ func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 		keyUser:      map[string]any{keyLogin: is.Author, keyID: 1, keyType: is.AuthorType},
 		keyWebURL:    f.web + "/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt), "closed_at": stamp(is.ClosedAt),
-		keyLabels: labels, "comments": is.Comments, "locked": is.Locked,
+		keyLabels: labels, keyComments: is.Comments, "locked": is.Locked,
 		"state_reason": nullable(is.StateReason), "active_lock_reason": nullable(is.LockReason), keyType: nil,
 	}
 	if is.Type != "" {
@@ -602,7 +625,7 @@ func issueNode(web, repo string, is *Issue) map[string]any {
 		"activeLockReason": nullable(enumOf(is.LockReason)), "issueType": issueType, "duplicateOf": nil,
 		keyAuthor:     map[string]any{typename: is.AuthorType, keyLogin: is.Author},
 		keyLabels:     map[string]any{keyNodes: labels},
-		"comments":    map[string]any{keyTotalCount: is.Comments},
+		keyComments:   map[string]any{keyTotalCount: is.Comments},
 		keyRepository: map[string]any{keyNameWithOwner: repo},
 	}
 }

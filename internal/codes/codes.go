@@ -244,6 +244,22 @@ const (
 	// it again whatever its result. It rides [KindConflict], and the remedy
 	// is reading the run again.
 	RunNotFailed = "run_not_failed"
+	// RunPageTruncated is a re-run of a pull request's failed checks refused
+	// before any write: no run on the pages it read, at the most rows the
+	// instance serves on one, failed or was cancelled, and the last came back
+	// full, so such a run may sit past it. The message names the page count
+	// and size; [Client.ListRuns] and [Client.RerunFailedRun] reach a run past
+	// it. Kind is [KindUpstream].
+	RunPageTruncated = "run_page_truncated"
+	// StaleHead is a head that moved after the caller read it: a re-run whose
+	// pinned head no run carries, or whose pull request's head is no longer
+	// the pin. It rides [KindConflict], and the remedy is reading the pull
+	// request again.
+	StaleHead = "stale_head"
+	// MissingSHA is a pull request the forge answered with no head commit,
+	// where the write needs one, refused before any write. Kind is
+	// [KindUpstream].
+	MissingSHA = "missing_sha"
 	// CursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.

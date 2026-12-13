@@ -1,6 +1,7 @@
 package giteatest
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
@@ -270,4 +271,134 @@ func (s *Pulls) search(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	send(w, paged(w, r, rows))
+}
+
+// writeRoutes routes the pull request creation and edit.
+func (s *Pulls) writeRoutes(m *http.ServeMux) {
+	in := s.f.inRepo
+	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", s.f.writing(in(s.create)))
+	m.HandleFunc("PATCH /repos/{owner}/{repo}/pulls/{index}", authed(in(s.edit)))
+}
+
+// pullBody is the pull request create and edit options the fake reads
+// (gitea-src modules/structs/pull.go:121-175).
+type pullBody struct {
+	DueDate *time.Time `json:"due_date"`
+	Title   *string    `json:"title"`
+	Body    *string    `json:"body"`
+	State   *string    `json:"state"`
+	Head    string     `json:"head"`
+	Base    string     `json:"base"`
+	Labels  []int64    `json:"labels"`
+}
+
+// create opens a pull request from a head branch the repository holds
+// under the next number of its one sequence of issues and pull requests,
+// answering 201; a head or base it lacks answers 404, and an open pull
+// request between the same branches 409
+// (gitea-src routers/api/v1/repo/pull.go:370-584).
+func (s *Pulls) create(w http.ResponseWriter, r *http.Request, repo string) {
+	var body pullBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Title == nil || *body.Title == "" || body.Head == "" || body.Base == "" {
+		apiError(w, http.StatusUnprocessableEntity, "[Head Base Title]: Required")
+		return
+	}
+	s.f.Checks.mu.Lock()
+	head, headOK := s.f.Checks.resolve(repo, body.Head)
+	base, baseOK := s.f.Checks.resolve(repo, body.Base)
+	s.f.Checks.mu.Unlock()
+	if !headOK || !baseOK {
+		notFound(w)
+		return
+	}
+	now, login := s.f.now(), s.f.login()
+	pr := PullRequest{
+		Title: *body.Title, State: valueOpen, Author: login, HeadRef: body.Head, HeadSHA: head.SHA, BaseRef: body.Base,
+		BaseSHA: base.SHA, MergeBase: base.SHA, Labels: slices.Clone(body.Labels), Mergeable: true, CreatedAt: now, UpdatedAt: now,
+	}
+	if body.Body != nil {
+		pr.Body = *body.Body
+	}
+	if body.DueDate != nil {
+		pr.DueDate = *body.DueDate
+	}
+	if !s.open(repo, &pr) {
+		apiError(w, http.StatusConflict, "pull request already exists for these targets")
+		return
+	}
+	sendAt(w, http.StatusCreated, s.record(repo, &pr))
+}
+
+// open numbers pr after every issue and pull request of repo and holds it,
+// false where an open pull request joins the same branches. The issue lock
+// is taken before the pull request lock.
+func (s *Pulls) open(repo string, pr *PullRequest) bool {
+	s.f.Issues.mu.Lock()
+	defer s.f.Issues.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slices.ContainsFunc(s.held[repo], func(p PullRequest) bool {
+		return p.State == valueOpen && p.HeadRef == pr.HeadRef && p.BaseRef == pr.BaseRef
+	}) {
+		return false
+	}
+	pr.Number = 1
+	for i := range s.f.Issues.held[repo] {
+		pr.Number = max(pr.Number, s.f.Issues.held[repo][i].Number+1)
+	}
+	for i := range s.held[repo] {
+		pr.Number = max(pr.Number, s.held[repo][i].Number+1)
+	}
+	if s.held == nil {
+		s.held = map[string][]PullRequest{}
+	}
+	s.held[repo] = append(s.held[repo], *pr)
+	return true
+}
+
+// edit writes the fields the body names, a close stamping ClosedAt and a
+// reopen clearing it, and answers 201; a merged pull request is not
+// reopened, 409 (gitea-src routers/api/v1/repo/pull.go:588-834).
+func (s *Pulls) edit(w http.ResponseWriter, r *http.Request, repo string) {
+	var body pullBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.State != nil && *body.State != valueOpen && *body.State != stateClosed {
+		apiError(w, http.StatusUnprocessableEntity, "[State]: invalid")
+		return
+	}
+	number, err := strconv.Atoi(r.PathValue("index"))
+	s.mu.Lock()
+	i := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == number })
+	if err != nil || i < 0 {
+		s.mu.Unlock()
+		notFound(w)
+		return
+	}
+	pr := &s.held[repo][i]
+	if body.State != nil && *body.State == valueOpen && pr.Merged {
+		s.mu.Unlock()
+		apiError(w, http.StatusConflict, "cannot reopen a merged pull request")
+		return
+	}
+	set(&pr.Title, body.Title)
+	set(&pr.Body, body.Body)
+	set(&pr.DueDate, body.DueDate)
+	now := s.f.now()
+	switch {
+	case body.State == nil:
+	case *body.State == stateClosed && pr.State == valueOpen:
+		pr.State, pr.ClosedAt = stateClosed, now
+	case *body.State == valueOpen && pr.State == stateClosed:
+		pr.State, pr.ClosedAt = valueOpen, time.Time{}
+	}
+	pr.UpdatedAt = now
+	out := *pr
+	s.mu.Unlock()
+	sendAt(w, http.StatusCreated, s.record(repo, &out))
+}
+
+// set writes *v to field where the body named v.
+func set[T any](field, v *T) {
+	if v != nil {
+		*field = *v
+	}
 }

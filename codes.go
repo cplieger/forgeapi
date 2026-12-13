@@ -212,6 +212,22 @@ const (
 	// it again whatever its result. It rides [KindConflict], and the remedy
 	// is reading the run again.
 	CodeRunNotFailed = codes.RunNotFailed
+	// CodeRunPageTruncated is a re-run of a pull request's failed checks refused
+	// before any write: no run on the pages it read, at the most rows the
+	// instance serves on one, failed or was cancelled, and the last came back
+	// full, so such a run may sit past it. The message names the page count
+	// and size; [Client.ListRuns] and [Client.RerunFailedRun] reach a run past
+	// it. Kind is [KindUpstream].
+	CodeRunPageTruncated = codes.RunPageTruncated
+	// CodeStaleHead is a head that moved after the caller read it: a re-run whose
+	// pinned head no run carries, or whose pull request's head is no longer
+	// the pin. It rides [KindConflict], and the remedy is reading the pull
+	// request again.
+	CodeStaleHead = codes.StaleHead
+	// CodeMissingSHA is a pull request the forge answered with no head commit,
+	// where the write needs one, refused before any write. Kind is
+	// [KindUpstream].
+	CodeMissingSHA = codes.MissingSHA
 	// CodeCursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
@@ -381,6 +397,9 @@ func Codes() []string {
 		CodeListReviewsInvalid,
 		CodeRunUndated,
 		CodeRunNotFailed,
+		CodeRunPageTruncated,
+		CodeStaleHead,
+		CodeMissingSHA,
 		CodeCursorInvalid,
 		CodeListChanged,
 		CodeListIncomplete,

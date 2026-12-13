@@ -68,6 +68,10 @@ type driver interface {
 	listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
 	readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
 	listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
+	createPR(ctx context.Context, repo RepoRef, req *NewPullRequest) (PullRequest, error)
+	closePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
+	reopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
+	rerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.

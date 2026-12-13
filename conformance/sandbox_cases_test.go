@@ -29,7 +29,20 @@ type liveMutation struct {
 
 // liveMutations holds one entry per mutation the contract declares, which
 // TestEveryMutationHasItsLiveSetup holds in both directions.
-var liveMutations = map[string]liveMutation{
+var liveMutations = joinedMutations(workItemLiveMutations, pullLiveMutations)
+
+// joinedMutations is every entry of each set.
+func joinedMutations(sets ...map[string]liveMutation) map[string]liveMutation {
+	out := map[string]liveMutation{}
+	for _, set := range sets {
+		maps.Copy(out, set)
+	}
+	return out
+}
+
+// workItemLiveMutations is the live setup of each issue, label, status,
+// run, release, tag and repository write.
+var workItemLiveMutations = map[string]liveMutation{
 	"Client.CreateIssue": {
 		prepare: func(_ *testing.T, _ *lane, s *subject) { titled(s) },
 		made: func(t *testing.T, l *lane, _ subject, got any) {

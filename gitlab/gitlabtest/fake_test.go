@@ -62,7 +62,7 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 		StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC), Duration: 60, QueuedDuration: 60,
 	})
-	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: sha, Title: "Example commit", Branches: []string{"main"}, CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: sha, Title: "Example commit", Branches: []string{"main", "example-feature"}, CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 	f.Pipelines.AddStatus(projectID, sha, &gitlabtest.Status{
 		ID: 93, Name: "example/build", Status: "success", Ref: "main", Description: "Example build.", TargetURL: "https://ci.example/build/1",
 		PipelineID: 101, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC),
@@ -107,6 +107,9 @@ var writeRequests = map[string]string{
 	"PUT /api/v4/projects/example%2Fexample":                                    `{"description":"Example repository."}`,
 	"POST /api/v4/projects/example%2Fexample/archive":                           ``,
 	"POST /api/v4/projects/example%2Fexample/unarchive":                         ``,
+	"POST /api/v4/projects/example%2Fexample/merge_requests":                    `{"title":"Example pull request","description":"Example body.","source_branch":"example-feature","target_branch":"main","labels":["example-label"]}`,
+	"PUT /api/v4/projects/example%2Fexample/merge_requests/1":                   `{"state_event":"close"}`,
+	"POST /api/v4/projects/3/pipelines/{}/retry":                                ``,
 }
 
 // documentRequests is the document each fixture holding one sends, by the
@@ -114,9 +117,10 @@ var writeRequests = map[string]string{
 // answer, with why.
 var (
 	documentRequests = map[string]string{
-		"Client.ListOwners.json": `{"operationName":"CurrentNamespace","variables":{}}`,
-		"Client.ListPRs.json":    `{"operationName":"PRList","variables":{"fullPath":"example/example","state":"opened","first":100,"mergeState":true,"reviews":true}}`,
-		"Client.ReadPR.json":     `{"operationName":"PRRead","variables":{"fullPath":"example/example","iid":"1","reviews":true}}`,
+		"Client.ListOwners.json":        `{"operationName":"CurrentNamespace","variables":{}}`,
+		"Client.ListPRs.json":           `{"operationName":"PRList","variables":{"fullPath":"example/example","state":"opened","first":100,"mergeState":true,"reviews":true}}`,
+		"Client.ReadPR.json":            `{"operationName":"PRRead","variables":{"fullPath":"example/example","iid":"1","reviews":true}}`,
+		"Client.RerunFailedChecks.json": `{"operationName":"RerunHead","variables":{"fullPath":"example/example","iid":"1"}}`,
 	}
 	unserved = map[string]string{
 		"Client.GrantCaps.json": "the grant probe reads a merge request, which this fake holds none of",

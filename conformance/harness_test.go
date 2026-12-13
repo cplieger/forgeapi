@@ -107,6 +107,10 @@ type subject struct {
 	prefix string
 	label  string
 	tag    string
+	// source and target are the branches a pull request the case opens
+	// merges from and into.
+	source string
+	target string
 	// issueUnnamed is why a live subject names no issue, empty offline.
 	issueUnnamed string
 	repo         forgeapi.RepoRef
@@ -123,6 +127,8 @@ func canonicalSubject(p spec.Product) subject {
 		ref:     headSHA,
 		label:   labelName,
 		tag:     releaseTag,
+		source:  sourceBranch,
+		target:  targetBranch,
 		repo:    repoRef(p),
 		edit: forgeapi.RepoEdit{
 			Description: new(repoDesc), Visibility: new(forgeapi.VisibilityPublic), Topics: &[]string{repoTopic}, DefaultBranch: new(targetBranch),

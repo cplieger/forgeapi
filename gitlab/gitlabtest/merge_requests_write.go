@@ -1,0 +1,177 @@
+package gitlabtest
+
+import (
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// draftTitle is the title prefix GitLab reads a draft by
+// (gitlab-src lib/gitlab/regex/merge_requests.rb:10-11).
+var draftTitle = regexp.MustCompile(`(?i)\A(\[draft\]|\(draft\)|draft:)`)
+
+// mergeRequestBody is the merge request create and update parameters the
+// fake reads (gitlab-src lib/api/merge_requests.rb:335-367, :432-434,
+// :863-871).
+type mergeRequestBody struct {
+	Title        *string   `json:"title"`
+	Description  *string   `json:"description"`
+	SourceBranch *string   `json:"source_branch"`
+	TargetBranch *string   `json:"target_branch"`
+	StateEvent   *string   `json:"state_event"`
+	MergeAfter   *string   `json:"merge_after"`
+	Labels       *[]string `json:"labels"`
+}
+
+// writes routes the merge request create and update.
+func (s *MergeRequests) writes(m *http.ServeMux) {
+	m.HandleFunc("POST /projects/{id}/merge_requests", s.f.writing(s.f.inProject(s.create)))
+	m.HandleFunc("PUT /projects/{id}/merge_requests/{iid}", s.f.writing(s.f.inProject(s.update)))
+}
+
+// create opens a merge request under the next iid by the fake's user from
+// a source branch the project holds, answering the MergeRequest entity with
+// 201; a missing title or branch answers 400, and a source branch the
+// project lacks 400 naming it (gitlab-src lib/api/merge_requests.rb:444-467,
+// lib/api/helpers.rb:738-746, app/models/merge_request.rb:1494-1499).
+func (s *MergeRequests) create(w http.ResponseWriter, r *http.Request, p project) {
+	var body mergeRequestBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Title == nil || body.SourceBranch == nil || body.TargetBranch == nil {
+		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "title is missing, source_branch is missing, target_branch is missing"})
+		return
+	}
+	s.f.Pipelines.mu.Lock()
+	head, ok := s.f.Pipelines.resolve(p.id, *body.SourceBranch)
+	s.f.Pipelines.mu.Unlock()
+	if !ok {
+		sendAt(w, http.StatusBadRequest, map[string]any{keyMessage: map[string]any{keySource: []string{"does not exist"}}})
+		return
+	}
+	now, login := s.f.now(), s.f.login()
+	mr := MergeRequest{
+		Title: *body.Title, State: stateOpened, Author: login, SourceBranch: *body.SourceBranch, SourceProject: p.path,
+		TargetBranch: *body.TargetBranch, HeadSHA: head.SHA, DetailedMergeStatus: "PREPARING", Draft: draftTitle.MatchString(*body.Title),
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if !s.apply(w, &mr, &body, p) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mr.IID = 1
+	for i := range s.held[p.id] {
+		mr.IID = max(mr.IID, s.held[p.id][i].IID+1)
+	}
+	if s.held == nil {
+		s.held = map[int64][]MergeRequest{}
+	}
+	s.held[p.id] = append(s.held[p.id], mr)
+	sendAt(w, http.StatusCreated, s.entity(p, &mr))
+}
+
+// apply writes body's description, labels and merge-after time on mr,
+// answering 400 for a merge-after time that is not one and false then.
+func (s *MergeRequests) apply(w http.ResponseWriter, mr *MergeRequest, body *mergeRequestBody, p project) bool {
+	if body.Description != nil {
+		mr.Description = *body.Description
+	}
+	if body.Labels != nil {
+		s.f.Issues.mu.Lock()
+		mr.Labels = s.f.Issues.defined(p.id, *body.Labels)
+		s.f.Issues.mu.Unlock()
+	}
+	if body.MergeAfter != nil {
+		at, err := time.Parse(time.RFC3339, *body.MergeAfter)
+		if err != nil {
+			sendAt(w, http.StatusBadRequest, map[string]any{keyError: "merge_after is invalid"})
+			return false
+		}
+		mr.MergeAfter = at
+	}
+	return true
+}
+
+// update writes the fields the body names, a close stamping ClosedAt; at
+// least one parameter is required, and state_event takes close or reopen
+// (gitlab-src lib/api/merge_requests.rb:862-871, :880-903).
+func (s *MergeRequests) update(w http.ResponseWriter, r *http.Request, p project) {
+	var body mergeRequestBody
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body == (mergeRequestBody{}) ||
+		body.StateEvent != nil && *body.StateEvent != eventClose && *body.StateEvent != eventReopen {
+		sendAt(w, http.StatusBadRequest, map[string]any{keyError: "at least one parameter must be provided, state_event does not have a valid value"})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.held[p.id], func(mr MergeRequest) bool { return strconv.Itoa(mr.IID) == r.PathValue("iid") })
+	if i < 0 {
+		notFound(w, "Merge Request")
+		return
+	}
+	mr := &s.held[p.id][i]
+	if body.Title != nil {
+		mr.Title, mr.Draft = *body.Title, draftTitle.MatchString(*body.Title)
+	}
+	if !s.apply(w, mr, &body, p) {
+		return
+	}
+	now := s.f.now()
+	switch {
+	case body.StateEvent == nil:
+	case *body.StateEvent == eventClose && mr.State == stateOpened:
+		mr.State, mr.ClosedAt = "closed", now
+	case *body.StateEvent == eventReopen && mr.State == "closed":
+		mr.State, mr.ClosedAt = stateOpened, time.Time{}
+	}
+	mr.UpdatedAt = now
+	sendAt(w, http.StatusOK, s.entity(p, mr))
+}
+
+// entity is mr of project p as the MergeRequest entity answers it: the
+// MergeRequestBasic keys, its labels as names, and the build and
+// deployment times (gitlab-src lib/api/entities/merge_request_basic.rb,
+// lib/api/entities/merge_request.rb:24-49).
+func (s *MergeRequests) entity(p project, mr *MergeRequest) map[string]any {
+	iid := strconv.Itoa(mr.IID)
+	source := p.id
+	if mr.SourceProjectID != 0 {
+		source = mr.SourceProjectID
+	}
+	return map[string]any{
+		keyIID: mr.IID, keyProjectID: p.id, "source_project_id": source, "target_project_id": p.id,
+		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, keyDraft: mr.Draft,
+		keyAuthor:    map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot},
+		"web_url":    s.f.WebURL() + "/" + p.path + "/-/merge_requests/" + iid,
+		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), "merged_at": stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
+		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),
+		keySource: mr.SourceBranch, "target_branch": mr.TargetBranch, "sha": mr.HeadSHA,
+		"detailed_merge_status": strings.ToLower(mr.DetailedMergeStatus), "merge_status": "checking", "merge_when_pipeline_succeeds": mr.AutoMerge,
+		keyLabels: append([]string{}, mr.Labels...), keyNotes: mr.Notes, "head_pipeline": nil,
+		"references":              map[string]any{keyShort: "!" + iid, keyRelative: p.path + "!" + iid, keyFull: p.path + "!" + iid},
+		"latest_build_started_at": stamp(mr.BuildStartedAt), "latest_build_finished_at": stamp(mr.BuildFinishedAt),
+		"first_deployed_to_production_at": stamp(mr.DeployedAt),
+	}
+}
+
+// rerunHead answers the RerunHead document: the merge request's diff head
+// and its head pipeline, the project's latest pipeline on that head,
+// null where none ran (gitlab-src app/models/merge_request.rb:923-925,
+// app/graphql/types/merge_request_type.rb:35,210).
+func (f *Fake) rerunHead(w http.ResponseWriter, r *http.Request, v *docVariables, complexity map[string]any) {
+	var project any
+	if p, ok := f.projectByPath(v.FullPath); ok && authorized(r) {
+		f.MergeRequests.mu.Lock()
+		held := slices.Clone(f.MergeRequests.held[p.ID])
+		f.MergeRequests.mu.Unlock()
+		node := map[string]any{keyID: "gid://gitlab/Project/" + strconv.FormatInt(p.ID, 10), keyDocPath: p.Path, "mergeRequest": nil}
+		if i := slices.IndexFunc(held, func(mr MergeRequest) bool { return strconv.Itoa(mr.IID) == v.IID }); i >= 0 {
+			node["mergeRequest"] = map[string]any{"diffHeadSha": held[i].HeadSHA, "headPipeline": f.Pipelines.headOf(p.ID, held[i].HeadSHA)}
+		}
+		project = node
+	}
+	send(w, map[string]any{keyData: map[string]any{keyProject: project, keyComplexity: complexity}})
+}

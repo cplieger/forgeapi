@@ -112,10 +112,10 @@ func (s *MergeRequests) node(p *Project, mr *MergeRequest, mergeState, reviews b
 		keyDocWebURL: s.f.WebURL() + "/" + p.Path + "/-/merge_requests/" + strconv.Itoa(mr.IID),
 		"createdAt":  mr.CreatedAt.UTC().Format(time.RFC3339), "updatedAt": mr.UpdatedAt.UTC().Format(time.RFC3339),
 		"mergedAt": stamp(mr.MergedAt), "closedAt": stamp(mr.ClosedAt), "preparedAt": stamp(mr.PreparedAt), "mergeAfter": stamp(mr.MergeAfter),
-		"state": mr.State, "draft": mr.Draft, "author": map[string]any{keyUsername: mr.Author, "bot": mr.AuthorBot},
+		"state": mr.State, keyDraft: mr.Draft, keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot},
 		"sourceBranch": mr.SourceBranch, "sourceProject": source, "targetBranch": mr.TargetBranch, "diffHeadSha": mr.HeadSHA,
 		"autoMergeEnabled": mr.AutoMerge,
-		"labels":           map[string]any{keyCount: len(nodes), keyPageInfo: map[string]any{keyHasNextPage: false}, keyNodes: nodes},
+		keyLabels:          map[string]any{keyCount: len(nodes), keyPageInfo: map[string]any{keyHasNextPage: false}, keyNodes: nodes},
 		"userNotesCount":   mr.Notes, "headPipeline": pipeline,
 	}
 	if mergeState {
@@ -184,7 +184,7 @@ func (f *Fake) pullDocument(w http.ResponseWriter, r *http.Request, v *docVariab
 	if id := f.userID(); id > 0 && authorized(r) {
 		current = map[string]any{keyID: userGID(id)}
 	}
-	send(w, map[string]any{keyData: map[string]any{"project": project, "currentUser": current, keyComplexity: complexity}})
+	send(w, map[string]any{keyData: map[string]any{keyProject: project, "currentUser": current, keyComplexity: complexity}})
 }
 
 // read answers GET /projects/:id/merge_requests/:iid with the keys the
@@ -201,7 +201,7 @@ func (s *MergeRequests) read(w http.ResponseWriter, r *http.Request, p *Project)
 	}
 	mr := &rows[i]
 	send(w, map[string]any{
-		keyIID: mr.IID, "project_id": p.ID, "title": mr.Title,
+		keyIID: mr.IID, keyProjectID: p.ID, "title": mr.Title,
 		"latest_build_started_at": stamp(mr.BuildStartedAt), "latest_build_finished_at": stamp(mr.BuildFinishedAt),
 		"first_deployed_to_production_at": stamp(mr.DeployedAt),
 	})
@@ -322,15 +322,15 @@ func (s *MergeRequests) row(p *Project, mr *MergeRequest, labels map[string]Labe
 	}
 	iid := strconv.Itoa(mr.IID)
 	return map[string]any{
-		keyIID: mr.IID, "project_id": p.ID, "source_project_id": source, "target_project_id": p.ID,
-		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, "draft": mr.Draft,
-		"author": map[string]any{keyUsername: mr.Author, "bot": mr.AuthorBot}, "reviewers": reviewers,
+		keyIID: mr.IID, keyProjectID: p.ID, "source_project_id": source, "target_project_id": p.ID,
+		keyTitle: mr.Title, keyDescription: mr.Description, keyState: mr.State, keyDraft: mr.Draft,
+		keyAuthor: map[string]any{keyUsername: mr.Author, keyBot: mr.AuthorBot}, "reviewers": reviewers,
 		"web_url":    s.f.WebURL() + "/" + p.Path + "/-/merge_requests/" + iid,
-		"created_at": stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), "merged_at": stamp(mr.MergedAt), "closed_at": stamp(mr.ClosedAt),
+		keyCreatedAt: stamp(mr.CreatedAt), "updated_at": stamp(mr.UpdatedAt), "merged_at": stamp(mr.MergedAt), keyClosedAt: stamp(mr.ClosedAt),
 		"prepared_at": stamp(mr.PreparedAt), "merge_after": stamp(mr.MergeAfter),
-		"source_branch": mr.SourceBranch, "target_branch": mr.TargetBranch, "sha": mr.HeadSHA,
+		keySource: mr.SourceBranch, "target_branch": mr.TargetBranch, "sha": mr.HeadSHA,
 		"detailed_merge_status": strings.ToLower(mr.DetailedMergeStatus), "merge_when_pipeline_succeeds": mr.AutoMerge,
-		"labels": rowLabels, "user_notes_count": mr.Notes,
-		"references": map[string]any{"short": "!" + iid, "relative": p.Path + "!" + iid, "full": p.Path + "!" + iid},
+		keyLabels: rowLabels, keyNotes: mr.Notes,
+		"references": map[string]any{keyShort: "!" + iid, keyRelative: p.Path + "!" + iid, keyFull: p.Path + "!" + iid},
 	}
 }

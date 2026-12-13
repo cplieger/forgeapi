@@ -58,7 +58,7 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 		Reviews: []string{"APPROVED", "CHANGES_REQUESTED", "APPROVED"}, Comments: 3, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
 		EditedAt: time.Unix(2, 0), PublishedAt: time.Unix(1, 0), Requested: []string{"example-user"},
 	})
-	f.Commits.Add("example/example", &githubtest.Commit{SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Branches: []string{"main"}})
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Branches: []string{"main", "example-feature"}})
 	f.Commits.AddStatus("example/example", "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", &githubtest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1",
 		CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
@@ -340,6 +340,8 @@ var writeRequests = map[string]recordedRequest{
 	"POST /repos/example/example/actions/runs/{}/cancel":            {},
 	"POST /repos/example/example/actions/runs/{}/rerun-failed-jobs": {},
 	"PATCH /repos/example/example":                                  {body: `{"description":"Example repository."}`},
+	"POST /repos/example/example/pulls":                             {body: `{"title":"Example pull request","body":"Example body.","head":"example-feature","base":"main"}`},
+	"PATCH /repos/example/example/pulls/1":                          {body: `{"state":"closed"}`},
 	"PUT /repos/example/example/topics":                             {body: `{"names":["example"]}`},
 }
 

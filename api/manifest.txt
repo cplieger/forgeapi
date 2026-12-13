@@ -146,9 +146,11 @@ Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: forgeapi.seamConn.Product
 Client.Close: forgeapi.openPinned
 Client.CloseIssue: conformance.workItemOperations (test)
+Client.ClosePR: conformance.pullWriteOperations (test)
 Client.CommitStatus: conformance.workItemOperations (test)
 Client.CreateIssue: conformance.workItemOperations (test)
 Client.CreateLabel: conformance.workItemOperations (test)
+Client.CreatePR: conformance.pullWriteOperations (test)
 Client.CreateRelease: conformance.workItemOperations (test)
 Client.CreateTag: conformance.workItemOperations (test)
 Client.DeleteLabel: conformance.workItemOperations (test)
@@ -180,7 +182,9 @@ Client.ReadRun: conformance.workItemOperations (test)
 Client.ReleaseByTag: conformance.workItemOperations (test)
 Client.RemoveLabels: conformance.workItemOperations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
+Client.ReopenPR: conformance.pullWriteOperations (test)
 Client.RepoAffordances: conformance.operations (test)
+Client.RerunFailedChecks: conformance.pullWriteOperations (test)
 Client.RerunFailedRun: conformance.TestAForgejoBefore17RefusesTheReRunWithNoRequestOfItsOwn (test)
 Client.ResolveOwner: conformance.operations (test)
 Client.SetCommitStatus: conformance.workItemOperations (test)
@@ -222,6 +226,7 @@ CodeListOwnerInvalid: forgeapi.Codes
 CodeListReviewsInvalid: forgeapi.Codes
 CodeListSinceInvalid: forgeapi.Codes
 CodeListStateInvalid: forgeapi.Codes
+CodeMissingSHA: forgeapi.Codes
 CodeMutationsDisabled: forgeapi.Codes
 CodeNotMergeable: forgeapi.Codes
 CodeOutcomeUnknown: forgeapi.Codes
@@ -245,10 +250,12 @@ CodeRequestInvalid: forgeapi.Client.ReadRepo
 CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: creds.heldCode
 CodeRunNotFailed: forgeapi.Codes
+CodeRunPageTruncated: forgeapi.Codes
 CodeRunUndated: forgeapi.Codes
 CodeScopeInsufficient: forgeapi.Codes
 CodeScopeNotVisible: actions.ReadRunner
 CodeSourceFailed: forgeapi.Codes
+CodeStaleHead: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
 CodeTLSRefused: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
@@ -607,6 +614,15 @@ NewLabel.Color: forgeapi.checkNewLabel
 NewLabel.Description: forgeapi.giteaClient.createLabel
 NewLabel.Exclusive: forgeapi.checkNewLabel
 NewLabel.Name: forgeapi.checkNewLabel
+NewPullRequest: forgeapi.Client.CreatePR
+NewPullRequest.Body: forgeapi.giteaClient.createPR
+NewPullRequest.Draft: forgeapi.giteaClient.createPR
+NewPullRequest.DueDate: forgeapi.checkNewPR
+NewPullRequest.Labels: forgeapi.Client.CreatePR
+NewPullRequest.MergeAfter: forgeapi.checkNewPR
+NewPullRequest.SourceBranch: forgeapi.checkNewPR
+NewPullRequest.TargetBranch: forgeapi.checkNewPR
+NewPullRequest.Title: forgeapi.checkNewPR
 NewRelease: forgeapi.Client.CreateRelease
 NewRelease.AssetLinks: forgeapi.checkNewRelease
 NewRelease.Body: forgeapi.giteaClient.createRelease
@@ -638,7 +654,7 @@ OwnerKind: forgeapi.Owner
 OwnerOrg: forgeapi.giteaClient.listOwners
 OwnerUnknown: forgeapi.giteaClient.recordOwnerKind
 OwnerUser: forgeapi.giteaClient.ownNamespace
-PRRef: forgeapi.Client.ReadPR
+PRRef: forgeapi.Client.ClosePR
 PRRef.Number: forgeapi.LabelTarget.number
 PRState: forgeapi.PRStateUnknown
 PRState.String: an interface's String
@@ -671,7 +687,7 @@ Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
 PartialForbidden: forgeapi.githubClient.applyChecks
 PartialGraphQLPartial: forgeapi.githubClient.listLabels
-PartialLabelsNotApplied: forgeapi.labelsNotApplied
+PartialLabelsNotApplied: forgeapi.githubClient.createPR
 PartialPaginationCap: actions.union.walk
 PartialProfileHidden: forgeapi.gitlabClient.profileHidden
 PartialRateLimited: forgeapi.giteaClient.foldRows
@@ -697,7 +713,7 @@ ProductGitHubCom: forgeapi.githubClient.capsOf
 ProductGitLab: forgeapi.gitlabCaps
 ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
-PullRequest: forgeapi.Client.ListMyPRs
+PullRequest: forgeapi.Client.ClosePR
 PullRequest.Action: forgeapi.giteaClient.applyReviews
 PullRequest.Author: forgeapi.giteaClient.normalizePull
 PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
@@ -710,12 +726,12 @@ PullRequest.Draft: forgeapi.giteaClient.normalizePull
 PullRequest.DueDate: forgeapi.giteaClient.normalizePull
 PullRequest.FirstDeployedToProductionAt: forgeapi.gitlabClient.pullTimes
 PullRequest.HeadSHA: forgeapi.giteaClient.normalizePull
-PullRequest.Labels: forgeapi.giteaClient.normalizePull
+PullRequest.Labels: forgeapi.Client.CreatePR
 PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
 PullRequest.MergeAfter: forgeapi.gitlabClient.normalizePull
 PullRequest.MergedAt: forgeapi.giteaClient.normalizePull
-PullRequest.Partial: forgeapi.giteaClient.applyReviews
+PullRequest.Partial: forgeapi.Client.CreatePR
 PullRequest.PreparedAt: forgeapi.gitlabClient.normalizePull
 PullRequest.PublishedAt: forgeapi.githubClient.normalizePull
 PullRequest.Ref: forgeapi.giteaClient.applyReviews

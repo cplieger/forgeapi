@@ -111,6 +111,46 @@ var PRRead = Document{
 `,
 }
 
+// The pull request routes' wire shapes
+// (https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10).
+type (
+	// RestPull is a pull request record, the pull-request schema the
+	// create, update and single read answer.
+	RestPull struct { //nolint:govet // fieldalignment: the field order is the wire document's own, so a reader compares this type against the response it decodes
+		Number         int          `json:"number"`
+		State          string       `json:"state"`
+		Title          string       `json:"title"`
+		Body           string       `json:"body"`
+		User           *RestUser    `json:"user"`
+		WebURL         string       `json:"html_url"`
+		CreatedAt      time.Time    `json:"created_at"`
+		UpdatedAt      time.Time    `json:"updated_at"`
+		ClosedAt       *time.Time   `json:"closed_at"`
+		MergedAt       *time.Time   `json:"merged_at"`
+		Draft          bool         `json:"draft"`
+		Labels         []RestLabel  `json:"labels"`
+		Head           *RestPullRef `json:"head"`
+		Base           *RestPullRef `json:"base"`
+		Comments       *int         `json:"comments"`
+		ReviewComments *int         `json:"review_comments"`
+		AutoMerge      *struct{}    `json:"auto_merge"`
+	}
+
+	// RestPullRef is one side of a pull request: its branch, head commit and
+	// repository, null where the repository is gone.
+	RestPullRef struct {
+		Repo *RestPullRepo `json:"repo"`
+		Ref  string        `json:"ref"`
+		SHA  string        `json:"sha"`
+	}
+
+	// RestPullRepo is the repository one side of a pull request lives in.
+	RestPullRepo struct {
+		FullName string `json:"full_name"`
+		ID       int64  `json:"id"`
+	}
+)
+
 // The pull request documents' wire shapes.
 type (
 	// DocPullsPayload is [PRList]'s data.
