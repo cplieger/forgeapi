@@ -187,6 +187,13 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `merge.Status` | unsupported | supported | unsupported | unsupported |
 | `merge.ListCompleted` | unsupported | supported | unsupported | unsupported |
 
+## Extension `gitlab/security`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `security.ListFindings` | unsupported | supported | unsupported | unsupported |
+| `security.ConfirmFinding` | unsupported | supported | unsupported | unsupported |
+
 ## Extension `gitea/actions`
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
@@ -378,6 +385,10 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `merge.Merge` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.Status` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `merge.ListCompleted` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ListFindings:code` | ClassCode | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ListFindings:dependency` | ClassDependency | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ListFindings:secret` | ClassSecret | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ConfirmFinding` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `actions.RerunRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | `service`, estimate 1 |
 | `actions.ApproveRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | sends nothing |
 

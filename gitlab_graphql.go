@@ -3,6 +3,8 @@ package forgeapi
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
@@ -109,21 +111,40 @@ func (c *gitlabClient) deniedDocument(ctx context.Context, op string, resp *tran
 
 // refuseDocument is the refusal an envelope carrying errors and no data earns on an
 // answer the instance did not refuse, so the failure is the document's own.
-// [gitlabClient.refuseRequest] is the refused request's.
-//
-// Every shape measured on this product is the DOCUMENT's own failure rather than a
-// classifiable cause: an unknown field answers 200 with an extensions code of
-// undefinedField, and a complexity refusal answers 200 with a message and no
-// extensions at all. So the kind is the upstream one and no code is minted, which is
-// the section's own rule that an unmapped combination stays upstream and is never
-// guessed; mapping on the message text is the guess this library refuses. The
-// counter carries the extensions code where the product sent one, so a shape this
-// reading does not cover is visible as that rather than as a bare upstream failure.
-// The envelope's message is the instance's text, which the message never carries.
+// [gitlabClient.refuseRequest] is the refused request's. A schema refusal is
+// [CodeSchemaRefused]; every other shape, such as a complexity refusal with a
+// message and no extensions, stays upstream with no code, since mapping on
+// the message text is a guess. The counter carries the extensions code where
+// the instance sent one, and an upstream failure's message never carries the
+// instance's text.
 func (c *gitlabClient) refuseDocument(ctx context.Context, op string, doc gitlabwire.Document, resp *transport.Response, errs []gitlabwire.DocError) *transport.Failure {
 	c.countEnvelope(resp, errs)
+	if fe := c.schemaRefused(ctx, op, doc.Name, resp, errs); fe != nil {
+		return fe
+	}
 	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, "", codes.KindUpstream,
 		"the "+doc.Name+" document was refused")
+}
+
+// schemaRefused is [CodeSchemaRefused] for an answer with no data whose
+// every entry carries one of [gitlabwire.SchemaCodes], its evidence the
+// entries' messages; nil for any other answer.
+func (c *gitlabClient) schemaRefused(ctx context.Context, op, name string, resp *transport.Response, errs []gitlabwire.DocError) *transport.Failure {
+	said := make([]string, 0, len(errs))
+	for _, e := range errs {
+		if !slices.Contains(gitlabwire.SchemaCodes, e.Extensions.Code) {
+			return nil
+		}
+		said = append(said, e.Message)
+	}
+	if len(said) == 0 {
+		return nil
+	}
+	detail := resp.Quote(strings.Join(said, "; "))
+	fe := c.core.Fail(ctx, op, transport.Document(http.MethodPost), resp, codes.SchemaRefused, codes.KindUnsupported,
+		"the "+name+" document names what this instance's schema lacks: "+detail.String())
+	fe.Evidence = transport.Evidence{Source: string(EvidenceResponseBody), Detail: detail}
+	return fe
 }
 
 // refuseRequest is the refusal an envelope carrying errors and no data earns where the

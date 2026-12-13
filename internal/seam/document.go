@@ -25,9 +25,17 @@ import (
 type Doc struct {
 	// Vars names only variables the row's text declares.
 	Vars map[string]any
+	// Variant names the operation's variant by its selector suffix, empty
+	// for its first.
+	Variant string
 	// Row names the operation's document row, empty for its variant's
 	// start row.
 	Row string
+	// Newest names the start of a family of rows that differ by version
+	// floor: the seam sends the one with the highest floor the instance's
+	// version admits, read first where due, on a hosted instance the
+	// highest of all. Row is then empty.
+	Newest string
 	// Repo is a repository-scoped row's repository: the seam sets the
 	// document's owner and name (GitHub) or full path (GitLab) from it and
 	// compares the answer's name with it, letter case aside. Empty on a row
@@ -49,6 +57,9 @@ type Doc struct {
 	Later bool
 }
 
+// jsonNull is JSON's null as a raw message spells it.
+const jsonNull = "null"
+
 // declared is a document's variable declarations, "$name:".
 var declared = regexp.MustCompile(`\$([A-Za-z_][A-Za-z0-9_]*)\s*:`)
 
@@ -65,9 +76,12 @@ func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, e
 	if !ok {
 		return Answer{}, x.Require(ctx, op)
 	}
-	variant, row, err := documentRow(e, d)
+	ctx, variant, row, err := x.documentRow(ctx, e, d)
 	if err != nil {
 		return Answer{}, err
+	}
+	if fe := transport.RefuseDropped(e.Op(), &transport.Row{Dropped: row.Dropped}, into); fe != nil {
+		return Answer{}, link.ErrorOf(fe)
 	}
 	req, err := x.compose(e.Op(), &row, d)
 	if err != nil {
@@ -99,14 +113,59 @@ func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, e
 }
 
 // documentRow is the variant d takes of e and the document row it sends,
-// or the refusal of a row e lacks, before any request.
-func documentRow(e *spec.Entry, d *Doc) (spec.Variant, spec.Row, error) {
+// or the refusal of a variant or a row e lacks, before any request but
+// the version read Newest makes due.
+func (x *Conn) documentRow(ctx context.Context, e *spec.Entry, d *Doc) (context.Context, spec.Variant, spec.Row, error) {
 	variant := e.Variants[0]
-	row, ok := e.Row(cmp.Or(d.Row, variant.Row))
-	if !ok || !row.Document || row.Text == "" {
-		return variant, spec.Row{}, link.ErrorOf(local(e.Op(), "this operation declares no such document row"))
+	if d.Variant != "" {
+		i := slices.IndexFunc(e.Variants, func(v spec.Variant) bool { return v.Name == e.Method+":"+d.Variant })
+		if i < 0 {
+			return ctx, variant, spec.Row{}, link.ErrorOf(local(e.Op(), "this operation has no such variant"))
+		}
+		variant = e.Variants[i]
 	}
-	return variant, row, nil
+	name := cmp.Or(d.Row, variant.Row)
+	if d.Newest != "" {
+		var err error
+		if ctx, name, err = x.newest(ctx, e, d.Newest); err != nil {
+			return ctx, variant, spec.Row{}, err
+		}
+	}
+	row, ok := e.Row(name)
+	if !ok || !row.Document || row.Text == "" {
+		return ctx, variant, spec.Row{}, link.ErrorOf(local(e.Op(), "this operation declares no such document row"))
+	}
+	return ctx, variant, row, nil
+}
+
+// newest is the row of e whose name starts with prefix and whose floor is
+// the highest this instance's version admits, a row with no floor below
+// every floor, after the version read where it is due.
+func (x *Conn) newest(ctx context.Context, e *spec.Entry, prefix string) (context.Context, string, error) {
+	instance := x.client.Caps().Instance
+	hosted := instance == forgeapi.GitHubDotCom || instance == forgeapi.GitLabDotCom
+	var version string
+	if !hosted {
+		var err error
+		if ctx, version, err = x.base.Version(ctx); err != nil {
+			return ctx, "", errorOf(err)
+		}
+	}
+	best, at := "", ""
+	for i := range e.Rows {
+		r := &e.Rows[i]
+		admitted := r.Floor == "" || hosted || spec.VersionAtLeast(version, r.Floor)
+		if !strings.HasPrefix(r.Name, prefix) || !admitted {
+			continue
+		}
+		if best == "" || r.Floor != "" && (at == "" || spec.VersionAtLeast(r.Floor, at)) {
+			best, at = r.Name, r.Floor
+		}
+	}
+	if best == "" {
+		return ctx, "", link.ErrorOf(local(e.Op(), "this operation declares no such document row"))
+	}
+	return ctx, best, nil
 }
 
 // compose is d as the document row sends it, or the refusal of a value the
@@ -265,7 +324,7 @@ func absencePaths(row *spec.Row, d *Doc) []string {
 // alias the answer left out, or data that is null above it, is no answer.
 func nullAt(data json.RawMessage, path string) bool {
 	v, ok := at(data, path)
-	return ok && string(v) == "null"
+	return ok && string(v) == jsonNull
 }
 
 // at is the data at path, false where a step is missing.
@@ -300,17 +359,24 @@ type docRepo struct {
 // Moved on a list row and refused on a single row or a call's later
 // document.
 func (x *Conn) moveCheck(ctx context.Context, op string, row *spec.Row, env *link.Envelope, d *Doc) (*forgeapi.Move, error) {
+	gitlab := x.base.Product() == spec.GitLab
 	root := "repository"
-	if x.base.Product() == spec.GitLab {
+	if gitlab {
 		root = "project"
 	}
 	raw, ok := at(env.Data, root)
 	var r docRepo
+	if ok && string(raw) == jsonNull && gitlab {
+		// GitLab's full-path loader answers null, with no error entry, for a
+		// path that names no project and for one the credential cannot see
+		// (lib/gitlab/graphql/loaders/full_path_model_loader.rb at v19.6.3-ee).
+		return nil, x.fail(ctx, op, env, codes.ScopeNotVisible, codes.KindNotFound, "no project at this path is visible to the credential")
+	}
 	if !ok || json.Unmarshal(raw, &r) != nil {
 		return nil, x.fail(ctx, op, env, codes.Validation, codes.KindUpstream, "the document answered no repository")
 	}
 	name, id := r.NameWithOwner, r.DatabaseID
-	if root == "project" {
+	if gitlab {
 		name = r.FullPath
 		id, _ = strconv.ParseInt(strings.TrimPrefix(r.GlobalID, "gid://gitlab/Project/"), 10, 64)
 	}
@@ -348,7 +414,7 @@ func decodeInto(row *spec.Row, env *link.Envelope, d *Doc, into any) error {
 		return nil
 	}
 	if row.Repeat == nil {
-		return json.Unmarshal(env.Data, into)
+		return transport.Decode(&transport.Row{}, env.Data, into)
 	}
 	list := reflect.ValueOf(into)
 	if list.Kind() != reflect.Pointer || list.Elem().Kind() != reflect.Slice || list.Elem().Type().Elem().Kind() != reflect.Pointer {
@@ -367,7 +433,7 @@ func decodeInto(row *spec.Row, env *link.Envelope, d *Doc, into any) error {
 	out := reflect.MakeSlice(list.Elem().Type(), len(d.Repeat), len(d.Repeat))
 	for i := range d.Repeat {
 		raw := aliases[alias+strconv.Itoa(i)]
-		if len(raw) == 0 || string(raw) == "null" {
+		if len(raw) == 0 || string(raw) == jsonNull {
 			continue
 		}
 		v := reflect.New(elem.Elem())

@@ -198,6 +198,8 @@ type Fake struct {
 	MergeRequests *MergeRequests
 	// Merge is the projects' merge trains.
 	Merge *Merge
+	// Security is the instance's vulnerabilities.
+	Security *Security
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -243,6 +245,7 @@ func New(t testing.TB) *Fake {
 	}
 	f.Issues, f.Pipelines, f.Releases, f.MergeRequests = &Issues{f: f}, &Pipelines{f: f}, &Releases{f: f}, &MergeRequests{f: f}
 	f.Merge = &Merge{s: f.MergeRequests}
+	f.Security = &Security{f: f}
 	f.routes()
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -484,6 +487,7 @@ func (f *Fake) routes() {
 	f.MergeRequests.writes(m)
 	f.MergeRequests.reviewWrites(m)
 	m.HandleFunc("POST /graphql", f.document)
+	m.HandleFunc("GET /vulnerabilities/{id}", authed(f.Security.readVulnerability))
 	f.Issues.routes(m)
 	f.Pipelines.routes(m)
 	f.Releases.routes(m)
@@ -663,8 +667,8 @@ func (f *Fake) readMetadata(w http.ResponseWriter, _ *http.Request) {
 	}
 	// gitlab-src lib/api/metadata.rb:51-53, its entity lib/api/entities/metadata.rb:5-16.
 	send(w, map[string]any{
-		"version": md.version, "revision": md.revision, "enterprise": md.enterprise, "plan": nil,
-		"kas": map[string]any{"enabled": false, "externalUrl": nil, "externalK8sProxyUrl": nil, "version": nil},
+		keyVersion: md.version, "revision": md.revision, "enterprise": md.enterprise, "plan": nil,
+		"kas": map[string]any{"enabled": false, "externalUrl": nil, "externalK8sProxyUrl": nil, keyVersion: nil},
 	})
 }
 
@@ -1006,13 +1010,15 @@ func (f *Fake) archive(archived bool) func(http.ResponseWriter, *http.Request, *
 // served answers the documents the fake's areas serve, false for one the
 // base answers itself.
 func (f *Fake) served(w http.ResponseWriter, r *http.Request, req *docRequest, complexity map[string]any) bool {
-	switch req.OperationName {
-	case "PRList", "PRRead":
+	switch {
+	case req.OperationName == "PRList", req.OperationName == "PRRead":
 		f.pullDocument(w, r, &req.Variables, complexity)
-	case "RerunHead":
+	case req.OperationName == "RerunHead":
 		f.rerunHead(w, r, &req.Variables, complexity)
-	case docSetDraft, "AddReviewers":
+	case req.OperationName == docSetDraft, req.OperationName == "AddReviewers":
 		f.mutation(w, r, req.OperationName, &req.Variables)
+	case strings.HasPrefix(req.OperationName, "Findings"):
+		f.Security.document(w, req)
 	default:
 		return false
 	}
@@ -1022,6 +1028,7 @@ func (f *Fake) served(w http.ResponseWriter, r *http.Request, req *docRequest, c
 // docRequest is the part of a GraphQL request the fake reads.
 type docRequest struct {
 	OperationName string       `json:"operationName"`
+	Query         string       `json:"query"`
 	Variables     docVariables `json:"variables"`
 }
 

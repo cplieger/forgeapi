@@ -64,6 +64,19 @@ func (c *Conn) readsDropped(req *Request) *Failure {
 	return nil
 }
 
+// RefuseDropped is the local refusal, before any request, of an answer type
+// v that can fill a member name row drops, nil where it can fill none, for a
+// caller that decodes an answer itself.
+func RefuseDropped(op string, row *Row, v any) *Failure {
+	why := droppedRead(row, v)
+	if why == "" {
+		return nil
+	}
+	fe := local(codes.RequestInvalid, "")
+	fe.Op, fe.Message = op, own(why)
+	return fe
+}
+
 // readsDroppedError is [Decode]'s refusal of a destination that can fill a
 // member name its row drops, decoding nothing.
 type readsDroppedError struct{ why string }

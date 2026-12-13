@@ -308,6 +308,7 @@ const CodeRoleRequired = "role_required"
 const CodeRunNotFailed = "run_not_failed"
 const CodeRunPageTruncated = "run_page_truncated"
 const CodeRunUndated = "run_undated"
+const CodeSchemaRefused = "schema_refused"
 const CodeScopeInsufficient = "scope_insufficient"
 const CodeScopeNotVisible = "scope_not_visible"
 const CodeSourceFailed = "source_failed"
@@ -2999,6 +3000,7 @@ type Fake struct {
 	Releases *Releases
 	MergeRequests *MergeRequests
 	Merge *Merge
+	Security *Security
 	// contains unexported members
 }
 func (f *Fake) APIURL() string
@@ -3197,6 +3199,16 @@ type Reviewer struct {
 	State string
 	UserID int64
 }
+type Security struct {
+	AfterPage func(page int)
+	// contains unexported members
+}
+func (s *Security) Add(v *Vulnerability)
+func (s *Security) Delete(id int64)
+func (s *Security) Set(id int64, state string)
+func (s *Security) SetBelowUltimate(below bool)
+func (s *Security) SetFineGrained(fineGrained, read bool)
+func (s *Security) SetPageSize(n int)
 type Status struct {
 	CreatedAt time.Time
 	StartedAt time.Time
@@ -3227,6 +3239,32 @@ type User struct {
 	ID int64
 	NamespaceID int64
 	Bot bool
+}
+type Vulnerability struct {
+	DetectedAt time.Time
+	UpdatedAt time.Time
+	ConfirmedAt time.Time
+	DueDate time.Time
+	Project string
+	Title string
+	Severity string
+	State string
+	ReportType string
+	Scanner string
+	PrimaryID string
+	PrimaryName string
+	File string
+	Image string
+	Package string
+	PackageVersion string
+	TokenStatus string
+	ConfirmedBy string
+	DismissalReason string
+	StateComment string
+	ID int64
+	StartLine int
+	EndLine int
+	Hidden bool
 }
 
 ## package merge (./gitlab/merge)
@@ -3292,3 +3330,137 @@ type Target struct {
 	State forgeapi.PRState
 	Queue bool
 }
+
+## package security (./gitlab/security)
+
+type CVSS struct {
+	Vendor string
+	Vector string
+	Severity string
+	Version float64
+	BaseScore float64
+	OverallScore float64
+}
+type Class int
+const ClassCode Class = iota + 1
+const ClassDependency Class = iota + 2
+const ClassSecret Class = iota + 3
+const ClassUnknown Class = iota
+func ConfirmFinding(ctx context.Context, c *forgeapi.Client, id string) (Presence, error)
+type Coverage int
+const CoverageComplete Coverage = iota + 1
+const CoverageUnknown Coverage = iota
+type ExternalIssueLink struct {
+	Tracker string
+	Reference string
+	Title string
+	Status string
+	WebURL string
+}
+type Finding struct {
+	DetectedAt time.Time
+	UpdatedAt time.Time
+	ConfirmedAt time.Time
+	ResolvedAt time.Time
+	DismissedAt time.Time
+	DueDate time.Time
+	ConfirmedBy *Person
+	ResolvedBy *Person
+	DismissedBy *Person
+	Repo forgeapi.RepoRef
+	ID string
+	Scanner string
+	Identifier string
+	Title string
+	WebURL string
+	StateComment string
+	File string
+	Package string
+	Version string
+	Manifest string
+	SecretKind string
+	Identifiers []Identifier
+	CVSS []CVSS
+	IssueLinks []IssueLink
+	External []ExternalIssueLink
+	MergeRequests []LinkedMR
+	StartLine int
+	EndLine int
+	Class Class
+	Severity Severity
+	State State
+	Validity Validity
+	Reason Reason
+	FalsePositive Flag
+	ResolvedOnDefaultBranch bool
+	PresentOnDefaultBranch bool
+	MoreLinks bool
+}
+type Findings struct {
+	Items []Finding
+	Coverage Coverage
+	Counted int
+}
+type Flag int
+const FlagNo Flag = iota + 2
+const FlagUnknown Flag = iota
+const FlagYes Flag = iota + 1
+func GroupScope(group string) Scope
+type Identifier struct {
+	Type, ID, Name, URL string
+}
+type IssueLink struct {
+	Title string
+	WebURL string
+	State string
+	IID int
+	Kind LinkKind
+}
+const LinkCreated LinkKind = iota + 2
+type LinkKind int
+const LinkRelated LinkKind = iota + 1
+const LinkUnknown LinkKind = iota
+type LinkedMR struct {
+	Title string
+	WebURL string
+	IID int
+	State forgeapi.PRState
+}
+func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class) (Findings, error)
+type Person struct {
+	Username string
+	ID int64
+}
+type Presence int
+const PresenceClosed Presence = iota + 2
+const PresenceGone Presence = iota + 3
+const PresenceOpen Presence = iota + 1
+const PresenceUnknown Presence = iota
+func ProjectScope(repo forgeapi.RepoRef) Scope
+type Reason int
+const ReasonAcceptableRisk Reason = iota + 1
+const ReasonFalsePositive Reason = iota + 2
+const ReasonMitigatingControl Reason = iota + 3
+const ReasonNotApplicable Reason = iota + 5
+const ReasonUnknown Reason = iota
+const ReasonUsedInTests Reason = iota + 4
+type Scope struct {
+	// contains unexported members
+}
+type Severity int
+const SeverityCritical Severity = iota + 1
+const SeverityHigh Severity = iota + 2
+const SeverityInfo Severity = iota + 5
+const SeverityLow Severity = iota + 4
+const SeverityMedium Severity = iota + 3
+const SeverityUnknown Severity = iota
+type State int
+const StateConfirmed State = iota + 2
+const StateDismissed State = iota + 4
+const StateOpen State = iota + 1
+const StateResolved State = iota + 3
+const StateUnknown State = iota
+type Validity int
+const ValidityActive Validity = iota + 1
+const ValidityInactive Validity = iota + 2
+const ValidityUnknown Validity = iota

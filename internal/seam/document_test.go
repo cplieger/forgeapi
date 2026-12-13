@@ -18,6 +18,7 @@ var (
 	opDocAliases  = "seamtest.DocAliases"
 	opDocMutation = "seamtest.DocMutation"
 	opDocParts    = "seamtest.DocParts"
+	opDocSecret   = "seamtest.DocSecret"
 )
 
 func init() {
@@ -50,6 +51,8 @@ func init() {
 	floored.Floor = "3.19"
 	gitlab := doc("DocList", `query DocList($fullPath: ID!) { project(fullPath: $fullPath) { id fullPath } }`, spec.ScopeList, spec.ExchangeRead, spec.PoolGitLabAPI)
 	gitlab.Points = 0
+	secret := doc("DocSecret", `query DocSecret($fullPath: ID!) { project(fullPath: $fullPath) { id fullPath thing { name } } }`, spec.ScopeSingle, spec.ExchangeRead, spec.PoolGitLabAPI)
+	secret.Points, secret.Dropped = 0, []string{"details"}
 	entry := func(method string, p spec.Product, rows ...spec.Row) spec.Entry {
 		_, op, _ := strings.Cut(method, ".")
 		return spec.Entry{
@@ -63,6 +66,7 @@ func init() {
 		entry(opDocMutation, spec.GitHub, mutation),
 		entry(opDocParts, spec.GitHub, floored, hosted),
 		entry(opDocList, spec.GitLab, gitlab),
+		entry(opDocSecret, spec.GitLab, secret),
 	)
 }
 
@@ -335,6 +339,47 @@ func TestAGitLabDocumentAnswersTheBasesDenialFirst(t *testing.T) {
 	a, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocList), &seam.Doc{Repo: ref, RepoForgeID: 42}, &json.RawMessage{})
 	if err != nil || a.Moved == nil || a.Moved.ForgeID != 42 {
 		t.Errorf("Document = (%+v, %v), want the project moved, id 42", a, err)
+	}
+}
+
+// A row's drop list binds the extension's own answer type, refused before
+// any request where it can read a dropped member; the base reads the
+// envelope raw, so a row that drops a member still answers.
+func TestADocumentRefusesAnAnswerTypeThatReadsADroppedMember(t *testing.T) {
+	f := newFake(t, gitlabWitness, map[string]reply{
+		gitlabDocs: {body: `{"data":{"project":{"id":"gid://gitlab/Project/42","fullPath":"g/p","thing":{"name":"n","details":"s3cret"}}}}`},
+	})
+	conn, _ := open(t, f, forgeapi.FamilyGitLab)
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: "g/p"}
+	before := len(f.arrivals())
+	var open json.RawMessage
+	if _, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocSecret), &seam.Doc{Repo: ref}, &open); asError(t, err).Code != forgeapi.CodeRequestInvalid || len(f.arrivals()) != before {
+		t.Errorf("Document into a raw message = %v after %d requests, want refused with nothing sent", err, len(f.arrivals())-before)
+	}
+	var named struct {
+		Project struct {
+			Thing struct {
+				Name string `json:"name"`
+			} `json:"thing"`
+		} `json:"project"`
+	}
+	if _, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocSecret), &seam.Doc{Repo: ref}, &named); err != nil || named.Project.Thing.Name != "n" {
+		t.Errorf("Document = (%+v, %v), want the named member read", named, err)
+	}
+}
+
+// GitLab's full-path loader answers null for a path naming no project the
+// credential sees (lib/gitlab/graphql/loaders/full_path_model_loader.rb).
+func TestAGitLabDocumentAnswersANullProjectAsNotVisible(t *testing.T) {
+	f := newFake(t, gitlabWitness, map[string]reply{gitlabDocs: {body: `{"data":{"project":null}}`}})
+	conn, _ := open(t, f, forgeapi.FamilyGitLab)
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: "g/p"}
+	_, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocList), &seam.Doc{Repo: ref}, &json.RawMessage{})
+	if e := asError(t, err); e.Kind != forgeapi.KindNotFound || e.Code != forgeapi.CodeScopeNotVisible {
+		t.Errorf("Document = %v, want not found, scope not visible", err)
+	}
+	if _, err := conn.Document(t.Context(), seam.Lookup(pkgSeam, opDocList), &seam.Doc{Repo: ref, Variant: "other"}, &json.RawMessage{}); asError(t, err).Code != forgeapi.CodeRequestInvalid {
+		t.Errorf("Document with a variant the operation lacks = %v, want request invalid", err)
 	}
 }
 

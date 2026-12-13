@@ -51,8 +51,8 @@ func (s seamConn) DocumentFailure(ctx context.Context, req *transport.Request, e
 }
 
 // documentFailure is the failure of a seam document's envelope that the
-// envelope rule did not answer: the fine-grained denial first, else the
-// document's own upstream failure.
+// envelope rule did not answer: the fine-grained denial first, then a
+// schema refusal, else the document's own upstream failure.
 func (c *gitlabClient) documentFailure(ctx context.Context, op string, env *link.Envelope) error {
 	errs := make([]gitlabwire.DocError, 0, len(env.Errors))
 	for _, e := range env.Errors {
@@ -64,6 +64,11 @@ func (c *gitlabClient) documentFailure(ctx context.Context, op string, env *link
 		return denied
 	}
 	c.countEnvelope(env.Resp, errs)
+	if len(env.Data) == 0 || string(env.Data) == "null" {
+		if fe := c.schemaRefused(ctx, op, op, env.Resp, errs); fe != nil {
+			return fe
+		}
+	}
 	return c.core.Fail(ctx, op, transport.Document(http.MethodPost), env.Resp, "", codes.KindUpstream,
 		"the "+op+" document was refused: "+env.Resp.Quote(env.Errors[0].Message).String())
 }
@@ -106,7 +111,7 @@ func (c *githubClient) document(ctx context.Context, row string, req *transport.
 	resp, err := c.core.Do(ctx, req)
 	c.noteResponse(resp)
 	var env githubwire.Envelope
-	decodeErr := transport.Decode(&req.Row, githubResponseBody(resp), &env)
+	decodeErr := transport.Decode(&transport.Row{}, githubResponseBody(resp), &env)
 	if err != nil && (decodeErr != nil || len(env.Errors) == 0 || transport.IsThrottled(err)) {
 		githubMarkSecondary(err, decodeErr == nil, env.Errors)
 		return link.Envelope{}, err
@@ -138,8 +143,10 @@ func (c *gitlabClient) document(ctx context.Context, row string, req *transport.
 	req.AbsoluteURL = c.documentURL
 	req = declare(c.core, row, req)
 	resp, err := c.do(ctx, req)
+	// The envelope holds the data raw; the seam decodes it into the
+	// extension's type under the row's drop list.
 	var env gitlabwire.Envelope
-	decodeErr := transport.Decode(&req.Row, gitlabResponseBody(resp), &env)
+	decodeErr := transport.Decode(&transport.Row{}, gitlabResponseBody(resp), &env)
 	if err != nil && (decodeErr != nil || len(env.Errors) == 0 || transport.IsThrottled(err)) {
 		return link.Envelope{}, err
 	}

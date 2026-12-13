@@ -43,7 +43,7 @@ var securityClasses = []securityClass{
 		queryPerPage, "after", queryAssignee, "ecosystem", "package", "manifest", "severity", "relationship",
 		"classification", "epss_percentage", "scope", "has",
 	), false},
-	{"secret", "ClassSecret", "/repos/{owner}/{repo}/secret-scanning/alerts", floorSecretHidden, "admin", alertList(
+	{variantSecret, "ClassSecret", "/repos/{owner}/{repo}/secret-scanning/alerts", floorSecretHidden, "admin", alertList(
 		queryHideSecret, queryPage, queryPerPage, queryAssignee, "secret_type", "providers", "validity",
 		"is_bypassed", "is_publicly_leaked", "is_multi_repo",
 	), true},

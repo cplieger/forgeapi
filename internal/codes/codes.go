@@ -329,6 +329,12 @@ const (
 	// the feature off or never ran it, where its answer says so: GitHub code
 	// scanning with no analysis. Kind is [KindUnsupported].
 	FeatureOff = "feature_off"
+	// SchemaRefused is a GitLab GraphQL document the instance's schema
+	// refuses: an answer with no data whose every error entry carries a
+	// static-validation code for a name the schema lacks, as Community
+	// Edition and an instance older than the document answer; the evidence
+	// quotes the entries. Kind is [KindUnsupported].
+	SchemaRefused = "schema_refused"
 	// RoleRequired is a credential that holds the scope the route needs on
 	// an account whose role on the repository is below the route's;
 	// [Error.Needs] names the forge's lowest role that suffices. Kind is

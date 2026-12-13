@@ -79,6 +79,16 @@ func (e *Envelope) CarriesData() bool {
 	return len(e.Data) > 0 && string(e.Data) != "null"
 }
 
+// SchemaCodes is graphql-ruby 2.6.10's static-validation codes for a name
+// a document uses that the schema lacks, the version GitLab's Gemfile.lock
+// pins (lib/graphql/static_validation/rules/fields_are_defined_on_type_error.rb,
+// fragment_types_exist_error.rb, arguments_are_defined_error.rb,
+// argument_literals_are_compatible_error.rb, variables_are_input_types_error.rb,
+// variables_are_used_and_defined_error.rb). variableNotUsed is one because a
+// missing field's arguments are never visited, so a variable only it uses
+// reads as unused.
+var SchemaCodes = []string{"undefinedField", "undefinedType", "argumentNotAccepted", "argumentLiteralsIncompatible", "variableRequiresValidType", "variableNotUsed"}
+
 // DocError is one envelope error. Extensions carry GitLab's own discriminator
 // where it sends one.
 type DocError struct {

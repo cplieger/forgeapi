@@ -178,10 +178,11 @@ func TestEveryVariantNamesAKnownPool(t *testing.T) {
 		if len(got) == 0 {
 			continue
 		}
-		if prior, ok := names[e.Method]; ok && !slices.Equal(prior, got) {
+		key := e.Package + " " + e.Method
+		if prior, ok := names[key]; ok && !slices.Equal(prior, got) {
 			t.Errorf("%s on %s maps variants %v, another product %v", e.Method, e.Product, got, prior)
 		}
-		names[e.Method] = got
+		names[key] = got
 	}
 	if PoolService != limits.PoolService {
 		t.Errorf("PoolService = %q, limits.PoolService %q", PoolService, limits.PoolService)

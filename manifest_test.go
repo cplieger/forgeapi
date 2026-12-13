@@ -24,7 +24,7 @@ const manifestPath = "api/manifest.txt"
 var manifestSubjects = []string{
 	modulePath, modulePath + "/creds", modulePath + "/gitcred",
 	modulePath + "/github/owners", modulePath + "/github/actions", modulePath + "/github/apps", modulePath + "/github/merge",
-	modulePath + "/gitlab/merge", modulePath + "/github/security",
+	modulePath + "/gitlab/merge", modulePath + "/github/security", modulePath + "/gitlab/security",
 }
 
 // TestManifestNamesAUseForEveryName renders each exported name of the
