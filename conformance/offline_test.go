@@ -166,6 +166,22 @@ func newClient(p spec.Product, conn forgeapi.Connection, opts ...forgeapi.Option
 	return forgeapi.Open(context.Background(), conn, opts...)
 }
 
+// An anonymous connection reaches Open as it is: newClient binds no placeholder
+// token to it, because Open refuses a connection that sets both a Credential and
+// Anonymous. This is the shape the live lane opens when no token is named.
+func TestNewClientOpensAnAnonymousConnection(t *testing.T) {
+	for _, p := range []spec.Product{spec.GitHub, spec.GitLab} {
+		t.Run(string(p), func(t *testing.T) {
+			srv := httptest.NewServer(http.NotFoundHandler())
+			t.Cleanup(srv.Close)
+			conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(p), Anonymous: true}
+			if _, err := guard(func() (*forgeapi.Client, error) { return newClient(p, conn, offlineOptions(srv)...) }); err != nil {
+				t.Errorf("newClient(%s, anonymous connection) = %v, want a client", p, err)
+			}
+		})
+	}
+}
+
 // instances is each fixture server's instance identity, so every client of
 // one server shares its accounts and no other server's.
 var instances sync.Map
