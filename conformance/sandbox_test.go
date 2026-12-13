@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -394,6 +395,41 @@ func TestAReleaseIsRemovedByItsTagWhileTheListingOmitsIt(t *testing.T) {
 		if removal := slices.Index(seen, "DELETE "+root+tagRoute); removal < release {
 			t.Errorf("%s: requests [%s], want the tag deleted after its release", p, strings.Join(seen, ", "))
 		}
+	}
+}
+
+// GitLab answers the deletion of a release already deleted 403, so a removal
+// reads the release by its tag first and, finding none, deletes the tag alone:
+// a 403 to a blind deletion would fail a cleanup that had nothing to remove.
+func TestAGitLabReleaseAlreadyGoneIsNotDeletedAgain(t *testing.T) {
+	const tag = laneMark + "20261002-120000-release"
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, r.Method+" "+r.URL.EscapedPath())
+		switch {
+		case strings.Contains(r.URL.EscapedPath(), "/releases/"):
+			if r.Method == http.MethodGet {
+				http.Error(w, `{"message":"404 Not Found"}`, http.StatusNotFound)
+				return
+			}
+			http.Error(w, `{"message":"403 Forbidden"}`, http.StatusForbidden)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	l := newLane(spec.GitLab, srv.URL, "lane-token", selector)
+
+	if err := l.removeRelease(t.Context(), tag); err != nil {
+		t.Errorf("removeRelease(%q) with the release gone = %v, want nil", tag, err)
+	}
+	project := "/api/v4/projects/" + url.PathEscape(selector)
+	want := []string{"GET " + project + "/releases/" + tag, "DELETE " + project + "/repository/tags/" + tag}
+	if !slices.Equal(seen, want) {
+		t.Errorf("removeRelease(%q) sent [%s], want [%s]: the read by tag, then the tag alone", tag, strings.Join(seen, ", "), strings.Join(want, ", "))
 	}
 }
 

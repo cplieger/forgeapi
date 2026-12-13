@@ -669,21 +669,26 @@ func (l *lane) deleteRelease(ctx context.Context, r laneRelease) error {
 
 // removeRelease removes the release named by one tag, then the tag, in that
 // order: the Gitea family refuses to delete a tag a release still names. The
-// release is read by its tag rather than found in the listing, because
+// release is read by its tag first rather than found in the listing, because
 // GitHub's listing omits a release for a second or more after its creation
-// answered, and the read by tag finds it at once. GitLab deletes a release by
-// its tag, so it needs no read.
+// answered, and the read by tag finds it at once. GitLab answers the deletion
+// of a release already deleted 403, which says nothing of whether it is gone,
+// so its read says that too.
 func (l *lane) removeRelease(ctx context.Context, tag string) error {
 	r := laneRelease{tag: tag}
+	read := "/releases/tags/" + url.PathEscape(tag)
+	if l.product == spec.GitLab {
+		read = "/releases/" + url.PathEscape(tag)
+	}
+	var row laneRow
+	status, err := l.call(ctx, http.MethodGet, l.repoPath(read), nil, &row, gone...)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusNotFound {
+		return l.deleteTag(ctx, tag)
+	}
 	if l.product != spec.GitLab {
-		var row laneRow
-		status, err := l.call(ctx, http.MethodGet, l.repoPath("/releases/tags/"+url.PathEscape(tag)), nil, &row, gone...)
-		if err != nil {
-			return err
-		}
-		if status == http.StatusNotFound {
-			return l.deleteTag(ctx, tag)
-		}
 		if r.id, err = strconv.ParseInt(string(row.ID), 10, 64); err != nil {
 			return fmt.Errorf("the release named by %s answered no id: %w", tag, err)
 		}
