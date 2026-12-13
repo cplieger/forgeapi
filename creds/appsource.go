@@ -501,14 +501,9 @@ func (s *AppSource) take(ctx context.Context) error {
 
 func (s *AppSource) give() { <-s.gate }
 
-// fresh reports whether t is outside its refresh lead at now: the stored
-// source's lead, capped at half the token's lifetime.
+// fresh is the stored rule's fresh of t, issued when its mint was sent.
 func (t *mintedToken) fresh(now time.Time) bool {
-	lead := time.Duration(refreshLead.Load())
-	if life := t.expiry.Sub(t.sent); life > 0 {
-		lead = min(lead, life/2)
-	}
-	return t.expiry.Sub(now) > lead
+	return fresh(&Record{Issued: t.sent, Expiry: t.expiry}, now)
 }
 
 // handOut answers the cached token while it is outside the refresh lead.
