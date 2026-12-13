@@ -75,6 +75,7 @@ func TestEverySupportAnswerCarriesEvidence(t *testing.T) {
 		"ConnectionCap": stringsOf(forgeapi.ConnectionCapabilities()),
 		"GrantCap":      stringsOf(forgeapi.GrantCapabilities()),
 		"RepoCap":       stringsOf(forgeapi.RepoCapabilities()),
+		"Field":         stringsOf(forgeapi.Fields()),
 	} {
 		if got, want := list, declaredKeys(root, named(keyType)); !slices.Equal(got, want) {
 			t.Errorf("the %s list = %v, want the type's own constants in declaration order %v", keyType, got, want)

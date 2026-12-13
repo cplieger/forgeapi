@@ -2,6 +2,8 @@ package conformance
 
 import (
 	"context"
+	"slices"
+	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -68,6 +70,13 @@ type operation struct {
 	method   string
 	prelude  string
 	mutation bool
+	// readsIssue is a read of the subject's one issue, which a live lane runs
+	// only where its ISSUE variable names one.
+	readsIssue bool
+	// resolve points a live read at an object the instance holds, read before
+	// the counted call, and skips the case where it holds none; the canonical
+	// subject names one offline.
+	resolve func(t *testing.T, c *forgeapi.Client, s *subject)
 }
 
 // The table's fields for what the connection's capabilities answer about the re-run
@@ -123,7 +132,7 @@ func first[T any](s []T) T {
 // checked against the fixture's value, the same string on every product; a field
 // the table marks unmeasured on a product is skipped there by the driver, with the
 // reason; and a field no normalized value is fixed for is named in the record.
-var operations = []operation{
+var operations = slices.Concat([]operation{
 	{
 		method:    "Client.Whoami",
 		zero:      forgeapi.Account{},
@@ -140,6 +149,8 @@ var operations = []operation{
 				eq("Email", g.Email, accountEmail),
 				eq("WebURL", g.WebURL, accountWeb),
 				eq("Scopes", g.Scopes, []string{"repo", "workflow"}),
+				eq("CreatedAt", g.CreatedAt, createdAt),
+				eq("Kind", g.Kind, forgeapi.AccountKindUser),
 			}
 		},
 	},
@@ -167,24 +178,7 @@ var operations = []operation{
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return c.ReadRepo(ctx, forgeapi.ByRef(s.repo))
 		},
-		expect: func(p spec.Product, got any) []check {
-			g := got.(forgeapi.Repository)
-			return append(affordanceChecks("Affordances.", g.Affordances), []check{
-				eq("Ref", g.Ref, repoRef(p)),
-				eq("ForgeID", g.ForgeID, int64(repoForgeID)),
-				eq("Owner.ForgeID", g.Owner.ForgeID, int64(ownerID)),
-				eq("Owner.Login", g.Owner.Login, owner),
-				eq("Owner.Kind", g.Owner.Kind, forgeapi.OwnerOrg),
-				present("Owner.WebURL", g.Owner.WebURL, ""),
-				eq("Description", g.Description, repoDesc),
-				eq("WebURL", g.WebURL, repoWebURL),
-				eq("CloneURL", g.CloneURL, repoCloneURL),
-				eq("UpdatedAt", g.UpdatedAt, updatedAt),
-				eq("Private", g.Private, false),
-				eq("Archived", g.Archived, false),
-				eq("Fork", g.Fork, false),
-			}...)
-		},
+		expect: func(p spec.Product, got any) []check { return repoChecks(p, got.(forgeapi.Repository)) },
 	},
 	{
 		method: "Client.ListOwners",
@@ -225,7 +219,7 @@ var operations = []operation{
 			g := got.(forgeapi.Page[forgeapi.Repository])
 			row := first(g.Items)
 			a := row.Affordances
-			return append(affordanceChecks("Items[].Affordances.", a), []check{
+			return slices.Concat(affordanceChecks("Items[].Affordances.", a), []check{
 				eq("Items[].Ref", row.Ref, repoRef(p)),
 				eq("Items[].ForgeID", row.ForgeID, int64(repoForgeID)),
 				eq("Items[].Owner.ForgeID", row.Owner.ForgeID, int64(ownerID)),
@@ -235,14 +229,14 @@ var operations = []operation{
 				eq("Items[].WebURL", row.WebURL, repoWebURL),
 				eq("Items[].CloneURL", row.CloneURL, repoCloneURL),
 				eq("Items[].UpdatedAt", row.UpdatedAt, updatedAt),
-				eq("Items[].Private", row.Private, false),
+				eq("Items[].Visibility", row.Visibility, forgeapi.VisibilityPublic),
 				eq("Items[].Archived", row.Archived, false),
 				eq("Items[].Fork", row.Fork, false),
 				eq("Next", g.Next, forgeapi.Cursor("")),
 				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
 				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
 				eq("Total", g.Total, new(1)),
-			}...)
+			}, repoFieldChecks("Items[].", row))
 		},
 	},
 	{
@@ -325,6 +319,25 @@ var operations = []operation{
 			}
 		},
 	},
+}, workItemOperations, repoWriteOperations)
+
+// repoChecks is the canonical repository, as a single read answers it.
+func repoChecks(p spec.Product, g forgeapi.Repository) []check {
+	return slices.Concat(affordanceChecks("Affordances.", g.Affordances), []check{
+		eq("Ref", g.Ref, repoRef(p)),
+		eq("ForgeID", g.ForgeID, int64(repoForgeID)),
+		eq("Owner.ForgeID", g.Owner.ForgeID, int64(ownerID)),
+		eq("Owner.Login", g.Owner.Login, owner),
+		eq("Owner.Kind", g.Owner.Kind, forgeapi.OwnerOrg),
+		present("Owner.WebURL", g.Owner.WebURL, ""),
+		eq("Description", g.Description, repoDesc),
+		eq("WebURL", g.WebURL, repoWebURL),
+		eq("CloneURL", g.CloneURL, repoCloneURL),
+		eq("UpdatedAt", g.UpdatedAt, updatedAt),
+		eq("Visibility", g.Visibility, forgeapi.VisibilityPublic),
+		eq("Archived", g.Archived, false),
+		eq("Fork", g.Fork, false),
+	}, repoFieldChecks("", g))
 }
 
 // affordanceChecks is the normalized repository affordances, one statement serving
@@ -351,3 +364,18 @@ func verdictOf[T any](v T, _ forgeapi.Evidence) T { return v }
 
 // evidenceOf is a support answer's second result.
 func evidenceOf[T any](_ T, ev forgeapi.Evidence) forgeapi.Evidence { return ev }
+
+// repoFieldChecks is the canonical repository's times, flags and topics, a
+// non-fork pushed when it was last updated and never archived.
+func repoFieldChecks(prefix string, g forgeapi.Repository) []check {
+	return []check{
+		eq(prefix+"CreatedAt", g.CreatedAt, createdAt),
+		eq(prefix+"PushedAt", g.PushedAt, updatedAt),
+		eq(prefix+"ArchivedAt", g.ArchivedAt, time.Time{}),
+		eq(prefix+"Parent", g.Parent, forgeapi.RepoRef{}),
+		eq(prefix+"Topics", g.Topics, []string{repoTopic}),
+		eq(prefix+"IsTemplate", g.IsTemplate, false),
+		eq(prefix+"Mirror", g.Mirror, false),
+		eq(prefix+"Empty", g.Empty, false),
+	}
+}

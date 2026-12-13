@@ -1,0 +1,58 @@
+{
+  "//": "cut from the Repository, Commit, StatusCheckRollup, StatusCheckRollupContextConnection, StatusContext and RateLimit types of GitHub's published GraphQL schema, read 2026-12-12, in the CommitRollup document's selection; owner, repository, login, ids, URLs and times replaced with the canonical subject",
+  "routes": [
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "rateLimit": {
+            "cost": 1,
+            "limit": 5000,
+            "nodeCount": 100,
+            "remaining": 4999,
+            "resetAt": "2026-01-02T01:00:00Z",
+            "used": 1
+          },
+          "repository": {
+            "databaseId": 7,
+            "nameWithOwner": "example/example",
+            "object": {
+              "__typename": "Commit",
+              "oid": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+              "statusCheckRollup": {
+                "contexts": {
+                  "totalCount": 1,
+                  "checkRunCountsByState": [],
+                  "statusContextCountsByState": [
+                    {
+                      "state": "SUCCESS",
+                      "count": 1
+                    }
+                  ],
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": "Y3Vyc29yOjE="
+                  },
+                  "nodes": [
+                    {
+                      "__typename": "StatusContext",
+                      "context": "example/build",
+                      "description": "Example build.",
+                      "targetUrl": "https://ci.example/build/1",
+                      "state": "SUCCESS",
+                      "createdAt": "2026-01-01T00:00:00Z"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

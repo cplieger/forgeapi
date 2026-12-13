@@ -196,7 +196,7 @@ func (c *gitlabClient) moved(ctx context.Context, op string, resp *transport.Res
 	reason := "this project answered from another address, which on this product is a rename or a transfer, and no readable project answered there, so re-point by its forge id or by listing the repositories again"
 	var to *Repository
 	if err == nil && record.PathWithNamespace != "" {
-		home := gitlabNormalizeRepo(record)
+		home := gitlabNormalizeRepo(c.core, record)
 		if err := c.narrowPush(ctx, op, &home.Affordances); err != nil {
 			return err
 		}

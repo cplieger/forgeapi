@@ -99,12 +99,15 @@ type (
 	RestUser struct {
 		// Bot is absent on an issue row's author, measured on gitlab.com
 		// 2026-10-11, and present on a merge request row's.
-		Bot      *bool  `json:"bot"`
-		Username string `json:"username"`
-		Name     string `json:"name"`
-		Email    string `json:"email"`
-		WebURL   string `json:"web_url"`
-		ID       int64  `json:"id"`
+		Bot *bool `json:"bot"`
+		// CreatedAt is the account's creation, which the User entity sends
+		// to a reader of the profile (lib/api/entities/user.rb:10-12).
+		CreatedAt time.Time `json:"created_at"`
+		Username  string    `json:"username"`
+		Name      string    `json:"name"`
+		Email     string    `json:"email"`
+		WebURL    string    `json:"web_url"`
+		ID        int64     `json:"id"`
 	}
 
 	// RestNamespace is a namespace record: a user's or a group's.
@@ -134,7 +137,11 @@ type (
 		Description       string           `json:"description"`
 		WebURL            string           `json:"web_url"`
 		CloneURL          string           `json:"http_url_to_repo"`
+		CreatedAt         time.Time        `json:"created_at"`
 		LastActivityAt    time.Time        `json:"last_activity_at"`
+		Topics            []string         `json:"topics"`
+		EmptyRepo         bool             `json:"empty_repo"`
+		Mirror            bool             `json:"mirror"`
 		Visibility        string           `json:"visibility"`
 		DefaultBranch     string           `json:"default_branch"`
 		IssuesEnabled     *bool            `json:"issues_enabled"`
@@ -146,8 +153,11 @@ type (
 		ForkedFrom        *RestProjectRef  `json:"forked_from_project"`
 	}
 
-	// RestProjectRef is a fork's parent, read only for its presence.
-	RestProjectRef struct{}
+	// RestProjectRef is a fork's parent, a BasicProjectDetails
+	// (lib/api/entities/project_details.rb:6-11).
+	RestProjectRef struct {
+		PathWithNamespace string `json:"path_with_namespace"`
+	}
 
 	// RestMetadata is the metadata endpoint's answer.
 	RestMetadata struct {

@@ -52,6 +52,7 @@ type githubInstance struct {
 	server   *httptest.Server
 	headers  http.Header
 	bodies   map[string]string
+	types    map[string]string
 	queries  map[string]url.Values
 	routes   map[string]string
 	statuses map[string]int
@@ -67,6 +68,7 @@ func githubNewInstance() *githubInstance {
 		own:      FakeInstance(),
 		headers:  http.Header{},
 		bodies:   map[string]string{},
+		types:    map[string]string{},
 		queries:  map[string]url.Values{},
 		routes:   map[string]string{},
 		statuses: map[string]int{},
@@ -170,6 +172,7 @@ func githubNewHarness(t *testing.T, routes map[string]string, opts ...Option) *g
 		in.queries[key] = r.URL.Query()
 		if body != "" {
 			in.bodies[key] = body
+			in.types[key] = r.Header.Get("Content-Type")
 		}
 		maps.Copy(w.Header(), in.headers)
 		maps.Copy(w.Header(), in.answers[key])

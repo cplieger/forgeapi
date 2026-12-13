@@ -51,7 +51,10 @@ func (f *repoListForge) serve(t *testing.T) *httptest.Server {
 		}
 		f.mu.Lock()
 		f.sent = append(f.sent, repoListSent{key: key, query: r.URL.Query(), body: string(body)})
-		a, ok := f.answers[key]
+		a, ok := f.answers[key+"?"+r.URL.RawQuery]
+		if !ok {
+			a, ok = f.answers[key]
+		}
 		f.mu.Unlock()
 		if !ok {
 			a = repoListAnswer{status: http.StatusNotFound, body: `{"message":"Not Found"}`}
@@ -234,32 +237,123 @@ func TestWithVisibilityIsSentAsTheForgesFilterWhereItHasOne(t *testing.T) {
 	})
 }
 
-func TestWithVisibilityFiltersTheRowsWhereTheForgeHasNoFilter(t *testing.T) {
-	t.Run("gitlab_private", func(t *testing.T) {
-		header := http.Header{"X-Total": {"3"}}
-		f := newRepoListForge(map[string]repoListAnswer{repoListGitLab: {header: header, body: repoRows(
-			gitlabListRow(1, "public"), gitlabListRow(2, "internal"), gitlabListRow(3, "private"),
-		)}})
-		page, err := repoListClient(t, "gitlab", f, "").ListRepos(t.Context(), WithVisibility(VisibilityPrivate))
-		if err != nil {
-			t.Fatalf("ListRepos = %v", err)
-		}
-		if got := repoIDs(page); !slices.Equal(got, []int64{2, 3}) || page.Total != nil {
-			t.Errorf("ListRepos(VisibilityPrivate) = rows %v, Total %v, want the internal and private rows and no Total", got, page.Total)
-		}
-		if q := f.last(t, repoListGitLab).query; q.Has("visibility") {
-			t.Errorf("ListRepos(VisibilityPrivate) sent visibility=%q, want none: the parameter names one level", q.Get("visibility"))
+// GitLab answers a private profile's projects as an empty list, and its
+// visibility parameter holds the list to one level ("List a user's
+// projects", doc/api/projects.md), so an empty first page is hidden only
+// where no filter was sent or the user's projects at every level are empty
+// too; a page the private filter emptied on the client is not.
+func TestGitLabAUserNamespacesEmptyFirstPageIsProfileHidden(t *testing.T) {
+	const (
+		userRoute = "GET /api/v4/users/example/projects"
+		probe     = userRoute + "?page=1&per_page=1"
+	)
+	for _, test := range []struct {
+		answers map[string]repoListAnswer
+		name    string
+		opts    []ListOption
+		sent    int
+		hidden  bool
+	}{
+		{name: "an_unfiltered_empty_list", answers: map[string]repoListAnswer{userRoute: {body: repoRows()}}, sent: 1, hidden: true},
+		{
+			name: "a_filtered_empty_list_of_a_user_with_projects", opts: []ListOption{WithVisibility(VisibilityPrivate)}, sent: 2,
+			answers: map[string]repoListAnswer{userRoute: {body: repoRows()}, probe: {body: repoRows(gitlabListRow(3, "public"))}},
+		},
+		{
+			name: "a_filtered_empty_list_of_a_hidden_profile", opts: []ListOption{WithVisibility(VisibilityPrivate)}, sent: 2, hidden: true,
+			answers: map[string]repoListAnswer{userRoute: {body: repoRows()}, probe: {body: repoRows()}},
+		},
+		{
+			name: "a_list_the_private_filter_emptied", opts: []ListOption{WithVisibility(VisibilityPrivate)}, sent: 1,
+			answers: map[string]repoListAnswer{userRoute: {body: repoRows(gitlabListRow(3, "public"))}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newRepoListForge(test.answers)
+			page, err := repoListClient(t, "gitlab", f, "").ListRepos(t.Context(), append([]ListOption{WithOwner("example")}, test.opts...)...)
+			if err != nil || len(page.Items) != 0 {
+				t.Fatalf("ListRepos = (%+v, %v), want no rows", page, err)
+			}
+			if hidden := page.Partial != nil && page.Partial.Reason == PartialProfileHidden; hidden != test.hidden {
+				t.Errorf("ListRepos = partial %+v, want profile_hidden %t", page.Partial, test.hidden)
+			}
+			sent := 0
+			for _, key := range f.keys() {
+				if key == userRoute {
+					sent++
+				}
+			}
+			if sent != test.sent {
+				t.Errorf("ListRepos sent the user route %d times, want %d", sent, test.sent)
+			}
+		})
+	}
+	t.Run("list_all_of_a_filtered_empty_list", func(t *testing.T) {
+		f := newRepoListForge(map[string]repoListAnswer{userRoute: {body: repoRows()}, probe: {body: repoRows(gitlabListRow(3, "public"))}})
+		c := repoListClient(t, "gitlab", f, "")
+		rows, err := ListAll(t.Context(), c.ListRepos, func(r Repository) int64 { return r.ForgeID }, WithOwner("example"), WithVisibility(VisibilityPrivate))
+		if err != nil || len(rows) != 0 {
+			t.Errorf("ListAll = (%+v, %v), want the whole empty list", rows, err)
 		}
 	})
+}
+
+// GitLab's projects routes take visibility as public, internal or private
+// (doc/api/projects.md "List all projects"), one level each, so the route
+// holds the list to the filter and X-Total counts it.
+func TestGitLabWithVisibilitySendsTheLevel(t *testing.T) {
+	for v, level := range map[Visibility]string{VisibilityPrivate: "private", VisibilityPublic: "public", VisibilityInternal: "internal"} {
+		t.Run(level, func(t *testing.T) {
+			f := newRepoListForge(map[string]repoListAnswer{repoListGitLab: {header: http.Header{"X-Total": {"1"}}, body: repoRows(gitlabListRow(4, level))}})
+			page, err := repoListClient(t, "gitlab", f, "").ListRepos(t.Context(), WithVisibility(v))
+			if err != nil || !slices.Equal(repoIDs(page), []int64{4}) || page.Total == nil || *page.Total != 1 {
+				t.Fatalf("ListRepos(%v) = (%+v, %v), want the row and its Total", v, page, err)
+			}
+			if got := f.last(t, repoListGitLab).query.Get("visibility"); got != level {
+				t.Errorf("ListRepos(%v) sent visibility=%q, want %q", v, got, level)
+			}
+		})
+	}
+}
+
+// GitHub's /user/repos takes visibility as all, public or private, and an
+// internal repository is private there (its REST "private" is true), so
+// the private and internal filters both send private and drop the other's
+// rows.
+func TestGitHubThePrivateAndInternalFiltersShareTheRoutesPrivate(t *testing.T) {
+	row := func(id int, visibility string) string {
+		return `{"id":` + strconv.Itoa(id) + `,"full_name":"example/r` + strconv.Itoa(id) + `","private":true,"visibility":"` + visibility +
+			`","owner":{"id":7,"login":"example","type":"Organization"}}`
+	}
+	for v, want := range map[Visibility]int64{VisibilityPrivate: 1, VisibilityInternal: 2} {
+		t.Run(v.String(), func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{"GET /api/v3/user/repos": repoRows(row(1, "private"), row(2, "internal"))})
+			page, err := h.client.ListRepos(t.Context(), WithVisibility(v))
+			if err != nil || !slices.Equal(repoIDs(page), []int64{want}) {
+				t.Fatalf("ListRepos(%v) = (%v, %v), want row %d alone", v, repoIDs(page), err, want)
+			}
+			h.instance.mu.Lock()
+			got := h.instance.queries["GET /api/v3/user/repos"].Get("visibility")
+			h.instance.mu.Unlock()
+			if got != "private" {
+				t.Errorf("ListRepos(%v) sent visibility=%q, want private", v, got)
+			}
+		})
+	}
+}
+
+func TestWithVisibilityFiltersTheRowsWhereTheForgeHasNoFilter(t *testing.T) {
+	internal := `{"id":3,"full_name":"example/r3","private":false,"internal":true,"owner":{"id":7,"login":"example","type":"Organization"}}`
 	for _, test := range []struct {
 		visibility Visibility
 		want       []int64
 	}{
 		{VisibilityPrivate, []int64{2}},
 		{VisibilityPublic, []int64{1}},
+		{VisibilityInternal, []int64{3}},
 	} {
 		t.Run("gitea_"+strconv.Itoa(int(test.visibility)), func(t *testing.T) {
-			f := newRepoListForge(map[string]repoListAnswer{repoListGitea: {header: http.Header{"X-Total-Count": {"2"}}, body: repoRows(giteaListRow(1, false), giteaListRow(2, true))}})
+			f := newRepoListForge(map[string]repoListAnswer{repoListGitea: {header: http.Header{"X-Total-Count": {"3"}}, body: repoRows(giteaListRow(1, false), giteaListRow(2, true), internal)}})
 			page, err := repoListClient(t, "gitea", f, "28.0.0").ListRepos(t.Context(), WithVisibility(test.visibility))
 			if err != nil {
 				t.Fatalf("ListRepos = %v", err)
@@ -283,7 +377,7 @@ func TestWithVisibilityFiltersTheRowsWhereTheForgeHasNoFilter(t *testing.T) {
 
 func TestWithVisibilityRefusesAnyOtherValueAndAnyOtherList(t *testing.T) {
 	for _, product := range []string{"github", "gitlab", "gitea"} {
-		for _, v := range []Visibility{VisibilityUnknown, VisibilityPublic + 1, -1} {
+		for _, v := range []Visibility{VisibilityUnknown, VisibilityInternal + 1, -1} {
 			t.Run(product+"_"+strconv.Itoa(int(v)), func(t *testing.T) {
 				f := newRepoListForge(map[string]repoListAnswer{})
 				_, err := repoListClient(t, product, f, "28.0.0").ListRepos(t.Context(), WithVisibility(v))
@@ -400,7 +494,7 @@ func TestListAllUnderNoPageBudgetSendsNothingOnEveryListReposArm(t *testing.T) {
 
 func githubOwnedNode(id int, private bool) string {
 	return `{"databaseId":` + strconv.Itoa(id) + `,"nameWithOwner":"example/r` + strconv.Itoa(id) + `","url":"https://forge.example/example/r` +
-		strconv.Itoa(id) + `","isPrivate":` + strconv.FormatBool(private) + `}`
+		strconv.Itoa(id) + `","visibility":"` + map[bool]string{true: "PRIVATE", false: "PUBLIC"}[private] + `"}`
 }
 
 func githubOwnedPage(nodes ...string) string {

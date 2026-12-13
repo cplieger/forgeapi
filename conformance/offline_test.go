@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -109,6 +110,11 @@ func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, bool) 
 // no route answers is recorded and answered with a status the library maps to a
 // failure, so a family reaching an undocumented route fails the case and names the
 // route it reached rather than passing on a body it was not meant to see.
+// originToken is the fixture body text that stands for the test server's
+// own origin, which an answer naming an address the client compares with
+// its connection carries: the server's port is chosen when it starts.
+const originToken = "{origin}"
+
 func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server, *recorder) {
 	t.Helper()
 	rec := &recorder{spent: make([]int, len(f.Routes))}
@@ -138,7 +144,7 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 			w.Header().Set(k, v)
 		}
 		w.WriteHeader(route.Status)
-		if _, err := w.Write(route.payload()); err != nil {
+		if _, err := w.Write(bytes.ReplaceAll(route.payload(), []byte(originToken), []byte("http://"+r.Host))); err != nil {
 			t.Errorf("Setup: writing the fixture response for %s %s: %v", r.Method, r.URL.EscapedPath(), err)
 		}
 	}))
@@ -301,8 +307,9 @@ func checkPin(t *testing.T, e spec.Entry, sends []sent) {
 	if e.Product != spec.GitHub {
 		return
 	}
-	read := false
+	read, rest := false, false
 	for _, s := range sends {
+		rest = rest || s.path != "/graphql"
 		want := ""
 		if read && s.path != "/graphql" {
 			want = "2026-03-10"
@@ -312,7 +319,7 @@ func checkPin(t *testing.T, e spec.Entry, sends []sent) {
 		}
 		read = read || strings.HasSuffix(s.path, "/versions")
 	}
-	if !read && len(sends) > 0 {
+	if !read && rest {
 		t.Errorf("%s on GitHub sent %v with no versions read, want it before the first REST request", e.Method, sends)
 	}
 }
@@ -344,16 +351,17 @@ func (l *attemptLog) since(n int) []forgeapi.Attempt {
 	return slices.Clone(l.seen[n:])
 }
 
-// checkAttempts is the wire half of the pool mapping (6497): every attempt of
-// the call carries one of its entry's variants, the first the pool and price
-// of the row that variant starts on, and every one the pool and price of a
-// row its operation declares on the product; an entry mapping no variant
-// sends no attempt.
+// checkAttempts is the wire half of the pool mapping: every attempt of the
+// call carries one of its entry's variants, the first after any versions read
+// ([startsAt]) the pool and price of the row that variant starts on, and every
+// one the pool, price and write mark of a row its operation declares on the
+// product; an entry mapping no variant sends no attempt.
 func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 	t.Helper()
 	if len(e.Variants) == 0 && len(attempts) > 0 {
 		t.Errorf("%s on %s maps no variant and sent %d attempt(s): %+v", e.Method, e.Product, len(attempts), attempts)
 	}
+	lead := startsAt(e, attempts)
 	for i, a := range attempts {
 		_, start, ok := spec.Start(e.Product, a.Variant)
 		if !ok || !slices.ContainsFunc(e.Variants, func(v spec.Variant) bool { return v.Name == a.Variant }) {
@@ -363,7 +371,7 @@ func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 		if a.Pool == "" {
 			t.Errorf("%s on %s: attempt %d (%s, %s) carries no pool", e.Method, e.Product, a.Seq, a.Op, a.Variant)
 		}
-		if i == 0 && !charged(&start, a) {
+		if i == lead && !charged(&start, a) {
 			t.Errorf("%s on %s: first attempt %+v, want its variant's row %+v", e.Method, e.Product, a, start)
 		}
 		if !slices.ContainsFunc(rowsOf(e.Product, a.Op), func(r spec.Row) bool { return charged(&r, a) }) {
@@ -372,9 +380,26 @@ func checkAttempts(t *testing.T, e spec.Entry, attempts []forgeapi.Attempt) {
 	}
 }
 
-// charged reports whether attempt a carries row's pool and price.
+// startsAt is the index of the attempt a call's own first row sends: GitHub's
+// versions read goes before it on a connection that holds no pin, charged as
+// itself where that row is a write.
+func startsAt(e spec.Entry, attempts []forgeapi.Attempt) int {
+	if len(attempts) == 0 {
+		return 0
+	}
+	_, start, ok := spec.Start(e.Product, attempts[0].Variant)
+	versions := slices.IndexFunc(e.Rows, func(r spec.Row) bool { return r.Name == "GET /versions" })
+	n := 0
+	for ok && versions >= 0 && n < len(attempts) && !charged(&start, attempts[n]) && charged(&e.Rows[versions], attempts[n]) {
+		n++
+	}
+	return n
+}
+
+// charged reports whether attempt a carries row's pool and price, and the
+// write mark exactly where row is a write.
 func charged(row *spec.Row, a forgeapi.Attempt) bool {
-	return a.Pool == row.Pool && a.Estimate == row.Estimate && a.Points == row.Points
+	return a.Pool == row.Pool && a.Estimate == row.Estimate && a.Points == row.Points && a.Write == (row.Exchange == spec.ExchangeWrite)
 }
 
 // rowsOf is every row operation op declares on product p.
@@ -793,6 +818,15 @@ func TestEveryCaseRejectsAZeroAnswer(t *testing.T) {
 	}
 }
 
+// answerChecks is the checks op's contract declares on product p's answer,
+// none for an operation that answers an error alone.
+func answerChecks(op operation, p spec.Product) []check {
+	if op.expect == nil {
+		return nil
+	}
+	return op.expect(p, op.zero)
+}
+
 // TestEveryAssertableDepartureIsAsserted holds the suite to the claim that it
 // asserts each product's departures: every table row that is not an unmeasured
 // cell names a field, and some case's contract has to declare that field, or the
@@ -814,7 +848,7 @@ func TestEveryAssertableDepartureIsAsserted(t *testing.T) {
 			continue
 		}
 		declared := map[string]bool{}
-		for _, c := range op.expect(e.Product, op.zero) {
+		for _, c := range answerChecks(op, e.Product) {
 			declared[c.path] = true
 		}
 		for _, path := range op.errorArms {

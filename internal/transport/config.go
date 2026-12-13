@@ -147,6 +147,7 @@ type Counters struct {
 // Bounds are the per-operation knobs, resolved.
 type Bounds struct {
 	ListPages           int
+	StatusPages         int
 	Retries             int
 	ReadConcurrency     int
 	MutationConcurrency int
@@ -195,14 +196,22 @@ type PoolState struct {
 
 // ListSettings is one list call's paging settings.
 type ListSettings struct {
+	Since         time.Time
 	After         Cursor
 	Owner         string
+	TagPrefix     string
+	Labels        []string
 	PageBound     int
 	Visibility    Visibility
 	RunState      RunState
+	State         ListState
 	OwnerSet      bool
 	VisibilitySet bool
 	RunStateSet   bool
+	StateSet      bool
+	LabelsSet     bool
+	SinceSet      bool
+	TagPrefixSet  bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility
@@ -214,6 +223,7 @@ const (
 	visibilityAny Visibility = iota
 	VisibilityPrivate
 	VisibilityPublic
+	VisibilityInternal
 )
 
 // RunState is a run list's state filter, numbered as the root RunState is.
@@ -225,6 +235,18 @@ const (
 	RunInProgress
 	RunWaiting
 	RunCompleted
+)
+
+// ListState is an item list's state filter, numbered as the root ListState
+// is.
+type ListState int
+
+// The ListState members.
+const (
+	ListStateOpen ListState = iota + 1
+	ListStateClosed
+	ListStateMerged
+	ListStateAll
 )
 
 // Move is a repository's move as the transport reads it from a Location: its

@@ -63,6 +63,19 @@ const (
 // describes.
 type Field string
 
+// The fields, which [Fields] lists.
+const (
+	// FieldRunCreatedAt is whether a run's [Run.CreatedAt] arrives, which a
+	// [WithSince] bound reads: no on Gitea before 28, whose run record
+	// carries no created_at, yes on every other product.
+	FieldRunCreatedAt Field = "run_created_at"
+	// FieldRunWaitingOn is whether a run held for a person reads
+	// [RunWaiting] with its [Run.WaitingOn]: no on Gitea, whose run record
+	// tells a run held for approval from one held by a concurrency group
+	// nowhere, so such a run reads [RunQueued]; yes on every other product.
+	FieldRunWaitingOn Field = "run_waiting_on"
+)
+
 // GrantCap names one thing a credential may be able to do on its instance.
 type GrantCap string
 
@@ -93,6 +106,18 @@ const (
 type verdict struct {
 	ev Evidence
 	s  Support
+}
+
+// archivedOr is v, or a confident no where the repository record says it is
+// archived: every forge refuses a push to an archived repository
+// (https://docs.github.com/en/repositories/archiving-a-github-repository/archiving-repositories,
+// GitLab's config/authz/permission_groups/internal/project/archived.yml:132
+// at v19.6.3-ee, Gitea's and Forgejo's routers/private/serv.go:311).
+func archivedOr(archived bool, v *verdict) verdict {
+	if archived {
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceResponseBody, Detail: "the repository record is archived, which no role pushes to"}}
+	}
+	return *v
 }
 
 // answerAt hands out m's verdict on k with fresh slices: a verdict is shared by
@@ -304,7 +329,7 @@ const (
 // String returns the member's wire spelling: "unread", "read", "refused" or
 // "failed".
 func (v VersionState) String() string {
-	return nameOf([]string{"unread", "read", "refused", "failed"}, v)
+	return nameOf([]string{"unread", "read", "refused", memberFailed}, v)
 }
 
 var _ fmt.Stringer = VersionState(0)
@@ -354,6 +379,37 @@ func (c *ConnectionCaps) hold(k ConnectionCap, s Support, ev Evidence) {
 		c.caps = map[ConnectionCap]verdict{}
 	}
 	c.caps[k] = verdict{s: s, ev: ev}
+}
+
+// giteaRunDated is the first Gitea release whose run record carries
+// created_at and updated_at (modules/structs/repo_actions.go at v28.4.0).
+const giteaRunDated = "28"
+
+// withFields holds caps' field verdicts, read from its product and the
+// version it holds.
+func withFields(caps *ConnectionCaps) {
+	if caps.Product == ProductUnknown {
+		return
+	}
+	caps.fields = map[Field]verdict{
+		FieldRunCreatedAt: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "every run record of this product carries its creation time"}},
+		FieldRunWaitingOn: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's run record tells a run held for a person"}},
+	}
+	if caps.Product != ProductGitea {
+		return
+	}
+	caps.fields[FieldRunWaitingOn] = verdict{s: SupportNo, ev: Evidence{
+		Source: EvidenceDefault,
+		Detail: "Gitea's run record carries no approval flag, and its status spells a run held for approval as it spells one held by a concurrency group",
+	}}
+	switch {
+	case caps.VersionState == VersionRead && spec.VersionAtLeast(caps.Version, giteaRunDated):
+		caps.fields[FieldRunCreatedAt] = verdict{s: SupportYes, ev: Evidence{Source: EvidenceVersion, Detail: "sent from " + giteaRunDated}}
+	case caps.VersionState == VersionRead:
+		caps.fields[FieldRunCreatedAt] = verdict{s: SupportNo, ev: Evidence{Source: EvidenceVersion, Detail: "sent from " + giteaRunDated, Floor: giteaRunDated}}
+	default:
+		caps.fields[FieldRunCreatedAt] = verdict{s: SupportUnknown, ev: Evidence{Source: EvidenceMetadata, Detail: "the instance's version is not read yet"}}
+	}
 }
 
 // pacingSupport is the CapPacing answer a standing reads as.

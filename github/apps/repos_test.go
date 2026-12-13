@@ -109,7 +109,7 @@ func TestTheInventoryAnswersOnlyOnASourceReportingTheWholeGrant(t *testing.T) {
 				if err != nil || !slices.Equal(ids(all), []int64{1, 2, 3}) {
 					t.Errorf("the walk = (%v, %v), want A, B and private C", ids(all), err)
 				}
-				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || !r.Private || r.Ref.Selector != "octo-org/c" {
+				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || r.Visibility != forgeapi.VisibilityPrivate || r.Ref.Selector != "octo-org/c" {
 					t.Errorf("ReadInstallationRepo(C) = (%+v, %v), want private C", r, err)
 				}
 			})
@@ -120,7 +120,7 @@ func TestTheInventoryAnswersOnlyOnASourceReportingTheWholeGrant(t *testing.T) {
 				if err != nil || !slices.Equal(ids(all), []int64{1, 2, 3}) {
 					t.Errorf("the walk = (%v, %v), want A, B and private C", ids(all), err)
 				}
-				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || !r.Private {
+				if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || r.Visibility != forgeapi.VisibilityPrivate {
 					t.Errorf("ReadInstallationRepo(C) = (%+v, %v), want private C", r, err)
 				}
 			})
@@ -275,7 +275,7 @@ func TestReadInstallationRepoAsksTheAppWhetherTheInstallationHoldsAPublicReposit
 			n := len(f.Requests())
 			r, err := apps.ReadInstallationRepo(t.Context(), c, test.id)
 			if test.kind == forgeapi.KindUnknown {
-				if err != nil || r.ForgeID != test.id || r.Private {
+				if err != nil || r.ForgeID != test.id || r.Visibility != forgeapi.VisibilityPublic {
 					t.Errorf("ReadInstallationRepo(%d) = (%+v, %v), want the public repository", test.id, r, err)
 				}
 			} else if e := asError(t, err); e.Kind != test.kind || e.Code != test.code || r.ForgeID != 0 {
@@ -312,11 +312,27 @@ func TestReadInstallationRepoAsksNothingMoreOfAPrivateRepository(t *testing.T) {
 	f := estate(t, forgeapi.ProductGitHubCom)
 	c := installationClient(t, f, creds.FullGrant())
 	n := len(f.Requests())
-	if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || !r.Private {
+	if r, err := apps.ReadInstallationRepo(t.Context(), c, 3); err != nil || r.ForgeID != 3 || r.Visibility != forgeapi.VisibilityPrivate {
 		t.Errorf("ReadInstallationRepo(C) = (%+v, %v), want private C", r, err)
 	}
 	if got := own(f, n); !slices.Equal(got, []string{readCRoute}) {
 		t.Errorf("the read sent %v, want only %s", got, readCRoute)
+	}
+}
+
+// An internal repository is one its enterprise's members see
+// (https://docs.github.com/en/repositories/creating-and-managing-repositories/about-repositories#about-internal-repositories),
+// never served to any token, so it needs no App lookup either.
+func TestReadInstallationRepoAsksNothingMoreOfAnInternalRepository(t *testing.T) {
+	f := estateOf(t, forgeapi.ProductGitHubCom, &githubtest.Installation{ID: 42, Account: octoOrg, Selected: true, Repos: []int64{4}})
+	f.AddRepo(&githubtest.Repo{ID: 4, Name: "d", Owner: octoOrg, DefaultBranch: "main", Private: true, Internal: true})
+	c := installationClient(t, f, creds.FullGrant())
+	n := len(f.Requests())
+	if r, err := apps.ReadInstallationRepo(t.Context(), c, 4); err != nil || r.ForgeID != 4 || r.Visibility != forgeapi.VisibilityInternal {
+		t.Errorf("ReadInstallationRepo(D) = (%+v, %v), want internal D", r, err)
+	}
+	if got := own(f, n); !slices.Equal(got, []string{"GET /repositories/4"}) {
+		t.Errorf("the read sent %v, want only GET /repositories/4", got)
 	}
 }
 

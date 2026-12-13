@@ -75,8 +75,8 @@ var jobConclusions = map[string]forgeapi.CheckState{
 	"timed_out":    forgeapi.CheckFailing,
 	actionRequired: forgeapi.CheckFailing,
 	"neutral":      forgeapi.CheckNeutral,
-	"skipped":      forgeapi.CheckNeutral,
-	"cancelled":    forgeapi.CheckNeutral,
+	"skipped":      forgeapi.CheckSkipped,
+	"cancelled":    forgeapi.CheckCancelled,
 }
 
 // Attempts is which of a run's attempts [ListJobs] lists the jobs of.

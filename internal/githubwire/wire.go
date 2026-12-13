@@ -32,16 +32,40 @@ type (
 		NameWithOwner      string      `json:"nameWithOwner"`
 		Description        string      `json:"description"`
 		URL                string      `json:"url"`
-		IsPrivate          bool        `json:"isPrivate"`
+		Visibility         string      `json:"visibility"`
 		IsArchived         bool        `json:"isArchived"`
 		IsFork             bool        `json:"isFork"`
+		IsTemplate         bool        `json:"isTemplate"`
+		IsMirror           bool        `json:"isMirror"`
+		IsEmpty            bool        `json:"isEmpty"`
+		Parent             *DocParent  `json:"parent"`
+		CreatedAt          time.Time   `json:"createdAt"`
 		UpdatedAt          time.Time   `json:"updatedAt"`
+		PushedAt           *time.Time  `json:"pushedAt"`
+		ArchivedAt         *time.Time  `json:"archivedAt"`
+		Topics             DocTopics   `json:"repositoryTopics"`
 		DefaultBranchRef   *DocRefName `json:"defaultBranchRef"`
 		HasIssuesEnabled   *bool       `json:"hasIssuesEnabled"`
 		ViewerPermission   string      `json:"viewerPermission"`
 		MergeCommitAllowed *bool       `json:"mergeCommitAllowed"`
 		SquashMergeAllowed *bool       `json:"squashMergeAllowed"`
 		RebaseMergeAllowed *bool       `json:"rebaseMergeAllowed"`
+	}
+
+	// DocParent is a fork's parent repository.
+	DocParent struct {
+		NameWithOwner string `json:"nameWithOwner"`
+	}
+
+	// DocTopics is a repository's topics connection, every topic one page
+	// holds: GitHub takes at most 20 topics a repository
+	// (https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/classifying-your-repository-with-topics).
+	DocTopics struct {
+		Nodes []struct {
+			Topic struct {
+				Name string `json:"name"`
+			} `json:"topic"`
+		} `json:"nodes"`
 	}
 
 	// DocOwnedRepos is one page of an owner's repositories connection.
@@ -88,12 +112,15 @@ type (
 	// RestUser is a user record: the authenticated user's, an owner's, or a
 	// repository record's owner.
 	RestUser struct {
-		Login  string `json:"login"`
-		Name   string `json:"name"`
-		Email  string `json:"email"`
-		WebURL string `json:"html_url"`
-		Type   string `json:"type"`
-		ID     int64  `json:"id"`
+		// CreatedAt is the account's creation, which the private-user
+		// record the own-account read answers carries.
+		CreatedAt time.Time `json:"created_at"`
+		Login     string    `json:"login"`
+		Name      string    `json:"name"`
+		Email     string    `json:"email"`
+		WebURL    string    `json:"html_url"`
+		Type      string    `json:"type"`
+		ID        int64     `json:"id"`
 	}
 
 	// RestOrg is a row of the authenticated user's organizations, which
@@ -137,10 +164,17 @@ type (
 		Description   string           `json:"description"`
 		WebURL        string           `json:"html_url"`
 		CloneURL      string           `json:"clone_url"`
+		CreatedAt     time.Time        `json:"created_at"`
 		UpdatedAt     time.Time        `json:"updated_at"`
+		PushedAt      *time.Time       `json:"pushed_at"`
 		Private       bool             `json:"private"`
+		Visibility    string           `json:"visibility"`
 		Archived      bool             `json:"archived"`
 		Fork          bool             `json:"fork"`
+		IsTemplate    bool             `json:"is_template"`
+		MirrorURL     string           `json:"mirror_url"`
+		Topics        []string         `json:"topics"`
+		Parent        *RestRepoName    `json:"parent"`
 		DefaultBranch string           `json:"default_branch"`
 		HasIssues     *bool            `json:"has_issues"`
 		Permissions   *RestPermissions `json:"permissions"`
@@ -149,6 +183,11 @@ type (
 		AllowMergeCommit *bool `json:"allow_merge_commit"`
 		AllowSquashMerge *bool `json:"allow_squash_merge"`
 		AllowRebaseMerge *bool `json:"allow_rebase_merge"`
+	}
+
+	// RestRepoName is a repository named alone, a fork's parent.
+	RestRepoName struct {
+		FullName string `json:"full_name"`
 	}
 
 	// RestMeta is the metadata endpoint's answer. InstalledVersion is what an

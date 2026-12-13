@@ -1,6 +1,7 @@
 package forgeapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -271,4 +272,37 @@ func TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds(t *testing.T) {
 			}
 		})
 	}
+}
+
+func githubIssueRows(numbers ...int) string {
+	rows := make([]string, 0, len(numbers))
+	for _, n := range numbers {
+		s := strconv.Itoa(n)
+		rows = append(rows, `{"id":`+s+`00,"number":`+s+`,"title":"Issue `+s+`","state":"open","html_url":"https://github.com/example/example/issues/`+s+`","user":{"login":"octocat","id":1,"type":"User"},"labels":[]}`)
+	}
+	return "[" + strings.Join(rows, ",") + "]"
+}
+
+// TestListAllOfARepositorysIssuesKeepsItsRevalidationOnAClassicToken: a
+// repository's issue list answers one owner's rows, so a classic token's
+// walk sends each stored page's ETag and finishes on the 304s.
+func TestListAllOfARepositorysIssuesKeepsItsRevalidationOnAClassicToken(t *testing.T) {
+	f := newSpanForge()
+	f.pages["/api/v3/repos/example/example/issues"] = []string{githubIssueRows(1, 2), githubIssueRows(3)}
+	c := f.client(t, "ghp_placeholder")
+	repo := RepoRef{Family: FamilyGitHub, Selector: "example/example"}
+	list := func(ctx context.Context, opts ...ListOption) (Page[Issue], error) {
+		return c.ListIssues(ctx, repo, opts...)
+	}
+	key := func(i Issue) int { return i.Ref.Number }
+	if rows, err := ListAll(t.Context(), list, key, WithPageBound(2)); err != nil || len(rows) != 3 {
+		t.Fatalf("first ListAll = %d rows, %v, want all 3", len(rows), err)
+	}
+	_, mark := f.since(0)
+	rows, err := ListAll(t.Context(), list, key, WithPageBound(2))
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("revalidated ListAll = %d rows, %v, want the held 3", len(rows), err)
+	}
+	sent, _ := f.since(mark)
+	revalidated(t, "ListAll of the issues", sent, 2)
 }

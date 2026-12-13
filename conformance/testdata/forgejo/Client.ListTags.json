@@ -1,0 +1,73 @@
+{
+  "//": "cut from the tag list shape Forgejo v17.0.3 serves, its Tag API struct at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject; the version, API document and settings routes are Client.ListRepos.json's",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/tags",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Total-Count": "1"
+      },
+      "body": [
+        {
+          "name": "v1.0.0",
+          "message": "Example tag.",
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "commit": {
+            "url": "https://forge.example/api/v1/repos/example/example/git/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+            "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+            "created": "2026-01-01T00:00:00Z"
+          },
+          "zipball_url": "https://forge.example/example/example/archive/v1.0.0.zip",
+          "tarball_url": "https://forge.example/example/example/archive/v1.0.0.tar.gz"
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "16.0.0+gitea-1.22.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Forgejo API",
+          "version": "16.0.0+gitea-1.22.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs/{run_id}/logs": {
+            "get": {
+              "operationId": "repoGetActionRunLogs"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50
+      }
+    }
+  ]
+}

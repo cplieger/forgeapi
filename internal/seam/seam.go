@@ -35,19 +35,20 @@ func Of(c *forgeapi.Client) *Conn { return &Conn{client: c, base: link.ConnOf(c)
 
 // Op is one extension operation of the spec table. [Lookup] is its only
 // constructor.
-type Op struct{ method, name string }
+type Op struct{ pkg, method, name string }
 
-// Lookup is the operation the spec table holds under the method name name,
-// called only from an extension package's generated zz_ops.go. It panics on
-// a name no extension entry holds, so a missing row fails every test of the
-// package at init.
-func Lookup(name string) Op {
+// Lookup is the operation the spec table holds for extension package pkg,
+// its module-relative path, under the method name name, called only from
+// that package's generated zz_ops.go: two families' packages of one name
+// spell their operations alike. It panics on a pair no entry holds, so a
+// missing row fails every test of the package at init.
+func Lookup(pkg, name string) Op {
 	for i := range spec.Table {
-		if e := &spec.Table[i]; e.Method == name && e.Package != "" {
-			return Op{method: e.Method, name: e.Op()}
+		if e := &spec.Table[i]; e.Method == name && e.Package == pkg && pkg != "" {
+			return Op{pkg: pkg, method: e.Method, name: e.Op()}
 		}
 	}
-	panic("seam: the spec table holds no extension operation " + name)
+	panic("seam: the spec table holds no operation " + name + " of " + pkg)
 }
 
 // Call is what an extension says about one exchange. The row holds the
@@ -86,6 +87,9 @@ type Call struct {
 	// [forgeapi.WithRunState], folded into its continuation; the call's
 	// Query carries the state as the row spells it.
 	Runs bool
+	// Project says Segments[0] holds a GitLab project's namespace path,
+	// sent as one argument with its separators encoded ([GitLabProject]).
+	Project bool
 }
 
 // Answer is one exchange's answer: its status, and the refusal
@@ -369,14 +373,14 @@ type Rows[T any] struct {
 	Answered int
 }
 
-// List reads one page of op's paged REST read on this client under opts and
-// answers it as a base page: call is the page's request, its page keys the
-// walk's own, and rows decodes each answer, held in a W, into the page's
-// rows. Its continuation names the operation, call's segments and the
-// options, so [forgeapi.ListAll] walks it; [forgeapi.WithOwner] and
-// [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid] with
-// nothing sent, and [forgeapi.WithRunState] too where call is not of runs.
-// The row's query must declare page and per_page.
+// List reads one page of op's paged REST read on this client under opts as
+// a base page: call is the page's request, its page keys the walk's own, and
+// rows decodes each answer, held in a W, into the page's rows. Its
+// continuation names the operation, call's segments and the options, so
+// [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
+// [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
+// [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
+// [forgeapi.CodeListSinceInvalid]. The row's query declares page and per_page.
 func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forgeapi.ListOption, rows func(Answer, *W) (Rows[T], error)) (forgeapi.Page[T], error) {
 	var held W
 	ctx, variant, row, req, err := x.prepare(ctx, op, call, &held, reads)
@@ -411,11 +415,18 @@ type Listing struct {
 }
 
 // Resolve is opts resolved as every list resolves them, or the refusal a
-// list answers them with, with nothing sent.
+// list answers them with, with nothing sent; no extension list takes
+// [forgeapi.WithSince] or [forgeapi.WithTagPrefix].
 func Resolve(opts []forgeapi.ListOption) (Listing, error) {
 	set, err := link.ListSettings(opts)
 	if err != nil {
 		return Listing{}, errorOf(err)
+	}
+	if set.SinceSet {
+		return Listing{}, link.ErrorOf(transport.Local(codes.ListSinceInvalid, "an extension list takes no WithSince"))
+	}
+	if set.TagPrefixSet {
+		return Listing{}, link.ErrorOf(transport.Local(codes.RequestInvalid, "an extension list takes no WithTagPrefix"))
 	}
 	return Listing{
 		After: forgeapi.Cursor(set.After), PageBound: set.PageBound,
@@ -499,14 +510,38 @@ func (x *Conn) Partial(reason forgeapi.PartialReason, fetched, omitted int) *for
 // refusal [forgeapi.CodeRepoRefInvalid] of a reference that is not a GitHub
 // repository's, with nothing sent.
 func RepoSegments(repo forgeapi.RepoRef) ([]string, error) {
-	if repo.Family != forgeapi.FamilyUnknown && repo.Family != forgeapi.FamilyGitHub {
-		return nil, link.ErrorOf(transport.Local(codes.RepoRefInvalid, "repository reference belongs to another family"))
-	}
-	if err := forgeapi.ValidateSelector(forgeapi.FamilyGitHub, repo.Selector); err != nil {
+	return ownerAndName(forgeapi.FamilyGitHub, repo)
+}
+
+// GiteaRepoSegments is [RepoSegments] for a Gitea or Forgejo repository.
+func GiteaRepoSegments(repo forgeapi.RepoRef) ([]string, error) {
+	return ownerAndName(forgeapi.FamilyGitea, repo)
+}
+
+func ownerAndName(f forgeapi.Family, repo forgeapi.RepoRef) ([]string, error) {
+	if err := familyRepo(f, repo); err != nil {
 		return nil, err
 	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
 	return []string{owner, name}, nil
+}
+
+// GitLabProject is the call naming GitLab project repo, its namespace path
+// as its first segment, then rest, or the refusal
+// [forgeapi.CodeRepoRefInvalid] of a reference of another family or one
+// that is not a GitLab project path, before any request.
+func GitLabProject(repo forgeapi.RepoRef, rest ...string) (*Call, error) {
+	if err := familyRepo(forgeapi.FamilyGitLab, repo); err != nil {
+		return nil, err
+	}
+	return &Call{Segments: append([]string{repo.Selector}, rest...), Project: true}, nil
+}
+
+func familyRepo(f forgeapi.Family, repo forgeapi.RepoRef) error {
+	if repo.Family != forgeapi.FamilyUnknown && repo.Family != f {
+		return link.ErrorOf(transport.Local(codes.RepoRefInvalid, "repository reference belongs to another family"))
+	}
+	return forgeapi.ValidateSelector(f, repo.Selector)
 }
 
 // served is op's entry on this client's product and the row its variant
@@ -515,7 +550,7 @@ func (x *Conn) served(op Op) (*spec.Entry, spec.Row, bool) {
 	product := x.base.Product()
 	for i := range spec.Table {
 		e := &spec.Table[i]
-		if e.Method != op.method || e.Product != product {
+		if e.Method != op.method || e.Package != op.pkg || e.Product != product {
 			continue
 		}
 		if e.Support != spec.Supported || len(e.Variants) == 0 {
@@ -548,9 +583,12 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 		if next == len(call.Segments) {
 			break
 		}
-		if slices.Contains(call.Names, next) {
+		switch {
+		case call.Project && next == 0:
+			parts = append(parts, transport.ProjectPath(call.Segments[next]))
+		case slices.Contains(call.Names, next):
 			parts = append(parts, transport.Name(call.Segments[next]))
-		} else {
+		default:
 			parts = append(parts, transport.Segment(call.Segments[next]))
 		}
 		next++

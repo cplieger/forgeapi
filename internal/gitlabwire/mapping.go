@@ -30,14 +30,23 @@ func ParentPool(name string) string {
 }
 
 // Mapper is GitLab's error mapping: the 403 reads the body's machine-readable
-// members ([forbidden]), every other cell is [statusMapped]'s.
+// members ([forbidden]), a write to a moved project is the move, every other
+// cell is [statusMapped]'s.
 func Mapper(_ string, status int, _ http.Header, member transport.Member) transport.Verdict {
-	if status == http.StatusForbidden {
+	switch {
+	case status == http.StatusForbidden:
 		return forbidden(member)
+	case status == http.StatusMethodNotAllowed && member.Says == movedProjectWrite:
+		return transport.Verdict{Kind: codes.KindMoved, Code: codes.RepoRefStale}
 	}
 	kind, code := statusMapped(status)
 	return transport.Verdict{Kind: kind, Code: code}
 }
+
+// movedProjectWrite is GitLab's refusal of every request but a GET to a
+// moved project's old path (lib/api/helpers.rb:200-201), which names no new
+// home.
+const movedProjectWrite = "Non GET methods are not allowed for moved projects"
 
 // statusMapped is the mapping by status. An unmapped status stays upstream and
 // is never guessed.

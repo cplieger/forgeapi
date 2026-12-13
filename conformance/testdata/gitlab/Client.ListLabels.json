@@ -1,0 +1,31 @@
+{
+  "//": "cut from the label response GitLab documents for \"List all project labels\" in its labels API documentation at v19.6.3-ee, its keys checked against its Label and LabelBasic API entities at that tag, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v4/projects/example%2Fexample/labels",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Total": "1"
+      },
+      "body": [
+        {
+          "id": 31,
+          "name": "example-label",
+          "color": "#EDEDED",
+          "text_color": "#333333",
+          "description": "Example label.",
+          "description_html": "Example label.",
+          "open_issues_count": 1,
+          "closed_issues_count": 0,
+          "open_merge_requests_count": 1,
+          "subscribed": false,
+          "priority": null,
+          "is_project_label": true,
+          "archived": false
+        }
+      ]
+    }
+  ]
+}

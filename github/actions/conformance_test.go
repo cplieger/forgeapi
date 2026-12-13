@@ -170,6 +170,19 @@ func every() []call {
 			_, err := actions.DispatchWorkflow(ctx, c, octoRepo, "161335", &actions.Dispatch{Ref: "main"})
 			return err
 		}},
+		{name: "actions.PendingDeployments", run: func(ctx context.Context, c *forgeapi.Client) error {
+			_, err := actions.PendingDeployments(ctx, c, octoRepo, 30433642)
+			return err
+		}},
+		{name: "actions.RerunRun", run: func(ctx context.Context, c *forgeapi.Client) error {
+			return actions.RerunRun(ctx, c, octoRepo, 30433642, actions.Rerun{})
+		}},
+		{name: "actions.ApproveRun", run: func(ctx context.Context, c *forgeapi.Client) error {
+			return actions.ApproveRun(ctx, c, octoRepo, 30433642)
+		}},
+		{name: "actions.ReviewDeployments", run: func(ctx context.Context, c *forgeapi.Client) error {
+			return actions.ReviewDeployments(ctx, c, octoRepo, 30433642, &actions.DeploymentReview{EnvironmentIDs: []int64{161171787}, Verdict: actions.VerdictApproved})
+		}},
 		{name: "actions.DeleteRunnerGroup", run: func(ctx context.Context, c *forgeapi.Client) error {
 			return actions.DeleteRunnerGroup(ctx, c, "octo-org", 2)
 		}},
@@ -200,6 +213,7 @@ func TestTheCasesCallEveryFunctionOfThePackage(t *testing.T) {
 var allFeatures = []actions.Feature{
 	actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups, actions.FeatureSelfHostedPolicy,
 	actions.FeatureInboundDomains, actions.FeatureVariables, actions.FeatureWorkflows, actions.FeatureWorkflowUsage,
+	actions.FeatureRerunRun, actions.FeatureApproveRun, actions.FeatureDeploymentReviews,
 }
 
 // static is conn with a static source of token built for it under opts as
@@ -296,9 +310,9 @@ func own(f *githubtest.Fake, n int) []string {
 
 // TestEveryFunctionIsServedOnGitHubComAndGHES320 sends each function on a
 // fake holding nothing: each sends a request of its own, whatever GitHub
-// answers it, except [actions.WorkflowUsage] on GHES, where no description
-// lists its route (3.15 to 3.20), and [actions.InboundDomains], whose own
-// route is the metadata read.
+// answers it, except [actions.WorkflowUsage] and [actions.ApproveRun] on
+// GHES, where no description lists their routes (3.14 to 3.23), and
+// [actions.InboundDomains], whose own route is the metadata read.
 func TestEveryFunctionIsServedOnGitHubComAndGHES320(t *testing.T) {
 	for _, p := range []forgeapi.Product{forgeapi.ProductGitHubCom, forgeapi.ProductGHES} {
 		t.Run(p.String(), func(t *testing.T) {
@@ -310,7 +324,7 @@ func TestEveryFunctionIsServedOnGitHubComAndGHES320(t *testing.T) {
 				n := len(f.Requests())
 				err := fn.run(t.Context(), c)
 				switch {
-				case fn.name == "actions.WorkflowUsage" && p == forgeapi.ProductGHES:
+				case (fn.name == "actions.WorkflowUsage" || fn.name == "actions.ApproveRun") && p == forgeapi.ProductGHES:
 					if e := asError(t, err); e.Kind != forgeapi.KindUnsupported || len(f.Requests()) != n {
 						t.Errorf("%s on GHES = %v after %v, want unsupported with nothing sent", fn.name, err, f.Requests()[n:])
 					}
@@ -347,8 +361,10 @@ func TestEveryFunctionBelowItsFloorSendsNothingOfItsOwn(t *testing.T) {
 		e := asError(t, fn.run(t.Context(), c))
 		floor := "3.0"
 		switch fn.name {
-		case "actions.WorkflowUsage":
+		case "actions.WorkflowUsage", "actions.ApproveRun":
 			floor = ""
+		case "actions.PendingDeployments", "actions.ReviewDeployments":
+			floor = "3.2"
 		case "actions.SelfHostedPolicy", "actions.SetSelfHostedPolicy", "actions.ListSelfHostedRepos",
 			"actions.SetSelfHostedRepos", "actions.AddSelfHostedRepo", "actions.RemoveSelfHostedRepo":
 			floor = "3.19"
@@ -368,7 +384,7 @@ func TestEveryFunctionBelowItsFloorSendsNothingOfItsOwn(t *testing.T) {
 func TestOfferedAnswersEachFeatureOnEachProduct(t *testing.T) {
 	t.Run("no_feature_named", func(t *testing.T) {
 		c, _ := dotCom(t)
-		for _, f := range []actions.Feature{actions.FeatureUnknown, actions.FeatureWorkflowUsage + 1} {
+		for _, f := range []actions.Feature{actions.FeatureUnknown, actions.FeatureDeploymentReviews + 1} {
 			if s, ev := actions.Offered(c, f); s != forgeapi.SupportUnknown || ev.Detail != "no feature named" {
 				t.Errorf("Offered(%d) = (%v, %+v), want unknown, no feature named", f, s, ev)
 			}
@@ -392,10 +408,17 @@ func TestOfferedAnswersEachFeatureOnEachProduct(t *testing.T) {
 		{"3.20.0", []actions.Feature{
 			actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups, actions.FeatureSelfHostedPolicy,
 			actions.FeatureInboundDomains, actions.FeatureVariables, actions.FeatureWorkflows,
+			actions.FeatureRerunRun, actions.FeatureDeploymentReviews,
 		}},
 		{"3.18.0", []actions.Feature{
 			actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups,
 			actions.FeatureInboundDomains, actions.FeatureVariables, actions.FeatureWorkflows,
+			actions.FeatureRerunRun, actions.FeatureDeploymentReviews,
+		}},
+		{"3.1.0", []actions.Feature{
+			actions.FeatureQueue, actions.FeatureRunners, actions.FeatureRunnerGroups,
+			actions.FeatureInboundDomains, actions.FeatureVariables, actions.FeatureWorkflows,
+			actions.FeatureRerunRun,
 		}},
 		{"2.22.0", []actions.Feature{actions.FeatureInboundDomains}},
 	} {

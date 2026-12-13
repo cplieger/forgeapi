@@ -53,3 +53,7 @@ GitHub's route that ends an OAuth token takes the OAuth application's client sec
 ## Registering a GitHub Actions runner
 
 `github/actions` reads, relabels and deletes self-hosted runners, but does not mint the registration or remove token a runner registers or unregisters with, and does not generate a just-in-time runner configuration. Each is a credential for a runner: whoever holds it can put a machine into the repository's or organization's runner pool. Registering a runner is the job of GitHub's runner application and of a scale-set client such as `github.com/actions/scaleset`, which speak the protocol those credentials open; handing the credential out through this library would add a secret with no use of its own here.
+
+## Creating, moving or deleting a repository
+
+forgeapi edits, archives and unarchives a repository, but never creates, transfers or deletes one. A transfer or a deletion is hard to undo, no tool built on this library needs any of the three, and each would widen what a stolen token can do through it. Do them on the forge's own pages.

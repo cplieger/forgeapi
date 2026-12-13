@@ -77,14 +77,21 @@ const (
 	// CodeNotMergeable is a refusal whose cause upstream did not name.
 	CodeNotMergeable = codes.NotMergeable
 	// CodeValidation is a request upstream rejected as invalid, or a response
-	// body this library could not decode. Kind and Status say which end the
-	// shape came from.
+	// body this library could not decode, or a label name a write could not
+	// resolve on a read that answered the whole label list. Kind and Status
+	// say which end the shape came from.
 	CodeValidation = codes.Validation
+	// CodeLabelPageTruncated is that unresolved label name where the label page
+	// read, at the most rows the instance serves on one page, came back full,
+	// so the name may exist past it. The message names the page size.
+	CodeLabelPageTruncated = codes.LabelPageTruncated
 	// CodeBranchCannotMerge is one product's refusal naming the branch rather
 	// than the request.
 	CodeBranchCannotMerge = codes.BranchCannotMerge
 	// CodeRepoArchived is a mutation against an archived repository: permanent
 	// until an operator unarchives it, so never retried or reported as a conflict.
+	// GitHub answers it with its read-only message and Gitea and Forgejo with
+	// 423; GitLab's 403 names no cause, so there it is the plain forbidden.
 	CodeRepoArchived = codes.RepoArchived
 	// CodeScopeInsufficient is a credential the instance authenticated and refused
 	// for a permission or scope the operation needs. It rides [KindForbidden],
@@ -176,6 +183,23 @@ const (
 	// refused before any request, and an owner on a list with no owner scope,
 	// or a path where the family's owner is one name, refused by the list.
 	CodeListOwnerInvalid = codes.ListOwnerInvalid
+	// CodeListStateInvalid is a [WithState] filter no list takes, refused before
+	// any request, or one this list has no state for, such as
+	// [ListStateMerged] on [Client.ListIssues], refused by the list.
+	CodeListStateInvalid = codes.ListStateInvalid
+	// CodeListSinceInvalid is a [WithSince] bound of the zero time, refused
+	// before any request, or the bound on a list of something other than
+	// runs, refused by the list.
+	CodeListSinceInvalid = codes.ListSinceInvalid
+	// CodeRunUndated is a run row with no creation time on a run list held to a
+	// [WithSince] bound, which cannot be held to it. Read with no bound, the
+	// row answers a zero [Run.CreatedAt]. Kind is [KindUpstream].
+	CodeRunUndated = codes.RunUndated
+	// CodeRunNotFailed is a re-run refused before any write because the run it
+	// addresses neither failed nor was cancelled, where the forge would start
+	// it again whatever its result. It rides [KindConflict], and the remedy
+	// is reading the run again.
+	CodeRunNotFailed = codes.RunNotFailed
 	// CodeCursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
@@ -207,8 +231,9 @@ const (
 	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads
-	// [Client.Caps] and [Client.GrantCaps] first never
-	// reaches it.
+	// [Client.Caps] and [Client.GrantCaps] first never reaches it. An answer
+	// saying the feature is off where it was asked, as GitHub's 410 on a
+	// repository whose issues are disabled, carries it with the answer's status.
 	CodeCapabilityUnsupported = codes.CapabilityUnsupported
 	// CodeAttemptRefused is an attempt whose [AttemptHook.Before] answered an
 	// error: nothing was sent for it, and it is never retried. [Error.Refusal]
@@ -316,6 +341,7 @@ func Codes() []string {
 		CodeAnswerMismatch,
 		CodeNotMergeable,
 		CodeValidation,
+		CodeLabelPageTruncated,
 		CodeBranchCannotMerge,
 		CodeRepoArchived,
 		CodeScopeInsufficient,
@@ -336,6 +362,10 @@ func Codes() []string {
 		CodeBudgetInvalid,
 		CodePageBoundInvalid,
 		CodeListOwnerInvalid,
+		CodeListStateInvalid,
+		CodeListSinceInvalid,
+		CodeRunUndated,
+		CodeRunNotFailed,
 		CodeCursorInvalid,
 		CodeListChanged,
 		CodeListIncomplete,

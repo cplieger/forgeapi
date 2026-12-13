@@ -1,0 +1,57 @@
+{
+  "//": "cut from the 201 with an empty body Gitea v1.27.3 answers its failed-jobs re-run with, its RerunFailedWorkflowRun handler and swagger responses at that tag, read 2026-12-12; the version and API document routes are Open.json's",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/v1/repos/example/example/actions/runs/{}/rerun-failed-jobs",
+      "status": 201,
+      "headers": {},
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "1.27.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Gitea API",
+          "version": "1.27.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs": {
+            "get": {
+              "operationId": "getWorkflowRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": {
+            "post": {
+              "operationId": "rerunFailedWorkflowRun"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

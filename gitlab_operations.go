@@ -16,6 +16,18 @@ import (
 // than an omission: the identity route carries no scope list, and the route that does
 // describes one token rather than the connection's grant, so a scope set read there
 // would answer a different question from the one this field asks.
+// gitlabAccountKind is an account's kind from the User entity's bot mark
+// (lib/api/entities/user.rb:27), unknown where the record carries none.
+func gitlabAccountKind(bot *bool) AccountKind {
+	switch {
+	case bot == nil:
+		return AccountKindUnknown
+	case *bot:
+		return AccountKindBot
+	}
+	return AccountKindUser
+}
+
 func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 	const op = "Whoami"
 	ctx = call(ctx, c.core, op, op)
@@ -38,6 +50,8 @@ func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 		Name:       user.Name,
 		Email:      user.Email,
 		WebURL:     user.WebURL,
+		CreatedAt:  user.CreatedAt,
+		Kind:       gitlabAccountKind(user.Bot),
 		Credential: kind,
 	}
 	if held, ok := c.heldToken(); ok && held.stated {
@@ -59,7 +73,9 @@ func (c *gitlabClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
-	err = takesNoRunState(&set, op)
+	if err = takesNoRunFilter(&set, op); err == nil {
+		err = takesNoItemFilter(&set, op)
+	}
 	if err != nil {
 		return Page[Repository]{}, err
 	}
@@ -118,22 +134,40 @@ func (c *gitlabClient) ownedProjects(ctx context.Context, op string, set *transp
 	return c.userProjects(ctx, op, owner, query, set, walk)
 }
 
-// gitlabVisibilityQuery sends the public filter as the route's own. GitLab's
-// visibility parameter names one level, and [Repository.Private] holds two of
-// its three, internal and private, so the private filter is applied to the
-// rows instead.
+// gitlabVisibilityQuery sends the visibility filter as the route's own,
+// GitLab's three levels being [Visibility]'s three members.
 func gitlabVisibilityQuery(query url.Values, set *transport.ListSettings) {
-	if set.Visibility == transport.VisibilityPublic {
-		query.Set("visibility", "public")
+	if set.VisibilitySet {
+		query.Set("visibility", Visibility(set.Visibility).String())
 	}
 }
 
-// userProjects reads one page of the owner's personal namespace.
+// userProjects reads one page of the owner's personal namespace. An empty
+// first page is [PartialProfileHidden]: GitLab answers a private profile's
+// projects as an empty list ("List a user's projects", doc/api/projects.md).
+// Under a visibility filter an empty first page is also a user with no
+// project at that level, so one unfiltered project tells the two apart.
 func (c *gitlabClient) userProjects(ctx context.Context, op string, owner gitlabOwnerRoutes, query url.Values, set *transport.ListSettings, walk gitlabRestWalk) (Page[Repository], error) {
 	if owner.user == "" {
 		return Page[Repository]{}, c.ownerUnresolved(ctx, op, owner.lookup)
 	}
-	return c.projectPage(ctx, op, "GET /users/{owner}/projects", []transport.Part{transport.Literal("/users/"), transport.Segment(owner.user), transport.Literal("/projects")}, query, set, walk)
+	route := []transport.Part{transport.Literal("/users/"), transport.Segment(owner.user), transport.Literal("/projects")}
+	page, rows, err := c.projectRows(ctx, op, "GET /users/{owner}/projects", route, query, set, walk)
+	if err != nil || walk.page != 1 || rows != 0 {
+		return page, err
+	}
+	if set.VisibilitySet {
+		var probed []gitlabwire.RestProjectID
+		probe := url.Values{gitlabKeyPage: {"1"}, gitlabKeyPerPage: {"1"}}
+		if _, err := c.readListed(ctx, op, "GET /users/{owner}/projects", route, probe, set, &probed); err != nil {
+			return Page[Repository]{}, err
+		}
+		if len(probed) != 0 {
+			return page, nil
+		}
+	}
+	page.Partial = c.profileHidden()
+	return page, nil
 }
 
 // gitlabOwnerRoutes is where an owner-scoped list addresses its owner: the group
@@ -148,8 +182,7 @@ type gitlabOwnerRoutes struct {
 
 // ownerRoutes addresses an owner. A name with any letter in it is its own address on
 // both routes, the user route only for one segment. A name of digits alone, which both
-// routes read as a numeric id, is resolved by name first, at one request more, and a
-// lookup answered only in part chooses no route: a resolver error nulls its member.
+// routes read as a numeric id, is resolved by name first, at one request more.
 func (c *gitlabClient) ownerRoutes(ctx context.Context, op, owner string) (gitlabOwnerRoutes, error) {
 	if strings.Trim(owner, "0123456789") != "" {
 		routes := gitlabOwnerRoutes{group: owner}
@@ -158,6 +191,16 @@ func (c *gitlabClient) ownerRoutes(ctx context.Context, op, owner string) (gitla
 		}
 		return routes, nil
 	}
+	return c.ownerLookup(ctx, op, owner)
+}
+
+// ownerLookup resolves owner by name through the OwnerLookup document to the
+// numeric ids of the group whose full path, and the user whose username, it
+// is. GitLab answers it for any group or user the token can see, where GET
+// /namespaces/{id} answers 404 to a token that neither owns the namespace
+// nor is a member (lib/api/helpers.rb:290-294). A lookup answered only in
+// part chooses no route: a resolver error nulls its member.
+func (c *gitlabClient) ownerLookup(ctx context.Context, op, owner string) (gitlabOwnerRoutes, error) {
 	var payload gitlabwire.OwnerPayload
 	result, err := c.execute(ctx, op, gitlabwire.OwnerLookup, map[string]any{gitlabwire.VarFullPath: owner, "username": owner}, &payload)
 	if err != nil {
@@ -212,22 +255,29 @@ func (c *gitlabClient) ownerUnresolved(ctx context.Context, op string, lookup *t
 
 // projectPage reads one page of a project listing route.
 func (c *gitlabClient) projectPage(ctx context.Context, op, row string, route []transport.Part, query url.Values, set *transport.ListSettings, walk gitlabRestWalk) (Page[Repository], error) {
+	page, _, err := c.projectRows(ctx, op, row, route, query, set, walk)
+	return page, err
+}
+
+// projectRows is [gitlabClient.projectPage] answering the rows the route
+// served, before the visibility filter dropped any.
+func (c *gitlabClient) projectRows(ctx context.Context, op, row string, route []transport.Part, query url.Values, set *transport.ListSettings, walk gitlabRestWalk) (Page[Repository], int, error) {
 	var rows []gitlabwire.RestProject
 	resp, err := c.readListed(ctx, op, row, route, query, set, &rows)
 	if err != nil {
-		return Page[Repository]{}, err
+		return Page[Repository]{}, 0, err
 	}
 	items := make([]Repository, 0, len(rows))
 	for i := range rows {
-		repo := gitlabNormalizeRepo(&rows[i])
+		repo := gitlabNormalizeRepo(c.core, &rows[i])
 		if !repoRowOK(&repo) {
-			return Page[Repository]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
+			return Page[Repository]{}, 0, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
 		}
 		if !visible(set, &repo) {
 			continue
 		}
 		if err := c.narrowPush(ctx, op, &repo.Affordances); err != nil {
-			return Page[Repository]{}, err
+			return Page[Repository]{}, 0, err
 		}
 		items = append(items, repo)
 	}
@@ -237,19 +287,17 @@ func (c *gitlabClient) projectPage(ctx context.Context, op, row string, route []
 		Next:    next,
 		Partial: c.pagePartial(len(items), next, walk.page),
 	}
-	if set.Visibility != transport.VisibilityPrivate {
-		total, ok := statedTotal(resp.Header, "X-Total")
-		if !ok {
-			return Page[Repository]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
-				codes.KindUpstream, "the project list answered an X-Total that is not a count")
-		}
-		page.Total = total
+	total, ok := statedTotal(resp.Header, "X-Total")
+	if !ok {
+		return Page[Repository]{}, 0, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
+			codes.KindUpstream, "the project list answered an X-Total that is not a count")
 	}
-	return page, nil
+	page.Total = total
+	return page, len(rows), nil
 }
 
 // gitlabOwnerKinds is the owner kind each namespace kind names.
-var gitlabOwnerKinds = map[string]OwnerKind{"user": OwnerUser, "group": OwnerOrg}
+var gitlabOwnerKinds = map[string]OwnerKind{memberUser: OwnerUser, "group": OwnerOrg}
 
 func (c *gitlabClient) resolveOwner(ctx context.Context, login string) (Owner, error) {
 	const op = "ResolveOwner"
@@ -337,7 +385,7 @@ func (c *gitlabClient) readRepo(ctx context.Context, sel RepoSelector) (Reposito
 	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
 		return Repository{}, err
 	}
-	repo := gitlabNormalizeRepo(&record)
+	repo := gitlabNormalizeRepo(c.core, &record)
 	if err := c.narrowPush(ctx, op, &repo.Affordances); err != nil {
 		return Repository{}, err
 	}

@@ -90,7 +90,7 @@ func ReadInstallationRepo(ctx context.Context, c *forgeapi.Client, id int64) (fo
 	if !ok || repo.ForgeID != id {
 		return forgeapi.Repository{}, a.Refuse(forgeapi.CodeAnswerMismatch, seam.Say("the answer names another repository than the id asked for"))
 	}
-	if repo.Private {
+	if repo.Visibility == forgeapi.VisibilityPrivate || repo.Visibility == forgeapi.VisibilityInternal {
 		return repo, nil
 	}
 	if err := held(ctx, x, repo.Ref); err != nil {

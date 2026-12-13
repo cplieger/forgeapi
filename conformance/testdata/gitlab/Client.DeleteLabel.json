@@ -1,0 +1,12 @@
+{
+  "//": "cut from the empty 204 GitLab answers \"Delete a project label\" with, its labels API documentation at v19.6.3-ee, read 2026-12-12",
+  "routes": [
+    {
+      "method": "DELETE",
+      "path": "/api/v4/projects/example%2Fexample/labels/example-label",
+      "status": 204,
+      "headers": {},
+      "body": null
+    }
+  ]
+}

@@ -25,6 +25,8 @@ type Actions struct {
 	runs       []WorkflowRun
 	dispatches []Dispatch
 	jobs       []Job
+	pending    map[string][]PendingDeployment
+	reviews    []DeploymentReview
 	mu         sync.Mutex
 	window     int
 	labelID    int64
@@ -36,6 +38,11 @@ type WorkflowRun struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	StartedAt time.Time
+	// CommittedAt is when the commit the run ran on was committed, its
+	// head_commit's timestamp.
+	CommittedAt time.Time
+	// WebURL is the run's page, html_url.
+	WebURL string
 	// Repo is the run's repository, "owner/name".
 	Repo         string
 	Name         string
@@ -118,12 +125,14 @@ type RunnerLabel struct {
 }
 
 const (
-	customLabel   = "custom"
-	keyPath       = "path"
-	keyConclusion = "conclusion"
-	keyLabels     = "labels"
-	keyTotal      = "total_count"
-	keyStatus     = "status"
+	customLabel    = "custom"
+	keyPath        = "path"
+	keyConclusion  = "conclusion"
+	keyLabels      = "labels"
+	keyTotal       = "total_count"
+	keyStatus      = "status"
+	valueCompleted = "completed"
+	valueQueued    = "queued"
 )
 
 // AddRun adds a copy of r, which the repository's run list answers where
@@ -192,8 +201,13 @@ func (a *Actions) routes(m *http.ServeMux) {
 	a.policyRoutes(m)
 	a.variableRoutes(m)
 	a.workflowRoutes(m)
+	a.runWriteRoutes(m)
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", authed(a.listRuns))
+	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}", authed(a.readRun))
 	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", authed(a.listJobs))
+	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel", a.f.writing(a.withRun(a.cancel)))
+	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/force-cancel", a.f.writing(a.withRun(a.cancel)))
+	m.HandleFunc("POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs", a.f.writing(a.withRun(a.rerunFailed)))
 	for _, prefix := range []string{"/repos/{owner}/{repo}", "/orgs/{org}"} {
 		runners := prefix + "/actions/runners"
 		m.HandleFunc("GET "+runners, authed(a.listRunners))
@@ -216,6 +230,73 @@ func scopeOf(r *http.Request) string {
 		return org
 	}
 	return repoOf(r)
+}
+
+func (a *Actions) readRun(w http.ResponseWriter, r *http.Request) {
+	repo := repoOf(r)
+	id, err := strconv.ParseInt(r.PathValue("run_id"), 10, 64)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.runs {
+		if err == nil && a.runs[i].Repo == repo && a.runs[i].ID == id {
+			send(w, runRecord(&a.runs[i]))
+			return
+		}
+	}
+	raw(w, http.StatusNotFound, notFoundBody)
+}
+
+// Run is run id of repo, "owner/name", as the fake holds it now, false
+// where it holds none.
+func (a *Actions) Run(repo string, id int64) (WorkflowRun, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	i := slices.IndexFunc(a.runs, func(run WorkflowRun) bool { return run.Repo == repo && run.ID == id })
+	if i < 0 {
+		return WorkflowRun{}, false
+	}
+	out := a.runs[i]
+	out.ReferencedWorkflows = slices.Clone(out.ReferencedWorkflows)
+	return out, true
+}
+
+// withRun answers the route's run to next with a.mu held, and 404 where
+// the repository holds none of that id.
+func (a *Actions) withRun(next func(http.ResponseWriter, *WorkflowRun)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("run_id"), 10, 64)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		i := slices.IndexFunc(a.runs, func(run WorkflowRun) bool { return run.Repo == repoOf(r) && run.ID == id })
+		if err != nil || i < 0 {
+			raw(w, http.StatusNotFound, notFoundBody)
+			return
+		}
+		next(w, &a.runs[i])
+	}
+}
+
+// cancel completes a run that has not completed as cancelled and answers
+// 202, 409 for a completed one
+// (https://docs.github.com/en/rest/actions/workflow-runs#cancel-a-workflow-run,
+// #force-cancel-a-workflow-run).
+func (a *Actions) cancel(w http.ResponseWriter, run *WorkflowRun) {
+	if run.Status == valueCompleted {
+		raw(w, http.StatusConflict, `{"message":"Cannot cancel a workflow run that is completed.","documentation_url":"https://docs.github.com/rest/actions/workflow-runs#cancel-a-workflow-run","status":"409"}`)
+		return
+	}
+	run.Status, run.Conclusion, run.UpdatedAt = valueCompleted, "cancelled", a.f.now()
+	sendAt(w, http.StatusAccepted, map[string]any{})
+}
+
+// rerunFailed queues a completed run again, and answers 201 whatever the
+// run's state, the one answer GitHub documents
+// (https://docs.github.com/en/rest/actions/workflow-runs#re-run-failed-jobs-from-a-workflow-run).
+func (a *Actions) rerunFailed(w http.ResponseWriter, run *WorkflowRun) {
+	if run.Status == valueCompleted {
+		run.Status, run.Conclusion, run.UpdatedAt = valueQueued, "", a.f.now()
+	}
+	sendAt(w, http.StatusCreated, map[string]any{})
 }
 
 func (a *Actions) listRuns(w http.ResponseWriter, r *http.Request) {
@@ -253,8 +334,9 @@ func runRecord(run *WorkflowRun) map[string]any {
 		"head_branch": run.HeadBranch, "head_sha": run.HeadSHA, "run_number": run.RunNumber,
 		"event": run.Event, keyStatus: run.Status, keyConclusion: nullable(run.Conclusion),
 		keyCreatedAt: stamp(run.CreatedAt), keyUpdatedAt: stamp(run.UpdatedAt), "run_started_at": stamp(run.StartedAt),
-		"referenced_workflows": refs, "workflow_id": run.WorkflowID,
-		"repository": map[string]any{keyID: run.RepoID, keyFullName: run.Repo},
+		"referenced_workflows": refs, "workflow_id": run.WorkflowID, keyWebURL: run.WebURL,
+		"head_commit": map[string]any{"id": run.HeadSHA, "timestamp": stamp(run.CommittedAt)},
+		keyRepository: map[string]any{keyID: run.RepoID, keyFullName: run.Repo},
 	}
 }
 
@@ -298,7 +380,7 @@ func jobRecord(j *Job) map[string]any {
 	steps := make([]map[string]any, 0, len(j.Steps))
 	for _, s := range j.Steps {
 		steps = append(steps, map[string]any{
-			keyName: s.Name, keyStatus: s.Status, keyConclusion: nullable(s.Conclusion), "number": s.Number,
+			keyName: s.Name, keyStatus: s.Status, keyConclusion: nullable(s.Conclusion), keyNumber: s.Number,
 			"started_at": stamp(s.StartedAt), "completed_at": stamp(s.CompletedAt),
 		})
 	}

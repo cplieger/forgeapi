@@ -23,8 +23,8 @@ const (
 // githubVisibilities is the REST listing's visibility parameter for each
 // filter, and githubPrivacies the owner document's privacy argument.
 var (
-	githubVisibilities = map[transport.Visibility]string{transport.VisibilityPrivate: "private", transport.VisibilityPublic: memberPublic}
-	githubPrivacies    = map[transport.Visibility]string{transport.VisibilityPrivate: "PRIVATE", transport.VisibilityPublic: "PUBLIC"}
+	githubVisibilities = map[transport.Visibility]string{transport.VisibilityPrivate: githubPrivate, transport.VisibilityPublic: memberPublic, transport.VisibilityInternal: githubPrivate}
+	githubPrivacies    = map[transport.Visibility]string{transport.VisibilityPrivate: "PRIVATE", transport.VisibilityPublic: "PUBLIC", transport.VisibilityInternal: "PRIVATE"}
 )
 
 // This product reports the credential's
@@ -57,6 +57,8 @@ func (c *githubClient) whoami(ctx context.Context) (Account, error) {
 		Email:      user.Email,
 		WebURL:     user.WebURL,
 		Scopes:     scopes,
+		CreatedAt:  user.CreatedAt,
+		Kind:       githubMapped(c, "account type (rest)", user.Type, githubAccountKinds),
 		Credential: tokenKindOf(c.credential, githubTokenKind),
 	}, nil
 }
@@ -74,7 +76,9 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
-	err = takesNoRunState(&set, op)
+	if err = takesNoRunFilter(&set, op); err == nil {
+		err = takesNoItemFilter(&set, op)
+	}
 	if err != nil {
 		return Page[Repository]{}, err
 	}
@@ -95,7 +99,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 			if rows[i].FullName == "" {
 				return link.PageRows{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errGitHubFullNameEmpty)
 			}
-			repo := githubNormalizeRepo(&rows[i])
+			repo := githubNormalizeRepo(c.core, &rows[i])
 			if !repoRowOK(&repo) {
 				return link.PageRows{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errRepoRowIncomplete)
 			}
@@ -106,7 +110,7 @@ func (c *githubClient) listRepos(ctx context.Context, opts ...ListOption) (Page[
 	if err != nil {
 		return Page[Repository]{}, err
 	}
-	return Page[Repository]{Items: items, Next: next, Partial: partial}, nil
+	return Page[Repository]{Items: visibleRows(&set, items), Next: next, Partial: partial}, nil
 }
 
 // ownedRepos is the repository listing under an owner scope: one owner's repositories
@@ -162,7 +166,7 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		}
 		items = append(items, repo)
 	}
-	page := Page[Repository]{Items: items, Next: githubDocumentNext(call, rows.PageInfo)}
+	page := Page[Repository]{Items: visibleRows(set, items), Next: githubDocumentNext(call, rows.PageInfo)}
 	if result.Partial {
 		page.Partial = c.partial(PartialGraphQLPartial, len(items))
 	}
@@ -217,5 +221,5 @@ func (c *githubClient) readRepo(ctx context.Context, sel RepoSelector) (Reposito
 	if err := checkedRepo(ctx, c.core, op, resp, sel, record.ID); err != nil {
 		return Repository{}, err
 	}
-	return githubNormalizeRepo(&record), nil
+	return githubNormalizeRepo(c.core, &record), nil
 }

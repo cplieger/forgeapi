@@ -155,7 +155,7 @@ func gitlabBounded(stated Evidence, access string) Evidence {
 		stated.Detail += "; this permission is granted only at selected projects or groups" + unmatched
 	case "personal_projects":
 		stated.Detail += "; this permission is granted only at the user's personal projects" + unmatched
-	case "user":
+	case memberUser:
 		stated.Detail += "; this permission is granted only at the user's own account" + unmatched
 	case "instance":
 		stated.Detail += "; this permission is granted only at the instance itself" + unmatched

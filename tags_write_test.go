@@ -1,0 +1,159 @@
+package forgeapi
+
+import (
+	"errors"
+	"slices"
+	"testing"
+)
+
+// Expected values are each forge's tag writes at its pin: GitHub's "Create
+// a tag object" (tag, message, object, type commit) and "Create a
+// reference" (ref, sha, both taking a commit id) at API version 2026-03-10;
+// GitLab v19.6.3-ee lib/api/tags.rb:127-129 (tag_name, ref required,
+// message) and :161-164; Gitea v1.27.3 and Forgejo v17.0.3
+// modules/structs/repo_tag.go CreateTagOption and routers/api/v1/api.go's
+// /tags/* routes.
+
+const (
+	tagCommit = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+	tagObject = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+)
+
+func TestGitHubCreateTagCreatesItsRefAtACommit(t *testing.T) {
+	const (
+		repo    = "GET /api/v3/repos/example/example"
+		commits = "GET /api/v3/repos/example/example/commits/"
+		object  = "POST /api/v3/repos/example/example/git/tags"
+		refs    = "POST /api/v3/repos/example/example/git/refs"
+	)
+	for _, test := range []struct {
+		name, target, message, refSHA string
+		reads                         []string
+	}{
+		{name: "lightweight_at_a_commit", target: tagCommit, refSHA: tagCommit},
+		{name: "lightweight_at_a_branch", target: "release/1", refSHA: tagCommit, reads: []string{commits + "release%2F1"}},
+		{name: "annotated_at_the_default_branch", message: "Tagged.", refSHA: tagObject, reads: []string{repo, commits + "trunk"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{
+				repo: `{"full_name":"example/example","default_branch":"trunk"}`, commits + "release%2F1": `{"sha":"` + tagCommit + `"}`,
+				commits + "trunk": `{"sha":"` + tagCommit + `"}`, object: `{"sha":"` + tagObject + `","message":"Tagged."}`, refs: `{"ref":"refs/tags/v1"}`,
+			})
+			got, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: test.target, Message: test.message})
+			if err != nil || got != (Tag{Name: "v1", Commit: tagCommit, Message: test.message}) {
+				t.Fatalf("CreateTag = (%+v, %v), want v1 at %s", got, err, tagCommit)
+			}
+			var reads []string
+			for _, sent := range h.instance.arrived() {
+				if sent != object && sent != refs && sent != "GET /api/v3/versions" {
+					reads = append(reads, sent)
+				}
+			}
+			if !slices.Equal(reads, test.reads) {
+				t.Errorf("CreateTag read %v, want %v", reads, test.reads)
+			}
+			h.instance.mu.Lock()
+			ref, tag := sentJSON(t, h.instance.bodies[refs]), h.instance.bodies[object]
+			h.instance.mu.Unlock()
+			if ref["ref"] != "refs/tags/v1" || ref["sha"] != test.refSHA || len(ref) != 2 {
+				t.Errorf("CreateTag's reference = %v, want refs/tags/v1 at %s", ref, test.refSHA)
+			}
+			if want := `{"message":"Tagged.","object":"` + tagCommit + `","tag":"v1","type":"commit"}`; test.message != "" && tag != want {
+				t.Errorf("CreateTag's tag object = %s, want %s", tag, want)
+			}
+			if test.message == "" && tag != "" {
+				t.Errorf("a lightweight CreateTag sent a tag object %s, want none", tag)
+			}
+		})
+	}
+}
+
+func TestGitLabCreateTagNamesTheDefaultBranchWhereNoTargetIs(t *testing.T) {
+	const (
+		project = "GET /api/v4/projects/example%2Fexample"
+		create  = "POST /api/v4/projects/example%2Fexample/repository/tags"
+	)
+	h := gitlabNewHarness(t, map[string]string{project: `{"id":7,"path_with_namespace":"example/example","default_branch":"trunk"}`, create: `{"name":"v1","commit":{"id":"` + tagCommit + `"}}`})
+	got, err := h.client.CreateTag(t.Context(), gitlabRepoRef("example/example"), NewTag{Name: "v1", Message: "Tagged."})
+	if err != nil || got.Commit != tagCommit {
+		t.Fatalf("CreateTag = (%+v, %v), want the tag at its commit", got, err)
+	}
+	h.instance.mu.Lock()
+	body := h.instance.bodies[create]
+	h.instance.mu.Unlock()
+	if body != `{"tag_name":"v1","ref":"trunk","message":"Tagged."}` {
+		t.Errorf("CreateTag sent %s, want the default branch as ref", body)
+	}
+	direct := gitlabNewHarness(t, map[string]string{create: `{"name":"v1"}`})
+	if _, err := direct.client.CreateTag(t.Context(), gitlabRepoRef("example/example"), NewTag{Name: "v1", Target: "main"}); err != nil || slices.Contains(direct.instance.arrived(), project) {
+		t.Errorf("CreateTag at a named target = %v, sent %v, want no project read", err, direct.instance.arrived())
+	}
+}
+
+func TestGiteaCreateTagSendsItsOption(t *testing.T) {
+	const create = "POST /api/v1/repos/example/example/tags"
+	h := giteaNewHarness(t, map[string]string{create: `{"name":"v1","message":"Tagged.","commit":{"sha":"` + tagCommit + `"}}`})
+	got, err := h.client.CreateTag(t.Context(), giteaTestRef(), NewTag{Name: "v1", Target: "main", Message: "Tagged."})
+	if err != nil || got != (Tag{Name: "v1", Commit: tagCommit, Message: "Tagged."}) {
+		t.Fatalf("CreateTag = (%+v, %v), want the created tag", got, err)
+	}
+	h.instance.mu.Lock()
+	body := h.instance.bodies[create]
+	h.instance.mu.Unlock()
+	if body != `{"tag_name":"v1","message":"Tagged.","target":"main"}` {
+		t.Errorf("CreateTag sent %s, want tag_name, message and target", body)
+	}
+}
+
+func TestDeleteTagAddressesTheTagEachForgesWay(t *testing.T) {
+	github := githubNewHarness(t, map[string]string{"DELETE /api/v3/repos/example/example/git/refs/tags/release/v1": ``})
+	github.instance.status("DELETE /api/v3/repos/example/example/git/refs/tags/release/v1", 204)
+	gitlab := gitlabNewHarness(t, map[string]string{"DELETE /api/v4/projects/example%2Fexample/repository/tags/release%2Fv1": ``})
+	gitlab.instance.status("DELETE /api/v4/projects/example%2Fexample/repository/tags/release%2Fv1", 204)
+	gitea := giteaNewHarness(t, map[string]string{"DELETE /api/v1/repos/example/example/tags/release/v1": ``})
+	for name, err := range map[string]error{
+		"github": github.client.DeleteTag(t.Context(), githubTestRef(), "release/v1"),
+		"gitlab": gitlab.client.DeleteTag(t.Context(), gitlabRepoRef("example/example"), "release/v1"),
+		"gitea":  gitea.client.DeleteTag(t.Context(), giteaTestRef(), "release/v1"),
+	} {
+		if err != nil {
+			t.Errorf("DeleteTag on %s = %v, want nil", name, err)
+		}
+	}
+}
+
+func TestATagWriteNoRouteCarriesIsRefusedBeforeAnyRequest(t *testing.T) {
+	readOnly := githubNewHarness(t, nil, WithMutations(false))
+	github := githubNewHarness(t, nil)
+	gitea := giteaNewHarness(t, nil)
+	for name, call := range map[string]func() error{
+		"read_only_branch_target": func() error {
+			_, err := readOnly.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: "main"})
+			return err
+		},
+		"no_name": func() error { _, err := github.client.CreateTag(t.Context(), githubTestRef(), NewTag{}); return err },
+		"target_with_a_space": func() error {
+			_, err := gitea.client.CreateTag(t.Context(), giteaTestRef(), NewTag{Name: "v1", Target: "a b"})
+			return err
+		},
+		"delete_dot_segment": func() error { return github.client.DeleteTag(t.Context(), githubTestRef(), "a/../b") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, ok := errors.AsType[*Error](call()); !ok {
+				t.Errorf("%s answered no refusal", name)
+			}
+		})
+	}
+	_, err := readOnly.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: "main"})
+	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeMutationsDisabled {
+		t.Errorf("CreateTag on a read-only client = %v, want %s", err, CodeMutationsDisabled)
+	}
+	if sent := gitea.instance.arrived(); len(sent) != 0 {
+		t.Errorf("a refused tag write sent %v, want nothing", sent)
+	}
+	for _, sent := range append(readOnly.instance.arrived(), github.instance.arrived()...) {
+		if sent != "GET /api/v3/versions" {
+			t.Errorf("a refused tag write sent %s, want no target read and no write", sent)
+		}
+	}
+}

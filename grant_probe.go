@@ -112,7 +112,7 @@ var githubPermissionRoutes = map[string]string{ //nolint:gosec // G101: permissi
 	"contents":               "/branches",
 	"dependabot_secrets":     "/dependabot/secrets",
 	"deployments":            "/deployments",
-	"issues":                 "/issues",
+	memberIssues:             "/issues",
 	"metadata":               "",
 	"pull_requests":          "/pulls",
 	"repository_hooks":       "/hooks",

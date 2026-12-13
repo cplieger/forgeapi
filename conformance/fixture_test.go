@@ -220,11 +220,13 @@ func resolvePlaceholders(path string, p spec.Product) string {
 		"{repo}", repository,
 		"{number}", "1",
 		"{iid}", "1",
+		"{index}", "1",
 		"{id}", id,
 		"{sha}", headSHA,
 		"{ref}", headSHA,
 		"{run}", "{}",
 		"{name}", labelName,
 		"{label_id}", "{}",
+		"{tag}", releaseTag,
 	).Replace(path)
 }

@@ -1,0 +1,219 @@
+package forgeapi
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/codes"
+	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
+)
+
+// gitlabIssueStates is the issue list's state parameter for each filter
+// (lib/api/issues.rb:104, whose default is all).
+var gitlabIssueStates = map[transport.ListState]string{
+	transport.ListStateOpen: "opened", transport.ListStateClosed: stateClosedName, transport.ListStateAll: memberAll,
+}
+
+// gitlabIssueRecordStates maps an issue record's state.
+var gitlabIssueRecordStates = map[string]IssueState{"opened": IssueStateOpen, stateClosedName: IssueStateClosed}
+
+// gitlabIssueTypes maps an issue's issue_type, totally over the base types
+// an issue takes (app/models/work_items/types_framework/provider.rb:17-29).
+var gitlabIssueTypes = map[string]IssueType{
+	"issue": IssueTypeIssue, "incident": IssueTypeIncident, "test_case": IssueTypeTestCase,
+	"requirement": IssueTypeRequirement, "task": IssueTypeTask, "ticket": IssueTypeTicket,
+}
+
+// gitlabDateLayout is the form GitLab sends a date in, "2022-11-20"
+// (lib/api/entities/issue_basic.rb:45).
+const gitlabDateLayout = time.DateOnly
+
+func (c *gitlabClient) listIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error) {
+	const op = "ListIssues"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return Page[Issue]{}, err
+	}
+	set, err := gitlabListing(opts)
+	if err == nil {
+		err = issueListing(&set, op)
+	}
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	query, walk, err := c.restQuery(op, repo, &set)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	if bounded, ok := c.unpagedList[Issue](walk.here()); ok {
+		return bounded, nil
+	}
+	query.Set(keyState, gitlabIssueStates[set.State])
+	query.Set("with_labels_details", "true")
+	if set.LabelsSet {
+		query.Set("labels", strings.Join(set.Labels, ","))
+	}
+	var rows []gitlabwire.RestIssue
+	resp, err := c.readListed(ctx, op, "GET /projects/{id}/issues", gitlabProjectRoute(repo, "/issues"), query, nil, &rows)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	moved, err := c.listMoved(ctx, op, resp)
+	if err != nil {
+		return Page[Issue]{}, err
+	}
+	home := repo
+	if moved != nil {
+		home = moved.To.Ref
+	}
+	items := make([]Issue, 0, len(rows))
+	for i := range rows {
+		items = append(items, c.normalizeIssue(&rows[i], home))
+	}
+	total, ok := statedTotal(resp.Header, "X-Total")
+	if !ok {
+		return Page[Issue]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation,
+			codes.KindUpstream, "the issue list answered an X-Total that is not a count")
+	}
+	next := walk.next(resp.Header)
+	return Page[Issue]{Items: items, Next: next, Partial: c.pagePartial(len(items), next, walk.page), Moved: moved, Total: total}, nil
+}
+
+func (c *gitlabClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error) {
+	const op = "ReadIssue"
+	ctx = call(ctx, c.core, op, op)
+	if err := gitlabCheckRepo(repo); err != nil {
+		return Issue{}, err
+	}
+	if err := checkIssueRef(issue); err != nil {
+		return Issue{}, err
+	}
+	var record gitlabwire.RestIssue
+	resp, err := c.readJSON(ctx, op, "GET /projects/{id}/issues/{iid}", gitlabProjectRoute(repo, "/issues/"+strconv.Itoa(issue.Number)), &record)
+	if err != nil {
+		return Issue{}, err
+	}
+	moved, err := c.listMoved(ctx, op, resp)
+	if err != nil {
+		return Issue{}, err
+	}
+	if moved != nil {
+		fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeRepoRefStale, codes.KindMoved,
+			"this project answered from another address, which on this product is a rename or a transfer; its new home is named here, so re-point the reference that was stored")
+		return Issue{}, movedError(fe, moved.ForgeID, moved.To)
+	}
+	return c.normalizeIssue(&record, repo), nil
+}
+
+// listMoved is the move a project-addressed read's answer shows, nil where
+// it shows none. GitLab answers a GET of a moved project's path with a 301
+// to the route by its id (lib/api/helpers.rb:200-204), whose project the one
+// further read here names; a hop to no project route, or a new home that
+// read cannot answer, is the moved refusal naming no home.
+func (c *gitlabClient) listMoved(ctx context.Context, op string, resp *transport.Response) (*Move, error) {
+	if resp == nil || !resp.Redirected {
+		return nil, nil
+	}
+	id := c.core.ForgeIDIn(resp.Ended)
+	stale := func() error {
+		fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeRepoRefStale, codes.KindMoved,
+			"this project answered from another address, which on this product is a rename or a transfer, and no readable project answered there, so re-point by its forge id or by listing the repositories again")
+		return movedError(fe, id, nil)
+	}
+	if id == 0 {
+		return nil, stale()
+	}
+	var record gitlabwire.RestProject
+	route := []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(id, 10))}
+	if _, err := c.readJSON(ctx, op, "GET /projects/{id}", route, &record); err != nil || record.ID != id || record.PathWithNamespace == "" {
+		return nil, stale()
+	}
+	home := gitlabNormalizeRepo(c.core, &record)
+	return &Move{ForgeID: id, To: &home}, nil
+}
+
+// normalizeIssue is the issue record normalizer.
+func (c *gitlabClient) normalizeIssue(r *gitlabwire.RestIssue, repo RepoRef) Issue {
+	out := Issue{
+		Ref:        IssueRef{Number: r.IID},
+		Repo:       repo,
+		ForgeID:    r.ID,
+		Title:      r.Title,
+		Body:       r.Description,
+		AuthorKind: AccountKindUnknown,
+		WebURL:     r.WebURL,
+		Labels:     gitlabLabels(r.Labels),
+		Comments:   countOf(r.UserNotesCount),
+		CreatedAt:  r.CreatedAt,
+		UpdatedAt:  r.UpdatedAt,
+		ClosedAt:   timeOf(r.ClosedAt),
+		DueDate:    c.date("issue due date (rest)", r.DueDate),
+		State:      memberOf(c.core, "issue state (rest)", r.State, gitlabIssueRecordStates),
+		Type:       memberOf(c.core, "issue type (rest)", r.IssueType, gitlabIssueTypes),
+		Locked:     r.DiscussionLocked != nil && *r.DiscussionLocked,
+	}
+	if r.Author != nil {
+		out.Author = r.Author.Username
+	}
+	if r.MovedToID != nil {
+		out.MovedTo = *r.MovedToID
+	}
+	if r.Links != nil {
+		out.DuplicateOf = c.issueLink(r.Links.ClosedAsDuplicateOf)
+	}
+	return out
+}
+
+// issueLink reads an issue's API address, /projects/{id}/issues/{iid}
+// (lib/api/entities/issue.rb:43-45), zero for any other.
+func (c *gitlabClient) issueLink(address string) IssueLink {
+	if address == "" {
+		return IssueLink{}
+	}
+	rest, ok := c.core.UnderAPI(address)
+	parts := strings.Split(strings.TrimPrefix(rest, "/"), "/")
+	if !ok || len(parts) != 4 || parts[0] != "projects" || parts[2] != memberIssues {
+		return IssueLink{}
+	}
+	project, projectErr := strconv.ParseInt(parts[1], 10, 64)
+	iid, iidErr := strconv.Atoi(parts[3])
+	if projectErr != nil || iidErr != nil || project <= 0 || iid <= 0 {
+		return IssueLink{}
+	}
+	return IssueLink{RepoForgeID: project, Ref: IssueRef{Number: iid}}
+}
+
+// date reads a GitLab date as midnight UTC, zero where it is absent or
+// unreadable, which is counted as an unmapped value.
+func (c *gitlabClient) date(field, raw string) time.Time {
+	if raw == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(gitlabDateLayout, raw)
+	if err != nil {
+		unmappedOn(c.core, field, raw)
+		return time.Time{}
+	}
+	return t
+}
+
+// gitlabLabels is the label normalizer.
+func gitlabLabels(in []gitlabwire.RestLabel) []Label {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]Label, 0, len(in))
+	for i := range in {
+		l := &in[i]
+		out = append(out, Label{
+			Name: l.Name, Color: labelColor(l.Color), Description: l.Description, TextColor: labelColor(l.TextColor),
+			Archived: l.Archived != nil && *l.Archived, OpenIssues: countOf(l.OpenIssuesCount),
+			ClosedIssues: countOf(l.ClosedIssuesCount), OpenPullRequests: countOf(l.OpenMergeRequestsCount),
+		})
+	}
+	return out
+}

@@ -95,7 +95,15 @@ type seamConn struct{ c *Client }
 
 func (s seamConn) Wire() *transport.Conn { return s.c.d.wire() }
 
-func (s seamConn) Product() spec.Product { return specProduct(s.c.d.wire().Product()) }
+// Product is the spec column of the client's product, Forgejo's apart from
+// Gitea's although one family client sends both by Gitea's rows: an
+// extension serves the two as two forges.
+func (s seamConn) Product() spec.Product {
+	if s.c.Caps().Product == ProductForgejo {
+		return spec.Forgejo
+	}
+	return specProduct(s.c.d.wire().Product())
+}
 
 func (s seamConn) Held() (version string, read bool, held *transport.Failure) {
 	version, state, held := s.c.d.holder().settled()
@@ -143,7 +151,13 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, runs boo
 	}
 	set, err := githubListOptions(o)
 	if err == nil && !runs {
-		err = takesNoRunState(&set, req.Op)
+		err = takesNoRunFilter(&set, req.Op)
+	}
+	if err == nil {
+		err = takesNoItemFilter(&set, req.Op)
+	}
+	if err == nil && set.SinceSet {
+		err = localError(CodeListSinceInvalid, req.Op+" takes no WithSince")
 	}
 	if err != nil {
 		return "", nil, err
@@ -165,11 +179,11 @@ func (s seamConn) Run(w *githubwire.WorkflowRun) any {
 	return s.github().normalizeRun(w, githubRepoRef(w.Repository.FullName))
 }
 
-func (seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
+func (s seamConn) Repo(w *githubwire.RestRepo) (any, bool) {
 	if w.FullName == "" {
 		return Repository{}, false
 	}
-	repo := githubNormalizeRepo(w)
+	repo := githubNormalizeRepo(s.github().core, w)
 	ok := repoRowOK(&repo)
 	return repo, ok
 }

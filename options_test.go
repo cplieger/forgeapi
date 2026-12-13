@@ -1,6 +1,7 @@
 package forgeapi_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -13,7 +14,7 @@ func TestResolveList_answers_the_first_page_without_options(t *testing.T) {
 		t.Fatalf("resolveList() = %v, want the defaults", err)
 	}
 	want := transport.ListSettings{PageBound: 100}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("resolveList() = %+v, want %+v", got, want)
 	}
 }

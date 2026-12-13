@@ -30,8 +30,11 @@ const (
 
 const (
 	dotComWeb      = "https://github.com"
+	dotComUploads  = "uploads.github.com"
 	ghesREST       = "/api/v3"
+	ghesUploads    = "/api/uploads"
 	ghesDocument   = "/api/graphql"
+	uploadPrefix   = "/uploads"
 	documentRoute  = "POST /graphql"
 	defaultPerPage = 30
 	maxPerPage     = 100
@@ -53,13 +56,18 @@ type Request struct {
 	Proto string
 	// Authorized reports that the request carried an Authorization header.
 	Authorized bool
+	// Upload reports a request to the upload origin, uploads.github.com or
+	// GHES's /api/uploads, whose Route is the path below that origin.
+	Upload bool
 }
 
 // User is the account a token authenticates as on a [Fake].
 type User struct {
-	Login string
-	Name  string
-	Email string
+	// CreatedAt is the account's creation; zero answers null.
+	CreatedAt time.Time
+	Login     string
+	Name      string
+	Email     string
 	// Scopes is the X-OAuth-Scopes header GET /user answers; nil sends none,
 	// as GitHub does for a fine-grained token.
 	Scopes []string
@@ -72,25 +80,29 @@ type Repo struct {
 	Name          string
 	Description   string
 	DefaultBranch string
+	Topics        []string
 	UpdatedAt     time.Time
 	Owner         forgeapi.Owner
 	ID            int64
 	Private       bool
-	Archived      bool
-	Fork          bool
-	Push          bool
-	HasIssues     bool
-	MergeCommit   bool
-	SquashMerge   bool
-	RebaseMerge   bool
+	// Internal makes a Private repository one its enterprise's members
+	// see, answered with visibility internal.
+	Internal    bool
+	Archived    bool
+	Fork        bool
+	Push        bool
+	HasIssues   bool
+	MergeCommit bool
+	SquashMerge bool
+	RebaseMerge bool
 }
 
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
-// [forgeapi.Product], answering the base's reads (Whoami, ResolveOwner,
-// ReadRepo, ListRepos, ListOwners), the Actions routes [Actions] serves and
-// the App routes [Apps] serves from the state a test sets, in GitHub's wire
-// shapes and limit headers, and recording each request. Its setters may be
-// called while a client uses it.
+// [forgeapi.Product]. It answers the base's owner and repository routes and
+// those [Issues], [Releases], [Commits], [Actions] and [Apps] serve from the
+// state a test sets, in GitHub's wire shapes and limit headers, refuses a
+// write to an archived repository as GitHub does, and records each request.
+// Its setters may be called while a client uses it.
 type Fake struct {
 	// Owners is the accounts the fake answers by login and by account id,
 	// and the organizations' plans.
@@ -99,6 +111,13 @@ type Fake struct {
 	Actions *Actions
 	// Apps is the GitHub App state the fake serves.
 	Apps *Apps
+	// Issues is the repositories' issue records the fake serves.
+	Issues *Issues
+	// Releases is the repositories' releases and tags the fake serves.
+	Releases *Releases
+	// Commits is the repositories' commits, statuses and check runs the
+	// fake serves.
+	Commits *Commits
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -131,11 +150,54 @@ const (
 	keyRateLimit       = "rateLimit"
 	keyRepositoryOwner = "repositoryOwner"
 	keyCreatedAt       = "created_at"
+	keyVisibility      = "visibility"
 	keyUpdatedAt       = "updated_at"
 	keyFullName        = "full_name"
 	keyDescription     = "description"
 	keyPermissions     = "permissions"
 	keyRepositories    = "repositories"
+	keySHA             = "sha"
+	keyState           = "state"
+	keyURL             = "url"
+	keyColor           = "color"
+	keyRepository      = "repository"
+	keyNumber          = "number"
+	keyCommit          = "commit"
+	keyDefault         = "default"
+	keyDatabaseID      = "databaseId"
+	keyTotalCount      = "totalCount"
+	keyEndCursor       = "endCursor"
+	keyNodes           = "nodes"
+	keyCreatedDoc      = "createdAt"
+	keyErrors          = "errors"
+	keyNameWithOwner   = "nameWithOwner"
+	keyBody            = "body"
+	keyUser            = "user"
+	keyAuthor          = "author"
+	keyNodeID          = "node_id"
+	keyTag             = "tag"
+	keyObject          = "object"
+	keyMessage         = "message"
+	keyHasNextPage     = "hasNextPage"
+	keyUpdatedDoc      = "updatedAt"
+	keyPageInfo        = "pageInfo"
+	typeUser           = "User"
+	valueOpen          = "open"
+	valueClosed        = "closed"
+	valuePublic        = "public"
+	valueInternal      = "internal"
+)
+
+// defaultLabelColor is the colour the fake gives a label a write names
+// without one.
+const defaultLabelColor = "ededed"
+
+// The refusals GitHub answers a write with: a repeated name, and any write
+// to an archived repository, as recorded on github.com.
+const (
+	alreadyExists = `{"message":"Validation Failed","errors":[{"resource":"Label","code":"already_exists","field":"name"}],` +
+		`"documentation_url":"https://docs.github.com/rest","status":"422"}`
+	archivedBody = `{"message":"Repository was archived so is read-only.","documentation_url":"https://docs.github.com/rest","status":"403"}`
 )
 
 type reply struct {
@@ -179,7 +241,8 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 		own:       seam.FakeInstance(),
 		tls:       tls,
 	}
-	f.Owners, f.Actions, f.Apps = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}
+	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
+	f.Commits = &Commits{f: f}
 	f.routes()
 	if tls {
 		f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
@@ -248,7 +311,9 @@ func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 	}
 }
 
-// rerouted sends every request to the fake's server.
+// rerouted sends every request to the fake's server, keeping its host for
+// the fake to read and answering as the address the client asked, so a
+// client reads no redirect into the reroute.
 type rerouted struct {
 	rt     http.RoundTripper
 	scheme string
@@ -257,8 +322,12 @@ type rerouted struct {
 
 func (r rerouted) RoundTrip(req *http.Request) (*http.Response, error) {
 	out := req.Clone(req.Context())
-	out.URL.Scheme, out.URL.Host, out.Host = r.scheme, r.host, ""
-	return r.rt.RoundTrip(out)
+	out.URL.Scheme, out.URL.Host, out.Host = r.scheme, r.host, req.URL.Host
+	resp, err := r.rt.RoundTrip(out)
+	if resp != nil {
+		resp.Request = req
+	}
+	return resp, err
 }
 
 // SetUser makes a copy of u the account every token authenticates as, and an
@@ -278,7 +347,23 @@ func (f *Fake) SetUser(u *User) {
 func (f *Fake) AddRepo(r *Repo) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.repos = append(f.repos, *r)
+	held := *r
+	held.Topics = slices.Clone(r.Topics)
+	f.repos = append(f.repos, held)
+}
+
+// Repo is the repository named owner/name as the fake holds it now, false
+// where it holds none.
+func (f *Fake) Repo(owner, name string) (Repo, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := slices.IndexFunc(f.repos, func(x Repo) bool { return x.Owner.Login == owner && x.Name == name })
+	if i < 0 {
+		return Repo{}, false
+	}
+	out := f.repos[i]
+	out.Topics = slices.Clone(out.Topics)
+	return out, true
 }
 
 // Add adds account owner. An organization is also one GET /user/orgs lists.
@@ -366,30 +451,43 @@ func (f *Fake) Sent(route string) int {
 	return n
 }
 
-// relative is r's route below the API root, false for a path outside it.
-func (f *Fake) relative(r *http.Request) (string, bool) {
+// relative is r's route below the API root, or below the upload origin
+// where upload reports it, false for a path outside both.
+func (f *Fake) relative(r *http.Request) (route string, upload, ok bool) {
 	p := r.URL.EscapedPath()
 	if f.product == forgeapi.ProductGitHubCom {
-		return r.Method + " " + p, true
+		return r.Method + " " + p, r.Host == dotComUploads, true
 	}
 	if p == ghesDocument {
-		return r.Method + " /graphql", true
+		return r.Method + " /graphql", false, true
 	}
-	if len(p) > len(ghesREST) && p[:len(ghesREST)] == ghesREST && p[len(ghesREST)] == '/' {
-		return r.Method + " " + p[len(ghesREST):], true
+	for _, root := range []string{ghesREST, ghesUploads} {
+		if len(p) > len(root) && p[:len(root)] == root && p[len(root)] == '/' {
+			return r.Method + " " + p[len(root):], root == ghesUploads, true
+		}
 	}
-	return "", false
+	return "", false, false
+}
+
+// uploadRoot is the origin a release's upload_url names: uploads.github.com
+// on github.com, the appliance's /api/uploads on GHES
+// (https://docs.github.com/en/rest/releases/assets#upload-a-release-asset).
+func (f *Fake) uploadRoot() string {
+	if f.product == forgeapi.ProductGitHubCom {
+		return "https://" + dotComUploads
+	}
+	return f.srv.URL + ghesUploads
 }
 
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
-	route, ok := f.relative(r)
+	route, upload, ok := f.relative(r)
 	pinned := r.Header.Get(versionHeader)
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(&replayed{body: body})
 	f.mu.Lock()
 	f.requests = append(f.requests, Request{
 		Route: route, APIVersion: pinned, Query: r.URL.RawQuery, Body: string(body),
-		Proto: r.Proto, Authorized: r.Header.Get("Authorization") != "",
+		Proto: r.Proto, Authorized: r.Header.Get("Authorization") != "", Upload: upload,
 	})
 	over, overridden := f.overrides[route]
 	retired, served := f.retired, slices.Clone(f.served)
@@ -428,6 +526,9 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		raw(w, http.StatusNotFound, notFoundBody)
 		return
 	}
+	if upload {
+		decoded, escaped = uploadPrefix+decoded, uploadPrefix+escaped
+	}
 	in.URL.Path, in.URL.RawPath = decoded, escaped
 	f.mux.ServeHTTP(w, in)
 }
@@ -461,8 +562,54 @@ func (f *Fake) routes() {
 	m.HandleFunc(documentRoute, authed(f.document))
 	f.Actions.routes(m)
 	f.Apps.routes(m)
+	f.Issues.routes(m)
+	f.Releases.routes(m)
+	f.Commits.routes(m)
+	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
+	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", f.writing(f.replaceTopics))
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
 	f.mux = m
+}
+
+// writing is [authed] for a write to the route's repository, which an
+// archived repository the fake holds refuses 403 with GitHub's archived
+// body.
+func (f *Fake) writing(next http.HandlerFunc) http.HandlerFunc {
+	return authed(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		archived := slices.ContainsFunc(f.repos, func(x Repo) bool {
+			return x.Archived && x.Owner.Login == r.PathValue("owner") && x.Name == r.PathValue("repo")
+		})
+		f.mu.Unlock()
+		if archived {
+			raw(w, http.StatusForbidden, archivedBody)
+			return
+		}
+		next(w, r)
+	})
+}
+
+// now is the instant a write stamps, whole seconds as GitHub answers them.
+func (*Fake) now() time.Time { return time.Now().UTC().Truncate(time.Second) }
+
+// login and userID are the account a write is made as: the fake's user, or
+// none before [Fake.SetUser].
+func (f *Fake) login() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.user == nil {
+		return ""
+	}
+	return f.user.Login
+}
+
+func (f *Fake) userID() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.user == nil {
+		return 0
+	}
+	return f.user.ID
 }
 
 // authed answers a request carrying no Authorization 401, as GitHub answers
@@ -555,7 +702,7 @@ func (f *Fake) whoami(w http.ResponseWriter, _ *http.Request) {
 	}
 	send(w, map[string]any{
 		keyLogin: u.Login, keyID: u.ID, keyName: u.Name, "email": u.Email,
-		keyType: "User", keyWebURL: f.web + "/" + u.Login,
+		keyType: typeUser, keyWebURL: f.web + "/" + u.Login, keyCreatedAt: stamp(u.CreatedAt),
 	})
 }
 
@@ -652,7 +799,9 @@ func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 		keyID: r.ID, keyName: r.Name, keyFullName: r.Owner.Login + "/" + r.Name,
 		"owner":        f.ownerRecord(&r.Owner),
 		keyDescription: r.Description, keyWebURL: page, "clone_url": page + ".git",
-		keyUpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339),
+		keyUpdatedAt: r.UpdatedAt.UTC().Format(time.RFC3339), keyCreatedAt: r.UpdatedAt.UTC().Format(time.RFC3339),
+		"pushed_at": r.UpdatedAt.UTC().Format(time.RFC3339), keyVisibility: visibilityOf(r),
+		"topics": append([]string{}, r.Topics...), "is_template": false, "mirror_url": nil,
 		valuePrivate: r.Private, "archived": r.Archived, "fork": r.Fork,
 		"default_branch": r.DefaultBranch, "has_issues": r.HasIssues,
 		keyPermissions: map[string]any{"admin": false, "push": r.Push, "pull": true},
@@ -711,11 +860,11 @@ func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int
 }
 
 func (f *Fake) userRepos(w http.ResponseWriter, r *http.Request) {
-	visibility := r.URL.Query().Get("visibility")
+	visibility := r.URL.Query().Get(keyVisibility)
 	f.mu.Lock()
 	var rows []map[string]any
 	for i := range f.repos {
-		if visibility == valuePrivate && !f.repos[i].Private || visibility == "public" && f.repos[i].Private {
+		if visibility == valuePrivate && !f.repos[i].Private || visibility == valuePublic && f.repos[i].Private {
 			continue
 		}
 		rows = append(rows, f.repoRecord(&f.repos[i], false))
@@ -738,34 +887,77 @@ func (f *Fake) userOrgs(w http.ResponseWriter, r *http.Request) {
 
 // docRequest is the part of a GraphQL request the fake reads.
 type docRequest struct {
-	OperationName string `json:"operationName"`
-	Variables     struct {
-		After   *string `json:"after"`
-		Privacy *string `json:"privacy"`
-		Owner   string  `json:"owner"`
-		First   int     `json:"first"`
-	} `json:"variables"`
+	OperationName string       `json:"operationName"`
+	Variables     docVariables `json:"variables"`
 }
 
-// document answers the RepoOwned document: the owner's repositories, its
-// cursors offsets into them.
+// docVariables is every variable the documents the fake answers take.
+type docVariables struct {
+	After   *string `json:"after"`
+	Privacy *string `json:"privacy"`
+	Owner   string  `json:"owner"`
+	Name    string  `json:"name"`
+	Ref     string  `json:"ref"`
+	Query   string  `json:"q"`
+	First   int     `json:"first"`
+}
+
+// typename is the GraphQL member naming an object's type.
+const typename = "__typename"
+
+// document answers the documents the base sends: RepoOwned, RepoLabels,
+// CommitRollup and IssueMine, each cursor an offset into the rows.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.OperationName != "RepoOwned" {
-		send(w, map[string]any{"errors": []any{map[string]any{"message": "the fake serves the RepoOwned document alone"}}})
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the request is no GraphQL document"}}})
 		return
 	}
-	v := req.Variables
-	rateLimit := map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": v.First, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1}
+	switch req.OperationName {
+	case "RepoOwned":
+		f.repoOwned(w, &req.Variables)
+	case "RepoLabels":
+		f.repoLabels(w, &req.Variables)
+	case "CommitRollup":
+		f.rollup(w, &req.Variables)
+	case "IssueMine":
+		f.issueSearch(w, &req.Variables)
+	default:
+		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup and IssueMine alone"}}})
+	}
+}
+
+// sendDocument answers data under the rate-limit block the documents select.
+func (f *Fake) sendDocument(w http.ResponseWriter, first int, data map[string]any) {
+	data[keyRateLimit] = map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1}
+	send(w, map[string]any{"data": data})
+}
+
+// window is the offsets v's first and after select from n rows.
+func window(v *docVariables, n int) (start, end int) {
+	if v.After != nil {
+		start, _ = strconv.Atoi(*v.After)
+		start = min(max(start, 0), n)
+	}
+	return start, min(start+max(v.First, 0), n)
+}
+
+// docRepo is the repository named owner/name the fake holds.
+func (f *Fake) docRepo(fullName string) (Repo, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := slices.IndexFunc(f.repos, func(x Repo) bool { return x.Owner.Login+"/"+x.Name == fullName })
+	if i < 0 {
+		return Repo{}, false
+	}
+	return f.repos[i], true
+}
+
+// repoOwned answers the RepoOwned document: the owner's repositories.
+func (f *Fake) repoOwned(w http.ResponseWriter, v *docVariables) {
 	o, ok := f.account(func(o *forgeapi.Owner) bool { return o.Login == v.Owner })
 	if !ok {
-		send(w, map[string]any{
-			"data": map[string]any{keyRateLimit: rateLimit, keyRepositoryOwner: nil},
-			"errors": []any{map[string]any{
-				keyType: "NOT_FOUND", keyPath: []string{keyRepositoryOwner},
-				"message": "Could not resolve to a RepositoryOwner with the login of '" + v.Owner + "'.",
-			}},
-		})
+		f.sendDocumentError(w, v.First, keyRepositoryOwner, "Could not resolve to a RepositoryOwner with the login of '"+v.Owner+"'.")
 		return
 	}
 	f.mu.Lock()
@@ -778,20 +970,53 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		nodes = append(nodes, f.node(x))
 	}
 	f.mu.Unlock()
-	start := 0
-	if v.After != nil {
-		start, _ = strconv.Atoi(*v.After)
-		start = min(max(start, 0), len(nodes))
-	}
-	end := min(start+max(v.First, 0), len(nodes))
-	send(w, map[string]any{"data": map[string]any{
-		keyRateLimit: rateLimit,
+	start, end := window(v, len(nodes))
+	f.sendDocument(w, v.First, map[string]any{
 		keyRepositoryOwner: map[string]any{
-			"__typename": typeOf(o.Kind), keyLogin: o.Login, "url": f.ownerURL(&o), "databaseId": o.ForgeID,
+			typename: typeOf(o.Kind), keyLogin: o.Login, keyURL: f.ownerURL(&o), keyDatabaseID: o.ForgeID,
 			keyRepositories: map[string]any{
-				"pageInfo": map[string]any{"hasNextPage": end < len(nodes), "endCursor": strconv.Itoa(end)},
-				"nodes":    append([]map[string]any{}, nodes[start:end]...),
+				keyPageInfo: map[string]any{keyHasNextPage: end < len(nodes), keyEndCursor: strconv.Itoa(end)},
+				keyNodes:    append([]map[string]any{}, nodes[start:end]...),
 			},
+		},
+	})
+}
+
+// sendDocumentError answers NOT_FOUND on field beside the rate-limit block,
+// as the owner document's miss is recorded.
+func (f *Fake) sendDocumentError(w http.ResponseWriter, first int, field, message string) {
+	send(w, map[string]any{
+		"data": map[string]any{
+			keyRateLimit: map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1},
+			field:        nil,
+		},
+		keyErrors: []any{map[string]any{keyType: "NOT_FOUND", keyPath: []string{field}, keyMessage: message}},
+	})
+}
+
+// repoLabels answers the RepoLabels document: a page of the repository's
+// labels with their times.
+func (f *Fake) repoLabels(w http.ResponseWriter, v *docVariables) {
+	repo := v.Owner + "/" + v.Name
+	r, ok := f.docRepo(repo)
+	if !ok {
+		f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		return
+	}
+	held := f.Issues.Labels(repo)
+	start, end := window(v, len(held))
+	nodes := make([]map[string]any, 0, end-start)
+	for _, l := range held[start:end] {
+		nodes = append(nodes, map[string]any{
+			keyName: l.Name, keyColor: l.Color, keyDescription: l.Description, "isDefault": l.Default,
+			keyCreatedDoc: stamp(l.CreatedAt), keyUpdatedDoc: stamp(l.UpdatedAt),
+		})
+	}
+	f.sendDocument(w, v.First, map[string]any{keyRepository: map[string]any{
+		keyDatabaseID: r.ID, keyNameWithOwner: repo,
+		"labels": map[string]any{
+			keyTotalCount: len(held), keyNodes: nodes,
+			keyPageInfo: map[string]any{keyHasNextPage: end < len(held), keyEndCursor: strconv.Itoa(end)},
 		},
 	}})
 }
@@ -805,11 +1030,116 @@ func (f *Fake) node(x *Repo) map[string]any {
 	if x.DefaultBranch != "" {
 		branch = map[string]any{keyName: x.DefaultBranch}
 	}
+	topics := make([]map[string]any, 0, len(x.Topics))
+	for _, t := range x.Topics {
+		topics = append(topics, map[string]any{"topic": map[string]any{keyName: t}})
+	}
 	return map[string]any{
-		"databaseId": x.ID, "nameWithOwner": x.Owner.Login + "/" + x.Name, "description": x.Description,
-		"url": f.web + "/" + x.Owner.Login + "/" + x.Name, "isPrivate": x.Private, "isArchived": x.Archived,
-		"isFork": x.Fork, "updatedAt": x.UpdatedAt.UTC().Format(time.RFC3339), "defaultBranchRef": branch,
+		keyDatabaseID: x.ID, keyNameWithOwner: x.Owner.Login + "/" + x.Name, "description": x.Description,
+		"url": f.web + "/" + x.Owner.Login + "/" + x.Name, keyVisibility: upper(visibilityOf(x)), "isArchived": x.Archived,
+		"isFork": x.Fork, "isTemplate": false, "isMirror": false, "isEmpty": false, "parent": nil,
+		keyCreatedDoc: x.UpdatedAt.UTC().Format(time.RFC3339), keyUpdatedDoc: x.UpdatedAt.UTC().Format(time.RFC3339),
+		"pushedAt": x.UpdatedAt.UTC().Format(time.RFC3339), "archivedAt": nil,
+		"repositoryTopics": map[string]any{keyNodes: topics}, "defaultBranchRef": branch,
 		"hasIssuesEnabled": x.HasIssues, "viewerPermission": permission,
 		"mergeCommitAllowed": x.MergeCommit, "squashMergeAllowed": x.SquashMerge, "rebaseMergeAllowed": x.RebaseMerge,
 	}
+}
+
+// visibilityOf is the REST visibility of r.
+func visibilityOf(r *Repo) string {
+	switch {
+	case r.Internal:
+		return valueInternal
+	case r.Private:
+		return valuePrivate
+	}
+	return valuePublic
+}
+
+// editRepo writes the fields the body names, an archived repository
+// refusing every edit but its unarchive, internal taken on GHES alone
+// (https://docs.github.com/en/rest/repos/repos#update-a-repository).
+func (f *Fake) editRepo(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Description   *string `json:"description"`
+		Visibility    *string `json:"visibility"`
+		DefaultBranch *string `json:"default_branch"`
+		Archived      *bool   `json:"archived"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	visibilities := []string{valuePublic, valuePrivate}
+	if f.product == forgeapi.ProductGHES {
+		visibilities = append(visibilities, valueInternal)
+	}
+	if body.Visibility != nil && !slices.Contains(visibilities, *body.Visibility) {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := slices.IndexFunc(f.repos, func(x Repo) bool { return x.Owner.Login == r.PathValue("owner") && x.Name == r.PathValue("repo") })
+	if i < 0 {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	x := &f.repos[i]
+	if x.Archived && (body.Archived == nil || *body.Archived) {
+		raw(w, http.StatusForbidden, archivedBody)
+		return
+	}
+	if body.Description != nil {
+		x.Description = *body.Description
+	}
+	if body.Visibility != nil {
+		x.Private, x.Internal = *body.Visibility != valuePublic, *body.Visibility == valueInternal
+	}
+	if body.DefaultBranch != nil {
+		x.DefaultBranch = *body.DefaultBranch
+	}
+	if body.Archived != nil {
+		x.Archived = *body.Archived
+	}
+	x.UpdatedAt = f.now()
+	send(w, f.repoRecord(x, true))
+}
+
+// replaceTopics makes the body's names the repository's topics, lower
+// case as GitHub saves them, and answers them
+// (https://docs.github.com/en/rest/repos/repos#replace-all-repository-topics).
+func (f *Fake) replaceTopics(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Names []string `json:"names"`
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Names == nil {
+		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
+		return
+	}
+	names := make([]string, 0, len(body.Names))
+	for _, n := range body.Names {
+		names = append(names, lower(n))
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := slices.IndexFunc(f.repos, func(x Repo) bool { return x.Owner.Login == r.PathValue("owner") && x.Name == r.PathValue("repo") })
+	if i < 0 {
+		raw(w, http.StatusNotFound, notFoundBody)
+		return
+	}
+	f.repos[i].Topics = names
+	send(w, map[string]any{"names": names})
+}
+
+// lower is s with its ASCII letters lower case.
+func lower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c - 'A' + 'a'
+		}
+	}
+	return string(b)
 }

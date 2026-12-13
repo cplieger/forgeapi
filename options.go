@@ -21,6 +21,10 @@ const (
 	// DefaultListPages is the number of pages one list operation traverses
 	// before reporting [PartialPaginationCap].
 	DefaultListPages = 3
+	// DefaultStatusPages is the number of pages of contexts one commit
+	// status folds, a bound of its own because the status routes page at the
+	// forge's own size and no fold total reveals a cut.
+	DefaultStatusPages = 3
 	// DefaultMutationReserve is the budget the governor holds back from reads,
 	// in the instance's own units, when no [WithMutationReserve] is given: room
 	// for a burst of mutations and their reads, one per cent of GitHub's hourly
@@ -59,6 +63,9 @@ const (
 type Budget struct {
 	// ListPages is the page cap per list operation. [WithListPages] sets it.
 	ListPages int
+	// StatusPages is the page cap on one commit status's contexts.
+	// [WithStatusPages] sets it.
+	StatusPages int
 	// Retries is the per-request retry cap, an upper bound ([DefaultRetries]).
 	// [WithRetries] sets it, and a zero there is no retries.
 	Retries int
@@ -82,6 +89,7 @@ type Budget struct {
 func DefaultBudget() Budget {
 	return Budget{
 		ListPages:           DefaultListPages,
+		StatusPages:         DefaultStatusPages,
 		Retries:             DefaultRetries,
 		ReadConcurrency:     DefaultReadConcurrency,
 		MutationConcurrency: DefaultMutationConcurrency,
@@ -199,6 +207,14 @@ func WithMutations(allowed bool) Option {
 // Default: [DefaultListPages].
 func WithListPages(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.ListPages = n })
+}
+
+// WithStatusPages sets how many pages of contexts one commit status folds
+// before reporting [PartialPaginationCap]. Zero traverses none.
+//
+// Default: [DefaultStatusPages].
+func WithStatusPages(n int) Option {
+	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusPages = n })
 }
 
 // WithRetries sets the per-request retry cap. Zero means no retries, one
@@ -326,12 +342,12 @@ type ListOption interface {
 }
 
 // resolveList applies defaults, then every list option in order, and refuses
-// rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound not
-// positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s form,
-// [CodeRequestInvalid] for a visibility or a run state outside what [WithVisibility]
-// and [WithRunState] take, and [CodeCursorInvalid] for a malformed cursor. It
-// records an owner, a visibility and a run state as set, and the family method
-// refuses one its list cannot take.
+// rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound
+// not positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s
+// form, [CodeRequestInvalid] for a visibility, run state or label name outside
+// its option's, [CodeListStateInvalid] for a state outside [WithState]'s,
+// [CodeListSinceInvalid] for a zero [WithSince] and [CodeCursorInvalid] for a
+// malformed cursor. The family method refuses a filter its list cannot take.
 func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 	s := transport.ListSettings{PageBound: DefaultPageBound}
 	for _, o := range opts {
@@ -344,10 +360,14 @@ func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 		return transport.ListSettings{}, localError(CodePageBoundInvalid, "page bound is not positive")
 	case s.OwnerSet && !ownerInForm(s.Owner):
 		return transport.ListSettings{}, localError(CodeListOwnerInvalid, "owner is outside the shared form")
-	case s.VisibilitySet && s.Visibility != transport.VisibilityPrivate && s.Visibility != transport.VisibilityPublic:
-		return transport.ListSettings{}, localError(CodeRequestInvalid, "visibility is neither private nor public")
-	case s.RunStateSet && (s.RunState < transport.RunQueued || s.RunState > transport.RunCompleted):
-		return transport.ListSettings{}, localError(CodeRequestInvalid, "run state is none of queued, in progress, waiting or completed")
+	case s.VisibilitySet && (s.Visibility < transport.VisibilityPrivate || s.Visibility > transport.VisibilityInternal):
+		return transport.ListSettings{}, localError(CodeRequestInvalid, "visibility is none of private, public and internal")
+	}
+	if err := checkRunFilters(&s); err != nil {
+		return transport.ListSettings{}, err
+	}
+	if err := checkItemFilters(&s); err != nil {
+		return transport.ListSettings{}, err
 	}
 	if err := ValidateCursor(Cursor(s.After)); err != nil {
 		return transport.ListSettings{}, err
@@ -425,13 +445,14 @@ func WithAfter(c Cursor) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.After = transport.Cursor(c) })
 }
 
-// WithOwner scopes [Client.ListRepos] to one owner's repositories: a login, or
-// on GitLab a group's full path. An unresolved owner answers
-// [CodeOwnerUnresolved], or an empty page where the per-forge block says so;
-// one outside [ValidateOwner]'s form is [CodeListOwnerInvalid] before any
-// request, and [Client.ListOwners] refuses the option [CodeRequestInvalid].
+// WithOwner scopes [Client.ListRepos] to one owner's repositories and
+// [Client.ListMyIssues] to every open issue in them: a login, or on GitLab a
+// group's full path. An unresolved owner answers [CodeOwnerUnresolved], or an
+// empty page where the per-forge block says so; one outside [ValidateOwner]'s
+// form is [CodeListOwnerInvalid] before any request, and [Client.ListOwners]
+// refuses the option [CodeRequestInvalid].
 //
-// Default: every repository the credential reaches.
+// Default: the credential's own reach, and the issues its account filed.
 func WithOwner(owner string) ListOption {
 	return listOptionFunc(func(ls *transport.ListSettings) {
 		ls.Owner = owner
@@ -439,9 +460,9 @@ func WithOwner(owner string) ListOption {
 	})
 }
 
-// WithVisibility holds [Client.ListRepos] to one visibility: [VisibilityPrivate]
-// answers rows whose [Repository.Private] is true, [VisibilityPublic] the others.
-// Rows the forge does not filter are dropped after the read, so a page can hold
+// WithVisibility holds [Client.ListRepos] to the rows whose
+// [Repository.Visibility] is v, a known member. Rows the forge's own filter
+// cannot hold to v are dropped after the read, so a page can hold
 // fewer rows than its bound, none included, with a [Page.Next] to follow and no
 // [Page.Total]. Any other value, or the option on another list, is refused with
 // [CodeRequestInvalid] before any request; a continuation names its filter ([WithAfter]).

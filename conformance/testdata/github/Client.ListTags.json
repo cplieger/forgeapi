@@ -1,0 +1,38 @@
+{
+  "//": "cut from the tag list response GitHub documents in its REST description for API version 2026-03-10 (its tag schema and example), read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/repos/example/example/tags",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "name": "v1.0.0",
+          "commit": {
+            "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+            "url": "https://forge.example/api/v3/repos/example/example/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+          },
+          "zipball_url": "https://forge.example/api/v3/repos/example/example/zipball/v1.0.0",
+          "tarball_url": "https://forge.example/api/v3/repos/example/example/tarball/v1.0.0",
+          "node_id": "MDM6UmVmMQ=="
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

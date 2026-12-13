@@ -1,0 +1,27 @@
+{
+  "//": "cut from the label response GitHub documents for \"Remove a label from an issue\" in its REST description for API version 2026-03-10, read 2026-12-12; trimmed to the fields the case asserts; owner, repository, ids, URLs, times and counts replaced with the canonical subject; the versions route is Open.json",
+  "routes": [
+    {
+      "method": "DELETE",
+      "path": "/repos/example/example/issues/1/labels/example-label",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": []
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}

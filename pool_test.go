@@ -104,13 +104,13 @@ func TestPoolOfAnswersOneVersionVariant(t *testing.T) {
 var localNames = []string{
 	"Client.Caps", "Client.BudgetState", "Client.PoolOf", "Client.Close",
 	"PersonAction", "WithAttemptHook", "WithProbe", "ListAll", "Codes", "ReservedHeaders", "ReadLimit",
-	"DefaultBudget", "WithMutations", "WithListPages",
+	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages",
 	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
 	"WithMutationInterval", "WithMutationReserve",
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",
 	"WithPrivateAddresses", "WithPlaintextHTTP", "ValidateOwner", "WithPageBound", "WithAfter",
-	"WithOwner", "WithVisibility", "WithRunState", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
-	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities",
+	"WithOwner", "WithVisibility", "WithRunState", "WithSince", "WithState", "WithLabels", "WithTagPrefix", "ValidateCursor", "DecodeRepoRef", "ValidateSelector", "ValidateRef", "ParseRemote",
+	"DestinationOf", "NewStaticSource", "ByRef", "ByForgeID", "ConnectionCapabilities", "GrantCapabilities", "RepoCapabilities", "Fields",
 }
 
 // TestEveryExportedFunctionIsAnOperationOrLocal holds the pool mapping from

@@ -1,0 +1,79 @@
+{
+  "//": "cut from the 204 with no body Forgejo v17.0.3 answers its whole-run re-run with, its RerunActionRun handler at that tag, beside the run read the re-run makes first, the run shape Client.ReadRun.json records with a failed status; read 2026-12-12; the version and API document routes are Open.json's, whose document declares the whole-run re-run",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/actions/runs/{}",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 31,
+        "title": "Example run",
+        "workflow_id": "build.yml",
+        "index_in_repo": 4,
+        "prettyref": "main",
+        "commit_sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "event": "push",
+        "trigger_event": "push",
+        "status": "failure",
+        "created": "2026-01-01T00:00:00Z",
+        "updated": "2026-01-02T00:00:00Z",
+        "html_url": "https://forge.example/example/example/actions/runs/{}"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/repos/example/example/actions/runs/{}/rerun",
+      "status": 204,
+      "headers": {},
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "17.0.0-100-2254cb0+gitea-1.22.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Forgejo API",
+          "version": "17.0.0-100-2254cb0+gitea-1.22.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs": {
+            "get": {
+              "operationId": "ListActionRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun": {
+            "post": {
+              "operationId": "RerunActionRun"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

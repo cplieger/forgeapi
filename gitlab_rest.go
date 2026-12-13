@@ -100,12 +100,17 @@ func (c *gitlabClient) send(ctx context.Context, row string, req *transport.Requ
 
 // do sends one request through the core, REST and document alike, and records a
 // refusal for a permission or scope the credential lacks, which is where
-// [gitlabClient.GrantCaps] learns of one at no request of its own.
+// [gitlabClient.GrantCaps] learns of one at no request of its own. A write to a
+// moved project, whose refusal names no new home, carries the move with none.
 func (c *gitlabClient) do(ctx context.Context, req *transport.Request) (*transport.Response, error) {
 	resp, err := c.core.Do(ctx, req)
 	var fe *transport.Failure
-	if gitlabAsForgeError(err, &fe) && fe.Code == CodeScopeInsufficient {
+	switch {
+	case !gitlabAsForgeError(err, &fe):
+	case fe.Code == CodeScopeInsufficient:
 		c.rememberRefusal(fe)
+	case fe.Code == CodeRepoRefStale && fe.Moved == nil:
+		fe.Moved = &transport.Move{}
 	}
 	return resp, err
 }

@@ -1,5 +1,5 @@
 {
-  "//": "cut from a recorded list_repos response beside a recorded phase4d_local response, read 2026-09-18 and 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read on 2026-10-02 on local instances of its current stable and long-term releases with the instance token: the credential's repository listing answers each row's description, page, clone address, update time and its private, archived and fork flags, which this body serves; the last three routes are connection setup, which this case runs first because a page it reads asks for at most the instance's stated maximum page size: the version and the API document as the connection read's own fixture serves them, and that maximum, cut from a recorded settings_api response, the answer codeberg.org gave anonymously, read 2026-10-02; the row's id is the forge id and X-Total-Count states the one row; the record states no owner type before Gitea 28, so the organization route Client.ReadRepo.json serves is read once for the row's owner and answers its kind",
+  "//": "cut from a recorded list_repos response beside a recorded phase4d_local response, read 2026-09-18 and 2026-10-02; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; read on 2026-10-02 on local instances of its current stable and long-term releases with the instance token: the credential's repository listing answers each row's description, page, clone address, update time and its private, archived and fork flags, which this body serves; the last three routes are connection setup, which this case runs first because a page it reads asks for at most the instance's stated maximum page size: the version and the API document as the connection read's own fixture serves them, and that maximum, cut from a recorded settings_api response, the answer codeberg.org gave anonymously, read 2026-10-02; the row's id is the forge id and X-Total-Count states the one row; the record states no owner type before Gitea 28, so the organization route Client.ReadRepo.json serves is read once for the row's owner and answers its kind; the created_at, archived_at, internal, template, mirror, empty and topics keys from its Repository API struct, an unset archived_at the epoch",
   "routes": [
     {
       "method": "GET",
@@ -39,7 +39,16 @@
           "allow_rebase": false,
           "allow_rebase_explicit": false,
           "allow_fast_forward_only_merge": false,
-          "default_merge_style": "merge"
+          "default_merge_style": "merge",
+          "created_at": "2026-01-01T00:00:00Z",
+          "archived_at": "1970-01-01T00:00:00Z",
+          "internal": false,
+          "template": false,
+          "mirror": false,
+          "empty": false,
+          "topics": [
+            "example"
+          ]
         }
       ]
     },

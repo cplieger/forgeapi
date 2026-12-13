@@ -34,19 +34,43 @@ func giteaRepoRef(fullName string) RepoRef {
 // normalizeRepo is the repository normalizer. The owner's kind is left
 // unknown: only Gitea 28's record states it ([giteaClient.readRepo]).
 func (c *giteaClient) normalizeRepo(r *giteawire.Repo) Repository {
+	var parent RepoRef
+	if r.Parent != nil && r.Parent.FullName != "" {
+		parent = giteaRepoRef(r.Parent.FullName)
+	}
 	return Repository{
 		Ref:         giteaRepoRef(r.FullName),
 		Description: r.Description,
 		WebURL:      r.WebURL,
 		CloneURL:    r.CloneURL,
 		UpdatedAt:   r.UpdatedAt,
+		CreatedAt:   giteaStamp(r.CreatedAt),
+		ArchivedAt:  giteaStamp(r.ArchivedAt),
+		Parent:      parent,
+		Topics:      r.Topics,
 		Owner:       Owner{ForgeID: r.Owner.ID, Login: r.Owner.Login, WebURL: r.Owner.WebURL},
 		Affordances: c.normalizeAffordances(r),
 		ForgeID:     r.ID,
-		Private:     r.Private,
+		Visibility:  giteaVisibility(r),
 		Archived:    r.Archived,
 		Fork:        r.Fork,
+		IsTemplate:  r.Template,
+		Mirror:      r.Mirror,
+		Empty:       r.Empty,
 	}
+}
+
+// giteaVisibility is a repository's visibility from its two flags: internal
+// is a repository that is not private under an owner whose visibility is
+// private (services/convert/repository.go:257 at v1.27.3 and v17.0.3).
+func giteaVisibility(r *giteawire.Repo) Visibility {
+	switch {
+	case r.Private:
+		return VisibilityPrivate
+	case r.Internal:
+		return VisibilityInternal
+	}
+	return VisibilityPublic
 }
 
 // normalizeAffordances reads one repository's affordances off its own record.
@@ -56,7 +80,7 @@ func (*giteaClient) normalizeAffordances(r *giteawire.Repo) RepoAffordances {
 		MergeStrategies: giteawire.ExposedStrategies(r),
 		caps: map[RepoCap]verdict{
 			CapHasIssues: {s: giteaSupport(r.HasIssues), ev: body},
-			CapCanPush:   {s: giteaPushSupport(r.Permissions), ev: body},
+			CapCanPush:   archivedOr(r.Archived, &verdict{s: giteaPushSupport(r.Permissions), ev: body}),
 		},
 		DefaultBranch: r.DefaultBranch,
 	}

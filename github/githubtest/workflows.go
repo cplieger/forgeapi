@@ -105,7 +105,7 @@ func (a *Actions) workflowRoutes(m *http.ServeMux) {
 
 func (f *Fake) workflowRecord(repo string, wf *Workflow) map[string]any {
 	rec := map[string]any{
-		keyID: wf.ID, keyName: wf.Name, keyPath: wf.Path, "state": wf.State,
+		keyID: wf.ID, keyName: wf.Name, keyPath: wf.Path, keyState: wf.State,
 		keyCreatedAt: stamp(wf.CreatedAt), keyUpdatedAt: stamp(wf.UpdatedAt),
 		keyWebURL:   f.web + "/" + repo + "/blob/main/" + wf.Path,
 		"badge_url": f.web + "/" + repo + "/workflows/" + wf.Name + "/badge.svg",

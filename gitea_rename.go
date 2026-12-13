@@ -47,6 +47,26 @@ func (a *giteaAddress) route(rest string) string {
 // is the transport failure, and a retry names the move.
 func (c *giteaClient) readAt(ctx context.Context, op, row string, a *giteaAddress, rest string, query url.Values, out any) error {
 	resp, err := c.get(ctx, op, row, a.route(rest), query, 0, out)
+	return c.followAt(ctx, op, a, resp, err)
+}
+
+// readRefAt is [giteaClient.readAt] for a route carrying ref, a branch, tag
+// or commit, as one argument with its "/" encoded: Forgejo routes it as one
+// {ref} segment (routers/api/v1/api.go:1069 at v17.0.3).
+func (c *giteaClient) readRefAt(ctx context.Context, op, row string, a *giteaAddress, under, ref, rest string, query url.Values, out any) error {
+	path, err := transport.BuildPath(transport.Literal(a.route(under)), transport.Ref(ref), transport.Literal(rest))
+	if err != nil {
+		return err
+	}
+	resp, err := c.core.Do(ctx, declare(c.core, row, &transport.Request{
+		Op: op, Method: http.MethodGet, Built: path, Query: query, Page: giteaPageIn(query), Into: out,
+	}))
+	return c.followAt(ctx, op, a, resp, err)
+}
+
+// followAt is the verdict on one read of a's repository: the answer kept,
+// and a followed hop the successor or the moved refusal.
+func (c *giteaClient) followAt(ctx context.Context, op string, a *giteaAddress, resp *transport.Response, err error) error {
 	if a.successor == nil {
 		a.answer = resp
 	}

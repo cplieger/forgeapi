@@ -108,8 +108,8 @@ func TestListJobsListsTheAttemptsNamed(t *testing.T) {
 func TestListJobsMapsEveryDocumentedConclusion(t *testing.T) {
 	want := map[string]forgeapi.CheckState{
 		"success": forgeapi.CheckPassing, "failure": forgeapi.CheckFailing, "timed_out": forgeapi.CheckFailing,
-		"action_required": forgeapi.CheckFailing, "neutral": forgeapi.CheckNeutral, "skipped": forgeapi.CheckNeutral,
-		"cancelled": forgeapi.CheckNeutral, "": forgeapi.CheckUnknown,
+		"action_required": forgeapi.CheckFailing, "neutral": forgeapi.CheckNeutral, "skipped": forgeapi.CheckSkipped,
+		"cancelled": forgeapi.CheckCancelled, "": forgeapi.CheckUnknown,
 	}
 	var u unknowns
 	c, f := dotCom(t, forgeapi.WithCounters(u.counters()))

@@ -203,6 +203,28 @@ func TestTheWorkflowFunctionsRefuseAnInputTheyCannotSend(t *testing.T) {
 	}
 }
 
+// No extension list takes a since bound, which only the base's ListRuns
+// reads, so a workflow's run list refuses one rather than answering every
+// run.
+func TestAWorkflowRunListRefusesASinceBound(t *testing.T) {
+	client, f := dotCom(t)
+	since := forgeapi.WithSince(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	for name, opts := range map[string][]forgeapi.ListOption{
+		"one walk":    {since},
+		"staged walk": {since, forgeapi.WithRunState(forgeapi.RunQueued)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := actions.ListWorkflowRuns(t.Context(), client, helloWorld, "build.yml", opts...)
+			if e := asError(t, err); e.Code != forgeapi.CodeListSinceInvalid {
+				t.Errorf("code = %q, want %q", e.Code, forgeapi.CodeListSinceInvalid)
+			}
+		})
+	}
+	if len(f.Requests()) != 0 {
+		t.Errorf("sent %v, want nothing", f.Requests())
+	}
+}
+
 func TestWorkflowUsageAnswersTheDocumentedFigures(t *testing.T) {
 	client, f := dotCom(t)
 	f.Answer("GET "+octoWorkflows+"/161335/timing", http.StatusOK,

@@ -98,13 +98,29 @@ const (
 	// marked. [Partial.Pool] names the held pool. A whole call held answers
 	// [CodeReserveHeld] instead.
 	PartialReserveHeld
+	// PartialProfileHidden means GitLab answered an empty list of a user's
+	// projects, which is also its answer for a user whose profile is private,
+	// so the empty page is not proven empty. Listing with the credential's own
+	// membership reads such a user's projects.
+	PartialProfileHidden
+	// PartialLabelsNotApplied means a creation made its item without some of
+	// the labels it named, which every forge drops with no error where the
+	// account may not set them. It rides the created item: [Partial.Fetched]
+	// counts the names applied and [Partial.OmittedAtLeast] those missing.
+	PartialLabelsNotApplied
+	// PartialForbidden means the forge refused part of an item to this
+	// credential and answered the rest, as GitHub refuses a commit's checks
+	// to a fine-grained token without the Checks permission. It rides the
+	// item's own marker; the operation's per-forge block names the part.
+	PartialForbidden
 )
 
 // String returns the member's wire spelling: "unknown", "budget",
 // "rate_limited", "graphql_partial", "pagination_cap", "result_window",
-// "sso_withheld", "token_scoped" or "reserve_held".
+// "sso_withheld", "token_scoped", "reserve_held", "profile_hidden",
+// "labels_not_applied" or "forbidden".
 func (p PartialReason) String() string {
-	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held"}, p)
+	return nameOf([]string{nameUnknown, "budget", "rate_limited", "graphql_partial", "pagination_cap", "result_window", "sso_withheld", "token_scoped", "reserve_held", "profile_hidden", "labels_not_applied", "forbidden"}, p)
 }
 
 var _ fmt.Stringer = PartialReason(0)
@@ -148,4 +164,9 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	// Total is the count of rows the forge states for the whole list, nil
 	// where it states none or the list answers other rows than it counts.
 	Total *int
+	// Indexed reports a page served from the forge's search index, which can
+	// lag, so an item missing here is unconfirmed until a single read
+	// ([Client.ReadIssue]) reads it. The per-forge block of each list says
+	// where it is true.
+	Indexed bool
 }
