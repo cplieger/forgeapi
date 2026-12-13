@@ -15,14 +15,13 @@ type Removed struct {
 }
 
 // Remove removes the connection at key where its version is still v, as the
-// person confirmed it, checking the caller's authority before any read and
-// again inside [Config].Commit, which decides on the store's settled entry.
-// It answers nil where it removed v's record and where the key holds an
-// absence left by v's record or a later one, so a retry completes. Any other
-// entry is [ErrConnectionChanged], a version naming no saved state
-// [ErrVersionInvalid], a key the store refuses [ErrDraftInvalid]; else the
-// authority hook's error, [forgeapi.CodeStoreFailed] or [forgeapi.CodeOutcomeUnknown].
-// After its own removal it revokes the token at the forge, once, best effort.
+// person confirmed it, asking the caller's authority before any read and again
+// inside [Config].Commit; it then revokes the removed token at the forge, once,
+// best effort. An absence left by v's record or a later one answers success
+// with Revoked false and nothing sent, so a retry completes. Any other entry
+// is [ErrConnectionChanged], a version naming no saved state [ErrVersionInvalid],
+// a key the store refuses [ErrDraftInvalid]; else the authority hook's error,
+// [forgeapi.CodeStoreFailed] or [forgeapi.CodeOutcomeUnknown].
 func (c *Connector) Remove(ctx context.Context, caller Caller, key string, v Version) (Removed, error) {
 	r := &removal{c: c, caller: &caller, key: key, v: v, scope: c.cfg.Store.Scope()}
 	err := c.remove(ctx, r)

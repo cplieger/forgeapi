@@ -128,18 +128,13 @@ type devices struct {
 }
 
 // StartDevice starts a device sign-in for d's key and destination with the
-// consumer's OAuth application req, and answers what the person is shown.
-// d carries no credential: the grant supplies it. A draft keeping a saved
-// secret passes the retained-secret gate first, and a retarget
-// [Config].Authorize, with nothing sent before them. One poller per sign-in polls at the grant's interval until the
-// person approves, declines or the grant expires; [Connector.ReadDevice]
-// reads its state and never polls. The handle then stands in d's
-// Credential.Device for the check and the save of the granted credential.
-//
-// A refusal is [ErrDraftInvalid], the store's, the gate's or Authorize's
-// refusal as [Connector.Check] answers it, [ErrDeviceBusy], or the base's
-// refusal of the grant, among them [forgeapi.CodeGrantUnsupported] for a
-// family with no device grant or a verification page off the draft's web base.
+// consumer's OAuth application req and answers what the person is shown; d
+// carries no credential. A kept secret passes the gate as on [Connector.Check],
+// nothing sent before it. One poller polls the grant until the person
+// approves or declines or it expires; [Connector.ReadDevice] reads its state.
+// The handle then stands in Credential.Device for the check and the save. A
+// refusal is Check's, [ErrDeviceBusy], or the base's refusal of the grant,
+// such as [forgeapi.CodeGrantUnsupported] for a family with no device grant.
 func (c *Connector) StartDevice(ctx context.Context, caller Caller, d *Draft, req creds.GrantRequest) (Device, error) {
 	if err := ctx.Err(); err != nil {
 		return Device{}, err
