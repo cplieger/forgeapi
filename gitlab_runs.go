@@ -208,7 +208,7 @@ func (c *gitlabClient) normalizeRun(p *gitlabwire.RestPipeline, repo RepoRef) Ru
 		QueuedDuration: gitlabSeconds(p.QueuedDuration),
 		Trigger:        c.runTrigger(p.Source, p.Ref),
 	}
-	status := strings.ToLower(strings.TrimSpace(p.Status))
+	status := transport.FoldASCII(strings.TrimSpace(p.Status))
 	state, ok := gitlabRunStates[status]
 	switch {
 	case !ok:
@@ -231,7 +231,7 @@ func (c *gitlabClient) runTrigger(source, ref string) RunTrigger {
 	if gitlabTrainRef.MatchString(ref) {
 		return TriggerMergeQueue
 	}
-	key := strings.ToLower(strings.TrimSpace(source))
+	key := transport.FoldASCII(strings.TrimSpace(source))
 	if trigger, ok := gitlabRunSources[key]; ok {
 		return trigger
 	}

@@ -554,7 +554,7 @@ func (g *grant) holdFor(now time.Time, wait time.Duration) {
 // understand the token type"), a lifetime of neither kind, or a value past
 // a stored record's bounds.
 func (g *grant) granted(a *tokenAnswer, now time.Time) (Record, bool) {
-	if !strings.EqualFold(a.TokenType, "bearer") || a.AccessToken == nil || !validToken([]byte(a.AccessToken.Reveal())) {
+	if !transport.EqualASCIIFold(a.TokenType, "bearer") || a.AccessToken == nil || !validToken([]byte(a.AccessToken.Reveal())) {
 		return Record{}, false
 	}
 	scopes := a.scopes()

@@ -929,13 +929,16 @@ gitlabCaps: forgeapi.gitlabClient.connectionCaps
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabClient.normalizeRun: forgeapi.gitlabClient.listedRuns
+gitlabIssuesSupport: forgeapi.gitlabNormalizeAffordances
 gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.userIssues
+labelsNotApplied: forgeapi.Client.CreateIssue
 linkFakeInstance: forgeapi.init
 localError: forgeapi.Client.GrantCaps
 newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
+sameOrigin: forgeapi.githubClient.uploadTarget
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
 versionHolder.outcome: forgeapi.versionHolder.detected
@@ -1206,6 +1209,7 @@ worstFloorBytes: creds.FileFloor.Reserve
 Helper: gitcred.New
 Helper.Serve: creds.gitGet (test)
 New: creds.gitGet (test)
+baseOf: gitcred.ownerOf
 
 ## package actions (github.com/cplieger/forgeapi/v3/github/actions)
 
@@ -1300,7 +1304,7 @@ LabelKind: actions.Label
 LabelKind.String: an interface's String
 LabelReadOnly: actions.LabelKind.String
 LabelUnknown: actions.labels
-ListJobs: actions.TestListJobsCountsAValueOutsideItsTable (test)
+ListJobs: actions.TestListJobsCountsAValueOutsideASCII (test)
 ListQueuedRuns: actions.TestListQueuedRunsAnswersARunEveryWalkMeetsOnce (test)
 ListRunnerGroupRepos: actions.TestARepositorysCloneTokenReachesNoOutput (test)
 ListRunnerGroupRunners: actions.TestARunnerGroupsRunnersAreReadSetAddedAndRemoved (test)

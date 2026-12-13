@@ -3,6 +3,8 @@ package githubwire
 import (
 	"net/url"
 	"strings"
+
+	"github.com/cplieger/go/urlform"
 )
 
 // dotcomHost is github.com, whose API and web bases are two different hosts.
@@ -64,12 +66,17 @@ func gheOrigin(u *url.URL) (string, bool) {
 }
 
 // bareOrigin answers u's lowercased host where u is https on the default port
-// with no path.
+// with no path and an ASCII host: a non-ASCII host is never github.com's or
+// GHE.com's, whatever it lowercases to.
 func bareOrigin(u *url.URL) (string, bool) {
 	if u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") || (u.Path != "" && u.Path != "/") {
 		return "", false
 	}
-	return strings.ToLower(u.Hostname()), true
+	host := u.Hostname()
+	if !urlform.IsASCIIHost(host) {
+		return "", false
+	}
+	return urlform.FoldHostASCII(host), true
 }
 
 // UploadRoot is where a connection sends a release asset's bytes, derived

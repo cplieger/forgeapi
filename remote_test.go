@@ -23,7 +23,7 @@ func TestParseRemote(t *testing.T) {
 		{"owner case kept", "git@GitLab.example.com:Team/Docs.git", "gitlab.example.com/Team/Docs"},
 		{"scp form without user", "example.org:repos/x.git", "example.org/repos/x"},
 		{".git as the last segment", "git@github.com:cplieger/toolbelt/.git", "github.com/cplieger/toolbelt"},
-		{"non-ASCII host", "git@bücher.example:team/docs.git", "bücher.example/team/docs"},
+		{"punycode host", "git@XN--bcher-kva.example:team/docs.git", "xn--bcher-kva.example/team/docs"},
 		{"space inside an scp name", "git@github.com:o/my repo", "github.com/o/my repo"},
 		{"escaped space inside an https name", "https://github.com/o/my%20repo", "github.com/o/my repo"},
 		{"Azure DevOps https names with spaces", "https://dev.azure.com/org/My%20Project/_git/My%20Repo", "dev.azure.com/org/My Project/_git/My Repo"},
@@ -81,6 +81,14 @@ func TestParseRemoteRefusals(t *testing.T) {
 		{"IPv6 zone", "https://[fe80::1%25eth0]/o/r"},
 		{"unclosed IPv6 bracket", "git@[::1:o/r"},
 		{"IPv6 bracket not followed by its colon", "git@[::1]x:o/r"},
+		{"non-ASCII scp host", "git@bücher.example:team/docs.git"},
+		{"non-ASCII https host", "https://bücher.example/team/docs"},
+		{"dotted capital I in an https host", "https://g\u0130thub.com/owner/repo"},
+		{"dotted capital I in an scp host", "git@g\u0130thub.com:owner/repo.git"},
+		{"Kelvin sign in an https host", "https://bitbuc\u212Aet.org/owner/repo"},
+		{"Kelvin sign in an scp host", "git@bitbuc\u212Aet.org:owner/repo.git"},
+		{"long s in an https host", "https://git.\u017Fr.ht/~owner/repo"},
+		{"long s in an scp host", "git@git.\u017Fr.ht:~owner/repo"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

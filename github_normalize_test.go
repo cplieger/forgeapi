@@ -54,3 +54,16 @@ func TestGitHubASuccessCarryingThePermissionsHeaderIsASuccess(t *testing.T) {
 		t.Errorf("Whoami answered 200 with the permissions header = %v, want nil", err)
 	}
 }
+
+// An enumeration member is an ASCII name, so a value outside ASCII is no
+// member however it lowercases.
+func TestGitHubAMemberSpelledOutsideASCIIIsNoMember(t *testing.T) {
+	for _, raw := range []string{"ADM\u0130N", "WR\u0130TE", "MA\u0130NTAIN"} {
+		if support, ok := githubViewerPermissions[githubMember(raw)]; ok {
+			t.Errorf("githubViewerPermissions[githubMember(%q)] = %v, want no member", raw, support)
+		}
+	}
+	if state, ok := githubRunStatuses[githubMember("\u0130N_PROGRESS")]; ok {
+		t.Errorf("githubRunStatuses[githubMember(%q)] = %v, want no member", "\u0130N_PROGRESS", state)
+	}
+}

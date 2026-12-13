@@ -279,8 +279,9 @@ func TestAHopToAHostOutsideASCIIIsRefused(t *testing.T) {
 }
 
 // TestOriginOfFoldsANameAndKeepsAZone holds the origin comparison to what is
-// dialed: a name's ASCII case and an address's spelling fold, and an IPv6
-// zone, which names an interface case-sensitively, does not.
+// dialed: a name's ASCII case and an address's spelling fold, and neither a
+// non-ASCII letter nor an IPv6 zone, which names an interface
+// case-sensitively, does.
 func TestOriginOfFoldsANameAndKeepsAZone(t *testing.T) {
 	for _, test := range []struct {
 		a, b string
@@ -290,6 +291,8 @@ func TestOriginOfFoldsANameAndKeepsAZone(t *testing.T) {
 		{"http://[FE80::0001]/", "http://[fe80::1]/", true},
 		{"http://[fe80::1%25eth0]/", "http://[fe80::1%25eth0]:80/", true},
 		{"http://[fe80::1%25eth0]/", "http://[fe80::1%25ETH0]/", false},
+		{"http://g\u0130thub.com/", "http://github.com/", false},
+		{"http://bitbuc\u212Aet.org/", "http://bitbucket.org/", false},
 	} {
 		a, errA := url.Parse(test.a)
 		b, errB := url.Parse(test.b)

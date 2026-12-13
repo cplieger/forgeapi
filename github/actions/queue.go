@@ -13,7 +13,8 @@ import (
 // QueuedRun is one run of a repository that has not finished.
 type QueuedRun struct {
 	// ReferencedOwners are the owners of the reusable workflows the run
-	// calls, lowercased, each once, in the order GitHub lists them.
+	// calls, ASCII letters lowercased and every other byte kept, each once, in
+	// the order GitHub lists them.
 	ReferencedOwners []string
 	// Run is the run as the base decodes it. Its State is [forgeapi.RunQueued],
 	// [forgeapi.RunInProgress] or [forgeapi.RunWaiting], or
@@ -187,7 +188,7 @@ func queuedRun(x *seam.Conn, w *seam.GitHubRun) QueuedRun {
 	var owners []string
 	for _, ref := range w.ReferencedWorkflows {
 		owner, _, found := strings.Cut(ref.Path, "/")
-		if owner = strings.ToLower(owner); found && owner != "" && !slices.Contains(owners, owner) {
+		if owner = seam.FoldASCII(owner); found && owner != "" && !slices.Contains(owners, owner) {
 			owners = append(owners, owner)
 		}
 	}

@@ -200,6 +200,20 @@ func TestAFailDecodeWithNoCauseNamesTheMissingCause(t *testing.T) {
 	}
 }
 
+func TestADecodeLineNamesAMediaTypeOutsideASCIIOther(t *testing.T) {
+	for _, header := range []string{"appl\u0130cation/json", "text/pla\u0130n; charset=utf-8"} {
+		t.Run(header, func(t *testing.T) {
+			var buf bytes.Buffer
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withLogger(recordingLogger(&buf)))
+			resp := &Response{Status: http.StatusOK, Header: http.Header{"Content-Type": {header}}, Body: []byte("{}")}
+			c.FailDecode(Call(t.Context(), "ListThings"), "ListThings", REST(http.MethodGet), resp, nil)
+			if line := onlyRecord(t, &buf); line["content_type"] != tokenOther {
+				t.Errorf("the record = content_type %v, want %s: no listed media type is spelled outside ASCII", line["content_type"], tokenOther)
+			}
+		})
+	}
+}
+
 func TestABodyFailureCarriesTheCheckThatFailed(t *testing.T) {
 	var buf bytes.Buffer
 	c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withLogger(recordingLogger(&buf)))

@@ -281,10 +281,10 @@ func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, 
 	return v, errOf(err)
 }
 
-// stateOn maps raw, lower-cased and trimmed, through table, counting a value
+// stateOn maps raw, trimmed and its ASCII letters lowercased, through table, counting a value
 // outside it on conn; an absent value is unknown with nothing to count.
 func stateOn(conn *transport.Conn, table map[string]CheckState, field, raw string) CheckState {
-	key := strings.ToLower(strings.TrimSpace(raw))
+	key := transport.FoldASCII(strings.TrimSpace(raw))
 	if state, ok := table[key]; ok {
 		return state
 	}

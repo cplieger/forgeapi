@@ -2,7 +2,6 @@ package forgeapi
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -91,7 +90,7 @@ func gitlabIssuesSupport(r *gitlabwire.RestProject) Support {
 	if r.IssuesEnabled != nil {
 		return gitlabSupportOf(*r.IssuesEnabled)
 	}
-	switch strings.ToLower(r.IssuesAccessLevel) {
+	switch transport.FoldASCII(r.IssuesAccessLevel) {
 	case "enabled", "private":
 		return SupportYes
 	case "disabled":

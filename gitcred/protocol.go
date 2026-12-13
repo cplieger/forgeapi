@@ -61,8 +61,8 @@ func readAttributes(in io.Reader) (attributes, error) {
 }
 
 // origin is what a remote and a web base URL are matched on: the scheme and
-// the effective port as decimal text, the host case-folded, an IP address in
-// netip's spelling.
+// the effective port as decimal text, the host ASCII-only and folded by ASCII
+// case alone, an IP address in netip's spelling.
 type origin struct {
 	scheme string
 	host   string
@@ -80,10 +80,13 @@ func originOf(scheme, host, port string) (origin, bool) {
 	if err != nil || n == 0 {
 		return origin{}, false
 	}
+	if !transport.ASCIIHost(host) {
+		return origin{}, false
+	}
 	if addr, err := netip.ParseAddr(host); err == nil {
 		host = addr.String()
 	}
-	return origin{scheme: scheme, host: strings.ToLower(host), port: strconv.FormatUint(n, 10)}, true
+	return origin{scheme: scheme, host: transport.FoldASCII(host), port: strconv.FormatUint(n, 10)}, true
 }
 
 // remote is the repository git asks for, as its decoded attributes name it.
@@ -218,7 +221,7 @@ func baseOf(raw string) (base, bool) {
 	if !ok || u.Host == "" {
 		return base{}, false
 	}
-	o, ok := originOf(strings.ToLower(u.Scheme), u.Hostname(), u.Port())
+	o, ok := originOf(transport.FoldASCII(u.Scheme), u.Hostname(), u.Port())
 	if !ok {
 		return base{}, false
 	}

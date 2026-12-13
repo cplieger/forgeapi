@@ -7,8 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
-	"unicode"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
@@ -175,21 +173,23 @@ func originOf(u *url.URL) string {
 
 // asciiHost reports whether u's host is ASCII, the one form whose fold
 // ([foldHost]) is the name Go dials: Go dials a non-ASCII name at its IDNA
-// form, which Unicode lowercasing does not give ("İ" lowercases to "i"), so a
-// non-ASCII host could compare equal to one name and reach another.
+// form, which a Unicode case fold need not match ("İ" lowercases to "i", but
+// gİthub.com dials as xn--github-qyd.com), so a non-ASCII host could compare
+// equal to one name and reach another.
 func asciiHost(u *url.URL) bool {
-	return !strings.ContainsFunc(u.Hostname(), func(r rune) bool { return r > unicode.MaxASCII })
+	return ASCIIHost(u.Hostname())
 }
 
 // foldHost is host as an origin comparison reads it: an IP literal in its
 // canonical form with its zone as written, since a zone names an interface
-// case-sensitively, and a name lowercased, which is its DNS fold once
-// [asciiHost] holds.
+// case-sensitively, and a name with its ASCII letters lowercased, which is its
+// DNS fold once [asciiHost] holds and leaves a non-ASCII name unequal to every
+// ASCII one where it does not.
 func foldHost(host string) string {
 	if addr, err := netip.ParseAddr(host); err == nil {
 		return addr.String()
 	}
-	return strings.ToLower(host)
+	return FoldASCII(host)
 }
 
 func defaultPort(scheme string) string {

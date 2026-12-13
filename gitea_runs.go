@@ -225,7 +225,7 @@ func (c *giteaClient) normalizeRun(r *giteawire.Run, repo RepoRef) Run {
 		Duration:     time.Duration(max(r.Duration, 0)),
 		Trigger:      c.runTrigger(cmp.Or(r.TriggerEvent, r.Event)),
 	}
-	status := strings.ToLower(strings.TrimSpace(r.Status))
+	status := transport.FoldASCII(strings.TrimSpace(r.Status))
 	state, ok := giteaRunStates[status]
 	switch {
 	case status == nameUnknown || status == "":
@@ -238,7 +238,7 @@ func (c *giteaClient) normalizeRun(r *giteawire.Run, repo RepoRef) Run {
 		run.FinishedAt = giteaStamp(cmp.Or(r.CompletedAt, timeOf(r.Stopped)))
 		result := status
 		if status == memberCompleted {
-			result = strings.ToLower(strings.TrimSpace(r.Conclusion))
+			result = transport.FoldASCII(strings.TrimSpace(r.Conclusion))
 		}
 		run.Conclusion = stateOn(c.core, giteaRunResults, "actions run conclusion", result)
 	default:
@@ -259,7 +259,7 @@ func giteaStamp(t time.Time) time.Time {
 
 // runTrigger maps one run's trigger.
 func (c *giteaClient) runTrigger(raw string) RunTrigger {
-	key := strings.ToLower(strings.TrimSpace(raw))
+	key := transport.FoldASCII(strings.TrimSpace(raw))
 	if trigger, ok := giteaRunEvents[key]; ok {
 		return trigger
 	}

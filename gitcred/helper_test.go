@@ -264,6 +264,24 @@ func TestTheOriginIsMatchedBySchemeHostAndEffectivePort(t *testing.T) {
 	}
 }
 
+// A record whose base host is outside ASCII names no origin: Go's Unicode
+// lowercasing reads U+0130 as "i" and U+212A as "k", so a folded homograph
+// base would hand its token to the real forge's remotes.
+func TestARecordWithANonASCIIHostOwnsNoOrigin(t *testing.T) {
+	for name, tc := range map[string]struct{ base, host string }{
+		"dotted capital I": {base: "https://g\u0130thub.com", host: "github.com"},
+		"Kelvin sign":      {base: "https://bitbuc\u212Aet.org", host: "bitbucket.org"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			s.save(t, "k", tc.base, "token-1")
+			c := &tally{}
+			got := serve(t, s.helper(t, c, nil), "get", block("protocol=https", "host="+tc.host, "path=owner/repo.git"))
+			checkDeclined(t, got, c, "unowned_origin")
+		})
+	}
+}
+
 func TestARefusedInputDeclinesBeforeAnyRecordIsRead(t *testing.T) {
 	cases := map[string][]string{
 		// As git writes them after decoding a remote.
