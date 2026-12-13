@@ -32,7 +32,6 @@ const (
 // other product. A versions row sending no credential has no 401 to replay.
 func githubOnly(pkg, method string, g *Entry) []Entry {
 	e := *g
-	e.Method, e.Package, e.Product, e.Support = method, pkg, GitHub, Supported
 	e.Exercises += pinFirst
 	credential, replay := CredentialRequired, ReplayRead
 	if row, ok := e.Row(e.Variants[0].Row); ok {
@@ -45,6 +44,15 @@ func githubOnly(pkg, method string, g *Entry) []Entry {
 		Name: versionsRow, Exchange: ExchangeRead, Replay: replay, Credential: credential,
 		Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone,
 	})
+	return githubOnlyEntries(pkg, method, &e)
+}
+
+// githubOnlyEntries is g on GitHub as it stands, and the operation
+// unsupported on every other product: a GraphQL-only operation's, which
+// sends no REST request and so no versions read.
+func githubOnlyEntries(pkg, method string, g *Entry) []Entry {
+	e := *g
+	e.Method, e.Package, e.Product, e.Support = method, pkg, GitHub, Supported
 	out := make([]Entry, 0, len(Products))
 	out = append(out, e)
 	for _, p := range Products[1:] {

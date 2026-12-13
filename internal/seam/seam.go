@@ -318,20 +318,31 @@ func (x *Conn) prepare(ctx context.Context, op Op, call *Call, into any, k kind)
 	if fe != nil {
 		return ctx, "", spec.Row{}, nil, link.ErrorOf(fe)
 	}
-	if row.HostedOnly && !x.Hosted() {
-		return ctx, "", spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, hostedOnly)
+	ctx, err := x.gate(ctx, op, &row)
+	if err != nil {
+		return ctx, "", spec.Row{}, nil, err
 	}
-	if floor := x.floor(&row); floor != "" {
+	return ctx, variant, row, req, nil
+}
+
+// gate is the refusal of row on this client, a row only github.com serves
+// or one under its version floor, after the instance's version read where
+// the floor makes it due, with nothing of the row's own sent.
+func (x *Conn) gate(ctx context.Context, op Op, row *spec.Row) (context.Context, error) {
+	if row.HostedOnly && !x.Hosted() {
+		return ctx, x.refuse(ctx, op, forgeapi.SupportNo, hostedOnly)
+	}
+	if floor := x.floor(row); floor != "" {
 		var version string
 		var err error
 		if ctx, version, err = x.base.Version(ctx); err != nil {
-			return ctx, "", spec.Row{}, nil, errorOf(err)
+			return ctx, errorOf(err)
 		}
 		if !spec.VersionAtLeast(version, floor) {
-			return ctx, "", spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, below(floor))
+			return ctx, x.refuse(ctx, op, forgeapi.SupportNo, below(floor))
 		}
 	}
-	return ctx, variant, row, req, nil
+	return ctx, nil
 }
 
 // chosen is the variant call takes of e and the row it sends: call's Row, or
