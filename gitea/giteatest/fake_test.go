@@ -471,24 +471,41 @@ func TestFakeArmsRefusesASecondScheduleAndCancels(t *testing.T) {
 	}
 }
 
-// Forgejo declares the issue lock and the whole-run re-run from 17 (the API
-// documents forgejo-src v16.0.5 and v17.0.0 ship).
-func TestForgejoDeclaresTheLockAndRerunFrom17(t *testing.T) {
+// Each product declares and serves the issue lock and the run re-runs from
+// its release: Gitea's lock from 1.24 and both re-runs from 1.26 (the API
+// documents gitea-src v1.23.8, v1.24.0, v1.25.0 and v1.26.0 ship), Forgejo's
+// lock and whole-run re-run from 17 (forgejo-src v16.0.5 and v17.0.0).
+func TestEachProductDeclaresAndServesTheLockAndRerunFromItsRelease(t *testing.T) {
 	const (
-		document  = "/swagger.v1.json"
-		lockPath  = "/repos/{owner}/{repo}/issues/{index}/lock"
-		rerunPath = "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"
+		document = "/swagger.v1.json"
+		lockPath = "/repos/{owner}/{repo}/issues/{index}/lock"
 	)
+	type route struct{ declared, sent string }
+	giteaReruns := []route{
+		{"/repos/{owner}/{repo}/actions/runs/{run}/rerun", "/rerun"},
+		{"/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs", "/rerun-failed-jobs"},
+	}
+	forgejoReruns := []route{{"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun", "/rerun"}}
 	for _, c := range []struct {
-		version string
-		want    bool
+		version     string
+		product     forgeapi.Product
+		lock, rerun bool
 	}{
-		{version: "16.0.5+gitea-1.22.0", want: false},
-		{version: "17.0.0+gitea-1.22.0", want: true},
+		{"1.23.8", forgeapi.ProductGitea, false, false},
+		{"1.24.0", forgeapi.ProductGitea, true, false},
+		{"1.25.0", forgeapi.ProductGitea, true, false},
+		{"1.26.0", forgeapi.ProductGitea, true, true},
+		{"28.0.0", forgeapi.ProductGitea, true, true},
+		{"16.0.5+gitea-1.22.0", forgeapi.ProductForgejo, false, false},
+		{"17.0.0+gitea-1.22.0", forgeapi.ProductForgejo, true, true},
 	} {
-		t.Run(c.version, func(t *testing.T) {
-			f := seeded(t, forgeapi.ProductForgejo)
+		t.Run(c.product.String()+"_"+c.version, func(t *testing.T) {
+			f := seeded(t, c.product)
 			f.SetVersion(c.version)
+			reruns := giteaReruns
+			if c.product == forgeapi.ProductForgejo {
+				reruns = forgejoReruns
+			}
 			status, got := send(t, http.MethodGet, f.WebURL()+document, "")
 			var doc struct {
 				Paths map[string]json.RawMessage `json:"paths"`
@@ -496,10 +513,21 @@ func TestForgejoDeclaresTheLockAndRerunFrom17(t *testing.T) {
 			if status != http.StatusOK || json.Unmarshal(got, &doc) != nil {
 				t.Fatalf("GET %s = %d %s, want the API document", document, status, got)
 			}
-			_, lock := doc.Paths[lockPath]
-			_, rerun := doc.Paths[rerunPath]
-			if lock != c.want || rerun != c.want {
-				t.Errorf("document declares lock %v and re-run %v, want both %v", lock, rerun, c.want)
+			if _, ok := doc.Paths[lockPath]; ok != c.lock {
+				t.Errorf("document declares the lock %v, want %v", ok, c.lock)
+			}
+			status, _ = send(t, http.MethodPut, f.APIURL()+"/repos/"+repo+"/issues/1/lock", `{"lock_reason":"resolved","reason":"resolved"}`)
+			if served := status != http.StatusNotFound; served != c.lock {
+				t.Errorf("PUT lock = %d, served %v, want %v", status, served, c.lock)
+			}
+			for _, r := range reruns {
+				if _, ok := doc.Paths[r.declared]; ok != c.rerun {
+					t.Errorf("document declares %s %v, want %v", r.declared, ok, c.rerun)
+				}
+				status, _ := send(t, http.MethodPost, f.APIURL()+"/repos/"+repo+"/actions/runs/31"+r.sent, "")
+				if served := status != http.StatusNotFound; served != c.rerun {
+					t.Errorf("POST %s = %d, served %v, want %v", r.sent, status, served, c.rerun)
+				}
 			}
 		})
 	}
