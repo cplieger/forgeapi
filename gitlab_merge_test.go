@@ -104,6 +104,38 @@ func TestGitLabMergesByTheVersionItsOwnReadAnswers(t *testing.T) {
 	}
 }
 
+// GitLab's merge route takes a merge and a squash commit message and no
+// title (lib/api/merge_requests.rb:920-929 at v19.6.3-ee), so a title is
+// the message's first line with a blank line before the rest, as git lays a
+// commit message out (git-commit(1) "DISCUSSION").
+func TestAGitLabMergeSendsTheTitleAsItsMessagesFirstLine(t *testing.T) {
+	for _, test := range []struct {
+		name, title, message string
+		want                 any
+	}{
+		{name: "title_and_message", title: "Add the parser", message: "It reads the header.", want: "Add the parser\n\nIt reads the header."},
+		{name: "title_only", title: "Add the parser", want: "Add the parser"},
+		{name: "message_only", message: "It reads the header.", want: "It reads the header."},
+		{name: "neither"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := gitlabNewHarness(t, map[string]string{
+				glMetadata: glMetadataAt("19.6.3-ee", true), glProject: glProjectAt(gitlabTestSelector, "", "default_off"),
+				glMR: glMRAt("opened", "mergeable", false, ""), glMerge: glMRAt("merged", "mergeable", false, ""),
+			})
+			req := glConfirmed()
+			req.CommitTitle, req.CommitMessage = test.title, test.message
+			if got, err := h.client.MergePR(t.Context(), glRef(), PRRef{Number: 9}, req); err != nil || got.State != MergeMerged {
+				t.Fatalf("MergePR = (%+v, %v), want merged", got, err)
+			}
+			sent := glSent(t, h, glMerge)
+			if sent["merge_commit_message"] != test.want || sent["squash_commit_message"] != test.want {
+				t.Errorf("MergePR sent merge_commit_message %v and squash_commit_message %v, want %v for both", sent["merge_commit_message"], sent["squash_commit_message"], test.want)
+			}
+		})
+	}
+}
+
 // Every write reads the version again whatever is held, since an upgrade or
 // a rollback since changes its request; a refusal is held 10 minutes, in
 // which the write sends nothing.

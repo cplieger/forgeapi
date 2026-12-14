@@ -240,8 +240,8 @@ func gitlabMergeBody(req *MergeRequest, ed gitlabEdition) map[string]any {
 	if req.DeleteBranch {
 		body["should_remove_source_branch"] = true
 	}
-	if req.CommitMessage != "" {
-		body["merge_commit_message"], body["squash_commit_message"] = req.CommitMessage, req.CommitMessage
+	if text := gitlabCommitText(req); text != "" {
+		body["merge_commit_message"], body["squash_commit_message"] = text, text
 	}
 	switch {
 	case req.AutoMerge && !ed.atLeast(gitlabAutoMergeFloor):
@@ -250,6 +250,21 @@ func gitlabMergeBody(req *MergeRequest, ed gitlabEdition) map[string]any {
 		body["auto_merge"] = true
 	}
 	return body
+}
+
+// gitlabCommitText is the one commit message GitLab's merge takes, whose
+// first line is the commit's title: CommitTitle, a blank line, then
+// CommitMessage, as git lays a message out (git-commit(1) "DISCUSSION").
+// The route takes no title of its own (lib/api/merge_requests.rb:920-929 at
+// v19.6.3-ee).
+func gitlabCommitText(req *MergeRequest) string {
+	switch {
+	case req.CommitTitle == "":
+		return req.CommitMessage
+	case req.CommitMessage == "":
+		return req.CommitTitle
+	}
+	return req.CommitTitle + "\n\n" + req.CommitMessage
 }
 
 // armed is an accepted write GitLab answered set to merge: where the

@@ -1,6 +1,7 @@
 package giteatest
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -39,13 +40,8 @@ func (s *Pulls) waitingReason() string {
 // reason, a head other than head_commit_id 409, and a merge 200 (gitea-src
 // routers/api/v1/repo/pull.go:957-1081, models/pull/automerge.go:54-60).
 func (s *Pulls) merge(w http.ResponseWriter, r *http.Request, _ string, pr *PullRequest) {
-	var form struct {
-		Do       string `json:"Do"`
-		Head     string `json:"head_commit_id"`
-		Manual   string `json:"merge_commit_id"`
-		Schedule bool   `json:"merge_when_checks_succeed"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&form); err != nil || form.Do == "" {
+	form, err := s.mergeForm(r)
+	if err != nil || form.Do == "" {
 		apiError(w, http.StatusUnprocessableEntity, "[Do]: Required")
 		return
 	}
@@ -71,6 +67,40 @@ func (s *Pulls) merge(w http.ResponseWriter, r *http.Request, _ string, pr *Pull
 		}
 		w.WriteHeader(http.StatusOK)
 	}
+}
+
+// mergeForm is the fields of the merge form the handler reads, bound as
+// the product binds them: Forgejo's form tags no commit id, so only the Go
+// field name binds (forgejo-src services/forms/repo_form.go:459-470), and
+// Gitea's UnmarshalJSON takes the snake-case name or the Go one (gitea-src
+// services/forms/repo_form.go:537-568).
+func (s *Pulls) mergeForm(r *http.Request) (mergeForm, error) {
+	if s.f.forgejo() {
+		var form struct {
+			Do                     string
+			HeadCommitID           string `json:"head_commit_id"`
+			MergeCommitID          string
+			MergeWhenChecksSucceed bool `json:"merge_when_checks_succeed"`
+		}
+		err := json.NewDecoder(r.Body).Decode(&form)
+		return mergeForm{Do: form.Do, Head: form.HeadCommitID, Manual: form.MergeCommitID, Schedule: form.MergeWhenChecksSucceed}, err
+	}
+	var form struct {
+		Do1                    string `json:"do"`
+		Do2                    string `json:"Do"`
+		MergeCommitID1         string `json:"merge_commit_id"`
+		MergeCommitID2         string `json:"MergeCommitID"`
+		HeadCommitID           string `json:"head_commit_id"`
+		MergeWhenChecksSucceed bool   `json:"merge_when_checks_succeed"`
+	}
+	err := json.NewDecoder(r.Body).Decode(&form)
+	return mergeForm{Do: cmp.Or(form.Do1, form.Do2), Head: form.HeadCommitID, Manual: cmp.Or(form.MergeCommitID1, form.MergeCommitID2), Schedule: form.MergeWhenChecksSucceed}, err
+}
+
+// mergeForm is what the merge handler reads off its form.
+type mergeForm struct {
+	Do, Head, Manual string
+	Schedule         bool
 }
 
 // cancel answers DELETE .../merge: 404 with nothing scheduled, else an

@@ -1,6 +1,7 @@
 package forgeapi
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -92,6 +93,64 @@ func gtConfirmed() MergeRequest {
 	return MergeRequest{RepoForgeID: gtRepoID, HeadSHA: gtHead, BaseRef: "main", Intent: IntentNoSquash}
 }
 
+// gtBoundForm is the merge form's fields as the handler reads them.
+type gtBoundForm struct {
+	Do, Title, Message, Commit, Head string
+	Force, Schedule, Delete          bool
+}
+
+// boundForm is request i's body bound as product p's merge form binds it:
+// Forgejo's form tags neither the title, the message nor the commit id, so
+// encoding/json binds only their Go names (services/forms/repo_form.go:459-470
+// at v17.0.3), and Gitea's UnmarshalJSON takes the snake-case name and, where
+// it is empty, the Go name (services/forms/repo_form.go:537-568 at v1.27.3).
+func (s *gtServer) boundForm(t *testing.T, p Product, i int) gtBoundForm {
+	t.Helper()
+	s.mu.Lock()
+	body := []byte(s.bodies[i])
+	s.mu.Unlock()
+	var out gtBoundForm
+	var err error
+	if p == ProductForgejo {
+		var f struct {
+			Do                     string
+			MergeTitleField        string
+			MergeMessageField      string
+			MergeCommitID          string
+			HeadCommitID           string `json:"head_commit_id,omitempty"`
+			ForceMerge             bool   `json:"force_merge,omitempty"`
+			MergeWhenChecksSucceed bool   `json:"merge_when_checks_succeed,omitempty"`
+			DeleteBranchAfterMerge bool   `json:"delete_branch_after_merge,omitempty"`
+		}
+		err = json.Unmarshal(body, &f)
+		out = gtBoundForm{f.Do, f.MergeTitleField, f.MergeMessageField, f.MergeCommitID, f.HeadCommitID, f.ForceMerge, f.MergeWhenChecksSucceed, f.DeleteBranchAfterMerge}
+	} else {
+		var a struct {
+			Do1                    string `json:"do"`
+			Do2                    string `json:"Do"`
+			MergeTitleField1       string `json:"merge_title_field"`
+			MergeTitleField2       string `json:"MergeTitleField"`
+			MergeMessageField1     string `json:"merge_message_field"`
+			MergeMessageField2     string `json:"MergeMessageField"`
+			MergeCommitID1         string `json:"merge_commit_id"`
+			MergeCommitID2         string `json:"MergeCommitID"`
+			HeadCommitID           string `json:"head_commit_id"`
+			ForceMerge             bool   `json:"force_merge"`
+			MergeWhenChecksSucceed bool   `json:"merge_when_checks_succeed"`
+			DeleteBranchAfterMerge *bool  `json:"delete_branch_after_merge"`
+		}
+		err = json.Unmarshal(body, &a)
+		out = gtBoundForm{
+			cmp.Or(a.Do1, a.Do2), cmp.Or(a.MergeTitleField1, a.MergeTitleField2), cmp.Or(a.MergeMessageField1, a.MergeMessageField2),
+			cmp.Or(a.MergeCommitID1, a.MergeCommitID2), a.HeadCommitID, a.ForceMerge, a.MergeWhenChecksSucceed, a.DeleteBranchAfterMerge != nil && *a.DeleteBranchAfterMerge,
+		}
+	}
+	if err != nil {
+		t.Fatalf("Setup: binding request %d's body %q: %v", i, body, err)
+	}
+	return out
+}
+
 // The merge form pins the head and never forces (services/forms/repo_form.go:524-535),
 // and the handler answers 200 on a merge (routers/api/v1/repo/pull.go:1081).
 func TestGiteaFamilyMergesPinnedAndNeverForced(t *testing.T) {
@@ -106,15 +165,10 @@ func TestGiteaFamilyMergesPinnedAndNeverForced(t *testing.T) {
 			if err != nil || got.State != MergeMerged || !got.Attributed {
 				t.Fatalf("MergePR = (%+v, %v), want merged by this request", got, err)
 			}
-			form := s.form(t, 1)
-			want := map[string]any{"Do": "merge", "head_commit_id": gtHead, "merge_title_field": "title", "merge_message_field": "message", "delete_branch_after_merge": true}
-			for k, v := range want {
-				if form[k] != v {
-					t.Errorf("MergePR sent %s=%v, want %v", k, form[k], v)
-				}
-			}
-			if _, forced := form["force_merge"]; forced || len(form) != len(want) {
-				t.Errorf("MergePR sent %v, want exactly %v", form, want)
+			bound := s.boundForm(t, p, 1)
+			want := gtBoundForm{Do: "merge", Title: "title", Message: "message", Head: gtHead, Delete: true}
+			if bound != want {
+				t.Errorf("MergePR's form bound as %+v, want %+v", bound, want)
 			}
 		})
 	}
@@ -270,8 +324,8 @@ func TestGiteaFamilyMergesAtTheDefaultStyleAndByHand(t *testing.T) {
 	})
 	manual := gtConfirmed()
 	manual.Strategy, manual.ManualCommit = giteaManualStyle, gtHead
-	if got, err := h.client.MergePR(t.Context(), giteaTestRef(), PRRef{Number: 9}, manual); err != nil || got.State != MergeMerged || s.form(t, 1)["merge_commit_id"] != gtHead || s.form(t, 1)["Do"] != giteaManualStyle {
-		t.Errorf("MergePR by hand = (%+v, %v), sent %v, want the commit marked", got, err, s.form(t, 1))
+	if got, err := h.client.MergePR(t.Context(), giteaTestRef(), PRRef{Number: 9}, manual); err != nil || got.State != MergeMerged || s.boundForm(t, ProductForgejo, 1).Commit != gtHead || s.boundForm(t, ProductForgejo, 1).Do != giteaManualStyle {
+		t.Errorf("MergePR by hand = (%+v, %v), bound %+v, want the commit marked", got, err, s.boundForm(t, ProductForgejo, 1))
 	}
 }
 
