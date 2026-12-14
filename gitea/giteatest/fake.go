@@ -350,7 +350,17 @@ func (f *Fake) Repo(owner, name string) (Repo, bool) {
 func (f *Fake) Answer(route string, status int, header http.Header, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.overrides[route] = reply{status: status, header: header.Clone(), body: body}
+	f.overrides[route] = reply{status: status, header: canonical(header), body: body}
+}
+
+// canonical is header with each name in its canonical form, so a name
+// spelled in any case replaces the fake's own of that name.
+func canonical(header http.Header) http.Header {
+	out := make(http.Header, len(header))
+	for name, values := range header {
+		out[http.CanonicalHeaderKey(name)] = slices.Clone(values)
+	}
+	return out
 }
 
 // Requests is every request answered, in order.

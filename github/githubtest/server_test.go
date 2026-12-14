@@ -27,6 +27,22 @@ func get(t *testing.T, url string) (int, error) {
 	return resp.StatusCode, nil
 }
 
+// headerOf sends one unauthenticated GET to url outside any client and
+// answers the header values of name, as the answer carried them.
+func headerOf(t *testing.T, url, name string) []string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	resp.Body.Close()
+	return resp.Header.Values(name)
+}
+
 // A header set on an answer reaches the client in place of the fake's own of
 // that name, and the fake's other limit headers stay: a 403 carrying
 // Retry-After and GitHub's secondary-limit message is a secondary limit
@@ -52,6 +68,16 @@ func TestAnAnswersHeaderReplacesTheFakesOwnOfItsName(t *testing.T) {
 	}
 	if fe.Pool != "core" {
 		t.Errorf("Pool = %q, want the fake's own X-RateLimit-Resource, core, kept", fe.Pool)
+	}
+}
+
+// A header name spelled in lower case, as HTTP/2 sends every name
+// (RFC 9113 section 8.2.2), still replaces the fake's own of that name.
+func TestAnAnswersLowerCaseHeaderReplacesTheFakesOwn(t *testing.T) {
+	f := githubtest.New(t, forgeapi.ProductGitHubCom)
+	f.Answer("GET /user", http.StatusOK, http.Header{"x-ratelimit-remaining": {"7"}}, `{}`)
+	if got := headerOf(t, f.APIURL()+"/user", "X-Ratelimit-Remaining"); len(got) != 1 || got[0] != "7" {
+		t.Errorf("X-Ratelimit-Remaining = %q, want the answer's one value 7", got)
 	}
 }
 

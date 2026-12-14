@@ -23,6 +23,32 @@ func get(t *testing.T, url string) (int, error) {
 	return resp.StatusCode, nil
 }
 
+// headerOf sends one unauthenticated GET to url outside any client and
+// answers the header values of name, as the answer carried them.
+func headerOf(t *testing.T, url, name string) []string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	resp.Body.Close()
+	return resp.Header.Values(name)
+}
+
+// A header name spelled in lower case, as HTTP/2 sends every name
+// (RFC 9113 section 8.2.2), still replaces the fake's own of that name.
+func TestAnAnswersLowerCaseHeaderReplacesTheFakesOwn(t *testing.T) {
+	f := gitlabtest.New(t)
+	f.Answer("GET /metadata", http.StatusOK, http.Header{"x-request-id": {"example-request"}}, `{}`)
+	if got := headerOf(t, f.APIURL()+"/metadata", "X-Request-Id"); len(got) != 1 || got[0] != "example-request" {
+		t.Errorf("X-Request-Id = %q, want the answer's one value example-request", got)
+	}
+}
+
 func TestNewServerServesUntilItsClose(t *testing.T) {
 	f, err := gitlabtest.NewServer()
 	if err != nil {
