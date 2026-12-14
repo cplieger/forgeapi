@@ -158,9 +158,18 @@ func (l *lane) openPR(ctx context.Context, title, head, base string) (int, error
 	return got.of(l.product), nil
 }
 
-// closePR closes one pull request; closing a closed one is an answer on
-// every family, so this removal needs no read first.
+// closePR closes one pull request where a read shows it still open: Gitea
+// and Forgejo answer a merged pull request's close 412.
 func (l *lane) closePR(ctx context.Context, n int) error {
+	var pull struct {
+		State string `json:"state"`
+	}
+	if _, err := l.call(ctx, http.MethodGet, l.pullPath(n), nil, &pull); err != nil {
+		return err
+	}
+	if pull.State != "open" && pull.State != "opened" {
+		return nil
+	}
 	if l.product == spec.GitLab {
 		_, err := l.call(ctx, http.MethodPut, l.pullPath(n), map[string]string{"state_event": "close"}, nil)
 		return err
