@@ -64,9 +64,9 @@ func TestCheckAnswersTheGrantOnTheWire(t *testing.T) {
 	f := githubtest.New(t, forgeapi.ProductGHES)
 	f.SetUser(&githubtest.User{Login: "person", ID: 7})
 	f.Owners.Add(forgeapi.Owner{Login: "example-org", ForgeID: 100, Kind: forgeapi.OwnerOrg})
-	f.Answer("GET /orgs/example-org/repos", http.StatusOK, `[{"id":5,"name":"app","full_name":"example-org/app","private":true,"owner":{"id":100,"login":"example-org","type":"Organization"}}]`)
-	f.Answer("GET /repos/example-org/app/issues", http.StatusOK, `[]`)
-	f.Answer("GET /repos/example-org/app/pulls", http.StatusNotFound, `{"message":"Not Found"}`)
+	f.Answer("GET /orgs/example-org/repos", http.StatusOK, nil, `[{"id":5,"name":"app","full_name":"example-org/app","private":true,"owner":{"id":100,"login":"example-org","type":"Organization"}}]`)
+	f.Answer("GET /repos/example-org/app/issues", http.StatusOK, nil, `[]`)
+	f.Answer("GET /repos/example-org/app/pulls", http.StatusNotFound, nil, `{"message":"Not Found"}`)
 	rc := newRowsCaseOn(t, f, forgeOptions, nil, nil)
 	const token = "github_pat_placeholder"
 	body := checkBody(t, rc, token, `,"probe":{"owner":"example-org","needs":["issues:read","pull_requests:read"]}`)
