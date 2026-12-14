@@ -1,11 +1,13 @@
 package forgeapi
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/spec"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Support is a three-valued answer to "can this be done here?".
@@ -56,6 +58,11 @@ const (
 	// Server unknown, its administrator setting them, and GitLab, Gitea and
 	// Forgejo no. Set a cap only from a yes.
 	CapPacing ConnectionCap = "pacing"
+	// CapLockIssues sits behind LockIssue and UnlockIssue: yes on GitHub and
+	// GitLab; on Gitea and Forgejo what the instance's API document declares,
+	// no on a Forgejo before 17, which has no lock route, and unknown with no
+	// document. A verdict short of yes is refused before any write.
+	CapLockIssues ConnectionCap = "lock_issues"
 )
 
 // Field names one field an operation's answer may or may not carry on this
@@ -371,6 +378,22 @@ func withPacing(caps *ConnectionCaps, p spec.Product, host string) {
 	}
 	s, ev := pacingSupport(row.Standing)
 	caps.hold(CapPacing, s, ev)
+}
+
+// capRefused is the capability refusal of op where caps' verdict on k is
+// short of yes, with nothing sent, and nil where it is yes.
+func capRefused(ctx context.Context, conn *transport.Conn, op string, caps *ConnectionCaps, k ConnectionCap) error {
+	s, ev := caps.Support(k)
+	if s == SupportYes {
+		return nil
+	}
+	support := transport.SupportUnknown
+	if s == SupportNo {
+		support = transport.SupportNo
+	}
+	return conn.Refuse(ctx, op, string(k), support, transport.Evidence{
+		Source: string(ev.Source), Detail: transport.Own(ev.Detail), Floor: ev.Floor,
+	})
 }
 
 // hold sets caps' verdict on k.

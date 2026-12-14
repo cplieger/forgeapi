@@ -75,6 +75,7 @@ const (
 	keyOperationID = "operationId"
 	opGet          = "get"
 	opPost         = "post"
+	lockPath       = "/repos/{owner}/{repo}/issues/{index}/lock"
 	statePending   = "pending"
 	runFailure     = "failure"
 	runSkipped     = "skipped"
@@ -496,9 +497,17 @@ func (f *Fake) forgejo() bool { return f.product == forgeapi.ProductForgejo }
 func (f *Fake) gitea28() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	major, _, _ := strings.Cut(f.version, ".")
+	return !f.forgejo() && versionMajor(f.version) >= 28
+}
+
+// versionMajor is v's leading number, -1 where it has none.
+func versionMajor(v string) int {
+	major, _, _ := strings.Cut(v, ".")
 	n, err := strconv.Atoi(major)
-	return !f.forgejo() && err == nil && n >= 28
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 // versionRead answers the version body
@@ -516,15 +525,17 @@ func (*Fake) settings(w http.ResponseWriter, _ *http.Request) {
 	send(w, map[string]any{"max_response_items": maxResponseItems, "default_paging_num": defaultLimit, "default_git_trees_per_page": 1000, "default_max_blob_size": 10485760})
 }
 
-// swagger answers the API document's title, version and the run routes
-// the products declare: Gitea's failed-job re-run, Forgejo's whole-run
-// re-run from 17 (gitea-src routers/api/v1/api.go:1352-1353,
-// forgejo-src routers/api/v1/api.go:943-944).
+// swagger answers the API document's title, version, the run routes the
+// products declare, Gitea's failed-job re-run, Forgejo's whole-run re-run
+// from 17 (gitea-src routers/api/v1/api.go:1352-1353, forgejo-src
+// routers/api/v1/api.go:943-944), and the issue lock route, Forgejo's
+// from 17 (the API document forgejo-src v17.0.0 ships).
 func (f *Fake) swagger(w http.ResponseWriter, _ *http.Request) {
 	f.mu.Lock()
 	v := f.version
 	f.mu.Unlock()
 	title, paths := "Gitea API", map[string]any{
+		lockPath: map[string]any{"put": map[string]any{keyOperationID: "issueLockIssue"}, "delete": map[string]any{keyOperationID: "issueUnlockIssue"}},
 		"/repos/{owner}/{repo}/actions/runs": map[string]any{opGet: map[string]any{
 			keyOperationID: "getWorkflowRuns", "parameters": []any{map[string]any{keyName: "head_sha", "in": "query"}},
 		}},
@@ -535,8 +546,11 @@ func (f *Fake) swagger(w http.ResponseWriter, _ *http.Request) {
 		title, paths = "Forgejo API", map[string]any{
 			"/repos/{owner}/{repo}/actions/runs":                 map[string]any{opGet: map[string]any{keyOperationID: "ListActionRuns", "parameters": []any{}}},
 			"/repos/{owner}/{repo}/actions/runs/{run_id}/logs":   map[string]any{opGet: map[string]any{keyOperationID: "repoGetActionRunLogs"}},
-			"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun":  map[string]any{opPost: map[string]any{keyOperationID: "RerunActionRun"}},
 			"/repos/{owner}/{repo}/actions/runs/{run_id}/cancel": map[string]any{opPost: map[string]any{keyOperationID: "CancelActionRun"}},
+		}
+		if versionMajor(v) >= 17 {
+			paths[lockPath] = map[string]any{"put": map[string]any{keyOperationID: "lockIssue"}, "delete": map[string]any{keyOperationID: "unlockIssue"}}
+			paths["/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"] = map[string]any{opPost: map[string]any{keyOperationID: "RerunActionRun"}}
 		}
 	}
 	send(w, map[string]any{"swagger": "2.0", "basePath": restRoot, "info": map[string]any{keyTitle: title, "version": v}, "paths": paths})

@@ -423,8 +423,12 @@ func (s *Releases) tagRecord(repo string, t *Tag) map[string]any {
 	if t.Message != "" {
 		id = strings.Repeat("a", 40)
 	}
+	message := t.Message
+	if message != "" && s.f.gitea28() {
+		message += "\n" // Gitea 28 answers the message as git stores it (measured on 28.0.0)
+	}
 	return map[string]any{
-		keyName: t.Name, keyMessage: t.Message, keyID: id,
+		keyName: t.Name, keyMessage: message, keyID: id,
 		keyCommit:     map[string]any{keySHA: t.Commit, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + t.Commit, keyCreated: stamp(t.CreatedAt)},
 		"zipball_url": s.f.WebURL() + "/" + repo + "/archive/" + t.Name + ".zip",
 		"tarball_url": s.f.WebURL() + "/" + repo + "/archive/" + t.Name + ".tar.gz",

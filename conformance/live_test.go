@@ -254,6 +254,10 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 			live.made(t, sandbox, s, got)
 		}
 	}
+	if callErr != nil && refusedAtVersion(e, callErr) {
+		t.Logf("%s on %s against %s refused before any request of its own, as the table states at this version: %v", e.Method, e.Product, base, callErr)
+		return
+	}
 	if callErr != nil {
 		t.Fatalf("%s on %s against %s = error %v, want nil", e.Method, e.Product, base, callErr)
 	}

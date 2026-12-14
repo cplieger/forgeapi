@@ -83,6 +83,7 @@ func gitlabCaps(rerun Support, ev Evidence, scope RerunScope, scopeEv Evidence) 
 		rerunEv:    scopeEv,
 	}
 	caps.hold(CapRerunChecks, rerun, ev)
+	caps.hold(CapLockIssues, SupportYes, Evidence{Source: EvidenceDefault, Detail: "this product serves the issue lock on every version"})
 	withPacing(&caps, spec.GitLab, "")
 	return caps
 }

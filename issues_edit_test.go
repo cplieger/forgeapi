@@ -1,7 +1,9 @@
 package forgeapi
 
 import (
+	"errors"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 )
@@ -143,7 +145,7 @@ func TestLockIssueSendsEachForgesReason(t *testing.T) {
 	})
 	t.Run("gitea_family", func(t *testing.T) {
 		const route = "PUT /api/v1/repos/example/example/issues/7/lock"
-		h := giteaNewHarness(t, map[string]string{route: ""})
+		h := giteaNewHarness(t, map[string]string{route: "", giteaSwaggerRoute: `{"info":{"title":"Gitea API"},"paths":{` + giteaLockDocPath + `}}`})
 		if err := h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockResolved}); err != nil {
 			t.Fatalf("LockIssue = %v, want nil", err)
 		}
@@ -154,17 +156,71 @@ func TestLockIssueSendsEachForgesReason(t *testing.T) {
 			t.Errorf("LockIssue sent %v, want Resolved under Gitea's lock_reason and Forgejo's reason", sent)
 		}
 		h.driver.forgejo = true
+		before := len(h.instance.arrived())
 		err := h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{})
 		var fe *Error
-		if !githubAsError(err, &fe) || fe.Code != CodeRequestInvalid || len(h.instance.arrived()) != 1 {
+		if !githubAsError(err, &fe) || fe.Code != CodeRequestInvalid || len(h.instance.arrived()) != before {
 			t.Errorf("LockIssue with no reason on Forgejo = %v, want request_invalid with nothing sent", err)
 		}
 	})
 }
 
+// The issue lock path as gitea.com's 29.0.0+dev and codeberg.org's 17.0.0
+// documents spell it; Gitea v1.27.3 and Forgejo v17.0.0 declare it, Forgejo
+// v15.0.9 and v16.0.5 do not, as the API document each tag ships says.
+const (
+	giteaLockDocPath   = `"/repos/{owner}/{repo}/issues/{index}/lock":{"put":{"operationId":"issueLockIssue"},"delete":{"operationId":"issueUnlockIssue"}}`
+	forgejoLockDocPath = `"/repos/{owner}/{repo}/issues/{index}/lock":{"put":{"operationId":"lockIssue"},"delete":{"operationId":"unlockIssue"}}`
+)
+
+func TestGiteaFamilyLockIsSentOnlyWhereTheDocumentDeclaresIt(t *testing.T) {
+	const lock = "/api/v1/repos/example/example/issues/7/lock"
+	for _, test := range []struct {
+		name, title, paths string
+		forgejo, declared  bool
+	}{
+		{name: "gitea_1.27", title: "Gitea API", paths: giteaLockDocPath, declared: true},
+		{name: "forgejo_17", title: "Forgejo API", paths: forgejoLockDocPath, forgejo: true, declared: true},
+		{name: "forgejo_16", title: "Forgejo API", paths: `"/repos/{owner}/{repo}/actions/runs/{run_id}/logs":{"get":{}}`, forgejo: true},
+	} {
+		for verb, write := range map[string]func(*Client) error{
+			http.MethodPut: func(c *Client) error {
+				return c.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockResolved})
+			},
+			http.MethodDelete: func(c *Client) error { return c.UnlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}) },
+		} {
+			t.Run(test.name+"_"+verb, func(t *testing.T) {
+				h := giteaNewHarness(t, map[string]string{
+					giteaSwaggerRoute: `{"info":{"title":"` + test.title + `"},"paths":{` + test.paths + `}}`,
+					verb + " " + lock: "",
+				})
+				h.driver.forgejo = test.forgejo
+				err := write(h.client)
+				sent := h.instance.arrived()
+				if test.declared {
+					if err != nil || !slices.Equal(sent, []string{giteaSwaggerRoute, verb + " " + lock}) {
+						t.Errorf("the lock write = %v after %v, want nil after the document and %s %s", err, sent, verb, lock)
+					}
+					return
+				}
+				fe, ok := errors.AsType[*Error](err)
+				if !ok || fe.Code != CodeCapabilityUnsupported || fe.Capability != CapLockIssues || fe.Status != 0 {
+					t.Errorf("the lock write = %v, want %s on %s with no status", err, CodeCapabilityUnsupported, CapLockIssues)
+				}
+				if !slices.Equal(sent, []string{giteaSwaggerRoute}) {
+					t.Errorf("the lock write sent %v, want the document read alone", sent)
+				}
+			})
+		}
+	}
+}
+
 func TestForgejoReadsALockInTheStateAskedAsDone(t *testing.T) {
 	h := giteaNewAnsweringHarness(t, http.StatusConflict, nil, "")
 	h.driver.forgejo = true
+	h.driver.mu.Lock()
+	h.driver.swagger = &giteaSwaggerDoc{Paths: map[string]map[string]struct{}{giteaLockPath: {}}}
+	h.driver.mu.Unlock()
 	if err := h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam}); err != nil {
 		t.Errorf("LockIssue of a locked issue on Forgejo = %v, want nil", err)
 	}

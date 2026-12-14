@@ -2,11 +2,14 @@ package conformance
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,6 +73,12 @@ var liveMutations = map[string]liveMutation{
 	"Client.UnlockIssue": {
 		prepare: func(t *testing.T, l *lane, s *subject) {
 			openLaneIssue(t, l, s, "the case unlocks")
+			if declared, err := l.declaresLock(t.Context()); err != nil {
+				t.Fatalf("Setup: reading the instance's API document: %v", err)
+			} else if !declared {
+				t.Logf("the instance's API document declares no issue lock route, so the case meets the refusal with nothing locked")
+				return
+			}
 			if err := l.lockIssue(t.Context(), s.issue.Number); err != nil {
 				t.Fatalf("Setup: locking the issue the case unlocks: %v", err)
 			}
@@ -391,6 +400,40 @@ func (l *lane) lockIssue(ctx context.Context, n int) error {
 	}
 	_, err := l.call(ctx, http.MethodPut, l.issuePath(n)+"/lock", map[string]string{"lock_reason": "resolved"}, nil)
 	return err
+}
+
+// laneDocumentBytes bounds the Gitea family's API document, which measures
+// near a megabyte on both products.
+const laneDocumentBytes = 4 << 20
+
+// declaresLock reports whether the issue lock route is the instance's: on the
+// Gitea family, whether its API document declares the route, which Forgejo
+// does from 17 alone, and on GitHub and GitLab always.
+func (l *lane) declaresLock(ctx context.Context) (bool, error) {
+	if l.product != spec.Gitea && l.product != spec.Forgejo {
+		return true, nil
+	}
+	address := strings.TrimSuffix(l.api, "/api/v1") + "/swagger.v1.json"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+	if err != nil {
+		return false, err
+	}
+	resp, err := l.client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("GET %s = status %d", address, resp.StatusCode)
+	}
+	var doc struct {
+		Paths map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, laneDocumentBytes)).Decode(&doc); err != nil {
+		return false, fmt.Errorf("GET %s: decoding the document: %w", address, err)
+	}
+	_, ok := doc.Paths["/repos/{owner}/{repo}/issues/{index}/lock"]
+	return ok, nil
 }
 
 // TestEveryMutationHasItsLiveSetup holds the live setups to the contract in
