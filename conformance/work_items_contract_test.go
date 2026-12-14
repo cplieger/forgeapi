@@ -643,7 +643,7 @@ func resolveRun(t *testing.T, c *forgeapi.Client, s *subject) {
 	t.Helper()
 	page, err := c.ListRuns(t.Context(), s.repo, forgeapi.WithPageBound(1))
 	if err != nil {
-		t.Fatalf("Setup: listing %s's runs to name one: %v", s.repo.Selector, err)
+		t.Fatalf("Setup: listing %s's runs to name one: %v%s", s.repo.Selector, err, deferral(err, c))
 	}
 	if len(page.Items) == 0 {
 		t.Skipf("%s holds no run, so there is none to read", s.repo.Selector)
@@ -678,7 +678,7 @@ func firstRelease(t *testing.T, c *forgeapi.Client, s *subject, keep func(*forge
 	t.Helper()
 	page, err := c.ListReleases(t.Context(), s.repo)
 	if err != nil {
-		t.Fatalf("Setup: listing %s's releases to name one: %v", s.repo.Selector, err)
+		t.Fatalf("Setup: listing %s's releases to name one: %v%s", s.repo.Selector, err, deferral(err, c))
 	}
 	for i := range page.Items {
 		if keep(&page.Items[i]) {
