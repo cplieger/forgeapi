@@ -279,9 +279,7 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 		}
 		if prelude := op.prelude; prelude != "" && !refuses(e) {
 			sent := rec.count()
-			if merged, ok := runPrelude(t, e, prelude, client, s).(forgeapi.MergeOutcome); ok {
-				s.ticket = merged.Ticket
-			}
+			keepPrelude(&s, runPrelude(t, e, prelude, client, s))
 			s.preludeSent = rec.count() - sent
 		}
 		before, first = rec.count(), attempts.len()

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
@@ -66,5 +67,27 @@ func TestTheLaneClosesOnlyAPullRequestStillOpen(t *testing.T) {
 				t.Errorf("closePR on a pull request reading %s sent [%s], want [%s]", test.state, strings.Join(pi.seen, ", "), strings.Join(test.want, ", "))
 			}
 		})
+	}
+}
+
+// MergeResult follows the ticket its MergePR prelude answered, so the live
+// prelude keeps that ticket on the subject as the offline one does.
+func TestTheLivePreludeKeepsTheMergesTicket(t *testing.T) {
+	e := requireEntry(t, spec.GitHub, "Client.MergeResult")
+	f, err := loadFixture(e.Product, e.Method)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	srv, _ := newFixtureServer(t, e.Product, f)
+	conn := forgeapi.Connection{WebBaseURL: "https://github.com"}
+	opts := append(offlineOptions(srv), forgeapi.WithWireTransport(toFixture(t, srv)))
+	client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, opts...) })
+	if err != nil {
+		t.Fatalf("Setup: GitHub client: %v", err)
+	}
+	s := canonicalSubject(e.Product)
+	runLivePrelude(t, e, "Client.MergePR", client, &s)
+	if s.ticket == "" {
+		t.Errorf("the subject after the live MergePR prelude holds no ticket, want the one the merge answered")
 	}
 }

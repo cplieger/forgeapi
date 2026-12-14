@@ -250,7 +250,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		}
 		if prelude := op.prelude; prelude != "" {
 			sent := wire.n.Load()
-			runLivePrelude(t, e, prelude, client, s)
+			runLivePrelude(t, e, prelude, client, &s)
 			s.preludeSent = int(wire.n.Load() - sent)
 		}
 		before := wire.n.Load()
@@ -413,14 +413,26 @@ func distinct(failures []string) []string {
 	return out
 }
 
-func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) {
+// runLivePrelude runs a case's prelude and keeps on s what the call after it
+// reads (keepPrelude).
+func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s *subject) {
 	t.Helper()
 	pre, ok := operationFor(method)
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
+	got, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, *s) })
+	if err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v%s", e.Method, e.Product, method, err, deferral(err, client))
+	}
+	keepPrelude(s, got)
+}
+
+// keepPrelude keeps on s what the call after a prelude reads from its
+// answer: a merge's ticket. Both lanes call it, so neither drops it.
+func keepPrelude(s *subject, got any) {
+	if merged, ok := got.(forgeapi.MergeOutcome); ok {
+		s.ticket = merged.Ticket
 	}
 }
 
