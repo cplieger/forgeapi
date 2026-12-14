@@ -299,7 +299,9 @@ func (f *Fake) WebURL() string { return f.srv.URL + f.mount }
 func (f *Fake) APIURL() string { return f.WebURL() + restRoot }
 
 // SetVersion makes the version route answer v, "28.4.0" for Gitea 28 or a
-// Forgejo body carrying "+gitea-"; Gitea's run cancel routes answer from 28.
+// Forgejo body carrying "+gitea-". The API document and the routes follow
+// v's release: Gitea's issue lock from 1.24, its run re-runs from 1.26, its
+// run cancels and approval from 28, Forgejo's lock and re-run from 17.
 func (f *Fake) SetVersion(v string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -555,17 +557,62 @@ func (f *Fake) forgejo() bool { return f.product == forgeapi.ProductForgejo }
 func (f *Fake) gitea28() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return !f.forgejo() && versionMajor(f.version) >= 28
+	return !f.forgejo() && releaseOf(f.version).atLeast(release{28, 0})
 }
 
-// versionMajor is v's leading number, -1 where it has none.
-func versionMajor(v string) int {
-	major, _, _ := strings.Cut(v, ".")
-	n, err := strconv.Atoi(major)
+// release is a product release by its major and minor numbers.
+type release struct{ major, minor int }
+
+// The first releases serving the issue lock and the run re-runs, read in the
+// API document each tag ships: Gitea's lock absent at v1.23.8 and present at
+// v1.24.0, both re-runs absent at v1.25.0 and present at v1.26.0; Forgejo's
+// lock and whole-run re-run absent at v16.0.5 and present at v17.0.0.
+var (
+	giteaLock    = release{1, 24}
+	giteaRerun   = release{1, 26}
+	forgejoLock  = release{17, 0}
+	forgejoRerun = release{17, 0}
+)
+
+// releaseOf is v's leading major and minor numbers, -1 for each it lacks.
+func releaseOf(v string) release {
+	major, rest, _ := strings.Cut(v, ".")
+	minor, _, _ := strings.Cut(rest, ".")
+	return release{leadingNumber(major), leadingNumber(minor)}
+}
+
+// leadingNumber is the number s starts with, -1 where it starts with none.
+func leadingNumber(s string) int {
+	end := strings.IndexFunc(s, func(r rune) bool { return r < '0' || r > '9' })
+	if end < 0 {
+		end = len(s)
+	}
+	n, err := strconv.Atoi(s[:end])
 	if err != nil {
 		return -1
 	}
 	return n
+}
+
+// atLeast reports whether r is o or a later release.
+func (r release) atLeast(o release) bool {
+	return r.major > o.major || r.major == o.major && r.minor >= o.minor
+}
+
+// servedAt reports whether f's product at version v serves a route Gitea
+// serves from gitea and Forgejo from forgejo.
+func (f *Fake) servedAt(v string, gitea, forgejo release) bool {
+	if f.forgejo() {
+		return releaseOf(v).atLeast(forgejo)
+	}
+	return releaseOf(v).atLeast(gitea)
+}
+
+// serves is [Fake.servedAt] at f's version; f.mu is not held.
+func (f *Fake) serves(gitea, forgejo release) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.servedAt(f.version, gitea, forgejo)
 }
 
 // versionRead answers the version body
@@ -584,32 +631,38 @@ func (*Fake) settings(w http.ResponseWriter, _ *http.Request) {
 }
 
 // swagger answers the API document's title, version, the run routes the
-// products declare, Gitea's failed-job re-run, Forgejo's whole-run re-run
-// from 17 (gitea-src routers/api/v1/api.go:1352-1353, forgejo-src
-// routers/api/v1/api.go:943-944), and the issue lock route, Forgejo's
-// from 17 (the API document forgejo-src v17.0.0 ships).
+// products declare, the issue lock and the re-runs from their releases:
+// Gitea's failed-job and whole-run re-runs (gitea-src
+// routers/api/v1/api.go:1352-1353), Forgejo's whole-run re-run
+// (forgejo-src routers/api/v1/api.go:943-944).
 func (f *Fake) swagger(w http.ResponseWriter, _ *http.Request) {
 	f.mu.Lock()
 	v := f.version
 	f.mu.Unlock()
+	lockOp, unlockOp := "issueLockIssue", "issueUnlockIssue"
 	title, paths := "Gitea API", map[string]any{
-		lockPath: map[string]any{"put": map[string]any{keyOperationID: "issueLockIssue"}, "delete": map[string]any{keyOperationID: "issueUnlockIssue"}},
 		"/repos/{owner}/{repo}/actions/runs": map[string]any{opGet: map[string]any{
 			keyOperationID: "getWorkflowRuns", "parameters": []any{map[string]any{keyName: "head_sha", "in": "query"}},
 		}},
+	}
+	reruns := map[string]any{
 		"/repos/{owner}/{repo}/actions/runs/{run}/rerun":             map[string]any{opPost: map[string]any{keyOperationID: "rerunWorkflowRun"}},
 		"/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": map[string]any{opPost: map[string]any{keyOperationID: "rerunFailedWorkflowRun"}},
 	}
 	if f.forgejo() {
+		lockOp, unlockOp = "lockIssue", "unlockIssue"
 		title, paths = "Forgejo API", map[string]any{
 			"/repos/{owner}/{repo}/actions/runs":                 map[string]any{opGet: map[string]any{keyOperationID: "ListActionRuns", "parameters": []any{}}},
 			"/repos/{owner}/{repo}/actions/runs/{run_id}/logs":   map[string]any{opGet: map[string]any{keyOperationID: "repoGetActionRunLogs"}},
 			"/repos/{owner}/{repo}/actions/runs/{run_id}/cancel": map[string]any{opPost: map[string]any{keyOperationID: "CancelActionRun"}},
 		}
-		if versionMajor(v) >= 17 {
-			paths[lockPath] = map[string]any{"put": map[string]any{keyOperationID: "lockIssue"}, "delete": map[string]any{keyOperationID: "unlockIssue"}}
-			paths["/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"] = map[string]any{opPost: map[string]any{keyOperationID: "RerunActionRun"}}
-		}
+		reruns = map[string]any{"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun": map[string]any{opPost: map[string]any{keyOperationID: "RerunActionRun"}}}
+	}
+	if f.servedAt(v, giteaLock, forgejoLock) {
+		paths[lockPath] = map[string]any{"put": map[string]any{keyOperationID: lockOp}, "delete": map[string]any{keyOperationID: unlockOp}}
+	}
+	if f.servedAt(v, giteaRerun, forgejoRerun) {
+		maps.Copy(paths, reruns)
 	}
 	send(w, map[string]any{"swagger": "2.0", "basePath": restRoot, "info": map[string]any{keyTitle: title, "version": v}, "paths": paths})
 }

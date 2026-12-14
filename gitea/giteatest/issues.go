@@ -365,11 +365,16 @@ func setDeadline(w http.ResponseWriter, r *http.Request, _ string, is *Issue) {
 	sendAt(w, http.StatusCreated, map[string]any{keyDueDate: stamp(is.DueDate)})
 }
 
-// lock sets the issue's lock and answers 204; Forgejo's lock requires a
-// reason, 422 without one (gitea-src routers/api/v1/api.go:1651-1654,
-// forgejo-src modules/structs/issue_lock.go).
+// lock sets the issue's lock and answers 204, 404 before the release that
+// serves it ([Fake.SetVersion]); Forgejo's lock requires a reason, 422
+// without one (gitea-src routers/api/v1/api.go:1651-1654, forgejo-src
+// modules/structs/issue_lock.go).
 func (s *Issues) lock(locked bool) func(http.ResponseWriter, *http.Request, string, *Issue) {
 	return func(w http.ResponseWriter, r *http.Request, _ string, is *Issue) {
+		if !s.f.serves(giteaLock, forgejoLock) {
+			notFound(w)
+			return
+		}
 		var body struct {
 			Reason string `json:"reason"`
 		}

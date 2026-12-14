@@ -407,17 +407,17 @@ func (s *Checks) cancel(force bool) func(http.ResponseWriter, *http.Request, str
 	}
 }
 
-// rerun starts a stopped run again. Gitea's failed-job re-run answers 201
-// and 400 for a run with no failed job, its whole-run re-run 201 with the
-// run (gitea-src routers/api/v1/repo/action.go:1412-1506); Forgejo's
-// whole-run re-run, from 17, answers 204 (forgejo-src
-// routers/api/v1/repo/action.go:1167-1231), and it has no failed-job
-// route. A run still going answers 400 (gitea-src
+// rerun starts a stopped run again, 404 before the release that serves it
+// ([Fake.SetVersion]). Gitea's failed-job re-run answers 201 and 400 for a
+// run with no failed job, its whole-run re-run 201 with the run (gitea-src
+// routers/api/v1/repo/action.go:1412-1506); Forgejo's whole-run re-run
+// answers 204 (forgejo-src routers/api/v1/repo/action.go:1167-1231), and it
+// has no failed-job route. A run still going answers 400 (gitea-src
 // services/actions/rerun.go:71-74).
 func (s *Checks) rerun(failedJobs bool) func(http.ResponseWriter, *http.Request, string, *Run) {
 	return func(w http.ResponseWriter, _ *http.Request, repo string, run *Run) {
 		switch {
-		case s.f.forgejo() && failedJobs:
+		case s.f.forgejo() && failedJobs, !s.f.serves(giteaRerun, forgejoRerun):
 			notFound(w)
 			return
 		case failedJobs && run.Status != runFailure && run.Status != runCancelled:
