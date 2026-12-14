@@ -144,7 +144,8 @@ func valueOrZero(o *MergeOutcome) MergeOutcome {
 // giteaMergeForm is the merge form's body. Title, message and commit id
 // carry the form's Go field names: Forgejo's form tags none of the three, so
 // its JSON binding reads only those (services/forms/repo_form.go:459-470 at
-// v17.0.3), and Gitea's UnmarshalJSON reads them beside its snake-case tags
+// v17.0.3); Gitea before 1.26 tags none of them either, and from 1.26 its
+// UnmarshalJSON reads them beside its snake-case tags
 // (services/forms/repo_form.go:524-568 at v1.27.3).
 type giteaMergeForm struct {
 	Delete   *bool  `json:"delete_branch_after_merge,omitempty"`
