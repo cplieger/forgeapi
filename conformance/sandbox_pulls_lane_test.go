@@ -137,3 +137,75 @@ func TestTheLaneWaitsForAGitLabMergeRequestToSettle(t *testing.T) {
 		})
 	}
 }
+
+// answeredBy is the live setup's verdict on err for one method, empty
+// where the method's setup has none.
+func answeredBy(t *testing.T, method string, l *lane, err error) string {
+	t.Helper()
+	if a := liveMutations[method].answered; a != nil {
+		return a(t, l, subject{product: l.product, run: forgeapi.RunRef{ID: 42}}, err)
+	}
+	return ""
+}
+
+// gitlab.com refuses a cancel of an auto-merge request_invalid before any
+// request, as its table row states, so the live case holds that answer
+// there and nowhere else.
+func TestTheLiveCancelOfAnAutoMergeTakesGitLabDotcomsRefusal(t *testing.T) {
+	local := &forgeapi.Error{Code: forgeapi.CodeRequestInvalid}
+	for _, test := range []struct {
+		name string
+		base string
+		err  error
+		want bool
+	}{
+		{name: "dotcom_refusal", base: "https://gitlab.com", err: local, want: true},
+		{name: "self_managed", base: "https://gitlab.example", err: local},
+		{name: "dotcom_after_a_request", base: "https://gitlab.com", err: &forgeapi.Error{Code: forgeapi.CodeRequestInvalid, Status: 400}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			l := newLane(spec.GitLab, test.base, "lane-placeholder", selector)
+			if got := answeredBy(t, "Client.CancelAutoMerge", l, test.err) != ""; got != test.want {
+				t.Errorf("the live CancelAutoMerge takes %v at %s = %t, want %t", test.err, test.base, got, test.want)
+			}
+		})
+	}
+}
+
+// GitHub answers a cancel that reaches a run already finished 409, as
+// documented, and the sandbox's CI finishes in seconds: a run that read
+// finished on its own leaves the case nothing to hold, so it skips, while
+// a run the cancel did reach still fails the case.
+func TestTheLiveCancelOfARunThatFinishedFirstSkips(t *testing.T) {
+	conflict := &forgeapi.Error{Kind: forgeapi.KindConflict, Status: http.StatusConflict}
+	for _, test := range []struct {
+		name       string
+		conclusion string
+		err        error
+		wantSkip   bool
+	}{
+		{name: "finished_on_its_own", conclusion: "failure", err: conflict, wantSkip: true},
+		{name: "cancelled", conclusion: "cancelled", err: conflict},
+		{name: "another_refusal", conclusion: "failure", err: &forgeapi.Error{Kind: forgeapi.KindNotFound, Status: http.StatusNotFound}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := io.WriteString(w, `{"id":42,"status":"completed","conclusion":"`+test.conclusion+`"}`); err != nil {
+					t.Errorf("Setup: answering the run read: %v", err)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			l := newLane(spec.GitHub, srv.URL, "lane-placeholder", selector)
+			var why string
+			skipped := false
+			t.Run("case", func(t *testing.T) {
+				defer func() { skipped = t.Skipped() }()
+				why = answeredBy(t, "Client.CancelRun", l, test.err)
+			})
+			if skipped != test.wantSkip || why != "" {
+				t.Errorf("the live CancelRun over a run concluding %s and %v: skipped %t, answered %q, want skipped %t and no answer", test.conclusion, test.err, skipped, why, test.wantSkip)
+			}
+		})
+	}
+}

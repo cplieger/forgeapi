@@ -3,12 +3,14 @@ package conformance
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,10 @@ type liveMutation struct {
 	prepare func(t *testing.T, l *lane, s *subject)
 	made    func(t *testing.T, l *lane, s subject, got any)
 	fixes   func(s subject) map[string]any
+	// answered is why err is the documented answer to what the case met,
+	// empty where it is a failure; it skips the case where what it met
+	// leaves the call nothing to be held to.
+	answered func(t *testing.T, l *lane, s subject, err error) string
 }
 
 // liveMutations holds one entry per mutation the contract declares, which
@@ -140,7 +146,7 @@ var workItemLiveMutations = map[string]liveMutation{
 		},
 	},
 	"Client.RerunFailedRun": {prepare: prepareRerun},
-	"Client.CancelRun":      {prepare: prepareCancel},
+	"Client.CancelRun":      {prepare: prepareCancel, answered: finishedFirst},
 	"Client.CreateRelease": {
 		prepare: func(t *testing.T, l *lane, s *subject) {
 			titled(s)
@@ -396,6 +402,25 @@ func prepareCancel(t *testing.T, l *lane, s *subject) {
 		t.Skipf("the sandbox's own CI on %s finished (%s) before the lane saw it unfinished, and %s refuses the cancel of a finished run", sha, v.summary, s.product)
 	}
 	s.run = forgeapi.RunRef{ID: v.first}
+}
+
+// finishedFirst skips a case whose cancel answered 409 because its run
+// finished on its own first, which GitHub and Gitea answer so as documented:
+// the sandbox's CI finishes within seconds, so the cancel can lose that race.
+func finishedFirst(t *testing.T, l *lane, s subject, err error) string {
+	t.Helper()
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || fe.Kind != forgeapi.KindConflict || fe.Status != http.StatusConflict {
+		return ""
+	}
+	var run laneCIRun
+	if _, readErr := l.call(t.Context(), http.MethodGet, l.repoPath("/actions/runs/"+strconv.FormatInt(s.run.ID, 10)), nil, &run); readErr != nil {
+		t.Fatalf("reading run %d after its cancel answered %v: %v", s.run.ID, err, readErr)
+	}
+	if run.Status == "completed" && run.Conclusion != "cancelled" {
+		t.Skipf("run %d finished %s before the cancel reached it, which %s answers 409 as documented", s.run.ID, run.Conclusion, l.product)
+	}
+	return ""
 }
 
 // lockIssue locks one issue with the lane's credential: GitHub's and the Gitea

@@ -230,6 +230,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	var spent int
 	var live liveMutation
 	var client *forgeapi.Client
+	var sandbox *lane
 	if op.open != nil {
 		got, spent, callErr = openLive(t, e, op, conn, opts)
 	} else {
@@ -238,7 +239,6 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		if err != nil {
 			t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
 		}
-		var sandbox *lane
 		if op.mutation {
 			sandbox = newLane(e.Product, base, token, s.repo.Selector)
 			sandbox.logf = t.Logf
@@ -263,6 +263,12 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		spent = int(wire.n.Load() - before)
 		if callErr == nil && live.made != nil {
 			live.made(t, sandbox, s, got)
+		}
+	}
+	if callErr != nil && live.answered != nil {
+		if why := live.answered(t, sandbox, s, callErr); why != "" {
+			t.Logf("%s on %s against %s answered %v, %s", e.Method, e.Product, base, callErr, why)
+			callErr = nil
 		}
 	}
 	if callErr != nil && refusedAtVersion(e, callErr) {

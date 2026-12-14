@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -48,7 +49,7 @@ var pullLiveMutations = map[string]liveMutation{
 	},
 	"Client.MergePR":         {prepare: prepareMerge},
 	"Client.MergeResult":     {prepare: prepareMerge},
-	"Client.CancelAutoMerge": {prepare: prepareMerge},
+	"Client.CancelAutoMerge": {prepare: prepareMerge, answered: dotcomCancelRefusal},
 	"Client.SetDraft": {
 		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-draft") },
 	},
@@ -86,6 +87,16 @@ func openLanePR(t *testing.T, l *lane, s *subject, kind string) {
 	}
 	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
 	s.pr = forgeapi.PRRef{Number: n}
+}
+
+// dotcomCancelRefusal takes the refusal the GitLab row states for
+// gitlab.com, request_invalid before any request.
+func dotcomCancelRefusal(_ *testing.T, l *lane, _ subject, err error) string {
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || l.product != spec.GitLab || !l.onHost("gitlab.com") || fe.Code != forgeapi.CodeRequestInvalid || fe.Status != 0 {
+		return ""
+	}
+	return "the refusal the table states for gitlab.com, before any request"
 }
 
 // prepareBehind opens a pull request whose head lacks a commit its target

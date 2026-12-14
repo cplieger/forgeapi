@@ -183,6 +183,12 @@ func laneCIName(kind string) string { return laneCIMark + laneRun() + "-" + kind
 // starts with.
 func laneTitlePrefix() string { return laneMark + laneRun() + " " }
 
+// onHost reports whether the lane's API root is on host.
+func (l *lane) onHost(host string) bool {
+	u, err := url.Parse(l.api)
+	return err == nil && u.Hostname() == host
+}
+
 // repoPath is the sandbox repository's own route on this product with rest
 // after it.
 func (l *lane) repoPath(rest string) string {
