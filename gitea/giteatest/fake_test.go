@@ -268,11 +268,19 @@ func answerAsRecorded(t *testing.T, p forgeapi.Product, version, file string, w 
 // send sends one request with a token and answers its status and body.
 func send(t *testing.T, method, target, body string) (int, []byte) {
 	t.Helper()
+	return sendAs(t, "example-token", method, target, body)
+}
+
+// sendAs is [send] with tok, anonymous where tok is empty.
+func sendAs(t *testing.T, tok, method, target, body string) (int, []byte) {
+	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	r.Header.Set("Authorization", "token example-token")
+	if tok != "" {
+		r.Header.Set("Authorization", "token "+tok)
+	}
 	if strings.HasPrefix(body, "{") {
 		r.Header.Set("Content-Type", "application/json")
 	}
@@ -471,14 +479,17 @@ func TestFakeArmsRefusesASecondScheduleAndCancels(t *testing.T) {
 	}
 }
 
-// Each product declares and serves the issue lock and the run re-runs from
-// its release: Gitea's lock from 1.24 and both re-runs from 1.26 (the API
-// documents gitea-src v1.23.8, v1.24.0, v1.25.0 and v1.26.0 ship), Forgejo's
-// lock and whole-run re-run from 17 (forgejo-src v16.0.5 and v17.0.0).
+// Each product declares and serves the issue lock, the run listing and the
+// run re-runs from its release: Gitea's lock from 1.24, its run listing from
+// 1.25 and both re-runs from 1.26 (the API documents gitea-src v1.23.8,
+// v1.24.0, v1.25.0 and v1.26.0 ship), Forgejo's lock and whole-run re-run
+// from 17 (forgejo-src v16.0.5 and v17.0.0). A dev build of a release's .0
+// may predate the route, so it reads as the release before.
 func TestEachProductDeclaresAndServesTheLockAndRerunFromItsRelease(t *testing.T) {
 	const (
 		document = "/swagger.v1.json"
 		lockPath = "/repos/{owner}/{repo}/issues/{index}/lock"
+		runsPath = "/repos/{owner}/{repo}/actions/runs"
 	)
 	type route struct{ declared, sent string }
 	giteaReruns := []route{
@@ -487,17 +498,23 @@ func TestEachProductDeclaresAndServesTheLockAndRerunFromItsRelease(t *testing.T)
 	}
 	forgejoReruns := []route{{"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun", "/rerun"}}
 	for _, c := range []struct {
-		version     string
-		product     forgeapi.Product
-		lock, rerun bool
+		version           string
+		product           forgeapi.Product
+		lock, runs, rerun bool
 	}{
-		{"1.23.8", forgeapi.ProductGitea, false, false},
-		{"1.24.0", forgeapi.ProductGitea, true, false},
-		{"1.25.0", forgeapi.ProductGitea, true, false},
-		{"1.26.0", forgeapi.ProductGitea, true, true},
-		{"28.0.0", forgeapi.ProductGitea, true, true},
-		{"16.0.5+gitea-1.22.0", forgeapi.ProductForgejo, false, false},
-		{"17.0.0+gitea-1.22.0", forgeapi.ProductForgejo, true, true},
+		{"1.23.8", forgeapi.ProductGitea, false, false, false},
+		{"1.24.0+dev-12-gabcdef0", forgeapi.ProductGitea, false, false, false},
+		{"1.24.0", forgeapi.ProductGitea, true, false, false},
+		{"1.25.0", forgeapi.ProductGitea, true, true, false},
+		{"1.26.0+dev-1-gabcdef0", forgeapi.ProductGitea, true, true, false},
+		{"1.26.0", forgeapi.ProductGitea, true, true, true},
+		{"1.26.1+dev-1-gabcdef0", forgeapi.ProductGitea, true, true, true},
+		{"28", forgeapi.ProductGitea, true, true, true},
+		{"28.0.0", forgeapi.ProductGitea, true, true, true},
+		{"16.0.5+gitea-1.22.0", forgeapi.ProductForgejo, false, true, false},
+		{"17.0.0-dev-1234-gabcdef0+gitea-1.22.0", forgeapi.ProductForgejo, false, true, false},
+		{"17+gitea-1.22.0", forgeapi.ProductForgejo, true, true, true},
+		{"17.0.0+gitea-1.22.0", forgeapi.ProductForgejo, true, true, true},
 	} {
 		t.Run(c.product.String()+"_"+c.version, func(t *testing.T) {
 			f := seeded(t, c.product)
@@ -516,17 +533,32 @@ func TestEachProductDeclaresAndServesTheLockAndRerunFromItsRelease(t *testing.T)
 			if _, ok := doc.Paths[lockPath]; ok != c.lock {
 				t.Errorf("document declares the lock %v, want %v", ok, c.lock)
 			}
-			status, _ = send(t, http.MethodPut, f.APIURL()+"/repos/"+repo+"/issues/1/lock", `{"lock_reason":"resolved","reason":"resolved"}`)
+			lock := f.APIURL() + "/repos/" + repo + "/issues/1/lock"
+			status, _ = send(t, http.MethodPut, lock, `{"lock_reason":"resolved","reason":"resolved"}`)
 			if served := status != http.StatusNotFound; served != c.lock {
 				t.Errorf("PUT lock = %d, served %v, want %v", status, served, c.lock)
+			}
+			if status, _ := sendAs(t, "", http.MethodPut, lock, `{"reason":"resolved"}`); !c.lock && status != http.StatusNotFound {
+				t.Errorf("anonymous PUT lock = %d, want the unregistered route's 404", status)
+			}
+			if _, ok := doc.Paths[runsPath]; ok != c.runs {
+				t.Errorf("document declares %s %v, want %v", runsPath, ok, c.runs)
+			}
+			status, _ = send(t, http.MethodGet, f.APIURL()+"/repos/"+repo+"/actions/runs", "")
+			if served := status != http.StatusNotFound; served != c.runs {
+				t.Errorf("GET runs = %d, served %v, want %v", status, served, c.runs)
 			}
 			for _, r := range reruns {
 				if _, ok := doc.Paths[r.declared]; ok != c.rerun {
 					t.Errorf("document declares %s %v, want %v", r.declared, ok, c.rerun)
 				}
-				status, _ := send(t, http.MethodPost, f.APIURL()+"/repos/"+repo+"/actions/runs/31"+r.sent, "")
+				target := f.APIURL() + "/repos/" + repo + "/actions/runs/31" + r.sent
+				status, _ := send(t, http.MethodPost, target, "")
 				if served := status != http.StatusNotFound; served != c.rerun {
 					t.Errorf("POST %s = %d, served %v, want %v", r.sent, status, served, c.rerun)
+				}
+				if status, _ := sendAs(t, "", http.MethodPost, target, ""); !c.rerun && status != http.StatusNotFound {
+					t.Errorf("anonymous POST %s = %d, want the unregistered route's 404", r.sent, status)
 				}
 			}
 		})
@@ -558,5 +590,20 @@ func TestGitea28AnswersATagMessageAsGitStoresIt(t *testing.T) {
 				t.Errorf("GET tags = %d %s, want one tag with message %q", status, got, c.want)
 			}
 		})
+	}
+}
+
+// A bare major is that major's .0 release, so "28" serves Gitea 28's run
+// approval and "17" Forgejo 17's lock.
+func TestABareMajorIsItsFirstRelease(t *testing.T) {
+	gitea := seeded(t, forgeapi.ProductGitea)
+	gitea.SetVersion("28")
+	if status, got := send(t, http.MethodPost, gitea.APIURL()+"/repos/"+repo+"/actions/runs/31/approve", ""); status == http.StatusNotFound {
+		t.Errorf("Gitea 28 POST approve = %d %s, want the route served", status, got)
+	}
+	forgejo := seeded(t, forgeapi.ProductForgejo)
+	forgejo.SetVersion("17")
+	if status, got := send(t, http.MethodPut, forgejo.APIURL()+"/repos/"+repo+"/issues/1/lock", `{"reason":"resolved"}`); status == http.StatusNotFound {
+		t.Errorf("Forgejo 17 PUT lock = %d %s, want the route served", status, got)
 	}
 }
