@@ -114,8 +114,8 @@ func (s *AppSource) setMinting(minting bool) {
 }
 
 // minted resolves the installation and sends its mint, sending the mint
-// again only after an attempt the transport did not send, with a doubling
-// pause, within the connection's retries and its operation deadline.
+// again only after an attempt the transport did not send, with a doubling,
+// jittered pause, within the connection's retries and its operation deadline.
 func (s *AppSource) minted(ctx context.Context, op string) (mintedToken, *appFailure) {
 	id, f := s.installation(ctx, op)
 	if f != nil {
@@ -146,19 +146,10 @@ func (s *AppSource) minted(ctx context.Context, op string) (mintedToken, *appFai
 	}
 }
 
-// backOff waits before the attempt-th resend, doubling from retryBase, and
-// reports whether it may be sent: not where ctx's deadline cannot hold the
-// wait, nor where ctx ends during it.
+// backOff waits before the attempt-th resend, as [transport.BackOff] draws
+// it from retryBase, and reports whether it may be sent.
 func (s *AppSource) backOff(ctx context.Context, op string, attempt int) bool {
-	wait := retryBase << (attempt - 1)
-	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
-		return false
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
+	if !transport.BackOff(ctx, retryBase, attempt) {
 		return false
 	}
 	if retried := s.core.Counters().Retried; retried != nil {
