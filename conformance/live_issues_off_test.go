@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
@@ -99,7 +100,10 @@ func (o issuesOff) only(t *testing.T, call string) tapped {
 	got := answers[0]
 	t.Logf("%s on %s under pin %q answered %d, X-GitHub-Api-Version-Selected %q, body %s",
 		call, o.repo, got.pin, got.status, got.header.Get("X-GitHub-Api-Version-Selected"), laneSnippet(got.body, o.token))
-	if selected := got.header.Get("X-GitHub-Api-Version-Selected"); got.pin != "" && selected != got.pin {
+	if got.pin != githubwire.APIVersion {
+		t.Errorf("%s on %s carried pin %q, want %q", call, o.repo, got.pin, githubwire.APIVersion)
+	}
+	if selected := got.header.Get("X-GitHub-Api-Version-Selected"); selected != got.pin {
 		t.Errorf("%s under pin %q echoed X-GitHub-Api-Version-Selected %q, want the pin echoed", call, got.pin, selected)
 	}
 	return got
