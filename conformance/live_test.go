@@ -292,6 +292,9 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	if live.fixes != nil {
 		fixed = live.fixes(s)
 	}
+	if f := readFixes[e.Method]; f != nil {
+		fixed = f(e.Product, base)
+	}
 	for _, failure := range liveCellFailures(e, op, got, fixed) {
 		t.Errorf("%s against %s", failure, base)
 	}
@@ -301,11 +304,10 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 // liveCellFailures is what a live answer fails of the cells no subject of the
 // lane can move: each cell the table says the product cannot supply, and each
 // cell in fixed, held to the value fixed there, both through the offline
-// case's own comparison. A cannot-supply cell is held on every element its
-// path reads, and an element the answer does not hold, a row of an empty list,
-// states nothing about this answer. A fixed cell is asserted whatever the
-// answer holds, except where the product's own entry marks it cannot supply:
-// the table's value holds there instead.
+// case's own comparison. Either is held on every element its path reads, and
+// an element the answer does not hold, a row of an empty list, states nothing
+// about this answer. Where the product's own entry marks a fixed cell cannot
+// supply, the table's value holds there instead.
 func liveCellFailures(e spec.Entry, op operation, got any, fixed map[string]any) []string {
 	if op.expect == nil || got == nil {
 		return nil
@@ -320,8 +322,12 @@ func liveCellFailures(e spec.Entry, op operation, got any, fixed map[string]any)
 				held = append(held, checksAt(op.expect(e.Product, view), c.path)...)
 			}
 		case isFixed:
-			c.want = want
-			held = append(held, c)
+			for _, view := range elementViews(got, c.path) {
+				for _, at := range checksAt(op.expect(e.Product, view), c.path) {
+					at.want = want
+					held = append(held, at)
+				}
+			}
 		}
 	}
 	failures, _, _ := cellFailures(e, held)
