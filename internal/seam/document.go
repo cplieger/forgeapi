@@ -95,7 +95,7 @@ func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, e
 	}
 	env, err := x.base.Document(ctx, variant.Name, row.Name, req)
 	if err != nil {
-		return Answer{}, x.sentFailure(err, &row)
+		return Answer{}, sentFailure(err, &row)
 	}
 	if failed := x.envelopeFailure(ctx, req, &row, &env, d); failed != nil {
 		return Answer{}, failed
@@ -110,7 +110,7 @@ func (x *Conn) Document(ctx context.Context, op Op, d *Doc, into any) (Answer, e
 	}
 	if err := decodeInto(&row, &env, d, into); err != nil {
 		fe := x.base.Wire().FailDecode(ctx, e.Op(), transport.Document(http.MethodPost), env.Resp, err)
-		return Answer{}, x.sentFailure(fe, &row)
+		return Answer{}, sentFailure(fe, &row)
 	}
 	return a, nil
 }
@@ -311,7 +311,7 @@ func documentName(text string) string {
 // sentFailure is err as the caller's error, on a mutation row a 2xx answer
 // that could not be read, or a status of 500 or more, being the unknown
 // outcome: the root may have run.
-func (x *Conn) sentFailure(err error, row *spec.Row) error {
+func sentFailure(err error, row *spec.Row) error {
 	fe, ok := errors.AsType[*transport.Failure](err)
 	acted := ok && !fe.Unacted && (fe.Status/100 == 2 || fe.Status >= http.StatusInternalServerError) && fe.Kind != codes.KindRateLimited
 	if acted && row.Exchange == spec.ExchangeWrite && fe.Code != codes.OutcomeUnknown {

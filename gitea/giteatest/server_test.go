@@ -56,9 +56,9 @@ func TestNewServerServesUntilItsClose(t *testing.T) {
 		t.Fatalf("NewServer: %v", err)
 	}
 	url := f.WebURL() + "/api/v1/version"
-	if _, err := get(t, url); err != nil {
+	if status, err := get(t, url); err != nil || status != http.StatusOK {
 		f.Close()
-		t.Fatalf("GET /version: %v, want an answer before Close", err)
+		t.Fatalf("GET /version: %d, %v, want 200 before Close", status, err)
 	}
 	if len(f.Requests()) != 1 {
 		t.Errorf("Requests() = %d, want the one GET recorded", len(f.Requests()))
@@ -76,8 +76,8 @@ func TestNewClosesTheFakeAtTheTestsEnd(t *testing.T) {
 	var url string
 	t.Run("using", func(t *testing.T) {
 		url = giteatest.New(t, forgeapi.ProductGitea).WebURL() + "/api/v1/version"
-		if _, err := get(t, url); err != nil {
-			t.Fatalf("GET /version: %v, want an answer while the test runs", err)
+		if status, err := get(t, url); err != nil || status != http.StatusOK {
+			t.Fatalf("GET /version: %d, %v, want 200 while the test runs", status, err)
 		}
 	})
 	if _, err := get(t, url); err == nil {

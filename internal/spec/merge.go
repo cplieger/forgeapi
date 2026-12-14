@@ -2,9 +2,6 @@ package spec
 
 // The merge's rows: the target read a merge decides on and its write.
 
-// capMerge is what an unserved product's merge refusal names.
-const capMerge = "merge"
-
 // The merge methods.
 const (
 	methodMergePR         = "Client.MergePR"

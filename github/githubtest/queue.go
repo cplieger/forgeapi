@@ -290,7 +290,7 @@ func (s *Pulls) queueTargetFirst(repo string, pr *PullRequest, stack bool, first
 	if !stack {
 		return node
 	}
-	node["stackEntry"], node["stack"] = s.stackOf(pr), nil
+	node["stackEntry"], node["stack"] = stackOf(pr), nil
 	if pr.StackPosition > 0 {
 		members := s.stackMembers(repo, pr)
 		node["stack"] = map[string]any{keyBaseRefName: members[0].BaseRef, "entries": s.stackPage(repo, pr, 0, first)}
@@ -438,7 +438,7 @@ func (m *Merge) queueState(w http.ResponseWriter, v *docVariables) {
 	var errs []any
 	if j := slices.IndexFunc(s.held[repo], func(pr PullRequest) bool { return pr.Number == v.Number }); j >= 0 {
 		pr := &s.held[repo][j]
-		node := map[string]any{keyState: pr.State, keyBaseRefName: pr.BaseRef, keyQueueEntry: queueEntryOf(pr.QueueEntry), keyAutoMergeRequest: s.armOf(pr)}
+		node := map[string]any{keyState: pr.State, keyBaseRefName: pr.BaseRef, keyQueueEntry: queueEntryOf(pr.QueueEntry), keyAutoMergeRequest: armOf(pr)}
 		if v.stack {
 			node["stack"] = nil
 			if pr.StackPosition > 0 {

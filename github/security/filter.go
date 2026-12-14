@@ -124,16 +124,22 @@ type builder struct {
 	bad     bool
 }
 
-// set sends value under key where it is not empty, m its floor where one
-// applies.
-func (b *builder) set(key, value string, m *member) {
+// set sends value under key where it is not empty, and reports whether it
+// sent it.
+func (b *builder) set(key, value string) bool {
 	b.bad = b.bad || value == unspelled
 	if value == "" {
-		return
+		return false
 	}
 	b.q.Set(key, value)
-	if m != nil {
-		b.floored = append(b.floored, *m)
+	return true
+}
+
+// setFloored sends value under m's key where it is not empty, with m's
+// floor.
+func (b *builder) setFloored(m member, value string) {
+	if b.set(m.key, value) {
+		b.floored = append(b.floored, m)
 	}
 }
 
@@ -177,13 +183,13 @@ func (f *Filter) code(b *builder) error {
 	if f.Dependabot.set() || f.Secret.set() {
 		return seam.Invalid(seam.Say("a code-scanning list takes no Dependabot or secret-scanning filter"))
 	}
-	b.set("assignees", f.Assignee, nil)
-	b.set("tool_name", f.Code.ToolName, nil)
-	b.set("tool_guid", f.Code.ToolGUID, nil)
-	b.set("ref", f.Code.Ref, nil)
-	b.set("severity", f.Code.Severity, nil)
+	b.set("assignees", f.Assignee)
+	b.set("tool_name", f.Code.ToolName)
+	b.set("tool_guid", f.Code.ToolGUID)
+	b.set("ref", f.Code.Ref)
+	b.set("severity", f.Code.Severity)
 	if f.Code.PR > 0 {
-		b.set("pr", strconv.Itoa(f.Code.PR), nil)
+		b.set("pr", strconv.Itoa(f.Code.PR))
 	}
 	return nil
 }
@@ -193,17 +199,17 @@ func (f *Filter) dependabot(b *builder) error {
 		return seam.Invalid(seam.Say("a Dependabot list takes no code-scanning or secret-scanning filter"))
 	}
 	d := &f.Dependabot
-	b.set(keyAssignee, f.Assignee, &memberDependabotAssignee)
-	b.set("ecosystem", strings.Join(d.Ecosystems, ","), nil)
-	b.set("package", strings.Join(d.Packages, ","), nil)
-	b.set("manifest", strings.Join(d.Manifests, ","), nil)
-	b.set("severity", spelled(d.Severities, severityNames), nil)
-	b.set("relationship", spelled(d.Relationships, relationshipNames), &memberRelationship)
-	b.set("classification", spelled(d.Classes, advisoryClassNames), &memberDependabotClass)
-	b.set("epss_percentage", d.EPSSPercentage, nil)
-	b.set("scope", scopeNames[d.Scope], nil)
+	b.setFloored(memberDependabotAssignee, f.Assignee)
+	b.set("ecosystem", strings.Join(d.Ecosystems, ","))
+	b.set("package", strings.Join(d.Packages, ","))
+	b.set("manifest", strings.Join(d.Manifests, ","))
+	b.set("severity", spelled(d.Severities, severityNames))
+	b.setFloored(memberRelationship, spelled(d.Relationships, relationshipNames))
+	b.setFloored(memberDependabotClass, spelled(d.Classes, advisoryClassNames))
+	b.set("epss_percentage", d.EPSSPercentage)
+	b.set("scope", scopeNames[d.Scope])
 	if d.HasPatch {
-		b.set("has", "patch", nil)
+		b.set("has", "patch")
 	}
 	return nil
 }
@@ -213,13 +219,13 @@ func (f *Filter) secret(b *builder) error {
 		return seam.Invalid(seam.Say("a secret-scanning list takes no code-scanning or Dependabot filter"))
 	}
 	sf := &f.Secret
-	b.set(keyAssignee, f.Assignee, &memberSecretAssignee)
-	b.set("secret_type", strings.Join(sf.Types, ","), nil)
-	b.set("providers", strings.Join(sf.Providers, ","), &memberProviders)
-	b.set("validity", spelled(sf.Validities, validityNames), nil)
-	b.set("is_bypassed", map[Flag]string{FlagYes: valueTrue, FlagNo: "false"}[sf.Bypassed], &memberBypassed)
-	b.set("is_publicly_leaked", only(sf.PubliclyLeaked), nil)
-	b.set("is_multi_repo", only(sf.MultiRepo), nil)
+	b.setFloored(memberSecretAssignee, f.Assignee)
+	b.set("secret_type", strings.Join(sf.Types, ","))
+	b.setFloored(memberProviders, strings.Join(sf.Providers, ","))
+	b.set("validity", spelled(sf.Validities, validityNames))
+	b.setFloored(memberBypassed, map[Flag]string{FlagYes: valueTrue, FlagNo: "false"}[sf.Bypassed])
+	b.set("is_publicly_leaked", only(sf.PubliclyLeaked))
+	b.set("is_multi_repo", only(sf.MultiRepo))
 	return nil
 }
 

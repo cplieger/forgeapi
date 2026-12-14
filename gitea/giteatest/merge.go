@@ -103,9 +103,9 @@ type mergeForm struct {
 	Schedule         bool
 }
 
-// cancel answers DELETE .../merge: 404 with nothing scheduled, else an
+// cancelMerge answers DELETE .../merge: 404 with nothing scheduled, else an
 // empty 204 (gitea-src routers/api/v1/repo/pull.go:1298-1365).
-func (s *Pulls) cancel(w http.ResponseWriter, _ *http.Request, _ string, pr *PullRequest) {
+func cancelMerge(w http.ResponseWriter, _ *http.Request, _ string, pr *PullRequest) {
 	if !pr.Scheduled {
 		notFound(w)
 		return

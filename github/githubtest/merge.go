@@ -36,7 +36,7 @@ var mergeableNow = []string{"CLEAN", "HAS_HOOKS", "UNSTABLE"}
 
 // armOf is pr's auto-merge request as the target read selects it, null
 // where none is armed.
-func (s *Pulls) armOf(pr *PullRequest) any {
+func armOf(pr *PullRequest) any {
 	if !pr.AutoMerge {
 		return nil
 	}
@@ -44,7 +44,7 @@ func (s *Pulls) armOf(pr *PullRequest) any {
 }
 
 // stackOf is pr's stack entry, null outside a stack.
-func (s *Pulls) stackOf(pr *PullRequest) any {
+func stackOf(pr *PullRequest) any {
 	if pr.StackPosition == 0 {
 		return nil
 	}
@@ -72,10 +72,10 @@ func (s *Pulls) target(w http.ResponseWriter, v *docVariables) {
 		pr := &s.held[repo][i]
 		node := map[string]any{
 			keyID: nodeID(repo, pr), keyState: pr.State, keyHeadRefOID: pr.HeadSHA, keyBaseRefName: pr.BaseRef,
-			"mergeStateStatus": pr.MergeState, keyQueueEnabled: pr.MergeQueue, keyAutoMergeRequest: s.armOf(pr),
+			"mergeStateStatus": pr.MergeState, keyQueueEnabled: pr.MergeQueue, keyAutoMergeRequest: armOf(pr),
 		}
 		if v.stack {
-			node["stackEntry"] = s.stackOf(pr)
+			node["stackEntry"] = stackOf(pr)
 		}
 		data[keyPullRequest] = node
 	}
@@ -187,7 +187,7 @@ func (s *Pulls) mergeSync(w http.ResponseWriter, r *http.Request, pr *PullReques
 // mergeResult answers the result route for the pull request's background
 // merge, 404 for any other handle, as for an expired one
 // (https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10#get-the-result-of-an-asynchronous-merge).
-func (s *Pulls) mergeResult(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
+func mergeResult(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
 	if pr.MergeRequest == "" || r.PathValue("uuid") != pr.MergeRequest {
 		raw(w, http.StatusNotFound, notFoundBody)
 		return

@@ -120,7 +120,7 @@ func ListFindings(ctx context.Context, c *forgeapi.Client, s Scope, class Class,
 	if err != nil {
 		return Findings{}, err
 	}
-	w := walk{x: seam.Of(c), scope: s, class: class, states: states, counted: forgeapi.CountUnknown, complete: true}
+	w := walk{x: seam.Of(c), scope: s, states: states, counted: forgeapi.CountUnknown, complete: true}
 	// The rows of one scope and class differ by the release that added a
 	// field; the seam sends the newest the instance's version admits.
 	family := "Findings" + s.rowScope() + strings.ToUpper(name[:1]) + name[1:] + "V"
@@ -147,7 +147,6 @@ type walk struct {
 	items    []Finding
 	scope    Scope
 	counted  int
-	class    Class
 	complete bool
 }
 

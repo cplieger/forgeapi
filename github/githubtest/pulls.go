@@ -167,7 +167,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 		node["mergeable"], node["mergeStateStatus"] = pr.Mergeable, pr.MergeState
 	}
 	if v.stack {
-		node["stackEntry"] = s.stackOf(pr)
+		node["stackEntry"] = stackOf(pr)
 	}
 	if v.Reviews {
 		node["latestOpinionatedReviews"] = map[string]any{keyTotalCount: len(reviews), keyNodes: reviews}
@@ -316,7 +316,7 @@ func (s *Pulls) restRoutes(m *http.ServeMux) {
 	m.HandleFunc("PUT "+pull+"/update-branch", s.f.writing(s.withPull(s.updateBranch)))
 	m.HandleFunc("PUT "+pull+"/merge-async", s.f.writing(s.withPull(s.mergeAsync)))
 	m.HandleFunc("PUT "+pull+"/merge", s.f.writing(s.withPull(s.mergeSync)))
-	m.HandleFunc("GET "+pull+"/merge-async/{uuid}", authed(s.withPull(s.mergeResult)))
+	m.HandleFunc("GET "+pull+"/merge-async/{uuid}", authed(s.withPull(mergeResult)))
 }
 
 // document answers the pull request documents name names, false for

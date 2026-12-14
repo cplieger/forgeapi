@@ -55,9 +55,9 @@ func TestNewServerServesUntilItsClose(t *testing.T) {
 		t.Fatalf("NewServer: %v", err)
 	}
 	url := f.WebURL() + "/api/v4/metadata"
-	if _, err := get(t, url); err != nil {
+	if status, err := get(t, url); err != nil || status != http.StatusUnauthorized {
 		f.Close()
-		t.Fatalf("GET /metadata: %v, want an answer before Close", err)
+		t.Fatalf("GET /metadata: %d, %v, want the anonymous 401 before Close", status, err)
 	}
 	if len(f.Requests()) != 1 {
 		t.Errorf("Requests() = %d, want the one GET recorded", len(f.Requests()))
@@ -72,8 +72,8 @@ func TestNewClosesTheFakeAtTheTestsEnd(t *testing.T) {
 	var url string
 	t.Run("using", func(t *testing.T) {
 		url = gitlabtest.New(t).WebURL() + "/api/v4/metadata"
-		if _, err := get(t, url); err != nil {
-			t.Fatalf("GET /metadata: %v, want an answer while the test runs", err)
+		if status, err := get(t, url); err != nil || status != http.StatusUnauthorized {
+			t.Fatalf("GET /metadata: %d, %v, want the anonymous 401 while the test runs", status, err)
 		}
 	})
 	if _, err := get(t, url); err == nil {

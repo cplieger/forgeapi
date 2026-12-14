@@ -203,7 +203,7 @@ func (c *giteaClient) postMerge(ctx context.Context, op string, addr *giteaAddre
 	}
 	resp, err := c.send(ctx, giteaMergeRow, sent)
 	if err != nil {
-		if out, failed := c.cleanupFailure(err, form); failed == nil {
+		if out, failed := giteaCleanupFailure(err, form); failed == nil {
 			return out, nil, nil
 		}
 		out, failed := writeFailure(err)
@@ -245,12 +245,12 @@ func giteaAlreadyScheduled(message string) bool {
 	return prefixed && closed && id != "" && strings.Trim(id, "0123456789") == ""
 }
 
-// cleanupFailure is a 403 or 404 to a merge sent with the source branch's
+// giteaCleanupFailure is a 403 or 404 to a merge sent with the source branch's
 // deletion, which Forgejo answers after its merge where the deletion
 // fails and Gitea 1.22 to 1.24 answer for a branch already gone
 // (routers/api/v1/repo/pull.go:1022-1077 on Forgejo): the merge may have
 // run, so it is the unknown outcome.
-func (c *giteaClient) cleanupFailure(err error, form *giteaMergeForm) (MergeOutcome, error) {
+func giteaCleanupFailure(err error, form *giteaMergeForm) (MergeOutcome, error) {
 	fe, ok := errors.AsType[*transport.Failure](err)
 	if !ok || form.Delete == nil || (fe.Status != http.StatusForbidden && fe.Status != http.StatusNotFound) {
 		return MergeOutcome{}, err

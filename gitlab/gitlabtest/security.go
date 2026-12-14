@@ -377,7 +377,7 @@ func severities(vs []*Vulnerability) map[string]any {
 // node is v as a findings document selects it.
 func (s *Security) node(v *Vulnerability, query string) map[string]any {
 	f := s.f
-	n := s.state(v)
+	n := vulnState(v)
 	maps.Copy(n, map[string]any{
 		keyTitle: v.Title, "severity": v.Severity, "reportType": v.ReportType, "detectedAt": v.DetectedAt.Format(time.RFC3339),
 		"webUrl":                  f.WebURL() + "/" + v.Project + "/-/security/vulnerabilities/" + strconv.FormatInt(v.ID, 10),
@@ -420,9 +420,9 @@ func (s *Security) node(v *Vulnerability, query string) map[string]any {
 	return n
 }
 
-// state is v's state fields, as a findings node and a state write's
+// vulnState is v's state fields, as a findings node and a state write's
 // payload select them.
-func (s *Security) state(v *Vulnerability) map[string]any {
+func vulnState(v *Vulnerability) map[string]any {
 	stamp := func(t time.Time) any {
 		if t.IsZero() {
 			return nil
@@ -580,7 +580,7 @@ func (s *Security) write(w http.ResponseWriter, req *docRequest) {
 	if v.State != op.state || op.state == stateDismiss {
 		s.transition(v, op.state, req)
 	}
-	send(w, map[string]any{keyData: map[string]any{op.field: map[string]any{keyErrors: []any{}, "vulnerability": s.state(v)}}})
+	send(w, map[string]any{keyData: map[string]any{op.field: map[string]any{keyErrors: []any{}, "vulnerability": vulnState(v)}}})
 }
 
 // transition moves v to state as GitLab's services do

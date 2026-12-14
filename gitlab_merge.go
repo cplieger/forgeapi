@@ -81,7 +81,7 @@ type gitlabTarget struct {
 func (c *gitlabClient) mergeTarget(ctx context.Context, op string, repo RepoRef, pr PRRef, forgeID int64) (gitlabTarget, error) {
 	var t gitlabTarget
 	t.project.ID = forgeID
-	resp, err := c.readJSON(ctx, op, gitlabProjectRow, c.projectParts(&t), &t.project)
+	resp, err := c.readJSON(ctx, op, gitlabProjectRow, gitlabProjectParts(&t), &t.project)
 	if err != nil {
 		return t, err
 	}
@@ -91,7 +91,7 @@ func (c *gitlabClient) mergeTarget(ctx context.Context, op string, repo RepoRef,
 		return t, movedError(fe, forgeID, new(gitlabNormalizeRepo(c.core, &t.project)))
 	}
 	t.mr.IID = pr.Number
-	t.answer, err = c.readJSON(ctx, op, gitlabMRRow, c.mrParts(&t, ""), &t.mr)
+	t.answer, err = c.readJSON(ctx, op, gitlabMRRow, gitlabMRParts(&t, ""), &t.mr)
 	return t, err
 }
 
@@ -196,7 +196,7 @@ func gitlabSquashRefusal(p *gitlabwire.RestProject, mr *gitlabwire.RestMergeTarg
 // write's own read answered, and maps the answer.
 func (c *gitlabClient) sendMerge(ctx context.Context, op string, t *gitlabTarget, req *MergeRequest, ed gitlabEdition) (MergeOutcome, error) {
 	body := gitlabMergeBody(req, ed)
-	path, err := transport.BuildPath(c.mrParts(t, "/merge")...)
+	path, err := transport.BuildPath(gitlabMRParts(t, "/merge")...)
 	if err != nil {
 		return MergeOutcome{}, err
 	}
@@ -274,7 +274,7 @@ func (c *gitlabClient) armed(ctx context.Context, op string, t *gitlabTarget, ed
 	if t.project.MergeTrains == nil || ed.enterprise == nil || !*ed.enterprise {
 		return MergeOutcome{State: MergeArmed, Attributed: true}
 	}
-	path, err := transport.BuildPath(append(c.projectParts(t), transport.Literal("/merge_trains/merge_requests/"+strconv.Itoa(t.mr.IID)))...)
+	path, err := transport.BuildPath(append(gitlabProjectParts(t), transport.Literal("/merge_trains/merge_requests/"+strconv.Itoa(t.mr.IID)))...)
 	if err != nil {
 		return MergeOutcome{State: MergeArmed, Attributed: true, Followup: errorOf(transport.Local(CodeValidation, "the car read's path could not be built"), nil)}
 	}
@@ -290,14 +290,14 @@ func (c *gitlabClient) armed(ctx context.Context, op string, t *gitlabTarget, ed
 	return MergeOutcome{State: MergeRouted}
 }
 
-// projectParts is the confirmed project's route, by its id.
-func (c *gitlabClient) projectParts(t *gitlabTarget) []transport.Part {
+// gitlabProjectParts is the confirmed project's route, by its id.
+func gitlabProjectParts(t *gitlabTarget) []transport.Part {
 	return []transport.Part{transport.Literal("/projects/"), transport.Segment(strconv.FormatInt(t.project.ID, 10))}
 }
 
-// mrParts is the route of verb below the confirmed project's merge request.
-func (c *gitlabClient) mrParts(t *gitlabTarget, verb string) []transport.Part {
-	return append(c.projectParts(t), transport.Literal("/merge_requests/"+strconv.Itoa(t.mr.IID)+verb))
+// gitlabMRParts is the route of verb below the confirmed project's merge request.
+func gitlabMRParts(t *gitlabTarget, verb string) []transport.Part {
+	return append(gitlabProjectParts(t), transport.Literal("/merge_requests/"+strconv.Itoa(t.mr.IID)+verb))
 }
 
 // unread is a write's answer that arrived and could not be read, which may
@@ -424,7 +424,7 @@ func (c *gitlabClient) cancelAutoMerge(ctx context.Context, repo RepoRef, pr PRR
 	if !ed.atLeast(gitlabCancelFloor) {
 		row, verb = gitlabCancelOld, "/cancel_merge_when_pipeline_succeeds"
 	}
-	path, err := transport.BuildPath(c.mrParts(&t, verb)...)
+	path, err := transport.BuildPath(gitlabMRParts(&t, verb)...)
 	if err != nil {
 		return err
 	}

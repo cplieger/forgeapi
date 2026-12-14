@@ -423,7 +423,7 @@ func (s *Pulls) reviewRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST "+one+"/requested_reviewers", authed(in(s.withHeld(s.requestReviewers))))
 	m.HandleFunc("POST "+one+"/update", authed(in(s.withHeld(s.update))))
 	m.HandleFunc("POST "+one+"/merge", s.f.writing(in(s.withHeld(s.merge))))
-	m.HandleFunc("DELETE "+one+"/merge", authed(in(s.withHeld(s.cancel))))
+	m.HandleFunc("DELETE "+one+"/merge", authed(in(s.withHeld(cancelMerge))))
 }
 
 // withHeld answers the route's pull request to next with s.mu held, 404
