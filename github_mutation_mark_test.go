@@ -86,8 +86,9 @@ func mutationServer(t *testing.T, target, mutation string, remaining int, reset 
 // gives it (https://spec.graphql.org/October2021/#sec-Response-Format): errors
 // and no data entry mean it did not run, data beside an error, null included,
 // that it may have, unless it is GitHub's rate limit, data null beside a
-// RATE_LIMITED error at remaining 0 (the rate-limit page's "Exceeding the rate
-// limit"); the pool the headers state spent is held to its reset.
+// RATE_LIMITED error at remaining 0 ("Exceeding the rate limit" at
+// https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api);
+// the pool the headers state spent is held to its reset.
 func TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt(t *testing.T) {
 	refused := `{"errors":[{"type":"UNPROCESSABLE","message":"Pull request is in clean status"}]}`
 	limited := func(field string) string {
