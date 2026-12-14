@@ -170,18 +170,29 @@ func issueEditsEntries() []Entry {
 			Requests: Requests{Min: 1, Max: 1}, Support: Supported,
 		}
 	}
+	// giteaLockEntry gates the lock on the API document, which declares the
+	// lock route on Gitea and on Forgejo from 17 alone.
+	giteaLockEntry := func(p Product, method, row, text string) Entry {
+		e := gitea(p, method, row, giteaDocumentRead+"then "+text)
+		e.Rows = append(e.Rows, giteaDocument)
+		e.Requests, e.Preflights, e.Needs = Requests{Min: 1, Max: 2}, 1, needsLock
+		if p == Forgejo {
+			e.Departures = []Departure{{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no issue lock route before Forgejo 17, which its API document settles"}}
+		}
+		return e
+	}
 	out := []Entry{
 		github(methodEditIssue, githubIssue, "PATCH /repos/{owner}/{repo}/issues/{number} with title and body where the edit sets them; a due date refused before any request, GitHub's issues carrying none"),
 		gitlab(methodEditIssue, gitlabIssue, "PUT /api/v4/projects/{id}/issues/{iid} with title, description and due_date where the edit sets them, the due date as its day in UTC, null to clear it"),
 		giteaEdit(Gitea), giteaEdit(Forgejo),
 		none(github(methodLockIssue, githubLock, "PUT /repos/{owner}/{repo}/issues/{number}/lock with lock_reason off-topic, too heated, resolved or spam where the lock names a reason")),
 		none(gitlab(methodLockIssue, gitlabIssue, "PUT /api/v4/projects/{id}/issues/{iid} with discussion_locked=true; a reason refused before any request, GitLab recording none")),
-		gitea(Gitea, methodLockIssue, giteaLock, "PUT"+giteaLockText+"; lock_reason in the words of Gitea's default lock reasons where the lock names one"),
-		gitea(Forgejo, methodLockIssue, giteaLock, "PUT"+giteaLockText+"; reason in the words of the default lock reasons, which Forgejo requires, so a lock naming none is refused before any request"),
+		giteaLockEntry(Gitea, methodLockIssue, giteaLock, "PUT"+giteaLockText+"; lock_reason in the words of Gitea's default lock reasons where the lock names one"),
+		giteaLockEntry(Forgejo, methodLockIssue, giteaLock, "PUT"+giteaLockText+"; reason in the words of the default lock reasons, which Forgejo requires, so a lock naming none is refused before any request"),
 		none(github(methodUnlockIssue, githubUnlock, "DELETE /repos/{owner}/{repo}/issues/{number}/lock")),
 		none(gitlab(methodUnlockIssue, gitlabIssue, "PUT /api/v4/projects/{id}/issues/{iid} with discussion_locked=false")),
-		gitea(Gitea, methodUnlockIssue, giteaUnlock, "DELETE"+giteaLockText),
-		gitea(Forgejo, methodUnlockIssue, giteaUnlock, "DELETE"+giteaLockText),
+		giteaLockEntry(Gitea, methodUnlockIssue, giteaUnlock, "DELETE"+giteaLockText),
+		giteaLockEntry(Forgejo, methodUnlockIssue, giteaUnlock, "DELETE"+giteaLockText),
 		comment(github(methodAddComment, githubComment, "POST /repos/{owner}/{repo}/issues/{number}/comments with body")),
 		comment(gitlab(methodAddComment, gitlabNote, "POST /api/v4/projects/{id}/issues/{iid}/notes with body"),
 			Departure{Field: "WebURL", Kind: CannotSupply, Says: "empty: the note record carries no web address (lib/api/entities/note.rb)"},

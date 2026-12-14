@@ -419,7 +419,7 @@ func (c *giteaClient) rerunVerb(ctx context.Context, op string) (string, error) 
 	support, ev, verb := giteaRerunCapability(doc)
 	caps := ConnectionCaps{}
 	caps.hold(CapRerunChecks, support, ev)
-	if refused := rerunRefused(ctx, c.core, op, &caps); refused != nil {
+	if refused := capRefused(ctx, c.core, op, &caps, CapRerunChecks); refused != nil {
 		return "", refused
 	}
 	return verb, nil

@@ -28,6 +28,9 @@ const (
 	// too, under {run}, beside its failed-jobs one, and that one is never taken.
 	giteaForgejoWholeRun = "/repos/{owner}/{repo}/actions/runs/{run_id}/" + giteaWholeRun
 	giteaWholeRun        = "rerun"
+	// giteaLockPath is the issue lock route as both products' documents
+	// spell it.
+	giteaLockPath = "/repos/{owner}/{repo}/issues/{index}/lock"
 
 	// The two product names the API document titles itself with, measured as
 	// "Gitea API" on gitea.com and "Forgejo API" on codeberg.org. The document is
@@ -98,9 +101,8 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 	if err := ctx.Err(); err != nil {
 		return c.identified(), err
 	}
-	rerun, ev, verb := giteaRerunCapability(swagger)
 	c.mu.Lock()
-	caps := giteaCaps(c.product, rerun, ev, verb)
+	caps := giteaCaps(c.product, swagger)
 	c.caps = &caps
 	c.mu.Unlock()
 	return caps, nil
@@ -118,16 +120,20 @@ func (c *giteaClient) heldCaps() ConnectionCaps {
 	c.mu.Lock()
 	product, doc := c.product, c.swagger
 	c.mu.Unlock()
-	rerun, ev, verb := SupportUnknown, Evidence{Source: EvidenceDefault, Detail: "the connection has not read the instance's API document"}, ""
-	if doc != nil {
-		rerun, ev, verb = giteaRerunCapability(doc)
+	caps := giteaCaps(product, doc)
+	if doc == nil {
+		unread := Evidence{Source: EvidenceDefault, Detail: "the connection has not read the instance's API document"}
+		caps.rerunEv = unread
+		caps.hold(CapRerunChecks, SupportUnknown, unread)
+		caps.hold(CapLockIssues, SupportUnknown, unread)
 	}
-	return giteaCaps(product, rerun, ev, verb)
+	return caps
 }
 
-// giteaCaps is this family's connection scope for product around the re-run
-// verdict and the verb the document declares.
-func giteaCaps(product Product, rerun Support, ev Evidence, verb string) ConnectionCaps {
+// giteaCaps is this family's connection scope for product around what the
+// API document doc declares, nil for an instance serving none.
+func giteaCaps(product Product, doc *giteaSwaggerDoc) ConnectionCaps {
+	rerun, ev, verb := giteaRerunCapability(doc)
 	caps := ConnectionCaps{
 		Family:     FamilyGitea,
 		Product:    product,
@@ -135,6 +141,8 @@ func giteaCaps(product Product, rerun Support, ev Evidence, verb string) Connect
 		rerunEv:    ev,
 	}
 	caps.hold(CapRerunChecks, rerun, ev)
+	lock, lockEv := giteaLockCapability(doc)
+	caps.hold(CapLockIssues, lock, lockEv)
 	row := spec.Gitea
 	if product == ProductForgejo {
 		row = spec.Forgejo
@@ -172,6 +180,20 @@ func giteaRerunCapability(doc *giteaSwaggerDoc) (Support, Evidence, string) {
 		Source: EvidenceSwagger,
 		Detail: "swagger declares neither a " + giteaRerunFailedJobs + " route nor " + giteaForgejoWholeRun,
 	}, ""
+}
+
+// giteaLockCapability is the verdict on the issue lock and the evidence
+// behind it: Forgejo serves the lock route from 17 alone, and its document
+// declares it exactly where it is served (the API documents its tags v16.0.5
+// and v17.0.0 ship).
+func giteaLockCapability(doc *giteaSwaggerDoc) (Support, Evidence) {
+	if doc == nil {
+		return SupportUnknown, Evidence{Source: EvidenceSwagger, Detail: "no swagger document on this instance"}
+	}
+	if _, ok := doc.Paths[giteaLockPath]; ok {
+		return SupportYes, Evidence{Source: EvidenceSwagger, Detail: "swagger declares " + giteaLockPath}
+	}
+	return SupportNo, Evidence{Source: EvidenceSwagger, Detail: "swagger declares no " + giteaLockPath}
 }
 
 // giteaRerunScope is what the re-run through verb starts again, the same verb

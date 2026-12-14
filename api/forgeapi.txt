@@ -148,6 +148,7 @@ type CancelRequest struct {
 }
 const CapCanPush RepoCap = "can_push"
 const CapHasIssues RepoCap = "has_issues"
+const CapLockIssues ConnectionCap = "lock_issues"
 const CapPacing ConnectionCap = "pacing"
 const CapReadMergeState GrantCap = "read_merge_state"
 const CapRerunChecks ConnectionCap = "rerun_checks"

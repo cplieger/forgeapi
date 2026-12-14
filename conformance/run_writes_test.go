@@ -12,10 +12,10 @@ import (
 )
 
 // The table's fields for what a re-run starts again beyond its answer and
-// what it answers on a Forgejo before 17.
+// what a verb Forgejo serves from 17 answers on an earlier Forgejo.
 const (
-	rerunJobs         = "jobs re-run"
-	rerunVerbBefore17 = "error, verb absent, before 17"
+	rerunJobs          = "jobs re-run"
+	verbAbsentBefore17 = "error, verb absent, before 17"
 )
 
 // rerunSuffix is the last segment of the route each product's re-run posts
@@ -90,7 +90,7 @@ func TestAForgejoBefore17RefusesTheReRunWithNoRequestOfItsOwn(t *testing.T) {
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok || fe.Code != forgeapi.CodeCapabilityUnsupported || fe.Capability != forgeapi.CapRerunChecks || fe.Status != 0 {
 		t.Errorf("RerunFailedRun on Forgejo 16 = %v, want code %s on capability %s with no status: %s",
-			err, forgeapi.CodeCapabilityUnsupported, forgeapi.CapRerunChecks, rerunVerbBefore17)
+			err, forgeapi.CodeCapabilityUnsupported, forgeapi.CapRerunChecks, verbAbsentBefore17)
 	}
 	for _, s := range rec.since(before) {
 		if s.path != "/swagger.v1.json" {

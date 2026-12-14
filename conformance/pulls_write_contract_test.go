@@ -52,7 +52,7 @@ var pullWriteOperations = []operation{
 	{
 		method:    "Client.RerunFailedChecks",
 		mutation:  true,
-		errorArms: []string{rerunJobs, rerunVerbBefore17},
+		errorArms: []string{rerunJobs, verbAbsentBefore17},
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
 			return nil, c.RerunFailedChecks(ctx, s.repo, s.pr, s.ref)
 		},

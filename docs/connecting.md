@@ -94,6 +94,8 @@ A `RepoRef` comes from what the forge answered and is never built by hand. It is
 
 `RerunFailedChecks` starts again the first run on a pull request's head commit that failed or was cancelled, and refuses before any write a head no run carries with `CodeStaleHead` and a head where nothing failed with `CodeRunNotFailed`. `RerunFailedRun` starts again what failed on one finished run, which `RerunScope` names, and refuses a run that neither failed nor was cancelled with `CodeRunNotFailed` before any write where the forge would start it again. `CancelRun` cancels a run on every product, Gitea from 28. `RunCancel.Force`, the force cancel GitHub and Gitea serve, is refused with `CodeRequestInvalid` before any request on GitLab and Forgejo.
 
+`CapLockIssues` says whether the instance serves the issue lock. GitHub and GitLab answer yes. Gitea and Forgejo answer what the instance's API document declares: no on a Forgejo before 17, which has no lock route, and unknown on an instance that serves no API document, for example one whose administrator turned the document off. `LockIssue` and `UnlockIssue` are refused with `CodeCapabilityUnsupported` before any write wherever the answer is not yes, and `RerunFailedRun` is refused the same way on an instance with no document.
+
 `CapPacing` answers whether the product publishes its secondary rate limits, which `ConnectionCaps.Pacing` carries. [Request prices and the budget](request-prices.md#counting-writes) covers it.
 
 ## Closing a client

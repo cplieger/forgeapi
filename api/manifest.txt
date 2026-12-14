@@ -133,6 +133,7 @@ CancelRequest.HeadSHA: forgeapi.checkCancelRequest
 CancelRequest.RepoForgeID: forgeapi.checkCancelRequest
 CapCanPush: forgeapi.RepoCapabilities
 CapHasIssues: forgeapi.RepoCapabilities
+CapLockIssues: forgeapi.ConnectionCapabilities
 CapPacing: forgeapi.ConnectionCapabilities
 CapReadMergeState: forgeapi.GrantCapabilities
 CapRerunChecks: forgeapi.ConnectionCapabilities
@@ -159,7 +160,7 @@ Client.AddComment: conformance.workItemOperations (test)
 Client.AddLabels: conformance.workItemOperations (test)
 Client.AddReleaseAsset: conformance.workItemOperations (test)
 Client.ArchiveRepo: conformance.repoWriteOperations (test)
-Client.BudgetState: conformance.operations (test)
+Client.BudgetState: conformance.deferral (test)
 Client.CancelAutoMerge: conformance.mergeOperations (test)
 Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: forgeapi.seamConn.Product
@@ -193,7 +194,7 @@ Client.ListReleases: conformance.firstRelease (test)
 Client.ListRepos: conformance.lists (test)
 Client.ListRuns: conformance.resolveRun (test)
 Client.ListTags: conformance.workItemOperations (test)
-Client.LockIssue: conformance.workItemOperations (test)
+Client.LockIssue: conformance.TestAForgejoBefore17RefusesTheLockWithNoRequestOfItsOwn (test)
 Client.MergePR: conformance.TestLiveAFineGrainedMergeIsRefusedAtItsWrite (test)
 Client.MergeResult: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt (test)
 Client.MergeStatus: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt (test)
@@ -215,7 +216,7 @@ Client.SetCommitStatus: conformance.workItemOperations (test)
 Client.SetDraft: conformance.pullEditOperations (test)
 Client.SubmitReview: conformance.pullEditOperations (test)
 Client.UnarchiveRepo: conformance.repoWriteOperations (test)
-Client.UnlockIssue: conformance.workItemOperations (test)
+Client.UnlockIssue: conformance.TestAForgejoBefore17RefusesTheLockWithNoRequestOfItsOwn (test)
 Client.UpdateBranch: conformance.pullEditOperations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CloseCompleted: forgeapi.checkClose
@@ -357,7 +358,7 @@ ConnectionCaps.Instance: forgeapi.Client.Caps
 ConnectionCaps.Pacing: forgeapi.Client.Caps
 ConnectionCaps.Product: forgeapi.giteaCaps
 ConnectionCaps.RerunScope: conformance.operations (test)
-ConnectionCaps.Support: forgeapi.rerunRefused
+ConnectionCaps.Support: forgeapi.capRefused
 ConnectionCaps.Version: forgeapi.Client.Caps
 ConnectionCaps.VersionState: forgeapi.Client.Caps
 CountUnknown: forgeapi.countOf
@@ -447,7 +448,7 @@ ErrorKind: forgeapi.Error
 ErrorKind.String: forgeapi.TestEveryErrorKindSpellsItsName (test)
 Evidence: actions.Offered
 Evidence.Detail: actions.Offered
-Evidence.Floor: forgeapi.errorOf
+Evidence.Floor: forgeapi.capRefused
 Evidence.Needs: forgeapi.errorOf
 Evidence.Source: actions.Offered
 EvidenceDefault: actions.Offered
@@ -457,7 +458,7 @@ EvidenceResponseBody: forgeapi.archivedOr
 EvidenceResponseHeader: forgeapi.githubClient.connectionCaps
 EvidenceSource: forgeapi.Evidence
 EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spelling (test)
-EvidenceSwagger: forgeapi.giteaRerunCapability
+EvidenceSwagger: forgeapi.giteaLockCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
 EvidenceVersion: forgeapi.withFields
 Family: creds.Record
@@ -645,7 +646,7 @@ MergeOutcome: forgeapi.Client.MergePR
 MergeOutcome.Attributed: forgeapi.giteaClient.postMerge
 MergeOutcome.Followup: forgeapi.githubClient.asyncExchange
 MergeOutcome.Observed: forgeapi.githubClient.resultExchange
-MergeOutcome.Refusal: forgeapi.giteaClient.cancelAutoMerge
+MergeOutcome.Refusal: forgeapi.giteaCleanupFailure
 MergeOutcome.State: forgeapi.giteaClient.mergeStyle
 MergeOutcome.Ticket: forgeapi.githubClient.asyncConflict
 MergeOutcomeState: forgeapi.MergeOutcome

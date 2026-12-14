@@ -1,5 +1,5 @@
 {
-  "//": "cut from the empty 204 Gitea v1.27.3 answers its issue lock route with, its issue lock handler at that tag, read 2026-12-12; the version, API document and settings routes are Client.ListRepos.json's",
+  "//": "cut from the empty 204 Gitea v1.27.3 answers its issue lock route with, its issue lock handler at that tag, read 2026-12-12; the version and settings routes are Client.ListRepos.json's, and the API document is that file's with the issue lock path cut from the API document template at v1.27.3, which declares it, read 2026-12-13",
   "routes": [
     {
       "method": "PUT",
@@ -48,6 +48,14 @@
           "/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": {
             "post": {
               "operationId": "rerunFailedWorkflowRun"
+            }
+          },
+          "/repos/{owner}/{repo}/issues/{index}/lock": {
+            "put": {
+              "operationId": "issueLockIssue"
+            },
+            "delete": {
+              "operationId": "issueUnlockIssue"
             }
           }
         }

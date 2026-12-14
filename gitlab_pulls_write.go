@@ -111,7 +111,7 @@ func (c *gitlabClient) rerunFailedChecks(ctx context.Context, repo RepoRef, pr P
 		return err
 	}
 	if caps := c.cachedCaps(); caps != nil {
-		if refused := rerunRefused(ctx, c.core, op, caps); refused != nil {
+		if refused := capRefused(ctx, c.core, op, caps, CapRerunChecks); refused != nil {
 			return refused
 		}
 	}
