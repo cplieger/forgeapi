@@ -388,7 +388,7 @@ func (c *giteaClient) rerunFailedRun(ctx context.Context, repo RepoRef, run RunR
 	if err := giteaCheckRun(repo, run); err != nil {
 		return err
 	}
-	verb, err := c.rerunVerb(ctx, op)
+	ctx, verb, err := c.rerunVerb(ctx, op)
 	if err != nil {
 		return err
 	}
@@ -409,20 +409,24 @@ func (c *giteaClient) rerunFailedRun(ctx context.Context, repo RepoRef, run RunR
 }
 
 // rerunVerb is the last segment of the re-run route [giteaRerunCapability]
-// answers; where it answers none, op is refused with nothing of its own sent.
-func (c *giteaClient) rerunVerb(ctx context.Context, op string) (string, error) {
+// answers, with the context the re-run is sent on; where it answers none, op
+// is refused with nothing of its own sent.
+func (c *giteaClient) rerunVerb(ctx context.Context, op string) (context.Context, string, error) {
 	doc, err := c.document(ctx, op)
 	if err != nil {
-		return "", err
+		return ctx, "", err
 	}
-	version, _ := c.versions.held()
+	ctx, version, err := c.fallbackVersion(ctx, doc)
+	if err != nil {
+		return ctx, "", err
+	}
 	support, ev, verb := giteaRerunCapability(c.identified().Product, version, doc)
 	caps := ConnectionCaps{}
 	caps.hold(CapRerunChecks, support, ev)
 	if refused := capRefused(ctx, c.core, op, &caps, CapRerunChecks); refused != nil {
-		return "", refused
+		return ctx, "", refused
 	}
-	return verb, nil
+	return ctx, verb, nil
 }
 
 func (c *giteaClient) cancelRun(ctx context.Context, repo RepoRef, run RunRef, req RunCancel) error {

@@ -1066,9 +1066,9 @@ ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
 ValidateRef: creds.segment
 ValidateSelector: creds.Installation.check
-VersionFailed: forgeapi.versionHolder.answer
+VersionFailed: forgeapi.giteaClient.fallbackVersion
 VersionRead: forgeapi.seamConn.Held
-VersionRefused: forgeapi.versionHolder.answer
+VersionRefused: forgeapi.giteaClient.fallbackVersion
 VersionState: forgeapi.ConnectionCaps
 VersionState.String: forgeapi.TestVersionStateSpelling (test)
 VersionUnread: forgeapi.versionHolder.answer
@@ -1171,7 +1171,7 @@ resolveList: forgeapi.ListAll
 sameOrigin: forgeapi.githubClient.uploadTarget
 versionHolder.fresh: forgeapi.gitlabClient.edition
 versionHolder.held: forgeapi.Client.Caps
-versionHolder.need: forgeapi.seamConn.Version
+versionHolder.need: forgeapi.giteaClient.fallbackVersion
 versionHolder.outcome: forgeapi.versionHolder.detected
 withFields: forgeapi.Client.Caps
 

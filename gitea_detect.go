@@ -216,6 +216,25 @@ func giteaLockCapability(product Product, version string, doc *giteaSwaggerDoc) 
 	return SupportNo, Evidence{Source: EvidenceSwagger, Detail: "swagger declares no " + giteaLockPath}
 }
 
+// fallbackVersion is the version a write's verdict on doc reads: where the
+// instance answered 404 for its document, the version holder's, read again
+// once its window has passed, a failed read keeping the version held before
+// it; "" where the holder holds a refusal or a failure and no version, and
+// where a document is served, which wins over any version.
+func (c *giteaClient) fallbackVersion(ctx context.Context, doc *giteaSwaggerDoc) (context.Context, string, error) {
+	if doc == nil || !doc.absent {
+		return ctx, "", nil
+	}
+	ctx, version, err := c.versions.need(ctx)
+	if err == nil {
+		return ctx, version, nil
+	}
+	if _, state := c.versions.held(); ctx.Err() == nil && (state == VersionRefused || state == VersionFailed) {
+		return ctx, "", nil
+	}
+	return ctx, "", err
+}
+
 // giteaUnreadDocument is the evidence where the connection holds no
 // readable document: none read yet, or an answer that did not decode.
 var giteaUnreadDocument = Evidence{Source: EvidenceSwagger, Detail: "no readable swagger document on this instance"}
