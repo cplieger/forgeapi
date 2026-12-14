@@ -288,45 +288,52 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		t.Errorf("%s on %s against %s sent %d request(s), want %d to %d for %d item(s)",
 			e.Method, e.Product, base, spent, low, high, items)
 	}
-	var fixed map[string]any
+	var fixed, rows map[string]any
 	if live.fixes != nil {
 		fixed = live.fixes(s)
 	}
 	if f := readFixes[e.Method]; f != nil {
-		fixed = f(e.Product, base)
+		rows = f(e.Product, base)
 	}
-	for _, failure := range liveCellFailures(e, op, got, fixed) {
+	for _, failure := range liveCellFailures(e, op, got, fixed, rows) {
 		t.Errorf("%s against %s", failure, base)
 	}
 	t.Logf("%s on %s against %s answered in %d request(s) with %d item(s)", e.Method, e.Product, base, spent, items)
 }
 
 // liveCellFailures is what a live answer fails of the cells no subject of the
-// lane can move: each cell the table says the product cannot supply, and each
-// cell in fixed, held to the value fixed there, both through the offline
-// case's own comparison. Either is held on every element its path reads, and
-// an element the answer does not hold, a row of an empty list, states nothing
-// about this answer. Where the product's own entry marks a fixed cell cannot
-// supply, the table's value holds there instead.
-func liveCellFailures(e spec.Entry, op operation, got any, fixed map[string]any) []string {
+// lane can move, each through the offline case's own comparison: each cell the
+// table says the product cannot supply, held on every element its path reads;
+// each cell in fixed, what the lane wrote, held once as the case reads it, so
+// an answer missing that element fails; and each cell in rows, a statement
+// about every row, held on every element its path reads, so a row the answer
+// does not hold states nothing. Where the product's own entry marks a cell
+// cannot supply, the table's value holds there instead of fixed or rows.
+func liveCellFailures(e spec.Entry, op operation, got any, fixed, rows map[string]any) []string {
 	if op.expect == nil || got == nil {
 		return nil
 	}
+	everyElement := func(path string) []check {
+		var at []check
+		for _, view := range elementViews(got, path) {
+			at = append(at, checksAt(op.expect(e.Product, view), path)...)
+		}
+		return at
+	}
 	var held []check
 	for _, c := range op.expect(e.Product, got) {
-		d, departs := departureFor(&e, c.path)
-		want, isFixed := fixed[c.path]
-		switch {
-		case departs && d.Kind == spec.CannotSupply:
-			for _, view := range elementViews(got, c.path) {
-				held = append(held, checksAt(op.expect(e.Product, view), c.path)...)
-			}
-		case isFixed:
-			for _, view := range elementViews(got, c.path) {
-				for _, at := range checksAt(op.expect(e.Product, view), c.path) {
-					at.want = want
-					held = append(held, at)
-				}
+		if d, departs := departureFor(&e, c.path); departs && d.Kind == spec.CannotSupply {
+			held = append(held, everyElement(c.path)...)
+			continue
+		}
+		if want, ok := fixed[c.path]; ok {
+			c.want = want
+			held = append(held, c)
+		}
+		if want, ok := rows[c.path]; ok {
+			for _, at := range everyElement(c.path) {
+				at.want = want
+				held = append(held, at)
 			}
 		}
 	}

@@ -11,7 +11,8 @@ import (
 
 // readFixes is what a live read fixes beyond the table, by product and the
 // instance's web base: a cell the row states per host, which a differs in
-// shape row leaves the lane no other way to hold.
+// shape row leaves the lane no other way to hold. Each is a statement about
+// every row of the answer, so liveCellFailures holds it on each row as rows.
 var readFixes = map[string]func(p spec.Product, base string) map[string]any{
 	"Client.ListPRs": dotcomDirectCancel("Items[]."),
 	"Client.ReadPR":  dotcomDirectCancel(""),
@@ -63,7 +64,7 @@ func TestTheLiveLaneHoldsGitLabDotcomsDirectCancel(t *testing.T) {
 			{"https://gitlab.example", dotcom, false},
 		} {
 			held := false
-			for _, f := range liveCellFailures(e, op, answers(method, test.answer), readFixes[method](spec.GitLab, test.base)) {
+			for _, f := range liveCellFailures(e, op, answers(method, test.answer), nil, readFixes[method](spec.GitLab, test.base)) {
 				held = held || strings.Contains(f, "Action.DirectCancel")
 			}
 			if held != test.want {
@@ -74,14 +75,14 @@ func TestTheLiveLaneHoldsGitLabDotcomsDirectCancel(t *testing.T) {
 	page := forgeapi.Page[forgeapi.PullRequest]{}
 	e := requireEntry(t, spec.GitLab, "Client.ListPRs")
 	op, _ := operationFor("Client.ListPRs")
-	if f := liveCellFailures(e, op, page, readFixes["Client.ListPRs"](spec.GitLab, "https://gitlab.com")); len(f) > 0 {
+	if f := liveCellFailures(e, op, page, nil, readFixes["Client.ListPRs"](spec.GitLab, "https://gitlab.com")); len(f) > 0 {
 		t.Errorf("liveCellFailures over an empty GitLab ListPRs page at gitlab.com = %q, want none: no row states a cell", f)
 	}
 	e = requireEntry(t, spec.GitLab, "Client.ListMyPRs")
 	op, _ = operationFor("Client.ListMyPRs")
 	mine := forgeapi.Page[forgeapi.PullRequest]{Items: []forgeapi.PullRequest{{Action: dotcom}}}
 	held := false
-	for _, f := range liveCellFailures(e, op, mine, nil) {
+	for _, f := range liveCellFailures(e, op, mine, nil, nil) {
 		held = held || strings.Contains(f, "Action.DirectCancel")
 	}
 	if !held {

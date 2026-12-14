@@ -207,9 +207,29 @@ func TestALiveCreationAnsweringAnotherTitleFails(t *testing.T) {
 	fixed := liveMutations[sandboxCase].fixes(s)
 	for title, want := range map[string]bool{issueTitle: true, s.prefix + issueTitle: false} {
 		got := forgeapi.Issue{Title: title, Body: issueBody, State: forgeapi.IssueStateOpen, Labels: []forgeapi.Label{{Name: s.label}}}
-		failures := liveCellFailures(e, op, got, fixed)
+		failures := liveCellFailures(e, op, got, fixed, nil)
 		if failed := slices.ContainsFunc(failures, func(f string) bool { return strings.Contains(f, "Title") }); failed != want {
 			t.Errorf("liveCellFailures over a creation titled %q = %q, want a Title failure %t", title, failures, want)
+		}
+	}
+}
+
+// A case's own fixes say what the lane wrote, so a creation answering none of
+// the labels it asked for fails its fixed Labels[].Name on every product: the
+// lane is where a forge or the library dropping that label shows.
+func TestALiveCreationAnsweringNoLabelFails(t *testing.T) {
+	for _, p := range spec.Products {
+		e := requireEntry(t, p, sandboxCase)
+		op, ok := operationFor(sandboxCase)
+		if !ok {
+			t.Fatalf("Setup: the contract declares no case for %s", sandboxCase)
+		}
+		s := canonicalSubject(p)
+		titled(&s)
+		got := forgeapi.Issue{Title: s.prefix + issueTitle, Body: issueBody, State: forgeapi.IssueStateOpen}
+		failures := liveCellFailures(e, op, got, liveMutations[sandboxCase].fixes(s), nil)
+		if !slices.ContainsFunc(failures, func(f string) bool { return strings.Contains(f, "Labels[].Name") }) {
+			t.Errorf("liveCellFailures on %s over a creation answering no label = %q, want a Labels[].Name failure", p, failures)
 		}
 	}
 }
