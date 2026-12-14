@@ -31,22 +31,28 @@ func one(op, row string) []Variant { return []Variant{{Name: op, Row: row}} }
 
 // The work-item operations and the fields their departures name.
 const (
-	methodListIssues = "Client.ListIssues"
-	methodReadIssue  = "Client.ReadIssue"
-	methodMyIssues   = "Client.ListMyIssues"
-	totalOnUser      = "Total, under a user's owner scope"
-	fieldTotal       = "Total"
-	fieldRef         = "Ref"
-	ownerLookupRow   = "OwnerLookup"
-	fieldAuthorKind  = "AuthorKind"
+	methodListIssues     = "Client.ListIssues"
+	methodReadIssue      = "Client.ReadIssue"
+	methodMyIssues       = "Client.ListMyIssues"
+	totalOnUser          = "Total, under a user's owner scope"
+	fieldTotal           = "Total"
+	fieldRef             = "Ref"
+	ownerLookupRow       = "OwnerLookup"
+	fieldAuthorKind      = "AuthorKind"
+	fieldEditedAt        = "BodyEditedAt"
+	fieldPublishedAt     = "PublishedAt"
+	fieldDueDate         = "DueDate"
+	fieldOwnerUnresolved = "error, owner unresolved"
+	fieldLabelColor      = "Labels[].Color"
+	fieldLabelDesc       = "Labels[].Description"
 )
 
 // The departures every product's issue rows share by field.
 var (
 	issueBodyTimesGitHub = []Departure{
-		{Field: "BodyEditedAt", Kind: CannotSupply, Says: "zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds"},
-		{Field: "PublishedAt", Kind: CannotSupply, Says: "zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds"},
-		{Field: "DueDate", Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
+		{Field: fieldEditedAt, Kind: CannotSupply, Says: "zero: the REST issue record carries no edit time, which the GraphQL Issue's lastEditedAt holds"},
+		{Field: fieldPublishedAt, Kind: CannotSupply, Says: "zero: the REST issue record carries no publish time, which the GraphQL Issue's publishedAt holds"},
+		{Field: fieldDueDate, Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
 	}
 	issueGitLabOnly = []Departure{
 		{Field: "DuplicateOf", Kind: CannotSupply, Says: "zero: no record names a duplicate"},
@@ -54,8 +60,8 @@ var (
 		{Field: "Type", Kind: CannotSupply, Says: "IssueTypeUnknown: no record carries a work item type"},
 	}
 	issueGitHubOnly = []Departure{
-		{Field: "BodyEditedAt", Kind: CannotSupply, Says: "zero: the issue record carries no edit time"},
-		{Field: "PublishedAt", Kind: CannotSupply, Says: "zero: the issue record carries no publish time"},
+		{Field: fieldEditedAt, Kind: CannotSupply, Says: "zero: the issue record carries no edit time"},
+		{Field: fieldPublishedAt, Kind: CannotSupply, Says: "zero: the issue record carries no publish time"},
 		{Field: "CloseReason", Kind: CannotSupply, Says: "CloseReasonUnknown: the issue record carries no reason"},
 		{Field: "TypeName", Kind: CannotSupply, Says: "empty: the issue record carries no organization-defined type"},
 		{Field: "LockReason", Kind: CannotSupply, Says: "LockReasonUnknown: the issue record carries no lock reason"},
@@ -161,8 +167,8 @@ func issuesEntries() []Entry {
 			Exercises: "GET /api/v4/projects/{id}/issues/{iid}; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries",
 			Requests:  Requests{Min: 1, Max: 2}, Support: Supported,
 			Departures: whole(issueGitLab, issueGitHubOnly, []Departure{
-				{Field: "Labels[].Color", Kind: CannotSupply, Says: "empty: the single read answers its labels as names (lib/api/entities/issue_basic.rb:13-19), the label detail parameter belonging to the list routes"},
-				{Field: "Labels[].Description", Kind: CannotSupply, Says: "empty: the single read answers its labels as names"},
+				{Field: fieldLabelColor, Kind: CannotSupply, Says: "empty: the single read answers its labels as names (lib/api/entities/issue_basic.rb:13-19), the label detail parameter belonging to the list routes"},
+				{Field: fieldLabelDesc, Kind: CannotSupply, Says: "empty: the single read answers its labels as names"},
 			}),
 		},
 		giteaReadEntry(Gitea, issueGitea),
@@ -204,12 +210,12 @@ func myIssuesEntries() []Entry {
 			Exercises: "the IssueMine search document, search(type: ISSUE) for type:issue author:@me state:open, or user:{owner} in the author keyword's place under an owner scope, every open issue in that owner's repositories; every page is Indexed, and a walk past the search's 1,000th result ends with result_window",
 			Requests:  Requests{Min: 0, Max: 1, Paged: true}, Support: Supported,
 			Departures: append(items([]Departure{
-				{Field: "DueDate", Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
+				{Field: fieldDueDate, Kind: CannotSupply, Says: "zero: GitHub's issues carry no due date"},
 				{Field: "MovedTo", Kind: CannotSupply, Says: "zero: no record names an issue it moved to"},
 				{Field: "Type", Kind: CannotSupply, Says: "IssueTypeUnknown: no record carries a work item type"},
 			}),
 				Departure{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the issueCount counts results the search's window does not serve past the 1,000th"},
-				Departure{Field: "error, owner unresolved", Kind: CannotSupply, Says: "empty: an owner the search index holds no account for answers issueCount 0 and no error"}),
+				Departure{Field: fieldOwnerUnresolved, Kind: CannotSupply, Says: "empty: an owner the search index holds no account for answers issueCount 0 and no error"}),
 		},
 		{
 			Method: methodMyIssues, Product: GitLab, Variants: ownerVariants("ListMyIssues", "GET /issues", ownerLookupRow, ownerLookupRow),

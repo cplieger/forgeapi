@@ -2,6 +2,36 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.67
+
+This dev tag brings back pull requests and the merge on `*forgeapi.Client`, adds the writes beside them, and adds the `github/merge`, `gitlab/merge`, `github/security` and `gitlab/security` extension packages, and gives the fakes a constructor a binary can call. One test helper changes for code written against `v3.0.0-dev.66`, and nothing on a client's normal path does. Off that path, a GitLab GraphQL document that an instance's schema refuses, as an old release's or a Community Edition's can, now fails with `CodeSchemaRefused` under `KindUnsupported`, the instance's messages in its evidence, where it failed as an upstream error with no code.
+
+The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with its route and price in its godoc:
+
+- Pull requests: `ListPRs`, `ListMyPRs`, `ReadPR`, `CreatePR`, `EditPR`, `ClosePR`, `ReopenPR`, `SetDraft`, `SubmitReview`, `RequestReview`, `UpdateBranch` and `RerunFailedChecks`, with the list options `WithMergeState`, `WithReviews` and `WithReviewRequested`, the read option `WithReviews`, and the client options `WithStatusReadsPerInterval`, `WithStatusTimePerInterval` and `WithRotationCursor`.
+- The merge: `MergePR`, `MergeResult`, `MergeStatus` and `CancelAutoMerge`.
+- In `github/merge`: `ReadTarget`, `ListTargets`, `ReadQueue`, `Merge`, `Status`, `CancelAutoMerge` and `Dequeue`. In `gitlab/merge`: `ReadTarget`, `ListTargets`, `ListCompleted`, `Merge` and `Status`.
+- In the fakes: `NewServer` in `github/githubtest`, `gitlab/gitlabtest` and `gitea/giteatest`, `githubtest.NewTLSServer`, and `Fake.Close` on each.
+- In `github/security`: `ListFindings`, `ListInstances`, `ListLocations`, `ConfirmFinding`, `SetState`, `Assign`, `SetValidity` and `ClearValidity`. In `gitlab/security`: `ListFindings` over `ProjectScope`, `GroupScope` or `InstanceScope`, `ConfirmFinding` and `SetState`.
+
+### Edits, in order
+
+1. Pass `githubtest.Fake.Answer` a header as its third argument, `nil` for the answer `v3.0.0-dev.66` gave, as `gitlabtest` and `giteatest` already take one. A header it names replaces the fake's own of that name.
+
+### From v3.0.0-dev.16
+
+A consumer still on `v3.0.0-dev.16` that waited for pull requests and the merge does the edits of every section from `v3.0.0-dev.17` on, then these. Each operation is now a method on the `*forgeapi.Client` that `Open` answers, in place of the family client's method or the `PullRequests` and `Merges` interfaces.
+
+1. Call `ListPRs`, `ListMyPRs`, `ReadPR`, `CreatePR`, `ClosePR`, `ReopenPR` and `RerunFailedChecks` with their `v3.0.0-dev.16` arguments. `ListPRs` lists open pull requests unless `WithState` names another state, and `ListMyPRs` refuses `WithState` with `CodeRequestInvalid`, where `v3.0.0-dev.16` answered `CodeListStateInvalid`.
+2. Render a pull request's number yourself: `PRRef` no longer carries `Sigil`, so write `!` before a GitLab merge request's number and `#` before the others.
+3. Read a pull request's place on a merge queue from `github/merge.ReadTarget`'s `Target.Entry`, where `v3.0.0-dev.16` read `ActionState.QueueState` and `QueuePosition`, which are gone. GitLab's merge train place is `gitlab/merge.ReadTarget`'s. Count `ActionState.ChecksCancelled` and `ChecksSkipped`, where `v3.0.0-dev.16` counted both as neutral.
+4. Fill `MergeRequest.RepoForgeID`, `HeadSHA` and `BaseRef` from the row the person confirmed. `MergePR` refuses a merge missing any of them with `CodeRequestInvalid` before any request, and compares each with its own read before any write.
+5. Read `MergeOutcome.State` by its new members: `MergeMerged` for `MergeOutcomeMerged`, `MergeAccepted` for `MergeOutcomeAccepted` and `MergeOutcomeInFlight`, whose `Ticket` `MergeResult` reads, `MergeArmed` for an armed auto-merge and `MergeRouted` for a pull request seen on a queue or train, both of which `MergeOutcomeEnqueued` covered, and `MergeRefused` for `MergeOutcomeRefused`. Read the refusal from `MergeOutcome.Refusal`, an `*Error`, where `v3.0.0-dev.16` read `MergeOutcome.Code`.
+6. Merge a pull request a merge queue, train or stack decides through the extension the refusal names, `github/merge.Merge` or `gitlab/merge.Merge`: `MergePR` refuses it before any write with `CodeQueueRequired` or `CodeStackRequired`, where `v3.0.0-dev.16` enqueued it.
+7. Set `MergeRequest.ArmLatestHead` on an auto-merge where `FieldArmPinsHead` is not yes, GitHub, Gitea and Forgejo among them: `MergePR` refuses an `AutoMerge` without it with `CodeRequestInvalid`, since that forge merges whatever head passes its checks later.
+8. Pass `MergeStatus` the repository's forge id as its fourth argument, and read `MergeStatus.State`, a `PRState`, where `v3.0.0-dev.16` read `MergeStatus.Merged`; the queue state is `github/merge.Status`'s.
+9. Pass `CancelAutoMerge` a fourth argument, the `CancelRequest` with the repository id, head and target branch the person confirmed.
+
 ## Upgrading to v3.0.0-dev.59
 
 This dev tag binds each sealed value of a stored credential to the store's id, the key the record is stored under and its `Binding`, so a value copied into another record, into a record created again at the same key, or into another store's file, a store started again with `ResetFileStore` included, no longer opens. The API is unchanged.

@@ -49,7 +49,21 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 		ID: 11, Number: 1, Title: "Example issue", Body: "Example issue body.", State: "open", Author: "example-user",
 		Labels: []int64{31}, Comments: 3, Locked: true, DueDate: day.Add(19 * 24 * time.Hour), CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
 	})
-	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main"}})
+	f.Pulls.Add(repo, &giteatest.PullRequest{
+		Number: 1, Title: "Example pull request", Body: "Example body.", State: "open", Author: "example-user",
+		HeadRef: "example-feature", HeadSHA: sha, BaseRef: "main", Labels: []int64{31}, Comments: 2, ReviewComments: 1, Mergeable: true, Scheduled: true,
+		BaseSHA: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", MergeBase: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+		Requested: []string{"example-user"}, DueDate: day.Add(19 * 24 * time.Hour),
+		Reviews: []giteatest.Review{
+			{ID: 1, ReviewerID: 1, State: "APPROVED"},
+			{ID: 2, ReviewerID: 2, State: "REQUEST_CHANGES"},
+			{ID: 3, ReviewerID: 3, State: "REQUEST_REVIEW"},
+			{ID: 4, ReviewerID: 4, State: "APPROVED"},
+		},
+		CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
+	})
+	f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "main"})
+	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main", "example-feature", "example-other"}})
 	f.Checks.AddStatus(repo, sha, &giteatest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
 	})
@@ -76,10 +90,18 @@ var readQueries = map[string]string{
 	"GET /api/v1/repos/issues/search": "type=issues&state=open&created=true",
 }
 
+// fileQueries is the query a recorded read of one fixture is sent with
+// where it differs from readQueries'.
+var fileQueries = map[string]string{
+	"Client.ListMyPRs.json GET /api/v1/repos/issues/search": "type=pulls&state=open&created=true",
+}
+
 // writeRequests is each write route of the fixtures with the body that
 // drives it, as the products' option structs name its members
 // (gitea-src modules/structs/*.go).
 var writeRequests = map[string]string{
+	"POST /api/v1/repos/example/example/pulls/1/merge":                     `{"Do":"merge","head_commit_id":"` + sha + `"}`,
+	"DELETE /api/v1/repos/example/example/pulls/1/merge":                   ``,
 	"POST /api/v1/repos/example/example/issues":                            `{"title":"Example issue","body":"Example issue body.","labels":[31]}`,
 	"PATCH /api/v1/repos/example/example/issues/1":                         `{"state":"closed"}`,
 	"PUT /api/v1/repos/example/example/issues/1/lock":                      `{"lock_reason":"resolved","reason":"resolved"}`,
@@ -104,6 +126,11 @@ var writeRequests = map[string]string{
 	"DELETE /api/v1/repos/example/example/tags/v1.0.0":                     ``,
 	"PATCH /api/v1/repos/example/example":                                  `{"description":"Example repository."}`,
 	"PUT /api/v1/repos/example/example/topics":                             `{"topics":["example"]}`,
+	"POST /api/v1/repos/example/example/pulls":                             `{"head":"example-other","base":"main","title":"Example pull request","body":"Example body.","labels":[31]}`,
+	"PATCH /api/v1/repos/example/example/pulls/1":                          `{"title":"WIP: Example pull request"}`,
+	"POST /api/v1/repos/example/example/pulls/1/reviews":                   `{"event":"COMMENT","body":"Example comment."}`,
+	"POST /api/v1/repos/example/example/pulls/1/requested_reviewers":       `{"reviewers":["example-reviewer"]}`,
+	"POST /api/v1/repos/example/example/pulls/1/update":                    ``,
 }
 
 // writeQueries is the query a write is sent with.
@@ -159,7 +186,7 @@ func TestFakesAnswerAsRecorded(t *testing.T) {
 						continue
 					}
 					t.Run(filepath.Base(file)+"_"+w.Method+strings.ReplaceAll(w.Path, "/", "_"), func(t *testing.T) {
-						answerAsRecorded(t, p, version, &w)
+						answerAsRecorded(t, p, version, filepath.Base(file), &w)
 					})
 					checked++
 				}
@@ -187,7 +214,7 @@ func versionOf(routes []fixtureRoute) string {
 	return ""
 }
 
-func answerAsRecorded(t *testing.T, p forgeapi.Product, version string, w *fixtureRoute) {
+func answerAsRecorded(t *testing.T, p forgeapi.Product, version, file string, w *fixtureRoute) {
 	t.Helper()
 	f := seeded(t, p)
 	if version != "" {
@@ -203,6 +230,9 @@ func answerAsRecorded(t *testing.T, p forgeapi.Product, version string, w *fixtu
 	if w.Method == http.MethodGet {
 		if q, ok := readQueries[key]; ok {
 			target += "?" + q
+		}
+		if q, ok := fileQueries[file+" "+key]; ok {
+			target = strings.TrimSuffix(target, "?"+readQueries[key]) + "?" + q
 		}
 	} else {
 		req, ok := writeRequests[key]
@@ -354,6 +384,88 @@ func TestTheCombinedStateIsTheProductsRule(t *testing.T) {
 			// The seeded example/build success is a third context.
 			if combined.State != c.want {
 				t.Errorf("combined state of %q and a success = %q, want %q", c.states, combined.State, c.want)
+			}
+		})
+	}
+}
+
+func TestFakeServesThePullRequestReads(t *testing.T) {
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
+		t.Run(p.String(), func(t *testing.T) {
+			f := seeded(t, p)
+			c := f.Client(t, "example-token")
+			page, err := c.ListPRs(t.Context(), exampleRef)
+			if err != nil || len(page.Items) != 1 || page.RepoForgeID != example.ID {
+				t.Fatalf("ListPRs = (%+v, %v), want the one pull request of repository %d", page, err, example.ID)
+			}
+			if a := page.Items[0].Action; a.Checks != forgeapi.CheckPassing || a.Approvals != 2 || a.ChangesRequested != 1 || a.MergeBlocked != forgeapi.MergeBlockNone {
+				t.Errorf("ListPRs row action = %+v, want the passing status, two approvals, one change request and an unprotected target", a)
+			}
+			if !page.Items[0].ReviewRequested || page.Items[0].DueDate.IsZero() {
+				t.Errorf("ListPRs row = %+v, want the user's own review asked for and the due date", page.Items[0])
+			}
+			if page, err := c.ListPRs(t.Context(), exampleRef, forgeapi.WithState(forgeapi.ListStateClosed)); err != nil || len(page.Items) != 0 {
+				t.Errorf("ListPRs(closed) = (%+v, %v), want none", page, err)
+			}
+			if got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 1}); err != nil || got.Comments != 3 {
+				t.Errorf("ReadPR(1) = (%+v, %v), want it with both comment counts", got, err)
+			}
+			var fe *forgeapi.Error
+			if _, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 2}); !errors.As(err, &fe) || fe.Code != forgeapi.CodeRepoOrPRNotVisible {
+				t.Errorf("ReadPR(2) = %v, want %s", err, forgeapi.CodeRepoOrPRNotVisible)
+			}
+		})
+	}
+}
+
+// A protected target counts only official approvals not dismissed
+// (models/issues/pull.go:766-781), and an unknown branch is a 404
+// (routers/api/v1/repo/branch.go:32-90), which leaves the block unknown.
+func TestFakeServesTheTargetBranchAMergeBlockReads(t *testing.T) {
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
+		t.Run(p.String(), func(t *testing.T) {
+			f := seeded(t, p)
+			f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "release", Protected: true, RequiredApprovals: 2, EnableStatusCheck: true, StatusCheckContexts: []string{"example/build"}})
+			for _, n := range []int{2, 3} {
+				f.Pulls.Add(repo, &giteatest.PullRequest{
+					Number: n, Title: "t", State: "open", Author: "example-user", HeadRef: "f", HeadSHA: sha, BaseRef: []string{"", "", "release", "gone"}[n],
+					Mergeable: true, BaseSHA: "b1", MergeBase: "b1",
+					Reviews: []giteatest.Review{{ID: 1, ReviewerID: 1, State: "APPROVED", Official: true}, {ID: 2, ReviewerID: 2, State: "APPROVED"}},
+				})
+			}
+			c := f.Client(t, "example-token")
+			for n, want := range map[int]forgeapi.MergeBlockReason{2: forgeapi.MergeBlockApprovals, 3: forgeapi.MergeBlockUnknown} {
+				if got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: n}); err != nil || got.Action.MergeBlocked != want {
+					t.Errorf("ReadPR(%d) = (%+v, %v), want %v", n, got.Action, err, want)
+				}
+			}
+		})
+	}
+}
+
+// The fake arms after the merge's waiting reason, refuses a second
+// schedule with the standing schedule's 409, which the client reads as
+// armed by an earlier call, and cancels, as each product's merge handler
+// does.
+func TestFakeArmsRefusesASecondScheduleAndCancels(t *testing.T) {
+	for _, p := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
+		t.Run(p.String(), func(t *testing.T) {
+			f := giteatest.New(t, p)
+			f.SetUser(&giteatest.User{ID: 1, Login: "example-user"})
+			f.AddRepo(&giteatest.Repo{ID: 3, Owner: "example", Name: "example", DefaultBranch: "main"})
+			f.Pulls.Add("example/example", &giteatest.PullRequest{Number: 1, Title: "t", State: "open", Author: "example-user", HeadRef: "f", HeadSHA: sha, BaseRef: "main", ChecksPending: true})
+			c := f.Client(t, "example-token")
+			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example/example"}
+			req := forgeapi.MergeRequest{RepoForgeID: 3, HeadSHA: sha, BaseRef: "main", Intent: forgeapi.IntentNoSquash, AutoMerge: true, ArmLatestHead: true}
+			got, err := c.MergePR(t.Context(), ref, forgeapi.PRRef{Number: 1}, req)
+			if err != nil || got.State != forgeapi.MergeArmed {
+				t.Fatalf("MergePR = (%+v, %v), want armed after the waiting reason", got, err)
+			}
+			if again, err := c.MergePR(t.Context(), ref, forgeapi.PRRef{Number: 1}, req); err != nil || again.State != forgeapi.MergeArmed || again.Attributed {
+				t.Errorf("MergePR again = (%+v, %v), want the standing schedule's 409 armed and not attributed", again, err)
+			}
+			if err := c.CancelAutoMerge(t.Context(), ref, forgeapi.PRRef{Number: 1}, forgeapi.CancelRequest{RepoForgeID: 3, HeadSHA: sha, BaseRef: "main"}); err != nil {
+				t.Errorf("CancelAutoMerge = %v, want nil", err)
 			}
 		})
 	}

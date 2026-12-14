@@ -151,8 +151,12 @@ type (
 		Permissions       *RestPermissions `json:"permissions"`
 		MergeMethod       string           `json:"merge_method"`
 		SquashOption      string           `json:"squash_option"`
-		Archived          bool             `json:"archived"`
-		ForkedFrom        *RestProjectRef  `json:"forked_from_project"`
+		// MergeTrains is nil where the instance does not expose it, which only
+		// Enterprise Edition with merged results pipelines does
+		// (ee/lib/ee/api/entities/project.rb:62).
+		MergeTrains *bool           `json:"merge_trains_enabled"`
+		Archived    bool            `json:"archived"`
+		ForkedFrom  *RestProjectRef `json:"forked_from_project"`
 	}
 
 	// RestProjectRef is a fork's parent, a BasicProjectDetails
@@ -163,7 +167,8 @@ type (
 
 	// RestMetadata is the metadata endpoint's answer.
 	RestMetadata struct {
-		Version string `json:"version"`
+		Enterprise *bool  `json:"enterprise"`
+		Version    string `json:"version"`
 	}
 )
 

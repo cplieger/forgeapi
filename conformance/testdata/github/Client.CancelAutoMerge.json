@@ -1,0 +1,58 @@
+{
+  "//": "cut from the MergeTarget selection GitHub's GraphQL schema for GitHub Enterprise Server 3.19 declares, read 2026-12-13, with the canonical subject's repository id, head and branch and an armed auto-merge (AutoMergeRequest.enabledAt), beside the disablePullRequestAutoMerge payload the schema declares",
+  "routes": [
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "rateLimit": {
+            "cost": 1,
+            "limit": 5000,
+            "nodeCount": 1,
+            "remaining": 4999,
+            "resetAt": "2026-01-01T00:00:00Z",
+            "used": 1
+          },
+          "repository": {
+            "databaseId": 3,
+            "nameWithOwner": "example/example",
+            "mergeCommitAllowed": true,
+            "squashMergeAllowed": false,
+            "rebaseMergeAllowed": false,
+            "pullRequest": {
+              "id": "PR_example1",
+              "state": "OPEN",
+              "headRefOid": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+              "baseRefName": "main",
+              "mergeStateStatus": "CLEAN",
+              "isMergeQueueEnabled": false,
+              "autoMergeRequest": {
+                "enabledAt": "2026-01-01T00:00:00Z"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "disablePullRequestAutoMerge": {
+            "pullRequest": {
+              "autoMergeRequest": null
+            }
+          }
+        }
+      }
+    }
+  ]
+}

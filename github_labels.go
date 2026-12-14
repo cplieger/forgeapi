@@ -124,7 +124,7 @@ func githubLabelItem(repo RepoRef, target LabelTarget, names []string) (int, err
 // not define, so an addition writes only labels the repository has: the
 // issue route creates a label for a name it lacks.
 func (c *githubClient) checkDefined(ctx context.Context, op string, repo RepoRef, names []string) error {
-	query := url.Values{"page": {"1"}, "per_page": {strconv.Itoa(githubLabelPageMax)}}
+	query := url.Values{"page": {"1"}, githubKeyPerPage: {strconv.Itoa(githubLabelPageMax)}}
 	var rows []githubwire.RestLabel
 	var moved githubRename
 	resp, err := c.readMovedJSON(ctx, op, "GET /repos/{owner}/{repo}/labels", githubRepoRoute(repo, "/labels"), query, &rows, &moved)

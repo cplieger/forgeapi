@@ -40,6 +40,7 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 	f := gitlabtest.New(t)
 	f.SetUser(&user)
 	f.Add(group)
+	f.Add(gitlabtest.Namespace{ID: 43, UserID: 43, Path: "example-reviewer", Name: "example-reviewer", Kind: forgeapi.OwnerUser})
 	f.AddProject(&project)
 	f.Issues.AddLabel(projectID, gitlabtest.Label{ID: 31, Name: "example-label", Color: "#EDEDED", Description: "Example label."})
 	f.Issues.Add(projectID, &gitlabtest.Issue{
@@ -47,12 +48,22 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 		Author: "example-user", Labels: []string{"example-label"}, Notes: 3, DueDate: "2026-01-20", Locked: true,
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 	})
+	f.MergeRequests.Add(projectID, &gitlabtest.MergeRequest{
+		IID: 1, Title: "Example pull request", Description: "Example body.", State: "opened", Author: "example-user",
+		SourceBranch: "example-feature", SourceProject: "example/example", TargetBranch: "main", HeadSHA: sha,
+		Mergeable: true, AutoMerge: true, DetailedMergeStatus: "MERGEABLE", PipelineStatus: "SUCCESS", Labels: []string{"example-label"}, Notes: 3,
+		Approvals: 2, Reviewers: []gitlabtest.Reviewer{{UserID: 100, State: "APPROVED"}, {UserID: 101, State: "REQUESTED_CHANGES"}, {UserID: user.ID, State: "UNREVIEWED"}},
+		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		PreparedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), MergeAfter: time.Date(2026, 1, 20, 0, 0, 0, 0, time.UTC),
+		BuildStartedAt: time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC), BuildFinishedAt: time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC),
+		DeployedAt: time.Date(2026, 1, 1, 3, 0, 0, 0, time.UTC),
+	})
 	f.Pipelines.Add(projectID, &gitlabtest.Pipeline{
 		ID: 31, IID: 4, Ref: "main", SHA: sha, Status: "running", Source: "push", Name: "build", User: "example-user",
 		CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 		StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC), Duration: 60, QueuedDuration: 60,
 	})
-	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: sha, Title: "Example commit", Branches: []string{"main"}, CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: sha, Title: "Example commit", Branches: []string{"main", "example-feature"}, CommittedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 	f.Pipelines.AddStatus(projectID, sha, &gitlabtest.Status{
 		ID: 93, Name: "example/build", Status: "success", Ref: "main", Description: "Example build.", TargetURL: "https://ci.example/build/1",
 		PipelineID: 101, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), StartedAt: time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC),
@@ -78,6 +89,8 @@ var readQueries = map[string]string{
 // writeRequests is each write route of the fixtures with the body that
 // drives it, as GitLab's API documentation states the route's parameters.
 var writeRequests = map[string]string{
+	"PUT /api/v4/projects/3/merge_requests/1/merge":                             `{"sha":"` + sha + `"}`,
+	"POST /api/v4/projects/3/merge_requests/1/cancel_auto_merge":                ``,
 	"POST /api/v4/projects/example%2Fexample/issues":                            `{"title":"Example issue","description":"Example issue body.","labels":["example-label"],"due_date":"2026-01-20"}`,
 	"PUT /api/v4/projects/example%2Fexample/issues/1":                           `{"state_event":"close"}`,
 	"POST /api/v4/projects/example%2Fexample/issues/1/notes":                    `{"body":"Example comment."}`,
@@ -97,6 +110,11 @@ var writeRequests = map[string]string{
 	"PUT /api/v4/projects/example%2Fexample":                                    `{"description":"Example repository."}`,
 	"POST /api/v4/projects/example%2Fexample/archive":                           ``,
 	"POST /api/v4/projects/example%2Fexample/unarchive":                         ``,
+	"POST /api/v4/projects/example%2Fexample/merge_requests":                    `{"title":"Example pull request","description":"Example body.","source_branch":"example-feature","target_branch":"main","labels":["example-label"]}`,
+	"PUT /api/v4/projects/example%2Fexample/merge_requests/1":                   `{"state_event":"close"}`,
+	"POST /api/v4/projects/3/pipelines/{}/retry":                                ``,
+	"POST /api/v4/projects/example%2Fexample/merge_requests/1/notes":            `{"body":"Example comment."}`,
+	"PUT /api/v4/projects/example%2Fexample/merge_requests/1/rebase":            ``,
 }
 
 // documentRequests is the document each fixture holding one sends, by the
@@ -104,7 +122,12 @@ var writeRequests = map[string]string{
 // answer, with why.
 var (
 	documentRequests = map[string]string{
-		"Client.ListOwners.json": `{"operationName":"CurrentNamespace","variables":{}}`,
+		"Client.ListOwners.json":        `{"operationName":"CurrentNamespace","variables":{}}`,
+		"Client.ListPRs.json":           `{"operationName":"PRList","variables":{"fullPath":"example/example","state":"opened","first":100,"mergeState":true,"reviews":true}}`,
+		"Client.ReadPR.json":            `{"operationName":"PRRead","variables":{"fullPath":"example/example","iid":"1","reviews":true}}`,
+		"Client.SetDraft.json":          `{"operationName":"SetDraft","variables":{"projectPath":"example/example","iid":"1","draft":true}}`,
+		"Client.RequestReview.json":     `{"operationName":"AddReviewers","variables":{"projectPath":"example/example","iid":"1","reviewers":["example-reviewer"]}}`,
+		"Client.RerunFailedChecks.json": `{"operationName":"RerunHead","variables":{"fullPath":"example/example","iid":"1"}}`,
 	}
 	unserved = map[string]string{
 		"Client.GrantCaps.json": "the grant probe reads a merge request, which this fake holds none of",
@@ -274,4 +297,70 @@ func asError(t *testing.T, err error) *forgeapi.Error {
 		t.Fatalf("error = %v, want a *forgeapi.Error", err)
 	}
 	return e
+}
+
+func TestFakeServesTheMergeRequestReads(t *testing.T) {
+	f := seeded(t)
+	c := f.Client(t, "glpat-example")
+	page, err := c.ListPRs(t.Context(), exampleRef)
+	if err != nil || len(page.Items) != 1 || page.RepoForgeID != projectID {
+		t.Fatalf("ListPRs = (%+v, %v), want the one merge request of project %d", page, err, projectID)
+	}
+	if a := page.Items[0].Action; a.Checks != forgeapi.CheckPassing || a.Approvals != 2 || a.ChangesRequested != 1 || a.MergeBlocked != forgeapi.MergeBlockNone {
+		t.Errorf("ListPRs row action = %+v, want a passing pipeline, two approvals, one change request and nothing blocking", a)
+	}
+	if page, err := c.ListPRs(t.Context(), exampleRef, forgeapi.WithState(forgeapi.ListStateMerged)); err != nil || len(page.Items) != 0 {
+		t.Errorf("ListPRs(merged) = (%+v, %v), want none", page, err)
+	}
+	if !page.Items[0].ReviewRequested || page.Items[0].PreparedAt.IsZero() {
+		t.Errorf("ListPRs row = %+v, want the user's own review asked for and its prepared time", page.Items[0])
+	}
+	got, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 1})
+	if err != nil || got.Title != "Example pull request" || !got.LatestBuildFinishedAt.Equal(time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)) {
+		t.Errorf("ReadPR(1) = (%+v, %v), want it with the single answer's build times", got, err)
+	}
+	var fe *forgeapi.Error
+	if _, err := c.ReadPR(t.Context(), exampleRef, forgeapi.PRRef{Number: 2}); !errors.As(err, &fe) || fe.Code != forgeapi.CodePRNotFound {
+		t.Errorf("ReadPR(2) = %v, want %s", err, forgeapi.CodePRNotFound)
+	}
+}
+
+// The fake merges, arms onto a train and cancels as GitLab's merge routes
+// do, read back through the client.
+func TestFakeMergesArmsAndCancels(t *testing.T) {
+	const head = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+	for _, test := range []struct {
+		name       string
+		enterprise bool
+		trains     bool
+		pipeline   string
+		auto       bool
+		want       forgeapi.MergeOutcomeState
+	}{
+		{name: "merge_now", enterprise: true, want: forgeapi.MergeMerged},
+		{name: "arm", pipeline: "RUNNING", auto: true, want: forgeapi.MergeArmed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := gitlabtest.New(t)
+			f.SetMetadata("19.6.3-ee", "2fa7bc5d", test.enterprise)
+			f.SetUser(&gitlabtest.User{ID: 1, Username: "example-user", Name: "Example User"})
+			f.AddProject(&gitlabtest.Project{ID: 3, Path: "example/example", Name: "example", AccessLevel: 40, SquashOption: "default_off", MergeTrains: test.trains})
+			f.MergeRequests.Add(3, &gitlabtest.MergeRequest{IID: 1, State: "opened", HeadSHA: head, TargetBranch: "main", SourceBranch: "feature", Title: "t", DetailedMergeStatus: "MERGEABLE", Mergeable: true, PipelineStatus: test.pipeline})
+			c := f.Client(t, "glpat-example")
+			ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: "example/example"}
+			got, err := c.MergePR(t.Context(), ref, forgeapi.PRRef{Number: 1}, forgeapi.MergeRequest{RepoForgeID: 3, HeadSHA: head, BaseRef: "main", AutoMerge: test.auto})
+			if err != nil || got.State != test.want {
+				t.Fatalf("MergePR = (%+v, %v), want %s", got, err, test.want)
+			}
+			if !test.auto {
+				return
+			}
+			if err := c.CancelAutoMerge(t.Context(), ref, forgeapi.PRRef{Number: 1}, forgeapi.CancelRequest{RepoForgeID: 3, HeadSHA: head, BaseRef: "main"}); err != nil {
+				t.Fatalf("CancelAutoMerge = %v, want nil on Community Edition", err)
+			}
+			if st, err := c.MergeStatus(t.Context(), ref, forgeapi.PRRef{Number: 1}, 3); err != nil || st.AutoMergeArmed != forgeapi.SupportNo {
+				t.Errorf("MergeStatus after the cancel = (%+v, %v), want nothing armed", st, err)
+			}
+		})
+	}
 }

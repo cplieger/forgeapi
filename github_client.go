@@ -34,7 +34,11 @@ type githubClient struct { //nolint:govet // fieldalignment: the field order is 
 	pinGate  chan struct{}
 	pinRead  bool
 	versions *versionHolder
-	mu       sync.Mutex
+	// dotcom is whether the API base is github.com's, whose schema alone
+	// defines a pull request's stack and whose merge is asynchronous.
+	dotcom bool
+	now    func() time.Time
+	mu     sync.Mutex
 }
 
 // githubNew builds the driver on the real clock; [Open] states its refusals.
@@ -73,12 +77,22 @@ func githubOpen(conn *Connection, clock func() time.Time, opts ...Option) (*gith
 	c := &githubClient{
 		core: core, credential: credential, documentURL: githubwire.DocumentURL(core.APIBase()),
 		uploadRoot: githubwire.UploadRoot(core.WebBase(), core.APIBase()), pinGate: make(chan struct{}, 1),
+		dotcom: githubwire.IsDotcom(core.APIBase()), now: clock,
 	}
 	c.versions = newVersionHolder(core, clock, c.readVersion)
 	return c, nil
 }
 
 func (c *githubClient) holder() *versionHolder { return c.versions }
+
+// edition is the document of this connection's schema: dotcom on
+// github.com, enterprise on GHES.
+func (c *githubClient) edition(dotcom, enterprise githubwire.Document) githubwire.Document {
+	if c.dotcom {
+		return dotcom
+	}
+	return enterprise
+}
 
 // readVersion is the version read, GET /meta's installed_version.
 func (c *githubClient) readVersion(ctx context.Context) (versionAnswer, error) {

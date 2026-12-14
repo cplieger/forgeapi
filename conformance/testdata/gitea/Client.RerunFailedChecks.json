@@ -1,0 +1,102 @@
+{
+  "//": "cut from the run list answer of the run shape Client.ReadRun.json records, read 2026-12-12, with its status set to a failure in the product's own spelling and its head the canonical head, served under the run list's head_sha filter at the pinned release; the re-run's own answer and the API document as Client.RerunFailedRun.json records them; the version and settings routes are Client.ReadPR.json's; this call pins the canonical head, so it reads the head's runs and re-runs the failed one",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/actions/runs",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "total_count": 1,
+        "workflow_runs": [
+          {
+            "id": 31,
+            "url": "https://forge.example/api/v1/repos/example/example/actions/runs/31",
+            "previous_attempt_url": null,
+            "html_url": "https://forge.example/example/example/actions/runs/31",
+            "display_title": "Example run",
+            "path": "build.yml@refs/heads/main",
+            "event": "push",
+            "run_attempt": 1,
+            "run_number": 4,
+            "repository_id": 7,
+            "head_sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+            "head_branch": "main",
+            "status": "completed",
+            "conclusion": "failure",
+            "pull_requests": [],
+            "started_at": "2026-01-01T00:01:00Z",
+            "completed_at": "2026-01-01T00:02:00Z",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-02T00:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/repos/example/example/actions/runs/{}/rerun-failed-jobs",
+      "status": 201,
+      "headers": {},
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Gitea API",
+          "version": "1.27.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs": {
+            "get": {
+              "operationId": "getWorkflowRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": {
+            "post": {
+              "operationId": "rerunFailedWorkflowRun"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "1.27.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50
+      }
+    }
+  ]
+}

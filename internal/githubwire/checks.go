@@ -17,7 +17,7 @@ const CommitRollupPageSize = 100
 // Enterprise Server 3.22 (ghes-3.19 schema, type StatusContext).
 var CommitRollup = Document{
 	Name:    "CommitRollup",
-	Absence: "repository",
+	Absence: RepositoryRoot,
 	Text: `query CommitRollup($owner: String!, $name: String!, $ref: String!, $first: Int!, $after: String) {` + rateLimitSelection + `
   repository(owner: $owner, name: $name) {
     databaseId nameWithOwner

@@ -34,9 +34,9 @@ The person connecting states a proxy on each connection. A proxy read from the e
 
 A polling cycle is one consumer's control flow. Putting it here would publish one tool's loop in an API that another tool could neither use nor remove.
 
-## Changing security findings
+## Uploading analysis results or configuring a scanner
 
-forgeapi lists a repository's open security findings in two extension packages, which arrive in a later v3 dev tag: GitHub's code scanning (CodeQL and other tools), Dependabot and secret-scanning alerts in `github/security`, and GitLab's vulnerability findings in `gitlab/security`. It does not dismiss, reopen or resolve a finding, upload analysis results, or configure a scanner. Dismissing a finding is a judgement about the code, made where the code and the finding's history are shown, on the forge's own page.
+`github/security` and `gitlab/security` read a repository's security findings and change a finding's state, and `github/security` also its assignees and a secret's validity. Neither uploads analysis results, such as a SARIF file, or turns on or configures a scanner. An upload states what the code contains, which the tool that analysed it produces, and a scanner's setup belongs to the repository's own settings.
 
 ## The OAuth authorization-code grant
 
@@ -53,6 +53,10 @@ GitHub's route that ends an OAuth token takes the OAuth application's client sec
 ## Registering a GitHub Actions runner
 
 `github/actions` reads, relabels and deletes self-hosted runners, but does not mint the registration or remove token a runner registers or unregisters with, and does not generate a just-in-time runner configuration. Each is a credential for a runner: whoever holds it can put a machine into the repository's or organization's runner pool. Registering a runner is the job of GitHub's runner application and of a scale-set client such as `github.com/actions/scaleset`, which speak the protocol those credentials open; handing the credential out through this library would add a secret with no use of its own here.
+
+## Reading a Gitea or Forgejo merge schedule
+
+On Gitea and Forgejo, `ActionState.AutoMergeArmed` and `MergeStatus.AutoMergeArmed` answer `SupportUnknown`. No pull request read answers whether a merge is scheduled for when its checks pass. Both forges show a schedule only in the issue timeline, which a token needs the issue scope to read, a scope reading a pull request does not need (`routers/api/v1/api.go:1597` and `:1673` at Gitea v1.27.3, `:1681` and `:1760` at v28.4.0, `:1183` and `:1256` at Forgejo v17.0.3). Both can also end a schedule with no timeline entry: Forgejo deletes it before the merge it starts, so a merge that fails leaves the pull request open with no schedule (`services/automerge/automerge.go:230-240` at v17.0.3), and Gitea 28 deletes it when it finds the pull request closed (`services/automerge/automerge.go:132-141` at v28.4.0). A read of the timeline would answer yes while no schedule stands. `MergePR` still answers an arm asked of a pull request whose schedule already stands as `MergeArmed` with `Attributed` false.
 
 ## Creating, moving or deleting a repository
 

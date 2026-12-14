@@ -30,7 +30,9 @@ const (
 // versionAnswer is one version read's outcome: the answer it came on, the
 // version the body carried ("" where none) and as the answer quotes it.
 type versionAnswer struct {
-	resp       *transport.Response
+	resp *transport.Response
+	// enterprise is the edition the answer names, nil where it names none.
+	enterprise *bool
 	raw, shown string
 }
 
@@ -49,7 +51,10 @@ type versionHolder struct {
 	flight  chan struct{}
 	version string
 	state   VersionState
-	mu      sync.Mutex
+	// admitted counts the reads begun and published the last one held, so
+	// a read admitted earlier never replaces one admitted later.
+	admitted, published uint64
+	mu                  sync.Mutex
 }
 
 func newVersionHolder(conn *transport.Conn, now func() time.Time, read versionRead) *versionHolder {
@@ -95,8 +100,10 @@ func (h *versionHolder) await(ctx context.Context) (string, error) {
 		done := h.flight
 		if done == nil {
 			h.flight = make(chan struct{})
+			h.admitted++
+			seq := h.admitted
 			h.mu.Unlock()
-			return h.send(ctx)
+			return h.send(ctx, seq)
 		}
 		h.mu.Unlock()
 		select {
@@ -132,7 +139,7 @@ func (h *versionHolder) answer() (string, *transport.Failure, bool) {
 
 // send runs the read in flight on a context derived from ctx under its own
 // bound, then publishes and answers its outcome.
-func (h *versionHolder) send(ctx context.Context) (string, error) {
+func (h *versionHolder) send(ctx context.Context, seq uint64) (string, error) {
 	got, err := h.read(transport.Nested(ctx))
 	state, held, out := h.outcome(ctx, spec.VersionRead, got, err)
 	version := ""
@@ -141,7 +148,7 @@ func (h *versionHolder) send(ctx context.Context) (string, error) {
 	}
 	h.mu.Lock()
 	if state != VersionUnread {
-		h.publish(state, version, held)
+		h.publish(seq, state, version, held)
 	}
 	done := h.flight
 	h.flight = nil
@@ -166,12 +173,53 @@ func (h *versionHolder) detected(ctx context.Context, op string, got versionAnsw
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.publish(state, got.shown, held)
+	h.admitted++
+	h.publish(h.admitted, state, got.shown, held)
 }
 
-// publish holds state; h.mu is held. A refusal or a failure keeps the version
-// held before it.
-func (h *versionHolder) publish(state VersionState, version string, held *transport.Failure) {
+// fresh is the instance's version for a write whose request the version
+// chooses, sent by read as op's own preflight: the held refusal or failure
+// inside its window with no request, else a read sent now, never the held
+// version, since an upgrade or a rollback since it changes the request. It
+// answers the read itself, which the caller chooses from, never what
+// another read publishes meanwhile.
+func (h *versionHolder) fresh(ctx context.Context, op string, read versionRead) (versionAnswer, error) {
+	h.mu.Lock()
+	if h.state == VersionRefused || h.state == VersionFailed {
+		if h.now().Sub(h.at) < versionHeldWindow {
+			fe := h.failure
+			h.mu.Unlock()
+			return versionAnswer{}, heldCopy(fe)
+		}
+	}
+	h.admitted++
+	seq := h.admitted
+	h.mu.Unlock()
+	got, err := read(ctx)
+	state, held, out := h.outcome(ctx, op, got, err)
+	h.mu.Lock()
+	if state != VersionUnread {
+		h.publish(seq, state, got.shown, held)
+	}
+	h.mu.Unlock()
+	switch state {
+	case VersionUnread:
+		return versionAnswer{}, out
+	case VersionRead:
+		return got, nil
+	case VersionRefused, VersionFailed:
+	}
+	return versionAnswer{}, heldCopy(held)
+}
+
+// publish holds state from the read admitted seq-th, unless a read admitted
+// later already published; h.mu is held. A refusal or a failure keeps the
+// version held before it.
+func (h *versionHolder) publish(seq uint64, state VersionState, version string, held *transport.Failure) {
+	if seq < h.published {
+		return
+	}
+	h.published = seq
 	h.state, h.at, h.failure = state, h.now(), held
 	if state == VersionRead {
 		h.version = version

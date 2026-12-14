@@ -89,6 +89,10 @@ const (
 	// RepoOrPRNotVisible is the union answer where the status cannot tell a
 	// stale identifier, an invisible repository and a missing pull request apart.
 	RepoOrPRNotVisible = "repo_or_pr_not_visible"
+	// PRNotFound is a pull request missing from a repository that exists,
+	// answered only where the answer separates the two. Kind is
+	// [KindNotFound].
+	PRNotFound = "pr_not_found"
 	// OwnerUnresolved is an owner the instance does not resolve for this
 	// credential, named to [Client.ResolveOwner] or to a list scoped by
 	// [WithOwner]: absent, invisible, or of a kind with no owner route. A
@@ -223,6 +227,14 @@ const (
 	// before any request, or the bound on a list of something other than
 	// runs, refused by the list.
 	ListSinceInvalid = "list_since_invalid"
+	// ListMergeStateInvalid is a [WithMergeState] named on a list of
+	// something other than pull requests, refused by the list at either
+	// value before any request.
+	ListMergeStateInvalid = "list_merge_state_invalid"
+	// ListReviewsInvalid is a [WithReviews] named on a list of something
+	// other than pull requests, refused by the list at either value before
+	// any request.
+	ListReviewsInvalid = "list_reviews_invalid"
 	// RunUndated is a run row with no creation time on a run list held to a
 	// [WithSince] bound, which cannot be held to it. Read with no bound, the
 	// row answers a zero [Run.CreatedAt]. Kind is [KindUpstream].
@@ -232,6 +244,116 @@ const (
 	// it again whatever its result. It rides [KindConflict], and the remedy
 	// is reading the run again.
 	RunNotFailed = "run_not_failed"
+	// RunPageTruncated is a re-run of a pull request's failed checks refused
+	// before any write: no run on the pages it read, at the most rows the
+	// instance serves on one, failed or was cancelled, and the last came back
+	// full, so such a run may sit past it. The message names the page count
+	// and size; [Client.ListRuns] and [Client.RerunFailedRun] reach a run past
+	// it. Kind is [KindUpstream].
+	RunPageTruncated = "run_page_truncated"
+	// StaleHead is a head that moved after the caller read it: a re-run whose
+	// pinned head no run carries, or whose pull request's head is no longer
+	// the pin. It rides [KindConflict], and the remedy is reading the pull
+	// request again.
+	StaleHead = "stale_head"
+	// MissingSHA is a pull request the forge answered with no head commit,
+	// where the write needs one, refused before any write. Kind is
+	// [KindUpstream].
+	MissingSHA = "missing_sha"
+	// QueueRequired is a base merge write that took no effect because a
+	// merge queue or train decides the pull request's merge, found by the
+	// call's read before any write or refused by the forge itself; the
+	// message names the extension function that merges through it. Kind is
+	// [KindNotMergeable].
+	QueueRequired = "queue_required"
+	// StackRequired is a base merge write on a pull request in a stack,
+	// whose merge takes the open pull requests below it, refused before any
+	// write; the message names the extension function that merges it. Kind
+	// is [KindNotMergeable].
+	StackRequired = "stack_required"
+	// MergeTargetChanged is a merge whose pull request now merges into a
+	// branch other than the one the caller confirmed, found by the call's
+	// own read before any write. Kind is [KindConflict]; the remedy is a
+	// fresh read and a new confirmation.
+	MergeTargetChanged = "merge_target_changed"
+	// MergePathChanged is a merge queue turned on or off for a pull request
+	// since the caller read it, found by the call's own read before any
+	// write, so a confirmation to join a queue never merges directly and a
+	// confirmed direct merge never joins one. Kind is [KindConflict].
+	MergePathChanged = "merge_path_changed"
+	// MergesWithChanged is a stack whose pull requests below the one merged
+	// or cancelled differ from those the caller confirmed: grown, shrunk,
+	// reordered, moved to another trunk, a member pushed to, or the stack
+	// appeared or gone. Kind is [KindConflict].
+	MergesWithChanged = "merges_with_changed"
+	// StackTooDeep is a stacked pull request whose own entry lies past what
+	// one read of its stack answers, so what its merge takes with it cannot
+	// be confirmed; it is merged on the forge's page. Kind is
+	// [KindUnsupported].
+	StackTooDeep = "stack_too_deep"
+	// StackUnreadable is a stack the read answered with a member below the
+	// pull request missing, hidden or repeated, so what its merge takes with
+	// it cannot be confirmed. Kind is [KindUnsupported].
+	StackUnreadable = "stack_unreadable"
+	// MergePending is a merge the forge refused because another client's
+	// request to merge the pull request is pending with other options; the
+	// message quotes them. Kind is [KindConflict] and Retryable true.
+	MergePending = "merge_pending"
+	// ChecksPending is a GitLab merge refused before any write because the
+	// merge request's pipeline has not passed and no auto-merge is set; the
+	// remedy is merging when checks pass. Kind is [KindNotMergeable].
+	ChecksPending = "checks_pending"
+	// AlreadyArmed is a GitLab merge refused before any write because the
+	// merge request is already set to merge when its checks pass. Kind is
+	// [KindNotMergeable].
+	AlreadyArmed = "already_armed"
+	// MergeRefused is a merge the forge accepted and then refused when it
+	// ran, a background merge's failed result; the message quotes the
+	// forge's. Kind is [KindNotMergeable].
+	MergeRefused = "merge_refused"
+	// TicketExpired is a merge ticket whose result the forge no longer
+	// holds: past its retention, on a pull request read open or closed and
+	// unmerged. Kind is [KindNotFound]; the ticket has ended.
+	TicketExpired = "ticket_expired"
+	// TicketNotVisible is a merge ticket whose result the forge did not
+	// show inside its retention, on a pull request read open or closed and
+	// unmerged, so the credential may have lost sight of it. Kind is
+	// [KindNotFound] and Retryable true; the caller keeps the ticket.
+	TicketNotVisible = "ticket_not_visible"
+	// TierRequired is a call the forge refused because the repository's
+	// plan or tier does not include the feature, where its answer says so:
+	// GitHub code scanning without Code Security. Kind is
+	// [KindUnsupported].
+	TierRequired = "tier_required"
+	// FeatureOff is a call the forge refused because the repository turned
+	// the feature off or never ran it, where its answer says so: GitHub code
+	// scanning with no analysis. Kind is [KindUnsupported].
+	FeatureOff = "feature_off"
+	// SchemaRefused is a GitLab GraphQL document the instance's schema
+	// refuses: an answer with no data whose every error entry carries a
+	// static-validation code for a name the schema lacks, as Community
+	// Edition and an instance older than the document answer; the evidence
+	// quotes the entries. Kind is [KindUnsupported].
+	SchemaRefused = "schema_refused"
+	// RoleRequired is a credential that holds the scope the route needs on
+	// an account whose role on the repository is below the route's;
+	// [Error.Needs] names the forge's lowest role that suffices. Kind is
+	// [KindForbidden].
+	RoleRequired = "role_required"
+	// AnswerAmbiguous is an answer the forge documents with several
+	// meanings the library cannot tell apart; the message names them. Kind
+	// is [KindNotFound].
+	AnswerAmbiguous = "answer_ambiguous"
+	// StrategyNotAllowed is a merge strategy outside the family's own set,
+	// refused before any request. Kind is [KindUnknown].
+	StrategyNotAllowed = "strategy_not_allowed"
+	// StrategyRequired is a merge at [IntentDefault] on a repository whose
+	// record names no one configured merge: on GitHub one allowing several
+	// methods or none, on Gitea and Forgejo one whose default style is
+	// unset or not allowed. It is refused after the record read and before
+	// any write, the message naming what the record allows. Kind is
+	// [KindNotMergeable].
+	StrategyRequired = "strategy_required"
 	// CursorInvalid is a [Cursor] that is not well formed, refused by
 	// [ValidateCursor] and by every list before any request, or one that names no position in the
 	// call it was handed to, as [WithAfter] states, refused by the family.
@@ -378,8 +500,8 @@ const (
 )
 
 // Answered is each code an extension may refuse an answer it read with, at
-// the one kind the code rides; a code whose kind depends on where it arose
-// is not one.
+// the one kind the code rides on an answer; a code whose kind on an answer
+// depends on where it arose is not one.
 var Answered = map[string]Kind{
 	OwnerUnresolved:    KindNotFound,
 	RepoOrPRNotVisible: KindNotFound,
@@ -391,4 +513,22 @@ var Answered = map[string]Kind{
 	// An answer that lacks what the operation reads says the instance does
 	// not serve it, where no status tells that.
 	CapabilityUnsupported: KindUnsupported,
+	// A merge's own read or the forge's answer to its write.
+	NotMergeable:       KindNotMergeable,
+	StaleHead:          KindConflict,
+	MergeTargetChanged: KindConflict,
+	MergePathChanged:   KindConflict,
+	MergesWithChanged:  KindConflict,
+	StackTooDeep:       KindUnsupported,
+	StackUnreadable:    KindUnsupported,
+	StrategyRequired:   KindNotMergeable,
+	StrategyNotAllowed: KindNotMergeable,
+	OutcomeUnknown:     KindTransient,
+	// A write the forge answered as refused for its values.
+	Validation: KindUpstream,
+	// A findings read's refusal, after the role read that tells them apart.
+	TierRequired:    KindUnsupported,
+	FeatureOff:      KindUnsupported,
+	RoleRequired:    KindForbidden,
+	AnswerAmbiguous: KindNotFound,
 }

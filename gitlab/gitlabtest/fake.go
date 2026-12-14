@@ -1,10 +1,13 @@
 package gitlabtest
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -38,47 +41,73 @@ const (
 
 // The members GitLab's records share.
 const (
-	keyID          = "id"
-	keyIID         = "iid"
-	keyName        = "name"
-	keyPath        = "path"
-	keyFullPath    = "full_path"
-	keyKind        = "kind"
-	keyUsername    = "username"
-	keyState       = "state"
-	keyWebURL      = "web_url"
-	keyCreatedAt   = "created_at"
-	keyUpdatedAt   = "updated_at"
-	keyDescription = "description"
-	keyTitle       = "title"
-	keyMessage     = "message"
-	keyStatus      = "status"
-	keyColor       = "color"
-	keyLabels      = "labels"
-	keyAuthor      = "author"
-	keyProjectID   = "project_id"
-	keyRef         = "ref"
-	keySHA         = "sha"
-	keyCommit      = "commit"
-	keyTagName     = "tag_name"
-	keyVisibility  = "visibility"
-	keyLinks       = "_links"
-	keySelf        = "self"
-	keyURL         = "url"
-	kindGroup      = "group"
-	kindUser       = "user"
-	stateOpened    = "opened"
-	stateClosed    = "closed"
-	levelPublic    = "public"
-	levelPrivate   = "private"
-	levelInternal  = "internal"
-	keyError       = "error"
-	keyNamespace   = "namespace"
-	keyDocWebURL   = "webUrl"
-	valueTrue      = "true"
-	statusPending  = "pending"
-	statusCanceled = "canceled"
-	statusRunning  = "running"
+	keyID             = "id"
+	keyComplexity     = "queryComplexity"
+	keyHasNextPage    = "hasNextPage"
+	keyNodes          = "nodes"
+	keyPageInfo       = "pageInfo"
+	keyIID            = "iid"
+	keyName           = "name"
+	keyPath           = "path"
+	keyFullPath       = "full_path"
+	keyDocPath        = "fullPath"
+	keyCount          = "count"
+	keyData           = "data"
+	keyKind           = "kind"
+	keyUsername       = "username"
+	keyState          = "state"
+	keyWebURL         = "web_url"
+	keyCreatedAt      = "created_at"
+	keyUpdatedAt      = "updated_at"
+	keyDescription    = "description"
+	keyTitle          = "title"
+	keyMessage        = "message"
+	keyStatus         = "status"
+	keyColor          = "color"
+	keyLabels         = "labels"
+	keyAuthor         = "author"
+	keyProjectID      = "project_id"
+	keyRef            = "ref"
+	keySHA            = "sha"
+	keyCommit         = "commit"
+	keyTagName        = "tag_name"
+	keyVisibility     = "visibility"
+	keyLinks          = "_links"
+	keySelf           = "self"
+	keyURL            = "url"
+	kindGroup         = "group"
+	kindUser          = "user"
+	stateOpened       = "opened"
+	stateMerged       = "merged"
+	keyTargetBranch   = "target_branch"
+	keyMergedAt       = "merged_at"
+	keyDetailedStatus = "detailed_merge_status"
+	keyReferences     = "references"
+	keyMWPS           = "merge_when_pipeline_succeeds"
+	stateClosed       = "closed"
+	levelPublic       = "public"
+	levelPrivate      = "private"
+	levelInternal     = "internal"
+	keyError          = "error"
+	keyNamespace      = "namespace"
+	keyDocWebURL      = "webUrl"
+	valueTrue         = "true"
+	statusPending     = "pending"
+	statusCanceled    = "canceled"
+	statusRunning     = "running"
+	keyClosedAt       = "closed_at"
+	keySource         = "source_branch"
+	keyNotes          = "user_notes_count"
+	keyFull           = "full"
+	keyProject        = "project"
+	keyDraft          = "draft"
+	eventClose        = "close"
+	eventReopen       = "reopen"
+	keyRelative       = "relative"
+	keyShort          = "short"
+	keyErrors         = "errors"
+	docSetDraft       = "SetDraft"
+	keyBot            = "bot"
 )
 
 // Request is one request a [Fake] answered.
@@ -168,6 +197,12 @@ type Fake struct {
 	Pipelines *Pipelines
 	// Releases is the projects' releases, their links, and tags.
 	Releases *Releases
+	// MergeRequests is the projects' merge requests.
+	MergeRequests *MergeRequests
+	// Merge is the projects' merge trains.
+	Merge *Merge
+	// Security is the instance's vulnerabilities.
+	Security *Security
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -201,22 +236,53 @@ type reply struct {
 // its own: a hold a test installs on one never binds a fake on its port.
 var mounts atomic.Int64
 
-// New is a fake self-managed GitLab answering as Enterprise Edition 19.6.3,
-// the release its answers are read from, over plaintext HTTP. It closes at
-// t's end.
+// New is [NewServer] for a test, closed at t's end.
 func New(t testing.TB) *Fake {
 	t.Helper()
+	f, err := NewServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.Close)
+	return f
+}
+
+// NewServer is a fake self-managed GitLab answering as Enterprise Edition
+// 19.6.3, the release its answers are read from, over plaintext HTTP, until
+// [Fake.Close].
+func NewServer() (*Fake, error) {
 	f := &Fake{
 		overrides: map[string]reply{},
 		mount:     "/fake" + strconv.FormatInt(mounts.Add(1), 10),
 		metadata:  metadata{version: "19.6.3-ee", revision: "2fa7bc5d", enterprise: true},
 	}
-	f.Issues, f.Pipelines, f.Releases = &Issues{f: f}, &Pipelines{f: f}, &Releases{f: f}
+	f.Issues, f.Pipelines, f.Releases, f.MergeRequests = &Issues{f: f}, &Pipelines{f: f}, &Releases{f: f}, &MergeRequests{f: f}
+	f.Merge = &Merge{s: f.MergeRequests}
+	f.Security = &Security{f: f}
 	f.routes()
-	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
-	t.Cleanup(f.srv.Close)
-	return f
+	srv, err := serveOn(http.HandlerFunc(f.serve))
+	if err != nil {
+		return nil, err
+	}
+	f.srv = srv
+	return f, nil
 }
+
+// serveOn serves h on a loopback port of its own. httptest's own
+// constructors panic where no port can be had, which a binary's
+// [NewServer] answers as an error instead.
+func serveOn(h http.Handler) (*httptest.Server, error) {
+	l, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("gitlabtest: listening on loopback: %w", err)
+	}
+	s := &httptest.Server{Listener: l, Config: &http.Server{Handler: h, ReadHeaderTimeout: time.Minute}}
+	s.Start()
+	return s, nil
+}
+
+// Close stops f's server and waits for the requests it is answering.
+func (f *Fake) Close() { f.srv.Close() }
 
 // Client is a client on f, authenticating with tok through a
 // [forgeapi.StaticSource], or anonymous where tok is empty, with no retry, on
@@ -335,7 +401,17 @@ func (f *Fake) RefuseMetadata(refused bool) {
 func (f *Fake) Answer(route string, status int, header http.Header, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.overrides[route] = reply{status: status, header: header.Clone(), body: body}
+	f.overrides[route] = reply{status: status, header: canonical(header), body: body}
+}
+
+// canonical is header with each name in its canonical form, so a name
+// spelled in any case replaces the fake's own of that name.
+func canonical(header http.Header) http.Header {
+	out := make(http.Header, len(header))
+	for name, values := range header {
+		out[http.CanonicalHeaderKey(name)] = slices.Clone(values)
+	}
+	return out
 }
 
 // Requests is every request answered, in order.
@@ -446,7 +522,14 @@ func (f *Fake) routes() {
 	m.HandleFunc("PUT /projects/{id}", f.writing(f.editProject))
 	m.HandleFunc("POST /projects/{id}/archive", authed(f.withProject(f.archive(true))))
 	m.HandleFunc("POST /projects/{id}/unarchive", authed(f.withProject(f.archive(false))))
+	m.HandleFunc("GET /projects/{id}/merge_requests/{iid}", f.withProject(f.MergeRequests.read))
+	f.MergeRequests.mergeRoutes(m)
+	f.Merge.routes(m)
+	f.MergeRequests.lists(m)
+	f.MergeRequests.writes(m)
+	f.MergeRequests.reviewWrites(m)
 	m.HandleFunc("POST /graphql", f.document)
+	m.HandleFunc("GET /vulnerabilities/{id}", authed(f.Security.readVulnerability))
 	f.Issues.routes(m)
 	f.Pipelines.routes(m)
 	f.Releases.routes(m)
@@ -572,6 +655,16 @@ func (f *Fake) author() map[string]any {
 	return f.userBasic(f.user.ID, f.user.Username, f.user.Name)
 }
 
+// userID is the fake's user's id, zero before [Fake.SetUser].
+func (f *Fake) userID() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.user == nil {
+		return 0
+	}
+	return f.user.ID
+}
+
 // login is the fake's user's username, empty before [Fake.SetUser].
 func (f *Fake) login() string {
 	f.mu.Lock()
@@ -616,8 +709,8 @@ func (f *Fake) readMetadata(w http.ResponseWriter, _ *http.Request) {
 	}
 	// gitlab-src lib/api/metadata.rb:51-53, its entity lib/api/entities/metadata.rb:5-16.
 	send(w, map[string]any{
-		"version": md.version, "revision": md.revision, "enterprise": md.enterprise, "plan": nil,
-		"kas": map[string]any{"enabled": false, "externalUrl": nil, "externalK8sProxyUrl": nil, "version": nil},
+		keyVersion: md.version, "revision": md.revision, "enterprise": md.enterprise, "plan": nil,
+		"kas": map[string]any{"enabled": false, "externalUrl": nil, "externalK8sProxyUrl": nil, keyVersion: nil},
 	})
 }
 
@@ -782,8 +875,11 @@ func (f *Fake) projectRecord(p *Project, withAccess bool) map[string]any {
 		"http_url_to_repo": page + ".git", keyWebURL: page, "last_activity_at": stamp(p.LastActivityAt),
 		keyVisibility: p.Visibility, keyNamespace: f.namespaceRecord(&ns), "empty_repo": p.EmptyRepo, "archived": p.Archived,
 		"issues_enabled": p.IssuesEnabled, "issues_access_level": accessLevel(p.IssuesEnabled), "merge_method": p.MergeMethod,
-		"squash_option": p.SquashOption, "mirror": p.Mirror, "merge_trains_enabled": p.MergeTrains,
+		"squash_option": p.SquashOption, "mirror": p.Mirror,
 		keyLinks: map[string]any{keySelf: f.APIURL() + "/projects/" + strconv.FormatInt(p.ID, 10)},
+	}
+	if f.metadata.enterprise {
+		rec["merge_trains_enabled"] = p.MergeTrains
 	}
 	if withAccess {
 		var project any
@@ -953,17 +1049,53 @@ func (f *Fake) archive(archived bool) func(http.ResponseWriter, *http.Request, *
 	}
 }
 
-// docRequest is the part of a GraphQL request the fake reads.
-type docRequest struct {
-	OperationName string `json:"operationName"`
-	Variables     struct {
-		FullPath string `json:"fullPath"`
-		Username string `json:"username"`
-	} `json:"variables"`
+// served answers the documents the fake's areas serve, false for one the
+// base answers itself.
+func (f *Fake) served(w http.ResponseWriter, r *http.Request, req *docRequest, complexity map[string]any) bool {
+	switch {
+	case req.OperationName == "PRList", req.OperationName == "PRRead":
+		f.pullDocument(w, r, &req.Variables, complexity)
+	case req.OperationName == "RerunHead":
+		f.rerunHead(w, r, &req.Variables, complexity)
+	case req.OperationName == docSetDraft, req.OperationName == "AddReviewers":
+		f.mutation(w, r, req.OperationName, &req.Variables)
+	case strings.HasPrefix(req.OperationName, "Findings"):
+		f.Security.document(w, req)
+	case writes[req.OperationName].field != "":
+		f.Security.write(w, req)
+	default:
+		return false
+	}
+	return true
 }
 
-// document answers the base's documents: CurrentNamespace and OwnerLookup,
-// each with its query complexity
+// docRequest is the part of a GraphQL request the fake reads.
+type docRequest struct {
+	OperationName string       `json:"operationName"`
+	Query         string       `json:"query"`
+	Variables     docVariables `json:"variables"`
+}
+
+// docVariables is every variable the documents the fake answers take.
+type docVariables struct {
+	State *string `json:"state"`
+	// Comment is a vulnerability state write's comment.
+	Comment  *string `json:"comment"`
+	After    *string `json:"after"`
+	FullPath string  `json:"fullPath"`
+	Username string  `json:"username"`
+	IID      string  `json:"iid"`
+	// ProjectPath, Reviewers and Draft are the mutations' arguments.
+	ProjectPath string   `json:"projectPath"`
+	Reviewers   []string `json:"reviewers"`
+	First       int      `json:"first"`
+	MergeState  bool     `json:"mergeState"`
+	Reviews     bool     `json:"reviews"`
+	Draft       bool     `json:"draft"`
+}
+
+// document answers the base's documents: CurrentNamespace, OwnerLookup,
+// PRList, PRRead, RerunHead and the SetDraft and AddReviewers mutations, each with its query complexity
 // (https://docs.gitlab.com/api/graphql/reference/#query-type).
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	var req docRequest
@@ -972,6 +1104,9 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	complexity := map[string]any{"score": 3, "limit": 250}
+	if f.served(w, r, &req, complexity) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch req.OperationName {
@@ -980,14 +1115,14 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 		if f.user != nil && authorized(r) {
 			current = map[string]any{
 				keyDocWebURL: f.WebURL() + "/" + f.user.Username,
-				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(f.user.NamespaceID, 10), "fullPath": f.user.Username},
+				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(f.user.NamespaceID, 10), keyDocPath: f.user.Username},
 			}
 		}
-		send(w, map[string]any{"data": map[string]any{"currentUser": current, "queryComplexity": complexity}})
+		send(w, map[string]any{keyData: map[string]any{"currentUser": current, keyComplexity: complexity}})
 	case "OwnerLookup":
 		var group, user any
 		if ns, ok := f.namespaceAt(req.Variables.FullPath); ok && ns.Kind == forgeapi.OwnerOrg && ns.Path == req.Variables.FullPath {
-			group = map[string]any{keyID: "gid://gitlab/Group/" + strconv.FormatInt(ns.ID, 10), "fullPath": ns.Path, keyDocWebURL: f.WebURL() + "/groups/" + ns.Path}
+			group = map[string]any{keyID: "gid://gitlab/Group/" + strconv.FormatInt(ns.ID, 10), keyDocPath: ns.Path, keyDocWebURL: f.WebURL() + "/groups/" + ns.Path}
 		}
 		if ns, ok := f.namespaceAt(req.Variables.Username); ok && ns.Kind == forgeapi.OwnerUser && ns.Path == req.Variables.Username {
 			user = map[string]any{
@@ -995,8 +1130,8 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 				keyNamespace: map[string]any{keyID: "gid://gitlab/Namespaces::UserNamespace/" + strconv.FormatInt(ns.ID, 10)},
 			}
 		}
-		send(w, map[string]any{"data": map[string]any{"group": group, "user": user, "queryComplexity": complexity}})
+		send(w, map[string]any{keyData: map[string]any{"group": group, "user": user, keyComplexity: complexity}})
 	default:
-		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace and OwnerLookup alone"}}})
+		send(w, map[string]any{"errors": []any{map[string]any{keyMessage: "the fake serves CurrentNamespace, OwnerLookup, PRList, PRRead, RerunHead, SetDraft and AddReviewers alone"}}})
 	}
 }

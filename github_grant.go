@@ -79,7 +79,7 @@ func (c *githubClient) probeReach(ctx context.Context, op, account, owner string
 	if err != nil {
 		return RepoRef{}, verdict{}, err
 	}
-	row, path, query := "GET /orgs/{owner}/repos", "/orgs/"+owner+"/repos", url.Values{"type": {githubPrivate}, githubKeyPerPage: {"1"}}
+	row, path, query := "GET /orgs/{owner}/repos", "/orgs/"+owner+"/repos", url.Values{keyType: {githubPrivate}, githubKeyPerPage: {"1"}}
 	switch {
 	case o.Kind == OwnerOrg:
 	case o.Kind == OwnerUser && transport.EqualASCIIFold(o.Login, account):

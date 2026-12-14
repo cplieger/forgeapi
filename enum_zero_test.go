@@ -22,6 +22,13 @@ var namedUnknowns = map[string]string{
 	modulePath + "/creds.EndReason": "EndNone",
 }
 
+// zeroRequests are the enumerations whose zero member is the request a
+// caller makes most, so an unset field asks for it: a merge as the
+// repository is configured.
+var zeroRequests = map[string]string{
+	modulePath + ".MergeIntent": "IntentDefault",
+}
+
 // TestEnumZeroIsUnknown type-checks every non-internal package and holds that
 // each exported integer enumeration (a named integer type with constants of
 // its own) declares its unknown member first, at zero and alone there, so a
@@ -43,6 +50,9 @@ func TestEnumZeroIsUnknown(t *testing.T) {
 			first := members[0]
 			isUnknown := strings.HasSuffix(first.Name(), "Unknown")
 			if named, ok := namedUnknowns[name]; ok {
+				isUnknown = first.Name() == named
+			}
+			if named, ok := zeroRequests[name]; ok {
 				isUnknown = first.Name() == named
 			}
 			if v, ok := constant.Int64Val(first.Val()); !ok || v != 0 || !isUnknown {

@@ -81,6 +81,26 @@ const (
 	// tells a run held for approval from one held by a concurrency group
 	// nowhere, so such a run reads [RunQueued]; yes on every other product.
 	FieldRunWaitingOn Field = "run_waiting_on"
+	// FieldMyPRsHead is whether [Client.ListMyPRs] fills each row's head
+	// commit and [ActionState]: yes on GitHub, whose search rows carry the
+	// documents' selection; no on GitLab, whose list rows carry no head
+	// pipeline and no approvals, and on Gitea and Forgejo, whose issue
+	// search rows carry no head.
+	FieldMyPRsHead Field = "my_prs_head"
+	// FieldReviewRequested is whether a pull request row carries
+	// [PullRequest.ReviewRequested]: yes on every product.
+	FieldReviewRequested Field = "review_requested"
+	// FieldMergeBlocked is whether a pull request row carries why a merge is
+	// refused, [ActionState.MergeBlocked]: yes on every product, Gitea and
+	// Forgejo reading it from the target branch's protection.
+	FieldMergeBlocked Field = "merge_blocked"
+	// FieldArmPinsHead is whether an armed auto-merge is dropped by a later
+	// push, so it merges only the head it was armed on: yes on GitLab, which
+	// cancels it on new commits; unknown on GitHub, which documents that
+	// only for a push by an account without write access; no on Gitea and
+	// Forgejo, whose scheduled merge stores no head. Where it is not yes an
+	// arm needs [MergeRequest.ArmLatestHead].
+	FieldArmPinsHead Field = "arm_pins_head"
 )
 
 // GrantCap names one thing a credential may be able to do on its instance.
@@ -408,6 +428,37 @@ func (c *ConnectionCaps) hold(k ConnectionCap, s Support, ev Evidence) {
 // created_at and updated_at (modules/structs/repo_actions.go at v28.4.0).
 const giteaRunDated = "28"
 
+// myPRsHead is FieldMyPRsHead's verdict on product p.
+func myPRsHead(p Product) verdict {
+	switch p {
+	case ProductGitHubCom, ProductGHES:
+		return verdict{s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "the search rows select each pull request's head commit, its checks and its merge state"}}
+	case ProductGitLab:
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the merge request list rows carry the head commit and no head pipeline or approvals (lib/api/entities/merge_request_basic.rb)"}}
+	default:
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the issue search rows carry no head commit (modules/structs/issue.go PullRequestMeta)"}}
+	}
+}
+
+// armPinsHead is FieldArmPinsHead's verdict on product p.
+func armPinsHead(p Product) verdict {
+	switch p {
+	case ProductGitHubCom, ProductGHES:
+		return verdict{s: SupportUnknown, ev: Evidence{Source: EvidenceDefault, Detail: "GitHub disables an auto-merge when an account without write permissions pushes, and documents nothing for a push by one with it (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request)"}}
+	case ProductGitLab:
+		return verdict{s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "GitLab cancels auto-merge when new commits reach the source branch (https://docs.gitlab.com/user/project/merge_requests/auto_merge/)"}}
+	default:
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the scheduled merge stores no head and merges the pull request's head when it fires (models/pull/automerge.go:53-66 at v1.27.3)"}}
+	}
+}
+
+// mergeBlockedDetail is FieldMergeBlocked's evidence, by whether the product
+// reads it from the branch protection.
+var mergeBlockedDetail = map[bool]string{
+	false: "this product's pull request record states why a merge is refused",
+	true:  "read from the target branch's protection, its required checks against the head's statuses and its required approvals against the official reviews",
+}
+
 // withFields holds caps' field verdicts, read from its product and the
 // version it holds.
 func withFields(caps *ConnectionCaps) {
@@ -415,8 +466,12 @@ func withFields(caps *ConnectionCaps) {
 		return
 	}
 	caps.fields = map[Field]verdict{
-		FieldRunCreatedAt: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "every run record of this product carries its creation time"}},
-		FieldRunWaitingOn: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's run record tells a run held for a person"}},
+		FieldRunCreatedAt:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "every run record of this product carries its creation time"}},
+		FieldRunWaitingOn:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's run record tells a run held for a person"}},
+		FieldMyPRsHead:       myPRsHead(caps.Product),
+		FieldReviewRequested: {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "this product's pull request record names its requested reviewers"}},
+		FieldMergeBlocked:    {s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: mergeBlockedDetail[caps.Product == ProductGitea || caps.Product == ProductForgejo]}},
+		FieldArmPinsHead:     armPinsHead(caps.Product),
 	}
 	if caps.Product != ProductGitea {
 		return

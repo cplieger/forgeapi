@@ -258,8 +258,8 @@ type Row struct {
 	// Needs is, on a version row, what a credential must carry to read the
 	// version, one entry per credential form, any one of which reads it:
 	// the requirement a refused read answers where the refusal named none.
-	// On an extension row it is what the row's own refusal of an answer
-	// names, where the forge's answer names nothing.
+	// On an extension row it is what the row's own role or scope refusal
+	// of an answer names, where the forge's answer names nothing.
 	Needs []string
 	// Dropped is each member name of the row's answer, at any depth, that
 	// carries a credential the forge sends and no decoder of the row may
@@ -267,6 +267,22 @@ type Row struct {
 	// A name starting "/" is a member of the answer's top-level object
 	// alone, so a member below it may decode into a map.
 	Dropped []string
+	// Text is an extension document row's GraphQL document, which the seam
+	// sends and an extension never writes; a base document's text is its
+	// family wire package's.
+	Text string
+	// Scope is which repository a document row's answer names: none for a
+	// mutation, which addresses its node by id, else one or a list's.
+	Scope Scope
+	// Repeat is a document row's repeated alias block, nil for none.
+	Repeat *Repeat
+	// Slots is each literal argument a GitLab document row's text holds,
+	// which the seam writes from the call's values.
+	Slots []Slot
+	// Absent is each path of a document row whose NOT_FOUND, with null
+	// data there, is the answer for no such node; "{i}" stands for a
+	// repeated alias's index.
+	Absent []string
 	// Estimate is the primary units one exchange spends in Pool, reserved
 	// whole before it is sent: 1 for a request, and for a GitHub document the
 	// points GitHub's prediction rule gives its text.
@@ -290,6 +306,44 @@ type Row struct {
 	// a client of one refuses it before any request.
 	HostedOnly bool
 	Document   bool
+}
+
+// Scope is which repository a document row's answer names, which the seam
+// compares with the addressed one.
+type Scope string
+
+// The Scope members.
+const (
+	ScopeNone   Scope = ""
+	ScopeList   Scope = "list"
+	ScopeSingle Scope = "single"
+)
+
+// Repeat is a document's repeated alias block: Block, with "{i}" the
+// alias's index, sent once per value under Parent at the text's "{repeat}"
+// mark, each value bound as the Int! variable Var plus the index, which the
+// text's "{repeat-vars}" mark declares; at most Max.
+type Repeat struct {
+	Parent string
+	Block  string
+	Var    string
+	Max    int
+}
+
+// Slot is a literal argument at a document row's "{Name}" mark: the seam
+// writes "Arg: " and the call's values, an enum member each, a list where
+// List is set, or one global id of the GlobalID prefix and a positive
+// number, quoted; Default where the call names none, nothing where that is
+// empty too. A GitLab document writes every enum and id as a literal,
+// since a variable of an Enterprise Edition type fails Community Edition's
+// validation (variableRequiresValidType).
+type Slot struct {
+	Name     string
+	Arg      string
+	GlobalID string
+	Members  []string
+	Default  []string
+	List     bool
 }
 
 // Spans is a GitHub REST list row's owner reach.
@@ -959,10 +1013,10 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{Name: "GET /repos/{owner}/{repo}/dependabot/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/dependabot/secrets", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
 			{Name: "GET /repos/{owner}/{repo}/deployments", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}},
-			{Name: "GET /repos/{owner}/{repo}/hooks", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: []string{"secret"}},
+			{Name: "GET /repos/{owner}/{repo}/hooks", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: []string{memberSecret}},
 			{Name: "GET /repos/{owner}/{repo}/issues", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: droppedRepo},
 			{Name: "GET /repos/{owner}/{repo}/pulls", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page"}, Dropped: droppedRepo},
-			{Name: "GET /repos/{owner}/{repo}/secret-scanning/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page", "hide_secret"}, Dropped: []string{"secret"}},
+			{Name: "GET /repos/{owner}/{repo}/secret-scanning/alerts", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolCore, Estimate: 1, Points: 1, Redirect: RedirectNone, Query: []string{"per_page", "hide_secret"}, Dropped: []string{memberSecret}},
 		},
 		Exercises: "GET /user, whose X-OAuth-Scopes header carries the scope pair, once per client; on the connection's first REST request, GET /versions first, which decides the API version pin; WithProbe on a fine-grained token reads GET /users/{owner}, one page of the owner's private repositories, and one read route per probed permission against the first one",
 		Requests:  Requests{Max: 4, PerName: 1, Named: "probed permission"},
@@ -1208,7 +1262,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), runsEntries(), runWritesEntries(), releasesEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), gitlabCIEntries(), giteaActionsEntries()))
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries(), giteaActionsEntries()))
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

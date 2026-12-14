@@ -285,6 +285,7 @@ func (l *lane) defaultBranch(ctx context.Context) (string, error) {
 // laneRepository is the sandbox's own record as the lane reads it; every
 // product spells these members alike.
 type laneRepository struct {
+	ID            int64  `json:"id"`
 	DefaultBranch string `json:"default_branch"`
 	Description   string `json:"description"`
 	Archived      bool   `json:"archived"`
@@ -1090,6 +1091,14 @@ func bracketSandbox(t *testing.T, p spec.Product) {
 	if !ok {
 		return
 	}
+	bracketLane(t, l)
+}
+
+// bracketLane is bracketSandbox's sweep, opening listing and closing check
+// on the sandbox l reaches.
+func bracketLane(t *testing.T, l *lane) {
+	t.Helper()
+	p := l.product
 	l.logf = t.Logf
 	if err := l.sweep(t.Context()); err != nil {
 		t.Fatalf("Setup: removing what an earlier run left under the lane's marks in %s on %s: %v", l.repo, p, err)

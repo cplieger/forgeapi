@@ -120,7 +120,7 @@ func (c *gitlabClient) labelUpdate(ctx context.Context, op string, item gitlabLa
 // not define, which carries its groups' labels too: the update's add_labels
 // creates a project label for a name it lacks (lib/api/issues.rb:127).
 func (c *gitlabClient) checkDefined(ctx context.Context, op string, repo RepoRef, names []string) error {
-	query := url.Values{"page": {"1"}, "per_page": {strconv.Itoa(gitlabLabelPageMax)}}
+	query := url.Values{"page": {"1"}, gitlabKeyPerPage: {strconv.Itoa(gitlabLabelPageMax)}}
 	var rows []gitlabwire.RestLabel
 	resp, err := c.readListed(ctx, op, "GET /projects/{id}/labels", gitlabProjectRoute(repo, "/labels"), query, nil, &rows)
 	if err != nil {

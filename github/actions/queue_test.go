@@ -166,7 +166,7 @@ func TestListQueuedRunsAnswersARunEveryWalkMeetsOnce(t *testing.T) {
 	}
 	t.Run("an_unfinished_run", func(t *testing.T) {
 		c, f := dotCom(t)
-		f.Answer(runsPath, http.StatusOK, body("in_progress", "null"))
+		f.Answer(runsPath, http.StatusOK, nil, body("in_progress", "null"))
 		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
 		if err != nil || len(page.Items) != 1 || page.Items[0].Run.State != forgeapi.RunInProgress {
 			t.Errorf("ListQueuedRuns = (%+v, %v), want the run once, in progress", page.Items, err)
@@ -178,7 +178,7 @@ func TestListQueuedRunsAnswersARunEveryWalkMeetsOnce(t *testing.T) {
 	t.Run("an_unknown_status_counted", func(t *testing.T) {
 		var u unknowns
 		c, f := dotCom(t, forgeapi.WithCounters(u.counters()))
-		f.Answer(runsPath, http.StatusOK, body("brand_new", "null"))
+		f.Answer(runsPath, http.StatusOK, nil, body("brand_new", "null"))
 		page, err := actions.ListQueuedRuns(t.Context(), c, helloWorld)
 		if err != nil || len(page.Items) != 1 || page.Items[0].Run.State != forgeapi.RunUnknown {
 			t.Errorf("ListQueuedRuns = (%+v, %v), want the run once, unknown", page.Items, err)

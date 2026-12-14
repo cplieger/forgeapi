@@ -26,29 +26,14 @@ type Cursor string
 //
 // The empty Cursor is valid and means the first page.
 func ValidateCursor(c Cursor) error {
-	if c == "" {
-		return nil
-	}
-	if len(c) > transport.MaxPathValueBytes {
+	switch {
+	case len(c) > transport.MaxPathValueBytes:
 		return localError(CodeCursorInvalid, "continuation is over the byte cap")
-	}
-	for i := range len(c) {
-		if !isCursorByte(c[i]) {
-			return localError(CodeCursorInvalid, "continuation carries a byte outside this library's encoding")
-		}
+	case !transport.ValidCursor(transport.Cursor(c)):
+		return localError(CodeCursorInvalid, "continuation carries a byte outside this library's encoding")
 	}
 	return nil
 }
-
-// isCursorByte reports whether one byte is in the class this library's own
-// continuation encoding uses. The check is over the class alone: a cursor is
-// opaque by contract, so validating it by parsing would be interpreting a value
-// this type says nobody interprets.
-func isCursorByte(b byte) bool {
-	return cursorBytes[b]
-}
-
-var cursorBytes = byteClass("-_.=:")
 
 // PartialReason is why a result is incomplete.
 type PartialReason int
@@ -161,6 +146,13 @@ type Page[T any] struct { //nolint:govet // fieldalignment: the items come first
 	// consumer re-points its stored reference to [Move.To]. It is nil on every
 	// ordinary read. It is the value [Error.Moved] carries on the refusal arm.
 	Moved *Move
+	// RepoForgeID is the forge id of the repository that answered a
+	// repository's page ([Client.ListPRs]), taken from the answer, rows or
+	// none; zero on a list spanning repositories and on a page that sent no
+	// request. A caller joining the page to a repository it holds by id
+	// compares the two, since a list read by path answers whatever
+	// repository holds the path now.
+	RepoForgeID int64
 	// Total is the count of rows the forge states for the whole list, nil
 	// where it states none or the list answers other rows than it counts.
 	Total *int

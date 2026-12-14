@@ -24,7 +24,7 @@ var gitlabCheckStates = map[string]CheckState{
 	memberFailed:           CheckFailing,
 	memberCreated:          CheckPending,
 	"waiting_for_resource": CheckPending,
-	"preparing":            CheckPending,
+	memberPreparing:        CheckPending,
 	"waiting_for_callback": CheckPending,
 	memberPending:          CheckPending,
 	memberRunning:          CheckPending,

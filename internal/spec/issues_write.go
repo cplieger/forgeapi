@@ -33,8 +33,8 @@ func issueAnswer(p Product) []Departure {
 		return whole(issueBodyTimesGitHub, issueGitLabOnly)
 	case GitLab:
 		return whole(issueGitLab, issueGitHubOnly, []Departure{
-			{Field: "Labels[].Color", Kind: CannotSupply, Says: "empty: the write answers its labels as names (lib/api/entities/issue_basic.rb:13-19)"},
-			{Field: "Labels[].Description", Kind: CannotSupply, Says: "empty: the write answers its labels as names"},
+			{Field: fieldLabelColor, Kind: CannotSupply, Says: "empty: the write answers its labels as names (lib/api/entities/issue_basic.rb:13-19)"},
+			{Field: fieldLabelDesc, Kind: CannotSupply, Says: "empty: the write answers its labels as names"},
 		})
 	case Gitea:
 		return whole(issueGitea, issueGitLabOnly, issueGitHubOnly)

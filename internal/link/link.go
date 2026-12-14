@@ -4,6 +4,7 @@ package link
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
@@ -37,12 +38,33 @@ type Conn interface {
 	// invalid request with nothing sent.
 	SendAsApp(ctx context.Context, variant, row string, req *transport.Request) (*transport.Response, int64, error)
 	// List opens req.Op's call as variant and sends req as one page of a
-	// REST list declared as its row named row, under opts, a
+	// GitHub or GitLab REST list declared as its row named row, under opts, a
 	// []forgeapi.ListOption, its continuation naming scope beside the
 	// operation and the options; runs says the list is of runs, which alone
 	// takes a run state. decode reads a page's answer. It answers the
 	// continuation and the page's partial marker, a *forgeapi.Partial or nil.
 	List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (PageRows, error)) (next string, partial any, err error)
+	// FreshVersion is a GitLab instance's version read now as the own
+	// preflight of variant's operation, never the held one, for a write whose request
+	// the version chooses: the held refusal or failure inside its window with
+	// nothing sent, and "" with nothing sent on gitlab.com, which runs
+	// GitLab's newest release. Any other family refuses it with nothing sent.
+	FreshVersion(ctx context.Context, variant string) (string, error)
+	// Document sends req, a GraphQL document the seam built, as variant's
+	// row named row through the client's own document route, and answers
+	// its envelope, or the failure no envelope answers: a throttle, the
+	// transport's own, a body that is no envelope, a request refused with
+	// no data.
+	Document(ctx context.Context, variant, row string, req *transport.Request) (Envelope, error)
+	// DocumentFailure is the base's mapping of req's envelope errors on the
+	// family: its throttle, its denial, else the first entry quoted.
+	DocumentFailure(ctx context.Context, req *transport.Request, env *Envelope) error
+	// MovedRepo is the repository a document named by name and id, a
+	// *forgeapi.Repository.
+	MovedRepo(name string, id int64) any
+	// MovedError is fe, a move refusal, carrying to, a *forgeapi.Repository
+	// or nil, as its new home.
+	MovedError(fe *transport.Failure, to any) error
 	// Run is w as the root decodes a GitHub workflow run: a forgeapi.Run.
 	Run(w *githubwire.WorkflowRun) any
 	// Repo is w as the root decodes a GitHub repository record, a
@@ -50,12 +72,64 @@ type Conn interface {
 	Repo(w *githubwire.RestRepo) (any, bool)
 	// Owner is w as the root decodes a GitHub account: a forgeapi.Owner.
 	Owner(w *githubwire.RestAccount) any
+	// ActorKind is a GitHub Actor's __typename as the root decodes an
+	// author's kind: a forgeapi.AccountKind.
+	ActorKind(typename string) any
 	// Unmapped counts and logs value, read in field, as an enumeration
 	// member outside its mapping table.
 	Unmapped(field transport.Quoted, value string)
 	// Partial is a counted *forgeapi.Partial for reason, a
 	// forgeapi.PartialReason, with fetched rows read.
 	Partial(reason, fetched int) any
+	// MergeAsync sends req, a GitHub merge-async write the seam built from
+	// variant's row named row, and maps its answer as the base's merge
+	// does: a 409's pending request compared with sent, and a ticket bound
+	// to sent's repository id and pull request. It answers a
+	// forgeapi.MergeOutcome.
+	MergeAsync(ctx context.Context, variant, row string, req *transport.Request, sent *AsyncSent) (any, error)
+	// Ticket is merge ticket t's handle and repository id where this
+	// connection minted it for pull request pr, else its refusal.
+	Ticket(pr int, t string) (Ticket, error)
+	// MergeResult sends req, GitHub's result read of ticket t for pull
+	// request pr built from variant's row named row, and maps its answer
+	// as the base's does, follow reading the pull request's state, a
+	// forgeapi.PRState, where the answer rests on it. It answers a
+	// forgeapi.MergeOutcome.
+	MergeResult(ctx context.Context, variant, row string, req *transport.Request, pr int, t string, follow func(context.Context) (any, error)) (any, error)
+}
+
+// AsyncSent is what one merge-async request asked: its head, its method,
+// empty where it sent none, its action, and the repository id and pull
+// request a ticket from its answer is bound to.
+type AsyncSent struct {
+	Head    string
+	Method  string
+	Action  string
+	ForgeID int64
+	PR      int
+}
+
+// Ticket is a merge ticket's handle and the repository id it is bound to.
+type Ticket struct {
+	UUID    string
+	ForgeID int64
+}
+
+// Envelope is a document's answer: its response, its data member as sent,
+// empty where it was absent and "null" where it was spelled so, and its
+// errors.
+type Envelope struct {
+	Resp   *transport.Response
+	Data   json.RawMessage
+	Errors []DocError
+}
+
+// DocError is one envelope error: its message, GitHub's type or GitLab's
+// extension code, and its path as names and indices joined by ".".
+type DocError struct {
+	Message string
+	Type    string
+	Path    string
 }
 
 // AppWired is a creds acquisition: AppWire is the App JWT transport of the
@@ -139,6 +213,11 @@ var Core func(conn, opts any, cred transport.Credential, at CoreAt) (*transport.
 // one to all its clients shares no account and no hold with another fake.
 // Only a test fake calls it. The root sets it at init.
 var FakeInstance func() any
+
+// WireTap is an option, a forgeapi.Option, that tells tap of every
+// invocation of the wire the client's transport builds. Only
+// internal/livetap calls it. The root sets it at init.
+var WireTap func(tap func(transport.WireRecord)) any
 
 // Observers answers the logger and the counters opts, a []forgeapi.Option,
 // resolve to, the logger [slog.Default] where none is set, for a package

@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -77,9 +78,17 @@ type Call struct {
 	// a GitHub environment's, each sent percent-escaped as one argument
 	// rather than held to a segment's bytes.
 	Names []int
+	// Refs are the indexes of Segments holding a branch or tag name, each
+	// sent as one argument with its "/" encoded and refused
+	// [forgeapi.CodeRefInvalid] where it is no ref ([IsRef]).
+	Refs []int
 	// Answers are the statuses of 300 or more the extension reads as an
 	// answer rather than as the base's refusal.
 	Answers []int
+	// Problem is what an answer at a status of 400 or more Answers lists
+	// decodes into, where its body is not the answer type's shape: a
+	// list's error object. Nil decodes it as every answer.
+	Problem any
 	// Secrets are the values the call carries beyond the credential, in its
 	// path or its body: every text quoted from its answer redacts each.
 	Secrets []masked.Secret
@@ -87,6 +96,11 @@ type Call struct {
 	// [forgeapi.WithRunState], folded into its continuation; the call's
 	// Query carries the state as the row spells it.
 	Runs bool
+	// Unsettled says a write's answer of 500 or more, a limit aside, may
+	// follow its effect, since a handler can fail after it: it answers
+	// [forgeapi.CodeOutcomeUnknown], transient and not retryable, rather
+	// than the base's refusal.
+	Unsettled bool
 	// Project says Segments[0] holds a GitLab project's namespace path,
 	// sent as one argument with its separators encoded ([GitLabProject]).
 	Project bool
@@ -96,6 +110,11 @@ type Call struct {
 // [Answer.Refuse] builds from it.
 type Answer struct {
 	refuse func(code string, said transport.Quoted) *transport.Failure
+	quote  func(text string) transport.Quoted
+	base   func() error
+	// Moved is a list document's move: its answer named the repository
+	// under another name. Nil otherwise.
+	Moved  *forgeapi.Move
 	Status int
 }
 
@@ -109,9 +128,22 @@ func Say(text string) Words { return Words{q: transport.Own(text)} }
 // Refuse is the extension's own refusal of a status it read as an answer:
 // code, which must be a root Code* constant [codes.Answered] gives a kind,
 // at that kind, with the answer's status and figures, words as its message
-// and the row's Needs column as [forgeapi.Error.Needs].
+// and, on a role or scope refusal, the row's Needs column as
+// [forgeapi.Error.Needs].
 func (a Answer) Refuse(code string, words Words) *forgeapi.Error {
 	e, _ := link.ErrorOf(a.refuse(code, words.q)).(*forgeapi.Error)
+	return e
+}
+
+// Refused is the base's own refusal of this answer, as it maps the status
+// on a call that lists none among its Answers.
+func (a Answer) Refused() error { return errorOf(a.base()) }
+
+// RefuseQuoting is [Answer.Refuse] with the forge's own text said after
+// words, quoted as every answer's text is: one line, bounded, and every
+// secret the exchange carries redacted.
+func (a Answer) RefuseQuoting(code string, words Words, said string) *forgeapi.Error {
+	e, _ := link.ErrorOf(a.refuse(code, transport.Own(words.q.String()+": "+a.quote(said).String()))).(*forgeapi.Error)
 	return e
 }
 
@@ -129,7 +161,15 @@ func Invalid(words Words) error {
 // answers [forgeapi.SupportUnknown] until a read of the instance's version
 // answered, with the held refusal's evidence, its Needs among it.
 func (x *Conn) Support(op Op) (forgeapi.Support, forgeapi.Evidence) {
-	s, ev, _ := x.verdict(op)
+	s, ev, _ := x.verdict(op, "")
+	return s, ev
+}
+
+// SupportRow is [Conn.Support]'s verdict on row of op's entry rather than
+// its start row: a part of the operation only some products serve. It
+// sends nothing.
+func (x *Conn) SupportRow(op Op, row string) (forgeapi.Support, forgeapi.Evidence) {
+	s, ev, _ := x.verdict(op, row)
 	return s, ev
 }
 
@@ -161,7 +201,7 @@ func ID(n int64) (string, error) {
 // [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported], or
 // the held version refusal or failure itself. It sends nothing.
 func (x *Conn) Require(ctx context.Context, op Op) error {
-	s, ev, held := x.verdict(op)
+	s, ev, held := x.verdict(op, "")
 	switch {
 	case s == forgeapi.SupportYes:
 		return nil
@@ -171,10 +211,14 @@ func (x *Conn) Require(ctx context.Context, op Op) error {
 	return x.refuse(ctx, op, s, ev)
 }
 
-// verdict is op's support, its evidence and, while the version state
-// decides it, the refusal or failure held beside it.
-func (x *Conn) verdict(op Op) (forgeapi.Support, forgeapi.Evidence, *transport.Failure) {
-	_, row, ok := x.served(op)
+// verdict is op's support on its row named, its start row where name is
+// empty, its evidence and, while the version state decides it, the refusal
+// or failure held beside it.
+func (x *Conn) verdict(op Op, name string) (forgeapi.Support, forgeapi.Evidence, *transport.Failure) {
+	e, row, ok := x.served(op)
+	if ok && name != "" {
+		row, ok = e.Row(name)
+	}
 	if !ok {
 		return forgeapi.SupportNo, forgeapi.Evidence{Source: forgeapi.EvidenceDefault, Detail: "this library carries no such operation for this product"}, nil
 	}
@@ -288,6 +332,9 @@ func (x *Conn) exchange(ctx context.Context, op Op, call *Call, into any, k kind
 		return Answer{}, err
 	}
 	resp, err := x.base.Send(ctx, variant, row.Name, req)
+	if fe, ok := errors.AsType[*transport.Failure](err); ok && k == writes && call.Unsettled && fe.Status >= http.StatusInternalServerError && fe.Kind != codes.KindRateLimited {
+		fe.Code, fe.Kind, fe.Retryable = codes.OutcomeUnknown, codes.KindTransient, false
+	}
 	if err != nil {
 		return Answer{}, errorOf(err)
 	}
@@ -315,20 +362,59 @@ func (x *Conn) prepare(ctx context.Context, op Op, call *Call, into any, k kind)
 	if fe != nil {
 		return ctx, "", spec.Row{}, nil, link.ErrorOf(fe)
 	}
-	if row.HostedOnly && !x.Hosted() {
-		return ctx, "", spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, hostedOnly)
+	ctx, err := x.gate(ctx, op, &row)
+	if err != nil {
+		return ctx, "", spec.Row{}, nil, err
 	}
-	if floor := x.floor(&row); floor != "" {
+	return ctx, variant, row, req, nil
+}
+
+// gate is the refusal of row on this client, a row only github.com serves
+// or one under its version floor, after the instance's version read where
+// the floor makes it due, with nothing of the row's own sent.
+func (x *Conn) gate(ctx context.Context, op Op, row *spec.Row) (context.Context, error) {
+	if row.HostedOnly && !x.Hosted() {
+		return ctx, x.refuse(ctx, op, forgeapi.SupportNo, hostedOnly)
+	}
+	if floor := x.floor(row); floor != "" {
 		var version string
 		var err error
 		if ctx, version, err = x.base.Version(ctx); err != nil {
-			return ctx, "", spec.Row{}, nil, errorOf(err)
+			return ctx, errorOf(err)
 		}
 		if !spec.VersionAtLeast(version, floor) {
-			return ctx, "", spec.Row{}, nil, x.refuse(ctx, op, forgeapi.SupportNo, below(floor))
+			return ctx, x.refuse(ctx, op, forgeapi.SupportNo, below(floor))
 		}
 	}
-	return ctx, variant, row, req, nil
+	return ctx, nil
+}
+
+// RequireMember is the refusal of a request member, a query key or body
+// member, that self-managed instances serve only from floor, a version in
+// library words, or never where floor is empty, with nothing of op's own sent: op's own refusal on a
+// product that serves none of it, nil on the hosted
+// instance, which runs its forge's newest release, and on a version at or
+// past floor, read first where the held state makes it due. It answers
+// [forgeapi.KindUnsupported] with [forgeapi.CodeCapabilityUnsupported] and
+// the floor as its evidence.
+func (x *Conn) RequireMember(ctx context.Context, op Op, floor Words) error {
+	if _, _, ok := x.served(op); !ok {
+		return x.Require(ctx, op)
+	}
+	switch instance := x.client.Caps().Instance; {
+	case instance == forgeapi.GitHubDotCom || instance == forgeapi.GitLabDotCom:
+		return nil
+	case floor.q.String() == "":
+		return x.refuse(ctx, op, forgeapi.SupportNo, hostedOnly)
+	}
+	_, version, err := x.base.Version(ctx)
+	if err != nil {
+		return errorOf(err)
+	}
+	if at := floor.q.String(); !spec.VersionAtLeast(version, at) {
+		return x.refuse(ctx, op, forgeapi.SupportNo, below(at))
+	}
+	return nil
 }
 
 // chosen is the variant call takes of e and the row it sends: call's Row, or
@@ -349,10 +435,15 @@ func chosen(e *spec.Entry, call *Call) (string, spec.Row, bool) {
 // answer is resp as req's [Answer], its refusal carrying row's Needs.
 func (x *Conn) answer(ctx context.Context, row *spec.Row, req *transport.Request, resp *transport.Response) Answer {
 	wire := x.base.Wire()
-	return Answer{Status: resp.Status, refuse: func(code string, said transport.Quoted) *transport.Failure {
+	return Answer{Status: resp.Status, quote: resp.Quote, base: func() error { return wire.Refused(ctx, req, resp) }, refuse: func(code string, said transport.Quoted) *transport.Failure {
 		fe := wire.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, code, codes.Answered[code], said)
+		if code == codes.OutcomeUnknown {
+			fe.Retryable = false
+		}
 		for _, need := range row.Needs {
-			fe.Needs = append(fe.Needs, transport.Own(need))
+			if code == codes.RoleRequired || code == codes.ScopeInsufficient {
+				fe.Needs = append(fe.Needs, transport.Own(need))
+			}
 		}
 		return fe
 	}}
@@ -376,8 +467,8 @@ type Rows[T any] struct {
 // List reads one page of op's paged REST read on this client under opts as
 // a base page: call is the page's request, its page keys the walk's own, and
 // rows decodes each answer, held in a W, into the page's rows. Its
-// continuation names the operation, call's segments and the options, so
-// [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
+// continuation names the operation, its variant, call's segments and query
+// and the options, so [forgeapi.ListAll] walks it. With nothing sent, [forgeapi.WithOwner] and
 // [forgeapi.WithVisibility] are refused [forgeapi.CodeRequestInvalid],
 // [forgeapi.WithRunState] too off a run list, and [forgeapi.WithSince]
 // [forgeapi.CodeListSinceInvalid]. The row's query declares page and per_page.
@@ -388,7 +479,7 @@ func List[W, T any](ctx context.Context, x *Conn, op Op, call *Call, opts []forg
 		return forgeapi.Page[T]{}, err
 	}
 	var got Rows[T]
-	next, partial, err := x.base.List(ctx, variant, row.Name, strings.Join(call.Segments, "/"), call.Runs, opts, req,
+	next, partial, err := x.base.List(ctx, variant, row.Name, variant+" "+strings.Join(call.Segments, "/")+"?"+call.Query.Encode(), call.Runs, opts, req,
 		func(resp *transport.Response) (link.PageRows, error) {
 			var decoded error
 			got, decoded = rows(x.answer(ctx, &row, req, resp), &held)
@@ -498,6 +589,17 @@ func FakeInstance() forgeapi.Option {
 // its own.
 func (x *Conn) Unmapped(field Words, value string) { x.base.Unmapped(field.q, value) }
 
+// DecodeGitHubActorKind is an Actor's __typename as the base decodes an
+// author's kind, an unknown type counted as the base counts its own.
+func (x *Conn) DecodeGitHubActorKind(typename string) forgeapi.AccountKind {
+	kind, _ := x.base.ActorKind(typename).(forgeapi.AccountKind)
+	return kind
+}
+
+// IsRef reports whether v is a branch or tag name a route may carry as one
+// argument: what a [Call]'s Refs segment admits.
+func IsRef(v string) bool { return transport.CheckPathValue(v, codes.RefInvalid) == nil }
+
 // FoldASCII is s with its ASCII letters lowercased and every other byte
 // kept, the one case fold an extension applies to a value from outside.
 func FoldASCII(s string) string { return transport.FoldASCII(s) }
@@ -592,6 +694,8 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 			parts = append(parts, transport.ProjectPath(call.Segments[next]))
 		case slices.Contains(call.Names, next):
 			parts = append(parts, transport.Name(call.Segments[next]))
+		case slices.Contains(call.Refs, next):
+			parts = append(parts, transport.Ref(call.Segments[next]))
 		default:
 			parts = append(parts, transport.Segment(call.Segments[next]))
 		}
@@ -606,7 +710,7 @@ func request(op string, row *spec.Row, call *Call, into any) (*transport.Request
 		return nil, fe
 	}
 	return &transport.Request{
-		Op: op, Method: method, Built: path, Query: call.Query, Into: into, Answers: call.Answers,
+		Op: op, Method: method, Built: path, Query: call.Query, Into: into, Answers: call.Answers, Problem: call.Problem,
 		Body: call.Body, Secrets: call.Secrets,
 	}, nil
 }

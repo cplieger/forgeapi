@@ -254,27 +254,34 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	e = atVersion(e, fixtureMajor(e.Product, f))
 	srv, rec := newFixtureServer(t, e.Product, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
+	wire := offlineOptions(srv)
+	if op.dotcom && e.Product == spec.GitHub {
+		conn = forgeapi.Connection{WebBaseURL: "https://github.com"}
+		wire = append(wire, forgeapi.WithWireTransport(toFixture(t, srv)))
+	}
 	attempts := &attemptLog{}
 	s := canonicalSubject(e.Product)
 	var got any
 	var callErr error
 	before, first := 0, 0
 	if op.open != nil {
-		opts := append(offlineOptions(srv), attempts.hook())
+		opts := append(wire, attempts.hook())
 		if conn, err = static(conn, placeholderToken, opts...); err != nil {
 			t.Fatalf("Setup: NewStaticSource: %v", err)
 		}
 		got, callErr = guard(func() (any, error) { return op.open(t.Context(), conn, opts) })
 	} else {
 		client, err := guard(func() (*forgeapi.Client, error) {
-			return newClient(e.Product, conn, append(offlineOptions(srv), attempts.hook())...)
+			return newClient(e.Product, conn, append(wire, attempts.hook())...)
 		})
 		if err != nil {
 			t.Fatalf("Setup: %s client: %v", e.Product, err)
 		}
-		if prelude := op.prelude; prelude != "" {
+		if prelude := op.prelude; prelude != "" && !refuses(e) {
 			sent := rec.count()
-			runPrelude(t, e, prelude, client, s)
+			if merged, ok := runPrelude(t, e, prelude, client, s).(forgeapi.MergeOutcome); ok {
+				s.ticket = merged.Ticket
+			}
 			s.preludeSent = rec.count() - sent
 		}
 		before, first = rec.count(), attempts.len()
@@ -551,16 +558,38 @@ func TestEveryRequestDecisionTheDesignNamesIsStated(t *testing.T) {
 // needs: a resolved capability, or a response carrying the budget signal the
 // governor reports. Its failure is reported as a setup failure, because a case
 // whose prelude did not run is asserting nothing about its own operation.
-func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) {
+func runPrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) any {
 	t.Helper()
 	pre, ok := operationFor(method)
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
+	got, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) })
+	if err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
 	}
+	return got
 }
+
+// toFixture sends every request to srv whatever host it names, which is how
+// a github.com connection reaches the fixture server.
+func toFixture(t *testing.T, srv *httptest.Server) http.RoundTripper {
+	t.Helper()
+	base, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("Setup: the fixture server's address %q: %v", srv.URL, err)
+	}
+	next := srv.Client().Transport
+	return roundTrip(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host = base.Scheme, base.Host
+		return next.RoundTrip(r)
+	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // ownAttempts are the attempts of product p's family, which drop the reads
 // Open's walk sent to the families asked before it.
@@ -709,6 +738,11 @@ func checkDocument(t *testing.T, e spec.Entry, first sent) {
 	if err := json.Unmarshal(first.body, &probe); err != nil {
 		t.Errorf("%s on %s sent a body no document could be read from: %v", e.Method, e.Product, err)
 		return
+	}
+	// The fixtures are served from a self-hosted address, which reads as
+	// GHES, so a document whose GHES twin the table names is sent as it.
+	if strings.Contains(e.Exercises, want+"Enterprise on GHES") {
+		want += "Enterprise"
 	}
 	if probe.OperationName != want {
 		t.Errorf("%s on %s sent the %q document, want %q: that is the document the table names in %q",
@@ -902,9 +936,8 @@ func TestEveryTableEntryHasOneCase(t *testing.T) {
 // TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn holds
 // [forgeapi.RepoAffordances.MergeStrategies] to what the repository allows on the
 // family whose record carries one flag per merge style: a style is listed when its
-// flag is true and never when it is false or absent, and the manually-merged style,
-// which records a merge made outside the forge and takes a commit
-// MergeRequest does not carry, is not a strategy whatever its flag says.
+// flag is true and never when it is false or absent, the manually-merged style
+// among them, whose flag only Gitea's record carries.
 // The flag-to-style pairs are Gitea's swagger's (`Repository` and
 // `MergePullRequestOption`).
 func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
@@ -920,9 +953,11 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 		name  string
 		flags map[string]bool
 		want  []string
+		only  spec.Product
 	}{
 		{name: "captured_record", want: []string{"merge", "squash"}},
-		{name: "every_style_on", flags: allOn, want: []string{"fast-forward-only", "merge", "rebase", "rebase-merge", "squash"}},
+		{name: "every_style_on", flags: allOn, only: spec.Gitea, want: []string{"fast-forward-only", "manually-merged", "merge", "rebase", "rebase-merge", "squash"}},
+		{name: "every_style_on", flags: allOn, only: spec.Forgejo, want: []string{"fast-forward-only", "merge", "rebase", "rebase-merge", "squash"}},
 		{
 			name:  "merge_commits_off_rebase_on",
 			flags: map[string]bool{"allow_merge_commits": false, "allow_rebase": true},
@@ -930,6 +965,9 @@ func TestGiteaFamilyListsTheMergeStrategiesItsRecordSwitchesOn(t *testing.T) {
 		},
 	} {
 		for _, p := range []spec.Product{spec.Gitea, spec.Forgejo} {
+			if test.only != "" && test.only != p {
+				continue
+			}
 			t.Run(string(p)+"_"+test.name, func(t *testing.T) {
 				f, err := loadFixture(p, op.method)
 				if err != nil {

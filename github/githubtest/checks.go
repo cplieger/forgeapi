@@ -190,37 +190,41 @@ func (f *Fake) rollup(w http.ResponseWriter, v *docVariables) {
 	s := f.Commits
 	s.mu.Lock()
 	c, found := s.resolve(repo, v.Ref)
-	var nodes []map[string]any
-	statusCounts, checkCounts := map[string]int{}, map[string]int{}
-	if found {
-		nodes, statusCounts = newestContexts(s.statuses[repo+"@"+c.SHA])
-		for _, run := range s.checks[repo+"@"+c.SHA] {
-			state := run.Status
-			if state == "completed" {
-				state = run.Conclusion
-			}
-			checkCounts[upper(state)]++
-			nodes = append(nodes, map[string]any{
-				typename: "CheckRun", keyName: run.Name, "status": upper(run.Status), keyConclusion: nullable(upper(run.Conclusion)),
-				"detailsUrl": run.DetailsURL, "startedAt": stamp(run.StartedAt), "completedAt": stamp(run.CompletedAt),
-			})
-		}
-	}
 	s.mu.Unlock()
 	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyObject: nil}
 	if found {
-		var rollup any
-		if len(nodes) > 0 {
-			start, end := window(v, len(nodes))
-			rollup = map[string]any{"contexts": map[string]any{
-				keyTotalCount: len(nodes), "checkRunCountsByState": counts(checkCounts), "statusContextCountsByState": counts(statusCounts),
-				keyPageInfo: map[string]any{keyHasNextPage: end < len(nodes), keyEndCursor: strconv.Itoa(end)},
-				keyNodes:    nodes[start:end],
-			}}
-		}
-		data[keyObject] = map[string]any{typename: "Commit", "oid": c.SHA, "statusCheckRollup": rollup}
+		data[keyObject] = map[string]any{typename: "Commit", keyOID: c.SHA, "statusCheckRollup": s.rollupOf(repo, c.SHA, v)}
 	}
 	f.sendDocument(w, v.First, map[string]any{keyRepository: data})
+}
+
+// rollupOf is the status rollup of commit sha in repo, a page of its
+// contexts under v's first and after, nil where it carries none.
+func (s *Commits) rollupOf(repo, sha string, v *docVariables) any {
+	s.mu.Lock()
+	nodes, statusCounts := newestContexts(s.statuses[repo+"@"+sha])
+	checkCounts := map[string]int{}
+	for _, run := range s.checks[repo+"@"+sha] {
+		state := run.Status
+		if state == "completed" {
+			state = run.Conclusion
+		}
+		checkCounts[upper(state)]++
+		nodes = append(nodes, map[string]any{
+			typename: "CheckRun", keyName: run.Name, "status": upper(run.Status), keyConclusion: nullable(upper(run.Conclusion)),
+			"detailsUrl": run.DetailsURL, "startedAt": stamp(run.StartedAt), "completedAt": stamp(run.CompletedAt),
+		})
+	}
+	s.mu.Unlock()
+	if len(nodes) == 0 {
+		return nil
+	}
+	start, end := window(v, len(nodes))
+	return map[string]any{"contexts": map[string]any{
+		keyTotalCount: len(nodes), "checkRunCountsByState": counts(checkCounts), "statusContextCountsByState": counts(statusCounts),
+		keyPageInfo: map[string]any{keyHasNextPage: end < len(nodes), keyEndCursor: strconv.Itoa(end)},
+		keyNodes:    nodes[start:end],
+	}}
 }
 
 // newestContexts is the newest status of each context, as a StatusContext

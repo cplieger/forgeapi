@@ -12,7 +12,13 @@ import (
 )
 
 // documents is the text of every GitHub document a row names.
-var documents = map[string]string{githubwire.RepoOwned.Name: githubwire.RepoOwned.Text, githubwire.IssueMine.Name: githubwire.IssueMine.Text, githubwire.RepoLabels.Name: githubwire.RepoLabels.Text, githubwire.CommitRollup.Name: githubwire.CommitRollup.Text}
+var documents = map[string]string{
+	githubwire.RepoOwned.Name: githubwire.RepoOwned.Text, githubwire.IssueMine.Name: githubwire.IssueMine.Text, githubwire.RepoLabels.Name: githubwire.RepoLabels.Text, githubwire.CommitRollup.Name: githubwire.CommitRollup.Text, githubwire.PRList.Name: githubwire.PRList.Text, githubwire.PRRead.Name: githubwire.PRRead.Text, githubwire.PRMine.Name: githubwire.PRMine.Text,
+	githubwire.MarkReady.Name: githubwire.MarkReady.Text, githubwire.ConvertToDraft.Name: githubwire.ConvertToDraft.Text, githubwire.UpdateBranch.Name: githubwire.UpdateBranch.Text,
+	githubwire.PRListEnterprise.Name: githubwire.PRListEnterprise.Text, githubwire.PRReadEnterprise.Name: githubwire.PRReadEnterprise.Text, githubwire.PRMineEnterprise.Name: githubwire.PRMineEnterprise.Text,
+	githubwire.MergeTarget.Name: githubwire.MergeTarget.Text, githubwire.MergeTargetEnterprise.Name: githubwire.MergeTargetEnterprise.Text, githubwire.EnableAutoMerge.Name: githubwire.EnableAutoMerge.Text,
+	githubwire.MergeState.Name: githubwire.MergeState.Text, githubwire.DisableAutoMerge.Name: githubwire.DisableAutoMerge.Text,
+}
 
 // connectionLimit is the most rows GitHub lets a connection's first or last
 // argument ask for, which a variable argument is predicted at
@@ -148,6 +154,9 @@ func declaredRow(p spec.Product, row *spec.Row) error {
 		return nil
 	}
 	text, ok := documents[row.Name]
+	if row.Text != "" {
+		text, ok = widest(row), true
+	}
 	if !ok {
 		return fmt.Errorf("%q is no document this package reads", row.Name)
 	}
@@ -159,6 +168,35 @@ func declaredRow(p spec.Product, row *spec.Row) error {
 		return fmt.Errorf("estimates %d, its document predicts %d", row.Estimate, predicted)
 	}
 	return nil
+}
+
+// widest is a document row's text at its most aliases, which its estimate
+// is held to: the seam's expansion of the repeated block, Max times, with
+// each slot at every member it takes.
+func widest(row *spec.Row) string {
+	text := row.Text
+	for i := range row.Slots {
+		s := &row.Slots[i]
+		lit := s.Arg + `: "` + s.GlobalID + `1"`
+		if s.GlobalID == "" {
+			lit = s.Arg + ": " + s.Members[0]
+		}
+		if s.List {
+			lit = s.Arg + ": [" + strings.Join(s.Members, ", ") + "]"
+		}
+		text = strings.ReplaceAll(text, "{"+s.Name+"}", lit)
+	}
+	if row.Repeat == nil {
+		return text
+	}
+	blocks, decls := make([]string, row.Repeat.Max), make([]string, row.Repeat.Max)
+	for i := range row.Repeat.Max {
+		idx := strconv.Itoa(i)
+		blocks[i] = strings.ReplaceAll(row.Repeat.Block, "{i}", idx)
+		decls[i] = "$" + row.Repeat.Var + idx + ": Int!"
+	}
+	text = strings.Replace(text, "{repeat}", strings.Join(blocks, "\n"), 1)
+	return strings.Replace(text, "{repeat-vars}", strings.Join(decls, ", "), 1)
 }
 
 // predictedPoints is GitHub's prediction of a query's primary points: the

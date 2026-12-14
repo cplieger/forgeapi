@@ -21,6 +21,7 @@ func init() {
 	link.Observers = linkObservers
 	link.ListSettings = linkListSettings
 	link.FakeInstance = linkFakeInstance
+	link.WireTap = linkWireTap
 }
 
 // fakes numbers every link.FakeInstance answer of the process.
@@ -30,6 +31,11 @@ var fakes atomic.Int64
 func linkFakeInstance() any {
 	mount := "/fake" + strconv.FormatInt(fakes.Add(1), 10)
 	return optionFunc(func(s *transport.Settings) { s.InstanceMount = mount })
+}
+
+// linkWireTap is the option behind link.WireTap.
+func linkWireTap(tap func(transport.WireRecord)) any {
+	return optionFunc(func(s *transport.Settings) { s.WireTap = tap })
 }
 
 // linkListSettings is resolveList behind link.ListSettings's type. opts is a
@@ -137,19 +143,23 @@ func (s seamConn) SendAsApp(ctx context.Context, variant, row string, req *trans
 	return resp, installation, err
 }
 
-// List is one page of a REST list on a GitHub client; extension lists are
-// served on GitHub alone, so on any other family it is refused with nothing
-// sent.
+// List is one page of a REST list on a GitHub or GitLab client; extension
+// lists are served on those families alone, so on any other it is refused
+// with nothing sent.
 func (s seamConn) List(ctx context.Context, variant, row, scope string, runs bool, opts any, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (next string, partial any, err error) {
 	o, ok := opts.([]ListOption)
 	if !ok {
 		panic("forgeapi: link.Conn.List takes a []ListOption")
 	}
-	gh, ok := s.c.d.(*githubClient)
-	if !ok {
+	var set transport.ListSettings
+	switch s.c.d.(type) {
+	case *githubClient:
+		set, err = githubListOptions(o)
+	case *gitlabClient:
+		set, err = gitlabListing(o)
+	default:
 		return "", nil, localError(CodeRequestInvalid, "this family serves no extension list")
 	}
-	set, err := githubListOptions(o)
 	if err == nil && !runs {
 		err = takesNoRunFilter(&set, req.Op)
 	}
@@ -168,11 +178,32 @@ func (s seamConn) List(ctx context.Context, variant, row, scope string, runs boo
 	case set.VisibilitySet:
 		return "", nil, localError(CodeRequestInvalid, req.Op+" takes no WithVisibility")
 	}
-	cursor, held, err := gh.restList(call(ctx, s.c.d.wire(), req.Op, variant), row, scope, &set, req, decode)
+	ctx = call(ctx, s.c.d.wire(), req.Op, variant)
+	var cursor Cursor
+	var held *Partial
+	switch d := s.c.d.(type) {
+	case *githubClient:
+		cursor, held, err = d.restList(ctx, row, scope, &set, req, decode)
+	case *gitlabClient:
+		cursor, held, err = d.restList(ctx, row, scope, &set, req, decode)
+	}
 	if held != nil {
 		partial = held
 	}
 	return string(cursor), partial, err
+}
+
+// FreshVersion reads a GitLab instance's version now, as the own
+// preflight of variant's operation.
+func (s seamConn) FreshVersion(ctx context.Context, variant string) (string, error) {
+	gl, ok := s.c.d.(*gitlabClient)
+	e, _, served := spec.Start(spec.GitLab, variant)
+	if !ok || !served {
+		return "", localError(CodeRequestInvalid, "this family's writes read no version fresh")
+	}
+	op := e.Op()
+	ed, err := gl.edition(call(ctx, gl.core, op, variant), op)
+	return ed.version, err
 }
 
 func (s seamConn) Run(w *githubwire.WorkflowRun) any {
@@ -192,8 +223,17 @@ func (seamConn) Owner(w *githubwire.RestAccount) any {
 	return Owner{ForgeID: w.ID, Login: w.Login, Kind: ownerKindOf(w.Type), WebURL: w.WebURL}
 }
 
+func (s seamConn) ActorKind(typename string) any {
+	return githubMapped(s.github(), "actor type", typename, githubAccountKinds)
+}
+
 func (s seamConn) Unmapped(field transport.Quoted, value string) {
-	s.github().unmappedQuoted(field, value)
+	conn := s.c.d.wire()
+	if counters := conn.Counters(); counters.UnknownEnumValue != nil {
+		counters.UnknownEnumValue(conn.Product(), field)
+	}
+	conn.Logger().Warn("forgeapi unmapped enumeration value",
+		"family", Family(conn.Product()).String(), "field", field.String(), "value", conn.Enumerated(nil, value))
 }
 
 func (s seamConn) Partial(reason, fetched int) any {

@@ -329,7 +329,7 @@ func (s *Releases) record(p project, rel *Release) map[string]any {
 		keyTagName: rel.TagName, keyName: rel.Name, keyDescription: rel.Description, keyCreatedAt: stamp(rel.CreatedAt),
 		"released_at": stamp(rel.ReleasedAt), "upcoming_release": rel.ReleasedAt.After(time.Now()), keyAuthor: s.f.person(rel.Author),
 		keyCommit: s.f.commitRecord(p, &Commit{SHA: rel.Commit}), "tag_path": "/" + p.path + "/-/tags/" + rel.TagName,
-		"assets": map[string]any{"count": len(links), "sources": []any{}, "links": links},
+		"assets": map[string]any{keyCount: len(links), "sources": []any{}, "links": links},
 		keyLinks: map[string]any{keySelf: page},
 	}
 }

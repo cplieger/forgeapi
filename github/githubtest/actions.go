@@ -125,14 +125,21 @@ type RunnerLabel struct {
 }
 
 const (
-	customLabel    = "custom"
-	keyPath        = "path"
-	keyConclusion  = "conclusion"
-	keyLabels      = "labels"
-	keyTotal       = "total_count"
-	keyStatus      = "status"
-	valueCompleted = "completed"
-	valueQueued    = "queued"
+	customLabel       = "custom"
+	keyPath           = "path"
+	keyConclusion     = "conclusion"
+	keyLabels         = "labels"
+	keyComments       = "comments"
+	docClosed         = "CLOSED"
+	docOpen           = "OPEN"
+	docConvertToDraft = "ConvertToDraft"
+	docMarkReady      = "MarkReady"
+	docUpdateBranch   = "UpdateBranch"
+	keyDocData        = "data"
+	keyTotal          = "total_count"
+	keyStatus         = "status"
+	valueCompleted    = "completed"
+	valueQueued       = "queued"
 )
 
 // AddRun adds a copy of r, which the repository's run list answers where

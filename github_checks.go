@@ -52,7 +52,7 @@ var githubStatusSent = statusSpelling{
 
 // githubRollupPath is where a commit's check rollup sits in the document's
 // answer, which an envelope error's path names.
-var githubRollupPath = []any{"repository", "object", "statusCheckRollup"}
+var githubRollupPath = []any{githubwire.RepositoryRoot, "object", "statusCheckRollup"}
 
 // checkState maps one raw state through table, counting a value outside it.
 func (c *githubClient) checkState(table map[string]CheckState, field, raw string) CheckState {
@@ -232,7 +232,7 @@ func (c *githubClient) rollupCommit(ctx context.Context, op string, result *gith
 func githubRollupRefusal(errs []githubwire.DocError) PartialReason {
 	for i := range errs {
 		path := errs[i].ErrorPath()
-		if errs[i].Type != "FORBIDDEN" || len(path) <= len(githubRollupPath) || !slices.Equal(path[:len(githubRollupPath)], githubRollupPath) {
+		if errs[i].Type != githubwire.ForbiddenType || len(path) <= len(githubRollupPath) || !slices.Equal(path[:len(githubRollupPath)], githubRollupPath) {
 			return PartialGraphQLPartial
 		}
 	}

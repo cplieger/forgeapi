@@ -441,7 +441,7 @@ func Read(ctx context.Context, c *forgeapi.Client) error {
 		return a.Refuse(notACode, seam.Say("taken"))
 	}
 	if a.Status == 410 {
-		return a.Refuse(forgeapi.CodeValidation, seam.Say("gone"))
+		return a.Refuse(forgeapi.CodeRequestInvalid, seam.Say("gone"))
 	}
 	return other(ctx, x)
 }
@@ -626,7 +626,7 @@ func TestRefuseTakesOnlyABaseCode(t *testing.T) {
 		got := refuseFindings(probeUnit(t, modulePath+"/github/probe", opsProbe))
 		checkFindings(t, got, []string{
 			"Refuse's code notACode is not a root Code* constant",
-			"Refuse's code forgeapi.CodeValidation is not one an extension answers with",
+			"Refuse's code forgeapi.CodeRequestInvalid is not one an extension answers with",
 		})
 	})
 }

@@ -1,11 +1,14 @@
 package githubtest
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -75,7 +78,8 @@ type User struct {
 }
 
 // Repo is one repository a [Fake] serves. The user reaches every repository
-// through GET /user/repos; Push is its push permission.
+// through GET /user/repos; Push is its push permission and Admin its
+// administrator role, which includes push.
 type Repo struct {
 	Name          string
 	Description   string
@@ -91,6 +95,7 @@ type Repo struct {
 	Archived    bool
 	Fork        bool
 	Push        bool
+	Admin       bool
 	HasIssues   bool
 	MergeCommit bool
 	SquashMerge bool
@@ -99,7 +104,7 @@ type Repo struct {
 
 // Fake is a GitHub instance on an [httptest.Server]: github.com or GHES, by
 // [forgeapi.Product]. It answers the base's owner and repository routes and
-// those [Issues], [Releases], [Commits], [Actions] and [Apps] serve from the
+// those [Issues], [Releases], [Commits], [Actions], [Apps] and [Security] serve from the
 // state a test sets, in GitHub's wire shapes and limit headers, refuses a
 // write to an archived repository as GitHub does, and records each request.
 // Its setters may be called while a client uses it.
@@ -118,6 +123,12 @@ type Fake struct {
 	// Commits is the repositories' commits, statuses and check runs the
 	// fake serves.
 	Commits *Commits
+	// Pulls is the repositories' pull requests the fake serves.
+	Pulls *Pulls
+	// Merge is the merge queues and stack reads the fake serves.
+	Merge *Merge
+	// Security is the repositories' security alerts the fake serves.
+	Security *Security
 
 	srv        *httptest.Server
 	mux        *http.ServeMux
@@ -172,6 +183,7 @@ const (
 	keyErrors          = "errors"
 	keyNameWithOwner   = "nameWithOwner"
 	keyBody            = "body"
+	keyTitle           = "title"
 	keyUser            = "user"
 	keyAuthor          = "author"
 	keyNodeID          = "node_id"
@@ -181,6 +193,10 @@ const (
 	keyHasNextPage     = "hasNextPage"
 	keyUpdatedDoc      = "updatedAt"
 	keyPageInfo        = "pageInfo"
+	keyPosition        = "position"
+	keyBaseRefName     = "baseRefName"
+	keyQueueEnabled    = "isMergeQueueEnabled"
+	keyCost            = "cost"
 	typeUser           = "User"
 	valueOpen          = "open"
 	valueClosed        = "closed"
@@ -201,6 +217,7 @@ const (
 )
 
 type reply struct {
+	header http.Header
 	body   string
 	status int
 }
@@ -208,26 +225,48 @@ type reply struct {
 // Owners is a [Fake]'s accounts and plans.
 type Owners struct{ f *Fake }
 
-// New is a fake answering as product p, ProductGitHubCom or ProductGHES, over
-// plaintext HTTP. It serves GET /versions with 2022-11-28 and 2026-03-10,
-// and as GHES installed_version 3.20.0 on GET /meta.
+// New is [NewServer] for a test, closed at t's end.
 func New(t testing.TB, p forgeapi.Product) *Fake {
 	t.Helper()
-	return newFake(t, p, false)
+	return closedAtEnd(t)(NewServer(p))
 }
 
-// NewTLS is [New] served over HTTPS, HTTP/2 offered, under the server's own
-// certificate, which [Fake.Connection] hands over, for a GitHub App source:
-// one refuses a plaintext connection.
+// NewTLS is [NewTLSServer] for a test, closed at t's end.
 func NewTLS(t testing.TB, p forgeapi.Product) *Fake {
 	t.Helper()
-	return newFake(t, p, true)
+	return closedAtEnd(t)(NewTLSServer(p))
 }
 
-func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
-	t.Helper()
+// NewServer is a fake answering as product p, ProductGitHubCom or
+// ProductGHES, over plaintext HTTP, until [Fake.Close]; another product is
+// an error. It serves GET /versions with 2022-11-28 and 2026-03-10, and as
+// GHES installed_version 3.20.0 on GET /meta.
+func NewServer(p forgeapi.Product) (*Fake, error) { return newFake(p, false) }
+
+// NewTLSServer is [NewServer] over HTTPS, HTTP/2 offered, under the server's
+// own certificate, which [Fake.Connection] hands over, for a GitHub App
+// source: one refuses a plaintext connection.
+func NewTLSServer(p forgeapi.Product) (*Fake, error) { return newFake(p, true) }
+
+// Close stops f's server and waits for the requests it is answering.
+func (f *Fake) Close() { f.srv.Close() }
+
+// closedAtEnd answers a constructor's fake, closed at t's end, or ends the
+// test with the constructor's error.
+func closedAtEnd(t testing.TB) func(*Fake, error) *Fake {
+	return func(f *Fake, err error) *Fake {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(f.Close)
+		return f
+	}
+}
+
+func newFake(p forgeapi.Product, tls bool) (*Fake, error) {
 	if p != forgeapi.ProductGitHubCom && p != forgeapi.ProductGHES {
-		t.Fatalf("githubtest.New(%v): want ProductGitHubCom or ProductGHES", p)
+		return nil, fmt.Errorf("githubtest: product %v, want ProductGitHubCom or ProductGHES", p)
 	}
 	f := &Fake{
 		product:   p,
@@ -242,20 +281,35 @@ func newFake(t testing.TB, p forgeapi.Product, tls bool) *Fake {
 		tls:       tls,
 	}
 	f.Owners, f.Actions, f.Apps, f.Issues, f.Releases = &Owners{f: f}, &Actions{f: f}, &Apps{f: f}, &Issues{f: f}, &Releases{f: f}
-	f.Commits = &Commits{f: f}
+	f.Commits, f.Pulls, f.Merge, f.Security = &Commits{f: f}, &Pulls{f: f}, &Merge{f: f}, &Security{f: f}
 	f.routes()
-	if tls {
-		f.srv = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
-		f.srv.EnableHTTP2 = true
-		f.srv.StartTLS()
-	} else {
-		f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	srv, err := serveOn(http.HandlerFunc(f.serve), tls)
+	if err != nil {
+		return nil, err
 	}
-	t.Cleanup(f.srv.Close)
+	f.srv = srv
 	if p == forgeapi.ProductGHES {
 		f.web = f.srv.URL
 	}
-	return f
+	return f, nil
+}
+
+// serveOn serves h on a loopback port of its own, over TLS with HTTP/2
+// offered where tls is set. httptest's own constructors panic where no port
+// can be had, which a binary's [NewServer] answers as an error instead.
+func serveOn(h http.Handler, tls bool) (*httptest.Server, error) {
+	l, err := new(net.ListenConfig).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("githubtest: listening on loopback: %w", err)
+	}
+	s := &httptest.Server{Listener: l, Config: &http.Server{Handler: h, ReadHeaderTimeout: time.Minute}}
+	if tls {
+		s.EnableHTTP2 = true
+		s.StartTLS()
+	} else {
+		s.Start()
+	}
+	return s, nil
 }
 
 // Client is a client on f, authenticating with tok through a
@@ -416,13 +470,36 @@ func (f *Fake) SetMetaStatus(status int) {
 	f.metaStatus = status
 }
 
-// Answer makes route ("GET /user/42", below the API root) answer status and
-// body, whatever the state holds, for a case no state produces.
-func (f *Fake) Answer(route string, status int, body string) {
+// Answer makes route ("GET /user/42", below the API root) answer status,
+// header and body, whatever the state holds, for a case no state produces. A
+// header named in header, such as Retry-After or an x-ratelimit-* figure,
+// replaces the fake's own; the fake's other headers stay.
+func (f *Fake) Answer(route string, status int, header http.Header, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.overrides[route] = reply{status: status, body: body}
+	f.overrides[route] = reply{status: status, header: canonical(header), body: body}
 }
+
+// canonical is header with each name in its canonical form, so a name
+// spelled in any case replaces the fake's own of that name.
+func canonical(header http.Header) http.Header {
+	out := make(http.Header, len(header))
+	for name, values := range header {
+		out[http.CanonicalHeaderKey(name)] = slices.Clone(values)
+	}
+	return out
+}
+
+// AnswerDocument makes every GraphQL document of operation name answer
+// status and body, whatever the state holds, for a case no state produces.
+func (f *Fake) AnswerDocument(name string, status int, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.overrides[documentPrefix+name] = reply{status: status, body: body}
+}
+
+// documentPrefix keys an [Fake.AnswerDocument] reply beside the routes'.
+const documentPrefix = "document "
 
 // APIURL is the fake's REST API root, the server's address on github.com and
 // its /api/v3 on GHES, for a request sent outside a client.
@@ -512,6 +589,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		h.Set(selectedHeader, pinned)
 	}
 	if overridden {
+		maps.Copy(h, over.header)
 		raw(w, over.status, over.body)
 		return
 	}
@@ -565,6 +643,8 @@ func (f *Fake) routes() {
 	f.Issues.routes(m)
 	f.Releases.routes(m)
 	f.Commits.routes(m)
+	f.Pulls.restRoutes(m)
+	f.Security.routes(m)
 	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
 	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", f.writing(f.replaceTopics))
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
@@ -804,7 +884,7 @@ func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 		"topics": append([]string{}, r.Topics...), "is_template": false, "mirror_url": nil,
 		valuePrivate: r.Private, "archived": r.Archived, "fork": r.Fork,
 		"default_branch": r.DefaultBranch, "has_issues": r.HasIssues,
-		keyPermissions: map[string]any{"admin": false, "push": r.Push, "pull": true},
+		keyPermissions: map[string]any{"admin": r.Admin, "push": r.Push || r.Admin, "pull": true},
 	}
 	if full {
 		rec["allow_merge_commit"], rec["allow_squash_merge"], rec["allow_rebase_merge"] = r.MergeCommit, r.SquashMerge, r.RebaseMerge
@@ -887,30 +967,86 @@ func (f *Fake) userOrgs(w http.ResponseWriter, r *http.Request) {
 
 // docRequest is the part of a GraphQL request the fake reads.
 type docRequest struct {
-	OperationName string       `json:"operationName"`
-	Variables     docVariables `json:"variables"`
+	Variables     map[string]json.RawMessage `json:"variables"`
+	OperationName string                     `json:"operationName"`
 }
 
 // docVariables is every variable the documents the fake answers take.
 type docVariables struct {
-	After   *string `json:"after"`
-	Privacy *string `json:"privacy"`
-	Owner   string  `json:"owner"`
-	Name    string  `json:"name"`
-	Ref     string  `json:"ref"`
-	Query   string  `json:"q"`
-	First   int     `json:"first"`
+	After       *string  `json:"after"`
+	Cursor      *string  `json:"cursor"`
+	Branch      *string  `json:"branch"`
+	ChecksAfter *string  `json:"checksAfter"`
+	Privacy     *string  `json:"privacy"`
+	Owner       string   `json:"owner"`
+	Name        string   `json:"name"`
+	Ref         string   `json:"ref"`
+	Query       string   `json:"q"`
+	ID          string   `json:"id"`
+	Head        string   `json:"head"`
+	Method      string   `json:"method"`
+	States      []string `json:"states"`
+	// aliases are a repeated document's n0, n1 and on, in order.
+	aliases    []int
+	First      int  `json:"first"`
+	Number     int  `json:"number"`
+	MergeState bool `json:"mergeState"`
+	Jump       bool `json:"jump"`
+	// IncludeStack is a mutation's stack switch, the variable "stack".
+	IncludeStack bool `json:"stack"`
+	Reviews      bool `json:"reviews"`
+	// stack is whether the document selects the stack entry, which only
+	// github.com's schema defines.
+	stack bool
+}
+
+// variables is a document's variables as the fake reads them.
+func variables(raw map[string]json.RawMessage) (docVariables, error) {
+	var v docVariables
+	whole, err := json.Marshal(raw)
+	if err == nil {
+		err = json.Unmarshal(whole, &v)
+	}
+	for i := 0; err == nil; i++ {
+		n, ok := raw["n"+strconv.Itoa(i)]
+		if !ok {
+			break
+		}
+		var number int
+		err = json.Unmarshal(n, &number)
+		v.aliases = append(v.aliases, number)
+	}
+	return v, err
+}
+
+// enterpriseDocuments are the documents GHES is sent, without the stack
+// entry its schema lacks.
+var enterpriseDocuments = map[string]bool{
+	"PRListEnterprise": true, "PRReadEnterprise": true, "PRMineEnterprise": true, "MergeTargetEnterprise": true,
+	"QueueTargetsEnterprise": true, "QueueTargetEnterprise": true, "QueueActionEnterprise": true, "QueueStateEnterprise": true,
 }
 
 // typename is the GraphQL member naming an object's type.
 const typename = "__typename"
 
 // document answers the documents the base sends: RepoOwned, RepoLabels,
-// CommitRollup and IssueMine, each cursor an offset into the rows.
+// CommitRollup, IssueMine, MergeState, PRList, PRRead, PRMine and MergeTarget in either
+// edition, each cursor an offset into the rows, and the pull request mutations;
+// and github/merge's queue and stack documents.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
-	var req docRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	req, err := readDocument(r)
+	if err != nil {
 		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the request is no GraphQL document"}}})
+		return
+	}
+	f.mu.Lock()
+	over, overridden := f.overrides[documentPrefix+req.OperationName]
+	f.mu.Unlock()
+	if overridden {
+		raw(w, over.status, over.body)
+		return
+	}
+	if f.Merge.document(w, req.OperationName, &req.Variables) || f.Pulls.document(w, req.OperationName, &req.Variables) {
 		return
 	}
 	switch req.OperationName {
@@ -923,14 +1059,50 @@ func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	case "IssueMine":
 		f.issueSearch(w, &req.Variables)
 	default:
-		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup and IssueMine alone"}}})
+		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the fake serves RepoOwned, RepoLabels, CommitRollup, IssueMine, the pull request reads, MergeTarget, the pull request mutations and the merge queue documents alone"}}})
 	}
+}
+
+// docCall is a document request's operation name and variables.
+type docCall struct {
+	OperationName string
+	Variables     docVariables
+}
+
+// readDocument is r's document call.
+func readDocument(r *http.Request) (docCall, error) {
+	var doc docRequest
+	var req docCall
+	err := json.NewDecoder(r.Body).Decode(&doc)
+	if err == nil {
+		req.OperationName = doc.OperationName
+		req.Variables, err = variables(doc.Variables)
+	}
+	req.Variables.stack = !enterpriseDocuments[req.OperationName]
+	return req, err
+}
+
+// rateLimit is the rate-limit block the documents select, first nodes
+// asked for.
+func (f *Fake) rateLimit(first int) map[string]any {
+	return map[string]any{keyCost: 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1}
 }
 
 // sendDocument answers data under the rate-limit block the documents select.
 func (f *Fake) sendDocument(w http.ResponseWriter, first int, data map[string]any) {
-	data[keyRateLimit] = map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1}
-	send(w, map[string]any{"data": data})
+	data[keyRateLimit] = f.rateLimit(first)
+	send(w, map[string]any{keyDocData: data})
+}
+
+// sendDocumentErrors answers data under the rate-limit block, beside errs
+// where there are any.
+func (f *Fake) sendDocumentErrors(w http.ResponseWriter, first int, data map[string]any, errs []any) {
+	if len(errs) == 0 {
+		f.sendDocument(w, first, data)
+		return
+	}
+	data[keyRateLimit] = f.rateLimit(first)
+	send(w, map[string]any{keyDocData: data, keyErrors: errs})
 }
 
 // window is the offsets v's first and after select from n rows.
@@ -986,11 +1158,11 @@ func (f *Fake) repoOwned(w http.ResponseWriter, v *docVariables) {
 // as the owner document's miss is recorded.
 func (f *Fake) sendDocumentError(w http.ResponseWriter, first int, field, message string) {
 	send(w, map[string]any{
-		"data": map[string]any{
-			keyRateLimit: map[string]any{"cost": 1, "limit": poolLimit, "nodeCount": first, "remaining": fakeRemaining, "resetAt": f.reset.Format(time.RFC3339), "used": 1},
+		keyDocData: map[string]any{
+			keyRateLimit: f.rateLimit(first),
 			field:        nil,
 		},
-		keyErrors: []any{map[string]any{keyType: "NOT_FOUND", keyPath: []string{field}, keyMessage: message}},
+		keyErrors: []any{map[string]any{keyType: typeNotFound, keyPath: []string{field}, keyMessage: message}},
 	})
 }
 
@@ -1014,7 +1186,7 @@ func (f *Fake) repoLabels(w http.ResponseWriter, v *docVariables) {
 	}
 	f.sendDocument(w, v.First, map[string]any{keyRepository: map[string]any{
 		keyDatabaseID: r.ID, keyNameWithOwner: repo,
-		"labels": map[string]any{
+		keyLabels: map[string]any{
 			keyTotalCount: len(held), keyNodes: nodes,
 			keyPageInfo: map[string]any{keyHasNextPage: end < len(held), keyEndCursor: strconv.Itoa(end)},
 		},
@@ -1023,7 +1195,10 @@ func (f *Fake) repoLabels(w http.ResponseWriter, v *docVariables) {
 
 func (f *Fake) node(x *Repo) map[string]any {
 	permission := "READ"
-	if x.Push {
+	switch {
+	case x.Admin:
+		permission = "ADMIN"
+	case x.Push:
 		permission = "WRITE"
 	}
 	var branch any
@@ -1042,7 +1217,7 @@ func (f *Fake) node(x *Repo) map[string]any {
 		"pushedAt": x.UpdatedAt.UTC().Format(time.RFC3339), "archivedAt": nil,
 		"repositoryTopics": map[string]any{keyNodes: topics}, "defaultBranchRef": branch,
 		"hasIssuesEnabled": x.HasIssues, "viewerPermission": permission,
-		"mergeCommitAllowed": x.MergeCommit, "squashMergeAllowed": x.SquashMerge, "rebaseMergeAllowed": x.RebaseMerge,
+		keyMergeAllowed: x.MergeCommit, keySquashAllowed: x.SquashMerge, keyRebaseAllowed: x.RebaseMerge,
 	}
 }
 

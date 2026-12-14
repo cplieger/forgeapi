@@ -240,6 +240,9 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	if err := checkBudget(set); err != nil {
 		return nil, nil, err
 	}
+	if !ValidCursor(Cursor(set.RotationCursor)) {
+		return nil, nil, local(codes.CursorInvalid, "rotation cursor is not well formed")
+	}
 	web, err := parseBase(conn.WebBaseURL, set)
 	if err != nil {
 		return nil, nil, err
@@ -268,6 +271,9 @@ func newConn(conn *Config, set *Settings, opts *Options) (*Conn, http.RoundTripp
 	base := http.RoundTripper(wire)
 	if set.WireTransport != nil {
 		base = set.WireTransport
+	}
+	if set.WireTap != nil {
+		base = tapped{next: base, tap: set.WireTap}
 	}
 	base = wireBody{next: base}
 	// The price counter sits at the wire, beneath the retry round tripper, which
@@ -687,13 +693,13 @@ func loggerOf(set *Settings) *slog.Logger {
 // arithmetic a resolved budget cannot carry.
 func checkBudget(set *Settings) error {
 	b := set.Bounds
-	negatives := []int{b.ListPages, b.StatusPages, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
+	negatives := []int{b.ListPages, b.StatusPages, b.StatusReadsPerInterval, b.Retries, b.ReadConcurrency, b.MutationConcurrency, set.MutationReserve}
 	for _, n := range negatives {
 		if n < 0 {
 			return local(codes.BudgetInvalid, "a budget option is negative")
 		}
 	}
-	durations := []time.Duration{b.OperationTimeout, b.MutationInterval}
+	durations := []time.Duration{b.OperationTimeout, b.StatusTimePerInterval, b.MutationInterval}
 	for _, d := range durations {
 		if d < 0 {
 			return local(codes.BudgetInvalid, "a budget duration is negative")
@@ -1170,6 +1176,18 @@ func (c *Conn) ForgeIDIn(address string) int64 {
 	return id
 }
 
+// AdmitFold reports whether one folded-status read fits the current rolling
+// interval's caps ([Bounds.StatusReadsPerInterval],
+// [Bounds.StatusTimePerInterval]). The read itself still passes [Conn.Do]'s
+// admission, which holds the mutation reserve.
+func (c *Conn) AdmitFold() bool { return c.gov.admitFold() }
+
+// SpendFold charges one admitted fold read's measured wall clock.
+func (c *Conn) SpendFold(d time.Duration) { c.gov.spendFold(d) }
+
+// Rotate records how far the rotation of fold reads got.
+func (c *Conn) Rotate(cursor string) { c.gov.rotate(cursor) }
+
 // Price replaces what the governor reports as the last call's cost, for the one
 // product that prices a call by a figure in its own RESPONSE rather than by the
 // number of requests that left. A family calls it after [Conn.Do], which published
@@ -1227,6 +1245,10 @@ type Request struct {
 	// the family decodes the outcome from it. A 304 is never one: the read cache
 	// settles every 304.
 	Answers []int
+	// Problem is what an answer at a status of 400 or more Answers lists
+	// decodes into, where its body is not Into's shape: an error object
+	// beside a list's array. Nil decodes every answer into Into.
+	Problem any
 	// Row is the row the exchange sends, which names the pool it is charged
 	// to and its price; the zero row is charged to no pool at estimate 1.
 	Row      Row
@@ -1507,13 +1529,21 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
 		return out, &undecodable{cause: refused}
 	}
-	if req.Into != nil {
-		if err := decode(out.Body, req.Into); err != nil {
+	if into := answerInto(req, out.Status); into != nil {
+		if err := decode(out.Body, into); err != nil {
 			return out, &undecodable{cause: err}
 		}
 	}
 	x.Keep(resp, body, func() ([]byte, error) { return ownedBody(req.Into) })
 	return out, nil
+}
+
+// answerInto is where req's answer at status decodes.
+func answerInto(req *Request, status int) any {
+	if req.Problem != nil && status >= http.StatusBadRequest {
+		return req.Problem
+	}
+	return req.Into
 }
 
 // bodyLimit is the most of an answer's body this request reads.
@@ -2243,6 +2273,12 @@ func (c *Conn) fail(op, code string, kind codes.Kind, status int, message Quoted
 // hold the instance's words: [Conn.quoterOf] quotes it.
 func (c *Conn) Fail(ctx context.Context, op string, ex Exchange, answer *Response, code string, kind codes.Kind, message string) *Failure {
 	return c.FailQuoted(ctx, op, ex, answer, code, kind, c.quoterOf(answer).quote(message))
+}
+
+// Refused is the refusal this family's mapping gives answer, a status req
+// listed among its Answers, as it would had req listed none.
+func (c *Conn) Refused(ctx context.Context, req *Request, answer *Response) error {
+	return c.upstreamError(ctx, req, answer, time.Now())
 }
 
 // FailQuoted is [Conn.Fail] for a message already quoted.

@@ -88,6 +88,34 @@ func (e *SourceRefusal) Unwrap() error { return e.Refusal }
 // same string.
 type Cursor string
 
+// ValidCursor reports whether c is empty or within [MaxPathValueBytes] and
+// made of the bytes this library's continuation encoding uses: ASCII letters,
+// digits and "-_.=:". The check is over the class alone, since a cursor is
+// opaque by contract.
+func ValidCursor(c Cursor) bool {
+	if len(c) > MaxPathValueBytes {
+		return false
+	}
+	for i := range len(c) {
+		if !cursorBytes[c[i]] {
+			return false
+		}
+	}
+	return true
+}
+
+var cursorBytes = func() (class [256]bool) {
+	for _, span := range [...][2]byte{{'a', 'z'}, {'A', 'Z'}, {'0', '9'}} {
+		for b := span[0]; b <= span[1]; b++ {
+			class[b] = true
+		}
+	}
+	for _, b := range []byte("-_.=:") {
+		class[b] = true
+	}
+	return class
+}()
+
 // Product is the family a connection serves, its members in the root's order.
 type Product int
 
@@ -146,14 +174,21 @@ type Counters struct {
 
 // Bounds are the per-operation knobs, resolved.
 type Bounds struct {
-	ListPages           int
-	StatusPages         int
-	Retries             int
-	ReadConcurrency     int
-	MutationConcurrency int
-	OperationTimeout    time.Duration
-	MutationInterval    time.Duration
+	ListPages              int
+	StatusPages            int
+	StatusReadsPerInterval int
+	Retries                int
+	ReadConcurrency        int
+	MutationConcurrency    int
+	OperationTimeout       time.Duration
+	StatusTimePerInterval  time.Duration
+	MutationInterval       time.Duration
 }
+
+// DefaultStatusTimePerInterval is the rolling fold interval's length where
+// the clock allowance is zero, which admits no fold yet must still roll the
+// count cap.
+const DefaultStatusTimePerInterval = 60 * time.Second
 
 // Settings is every option a client was opened with, resolved. Each root
 // option writes one field.
@@ -166,10 +201,16 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 	Counters         Counters
 	Bounds           Bounds
 	MutationReserve  int
+	RotationCursor   string
 	Mutations        bool
 	PrivateAddresses bool
 	PlaintextHTTP    bool
 	ReadCacheBytes   int64
+	// WireTap, where set, is told of every invocation of the wire the
+	// transport built, beneath the price counter, the cache guard and the
+	// attempt hook, so containment and the redirect policy still apply to
+	// what it sees. Only internal/livetap sets it.
+	WireTap func(WireRecord)
 	// InstanceMount is a path the connection's instance identity carries
 	// after the one its web base names, so that a test fake is an instance of
 	// its own whatever base it names. The web base URL is unchanged. Only a
@@ -179,11 +220,12 @@ type Settings struct { //nolint:govet // fieldalignment: the field order is the 
 
 // Budget is the governor's state for one connection.
 type Budget struct {
-	Reset     time.Time
-	Pools     []PoolState
-	Remaining int
-	LastCost  int
-	ReadCache httpcache.State
+	Reset          time.Time
+	RotationCursor string
+	Pools          []PoolState
+	Remaining      int
+	LastCost       int
+	ReadCache      httpcache.State
 }
 
 // PoolState is one rate-limit pool as its last answer reported it.
@@ -212,6 +254,17 @@ type ListSettings struct {
 	LabelsSet     bool
 	SinceSet      bool
 	TagPrefixSet  bool
+	// SkipMergeState and SkipReviews leave a pull request list's merge
+	// state and review counts unread; neither filters a row, so neither is
+	// in a continuation's digest.
+	SkipMergeState bool
+	MergeStateSet  bool
+	SkipReviews    bool
+	ReviewsSet     bool
+	// ReviewRequested narrows a cross-repository pull request list to the
+	// ones asking for the account's review.
+	ReviewRequested    bool
+	ReviewRequestedSet bool
 }
 
 // Visibility is a list's visibility filter, numbered as the root Visibility
@@ -317,6 +370,9 @@ type Failure struct { //nolint:govet,errname // fieldalignment: the field order 
 	// ended at its own time bound (a dial, a handshake, a read), which a
 	// caller pacing its resends reads apart from a refusal.
 	TimedOut bool
+	// Unacted marks a 2xx answer whose body says the forge refused the
+	// write before it changed anything, so the outcome is known.
+	Unacted bool
 }
 
 // Form is the credential form a scope refusal names.
@@ -396,3 +452,13 @@ func ReservedHeaders() []string {
 // Own is text this module wrote as a [Quoted], never redacted; text must be a
 // constant of the module.
 func Own(text string) Quoted { return own(text) }
+
+// WireRecord is one invocation of a connection's wire as [Settings.WireTap]
+// sees it: the request's method and escaped path as sent, and the answer's
+// status, 0 where none arrived. It carries no query, header, body or
+// credential.
+type WireRecord struct {
+	Method string
+	Path   string
+	Status int
+}

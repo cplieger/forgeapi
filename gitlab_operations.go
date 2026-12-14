@@ -40,6 +40,7 @@ func (c *gitlabClient) whoami(ctx context.Context) (Account, error) {
 		return Account{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errNoAccountID)
 	}
 	c.core.Bind(transport.QuotaAccount, user.ID)
+	c.holdAccount(user.ID)
 	kind, err := c.tokenKind(ctx, op)
 	if err != nil {
 		return Account{}, err

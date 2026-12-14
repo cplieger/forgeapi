@@ -1,0 +1,155 @@
+{
+  "//": "cut from a recorded list-prs response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; measured: this product's GraphQL endpoint does send a weak validator, and replaying it on the identical POST answers 200, because a POST is not a conditional GET; the userNotesCount key cut from a recorded ListPRs response, read 2026-11-16, its count replaced with the canonical subject's; the approvedBy and reviewers keys cut from a recorded PRList response, read 2026-11-16, their count and review states replaced with the canonical subject's two approvals and one change request; adapted to the PRList and PRRead documents at this tag: project.id set to the global id of project 3 and each merge request's projectId to 3, the canonical repository id, and the author's bot, labels' count and pageInfo added, from GitLab's ProjectType and MergeRequestType GraphQL types at v19.6.3-ee; userPermissions, mergedAt and the head pipeline's sha dropped, which the documents no longer select; mergedAt, closedAt, preparedAt and mergeAfter added from GitLab's MergeRequestType at v19.6.3-ee with the canonical subject's prepared and merge-after times, each reviewer's id added, a third reviewer, the credential's account, awaiting review as MergeRequestReviewState's UNREVIEWED, and the query's currentUser from QueryType; the project read by its id is ReadRepo's project response, without merge_trains_enabled, which a project without merged results pipelines does not answer (GitLab's Enterprise project entity at v19.6.3-ee), read 2026-12-13",
+  "routes": [
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "queryComplexity": {
+            "score": 99,
+            "limit": 200
+          },
+          "project": {
+            "id": "gid://gitlab/Project/3",
+            "fullPath": "example/example",
+            "mergeRequests": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "iid": "1",
+                  "title": "Example pull request",
+                  "description": "Example body.",
+                  "author": {
+                    "username": "example-user",
+                    "bot": false
+                  },
+                  "sourceBranch": "example-feature",
+                  "sourceProject": {
+                    "fullPath": "example/example"
+                  },
+                  "targetBranch": "main",
+                  "webUrl": "https://forge.example/example/example/pull/1",
+                  "createdAt": "2026-01-01T00:00:00Z",
+                  "updatedAt": "2026-01-02T00:00:00Z",
+                  "state": "opened",
+                  "draft": false,
+                  "mergeable": true,
+                  "detailedMergeStatus": "MERGEABLE",
+                  "autoMergeEnabled": false,
+                  "diffHeadSha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+                  "labels": {
+                    "count": 1,
+                    "pageInfo": {
+                      "hasNextPage": false
+                    },
+                    "nodes": [
+                      {
+                        "title": "example-label",
+                        "color": "#ededed",
+                        "description": "Example label."
+                      }
+                    ]
+                  },
+                  "userNotesCount": 3,
+                  "approvedBy": {
+                    "count": 2
+                  },
+                  "reviewers": {
+                    "pageInfo": {
+                      "hasNextPage": false
+                    },
+                    "nodes": [
+                      {
+                        "mergeRequestInteraction": {
+                          "reviewState": "APPROVED"
+                        },
+                        "id": "gid://gitlab/User/100"
+                      },
+                      {
+                        "mergeRequestInteraction": {
+                          "reviewState": "REQUESTED_CHANGES"
+                        },
+                        "id": "gid://gitlab/User/101"
+                      },
+                      {
+                        "mergeRequestInteraction": {
+                          "reviewState": "UNREVIEWED"
+                        },
+                        "id": "gid://gitlab/User/102"
+                      },
+                      {
+                        "id": "gid://gitlab/User/42",
+                        "mergeRequestInteraction": {
+                          "reviewState": "UNREVIEWED"
+                        }
+                      }
+                    ]
+                  },
+                  "headPipeline": {
+                    "status": "SUCCESS"
+                  },
+                  "projectId": 3,
+                  "mergedAt": null,
+                  "closedAt": null,
+                  "preparedAt": "2026-01-01T00:00:00Z",
+                  "mergeAfter": "2026-01-20T00:00:00Z"
+                }
+              ]
+            }
+          },
+          "currentUser": {
+            "id": "gid://gitlab/User/42"
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v4/projects/3",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 3,
+        "path_with_namespace": "example/example",
+        "name_with_namespace": "Example / Example",
+        "description": "Example repository.",
+        "web_url": "https://forge.example/example/example",
+        "http_url_to_repo": "https://forge.example/example/example.git",
+        "last_activity_at": "2026-01-02T00:00:00Z",
+        "visibility": "public",
+        "default_branch": "main",
+        "issues_enabled": true,
+        "issues_access_level": "enabled",
+        "permissions": {
+          "project_access": {
+            "access_level": 40
+          },
+          "group_access": null
+        },
+        "merge_method": "merge",
+        "squash_option": "default_off",
+        "namespace": {
+          "id": 7,
+          "kind": "group",
+          "full_path": "example",
+          "web_url": "https://forge.example/groups/example"
+        },
+        "created_at": "2026-01-01T00:00:00Z",
+        "topics": [
+          "example"
+        ],
+        "empty_repo": false,
+        "mirror": false
+      }
+    }
+  ]
+}

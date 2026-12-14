@@ -97,7 +97,7 @@ func TestApproveRunIsRefusedOnGHESBeforeAnyRequest(t *testing.T) {
 
 func TestPendingDeploymentsDecodesTheDocumentedExample(t *testing.T) {
 	client, f := dotCom(t)
-	f.Answer("GET "+helloRun+"/pending_deployments", http.StatusOK, documentedPending)
+	f.Answer("GET "+helloRun+"/pending_deployments", http.StatusOK, nil, documentedPending)
 	got, err := actions.PendingDeployments(t.Context(), client, helloWorld, 30433642)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("PendingDeployments = (%+v, %v), want one deployment", got, err)
@@ -125,7 +125,7 @@ func TestPendingDeploymentsDecodesTheDocumentedExample(t *testing.T) {
 func TestPendingDeploymentsCountsAReviewerKindOutsideTheTable(t *testing.T) {
 	seen := &unknowns{}
 	client, f := dotCom(t, forgeapi.WithCounters(seen.counters()))
-	f.Answer("GET "+helloRun+"/pending_deployments", http.StatusOK, `[{"environment":{"id":1,"name":"prod"},"wait_timer":0,"wait_timer_started_at":null,"current_user_can_approve":false,"reviewers":[{"type":"Bot","reviewer":{"id":7}}]}]`)
+	f.Answer("GET "+helloRun+"/pending_deployments", http.StatusOK, nil, `[{"environment":{"id":1,"name":"prod"},"wait_timer":0,"wait_timer_started_at":null,"current_user_can_approve":false,"reviewers":[{"type":"Bot","reviewer":{"id":7}}]}]`)
 	got, err := actions.PendingDeployments(t.Context(), client, helloWorld, 30433642)
 	if err != nil || len(got) != 1 || len(got[0].Reviewers) != 1 || got[0].Reviewers[0] != (actions.Reviewer{ID: 7, Kind: actions.ReviewerUnknown}) {
 		t.Fatalf("PendingDeployments = (%+v, %v), want one reviewer of unknown kind", got, err)

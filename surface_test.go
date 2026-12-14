@@ -71,6 +71,8 @@ func TestSurfaceIsNotVacuous(t *testing.T) {
 		"type Page[T any] struct {",
 		"func DecodeRepoRef(id string, family Family) (RepoRef, error)",
 		"func (r RepoRef) Encode() string",
+		"func WithRotationCursor(c RotationCursor) Option",
+		"\tRotationCursor RotationCursor\n",
 		// The two fields CodeCapabilityUnsupported's payload is made of. They
 		// are named here because that refusal is ruled to CARRY the
 		// capability and the evidence: a struct that lost them
@@ -138,6 +140,9 @@ func TestRuledDefaultsAreStated(t *testing.T) {
 		{fn: "WithPlaintextHTTP", defaultClause: "Default: false."},
 		{fn: "WithListPages", defaultClause: "Default: [DefaultListPages].", zeroClause: "Zero traverses none."},
 		{fn: "WithStatusPages", defaultClause: "Default: [DefaultStatusPages].", zeroClause: "Zero traverses none."},
+		{fn: "WithStatusReadsPerInterval", defaultClause: "Default: [DefaultStatusReadsPerInterval].", zeroClause: "Zero issues none,"},
+		{fn: "WithStatusTimePerInterval", defaultClause: "Default: [DefaultStatusTimePerInterval].", zeroClause: "Zero allows none."},
+		{fn: "WithRotationCursor", defaultClause: "Default: the empty cursor,", names: []string{"CodeCursorInvalid"}},
 		{fn: "WithRetries", defaultClause: "Default: [DefaultRetries].", zeroClause: "Zero means no retries,"},
 		{fn: "WithReadConcurrency", defaultClause: "Default: [DefaultReadConcurrency].", zeroClause: "Zero admits no read at all, so it is REFUSED", names: []string{"CodeBudgetInvalid"}},
 		{fn: "WithMutationConcurrency", defaultClause: "Default: [DefaultMutationConcurrency].", zeroClause: "Zero admits no mutation at all, so it is REFUSED", names: []string{"CodeBudgetInvalid"}},

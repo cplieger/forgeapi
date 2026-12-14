@@ -1,0 +1,35 @@
+{
+  "//": "cut from the MergeState selection GitHub's public GraphQL schema declares (Repository databaseId, nameWithOwner; PullRequest state, url, mergeCommit, mergedBy, autoMergeRequest), read 2026-12-13, with the canonical subject's repository id, pull request page and an open pull request with nothing armed",
+  "routes": [
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "rateLimit": {
+            "cost": 1,
+            "limit": 5000,
+            "nodeCount": 1,
+            "remaining": 4999,
+            "resetAt": "2026-01-01T00:00:00Z",
+            "used": 1
+          },
+          "repository": {
+            "databaseId": 3,
+            "nameWithOwner": "example/example",
+            "pullRequest": {
+              "state": "OPEN",
+              "url": "https://forge.example/example/example/pull/1",
+              "mergeCommit": null,
+              "mergedBy": null,
+              "autoMergeRequest": null
+            }
+          }
+        }
+      }
+    }
+  ]
+}

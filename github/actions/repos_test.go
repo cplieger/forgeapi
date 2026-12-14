@@ -35,7 +35,7 @@ func TestARepositorysCloneTokenReachesNoOutput(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f.Answer("GET "+test.route, http.StatusOK, page)
+			f.Answer("GET "+test.route, http.StatusOK, nil, page)
 			got, err := test.list()
 			if err != nil || len(got.Items) != 1 || got.Items[0].ForgeID != 3 {
 				t.Fatalf("Setup: the list = (%+v, %v), want repository 3", got, err)

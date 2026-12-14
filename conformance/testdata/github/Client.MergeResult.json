@@ -1,0 +1,86 @@
+{
+  "//": "cut from the merge-async answers GitHub documents for \"Merge a pull request asynchronously\" (202, its direct-merge example) and \"Get the result of an asynchronous merge\" (200, its merge-succeeded example) in its REST description for API version 2026-03-10, read 2026-12-13, beside the MergeTarget selection GitHub's public GraphQL schema declares, with the canonical subject's repository id, head and branch; the versions route is Open.json's",
+  "routes": [
+    {
+      "graphql": true,
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "data": {
+          "rateLimit": {
+            "cost": 1,
+            "limit": 5000,
+            "nodeCount": 1,
+            "remaining": 4999,
+            "resetAt": "2026-01-01T00:00:00Z",
+            "used": 1
+          },
+          "repository": {
+            "databaseId": 3,
+            "nameWithOwner": "example/example",
+            "mergeCommitAllowed": true,
+            "squashMergeAllowed": false,
+            "rebaseMergeAllowed": false,
+            "pullRequest": {
+              "id": "PR_example1",
+              "state": "OPEN",
+              "headRefOid": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+              "baseRefName": "main",
+              "mergeStateStatus": "CLEAN",
+              "isMergeQueueEnabled": false,
+              "stackEntry": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/repos/example/example/pulls/1/merge-async",
+      "status": 202,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "status": "pending",
+        "details": {
+          "message": "Merge request enqueued.",
+          "uuid": "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42",
+          "merge_method": "merge",
+          "merge_action": "default",
+          "expected_head_sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/repos/example/example/pulls/1/merge-async/630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "status": "merged",
+        "details": {
+          "message": "Pull request was merged.",
+          "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e"
+        }
+      }
+    }
+  ]
+}

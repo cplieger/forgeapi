@@ -34,7 +34,7 @@ type (
 		ClosedAt  *time.Time `json:"closed_at"`
 		DueDate   *time.Time `json:"due_date"`
 		// PullRequest is the key that makes a record a pull request.
-		PullRequest *struct{} `json:"pull_request"`
+		PullRequest *PullMeta `json:"pull_request"`
 		// Repository is the repository the record belongs to, which the
 		// issue search's rows name (modules/structs/issue.go RepositoryMeta).
 		Repository *RepositoryMeta `json:"repository"`
@@ -48,6 +48,14 @@ type (
 		Body      string    `json:"body"`
 		WebURL    string    `json:"html_url"`
 		ID        int64     `json:"id"`
+	}
+
+	// PullMeta is what an issue record states of the pull request it is
+	// (modules/structs/issue.go:31-37 PullRequestMeta).
+	PullMeta struct {
+		MergedAt *time.Time `json:"merged_at"`
+		Merged   bool       `json:"merged"`
+		Draft    bool       `json:"draft"`
 	}
 
 	// RepositoryMeta is the repository an issue record names.

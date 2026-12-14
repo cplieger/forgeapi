@@ -39,5 +39,9 @@ func Fields() []Field {
 	return []Field{
 		FieldRunCreatedAt,
 		FieldRunWaitingOn,
+		FieldMyPRsHead,
+		FieldReviewRequested,
+		FieldMergeBlocked,
+		FieldArmPinsHead,
 	}
 }

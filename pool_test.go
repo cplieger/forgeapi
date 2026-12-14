@@ -104,7 +104,7 @@ func TestPoolOfAnswersOneVersionVariant(t *testing.T) {
 var localNames = []string{
 	"Client.Caps", "Client.BudgetState", "Client.PoolOf", "Client.Close",
 	"PersonAction", "WithAttemptHook", "WithProbe", "ListAll", "Codes", "ReservedHeaders", "ReadLimit",
-	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages",
+	"DefaultBudget", "WithMutations", "WithListPages", "WithStatusPages", "WithStatusReadsPerInterval", "WithStatusTimePerInterval", "WithRotationCursor", "WithMergeState", "WithReviews", "WithReviewRequested",
 	"WithRetries", "WithReadConcurrency", "WithMutationConcurrency", "WithOperationTimeout",
 	"WithMutationInterval", "WithMutationReserve",
 	"WithReadCache", "WithWireTransport", "WithLogger", "WithCounters",

@@ -65,6 +65,22 @@ type driver interface {
 	deleteReleaseAsset(ctx context.Context, repo RepoRef, tag, name string) error
 	editRepo(ctx context.Context, repo RepoRef, req *RepoEdit) (Repository, error)
 	archiveRepo(ctx context.Context, repo RepoRef, archived bool) (Repository, error)
+	listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
+	readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
+	listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
+	createPR(ctx context.Context, repo RepoRef, req *NewPullRequest) (PullRequest, error)
+	closePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
+	reopenPR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)
+	rerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
+	editPR(ctx context.Context, repo RepoRef, pr PRRef, req *PREdit) (PullRequest, error)
+	mergePR(ctx context.Context, repo RepoRef, pr PRRef, req *MergeRequest) (MergeOutcome, error)
+	mergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error)
+	mergeStatus(ctx context.Context, repo RepoRef, pr PRRef, forgeID int64) (MergeStatus, error)
+	cancelAutoMerge(ctx context.Context, repo RepoRef, pr PRRef, req *CancelRequest) error
+	setDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error
+	submitReview(ctx context.Context, repo RepoRef, pr PRRef, req *NewReview) error
+	requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error
+	updateBranch(ctx context.Context, repo RepoRef, pr PRRef, req BranchUpdate) error
 	wire() *transport.Conn
 	// send sends req declared as its operation's row named row, as the
 	// family's own reads are sent.
@@ -426,11 +442,12 @@ func budgetOf(b *transport.Budget) BudgetState {
 		pools = append(pools, PoolState{Reset: p.Reset, Name: p.Name, Remaining: p.Remaining, Limit: p.Limit})
 	}
 	return BudgetState{
-		Remaining: b.Remaining,
-		Reset:     b.Reset,
-		LastCost:  b.LastCost,
-		ReadCache: ReadCacheState(b.ReadCache),
-		Pools:     pools,
+		Remaining:      b.Remaining,
+		Reset:          b.Reset,
+		LastCost:       b.LastCost,
+		RotationCursor: RotationCursor(b.RotationCursor),
+		ReadCache:      ReadCacheState(b.ReadCache),
+		Pools:          pools,
 	}
 }
 

@@ -146,7 +146,7 @@ func TestARunnerWriteAnswered5xxIsSentOnce(t *testing.T) {
 			results = append(results, ans.Result)
 		},
 	}))
-	f.Answer("DELETE /orgs/octo-org/actions/runners/23", http.StatusBadGateway, `{"message":"Bad Gateway"}`)
+	f.Answer("DELETE /orgs/octo-org/actions/runners/23", http.StatusBadGateway, nil, `{"message":"Bad Gateway"}`)
 	err := actions.DeleteRunner(t.Context(), c, orgScope, 23)
 	if e := asError(t, err); e.Status != http.StatusBadGateway || e.Kind != forgeapi.KindUpstream {
 		t.Errorf("DeleteRunner = (%v, status %d), want the 502, upstream", e.Kind, e.Status)

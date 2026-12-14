@@ -1,0 +1,219 @@
+{
+  "//": "cut from a recorded list_prs response beside a recorded commit_status response, read 2026-09-18; trimmed to the fields the case asserts; owner, repository, login, ids and URLs replaced with the canonical subject; measured: neither call the folded read is made of sends a validator on this product, so nothing here is revalidatable; the last three routes are connection setup, which this case runs first because a page it reads asks for at most the instance's stated maximum page size: the version and the API document as the connection read's own fixture serves them, and that maximum, cut from a recorded settings_api response, the answer codeberg.org gave anonymously, read 2026-10-02; the comments and review_comments keys cut from a recorded ListPRs response, read 2026-11-16, their counts replaced with the canonical subject's; the reviews route answered as a recorded list_pull_reviews response, the answer codeberg.org gave anonymously, read 2026-11-16, trimmed to the user id, state, id, dismissed and stale keys, its reviews replaced with the canonical subject's two approvals, one change request and one review request; adapted to this tag: each pull record's base and head repo_id set to the canonical repository id 3 (the PRBranchInfo API struct at Gitea v1.27.3 and Forgejo v17.0.3), the list's and the status route's X-Total-Count added as those routes set it; the version, API document and settings routes are Client.CommitStatus.json's; merged_at, closed_at, due_date, merge_base, base.sha and requested_reviewers added as the PullRequest and PRBranchInfo API structs at Gitea v1.27.3 and Forgejo v17.0.3 declare them, with the canonical subject's due date and the credential's account as its one requested reviewer; the target branch route built from convert.ToBranch at those releases for an unprotected branch, and the identity route Client.Whoami.json's",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/pulls",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Total-Count": "1"
+      },
+      "body": [
+        {
+          "number": 1,
+          "state": "open",
+          "title": "Example pull request",
+          "body": "Example body.",
+          "user": {
+            "login": "example-user"
+          },
+          "html_url": "https://forge.example/example/example/pull/1",
+          "created_at": "2026-01-01T00:00:00Z",
+          "updated_at": "2026-01-02T00:00:00Z",
+          "draft": false,
+          "merged": false,
+          "mergeable": true,
+          "labels": [
+            {
+              "name": "example-label",
+              "color": "ededed",
+              "description": "Example label."
+            }
+          ],
+          "comments": 2,
+          "review_comments": 1,
+          "head": {
+            "ref": "example-feature",
+            "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+            "repo": {
+              "full_name": "example/example"
+            },
+            "repo_id": 3
+          },
+          "base": {
+            "ref": "main",
+            "repo": {
+              "full_name": "example/example"
+            },
+            "repo_id": 3,
+            "sha": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+          },
+          "merged_at": null,
+          "closed_at": null,
+          "due_date": "2026-01-20T00:00:00Z",
+          "merge_base": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+          "requested_reviewers": [
+            {
+              "id": 42,
+              "login": "example-user"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d/status",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Total-Count": "2"
+      },
+      "body": {
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "state": "success",
+        "total_count": 2,
+        "commit_url": "https://forge.example/example/example/commit/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "statuses": [
+          {
+            "context": "example/build",
+            "description": "Example build.",
+            "target_url": "https://ci.example/build/1",
+            "status": "success"
+          },
+          {
+            "context": "example/test",
+            "description": "Example test.",
+            "target_url": "https://ci.example/test/1",
+            "status": "success"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/pulls/1/reviews",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": [
+        {
+          "id": 1,
+          "user": {
+            "id": 1
+          },
+          "state": "APPROVED",
+          "dismissed": false,
+          "stale": false
+        },
+        {
+          "id": 2,
+          "user": {
+            "id": 2
+          },
+          "state": "REQUEST_CHANGES",
+          "dismissed": false,
+          "stale": false
+        },
+        {
+          "id": 3,
+          "user": {
+            "id": 3
+          },
+          "state": "REQUEST_REVIEW",
+          "dismissed": false,
+          "stale": false
+        },
+        {
+          "id": 4,
+          "user": {
+            "id": 4
+          },
+          "state": "APPROVED",
+          "dismissed": false,
+          "stale": false
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/branches/main",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "name": "main",
+        "protected": false,
+        "required_approvals": 0,
+        "enable_status_check": false,
+        "status_check_contexts": [],
+        "user_can_push": true,
+        "user_can_merge": true
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/user",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "id": 42,
+        "login": "example-user",
+        "full_name": "Example User",
+        "email": "example-user@forge.example",
+        "html_url": "https://forge.example/example-user",
+        "created": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "16.0.0+gitea-1.22.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Forgejo API",
+          "version": "16.0.0+gitea-1.22.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs/{run_id}/logs": {
+            "get": {
+              "operationId": "repoGetActionRunLogs"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50
+      }
+    }
+  ]
+}

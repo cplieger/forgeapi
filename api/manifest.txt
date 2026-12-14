@@ -27,6 +27,25 @@ Acquirer.Acquire: forgeapi.adapt
 Acquisition: creds.AppJWTSource.Acquire
 Acquisition.Facts: forgeapi.admitted
 Acquisition.Token: forgeapi.admitted
+ActionState: forgeapi.PullRequest
+ActionState.Approvals: forgeapi.giteaClient.applyReviews
+ActionState.AutoMergeArmed: forgeapi.giteaClient.normalizePull
+ActionState.ChangesRequested: forgeapi.giteaClient.applyReviews
+ActionState.Checks: forgeapi.ActionState.setChecks
+ActionState.ChecksCancelled: forgeapi.ActionState.setChecks
+ActionState.ChecksFailing: forgeapi.ActionState.setChecks
+ActionState.ChecksNeutral: forgeapi.ActionState.setChecks
+ActionState.ChecksPassing: forgeapi.ActionState.setChecks
+ActionState.ChecksPending: forgeapi.ActionState.setChecks
+ActionState.ChecksSkipped: forgeapi.ActionState.setChecks
+ActionState.ChecksTotal: forgeapi.ActionState.setChecks
+ActionState.ChecksUnknown: forgeapi.ActionState.setChecks
+ActionState.DirectCancel: forgeapi.giteaClient.normalizePull
+ActionState.DirectCancelRefusal: forgeapi.githubClient.normalizePull
+ActionState.DirectMerge: forgeapi.giteaClient.normalizePull
+ActionState.DirectMergeRefusal: forgeapi.githubClient.normalizePull
+ActionState.MergeBlocked: forgeapi.giteaClient.mergeBlocks
+ActionState.Mergeable: forgeapi.giteaClient.normalizePull
 Answer: forgeapi.AttemptHook
 Answer.Billed: forgeapi.answerOf
 Answer.Cost: forgeapi.answerOf
@@ -76,8 +95,18 @@ Attempt.Write: forgeapi.attemptOf
 AttemptHook: forgeapi.WithAttemptHook
 AttemptHook.After: forgeapi.WithAttemptHook
 AttemptHook.Before: forgeapi.WithAttemptHook
+AutoMergeRequest: forgeapi.MergeStatus
+AutoMergeRequest.CommitAuthorEmail: forgeapi.githubClient.mergeState
+AutoMergeRequest.CommitMessage: forgeapi.githubClient.mergeState
+AutoMergeRequest.CommitTitle: forgeapi.githubClient.mergeState
+AutoMergeRequest.EnabledAt: forgeapi.githubClient.mergeState
+AutoMergeRequest.EnabledBy: forgeapi.githubClient.mergeState
+AutoMergeRequest.Method: forgeapi.githubClient.mergeState
 BoundSource: creds._
 BoundSource.Destination: forgeapi.checkBound
+BranchUpdate: forgeapi.Client.UpdateBranch
+BranchUpdate.HeadSHA: forgeapi.Client.UpdateBranch
+BranchUpdate.Rebase: forgeapi.branchVariant
 Budget: forgeapi.DefaultBudget
 Budget.ListPages: forgeapi.DefaultBudget
 Budget.MutationConcurrency: forgeapi.DefaultBudget
@@ -86,6 +115,8 @@ Budget.OperationTimeout: forgeapi.DefaultBudget
 Budget.ReadConcurrency: forgeapi.DefaultBudget
 Budget.Retries: forgeapi.DefaultBudget
 Budget.StatusPages: forgeapi.DefaultBudget
+Budget.StatusReadsPerInterval: forgeapi.DefaultBudget
+Budget.StatusTimePerInterval: forgeapi.DefaultBudget
 BudgetRemainingUnknown: giteatest.LimitCases
 BudgetState: forgeapi.Client.BudgetState
 BudgetState.LastCost: forgeapi.budgetOf
@@ -93,8 +124,13 @@ BudgetState.Pools: forgeapi.budgetOf
 BudgetState.ReadCache: forgeapi.budgetOf
 BudgetState.Remaining: forgeapi.budgetOf
 BudgetState.Reset: forgeapi.budgetOf
+BudgetState.RotationCursor: forgeapi.budgetOf
 ByForgeID: forgeapi.TestAnAnonymousGiteaFamilyReadRepoCountsItsRequests (test)
 ByRef: conformance.operations (test)
+CancelRequest: forgeapi.Client.CancelAutoMerge
+CancelRequest.BaseRef: forgeapi.checkCancelRequest
+CancelRequest.HeadSHA: forgeapi.checkCancelRequest
+CancelRequest.RepoForgeID: forgeapi.checkCancelRequest
 CapCanPush: forgeapi.RepoCapabilities
 CapHasIssues: forgeapi.RepoCapabilities
 CapLockIssues: forgeapi.ConnectionCapabilities
@@ -125,13 +161,16 @@ Client.AddLabels: conformance.workItemOperations (test)
 Client.AddReleaseAsset: conformance.workItemOperations (test)
 Client.ArchiveRepo: conformance.repoWriteOperations (test)
 Client.BudgetState: conformance.deferral (test)
+Client.CancelAutoMerge: conformance.mergeOperations (test)
 Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: forgeapi.seamConn.Product
 Client.Close: forgeapi.openPinned
 Client.CloseIssue: conformance.workItemOperations (test)
+Client.ClosePR: conformance.pullWriteOperations (test)
 Client.CommitStatus: conformance.workItemOperations (test)
 Client.CreateIssue: conformance.TestLiveAGitHubIssueCreateWithIssuesOffIsRefused (test)
 Client.CreateLabel: conformance.workItemOperations (test)
+Client.CreatePR: conformance.pullWriteOperations (test)
 Client.CreateRelease: conformance.workItemOperations (test)
 Client.CreateTag: conformance.workItemOperations (test)
 Client.DeleteLabel: conformance.workItemOperations (test)
@@ -140,6 +179,7 @@ Client.DeleteReleaseAsset: conformance.workItemOperations (test)
 Client.DeleteTag: conformance.workItemOperations (test)
 Client.EditIssue: conformance.workItemOperations (test)
 Client.EditLabel: conformance.workItemOperations (test)
+Client.EditPR: conformance.pullEditOperations (test)
 Client.EditRelease: conformance.workItemOperations (test)
 Client.EditRepo: conformance.repoWriteOperations (test)
 Client.GrantCaps: conformance.grantOf (test)
@@ -147,25 +187,37 @@ Client.LatestRelease: conformance.workItemOperations (test)
 Client.ListIssues: conformance.TestAGitHubIssuesOffListCaptureIsAnEmptyPage (test)
 Client.ListLabels: conformance.workItemOperations (test)
 Client.ListMyIssues: conformance.workItemOperations (test)
+Client.ListMyPRs: conformance.pullOperations (test)
 Client.ListOwners: conformance.operations (test)
+Client.ListPRs: conformance.pullOperations (test)
 Client.ListReleases: conformance.firstRelease (test)
 Client.ListRepos: conformance.lists (test)
 Client.ListRuns: conformance.resolveRun (test)
 Client.ListTags: conformance.workItemOperations (test)
 Client.LockIssue: conformance.TestAForgejoBefore17RefusesTheLockWithNoRequestOfItsOwn (test)
+Client.MergePR: conformance.TestLiveAFineGrainedMergeIsRefusedAtItsWrite (test)
+Client.MergeResult: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt (test)
+Client.MergeStatus: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
+Client.ReadPR: conformance.pullOperations (test)
 Client.ReadRepo: conformance.operations (test)
 Client.ReadRun: conformance.workItemOperations (test)
 Client.ReleaseByTag: conformance.workItemOperations (test)
 Client.RemoveLabels: conformance.workItemOperations (test)
 Client.ReopenIssue: conformance.workItemOperations (test)
+Client.ReopenPR: conformance.pullWriteOperations (test)
 Client.RepoAffordances: conformance.operations (test)
+Client.RequestReview: conformance.pullEditOperations (test)
+Client.RerunFailedChecks: conformance.pullWriteOperations (test)
 Client.RerunFailedRun: conformance.TestAForgejoBefore17RefusesTheReRunWithNoRequestOfItsOwn (test)
 Client.ResolveOwner: conformance.operations (test)
 Client.SetCommitStatus: conformance.workItemOperations (test)
+Client.SetDraft: conformance.pullEditOperations (test)
+Client.SubmitReview: conformance.pullEditOperations (test)
 Client.UnarchiveRepo: conformance.repoWriteOperations (test)
 Client.UnlockIssue: conformance.TestAForgejoBefore17RefusesTheLockWithNoRequestOfItsOwn (test)
+Client.UpdateBranch: conformance.pullEditOperations (test)
 Client.Whoami: conformance.TestEveryConstructorRefusesABaseThatIsNotAnOriginAndAPath (test)
 CloseCompleted: forgeapi.checkClose
 CloseDuplicate: forgeapi.checkClose
@@ -175,7 +227,9 @@ CloseReason.String: an interface's String
 CloseReasonUnknown: forgeapi.checkClose
 CloseReopened: forgeapi.githubCloseReasons
 CodeAPIVersionRetired: forgeapi.Codes
+CodeAlreadyArmed: forgeapi.Codes
 CodeAnonymousRefused: forgeapi.Client.GrantCaps
+CodeAnswerAmbiguous: forgeapi.Codes
 CodeAnswerMismatch: apps.ConvertManifest
 CodeAppGrantInvalid: creds.AppSource.minted
 CodeAppKeyInvalid: apps.ConvertManifest
@@ -183,11 +237,13 @@ CodeAttemptRefused: creds.attemptRefused
 CodeBranchCannotMerge: forgeapi.Codes
 CodeBudgetInvalid: forgeapi.Codes
 CodeCapabilityUnsupported: actions.InboundDomains
+CodeChecksPending: forgeapi.Codes
 CodeConnectionInvalid: creds.NewAppJWTSource
 CodeCredentialChanged: creds.AppSource.installation
 CodeCursorInvalid: forgeapi.Codes
 CodeFamilyMismatch: forgeapi.Codes
 CodeFamilyUndetected: forgeapi.Codes
+CodeFeatureOff: forgeapi.Codes
 CodeGone: actions.ReadRunner
 CodeGrantConsumed: creds.grant.stoppedLocked
 CodeGrantDenied: creds.grant.member
@@ -197,18 +253,28 @@ CodeHeaderReserved: forgeapi.Codes
 CodeLabelPageTruncated: forgeapi.Codes
 CodeListChanged: forgeapi.Codes
 CodeListIncomplete: forgeapi.Codes
+CodeListMergeStateInvalid: forgeapi.Codes
 CodeListOwnerInvalid: forgeapi.Codes
+CodeListReviewsInvalid: forgeapi.Codes
 CodeListSinceInvalid: forgeapi.Codes
 CodeListStateInvalid: forgeapi.Codes
+CodeMergePathChanged: forgeapi.Codes
+CodeMergePending: forgeapi.Codes
+CodeMergeRefused: forgeapi.Codes
+CodeMergeTargetChanged: forgeapi.Codes
+CodeMergesWithChanged: forgeapi.Codes
+CodeMissingSHA: forgeapi.Codes
 CodeMutationsDisabled: forgeapi.Codes
 CodeNotMergeable: forgeapi.Codes
 CodeOutcomeUnknown: forgeapi.Codes
 CodeOwnerUnresolved: forgeapi.Codes
+CodePRNotFound: forgeapi.Codes
 CodePageBoundInvalid: forgeapi.Codes
 CodePlaintextRefused: creds.StoredSource.openIssuer
 CodePollIntervalHeld: forgeapi.Codes
 CodePrivateAddressRefused: forgeapi.Codes
 CodeProxyRefused: forgeapi.Codes
+CodeQueueRequired: forgeapi.Codes
 CodeReconnectRequired: creds.StoredSource.reconnect
 CodeRedirectHopCap: forgeapi.Codes
 CodeRedirectPortRefused: forgeapi.Codes
@@ -218,16 +284,28 @@ CodeRepoArchived: forgeapi.Codes
 CodeRepoOrPRNotVisible: forgeapi.Codes
 CodeRepoRefInvalid: forgeapi.Codes
 CodeRepoRefStale: forgeapi.Codes
-CodeRequestInvalid: forgeapi.Client.ReadRepo
+CodeRequestInvalid: forgeapi.Client.MergeStatus
 CodeReserveHeld: forgeapi.Codes
 CodeResponseTooLarge: creds.heldCode
+CodeRoleRequired: forgeapi.Codes
 CodeRunNotFailed: forgeapi.Codes
+CodeRunPageTruncated: forgeapi.Codes
 CodeRunUndated: forgeapi.Codes
+CodeSchemaRefused: forgeapi.Codes
 CodeScopeInsufficient: forgeapi.Codes
 CodeScopeNotVisible: actions.ReadRunner
 CodeSourceFailed: forgeapi.Codes
+CodeStackRequired: forgeapi.Codes
+CodeStackTooDeep: forgeapi.Codes
+CodeStackUnreadable: forgeapi.Codes
+CodeStaleHead: forgeapi.Codes
 CodeStoreFailed: creds.StoredSource.failed
+CodeStrategyNotAllowed: forgeapi.Codes
+CodeStrategyRequired: forgeapi.Codes
 CodeTLSRefused: forgeapi.Codes
+CodeTicketExpired: forgeapi.Codes
+CodeTicketNotVisible: forgeapi.Codes
+CodeTierRequired: forgeapi.Codes
 CodeUnreachable: creds.grant.unanswered
 CodeValidation: creds.grant.answered
 Codeberg: forgeapi.knownInstances
@@ -240,21 +318,21 @@ Comment.CreatedAt: forgeapi.giteaClient.addComment
 Comment.ForgeID: forgeapi.giteaClient.addComment
 Comment.UpdatedAt: forgeapi.giteaClient.addComment
 Comment.WebURL: forgeapi.giteaClient.addComment
-CommitChecks: forgeapi.Client.CommitStatus
-CommitChecks.Cancelled: forgeapi.CommitChecks.count
+CommitChecks: forgeapi.ActionState.setChecks
+CommitChecks.Cancelled: forgeapi.ActionState.setChecks
 CommitChecks.Contexts: forgeapi.CommitChecks.countContexts
-CommitChecks.Failing: forgeapi.CommitChecks.count
+CommitChecks.Failing: forgeapi.ActionState.setChecks
 CommitChecks.Moved: forgeapi.giteaClient.commitStatus
-CommitChecks.Neutral: forgeapi.CommitChecks.count
+CommitChecks.Neutral: forgeapi.ActionState.setChecks
 CommitChecks.Partial: forgeapi.CommitChecks.unfolded
-CommitChecks.Passing: forgeapi.CommitChecks.count
-CommitChecks.Pending: forgeapi.CommitChecks.count
-CommitChecks.Ref: forgeapi.giteaClient.commitStatus
-CommitChecks.Skipped: forgeapi.CommitChecks.count
-CommitChecks.State: forgeapi.CommitChecks.fold
-CommitChecks.Total: forgeapi.CommitChecks.count
-CommitChecks.Unknown: forgeapi.CommitChecks.count
-CommitChecks.countContexts: forgeapi.giteaClient.commitStatus
+CommitChecks.Passing: forgeapi.ActionState.setChecks
+CommitChecks.Pending: forgeapi.ActionState.setChecks
+CommitChecks.Ref: forgeapi.giteaClient.foldAt
+CommitChecks.Skipped: forgeapi.ActionState.setChecks
+CommitChecks.State: forgeapi.ActionState.setChecks
+CommitChecks.Total: forgeapi.ActionState.setChecks
+CommitChecks.Unknown: forgeapi.ActionState.setChecks
+CommitChecks.countContexts: forgeapi.giteaClient.foldAt
 Connection: creds.AppSource
 Connection.APIBaseURL: forgeapi.Connection.view
 Connection.Anonymous: creds.NewAppJWTSource
@@ -275,7 +353,7 @@ ConnectionCap: forgeapi.CapRerunChecks
 ConnectionCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
 ConnectionCaps: forgeapi.Client.Caps
 ConnectionCaps.Family: forgeapi.giteaCaps
-ConnectionCaps.Field: forgeapi.TestAKeyWithNoVerdictIsUnknown (test)
+ConnectionCaps.Field: merge.checkMerge
 ConnectionCaps.Instance: forgeapi.Client.Caps
 ConnectionCaps.Pacing: forgeapi.Client.Caps
 ConnectionCaps.Product: forgeapi.giteaCaps
@@ -330,6 +408,8 @@ DefaultReadCacheBytes: forgeapi.resolveOptions
 DefaultReadConcurrency: forgeapi.DefaultBudget
 DefaultRetries: forgeapi.DefaultBudget
 DefaultStatusPages: forgeapi.DefaultBudget
+DefaultStatusReadsPerInterval: forgeapi.DefaultBudget
+DefaultStatusTimePerInterval: forgeapi.DefaultBudget
 Destination: creds.AppJWTSource
 Destination.API: forgeapi.TestAGitHubNamedOriginWithAPortOrMountKeepsItsBearerOnIt (test)
 Destination.Digest: creds.NewAppJWTSource
@@ -388,6 +468,10 @@ FamilyGitLab: creds.NewStoredSource
 FamilyGitea: creds.NewStoredSource
 FamilyUnknown: creds.RevokeRecord
 Field: forgeapi.ConnectionCaps
+FieldArmPinsHead: forgeapi.Fields
+FieldMergeBlocked: forgeapi.Fields
+FieldMyPRsHead: forgeapi.Fields
+FieldReviewRequested: forgeapi.Fields
 FieldRunCreatedAt: forgeapi.Fields
 FieldRunWaitingOn: forgeapi.Fields
 Fields: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
@@ -406,6 +490,9 @@ Header.Value: forgeapi.configOf
 Instance: forgeapi.Client
 Instance.String: an interface's String
 InstanceOther: forgeapi.knownInstance
+IntentDefault: forgeapi.checkMergeRequest
+IntentNoSquash: forgeapi.checkMergeRequest
+IntentSquash: forgeapi.giteaClient.mergeStyle
 Issue: forgeapi.Client.CloseIssue
 Issue.Author: forgeapi.giteaClient.normalizeIssue
 Issue.AuthorKind: forgeapi.giteaClient.normalizeIssue
@@ -513,7 +600,7 @@ ListAll: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 ListOption: actions.ListJobs
 ListState: forgeapi.ListStateUnknown
 ListState.String: an interface's String
-ListStateAll: forgeapi.TestGitHubListIssuesDropsPullRequestsAndSendsItsFilters (test)
+ListStateAll: conformance.resolvePR (test)
 ListStateClosed: forgeapi.TestAnIssueContinuationUnderAnotherStateIsRefused (test)
 ListStateMerged: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
 ListStateOpen: forgeapi.TestATagPrefixIsTakenByTheTagListAlone (test)
@@ -526,6 +613,70 @@ LockResolved: forgeapi.giteaLockReasonsSent
 LockSpam: forgeapi.checkLock
 LockTooHeated: forgeapi.giteaLockReasonsSent
 MaxRedirectHops: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+MergeAccepted: forgeapi.githubClient.asyncConflict
+MergeArmed: forgeapi.giteaClient.postMerge
+MergeBlockApprovals: forgeapi.giteaMergeBlock
+MergeBlockBehind: forgeapi.githubMergeStates
+MergeBlockBlocked: forgeapi.githubMergeStates
+MergeBlockChangesRequested: forgeapi.gitlabMergeStatuses
+MergeBlockChecksFailing: forgeapi.giteaCombine
+MergeBlockChecksRunning: forgeapi.giteaCombine
+MergeBlockConflicts: forgeapi.githubMergeStates
+MergeBlockDependencies: forgeapi.gitlabMergeStatuses
+MergeBlockDiscussions: forgeapi.gitlabMergeStatuses
+MergeBlockDraft: forgeapi.giteaClient.mergeBlocks
+MergeBlockExternalChecks: forgeapi.gitlabMergeStatuses
+MergeBlockJiraIssue: forgeapi.gitlabMergeStatuses
+MergeBlockLockedFiles: forgeapi.gitlabMergeStatuses
+MergeBlockLockedPaths: forgeapi.gitlabMergeStatuses
+MergeBlockMergeTime: forgeapi.gitlabMergeStatuses
+MergeBlockNone: forgeapi.giteaCombine
+MergeBlockNotOpen: forgeapi.giteaClient.mergeBlocks
+MergeBlockPolicyPipelines: forgeapi.gitlabMergeStatuses
+MergeBlockPolicyViolations: forgeapi.gitlabMergeStatuses
+MergeBlockReason: forgeapi.ActionState
+MergeBlockReason.String: an interface's String
+MergeBlockSourceBranch: forgeapi.gitlabMergeStatuses
+MergeBlockTitle: forgeapi.gitlabMergeStatuses
+MergeBlockUnknown: forgeapi.giteaClient.normalizePull
+MergeIntent: forgeapi.IntentDefault
+MergeIntent.String: forgeapi.githubClient.mergeMethod
+MergeMerged: forgeapi.giteaClient.mergeVerdict
+MergeOutcome: forgeapi.Client.MergePR
+MergeOutcome.Attributed: forgeapi.giteaClient.postMerge
+MergeOutcome.Followup: forgeapi.githubClient.asyncExchange
+MergeOutcome.Observed: forgeapi.githubClient.resultExchange
+MergeOutcome.Refusal: forgeapi.giteaCleanupFailure
+MergeOutcome.State: forgeapi.giteaClient.mergeStyle
+MergeOutcome.Ticket: forgeapi.githubClient.asyncConflict
+MergeOutcomeState: forgeapi.MergeOutcome
+MergeOutcomeState.String: an interface's String
+MergeOutcomeUnknown: merge.outcomeOf
+MergeRefused: forgeapi.giteaClient.mergeStyle
+MergeRequest: forgeapi.Client.MergePR
+MergeRequest.ArmLatestHead: forgeapi.refuseMergeInputs
+MergeRequest.AutoMerge: forgeapi.giteaClient.mergePR
+MergeRequest.BaseRef: forgeapi.checkMergeRequest
+MergeRequest.CommitAuthorEmail: forgeapi.githubClient.arm
+MergeRequest.CommitMessage: forgeapi.giteaClient.sendMerge
+MergeRequest.CommitTitle: forgeapi.giteaClient.sendMerge
+MergeRequest.DeleteBranch: forgeapi.giteaClient.sendMerge
+MergeRequest.HeadSHA: forgeapi.checkMergeRequest
+MergeRequest.Intent: forgeapi.checkMergeRequest
+MergeRequest.ManualCommit: forgeapi.giteaClient.mergePR
+MergeRequest.RepoForgeID: forgeapi.checkMergeRequest
+MergeRequest.Strategy: forgeapi.giteaClient.mergePR
+MergeRouted: forgeapi.githubClient.asyncOutcome
+MergeStatus: forgeapi.Client.MergeStatus
+MergeStatus.AutoMerge: forgeapi.githubClient.mergeState
+MergeStatus.AutoMergeArmed: forgeapi.giteaClient.mergeStatus
+MergeStatus.MergeCommit: forgeapi.giteaClient.mergeStatus
+MergeStatus.MergedBy: forgeapi.giteaClient.mergeStatus
+MergeStatus.MergedByKind: forgeapi.giteaClient.mergeStatus
+MergeStatus.Moved: forgeapi.giteaClient.mergeStatus
+MergeStatus.State: forgeapi.giteaClient.mergeStatus
+MergeStatus.WebURL: forgeapi.giteaClient.mergeStatus
+MergeTicket: forgeapi.Client.MergeResult
 Move: forgeapi.CommitChecks
 Move.ForgeID: forgeapi.errorOf
 Move.To: forgeapi.errorOf
@@ -555,6 +706,15 @@ NewLabel.Color: forgeapi.checkNewLabel
 NewLabel.Description: forgeapi.giteaClient.createLabel
 NewLabel.Exclusive: forgeapi.checkNewLabel
 NewLabel.Name: forgeapi.checkNewLabel
+NewPullRequest: forgeapi.Client.CreatePR
+NewPullRequest.Body: forgeapi.giteaClient.createPR
+NewPullRequest.Draft: forgeapi.giteaClient.createPR
+NewPullRequest.DueDate: forgeapi.checkNewPR
+NewPullRequest.Labels: forgeapi.Client.CreatePR
+NewPullRequest.MergeAfter: forgeapi.checkNewPR
+NewPullRequest.SourceBranch: forgeapi.checkNewPR
+NewPullRequest.TargetBranch: forgeapi.checkNewPR
+NewPullRequest.Title: forgeapi.checkNewPR
 NewRelease: forgeapi.Client.CreateRelease
 NewRelease.AssetLinks: forgeapi.checkNewRelease
 NewRelease.Body: forgeapi.giteaClient.createRelease
@@ -570,6 +730,10 @@ NewRelease.ReleasedAt: forgeapi.gitlabClient.createRelease
 NewRelease.TagMessage: forgeapi.giteaClient.createRelease
 NewRelease.TagName: forgeapi.checkNewRelease
 NewRelease.Target: forgeapi.giteaClient.createRelease
+NewReview: forgeapi.Client.SubmitReview
+NewReview.Body: forgeapi.checkReview
+NewReview.Event: forgeapi.checkReview
+NewReview.HeadSHA: forgeapi.checkReview
 NewStaticSource: giteatest.Fake.Client
 NewTag: forgeapi.Client.CreateTag
 NewTag.Message: forgeapi.giteaClient.createTag
@@ -586,8 +750,19 @@ OwnerKind: forgeapi.Owner
 OwnerOrg: forgeapi.giteaClient.listOwners
 OwnerUnknown: forgeapi.giteaClient.recordOwnerKind
 OwnerUser: forgeapi.giteaClient.ownNamespace
-PRRef: forgeapi.LabelTarget
+PREdit: forgeapi.Client.EditPR
+PREdit.Body: forgeapi.checkPREdit
+PREdit.DueDate: forgeapi.checkPREdit
+PREdit.MergeAfter: forgeapi.checkPREdit
+PREdit.Title: forgeapi.checkPREdit
+PRRef: forgeapi.Client.CancelAutoMerge
 PRRef.Number: forgeapi.LabelTarget.number
+PRState: forgeapi.MergeOutcome
+PRState.String: an interface's String
+PRStateClosed: forgeapi.giteaPRRecordStates
+PRStateMerged: forgeapi.giteaClient.mergeStatus
+PRStateOpen: forgeapi.giteaPRRecordStates
+PRStateUnknown: merge.prState
 Pacing: forgeapi.ConnectionCaps
 Pacing.CPU: forgeapi.withPacing
 Pacing.CPUGraphQL: forgeapi.withPacing
@@ -602,7 +777,8 @@ Page.Items: actions.ListQueuedRuns
 Page.Moved: forgeapi.giteaClient.listIssues
 Page.Next: actions.union.walk
 Page.Partial: actions.ListQueuedRuns
-Page.Total: forgeapi.giteaClient.listIssues
+Page.RepoForgeID: forgeapi.giteaClient.listPRs
+Page.Total: forgeapi.acrossPage
 ParseRemote: forgeapi.ExampleParseRemote (test)
 Partial: actions.union
 Partial.Fetched: forgeapi.giteaClient.partial
@@ -610,15 +786,15 @@ Partial.OmittedAtLeast: forgeapi.giteaClient.heldKinds
 Partial.Pool: forgeapi.giteaClient.heldKinds
 Partial.Reason: actions.union.walk
 PartialBudget: actions.union.partial
-PartialForbidden: forgeapi.githubRollupRefusal
+PartialForbidden: forgeapi.githubClient.applyChecks
 PartialGraphQLPartial: forgeapi.githubClient.listLabels
-PartialLabelsNotApplied: forgeapi.labelsNotApplied
+PartialLabelsNotApplied: forgeapi.githubClient.createPR
 PartialPaginationCap: actions.union.walk
 PartialProfileHidden: forgeapi.gitlabClient.profileHidden
-PartialRateLimited: forgeapi.ownersHeld
+PartialRateLimited: forgeapi.giteaClient.foldRows
 PartialReason: forgeapi.Counters
 PartialReason.String: forgeapi.pageVerdict
-PartialReserveHeld: forgeapi.ownersHeld
+PartialReserveHeld: forgeapi.giteaClient.foldRows
 PartialResultWindow: actions.union.partial
 PartialSSOWithheld: forgeapi.githubClient.listPartial
 PartialTokenScoped: forgeapi.githubClient.installedOwners
@@ -633,11 +809,43 @@ PoolState.Reset: forgeapi.budgetOf
 Product: forgeapi.ConnectionCaps
 Product.String: actions.TestEveryFunctionIsServedOnGitHubComAndGHES320 (test)
 ProductForgejo: forgeapi.giteaCaps
-ProductGHES: forgeapi.githubClient.capsOf
-ProductGitHubCom: forgeapi.githubClient.capsOf
-ProductGitLab: forgeapi.gitlabCaps
+ProductGHES: forgeapi.armPinsHead
+ProductGitHubCom: forgeapi.armPinsHead
+ProductGitLab: forgeapi.armPinsHead
 ProductGitea: forgeapi.giteaClient.listRuns
 ProductUnknown: forgeapi.giteaClient.establishFamily
+PullRequest: forgeapi.Client.ClosePR
+PullRequest.Action: forgeapi.giteaClient.applyReviews
+PullRequest.Author: forgeapi.giteaClient.normalizePull
+PullRequest.AuthorKind: forgeapi.giteaClient.normalizePull
+PullRequest.Body: forgeapi.giteaClient.normalizePull
+PullRequest.BodyEditedAt: forgeapi.githubClient.normalizePull
+PullRequest.ClosedAt: forgeapi.giteaClient.normalizePull
+PullRequest.Comments: forgeapi.giteaClient.normalizePull
+PullRequest.CreatedAt: forgeapi.giteaClient.normalizePull
+PullRequest.Draft: forgeapi.giteaClient.normalizePull
+PullRequest.DueDate: forgeapi.giteaClient.normalizePull
+PullRequest.FirstDeployedToProductionAt: forgeapi.gitlabClient.pullTimes
+PullRequest.HeadSHA: forgeapi.giteaClient.normalizePull
+PullRequest.Labels: forgeapi.Client.CreatePR
+PullRequest.LatestBuildFinishedAt: forgeapi.gitlabClient.pullTimes
+PullRequest.LatestBuildStartedAt: forgeapi.gitlabClient.pullTimes
+PullRequest.MergeAfter: forgeapi.gitlabClient.normalizePull
+PullRequest.MergedAt: forgeapi.giteaClient.normalizePull
+PullRequest.Partial: forgeapi.Client.CreatePR
+PullRequest.PreparedAt: forgeapi.gitlabClient.normalizePull
+PullRequest.PublishedAt: forgeapi.githubClient.normalizePull
+PullRequest.Ref: forgeapi.giteaClient.applyReviews
+PullRequest.Repo: forgeapi.giteaClient.normalizePull
+PullRequest.RepoForgeID: forgeapi.giteaClient.normalizePull
+PullRequest.ReviewRequested: forgeapi.giteaClient.listMyPRs
+PullRequest.SourceBranch: forgeapi.giteaClient.normalizePull
+PullRequest.SourceRepo: forgeapi.giteaClient.normalizePull
+PullRequest.State: forgeapi.giteaClient.normalizePull
+PullRequest.TargetBranch: forgeapi.giteaClient.normalizePull
+PullRequest.Title: forgeapi.giteaClient.normalizePull
+PullRequest.UpdatedAt: forgeapi.giteaClient.normalizePull
+PullRequest.WebURL: forgeapi.giteaClient.normalizePull
 Quota: forgeapi.Attempt
 Quota.ID: forgeapi.quotaOf
 Quota.Instance: forgeapi.quotaOf
@@ -654,6 +862,7 @@ ReadCacheState.Hits: forgeapi.budgetOf
 ReadCacheState.Misses: forgeapi.budgetOf
 ReadCacheState.Saved: forgeapi.budgetOf
 ReadLimit: forgeapi.FuzzReadLimit (test)
+ReadOption: forgeapi.Client.ReadPR
 Release: forgeapi.Client.CreateRelease
 Release.Assets: forgeapi.giteaClient.normalizeRelease
 Release.Author: forgeapi.giteaClient.normalizeRelease
@@ -744,12 +953,20 @@ RerunScopeUnknown: forgeapi.giteaRerunScope
 RerunScopeWholeRun: forgeapi.giteaRerunScope
 ReservedHeaders: forgeapi.TestOpenAnswersAConstructorsRefusalBeforeAnyRequest (test)
 Result: forgeapi.Answer
-ResultError: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-ResultLimited: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultError: forgeapi.TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt (test)
+ResultLimited: forgeapi.TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt (test)
 ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
-ResultOK: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultOK: forgeapi.TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt (test)
 ResultUnknown: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)
 ResultUnsent: creds.TestAFreshJWTClientSendsEveryRead (test)
+ReviewApprove: forgeapi.giteaReviewEvents
+ReviewComment: forgeapi.checkReview
+ReviewEvent: forgeapi.NewReview
+ReviewEvent.String: forgeapi.reviewVariant
+ReviewEventUnknown: forgeapi.checkReview
+ReviewRequestChanges: forgeapi.giteaReviewEvents
+ReviewsOption: forgeapi.WithReviews
+RotationCursor: forgeapi.BudgetState
 Run: actions.ListWorkflowRuns
 Run.Branch: forgeapi.giteaClient.normalizeRun
 Run.CommittedAt: forgeapi.githubClient.normalizeRun
@@ -813,7 +1030,7 @@ Support: actions.Offered
 Support.String: an interface's String
 SupportNo: forgeapi.archivedOr
 SupportUnknown: actions.Offered
-SupportYes: forgeapi.capRefused
+SupportYes: forgeapi.armPinsHead
 Tag: forgeapi.Client.CreateTag
 Tag.Commit: forgeapi.giteaClient.createTag
 Tag.CreatedAt: forgeapi.gitlabClient.createTag
@@ -876,6 +1093,7 @@ WithCounters: actions.TestARunnerGroupVisibilityOutsideTheTableIsCounted (test)
 WithLabels: forgeapi.TestAnIssueCallItsInputsCannotCarryIsRefusedBeforeAnyRequest (test)
 WithListPages: actions.TestListQueuedRunsMarksAWalkThatStoppedShort (test)
 WithLogger: giteatest.Fake.Client
+WithMergeState: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
 WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
@@ -889,10 +1107,15 @@ WithProbe: forgeapi.TestAOneOwnerListKeepsItsRevalidationOnATokenNoAppHolds (tes
 WithReadCache: creds.identityClient (test)
 WithReadConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithRetries: giteatest.Fake.Client
+WithReviewRequested: forgeapi.TestGitHubListMyPRsSearchesWhatEachScopeAsksAndNamesEachRowsRepository (test)
+WithReviews: forgeapi.TestGitHubListPRsLeavesOutWhatItWasAskedNotToRead (test)
+WithRotationCursor: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
 WithRunState: actions.ExampleListWorkflowRuns (test)
 WithSince: actions.TestAWorkflowRunListRefusesASinceBound (test)
-WithState: forgeapi.TestATagPrefixIsTakenByTheTagListAlone (test)
+WithState: conformance.resolvePR (test)
 WithStatusPages: forgeapi.TestACommitStatusBoundOfZeroSendsNothing (test)
+WithStatusReadsPerInterval: forgeapi.TestGiteaListPRsFoldsNoMoreRowsThanItsIntervalAdmits (test)
+WithStatusTimePerInterval: forgeapi.TestGiteaListPRsUnderAZeroClockAllowanceFoldsNoRow (test)
 WithTagPrefix: forgeapi.TestAContinuationNamesItsTagPrefix (test)
 WithVisibility: forgeapi.TestAContinuationNamesTheVisibilityItWasMintedUnder (test)
 WithWireTransport: giteatest.Fake.Connection
@@ -905,17 +1128,21 @@ giteaClient.resolveSwagger: forgeapi.giteaClient.connectionCaps
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
 giteaClient.witness: forgeapi.openPinned
 giteaMajor: forgeapi.giteaClient.typedUsers
+giteaMergeBlock: forgeapi.giteaClient.mergeBlocks
+giteaOfficialOf: forgeapi.giteaClient.applyReviews
 giteaOpen: forgeapi.giteaNew
 giteaRepoRef: forgeapi.giteaClient.listMyIssues
 githubClient.capsOf: forgeapi.githubClient.connectionCaps
 githubClient.connectionCaps: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubClient.ensurePin: forgeapi.githubClient.listOwners
 githubClient.holdCaps: forgeapi.githubClient.connectionCaps
+githubClient.mintTicket: forgeapi.githubClient.asyncConflict
 githubClient.normalizeRun: forgeapi.githubClient.listedRuns
 githubClient.runState: forgeapi.githubClient.normalizeRun
 githubClient.runTrigger: forgeapi.githubClient.normalizeRun
 githubClient.whoami: forgeapi.TestADeferredVersionReadHoldsNothing (test)
 githubDefinition: forgeapi.githubClient.normalizeRun
+githubDirect: forgeapi.githubClient.normalizePull
 githubListOptions: forgeapi.githubClient.listIssues
 githubMember: forgeapi.githubClient.checkState
 githubNew: forgeapi.detection
@@ -928,11 +1155,13 @@ githubSinceWalk.mint: forgeapi.githubClient.runsSince
 githubSinceWalkAt: forgeapi.githubClient.runsSince
 gitlabCaps: forgeapi.gitlabClient.connectionCaps
 gitlabClient.connectionCaps: forgeapi.TestDetectionPublishesIntoTheHolder (test)
+gitlabClient.directOn: forgeapi.gitlabClient.listPRs
 gitlabClient.heldRefusal: forgeapi.gitlabClient.grantCaps
 gitlabClient.normalizeRun: forgeapi.gitlabClient.listedRuns
+gitlabClient.readVersion: forgeapi.gitlabOpen
 gitlabIssuesSupport: forgeapi.gitlabNormalizeAffordances
 gitlabOpen: forgeapi.gitlabNew
-gitlabRepoRef: forgeapi.gitlabClient.userIssues
+gitlabRepoRef: forgeapi.gitlabClient.forkPath
 labelsNotApplied: forgeapi.Client.CreateIssue
 linkFakeInstance: forgeapi.init
 localError: forgeapi.Client.GrantCaps
@@ -940,6 +1169,7 @@ newTokenAddresses: forgeapi.gitlabTokenFacts
 ownerListing: forgeapi.giteaClient.listOwners
 resolveList: forgeapi.ListAll
 sameOrigin: forgeapi.githubClient.uploadTarget
+versionHolder.fresh: forgeapi.gitlabClient.edition
 versionHolder.held: forgeapi.Client.Caps
 versionHolder.need: forgeapi.seamConn.Version
 versionHolder.outcome: forgeapi.versionHolder.detected
@@ -1534,6 +1764,110 @@ RemoveUserInstallationRepo: apps.TestAUserAddsAndRemovesAnInstallationsRepositor
 SuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 UnsuspendInstallation: apps.TestAnInstallationIsSuspendedUnsuspendedAndDeleted (test)
 
+## package merge (github.com/cplieger/forgeapi/v3/github/merge)
+
+CancelAutoMerge: merge.TestAMergeOnAReplacedRepositoryWritesNothing (test)
+CancelRequest: merge.CancelAutoMerge
+CancelRequest.BaseRef: merge.readConfirmed
+CancelRequest.HeadSHA: merge.readConfirmed
+CancelRequest.MergesWith: merge.readConfirmed
+CancelRequest.MergesWithHeads: merge.readConfirmed
+CancelRequest.RepoForgeID: merge.readConfirmed
+CancelRequest.Trunk: merge.readConfirmed
+Dequeue: merge.TestAMergeOnAReplacedRepositoryWritesNothing (test)
+DurationUnknown: merge.entry
+Entry: merge.Outcome
+Entry.BaseCommit: merge.entry
+Entry.Branch: merge.entry
+Entry.EnqueuedAt: merge.entry
+Entry.Enqueuer: merge.entry
+Entry.EnqueuerKind: merge.entry
+Entry.EstimatedTimeToMerge: merge.entry
+Entry.HeadCommit: merge.entry
+Entry.Jump: merge.entry
+Entry.Position: merge.entry
+Entry.Solo: merge.entry
+Entry.State: merge.CancelAutoMerge
+EntryChecking: merge.entryStates
+EntryLocked: merge.entryStates
+EntryMergeable: merge.entryStates
+EntryNone: merge.CancelAutoMerge
+EntryState: merge.Entry
+EntryUnknown: merge.outcomeOf
+EntryUnmergeable: merge.entryStates
+EntryWaiting: merge.entryStates
+Feature: merge.FeatureUnknown
+FeatureQueue: merge.Offered
+FeatureStack: merge.Offered
+FeatureUnknown: merge.Offered
+ListTargets: merge.TestARenamedRepositoryWithAStackOfEleven (test)
+Merge: merge.TestAMergeOnAReplacedRepositoryWritesNothing (test)
+MergingAllGreen: merge.mergingStrategies
+MergingHeadGreen: merge.mergingStrategies
+MergingStrategy: merge.MergingUnknown
+MergingUnknown: merge.TestReadQueueAnswersTheBranchQueue (test)
+Offered: merge.checkConfirmed
+Outcome: merge.Merge
+Outcome.Attributed: merge.Status
+Outcome.Entry: merge.Merge
+Outcome.Followup: merge.outcomeOf
+Outcome.Observed: merge.outcomeOf
+Outcome.Refusal: merge.mutationOutcome
+Outcome.State: merge.Merge
+Outcome.Ticket: merge.outcomeOf
+OutcomeAccepted: merge.outcomeOf
+OutcomeArmed: merge.action.arm
+OutcomeEnqueued: merge.Status
+OutcomeMerged: merge.Merge
+OutcomeNotQueued: merge.state.outcome
+OutcomeRefused: merge.outcomeOf
+OutcomeState: merge.Outcome
+OutcomeUnknown: merge.TestAMutationsErrorsAnswerByWhetherDataCame (test)
+PositionUnknown: merge.entry
+Queue: merge.ReadQueue
+Queue.Config: merge.ReadQueue
+Queue.NextEntryEstimatedTimeToMerge: merge.ReadQueue
+Queue.URL: merge.ReadQueue
+QueueConfig: merge.Queue
+QueueConfig.CheckResponseTimeout: merge.ReadQueue
+QueueConfig.MaximumEntriesToBuild: merge.ReadQueue
+QueueConfig.MaximumEntriesToMerge: merge.ReadQueue
+QueueConfig.MergeMethod: merge.ReadQueue
+QueueConfig.MergingStrategy: merge.ReadQueue
+QueueConfig.MinimumEntriesToMerge: merge.ReadQueue
+QueueConfig.MinimumEntriesToMergeWaitTime: merge.ReadQueue
+ReadQueue: merge.TestGHESReadsTheQueueFrom319WithoutAStack (test)
+ReadTarget: merge.TestAMutationsErrorsAnswerByWhetherDataCame (test)
+Request: merge.Merge
+Request.ArmLatestHead: merge.checkMerge
+Request.AutoMerge: merge.Merge
+Request.BaseRef: merge.action.mergeRefusal
+Request.HeadSHA: merge.action.async
+Request.Intent: merge.action.method
+Request.Jump: merge.Merge
+Request.MergesWith: merge.action.mergeRefusal
+Request.MergesWithHeads: merge.action.mergeRefusal
+Request.Queue: merge.action.mergeRefusal
+Request.RepoForgeID: merge.Merge
+Request.Strategy: merge.action.method
+Request.Trunk: merge.action.mergeRefusal
+Stack: merge.Target
+Stack.Armed: merge.CancelAutoMerge
+Stack.ArmedBy: merge.CancelAutoMerge
+Stack.Heads: merge.action.differs
+Stack.MergesWith: merge.action.differs
+Stack.Readable: merge.action.differs
+Stack.Trunk: merge.action.branch
+Status: merge.TestAMergeOnAReplacedRepositoryWritesNothing (test)
+Target: merge.ListTargets
+Target.BaseRef: merge.action.branch
+Target.Entry: merge.CancelAutoMerge
+Target.HeadSHA: merge.action.differs
+Target.PR: merge.action.async
+Target.Queue: merge.Merge
+Target.Stack: merge.CancelAutoMerge
+Target.State: merge.Merge
+
 ## package owners (github.com/cplieger/forgeapi/v3/github/owners)
 
 Feature: owners.FeatureUnknown
@@ -1545,3 +1879,501 @@ Plan: owners.ReadPlan
 Plan.Name: owners.ReadPlan
 ReadByID: owners.TestAVersionHeldAnswerCarriesItsState (test)
 ReadPlan: owners.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+
+## package security (github.com/cplieger/forgeapi/v3/github/security)
+
+Advisory: security.Finding
+Advisory.CVE: security.dependabotFinding
+Advisory.CVSSv3: security.dependabotFinding
+Advisory.CVSSv4: security.dependabotFinding
+Advisory.Class: security.dependabotFinding
+Advisory.Description: security.dependabotFinding
+Advisory.EPSSPercentage: security.dependabotFinding
+Advisory.EPSSPercentile: security.dependabotFinding
+Advisory.Identifiers: security.dependabotFinding
+Advisory.PublishedAt: security.dependabotFinding
+Advisory.References: security.dependabotFinding
+Advisory.UpdatedAt: security.dependabotFinding
+Advisory.Vulnerabilities: security.dependabotFinding
+Advisory.Weaknesses: security.dependabotFinding
+Advisory.WithdrawnAt: security.dependabotFinding
+AdvisoryClass: security.Advisory
+AdvisoryGeneral: security.states
+AdvisoryMalware: security.states
+AdvisoryUnknown: security.TestAFilterTheClassDoesNotTakeIsRefusedBeforeAnyRequest (test)
+Assign: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
+Bypass: security.Secret
+Bypass.At: security.secretFinding
+Bypass.By: security.secretFinding
+Bypass.Bypassed: security.secretFinding
+Bypass.RequestComment: security.secretFinding
+Bypass.RequestURL: security.secretFinding
+Bypass.Reviewer: security.secretFinding
+Bypass.ReviewerComment: security.secretFinding
+CVSS: security.Advisory
+CVSS.Score: security.cvss
+CVSS.Vector: security.cvss
+Class: security.Assign
+ClassCode: security.Class.list
+ClassDependency: security.Class.list
+ClassSecret: security.Assign
+ClassUnknown: security.Class.variant
+Classification: security.ClassificationUnknown
+ClassificationGenerated: security.states
+ClassificationLibrary: security.states
+ClassificationSource: security.states
+ClassificationTest: security.states
+ClassificationUnknown: security.TestAMemberOutsideTheSchemaOrNullIsUnknown (test)
+ClearValidity: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
+Closure: security.Finding
+Closure.ApprovedBy: security.codeFinding
+Closure.At: security.codeFinding
+Closure.By: security.codeFinding
+Closure.Comment: security.codeFinding
+Closure.Reason: security.codeFinding
+CodeFilter: security.Filter
+CodeFilter.PR: security.Filter.code
+CodeFilter.Ref: security.Filter.code
+CodeFilter.Severity: security.Filter.code
+CodeFilter.ToolGUID: security.Filter.code
+CodeFilter.ToolName: security.Filter.code
+ConfirmFinding: security.TestAPlantedSecretReachesNoFindingLogOrError (test)
+DependabotFilter: security.Filter
+DependabotFilter.Classes: security.DependabotFilter.set
+DependabotFilter.EPSSPercentage: security.DependabotFilter.set
+DependabotFilter.Ecosystems: security.DependabotFilter.set
+DependabotFilter.HasPatch: security.DependabotFilter.set
+DependabotFilter.Manifests: security.DependabotFilter.set
+DependabotFilter.Packages: security.DependabotFilter.set
+DependabotFilter.Relationships: security.DependabotFilter.set
+DependabotFilter.Scope: security.DependabotFilter.set
+DependabotFilter.Severities: security.DependabotFilter.set
+DependencyScope: security.DependabotFilter
+Feature: security.FeatureUnknown
+FeatureCodeScanning: security.Offered
+FeatureDependabot: security.Offered
+FeatureSecretScanning: security.Offered
+FeatureUnknown: security.TestOfferedAnswersEachClassOnEachProduct (test)
+Filter: security.ListFindings
+Filter.Assignee: security.Filter.code
+Filter.Code: security.Filter.code
+Filter.Dependabot: security.Filter.code
+Filter.Secret: security.Filter.code
+Filter.States: security.Filter.states
+Finding: security.Assign
+Finding.Advisory: security.dependabotFinding
+Finding.Assignees: security.codeFinding
+Finding.AutoDismissedAt: security.dependabotFinding
+Finding.Class: security.codeFinding
+Finding.Closure: security.codeFinding
+Finding.CreatedAt: security.codeFinding
+Finding.FixedAt: security.codeFinding
+Finding.ID: security.codeFinding
+Finding.Instance: security.codeFinding
+Finding.LinkedIssues: security.codeFinding
+Finding.LinkedPRs: security.codeFinding
+Finding.Location: security.codeFinding
+Finding.Package: security.dependabotFinding
+Finding.Repo: security.codeFinding
+Finding.Rule: security.codeFinding
+Finding.Secret: security.secretFinding
+Finding.Severity: security.codeFinding
+Finding.State: security.codeFinding
+Finding.Tool: security.codeFinding
+Finding.UpdatedAt: security.codeFinding
+Finding.WebURL: security.codeFinding
+Flag: security.Bypass
+FlagNo: security.Filter.secret
+FlagUnknown: security.SecretFilter.set
+FlagYes: security.Filter.secret
+Identifier: security.Advisory
+Identifier.Type: security.dependabotFinding
+Identifier.Value: security.dependabotFinding
+Instance: security.Finding
+Instance.AnalysisKey: security.instance
+Instance.Category: security.instance
+Instance.Classifications: security.instance
+Instance.CommitSHA: security.instance
+Instance.Environment: security.instance
+Instance.Location: security.codeFinding
+Instance.Message: security.instance
+Instance.Ref: security.instance
+Instance.State: security.instance
+InstanceFilter: security.ListInstances
+InstanceFilter.PR: security.ListInstances
+InstanceFilter.Ref: security.ListInstances
+LinkedIssue: security.Finding
+LinkedIssue.Number: security.codeFinding
+LinkedIssue.Repo: security.codeFinding
+LinkedIssue.State: security.codeFinding
+LinkedIssue.Title: security.codeFinding
+LinkedIssue.Type: security.codeFinding
+LinkedIssue.WebURL: security.codeFinding
+LinkedPR: security.Finding
+LinkedPR.Draft: security.codeFinding
+LinkedPR.MergedAt: security.codeFinding
+LinkedPR.Number: security.codeFinding
+LinkedPR.Repo: security.codeFinding
+LinkedPR.State: security.codeFinding
+LinkedPR.Title: security.codeFinding
+LinkedPR.WebURL: security.codeFinding
+ListFindings: security.TestAClosedFilterReadsHowEachAlertClosed (test)
+ListInstances: security.TestListInstancesListsEveryPlaceAnAlertStands (test)
+ListLocations: security.TestListLocationsListsEveryPlaceASecretWasFound (test)
+Location: security.Finding
+Location.BlobSHA: security.secretLocation
+Location.CommitSHA: security.instance
+Location.EndColumn: security.instance
+Location.EndLine: security.instance
+Location.JobID: security.secretLocation
+Location.Kind: security.ListLocations
+Location.Path: security.instance
+Location.StartColumn: security.instance
+Location.StartLine: security.instance
+Location.URL: security.secretLocation
+Location.WebURL: security.instance
+Location.WorkflowRunID: security.secretLocation
+LocationActionsLog: security.locationKinds
+LocationCommit: security.locationKinds
+LocationDiscussionBody: security.locationKinds
+LocationDiscussionComment: security.locationKinds
+LocationDiscussionTitle: security.locationKinds
+LocationIssueBody: security.locationKinds
+LocationIssueComment: security.locationKinds
+LocationIssueTitle: security.locationKinds
+LocationKind: security.Location
+LocationPullRequestBody: security.locationKinds
+LocationPullRequestComment: security.locationKinds
+LocationPullRequestReview: security.locationKinds
+LocationPullRequestReviewComment: security.locationKinds
+LocationPullRequestTitle: security.locationKinds
+LocationUnknown: security.TestASecretsPlaceIsToldByTheMemberItsShapeRequires (test)
+LocationWikiCommit: security.locationKinds
+Offered: security.TestEveryFunctionRefusesAnotherFamilyBeforeAnyRequest (test)
+Package: security.Finding
+Package.Ecosystem: security.dependabotFinding
+Package.Manifest: security.dependabotFinding
+Package.Name: security.dependabotFinding
+Package.PatchedVersion: security.dependabotFinding
+Package.Relationship: security.dependabotFinding
+Package.Scope: security.dependabotFinding
+Package.VersionRequirement: security.dependabotFinding
+Package.VulnerableRange: security.dependabotFinding
+Person: security.Bypass
+Person.ID: security.person
+Person.Kind: security.person
+Person.Login: security.person
+Presence: security.ConfirmFinding
+PresenceClosed: security.ConfirmFinding
+PresenceGone: security.refusal
+PresenceOpen: security.ConfirmFinding
+PresenceUnknown: security.ConfirmFinding
+Reason: security.Closure
+ReasonFalsePositive: security.states
+ReasonFixStarted: security.states
+ReasonInaccurate: security.states
+ReasonMitigated: security.states
+ReasonNoBandwidth: security.states
+ReasonNotUsed: security.states
+ReasonRevoked: security.states
+ReasonTolerableRisk: security.states
+ReasonUnknown: security.StateChange.check
+ReasonUsedInTests: security.states
+ReasonWontFix: security.states
+Relationship: security.DependabotFilter
+RelationshipDirect: security.states
+RelationshipInconclusive: security.states
+RelationshipTransitive: security.states
+RelationshipUnknown: security.states
+Rule: security.Finding
+Rule.Description: security.codeFinding
+Rule.Help: security.codeFinding
+Rule.HelpURI: security.codeFinding
+Rule.ID: security.codeFinding
+Rule.Name: security.codeFinding
+Rule.Summary: security.codeFinding
+Rule.Tags: security.codeFinding
+ScopeDevelopment: security.states
+ScopeRuntime: security.states
+ScopeUnknown: security.DependabotFilter.set
+Secret: security.Finding
+Secret.Base64: security.secretFinding
+Secret.Bypass: security.secretFinding
+Secret.Kind: security.secretFinding
+Secret.MoreLocations: security.secretFinding
+Secret.MultiRepo: security.secretFinding
+Secret.Provider: security.secretFinding
+Secret.ProviderSlug: security.secretFinding
+Secret.PubliclyLeaked: security.secretFinding
+Secret.Validity: security.secretFinding
+SecretFilter: security.Filter
+SecretFilter.Bypassed: security.Filter.secret
+SecretFilter.MultiRepo: security.Filter.secret
+SecretFilter.Providers: security.Filter.secret
+SecretFilter.PubliclyLeaked: security.Filter.secret
+SecretFilter.Types: security.Filter.secret
+SecretFilter.Validities: security.Filter.secret
+SetState: security.TestASecretWritesAnswerNeverReachesTheFinding (test)
+SetValidity: security.TestAWriteMemberBelowItsGHESFloorIsRefusedBeforeTheWrite (test)
+Severity: security.DependabotFilter
+SeverityCritical: security.states
+SeverityHigh: security.states
+SeverityInfo: security.states
+SeverityLow: security.states
+SeverityMedium: security.states
+SeverityUnknown: security.TestListFindingsReadsGitHubsSecretScanningExampleWithoutTheSecret (test)
+State: security.Filter
+StateAutoDismissed: security.Filter.states
+StateChange: security.SetState
+StateChange.Comment: security.StateChange.body
+StateChange.DismissalRequest: security.StateChange.body
+StateChange.Reason: security.StateChange.body
+StateChange.State: security.StateChange.body
+StateDismissed: security.Filter.states
+StateFixed: security.Filter.states
+StateOpen: security.ConfirmFinding
+StateResolved: security.Filter.states
+StateUnknown: security.TestAFilterTheClassDoesNotTakeIsRefusedBeforeAnyRequest (test)
+Tool: security.Finding
+Tool.GUID: security.codeFinding
+Tool.Name: security.codeFinding
+Tool.Version: security.codeFinding
+Validity: security.Secret
+ValidityActive: security.SetValidity
+ValidityInactive: security.SetValidity
+ValidityUnknown: security.states
+Vulnerability: security.Advisory
+Vulnerability.Ecosystem: security.dependabotFinding
+Vulnerability.Name: security.dependabotFinding
+Vulnerability.PatchedVersion: security.dependabotFinding
+Vulnerability.Severity: security.dependabotFinding
+Vulnerability.VulnerableRange: security.dependabotFinding
+Weakness: security.Advisory
+Weakness.ID: security.dependabotFinding
+Weakness.Name: security.dependabotFinding
+
+## package merge (github.com/cplieger/forgeapi/v3/gitlab/merge)
+
+DurationUnknown: merge.none
+Entry: merge.Outcome
+Entry.AddedBy: merge.train.entry
+Entry.Branch: merge.ListTargets
+Entry.Duration: merge.none
+Entry.EnqueuedAt: merge.train.entry
+Entry.MergedAt: merge.train.entry
+Entry.PipelineID: merge.train.entry
+Entry.PipelineURL: merge.train.entry
+Entry.Position: merge.none
+Entry.State: merge.ListTargets
+Entry.UpdatedAt: merge.train.entry
+EntryChecking: merge.train.fresh
+EntryMergeable: merge.train.fresh
+EntryMerging: merge.ListTargets
+EntryNone: merge.none
+EntryState: merge.Entry
+EntryUnknown: merge.train.fresh
+EntryUnmergeable: merge.train.fresh
+EntryWaiting: merge.train.entry
+Feature: merge.FeatureUnknown
+FeatureTrain: merge.Offered
+FeatureUnknown: merge.TestTheFirstReadReadsTheVersionOnce (test)
+ListCompleted: merge.TestListCompletedPagesTheFinishedCarsNewestFirst (test)
+ListTargets: merge.TestListTargetsAnswersEveryActiveCarByGitLabsRule (test)
+Merge: merge.TestMergeAddsTheMergeRequestToTheTrain (test)
+Offered: merge.TestEveryFunctionRefusesAnInstanceBelowTheTrainFloor (test)
+Outcome: merge.Merge
+Outcome.Attributed: merge.train.add
+Outcome.Entry: merge.Status
+Outcome.Followup: merge.train.add
+Outcome.Observed: merge.Status
+Outcome.Refusal: merge.refused
+Outcome.State: merge.Status
+OutcomeArmed: merge.Status
+OutcomeEnqueued: merge.train.add
+OutcomeMerged: merge.Status
+OutcomeNotQueued: merge.Status
+OutcomeRefused: merge.refused
+OutcomeState: merge.Outcome
+OutcomeUnknown: merge.TestMergeMapsTheAddsRefusals (test)
+PositionUnknown: merge.none
+ReadTarget: merge.TestACarStatusOutsideTheTableIsUnknown (test)
+Request: merge.Merge
+Request.AutoMerge: merge.Merge
+Request.BaseRef: merge.checkMerge
+Request.HeadSHA: merge.checkMerge
+Request.Intent: merge.checkMerge
+Request.RepoForgeID: merge.Merge
+Status: merge.TestEveryFunctionRefusesAnInstanceBelowTheTrainFloor (test)
+Target: merge.ListCompleted
+Target.Entry: merge.ListTargets
+Target.HeadSHA: merge.onNoTrain
+Target.PR: merge.onNoTrain
+Target.Queue: merge.onNoTrain
+Target.State: merge.onNoTrain
+Target.WebURL: merge.onNoTrain
+
+## package security (github.com/cplieger/forgeapi/v3/gitlab/security)
+
+CVSS: security.Finding
+CVSS.BaseScore: security.walk.finding
+CVSS.OverallScore: security.walk.finding
+CVSS.Severity: security.walk.finding
+CVSS.Vector: security.walk.finding
+CVSS.Vendor: security.walk.finding
+CVSS.Version: security.walk.finding
+Class: security.ClassUnknown
+ClassCode: security.Class.variant
+ClassDependency: security.Class.variant
+ClassOther: security.Class.variant
+ClassSecret: security.Class.variant
+ClassUnknown: security.Class.variant
+ConfirmFinding: security.TestConfirmFindingKeepsAFindingThatReopenedMidWalk (test)
+Coverage: security.CoverageUnknown
+CoverageComplete: security.walk.answer
+CoverageUnknown: security.TestACountAboveTheRowsIsIncomplete (test)
+ExternalIssueLink: security.Finding
+ExternalIssueLink.Reference: security.walk.finding
+ExternalIssueLink.Status: security.walk.finding
+ExternalIssueLink.Title: security.walk.finding
+ExternalIssueLink.Tracker: security.walk.finding
+ExternalIssueLink.WebURL: security.walk.finding
+Filter: security.ListFindings
+Filter.States: security.Filter.states
+Finding: security.Findings
+Finding.CVSS: security.walk.finding
+Finding.Class: security.walk.finding
+Finding.ConfirmedAt: security.walk.finding
+Finding.ConfirmedBy: security.walk.finding
+Finding.DetectedAt: security.walk.finding
+Finding.DismissedAt: security.walk.finding
+Finding.DismissedBy: security.walk.finding
+Finding.DueDate: security.walk.finding
+Finding.EndLine: security.walk.finding
+Finding.External: security.walk.finding
+Finding.FalsePositive: security.walk.finding
+Finding.File: security.walk.finding
+Finding.Host: security.walk.finding
+Finding.ID: security.walk.finding
+Finding.Identifier: security.walk.finding
+Finding.Identifiers: security.walk.finding
+Finding.IssueLinks: security.walk.finding
+Finding.Manifest: security.walk.finding
+Finding.MergeRequests: security.walk.finding
+Finding.MoreLinks: security.walk.finding
+Finding.Package: security.walk.finding
+Finding.Param: security.walk.finding
+Finding.PresentOnDefaultBranch: security.walk.finding
+Finding.Reason: security.walk.finding
+Finding.Repo: security.walk.finding
+Finding.ReportType: security.walk.finding
+Finding.RequestMethod: security.walk.finding
+Finding.RequestPath: security.walk.finding
+Finding.ResolvedAt: security.walk.finding
+Finding.ResolvedBy: security.walk.finding
+Finding.ResolvedOnDefaultBranch: security.walk.finding
+Finding.Scanner: security.walk.finding
+Finding.SecretKind: security.walk.finding
+Finding.Severity: security.walk.finding
+Finding.StartLine: security.walk.finding
+Finding.State: security.walk.finding
+Finding.StateComment: security.walk.finding
+Finding.Title: security.walk.finding
+Finding.UpdatedAt: security.walk.finding
+Finding.Validity: security.walk.finding
+Finding.Version: security.walk.finding
+Finding.WebURL: security.walk.finding
+Findings: security.ListFindings
+Findings.Counted: security.walk.answer
+Findings.Coverage: security.walk.answer
+Findings.Items: security.walk.answer
+Flag: security.Finding
+FlagNo: security.flag
+FlagUnknown: security.flag
+FlagYes: security.flag
+GroupScope: security.TestAGroupReadsEveryProjectBelowIt (test)
+Identifier: security.Finding
+Identifier.ID: security.walk.finding
+Identifier.Name: security.walk.finding
+Identifier.Type: security.walk.finding
+Identifier.URL: security.walk.finding
+InstanceScope: security.TestANullInstanceConnectionIsNotVisible (test)
+IssueLink: security.Finding
+IssueLink.IID: security.walk.finding
+IssueLink.Kind: security.walk.finding
+IssueLink.State: security.walk.finding
+IssueLink.Title: security.walk.finding
+IssueLink.WebURL: security.walk.finding
+LinkCreated: security.severities
+LinkKind: security.IssueLink
+LinkRelated: security.severities
+LinkUnknown: security.TestAValueOutsideGitLabsEnumsIsUnknown (test)
+LinkedMR: security.Finding
+LinkedMR.IID: security.walk.finding
+LinkedMR.State: security.walk.finding
+LinkedMR.Title: security.walk.finding
+LinkedMR.WebURL: security.walk.finding
+ListFindings: security.TestACountAboveTheRowsIsIncomplete (test)
+Person: security.Finding
+Person.ID: security.wirePerson.person
+Person.Username: security.wirePerson.person
+Presence: security.ConfirmFinding
+PresenceClosed: security.ConfirmFinding
+PresenceGone: security.ConfirmFinding
+PresenceOpen: security.ConfirmFinding
+PresenceUnknown: security.ConfirmFinding
+ProjectScope: security.TestACountAboveTheRowsIsIncomplete (test)
+Reason: security.Finding
+ReasonAcceptableRisk: security.reasonNames
+ReasonFalsePositive: security.reasonNames
+ReasonMitigatingControl: security.reasonNames
+ReasonNotApplicable: security.reasonNames
+ReasonUnknown: security.SetState
+ReasonUsedInTests: security.reasonNames
+ReportAPIFuzzing: security.severities
+ReportClusterImageScanning: security.severities
+ReportContainerScanning: security.severities
+ReportContainerScanningForRegistry: security.severities
+ReportCoverageFuzzing: security.severities
+ReportDAST: security.severities
+ReportDependencyScanning: security.severities
+ReportGeneric: security.severities
+ReportSARIF: security.severities
+ReportSAST: security.severities
+ReportSecretDetection: security.severities
+ReportType: security.Finding
+ReportUnknown: security.TestAReportTypeOutsideTheElevenIsUnknown (test)
+Scope: security.GroupScope
+SetState: security.TestADismissalSendsItsReasonAndReadsWhoDismissed (test)
+Severity: security.Finding
+SeverityCritical: security.severities
+SeverityHigh: security.severities
+SeverityInfo: security.severities
+SeverityLow: security.severities
+SeverityMedium: security.severities
+SeverityUnknown: security.severities
+State: security.Filter
+StateChange: security.SetState
+StateChange.Comment: security.SetState
+StateChange.Reason: security.SetState
+StateChange.State: security.SetState
+StateConfirmed: security.severities
+StateDismissed: security.severities
+StateOpen: security.severities
+StateResolved: security.severities
+StateUnknown: security.TestAStateOutsideTheFourIsRefusedBeforeAnyRequest (test)
+Status: security.SetState
+Status.ConfirmedAt: security.SetState
+Status.ConfirmedBy: security.SetState
+Status.DismissedAt: security.SetState
+Status.DismissedBy: security.SetState
+Status.ID: security.SetState
+Status.Reason: security.SetState
+Status.ResolvedAt: security.SetState
+Status.ResolvedBy: security.SetState
+Status.State: security.SetState
+Status.StateComment: security.SetState
+Status.UpdatedAt: security.SetState
+Validity: security.Finding
+ValidityActive: security.severities
+ValidityInactive: security.severities
+ValidityUnknown: security.severities

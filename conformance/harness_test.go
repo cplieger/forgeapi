@@ -110,6 +110,12 @@ type subject struct {
 	owner string
 	label string
 	tag   string
+	// source and target are the branches a pull request the case opens
+	// merges from and into.
+	source string
+	target string
+	// reviewer is the login a review request the case sends asks.
+	reviewer string
 	// issueUnnamed is why a live subject names no issue, empty offline.
 	issueUnnamed string
 	// preludeSent is the requests the case's prelude sent, as the wire
@@ -118,23 +124,33 @@ type subject struct {
 	repo        forgeapi.RepoRef
 	edit        forgeapi.RepoEdit
 	issue       forgeapi.IssueRef
+	pr          forgeapi.PRRef
 	run         forgeapi.RunRef
+	// forgeID is the repository's forge id, which a merge confirms.
+	forgeID int64
+	// ticket is the merge ticket a prelude's merge answered.
+	ticket forgeapi.MergeTicket
 }
 
 // canonicalSubject is the subject every offline case addresses.
 func canonicalSubject(p spec.Product) subject {
 	return subject{
-		product: p,
-		ref:     headSHA,
-		owner:   owner,
-		label:   labelName,
-		tag:     releaseTag,
-		repo:    repoRef(p),
+		product:  p,
+		ref:      headSHA,
+		owner:    owner,
+		label:    labelName,
+		tag:      releaseTag,
+		source:   sourceBranch,
+		target:   targetBranch,
+		reviewer: "example-reviewer",
+		repo:     repoRef(p),
 		edit: forgeapi.RepoEdit{
 			Description: new(repoDesc), Visibility: new(forgeapi.VisibilityPublic), Topics: &[]string{repoTopic}, DefaultBranch: new(targetBranch),
 		},
-		issue: forgeapi.IssueRef{Number: issueNumber},
-		run:   forgeapi.RunRef{ID: runID},
+		issue:   forgeapi.IssueRef{Number: issueNumber},
+		pr:      forgeapi.PRRef{Number: prNumber},
+		run:     forgeapi.RunRef{ID: runID},
+		forgeID: repoForgeID,
 	}
 }
 
@@ -147,6 +163,7 @@ func liveSubject(p spec.Product) subject {
 		s.owner = s.repo.Selector[:i]
 	}
 	s.ref = env(p, "REF", defaultLiveRef(p))
+	s.reviewer = env(p, "REVIEWER", "")
 	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
 	return s
 }

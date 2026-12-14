@@ -193,6 +193,7 @@ func (e *attemptEnds) only(t *testing.T) Answered {
 func TestAfterIsToldWhetherTheRequestLeftAndHowTheAttemptReads(t *testing.T) {
 	read := Request{Op: "ReadPR", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/pulls/1"}
 	write := Request{Op: "MergePR", Method: http.MethodPut, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/pulls/1/merge"}
+	mutation := Request{Op: "MergePR", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/graphql", Document: true, Body: map[string]string{"query": "mutation{m}"}}
 	for _, test := range []struct {
 		name     string
 		body     string
@@ -214,6 +215,10 @@ func TestAfterIsToldWhetherTheRequestLeftAndHowTheAttemptReads(t *testing.T) {
 		{name: "a_write_answered_5xx", req: write, status: http.StatusBadGateway, dispatch: DispatchAnswered, result: ResultUnknown},
 		{name: "a_write_answered_a_redirect", req: write, status: http.StatusMultipleChoices, dispatch: DispatchAnswered, result: ResultUnknown},
 		{name: "a_write_whose_body_is_refused", req: write, status: http.StatusOK, body: `{"a":1,"a":2}`, dispatch: DispatchAnswered, result: ResultUnknown},
+		{name: "a_mutation_answered", req: mutation, status: http.StatusOK, body: `{"data":{"m":{"ok":true}}}`, dispatch: DispatchAnswered, result: ResultOK},
+		{name: "a_mutation_refused_before_it_ran", req: mutation, status: http.StatusOK, body: `{"errors":[{"message":"Variable $id of type ID! was provided invalid value"}]}`, dispatch: DispatchAnswered, result: ResultError},
+		{name: "a_mutation_erring_beside_its_data", req: mutation, status: http.StatusOK, body: `{"data":{"m":null},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible"}]}`, dispatch: DispatchAnswered, result: ResultUnknown},
+		{name: "a_mutation_erring_with_null_data", req: mutation, status: http.StatusOK, body: `{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible"}]}`, dispatch: DispatchAnswered, result: ResultUnknown},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

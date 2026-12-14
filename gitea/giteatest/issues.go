@@ -198,6 +198,18 @@ func (s *Issues) holds(q *issueFilter, repo string, is *Issue) bool {
 	return true
 }
 
+// labelRecords is the records of the labels ids name in repo.
+func (s *Issues) labelRecords(repo string, ids []int64) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	carried := s.carried(repo, &Issue{Labels: ids})
+	out := make([]map[string]any, 0, len(carried))
+	for i := range carried {
+		out = append(out, s.labelRecord(repo, &carried[i]))
+	}
+	return out
+}
+
 // carried is the labels is carries; s.mu is held.
 func (s *Issues) carried(repo string, is *Issue) []Label {
 	owner, _, _ := strings.Cut(repo, "/")
@@ -232,8 +244,12 @@ func (s *Issues) list(w http.ResponseWriter, r *http.Request, repo string) {
 // reads, under the owner the query names, as the search route does with
 // created=true (gitea-src routers/api/v1/repo/issue.go SearchIssues).
 func (s *Issues) search(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("type") == "pulls" {
+		s.f.Pulls.search(w, r)
+		return
+	}
 	q, login := filterOf(r), s.f.login()
-	owner, created := r.URL.Query().Get("owner"), r.URL.Query().Get(keyCreated) == valueTrue
+	owner, created := r.URL.Query().Get(keyOwner), r.URL.Query().Get(keyCreated) == valueTrue
 	s.f.mu.Lock()
 	type held struct {
 		full string
@@ -257,7 +273,7 @@ func (s *Issues) search(w http.ResponseWriter, r *http.Request) {
 			}
 			rec := s.record(x.full, is)
 			o, name, _ := strings.Cut(x.full, "/")
-			rec["repository"] = map[string]any{keyID: x.id, keyName: name, "owner": o, keyFullName: x.full}
+			rec["repository"] = map[string]any{keyID: x.id, keyName: name, keyOwner: o, keyFullName: x.full}
 			rows = append(rows, rec)
 		}
 	}
@@ -346,7 +362,7 @@ func setDeadline(w http.ResponseWriter, r *http.Request, _ string, is *Issue) {
 	if body.DueDate != nil {
 		is.DueDate = body.DueDate.UTC()
 	}
-	sendAt(w, http.StatusCreated, map[string]any{"due_date": stamp(is.DueDate)})
+	sendAt(w, http.StatusCreated, map[string]any{keyDueDate: stamp(is.DueDate)})
 }
 
 // lock sets the issue's lock and answers 204; Forgejo's lock requires a
@@ -465,14 +481,14 @@ func (s *Issues) record(repo string, is *Issue) map[string]any {
 	}
 	var pull any
 	if is.PullRequest {
-		pull = map[string]any{"merged": false, "merged_at": nil, keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(is.Number)}
+		pull = map[string]any{keyMerged: false, keyMergedAt: nil, keyWebURL: s.f.WebURL() + "/" + repo + "/pulls/" + strconv.Itoa(is.Number)}
 	}
 	return map[string]any{
 		keyID: is.ID, keyURL: s.f.APIURL() + "/repos/" + repo + "/issues/" + strconv.Itoa(is.Number),
 		keyWebURL: s.f.WebURL() + "/" + repo + "/issues/" + strconv.Itoa(is.Number), keyNumber: is.Number,
 		keyUser: s.f.person(is.Author), keyTitle: is.Title, keyBody: is.Body, keyLabels: labels, keyState: is.State,
-		"is_locked": is.Locked, "comments": is.Comments, keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt),
-		"closed_at": stamp(is.ClosedAt), "due_date": stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
+		"is_locked": is.Locked, keyComments: is.Comments, keyCreatedAt: stamp(is.CreatedAt), keyUpdatedAt: stamp(is.UpdatedAt),
+		keyClosedAt: stamp(is.ClosedAt), keyDueDate: stamp(is.DueDate), "pull_request": pull, keyAssets: []any{},
 	}
 }
 

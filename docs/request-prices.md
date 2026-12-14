@@ -14,6 +14,25 @@ On GitHub, the run route serves one created filter through a result window of 1,
 
 On GitHub, `AddReleaseAsset` sends the asset to the connection's upload root, `uploads.github.com` on github.com, `uploads.SUBDOMAIN.ghe.com` on GHE.com and the instance's `/api/uploads` on GitHub Enterprise Server, never to the address the release's answer names, and refuses the upload with `CodeAnswerMismatch` where that address is on another origin. It spends the core pool, as the connection's other REST writes do.
 
+## Pull request rows
+
+On GitHub and GitLab, `ListPRs`, `ListMyPRs` and `ReadPR` read each row's checks and reviews inside the one document that lists the rows, so `WithReviews(false)` and `WithMergeState(false)` save no request there, only a smaller document. On Gitea and Forgejo, `ListPRs` reads each row's head statuses and its reviews with a request each, so a row costs 2 requests beside its page, and `ReadPR` adds one review read. Pass `WithReviews(false)` to drop the review reads: every pull request then answers `Approvals` and `ChangesRequested` as `CountUnknown`.
+
+Those per-row reads are bounded per client. `WithStatusReadsPerInterval` sets how many rows a client folds in each rolling interval, 20 by default, and `WithStatusTimePerInterval` the interval and the wall clock its reads may spend, 60 seconds by default. A row past either bound is answered with its checks and reviews unknown and marked `PartialBudget`, and the client folds the rows in rotation, so the rows one interval could not reach are read first in the next. `BudgetState.RotationCursor` reports where the rotation stands. Store it and pass it back with `WithRotationCursor` when you build the next client, so a poller that opens a client per run still reaches every row.
+
+## The merge's reads
+
+`MergePR` and `CancelAutoMerge` read their target before the write, and those reads, like the write, belong to the call. Under `PersonAction`, they pass the reserve, and so do the reads you make around the merge, such as a `MergeStatus` after it, up to the number you name:
+
+```go
+ctx = forgeapi.PersonAction(ctx, 1)
+out, err := client.MergePR(ctx, repo, pr, req)
+if err == nil && out.Followup != nil {
+    status, err := client.MergeStatus(ctx, repo, pr, req.RepoForgeID)
+    ...
+}
+```
+
 ## Revalidated reads
 
 A published figure counts the requests the instance bills. On GitHub, a `304 Not Modified` answer to an authorized conditional request bills nothing, so an authorized REST read the [read cache](read-cache.md) answers from a held copy costs `0`, and so does a call answered whole that way. Those GitHub cells publish a range starting at `0`. A failed attempt still counts, and on every other product a `304` counts as one request.

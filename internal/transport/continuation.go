@@ -78,6 +78,9 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 	if set.StateSet {
 		filter += "state:" + strconv.Itoa(int(set.State))
 	}
+	if set.ReviewRequested {
+		filter += "review_requested"
+	}
 	if set.SinceSet {
 		filter += "since:" + strconv.FormatInt(set.Since.Unix(), 10)
 	}

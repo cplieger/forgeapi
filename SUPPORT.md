@@ -37,6 +37,22 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `Client.DeleteLabel` | supported | supported | supported | supported |
 | `Client.CommitStatus` | supported | supported | supported | supported |
 | `Client.SetCommitStatus` | supported | supported | supported | supported |
+| `Client.ListPRs` | supported | supported | supported | supported |
+| `Client.ReadPR` | supported | supported | supported | supported |
+| `Client.ListMyPRs` | supported | supported | supported | supported |
+| `Client.CreatePR` | supported | supported | supported | supported |
+| `Client.ClosePR` | supported | supported | supported | supported |
+| `Client.ReopenPR` | supported | supported | supported | supported |
+| `Client.RerunFailedChecks` | supported | supported | supported | supported |
+| `Client.EditPR` | supported | supported | supported | supported |
+| `Client.SetDraft` | supported | supported | supported | supported |
+| `Client.SubmitReview` | supported | supported | supported | supported |
+| `Client.RequestReview` | supported | supported | supported | supported |
+| `Client.UpdateBranch` | supported | supported | supported | supported |
+| `Client.MergePR` | supported | supported | supported | supported |
+| `Client.MergeResult` | supported | unsupported | unsupported | unsupported |
+| `Client.MergeStatus` | supported | supported | supported | supported |
+| `Client.CancelAutoMerge` | supported | supported | supported | supported |
 | `Client.ListRuns` | supported | supported | supported | supported |
 | `Client.ReadRun` | supported | supported | supported | supported |
 | `Client.RerunFailedRun` | supported | supported | supported | supported |
@@ -130,11 +146,54 @@ Where a product departs from the normalized contract, the operation's own godoc 
 | `apps.RemoveUserInstallationRepo` | supported | unsupported | unsupported | unsupported |
 | `apps.ConvertManifest` | supported | unsupported | unsupported | unsupported |
 
+## Extension `github/merge`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `merge.ListTargets` | supported | unsupported | unsupported | unsupported |
+| `merge.ReadTarget` | supported | unsupported | unsupported | unsupported |
+| `merge.ReadQueue` | supported | unsupported | unsupported | unsupported |
+| `merge.Merge` | supported | unsupported | unsupported | unsupported |
+| `merge.Status` | supported | unsupported | unsupported | unsupported |
+| `merge.CancelAutoMerge` | supported | unsupported | unsupported | unsupported |
+| `merge.Dequeue` | supported | unsupported | unsupported | unsupported |
+
+## Extension `github/security`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `security.ListFindings` | supported | unsupported | unsupported | unsupported |
+| `security.ConfirmFinding` | supported | unsupported | unsupported | unsupported |
+| `security.SetState` | supported | unsupported | unsupported | unsupported |
+| `security.Assign` | supported | unsupported | unsupported | unsupported |
+| `security.SetValidity` | supported | unsupported | unsupported | unsupported |
+| `security.ClearValidity` | supported | unsupported | unsupported | unsupported |
+| `security.ListInstances` | supported | unsupported | unsupported | unsupported |
+| `security.ListLocations` | supported | unsupported | unsupported | unsupported |
+
 ## Extension `gitlab/ci`
 
 | Operation | GitHub | GitLab | Gitea | Forgejo |
 | --- | --- | --- | --- | --- |
 | `ci.PlayManualJobs` | unsupported | supported | unsupported | unsupported |
+
+## Extension `gitlab/merge`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `merge.ListTargets` | unsupported | supported | unsupported | unsupported |
+| `merge.ReadTarget` | unsupported | supported | unsupported | unsupported |
+| `merge.Merge` | unsupported | supported | unsupported | unsupported |
+| `merge.Status` | unsupported | supported | unsupported | unsupported |
+| `merge.ListCompleted` | unsupported | supported | unsupported | unsupported |
+
+## Extension `gitlab/security`
+
+| Operation | GitHub | GitLab | Gitea | Forgejo |
+| --- | --- | --- | --- | --- |
+| `security.ListFindings` | unsupported | supported | unsupported | unsupported |
+| `security.ConfirmFinding` | unsupported | supported | unsupported | unsupported |
+| `security.SetState` | unsupported | supported | unsupported | unsupported |
 
 ## Extension `gitea/actions`
 
@@ -184,6 +243,28 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `DeleteLabel` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `CommitStatus` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `SetCommitStatus` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListPRs` | every call | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ReadPR` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyPRs:credential` | without WithOwner | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyPRs:owner` | WithOwner naming a login with a character other than a digit | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ListMyPRs:digitowner` | WithOwner naming a login of digits alone | `graphql`, estimate 6, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreatePR:nolabels` | with no Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CreatePR:labels` | with Labels | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ClosePR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `ReopenPR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `RerunFailedChecks` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `EditPR` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SetDraft` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SubmitReview:approve` | with ReviewApprove | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SubmitReview:request_changes` | with ReviewRequestChanges | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `SubmitReview:comment` | with ReviewComment | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `RequestReview` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `UpdateBranch:merge` | with Rebase false | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `UpdateBranch:rebase` | with Rebase | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `MergePR` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `MergeResult` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `MergeStatus` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
+| `CancelAutoMerge` | every call | `graphql`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ListRuns` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `ReadRun` | every call | `core`, estimate 1, 1 point | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
 | `RerunFailedRun` | every call | `core`, estimate 1, 5 points | `throttle_authenticated_api`, estimate 1 | `service`, estimate 1 | `service`, estimate 1 |
@@ -276,7 +357,44 @@ Every exchange is charged from its first send to the pool its row names for the 
 | `apps.AddUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.RemoveUserInstallationRepo` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
 | `apps.ConvertManifest` | every call | `integration_manifest`, estimate 1, 5 points, served anonymously | sends nothing | sends nothing | sends nothing |
+| `merge.ListTargets` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.ReadTarget` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.ReadQueue` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.Merge` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.Status` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.CancelAutoMerge` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `merge.Dequeue` | every call | `graphql`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ListFindings:code` | ClassCode | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ListFindings:dependency` | ClassDependency | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ListFindings:secret` | ClassSecret | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ConfirmFinding:code` | ClassCode | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ConfirmFinding:dependency` | ClassDependency | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ConfirmFinding:secret` | ClassSecret | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.SetState:code` | ClassCode | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.SetState:dependency` | ClassDependency | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.SetState:secret` | ClassSecret | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.Assign:code` | ClassCode | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.Assign:dependency` | ClassDependency | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.Assign:secret` | ClassSecret | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.SetValidity` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.ClearValidity` | every call | `core`, estimate 1, 5 points | sends nothing | sends nothing | sends nothing |
+| `security.ListInstances` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
+| `security.ListLocations` | every call | `core`, estimate 1, 1 point | sends nothing | sends nothing | sends nothing |
 | `ci.PlayManualJobs` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.ListTargets` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.ReadTarget` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.Merge` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.Status` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `merge.ListCompleted` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ListFindings:code` | ClassCode | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ListFindings:dependency` | ClassDependency | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ListFindings:secret` | ClassSecret | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ListFindings:other` | ClassOther | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.ConfirmFinding` | every call | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.SetState:confirm` | StateConfirmed | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.SetState:resolve` | StateResolved | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.SetState:dismiss` | StateDismissed | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
+| `security.SetState:revert` | StateOpen | sends nothing | `throttle_authenticated_api`, estimate 1 | sends nothing | sends nothing |
 | `actions.RerunRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | `service`, estimate 1 |
 | `actions.ApproveRun` | every call | sends nothing | sends nothing | `service`, estimate 1 | sends nothing |
 

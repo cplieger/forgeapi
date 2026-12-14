@@ -194,7 +194,7 @@ func TestAWholeWalkOfTheInventoryHoldsItsKeysAndTotal(t *testing.T) {
 		var pages atomic.Int32
 		_, err := forgeapi.ListAll(t.Context(), func(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
 			if pages.Add(1) == 2 {
-				f.Answer(inventoryRoute, http.StatusOK, pageOf(3, 2))
+				f.Answer(inventoryRoute, http.StatusOK, nil, pageOf(3, 2))
 			}
 			return apps.ListInstallationRepos(ctx, c, opts...)
 		}, func(r forgeapi.Repository) int64 { return r.ForgeID }, forgeapi.WithPageBound(2))
@@ -208,7 +208,7 @@ func TestAWholeWalkOfTheInventoryHoldsItsKeysAndTotal(t *testing.T) {
 		var pages atomic.Int32
 		all, err := forgeapi.ListAll(t.Context(), func(ctx context.Context, opts ...forgeapi.ListOption) (forgeapi.Page[forgeapi.Repository], error) {
 			if pages.Add(1) == 2 {
-				f.Answer(inventoryRoute, http.StatusOK, pageOf(3, 4))
+				f.Answer(inventoryRoute, http.StatusOK, nil, pageOf(3, 4))
 			}
 			return apps.ListInstallationRepos(ctx, c, opts...)
 		}, func(r forgeapi.Repository) int64 { return r.ForgeID }, forgeapi.WithPageBound(2))
@@ -268,7 +268,7 @@ func TestReadInstallationRepoAsksTheAppWhetherTheInstallationHoldsAPublicReposit
 				lookup = "GET /repos/elsewhere/public/installation"
 			}
 			if test.answer != "" {
-				f.Answer(lookup, cmp.Or(test.status, http.StatusOK), test.answer)
+				f.Answer(lookup, cmp.Or(test.status, http.StatusOK), nil, test.answer)
 			}
 			var logs bytes.Buffer
 			c := installationClient(t, f, creds.FullGrant(), forgeapi.WithLogger(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
@@ -339,7 +339,7 @@ func TestReadInstallationRepoAsksNothingMoreOfAnInternalRepository(t *testing.T)
 func TestReadInstallationRepoRefusesAnAnswerNamingAnotherRepository(t *testing.T) {
 	f := estate(t, forgeapi.ProductGitHubCom)
 	c := installationClient(t, f, creds.FullGrant())
-	f.Answer(readCRoute, http.StatusOK, `{"id":4,"name":"d","full_name":"octo-org/d","owner":{"login":"octo-org","id":7,"type":"Organization"}}`)
+	f.Answer(readCRoute, http.StatusOK, nil, `{"id":4,"name":"d","full_name":"octo-org/d","owner":{"login":"octo-org","id":7,"type":"Organization"}}`)
 	if _, err := apps.ReadInstallationRepo(t.Context(), c, 3); asError(t, err).Code != forgeapi.CodeAnswerMismatch {
 		t.Errorf("ReadInstallationRepo(3) answered 4 = %v, want %q", err, forgeapi.CodeAnswerMismatch)
 	}
@@ -405,9 +405,9 @@ func TestARepositorysCloneTokenReachesNoOutput(t *testing.T) {
 	var out outputs
 	c := installationClient(t, f, creds.FullGrant())
 	user := f.Client(t, "ghu_example", out.options()...)
-	f.Answer(inventoryRoute, http.StatusOK, `{"total_count":1,"repositories":[`+record+`]}`)
-	f.Answer(readCRoute, http.StatusOK, record)
-	f.Answer("GET /user/installations/42/repositories", http.StatusOK, `{"total_count":1,"repositories":[`+record+`]}`)
+	f.Answer(inventoryRoute, http.StatusOK, nil, `{"total_count":1,"repositories":[`+record+`]}`)
+	f.Answer(readCRoute, http.StatusOK, nil, record)
+	f.Answer("GET /user/installations/42/repositories", http.StatusOK, nil, `{"total_count":1,"repositories":[`+record+`]}`)
 	var got []any
 	listed, err := apps.ListInstallationRepos(t.Context(), c)
 	got = append(got, listed, err)

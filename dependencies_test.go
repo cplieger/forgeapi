@@ -108,9 +108,12 @@ func TestTheBaseImportsNoExtension(t *testing.T) {
 	if len(extensions) == 0 {
 		t.Fatal("Setup: spec.Table names no extension package, so this rule would hold nothing")
 	}
-	for _, line := range run(t, "go", "list", "-f", `{{.ImportPath}}{{"\t"}}{{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}`, "./...") {
-		pkg, imports, _ := strings.Cut(line, "\t")
-		if extensions[pkg] {
+	for _, line := range run(t, "go", "list", "-f", `{{.ImportPath}}{{"\t"}}{{len .GoFiles}}{{"\t"}}{{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}`, "./...") {
+		pkg, rest, _ := strings.Cut(line, "\t")
+		files, imports, _ := strings.Cut(rest, "\t")
+		// A package of tests alone is compiled by no build of the module, so
+		// it may hold an extension beside the base.
+		if extensions[pkg] || files == "0" {
 			continue
 		}
 		for dep := range strings.FieldsSeq(imports) {

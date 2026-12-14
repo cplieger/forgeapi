@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptrace"
@@ -13,6 +14,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/callmark"
 	"github.com/cplieger/forgeapi/v3/internal/limits"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/go/jsonx"
 )
 
 // Attempt is one physical attempt as the attempt hook is told of it. It is a
@@ -73,9 +75,9 @@ type Result int
 
 // The Result members.
 const (
-	// ResultUnknown is a write answered 5xx or with a status no row maps, or
+	// ResultUnknown is a write answered 5xx or with a status no row maps,
 	// answered success with a body cut short, over its cap or refused by the
-	// whole-body validation.
+	// whole-body validation, or a mutation answered errors beside its data.
 	ResultUnknown Result = iota
 	// ResultOK is an answer the exchange reads as success: a 2xx, a 304, or a
 	// status its row lists as an answer.
@@ -362,7 +364,7 @@ func (h hooked) RoundTrip(r *http.Request) (*http.Response, error) {
 		ans.Pool, out.name = own(pool), pool
 		ans.Status, ans.NotModified = resp.StatusCode, resp.StatusCode == http.StatusNotModified
 		ans.Reading, ans.Dispatch = out.reading, DispatchAnswered
-		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).unread())
+		ans.Result = resultOf(&decl, resp.StatusCode, out.reading.Limited, bodyCheckOn(ctx).unread(), body)
 		ans.Billed = billed(h.conn.freeNotModified, r, resp.StatusCode)
 		out.free = !ans.Billed
 		ans.Cost, ans.CostKnown = h.conn.costOf(&decl, ans.Billed, body)
@@ -426,9 +428,9 @@ func (h hooked) before(ctx context.Context, a *Attempt, leave func()) error {
 }
 
 // resultOf reads an answered attempt: a limited answer first, a document's
-// limit at 200 included, then success, and on a write a status that cannot
-// prove the forge did not act is unknown.
-func resultOf(decl *declared, status int, limited, unread bool) Result {
+// limit at 200 included, then success, a mutation's by its envelope, and on
+// a write a status that cannot prove the forge did not act is unknown.
+func resultOf(decl *declared, status int, limited, unread bool, body []byte) Result {
 	success := status/100 == 2 || status == http.StatusNotModified || slices.Contains(decl.answers, status)
 	write := decl.kind == ExchangeWrite
 	switch {
@@ -436,12 +438,33 @@ func resultOf(decl *declared, status int, limited, unread bool) Result {
 		return ResultLimited
 	case success && unread && write:
 		return ResultUnknown
+	case success && write && decl.document:
+		return mutationResult(body)
 	case success && !unread:
 		return ResultOK
 	case write && status/100 != 4:
 		return ResultUnknown
 	}
 	return ResultError
+}
+
+// mutationResult reads a document write answered success by its envelope:
+// errors with no data entry mean the document never executed, and errors
+// beside a data entry, null included, mean it may have
+// (https://spec.graphql.org/October2021/#sec-Data).
+func mutationResult(body []byte) Result {
+	var envelope map[string]json.RawMessage
+	if jsonx.Unmarshal(body, &envelope, jsonx.Limits{}) != nil {
+		return ResultOK
+	}
+	errs, data := envelope["errors"], envelope["data"]
+	switch {
+	case len(errs) == 0 || string(errs) == "null" || string(errs) == "[]":
+		return ResultOK
+	case data == nil:
+		return ResultError
+	}
+	return ResultUnknown
 }
 
 // costOf is what an answered attempt drew from its pool: 1 for a billed

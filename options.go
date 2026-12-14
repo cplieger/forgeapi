@@ -25,6 +25,9 @@ const (
 	// status folds, a bound of its own because the status routes page at the
 	// forge's own size and no fold total reveals a cut.
 	DefaultStatusPages = 3
+	// DefaultStatusReadsPerInterval is how many folded statuses one client
+	// reads per rolling interval ([Budget.StatusReadsPerInterval]).
+	DefaultStatusReadsPerInterval = 20
 	// DefaultMutationReserve is the budget the governor holds back from reads,
 	// in the instance's own units, when no [WithMutationReserve] is given: room
 	// for a burst of mutations and their reads, one per cent of GitHub's hourly
@@ -53,6 +56,10 @@ const (
 	// mutative requests. It is a library default rather than something a
 	// standalone consumer has to discover from a secondary rate limit.
 	DefaultMutationInterval = time.Second
+	// DefaultStatusTimePerInterval is the rolling interval of folded-status
+	// reads and the wall clock they may spend in it
+	// ([Budget.StatusTimePerInterval]).
+	DefaultStatusTimePerInterval = 60 * time.Second
 )
 
 // Budget is what one connection is allowed to spend. It is read and never
@@ -63,9 +70,16 @@ const (
 type Budget struct {
 	// ListPages is the page cap per list operation. [WithListPages] sets it.
 	ListPages int
-	// StatusPages is the page cap on one commit status's contexts.
-	// [WithStatusPages] sets it.
+	// StatusPages is the page cap on one commit status's contexts, which
+	// also bounds [Client.ReadPR]'s fold. [WithStatusPages] sets it.
 	StatusPages int
+	// StatusReadsPerInterval is how many folded statuses one client reads
+	// per rolling interval on the forges whose pull request list folds each
+	// row with a request of its own, Gitea and Forgejo. A row past it is
+	// marked [PartialBudget] and read first in a later interval, which the
+	// [RotationCursor] carries across clients. [WithStatusReadsPerInterval]
+	// sets it.
+	StatusReadsPerInterval int
 	// Retries is the per-request retry cap, an upper bound ([DefaultRetries]).
 	// [WithRetries] sets it, and a zero there is no retries.
 	Retries int
@@ -78,6 +92,11 @@ type Budget struct {
 	// OperationTimeout bounds one operation, applied as a context deadline.
 	// [WithOperationTimeout] sets it.
 	OperationTimeout time.Duration
+	// StatusTimePerInterval is the wall clock those folded-status reads may
+	// spend in one rolling interval, which is this long; a read that would
+	// not fit what remains of it is not sent and its row is marked
+	// [PartialBudget]. [WithStatusTimePerInterval] sets it.
+	StatusTimePerInterval time.Duration
 	// MutationInterval is the minimum gap between mutations.
 	// [WithMutationInterval] sets it.
 	MutationInterval time.Duration
@@ -88,13 +107,15 @@ type Budget struct {
 // consumer moves a number one option at a time. Each call returns a fresh value.
 func DefaultBudget() Budget {
 	return Budget{
-		ListPages:           DefaultListPages,
-		StatusPages:         DefaultStatusPages,
-		Retries:             DefaultRetries,
-		ReadConcurrency:     DefaultReadConcurrency,
-		MutationConcurrency: DefaultMutationConcurrency,
-		OperationTimeout:    DefaultOperationTimeout,
-		MutationInterval:    DefaultMutationInterval,
+		ListPages:              DefaultListPages,
+		StatusPages:            DefaultStatusPages,
+		StatusReadsPerInterval: DefaultStatusReadsPerInterval,
+		Retries:                DefaultRetries,
+		ReadConcurrency:        DefaultReadConcurrency,
+		MutationConcurrency:    DefaultMutationConcurrency,
+		OperationTimeout:       DefaultOperationTimeout,
+		StatusTimePerInterval:  DefaultStatusTimePerInterval,
+		MutationInterval:       DefaultMutationInterval,
 	}
 }
 
@@ -215,6 +236,34 @@ func WithListPages(n int) Option {
 // Default: [DefaultStatusPages].
 func WithStatusPages(n int) Option {
 	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusPages = n })
+}
+
+// WithStatusReadsPerInterval sets [Budget.StatusReadsPerInterval].
+// Zero issues none, which marks every such row [PartialBudget]. The rotation is
+// fair within one list: a caller sweeping several repositories' lists gives
+// the first ones the reads.
+//
+// Default: [DefaultStatusReadsPerInterval].
+func WithStatusReadsPerInterval(n int) Option {
+	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusReadsPerInterval = n })
+}
+
+// WithStatusTimePerInterval sets [Budget.StatusTimePerInterval].
+// Zero allows none.
+//
+// Default: [DefaultStatusTimePerInterval].
+func WithStatusTimePerInterval(d time.Duration) Option {
+	return optionFunc(func(s *transport.Settings) { s.Bounds.StatusTimePerInterval = d })
+}
+
+// WithRotationCursor hands this client the [RotationCursor] a previous one
+// reported in [BudgetState.RotationCursor], so its folds resume where that
+// one stopped. A malformed one, checked as [ValidateCursor] checks a page
+// cursor, is refused [CodeCursorInvalid] when the client is opened.
+//
+// Default: the empty cursor, a first run.
+func WithRotationCursor(c RotationCursor) Option {
+	return optionFunc(func(s *transport.Settings) { s.RotationCursor = string(c) })
 }
 
 // WithRetries sets the per-request retry cap. Zero means no retries, one
@@ -445,14 +494,14 @@ func WithAfter(c Cursor) ListOption {
 	return listOptionFunc(func(s *transport.ListSettings) { s.After = transport.Cursor(c) })
 }
 
-// WithOwner scopes [Client.ListRepos] to one owner's repositories and
-// [Client.ListMyIssues] to every open issue in them: a login, or on GitLab a
-// group's full path. An unresolved owner answers [CodeOwnerUnresolved], or an
+// WithOwner scopes [Client.ListRepos] to one owner's repositories, and
+// [Client.ListMyPRs] and [Client.ListMyIssues] to every open pull request or
+// issue in them: a login, or on GitLab a group's full path. An unresolved owner answers [CodeOwnerUnresolved], or an
 // empty page where the per-forge block says so; one outside [ValidateOwner]'s
 // form is [CodeListOwnerInvalid] before any request, and [Client.ListOwners]
 // refuses the option [CodeRequestInvalid].
 //
-// Default: the credential's own reach, and the issues its account filed.
+// Default: the credential's own reach, and the items its account opened.
 func WithOwner(owner string) ListOption {
 	return listOptionFunc(func(ls *transport.ListSettings) {
 		ls.Owner = owner

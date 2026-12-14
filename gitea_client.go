@@ -15,6 +15,9 @@ import (
 // giteaClient is the Gitea-family driver, serving Gitea and Forgejo; which of the
 // two answered is [ConnectionCaps.Product].
 type giteaClient struct {
+	// folded is the last row each pull request list folded, by list, which
+	// a rotation resumes after where its cursor's row left the list.
+	folded   map[string]int
 	core     *transport.Conn
 	caps     *ConnectionCaps
 	swagger  *giteaSwaggerDoc
@@ -35,6 +38,9 @@ type giteaClient struct {
 	// connection holds none.
 	maxItems int
 	forgejo  bool
+	// account is the credential's own user id, zero until an identity read
+	// answered it.
+	account int64
 	// product is the one the detection witness named, unknown until the family
 	// is established.
 	product Product

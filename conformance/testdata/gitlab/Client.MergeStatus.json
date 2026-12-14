@@ -1,0 +1,32 @@
+{
+  "//": "cut from GitLab's metadata entity, project entity and merge request entity at v19.6.3-ee, the merge request trimmed to the keys the merge reads, read 2026-12-13, with the canonical subject's project id, head and branch, open with nothing armed",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v4/projects/3/merge_requests/1",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "iid": 1,
+        "project_id": 3,
+        "title": "Example pull request",
+        "state": "opened",
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "target_branch": "main",
+        "web_url": "https://forge.example/example/example/pull/1",
+        "detailed_merge_status": "mergeable",
+        "merge_commit_sha": null,
+        "squash_commit_sha": null,
+        "merge_user": null,
+        "references": {
+          "full": "example/example!1"
+        },
+        "merge_when_pipeline_succeeds": false,
+        "squash": false,
+        "squash_on_merge": false
+      }
+    }
+  ]
+}

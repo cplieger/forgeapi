@@ -10,6 +10,14 @@ import "time"
 // stop.
 const BudgetRemainingUnknown = -1
 
+// RotationCursor is where the rotation of one client's folded-status reads
+// stopped ([Budget.StatusReadsPerInterval]), which a consumer stores and
+// hands to its next client's [WithRotationCursor], so that client's lists
+// fold the rows after the last one served first. It is this library's own
+// opaque encoding, never interpreted, and empty on a first run and on a
+// forge with nothing to rotate.
+type RotationCursor string
+
 // BudgetState is the governor's state for one connection, read through
 // [Client.BudgetState]: the remaining budget the instance last reported, when
 // it renews and what the last call cost. The governor holds back the reserve
@@ -37,6 +45,9 @@ type BudgetState struct { //nolint:govet // fieldalignment: field order is the r
 	// not-modified answer the product bills nothing for counts zero, so a call
 	// the read cache answered whole can cost nothing.
 	LastCost int
+	// RotationCursor is where the fold rotation stands now: the value to
+	// store and hand to the next client's [WithRotationCursor].
+	RotationCursor RotationCursor
 	// ReadCache is what this connection's read cache has done and holds now.
 	ReadCache ReadCacheState
 	// Pools is each rate-limit pool as its own last answer reported it, in name

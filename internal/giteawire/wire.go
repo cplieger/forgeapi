@@ -81,6 +81,7 @@ type (
 		AllowRebase         bool `json:"allow_rebase"`
 		AllowRebaseExplicit bool `json:"allow_rebase_explicit"`
 		AllowFastForward    bool `json:"allow_fast_forward_only_merge"`
+		AllowManualMerge    bool `json:"allow_manual_merge"`
 		// DefaultMergeStyle is the style the repository's settings name as its
 		// default merge, empty where the record carries none.
 		DefaultMergeStyle string `json:"default_merge_style"`
@@ -120,6 +121,7 @@ var strategyFlags = []struct { //nolint:govet // fieldalignment: the spelling le
 	{"rebase", func(r *Repo) bool { return r.AllowRebase }},
 	{"rebase-merge", func(r *Repo) bool { return r.AllowRebaseExplicit }},
 	{"fast-forward-only", func(r *Repo) bool { return r.AllowFastForward }},
+	{"manually-merged", func(r *Repo) bool { return r.AllowManualMerge }},
 }
 
 // ExposedStrategies is the merge-option spellings a repository allows, in the

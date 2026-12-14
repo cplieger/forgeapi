@@ -151,8 +151,9 @@ type Result int
 // The Result members.
 const (
 	// ResultUnknown is an answer that can follow an executed write: a write
-	// answered 5xx or with a status no row maps, or answered success with a
-	// body cut short or refused by the whole-body validation.
+	// answered 5xx or with a status no row maps, answered success with a
+	// body cut short or refused by the whole-body validation, or a GraphQL
+	// mutation answered errors beside its data entry.
 	ResultUnknown = Result(transport.ResultUnknown)
 	// ResultOK is an answer the exchange reads as success: a 2xx, a 304, or
 	// a status its row lists as an answer, a declared absence among them.

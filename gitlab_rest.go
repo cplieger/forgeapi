@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cplieger/forgeapi/v3/internal/link"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -158,6 +159,38 @@ func (c *gitlabClient) restQuery(op string, repo RepoRef, set *transport.ListSet
 		gitlabKeyPerPage: {strconv.Itoa(set.PageBound)},
 	}
 	return query, walk, nil
+}
+
+// restList sends req as one page of an extension's REST list declared as
+// row, its page keys set's, its continuations naming scope and set's
+// options, and the answer handed to decode; the continuation is read from
+// the next-page header of a page decode accepted. A bound admitting no page
+// answers [gitlabClient.unpagedList]'s continuation and marker with nothing
+// sent.
+func (c *gitlabClient) restList(ctx context.Context, row, scope string, set *transport.ListSettings, req *transport.Request, decode func(*transport.Response) (link.PageRows, error)) (Cursor, *Partial, error) {
+	walk, err := gitlabRestWalkAt(c.core.PageCall(req.Op, scope, set), Cursor(set.After))
+	if err != nil {
+		return "", nil, err
+	}
+	if bounded, ok := c.unpagedList[struct{}](walk.here()); ok {
+		return bounded.Next, bounded.Partial, nil
+	}
+	if req.Query == nil {
+		req.Query = url.Values{}
+	}
+	req.Query.Set(gitlabKeyPage, strconv.Itoa(walk.page))
+	req.Query.Set(gitlabKeyPerPage, strconv.Itoa(set.PageBound))
+	req.Page = walk.page
+	resp, err := c.send(ctx, row, req)
+	if err != nil {
+		return "", nil, err
+	}
+	rows, err := decode(resp)
+	if err != nil {
+		return "", nil, err
+	}
+	next := walk.next(resp.Header)
+	return next, c.pagePartial(rows.Answered, next, walk.page), nil
 }
 
 // gitlabRestWalk is where one call of a REST list stands: the call its continuations name,
