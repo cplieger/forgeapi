@@ -224,28 +224,43 @@ func TestTheLiveCancelOfARunThatFinishedFirstSkips(t *testing.T) {
 // GitLab rebases a merge request's branch in the background, so the
 // UpdateBranch cleanup reads the merge request until no rebase is in
 // progress before it deletes that branch.
-func TestTheLaneWaitsForAGitLabRebaseToFinish(t *testing.T) {
+func TestTheUpdateBranchCleanupWaitsForAGitLabRebase(t *testing.T) {
 	var mu sync.Mutex
-	var queries []string
+	var seen []string
+	rebaseReads := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
-		queries = append(queries, r.URL.RawQuery)
+		seen = append(seen, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		answer := `{}`
+		switch {
+		case r.Method == http.MethodDelete && rebaseReads < 3:
+			t.Errorf("the cleanup sent %s %s while the merge request still read a rebase in progress", r.Method, r.URL.Path)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/repository/commits"):
+			answer = `{"id":"` + headSHA + `"}`
+		case r.Method == http.MethodPost:
+			answer = `{"iid":7}`
+		case r.URL.Query().Has("include_rebase_in_progress"):
+			rebaseReads++
+			answer = `{"state":"opened","rebase_in_progress":` + strconv.FormatBool(rebaseReads < 3) + `}`
+		case r.Method == http.MethodGet:
+			answer = `{"state":"opened"}`
+		}
 		w.Header().Set("Content-Type", "application/json")
-		answer := `{"rebase_in_progress":` + strconv.FormatBool(len(queries) < 3) + `}`
 		if _, err := io.WriteString(w, answer); err != nil {
-			t.Errorf("Setup: answering the read: %v", err)
+			t.Errorf("Setup: answering %s %s: %v", r.Method, r.URL.Path, err)
 		}
 	}))
 	t.Cleanup(srv.Close)
 	l := newLane(spec.GitLab, srv.URL, "lane-placeholder", selector)
-	l.settle, l.poll = 200*time.Millisecond, time.Millisecond
+	l.trunk, l.settle, l.poll = "main", 200*time.Millisecond, time.Millisecond
 
-	if err := l.awaitRebased(t.Context(), 7); err != nil {
-		t.Errorf("awaitRebased = %v, want nil once the read shows no rebase", err)
-	}
-	if want := slices.Repeat([]string{"include_rebase_in_progress=true"}, 3); !slices.Equal(queries, want) {
-		t.Errorf("awaitRebased sent queries %q, want %q", queries, want)
+	t.Run("case", func(t *testing.T) {
+		s := subject{product: spec.GitLab}
+		pullLiveMutations["Client.UpdateBranch"].prepare(t, l, &s)
+	})
+	if rebaseReads < 3 {
+		t.Errorf("the UpdateBranch cleanup read the rebase %d times, want until it read none in progress; it sent %q", rebaseReads, seen)
 	}
 }
 

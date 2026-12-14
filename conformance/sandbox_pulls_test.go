@@ -86,7 +86,6 @@ func openLanePR(t *testing.T, l *lane, s *subject, kind string) {
 		t.Fatalf("Setup: opening the pull request from %s: %v", s.source, err)
 	}
 	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
-	l.later(t, "waiting for the rebase the case asked for", func(ctx context.Context) error { return l.awaitRebased(ctx, n) })
 	s.pr = forgeapi.PRRef{Number: n}
 }
 
@@ -116,6 +115,7 @@ func prepareBehind(t *testing.T, l *lane, s *subject) {
 		t.Fatalf("Setup: opening the pull request from %s: %v", s.source, err)
 	}
 	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
+	l.later(t, "waiting for the rebase the case asked for", func(ctx context.Context) error { return l.awaitRebased(ctx, n) })
 	s.pr = forgeapi.PRRef{Number: n}
 }
 
@@ -206,8 +206,9 @@ func (l *lane) awaitSettled(ctx context.Context, n int) error {
 
 // awaitRebased returns once GitLab's read of merge request n shows no
 // rebase in progress, within the lane's bound: GitLab rebases in the
-// background, and a branch it is still rewriting refuses its deletion 400;
-// the other families update before they answer.
+// background, and a branch it is still rewriting refuses its deletion 400.
+// Gitea and Forgejo update before they answer; a GitHub branch deletion
+// reads its ref back (deleteGitHubRef).
 func (l *lane) awaitRebased(ctx context.Context, n int) error {
 	if l.product != spec.GitLab {
 		return nil
