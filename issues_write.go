@@ -122,15 +122,15 @@ func labelsNotApplied(asked []string, got []Label) *Partial {
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
-//	DuplicateOf   cannot supply  zero: no record names a duplicate
-//	MovedTo       cannot supply  zero: no record names an issue it moved to
-//	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
-//	BodyEditedAt  cannot supply  zero: the issue record carries no edit time
-//	PublishedAt   cannot supply  zero: the issue record carries no publish time
-//	CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
-//	TypeName      cannot supply  empty: the issue record carries no organization-defined type
-//	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//	AuthorKind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	DuplicateOf            cannot supply  zero: no record names a duplicate
+//	MovedTo                cannot supply  zero: no record names an issue it moved to
+//	Type                   cannot supply  IssueTypeUnknown: no record carries a work item type
+//	BodyEditedAt           cannot supply  zero: the issue record carries no edit time
+//	PublishedAt            cannot supply  zero: the issue record carries no publish time
+//	CloseReason            cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	TypeName               cannot supply  empty: the issue record carries no organization-defined type
+//	LockReason             cannot supply  LockReasonUnknown: the issue record carries no lock reason
 //
 // Forgejo departs from the normalized contract:
 //
@@ -193,15 +193,15 @@ func (c *Client) CreateIssue(ctx context.Context, repo RepoRef, req NewIssue) (I
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
-//	DuplicateOf   cannot supply  zero: no record names a duplicate
-//	MovedTo       cannot supply  zero: no record names an issue it moved to
-//	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
-//	BodyEditedAt  cannot supply  zero: the issue record carries no edit time
-//	PublishedAt   cannot supply  zero: the issue record carries no publish time
-//	CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
-//	TypeName      cannot supply  empty: the issue record carries no organization-defined type
-//	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//	AuthorKind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	DuplicateOf            cannot supply  zero: no record names a duplicate
+//	MovedTo                cannot supply  zero: no record names an issue it moved to
+//	Type                   cannot supply  IssueTypeUnknown: no record carries a work item type
+//	BodyEditedAt           cannot supply  zero: the issue record carries no edit time
+//	PublishedAt            cannot supply  zero: the issue record carries no publish time
+//	CloseReason            cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	TypeName               cannot supply  empty: the issue record carries no organization-defined type
+//	LockReason             cannot supply  LockReasonUnknown: the issue record carries no lock reason
 //
 // Forgejo departs from the normalized contract:
 //
@@ -257,15 +257,15 @@ func (c *Client) CloseIssue(ctx context.Context, repo RepoRef, issue IssueRef, r
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
-//	DuplicateOf   cannot supply  zero: no record names a duplicate
-//	MovedTo       cannot supply  zero: no record names an issue it moved to
-//	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
-//	BodyEditedAt  cannot supply  zero: the issue record carries no edit time
-//	PublishedAt   cannot supply  zero: the issue record carries no publish time
-//	CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
-//	TypeName      cannot supply  empty: the issue record carries no organization-defined type
-//	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//	AuthorKind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	DuplicateOf            cannot supply  zero: no record names a duplicate
+//	MovedTo                cannot supply  zero: no record names an issue it moved to
+//	Type                   cannot supply  IssueTypeUnknown: no record carries a work item type
+//	BodyEditedAt           cannot supply  zero: the issue record carries no edit time
+//	PublishedAt            cannot supply  zero: the issue record carries no publish time
+//	CloseReason            cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	TypeName               cannot supply  empty: the issue record carries no organization-defined type
+//	LockReason             cannot supply  LockReasonUnknown: the issue record carries no lock reason
 //
 // Forgejo departs from the normalized contract:
 //
@@ -404,15 +404,15 @@ func checkComment(req NewComment) error {
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
-//	DuplicateOf   cannot supply  zero: no record names a duplicate
-//	MovedTo       cannot supply  zero: no record names an issue it moved to
-//	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
-//	BodyEditedAt  cannot supply  zero: the issue record carries no edit time
-//	PublishedAt   cannot supply  zero: the issue record carries no publish time
-//	CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
-//	TypeName      cannot supply  empty: the issue record carries no organization-defined type
-//	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//	AuthorKind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	DuplicateOf            cannot supply  zero: no record names a duplicate
+//	MovedTo                cannot supply  zero: no record names an issue it moved to
+//	Type                   cannot supply  IssueTypeUnknown: no record carries a work item type
+//	BodyEditedAt           cannot supply  zero: the issue record carries no edit time
+//	PublishedAt            cannot supply  zero: the issue record carries no publish time
+//	CloseReason            cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	TypeName               cannot supply  empty: the issue record carries no organization-defined type
+//	LockReason             cannot supply  LockReasonUnknown: the issue record carries no lock reason
 //
 // Forgejo departs from the normalized contract:
 //
@@ -487,7 +487,7 @@ func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) 
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //
 // Forgejo departs from the normalized contract:
 //

@@ -66,7 +66,7 @@ var (
 		{Field: fieldAuthorKind, Kind: CannotSupply, Says: "AccountKindUnknown: the author is a UserBasic, which carries no bot key (lib/api/entities/issue_basic.rb:25, user_basic.rb)"},
 	}
 	issueGitea = []Departure{
-		{Field: fieldAuthorKind, Kind: CannotSupply, Says: "AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type"},
+		{Field: fieldAuthorKind + ", before 28", Kind: CannotSupply, Says: "AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type"},
 	}
 	issueForgejo = []Departure{
 		{Field: fieldAuthorKind, Kind: CannotSupply, Says: "AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one"},

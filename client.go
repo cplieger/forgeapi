@@ -97,8 +97,8 @@ type driver interface {
 //
 // Gitea departs from the normalized contract:
 //
-//	Scopes  cannot supply  nil: the user route carries no scope list and its response no scope header
-//	Kind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Scopes           cannot supply  nil: the user route carries no scope list and its response no scope header
+//	Kind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //
 // Forgejo departs from the normalized contract:
 //
