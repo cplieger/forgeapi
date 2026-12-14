@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
 	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/filesafe/filesafetest"
 )
 
 // failStaging makes the store file's next publication fail before its
@@ -26,7 +27,7 @@ func failStaging(t *testing.T) {
 				return real(d, name, data, maxBytes)
 			}
 			failed = true
-			return false, &filesafe.WriteError{Phase: filesafe.PhaseTempWrite, Name: name, Err: syscall.ENOSPC}
+			return false, filesafetest.WriteError(filesafe.PhaseTempWrite, syscall.ENOSPC)
 		}
 	})
 }

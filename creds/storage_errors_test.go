@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
 	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/filesafe/filesafetest"
 )
 
 // paddedRecord is a record whose settings take most of sealed's at-rest
@@ -166,10 +167,8 @@ func TestAFailedStagingPublishesNothing(t *testing.T) {
 	before, mark := fileOf(t, dir), s.Mark()
 	once(t, func(publishFunc) publishFunc {
 		return func(_ *credfile.Dir, name string, _ []byte, _ int64) (bool, error) {
-			return false, &filesafe.WriteError{
-				Phase: filesafe.PhaseTempWrite, Name: filepath.Join(dir, name),
-				Err: &fs.PathError{Op: "write", Path: filepath.Join(dir, name), Err: syscall.ENOSPC},
-			}
+			return false, filesafetest.WriteError(filesafe.PhaseTempWrite,
+				&fs.PathError{Op: "write", Path: filepath.Join(dir, name), Err: syscall.ENOSPC})
 		}
 	})
 
@@ -230,7 +229,7 @@ func TestASymlinkRefusedAtTheReplaceIsWriterLost(t *testing.T) {
 	before := fileOf(t, dir)
 	once(t, func(publishFunc) publishFunc {
 		return func(_ *credfile.Dir, name string, _ []byte, _ int64) (bool, error) {
-			return false, &filesafe.NameError{Name: name, Class: filesafe.ErrSymlinkTarget}
+			return false, fmt.Errorf("%w: %s", filesafe.ErrSymlinkTarget, name)
 		}
 	})
 	if _, ok, err := s.Create("j", 0, storeRecord(t, "token")); !errors.Is(err, ErrWriterLost) || ok {
