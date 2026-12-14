@@ -1,8 +1,12 @@
 package forgeapi
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +83,48 @@ func TestGitHubSetDraftMutatesByTheNodeIDOnlyWhereTheStateMoves(t *testing.T) {
 			name, vars := documentBody(t, body)
 			if name != test.want || vars["id"] != "PR_node9" {
 				t.Errorf("SetDraft sent %s with %v, want %s on PR_node9", name, vars, test.want)
+			}
+		})
+	}
+}
+
+// A mutation's envelope of errors and data null is read in its evidence's
+// rank: GitHub's rate limit answers 200 with a RATE_LIMITED error and the
+// graphql pool's remaining figure 0, or the secondary-limit message
+// (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api),
+// a refused request keeps its status's verdict, and an execution error
+// refuses the mutation as the document's own failure.
+func TestGitHubSetDraftReadsALimitOrARefusalAheadOfTheDocumentsFailure(t *testing.T) {
+	const read = "GET /api/v3/repos/example/example/pulls/9"
+	record := strings.Replace(githubPullRecord, `"number":9`, `"number":9,"node_id":"PR_node9"`, 1)
+	record = strings.Replace(record, `"draft":false`, `"draft":true`, 1)
+	reset := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	for _, test := range []struct {
+		name, body, remaining string
+		status                int
+		kind                  ErrorKind
+		retryable             bool
+	}{
+		{name: "primary_limit", body: `{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for user ID 1."}]}`, remaining: "0", kind: KindRateLimited, retryable: true},
+		{name: "secondary_limit", body: `{"data":null,"errors":[{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}]}`, remaining: "4000", kind: KindRateLimited, retryable: true},
+		{name: "request_refused", body: `{"data":null,"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by personal access token"}]}`, remaining: "4000", status: http.StatusForbidden, kind: KindForbidden},
+		{name: "execution_error", body: `{"data":null,"errors":[{"message":"Something went wrong while executing your query. This may be the result of a timeout."}]}`, remaining: "4000", kind: KindUpstream},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{read: record, githubDocumentRoute: test.body})
+			h.instance.answerHeaders(githubDocumentRoute, http.Header{
+				"X-Ratelimit-Resource":  {"graphql"},
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {test.remaining},
+				"X-Ratelimit-Reset":     {reset},
+			})
+			if test.status != 0 {
+				h.instance.status(githubDocumentRoute, test.status)
+			}
+			err := h.client.SetDraft(t.Context(), githubTestRef(), PRRef{Number: 9}, false)
+			fe, ok := errors.AsType[*Error](err)
+			if !ok || fe.Kind != test.kind || fe.Retryable != test.retryable || fe.Status != cmp.Or(test.status, http.StatusOK) {
+				t.Errorf("SetDraft = %v, want a %v failure, retryable %v", err, test.kind, test.retryable)
 			}
 		})
 	}

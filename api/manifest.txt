@@ -953,7 +953,7 @@ RerunScopeWholeRun: forgeapi.giteaRerunScope
 ReservedHeaders: forgeapi.TestOpenAnswersAConstructorsRefusalBeforeAnyRequest (test)
 Result: forgeapi.Answer
 ResultError: forgeapi.TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt (test)
-ResultLimited: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
+ResultLimited: forgeapi.TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt (test)
 ResultLost: forgeapi.TestTheAttemptMembersAreNumberedAsTheTransports (test)
 ResultOK: forgeapi.TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt (test)
 ResultUnknown: actions.TestARunnerWriteAnswered5xxIsSentOnce (test)

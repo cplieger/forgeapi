@@ -78,12 +78,9 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 		return githubDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, decodeErr)
 	}
 	onlyNotFound, rootFailure := doc.AbsenceOf(env.Errors)
-	// A write's data entry, null included, says execution began, so its
-	// errors leave the write possibly done: it reaches the partial answer,
-	// never the refusal (https://spec.graphql.org/October2021/#sec-Data).
-	ran := req.Exchange == transport.ExchangeWrite && len(env.Data) > 0
-	if len(env.Errors) > 0 && !env.CarriesData() && !ran {
-		return c.noData(ctx, op, doc, resp, env.Errors, err, onlyNotFound)
+	if len(env.Errors) > 0 && !env.CarriesData() {
+		ran := req.Exchange == transport.ExchangeWrite && len(env.Data) > 0
+		return c.noData(ctx, op, doc, resp, noDataAnswer{errs: env.Errors, sendErr: err, onlyNotFound: onlyNotFound, ran: ran, rootFailed: rootFailure != nil})
 	}
 	if err := transport.Decode(&req.Row, env.Data, out); err != nil {
 		return githubDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, err)
@@ -109,26 +106,43 @@ func githubResponseBody(resp *transport.Response) []byte {
 	return resp.Body
 }
 
+// noDataAnswer is an envelope carrying errors and no data, with what its exchange
+// answered.
+type noDataAnswer struct {
+	// sendErr is the failure the exchange answered with, nil where the instance
+	// answered the request.
+	sendErr error
+	errs    []githubwire.DocError
+	// ran marks a write whose envelope has a data entry, null included.
+	ran          bool
+	onlyNotFound bool
+	rootFailed   bool
+}
+
 // noData is what an envelope carrying errors and no data answers, in the order the
 // evidence outranks itself: a throttle, an absence, the refusal the instance's own
 // status earned ([githubClient.refuseRequest]), then the document's own failure
-// ([githubClient.refuseDocument]). sendErr is the failure the exchange answered with,
-// nil where the instance answered the request.
-func (c *githubClient) noData(ctx context.Context, op string, doc githubwire.Document, resp *transport.Response,
-	errs []githubwire.DocError, sendErr error, onlyNotFound bool,
-) (githubDocResult, error) {
-	if limited := c.documentLimit(ctx, op, doc, resp, errs); limited != nil {
+// ([githubClient.refuseDocument]). A write's null data beside an error that is no
+// limit and no refusal of the request says execution began, so that last arm leaves
+// the write possibly done and answers partial
+// (https://spec.graphql.org/October2021/#sec-Data).
+func (c *githubClient) noData(ctx context.Context, op string, doc githubwire.Document, resp *transport.Response, a noDataAnswer) (githubDocResult, error) {
+	if limited := c.documentLimit(ctx, op, doc, resp, a.errs); limited != nil {
 		return githubDocResult{}, limited
 	}
-	if onlyNotFound {
-		c.countEnvelope(resp, errs)
+	if a.onlyNotFound {
+		c.countEnvelope(resp, a.errs)
 		return githubDocResult{Answer: resp}, nil
 	}
 	var refused *transport.Failure
-	if githubAsForgeError(sendErr, &refused) {
-		return githubDocResult{}, c.refuseRequest(ctx, op, doc, resp, errs, refused)
+	if githubAsForgeError(a.sendErr, &refused) {
+		return githubDocResult{}, c.refuseRequest(ctx, op, doc, resp, a.errs, refused)
 	}
-	return githubDocResult{}, c.refuseDocument(ctx, op, doc, resp, errs)
+	if a.ran {
+		c.countEnvelope(resp, a.errs)
+		return githubDocResult{Answer: resp, Errors: a.errs, Partial: true, RootFailed: a.rootFailed}, nil
+	}
+	return githubDocResult{}, c.refuseDocument(ctx, op, doc, resp, a.errs)
 }
 
 // refuseDocument is the refusal an envelope carrying errors and no data earns on an

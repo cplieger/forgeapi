@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -80,20 +81,20 @@ func mutationServer(t *testing.T, target, mutation string, remaining int, reset 
 	}
 }
 
-// The write mark's GraphQL half: on github.com's one
-// POST /graphql endpoint the target query is a read and each base mutation
-// a write, and the mutation's answer reads as GitHub's GraphQL contract
-// gives it (https://spec.graphql.org/October2021/#sec-Response-Format):
-// errors and no data entry mean it did not run, a data entry beside an
-// error, null included, means it may have (the spec's Data section: an error
-// raised in execution leaves data null), and the pool the headers state spent is held
-// to its reset, so nothing further is sent.
+// The write mark's GraphQL half: the target query is a read and each base
+// mutation a write, and the mutation's answer reads as GitHub's GraphQL contract
+// gives it (https://spec.graphql.org/October2021/#sec-Response-Format): errors
+// and no data entry mean it did not run, data beside an error, null included,
+// that it may have, unless it is GitHub's rate limit, data null beside a
+// RATE_LIMITED error at remaining 0 (the rate-limit page's "Exceeding the rate
+// limit"); the pool the headers state spent is held to its reset.
 func TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt(t *testing.T) {
 	refused := `{"errors":[{"type":"UNPROCESSABLE","message":"Pull request is in clean status"}]}`
 	limited := func(field string) string {
 		return `{"data":{"` + field + `":{"pullRequest":{"autoMergeRequest":null}}},"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for user ID 1."}]}`
 	}
 	nullData := `{"data":null,"errors":[{"message":"Something went wrong while executing your query. This may be the result of a timeout."}]}`
+	rateLimited := `{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for user ID 1."}]}`
 	armedAt := `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-01-01T00:00:00Z"}}}}}`
 	disarmed := `{"data":{"disablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":null}}}}`
 	arm := func(ctx context.Context, c *Client) (bool, string, error) {
@@ -115,16 +116,19 @@ func TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt(t *testing.T) {
 		run                    func(context.Context, *Client) (bool, string, error)
 		remaining              int
 		result                 Result
+		kind                   ErrorKind
 		done                   bool
 		held                   bool
 	}{
 		{name: "arm_refused", target: blocked.answer(), mutation: refused, run: arm, remaining: 4000, result: ResultError},
 		{name: "arm_limited", target: blocked.answer(), mutation: limited("enablePullRequestAutoMerge"), run: arm, result: ResultUnknown, held: true},
 		{name: "arm_null_data", target: blocked.answer(), mutation: nullData, run: arm, remaining: 4000, result: ResultUnknown},
+		{name: "arm_rate_limited", target: blocked.answer(), mutation: rateLimited, run: arm, result: ResultLimited, kind: KindRateLimited, held: true},
 		{name: "arm_succeeded", target: blocked.answer(), mutation: armedAt, run: arm, remaining: 4000, result: ResultOK, done: true},
 		{name: "cancel_refused", target: armedTarget.answer(), mutation: refused, run: cancel, remaining: 4000, result: ResultError},
 		{name: "cancel_limited", target: armedTarget.answer(), mutation: limited("disablePullRequestAutoMerge"), run: cancel, result: ResultUnknown, held: true},
 		{name: "cancel_null_data", target: armedTarget.answer(), mutation: nullData, run: cancel, remaining: 4000, result: ResultUnknown},
+		{name: "cancel_rate_limited", target: armedTarget.answer(), mutation: rateLimited, run: cancel, result: ResultLimited, kind: KindRateLimited, held: true},
 		{name: "cancel_succeeded", target: armedTarget.answer(), mutation: disarmed, run: cancel, remaining: 4000, result: ResultOK, done: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -137,7 +141,12 @@ func TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt(t *testing.T) {
 			if done != test.done {
 				t.Errorf("the call = (done %v, %q, %v), want done %v", done, code, err, test.done)
 			}
-			if test.result == ResultUnknown && code != CodeOutcomeUnknown && !isCode(err, CodeOutcomeUnknown) {
+			switch fe, _ := errors.AsType[*Error](err); {
+			case test.kind != 0:
+				if fe == nil || fe.Kind != test.kind || !fe.Retryable || code != "" {
+					t.Errorf("the call = (%q, %v), want a retryable %v failure", code, err, test.kind)
+				}
+			case test.result == ResultUnknown && code != CodeOutcomeUnknown && !isCode(err, CodeOutcomeUnknown):
 				t.Errorf("the call = (%q, %v), want %s", code, err, CodeOutcomeUnknown)
 			}
 			writes, results := log.read()
