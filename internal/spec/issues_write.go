@@ -122,7 +122,7 @@ func issueEditsEntries() []Entry {
 		giteaUnlock    = "DELETE /repos/{owner}/{repo}/issues/{index}/lock"
 		giteaComment   = "POST /repos/{owner}/{repo}/issues/{index}/comments"
 		giteaLockRoute = " /api/v1/repos/{owner}/{repo}/issues/{index}/lock"
-		giteaLockText  = ", which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done"
+		giteaLockText  = "; the route needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done"
 		giteaEditText  = "PATCH /api/v1/repos/{owner}/{repo}/issues/{index} with title and body where the edit sets them; for a due date, POST /api/v1/repos/{owner}/{repo}/issues/{index}/deadline with due_date first, null to clear it, which refuses an account that cannot write issues where the edit would drop it with no error, then the edit, whose answer carries it"
 		giteaComments  = "POST /api/v1/repos/{owner}/{repo}/issues/{index}/comments with body"
 		authorKindNone = "AccountKindUnknown: the note's author is a UserBasic, which carries no bot key (lib/api/entities/note.rb, user_basic.rb)"
