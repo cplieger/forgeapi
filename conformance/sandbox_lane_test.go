@@ -227,60 +227,68 @@ func (l *lane) send(ctx context.Context, method, address string, payload []byte,
 	default:
 		req.Header.Set("Authorization", "Bearer "+l.token)
 	}
-	resp, raw, err := l.do(req, payload)
+	answer, err := l.do(req, payload)
 	if err != nil {
-		return 0, fmt.Errorf("%s %s: %w", method, address, err)
+		return answer.status, fmt.Errorf("%s %s: %w", method, address, err)
 	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		after := retryAfter(resp.Header)
+	if answer.status == http.StatusTooManyRequests {
+		after := retryAfter(answer.header)
 		l.logf("%s %s answered 429 (RateLimit-Name %q, RateLimit-Remaining %q, Retry-After %q); retrying once after %s",
-			method, address, resp.Header.Get("RateLimit-Name"), resp.Header.Get("RateLimit-Remaining"), resp.Header.Get("Retry-After"), after)
+			method, address, answer.header.Get("RateLimit-Name"), answer.header.Get("RateLimit-Remaining"), answer.header.Get("Retry-After"), after)
 		if err := sleepCtx(ctx, after); err != nil {
 			return 0, err
 		}
-		if resp, raw, err = l.do(req, payload); err != nil {
-			return 0, fmt.Errorf("%s %s: %w", method, address, err)
+		if answer, err = l.do(req, payload); err != nil {
+			return answer.status, fmt.Errorf("%s %s: %w", method, address, err)
 		}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		if slices.Contains(also, resp.StatusCode) {
-			return resp.StatusCode, nil
+	status, raw := answer.status, answer.body
+	if status < 200 || status > 299 {
+		if slices.Contains(also, status) {
+			return status, nil
 		}
 		// GitHub's support traces an answer by its request id alone.
-		if id := resp.Header.Get("X-GitHub-Request-Id"); id != "" {
-			return resp.StatusCode, fmt.Errorf("%s %s = status %d (X-GitHub-Request-Id %s): %s", method, address, resp.StatusCode, id, laneSnippet(raw, l.token))
+		if id := answer.header.Get("X-GitHub-Request-Id"); id != "" {
+			return status, fmt.Errorf("%s %s = status %d (X-GitHub-Request-Id %s): %s", method, address, status, id, laneSnippet(raw, l.token))
 		}
-		return resp.StatusCode, fmt.Errorf("%s %s = status %d: %s", method, address, resp.StatusCode, laneSnippet(raw, l.token))
+		return status, fmt.Errorf("%s %s = status %d: %s", method, address, status, laneSnippet(raw, l.token))
 	}
 	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return resp.StatusCode, fmt.Errorf("%s %s: decoding the answer: %w", method, address, err)
+			return status, fmt.Errorf("%s %s: decoding the answer: %w", method, address, err)
 		}
 	}
-	return resp.StatusCode, nil
+	return status, nil
+}
+
+// laneAnswer is one answer as the lane reads it, its body read whole.
+type laneAnswer struct {
+	header http.Header
+	body   []byte
+	status int
 }
 
 // do sends req once, its body rebuilt from payload, after its host's pace
-// (paced), and answers the response with its body read whole.
-func (l *lane) do(req *http.Request, payload []byte) (*http.Response, []byte, error) {
+// (paced).
+func (l *lane) do(req *http.Request, payload []byte) (laneAnswer, error) {
 	if payload != nil {
 		req.Body = io.NopCloser(bytes.NewReader(payload))
 	}
 	if p := paced(req.URL.Hostname()); p != nil {
 		if err := p.wait(req.Context()); err != nil {
-			return nil, nil, err
+			return laneAnswer{}, err
 		}
 	}
 	resp, err := l.client.Do(req)
 	if err != nil {
-		return nil, nil, err
+		return laneAnswer{}, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFixtureBody))
-	if err != nil {
-		return resp, nil, fmt.Errorf("reading the answer: %w", err)
+	a := laneAnswer{header: resp.Header, status: resp.StatusCode}
+	if a.body, err = io.ReadAll(io.LimitReader(resp.Body, maxFixtureBody)); err != nil {
+		return a, fmt.Errorf("reading the answer: %w", err)
 	}
-	return resp, raw, nil
+	return a, nil
 }
 
 // laneSnippetBytes bounds the refusal text a lane failure quotes.
