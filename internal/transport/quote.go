@@ -25,13 +25,13 @@ func (q Quoted) String() string { return q.text }
 func (q Quoted) LogValue() slog.Value { return slog.StringValue(q.text) }
 
 // quoter redacts every secret one exchange can carry out of a text, which it makes
-// one line and bounds. A secret is matched as given, as received with a field
-// value's edge whitespace trimmed (RFC 9110 section 5.5, and net/http trims it on
-// write), each as [jsonForm] and [htmlJSONForm] spell it, since a non-string
-// message member is quoted as its JSON and an instance's encoder may escape HTML,
-// and each as a form body encodes it ([url.QueryEscape]), since an answer can echo
-// the body it was sent. Each spelling is held masked and revealed only for the
-// redaction. A nil quoter holds no secret.
+// one line and bounds. A secret is matched as given and as received with a field
+// value's edge whitespace trimmed (RFC 9110 section 5.5; net/http trims it on write),
+// each also as [jsonForm] spells it (how a non-string message member is re-encoded),
+// as [htmlJSONForm] spells it (raw JSON a caller quotes, or JSON-escaped text nested
+// in an answer's decoded words) and as [url.QueryEscape] encodes it (an echoed form
+// body). Each spelling is held masked and revealed only for the redaction. A nil
+// quoter holds no secret.
 type quoter struct{ secrets []masked.Secret }
 
 // connectionQuoter holds the secrets every exchange of a connection carries: each
