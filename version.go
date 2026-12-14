@@ -83,19 +83,28 @@ func (h *versionHolder) settled() (string, VersionState, *transport.Failure) {
 // read counted in, on which the caller opens its own operation after, so the
 // read spends its own bound and the caller's starts when the read ends.
 func (h *versionHolder) need(ctx context.Context) (context.Context, string, error) {
-	ctx = transport.Priced(ctx)
-	version, err := h.await(ctx)
+	ctx, version, _, err := h.needState(ctx)
 	return ctx, version, err
+}
+
+// needState is [versionHolder.need] with the state that answered it:
+// VersionUnread where the error is one the holder does not hold, passed
+// through from the read or the caller's context.
+func (h *versionHolder) needState(ctx context.Context) (context.Context, string, VersionState, error) {
+	ctx = transport.Priced(ctx)
+	version, state, err := h.await(ctx)
+	return ctx, version, state, err
 }
 
 // await answers from the held state, or sends the read, or waits for the one
 // in flight and then asks the held state again.
-func (h *versionHolder) await(ctx context.Context) (string, error) {
+func (h *versionHolder) await(ctx context.Context) (string, VersionState, error) {
 	for {
 		h.mu.Lock()
 		if version, fe, ok := h.answer(); ok {
+			state := h.state
 			h.mu.Unlock()
-			return version, heldCopy(fe)
+			return version, state, heldCopy(fe)
 		}
 		done := h.flight
 		if done == nil {
@@ -109,7 +118,7 @@ func (h *versionHolder) await(ctx context.Context) (string, error) {
 		select {
 		case <-done:
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", VersionUnread, ctx.Err()
 		}
 	}
 }
@@ -139,7 +148,7 @@ func (h *versionHolder) answer() (string, *transport.Failure, bool) {
 
 // send runs the read in flight on a context derived from ctx under its own
 // bound, then publishes and answers its outcome.
-func (h *versionHolder) send(ctx context.Context, seq uint64) (string, error) {
+func (h *versionHolder) send(ctx context.Context, seq uint64) (string, VersionState, error) {
 	got, err := h.read(transport.Nested(ctx))
 	state, held, out := h.outcome(ctx, spec.VersionRead, got, err)
 	version := ""
@@ -157,11 +166,11 @@ func (h *versionHolder) send(ctx context.Context, seq uint64) (string, error) {
 	close(done)
 	switch {
 	case state == VersionUnread:
-		return "", out
+		return "", state, out
 	case state != VersionRead && kept != "":
-		return kept, nil
+		return kept, state, nil
 	}
-	return version, heldCopy(held)
+	return version, state, heldCopy(held)
 }
 
 // detected publishes Open's detection read, the family's version read sent

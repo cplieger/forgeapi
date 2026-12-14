@@ -1066,12 +1066,12 @@ ValidateCursor: forgeapi.giteaPageWalkAt
 ValidateOwner: forgeapi.giteaClient.recordOwnerKind
 ValidateRef: creds.segment
 ValidateSelector: creds.Installation.check
-VersionFailed: forgeapi.giteaClient.fallbackVersion
+VersionFailed: forgeapi.versionHolder.answer
 VersionRead: forgeapi.seamConn.Held
-VersionRefused: forgeapi.giteaClient.fallbackVersion
+VersionRefused: forgeapi.versionHolder.answer
 VersionState: forgeapi.ConnectionCaps
 VersionState.String: forgeapi.TestVersionStateSpelling (test)
-VersionUnread: forgeapi.versionHolder.answer
+VersionUnread: forgeapi.giteaClient.fallbackVersion
 Visibility: forgeapi.RepoEdit
 Visibility.String: forgeapi.githubClient.editRepo
 VisibilityInternal: apps.ReadInstallationRepo
@@ -1098,7 +1098,7 @@ WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
 WithMutations: conformance.callOn (test)
-WithOperationTimeout: forgeapi.TestAStalledVersionReadIsHeldFailed (test)
+WithOperationTimeout: forgeapi.TestAGiteaFamilyWithNoDocumentSendsTheWriteAfterAStalledRefresh (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
 WithPageBound: actions.runsPage
 WithPlaintextHTTP: giteatest.Fake.Connection
@@ -1124,6 +1124,7 @@ declare: forgeapi.giteaClient.get
 errOf: forgeapi.Client.AddComment
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
+giteaClient.connectionCaps: forgeapi.TestAGiteaFamilyWithNoDocumentFollowsTheVersionAcrossRefreshes (test)
 giteaClient.resolveSwagger: forgeapi.giteaClient.connectionCaps
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
 giteaClient.witness: forgeapi.openPinned
@@ -1171,7 +1172,7 @@ resolveList: forgeapi.ListAll
 sameOrigin: forgeapi.githubClient.uploadTarget
 versionHolder.fresh: forgeapi.gitlabClient.edition
 versionHolder.held: forgeapi.Client.Caps
-versionHolder.need: forgeapi.giteaClient.fallbackVersion
+versionHolder.need: forgeapi.seamConn.Version
 versionHolder.outcome: forgeapi.versionHolder.detected
 withFields: forgeapi.Client.Caps
 

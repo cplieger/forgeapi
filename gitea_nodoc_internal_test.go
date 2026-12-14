@@ -42,6 +42,7 @@ func TestAGiteaFamilyWithNoDocumentAndNoVersionRefusesTheLockAndTheRerun(t *test
 // noDocInstance is a Forgejo serving no API document: its version route
 // answers versions in arrival order, the last one again once they run out,
 // and every other route answers what routes holds for it, 404 where none.
+// A version reply with a stall answers nothing until its request ends.
 type noDocInstance struct {
 	versions []versionReply
 	routes   map[string]versionReply
@@ -49,7 +50,7 @@ type noDocInstance struct {
 	mu       sync.Mutex
 }
 
-func (n *noDocInstance) harness(t *testing.T, clock func() time.Time) *giteaHarness {
+func (n *noDocInstance) harness(t *testing.T, clock func() time.Time, opts ...Option) *giteaHarness {
 	t.Helper()
 	in := giteaNewInstance()
 	in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +66,10 @@ func (n *noDocInstance) harness(t *testing.T, clock func() time.Time) *giteaHarn
 			reply = n.versions[min(n.reads, len(n.versions)-1)]
 			n.reads++
 			n.mu.Unlock()
+			if reply.stall != nil {
+				<-r.Context().Done()
+				return
+			}
 		case !ok:
 			reply = versionReply{body: `{"message":"Not Found"}`, status: http.StatusNotFound}
 		}
@@ -76,7 +81,7 @@ func (n *noDocInstance) harness(t *testing.T, clock func() time.Time) *giteaHarn
 		}
 	}))
 	t.Cleanup(in.server.Close)
-	h := giteaNewHarnessOver(t, in, clock, WithRetries(0))
+	h := giteaNewHarnessOver(t, in, clock, append([]Option{WithRetries(0)}, opts...)...)
 	h.driver.mu.Lock()
 	h.driver.forgejo, h.driver.product = true, ProductForgejo
 	h.driver.mu.Unlock()
@@ -85,51 +90,148 @@ func (n *noDocInstance) harness(t *testing.T, clock func() time.Time) *giteaHarn
 
 const noDocLockRoute = "PUT /api/v1/repos/" + giteaTestSelector + "/issues/7/lock"
 
-// With no document, the version the lock is answered from is the holder's:
-// a failed refresh keeps the version held, and a later read replaces it, so
-// an instance upgraded past the floor is served.
+const noDocSettingsRoute = "GET /api/v1/settings/api"
+
+// With no document, the version the lock and Caps answer from is the
+// holder's: a failed refresh keeps the version held, and a later read
+// replaces it, so an instance upgraded past the floor is served, on a pinned
+// connection and on one Open's walk set up alike.
 func TestAGiteaFamilyWithNoDocumentFollowsTheVersionAcrossRefreshes(t *testing.T) {
-	clock := newVersionClock()
-	n := &noDocInstance{
-		versions: []versionReply{
-			{body: `{"version":"16.0.5+gitea-1.22.0"}`},
-			{body: `{"message":"Bad Gateway"}`, status: http.StatusBadGateway},
-			{body: `{"version":"17.0.0+gitea-1.22.0"}`},
-		},
-		routes: map[string]versionReply{noDocLockRoute: {status: http.StatusNoContent}},
+	for _, opened := range []bool{false, true} {
+		t.Run(map[bool]string{false: "pinned", true: "opened"}[opened], func(t *testing.T) {
+			clock := newVersionClock()
+			n := &noDocInstance{
+				versions: []versionReply{
+					{body: `{"version":"16.0.5+gitea-1.22.0"}`},
+					{body: `{"message":"Bad Gateway"}`, status: http.StatusBadGateway},
+					{body: `{"version":"17.0.0+gitea-1.22.0"}`},
+				},
+				routes: map[string]versionReply{
+					noDocLockRoute:     {status: http.StatusNoContent},
+					noDocSettingsRoute: {body: `{"max_response_items":50}`},
+				},
+			}
+			h := n.harness(t, clock.now)
+			if opened {
+				if _, err := h.driver.connectionCaps(t.Context()); err != nil {
+					t.Fatalf("Setup: connectionCaps = %v", err)
+				}
+			}
+			for _, step := range []struct {
+				name    string
+				after   time.Duration
+				version string
+				state   VersionState
+				lock    Support
+			}{
+				{"first_read", 0, "16.0.5+gitea-1.22.0", VersionRead, SupportNo},
+				{"failed_refresh", versionReadWindow, "16.0.5+gitea-1.22.0", VersionFailed, SupportNo},
+				{"upgraded", versionHeldWindow, "17.0.0+gitea-1.22.0", VersionRead, SupportYes},
+			} {
+				clock.advance(step.after)
+				before := len(h.instance.arrived())
+				err := h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockResolved})
+				wrote := slices.Contains(h.instance.arrived()[before:], noDocLockRoute)
+				if step.lock == SupportYes {
+					if err != nil || !wrote {
+						t.Errorf("%s: LockIssue = %v, wrote %t, want nil after its write", step.name, err, wrote)
+					}
+				} else if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeCapabilityUnsupported || wrote {
+					t.Errorf("%s: LockIssue = %v, wrote %t, want %s with no write", step.name, err, wrote, CodeCapabilityUnsupported)
+				}
+				if version, state := h.driver.versions.held(); version != step.version || state != step.state {
+					t.Errorf("%s: held = %q, %v, want %q, %v", step.name, version, state, step.version, step.state)
+				}
+				for _, capability := range []ConnectionCap{CapLockIssues, CapRerunChecks} {
+					if s, ev := h.client.Caps().Support(capability); s != step.lock || ev.Source != EvidenceVersion {
+						t.Errorf("%s: Caps()[%s] = %v, %+v, want %v from the version", step.name, capability, s, ev, step.lock)
+					}
+				}
+			}
+			if n.reads != 3 {
+				t.Errorf("the version was read %d times, want 3", n.reads)
+			}
+		})
 	}
-	h := n.harness(t, clock.now)
-	for _, step := range []struct {
-		name    string
-		after   time.Duration
+}
+
+// A refresh that ends in an error the holder does not hold (a throttle)
+// returns that error from the lock with no write, whether the stale state
+// beside it held a version or only a failure, and never refuses the lock as
+// unsupported.
+func TestAGiteaFamilyWithNoDocumentReturnsAnUnheldRefreshError(t *testing.T) {
+	badGateway := versionReply{body: `{"message":"Bad Gateway"}`, status: http.StatusBadGateway}
+	throttled := versionReply{body: `{"message":"Too Many Requests"}`, status: http.StatusTooManyRequests}
+	for _, tc := range []struct {
+		name     string
+		versions []versionReply
+		// setup is the clock's advance before each lock that reads the
+		// version ahead of the one under test.
+		setup   []time.Duration
 		version string
-		state   VersionState
 		lock    Support
 	}{
-		{"first_read", 0, "16.0.5+gitea-1.22.0", VersionRead, SupportNo},
-		{"failed_refresh", versionReadWindow, "16.0.5+gitea-1.22.0", VersionFailed, SupportNo},
-		{"upgraded", versionHeldWindow, "17.0.0+gitea-1.22.0", VersionRead, SupportYes},
+		{"failure_held", []versionReply{badGateway, throttled}, []time.Duration{0}, "", SupportUnknown},
+		{"version_held", []versionReply{{body: `{"version":"17.0.0+gitea-1.22.0"}`}, badGateway, throttled}, []time.Duration{0, versionReadWindow}, "17.0.0+gitea-1.22.0", SupportYes},
 	} {
-		clock.advance(step.after)
-		before := len(h.instance.arrived())
-		err := h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockResolved})
-		wrote := slices.Contains(h.instance.arrived()[before:], noDocLockRoute)
-		if step.lock == SupportYes {
-			if err != nil || !wrote {
-				t.Errorf("%s: LockIssue = %v, wrote %t, want nil after its write", step.name, err, wrote)
+		t.Run(tc.name, func(t *testing.T) {
+			clock := newVersionClock()
+			n := &noDocInstance{versions: tc.versions, routes: map[string]versionReply{noDocLockRoute: {status: http.StatusNoContent}}}
+			h := n.harness(t, clock.now)
+			lock := func() error {
+				return h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockResolved})
 			}
-		} else if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeCapabilityUnsupported || wrote {
-			t.Errorf("%s: LockIssue = %v, wrote %t, want %s with no write", step.name, err, wrote, CodeCapabilityUnsupported)
-		}
-		if version, state := h.driver.versions.held(); version != step.version || state != step.state {
-			t.Errorf("%s: held = %q, %v, want %q, %v", step.name, version, state, step.version, step.state)
-		}
-		if s, ev := h.client.Caps().Support(CapLockIssues); s != step.lock || ev.Source != EvidenceVersion {
-			t.Errorf("%s: Caps()[%s] = %v, %+v, want %v from the version", step.name, CapLockIssues, s, ev, step.lock)
-		}
+			for _, after := range tc.setup {
+				clock.advance(after)
+				_ = lock()
+			}
+			if version, state := h.driver.versions.held(); version != tc.version || state != VersionFailed {
+				t.Fatalf("Setup: held = %q, %v, want %q beside a failed read", version, state, tc.version)
+			}
+			clock.advance(versionHeldWindow)
+			before := len(h.instance.arrived())
+			err := lock()
+			fe, ok := errors.AsType[*Error](err)
+			if !ok || fe.Kind != KindRateLimited || fe.Code == CodeCapabilityUnsupported {
+				t.Errorf("LockIssue = %v, want the version read's %s", err, KindRateLimited)
+			}
+			if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{"GET /api/v1/version"}) {
+				t.Errorf("LockIssue sent %v, want the version read alone", sent)
+			}
+			if s, ev := h.client.Caps().Support(CapLockIssues); s != tc.lock {
+				t.Errorf("Caps()[%s] = %v, %+v, want %v", CapLockIssues, s, ev, tc.lock)
+			}
+		})
 	}
-	if n.reads != 3 {
-		t.Errorf("the version was read %d times, want 3", n.reads)
+}
+
+// A day-old refresh that stalls to its own bound spends that bound alone:
+// the lock is then sent from the version held before it, under a bound of
+// its own.
+func TestAGiteaFamilyWithNoDocumentSendsTheWriteAfterAStalledRefresh(t *testing.T) {
+	const bound = 200 * time.Millisecond
+	clock := newVersionClock()
+	n := &noDocInstance{
+		versions: []versionReply{{body: `{"version":"17.0.0+gitea-1.22.0"}`}, {stall: make(chan struct{})}},
+		routes:   map[string]versionReply{noDocLockRoute: {status: http.StatusNoContent}},
+	}
+	h := n.harness(t, clock.now, WithOperationTimeout(bound), WithMutationInterval(0))
+	lock := func() error {
+		return h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockResolved})
+	}
+	if err := lock(); err != nil {
+		t.Fatalf("Setup: the first LockIssue = %v", err)
+	}
+	clock.advance(versionReadWindow)
+	before := len(h.instance.arrived())
+	if err := lock(); err != nil {
+		t.Errorf("LockIssue after a stalled refresh = %v, want nil", err)
+	}
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{"GET /api/v1/version", noDocLockRoute}) {
+		t.Errorf("LockIssue sent %v, want the stalled version read and one lock", sent)
+	}
+	if version, state := h.driver.versions.held(); version != "17.0.0+gitea-1.22.0" || state != VersionFailed {
+		t.Errorf("held = %q, %v, want the version kept beside the failed read", version, state)
 	}
 }
 

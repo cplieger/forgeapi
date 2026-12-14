@@ -178,10 +178,9 @@ func issueEditsEntries() []Entry {
 		if p == Forgejo {
 			floor = FloorForgejoLock
 		}
-		served := ", served from " + floor + " as the document declares or, where the instance serves no document, as the version answers"
-		e := gitea(p, method, row, giteaDocumentRead+"then "+verb+giteaLockRoute+served+giteaLockText+rest)
+		e := gitea(p, method, row, giteaDocumentRead+"then "+verb+giteaLockRoute+", served from "+floor+giteaVersionServed+giteaLockText+rest)
 		e.Rows = append(e.Rows, giteaDocument)
-		e.Requests, e.Preflights, e.Needs = Requests{Min: 1, Max: 2}, 1, needsLock
+		e.Requests, e.Preflights, e.Needs = Requests{Min: 1, Max: 3}, 1, needsLock
 		if p == Forgejo {
 			e.Departures = []Departure{{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no issue lock route before Forgejo 17, which its API document settles, or its version where it serves none"}}
 		}

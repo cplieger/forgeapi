@@ -113,17 +113,18 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 }
 
 // heldCaps answers with no request: the detection read's answer where Open's walk
-// read it, else the product the witness named, with the lock and the re-run from
-// the API document, or from the version where the instance serves none, and
-// unknown while the connection has read neither answer.
+// read it and the instance serves a document, else the product the witness named,
+// with the lock and the re-run from the API document, or from the version held now
+// where the instance serves none, and unknown while the connection has read neither
+// answer.
 func (c *giteaClient) heldCaps() ConnectionCaps {
-	if caps := c.cachedCaps(); caps != nil {
-		return *caps
+	c.mu.Lock()
+	product, doc, cached := c.product, c.swagger, c.caps
+	c.mu.Unlock()
+	if cached != nil && (doc == nil || !doc.absent) {
+		return *cached
 	}
 	version, _ := c.versions.held()
-	c.mu.Lock()
-	product, doc := c.product, c.swagger
-	c.mu.Unlock()
 	caps := giteaCaps(product, version, doc)
 	if doc == nil {
 		unread := Evidence{Source: EvidenceDefault, Detail: "the connection has not read the instance's API document"}
@@ -216,23 +217,21 @@ func giteaLockCapability(product Product, version string, doc *giteaSwaggerDoc) 
 	return SupportNo, Evidence{Source: EvidenceSwagger, Detail: "swagger declares no " + giteaLockPath}
 }
 
-// fallbackVersion is the version a write's verdict on doc reads: where the
-// instance answered 404 for its document, the version holder's, read again
-// once its window has passed, a failed read keeping the version held before
-// it; "" where the holder holds a refusal or a failure and no version, and
-// where a document is served, which wins over any version.
+// fallbackVersion is the version a write's verdict on doc reads, with the
+// context the write is sent on: where the instance answered 404 for its
+// document, what [versionHolder.need] answers, "" where that is a held
+// refusal or failure, and the error it passes through unheld; "" where a
+// document is served, which wins over any version. The write's bound starts
+// after the read, which spends its own.
 func (c *giteaClient) fallbackVersion(ctx context.Context, doc *giteaSwaggerDoc) (context.Context, string, error) {
 	if doc == nil || !doc.absent {
 		return ctx, "", nil
 	}
-	ctx, version, err := c.versions.need(ctx)
-	if err == nil {
-		return ctx, version, nil
+	ctx, version, state, err := c.versions.needState(ctx)
+	if err != nil && state == VersionUnread {
+		return ctx, "", err
 	}
-	if _, state := c.versions.held(); ctx.Err() == nil && (state == VersionRefused || state == VersionFailed) {
-		return ctx, "", nil
-	}
-	return ctx, "", err
+	return transport.Nested(ctx), version, nil
 }
 
 // giteaUnreadDocument is the evidence where the connection holds no
@@ -274,12 +273,6 @@ func giteaRerunScope(verb string) RerunScope {
 		return RerunScopeWholeRun
 	}
 	return RerunScopeUnknown
-}
-
-func (c *giteaClient) cachedCaps() *ConnectionCaps {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.caps
 }
 
 // resolveVersion reads the version body once per connection and holds it with the
