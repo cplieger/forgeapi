@@ -497,9 +497,17 @@ func (f *Fake) forgejo() bool { return f.product == forgeapi.ProductForgejo }
 func (f *Fake) gitea28() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	major, _, _ := strings.Cut(f.version, ".")
+	return !f.forgejo() && versionMajor(f.version) >= 28
+}
+
+// versionMajor is v's leading number, -1 where it has none.
+func versionMajor(v string) int {
+	major, _, _ := strings.Cut(v, ".")
 	n, err := strconv.Atoi(major)
-	return !f.forgejo() && err == nil && n >= 28
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 // versionRead answers the version body
@@ -536,11 +544,13 @@ func (f *Fake) swagger(w http.ResponseWriter, _ *http.Request) {
 	}
 	if f.forgejo() {
 		title, paths = "Forgejo API", map[string]any{
-			lockPath:                             map[string]any{"put": map[string]any{keyOperationID: "lockIssue"}, "delete": map[string]any{keyOperationID: "unlockIssue"}},
-			"/repos/{owner}/{repo}/actions/runs": map[string]any{opGet: map[string]any{keyOperationID: "ListActionRuns", "parameters": []any{}}},
+			"/repos/{owner}/{repo}/actions/runs":                 map[string]any{opGet: map[string]any{keyOperationID: "ListActionRuns", "parameters": []any{}}},
 			"/repos/{owner}/{repo}/actions/runs/{run_id}/logs":   map[string]any{opGet: map[string]any{keyOperationID: "repoGetActionRunLogs"}},
-			"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun":  map[string]any{opPost: map[string]any{keyOperationID: "RerunActionRun"}},
 			"/repos/{owner}/{repo}/actions/runs/{run_id}/cancel": map[string]any{opPost: map[string]any{keyOperationID: "CancelActionRun"}},
+		}
+		if versionMajor(v) >= 17 {
+			paths[lockPath] = map[string]any{"put": map[string]any{keyOperationID: "lockIssue"}, "delete": map[string]any{keyOperationID: "unlockIssue"}}
+			paths["/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"] = map[string]any{opPost: map[string]any{keyOperationID: "RerunActionRun"}}
 		}
 	}
 	send(w, map[string]any{"swagger": "2.0", "basePath": restRoot, "info": map[string]any{keyTitle: title, "version": v}, "paths": paths})

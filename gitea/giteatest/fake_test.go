@@ -359,6 +359,40 @@ func TestTheCombinedStateIsTheProductsRule(t *testing.T) {
 	}
 }
 
+// Forgejo declares the issue lock and the whole-run re-run from 17 (the API
+// documents forgejo-src v16.0.5 and v17.0.0 ship).
+func TestForgejoDeclaresTheLockAndRerunFrom17(t *testing.T) {
+	const (
+		document  = "/swagger.v1.json"
+		lockPath  = "/repos/{owner}/{repo}/issues/{index}/lock"
+		rerunPath = "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun"
+	)
+	for _, c := range []struct {
+		version string
+		want    bool
+	}{
+		{version: "16.0.5+gitea-1.22.0", want: false},
+		{version: "17.0.0+gitea-1.22.0", want: true},
+	} {
+		t.Run(c.version, func(t *testing.T) {
+			f := seeded(t, forgeapi.ProductForgejo)
+			f.SetVersion(c.version)
+			status, got := send(t, http.MethodGet, f.WebURL()+document, "")
+			var doc struct {
+				Paths map[string]json.RawMessage `json:"paths"`
+			}
+			if status != http.StatusOK || json.Unmarshal(got, &doc) != nil {
+				t.Fatalf("GET %s = %d %s, want the API document", document, status, got)
+			}
+			_, lock := doc.Paths[lockPath]
+			_, rerun := doc.Paths[rerunPath]
+			if lock != c.want || rerun != c.want {
+				t.Errorf("document declares lock %v and re-run %v, want both %v", lock, rerun, c.want)
+			}
+		})
+	}
+}
+
 // Gitea 28 answers an annotated tag's message as git stores it, ending in
 // the newline git appends; 1.27 and Forgejo answer it as sent (measured
 // on Gitea 28.0.0, 13 Dec).

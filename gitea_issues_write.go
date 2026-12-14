@@ -259,7 +259,8 @@ func (c *giteaClient) unlockIssue(ctx context.Context, repo RepoRef, issue Issue
 }
 
 // lockRefused refuses op with nothing of its own sent where the instance's
-// API document, read once per connection, does not declare the lock route.
+// API document, read once per connection where the instance serves one, does
+// not declare the lock route.
 func (c *giteaClient) lockRefused(ctx context.Context, op string) error {
 	doc, err := c.resolveSwagger(ctx, op)
 	if err != nil {
