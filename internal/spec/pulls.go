@@ -163,7 +163,7 @@ func myPRsEntries() []Entry {
 		return d.Field == "Items[].Action.Approvals" || d.Field == "Items[].Action.DirectCancel"
 	}),
 		Departure{Field: "Items[].Action.DirectMerge", Kind: CannotSupply, Says: "SupportUnknown: the rows come from many projects, so the merge reads its own project and decides"},
-		Departure{Field: "Items[].Action.DirectCancel", Kind: CannotSupply, Says: "SupportUnknown: the rows come from many projects, so the cancel reads its own project and decides"},
+		Departure{Field: "Items[].Action.DirectCancel", Kind: CannotSupply, Says: "SupportUnknown: the rows are read without their projects, so the cancel decides on its own reads"},
 		Departure{Field: totalOnUser, Kind: CannotSupply, Says: "nil: the walk reads one route per project and none states the user's total"}),
 		items(pullGitHubTimes, pullBuildTimes, pullDueDate)...)
 	gitlabDs = append(gitlabDs, pullNoHead("CheckUnknown: the list row carries no head pipeline", "Items[].Action.Checks")...)

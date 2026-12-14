@@ -19,8 +19,8 @@ name: live
 #      deliberately no pull_request trigger, so a fork cannot reach a secret.
 #   3. A change to this file lands only through a pull request to the default branch,
 #      under that branch's own required check. The tokens are secrets of the
-#      GitHub Environment named live, whose deployment branches are the default branch
-#      alone, so a run from any other ref is refused them by GitHub itself.
+#      GitHub Environment named live, which sets no deployment branch policy, so a
+#      maintainer's dispatch on any branch receives them.
 #
 # A mutation writes only to the repository its product's SANDBOX variable names, but for
 # the classic job's issue create on the NO_ISSUES repository, which GitHub refuses 410

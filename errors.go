@@ -69,8 +69,10 @@ type Error struct { //nolint:govet // fieldalignment: field order here is declar
 	Kind ErrorKind
 	// Retryable reports whether another attempt may succeed, not that this
 	// library made one: a transport failure other than a TLS or
-	// address-policy refusal, a throttle, a deferral, and a 408, 429 or 5xx
-	// status other than 501, 505, 506, 508, 510 and 511, whose answer repeats.
+	// address-policy refusal, a throttle, a deferral, a merge refused while
+	// the forge is still working out whether it can merge, and a 408, 429 or
+	// 5xx status other than 501, 505, 506, 508, 510 and 511, whose answer
+	// repeats.
 	// A credential source's refusal that ended its credential is never
 	// retryable, whatever its status: a refresh answered 429 or 5xx may have
 	// rotated the pair. Whether to try again, and when, is the caller's decision.
