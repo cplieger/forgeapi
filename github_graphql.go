@@ -78,7 +78,11 @@ func (c *githubClient) execute(ctx context.Context, op string, doc githubwire.Do
 		return githubDocResult{}, c.core.FailDecode(ctx, op, transport.Document(http.MethodPost), resp, decodeErr)
 	}
 	onlyNotFound, rootFailure := doc.AbsenceOf(env.Errors)
-	if len(env.Errors) > 0 && !env.CarriesData() {
+	// A write's data entry, null included, says execution began, so its
+	// errors leave the write possibly done: it reaches the partial answer,
+	// never the refusal (https://spec.graphql.org/October2021/#sec-Data).
+	ran := req.Exchange == transport.ExchangeWrite && len(env.Data) > 0
+	if len(env.Errors) > 0 && !env.CarriesData() && !ran {
 		return c.noData(ctx, op, doc, resp, env.Errors, err, onlyNotFound)
 	}
 	if err := transport.Decode(&req.Row, env.Data, out); err != nil {

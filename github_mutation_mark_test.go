@@ -84,14 +84,16 @@ func mutationServer(t *testing.T, target, mutation string, remaining int, reset 
 // POST /graphql endpoint the target query is a read and each base mutation
 // a write, and the mutation's answer reads as GitHub's GraphQL contract
 // gives it (https://spec.graphql.org/October2021/#sec-Response-Format):
-// errors and no data mean it did not run, data beside an error typed
-// RATE_LIMITED mean it may have, and the pool the headers state spent is
-// held to its reset, so nothing further is sent.
+// errors and no data entry mean it did not run, a data entry beside an
+// error, null included, means it may have (the spec's Data section: an error
+// raised in execution leaves data null), and the pool the headers state spent is held
+// to its reset, so nothing further is sent.
 func TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt(t *testing.T) {
 	refused := `{"errors":[{"type":"UNPROCESSABLE","message":"Pull request is in clean status"}]}`
 	limited := func(field string) string {
 		return `{"data":{"` + field + `":{"pullRequest":{"autoMergeRequest":null}}},"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for user ID 1."}]}`
 	}
+	nullData := `{"data":null,"errors":[{"message":"Something went wrong while executing your query. This may be the result of a timeout."}]}`
 	armedAt := `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-01-01T00:00:00Z"}}}}}`
 	disarmed := `{"data":{"disablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":null}}}}`
 	arm := func(ctx context.Context, c *Client) (bool, string, error) {
@@ -118,9 +120,11 @@ func TestABaseMutationIsAWriteAndItsAnswerReadsAsGitHubSentIt(t *testing.T) {
 	}{
 		{name: "arm_refused", target: blocked.answer(), mutation: refused, run: arm, remaining: 4000, result: ResultError},
 		{name: "arm_limited", target: blocked.answer(), mutation: limited("enablePullRequestAutoMerge"), run: arm, result: ResultUnknown, held: true},
+		{name: "arm_null_data", target: blocked.answer(), mutation: nullData, run: arm, remaining: 4000, result: ResultUnknown},
 		{name: "arm_succeeded", target: blocked.answer(), mutation: armedAt, run: arm, remaining: 4000, result: ResultOK, done: true},
 		{name: "cancel_refused", target: armedTarget.answer(), mutation: refused, run: cancel, remaining: 4000, result: ResultError},
 		{name: "cancel_limited", target: armedTarget.answer(), mutation: limited("disablePullRequestAutoMerge"), run: cancel, result: ResultUnknown, held: true},
+		{name: "cancel_null_data", target: armedTarget.answer(), mutation: nullData, run: cancel, remaining: 4000, result: ResultUnknown},
 		{name: "cancel_succeeded", target: armedTarget.answer(), mutation: disarmed, run: cancel, remaining: 4000, result: ResultOK, done: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -408,7 +408,9 @@ func TestGHESMergesOnlyWhatGitHubReportsMergeableNow(t *testing.T) {
 
 // GitHub refuses to arm a pull request that can merge now, so the arm
 // merges one that can and arms one that cannot, pinned to the head read
-// (fpt schema EnablePullRequestAutoMergeInput.expectedHeadOid).
+// (fpt schema EnablePullRequestAutoMergeInput.expectedHeadOid). Errors with
+// no data entry are a refusal; beside a data entry, null included, the arm
+// may have run (https://spec.graphql.org/October2021/#sec-Data).
 func TestAnArmMergesWhatCanMergeNowAndArmsTheRest(t *testing.T) {
 	armed := `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-01-01T00:00:00Z"}}}}}`
 	for _, test := range []struct {
@@ -419,7 +421,8 @@ func TestAnArmMergesWhatCanMergeNowAndArmsTheRest(t *testing.T) {
 	}{
 		{name: "blocked_arms", status: "BLOCKED", arm: armed, state: MergeArmed, writes: []string{"EnableAutoMerge"}},
 		{name: "clean_merges", status: "CLEAN", state: MergeMerged, writes: []string{mergeAsyncPath}},
-		{name: "refused", status: "BEHIND", arm: `{"data":null,"errors":[{"type":"UNPROCESSABLE","message":"Pull request is in clean status"}]}`, state: MergeRefused, code: CodeNotMergeable, writes: []string{"EnableAutoMerge"}},
+		{name: "refused", status: "BEHIND", arm: `{"errors":[{"type":"UNPROCESSABLE","message":"Pull request is in clean status"}]}`, state: MergeRefused, code: CodeNotMergeable, writes: []string{"EnableAutoMerge"}},
+		{name: "null_data", status: "BEHIND", arm: `{"data":null,"errors":[{"type":"UNPROCESSABLE","message":"Pull request is in clean status"}]}`, state: MergeOutcomeUnknown, code: CodeOutcomeUnknown, writes: []string{"EnableAutoMerge"}},
 		{name: "unread", status: "BEHIND", arm: `{"data":{"enablePullRequestAutoMerge":null}}`, state: MergeOutcomeUnknown, code: CodeOutcomeUnknown, writes: []string{"EnableAutoMerge"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
