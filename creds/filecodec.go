@@ -40,9 +40,9 @@ const (
 	openCurrent
 	// openStale opened under the previous key only.
 	openStale
-	// openUnopenable did not open, under no key the sealer holds or for no
-	// purpose of this record and field; the record's field is zero and the
-	// file's value is kept as it is.
+	// openUnopenable did not open, under no key the file was read with or
+	// for no purpose of this record and field; the record's field is zero
+	// and the file's value is kept as it is.
 	openUnopenable
 )
 
@@ -273,11 +273,11 @@ type opener interface {
 // decodeFile answers the state data holds, ErrFileInvalid where data is not
 // one credential file, or ErrNoSealer. A sealed value that does not open is
 // no refusal: its row reports it.
-func decodeFile(s opener, data []byte) (*fileState, error) {
+func decodeFile(key opener, data []byte) (*fileState, error) {
 	if len(data) > maxFileBytes {
 		return nil, ErrFileInvalid
 	}
-	r := fileReader{dec: jsontext.NewDecoder(bytes.NewReader(data)), sealer: s}
+	r := fileReader{dec: jsontext.NewDecoder(bytes.NewReader(data)), key: key}
 	st, err := r.file()
 	if err != nil {
 		return nil, err
@@ -321,8 +321,8 @@ func (st *fileState) issuedOnce() bool {
 // fileReader walks the file with jsontext, whose defaults refuse invalid
 // UTF-8 and a member named twice in one object, names compared unescaped.
 type fileReader struct {
-	dec    *jsontext.Decoder
-	sealer opener
+	dec *jsontext.Decoder
+	key opener
 }
 
 func (r *fileReader) next() (jsontext.Token, error) {
@@ -716,7 +716,7 @@ func (r *fileReader) openRecords(st *fileState) error {
 // row's record. A value that does not open leaves the field zero and is
 // reported, not refused.
 func (r *fileReader) openField(store [storeIDBytes]byte, key string, rw *row, f field) error {
-	payload, current, err := r.sealer.OpenAtRest(purposeOf(store, key, &rw.rec, f), rw.sealed[f])
+	payload, current, err := r.key.OpenAtRest(purposeOf(store, key, &rw.rec, f), rw.sealed[f])
 	switch {
 	case errors.Is(err, sealed.ErrNoKey):
 		return ErrNoSealer

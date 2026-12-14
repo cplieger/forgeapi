@@ -8,7 +8,7 @@ This dev tag lets git's credential helper read the store while your server holds
 
 ### Edits, in order
 
-1. Open the reader's key with `sealed.OpenKeyFileReadOnly(ctx, path)` in place of `sealed.OpenKeyFile`, and pass the `*sealed.Opener` it answers as `creds.OpenFileStoreReadOnly`'s second argument, dropping the options: `creds.OpenFileStoreReadOnly(dir, key)` where you passed `creds.OpenFileStoreReadOnly(dir, creds.WithSealer(keys.Sealer()))`. Remove the `Close` of that key file, since the opener holds no file. A nil opener answers `creds.ErrNoSealer`.
+1. Open the reader's key with `sealed.OpenKeyFileReadOnly(ctx, path)` in place of `sealed.OpenKeyFile`, and pass the `*sealed.Opener` it answers as `creds.OpenFileStoreReadOnly`'s second argument, dropping the options: `creds.OpenFileStoreReadOnly(dir, key)` where you passed `creds.OpenFileStoreReadOnly(dir, creds.WithSealer(keys.Sealer()))`. Remove the `Close` of that key file, since the opener holds no file. A nil opener, or one holding no key, answers `creds.ErrNoSealer`.
 
 ## Upgrading to v3.0.0-dev.67
 

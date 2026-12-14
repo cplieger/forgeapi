@@ -27,7 +27,8 @@ type ReadOnlyFileStore struct {
 
 // OpenFileStoreReadOnly opens a reader on dir that opens the writer's
 // sealed values with key, from [sealed.OpenKeyFileReadOnly] on the
-// writer's key file; a nil key answers [ErrNoSealer]. It creates, sweeps
+// writer's key file; a nil key, or one holding no key, answers
+// [ErrNoSealer]. It creates, sweeps
 // and locks nothing, and a missing directory or file reads as no record. It
 // reads the directory it first finds at dir: one moved there later is not
 // followed. A reader cannot tell a file restored from an earlier state from
@@ -37,10 +38,15 @@ func OpenFileStoreReadOnly(dir string, key *sealed.Opener) (*ReadOnlyFileStore, 
 	if key == nil {
 		return nil, ErrNoSealer
 	}
+	// sealed's zero Opener holds no key and answers ErrNoKey to every call.
+	if _, _, err := key.OpenAtRest(sealed.Purpose(""), ""); errors.Is(err, sealed.ErrNoKey) {
+		return nil, ErrNoSealer
+	}
 	return openReadOnly(dir, key)
 }
 
-// openReadOnly opens a reader on dir over key; its callers refuse a nil key.
+// openReadOnly opens a reader on dir; key must not be nil, or the first
+// sealed field panics.
 func openReadOnly(dir string, key opener) (*ReadOnlyFileStore, error) {
 	path, err := filepath.Abs(dir)
 	if err != nil {
