@@ -114,7 +114,7 @@ func TestGiteaATagMessageIsTheMessageSentWithoutGitsNewline(t *testing.T) {
 	)
 	h := giteaNewHarness(t, map[string]string{
 		create: `{"name":"v1","message":"Example tag.\n","commit":{"sha":"` + tagCommit + `"}}`,
-		tags:   `[{"name":"v1","message":"Example tag.\n","commit":{"sha":"a"}},{"name":"v2","message":"Two.\n\n","commit":{"sha":"b"}}]`,
+		tags:   `[{"name":"v1","message":"Example tag.\n","commit":{"sha":"a"}},{"name":"v2","message":"Two.\n","commit":{"sha":"b"}}]`,
 	})
 	h.instance.headers.Set("X-Total-Count", "2")
 	got, err := h.client.CreateTag(t.Context(), giteaTestRef(), NewTag{Name: "v1", Target: "main", Message: "Example tag."})
@@ -122,7 +122,7 @@ func TestGiteaATagMessageIsTheMessageSentWithoutGitsNewline(t *testing.T) {
 		t.Fatalf("CreateTag = (%+v, %v), want the message sent", got, err)
 	}
 	page, err := h.client.ListTags(t.Context(), giteaTestRef())
-	if err != nil || len(page.Items) != 2 || page.Items[0].Message != "Example tag." || page.Items[1].Message != "Two.\n" {
+	if err != nil || len(page.Items) != 2 || page.Items[0].Message != "Example tag." || page.Items[1].Message != "Two." {
 		t.Fatalf("ListTags = (%+v, %v), want each message less one trailing newline", page.Items, err)
 	}
 }

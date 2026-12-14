@@ -225,8 +225,9 @@ func (c *giteaClient) listTags(ctx context.Context, repo RepoRef, opts ...ListOp
 	return Page[Tag]{Items: items, Next: next, Partial: c.pagePartial(len(rows), next, walk.page), Moved: moved, Total: total}, nil
 }
 
-// giteaTagMessage is an annotated tag's message as it was sent: Gitea 28
-// answers it as git stores it, with the one newline git appends.
+// giteaTagMessage is an annotated tag's message less the one trailing
+// newline git keeps, which Gitea 28 answers and earlier versions trim. A
+// newline the caller ended the message with is not represented.
 func giteaTagMessage(stored string) string { return strings.TrimSuffix(stored, "\n") }
 
 func (c *giteaClient) createTag(ctx context.Context, repo RepoRef, req *NewTag) (Tag, error) {
