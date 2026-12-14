@@ -22,13 +22,12 @@ func ExampleHelper() {
 		return
 	}
 
-	keys, err := sealed.OpenKeyFile(ctx, "/var/lib/example/keys/sealing.key")
+	key, err := sealed.OpenKeyFileReadOnly(ctx, "/var/lib/example/keys/sealing.key")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return
 	}
-	defer keys.Close()
-	reader, err := creds.OpenFileStoreReadOnly("/var/lib/example/credentials", creds.WithSealer(keys.Sealer()))
+	reader, err := creds.OpenFileStoreReadOnly("/var/lib/example/credentials", key)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return

@@ -34,8 +34,8 @@ func TestAFloorAndAResetDoNotOpenOnWindows(t *testing.T) {
 }
 
 func TestAReaderDoesNotOpenOnWindows(t *testing.T) {
-	r, err := OpenFileStoreReadOnly(t.TempDir(), WithSealer(codecSealer()))
+	r, err := openReadOnly(t.TempDir(), codecSealer())
 	if !errors.Is(err, ErrStorageFailed) || !errors.Is(err, filesafe.ErrModeUnsupported) || r != nil {
-		t.Errorf("OpenFileStoreReadOnly = %v, %v, want ErrStorageFailed carrying ErrModeUnsupported", r, err)
+		t.Errorf("openReadOnly = %v, %v, want ErrStorageFailed carrying ErrModeUnsupported", r, err)
 	}
 }

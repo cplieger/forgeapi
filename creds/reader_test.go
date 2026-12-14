@@ -20,9 +20,9 @@ import (
 
 func openReader(t *testing.T, dir string) *ReadOnlyFileStore {
 	t.Helper()
-	r, err := OpenFileStoreReadOnly(dir, WithSealer(codecSealer()))
+	r, err := openReadOnly(dir, codecSealer())
 	if err != nil {
-		t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
+		t.Fatalf("Setup: openReadOnly = %v", err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	return r
@@ -281,31 +281,23 @@ func TestAReaderRefuses(t *testing.T) {
 			t.Errorf("Snapshot = %v, want context.Canceled", err)
 		}
 	})
-	t.Run("a_sealer_whose_key_is_gone", func(t *testing.T) {
+	t.Run("an_opener_holding_no_key", func(t *testing.T) {
 		dir := storeDir(t)
 		mustCreate(t, openStore(t, dir), "k", 0, storeRecord(t, "token"))
-		r := openReader(t, dir)
-		r.sealer = &sealed.Sealer{}
+		r, err := OpenFileStoreReadOnly(dir, new(sealed.Opener))
+		if err != nil {
+			t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
 		if _, err := r.Snapshot(t.Context()); !errors.Is(err, ErrNoSealer) {
 			t.Errorf("Snapshot = %v, want ErrNoSealer", err)
 		}
 	})
 }
 
-func TestOpenReadOnlyWithoutASealerIsRefused(t *testing.T) {
-	for _, c := range []struct {
-		opts []Option
-		name string
-	}{
-		{nil, "no_option"},
-		{[]Option{WithSealer(nil)}, "a_nil_sealer"},
-		{[]Option{WithSealer(sealed.New([32]byte{}))}, "a_sealer_with_no_key"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			if r, err := OpenFileStoreReadOnly(privateDir(t), c.opts...); !errors.Is(err, ErrNoSealer) || r != nil {
-				t.Errorf("OpenFileStoreReadOnly = %v, %v, want ErrNoSealer", r, err)
-			}
-		})
+func TestOpenReadOnlyWithoutAnOpenerIsRefused(t *testing.T) {
+	if r, err := OpenFileStoreReadOnly(privateDir(t), nil); !errors.Is(err, ErrNoSealer) || r != nil {
+		t.Errorf("OpenFileStoreReadOnly = %v, %v, want ErrNoSealer", r, err)
 	}
 }
 

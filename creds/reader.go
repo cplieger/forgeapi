@@ -19,29 +19,34 @@ import (
 // concurrent use.
 type ReadOnlyFileStore struct {
 	dir    *credfile.Dir
-	sealer *sealed.Sealer
+	key    opener
 	path   string
 	mu     sync.Mutex
 	closed bool
 }
 
-// OpenFileStoreReadOnly opens a reader on dir with the writer's
-// [WithSealer], the one option it takes; it creates, sweeps and locks
-// nothing, and a missing directory or file reads as no record. It reads the
-// directory it first finds at dir: one moved there later is not followed.
-// A reader cannot tell a file restored from an earlier state from the
-// current one and serves whatever file is committed, until the writer
+// OpenFileStoreReadOnly opens a reader on dir that opens the writer's
+// sealed values with key, from [sealed.OpenKeyFileReadOnly] on the
+// writer's key file; a nil key answers [ErrNoSealer]. It creates, sweeps
+// and locks nothing, and a missing directory or file reads as no record. It
+// reads the directory it first finds at dir: one moved there later is not
+// followed. A reader cannot tell a file restored from an earlier state from
+// the current one and serves whatever file is committed, until the writer
 // replaces or removes each record or [ResetFileStore] replaces the file.
-func OpenFileStoreReadOnly(dir string, opts ...Option) (*ReadOnlyFileStore, error) {
-	o := resolve(opts)
-	if !sealerHolds(o.sealer) {
+func OpenFileStoreReadOnly(dir string, key *sealed.Opener) (*ReadOnlyFileStore, error) {
+	if key == nil {
 		return nil, ErrNoSealer
 	}
+	return openReadOnly(dir, key)
+}
+
+// openReadOnly opens a reader on dir over key; its callers refuse a nil key.
+func openReadOnly(dir string, key opener) (*ReadOnlyFileStore, error) {
 	path, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, ErrStorageFailed
 	}
-	r := &ReadOnlyFileStore{sealer: o.sealer, path: path}
+	r := &ReadOnlyFileStore{key: key, path: path}
 	if err := r.pin(); err != nil {
 		return nil, err
 	}
@@ -92,7 +97,7 @@ func (r *ReadOnlyFileStore) Snapshot(ctx context.Context) (Snapshot, error) {
 	case !found:
 		return Snapshot{}, nil
 	}
-	st, err := decodeFile(r.sealer, data)
+	st, err := decodeFile(r.key, data)
 	if err != nil {
 		return Snapshot{}, err
 	}

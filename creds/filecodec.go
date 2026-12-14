@@ -264,10 +264,16 @@ func (w *fileWriter) sealed(key string, r *row, f field, payload []byte) {
 	w.text(fieldNames[f], value)
 }
 
+// opener is the open half [sealed.Sealer] and [sealed.Opener] share, so the
+// writer and the reader decode a file the same way.
+type opener interface {
+	OpenAtRest(purpose sealed.Purpose, value string) (payload []byte, current bool, err error)
+}
+
 // decodeFile answers the state data holds, ErrFileInvalid where data is not
 // one credential file, or ErrNoSealer. A sealed value that does not open is
 // no refusal: its row reports it.
-func decodeFile(s *sealed.Sealer, data []byte) (*fileState, error) {
+func decodeFile(s opener, data []byte) (*fileState, error) {
 	if len(data) > maxFileBytes {
 		return nil, ErrFileInvalid
 	}
@@ -316,7 +322,7 @@ func (st *fileState) issuedOnce() bool {
 // UTF-8 and a member named twice in one object, names compared unescaped.
 type fileReader struct {
 	dec    *jsontext.Decoder
-	sealer *sealed.Sealer
+	sealer opener
 }
 
 func (r *fileReader) next() (jsontext.Token, error) {

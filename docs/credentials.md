@@ -91,7 +91,7 @@ The store reads and writes only its own two files. It never opens `credentials.j
 
 ### The read-only store
 
-`creds.OpenFileStoreReadOnly(dir, creds.WithSealer(sealer))` reads a directory another process writes, as git's credential helper does. It has no write method, takes no lock, creates nothing, and is never refused because a writer exists or does not; a missing directory or file reads as no record. `Snapshot(ctx)` reads the file once and answers one whole commit. A reader cannot tell a restored file from the current one and serves whatever file is committed.
+`creds.OpenFileStoreReadOnly(dir, key)` reads a directory another process writes, as git's credential helper does. `key` is the `*sealed.Opener` that `sealed.OpenKeyFileReadOnly(ctx, path)` answers for the writer's key file. That open takes no lease, so the reader opens while the writer holds the key file, and the opener cannot seal. A nil `key` answers `creds.ErrNoSealer`, and the reader takes no options. The opener keeps the keys it read, so a reader that runs across a key rotation opens the key file and the store again. The reader has no write method, takes no lock, creates nothing, and is never refused because a writer exists or does not; a missing directory or file reads as no record. `Snapshot(ctx)` reads the file once and answers one whole commit. A reader cannot tell a restored file from the current one and serves whatever file is committed.
 
 ## Sealed records
 
@@ -157,7 +157,7 @@ A credential that no longer authenticates answers nil. It refuses every other re
 
 ## The git credential helper
 
-`gitcred.New(reader, opts...)` answers git's [credential helper protocol](https://git-scm.com/docs/gitcredentials) from a `creds.ReadOnlyFileStore`, so a git operation against a connected forge authenticates with that connection's token. Your program's helper subcommand opens the directory, builds the helper and calls `Serve(ctx, action, os.Stdin, os.Stdout, os.Stderr)` with git's operation argument; registering it in git's configuration is yours.
+`gitcred.New(reader, opts...)` answers git's [credential helper protocol](https://git-scm.com/docs/gitcredentials) from a `creds.ReadOnlyFileStore`, so a git operation against a connected forge authenticates with that connection's token. Your program's helper subcommand opens the key file with `sealed.OpenKeyFileReadOnly` and the directory with `creds.OpenFileStoreReadOnly`, builds the helper and calls `Serve(ctx, action, os.Stdin, os.Stdout, os.Stderr)` with git's operation argument; registering it in git's configuration is yours.
 
 - A `get` is answered from one snapshot: the record whose `WebBaseURL` owns the remote's scheme, host, port and path answers its access token, never its refresh token, with `password_expiry_utc` where the token expires. The longest base path owns a remote; two records with equal bases decline it as ambiguous. A connection saved under a path (`https://host/gitlab`) needs git to send the path, which it does under `credential.useHttpPath` for that origin. A record whose web base host is not ASCII owns no remote: save an internationalized host in its punycode form, such as `https://xn--bcher-kva.example`.
 - The helper refuses, before it reads the store, a remote whose attributes are not plain: a host outside letters, digits, `-`, `.` and `_` or a bracketed address, or a path segment that is empty, `.`, `..` or holds `\`, `%` or a control byte.

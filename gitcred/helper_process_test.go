@@ -5,8 +5,6 @@ package gitcred_test
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -28,36 +26,41 @@ const (
 	envKey = "GITCRED_TEST_HELPER_KEY"
 )
 
+// helperWait bounds the helper's run, so a helper that waits for the
+// writer fails its case instead of hanging git.
+const helperWait = 10 * time.Second
+
 // TestHelperProcess is the helper git runs: the test binary itself,
-// re-executed with the store's directory and key in its environment. It
-// does nothing when run as a test.
+// re-executed with the store's directory and key file in its environment.
+// It does nothing when run as a test.
 func TestHelperProcess(t *testing.T) {
-	dir, hexKey := os.Getenv(envDir), os.Getenv(envKey)
+	dir, keyPath := os.Getenv(envDir), os.Getenv(envKey)
 	if dir == "" {
 		return
 	}
-	raw, err := hex.DecodeString(hexKey)
-	if err != nil || len(raw) != 32 {
+	ctx, cancel := context.WithTimeout(context.Background(), helperWait)
+	defer cancel()
+	key, err := sealed.OpenKeyFileReadOnly(ctx, keyPath)
+	if err != nil {
 		os.Exit(2)
 	}
-	r, err := creds.OpenFileStoreReadOnly(dir, creds.WithSealer(sealed.New([32]byte(raw))))
+	r, err := creds.OpenFileStoreReadOnly(dir, key)
 	if err != nil {
 		os.Exit(2)
 	}
 	h := gitcred.New(r, forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
-	if err := h.Serve(context.Background(), os.Args[len(os.Args)-1], os.Stdin, os.Stdout, os.Stderr); err != nil {
+	if err := h.Serve(ctx, os.Args[len(os.Args)-1], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		os.Exit(1)
 	}
 	os.Exit(0)
 }
 
-// gitStore is a writer holding the lease in this process, and what a git
-// run needs to reach the helper over its directory.
+// gitStore is a writer holding the lease on its directory and on its key
+// file in this process, and what a git run needs to reach the helper.
 type gitStore struct {
 	*store
 	git  string
 	home string
-	key  string
 }
 
 func newGitStore(t *testing.T) *gitStore {
@@ -66,16 +69,7 @@ func newGitStore(t *testing.T) *gitStore {
 	if err != nil {
 		t.Skip("git is not on PATH, so no process case can run")
 	}
-	var key [32]byte
-	_, _ = rand.Read(key[:])
-	s := &store{dir: filepath.Join(t.TempDir(), "credentials"), sealer: sealed.New(key)}
-	w, err := creds.OpenFileStore(s.dir, creds.WithSealer(s.sealer), creds.WithLogger(slog.New(slog.DiscardHandler)))
-	if err != nil {
-		t.Fatalf("Setup: OpenFileStore = %v", err)
-	}
-	t.Cleanup(func() { _ = w.Close() })
-	s.w = w
-	g := &gitStore{store: s, git: git, home: t.TempDir(), key: hex.EncodeToString(key[:])}
+	g := &gitStore{store: newStore(t), git: git, home: t.TempDir()}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
@@ -98,7 +92,7 @@ func (g *gitStore) config(t *testing.T, key, value string) {
 func (g *gitStore) env() []string {
 	return append(os.Environ(),
 		"HOME="+g.home, "GIT_CONFIG_GLOBAL="+filepath.Join(g.home, "gitconfig"), "GIT_CONFIG_NOSYSTEM=1",
-		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", envDir+"="+g.dir, envKey+"="+g.key)
+		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", envDir+"="+g.dir, envKey+"="+g.keyPath)
 }
 
 // fill runs git credential fill for url and answers the attributes git
@@ -143,6 +137,19 @@ func TestGitFillsFromTheHelper(t *testing.T) {
 			t.Errorf("fill = %v, want the token and its expiry", got)
 		}
 	})
+}
+
+// TestTheHelperReadsWhileTheWriterHoldsTheKeyFile runs the helper as a
+// second process while this one holds the key file's lease: the helper's
+// key open neither waits for the lease nor is refused.
+func TestTheHelperReadsWhileTheWriterHoldsTheKeyFile(t *testing.T) {
+	g := newGitStore(t)
+	g.save(t, "k", "https://forge.example", "token-1")
+	start := time.Now()
+	got := g.fill(t, "https://forge.example/group/repo.git")
+	if got["password"] != "token-1" {
+		t.Errorf("fill beside the writer = %v after %v, want token-1", got, time.Since(start))
+	}
 }
 
 func TestGitsDecodingOfARefusedRemoteServesNothing(t *testing.T) {

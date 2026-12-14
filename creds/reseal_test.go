@@ -349,9 +349,9 @@ func TestAReaderAnswersAStaleValueAndCountsIt(t *testing.T) {
 	kf := keyFile(t)
 	dir := storeDir(t)
 	a, _ := storedPair(t, dir, kf.Sealer())
-	r, err := OpenFileStoreReadOnly(dir, WithSealer(kf.Sealer()))
+	r, err := openReadOnly(dir, kf.Sealer())
 	if err != nil {
-		t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
+		t.Fatalf("Setup: openReadOnly = %v", err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	if n := snapshotOf(t, r).Stale(); n != 0 {
