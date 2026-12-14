@@ -368,6 +368,11 @@ func TestAReleaseIsRemovedByItsTagWhileTheListingOmitsIt(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
+			// GitHub's ref read of the deleted tag.
+			if strings.Contains(r.URL.Path, "/git/ref/") {
+				http.NotFound(w, r)
+				return
+			}
 			answer := `[]`
 			if strings.HasSuffix(r.URL.Path, "/releases/tags/"+tag) {
 				answer = `{"id":42,"tag_name":"` + tag + `"}`

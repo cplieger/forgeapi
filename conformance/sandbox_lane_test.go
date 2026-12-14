@@ -604,13 +604,39 @@ func (l *lane) deleteBranch(ctx context.Context, name string) error {
 	var err error
 	switch l.product {
 	case spec.GitHub:
-		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/git/refs/heads/"+name), nil, nil, goneGitHub...)
+		err = l.deleteGitHubRef(ctx, "heads/"+name)
 	case spec.GitLab:
 		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/repository/branches/"+url.PathEscape(name)), nil, nil, gone...)
 	default:
 		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/branches/"+name), nil, nil, gone...)
 	}
 	return err
+}
+
+// deleteGitHubRef removes one ref and returns once a read of it answers
+// 404, sending the deletion again while it is still there, within the
+// lane's bound. GitHub answers 422 for a ref already gone and for one it
+// could not update, and a merge still writing its base branch can leave
+// that branch in place after the deletion answered.
+func (l *lane) deleteGitHubRef(ctx context.Context, ref string) error {
+	deadline := time.Now().Add(l.settle)
+	for {
+		if _, err := l.call(ctx, http.MethodDelete, l.repoPath("/git/refs/"+ref), nil, nil, goneGitHub...); err != nil {
+			return err
+		}
+		status, err := l.call(ctx, http.MethodGet, l.repoPath("/git/ref/"+ref), nil, nil, gone...)
+		switch {
+		case err != nil:
+			return err
+		case status == http.StatusNotFound:
+			return nil
+		case time.Now().After(deadline):
+			return fmt.Errorf("the ref %s of %s still reads %s after its deletion", ref, l.repo, l.settle)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
 }
 
 // createTag makes a lightweight tag at the default branch's head.
@@ -641,7 +667,7 @@ func (l *lane) deleteTag(ctx context.Context, name string) error {
 	var err error
 	switch l.product {
 	case spec.GitHub:
-		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/git/refs/tags/"+name), nil, nil, goneGitHub...)
+		err = l.deleteGitHubRef(ctx, "tags/"+name)
 	case spec.GitLab:
 		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/repository/tags/"+url.PathEscape(name)), nil, nil, gone...)
 	default:

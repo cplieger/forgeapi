@@ -248,3 +248,41 @@ func TestTheLaneWaitsForAGitLabRebaseToFinish(t *testing.T) {
 		t.Errorf("awaitRebased sent queries %q, want %q", queries, want)
 	}
 }
+
+// A GitHub branch a merge is still writing can outlive the deletion that
+// answered for it, so the lane reads the ref back and deletes it again
+// until the read answers 404.
+func TestTheLaneDeletesAGitHubRefUntilItsReadIsGone(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	deletes := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, r.Method)
+		if r.Method == http.MethodDelete {
+			deletes++
+			http.Error(w, `{"message":"Reference does not exist"}`, http.StatusUnprocessableEntity)
+			return
+		}
+		if deletes < 2 {
+			w.Header().Set("Content-Type", "application/json")
+			if _, err := io.WriteString(w, `{"object":{"sha":"`+headSHA+`"}}`); err != nil {
+				t.Errorf("Setup: answering the ref read: %v", err)
+			}
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	l := newLane(spec.GitHub, srv.URL, "lane-placeholder", selector)
+	l.settle, l.poll = 200*time.Millisecond, time.Millisecond
+
+	if err := l.deleteBranch(t.Context(), laneMark+"20261214-merge-base"); err != nil {
+		t.Errorf("deleteBranch = %v, want nil once the ref reads gone", err)
+	}
+	want := []string{http.MethodDelete, http.MethodGet, http.MethodDelete, http.MethodGet}
+	if !slices.Equal(seen, want) {
+		t.Errorf("deleteBranch sent [%s], want [%s]", strings.Join(seen, ", "), strings.Join(want, ", "))
+	}
+}
