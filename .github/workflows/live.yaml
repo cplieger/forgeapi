@@ -22,12 +22,13 @@ name: live
 #      GitHub Environment named live, whose deployment branches are the default branch
 #      alone, so a run from any other ref is refused them by GitHub itself.
 #
-# A mutation writes only to the repository its product's SANDBOX variable names, and
-# leaves it as it found it: the suite removes what an aborted run left under the
-# lane's marks, lists the sandbox, closes what each case opened, deletes the branches,
-# tags, releases and labels it made, restores the description and archive state it
-# changed, and fails when the closing listing differs from the opening one. One run at
-# a time, so the run's own prefix is one run's.
+# A mutation writes only to the repository its product's SANDBOX variable names, but for
+# the classic job's issue create on the NO_ISSUES repository, which GitHub refuses 410
+# with nothing written. It leaves the sandbox as it found it: the suite removes what an
+# aborted run left under the lane's marks, lists the sandbox, closes what each case
+# opened, deletes the branches, tags, releases and labels it made, restores the
+# description and archive state it changed, and fails when the closing listing differs
+# from the opening one. One run at a time, so the run's own prefix is one run's.
 #
 # The hosted sandboxes carry their own CI: one passing and one failing job on a push to
 # a forgeapi-ci-* branch and on dispatch, which is what the run listing and the re-run
@@ -89,8 +90,9 @@ jobs:
           FORGEAPI_LIVE_GITHUB_PR: "15"
           FORGEAPI_LIVE_GITHUB_ISSUE: "16"
           FORGEAPI_LIVE_GITHUB_LABEL: forgeapi-a
-          # A repository made once with its issues turned off, for the issues
-          # list's 410 under the version pin.
+          # A repository made once with its issues turned off: its issue list
+          # answers an empty page, and its issue create is refused 410 under the
+          # version pin.
           FORGEAPI_LIVE_GITHUB_NO_ISSUES: cplieger-bot/forgeapi-sandbox-no-issues
           FORGEAPI_LIVE_GITHUB_TOKEN: ${{ secrets.FORGEAPI_LIVE_GITHUB_TOKEN }}
           FORGEAPI_LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -137,8 +139,9 @@ jobs:
           FORGEAPI_LIVE_GITHUB_PR: "15"
           FORGEAPI_LIVE_GITHUB_ISSUE: "16"
           FORGEAPI_LIVE_GITHUB_LABEL: forgeapi-a
-          # The same issues-off repository; a fine-grained token reads any public
-          # repository, so it needs no access to this one.
+          # The same issues-off repository, for its issue list's empty page; a
+          # fine-grained token reads any public repository, so it needs no access
+          # to this one, and without access its create is not tried.
           FORGEAPI_LIVE_GITHUB_NO_ISSUES: cplieger-bot/forgeapi-sandbox-no-issues
           FORGEAPI_LIVE_GITHUB_TOKEN: ${{ secrets.FORGEAPI_LIVE_GITHUB_FG_TOKEN }}
           # Both GitHub jobs share the run id; the suffix keeps each job's names its own.

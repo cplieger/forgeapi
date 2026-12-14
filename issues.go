@@ -425,15 +425,15 @@ func checkIssueRef(issue IssueRef) error {
 //
 // Gitea departs from the normalized contract:
 //
-//	Items[].AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
-//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
-//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
-//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
-//	Items[].BodyEditedAt  cannot supply  zero: the issue record carries no edit time
-//	Items[].PublishedAt   cannot supply  zero: the issue record carries no publish time
-//	Items[].CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
-//	Items[].TypeName      cannot supply  empty: the issue record carries no organization-defined type
-//	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//	Items[].AuthorKind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].DuplicateOf            cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo                cannot supply  zero: no record names an issue it moved to
+//	Items[].Type                   cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Items[].BodyEditedAt           cannot supply  zero: the issue record carries no edit time
+//	Items[].PublishedAt            cannot supply  zero: the issue record carries no publish time
+//	Items[].CloseReason            cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName               cannot supply  empty: the issue record carries no organization-defined type
+//	Items[].LockReason             cannot supply  LockReasonUnknown: the issue record carries no lock reason
 //
 // Forgejo departs from the normalized contract:
 //
@@ -491,15 +491,15 @@ func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOptio
 //
 // Gitea departs from the normalized contract:
 //
-//	Items[].AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
-//	Items[].DuplicateOf   cannot supply  zero: no record names a duplicate
-//	Items[].MovedTo       cannot supply  zero: no record names an issue it moved to
-//	Items[].Type          cannot supply  IssueTypeUnknown: no record carries a work item type
-//	Items[].BodyEditedAt  cannot supply  zero: the issue record carries no edit time
-//	Items[].PublishedAt   cannot supply  zero: the issue record carries no publish time
-//	Items[].CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
-//	Items[].TypeName      cannot supply  empty: the issue record carries no organization-defined type
-//	Items[].LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//	Items[].AuthorKind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].DuplicateOf            cannot supply  zero: no record names a duplicate
+//	Items[].MovedTo                cannot supply  zero: no record names an issue it moved to
+//	Items[].Type                   cannot supply  IssueTypeUnknown: no record carries a work item type
+//	Items[].BodyEditedAt           cannot supply  zero: the issue record carries no edit time
+//	Items[].PublishedAt            cannot supply  zero: the issue record carries no publish time
+//	Items[].CloseReason            cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	Items[].TypeName               cannot supply  empty: the issue record carries no organization-defined type
+//	Items[].LockReason             cannot supply  LockReasonUnknown: the issue record carries no lock reason
 //
 // Forgejo departs from the normalized contract:
 //
@@ -524,7 +524,7 @@ func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Iss
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests
+//	GitHub   GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; a 410, the issue deleted from a repository the caller reads, answers gone; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; on the connection's first REST request, GET /versions first, which decides the API version pin, 0 to 3 requests
 //	GitLab   GET /api/v4/projects/{id}/issues/{iid}; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read the new home the stale refusal carries, 1 to 2 requests
 //	Gitea    GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries, 1 to 2 requests
 //	Forgejo  GET /api/v1/repos/{owner}/{repo}/issues/{index}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the repository moved, the 301 its old path answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read the new home the stale refusal carries, 1 to 2 requests
@@ -557,15 +557,15 @@ func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Iss
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
-//	DuplicateOf   cannot supply  zero: no record names a duplicate
-//	MovedTo       cannot supply  zero: no record names an issue it moved to
-//	Type          cannot supply  IssueTypeUnknown: no record carries a work item type
-//	BodyEditedAt  cannot supply  zero: the issue record carries no edit time
-//	PublishedAt   cannot supply  zero: the issue record carries no publish time
-//	CloseReason   cannot supply  CloseReasonUnknown: the issue record carries no reason
-//	TypeName      cannot supply  empty: the issue record carries no organization-defined type
-//	LockReason    cannot supply  LockReasonUnknown: the issue record carries no lock reason
+//	AuthorKind, before 28  cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	DuplicateOf            cannot supply  zero: no record names a duplicate
+//	MovedTo                cannot supply  zero: no record names an issue it moved to
+//	Type                   cannot supply  IssueTypeUnknown: no record carries a work item type
+//	BodyEditedAt           cannot supply  zero: the issue record carries no edit time
+//	PublishedAt            cannot supply  zero: the issue record carries no publish time
+//	CloseReason            cannot supply  CloseReasonUnknown: the issue record carries no reason
+//	TypeName               cannot supply  empty: the issue record carries no organization-defined type
+//	LockReason             cannot supply  LockReasonUnknown: the issue record carries no lock reason
 //
 // Forgejo departs from the normalized contract:
 //

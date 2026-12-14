@@ -251,6 +251,7 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
+	e = atVersion(e, fixtureMajor(e.Product, f))
 	srv, rec := newFixtureServer(t, e.Product, f)
 	conn := forgeapi.Connection{WebBaseURL: srv.URL, APIBaseURL: srv.URL + apiRoot(e.Product)}
 	wire := offlineOptions(srv)
@@ -895,7 +896,8 @@ func TestEveryAssertableDepartureIsAsserted(t *testing.T) {
 			if d.Kind == spec.NotMeasured {
 				continue
 			}
-			if !slices.ContainsFunc(coveredPaths(d.Field), func(p string) bool { return declared[p] }) {
+			covered := func(p string) bool { return declared[p] }
+			if !declared[d.Field] && !slices.ContainsFunc(coveredPaths(bareField(d.Field)), covered) {
 				t.Errorf("%s on %s departs at %q (%s, %q) and no case asserts that field; the contract declares %v",
 					e.Method, e.Product, d.Field, d.Kind, d.Says, slices.Sorted(maps.Keys(declared)))
 			}

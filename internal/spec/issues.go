@@ -72,7 +72,7 @@ var (
 		{Field: fieldAuthorKind, Kind: CannotSupply, Says: "AccountKindUnknown: the author is a UserBasic, which carries no bot key (lib/api/entities/issue_basic.rb:25, user_basic.rb)"},
 	}
 	issueGitea = []Departure{
-		{Field: fieldAuthorKind, Kind: CannotSupply, Says: "AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type"},
+		{Field: fieldAuthorKind + ", before 28", Kind: CannotSupply, Says: "AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type"},
 	}
 	issueForgejo = []Departure{
 		{Field: fieldAuthorKind, Kind: CannotSupply, Says: "AccountKindUnknown: Forgejo 17's user record carries no type and no is_bot (modules/structs/user.go at v17.0.3); its bot mark where a later release sends one"},
@@ -157,7 +157,7 @@ func issuesEntries() []Entry {
 		{
 			Method: methodReadIssue, Product: GitHub, Variants: one("ReadIssue", githubIssue),
 			Rows:      []Row{baseRead(GitHub, githubIssue), baseRead(GitHub, githubRepoID), githubVersions},
-			Exercises: "GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; " + githubVersionsNote,
+			Exercises: "GET /repos/{owner}/{repo}/issues/{number}, whose population is issues and pull requests both, so a record carrying a pull_request key answers not found; a 410, the issue deleted from a repository the caller reads, answers gone; where the issue was transferred, the redirect its old address answers, whose name-addressed location is the issue where it now lives, read there; where the repository moved, the redirect to its id-addressed location, followed, then GET /repositories/{id} once to read the new home the stale refusal carries; " + githubVersionsNote,
 			Requests:  Requests{Min: 0, Max: 3}, Support: Supported,
 			Departures: whole(issueBodyTimesGitHub, issueGitLabOnly),
 		},

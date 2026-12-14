@@ -83,12 +83,16 @@ type operation struct {
 	resolve func(t *testing.T, c *forgeapi.Client, s *subject)
 }
 
-// The table's fields for what the connection's capabilities answer about the re-run
-// verb: before Forgejo 17, and the scope a re-run takes.
-const (
-	capsBefore17    = "Support(CapRerunChecks), before 17"
-	rerunScopeField = "RerunScope()"
-)
+// rerunScopeField is the table's field for the scope a re-run takes.
+const rerunScopeField = "RerunScope()"
+
+// rerunNone is what the re-run capability answers where the table says the
+// product cannot supply it: no on a Forgejo before 17, whose API document
+// declares no re-run verb, and unknown elsewhere.
+var rerunNone = map[spec.Product]forgeapi.Support{
+	spec.GitHub: forgeapi.SupportUnknown, spec.GitLab: forgeapi.SupportUnknown,
+	spec.Gitea: forgeapi.SupportUnknown, spec.Forgejo: forgeapi.SupportNo,
+}
 
 // ownerUnresolved is the table's field for what a cross-repository list answers
 // when the instance does not resolve the owner it was scoped to.
@@ -244,9 +248,8 @@ var operations = slices.Concat([]operation{
 		},
 	},
 	{
-		method:    "Open",
-		zero:      forgeapi.ConnectionCaps{},
-		errorArms: []string{capsBefore17},
+		method: "Open",
+		zero:   forgeapi.ConnectionCaps{},
 		open: func(ctx context.Context, conn forgeapi.Connection, opts []forgeapi.Option) (any, error) {
 			c, err := forgeapi.Open(ctx, conn, opts...)
 			if err != nil {
@@ -261,7 +264,7 @@ var operations = slices.Concat([]operation{
 				eq("Family", g.Family, family(p)),
 				eq("Product", g.Product, productOf[p]),
 				absent("Support(CapRerunChecks)", verdictOf(g.Support(forgeapi.CapRerunChecks)),
-					forgeapi.SupportYes, forgeapi.SupportUnknown),
+					forgeapi.SupportYes, rerunNone[p]),
 				present("Support(CapRerunChecks).Evidence.Source", evidenceOf(g.Support(forgeapi.CapRerunChecks)).Source, forgeapi.EvidenceUnknown),
 				absent(rerunScopeField, verdictOf(g.RerunScope()), forgeapi.RerunScopeFailedJobs, forgeapi.RerunScopeWholeRun),
 				present("RerunScope().Evidence.Source", evidenceOf(g.RerunScope()).Source, forgeapi.EvidenceUnknown),

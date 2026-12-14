@@ -86,8 +86,8 @@ func (req *RepoEdit) topicsSent() []string {
 //
 // Gitea departs from the normalized contract:
 //
-//	PushedAt    cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
-//	Owner.Kind  cannot supply  OwnerUnknown before 28, whose repository record states no owner type, where ReadRepo reads the owner; from 28 the record's
+//	PushedAt               cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
+//	Owner.Kind, before 28  cannot supply  OwnerUnknown before 28, whose repository record states no owner type, where ReadRepo reads the owner; from 28 the record's
 //
 // Forgejo departs from the normalized contract:
 //
@@ -127,8 +127,8 @@ func (c *Client) EditRepo(ctx context.Context, repo RepoRef, req RepoEdit) (Repo
 //
 // Gitea departs from the normalized contract:
 //
-//	PushedAt    cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
-//	Owner.Kind  cannot supply  OwnerUnknown before 28, whose repository record states no owner type, where ReadRepo reads the owner; from 28 the record's
+//	PushedAt               cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
+//	Owner.Kind, before 28  cannot supply  OwnerUnknown before 28, whose repository record states no owner type, where ReadRepo reads the owner; from 28 the record's
 //
 // Forgejo departs from the normalized contract:
 //
@@ -169,8 +169,8 @@ func (c *Client) ArchiveRepo(ctx context.Context, repo RepoRef) (Repository, err
 //
 // Gitea departs from the normalized contract:
 //
-//	PushedAt    cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
-//	Owner.Kind  cannot supply  OwnerUnknown before 28, whose repository record states no owner type, where ReadRepo reads the owner; from 28 the record's
+//	PushedAt               cannot supply  zero: the repository record carries no push time (modules/structs/repo.go)
+//	Owner.Kind, before 28  cannot supply  OwnerUnknown before 28, whose repository record states no owner type, where ReadRepo reads the owner; from 28 the record's
 //
 // Forgejo departs from the normalized contract:
 //

@@ -526,7 +526,7 @@ func prefixed(tags []Tag, prefix string) []Tag {
 //	Items[].HideArchiveLinks                    cannot supply     false: only Forgejo hides a release's source archives
 //	Items[].ZipDownloads, Items[].TarDownloads  cannot supply     CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
 //	Items[].Assets[].External                   cannot supply     false: only Forgejo's assets link to bytes another server holds (type external)
-//	Items[].AuthorKind                          cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].AuthorKind, before 28               cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	Items[].PublishedAt                         differs in shape  before 28 the creation time, the release record holding no publication time (services/convert/release.go:29 at v1.27.3); from 28 the publication time; zero for a draft
 //
 // Forgejo departs from the normalized contract:
@@ -597,7 +597,7 @@ func (c *Client) ListReleases(ctx context.Context, repo RepoRef, opts ...ListOpt
 //	HideArchiveLinks            cannot supply     false: only Forgejo hides a release's source archives
 //	ZipDownloads, TarDownloads  cannot supply     CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
 //	Assets[].External           cannot supply     false: only Forgejo's assets link to bytes another server holds (type external)
-//	AuthorKind                  cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28       cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	PublishedAt                 differs in shape  before 28 the creation time, the release record holding no publication time (services/convert/release.go:29 at v1.27.3); from 28 the publication time; zero for a draft
 //
 // Forgejo departs from the normalized contract:
@@ -667,7 +667,7 @@ func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, erro
 //	HideArchiveLinks            cannot supply     false: only Forgejo hides a release's source archives
 //	ZipDownloads, TarDownloads  cannot supply     CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
 //	Assets[].External           cannot supply     false: only Forgejo's assets link to bytes another server holds (type external)
-//	AuthorKind                  cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28       cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	PublishedAt                 differs in shape  before 28 the creation time, the release record holding no publication time (services/convert/release.go:29 at v1.27.3); from 28 the publication time; zero for a draft
 //
 // Forgejo departs from the normalized contract:
@@ -735,7 +735,7 @@ func (c *Client) ReleaseByTag(ctx context.Context, repo RepoRef, tag string) (Re
 //	HideArchiveLinks            cannot supply     false: only Forgejo hides a release's source archives
 //	ZipDownloads, TarDownloads  cannot supply     CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
 //	Assets[].External           cannot supply     false: only Forgejo's assets link to bytes another server holds (type external)
-//	AuthorKind                  cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28       cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	PublishedAt                 differs in shape  before 28 the creation time, the release record holding no publication time (services/convert/release.go:29 at v1.27.3); from 28 the publication time; zero for a draft
 //
 // Forgejo departs from the normalized contract:
@@ -843,7 +843,7 @@ func (c *Client) ListTags(ctx context.Context, repo RepoRef, opts ...ListOption)
 //	HideArchiveLinks            cannot supply     false: only Forgejo hides a release's source archives
 //	ZipDownloads, TarDownloads  cannot supply     CountUnknown: only Forgejo counts a release's archive downloads (archive_download_count)
 //	Assets[].External           cannot supply     false: only Forgejo's assets link to bytes another server holds (type external)
-//	AuthorKind                  cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28       cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	PublishedAt                 differs in shape  before 28 the creation time, the release record holding no publication time (services/convert/release.go:29 at v1.27.3); from 28 the publication time; zero for a draft
 //
 // Forgejo departs from the normalized contract:

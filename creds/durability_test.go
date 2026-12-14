@@ -16,6 +16,7 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
 	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/filesafe/filesafetest"
 )
 
 type publishFunc = func(d *credfile.Dir, name string, data []byte, maxBytes int64) (bool, error)
@@ -39,7 +40,7 @@ func renameUnknown(lands bool) func(publishFunc) publishFunc {
 					return false, err
 				}
 			}
-			return false, &filesafe.WriteError{Phase: filesafe.PhaseRename, Name: name, Err: syscall.EIO}
+			return false, filesafetest.WriteError(filesafe.PhaseRename, syscall.EIO)
 		}
 	}
 }

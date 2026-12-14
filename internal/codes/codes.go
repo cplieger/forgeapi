@@ -387,7 +387,7 @@ const (
 	// Detail; Op, [Error.Family] and [Error.DiagID] are set and [Error.Status] is
 	// zero. It is written for a developer's log: a consumer that reads
 	// [Client.Caps] and [Client.GrantCaps] first never reaches it. An answer
-	// saying the feature is off where it was asked, as GitHub's 410 on a
+	// saying the feature is off, as GitHub's 410 to an issue write on a
 	// repository whose issues are disabled, carries it with the answer's status.
 	CapabilityUnsupported = "capability_unsupported"
 
@@ -485,12 +485,12 @@ const (
 	// one is refused at the mint, nothing sent.
 	AppGrantInvalid = "app_grant_invalid"
 
-	// The codes below are an extension package's readings of a status the
-	// base maps by kind alone.
+	// The codes below are readings of a not-found the base otherwise maps by
+	// kind alone.
 
-	// Gone is a 404 on an object whose scope the credential is shown to see,
-	// so the object itself is gone: deleted, or replaced under a new id. Kind
-	// is [KindNotFound] and Retryable false.
+	// Gone is the object itself gone, deleted or replaced under a new id: a
+	// 404 on an object whose scope the credential is shown to see, or GitHub's
+	// 410 on an issue read. Kind is [KindNotFound] and Retryable false.
 	Gone = "gone"
 	// ScopeNotVisible is a 404 the credential's reach explains rather than
 	// the object's absence: the scope it was asked under answered 404 too.

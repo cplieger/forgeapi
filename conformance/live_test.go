@@ -2,6 +2,9 @@ package conformance
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -13,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -196,6 +200,12 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		}
 	}
 
+	major, err := liveMajor(t.Context(), e.Product, base, token)
+	if err != nil {
+		t.Fatalf("Setup: reading the version of %s at %s: %v", e.Product, base, err)
+	}
+	e = atVersion(e, major)
+
 	wire := &counting{next: &http.Transport{}}
 	opts := liveOptions(base, wire)
 	conn := forgeapi.Connection{WebBaseURL: base, Anonymous: true}
@@ -205,7 +215,6 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	}
 	if token != "" {
 		conn.Anonymous = false
-		var err error
 		if conn, err = static(conn, token, opts...); err != nil {
 			t.Fatalf("Setup: NewStaticSource for %s: %v", base, err)
 		}
@@ -403,6 +412,52 @@ func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.
 	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
 	}
+}
+
+// liveMajors caches each Gitea-family instance's major version by base URL,
+// read once for the run.
+var liveMajors sync.Map
+
+// liveMajor is the major version a Gitea-family instance at base answers on
+// GET /api/v1/version, 0 on the other families, which carry no bounded row.
+// The read goes through a client of its own rather than the counting wire, so
+// no case's price counts it.
+func liveMajor(ctx context.Context, p spec.Product, base, token string) (int, error) {
+	if family(p) != forgeapi.FamilyGitea {
+		return 0, nil
+	}
+	if major, ok := liveMajors.Load(base); ok {
+		return major.(int), nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(base, "/")+apiRoot(p)+"/version", http.NoBody)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "token "+token)
+	}
+	client := &http.Client{Transport: &http.Transport{}, Timeout: time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("GET %s = status %d", req.URL.Redacted(), resp.StatusCode)
+	}
+	var body struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxFixtureBody)).Decode(&body); err != nil {
+		return 0, fmt.Errorf("decoding GET %s: %w", req.URL.Redacted(), err)
+	}
+	major := versionMajor(body.Version)
+	if major == 0 {
+		return 0, fmt.Errorf("GET %s answered version %q, which opens with no major", req.URL.Redacted(), body.Version)
+	}
+	liveMajors.Store(base, major)
+	return major, nil
 }
 
 // openLive is the live Open case: the walk, priced by the attempts of the

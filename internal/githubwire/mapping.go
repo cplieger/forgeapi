@@ -60,11 +60,12 @@ func Limit(status int, header http.Header, body []byte) (limited, secondary bool
 	return r.Limited, r.Secondary
 }
 
-// issueOps are the operations on a repository's issue routes, which GitHub
-// answers 410 where the repository has its issues turned off.
-var issueOps = map[string]bool{
-	"ListIssues": true, "ReadIssue": true, "CreateIssue": true, "CloseIssue": true, "ReopenIssue": true,
-	"EditIssue": true, "LockIssue": true, "AddComment": true, "AddLabels": true, "RemoveLabels": true,
+// issueWrites are the issue writes whose 410 is the repository's issues
+// turned off: "Create an issue" documents it, and the other writes list a 410
+// among their answers. The issue reads answer 200 and 404 there instead.
+var issueWrites = map[string]bool{
+	"CreateIssue": true, "CloseIssue": true, "ReopenIssue": true, "EditIssue": true,
+	"LockIssue": true, "AddComment": true, "AddLabels": true, "RemoveLabels": true,
 }
 
 // Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]) and
@@ -102,8 +103,12 @@ func statusMapped(op string, status int) (kind codes.Kind, code string) {
 	case http.StatusConflict:
 		return codes.KindConflict, ""
 	case http.StatusGone:
-		if issueOps[op] {
+		switch {
+		case issueWrites[op]:
 			return codes.KindUnsupported, codes.CapabilityUnsupported
+		case op == "ReadIssue":
+			// "Get an issue" documents its 410 as the issue deleted.
+			return codes.KindNotFound, codes.Gone
 		}
 		return codes.KindNotFound, ""
 	case http.StatusUnprocessableEntity:

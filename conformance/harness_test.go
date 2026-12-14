@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -458,6 +459,82 @@ func indexOf(list []string, want string) int {
 		}
 	}
 	return -1
+}
+
+// boundedField is a departure row holding on some major versions only: its
+// path, then "before" or "from", then the major the departure ends or starts
+// at. No other comma form is read, so a row naming an option or an earlier
+// answer stays the literal it is.
+var boundedField = regexp.MustCompile(`^(.+), (before|from) ([0-9]+)$`)
+
+// atVersion is e as an instance at major answers it: each bounded row in range
+// becomes its bare path and each one out of range is dropped. An unknown
+// version, major 0, is read as the oldest, so a before row holds there and a
+// from row does not.
+func atVersion(e spec.Entry, major int) spec.Entry {
+	rows := make([]spec.Departure, 0, len(e.Departures))
+	for _, d := range e.Departures {
+		m := boundedField.FindStringSubmatch(d.Field)
+		if m == nil {
+			rows = append(rows, d)
+			continue
+		}
+		bound, err := strconv.Atoi(m[3])
+		if err != nil {
+			rows = append(rows, d)
+			continue
+		}
+		if (m[2] == "before") == (major < bound) {
+			d.Field = m[1]
+			rows = append(rows, d)
+		}
+	}
+	e.Departures = rows
+	return e
+}
+
+// bareField is a departure field with its version bound taken off, the field
+// itself where it carries none.
+func bareField(field string) string {
+	if m := boundedField.FindStringSubmatch(field); m != nil {
+		return m[1]
+	}
+	return field
+}
+
+// versionMajor is the major of a Gitea-family version string, the digits
+// before its first dot: 28 for 28.0.0, 1 for 1.27.0, 16 for
+// 16.0.5+gitea-1.22.0. It is 0 for a string that opens with no number.
+func versionMajor(version string) int {
+	head, _, _ := strings.Cut(version, ".")
+	major, err := strconv.Atoi(head)
+	if err != nil || major < 0 {
+		return 0
+	}
+	return major
+}
+
+// fixtureMajor is the major version a fixture's GET /api/v1/version answers on
+// the Gitea family, and 0 where it records no such read or another family
+// serves it.
+func fixtureMajor(p spec.Product, f fixture) int {
+	if family(p) != forgeapi.FamilyGitea {
+		return 0
+	}
+	route := apiRoot(p) + "/version"
+	for i := range f.Routes {
+		w := &f.Routes[i]
+		if w.Method != http.MethodGet || (w.Path != route && !slices.Contains(w.Paths, route)) {
+			continue
+		}
+		var body struct {
+			Version string `json:"version"`
+		}
+		if json.Unmarshal(w.Body, &body) == nil {
+			return versionMajor(body.Version)
+		}
+	}
+	return 0
 }
 
 // price is what one entry's published request count comes to on the canonical
