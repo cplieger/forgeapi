@@ -127,26 +127,23 @@ func (s *Checks) routes(m *http.ServeMux) {
 	in := s.f.inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/status", in(s.combined))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(in(s.setStatus)))
-	m.HandleFunc("GET /repos/{owner}/{repo}/actions/runs", in(s.list))
+	m.HandleFunc("GET "+runsPath, s.f.from(giteaRuns, always, in(s.list)))
 	m.HandleFunc("GET "+one, in(s.withRun(s.read)))
-	m.HandleFunc("POST "+one+"/cancel", authed(in(s.withRun(s.cancel(false)))))
-	m.HandleFunc("POST "+one+"/force-cancel", authed(in(s.withRun(s.cancel(true)))))
-	m.HandleFunc("POST "+one+"/rerun", authed(in(s.withRun(s.rerun(false)))))
-	m.HandleFunc("POST "+one+"/rerun-failed-jobs", authed(in(s.withRun(s.rerun(true)))))
-	m.HandleFunc("POST "+one+"/approve", authed(in(s.withRun(s.approve))))
+	m.HandleFunc("POST "+one+"/cancel", s.f.from(gitea28, always, authed(in(s.withRun(s.cancel)))))
+	m.HandleFunc("POST "+one+"/force-cancel", s.f.from(gitea28, never, authed(in(s.withRun(s.cancel)))))
+	m.HandleFunc("POST "+one+"/rerun", s.f.from(giteaRerun, forgejoRerun, authed(in(s.withRun(s.rerun(false))))))
+	m.HandleFunc("POST "+one+"/rerun-failed-jobs", s.f.from(giteaRerun, never, authed(in(s.withRun(s.rerun(true))))))
+	m.HandleFunc("POST "+one+"/approve", s.f.from(gitea28, never, authed(in(s.withRun(s.approve)))))
 }
 
 // approve lets a run awaiting approval start, answering it 200, and a run
 // approved before 200 unchanged; a run that never awaited one answers 409.
-// Gitea serves the route from 28 and Forgejo not at all, so both answer 404
+// Gitea serves the route from 28 and Forgejo not at all
 // (gitea-src v28.4.0 routers/api/v1/api.go:1429,
 // routers/api/v1/repo/actions_run.go:160-205; forgejo-src
 // routers/api/v1/api.go:968-976).
 func (s *Checks) approve(w http.ResponseWriter, _ *http.Request, repo string, run *Run) {
 	switch {
-	case s.f.forgejo() || !s.f.gitea28():
-		notFound(w)
-		return
 	case !run.NeedApproval && !run.Approved:
 		apiError(w, http.StatusConflict, "run is not waiting for approval")
 		return
@@ -385,30 +382,23 @@ func (s *Checks) record(repo string, run *Run) map[string]any {
 // routers/api/v1/repo/actions_run.go:135-157); Forgejo answers 204, a
 // stopped run left as it is, and has no forced cancel
 // (forgejo-src routers/api/v1/repo/action.go:1106-1162, api.go:943).
-func (s *Checks) cancel(force bool) func(http.ResponseWriter, *http.Request, string, *Run) {
-	return func(w http.ResponseWriter, _ *http.Request, repo string, run *Run) {
-		switch {
-		case s.f.forgejo() && force, !s.f.forgejo() && !s.f.gitea28():
-			notFound(w)
-			return
-		case done(run.Status) && !s.f.forgejo():
-			apiError(w, http.StatusConflict, "run is already completed")
-			return
-		}
-		if !done(run.Status) {
-			now := s.f.now()
-			run.Status, run.StoppedAt, run.UpdatedAt = runCancelled, now, now
-		}
-		if s.f.forgejo() {
-			noContent(w)
-			return
-		}
-		send(w, s.record(repo, run))
+func (s *Checks) cancel(w http.ResponseWriter, _ *http.Request, repo string, run *Run) {
+	if done(run.Status) && !s.f.forgejo() {
+		apiError(w, http.StatusConflict, "run is already completed")
+		return
 	}
+	if !done(run.Status) {
+		now := s.f.now()
+		run.Status, run.StoppedAt, run.UpdatedAt = runCancelled, now, now
+	}
+	if s.f.forgejo() {
+		noContent(w)
+		return
+	}
+	send(w, s.record(repo, run))
 }
 
-// rerun starts a stopped run again, 404 before the release that serves it
-// ([Fake.SetVersion]). Gitea's failed-job re-run answers 201 and 400 for a
+// rerun starts a stopped run again. Gitea's failed-job re-run answers 201 and 400 for a
 // run with no failed job, its whole-run re-run 201 with the run (gitea-src
 // routers/api/v1/repo/action.go:1412-1506); Forgejo's whole-run re-run
 // answers 204 (forgejo-src routers/api/v1/repo/action.go:1167-1231), and it
@@ -417,9 +407,6 @@ func (s *Checks) cancel(force bool) func(http.ResponseWriter, *http.Request, str
 func (s *Checks) rerun(failedJobs bool) func(http.ResponseWriter, *http.Request, string, *Run) {
 	return func(w http.ResponseWriter, _ *http.Request, repo string, run *Run) {
 		switch {
-		case s.f.forgejo() && failedJobs, !s.f.serves(giteaRerun, forgejoRerun):
-			notFound(w)
-			return
 		case failedJobs && run.Status != runFailure && run.Status != runCancelled:
 			apiError(w, http.StatusBadRequest, "this workflow run has no failed jobs to re-run")
 			return
