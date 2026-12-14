@@ -105,6 +105,7 @@ var gitlabStatusRefusals = map[string]string{
 	"conflict":          "this merge request conflicts with its target branch",
 	"checking":          "GitLab is still checking whether this can merge; try again",
 	"unchecked":         "GitLab has not checked whether this can merge yet; try again",
+	"preparing":         "GitLab is still preparing this merge request's diff; try again",
 	"approvals_syncing": "GitLab is still syncing this merge request's approvals; try again",
 }
 

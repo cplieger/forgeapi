@@ -251,6 +251,7 @@ func TestGitLabRefusesWhatItsReadsFoundBeforeAnyWrite(t *testing.T) {
 		{name: "draft", project: glProjectAt(gitlabTestSelector, "", "default_off"), mr: glMRAt("opened", "draft_status", false, ""), code: CodeNotMergeable},
 		{name: "not_approved", project: glProjectAt(gitlabTestSelector, "", "default_off"), mr: glMRAt("opened", "not_approved", false, ""), code: CodeNotMergeable},
 		{name: "checking", project: glProjectAt(gitlabTestSelector, "", "default_off"), mr: glMRAt("opened", "checking", false, ""), code: CodeNotMergeable, retryable: true},
+		{name: "preparing", project: glProjectAt(gitlabTestSelector, "", "default_off"), mr: glMRAt("opened", "preparing", false, ""), code: CodeNotMergeable, retryable: true},
 		{name: "discussions", project: glProjectAt(gitlabTestSelector, "", "default_off"), mr: glMRAt("opened", "discussions_not_resolved", false, ""), code: CodeNotMergeable},
 	} {
 		t.Run(test.name, func(t *testing.T) {
