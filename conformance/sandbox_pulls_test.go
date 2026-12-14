@@ -60,9 +60,7 @@ var pullLiveMutations = map[string]liveMutation{
 			openLanePR(t, l, s, "pr-request")
 		},
 	},
-	"Client.UpdateBranch": {
-		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-update") },
-	},
+	"Client.UpdateBranch": {prepare: prepareBehind},
 }
 
 // openedPR is what the lane fixes on a pull request it opened under the
@@ -78,6 +76,25 @@ func openLanePR(t *testing.T, l *lane, s *subject, kind string) {
 	t.Helper()
 	titled(s)
 	s.source, s.target = laneName(kind), trunk(t, l)
+	mustBranchWithCommit(t, l, s.source)
+	n, err := l.openPR(t.Context(), s.prefix+prTitle, s.source, s.target)
+	if err != nil {
+		t.Fatalf("Setup: opening the pull request from %s: %v", s.source, err)
+	}
+	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
+	s.pr = forgeapi.PRRef{Number: n}
+}
+
+// prepareBehind opens a pull request whose head lacks a commit its target
+// holds, so the update has something to bring in: both branches are cut from
+// the default branch with a commit each, and the sandbox's trunk is never
+// written.
+func prepareBehind(t *testing.T, l *lane, s *subject) {
+	t.Helper()
+	titled(s)
+	base := laneName("update-base")
+	mustBranchWithCommit(t, l, base)
+	s.source, s.target = laneName("pr-update"), base
 	mustBranchWithCommit(t, l, s.source)
 	n, err := l.openPR(t.Context(), s.prefix+prTitle, s.source, s.target)
 	if err != nil {
