@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/giteawire"
@@ -212,6 +213,8 @@ func (c *giteaClient) postMerge(ctx context.Context, op string, addr *giteaAddre
 	switch {
 	case resp.Status == http.StatusCreated && form.Schedule:
 		return MergeOutcome{State: MergeArmed, Attributed: true}, resp, nil
+	case resp.Status == http.StatusConflict && form.Schedule && giteaAlreadyScheduled(body.Message):
+		return MergeOutcome{State: MergeArmed}, resp, nil
 	case resp.Status == http.StatusOK:
 		return MergeOutcome{State: MergeMerged, Attributed: true}, resp, nil
 	case resp.Status == http.StatusConflict && body.Message == "head out of date":
@@ -224,6 +227,17 @@ func (c *giteaClient) postMerge(ctx context.Context, op string, addr *giteaAddre
 	fe := c.core.Fail(ctx, op, ex, resp, CodeOutcomeUnknown, codes.KindTransient, "the merge answered "+strconv.Itoa(resp.Status)+", outside its documented answers")
 	fe.Retryable = false
 	return MergeOutcome{Refusal: errorOf(fe, nil)}, resp, nil
+}
+
+// giteaAlreadyScheduled reports the 409 both products answer a schedule
+// asked of a pull request a schedule already stands on, matched on its
+// exact text, the pull request's row id excepted, so other words fail
+// closed (models/pull/automerge.go:42-44 at Gitea v1.27.3 and :43-45 at
+// Forgejo v17.0.3).
+func giteaAlreadyScheduled(message string) bool {
+	rest, prefixed := strings.CutPrefix(message, "pull request is already scheduled to auto merge when checks succeed [pull_id: ")
+	id, closed := strings.CutSuffix(rest, "]")
+	return prefixed && closed && id != "" && strings.Trim(id, "0123456789") == ""
 }
 
 // cleanupFailure is a 403 or 404 to a merge sent with the source branch's

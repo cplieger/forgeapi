@@ -444,7 +444,9 @@ func TestFakeServesTheTargetBranchAMergeBlockReads(t *testing.T) {
 }
 
 // The fake arms after the merge's waiting reason, refuses a second
-// schedule, and cancels, as each product's merge handler does.
+// schedule with the standing schedule's 409, which the client reads as
+// armed by an earlier call, and cancels, as each product's merge handler
+// does.
 func TestFakeArmsRefusesASecondScheduleAndCancels(t *testing.T) {
 	for _, p := range []forgeapi.Product{forgeapi.ProductGitea, forgeapi.ProductForgejo} {
 		t.Run(p.String(), func(t *testing.T) {
@@ -459,8 +461,8 @@ func TestFakeArmsRefusesASecondScheduleAndCancels(t *testing.T) {
 			if err != nil || got.State != forgeapi.MergeArmed {
 				t.Fatalf("MergePR = (%+v, %v), want armed after the waiting reason", got, err)
 			}
-			if again, err := c.MergePR(t.Context(), ref, forgeapi.PRRef{Number: 1}, req); err != nil || again.State != forgeapi.MergeRefused {
-				t.Errorf("MergePR again = (%+v, %v), want the standing schedule's 409 refused", again, err)
+			if again, err := c.MergePR(t.Context(), ref, forgeapi.PRRef{Number: 1}, req); err != nil || again.State != forgeapi.MergeArmed || again.Attributed {
+				t.Errorf("MergePR again = (%+v, %v), want the standing schedule's 409 armed and not attributed", again, err)
 			}
 			if err := c.CancelAutoMerge(t.Context(), ref, forgeapi.PRRef{Number: 1}, forgeapi.CancelRequest{RepoForgeID: 3, HeadSHA: sha, BaseRef: "main"}); err != nil {
 				t.Errorf("CancelAutoMerge = %v, want nil", err)

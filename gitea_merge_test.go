@@ -120,6 +120,14 @@ func TestGiteaFamilyMergesPinnedAndNeverForced(t *testing.T) {
 	}
 }
 
+// gtAlreadyScheduled is the 409 both products answer a schedule asked of a
+// pull request a schedule already stands on, its id that of the pull
+// request's row: Gitea v1.27.3 models/pull/automerge.go:42-44 (and v28.4.0
+// :44) and Forgejo v17.0.3 models/pull/automerge.go:43-45, carried in
+// message by routers/api/v1/repo/pull.go:1028-1034 (Gitea) and :1005-1011
+// with services/context/api.go:362-382 (Forgejo).
+const gtAlreadyScheduled = "pull request is already scheduled to auto merge when checks succeed [pull_id: 4]"
+
 // The arm merges first, pinned; only after a 405 whose message is the
 // pinned release's waiting reason, and a read that still finds the
 // confirmed pull request, does it schedule. Any other 405 schedules
@@ -134,6 +142,9 @@ func TestGiteaFamilyArmsOnlyAfterTheWaitingReason(t *testing.T) {
 		want    MergeOutcomeState
 		code    string
 		posts   int
+		// unattributed is an outcome the forge was already in, which this
+		// call's write did not put it in.
+		unattributed bool
 	}{
 		{name: "gitea_waits", product: ProductGitea, reason: "Not all required status checks successful", reread: gtPullAt("open", false, gtRepoID, ""), second: mergeAnswer{status: 201}, want: MergeArmed, posts: 2},
 		{name: "forgejo_waits", product: ProductForgejo, reason: "not allowed to merge [reason: Not all required status checks successful]", reread: gtPullAt("open", false, gtRepoID, ""), second: mergeAnswer{status: 201}, want: MergeArmed, posts: 2},
@@ -141,7 +152,11 @@ func TestGiteaFamilyArmsOnlyAfterTheWaitingReason(t *testing.T) {
 		{name: "approvals", product: ProductGitea, reason: "Does not have enough approvals", want: MergeRefused, code: CodeNotMergeable, posts: 1},
 		{name: "pushed_meanwhile", product: ProductForgejo, reason: "not allowed to merge [reason: Not all required status checks successful]", reread: strings.Replace(gtPullAt("open", false, gtRepoID, ""), gtHead, "0000000000000000000000000000000000000001", 1), want: MergeRefused, code: CodeStaleHead, posts: 1},
 		{name: "replaced_meanwhile", product: ProductGitea, reason: "Not all required status checks successful", reread: gtPullAt("open", false, 8, ""), posts: 1},
-		{name: "already_scheduled", product: ProductGitea, reason: "Not all required status checks successful", reread: gtPullAt("open", false, gtRepoID, ""), second: mergeAnswer{status: 409, body: `{"message":"pull request is already scheduled to auto merge when checks succeed [pull_id: 4]"}`}, want: MergeRefused, code: CodeNotMergeable, posts: 2},
+		{name: "gitea_already_scheduled", product: ProductGitea, reason: "Not all required status checks successful", reread: gtPullAt("open", false, gtRepoID, ""), second: mergeAnswer{status: 409, body: `{"message":"` + gtAlreadyScheduled + `","url":"https://forge.example/api/swagger"}`}, want: MergeArmed, posts: 2, unattributed: true},
+		{name: "forgejo_already_scheduled", product: ProductForgejo, reason: "not allowed to merge [reason: Not all required status checks successful]", reread: gtPullAt("open", false, gtRepoID, ""), second: mergeAnswer{status: 409, body: `{"message":"` + gtAlreadyScheduled + `","url":"https://forge.example/api/swagger"}`}, want: MergeArmed, posts: 2, unattributed: true},
+		{name: "schedule_409_other_words", product: ProductGitea, reason: "Not all required status checks successful", reread: gtPullAt("open", false, gtRepoID, ""), second: mergeAnswer{status: 409, body: `{"message":"pull request is already scheduled to auto merge"}`}, want: MergeRefused, code: CodeNotMergeable, posts: 2},
+		{name: "schedule_409_no_id", product: ProductForgejo, reason: "not allowed to merge [reason: Not all required status checks successful]", reread: gtPullAt("open", false, gtRepoID, ""), second: mergeAnswer{status: 409, body: `{"message":"pull request is already scheduled to auto merge when checks succeed [pull_id: ]"}`}, want: MergeRefused, code: CodeNotMergeable, posts: 2},
+		{name: "schedule_409_trailing_words", product: ProductGitea, reason: "Not all required status checks successful", reread: gtPullAt("open", false, gtRepoID, ""), second: mergeAnswer{status: 409, body: `{"message":"` + gtAlreadyScheduled + ` and more"}`}, want: MergeRefused, code: CodeNotMergeable, posts: 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			reads := []mergeAnswer{{body: gtPullAt("open", false, gtRepoID, "")}}
@@ -161,6 +176,9 @@ func TestGiteaFamilyArmsOnlyAfterTheWaitingReason(t *testing.T) {
 				}
 			} else if err != nil || got.State != test.want || refusalCode(got) != test.code {
 				t.Fatalf("MergePR = (%+v, %v), want %s %q", got, err, test.want, test.code)
+			}
+			if test.want == MergeArmed && got.Attributed == test.unattributed {
+				t.Errorf("MergePR Attributed = %v, want %v", got.Attributed, !test.unattributed)
 			}
 			posts := 0
 			for i, r := range s.sent() {
@@ -271,6 +289,7 @@ func TestGiteaFamilyMapsTheMergeAnswers(t *testing.T) {
 	}{
 		{name: "head_out_of_date", answer: mergeAnswer{status: 409, body: `{"message":"head out of date"}`}, state: MergeRefused, code: CodeStaleHead},
 		{name: "conflict", answer: mergeAnswer{status: 409, body: `{"message":"merge push out of date"}`}, state: MergeRefused, code: CodeNotMergeable},
+		{name: "merge_form_already_scheduled", answer: mergeAnswer{status: 409, body: `{"message":"` + gtAlreadyScheduled + `"}`}, state: MergeRefused, code: CodeNotMergeable},
 		{name: "work_in_progress", answer: mergeAnswer{status: 405, body: `{"message":"Work in progress PRs cannot be merged"}`}, state: MergeRefused, code: CodeNotMergeable},
 		{name: "deleted_branch_403", answer: mergeAnswer{status: 403, body: `{"message":"Forbidden"}`}, del: true, state: MergeOutcomeUnknown, code: CodeOutcomeUnknown},
 		{name: "deleted_branch_404", answer: mergeAnswer{status: 404, body: `{"message":"Not Found"}`}, del: true, state: MergeOutcomeUnknown, code: CodeOutcomeUnknown},
