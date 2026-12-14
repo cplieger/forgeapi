@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,16 +21,44 @@ import (
 const resultWait = 2 * time.Minute
 
 // pushTo adds one commit to branch through the contents route, which
-// commits to an existing branch in one request
+// commits to an existing branch in one request, and answers that commit
 // (https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents).
-func (l *lane) pushTo(ctx context.Context, branch, kind string) error {
+func (l *lane) pushTo(ctx context.Context, branch, kind string) (string, error) {
 	path := "forgeapi-live/" + laneName(kind) + ".md"
+	var file struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
 	_, err := l.call(ctx, http.MethodPut, l.repoPath("/contents/"+url.PathEscape(path)), map[string]string{
 		"message": laneTitlePrefix() + "push for " + kind,
 		"content": base64.StdEncoding.EncodeToString([]byte("Written by the forgeapi live lane, run " + laneRun() + ".\n")),
 		"branch":  branch,
-	}, nil)
-	return err
+	}, &file)
+	if err == nil && file.Commit.SHA == "" {
+		err = fmt.Errorf("the push to %s answered no commit", branch)
+	}
+	return file.Commit.SHA, err
+}
+
+// awaitHead returns once the client's read of the subject's pull request
+// shows head, within resultWait: GitHub moves a pull request's head after a
+// push asynchronously, so a read sent at once can still show the old one.
+func awaitHead(t *testing.T, c *forgeapi.Client, s *subject, head string) {
+	t.Helper()
+	deadline := time.Now().Add(resultWait)
+	for {
+		pr, err := c.ReadPR(t.Context(), s.repo, s.pr)
+		switch {
+		case err != nil:
+			t.Fatalf("Setup: reading pull request %d for the pushed head: %v", s.pr.Number, err)
+		case pr.HeadSHA == head:
+			return
+		case time.Now().After(deadline):
+			t.Fatalf("Setup: pull request %d still read head %s %s after the push of %s", s.pr.Number, pr.HeadSHA, resultWait, head)
+		}
+		time.Sleep(lanePoll)
+	}
 }
 
 // githubDotcomLane is the lane and a client of the GitHub sandbox, where it
@@ -69,9 +98,11 @@ func staleMergeRequest(s *subject) forgeapi.MergeRequest {
 func TestLiveAGitHubMergeOfAHeadPushedBeforeItsReadIsRefused(t *testing.T) {
 	tap := &livetap.Tap{}
 	l, c, s := githubDotcomLane(t, tap.Option())
-	if err := l.pushTo(t.Context(), s.source, "stale-before"); err != nil {
+	head, err := l.pushTo(t.Context(), s.source, "stale-before")
+	if err != nil {
 		t.Fatalf("Setup: pushing to %s: %v", s.source, err)
 	}
+	awaitHead(t, c, &s, head)
 	tap.Mark()
 	out, err := c.MergePR(t.Context(), s.repo, s.pr, staleMergeRequest(&s))
 	if err != nil || out.State != forgeapi.MergeRefused || out.Refusal == nil || out.Refusal.Code != forgeapi.CodeStaleHead {
@@ -97,7 +128,7 @@ func TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt(t *testing.T) {
 	push := forgeapi.WithAttemptHook(forgeapi.AttemptHook{Before: func(ctx context.Context, a forgeapi.Attempt) error {
 		var err error
 		if a.Write && a.Op == "MergePR" {
-			pushed.Do(func() { err = l.pushTo(ctx, s.source, "stale-after") })
+			pushed.Do(func() { _, err = l.pushTo(ctx, s.source, "stale-after") })
 		}
 		return err
 	}})
