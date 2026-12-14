@@ -3,7 +3,7 @@ module github.com/cplieger/forgeapi/connect
 go 1.27.5
 
 require (
-	github.com/cplieger/forgeapi/v3 v3.0.0-dev.58
+	github.com/cplieger/forgeapi/v3 v3.0.0-dev.61
 	github.com/cplieger/go/apptest v1.0.0-dev.12
 	github.com/cplieger/go/errcode v1.0.0-dev.6
 	github.com/cplieger/go/httpwire v1.0.0-dev.47
@@ -17,7 +17,7 @@ require (
 	github.com/cplieger/go/health/v2 v2.1.0-dev.6 // indirect
 	github.com/cplieger/go/httpcache v1.2.0-dev.8 // indirect
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.10 // indirect
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.31 // indirect
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.34 // indirect
 	github.com/cplieger/go/jsonx v1.2.0-dev.7 // indirect
 	github.com/cplieger/go/sealed v1.1.0-dev.3 // indirect
 	github.com/cplieger/go/slogx v1.2.0-dev.4 // indirect

@@ -59,12 +59,19 @@ func newGovernor(set *Settings, counters *Counters, family Product, clock func()
 	if clock == nil {
 		clock = time.Now
 	}
+	reserve := set.MutationReserve
+	if set.Anonymous {
+		// The reserve keeps a pool for a credential's writes. The one write an
+		// anonymous client may send, GitHub's manifest conversion, draws on a
+		// pool of its own that no read spends.
+		reserve = 0
+	}
 	g := &governor{
 		counters:  *counters,
 		now:       clock,
 		family:    family,
 		remaining: budgetRemainingUnknown,
-		reserve:   set.MutationReserve,
+		reserve:   reserve,
 		fold:      foldWindow{cursor: set.RotationCursor, readsCap: set.Bounds.StatusReadsPerInterval, timeCap: set.Bounds.StatusTimePerInterval},
 		refined:   map[string]string{},
 		parent:    parent,

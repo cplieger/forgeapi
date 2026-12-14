@@ -323,6 +323,9 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 			if row.Credential != want {
 				t.Errorf("%s on %s: row %q credential %q, want %q", e.Method, e.Product, row.Name, row.Credential, want)
 			}
+			if row.Credential == CredentialOptional && row.Exchange != ExchangeRead {
+				t.Errorf("%s on %s: row %q is served anonymously but is not a read; an anonymous client holds no mutation reserve (transport newGovernor)", e.Method, e.Product, row.Name)
+			}
 		}
 	}
 }
