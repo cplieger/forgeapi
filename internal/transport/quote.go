@@ -2,6 +2,7 @@ package transport
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"log/slog"
 	"net/textproto"
 	"net/url"
@@ -26,10 +27,11 @@ func (q Quoted) LogValue() slog.Value { return slog.StringValue(q.text) }
 // quoter redacts every secret one exchange can carry out of a text, which it makes
 // one line and bounds. A secret is matched as given, as received with a field
 // value's edge whitespace trimmed (RFC 9110 section 5.5, and net/http trims it on
-// write), as [jsonForm] spells each, since a message member that is not a string
-// is quoted as its JSON, and as a form body encodes each ([url.QueryEscape]),
-// since an endpoint answer can echo the body it was sent. Each spelling is held
-// masked and revealed only for the redaction. A nil quoter holds no secret.
+// write), each as [jsonForm] and [htmlJSONForm] spell it, since a non-string
+// message member is quoted as its JSON and an instance's encoder may escape HTML,
+// and each as a form body encodes it ([url.QueryEscape]), since an answer can echo
+// the body it was sent. Each spelling is held masked and revealed only for the
+// redaction. A nil quoter holds no secret.
 type quoter struct{ secrets []masked.Secret }
 
 // connectionQuoter holds the secrets every exchange of a connection carries: each
@@ -60,8 +62,8 @@ func (q *quoter) with(carried ...masked.Secret) *quoter {
 		received := textproto.TrimString(given)
 		var spelled []string
 		for _, spelling := range []string{
-			given, jsonForm(given), url.QueryEscape(given),
-			received, jsonForm(received), url.QueryEscape(received),
+			given, jsonForm(given), htmlJSONForm(given), url.QueryEscape(given),
+			received, jsonForm(received), htmlJSONForm(received), url.QueryEscape(received),
 		} {
 			if spelling != "" && !slices.Contains(spelled, spelling) {
 				spelled = append(spelled, spelling)
@@ -73,6 +75,14 @@ func (q *quoter) with(carried ...masked.Secret) *quoter {
 		return q
 	}
 	return &quoter{secrets: secrets}
+}
+
+// htmlJSONForm is s as JSON string content with HTML escaping on, as Go's
+// encoding/json and Rails write it: <, > and & become \u003c, \u003e and \u0026.
+// Marshalling a string never fails: invalid UTF-8 becomes U+FFFD.
+func htmlJSONForm(s string) string {
+	text, _ := json.Marshal(s)
+	return string(text[1 : len(text)-1])
 }
 
 // own is text this library wrote, which carries no secret, so it is not redacted:

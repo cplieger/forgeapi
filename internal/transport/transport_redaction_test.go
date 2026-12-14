@@ -177,6 +177,43 @@ func TestQuotedTextCarriesNoSecretAsTheInstanceReceivedIt(t *testing.T) {
 	}
 }
 
+// TestQuotedTextCarriesNoSecretAsAnHTMLEscapingEncoderSpellsIt holds an answer's raw
+// text free of a secret that a JSON encoder with HTML escaping on (Go's default,
+// Rails') echoed, as given and with its edge whitespace trimmed, and of one holding
+// U+2028, which Go's encoder escapes either way.
+func TestQuotedTextCarriesNoSecretAsAnHTMLEscapingEncoderSpellsIt(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		secret string
+		answer string
+	}{
+		{
+			name: "as_given", secret: "<held&token>-0123",
+			answer: `{"error_description":"refused \u003cheld\u0026token\u003e-0123"}`,
+		},
+		{
+			name: "trimmed", secret: " \t<held&token>-0123\t ",
+			answer: `{"error_description":"refused \u003cheld\u0026token\u003e-0123"}`,
+		},
+		{
+			name: "line_separator", secret: "held\u2028token-0123",
+			answer: `{"error_description":"refused held\u2028token-0123"}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			said := (&quoter{}).with(masked.NewSecret(test.secret)).quote(test.answer).String()
+			for _, absent := range []string{"held", "token", "0123"} {
+				if strings.Contains(said, absent) {
+					t.Errorf("the quoted text = %q, want no %q: the answer echoed the secret HTML-escaped", said, absent)
+				}
+			}
+			if !strings.Contains(said, "refused") {
+				t.Errorf("the quoted text = %q, want it to keep %q", said, "refused")
+			}
+		})
+	}
+}
+
 // echoedRefusal is the error a connection holding token and sending gateway as its own
 // header value answers with when the instance refuses with body.
 func echoedRefusal(t *testing.T, token, gateway, body string) *Failure {
