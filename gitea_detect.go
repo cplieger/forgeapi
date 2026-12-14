@@ -135,7 +135,7 @@ func (c *giteaClient) heldCaps() ConnectionCaps {
 }
 
 // giteaCaps is this family's connection scope for product at version around
-// what the API document doc declares, nil where none was read.
+// what the API document doc declares, nil where no readable one is held.
 func giteaCaps(product Product, version string, doc *giteaSwaggerDoc) ConnectionCaps {
 	rerun, ev, verb := giteaRerunCapability(product, version, doc)
 	caps := ConnectionCaps{
@@ -158,9 +158,10 @@ func giteaCaps(product Product, version string, doc *giteaSwaggerDoc) Connection
 // giteaRerunCapability is the verdict, the evidence behind it and the last path segment
 // of the re-run route the document declares, empty where it declares none. The
 // failed-jobs route wins wherever it is declared, because it re-runs only what
-// failed. With no document, an administrator's switch on a working instance, the
-// verdict is product's at version: Gitea serves both routes from the same release
-// and takes failed-jobs, Forgejo serves the whole-run one alone.
+// failed. Where the instance answers 404 for the document, an administrator's
+// switch on a working instance, the verdict is product's at version: Gitea serves
+// both routes from the same release and takes failed-jobs, Forgejo serves the
+// whole-run one alone. It is unknown where no readable document is held.
 func giteaRerunCapability(product Product, version string, doc *giteaSwaggerDoc) (Support, Evidence, string) {
 	switch {
 	case doc == nil:
@@ -195,8 +196,9 @@ func giteaRerunCapability(product Product, version string, doc *giteaSwaggerDoc)
 }
 
 // giteaLockCapability is the verdict on the issue lock and the evidence
-// behind it: the document's route where the instance serves one, else
-// product's at version.
+// behind it: the document's route where one was read, product's at version
+// where the instance answered 404 for it, and unknown where it holds no
+// readable document.
 func giteaLockCapability(product Product, version string, doc *giteaSwaggerDoc) (Support, Evidence) {
 	switch {
 	case doc == nil:
@@ -449,9 +451,9 @@ func (c *giteaClient) identified() ConnectionCaps {
 	return ConnectionCaps{Product: giteaWitnessedProduct(c.namedBy, c.forgejo, nil)}
 }
 
-// document is the instance's API document for op, nil where it serves none,
-// read under the connection's one resolution owner so two first callers send
-// one read.
+// document is the instance's API document for op: an absent one where it
+// answered 404, nil where its answer did not decode. It is read under the
+// connection's one resolution owner so two first callers send one read.
 func (c *giteaClient) document(ctx context.Context, op string) (*giteaSwaggerDoc, error) {
 	if doc := c.heldSwagger(); doc != nil {
 		return doc, nil
