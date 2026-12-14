@@ -74,3 +74,40 @@ func TestOpenRefusesNeitherOrBothCredentialAndAnonymous(t *testing.T) {
 		})
 	}
 }
+
+// TestAnAnonymousClientHoldsNoMutationReserve holds that an anonymous client's
+// reads at 30 and at 1 of a pool of 60 are sent, and a credentialed client's
+// are deferred.
+func TestAnAnonymousClientHoldsNoMutationReserve(t *testing.T) {
+	for _, remaining := range []string{"30", "1"} {
+		for _, tc := range []struct {
+			name     string
+			extra    []option
+			deferred bool
+		}{
+			{name: "anonymous_at_" + remaining, extra: []option{anonymous()}},
+			{name: "credentialed_at_" + remaining, deferred: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c, sent := pooledConn(t, map[string][3]string{"/repos/a/b": {"core", remaining, "60"}}, 50, nil, tc.extra...)
+				for read := 1; read <= 2; read++ {
+					ctx := WithAnonymous(Call(t.Context(), "ReadRepo"), true)
+					_, err := c.Do(ctx, &Request{Op: "ReadRepo", Method: http.MethodGet, Path: "/repos/a/b", Exchange: ExchangeRead, Replay: ReplayRead})
+					if read == 1 && err != nil {
+						t.Fatalf("Setup: the first ReadRepo = %v, want nil", err)
+					}
+					if read == 2 && IsDeferred(err) != tc.deferred {
+						t.Errorf("ReadRepo with %s of 60 left = %v, want deferred %v", remaining, err, tc.deferred)
+					}
+				}
+				want := int64(2)
+				if tc.deferred {
+					want = 1
+				}
+				if got := sent("/repos/a/b"); got != want {
+					t.Errorf("the instance saw %d request(s), want %d", got, want)
+				}
+			})
+		}
+	}
+}
