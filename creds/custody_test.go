@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
 	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/filesafe/filesafetest"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed/v2"
 )
@@ -53,7 +54,7 @@ func markedOf(claim *Record, u Usability) Record {
 // refused is a publication that fails before anything is written.
 func refused(publishFunc) publishFunc {
 	return func(_ *credfile.Dir, name string, _ []byte, _ int64) (bool, error) {
-		return false, &filesafe.WriteError{Phase: filesafe.PhaseTempWrite, Name: name, Err: syscall.EIO}
+		return false, filesafetest.WriteError(filesafe.PhaseTempWrite, syscall.EIO)
 	}
 }
 
