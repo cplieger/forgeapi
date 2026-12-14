@@ -174,9 +174,9 @@ func issueEditsEntries() []Entry {
 	// giteaLockEntry gates the lock on the API document, or on the version
 	// where the instance serves none: Gitea from 1.24, Forgejo from 17.
 	giteaLockEntry := func(p Product, method, row, verb, rest string) Entry {
-		floor := "1.24"
+		floor := FloorGiteaLock
 		if p == Forgejo {
-			floor = "17"
+			floor = FloorForgejoLock
 		}
 		served := ", served from " + floor + " as the document declares or, where the instance serves no document, as the version answers"
 		e := gitea(p, method, row, giteaDocumentRead+"then "+verb+giteaLockRoute+served+giteaLockText+rest)

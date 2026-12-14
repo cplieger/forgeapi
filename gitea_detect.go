@@ -32,14 +32,6 @@ const (
 	// spell it.
 	giteaLockPath = "/repos/{owner}/{repo}/issues/{index}/lock"
 
-	// The releases that first serve each route, answering where the instance
-	// serves no document: Gitea's lock from 1.24 and its run re-runs from 1.26
-	// (the API documents its tags v1.23.8, v1.24.0, v1.25.0 and v1.26.0 ship),
-	// Forgejo's two from 17 (the documents its v16.0 and v17.0 branches ship).
-	giteaLockFloor    = "1.24"
-	giteaRerunFloor   = "1.26"
-	forgejoNoDocFloor = "17"
-
 	// The two product names the API document titles itself with, measured as
 	// "Gitea API" on gitea.com and "Forgejo API" on codeberg.org. The document is
 	// a witness of the FAMILY only where it names one of them: a document is a
@@ -68,6 +60,9 @@ type giteaSwaggerDoc struct {
 	// rerunPath is the first declared path, sorted, of the failed-jobs re-run
 	// route, quoted by the answer the document came on; empty where none is.
 	rerunPath string
+	// absent is an instance answering 404 for the document, which declares
+	// nothing and leaves the lock and the re-run to the version.
+	absent bool
 }
 
 // connectionCaps is [Open]'s detection read on this family, held with the
@@ -127,10 +122,10 @@ func (c *giteaClient) heldCaps() ConnectionCaps {
 	}
 	version, _ := c.versions.held()
 	c.mu.Lock()
-	product, doc, absent := c.product, c.swagger, c.noSwagger
+	product, doc := c.product, c.swagger
 	c.mu.Unlock()
 	caps := giteaCaps(product, version, doc)
-	if doc == nil && !absent {
+	if doc == nil {
 		unread := Evidence{Source: EvidenceDefault, Detail: "the connection has not read the instance's API document"}
 		caps.rerunEv = unread
 		caps.hold(CapRerunChecks, SupportUnknown, unread)
@@ -140,7 +135,7 @@ func (c *giteaClient) heldCaps() ConnectionCaps {
 }
 
 // giteaCaps is this family's connection scope for product at version around
-// what the API document doc declares, nil for an instance serving none.
+// what the API document doc declares, nil where none was read.
 func giteaCaps(product Product, version string, doc *giteaSwaggerDoc) ConnectionCaps {
 	rerun, ev, verb := giteaRerunCapability(product, version, doc)
 	caps := ConnectionCaps{
@@ -167,12 +162,15 @@ func giteaCaps(product Product, version string, doc *giteaSwaggerDoc) Connection
 // verdict is product's at version: Gitea serves both routes from the same release
 // and takes failed-jobs, Forgejo serves the whole-run one alone.
 func giteaRerunCapability(product Product, version string, doc *giteaSwaggerDoc) (Support, Evidence, string) {
-	if doc == nil {
-		floor, verb := giteaRerunFloor, giteaRerunFailedJobs
+	switch {
+	case doc == nil:
+		return SupportUnknown, giteaUnreadDocument, ""
+	case doc.absent:
+		floor, verb := spec.FloorGiteaRerun, giteaRerunFailedJobs
 		if product == ProductForgejo {
-			floor, verb = forgejoNoDocFloor, giteaWholeRun
+			floor, verb = spec.FloorForgejoRerun, giteaWholeRun
 		}
-		s, ev := giteaServedFrom(product, version, floor)
+		s, ev := giteaServedFrom(version, floor)
 		if s != SupportYes {
 			verb = ""
 		}
@@ -200,12 +198,15 @@ func giteaRerunCapability(product Product, version string, doc *giteaSwaggerDoc)
 // behind it: the document's route where the instance serves one, else
 // product's at version.
 func giteaLockCapability(product Product, version string, doc *giteaSwaggerDoc) (Support, Evidence) {
-	if doc == nil {
-		floor := giteaLockFloor
+	switch {
+	case doc == nil:
+		return SupportUnknown, giteaUnreadDocument
+	case doc.absent:
+		floor := spec.FloorGiteaLock
 		if product == ProductForgejo {
-			floor = forgejoNoDocFloor
+			floor = spec.FloorForgejoLock
 		}
-		return giteaServedFrom(product, version, floor)
+		return giteaServedFrom(version, floor)
 	}
 	if _, ok := doc.Paths[giteaLockPath]; ok {
 		return SupportYes, Evidence{Source: EvidenceSwagger, Detail: "swagger declares " + giteaLockPath}
@@ -213,17 +214,33 @@ func giteaLockCapability(product Product, version string, doc *giteaSwaggerDoc) 
 	return SupportNo, Evidence{Source: EvidenceSwagger, Detail: "swagger declares no " + giteaLockPath}
 }
 
+// giteaUnreadDocument is the evidence where the connection holds no
+// readable document: none read yet, or an answer that did not decode.
+var giteaUnreadDocument = Evidence{Source: EvidenceSwagger, Detail: "no readable swagger document on this instance"}
+
 // giteaServedFrom is a route's verdict on an instance serving no document,
-// from the release floor that first serves it on product; unknown where the
-// connection holds no product or no version.
-func giteaServedFrom(product Product, version, floor string) (Support, Evidence) {
+// from floor, the release that first serves it; unknown where the connection
+// holds no version, or a development build of floor itself.
+func giteaServedFrom(version, floor string) (Support, Evidence) {
+	const absent = "no swagger document on this instance; served from "
 	switch {
-	case product == ProductUnknown || version == "":
+	case version == "":
 		return SupportUnknown, Evidence{Source: EvidenceSwagger, Detail: "no swagger document on this instance, and no version read"}
+	case giteaDevBuildOf(version, floor):
+		return SupportUnknown, Evidence{Source: EvidenceVersion, Detail: absent + floor + ", and a development build of it can predate the route"}
 	case spec.VersionAtLeast(version, floor):
-		return SupportYes, Evidence{Source: EvidenceVersion, Detail: "no swagger document on this instance; served from " + floor}
+		return SupportYes, Evidence{Source: EvidenceVersion, Detail: absent + floor}
 	}
-	return SupportNo, Evidence{Source: EvidenceVersion, Detail: "no swagger document on this instance; served from " + floor, Floor: floor}
+	return SupportNo, Evidence{Source: EvidenceVersion, Detail: absent + floor, Floor: floor}
+}
+
+// giteaDevBuildOf reports whether version is a development build cut toward
+// floor's own release, as 17.0.0-dev-753-6bcc6da0+gitea-1.22.0 and
+// 1.24.0+dev-12-g1f3981a301 are: the numbers meet the floor, the route may not.
+func giteaDevBuildOf(version, floor string) bool {
+	release := floor + strings.Repeat(".0", giteaReleaseComponents-1-strings.Count(floor, "."))
+	rest, ok := strings.CutPrefix(version, release)
+	return ok && (strings.HasPrefix(rest, "-dev") || strings.HasPrefix(rest, "+dev"))
 }
 
 // giteaRerunScope is what the re-run through verb starts again, the same verb
@@ -436,7 +453,7 @@ func (c *giteaClient) identified() ConnectionCaps {
 // read under the connection's one resolution owner so two first callers send
 // one read.
 func (c *giteaClient) document(ctx context.Context, op string) (*giteaSwaggerDoc, error) {
-	if doc, held := c.heldSwagger(); held {
+	if doc := c.heldSwagger(); doc != nil {
 		return doc, nil
 	}
 	if err := c.takeResolve(ctx); err != nil {
@@ -446,20 +463,20 @@ func (c *giteaClient) document(ctx context.Context, op string) (*giteaSwaggerDoc
 	return c.resolveSwagger(ctx, op)
 }
 
-// heldSwagger is the document the connection holds and whether it holds an
-// answer, a document or its absence.
-func (c *giteaClient) heldSwagger() (*giteaSwaggerDoc, bool) {
+// heldSwagger is the document the connection holds, nil where it holds none.
+func (c *giteaClient) heldSwagger() *giteaSwaggerDoc {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.swagger, c.swagger != nil || c.noSwagger
+	return c.swagger
 }
 
-// resolveSwagger fetches the document once per connection and holds it, or its
-// absence, never per call and never per repository: a repeated read of a
-// document this size would dominate every other figure in the budget. Its
-// absence answers nil and no error.
+// resolveSwagger fetches the document once per connection and holds it, never
+// per call and never per repository: a repeated read of a document this size
+// would dominate every other figure in the budget. A 404 is held as an absent
+// document; an answer that does not decode is no error, answers nil and holds
+// nothing, since a served document is not an absent one.
 func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteaSwaggerDoc, error) {
-	if doc, held := c.heldSwagger(); held {
+	if doc := c.heldSwagger(); doc != nil {
 		return doc, nil
 	}
 	target := strings.TrimSuffix(c.core.WebBase().String(), "/") + "/swagger.v1.json"
@@ -471,14 +488,12 @@ func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteaSwag
 	if err != nil {
 		var fe *transport.Failure
 		if ok := giteaAsForgeError(err, &fe); ok && fe.Kind == codes.KindNotFound {
-			c.swaggerAbsent()
-			return nil, nil
+			return c.holdSwagger(&giteaSwaggerDoc{absent: true}), nil
 		}
 		return nil, err
 	}
 	var doc giteaSwaggerDoc
 	if err := transport.Decode(&req.Row, resp.Body, &doc.SwaggerDoc); err != nil {
-		c.swaggerAbsent()
 		return nil, nil
 	}
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
@@ -487,17 +502,14 @@ func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteaSwag
 			break
 		}
 	}
-	c.mu.Lock()
-	c.swagger = &doc
-	c.mu.Unlock()
-	return &doc, nil
+	return c.holdSwagger(&doc), nil
 }
 
-// swaggerAbsent holds that the instance serves no document.
-func (c *giteaClient) swaggerAbsent() {
+func (c *giteaClient) holdSwagger(doc *giteaSwaggerDoc) *giteaSwaggerDoc {
 	c.mu.Lock()
-	c.noSwagger = true
+	c.swagger = doc
 	c.mu.Unlock()
+	return doc
 }
 
 // giteaMaxSwaggerBytes bounds the one document that is legitimately large: the two

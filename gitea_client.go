@@ -41,9 +41,6 @@ type giteaClient struct {
 	// account is the credential's own user id, zero until an identity read
 	// answered it.
 	account int64
-	// noSwagger is whether the instance answered no document, held like a
-	// decoded one so the read is sent once per connection.
-	noSwagger bool
 	// product is the one the detection witness named, unknown until the family
 	// is established.
 	product Product
