@@ -1,0 +1,28 @@
+{
+  "//": "cut from the issue list answer GitHub sent for cplieger-bot's repository with its issues turned off under API version 2026-03-10, read 2026-12-13; owner and repository replaced with the canonical subject; the versions route is Open.json's",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/repos/example/example/issues",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Api-Version-Selected": "2026-03-10"
+      },
+      "body": []
+    },
+    {
+      "method": "GET",
+      "path": "/versions",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Github-Request-Id": "EXAMPLE:REQUEST:ID"
+      },
+      "body": [
+        "2026-03-10",
+        "2022-11-28"
+      ]
+    }
+  ]
+}
