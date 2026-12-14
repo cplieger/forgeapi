@@ -985,12 +985,12 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{
 				Field: "Support(CapRerunChecks), before 17",
 				Kind:  CannotSupply,
-				Says:  "no: the swagger document declares no re-run verb before Forgejo 17, so RerunScope is unknown",
+				Says:  "no: Forgejo serves no re-run verb before 17, which the API document settles, or the version where the instance serves none, so RerunScope is unknown",
 			},
 			{
 				Field: "RerunScope(), from 17",
 				Kind:  CannotSupply,
-				Says:  "RerunScopeWholeRun: the swagger document declares the whole-run re-run and no failed-jobs route",
+				Says:  "RerunScopeWholeRun: the API document declares the whole-run re-run and no failed-jobs route, and with no document the version answers the whole-run route",
 			},
 		},
 	},

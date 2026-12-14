@@ -457,7 +457,7 @@ func (c *giteaClient) heldSwagger() (*giteaSwaggerDoc, bool) {
 // resolveSwagger fetches the document once per connection and holds it, or its
 // absence, never per call and never per repository: a repeated read of a
 // document this size would dominate every other figure in the budget. Its
-// absence is unknown rather than an error.
+// absence answers nil and no error.
 func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteaSwaggerDoc, error) {
 	if doc, held := c.heldSwagger(); held {
 		return doc, nil

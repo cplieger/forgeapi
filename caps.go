@@ -49,9 +49,10 @@ type ConnectionCap string
 // The connection capabilities, which [ConnectionCapabilities] lists.
 const (
 	// CapRerunChecks sits behind RerunFailedChecks and RerunFailedRun: an
-	// instance too old to serve a re-run verb, a Forgejo before 17, reports it
-	// no, and one whose evidence is unreadable reports it unknown, with its
-	// evidence.
+	// instance too old to serve a re-run verb, a Gitea before 1.26 or a
+	// Forgejo before 17, reports it no, from its API document or, where it
+	// serves none, its version; one whose evidence is unreadable reports it
+	// unknown, with its evidence.
 	CapRerunChecks ConnectionCap = "rerun_checks"
 	// CapPacing is whether the product publishes the secondary limits
 	// [ConnectionCaps.Pacing] carries. github.com answers yes, an Enterprise
@@ -60,8 +61,9 @@ const (
 	CapPacing ConnectionCap = "pacing"
 	// CapLockIssues sits behind LockIssue and UnlockIssue: yes on GitHub and
 	// GitLab; on Gitea and Forgejo what the instance's API document declares,
-	// no on a Forgejo before 17, which has no lock route, and unknown with no
-	// document. A verdict short of yes is refused before any write.
+	// or its version where it serves none: no on a Gitea before 1.24 or a
+	// Forgejo before 17, which have no lock route. A verdict short of yes is
+	// refused before any write.
 	CapLockIssues ConnectionCap = "lock_issues"
 )
 
@@ -235,9 +237,10 @@ const (
 	EvidenceVersion EvidenceSource = "version"
 	// EvidenceSwagger is the instance's swagger document, fetched under decode
 	// bounds and cached with the connection, for a capability no cheaper
-	// source answered. Its absence is SupportUnknown rather than an error: the
-	// document is nearly a megabyte on two products and can be switched off on
-	// a working instance.
+	// source answered. Its absence is no error, and is held with the
+	// connection too: the document is nearly a megabyte on two products and
+	// can be switched off on a working instance, where a capability it would
+	// answer is answered from [EvidenceVersion].
 	EvidenceSwagger EvidenceSource = "swagger"
 	// EvidenceDefault is the answer when nothing else answered.
 	EvidenceDefault EvidenceSource = "default"

@@ -438,8 +438,8 @@ func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, re
 //
 //	GitHub   PUT /repos/{owner}/{repo}/issues/{number}/lock with lock_reason off-topic, too heated, resolved or spam where the lock names a reason; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
 //	GitLab   PUT /api/v4/projects/{id}/issues/{iid} with discussion_locked=true; a reason refused before any request, GitLab recording none; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request
-//	Gitea    GET /swagger.v1.json first where the connection holds no API document, read once per connection; then PUT /api/v1/repos/{owner}/{repo}/issues/{index}/lock, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done; lock_reason in the words of Gitea's default lock reasons where the lock names one; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs lock_issues
-//	Forgejo  GET /swagger.v1.json first where the connection holds no API document, read once per connection; then PUT /api/v1/repos/{owner}/{repo}/issues/{index}/lock, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done; reason in the words of the default lock reasons, which Forgejo requires, so a lock naming none is refused before any request; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs lock_issues
+//	Gitea    GET /swagger.v1.json first where the connection has not read it, sent once per connection whether the instance serves it or not; then PUT /api/v1/repos/{owner}/{repo}/issues/{index}/lock, served from 1.24 as the document declares or, where the instance serves no document, as the version answers, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done; lock_reason in the words of Gitea's default lock reasons where the lock names one; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs lock_issues
+//	Forgejo  GET /swagger.v1.json first where the connection has not read it, sent once per connection whether the instance serves it or not; then PUT /api/v1/repos/{owner}/{repo}/issues/{index}/lock, served from 17 as the document declares or, where the instance serves no document, as the version answers, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done; reason in the words of the default lock reasons, which Forgejo requires, so a lock naming none is refused before any request; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs lock_issues
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -447,7 +447,7 @@ func (c *Client) EditIssue(ctx context.Context, repo RepoRef, issue IssueRef, re
 //
 // Forgejo departs from the normalized contract:
 //
-//	error, verb absent, before 17  cannot supply  no issue lock route before Forgejo 17, which its API document settles
+//	error, verb absent, before 17  cannot supply  no issue lock route before Forgejo 17, which its API document settles, or its version where it serves none
 func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, req IssueLock) error {
 	return errOf(c.d.lockIssue(ctx, repo, issue, req))
 }
@@ -459,8 +459,8 @@ func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, re
 //
 //	GitHub   DELETE /repos/{owner}/{repo}/issues/{number}/lock; a repository that moved answers its redirect, which a write never follows, so nothing is written; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 2 requests
 //	GitLab   PUT /api/v4/projects/{id}/issues/{iid} with discussion_locked=false; a project that moved answers its old path 405, refused repo_ref_stale with nothing written, 1 request
-//	Gitea    GET /swagger.v1.json first where the connection holds no API document, read once per connection; then DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/lock, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs lock_issues
-//	Forgejo  GET /swagger.v1.json first where the connection holds no API document, read once per connection; then DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/lock, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs lock_issues
+//	Gitea    GET /swagger.v1.json first where the connection has not read it, sent once per connection whether the instance serves it or not; then DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/lock, served from 1.24 as the document declares or, where the instance serves no document, as the version answers, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs lock_issues
+//	Forgejo  GET /swagger.v1.json first where the connection has not read it, sent once per connection whether the instance serves it or not; then DELETE /api/v1/repos/{owner}/{repo}/issues/{index}/lock, served from 17 as the document declares or, where the instance serves no document, as the version answers, which needs repository admin on Gitea and write on Forgejo; Forgejo answers 409 where the issue is already in the state asked, read as done; a repository that moved answers its 301, which a write never follows, so nothing is written, 1 to 2 requests; needs lock_issues
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -468,7 +468,7 @@ func (c *Client) LockIssue(ctx context.Context, repo RepoRef, issue IssueRef, re
 //
 // Forgejo departs from the normalized contract:
 //
-//	error, verb absent, before 17  cannot supply  no issue lock route before Forgejo 17, which its API document settles
+//	error, verb absent, before 17  cannot supply  no issue lock route before Forgejo 17, which its API document settles, or its version where it serves none
 func (c *Client) UnlockIssue(ctx context.Context, repo RepoRef, issue IssueRef) error {
 	return errOf(c.d.unlockIssue(ctx, repo, issue))
 }
