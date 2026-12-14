@@ -85,6 +85,11 @@ func (c *counting) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := c.keep(r); err != nil {
 		return nil, err
 	}
+	if p := paced(r.URL.Hostname()); p != nil {
+		if err := p.wait(r.Context()); err != nil {
+			return nil, err
+		}
+	}
 	return c.next.RoundTrip(r)
 }
 

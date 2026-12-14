@@ -227,14 +227,20 @@ func (l *lane) send(ctx context.Context, method, address string, payload []byte,
 	default:
 		req.Header.Set("Authorization", "Bearer "+l.token)
 	}
-	resp, err := l.client.Do(req)
+	resp, raw, err := l.do(req, payload)
 	if err != nil {
 		return 0, fmt.Errorf("%s %s: %w", method, address, err)
 	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFixtureBody))
-	if err != nil {
-		return resp.StatusCode, fmt.Errorf("%s %s: reading the answer: %w", method, address, err)
+	if resp.StatusCode == http.StatusTooManyRequests {
+		after := retryAfter(resp.Header)
+		l.logf("%s %s answered 429 (RateLimit-Name %q, RateLimit-Remaining %q, Retry-After %q); retrying once after %s",
+			method, address, resp.Header.Get("RateLimit-Name"), resp.Header.Get("RateLimit-Remaining"), resp.Header.Get("Retry-After"), after)
+		if err := sleepCtx(ctx, after); err != nil {
+			return 0, err
+		}
+		if resp, raw, err = l.do(req, payload); err != nil {
+			return 0, fmt.Errorf("%s %s: %w", method, address, err)
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		if slices.Contains(also, resp.StatusCode) {
@@ -252,6 +258,29 @@ func (l *lane) send(ctx context.Context, method, address string, payload []byte,
 		}
 	}
 	return resp.StatusCode, nil
+}
+
+// do sends req once, its body rebuilt from payload, after its host's pace
+// (paced), and answers the response with its body read whole.
+func (l *lane) do(req *http.Request, payload []byte) (*http.Response, []byte, error) {
+	if payload != nil {
+		req.Body = io.NopCloser(bytes.NewReader(payload))
+	}
+	if p := paced(req.URL.Hostname()); p != nil {
+		if err := p.wait(req.Context()); err != nil {
+			return nil, nil, err
+		}
+	}
+	resp, err := l.client.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFixtureBody))
+	if err != nil {
+		return resp, nil, fmt.Errorf("reading the answer: %w", err)
+	}
+	return resp, raw, nil
 }
 
 // laneSnippetBytes bounds the refusal text a lane failure quotes.
