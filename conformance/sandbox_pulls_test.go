@@ -86,6 +86,7 @@ func openLanePR(t *testing.T, l *lane, s *subject, kind string) {
 		t.Fatalf("Setup: opening the pull request from %s: %v", s.source, err)
 	}
 	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
+	l.later(t, "waiting for the rebase the case asked for", func(ctx context.Context) error { return l.awaitRebased(ctx, n) })
 	s.pr = forgeapi.PRRef{Number: n}
 }
 
@@ -196,6 +197,34 @@ func (l *lane) awaitSettled(ctx context.Context, n int) error {
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("merge request %d still reads %s %s after it opened", n, mr.Status, l.settle)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+// awaitRebased returns once GitLab's read of merge request n shows no
+// rebase in progress, within the lane's bound: GitLab rebases in the
+// background, and a branch it is still rewriting refuses its deletion 400;
+// the other families update before they answer.
+func (l *lane) awaitRebased(ctx context.Context, n int) error {
+	if l.product != spec.GitLab {
+		return nil
+	}
+	deadline := time.Now().Add(l.settle)
+	for {
+		var mr struct {
+			Rebasing bool `json:"rebase_in_progress"`
+		}
+		if _, err := l.call(ctx, http.MethodGet, l.pullPath(n)+"?include_rebase_in_progress=true", nil, &mr); err != nil {
+			return err
+		}
+		if !mr.Rebasing {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("merge request %d still reads a rebase in progress %s after the case", n, l.settle)
 		}
 		if err := l.wait(ctx); err != nil {
 			return err
