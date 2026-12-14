@@ -1763,7 +1763,7 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		if readErr != nil || !waitFits(ctx, wait) {
 			return resp, nil
 		}
-		if err := sleep(ctx, wait); err != nil {
+		if err := httpclient.SleepCtx(ctx, wait); err != nil {
 			return nil, err
 		}
 		requestSlot(ctx).replayed(own(strconv.Itoa(resp.StatusCode)))
@@ -1818,16 +1818,27 @@ func waitFits(ctx context.Context, wait time.Duration) bool {
 	return !ok || time.Until(deadline) > wait
 }
 
-// sleep waits d or until ctx ends, answering ctx's error in that case.
-func sleep(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+// BackOff waits before the attempt-th resend, base doubled attempt-1 times
+// and jittered into its upper half, and reports whether the resend may be
+// sent: not where ctx's deadline cannot hold the drawn wait, nor where ctx
+// ends during it.
+func BackOff(ctx context.Context, base time.Duration, attempt int) bool {
+	wait := resendWait(base, attempt)
+	return waitFits(ctx, wait) && httpclient.SleepCtx(ctx, wait) == nil
+}
+
+// resendWait is base doubled attempt-1 times, saturating rather than
+// overflowing, with equal jitter.
+func resendWait(base time.Duration, attempt int) time.Duration {
+	wait := base
+	for range attempt - 1 {
+		next := httpclient.SafeDouble(wait)
+		if next == wait {
+			break
+		}
+		wait = next
 	}
+	return httpclient.JitteredBackoff(wait)
 }
 
 // send builds and issues the request on the client [Request.mutates] chooses,
@@ -2050,7 +2061,7 @@ func (c *Conn) pace(ctx context.Context) (paced, error) {
 	p := paced{prev: c.lastMutate}
 	if c.budget.MutationInterval > 0 && !c.lastMutate.IsZero() {
 		if wait := c.budget.MutationInterval - time.Since(c.lastMutate); wait > 0 {
-			if err := sleep(ctx, wait); err != nil {
+			if err := httpclient.SleepCtx(ctx, wait); err != nil {
 				return paced{}, err
 			}
 		}

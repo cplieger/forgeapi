@@ -43,8 +43,9 @@ const (
 	// statedCeiling bounds a wait GitHub states, an hour being the primary
 	// limit's own window, so a malformed header cannot park the source longer.
 	statedCeiling = time.Hour
-	// retryBase is the first pause before a mint the transport did not send
-	// is tried again.
+	// retryBase is the ceiling of the first pause before a mint the
+	// transport did not send is tried again; [transport.BackOff] doubles and
+	// jitters it.
 	retryBase = time.Second
 )
 
