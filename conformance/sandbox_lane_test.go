@@ -1123,7 +1123,7 @@ func (l *lane) restore(ctx context.Context, before *laneState) (laneState, error
 	list := func() (laneState, error) {
 		st, err := l.state(ctx)
 		if err == nil {
-			err = l.dropStale(ctx, before, &st)
+			err = l.settleListing(ctx, before, &st)
 		}
 		return st, err
 	}
@@ -1149,12 +1149,13 @@ func (l *lane) restore(ctx context.Context, before *laneState) (laneState, error
 	return swept, errors.Join(failure, errors.New("what carried the lane's marks was removed, so the sandbox is as the run found it"))
 }
 
-// dropStale removes from st each open issue the run's opening listing did not
-// hold that carries the lane's mark and whose own read says closed. GitHub's
-// open listing keeps serving an issue labelled and then closed at once for a
-// minute or more, so the issue's own read is the truth for it. An issue
-// without the mark is never dropped.
-func (l *lane) dropStale(ctx context.Context, before, st *laneState) error {
+// settleListing corrects st where GitHub's open listing lags an issue's own
+// read, which is the truth for it. It drops an open issue the opening listing
+// did not hold that carries the lane's mark and reads closed: the listing keeps
+// serving an issue labelled and then closed at once for a minute or more. It
+// restores an issue the opening listing held that the listing now leaves out
+// and that still reads open. An unmarked issue is never dropped.
+func (l *lane) settleListing(ctx context.Context, before, st *laneState) error {
 	var kept []laneItem
 	for _, it := range st.issues {
 		if !laneOwned(it.title) || slices.Contains(before.issues, it) {
@@ -1172,6 +1173,21 @@ func (l *lane) dropStale(ctx context.Context, before, st *laneState) error {
 			continue
 		}
 		l.logf("stale listing row: issue %d %q is listed open and reads closed", it.number, it.title)
+	}
+	for _, it := range before.issues {
+		if slices.Contains(kept, it) {
+			continue
+		}
+		var record struct {
+			State string `json:"state"`
+		}
+		if _, err := l.call(ctx, http.MethodGet, l.issuePath(it.number), nil, &record); err != nil {
+			return err
+		}
+		if record.State == "open" {
+			kept = append(kept, it)
+			l.logf("missing listing row: issue %d %q reads open and is left out of the listing", it.number, it.title)
+		}
 	}
 	st.issues = kept
 	return nil
