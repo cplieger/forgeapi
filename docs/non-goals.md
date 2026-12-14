@@ -54,6 +54,10 @@ GitHub's route that ends an OAuth token takes the OAuth application's client sec
 
 `github/actions` reads, relabels and deletes self-hosted runners, but does not mint the registration or remove token a runner registers or unregisters with, and does not generate a just-in-time runner configuration. Each is a credential for a runner: whoever holds it can put a machine into the repository's or organization's runner pool. Registering a runner is the job of GitHub's runner application and of a scale-set client such as `github.com/actions/scaleset`, which speak the protocol those credentials open; handing the credential out through this library would add a secret with no use of its own here.
 
+## Reading a Gitea or Forgejo merge schedule
+
+On Gitea and Forgejo, `ActionState.AutoMergeArmed` and `MergeStatus.AutoMergeArmed` answer `SupportUnknown`. No pull request read answers whether a merge is scheduled for when its checks pass. Both forges show a schedule only in the issue timeline, which a token needs the issue scope to read, a scope reading a pull request does not need (`routers/api/v1/api.go:1597` and `:1673` at Gitea v1.27.3, `:1681` and `:1760` at v28.4.0, `:1183` and `:1256` at Forgejo v17.0.3). Both can also end a schedule with no timeline entry: Forgejo deletes it before the merge it starts, so a merge that fails leaves the pull request open with no schedule (`services/automerge/automerge.go:230-240` at v17.0.3), and Gitea 28 deletes it when it finds the pull request closed (`services/automerge/automerge.go:132-141` at v28.4.0). A read of the timeline would answer yes while no schedule stands. `MergePR` still answers an arm asked of a pull request whose schedule already stands as `MergeArmed` with `Attributed` false.
+
 ## Creating, moving or deleting a repository
 
 forgeapi edits, archives and unarchives a repository, but never creates, transfers or deletes one. A transfer or a deletion is hard to undo, no tool built on this library needs any of the three, and each would widen what a stolen token can do through it. Do them on the forge's own pages.

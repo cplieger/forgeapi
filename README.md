@@ -107,6 +107,7 @@ forgeapi leaves these out on purpose. [Non-goals](docs/non-goals.md) gives the r
 - GitHub Actions runner registration and remove tokens and just-in-time runner configurations, each a credential that registers a runner
 - Uploading security analysis results or configuring a scanner
 - Creating, transferring or deleting a repository
+- Reading whether a Gitea or Forgejo pull request is scheduled to merge when its checks pass, so `ActionState.AutoMergeArmed` and `MergeStatus.AutoMergeArmed` answer unknown there
 
 ## Documentation
 
