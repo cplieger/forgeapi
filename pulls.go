@@ -481,7 +481,7 @@ func unread(item *PullRequest, set *transport.ListSettings) {
 //
 // Gitea departs from the normalized contract:
 //
-//	Items[].AuthorKind                                           cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].AuthorKind, before 28                                cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	Items[].Action.AutoMergeArmed                                cannot supply     SupportUnknown: no pull read answers a scheduled merge (routers/api/v1/repo/pull.go)
 //	Items[].Action.MergeBlocked                                  differs in shape  read from the target branch's record, the head's statuses and the official reviews: none where every rule they show clears, unknown where mergeable is false, the branch is unreadable, the statuses or reviews were not read whole, a required context is a glob pattern, or an official request for changes, an official review request or a head behind its base stands, whose blocking rule only an administrator reads; a protected-file, signed-commit or instance-required workflow rule is not seen (services/pull/merge.go:580-624 at v1.27.3)
 //	Items[].BodyEditedAt                                         cannot supply     zero: the pull request record carries no edit time
@@ -547,7 +547,7 @@ func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) 
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind                                   cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28                        cannot supply     AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	Action.AutoMergeArmed                        cannot supply     SupportUnknown: no pull read answers a scheduled merge (routers/api/v1/repo/pull.go)
 //	Action.MergeBlocked                          differs in shape  read from the target branch's record, the head's statuses and the official reviews: none where every rule they show clears, unknown where mergeable is false, the branch is unreadable, the statuses or reviews were not read whole, a required context is a glob pattern, or an official request for changes, an official review request or a head behind its base stands, whose blocking rule only an administrator reads; a protected-file, signed-commit or instance-required workflow rule is not seen (services/pull/merge.go:580-624 at v1.27.3)
 //	BodyEditedAt                                 cannot supply     zero: the pull request record carries no edit time
@@ -625,7 +625,7 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //
 // Gitea departs from the normalized contract:
 //
-//	Items[].AuthorKind                                                                    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	Items[].AuthorKind, before 28                                                         cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	Items[].BodyEditedAt                                                                  cannot supply  zero: the pull request record carries no edit time
 //	Items[].PublishedAt                                                                   cannot supply  zero: the pull request record carries no publish time
 //	Items[].PreparedAt                                                                    cannot supply  zero: the pull request record carries no prepared time

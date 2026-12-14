@@ -137,7 +137,7 @@ func writtenPull(item *PullRequest) PullRequest {
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind                                               cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28                                    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	Action.Mergeable                                         cannot supply  SupportUnknown: the forge checks mergeability apart from the write, which queues the check again, so the record states the check's instant
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
@@ -222,7 +222,7 @@ func (c *Client) CreatePR(ctx context.Context, repo RepoRef, req NewPullRequest)
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind                                               cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28                                    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	Action.Mergeable                                         cannot supply  SupportUnknown: the forge checks mergeability apart from the write, which queues the check again, so the record states the check's instant
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
@@ -303,7 +303,7 @@ func (c *Client) ClosePR(ctx context.Context, repo RepoRef, pr PRRef) (PullReque
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind                                               cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28                                    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	Action.Mergeable                                         cannot supply  SupportUnknown: the forge checks mergeability apart from the write, which queues the check again, so the record states the check's instant
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
@@ -460,7 +460,7 @@ func checkPREdit(req *PREdit, takes prInputs) error {
 //
 // Gitea departs from the normalized contract:
 //
-//	AuthorKind                                               cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
+//	AuthorKind, before 28                                    cannot supply  AccountKindUnknown before 28, whose user record carries no type (modules/structs/user.go at v1.27.3); from 28 its type
 //	Action.Mergeable                                         cannot supply  SupportUnknown: the forge checks mergeability apart from the write, which queues the check again, so the record states the check's instant
 //	Action.MergeBlocked                                      cannot supply  MergeBlockUnknown: the forge checks mergeability apart from the write, which queues the check again
 //	ReviewRequested                                          cannot supply  false: a write's answer is not read for the account's review request; ReadPR reads it
