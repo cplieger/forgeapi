@@ -200,7 +200,7 @@ Client.MergeResult: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNev
 Client.MergeStatus: conformance.TestLiveAGitHubMergeOfAHeadPushedAfterItsReadNeverMergesIt (test)
 Client.PoolOf: forgeapi.TestPoolOfAnswersEveryVariantFromItsRowBeforeAnyAnswer (test)
 Client.ReadIssue: conformance.workItemOperations (test)
-Client.ReadPR: conformance.pullOperations (test)
+Client.ReadPR: conformance.awaitHead (test)
 Client.ReadRepo: conformance.operations (test)
 Client.ReadRun: conformance.workItemOperations (test)
 Client.ReleaseByTag: conformance.workItemOperations (test)
