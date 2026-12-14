@@ -417,9 +417,11 @@ func TestAnArmMergesWhatCanMergeNowAndArmsTheRest(t *testing.T) {
 		name, status, arm string
 		state             MergeOutcomeState
 		code              string
+		email             string
 		writes            []string
 	}{
 		{name: "blocked_arms", status: "BLOCKED", arm: armed, state: MergeArmed, writes: []string{"EnableAutoMerge"}},
+		{name: "blocked_arms_with_an_author_email", status: "BLOCKED", arm: armed, email: "a@example.com", state: MergeArmed, writes: []string{"EnableAutoMerge"}},
 		{name: "clean_merges", status: "CLEAN", state: MergeMerged, writes: []string{mergeAsyncPath}},
 		{name: "refused", status: "BEHIND", arm: `{"errors":[{"type":"UNPROCESSABLE","message":"Pull request is in clean status"}]}`, state: MergeRefused, code: CodeNotMergeable, writes: []string{"EnableAutoMerge"}},
 		{name: "null_data", status: "BEHIND", arm: `{"data":null,"errors":[{"type":"UNPROCESSABLE","message":"Pull request is in clean status"}]}`, state: MergeOutcomeUnknown, code: CodeOutcomeUnknown, writes: []string{"EnableAutoMerge"}},
@@ -434,7 +436,7 @@ func TestAnArmMergesWhatCanMergeNowAndArmsTheRest(t *testing.T) {
 				mergeAsyncPath:    {status: 200, body: `{"status":"merged","details":{"message":"m","sha":"x"}}`},
 			})
 			req := confirmed()
-			req.AutoMerge, req.ArmLatestHead, req.CommitTitle = true, true, "title"
+			req.AutoMerge, req.ArmLatestHead, req.CommitTitle, req.CommitAuthorEmail = true, true, "title", test.email
 			got, err := h.client.MergePR(t.Context(), githubTestRef(), PRRef{Number: 9}, req)
 			if err != nil || got.State != test.state || refusalCode(got) != test.code {
 				t.Fatalf("MergePR = (%+v, %v), want %s %q", got, err, test.state, test.code)
@@ -446,8 +448,17 @@ func TestAnArmMergesWhatCanMergeNowAndArmsTheRest(t *testing.T) {
 				return
 			}
 			vars, _ := s.body(t, "EnableAutoMerge")["variables"].(map[string]any)
-			if vars["id"] != "PR_node9" || vars["head"] != mergeHead || vars["method"] != "MERGE" || vars["headline"] != "title" || vars["email"] != nil {
-				t.Errorf("MergePR armed with %v, want PR_node9 pinned to the head read, MERGE, the title and no email", vars)
+			if vars["id"] != "PR_node9" || vars["head"] != mergeHead || vars["method"] != "MERGE" || vars["headline"] != "title" {
+				t.Errorf("MergePR armed with %v, want PR_node9 pinned to the head read, MERGE and the title", vars)
+			}
+			// An empty email sends none, so GitHub authors the commit with
+			// the arming account's own.
+			var want any
+			if test.email != "" {
+				want = test.email
+			}
+			if vars["email"] != want {
+				t.Errorf("MergePR armed with email %#v, want %#v", vars["email"], want)
 			}
 		})
 	}

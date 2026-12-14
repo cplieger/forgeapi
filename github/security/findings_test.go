@@ -87,6 +87,40 @@ func TestListFindingsReadsGitHubsCodeScanningExample(t *testing.T) {
 	}
 }
 
+// GitHub publishes no example carrying an alert's linked items, so
+// code-scanning-alert-linked-items.json is the schemas'
+// pull-requests-on-alerts and code-scanning-alert-linked-issue members
+// filled from the description's own pull-request, issue, issue-type and
+// simple-repository examples.
+func TestListFindingsReadsACodeScanningAlertsLinkedItems(t *testing.T) {
+	f := estate(t, forgeapi.ProductGitHubCom, roleWrite)
+	r := records(t, "code-scanning-alert-items.json")[0]
+	maps.Copy(r, records(t, "code-scanning-alert-linked-items.json")[0])
+	f.Security.Add(repoName, githubtest.AlertCode, r)
+	page, err := security.ListFindings(t.Context(), f.Client(t, "tok"), widgetRef, security.ClassCode, nil)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("items = %d, want the one open alert", len(page.Items))
+	}
+	got := page.Items[0]
+	wantPRs := []security.LinkedPR{{
+		MergedAt: at("2011-01-26T19:01:12Z"), Repo: "octocat/Hello-World", Title: "Amazing new feature",
+		WebURL: "https://github.com/octocat/Hello-World/pull/1347", Number: 1347, State: forgeapi.PRStateOpen,
+	}}
+	wantIssues := []security.LinkedIssue{{
+		Repo: "octocat/Hello-World", Title: "Found a bug", WebURL: "https://github.com/octocat/Hello-World/issues/1347",
+		State: "open", Type: "Task", Number: 1347,
+	}}
+	if !slices.Equal(got.LinkedPRs, wantPRs) {
+		t.Errorf("LinkedPRs = %+v, want %+v", got.LinkedPRs, wantPRs)
+	}
+	if !slices.Equal(got.LinkedIssues, wantIssues) {
+		t.Errorf("LinkedIssues = %+v, want %+v", got.LinkedIssues, wantIssues)
+	}
+}
+
 func TestListFindingsReadsGitHubsDependabotExample(t *testing.T) {
 	f := estate(t, forgeapi.ProductGitHubCom, roleWrite)
 	rs := records(t, "dependabot-alerts-for-repository.json")
