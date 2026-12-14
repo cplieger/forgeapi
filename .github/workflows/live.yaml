@@ -224,12 +224,12 @@ jobs:
           FORGEAPI_LIVE_GITLAB_SANDBOX: forgeapi-live/nested/sandbox
           FORGEAPI_LIVE_GITLAB_REF: main
           FORGEAPI_LIVE_GITLAB_TOKEN: ${{ secrets.FORGEAPI_LIVE_GITLAB_TOKEN }}
-          FORGEAPI_LIVE_GITLAB_FG_TOKEN: ${{ secrets.GITLAB_FINE_GRAINED_TOKEN }}
+          FORGEAPI_LIVE_GITLAB_FG_TOKEN: ${{ secrets.FORGEAPI_LIVE_GITLAB_FG_TOKEN }}
           FORGEAPI_LIVE_RUN: ${{ github.run_id }}-${{ github.run_attempt }}-fg
         run: |
           set -euo pipefail
           if [ -z "${FORGEAPI_LIVE_GITLAB_TOKEN}" ] || [ -z "${FORGEAPI_LIVE_GITLAB_FG_TOKEN}" ]; then
-            echo "::error title=live lane::no FORGEAPI_LIVE_GITLAB_TOKEN or GITLAB_FINE_GRAINED_TOKEN in the live environment, so no fine-grained GitLab case can run"
+            echo "::error title=live lane::no FORGEAPI_LIVE_GITLAB_TOKEN or FORGEAPI_LIVE_GITLAB_FG_TOKEN in the live environment, so no fine-grained GitLab case can run"
             exit 1
           fi
           go test -count=1 -v -timeout 25m -run 'TestLiveAFineGrained|TestLiveFindingsForAFineGrained' ./conformance/ ./gitlab/security/

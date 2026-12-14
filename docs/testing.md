@@ -30,7 +30,7 @@ These cases are in the tree and skip, naming the reason, until the setting they 
 - **The escarcelle queue cases** (`github/merge`): they need the GitHub App on `escarcelle` with its client id, installation id and private key as the `live` environment's secrets `FORGEAPI_LIVE_ESCARCELLE_APP_CLIENT_ID`, `FORGEAPI_LIVE_ESCARCELLE_INSTALLATION_ID` and `FORGEAPI_LIVE_ESCARCELLE_APP_KEY`, and an open pull request into `main` named by the repository variable `FORGEAPI_LIVE_ESCARCELLE_PR`. The queue-after-read case turns the ruleset off before the merge's read and on before its write, so the App needs Administration write.
 - **A classic branch-protection merge queue turned on after the read**: GitHub's REST "Update branch protection" at API version 2026-03-10 takes no merge-queue setting, so a case cannot turn one on, and only the ruleset form is recorded.
 
-The `gitlab-fine-grained` job needs the `live` environment's secret `GITLAB_FINE_GRAINED_TOKEN`, a fine-grained personal access token on the sandbox granted Project: Read and Merge Request: Read and nothing else.
+The `gitlab-fine-grained` job needs the `live` environment's secret `FORGEAPI_LIVE_GITLAB_FG_TOKEN`, a fine-grained personal access token on the sandbox granted Project: Read and Merge Request: Read and nothing else.
 
 ### Recording the wire
 
