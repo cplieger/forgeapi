@@ -610,7 +610,7 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //	Items[].ClosedAt                                             differs in shape  zero on a merged merge request: GitLab sets latest_closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Items[].Action.ChecksPassing, Items[].Action.ChecksTotal     cannot supply     0: the head pipeline's status is one value with no check under it, so no count is read
 //	Items[].Action.DirectMerge                                   cannot supply     SupportUnknown: the rows come from many projects, so the merge reads its own project and decides
-//	Items[].Action.DirectCancel                                  cannot supply     SupportUnknown: the rows are read without their projects, so the cancel decides on its own reads
+//	Items[].Action.DirectCancel                                  cannot supply     SupportUnknown: the rows are read without their projects; the cancel sends nothing on gitlab.com, and elsewhere its own version and merge request reads decide
 //	Total, under a user's owner scope                            cannot supply     nil: the walk reads one route per project and none states the user's total
 //	Items[].BodyEditedAt                                         cannot supply     zero: the pull request record carries no edit time
 //	Items[].PublishedAt                                          cannot supply     zero: the pull request record carries no publish time

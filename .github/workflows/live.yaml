@@ -17,10 +17,10 @@ name: live
 #      api.
 #   2. The jobs are reachable by schedule and by a maintainer's dispatch ONLY. There is
 #      deliberately no pull_request trigger, so a fork cannot reach a secret.
-#   3. A change to this file lands only through a pull request to the default branch,
-#      under that branch's own required check. The tokens are secrets of the
-#      GitHub Environment named live, which sets no deployment branch policy, so a
-#      maintainer's dispatch on any branch receives them.
+#   3. Write access to the repository is the bound on who runs this file with the
+#      tokens. They are secrets of the GitHub Environment named live, which sets no
+#      deployment branch policy, so a maintainer's dispatch on any branch runs that
+#      branch's own copy of this file with them.
 #
 # A mutation writes only to the repository its product's SANDBOX variable names, but for
 # the classic job's issue create on the NO_ISSUES repository, which GitHub refuses 410
