@@ -258,15 +258,15 @@ func (c *giteaClient) unlockIssue(ctx context.Context, repo RepoRef, issue Issue
 	return c.lockWrite(ctx, op, "DELETE /repos/{owner}/{repo}/issues/{index}/lock", http.MethodDelete, repo, issue, nil)
 }
 
-// lockRefused refuses op with nothing of its own sent where the instance's
-// API document, read once per connection where the instance serves one, does
-// not declare the lock route.
+// lockRefused refuses op with nothing of its own sent where
+// [giteaLockCapability] answers the lock unserved.
 func (c *giteaClient) lockRefused(ctx context.Context, op string) error {
-	doc, err := c.resolveSwagger(ctx, op)
+	doc, err := c.document(ctx, op)
 	if err != nil {
 		return err
 	}
-	s, ev := giteaLockCapability(doc)
+	version, _ := c.versions.held()
+	s, ev := giteaLockCapability(c.identified().Product, version, doc)
 	caps := ConnectionCaps{}
 	caps.hold(CapLockIssues, s, ev)
 	return capRefused(ctx, c.core, op, &caps, CapLockIssues)

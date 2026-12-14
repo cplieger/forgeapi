@@ -408,15 +408,15 @@ func (c *giteaClient) rerunFailedRun(ctx context.Context, repo RepoRef, run RunR
 	return err
 }
 
-// rerunVerb is the last segment of the re-run route the instance's API
-// document declares, the document read once per connection; one declaring
-// none, or no document, refuses op with nothing of its own sent.
+// rerunVerb is the last segment of the re-run route [giteaRerunCapability]
+// answers; where it answers none, op is refused with nothing of its own sent.
 func (c *giteaClient) rerunVerb(ctx context.Context, op string) (string, error) {
-	doc, err := c.resolveSwagger(ctx, op)
+	doc, err := c.document(ctx, op)
 	if err != nil {
 		return "", err
 	}
-	support, ev, verb := giteaRerunCapability(doc)
+	version, _ := c.versions.held()
+	support, ev, verb := giteaRerunCapability(c.identified().Product, version, doc)
 	caps := ConnectionCaps{}
 	caps.hold(CapRerunChecks, support, ev)
 	if refused := capRefused(ctx, c.core, op, &caps, CapRerunChecks); refused != nil {

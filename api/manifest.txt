@@ -460,7 +460,7 @@ EvidenceSource: forgeapi.Evidence
 EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spelling (test)
 EvidenceSwagger: forgeapi.giteaLockCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
-EvidenceVersion: forgeapi.withFields
+EvidenceVersion: forgeapi.giteaServedFrom
 Family: creds.Record
 Family.String: creds.AppSource.outcome
 FamilyGitHub: creds.AppSource.outcome
