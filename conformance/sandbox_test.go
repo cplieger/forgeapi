@@ -609,9 +609,10 @@ func TestEveryNameTheRunGivesCarriesTheLanesMarkAndTheRun(t *testing.T) {
 // enough for the lane to list it and to close what it finds. The listing also
 // serves each stale issue as open while its own read says closed.
 type sandboxIssues struct {
-	open  map[int]string
-	stale map[int]string
-	mu    sync.Mutex
+	open   map[int]string
+	stale  map[int]string
+	hidden map[int]bool
+	mu     sync.Mutex
 }
 
 func (sb *sandboxIssues) add(n int, title string) {
@@ -638,6 +639,9 @@ func (sb *sandboxIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && rest == "/issues":
 		rows := []map[string]any{}
 		for n, title := range sb.open {
+			if sb.hidden[n] {
+				continue
+			}
 			rows = append(rows, map[string]any{"number": n, "title": title})
 		}
 		for n, title := range sb.stale {
@@ -801,6 +805,49 @@ func TestTheLaneArchivesOnlyOnceTheRepositoryShowsIt(t *testing.T) {
 			}
 			if len(logged) != 1 || !strings.Contains(logged[0], "X-GitHub-Request-Id EXAMPLE:1") {
 				t.Errorf("archive(true) logged %q, want the one retried 422 with its request id", logged)
+			}
+		})
+	}
+}
+
+// An issue the run found open that the open listing then leaves out is a
+// missing listing row, which the issue's own read shows still open: the run
+// leaves the sandbox as found and logs the row. A found issue whose own read
+// says closed did change, so the run fails naming it.
+func TestTheLaneKeepsAFoundIssueTheListingLeavesOutOnlyWhileItReadsOpen(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		closed bool
+		passes bool
+	}{
+		{name: "still_open", passes: true},
+		{name: "closed", closed: true, passes: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sb := &sandboxIssues{open: map[int]string{1: "Seed issue"}, stale: map[int]string{}, hidden: map[int]bool{}}
+			srv := httptest.NewServer(sb)
+			t.Cleanup(srv.Close)
+			l := newLane(spec.Gitea, srv.URL, "lane-placeholder", selector)
+			var logged []string
+			l.logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+			before, err := l.state(t.Context())
+			if err != nil {
+				t.Fatalf("Setup: listing the sandbox: %v", err)
+			}
+			sb.mu.Lock()
+			if test.closed {
+				delete(sb.open, 1)
+			} else {
+				sb.hidden[1] = true
+			}
+			sb.mu.Unlock()
+
+			_, err = l.restore(t.Context(), &before)
+			if test.passes && (err != nil || len(logged) != 1 || !strings.Contains(logged[0], "missing listing row: issue 1")) {
+				t.Errorf("restore with the found issue left out of the listing = (%v, logged %q), want nil and the missing row logged", err, logged)
+			}
+			if !test.passes && (err == nil || !strings.Contains(err.Error(), "disappeared")) {
+				t.Errorf("restore with the found issue closed = %v, want a failure naming it disappeared", err)
 			}
 		})
 	}
