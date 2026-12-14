@@ -124,7 +124,7 @@ Client.AddComment: conformance.workItemOperations (test)
 Client.AddLabels: conformance.workItemOperations (test)
 Client.AddReleaseAsset: conformance.workItemOperations (test)
 Client.ArchiveRepo: conformance.repoWriteOperations (test)
-Client.BudgetState: conformance.operations (test)
+Client.BudgetState: conformance.deferral (test)
 Client.CancelRun: conformance.workItemOperations (test)
 Client.Caps: forgeapi.seamConn.Product
 Client.Close: forgeapi.openPinned

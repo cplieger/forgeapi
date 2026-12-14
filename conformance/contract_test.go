@@ -161,8 +161,8 @@ var operations = slices.Concat([]operation{
 	{
 		method: "Client.ResolveOwner",
 		zero:   forgeapi.Owner{},
-		invoke: func(ctx context.Context, c *forgeapi.Client, _ subject) (any, error) {
-			return c.ResolveOwner(ctx, owner)
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ResolveOwner(ctx, s.owner)
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.Owner)
@@ -295,35 +295,32 @@ var operations = slices.Concat([]operation{
 	},
 	{
 		method:  "Client.BudgetState",
-		zero:    forgeapi.BudgetState{},
+		zero:    budgetAfterPrelude{},
 		prelude: "Client.ListRepos",
-		invoke: func(_ context.Context, c *forgeapi.Client, _ subject) (any, error) {
-			return c.BudgetState(), nil
+		invoke: func(_ context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return budgetAfterPrelude{BudgetState: c.BudgetState(), sent: s.preludeSent}, nil
 		},
 		expect: func(p spec.Product, got any) []check {
-			g := got.(forgeapi.BudgetState)
-			cost := lastCost
-			switch family(p) {
-			case forgeapi.FamilyGitHub:
-				cost++
-			case forgeapi.FamilyGitea:
-				cost += 2
-			case forgeapi.FamilyUnknown, forgeapi.FamilyGitLab:
-			}
+			g := got.(budgetAfterPrelude)
 			return []check{
 				absent("Remaining", g.Remaining, remaining, forgeapi.BudgetRemainingUnknown),
 				present("Reset", g.Reset, time.Time{}),
 				// The two rows naming this field say the library's own per-call
-				// price answers where the product sends no cost, and the read
-				// this case runs first costs one request on every product, on
-				// GitHub beside the connection's versions read and on the Gitea
-				// family beside the API settings read a pinned client's first
-				// list sends and the read of the row's owner kind.
-				absent("LastCost", g.LastCost, cost, cost),
+				// price answers where the product sends no cost, so the last
+				// call's cost is every request the read run first sent, as the
+				// wire counted them.
+				absent("LastCost", g.LastCost, g.sent, g.sent),
 			}
 		},
 	},
 }, workItemOperations, repoWriteOperations)
+
+// budgetAfterPrelude is the budget a client reports after the case's prelude,
+// beside the requests that prelude sent.
+type budgetAfterPrelude struct {
+	forgeapi.BudgetState
+	sent int
+}
 
 // repoChecks is the canonical repository, as a single read answers it.
 func repoChecks(p spec.Product, g forgeapi.Repository) []check {

@@ -273,7 +273,9 @@ func runOffline(t *testing.T, e spec.Entry, op operation) {
 			t.Fatalf("Setup: %s client: %v", e.Product, err)
 		}
 		if prelude := op.prelude; prelude != "" {
+			sent := rec.count()
 			runPrelude(t, e, prelude, client, s)
+			s.preludeSent = rec.count() - sent
 		}
 		before, first = rec.count(), attempts.len()
 		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })

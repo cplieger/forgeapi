@@ -2,14 +2,17 @@ package conformance
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -395,6 +398,41 @@ func TestAReleaseIsRemovedByItsTagWhileTheListingOmitsIt(t *testing.T) {
 	}
 }
 
+// GitLab answers the deletion of a release already deleted 403, so a removal
+// reads the release by its tag first and, finding none, deletes the tag alone:
+// a 403 to a blind deletion would fail a cleanup that had nothing to remove.
+func TestAGitLabReleaseAlreadyGoneIsNotDeletedAgain(t *testing.T) {
+	const tag = laneMark + "20261002-120000-release"
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, r.Method+" "+r.URL.EscapedPath())
+		switch {
+		case strings.Contains(r.URL.EscapedPath(), "/releases/"):
+			if r.Method == http.MethodGet {
+				http.Error(w, `{"message":"404 Not Found"}`, http.StatusNotFound)
+				return
+			}
+			http.Error(w, `{"message":"403 Forbidden"}`, http.StatusForbidden)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	l := newLane(spec.GitLab, srv.URL, "lane-token", selector)
+
+	if err := l.removeRelease(t.Context(), tag); err != nil {
+		t.Errorf("removeRelease(%q) with the release gone = %v, want nil", tag, err)
+	}
+	project := "/api/v4/projects/" + url.PathEscape(selector)
+	want := []string{"GET " + project + "/releases/" + tag, "DELETE " + project + "/repository/tags/" + tag}
+	if !slices.Equal(seen, want) {
+		t.Errorf("removeRelease(%q) sent [%s], want [%s]: the read by tag, then the tag alone", tag, strings.Join(seen, ", "), strings.Join(want, ", "))
+	}
+}
+
 // GitHub takes a release asset's bytes at an upload root of its own,
 // uploads.github.com beside github.com and /api/uploads on an appliance
 // ("Upload a release asset", https://docs.github.com/en/rest/releases/assets).
@@ -568,10 +606,12 @@ func TestEveryNameTheRunGivesCarriesTheLanesMarkAndTheRun(t *testing.T) {
 }
 
 // sandboxIssues is a Gitea-family sandbox holding issues and nothing else,
-// enough for the lane to list it and to close what it finds.
+// enough for the lane to list it and to close what it finds. The listing also
+// serves each stale issue as open while its own read says closed.
 type sandboxIssues struct {
-	open map[int]string
-	mu   sync.Mutex
+	open  map[int]string
+	stale map[int]string
+	mu    sync.Mutex
 }
 
 func (sb *sandboxIssues) add(n int, title string) {
@@ -600,9 +640,23 @@ func (sb *sandboxIssues) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for n, title := range sb.open {
 			rows = append(rows, map[string]any{"number": n, "title": title})
 		}
+		for n, title := range sb.stale {
+			rows = append(rows, map[string]any{"number": n, "title": title})
+		}
 		if err := json.NewEncoder(w).Encode(rows); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
+	case r.Method == http.MethodGet && strings.HasPrefix(rest, "/issues/"):
+		n, err := strconv.Atoi(strings.TrimPrefix(rest, "/issues/"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		state := "closed"
+		if _, ok := sb.open[n]; ok {
+			state = "open"
+		}
+		_, _ = fmt.Fprintf(w, `{"number":%d,"state":%q}`, n, state)
 	case r.Method == http.MethodGet:
 		_, _ = w.Write([]byte("[]"))
 	case r.Method == http.MethodPatch && strings.HasPrefix(rest, "/issues/"):
@@ -653,6 +707,139 @@ func TestTheLaneRemovesWhatALostAnswerLeftWithinTheRun(t *testing.T) {
 			}
 			if !sb.isOpen(1) {
 				t.Errorf("restore closed the sandbox's own issue, want it left open")
+			}
+		})
+	}
+}
+
+// sandboxArchive is a GitHub sandbox whose archive state a read shows only
+// lag reads after a write changed it, and which refuses its first refuse
+// writes with GitHub's fieldless 422.
+type sandboxArchive struct {
+	archived bool
+	shown    bool
+	lag      int
+	refuse   int
+	patches  int
+	mu       sync.Mutex
+}
+
+func (sb *sandboxArchive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	if r.URL.Path != "/api/v3/repos/"+selector {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	switch r.Method {
+	case http.MethodPatch:
+		sb.patches++
+		if sb.refuse > 0 {
+			sb.refuse--
+			w.Header().Set("X-GitHub-Request-Id", "EXAMPLE:1")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"message":"Validation Failed","errors":[]}`))
+			return
+		}
+		var body struct {
+			Archived bool `json:"archived"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		sb.archived = body.Archived
+		_, _ = w.Write([]byte(`{}`))
+	case http.MethodGet:
+		if sb.shown != sb.archived {
+			if sb.lag > 0 {
+				sb.lag--
+			} else {
+				sb.shown = sb.archived
+			}
+		}
+		_, _ = fmt.Fprintf(w, `{"default_branch":"main","archived":%t}`, sb.shown)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// The archive a case sets up returns only once a read shows it, so the case's
+// own write meets a settled repository, and GitHub's fieldless 422 to a write
+// sent while the last one settled is retried, its request id logged. A
+// repository that never shows the state fails within the bound, naming the
+// state it read.
+func TestTheLaneArchivesOnlyOnceTheRepositoryShowsIt(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		lag         int
+		wantErr     string
+		wantPatches int
+	}{
+		{name: "settling_after_two_reads", lag: 2, wantPatches: 2},
+		{name: "never_settling", lag: 1 << 20, wantErr: "still read archived false", wantPatches: 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sb := &sandboxArchive{lag: test.lag, refuse: 1}
+			srv := httptest.NewServer(sb)
+			t.Cleanup(srv.Close)
+			l := newLane(spec.GitHub, srv.URL, "lane-placeholder", selector)
+			l.settle, l.poll = 200*time.Millisecond, time.Millisecond
+			var logged []string
+			l.logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+
+			err := l.archive(t.Context(), true)
+			switch {
+			case test.wantErr == "" && err != nil:
+				t.Errorf("archive(true) = %v, want nil once the read shows it archived", err)
+			case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
+				t.Errorf("archive(true) = %v, want a failure saying it %s", err, test.wantErr)
+			}
+			if sb.patches != test.wantPatches {
+				t.Errorf("archive(true) sent %d write(s), want %d: the 422 retried once", sb.patches, test.wantPatches)
+			}
+			if len(logged) != 1 || !strings.Contains(logged[0], "X-GitHub-Request-Id EXAMPLE:1") {
+				t.Errorf("archive(true) logged %q, want the one retried 422 with its request id", logged)
+			}
+		})
+	}
+}
+
+// An issue the run made and closed that the open listing still serves is a
+// stale listing row, which the issue's own read shows closed: the run leaves
+// the sandbox as found and logs the row. A stale row without the lane's mark
+// is not the lane's to judge, so the run still fails naming it.
+func TestTheLaneSetsAsideAStaleListingRowOnlyWhereItCarriesTheMark(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		title  string
+		passes bool
+	}{
+		{name: "carrying_the_lanes_mark", title: laneMark + laneRun() + " Example issue", passes: true},
+		{name: "carrying_no_mark", title: "Someone's own issue", passes: false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sb := &sandboxIssues{open: map[int]string{1: "Seed issue"}, stale: map[int]string{}}
+			srv := httptest.NewServer(sb)
+			t.Cleanup(srv.Close)
+			l := newLane(spec.Gitea, srv.URL, "lane-placeholder", selector)
+			var logged []string
+			l.logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+			before, err := l.state(t.Context())
+			if err != nil {
+				t.Fatalf("Setup: listing the sandbox: %v", err)
+			}
+			sb.mu.Lock()
+			sb.stale[2] = test.title
+			sb.mu.Unlock()
+
+			_, err = l.restore(t.Context(), &before)
+			if test.passes && (err != nil || len(logged) != 1 || !strings.Contains(logged[0], "stale listing row: issue 2")) {
+				t.Errorf("restore with %q listed open and closed = (%v, logged %q), want nil and the stale row logged", test.title, err, logged)
+			}
+			if !test.passes && (err == nil || !strings.Contains(err.Error(), "still differs")) {
+				t.Errorf("restore with %q listed open and closed = %v, want a failure saying the sandbox still differs", test.title, err)
 			}
 		})
 	}

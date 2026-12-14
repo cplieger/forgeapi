@@ -96,13 +96,21 @@ func sandboxGate(p spec.Product, s subject) string {
 // dirty exactly when that library is wrong, which is when the lane most needs
 // it clean.
 type lane struct {
-	client  *http.Client
+	client *http.Client
+	// logf takes what the lane retried or set aside, so the case's log
+	// holds it; a lane no test is bound to discards it.
+	logf    func(format string, args ...any)
 	product spec.Product
 	api     string
 	uploads string
 	repo    string
 	token   string
 	trunk   string
+	// settle bounds a wait for the instance to show a write, and poll
+	// spaces the reads: laneCleanupBound and lanePoll outside a test of
+	// the lane itself.
+	settle time.Duration
+	poll   time.Duration
 }
 
 // newLane is the lane for one product's sandbox, addressed by the instance's
@@ -115,6 +123,9 @@ func newLane(p spec.Product, base, token, repo string) *lane {
 		uploads: laneUploadRoot(base),
 		repo:    repo,
 		token:   token,
+		logf:    func(string, ...any) {},
+		settle:  laneCleanupBound,
+		poll:    lanePoll,
 	}
 }
 
@@ -229,6 +240,10 @@ func (l *lane) send(ctx context.Context, method, address string, payload []byte,
 		if slices.Contains(also, resp.StatusCode) {
 			return resp.StatusCode, nil
 		}
+		// GitHub's support traces an answer by its request id alone.
+		if id := resp.Header.Get("X-GitHub-Request-Id"); id != "" {
+			return resp.StatusCode, fmt.Errorf("%s %s = status %d (X-GitHub-Request-Id %s): %s", method, address, resp.StatusCode, id, laneSnippet(raw, l.token))
+		}
 		return resp.StatusCode, fmt.Errorf("%s %s = status %d: %s", method, address, resp.StatusCode, laneSnippet(raw, l.token))
 	}
 	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
@@ -292,9 +307,36 @@ func (l *lane) describe(ctx context.Context, description string) error {
 	return err
 }
 
-// archive archives or unarchives the sandbox; either is an answer when the
-// sandbox is already in that state on every product.
+// archive archives or unarchives the sandbox, either an answer when the
+// sandbox is already in that state on every product, and returns once a read
+// of the repository shows the state asked for, so the next case's write meets
+// a settled repository. GitHub answers a re-archive sent while its unarchive
+// is still settling with a 422 naming no field, so that answer is retried
+// within the same bound.
 func (l *lane) archive(ctx context.Context, archived bool) error {
+	deadline := time.Now().Add(l.settle)
+	if err := l.archiveWrite(ctx, archived, deadline); err != nil {
+		return err
+	}
+	for {
+		r, err := l.repository(ctx)
+		switch {
+		case err != nil:
+			return err
+		case r.Archived == archived:
+			return nil
+		case time.Now().After(deadline):
+			return fmt.Errorf("the repository %s still read archived %t %s after the write asking for %t", l.repo, r.Archived, l.settle, archived)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+// archiveWrite sends the archive state once, and again on each GitHub 422 until
+// deadline.
+func (l *lane) archiveWrite(ctx context.Context, archived bool, deadline time.Time) error {
 	if l.product == spec.GitLab {
 		verb := "/unarchive"
 		if archived {
@@ -303,8 +345,16 @@ func (l *lane) archive(ctx context.Context, archived bool) error {
 		_, err := l.call(ctx, http.MethodPost, l.repoPath(verb), nil, nil)
 		return err
 	}
-	_, err := l.call(ctx, http.MethodPatch, l.repoPath(""), map[string]bool{"archived": archived}, nil)
-	return err
+	for {
+		status, err := l.call(ctx, http.MethodPatch, l.repoPath(""), map[string]bool{"archived": archived}, nil)
+		if err == nil || l.product != spec.GitHub || status != http.StatusUnprocessableEntity || time.Now().After(deadline) {
+			return err
+		}
+		l.logf("retrying the archive write: %v", err)
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
 }
 
 // githubHead is the commit a GitHub branch points at.
@@ -619,21 +669,26 @@ func (l *lane) deleteRelease(ctx context.Context, r laneRelease) error {
 
 // removeRelease removes the release named by one tag, then the tag, in that
 // order: the Gitea family refuses to delete a tag a release still names. The
-// release is read by its tag rather than found in the listing, because
+// release is read by its tag first rather than found in the listing, because
 // GitHub's listing omits a release for a second or more after its creation
-// answered, and the read by tag finds it at once. GitLab deletes a release by
-// its tag, so it needs no read.
+// answered, and the read by tag finds it at once. GitLab answers the deletion
+// of a release already deleted 403, which says nothing of whether it is gone,
+// so its read says that too.
 func (l *lane) removeRelease(ctx context.Context, tag string) error {
 	r := laneRelease{tag: tag}
+	read := "/releases/tags/" + url.PathEscape(tag)
+	if l.product == spec.GitLab {
+		read = "/releases/" + url.PathEscape(tag)
+	}
+	var row laneRow
+	status, err := l.call(ctx, http.MethodGet, l.repoPath(read), nil, &row, gone...)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusNotFound {
+		return l.deleteTag(ctx, tag)
+	}
 	if l.product != spec.GitLab {
-		var row laneRow
-		status, err := l.call(ctx, http.MethodGet, l.repoPath("/releases/tags/"+url.PathEscape(tag)), nil, &row, gone...)
-		if err != nil {
-			return err
-		}
-		if status == http.StatusNotFound {
-			return l.deleteTag(ctx, tag)
-		}
 		if r.id, err = strconv.ParseInt(string(row.ID), 10, 64); err != nil {
 			return fmt.Errorf("the release named by %s answered no id: %w", tag, err)
 		}
@@ -885,9 +940,9 @@ func (l *lane) sweep(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// laneWait sleeps one poll interval, or answers the context's error first.
-func laneWait(ctx context.Context) error {
-	timer := time.NewTimer(lanePoll)
+// wait sleeps one poll interval, or answers the context's error first.
+func (l *lane) wait(ctx context.Context) error {
+	timer := time.NewTimer(l.poll)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -922,7 +977,7 @@ func (l *lane) waitForRuns(ctx context.Context, sha string, bound time.Duration,
 		if err != nil || done(v) || time.Now().After(deadline) {
 			return v, err
 		}
-		if err := laneWait(ctx); err != nil {
+		if err := l.wait(ctx); err != nil {
 			return v, err
 		}
 	}
@@ -1035,6 +1090,7 @@ func bracketSandbox(t *testing.T, p spec.Product) {
 	if !ok {
 		return
 	}
+	l.logf = t.Logf
 	if err := l.sweep(t.Context()); err != nil {
 		t.Fatalf("Setup: removing what an earlier run left under the lane's marks in %s on %s: %v", l.repo, p, err)
 	}
@@ -1064,7 +1120,14 @@ func bracketSandbox(t *testing.T, p spec.Product) {
 // left, and fails with what the sweep could not remove where the sandbox still
 // differs after it.
 func (l *lane) restore(ctx context.Context, before *laneState) (laneState, error) {
-	after, err := l.state(ctx)
+	list := func() (laneState, error) {
+		st, err := l.state(ctx)
+		if err == nil {
+			err = l.dropStale(ctx, before, &st)
+		}
+		return st, err
+	}
+	after, err := list()
 	if err != nil {
 		return after, fmt.Errorf("listing the sandbox after the run: %w", err)
 	}
@@ -1076,7 +1139,7 @@ func (l *lane) restore(ctx context.Context, before *laneState) (laneState, error
 	if err := l.sweep(ctx); err != nil {
 		return after, errors.Join(failure, fmt.Errorf("removing what it left under the lane's marks: %w", err))
 	}
-	swept, err := l.state(ctx)
+	swept, err := list()
 	if err != nil {
 		return after, errors.Join(failure, fmt.Errorf("listing the sandbox after removing what it left: %w", err))
 	}
@@ -1084,4 +1147,32 @@ func (l *lane) restore(ctx context.Context, before *laneState) (laneState, error
 		return swept, errors.Join(failure, fmt.Errorf("and after removing what carried the lane's marks it still differs: %s", strings.Join(still, "; ")))
 	}
 	return swept, errors.Join(failure, errors.New("what carried the lane's marks was removed, so the sandbox is as the run found it"))
+}
+
+// dropStale removes from st each open issue the run's opening listing did not
+// hold that carries the lane's mark and whose own read says closed. GitHub's
+// open listing keeps serving an issue labelled and then closed at once for a
+// minute or more, so the issue's own read is the truth for it. An issue
+// without the mark is never dropped.
+func (l *lane) dropStale(ctx context.Context, before, st *laneState) error {
+	var kept []laneItem
+	for _, it := range st.issues {
+		if !laneOwned(it.title) || slices.Contains(before.issues, it) {
+			kept = append(kept, it)
+			continue
+		}
+		var record struct {
+			State string `json:"state"`
+		}
+		if _, err := l.call(ctx, http.MethodGet, l.issuePath(it.number), nil, &record); err != nil {
+			return err
+		}
+		if record.State != "closed" {
+			kept = append(kept, it)
+			continue
+		}
+		l.logf("stale listing row: issue %d %q is listed open and reads closed", it.number, it.title)
+	}
+	st.issues = kept
+	return nil
 }

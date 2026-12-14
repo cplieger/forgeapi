@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -223,16 +224,19 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	var callErr error
 	var spent int
 	var live liveMutation
+	var client *forgeapi.Client
 	if op.open != nil {
 		got, spent, callErr = openLive(t, e, op, conn, opts)
 	} else {
-		client, err := guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, opts...) })
+		var err error
+		client, err = guard(func() (*forgeapi.Client, error) { return newClient(e.Product, conn, opts...) })
 		if err != nil {
 			t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
 		}
 		var sandbox *lane
 		if op.mutation {
 			sandbox = newLane(e.Product, base, token, s.repo.Selector)
+			sandbox.logf = t.Logf
 			var ok bool
 			if live, ok = liveMutations[e.Method]; !ok {
 				t.Fatalf("Setup: %s is a mutation with no live setup, so the lane cannot make what it writes against", e.Method)
@@ -245,7 +249,9 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 			op.resolve(t, client, &s)
 		}
 		if prelude := op.prelude; prelude != "" {
+			sent := wire.n.Load()
 			runLivePrelude(t, e, prelude, client, s)
+			s.preludeSent = int(wire.n.Load() - sent)
 		}
 		before := wire.n.Load()
 		got, callErr = guard(func() (any, error) { return op.invoke(t.Context(), client, s) })
@@ -259,7 +265,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		return
 	}
 	if callErr != nil {
-		t.Fatalf("%s on %s against %s = error %v, want nil", e.Method, e.Product, base, callErr)
+		t.Fatalf("%s on %s against %s = error %v, want nil%s", e.Method, e.Product, base, callErr, deferral(callErr, client))
 	}
 
 	items := 1
@@ -414,7 +420,7 @@ func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
 	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
-		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v", e.Method, e.Product, method, err)
+		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v%s", e.Method, e.Product, method, err, deferral(err, client))
 	}
 }
 
@@ -462,6 +468,33 @@ func liveMajor(ctx context.Context, p spec.Product, base, token string) (int, er
 	}
 	liveMajors.Store(base, major)
 	return major, nil
+}
+
+// deferral is the pool figures behind a read the library held back, for a
+// failure message to end with, and empty for any other error: a deferral sends
+// nothing, so the log holds no answer that would say whether the forge's figure
+// or the library's reading of it was low. client is nil where the case made
+// none.
+func deferral(err error, client *forgeapi.Client) string {
+	var fe *forgeapi.Error
+	if !errors.As(err, &fe) || fe.Code != forgeapi.CodeReserveHeld && fe.Code != forgeapi.CodePollIntervalHeld {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "; deferred against pool %q at %d remaining, reset %s, retry after %s",
+		fe.Pool, fe.Remaining, fe.Reset.UTC().Format(time.RFC3339), fe.RetryAfter)
+	if client == nil {
+		return b.String()
+	}
+	pools := client.BudgetState().Pools
+	b.WriteString("; pools")
+	if len(pools) == 0 {
+		b.WriteString(" none reported")
+	}
+	for _, p := range pools {
+		fmt.Fprintf(&b, " %q %d of %d reset %s", p.Name, p.Remaining, p.Limit, p.Reset.UTC().Format(time.RFC3339))
+	}
+	return b.String()
 }
 
 // openLive is the live Open case: the walk, priced by the attempts of the

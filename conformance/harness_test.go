@@ -45,7 +45,6 @@ const (
 	accountEmail = "example-user@forge.example"
 	accountWeb   = "https://forge.example/example-user"
 	remaining    = 4990
-	lastCost     = 1
 )
 
 // The canonical times, the instants the fixtures spell in their own products'
@@ -106,14 +105,20 @@ type subject struct {
 	// prefix starts every title and name a mutation gives, the run's own mark
 	// live and empty offline.
 	prefix string
-	label  string
-	tag    string
+	// owner is the login an owner case resolves: the namespace the live
+	// repository sits in, since the offline login names no account live.
+	owner string
+	label string
+	tag   string
 	// issueUnnamed is why a live subject names no issue, empty offline.
 	issueUnnamed string
-	repo         forgeapi.RepoRef
-	edit         forgeapi.RepoEdit
-	issue        forgeapi.IssueRef
-	run          forgeapi.RunRef
+	// preludeSent is the requests the case's prelude sent, as the wire
+	// counted them.
+	preludeSent int
+	repo        forgeapi.RepoRef
+	edit        forgeapi.RepoEdit
+	issue       forgeapi.IssueRef
+	run         forgeapi.RunRef
 }
 
 // canonicalSubject is the subject every offline case addresses.
@@ -121,6 +126,7 @@ func canonicalSubject(p spec.Product) subject {
 	return subject{
 		product: p,
 		ref:     headSHA,
+		owner:   owner,
 		label:   labelName,
 		tag:     releaseTag,
 		repo:    repoRef(p),
@@ -137,6 +143,9 @@ func canonicalSubject(p spec.Product) subject {
 func liveSubject(p spec.Product) subject {
 	s := canonicalSubject(p)
 	s.repo = liveRepo(p, env(p, "REPO", defaultLiveRepo(p)))
+	if i := strings.LastIndex(s.repo.Selector, "/"); i > 0 {
+		s.owner = s.repo.Selector[:i]
+	}
 	s.ref = env(p, "REF", defaultLiveRef(p))
 	s.issue, s.issueUnnamed, s.issueInvalid = liveIssue(p)
 	return s

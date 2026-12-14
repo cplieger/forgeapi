@@ -183,3 +183,28 @@ func TestALiveReadOfOneIssueFailsItsSetupOnAMalformedNumber(t *testing.T) {
 		})
 	}
 }
+
+// A live owner case resolves the namespace the lane's repository sits in on
+// each product, a group path on GitLab, and the canonical login offline.
+func TestALiveOwnerCaseResolvesTheNamespaceOfTheLanesRepository(t *testing.T) {
+	for _, test := range []struct {
+		product spec.Product
+		repo    string
+		want    string
+	}{
+		{spec.GitHub, "cplieger-bot/forgeapi-sandbox", "cplieger-bot"},
+		{spec.GitLab, "forgeapi-live/nested/sandbox", "forgeapi-live/nested"},
+		{spec.Gitea, "forgeapi-live/sandbox", "forgeapi-live"},
+		{spec.Forgejo, "forgeapi-live/sandbox", "forgeapi-live"},
+	} {
+		t.Run(string(test.product), func(t *testing.T) {
+			t.Setenv(liveVar(test.product, "REPO"), test.repo)
+			if got := liveSubject(test.product).owner; got != test.want {
+				t.Errorf("the live subject on %s under the repository %q resolves owner %q, want %q", test.product, test.repo, got, test.want)
+			}
+			if got := canonicalSubject(test.product).owner; got != owner {
+				t.Errorf("the offline subject on %s resolves owner %q, want %q, the login every fixture carries", test.product, got, owner)
+			}
+		})
+	}
+}
