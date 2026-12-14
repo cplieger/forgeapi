@@ -89,9 +89,10 @@ func alertInto(x *seam.Conn, repo forgeapi.RepoRef, class Class) (into any, deco
 	case ClassDependency:
 		var w wireDependabotAlert
 		return &w, func() Finding { return dependabotFinding(x, repo, &w) }
+	default:
+		var w wireSecretAlert
+		return &w, func() Finding { return secretFinding(x, repo, &w) }
 	}
-	var w wireSecretAlert
-	return &w, func() Finding { return secretFinding(x, repo, &w) }
 }
 
 // target is the route segments of alert id in repo, or the refusal of a

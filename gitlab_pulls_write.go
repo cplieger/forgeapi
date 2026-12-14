@@ -239,18 +239,19 @@ func (c *gitlabClient) submitReview(ctx context.Context, repo RepoRef, pr PRRef,
 		return err
 	case ReviewRequestChanges:
 		return c.mutate(ctx, op, gitlabwire.RequestChanges, map[string]any{varProjectPath: repo.Selector, varIID: strconv.Itoa(pr.Number)})
-	}
-	path, err := transport.BuildPath(gitlabPullVerb(repo, pr, "/notes")...)
-	if err != nil {
+	default:
+		path, err := transport.BuildPath(gitlabPullVerb(repo, pr, "/notes")...)
+		if err != nil {
+			return err
+		}
+		_, err = c.send(ctx, "POST /projects/{id}/merge_requests/{iid}/notes", &transport.Request{
+			Op: op, Method: http.MethodPost, Built: path,
+			Body: struct {
+				Body string `json:"body"`
+			}{req.Body},
+		})
 		return err
 	}
-	_, err = c.send(ctx, "POST /projects/{id}/merge_requests/{iid}/notes", &transport.Request{
-		Op: op, Method: http.MethodPost, Built: path,
-		Body: struct {
-			Body string `json:"body"`
-		}{req.Body},
-	})
-	return err
 }
 
 func (c *gitlabClient) requestReview(ctx context.Context, repo RepoRef, pr PRRef, logins []string) error {

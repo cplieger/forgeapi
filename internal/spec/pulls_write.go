@@ -51,13 +51,14 @@ func pullAnswer(p Product) []Departure {
 				{Field: fieldLabelColor, Kind: CannotSupply, Says: "empty: the write answers its labels as names (lib/api/entities/merge_request_basic.rb)"},
 				{Field: fieldLabelDesc, Kind: CannotSupply, Says: "empty: the write answers its labels as names"},
 			})
+	default:
+		own := issueGitea
+		if p == Forgejo {
+			own = issueForgejo
+		}
+		return whole(own, pullWritten, pullWrittenChecks("the pull record carries no status"), pullGitHubTimes, pullGitLabTimes, pullBuildTimes,
+			[]Departure{{Field: "Action.AutoMergeArmed", Kind: CannotSupply, Says: "SupportUnknown: no pull record answers a scheduled merge (routers/api/v1/repo/pull.go)"}})
 	}
-	own := issueGitea
-	if p == Forgejo {
-		own = issueForgejo
-	}
-	return whole(own, pullWritten, pullWrittenChecks("the pull record carries no status"), pullGitHubTimes, pullGitLabTimes, pullBuildTimes,
-		[]Departure{{Field: "Action.AutoMergeArmed", Kind: CannotSupply, Says: "SupportUnknown: no pull record answers a scheduled merge (routers/api/v1/repo/pull.go)"}})
 }
 
 // pullWritesEntries is the pull request creation, close, reopen and re-run

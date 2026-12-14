@@ -435,8 +435,9 @@ func myPRsHead(p Product) verdict {
 		return verdict{s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "the search rows select each pull request's head commit, its checks and its merge state"}}
 	case ProductGitLab:
 		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the merge request list rows carry the head commit and no head pipeline or approvals (lib/api/entities/merge_request_basic.rb)"}}
+	default:
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the issue search rows carry no head commit (modules/structs/issue.go PullRequestMeta)"}}
 	}
-	return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the issue search rows carry no head commit (modules/structs/issue.go PullRequestMeta)"}}
 }
 
 // armPinsHead is FieldArmPinsHead's verdict on product p.
@@ -446,8 +447,9 @@ func armPinsHead(p Product) verdict {
 		return verdict{s: SupportUnknown, ev: Evidence{Source: EvidenceDefault, Detail: "GitHub disables an auto-merge when an account without write permissions pushes, and documents nothing for a push by one with it (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request)"}}
 	case ProductGitLab:
 		return verdict{s: SupportYes, ev: Evidence{Source: EvidenceDefault, Detail: "GitLab cancels auto-merge when new commits reach the source branch (https://docs.gitlab.com/user/project/merge_requests/auto_merge/)"}}
+	default:
+		return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the scheduled merge stores no head and merges the pull request's head when it fires (models/pull/automerge.go:53-66 at v1.27.3)"}}
 	}
-	return verdict{s: SupportNo, ev: Evidence{Source: EvidenceDefault, Detail: "the scheduled merge stores no head and merges the pull request's head when it fires (models/pull/automerge.go:53-66 at v1.27.3)"}}
 }
 
 // mergeBlockedDetail is FieldMergeBlocked's evidence, by whether the product

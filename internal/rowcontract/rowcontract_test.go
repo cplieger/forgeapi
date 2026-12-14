@@ -336,7 +336,8 @@ type variant struct {
 	name string
 }
 
-func ghVariants(class ghsec.Class) []variant {
+func ghVariants(t *testing.T, class ghsec.Class) []variant {
+	t.Helper()
 	var out []variant
 	for _, s := range ghClassStates[class] {
 		out = append(out, variant{name: "state_" + s, set: func(r map[string]any) { r["state"] = s }})
@@ -364,6 +365,8 @@ func ghVariants(class ghsec.Class) []variant {
 			out = append(out, variant{name: "leaked_" + label(v), set: func(r map[string]any) { r["publicly_leaked"] = v }})
 		}
 		out = append(out, variant{name: "leaked_absent", set: func(r map[string]any) { delete(r, "publicly_leaked") }})
+	default:
+		t.Fatalf("Setup: no variants for class %v", class)
 	}
 	return out
 }
@@ -375,7 +378,7 @@ func testGitHubFindings(t *testing.T) {
 		for i, r := range recs {
 			cases[fx.file+"_"+strconv.Itoa(i)] = r
 		}
-		for _, v := range ghVariants(fx.class) {
+		for _, v := range ghVariants(t, fx.class) {
 			r := clone(t, recs[0])
 			v.set(r)
 			cases[fx.file+"_"+v.name] = r
@@ -431,6 +434,8 @@ func ghExpected(t *testing.T, class ghsec.Class, rec map[string]any) findingRow 
 		}
 		w.path = str(dig(rec, "first_location_detected.path"))
 		w.startLine, w.endLine = num(dig(rec, "first_location_detected.start_line")), num(dig(rec, "first_location_detected.end_line"))
+	default:
+		t.Fatalf("Setup: no row shape for class %v", class)
 	}
 	return w
 }
