@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -89,5 +90,50 @@ func TestTheLivePreludeKeepsTheMergesTicket(t *testing.T) {
 	runLivePrelude(t, e, "Client.MergePR", client, &s)
 	if s.ticket == "" {
 		t.Errorf("the subject after the live MergePR prelude holds no ticket, want the one the merge answered")
+	}
+}
+
+// GitLab answers a merge request it is still preparing or checking with a
+// status a merge refuses, so the setup reads it until the status leaves
+// those, within its bound.
+func TestTheLaneWaitsForAGitLabMergeRequestToSettle(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		lag     int
+		wantErr string
+	}{
+		{name: "settling_after_two_reads", lag: 2},
+		{name: "never_settling", lag: 1 << 20, wantErr: "still reads"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var mu sync.Mutex
+			reads := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				reads++
+				status := "mergeable"
+				if reads <= test.lag {
+					status = []string{"preparing", "checking"}[reads%2]
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := io.WriteString(w, `{"detailed_merge_status":"`+status+`"}`); err != nil {
+					t.Errorf("Setup: answering the read: %v", err)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			l := newLane(spec.GitLab, srv.URL, "lane-placeholder", selector)
+			l.settle, l.poll = 200*time.Millisecond, time.Millisecond
+
+			err := l.awaitSettled(t.Context(), 7)
+			switch {
+			case test.wantErr == "" && err != nil:
+				t.Errorf("awaitSettled = %v, want nil once the read answers mergeable", err)
+			case test.wantErr == "" && reads != test.lag+1:
+				t.Errorf("awaitSettled read %d time(s), want %d", reads, test.lag+1)
+			case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
+				t.Errorf("awaitSettled = %v, want a failure saying it %s", err, test.wantErr)
+			}
+		})
 	}
 }

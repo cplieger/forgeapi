@@ -2,9 +2,12 @@ package conformance
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -124,6 +127,9 @@ func prepareMerge(t *testing.T, l *lane, s *subject) {
 	}
 	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
 	s.pr = forgeapi.PRRef{Number: n}
+	if err := l.awaitSettled(t.Context(), n); err != nil {
+		t.Fatalf("Setup: waiting for pull request %d to settle: %v", n, err)
+	}
 }
 
 // prepareChecksRerun pushes a commit the sandbox's own CI runs on, opens a
@@ -152,6 +158,38 @@ func prepareChecksRerun(t *testing.T, l *lane, s *subject) {
 		t.Fatalf("Setup: the sandbox's own CI on %s finished with %s and no failing run, want its failing job", sha, v.summary)
 	}
 	s.pr, s.ref = forgeapi.PRRef{Number: n}, sha
+}
+
+// gitlabUnsettled are the detailed merge statuses GitLab answers while it
+// still prepares or checks a merge request, which clear on their own
+// (doc/api/merge_requests.md "Merge status").
+var gitlabUnsettled = []string{"preparing", "checking", "unchecked", "approvals_syncing"}
+
+// awaitSettled returns once GitLab's read of merge request n shows a
+// status other than gitlabUnsettled, within the lane's bound; the other
+// families answer at once.
+func (l *lane) awaitSettled(ctx context.Context, n int) error {
+	if l.product != spec.GitLab {
+		return nil
+	}
+	deadline := time.Now().Add(l.settle)
+	for {
+		var mr struct {
+			Status string `json:"detailed_merge_status"`
+		}
+		if _, err := l.call(ctx, http.MethodGet, l.pullPath(n), nil, &mr); err != nil {
+			return err
+		}
+		if !slices.Contains(gitlabUnsettled, mr.Status) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("merge request %d still reads %s %s after it opened", n, mr.Status, l.settle)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
 }
 
 // pullPath is one pull request's own route.
