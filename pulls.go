@@ -471,7 +471,7 @@ func unread(item *PullRequest, set *transport.ListSettings) {
 //	Items[].ClosedAt                                             differs in shape  zero on a merged merge request: GitLab sets latest_closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Items[].Action.ChecksPassing, Items[].Action.ChecksTotal     cannot supply     0: the head pipeline's status is one value with no check under it, so no count is read
 //	Items[].Action.Approvals                                     differs in shape  approvedBy's count, every approval standing on the merge request, which a later request for changes does not withdraw
-//	Items[].Action.DirectCancel                                  cannot supply     SupportUnknown on a self-managed project whose read carries no merge_trains_enabled, where only the cancel's own version read can tell Community Edition; SupportNo with request_invalid where the read carries it, trains on or off, and on gitlab.com
+//	Items[].Action.DirectCancel                                  differs in shape  SupportUnknown on a self-managed project whose read carries no merge_trains_enabled, where only the cancel's own version read can tell Community Edition; SupportNo with request_invalid where the read carries it, trains on or off, and on gitlab.com
 //	Total                                                        cannot supply     nil: the document selects no count
 //	Items[].BodyEditedAt                                         cannot supply     zero: the pull request record carries no edit time
 //	Items[].PublishedAt                                          cannot supply     zero: the pull request record carries no publish time
@@ -540,7 +540,7 @@ func (c *Client) ListPRs(ctx context.Context, repo RepoRef, opts ...ListOption) 
 //	ClosedAt                                  differs in shape  zero on a merged merge request: GitLab sets latest_closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Action.ChecksPassing, Action.ChecksTotal  cannot supply     0: the head pipeline's status is one value with no check under it, so no count is read
 //	Action.Approvals                          differs in shape  approvedBy's count, every approval standing on the merge request, which a later request for changes does not withdraw
-//	Action.DirectCancel                       cannot supply     SupportUnknown on a self-managed project whose read carries no merge_trains_enabled, where only the cancel's own version read can tell Community Edition; SupportNo with request_invalid where the read carries it, trains on or off, and on gitlab.com
+//	Action.DirectCancel                       differs in shape  SupportUnknown on a self-managed project whose read carries no merge_trains_enabled, where only the cancel's own version read can tell Community Edition; SupportNo with request_invalid where the read carries it, trains on or off, and on gitlab.com
 //	BodyEditedAt                              cannot supply     zero: the pull request record carries no edit time
 //	PublishedAt                               cannot supply     zero: the pull request record carries no publish time
 //	DueDate                                   cannot supply     zero: pull requests carry no due date
@@ -609,8 +609,8 @@ func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...Rea
 //
 //	Items[].ClosedAt                                             differs in shape  zero on a merged merge request: GitLab sets latest_closed_at on a close alone (app/services/merge_request_metrics_service.rb:16-22)
 //	Items[].Action.ChecksPassing, Items[].Action.ChecksTotal     cannot supply     0: the head pipeline's status is one value with no check under it, so no count is read
-//	Items[].Action.DirectCancel                                  cannot supply     SupportUnknown on a self-managed project whose read carries no merge_trains_enabled, where only the cancel's own version read can tell Community Edition; SupportNo with request_invalid where the read carries it, trains on or off, and on gitlab.com
 //	Items[].Action.DirectMerge                                   cannot supply     SupportUnknown: the rows come from many projects, so the merge reads its own project and decides
+//	Items[].Action.DirectCancel                                  cannot supply     SupportUnknown: the rows come from many projects, so the cancel reads its own project and decides
 //	Total, under a user's owner scope                            cannot supply     nil: the walk reads one route per project and none states the user's total
 //	Items[].BodyEditedAt                                         cannot supply     zero: the pull request record carries no edit time
 //	Items[].PublishedAt                                          cannot supply     zero: the pull request record carries no publish time

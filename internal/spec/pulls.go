@@ -40,7 +40,7 @@ func gitlabPullChecks(prefix string) []Departure {
 		{Field: prefix + "Action.ChecksPassing", Kind: CannotSupply, Says: "0: the head pipeline's status is one value with no check under it, so no count is read"},
 		{Field: prefix + "Action.ChecksTotal", Kind: CannotSupply, Says: "0: the head pipeline's status is one value with no check under it, so no count is read"},
 		{Field: prefix + "Action.Approvals", Kind: DiffersInShape, Says: "approvedBy's count, every approval standing on the merge request, which a later request for changes does not withdraw"},
-		{Field: prefix + "Action.DirectCancel", Kind: CannotSupply, Says: "SupportUnknown on a self-managed project whose read carries no merge_trains_enabled, where only the cancel's own version read can tell Community Edition; SupportNo with request_invalid where the read carries it, trains on or off, and on gitlab.com"},
+		{Field: prefix + "Action.DirectCancel", Kind: DiffersInShape, Says: "SupportUnknown on a self-managed project whose read carries no merge_trains_enabled, where only the cancel's own version read can tell Community Edition; SupportNo with request_invalid where the read carries it, trains on or off, and on gitlab.com"},
 	}
 }
 
@@ -159,8 +159,11 @@ func myPRsEntries() []Entry {
 			Exercises: giteaText, Requests: Requests{Min: 1, Max: 2, Paged: true}, Support: Supported, Departures: ds,
 		}
 	}
-	gitlabDs := append(append(slices.DeleteFunc(gitlabPullChecks("Items[]."), func(d Departure) bool { return d.Field == "Items[].Action.Approvals" }),
+	gitlabDs := append(append(slices.DeleteFunc(gitlabPullChecks("Items[]."), func(d Departure) bool {
+		return d.Field == "Items[].Action.Approvals" || d.Field == "Items[].Action.DirectCancel"
+	}),
 		Departure{Field: "Items[].Action.DirectMerge", Kind: CannotSupply, Says: "SupportUnknown: the rows come from many projects, so the merge reads its own project and decides"},
+		Departure{Field: "Items[].Action.DirectCancel", Kind: CannotSupply, Says: "SupportUnknown: the rows come from many projects, so the cancel reads its own project and decides"},
 		Departure{Field: totalOnUser, Kind: CannotSupply, Says: "nil: the walk reads one route per project and none states the user's total"}),
 		items(pullGitHubTimes, pullBuildTimes, pullDueDate)...)
 	gitlabDs = append(gitlabDs, pullNoHead("CheckUnknown: the list row carries no head pipeline", "Items[].Action.Checks")...)
