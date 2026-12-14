@@ -173,9 +173,9 @@ func TestTheLiveCancelOfAnAutoMergeTakesGitLabDotcomsRefusal(t *testing.T) {
 }
 
 // GitHub answers a cancel that reaches a run already finished 409, as
-// documented, and the sandbox's CI finishes in seconds: a run that read
-// finished on its own leaves the case nothing to hold, so it skips, while
-// a run the cancel did reach still fails the case.
+// documented, and the sandbox's CI finishes in seconds: a run that reads
+// finished on its own, once its record catches up, leaves the case nothing
+// to hold, so it skips, while a run the cancel did reach still fails it.
 func TestTheLiveCancelOfARunThatFinishedFirstSkips(t *testing.T) {
 	conflict := &forgeapi.Error{Kind: forgeapi.KindConflict, Status: http.StatusConflict}
 	for _, test := range []struct {
@@ -189,14 +189,24 @@ func TestTheLiveCancelOfARunThatFinishedFirstSkips(t *testing.T) {
 		{name: "another_refusal", conclusion: "failure", err: &forgeapi.Error{Kind: forgeapi.KindNotFound, Status: http.StatusNotFound}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			var mu sync.Mutex
+			reads := 0
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				reads++
+				answer := `{"id":42,"status":"completed","conclusion":"` + test.conclusion + `"}`
+				if reads == 1 {
+					answer = `{"id":42,"status":"in_progress","conclusion":null}`
+				}
 				w.Header().Set("Content-Type", "application/json")
-				if _, err := io.WriteString(w, `{"id":42,"status":"completed","conclusion":"`+test.conclusion+`"}`); err != nil {
+				if _, err := io.WriteString(w, answer); err != nil {
 					t.Errorf("Setup: answering the run read: %v", err)
 				}
 			}))
 			t.Cleanup(srv.Close)
 			l := newLane(spec.GitHub, srv.URL, "lane-placeholder", selector)
+			l.settle, l.poll = 200*time.Millisecond, time.Millisecond
 			var why string
 			skipped := false
 			t.Run("case", func(t *testing.T) {

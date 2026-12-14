@@ -407,20 +407,30 @@ func prepareCancel(t *testing.T, l *lane, s *subject) {
 // finishedFirst skips a case whose cancel answered 409 because its run
 // finished on its own first, which GitHub and Gitea answer so as documented:
 // the sandbox's CI finishes within seconds, so the cancel can lose that race.
+// The run's record can read unfinished for a moment after that 409, so it is
+// read until completed, within the lane's bound.
 func finishedFirst(t *testing.T, l *lane, s subject, err error) string {
 	t.Helper()
 	fe, ok := errors.AsType[*forgeapi.Error](err)
 	if !ok || fe.Kind != forgeapi.KindConflict || fe.Status != http.StatusConflict {
 		return ""
 	}
-	var run laneCIRun
-	if _, readErr := l.call(t.Context(), http.MethodGet, l.repoPath("/actions/runs/"+strconv.FormatInt(s.run.ID, 10)), nil, &run); readErr != nil {
-		t.Fatalf("reading run %d after its cancel answered %v: %v", s.run.ID, err, readErr)
+	deadline := time.Now().Add(l.settle)
+	for {
+		var run laneCIRun
+		if _, readErr := l.call(t.Context(), http.MethodGet, l.repoPath("/actions/runs/"+strconv.FormatInt(s.run.ID, 10)), nil, &run); readErr != nil {
+			t.Fatalf("reading run %d after its cancel answered %v: %v", s.run.ID, err, readErr)
+		}
+		switch {
+		case run.Status == "completed" && run.Conclusion != "cancelled":
+			t.Skipf("run %d finished %s before the cancel reached it, which %s answers 409 as documented", s.run.ID, run.Conclusion, l.product)
+		case run.Status == "completed" || time.Now().After(deadline):
+			return ""
+		}
+		if waitErr := l.wait(t.Context()); waitErr != nil {
+			t.Fatalf("waiting to read run %d again: %v", s.run.ID, waitErr)
+		}
 	}
-	if run.Status == "completed" && run.Conclusion != "cancelled" {
-		t.Skipf("run %d finished %s before the cancel reached it, which %s answers 409 as documented", s.run.ID, run.Conclusion, l.product)
-	}
-	return ""
 }
 
 // lockIssue locks one issue with the lane's credential: GitHub's and the Gitea
