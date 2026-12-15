@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/jsonx"
 )
 
 // unknown is every wire enum's member for a value the forge left untold.
@@ -71,20 +72,17 @@ type DeviceStatus string
 // Values answers the device sign-in states, in the document's order.
 func (DeviceStatus) Values() []string { return []string{"polling", "granted", "saved", "ended"} }
 
-// maxSafe is the largest integer a JavaScript number holds exactly.
-const maxSafe = 1<<53 - 1
-
 // ForgeID is an owner's numeric id on its forge.
 type ForgeID int64
 
 // Range bounds a ForgeID.
-func (ForgeID) Range() (lo, hi int64) { return 0, maxSafe }
+func (ForgeID) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
 
 // Millis is a duration in milliseconds.
 type Millis int64
 
 // Range bounds a Millis.
-func (Millis) Range() (lo, hi int64) { return 0, maxSafe }
+func (Millis) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
 
 // Evidence is what a verdict rests on: its source, the library's own words
 // for it, the version floor it names and the permissions it says are

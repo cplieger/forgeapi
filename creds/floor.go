@@ -9,6 +9,8 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Floor is a durable record of a store's highest acknowledged generations,
@@ -123,7 +125,7 @@ func overOf(g *Generations) [32]byte {
 }
 
 func (gen *Gen) valid() bool {
-	if gen.Binding < 1 || gen.Binding > maxSafeInteger || gen.Revision > maxSafeInteger {
+	if gen.Binding < 1 || gen.Binding > transport.MaxSafeInteger || gen.Revision > transport.MaxSafeInteger {
 		return false
 	}
 	return gen.Absent == (gen.Revision == 0)
@@ -135,7 +137,7 @@ func (g *Generations) valid() bool {
 	if g.empty() {
 		return g.NextBinding == 0 && len(g.Keys) == 0
 	}
-	if g.NextBinding < 1 || g.NextBinding > maxSafeInteger {
+	if g.NextBinding < 1 || g.NextBinding > transport.MaxSafeInteger {
 		return false
 	}
 	drawn := make(map[uint64]bool, len(g.Keys))
@@ -461,8 +463,8 @@ func (r *floorReader) step() (*Step, error) {
 // what a floor admitting key must have room for, so no later step of a key
 // it holds is ever refused for size.
 func worstFloorBytes(settled *Generations, key string) int {
-	widest := Gen{Binding: maxSafeInteger, Revision: maxSafeInteger}
-	worst := Generations{Store: [16]byte{1}, NextBinding: maxSafeInteger, Keys: make(map[string]Gen, len(settled.Keys)+1)}
+	widest := Gen{Binding: transport.MaxSafeInteger, Revision: transport.MaxSafeInteger}
+	worst := Generations{Store: [16]byte{1}, NextBinding: transport.MaxSafeInteger, Keys: make(map[string]Gen, len(settled.Keys)+1)}
 	longest := key
 	for k := range settled.Keys {
 		worst.Keys[k] = widest
@@ -471,7 +473,7 @@ func worstFloorBytes(settled *Generations, key string) int {
 		}
 	}
 	worst.Keys[key] = widest
-	step := Step{Key: longest, Gen: widest, NextBinding: maxSafeInteger}
+	step := Step{Key: longest, Gen: widest, NextBinding: transport.MaxSafeInteger}
 	return len(encodeFloor(&FloorState{Settled: worst, Pending: &step}))
 }
 

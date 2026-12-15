@@ -12,6 +12,7 @@ import (
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/sealed/v2"
 )
 
@@ -372,7 +373,7 @@ func (s *fileStore) claimed(st *fileState, key string, claiming bool) []*row {
 // left.
 func revisionsLeft(claims []*row) bool {
 	for _, r := range claims {
-		if r.rec.Revision+1 > maxSafeInteger {
+		if r.rec.Revision+1 > transport.MaxSafeInteger {
 			return false
 		}
 	}

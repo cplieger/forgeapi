@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed/v2"
 )
@@ -18,10 +19,6 @@ import (
 // maxSettingsBytes is the most a Settings holds in canonical form: the most
 // SealAtRest seals, since the store keeps settings sealed.
 const maxSettingsBytes = sealed.MaxAtRestPayload
-
-// maxSafeInteger is the largest integer every JSON reader holds exactly
-// (RFC 8259 section 6).
-const maxSafeInteger = 1<<53 - 1
 
 var errSettingsDecode = errors.New("creds: settings are read only from a credential store")
 
@@ -132,7 +129,7 @@ func settingsArray(dec *jsontext.Decoder) ([]any, error) {
 // fraction and an exponent.
 func canonicalInteger(raw string) (json.Number, error) {
 	n, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || n > maxSafeInteger || n < -maxSafeInteger {
+	if err != nil || n > transport.MaxSafeInteger || n < -transport.MaxSafeInteger {
 		return "", ErrRecordInvalid
 	}
 	return json.Number(strconv.FormatInt(n, 10)), nil

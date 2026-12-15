@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/filesafe/filesafetest"
 )
@@ -91,10 +92,10 @@ func TestSizeAndExhaustionRefuseBeforePublishing(t *testing.T) {
 		write func(t *testing.T, s *FileStore) error
 		name  string
 	}{
-		{func(st *fileState) { st.seq = maxSafeInteger }, createOne, "seq"},
-		{func(st *fileState) { st.nextBinding = maxSafeInteger }, createOne, "next_binding"},
-		{func(st *fileState) { st.records["k0"].rec.Revision = maxSafeInteger }, replaceSettings, "revision"},
-		{func(st *fileState) { st.records["k0"].rec.SettingsRevision = maxSafeInteger }, replaceSettings, "settings_revision"},
+		{func(st *fileState) { st.seq = transport.MaxSafeInteger }, createOne, "seq"},
+		{func(st *fileState) { st.nextBinding = transport.MaxSafeInteger }, createOne, "next_binding"},
+		{func(st *fileState) { st.records["k0"].rec.Revision = transport.MaxSafeInteger }, replaceSettings, "revision"},
+		{func(st *fileState) { st.records["k0"].rec.SettingsRevision = transport.MaxSafeInteger }, replaceSettings, "settings_revision"},
 	}
 	for _, c := range exhausted {
 		t.Run(c.name, func(t *testing.T) {
@@ -106,12 +107,12 @@ func TestSizeAndExhaustionRefuseBeforePublishing(t *testing.T) {
 		})
 	}
 	t.Run("one_below_the_bound", func(t *testing.T) {
-		s, _, _ := filledStore(t, 1, func(st *fileState) { st.seq = maxSafeInteger - 1 })
+		s, _, _ := filledStore(t, 1, func(st *fileState) { st.seq = transport.MaxSafeInteger - 1 })
 		if err := createOne(t, s); err != nil {
 			t.Errorf("Create at the last sequence = %v, want it committed", err)
 		}
-		if m := s.Mark(); m.Seq != maxSafeInteger {
-			t.Errorf("Mark().Seq = %d, want %d", m.Seq, uint64(maxSafeInteger))
+		if m := s.Mark(); m.Seq != transport.MaxSafeInteger {
+			t.Errorf("Mark().Seq = %d, want %d", m.Seq, uint64(transport.MaxSafeInteger))
 		}
 	})
 }
