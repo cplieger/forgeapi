@@ -17,9 +17,9 @@ import (
 const (
 	RowDetect       = "forge.detect"
 	RowCheck        = "forge.check"
-	RowSave         = "forge.save"
-	RowRemove       = "forge.remove"
-	RowDeviceStart  = "forge.device.start"
+	RowConnect      = "forge.connect"
+	RowDelete       = "forge.delete"
+	RowDeviceBegin  = "forge.device.begin"
 	RowDeviceRead   = "forge.device.read"
 	RowDeviceCancel = "forge.device.cancel"
 )
@@ -47,10 +47,10 @@ type Rows[D any] struct {
 	// itself, and any other error internal_error.
 	Draft func(ctx context.Context, key string, d *D) (draft *Draft, settings []byte, err error)
 	// Grant answers the OAuth application a device sign-in of draft asks
-	// for; nil answers forge.device.start forge_device_unsupported.
+	// for; nil answers forge.device.begin forge_device_unsupported.
 	Grant func(ctx context.Context, draft *Draft) (creds.GrantRequest, error)
 	// Access admits forge.detect, forge.check and the device rows, and
-	// Change admits forge.save and forge.remove, the two that change a
+	// Change admits forge.connect and forge.delete, the two that change a
 	// stored credential. A check or device start sending a kept secret to a
 	// new destination also needs [Config].Authorize.
 	Access, Change httpwire.Access
@@ -66,14 +66,18 @@ func Adapter[D any](c *Connector, rows Rows[D]) (*httpwire.Adapter, error) {
 	}
 	h := &handlers[D]{c: c, rows: rows}
 	return &httpwire.Adapter{
-		Name:      adapterName,
-		Specs:     specs(),
-		Owners:    []*httpwire.Owner{owner()},
+		Name:   adapterName,
+		Specs:  specs(),
+		Owners: []*httpwire.Owner{owner()},
+		Areas: []httpwire.Area{{
+			Name:        "forge",
+			Description: "Connects a forge account: detects the forge, runs a device sign-in, checks what a credential can do, and saves or removes the connection.",
+		}},
 		Endpoints: endpoints[D](&rows),
 		Bindings: []httpwire.Binding{
 			httpwire.Bind(RowDetect, h.detect), httpwire.Bind(RowCheck, h.check),
-			httpwire.Bind(RowSave, h.save), httpwire.Bind(RowRemove, h.remove),
-			httpwire.Bind(RowDeviceStart, h.start), httpwire.Bind(RowDeviceRead, h.read),
+			httpwire.Bind(RowConnect, h.save), httpwire.Bind(RowDelete, h.remove),
+			httpwire.Bind(RowDeviceBegin, h.start), httpwire.Bind(RowDeviceRead, h.read),
 			httpwire.Bind(RowDeviceCancel, h.cancel),
 		},
 	}, nil
@@ -83,12 +87,12 @@ func Adapter[D any](c *Connector, rows Rows[D]) (*httpwire.Adapter, error) {
 var (
 	forgeCodes = []errcode.Code{codeUnreachable, codeRateLimited, codeRefused, codeInvalid, codeUnknownProduct}
 	draftCodes = append(append([]errcode.Code{}, forgeCodes...),
-		codeTokenInvalid, codeAppKeyInvalid, codeChanged, codeReconnect, codeNotFound, codeDevicePending,
-		codeConsumed, codeDeviceExpired, codeDeviceDenied, codeStoreDown, codeStoreFailed, codeForbidden, codeBusy)
-	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeCaps, codeOutcome)
+		codeTokenInvalid, codeAppKeyInvalid, codeChanged, codeReconnect, httpwire.CodeNotFound, codeDevicePending,
+		codeConsumed, codeDeviceExpired, codeDeviceDenied, httpwire.CodeStoreUnavailable, codeStoreFailed, codeForbidden, codeBusy)
+	saveCodes  = append(append([]errcode.Code{}, draftCodes...), codeCaps, httpwire.CodeOutcomeUnknown)
 	startCodes = append(append([]errcode.Code{}, forgeCodes...),
-		codeDeviceBusy, codeDeviceUnsupported, codeChanged, codeReconnect, codeStoreDown, codeStoreFailed, codeForbidden)
-	removeCodes = []errcode.Code{codeChanged, codeInvalid, codeOutcome, codeStoreDown, codeStoreFailed, codeForbidden}
+		codeDeviceBusy, codeDeviceUnsupported, codeChanged, codeReconnect, httpwire.CodeStoreUnavailable, codeStoreFailed, codeForbidden)
+	removeCodes = []errcode.Code{codeChanged, codeInvalid, httpwire.CodeOutcomeUnknown, httpwire.CodeStoreUnavailable, codeStoreFailed, codeForbidden}
 )
 
 // reasonCodes are the codes wireError answers with the base's code as
@@ -122,28 +126,28 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 		{
 			Name: RowCheck, Method: http.MethodPost, Path: "/forges/check", Access: rows.Access, Adapter: adapterName,
 			Summary:     "Check a connection's credential",
-			Description: "Reads what the draft's credential can do at its destination: the account's owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the check_ticket forge.save takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
+			Description: "Reads what the draft's credential can do at its destination: the account's owners, every grant key's verdict, the probe's reach and permissions and the consumer's own checks, with the check_ticket forge.connect takes back. A draft keeping a saved secret at another destination is the person action secret_retarget.",
 			Request:     reflect.TypeFor[DraftRequest[D]](), Response: reflect.TypeFor[CheckResult](),
 			Codes: draftCodes, Reasons: reasons(draftCodes), MaxBody: draftBody, PersonActions: retarget,
 		},
 		{
-			Name: RowSave, Method: http.MethodPost, Path: "/forges/save", Access: rows.Change, Adapter: adapterName,
+			Name: RowConnect, Method: http.MethodPost, Path: "/forges/connect", Access: rows.Change, Adapter: adapterName,
 			Summary:     "Save a checked connection",
 			Description: "Checks the draft again and saves it with its settings where the key still holds what forge.check saw, answering the saved connection's version. The check_ticket is the precondition: a connection changed since the check answers connection_changed with nothing sent or written, and a save whose answer was lost answers the same version when sent again.",
 			Request:     reflect.TypeFor[SaveRequest[D]](), Response: reflect.TypeFor[SaveResult](),
 			Codes: saveCodes, Reasons: reasons(saveCodes), MaxBody: draftBody, PersonActions: retarget,
 		},
 		{
-			Name: RowRemove, Method: http.MethodDelete, Path: "/forges/{key}", Access: rows.Change, Adapter: adapterName,
+			Name: RowDelete, Method: http.MethodDelete, Path: "/forges/{key}", Access: rows.Change, Adapter: adapterName,
 			Summary:     "Remove a connection",
 			Description: "Removes the connection where it is still at the version the person confirmed, then asks the forge, once, to end its token; revoked says whether it did. A version the key no longer holds answers connection_changed with nothing removed, and a removal already done answers success.",
 			Params:      reflect.TypeFor[KeyParams](), Query: reflect.TypeFor[RemoveQuery](), Response: reflect.TypeFor[RemoveResult](),
 			Codes: removeCodes, Reasons: reasons(removeCodes),
 		},
 		{
-			Name: RowDeviceStart, Method: http.MethodPost, Path: "/forges/devices/start", Access: rows.Access, Adapter: adapterName,
+			Name: RowDeviceBegin, Method: http.MethodPost, Path: "/forges/devices/begin", Access: rows.Access, Adapter: adapterName,
 			Summary:     "Start a device sign-in",
-			Description: "Starts an OAuth device sign-in for the draft's key and destination and answers its handle, the user code and the page the person approves it on. The server polls the forge; forge.device.read reads how far it got, and forge.check and forge.save take the handle as the draft's device.",
+			Description: "Starts an OAuth device sign-in for the draft's key and destination and answers its handle, the user code and the page the person approves it on. The server polls the forge; forge.device.read reads how far it got, and forge.check and forge.connect take the handle as the draft's device.",
 			Request:     reflect.TypeFor[StartRequest[D]](), Response: reflect.TypeFor[DeviceResult](),
 			Codes: startCodes, Reasons: reasons(startCodes), MaxBody: draftBody, PersonActions: retarget,
 		},
@@ -152,14 +156,14 @@ func endpoints[D any](rows *Rows[D]) []httpwire.Endpoint {
 			Summary:     "Read a device sign-in",
 			Description: "Answers how far the caller's device sign-in got, sending nothing to the forge. A handle another caller started, or one that ended and was swept, answers not_found.",
 			Params:      reflect.TypeFor[HandleParams](), Response: reflect.TypeFor[DeviceResult](),
-			Codes: []errcode.Code{codeNotFound},
+			Codes: []errcode.Code{httpwire.CodeNotFound},
 		},
 		{
-			Name: RowDeviceCancel, Method: http.MethodDelete, Path: "/forges/devices/{handle}", Access: rows.Access, Adapter: adapterName,
+			Name: RowDeviceCancel, Method: http.MethodPost, Path: "/forges/devices/{handle}/cancel", Access: rows.Access, Adapter: adapterName,
 			Summary:     "Cancel a device sign-in",
 			Description: "Ends the caller's device sign-in whatever its state and frees its place at once, sending nothing to the forge; a grant the person approves after it is handed to nobody. A handle another caller started, one already cancelled, or one that ended and was swept answers not_found.",
 			Params:      reflect.TypeFor[HandleParams](),
-			Codes:       []errcode.Code{codeNotFound},
+			Codes:       []errcode.Code{httpwire.CodeNotFound},
 		},
 	}
 }

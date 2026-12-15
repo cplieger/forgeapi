@@ -245,15 +245,15 @@ func (rc *rowsCase) checkAndSave(t *testing.T, token string) string {
 	if err := json.Unmarshal(ck.body, &res); err != nil {
 		t.Fatalf("forge.check body = %v", err)
 	}
-	sv := rc.send(t, http.MethodPost, "/api/forges/save", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+	sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
 	if sv.status != http.StatusOK {
-		t.Fatalf("forge.save = %d %s", sv.status, sv.body)
+		t.Fatalf("forge.connect = %d %s", sv.status, sv.body)
 	}
 	var saved struct {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(sv.body, &saved); err != nil || saved.Version == "" {
-		t.Fatalf("forge.save body = %s, %v", sv.body, err)
+		t.Fatalf("forge.connect body = %s, %v", sv.body, err)
 	}
 	return saved.Version
 }
@@ -266,7 +266,7 @@ func TestTheAdapterMountsSevenForgeRows(t *testing.T) {
 			names = append(names, ep.Name)
 		}
 	}
-	want := []string{connect.RowDetect, connect.RowCheck, connect.RowSave, connect.RowRemove, connect.RowDeviceStart, connect.RowDeviceRead, connect.RowDeviceCancel}
+	want := []string{connect.RowDetect, connect.RowCheck, connect.RowConnect, connect.RowDelete, connect.RowDeviceBegin, connect.RowDeviceRead, connect.RowDeviceCancel}
 	if !slices.Equal(names, want) {
 		t.Errorf("rows = %q, want %q", names, want)
 	}
@@ -320,7 +320,7 @@ func TestAdapterRefusesAMissingPart(t *testing.T) {
 	}
 }
 
-// TestRemoveTakesItsVersionFromTheQuery runs forge.remove's version cases:
+// TestRemoveTakesItsVersionFromTheQuery runs forge.delete's version cases:
 // the binder refuses a missing, body-only or malformed version before the
 // handler, a stale one answers connection_changed, and the current one
 // removes.
@@ -332,7 +332,7 @@ func TestRemoveTakesItsVersionFromTheQuery(t *testing.T) {
 		t.Helper()
 		if a.status != http.StatusBadRequest || a.env.Code != "bad_query" || len(a.env.Fields) != 1 ||
 			a.env.Fields[0].Path != path || a.env.Fields[0].Code != code {
-			t.Errorf("forge.remove = %d %s, want bad_query at %s, %s", a.status, a.body, path, code)
+			t.Errorf("forge.delete = %d %s, want bad_query at %s, %s", a.status, a.body, path, code)
 		}
 		if rc.commits.Load() != commits {
 			t.Errorf("Commit ran %d time(s), want none", rc.commits.Load()-commits)
@@ -355,24 +355,24 @@ func TestRemoveTakesItsVersionFromTheQuery(t *testing.T) {
 		a := rc.send(t, http.MethodDelete, "/api/forges/forge?version="+bad, "", "s1", "")
 		refused(t, a, "version", errcode.FieldMalformed)
 		if strings.Contains(string(a.body), "connect:") {
-			t.Errorf("forge.remove = %s, want no Go error text", a.body)
+			t.Errorf("forge.delete = %s, want no Go error text", a.body)
 		}
 	})
 	t.Run("the_records", func(t *testing.T) {
 		a := rc.send(t, http.MethodDelete, "/api/forges/forge?version="+v, "", "s1", "")
 		var got connect.RemoveResult
 		if err := json.Unmarshal(a.body, &got); a.status != http.StatusOK || err != nil || got.Revoked {
-			t.Errorf("forge.remove = %d %s, want removed, not revoked", a.status, a.body)
+			t.Errorf("forge.delete = %d %s, want removed, not revoked", a.status, a.body)
 		}
 		if _, ok, err := rc.c.Version(t.Context(), "forge"); ok || err != nil {
-			t.Errorf("Version after forge.remove = %v, %v, want an absence", ok, err)
+			t.Errorf("Version after forge.delete = %v, %v, want an absence", ok, err)
 		}
 	})
 	t.Run("stale_after_a_replacement", func(t *testing.T) {
 		later := rc.checkAndSave(t, "ghp_later")
 		a := rc.send(t, http.MethodDelete, "/api/forges/forge?version="+v, "", "s1", "")
 		if a.status != http.StatusConflict || a.env.Code != "connection_changed" {
-			t.Errorf("forge.remove of a replaced version = %d %s, want connection_changed", a.status, a.body)
+			t.Errorf("forge.delete of a replaced version = %d %s, want connection_changed", a.status, a.body)
 		}
 		if got, ok, _ := rc.c.Version(t.Context(), "forge"); !ok || got.String() != later {
 			t.Errorf("Version = %v, %v, want the replacement kept", got, ok)
@@ -400,12 +400,12 @@ func TestCheckAndSaveOverTheRows(t *testing.T) {
 		_ = json.Unmarshal(ck.body, &res)
 		before, commits := len(rc.fake.Requests()), rc.commits.Load()
 		other := `"key":"forge","connection":` + rc.conn("") + `,"token":"ghp_two"`
-		a := rc.send(t, http.MethodPost, "/api/forges/save", `{`+other+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/connect", `{`+other+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
 		if a.status != http.StatusConflict || a.env.Code != "connection_changed" {
-			t.Errorf("forge.save = %d %s, want connection_changed", a.status, a.body)
+			t.Errorf("forge.connect = %d %s, want connection_changed", a.status, a.body)
 		}
 		if len(rc.fake.Requests()) != before || rc.commits.Load() != commits {
-			t.Errorf("forge.save sent %d request(s) and %d commit(s), want none", len(rc.fake.Requests())-before, rc.commits.Load()-commits)
+			t.Errorf("forge.connect sent %d request(s) and %d commit(s), want none", len(rc.fake.Requests())-before, rc.commits.Load()-commits)
 		}
 	})
 }
@@ -467,13 +467,13 @@ func TestARetargetIsThePersonsAction(t *testing.T) {
 
 // TestTheRowsSendingASavedTokenAnswerBusy holds connection_busy on the rows
 // that send a kept token, which a retarget meets while a refresh holds it,
-// and off forge.device.start, whose draft keeps no token.
+// and off forge.device.begin, whose draft keeps no token.
 func TestTheRowsSendingASavedTokenAnswerBusy(t *testing.T) {
 	a, err := connect.Adapter(&connect.Connector{}, rowsFor())
 	if err != nil {
 		t.Fatalf("Adapter = %v", err)
 	}
-	busy := map[string]bool{connect.RowCheck: true, connect.RowSave: true, connect.RowDeviceStart: false}
+	busy := map[string]bool{connect.RowCheck: true, connect.RowConnect: true, connect.RowDeviceBegin: false}
 	for _, ep := range a.Endpoints {
 		want, ok := busy[ep.Name]
 		if ok && slices.Contains(ep.Codes, "connection_busy") != want {
@@ -502,14 +502,14 @@ func TestADeviceStartRetargetAsksTheSaveAuthority(t *testing.T) {
 	web := strings.TrimSuffix(other.APIURL(), "/api/v3")
 	rc.deny = connect.ErrNotAuthorized
 	body := `{"key":"forge","connection":{"web_base_url":"` + web + `","family":"github","note":"gw"}}`
-	a := rc.send(t, http.MethodPost, "/api/forges/devices/start", body, "s1", "")
+	a := rc.send(t, http.MethodPost, "/api/forges/devices/begin", body, "s1", "")
 	if a.status != http.StatusForbidden || a.env.Code != "connection_forbidden" || len(other.Requests()) != 0 {
-		t.Errorf("forge.device.start = %d %s after %d request(s), want connection_forbidden and none", a.status, a.body, len(other.Requests()))
+		t.Errorf("forge.device.begin = %d %s after %d request(s), want connection_forbidden and none", a.status, a.body, len(other.Requests()))
 	}
 }
 
 // TestSaveAndRemoveAnswerAnAuthorizeRefusal refuses a session the save
-// authority after a check: forge.save and forge.remove answer
+// authority after a check: forge.connect and forge.delete answer
 // connection_forbidden with nothing sent, committed or removed.
 func TestSaveAndRemoveAnswerAnAuthorizeRefusal(t *testing.T) {
 	rc := newRowsCase(t, nil)
@@ -525,10 +525,10 @@ func TestSaveAndRemoveAnswerAnAuthorizeRefusal(t *testing.T) {
 	rc.deny = fmt.Errorf("%w: a viewer", connect.ErrNotAuthorized)
 	before, commits := len(rc.fake.Requests()), rc.commits.Load()
 	for row, send := range map[string]func() answer{
-		"forge.save": func() answer {
-			return rc.send(t, http.MethodPost, "/api/forges/save", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
+		"forge.connect": func() answer {
+			return rc.send(t, http.MethodPost, "/api/forges/connect", `{`+draft+`,"check_ticket":"`+res.Ticket+`"}`, "s1", "")
 		},
-		"forge.remove": func() answer {
+		"forge.delete": func() answer {
 			return rc.send(t, http.MethodDelete, "/api/forges/forge?version="+v, "", "s1", "")
 		},
 	} {
@@ -550,7 +550,7 @@ func TestSaveAndRemoveAnswerAnAuthorizeRefusal(t *testing.T) {
 // which the wire's bounds admit and the store refuses.
 func TestAKeyTheStoreRefusesIsTheDrafts(t *testing.T) {
 	rc := newRowsCase(t, nil)
-	for row, extra := range map[string]string{"/api/forges/check": `,"token":"ghp_one"`, "/api/forges/devices/start": ""} {
+	for row, extra := range map[string]string{"/api/forges/check": `,"token":"ghp_one"`, "/api/forges/devices/begin": ""} {
 		t.Run(strings.ReplaceAll(row, "/", "_"), func(t *testing.T) {
 			a := rc.send(t, http.MethodPost, row, `{"key":"a\u0001b","connection":`+rc.conn("")+extra+`}`, "s1", "")
 			if a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_invalid" || a.env.Reason != "draft" {
@@ -573,23 +573,23 @@ func TestTheDeviceRows(t *testing.T) {
 	})
 	t.Run("cancelling_an_unknown_handle", func(t *testing.T) {
 		rc := newRowsCase(t, nil)
-		a := rc.send(t, http.MethodDelete, "/api/forges/devices/nope", "", "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/devices/nope/cancel", "", "s1", "")
 		if a.status != http.StatusNotFound || a.env.Code != "not_found" {
 			t.Errorf("forge.device.cancel = %d %s, want not_found", a.status, a.body)
 		}
 	})
 	t.Run("no_oauth_application", func(t *testing.T) {
 		rc := newRowsCase(t, func(r *connect.Rows[wirefixture.Conn]) { r.Grant = nil })
-		a := rc.send(t, http.MethodPost, "/api/forges/devices/start", `{"key":"forge","connection":`+rc.conn("")+`}`, "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/devices/begin", `{"key":"forge","connection":`+rc.conn("")+`}`, "s1", "")
 		if a.status != http.StatusBadRequest || a.env.Code != "forge_device_unsupported" {
-			t.Errorf("forge.device.start = %d %s, want forge_device_unsupported", a.status, a.body)
+			t.Errorf("forge.device.begin = %d %s, want forge_device_unsupported", a.status, a.body)
 		}
 	})
 	t.Run("plain_http_is_refused", func(t *testing.T) {
 		rc := newRowsCase(t, nil)
-		a := rc.send(t, http.MethodPost, "/api/forges/devices/start", `{"key":"forge","connection":`+rc.conn("")+`}`, "s1", "")
+		a := rc.send(t, http.MethodPost, "/api/forges/devices/begin", `{"key":"forge","connection":`+rc.conn("")+`}`, "s1", "")
 		if a.status != http.StatusUnprocessableEntity || a.env.Code != "connection_invalid" || a.env.Reason != forgeapi.CodePlaintextRefused {
-			t.Errorf("forge.device.start = %d %s, want connection_invalid for plaintext_refused", a.status, a.body)
+			t.Errorf("forge.device.begin = %d %s, want connection_invalid for plaintext_refused", a.status, a.body)
 		}
 	})
 }
@@ -601,7 +601,7 @@ func TestEveryDraftRowRefusesANilDraft(t *testing.T) {
 	for row, body := range map[string]string{
 		"/api/forges/detect":        `{"connection":` + rc.conn("") + `}`,
 		"/api/forges/check":         `{"key":"forge","connection":` + rc.conn("") + `,"token":"ghp_one"}`,
-		"/api/forges/devices/start": `{"key":"forge","connection":` + rc.conn("") + `}`,
+		"/api/forges/devices/begin": `{"key":"forge","connection":` + rc.conn("") + `}`,
 	} {
 		t.Run(strings.ReplaceAll(row, "/", "_"), func(t *testing.T) {
 			a := rc.send(t, http.MethodPost, row, body, "s1", "")
@@ -651,41 +651,41 @@ func TestCancelOverTheRowFreesAPlace(t *testing.T) {
 	rc := newRowsCaseOn(t, githubtest.New(t, forgeapi.ProductGHES), opts, nil, nil)
 	t.Cleanup(rc.c.Close)
 	body := `{"key":"forge","connection":{"web_base_url":"https://github.com","family":"github"}}`
-	start := func() answer { return rc.send(t, http.MethodPost, "/api/forges/devices/start", body, "s1", "") }
+	start := func() answer { return rc.send(t, http.MethodPost, "/api/forges/devices/begin", body, "s1", "") }
 	var handles []string
 	for range 16 {
 		a := start()
 		var dev connect.DeviceResult
 		if err := json.Unmarshal(a.body, &dev); a.status != http.StatusOK || err != nil {
-			t.Fatalf("Setup: forge.device.start = %d %s", a.status, a.body)
+			t.Fatalf("Setup: forge.device.begin = %d %s", a.status, a.body)
 		}
 		handles = append(handles, dev.Handle)
 	}
 	if a := start(); a.status != http.StatusTooManyRequests || a.env.Code != "forge_device_busy" {
-		t.Fatalf("Setup: a 17th forge.device.start = %d %s, want forge_device_busy", a.status, a.body)
+		t.Fatalf("Setup: a 17th forge.device.begin = %d %s, want forge_device_busy", a.status, a.body)
 	}
 	path := "/api/forges/devices/" + handles[0]
-	if a := rc.send(t, http.MethodDelete, path, "", "s2", ""); a.status != http.StatusNotFound || a.env.Code != "not_found" {
+	if a := rc.send(t, http.MethodPost, path+"/cancel", "", "s2", ""); a.status != http.StatusNotFound || a.env.Code != "not_found" {
 		t.Errorf("forge.device.cancel by another session = %d %s, want not_found", a.status, a.body)
 	}
 	if a := rc.send(t, http.MethodGet, path+"/read", "", "s1", ""); a.status != http.StatusOK {
 		t.Errorf("forge.device.read after another session's cancel = %d %s, want the sign-in kept", a.status, a.body)
 	}
-	if a := rc.send(t, http.MethodDelete, path, "", "s1", ""); a.status != http.StatusNoContent || len(a.body) != 0 {
+	if a := rc.send(t, http.MethodPost, path+"/cancel", "", "s1", ""); a.status != http.StatusNoContent || len(a.body) != 0 {
 		t.Errorf("forge.device.cancel = %d %q, want 204 with no body", a.status, a.body)
 	}
-	for method, target := range map[string]string{http.MethodGet: path + "/read", http.MethodDelete: path} {
+	for method, target := range map[string]string{http.MethodGet: path + "/read", http.MethodPost: path + "/cancel"} {
 		if a := rc.send(t, method, target, "", "s1", ""); a.status != http.StatusNotFound || a.env.Code != "not_found" {
 			t.Errorf("%s %s after the cancel = %d %s, want not_found", method, target, a.status, a.body)
 		}
 	}
 	if a := start(); a.status != http.StatusOK {
-		t.Errorf("forge.device.start after the cancel = %d %s, want the freed place taken", a.status, a.body)
+		t.Errorf("forge.device.begin after the cancel = %d %s, want the freed place taken", a.status, a.body)
 	}
 }
 
 // TestCancelHasTheStartsAccess builds the rows with a distinct Change, so
-// forge.device.cancel answers to Access as forge.device.start does.
+// forge.device.cancel answers to Access as forge.device.begin does.
 func TestCancelHasTheStartsAccess(t *testing.T) {
 	rows := rowsFor()
 	rows.Change = httpwire.Access{Class: httpwire.Scoped, Scope: "owner", Schemes: wirefixture.Access.Schemes}
@@ -697,7 +697,7 @@ func TestCancelHasTheStartsAccess(t *testing.T) {
 	for _, ep := range a.Endpoints {
 		access[ep.Name] = ep.Access
 	}
-	if got, want := access[connect.RowDeviceCancel], access[connect.RowDeviceStart]; got.Scope != want.Scope || got.Class != want.Class {
-		t.Errorf("forge.device.cancel's access = %+v, want forge.device.start's %+v", got, want)
+	if got, want := access[connect.RowDeviceCancel], access[connect.RowDeviceBegin]; got.Scope != want.Scope || got.Class != want.Class {
+		t.Errorf("forge.device.cancel's access = %+v, want forge.device.begin's %+v", got, want)
 	}
 }
