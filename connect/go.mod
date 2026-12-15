@@ -3,10 +3,11 @@ module github.com/cplieger/forgeapi/connect
 go 1.27.5
 
 require (
-	github.com/cplieger/forgeapi/v3 v3.0.0-dev.70
+	github.com/cplieger/forgeapi/v3 v3.0.0-dev.72
 	github.com/cplieger/go/apptest v1.0.0-dev.12
 	github.com/cplieger/go/errcode v1.0.0-dev.6
 	github.com/cplieger/go/httpwire v1.0.0-dev.60
+	github.com/cplieger/go/jsonx v1.2.0-dev.9
 	github.com/cplieger/go/masked v1.1.0-dev.3
 	github.com/cplieger/go/sealed/v2 v2.0.0-dev.9
 	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.55
@@ -18,7 +19,6 @@ require (
 	github.com/cplieger/go/httpcache v1.2.0-dev.15 // indirect
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.15 // indirect
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.40 // indirect
-	github.com/cplieger/go/jsonx v1.2.0-dev.9 // indirect
 	github.com/cplieger/go/slogx v1.2.0-dev.5 // indirect
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.27 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.10 // indirect
