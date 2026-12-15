@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/forgeapi/v3/gitcred"
 	"github.com/cplieger/forgeapi/v3/internal/credtest"
 	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed/v2"
 )
 
 const storeFile = "credentials.sealed.json"
@@ -30,9 +29,9 @@ func hostRecord(t *testing.T, host, token string) creds.Record {
 	return rec
 }
 
-func readerAt(t *testing.T, dir string, sealer *sealed.Sealer) *creds.ReadOnlyFileStore {
+func readerAt(t *testing.T, dir, keyPath string) *creds.ReadOnlyFileStore {
 	t.Helper()
-	r, err := creds.OpenFileStoreReadOnly(dir, creds.WithSealer(sealer))
+	r, err := creds.OpenFileStoreReadOnly(dir, credtest.Opener(t, keyPath))
 	if err != nil {
 		t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
 	}
@@ -103,19 +102,20 @@ func retarget(t *testing.T, s *creds.FileStore, key string, cur creds.Record, ho
 
 func TestAReaderServesARestoredRecordOnlyWhereItWasSaved(t *testing.T) {
 	t.Run("with a floor", func(t *testing.T) {
-		dir, sealer := filepath.Join(t.TempDir(), "credentials"), credtest.Sealer()
+		dir := filepath.Join(t.TempDir(), "credentials")
+		keyPath, sealer := credtest.KeyFile(t)
 		floor, err := creds.OpenFileFloor(filepath.Join(t.TempDir(), "floor"))
 		if err != nil {
 			t.Fatalf("Setup: OpenFileFloor = %v", err)
 		}
 		w := storeAt(t, dir, sealer, creds.WithFloor(floor))
-		before := readerAt(t, dir, sealer)
+		before := readerAt(t, dir, keyPath)
 		cur := credtest.Seed(t, w, "k", hostRecord(t, "a.example", "a-token"))
 		earlier := fileAt(t, dir)
 		cur = retarget(t, w, "k", cur, "b.example", "b-token")
 		restore(t, dir, earlier)
 
-		after := readerAt(t, dir, sealer)
+		after := readerAt(t, dir, keyPath)
 		for name, r := range map[string]*creds.ReadOnlyFileStore{"opened before": before, "opened after": after} {
 			if got := readToken(t, r, "k"); got != "a-token" {
 				t.Errorf("the reader %s the restore answers %q, want the restored a-token", name, got)
@@ -148,7 +148,8 @@ func TestAReaderServesARestoredRecordOnlyWhereItWasSaved(t *testing.T) {
 		}
 	})
 	t.Run("with no floor", func(t *testing.T) {
-		dir, sealer := filepath.Join(t.TempDir(), "credentials"), credtest.Sealer()
+		dir := filepath.Join(t.TempDir(), "credentials")
+		keyPath, sealer := credtest.KeyFile(t)
 		w := storeAt(t, dir, sealer)
 		k := credtest.Seed(t, w, "k", hostRecord(t, "a.example", "a-token"))
 		l := credtest.Seed(t, w, "l", hostRecord(t, "c.example", "c-token"))
@@ -162,7 +163,7 @@ func TestAReaderServesARestoredRecordOnlyWhereItWasSaved(t *testing.T) {
 		closed(t, w)
 
 		again := storeAt(t, dir, sealer)
-		r := readerAt(t, dir, sealer)
+		r := readerAt(t, dir, keyPath)
 		if got := readToken(t, r, "k"); got != "a-token" {
 			t.Errorf("after the reopen the reader answers %q, want the restored a-token", got)
 		}
@@ -182,7 +183,8 @@ func TestAReaderServesARestoredRecordOnlyWhereItWasSaved(t *testing.T) {
 
 func TestAReaderKeepsTheDirectoryItOpened(t *testing.T) {
 	parent := t.TempDir()
-	dir, sealer := filepath.Join(parent, "credentials"), credtest.Sealer()
+	dir := filepath.Join(parent, "credentials")
+	keyPath, sealer := credtest.KeyFile(t)
 	w := storeAt(t, dir, sealer)
 	cur := credtest.Seed(t, w, "k", hostRecord(t, "a.example", "a-token"))
 	copied := filepath.Join(parent, "copy")
@@ -191,7 +193,7 @@ func TestAReaderKeepsTheDirectoryItOpened(t *testing.T) {
 	}
 	restore(t, copied, fileAt(t, dir))
 	cur = retarget(t, w, "k", cur, "b.example", "b-token")
-	r1 := readerAt(t, dir, sealer)
+	r1 := readerAt(t, dir, keyPath)
 	moved := filepath.Join(parent, "moved")
 	if err := os.Rename(dir, moved); err != nil {
 		t.Fatalf("Setup: %v", err)
@@ -201,7 +203,7 @@ func TestAReaderKeepsTheDirectoryItOpened(t *testing.T) {
 	}
 	movedBytes, pathBytes := fileAt(t, moved), fileAt(t, dir)
 
-	r2 := readerAt(t, dir, sealer)
+	r2 := readerAt(t, dir, keyPath)
 	if pw, _ := gitGet(t, r2, "a.example"); pw != "a-token" {
 		t.Errorf("a reader opened after the replacement gives git %q for a.example, want the copy's a-token", pw)
 	}
@@ -222,7 +224,7 @@ func TestAReaderKeepsTheDirectoryItOpened(t *testing.T) {
 		t.Fatalf("Load(k) = %+v, %v", restored, err)
 	}
 	retarget(t, again, "k", restored.Record, "b.example", "b-token-3")
-	r3 := readerAt(t, dir, sealer)
+	r3 := readerAt(t, dir, keyPath)
 	for name, r := range map[string]*creds.ReadOnlyFileStore{"r2": r2, "r3": r3} {
 		if pw, _ := gitGet(t, r, "b.example"); pw != "b-token-3" {
 			t.Errorf("%s gives git %q for b.example, want the reopened writer's b-token-3", name, pw)

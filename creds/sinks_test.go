@@ -73,7 +73,7 @@ func gitServe(t *testing.T, r *creds.ReadOnlyFileStore, host string) served {
 // reader, the record's sources and git's helper give, and the logs of each.
 func TestAPlantedSettingsKeyReachesNoSurface(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "credentials")
-	sealer := credtest.Sealer()
+	keyPath, sealer := credtest.KeyFile(t)
 	storeLogs := &captured{}
 	s := storeAt(t, dir, sealer, creds.WithLogger(storeLogs.logger()))
 	conn := forgeapi.Connection{WebBaseURL: "https://forge.example", Family: forgeapi.FamilyGitLab}
@@ -102,7 +102,7 @@ func TestAPlantedSettingsKeyReachesNoSurface(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: LoadSettled = %v", err)
 	}
-	r := readerAt(t, dir, sealer)
+	r := readerAt(t, dir, keyPath)
 	snap, err := r.Snapshot(t.Context())
 	if err != nil {
 		t.Fatalf("Setup: Snapshot = %v", err)
@@ -148,7 +148,7 @@ func putPlanted(t *testing.T, dir string) {
 	restore(t, dir, []byte(`{"format":4,"`+plantedFile+`":"`+plantedFile+`"}`))
 }
 
-func failings(sealer *sealed.Sealer) []failing {
+func failings(keyPath string, sealer *sealed.Sealer) []failing {
 	opts := func(logger *slog.Logger) []creds.Option {
 		return []creds.Option{creds.WithSealer(sealer), creds.WithLogger(logger)}
 	}
@@ -178,7 +178,7 @@ func failings(sealer *sealed.Sealer) []failing {
 		}, creds.ErrDirNotPrivate, "a_writer_of_a_directory_open_to_others"},
 		{func(t *testing.T, dir string, logger *slog.Logger) (*creds.ReadOnlyFileStore, error) {
 			writer(t, dir, logger)
-			r := readerAt(t, dir, sealer)
+			r := readerAt(t, dir, keyPath)
 			if err := os.Chmod(dir, 0o705); err != nil {
 				t.Fatalf("Setup: %v", err)
 			}
@@ -193,7 +193,7 @@ func failings(sealer *sealed.Sealer) []failing {
 		}, creds.ErrFileInvalid, "a_writer_of_a_file_that_does_not_decode"},
 		{func(t *testing.T, dir string, logger *slog.Logger) (*creds.ReadOnlyFileStore, error) {
 			writer(t, dir, logger)
-			r := readerAt(t, dir, sealer)
+			r := readerAt(t, dir, keyPath)
 			putPlanted(t, dir)
 			_, err := r.Snapshot(t.Context())
 			return r, err
@@ -246,8 +246,8 @@ func failings(sealer *sealed.Sealer) []failing {
 // helper over a failing reader carry neither, and the helper's line and log
 // name one diagnostic id.
 func TestNoStoreErrorCarriesItsDirectoryOrItsFile(t *testing.T) {
-	sealer := credtest.Sealer()
-	for _, c := range failings(sealer) {
+	keyPath, sealer := credtest.KeyFile(t)
+	for _, c := range failings(keyPath, sealer) {
 		t.Run(c.name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), plantedDir)
 			logs := &captured{}

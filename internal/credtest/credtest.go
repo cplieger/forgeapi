@@ -7,6 +7,7 @@
 package credtest
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,6 +19,34 @@ import (
 
 // Sealer is a store's sealing key, held in memory for one test.
 func Sealer() *sealed.Sealer { return sealed.NewEphemeral() }
+
+// KeyFile creates a key file in a directory of t's and holds it, as a
+// running writer does, until t ends; it answers the file's path and the
+// writer's Sealer.
+func KeyFile(t testing.TB) (path string, s *sealed.Sealer) {
+	t.Helper()
+	ctx := t.Context()
+	path = filepath.Join(t.TempDir(), "keys", "sealing.key")
+	kf, err := sealed.OpenKeyFile(ctx, path)
+	if err != nil {
+		t.Fatalf("Setup: OpenKeyFile = %v", err)
+	}
+	t.Cleanup(func() { _ = kf.Close() })
+	if err := kf.Create(ctx); err != nil {
+		t.Fatalf("Setup: Create = %v", err)
+	}
+	return path, kf.Sealer()
+}
+
+// Opener opens the key file at path as a process that only reads does.
+func Opener(t testing.TB, path string) *sealed.Opener {
+	t.Helper()
+	o, err := sealed.OpenKeyFileReadOnly(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Setup: OpenKeyFileReadOnly = %v", err)
+	}
+	return o
+}
 
 // Seed stores rec at key in s over the absence s holds there, and answers the
 // committed record, failing t where the store refuses it.

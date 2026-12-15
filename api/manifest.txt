@@ -1334,7 +1334,7 @@ NewStoredSource: creds.Example (test)
 OnlyInstallation: creds.TestDigestGrantVectors (test)
 OpenFileFloor: creds.TestAFloorWriteIsDurableOrRefused (test)
 OpenFileStore: creds.resealIn
-OpenFileStoreReadOnly: creds.pendingIn
+OpenFileStoreReadOnly: creds.TestOpenReadOnlyWithoutAKeyIsRefused (test)
 Option: creds.OpenFileStore
 ParseAppKeyPEM: seam.AppKeyValid
 ReadOnlyFileStore: creds.OpenFileStoreReadOnly
@@ -1423,7 +1423,7 @@ WithCounters: creds.TestABeforeRefusalReleasesTheClaim (test)
 WithFloor: creds.TestAHookBuiltBeforeTheRotationStillCounts (test)
 WithLogger: creds.TestAClaimNotInCustodyIsMarkedSpent (test)
 WithOldRecordDir: creds.TestTheOldRecordDirIsReportedAsAFact (test)
-WithSealer: creds.pendingIn
+WithSealer: creds.resealIn
 appIdentity: creds.AppSource.facts
 custodial: creds.fileStore.owe
 decodeFile: creds.ReadOnlyFileStore.Snapshot
@@ -1441,6 +1441,7 @@ issuer.refresh: creds.StoredSource.refresh
 jwtIdentity: creds.NewAppJWTSource
 newAcquisition: creds.AppJWTSource.Acquire
 newIssuer: creds.StoredSource.openIssuer
+openReadOnly: creds.OpenFileStoreReadOnly
 overOf: creds.FileFloor.Reserve
 purposeOf: creds.fileReader.openField
 storedIdentity: creds.NewStoredSource

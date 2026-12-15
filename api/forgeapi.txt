@@ -1400,7 +1400,7 @@ func NewStoredSource(conn forgeapi.Connection, store Store, key string, binding 
 func OnlyInstallation() Installation
 func OpenFileFloor(dir string) (*FileFloor, error)
 func OpenFileStore(dir string, opts ...Option) (*FileStore, error)
-func OpenFileStoreReadOnly(dir string, opts ...Option) (*ReadOnlyFileStore, error)
+func OpenFileStoreReadOnly(dir string, key *sealed.Opener) (*ReadOnlyFileStore, error)
 type Option interface {
 	// contains unexported members
 }

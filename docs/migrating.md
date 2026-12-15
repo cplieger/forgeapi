@@ -2,6 +2,14 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
+## Upgrading to v3.0.0-dev.69
+
+This dev tag lets git's credential helper read the store while your server holds the key file. `creds.OpenFileStoreReadOnly` takes the read-only opener of `github.com/cplieger/go/sealed/v2` `v2.0.0-dev.9` and no options. sealed's own [upgrading notes](https://github.com/cplieger/go/blob/sealed/v2.0.0-dev.9/sealed/docs/migrating.md) from `v2.0.0-dev.6` on apply to your code.
+
+### Edits, in order
+
+1. Open the reader's key with `sealed.OpenKeyFileReadOnly(ctx, path)` in place of `sealed.OpenKeyFile`, and pass the `*sealed.Opener` it answers as `creds.OpenFileStoreReadOnly`'s second argument, dropping the options: `creds.OpenFileStoreReadOnly(dir, key)` where you passed `creds.OpenFileStoreReadOnly(dir, creds.WithSealer(keys.Sealer()))`. Remove the `Close` of that key file, since the opener holds no file. A nil opener, or one holding no key, answers `creds.ErrNoSealer`.
+
 ## Upgrading to v3.0.0-dev.67
 
 This dev tag brings back pull requests and the merge on `*forgeapi.Client`, adds the writes beside them, and adds the `github/merge`, `gitlab/merge`, `github/security` and `gitlab/security` extension packages, and gives the fakes a constructor a binary can call. One test helper changes for code written against `v3.0.0-dev.66`, and nothing on a client's normal path does. Off that path, a GitLab GraphQL document that an instance's schema refuses, as an old release's or a Community Edition's can, now fails with `CodeSchemaRefused` under `KindUnsupported`, the instance's messages in its evidence, where it failed as an upstream error with no code.
@@ -201,7 +209,7 @@ A consumer still on `v3.0.0-dev.13` for its credentials takes every section from
 
 ### The git credential helper
 
-1. Replace `gitcred.New(store)` and `gitcred.NewFor(store, keys)` with `gitcred.New(reader, opts...)` over `creds.OpenFileStoreReadOnly(dir, creds.WithSealer(sealer))`, the helper process opening the same key file as the writer. Remove a check that the directory exists, since a missing one reads as no record, and the list of keys you passed `NewFor`: every record the store holds is served.
+1. Replace `gitcred.New(store)` and `gitcred.NewFor(store, keys)` with `gitcred.New(reader, opts...)` over `creds.OpenFileStoreReadOnly(dir, key)`, where `key` is the `*sealed.Opener` that `sealed.OpenKeyFileReadOnly(ctx, path)` answers for the writer's key file. Remove a check that the directory exists, since a missing one reads as no record, and the list of keys you passed `NewFor`: every record the store holds is served.
 2. Expect the helper to write `quit=1` when it declines a remote a record owns, so git asks no later helper for it, and for every remote while it cannot read the store, and `Counters.HelperDecline` to count the reasons `unowned_origin`, `input_invalid`, `path_required`, `ambiguous_owner`, `expired`, `refreshing`, `reconnect_required`, `spent`, `no_account` and `store_unreadable`.
 3. Set `credential.useHttpPath` for an origin where a connection is saved under a path, such as `https://host/gitlab`: the helper declines that origin's remotes without a path as `path_required`.
 

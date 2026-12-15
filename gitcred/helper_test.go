@@ -27,7 +27,6 @@ import (
 	"github.com/cplieger/forgeapi/v3/gitcred"
 	"github.com/cplieger/forgeapi/v3/internal/credtest"
 	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/sealed/v2"
 )
 
 // tally records what the helper's two counters report.
@@ -82,18 +81,19 @@ func (l *logs) String() string {
 	return l.buf.String()
 }
 
-// store is a writer over a fresh private directory and the key it seals
-// under, so a reader opened on the same directory reads what it commits.
+// store is a writer over a fresh private directory and the key file it
+// holds, so a reader opened on the same directory reads what it commits.
 type store struct {
-	w      *creds.FileStore
-	sealer *sealed.Sealer
-	dir    string
+	w       *creds.FileStore
+	dir     string
+	keyPath string
 }
 
 func newStore(t testing.TB) *store {
 	t.Helper()
-	s := &store{dir: filepath.Join(t.TempDir(), "credentials"), sealer: credtest.Sealer()}
-	w, err := creds.OpenFileStore(s.dir, creds.WithSealer(s.sealer), creds.WithLogger(slog.New(slog.DiscardHandler)))
+	keyPath, sealer := credtest.KeyFile(t)
+	s := &store{dir: filepath.Join(t.TempDir(), "credentials"), keyPath: keyPath}
+	w, err := creds.OpenFileStore(s.dir, creds.WithSealer(sealer), creds.WithLogger(slog.New(slog.DiscardHandler)))
 	if err != nil {
 		t.Fatalf("Setup: OpenFileStore = %v", err)
 	}
@@ -127,7 +127,7 @@ func (s *store) save(t testing.TB, key, base, token string, edits ...func(*creds
 // into c and logging into l.
 func (s *store) helper(t testing.TB, c *tally, l *logs) *gitcred.Helper {
 	t.Helper()
-	r, err := creds.OpenFileStoreReadOnly(s.dir, creds.WithSealer(s.sealer))
+	r, err := creds.OpenFileStoreReadOnly(s.dir, credtest.Opener(t, s.keyPath))
 	if err != nil {
 		t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
 	}
@@ -617,7 +617,8 @@ func TestAnUnreadableStoreNamesItsDiagID(t *testing.T) {
 func TestAnUnopenableRecordIsReconnectRequired(t *testing.T) {
 	s := newStore(t)
 	s.save(t, "k", "https://forge.example", "token-1")
-	r, err := creds.OpenFileStoreReadOnly(s.dir, creds.WithSealer(credtest.Sealer()))
+	otherKey, _ := credtest.KeyFile(t)
+	r, err := creds.OpenFileStoreReadOnly(s.dir, credtest.Opener(t, otherKey))
 	if err != nil {
 		t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
 	}
