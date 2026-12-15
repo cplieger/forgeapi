@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed/v2"
 )
@@ -374,7 +375,7 @@ func (r *fileReader) counter() (uint64, error) {
 		return 0, ErrFileInvalid
 	}
 	n, err := strconv.ParseUint(tok.String(), 10, 64)
-	if err != nil || n < 1 || n > maxSafeInteger {
+	if err != nil || n < 1 || n > transport.MaxSafeInteger {
 		return 0, ErrFileInvalid
 	}
 	return n, nil
