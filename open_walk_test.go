@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -21,51 +23,72 @@ import (
 // and not the caller's context ending, so the walk spends that deadline and asks the
 // next family.
 func TestOpenAsksTheNextFamilyWhereARefusedReadOutlivesItsOperationDeadline(t *testing.T) {
-	product := detectedProducts["Gitea"]
-	own := connectionRead(t, product.dir)
-	foreign := foreignReads(t)[product.dir]
-	var mu sync.Mutex
-	var seen []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.EscapedPath()
-		mu.Lock()
-		seen = append(seen, r.Method+" "+path)
-		mu.Unlock()
-		if path == "/api/v4/metadata" {
-			select {
-			case <-r.Context().Done():
-			case <-time.After(10 * time.Second):
-				t.Errorf("Setup: the request to %s outlived its operation deadline by ten seconds", path)
+	synctest.Test(t, func(t *testing.T) {
+		product := detectedProducts["Gitea"]
+		own := connectionRead(t, product.dir)
+		foreign := foreignReads(t)[product.dir]
+		var mu sync.Mutex
+		var seen []string
+		wire := handlerWire(func(w http.ResponseWriter, r *http.Request) {
+			path := r.URL.EscapedPath()
+			mu.Lock()
+			seen = append(seen, r.Method+" "+path)
+			mu.Unlock()
+			if path == "/api/v4/metadata" {
+				<-r.Context().Done()
+				return
 			}
-			return
+			answer, ok := ownAnswer(own, product.root, r.Method, path)
+			if !ok {
+				answer, _ = foreignAnswer(foreign, r.Method, path)
+			}
+			for k, v := range answer.Headers {
+				w.Header().Set(k, v)
+			}
+			w.WriteHeader(answer.Status)
+			if _, err := w.Write(answer.payload()); err != nil {
+				t.Errorf("Setup: writing %s %s: %v", r.Method, path, err)
+			}
+		})
+		opts := []forgeapi.Option{
+			forgeapi.WithWireTransport(wire), forgeapi.WithPlaintextHTTP(true),
+			forgeapi.WithLogger(slog.New(slog.DiscardHandler)), forgeapi.WithOperationTimeout(500 * time.Millisecond),
 		}
-		answer, ok := ownAnswer(own, product.root, r.Method, path)
-		if !ok {
-			answer, _ = foreignAnswer(foreign, r.Method, path)
-		}
-		for k, v := range answer.Headers {
-			w.Header().Set(k, v)
-		}
-		w.WriteHeader(answer.Status)
-		if _, err := w.Write(answer.payload()); err != nil {
-			t.Errorf("Setup: writing %s %s: %v", r.Method, path, err)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	opts := append(openOptions(srv), forgeapi.WithOperationTimeout(500*time.Millisecond))
 
-	core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
-	if err != nil {
-		t.Fatalf("Open on a Gitea instance whose GitLab read outlives its deadline = error %v, want %v: %v", err, forgeapi.FamilyGitea, seen)
+		core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, opts...), opts...)
+		if err != nil {
+			t.Fatalf("Open on a Gitea instance whose GitLab read outlives its deadline = error %v, want %v: %v", err, forgeapi.FamilyGitea, seen)
+		}
+		if core == nil || family != forgeapi.FamilyGitea {
+			t.Errorf("Open on a Gitea instance whose GitLab read outlives its deadline = (%T, %v), want a client and %v", core, family, forgeapi.FamilyGitea)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if i, j := slices.Index(seen, "GET /api/v4/metadata"), slices.Index(seen, "GET /api/v3/meta"); i < 0 || j < i {
+			t.Errorf("Open sent %v, want GitHub's read asked after GitLab's spent its deadline", seen)
+		}
+	})
+}
+
+// handlerWire answers each request from the handler in memory, so a test can run
+// in a synctest bubble, which cannot hold a listener's socket. It reports the
+// request written to the request's client trace, as net/http does before the
+// instance sees it, and a request whose context ends before the handler returns
+// fails as net/http's does.
+type handlerWire func(http.ResponseWriter, *http.Request)
+
+func (h handlerWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	if trace := httptrace.ContextClientTrace(r.Context()); trace != nil && trace.WroteHeaderField != nil {
+		trace.WroteHeaderField("Host", []string{r.Host})
 	}
-	if core == nil || family != forgeapi.FamilyGitea {
-		t.Errorf("Open on a Gitea instance whose GitLab read outlives its deadline = (%T, %v), want a client and %v", core, family, forgeapi.FamilyGitea)
+	rec := httptest.NewRecorder()
+	h(rec, r)
+	if err := r.Context().Err(); err != nil {
+		return nil, err
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if i, j := slices.Index(seen, "GET /api/v4/metadata"), slices.Index(seen, "GET /api/v3/meta"); i < 0 || j < i {
-		t.Errorf("Open sent %v, want GitHub's read asked after GitLab's spent its deadline", seen)
-	}
+	resp := rec.Result()
+	resp.Request = r
+	return resp, nil
 }
 
 // An instance where every family's read outlives its own operation deadline, the

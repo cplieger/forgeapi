@@ -251,7 +251,7 @@ func TestAServedReadThatFailsIsNoHit(t *testing.T) {
 		}
 		slowDecode.Store(true)
 		if err := get(); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("Setup: a served read whose decode outlasts its bound = %v, want context.DeadlineExceeded", err)
+			t.Errorf("a served read whose decode outlasts its bound = %v, want context.DeadlineExceeded", err)
 		}
 		if n, sent := len(o.requests()), o.last().Get("If-None-Match"); n != 2 || sent != `"v1"` {
 			t.Errorf("the origin saw %d request(s), the last sending If-None-Match %q, want 2 and \"v1\": the failed call revalidated the held answer", n, sent)

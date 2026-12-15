@@ -578,34 +578,27 @@ func TestTheAddressPolicyRefusesAtTheSocket(t *testing.T) {
 // serialization lock past it: the caller then gets a cancellation long after its own
 // clock expired, which makes the published deadline a figure rather than a bound.
 func TestMutationPacingIsBoundedByTheOperationDeadline(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if _, err := io.WriteString(w, `{}`); err != nil {
-			t.Errorf("Setup: writing the answer: %v", err)
+	synctest.Test(t, func(t *testing.T) {
+		wire := roundTripFunc(func(r *http.Request) (*http.Response, error) { return jsonAnswer(r, http.StatusOK, `{}`), nil })
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+			withWireTransport(wire),
+			withMutations(true),
+			withMutationInterval(2*time.Second),
+			withOperationTimeout(50*time.Millisecond),
+		)
+		mutation := &Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/x", Body: map[string]any{"a": 1}}
+		if _, err := c.Do(t.Context(), mutation); err != nil {
+			t.Fatalf("the first mutation = %v, want nil", err)
 		}
-	}))
-	defer srv.Close()
-	c := openTestConn(t, Config{WebBaseURL: srv.URL},
-		withMutations(true),
-		withMutationInterval(2*time.Second),
-		withOperationTimeout(50*time.Millisecond),
-	)
-	mutation := &Request{Op: "CreateIssue", Method: http.MethodPost, Exchange: ExchangeWrite, Replay: ReplayNone, Path: "/x", Body: map[string]any{"a": 1}}
-	if _, err := c.Do(t.Context(), mutation); err != nil {
-		t.Fatalf("the first mutation = %v, want nil", err)
-	}
-	started := time.Now()
-	_, err := c.Do(t.Context(), mutation)
-	elapsed := time.Since(started)
-	if err == nil {
-		t.Fatal("the second mutation inside the pacing interval = nil, want the deadline")
-	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("the second mutation = %v, want the deadline sentinel returned unchanged", err)
-	}
-	if elapsed > time.Second {
-		t.Errorf("the second mutation returned after %v, want inside the 50ms operation bound: the pacing wait selects on the operation's context, so the bound reaches it", elapsed)
-	}
+		started := time.Now()
+		_, err := c.Do(t.Context(), mutation)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the second mutation inside the pacing interval = %v, want the deadline sentinel returned unchanged", err)
+		}
+		if elapsed := time.Since(started); elapsed != 50*time.Millisecond {
+			t.Errorf("the second mutation returned after %v, want 50ms, the operation bound: the pacing wait selects on the operation's context, so the bound reaches it", elapsed)
+		}
+	})
 }
 
 // TestANestedCallJoinsTheOperationsDeadline holds the deadline to the operation's

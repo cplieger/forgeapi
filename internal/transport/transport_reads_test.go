@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -81,17 +82,20 @@ func TestADocumentReadTakesTheReadPath(t *testing.T) {
 		}
 	})
 	t.Run("not_paced", func(t *testing.T) {
-		srv, _ := answering(t)
-		c := openTestConn(t, Config{WebBaseURL: srv.URL},
-			withMutationInterval(2*time.Second),
-			withOperationTimeout(time.Second),
-		)
-		for i := range 2 {
-			read := documentRead()
-			read.AbsoluteURL = srv.URL + "/graphql"
-			if _, err := c.Do(t.Context(), read); err != nil {
-				t.Fatalf("Do(document read %d) inside a 2s mutation interval = %v, want nil: the interval paces mutations", i+1, err)
+		synctest.Test(t, func(t *testing.T) {
+			wire := roundTripFunc(func(r *http.Request) (*http.Response, error) { return jsonAnswer(r, http.StatusOK, `{"data":{}}`), nil })
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+				withWireTransport(wire),
+				withMutationInterval(2*time.Second),
+				withOperationTimeout(time.Second),
+			)
+			for i := range 2 {
+				read := documentRead()
+				read.AbsoluteURL = "http://forge.example/graphql"
+				if _, err := c.Do(t.Context(), read); err != nil {
+					t.Fatalf("Do(document read %d) inside a 2s mutation interval = %v, want nil: the interval paces mutations", i+1, err)
+				}
 			}
-		}
+		})
 	})
 }

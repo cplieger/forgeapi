@@ -103,55 +103,56 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			s := &setup{
-				origin: newOrigin(`{"login":"octo"}`, `"v1"`), req: &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"},
-				cred: &scriptedCredential{},
-			}
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if s.abort.Load() {
-					panic(http.ErrAbortHandler)
+			synctest.Test(t, func(t *testing.T) {
+				s := &setup{
+					origin: newOrigin(`{"login":"octo"}`, `"v1"`), req: &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"},
+					cred: &scriptedCredential{},
 				}
-				s.origin.ServeHTTP(w, r)
-			}))
-			defer srv.Close()
-			changeRequest := func(next http.RoundTripper) http.RoundTripper {
-				return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					if s.changeRequest.Load() {
-						r = r.Clone(r.Context())
-						r.Header.Set("X-Trace", "1")
+				wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if s.abort.Load() {
+						return nil, io.ErrUnexpectedEOF
 					}
-					return next.RoundTrip(r)
+					return handlerWire{s.origin}.RoundTrip(r)
 				})
-			}
-			changeAnswer := answerRewrite(func(resp *http.Response) {
-				if s.changeAnswer.Load() {
-					resp.Header.Set("X-Forged", "1")
+				changeRequest := func(next http.RoundTripper) http.RoundTripper {
+					return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+						if s.changeRequest.Load() {
+							r = r.Clone(r.Context())
+							r.Header.Set("X-Trace", "1")
+						}
+						return next.RoundTrip(r)
+					})
+				}
+				changeAnswer := answerRewrite(func(resp *http.Response) {
+					if s.changeAnswer.Load() {
+						resp.Header.Set("X-Forged", "1")
+					}
+				})
+				opts := []option{withWireTransport(wire), withRetries(0), withCredentialSource(s.cred)}
+				if test.timeout > 0 {
+					opts = append(opts, withOperationTimeout(test.timeout))
+				}
+				perAttempt := func(next http.RoundTripper) http.RoundTripper { return changeAnswer(changeRequest(next)) }
+				c := openRewritten(t, Config{WebBaseURL: "http://forge.example"}, perAttempt, nil, opts...)
+				if _, _, err := read(t, c, nil); err != nil || c.BudgetState().ReadCache.Bytes == 0 {
+					t.Fatalf("Setup: the first read = %v, holding %d bytes, want its answer kept", err, c.BudgetState().ReadCache.Bytes)
+				}
+				s.origin.set(func(*origin) { test.change(s) })
+				_, _, _ = read(t, c, s.req)
+				s.origin.set(func(o *origin) {
+					o.status, o.body, o.etag, o.notModified, o.header = http.StatusOK, `{"login":"octo"}`, `"v1"`, 0, http.Header{}
+				})
+				s.abort.Store(false)
+				s.changeRequest.Store(false)
+				s.changeAnswer.Store(false)
+				held := c.BudgetState().ReadCache.Bytes
+				switch {
+				case test.kept && held == 0:
+					t.Errorf("the cache holds nothing after the second read, want the vouched answer kept")
+				case !test.kept && held != 0:
+					t.Errorf("the cache holds %d bytes after the second read, want the key forgotten", held)
 				}
 			})
-			opts := []option{withRetries(0), withCredentialSource(s.cred)}
-			if test.timeout > 0 {
-				opts = append(opts, withOperationTimeout(test.timeout))
-			}
-			perAttempt := func(next http.RoundTripper) http.RoundTripper { return changeAnswer(changeRequest(next)) }
-			c := openRewritten(t, Config{WebBaseURL: srv.URL}, perAttempt, nil, opts...)
-			if _, _, err := read(t, c, nil); err != nil || c.BudgetState().ReadCache.Bytes == 0 {
-				t.Fatalf("Setup: the first read = %v, holding %d bytes, want its answer kept", err, c.BudgetState().ReadCache.Bytes)
-			}
-			s.origin.set(func(*origin) { test.change(s) })
-			_, _, _ = read(t, c, s.req)
-			s.origin.set(func(o *origin) {
-				o.status, o.body, o.etag, o.notModified, o.header = http.StatusOK, `{"login":"octo"}`, `"v1"`, 0, http.Header{}
-			})
-			s.abort.Store(false)
-			s.changeRequest.Store(false)
-			s.changeAnswer.Store(false)
-			held := c.BudgetState().ReadCache.Bytes
-			switch {
-			case test.kept && held == 0:
-				t.Errorf("the cache holds nothing after the second read, want the vouched answer kept")
-			case !test.kept && held != 0:
-				t.Errorf("the cache holds %d bytes after the second read, want the key forgotten", held)
-			}
 		})
 	}
 }
