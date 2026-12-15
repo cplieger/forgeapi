@@ -14,21 +14,12 @@ import (
 	"github.com/cplieger/go/wiregen/v3"
 )
 
-// The committed files wiregen writes for the fixture table: the document
-// and the reference's HTML and Markdown pages.
-const (
-	fixturePath   = "testdata/openapi.gen.json"
-	referenceHTML = "testdata/api-reference.html"
-	referenceMD   = "testdata/api-reference.md"
-)
+// fixturePath is the committed document wiregen writes for the fixture
+// table; regenerate it with UPDATE_GOLDEN=1 go test -run TestWireFixture .
+const fixturePath = "testdata/openapi.gen.json"
 
-// goldens are every file wiregen writes for the fixture table; regenerate
-// them with UPDATE_GOLDEN=1 go test -run TestWireFixture .
-var goldens = []string{fixturePath, referenceHTML, referenceMD}
-
-// generate answers each of goldens as wiregen writes it for the fixture
-// table.
-func generate(t *testing.T) map[string][]byte {
+// generate answers the document wiregen writes for the fixture table.
+func generate(t *testing.T) []byte {
 	t.Helper()
 	a, err := connect.Adapter(&connect.Connector{}, rowsFor())
 	if err != nil {
@@ -43,19 +34,17 @@ func generate(t *testing.T) map[string][]byte {
 		t.Fatalf("Derive = %v", err)
 	}
 	dir := t.TempDir()
-	at := func(golden string) string { return filepath.Join(dir, filepath.Base(golden)) }
+	doc := filepath.Join(dir, "openapi.gen.json")
 	reg := wirefixture.Registry(d)
-	if err := reg.Generate(t.Context(), wiregen.WithTSDir(dir), wiregen.WithOpenAPIFiles(at(fixturePath)),
-		wiregen.WithReferenceFiles(at(referenceHTML), at(referenceMD))); err != nil {
+	// Generate refuses a Table without reference files; connect serves no
+	// reference, so the pages stay in the temp dir and only the document is golden.
+	if err := reg.Generate(t.Context(), wiregen.WithTSDir(dir), wiregen.WithOpenAPIFiles(doc),
+		wiregen.WithReferenceFiles(filepath.Join(dir, "api-reference.html"), filepath.Join(dir, "api-reference.md"))); err != nil {
 		t.Fatalf("Generate = %v", err)
 	}
-	got := map[string][]byte{}
-	for _, g := range goldens {
-		b, err := os.ReadFile(at(g))
-		if err != nil {
-			t.Fatal(err)
-		}
-		got[g] = b
+	got, err := os.ReadFile(doc)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return got
 }
@@ -63,21 +52,17 @@ func generate(t *testing.T) map[string][]byte {
 func TestWireFixture(t *testing.T) {
 	got := generate(t)
 	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		for _, g := range goldens {
-			if err := os.WriteFile(g, got[g], 0o600); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.WriteFile(fixturePath, got, 0o600); err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("regenerated %q: review the diff and run again without UPDATE_GOLDEN", goldens)
+		t.Fatalf("regenerated %s: review the diff and run again without UPDATE_GOLDEN", fixturePath)
 	}
-	for _, g := range goldens {
-		want, err := os.ReadFile(g)
-		if err != nil {
-			t.Fatalf("reading %s (regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .): %v", g, err)
-		}
-		if !bytes.Equal(got[g], want) {
-			t.Errorf("%s is not what wiregen writes for the fixture table; regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .", g)
-		}
+	want, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatalf("reading %s (regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .): %v", fixturePath, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s is not what wiregen writes for the fixture table; regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .", fixturePath)
 	}
 }
 
