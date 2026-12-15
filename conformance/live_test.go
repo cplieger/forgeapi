@@ -85,6 +85,11 @@ func (c *counting) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := c.keep(r); err != nil {
 		return nil, err
 	}
+	if p := paced(r.URL.Hostname()); p != nil {
+		if err := p.wait(r.Context()); err != nil {
+			return nil, err
+		}
+	}
 	return c.next.RoundTrip(r)
 }
 
@@ -225,6 +230,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 	var spent int
 	var live liveMutation
 	var client *forgeapi.Client
+	var sandbox *lane
 	if op.open != nil {
 		got, spent, callErr = openLive(t, e, op, conn, opts)
 	} else {
@@ -233,7 +239,6 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		if err != nil {
 			t.Fatalf("Setup: %s client for %s: %v", e.Product, base, err)
 		}
-		var sandbox *lane
 		if op.mutation {
 			sandbox = newLane(e.Product, base, token, s.repo.Selector)
 			sandbox.logf = t.Logf
@@ -250,7 +255,7 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		}
 		if prelude := op.prelude; prelude != "" {
 			sent := wire.n.Load()
-			runLivePrelude(t, e, prelude, client, s)
+			runLivePrelude(t, e, prelude, client, &s)
 			s.preludeSent = int(wire.n.Load() - sent)
 		}
 		before := wire.n.Load()
@@ -258,6 +263,12 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		spent = int(wire.n.Load() - before)
 		if callErr == nil && live.made != nil {
 			live.made(t, sandbox, s, got)
+		}
+	}
+	if callErr != nil && live.answered != nil {
+		if why := live.answered(t, sandbox, s, callErr); why != "" {
+			t.Logf("%s on %s against %s answered %v, %s", e.Method, e.Product, base, callErr, why)
+			callErr = nil
 		}
 	}
 	if callErr != nil && refusedAtVersion(e, callErr) {
@@ -277,40 +288,53 @@ func runLive(t *testing.T, e spec.Entry, op operation) {
 		t.Errorf("%s on %s against %s sent %d request(s), want %d to %d for %d item(s)",
 			e.Method, e.Product, base, spent, low, high, items)
 	}
-	var fixed map[string]any
+	var fixed, rows map[string]any
 	if live.fixes != nil {
 		fixed = live.fixes(s)
 	}
-	for _, failure := range liveCellFailures(e, op, got, fixed) {
+	if f := readFixes[e.Method]; f != nil {
+		rows = f(e.Product, base)
+	}
+	for _, failure := range liveCellFailures(e, op, got, fixed, rows) {
 		t.Errorf("%s against %s", failure, base)
 	}
 	t.Logf("%s on %s against %s answered in %d request(s) with %d item(s)", e.Method, e.Product, base, spent, items)
 }
 
 // liveCellFailures is what a live answer fails of the cells no subject of the
-// lane can move: each cell the table says the product cannot supply, and each
-// cell in fixed, held to the value fixed there, both through the offline
-// case's own comparison. A cannot-supply cell is held on every element its
-// path reads, and an element the answer does not hold, a row of an empty list,
-// states nothing about this answer. A fixed cell is asserted whatever the
-// answer holds, except where the product's own entry marks it cannot supply:
-// the table's value holds there instead.
-func liveCellFailures(e spec.Entry, op operation, got any, fixed map[string]any) []string {
+// lane can move, each through the offline case's own comparison: each cell the
+// table says the product cannot supply, held on every element its path reads;
+// each cell in fixed, what the lane wrote, held once as the case reads it, so
+// an answer missing that element fails; and each cell in rows, a statement
+// about every row, held on every element its path reads, so a row the answer
+// does not hold states nothing. Where the product's own entry marks a cell
+// cannot supply, the table's value holds there instead of fixed or rows.
+func liveCellFailures(e spec.Entry, op operation, got any, fixed, rows map[string]any) []string {
 	if op.expect == nil || got == nil {
 		return nil
 	}
+	everyElement := func(path string) []check {
+		var at []check
+		for _, view := range elementViews(got, path) {
+			at = append(at, checksAt(op.expect(e.Product, view), path)...)
+		}
+		return at
+	}
 	var held []check
 	for _, c := range op.expect(e.Product, got) {
-		d, departs := departureFor(&e, c.path)
-		want, isFixed := fixed[c.path]
-		switch {
-		case departs && d.Kind == spec.CannotSupply:
-			for _, view := range elementViews(got, c.path) {
-				held = append(held, checksAt(op.expect(e.Product, view), c.path)...)
-			}
-		case isFixed:
+		if d, departs := departureFor(&e, c.path); departs && d.Kind == spec.CannotSupply {
+			held = append(held, everyElement(c.path)...)
+			continue
+		}
+		if want, ok := fixed[c.path]; ok {
 			c.want = want
 			held = append(held, c)
+		}
+		if want, ok := rows[c.path]; ok {
+			for _, at := range everyElement(c.path) {
+				at.want = want
+				held = append(held, at)
+			}
 		}
 	}
 	failures, _, _ := cellFailures(e, held)
@@ -413,14 +437,26 @@ func distinct(failures []string) []string {
 	return out
 }
 
-func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s subject) {
+// runLivePrelude runs a case's prelude and keeps on s what the call after it
+// reads (keepPrelude).
+func runLivePrelude(t *testing.T, e spec.Entry, method string, client *forgeapi.Client, s *subject) {
 	t.Helper()
 	pre, ok := operationFor(method)
 	if !ok {
 		t.Fatalf("Setup: %s on %s names prelude %q, which the contract declares no case for", e.Method, e.Product, method)
 	}
-	if _, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, s) }); err != nil {
+	got, err := guard(func() (any, error) { return pre.invoke(t.Context(), client, *s) })
+	if err != nil {
 		t.Fatalf("Setup: %s on %s needs %s first, which failed: %v%s", e.Method, e.Product, method, err, deferral(err, client))
+	}
+	keepPrelude(s, got)
+}
+
+// keepPrelude keeps on s what the call after a prelude reads from its
+// answer: a merge's ticket. Both lanes call it, so neither drops it.
+func keepPrelude(s *subject, got any) {
+	if merged, ok := got.(forgeapi.MergeOutcome); ok {
+		s.ticket = merged.Ticket
 	}
 }
 

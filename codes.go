@@ -18,7 +18,8 @@ const (
 	// KindNotFound is a resource this credential cannot see, which is what one
 	// product answers instead of KindForbidden by design.
 	KindNotFound = ErrorKind(codes.KindNotFound)
-	// KindNotMergeable is a refusal to merge that no retry fixes.
+	// KindNotMergeable is a refusal to merge; Retryable says whether the
+	// forge's own pending work can clear it.
 	KindNotMergeable = ErrorKind(codes.KindNotMergeable)
 	// KindConflict is optimistic concurrency on two families and a content
 	// conflict on the third, which is why Code exists beside Kind.
