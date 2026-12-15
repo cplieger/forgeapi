@@ -570,8 +570,8 @@ func TestAReadBeforeAnyWriteAnswersAStoreFailure(t *testing.T) {
 				if errors.Is(err, foreign) || strings.Contains(err.Error(), "secret-text") {
 					t.Errorf("%s = %v; carries the wrapper's error", op, err)
 				}
-				if e, ok := errors.AsType[*httpwire.Error](wireError(err)); !ok || e.Code != codeStoreDown {
-					t.Errorf("%s on the wire = %v; want %s", op, wireError(err), codeStoreDown)
+				if e, ok := errors.AsType[*httpwire.Error](wireError(err)); !ok || e.Code != httpwire.CodeStoreUnavailable {
+					t.Errorf("%s on the wire = %v; want %s", op, wireError(err), httpwire.CodeStoreUnavailable)
 				}
 			}
 			if store.writes() != 0 || len(f.Requests()) != sent || w.count("start") != 0 {

@@ -46,8 +46,8 @@ if err != nil {
     return err
 }
 table.Adapters = append(table.Adapters, httpwire.AdapterUse{Adapter: adapter, Mount: []string{
-    connect.RowDetect, connect.RowCheck, connect.RowSave, connect.RowRemove,
-    connect.RowDeviceStart, connect.RowDeviceRead, connect.RowDeviceCancel,
+    connect.RowDetect, connect.RowCheck, connect.RowConnect, connect.RowDelete,
+    connect.RowDeviceBegin, connect.RowDeviceRead, connect.RowDeviceCancel,
 }})
 ```
 
@@ -55,14 +55,14 @@ table.Adapters = append(table.Adapters, httpwire.AdapterUse{Adapter: adapter, Mo
 
 `Authorize` answers whether a principal may save or remove connections. Return an error wrapping `connect.ErrNotAuthorized` to refuse one: the rows answer it `connection_forbidden` (403), and any other error `internal_error`.
 
-An app that saves connections through its own settings screen skips `forge.remove` in `AdapterUse.Skip` and calls `Connector.Remove` with the version `Connector.Version` answered.
+An app that saves connections through its own settings screen skips `forge.delete` in `AdapterUse.Skip` and calls `Connector.Remove` with the version `Connector.Version` answered.
 
 ## API
 
 - `New` builds a `Connector` from a `Config`, and `Adapter` answers its rows for a table.
 - `Connector.Detect`, `Check`, `Save` and `Remove` are the rows' work in Go; `StartDevice`, `ReadDevice` and `CancelDevice` run a device sign-in.
 - `Connector.Close` ends every device sign-in and waits for its poller to return; every later call answers `ErrClosed`.
-- `Connector.Version` answers a saved connection's `Version`, whose text form `forge.remove` takes back.
+- `Connector.Version` answers a saved connection's `Version`, whose text form `forge.delete` takes back.
 - `Checked.Result` answers a check as its wire record, `CheckResult`.
 
 The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/forgeapi/connect).
@@ -84,6 +84,7 @@ The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/for
 ## Documentation
 
 - [The rows](docs/connect.md) covers each row, its codes, the version a remove takes, a retarget and a device sign-in, for anyone wiring connect into an app or writing its client.
+- [Upgrading](docs/migrating.md) lists what each breaking change of connect asks a consumer to change.
 
 ## Contributing
 

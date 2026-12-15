@@ -14,12 +14,21 @@ import (
 	"github.com/cplieger/go/wiregen/v3"
 )
 
-// fixturePath is the committed document wiregen writes for the fixture
-// table; regenerate it with UPDATE_GOLDEN=1 go test -run TestWireFixture .
-const fixturePath = "testdata/openapi.gen.json"
+// The committed files wiregen writes for the fixture table: the document
+// and the reference's HTML and Markdown pages.
+const (
+	fixturePath   = "testdata/openapi.gen.json"
+	referenceHTML = "testdata/api-reference.html"
+	referenceMD   = "testdata/api-reference.md"
+)
 
-// generate answers the document wiregen writes for the fixture table.
-func generate(t *testing.T) []byte {
+// goldens are every file wiregen writes for the fixture table; regenerate
+// them with UPDATE_GOLDEN=1 go test -run TestWireFixture .
+var goldens = []string{fixturePath, referenceHTML, referenceMD}
+
+// generate answers each of goldens as wiregen writes it for the fixture
+// table.
+func generate(t *testing.T) map[string][]byte {
 	t.Helper()
 	a, err := connect.Adapter(&connect.Connector{}, rowsFor())
 	if err != nil {
@@ -34,14 +43,19 @@ func generate(t *testing.T) []byte {
 		t.Fatalf("Derive = %v", err)
 	}
 	dir := t.TempDir()
-	doc := filepath.Join(dir, "openapi.gen.json")
+	at := func(golden string) string { return filepath.Join(dir, filepath.Base(golden)) }
 	reg := wirefixture.Registry(d)
-	if err := reg.Generate(t.Context(), wiregen.WithTSDir(dir), wiregen.WithOpenAPIFiles(doc)); err != nil {
+	if err := reg.Generate(t.Context(), wiregen.WithTSDir(dir), wiregen.WithOpenAPIFiles(at(fixturePath)),
+		wiregen.WithReferenceFiles(at(referenceHTML), at(referenceMD))); err != nil {
 		t.Fatalf("Generate = %v", err)
 	}
-	got, err := os.ReadFile(doc)
-	if err != nil {
-		t.Fatal(err)
+	got := map[string][]byte{}
+	for _, g := range goldens {
+		b, err := os.ReadFile(at(g))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[g] = b
 	}
 	return got
 }
@@ -49,17 +63,21 @@ func generate(t *testing.T) []byte {
 func TestWireFixture(t *testing.T) {
 	got := generate(t)
 	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		if err := os.WriteFile(fixturePath, got, 0o600); err != nil {
-			t.Fatal(err)
+		for _, g := range goldens {
+			if err := os.WriteFile(g, got[g], 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
-		t.Fatalf("regenerated %s: review the diff and run again without UPDATE_GOLDEN", fixturePath)
+		t.Fatalf("regenerated %q: review the diff and run again without UPDATE_GOLDEN", goldens)
 	}
-	want, err := os.ReadFile(fixturePath)
-	if err != nil {
-		t.Fatalf("reading %s (regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .): %v", fixturePath, err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("%s is not what wiregen writes for the fixture table; regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .", fixturePath)
+	for _, g := range goldens {
+		want, err := os.ReadFile(g)
+		if err != nil {
+			t.Fatalf("reading %s (regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .): %v", g, err)
+		}
+		if !bytes.Equal(got[g], want) {
+			t.Errorf("%s is not what wiregen writes for the fixture table; regenerate with UPDATE_GOLDEN=1 go test -run TestWireFixture .", g)
+		}
 	}
 }
 
@@ -121,29 +139,29 @@ func (d *document) op(t *testing.T, id string) operation {
 }
 
 // TestTheDocumentTakesNoIfMatch holds the generated contract to the
-// preconditions the rows take: forge.save's ticket in its body and
-// forge.remove's version as a required query key, neither an If-Match.
+// preconditions the rows take: forge.connect's ticket in its body and
+// forge.delete's version as a required query key, neither an If-Match.
 func TestTheDocumentTakesNoIfMatch(t *testing.T) {
 	d := readFixture(t)
-	for _, id := range []string{connect.RowSave, connect.RowRemove} {
+	for _, id := range []string{connect.RowConnect, connect.RowDelete} {
 		for _, p := range d.op(t, id).Parameters {
 			if p.Name == "If-Match" {
 				t.Errorf("%s takes If-Match, want none", id)
 			}
 		}
 	}
-	rm := d.op(t, connect.RowRemove)
+	rm := d.op(t, connect.RowDelete)
 	if !slices.Contains(rm.Parameters, parameter{Name: "version", In: "query", Required: true}) {
-		t.Errorf("forge.remove parameters = %+v, want a required version query key", rm.Parameters)
+		t.Errorf("forge.delete parameters = %+v, want a required version query key", rm.Parameters)
 	}
-	sv := d.op(t, connect.RowSave)
+	sv := d.op(t, connect.RowConnect)
 	if sv.RequestBody == nil {
-		t.Fatal("forge.save has no request body")
+		t.Fatal("forge.connect has no request body")
 	}
 	ref := sv.RequestBody.Content["application/json"].Schema.Ref
 	name := ref[len("#/components/schemas/"):]
 	if !slices.Contains(d.Components.Schemas[name].Required, "check_ticket") {
-		t.Errorf("forge.save's body %s requires %q, want check_ticket among them", name, d.Components.Schemas[name].Required)
+		t.Errorf("forge.connect's body %s requires %q, want check_ticket among them", name, d.Components.Schemas[name].Required)
 	}
 }
 
@@ -152,8 +170,8 @@ func TestTheDocumentTakesNoIfMatch(t *testing.T) {
 // caller does not hold.
 func TestTheDocumentCancelsByHandle(t *testing.T) {
 	d := readFixture(t)
-	if _, ok := d.Paths["/api/forges/devices/{handle}"]["delete"]; !ok {
-		t.Fatal("the document has no DELETE /api/forges/devices/{handle}")
+	if _, ok := d.Paths["/api/forges/devices/{handle}/cancel"]["post"]; !ok {
+		t.Fatal("the document has no POST /api/forges/devices/{handle}/cancel")
 	}
 	op := d.op(t, connect.RowDeviceCancel)
 	if !slices.Contains(op.Parameters, parameter{Name: "handle", In: "path", Required: true}) {

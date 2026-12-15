@@ -206,9 +206,9 @@ func TestTheRowsWriteNoSecretToTheirLog(t *testing.T) {
 	if err := json.Unmarshal(checkBody(t, rc, "ghp_secretone", ""), &ck); err != nil {
 		t.Fatalf("forge.check body = %v", err)
 	}
-	rc.send(t, http.MethodPost, "/api/forges/save", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secrettwo","check_ticket":"x"}`, "s1", "")
+	rc.send(t, http.MethodPost, "/api/forges/connect", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secrettwo","check_ticket":"x"}`, "s1", "")
 	rc.locked.Store(true)
-	sv := rc.send(t, http.MethodPost, "/api/forges/save", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secretone","check_ticket":"`+ck.Ticket+`"}`, "s1", "")
+	sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secretone","check_ticket":"`+ck.Ticket+`"}`, "s1", "")
 	rc.locked.Store(false)
 	bad := rc.send(t, http.MethodPost, "/api/forges/check", `{"key":"forge","connection":`+rc.conn(`,"note":"unreadable"`)+`,"token":"ghp_secretthree"}`, "s1", "")
 	if sv.env.Code != "store_unavailable" || bad.env.Code != "internal_error" {

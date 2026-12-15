@@ -10,25 +10,25 @@ Each path is relative to the table's `Prefix`, `/api` for a product table.
 | --- | --- | --- | --- |
 | `forge.detect` | `POST /forges/detect` | `Rows.Access` | the forge's family, product, version and canonical bases, read anonymously |
 | `forge.check` | `POST /forges/check` | `Rows.Access` | `CheckResult`: the account's owners, every grant verdict, the probe's reach and permissions, your checks, the token's facts and a `check_ticket` |
-| `forge.save` | `POST /forges/save` | `Rows.Change` | the saved connection's `version` |
-| `forge.remove` | `DELETE /forges/{key}?version=` | `Rows.Change` | `revoked`, whether the forge ended the removed token |
-| `forge.device.start` | `POST /forges/devices/start` | `Rows.Access` | a device sign-in: its handle, the user code, the verification page, the expiry and the poll interval in milliseconds |
+| `forge.connect` | `POST /forges/connect` | `Rows.Change` | the saved connection's `version` |
+| `forge.delete` | `DELETE /forges/{key}?version=` | `Rows.Change` | `revoked`, whether the forge ended the removed token |
+| `forge.device.begin` | `POST /forges/devices/begin` | `Rows.Access` | a device sign-in: its handle, the user code, the verification page, the expiry and the poll interval in milliseconds |
 | `forge.device.read` | `GET /forges/devices/{handle}/read` | `Rows.Access` | the same sign-in, as far as it got: `polling`, `granted`, `saved` with the version, or `ended` with the code that ended it |
-| `forge.device.cancel` | `DELETE /forges/devices/{handle}` | `Rows.Access` | `204` with no body: the sign-in ended and its place freed |
+| `forge.device.cancel` | `POST /forges/devices/{handle}/cancel` | `Rows.Access` | `204` with no body: the sign-in ended and its place freed |
 
 A request body carries your own connection type under `connection`, beside connect's members: the `key`, a pasted `token`, a sign-in's `device` handle and an optional `probe` of an `owner` and its `needs`. A draft with no `token` and no `device` keeps the saved credential, or carries an App key that your `Draft` sets.
 
-No row takes an `If-Match`. `forge.save` takes the `check_ticket` its check answered, and `forge.remove` takes the version the person confirmed.
+No row takes an `If-Match`. `forge.connect` takes the `check_ticket` its check answered, and `forge.delete` takes the version the person confirmed.
 
 ## The check and the save
 
 `forge.check` opens a client with the draft's credential, reads the account, its first page of owners and every grant key's verdict through forgeapi's accessors, runs the probe and your `Config.Checks`, and seals a ticket for 15 minutes. `owners_partial` is true where the forge marked the owner page partial, another page follows, or an App installation's owners were not read. `token` carries what GitLab states about a personal token: `created_at`, `last_used_at` and `expires_at` (`null` where never used or never expiring) and `last_used_ips`; it is absent on every other forge.
 
-`forge.save` opens the ticket, refusing `connection_changed` for another caller, key, destination, credential, probe or kept secret, and for a key that moved since the check, with nothing sent to the forge. It then checks the credential again, refuses a missing `Config.Require` grant with `forge_caps_insufficient`, whose detail names each grant, and writes the record and its settings inside `Config.Commit`. A save sent again after its answer was lost answers the version it landed.
+`forge.connect` opens the ticket, refusing `connection_changed` for another caller, key, destination, credential, probe or kept secret, and for a key that moved since the check, with nothing sent to the forge. It then checks the credential again, refuses a missing `Config.Require` grant with `forge_caps_insufficient`, whose detail names each grant, and writes the record and its settings inside `Config.Commit`. A save sent again after its answer was lost answers the version it landed.
 
 ## Remove and its version
 
-`Connector.Version` answers a saved connection's version, a 43-character text, and your connections read hands it to the screen. `forge.remove` takes it back as its required `version` query key, which the binder reads before the handler runs:
+`Connector.Version` answers a saved connection's version, a 43-character text, and your connections read hands it to the screen. `forge.delete` takes it back as its required `version` query key, which the binder reads before the handler runs:
 
 | Request | Answer | Written |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ After the removal commits, connect asks the forge once to end the token, and `re
 
 ## A retarget
 
-A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.save` and `forge.device.start` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.start` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A retarget sends the saved token as saved and never refreshes it, so connect reads the saved record's standing through `creds.Record.Standing` before anything is sent:
+A draft that keeps a saved secret and names another destination or App grant than the saved record's is refused before anything is sent. On `forge.check`, `forge.connect` and `forge.device.begin` connect asks httpwire for the person action `secret_retarget`: a key is refused `person_required`, a session your guard asks to step up gets the guard's refusal, and a session that may act has the request run with the new destination approved. Before the saved secret goes to the new destination, `forge.check` and `forge.device.begin` also ask `Config.Authorize`, as a save does, so a principal that `Rows.Access` admits but that may not save sends no saved secret anywhere. A retarget sends the saved token as saved and never refreshes it, so connect reads the saved record's standing through `creds.Record.Standing` before anything is sent:
 
 - a record the store reads as ended answers `reconnect_required`, and connect logs one Warn line with the end reason and no token;
 - a token past its expiry answers `reconnect_required` too, logged as `expired_unrefreshed`, even where the store would refresh it at the saved destination;
@@ -55,7 +55,7 @@ A draft that keeps a saved secret and names another destination or App grant tha
 
 ## A device sign-in
 
-`forge.device.start` runs the same retarget gate, then starts an OAuth device grant for the OAuth application `Rows.Grant` names, on GitHub or GitLab over `https`. One server-side poller per handle polls at the grant's own interval; `forge.device.read` reads its state and never polls. A handle is its starter's alone: another principal or session reads `not_found`, as an unknown or swept handle does. A principal holds at most 16 sign-ins and the process 256, every sign-in counting until a minute after its code expires, and a start past either answers `forge_device_busy`. `forge.device.cancel` ends a sign-in whatever its state and frees its place at once, sending nothing to the forge, as `Connector.CancelDevice` does in Go; a grant the person approves after it is handed to nobody, and the handle then reads `not_found` on every row. `forge.check` and `forge.save` take the handle as the draft's `device`; one save consumes it, and any other request on it answers `grant_consumed`.
+`forge.device.begin` runs the same retarget gate, then starts an OAuth device grant for the OAuth application `Rows.Grant` names, on GitHub or GitLab over `https`. One server-side poller per handle polls at the grant's own interval; `forge.device.read` reads its state and never polls. A handle is its starter's alone: another principal or session reads `not_found`, as an unknown or swept handle does. A principal holds at most 16 sign-ins and the process 256, every sign-in counting until a minute after its code expires, and a start past either answers `forge_device_busy`. `forge.device.cancel` ends a sign-in whatever its state and frees its place at once, sending nothing to the forge, as `Connector.CancelDevice` does in Go; a grant the person approves after it is handed to nobody, and the handle then reads `not_found` on every row. `forge.check` and `forge.connect` take the handle as the draft's `device`; one save consumes it, and any other request on it answers `grant_consumed`.
 
 ## The codes
 
@@ -67,9 +67,9 @@ Every code but httpwire's own comes from connect's adapter, so it is in the cata
 | `connection_busy` | 409 | a token refresh of the connection met the save twice, or a retarget met a refresh of the saved token still claimed after waiting for it; `Retry-After` 1 s |
 | `connection_invalid` | 422 | the draft or its connection is refused; `reason` is forgeapi's code, or `draft` |
 | `reconnect_required` | 409 | the saved credential can no longer be used |
-| `connection_forbidden` | 403 | `Config.Authorize` refused the caller with an error wrapping `ErrNotAuthorized`, on `forge.save`, `forge.remove`, or a `forge.check` or `forge.device.start` sending a kept secret to a new destination; nothing sent or written. Any other `Authorize` error answers `internal_error` |
+| `connection_forbidden` | 403 | `Config.Authorize` refused the caller with an error wrapping `ErrNotAuthorized`, on `forge.connect`, `forge.delete`, or a `forge.check` or `forge.device.begin` sending a kept secret to a new destination; nothing sent or written. Any other `Authorize` error answers `internal_error` |
 | `store_failed` | 503 | the credential store failed, nothing written: it was lost or closed, which a restart recovers, or it is full, which removing connections recovers; `store_unavailable` (503, `Retry-After` 5 s) where it may recover by itself |
-| `outcome_unknown` | 502 | on `forge.save` and `forge.remove`, the write may have landed; send the same request again |
+| `outcome_unknown` | 502 | on `forge.connect` and `forge.delete`, the write may have landed; send the same request again |
 | `grant_consumed` | 409 | an earlier request saved this device sign-in |
 | `forge_device_pending` | 409 | the person has not approved the sign-in yet |
 | `forge_device_busy` | 429 | too many sign-ins are in progress |
