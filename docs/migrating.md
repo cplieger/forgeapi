@@ -2,7 +2,7 @@
 
 This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
 
-## Upgrading to v3.0.0-dev.69
+## Upgrading to v3.0.0-dev.70
 
 This dev tag lets git's credential helper read the store while your server holds the key file. `creds.OpenFileStoreReadOnly` takes the read-only opener of `github.com/cplieger/go/sealed/v2` `v2.0.0-dev.9` and no options. sealed's own [upgrading notes](https://github.com/cplieger/go/blob/sealed/v2.0.0-dev.9/sealed/docs/migrating.md) from `v2.0.0-dev.6` on apply to your code.
 
