@@ -1,10 +1,10 @@
 # Upgrading
 
-This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
+This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
 
-## Upgrading to v3.0.0-dev.70
+## The read-only store takes sealed's read-only opener
 
-This dev tag lets git's credential helper read the store while your server holds the key file. `creds.OpenFileStoreReadOnly` takes the read-only opener of `github.com/cplieger/go/sealed/v2` `v2.0.0-dev.9` and no options. sealed's own [upgrading notes](https://github.com/cplieger/go/blob/sealed/v2.0.0-dev.9/sealed/docs/migrating.md) from `v2.0.0-dev.6` on apply to your code.
+This change lets git's credential helper read the store while your server holds the key file. `creds.OpenFileStoreReadOnly` takes the read-only opener of `github.com/cplieger/go/sealed/v2` `v2.0.0-dev.9` and no options. sealed's own [upgrading notes](https://github.com/cplieger/go/blob/sealed/v2.0.0-dev.9/sealed/docs/migrating.md) from `v2.0.0-dev.6` on apply to your code.
 
 ### Edits, in order
 
@@ -26,7 +26,7 @@ The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with it
 
 1. Pass `githubtest.Fake.Answer` a header as its third argument, `nil` for the answer `v3.0.0-dev.66` gave, as `gitlabtest` and `giteatest` already take one. A header it names replaces the fake's own of that name.
 
-### From v3.0.0-dev.16
+### Pull request calls for a consumer still on v3.0.0-dev.16
 
 A consumer still on `v3.0.0-dev.16` that waited for pull requests and the merge does the edits of every section from `v3.0.0-dev.17` on, then these. Each operation is now a method on the `*forgeapi.Client` that `Open` answers, in place of the family client's method or the `PullRequests` and `Merges` interfaces.
 
@@ -79,7 +79,7 @@ The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with it
 3. Expect `ListRepos(WithOwner(user))` on a GitLab user whose first page of projects is empty, under `WithVisibility` only where the user has no project at any level, to carry `Page.Partial` with `PartialProfileHidden`, since GitLab answers a private profile the same way, and `ListAll` over it to answer `CodeListIncomplete`, where `v3.0.0-dev.50` answered an empty complete page.
 4. Expect `CapCanPush` of an archived GitHub, Gitea or Forgejo repository to answer no, as GitLab's already did, and a GitHub write to an archived repository, such as a `github/actions` variable write, to be refused with `CodeRepoArchived` where it was a forbidden with no code.
 
-### From v3.0.0-dev.16
+### Work-item calls for a consumer still on v3.0.0-dev.16
 
 A consumer still on `v3.0.0-dev.16` that waited for the work-item operations does the edits of every section from `v3.0.0-dev.17` on, then these. Each operation is now a method on the `*forgeapi.Client` that `Open` answers, in place of the family client's method or the `Issues`, `Labels`, `Checks` and `Releases` interfaces.
 
