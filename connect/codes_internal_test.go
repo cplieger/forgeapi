@@ -2,6 +2,7 @@ package connect
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -100,5 +101,23 @@ func TestMissingGrantsNamesEachGrant(t *testing.T) {
 	d, ok := e.Detail.(CapsDetail)
 	if e.Code != codeCaps || !ok || len(d.Missing) != 1 || d.Missing[0] != string(forgeapi.CapReadMergeState) {
 		t.Errorf("answer = %+v, want forge_caps_insufficient naming read_merge_state", e)
+	}
+}
+
+// TestOnlyTheAppsRefusalAnswersAnAuthorizationStatus pins that 401 and 403
+// stay the app's answer about its own caller (RFC 9110 15.5.2, 15.5.4):
+// connection_forbidden is the one connect code at 403, none answers 401,
+// and the person declining the device sign-in answers 409.
+func TestOnlyTheAppsRefusalAnswersAnAuthorizationStatus(t *testing.T) {
+	for code, spec := range specs() {
+		switch {
+		case code == codeForbidden && spec.Status != http.StatusForbidden:
+			t.Errorf("%s answers %d, want 403", code, spec.Status)
+		case code != codeForbidden && (spec.Status == http.StatusUnauthorized || spec.Status == http.StatusForbidden):
+			t.Errorf("%s answers %d; a forge's refusal never answers 401 or 403", code, spec.Status)
+		}
+	}
+	if got := specs()[codeDeviceDenied].Status; got != http.StatusConflict {
+		t.Errorf("forge_device_denied answers %d, want 409", got)
 	}
 }
