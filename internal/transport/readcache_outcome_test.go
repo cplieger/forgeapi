@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -165,47 +166,66 @@ func (a *slowAccount) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, &a.account)
 }
 
+// lateBody is an answer's body whose first read waits delay, and ends with its
+// request's context as a net/http body does.
+type lateBody struct {
+	req   *http.Request
+	body  io.Reader
+	delay time.Duration
+}
+
+func (b *lateBody) Read(p []byte) (int, error) {
+	if b.delay > 0 {
+		timer := time.NewTimer(b.delay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-b.req.Context().Done():
+			return 0, b.req.Context().Err()
+		}
+		b.delay = 0
+	}
+	return b.body.Read(p)
+}
+
 // TestAnOperationNeverOutlivesItsTimeout holds one read to one WithOperationTimeout
 // bound across the wire, the body and the decode: a read whose phases outlast the
-// bound answers the deadline, and keeps nothing.
+// bound answers the deadline, and keeps nothing. A body read is cut at the bound;
+// a decode, which nothing can cut, ends the read when it returns.
 func TestAnOperationNeverOutlivesItsTimeout(t *testing.T) {
 	const bound = 400 * time.Millisecond
 	for _, test := range []struct {
 		into  func() any
 		name  string
 		delay time.Duration
+		took  time.Duration
 	}{
-		{name: "a_slow_body", delay: 600 * time.Millisecond, into: func() any { return &account{} }},
-		{name: "a_slow_wire_then_a_slow_decode", delay: 250 * time.Millisecond, into: func() any { return &slowAccount{} }},
+		{name: "a_slow_body", delay: 600 * time.Millisecond, took: bound, into: func() any { return &account{} }},
+		{name: "a_slow_wire_then_a_slow_decode", delay: 250 * time.Millisecond, took: 550 * time.Millisecond, into: func() any { return &slowAccount{} }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("ETag", `"v1"`)
-				w.WriteHeader(http.StatusOK)
-				w.(http.Flusher).Flush()
-				timer := time.NewTimer(test.delay)
-				defer timer.Stop()
-				select {
-				case <-timer.C:
-				case <-r.Context().Done():
-					return
+			synctest.Test(t, func(t *testing.T) {
+				wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					resp := jsonAnswer(r, http.StatusOK, "")
+					resp.Header.Set("ETag", `"v1"`)
+					resp.Body = io.NopCloser(&lateBody{req: r, body: strings.NewReader(`{"login":"octo"}`), delay: test.delay})
+					return resp, nil
+				})
+				c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+					withOperationTimeout(bound), withRetries(0))
+				started := time.Now()
+				_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: test.into()})
+				elapsed := time.Since(started)
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("a read whose phases outlast its %v bound = %v, want context.DeadlineExceeded", bound, err)
 				}
-				_, _ = w.Write([]byte(`{"login":"octo"}`))
-			}))
-			defer srv.Close()
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withOperationTimeout(bound), withRetries(0))
-			started := time.Now()
-			_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: test.into()})
-			elapsed := time.Since(started)
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("a read whose phases outlast its %v bound = %v, want context.DeadlineExceeded", bound, err)
-			}
-			if elapsed >= bound+250*time.Millisecond {
-				t.Errorf("the read returned after %v, want it ended by its %v bound", elapsed, bound)
-			}
-			if held := c.BudgetState().ReadCache.Bytes; held != 0 {
-				t.Errorf("a read past its deadline left %d bytes held, want nothing kept", held)
-			}
+				if elapsed != test.took {
+					t.Errorf("the read returned after %v, want %v", elapsed, test.took)
+				}
+				if held := c.BudgetState().ReadCache.Bytes; held != 0 {
+					t.Errorf("a read past its deadline left %d bytes held, want nothing kept", held)
+				}
+			})
 		})
 	}
 }

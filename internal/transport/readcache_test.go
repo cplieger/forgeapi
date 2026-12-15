@@ -118,6 +118,18 @@ func serveOrigin(t *testing.T, o *origin) *httptest.Server {
 	return srv
 }
 
+// handlerWire answers each request from h in memory: a synctest bubble cannot
+// hold the socket [serveOrigin] listens on.
+type handlerWire struct{ h http.Handler }
+
+func (w handlerWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	w.h.ServeHTTP(rec, r)
+	resp := rec.Result()
+	resp.Request = r
+	return resp, nil
+}
+
 func TestARevalidatedReadReplaysTheValidatorTheInstanceSent(t *testing.T) {
 	for _, test := range []struct {
 		name, etag, modified, header, want string

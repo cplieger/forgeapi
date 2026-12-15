@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/httpcache"
@@ -232,27 +233,34 @@ func (a *gatedAccount) UnmarshalJSON(b []byte) error {
 }
 
 // A held answer served on a 304 whose call then fails did not answer the call, so
-// it counts as a miss, not a hit.
+// it counts as a miss, not a hit. The bubble ends the 200ms bound before the
+// 300ms decode returns: on a real clock a starved process can run the decode's
+// wake-up before the deadline's cancel, and the context is still live.
 func TestAServedReadThatFailsIsNoHit(t *testing.T) {
-	o := newOrigin(`{"login":"octo"}`, `"v1"`)
-	c := openTestConn(t, Config{WebBaseURL: serveOrigin(t, o).URL},
-		withOperationTimeout(200*time.Millisecond), withRetries(0))
-	t.Cleanup(func() { slowDecode.Store(false) })
-	get := func() error {
-		_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &gatedAccount{}})
-		return err
-	}
-	if err := get(); err != nil {
-		t.Fatalf("Setup: the first read = %v", err)
-	}
-	slowDecode.Store(true)
-	if err := get(); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Setup: a served read whose decode outlasts its bound = %v, want context.DeadlineExceeded", err)
-	}
-	got := c.BudgetState().ReadCache
-	if got.Hits != 0 || got.Misses != 2 {
-		t.Errorf("ReadCache = %+v, want Hits 0 and Misses 2: the failed call was not answered from the cache", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		o := newOrigin(`{"login":"octo"}`, `"v1"`)
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(handlerWire{o}),
+			withOperationTimeout(200*time.Millisecond), withRetries(0))
+		t.Cleanup(func() { slowDecode.Store(false) })
+		get := func() error {
+			_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: &gatedAccount{}})
+			return err
+		}
+		if err := get(); err != nil {
+			t.Fatalf("Setup: the first read = %v", err)
+		}
+		slowDecode.Store(true)
+		if err := get(); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Setup: a served read whose decode outlasts its bound = %v, want context.DeadlineExceeded", err)
+		}
+		if n, sent := len(o.requests()), o.last().Get("If-None-Match"); n != 2 || sent != `"v1"` {
+			t.Errorf("the origin saw %d request(s), the last sending If-None-Match %q, want 2 and \"v1\": the failed call revalidated the held answer", n, sent)
+		}
+		got := c.BudgetState().ReadCache
+		if got.Hits != 0 || got.Misses != 2 {
+			t.Errorf("ReadCache = %+v, want Hits 0 and Misses 2: the failed call was not answered from the cache", got)
+		}
+	})
 }
 
 // widened is a row whose type encodes members the wire omits, so its cached
