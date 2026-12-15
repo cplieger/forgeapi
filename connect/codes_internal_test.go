@@ -105,9 +105,9 @@ func TestMissingGrantsNamesEachGrant(t *testing.T) {
 }
 
 // TestOnlyTheAppsRefusalAnswersAnAuthorizationStatus pins that 401 and 403
-// stay the app's answer about its own caller: connection_forbidden is the
-// one connect code at 403, and a forge's refusal, the person declining the
-// device sign-in included, answers 409 (RFC 9110 15.5.2, 15.5.4).
+// stay the app's answer about its own caller (RFC 9110 15.5.2, 15.5.4):
+// connection_forbidden is the one connect code at 403, none answers 401,
+// and the person declining the device sign-in answers 409.
 func TestOnlyTheAppsRefusalAnswersAnAuthorizationStatus(t *testing.T) {
 	for code, spec := range specs() {
 		switch {
