@@ -1,6 +1,6 @@
 # Upgrading
 
-This page lists, newest first, what each breaking change of connect asks you to change, and the edits a consumer makes for it.
+This page lists, newest first, what each breaking change of connect asks you to change, and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff connect/<your tag>..connect/<new tag> -- connect/docs/migrating.md`, and do the edits it adds oldest first.
 
 ## Four connect rows move onto httpwire's reserved verbs
 
