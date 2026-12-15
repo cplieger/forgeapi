@@ -75,7 +75,7 @@ Every code but httpwire's own comes from connect's adapter, so it is in the cata
 | `forge_device_busy` | 429 | too many sign-ins are in progress |
 | `forge_device_unsupported` | 400 | the forge offers no device sign-in here, or the app names no OAuth application |
 | `forge_device_expired` | 410 | the sign-in expired |
-| `forge_device_denied` | 403 | the person declined the sign-in |
+| `forge_device_denied` | 409 | the person declined the sign-in |
 | `forge_caps_insufficient` | 422 | the credential lacks a grant `Config.Require` names; `detail.missing` lists them |
 | `forge_token_invalid` | 400 | the forge answered the token as not signed in |
 | `forge_app_key_invalid` | 400 | the App key, its id or its installation was refused |

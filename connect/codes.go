@@ -59,7 +59,7 @@ func specs() map[errcode.Code]httpwire.Spec {
 		codeDeviceBusy:        {Status: http.StatusTooManyRequests, Remediation: "Finish a sign-in in progress, or wait for one to expire, then start another.", NoEffect: true},
 		codeDeviceUnsupported: {Status: http.StatusBadRequest, Remediation: "Connect this forge with a token: it offers no device sign-in here.", NoEffect: true},
 		codeDeviceExpired:     {Status: http.StatusGone, Remediation: "Start the sign-in again.", NoEffect: true},
-		codeDeviceDenied:      {Status: http.StatusForbidden, Remediation: "Start the sign-in again and approve it on the forge.", NoEffect: true},
+		codeDeviceDenied:      {Status: http.StatusConflict, Remediation: "Start the sign-in again and approve it on the forge.", NoEffect: true},
 		codeCaps:              {Status: http.StatusUnprocessableEntity, Remediation: "Use a credential that holds the grants the detail names.", NoEffect: true, Detail: reflect.TypeFor[CapsDetail]()},
 		codeTokenInvalid:      {Status: http.StatusBadRequest, Remediation: "Use a token the forge accepts: this one was refused as not signed in.", NoEffect: true},
 		codeAppKeyInvalid:     {Status: http.StatusBadRequest, Remediation: "Fix the App key, its App id or its installation, then check it again.", NoEffect: true},

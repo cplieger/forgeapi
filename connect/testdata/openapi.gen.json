@@ -1004,7 +1004,6 @@
                   "properties": {
                     "code": {
                       "enum": [
-                        "forge_device_denied",
                         "connection_forbidden",
                         "person_required",
                         "host_not_allowed"
@@ -1051,18 +1050,12 @@
                 }
               }
             },
-            "description": "Forbidden: forge_device_denied, connection_forbidden, person_required, host_not_allowed",
+            "description": "Forbidden: connection_forbidden, person_required, host_not_allowed",
             "x-error-codes": {
               "connection_forbidden": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Ask an account that may change the app's forge connections to make this change.",
-                "status": 403
-              },
-              "forge_device_denied": {
-                "adapter": "connect",
-                "no_effect": true,
-                "remediation": "Start the sign-in again and approve it on the forge.",
                 "status": 403
               },
               "host_not_allowed": {
@@ -1212,6 +1205,7 @@
                         "reconnect_required",
                         "forge_device_pending",
                         "grant_consumed",
+                        "forge_device_denied",
                         "connection_busy",
                         "wire_mismatch",
                         "account_mismatch"
@@ -1258,7 +1252,7 @@
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, connection_busy, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, connection_busy, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
@@ -1276,6 +1270,12 @@
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Read the connection again, check it, then save or remove it.",
+                "status": 409
+              },
+              "forge_device_denied": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "Start the sign-in again and approve it on the forge.",
                 "status": 409
               },
               "forge_device_pending": {
@@ -2126,7 +2126,6 @@
                   "properties": {
                     "code": {
                       "enum": [
-                        "forge_device_denied",
                         "connection_forbidden",
                         "person_required",
                         "host_not_allowed"
@@ -2173,18 +2172,12 @@
                 }
               }
             },
-            "description": "Forbidden: forge_device_denied, connection_forbidden, person_required, host_not_allowed",
+            "description": "Forbidden: connection_forbidden, person_required, host_not_allowed",
             "x-error-codes": {
               "connection_forbidden": {
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Ask an account that may change the app's forge connections to make this change.",
-                "status": 403
-              },
-              "forge_device_denied": {
-                "adapter": "connect",
-                "no_effect": true,
-                "remediation": "Start the sign-in again and approve it on the forge.",
                 "status": 403
               },
               "host_not_allowed": {
@@ -2334,6 +2327,7 @@
                         "reconnect_required",
                         "forge_device_pending",
                         "grant_consumed",
+                        "forge_device_denied",
                         "connection_busy",
                         "wire_mismatch",
                         "account_mismatch"
@@ -2380,7 +2374,7 @@
                 }
               }
             },
-            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, connection_busy, wire_mismatch, account_mismatch",
+            "description": "Conflict: connection_changed, reconnect_required, forge_device_pending, grant_consumed, forge_device_denied, connection_busy, wire_mismatch, account_mismatch",
             "x-error-codes": {
               "account_mismatch": {
                 "no_effect": true,
@@ -2398,6 +2392,12 @@
                 "adapter": "connect",
                 "no_effect": true,
                 "remediation": "Read the connection again, check it, then save or remove it.",
+                "status": 409
+              },
+              "forge_device_denied": {
+                "adapter": "connect",
+                "no_effect": true,
+                "remediation": "Start the sign-in again and approve it on the forge.",
                 "status": 409
               },
               "forge_device_pending": {
