@@ -136,6 +136,11 @@ func TestAPinnedGiteaFamilysCapsReadsTheWitnessDocument(t *testing.T) {
 			routes:  map[string]string{"GET /api/v1/version": capsForgejoMarker},
 			support: forgeapi.SupportUnknown, source: forgeapi.EvidenceDefault, scope: forgeapi.RerunScopeUnknown,
 		},
+		{
+			name:    "forgejo_17_no_document_read",
+			routes:  map[string]string{"GET /api/v1/version": `{"version":"17.0.0+gitea-1.22.0"}`},
+			support: forgeapi.SupportUnknown, source: forgeapi.EvidenceDefault, scope: forgeapi.RerunScopeUnknown,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			caps := newCapsFake(t, nil, tc.routes).open(t, forgeapi.FamilyGitea).Caps()

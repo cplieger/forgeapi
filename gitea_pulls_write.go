@@ -107,7 +107,7 @@ func (c *giteaClient) rerunFailedChecks(ctx context.Context, repo RepoRef, pr PR
 	if err := giteaCheckPull(repo, pr); err != nil {
 		return err
 	}
-	verb, err := c.rerunVerb(ctx, op)
+	ctx, verb, err := c.rerunVerb(ctx, op)
 	if err != nil {
 		return err
 	}

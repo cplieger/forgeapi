@@ -460,7 +460,7 @@ EvidenceSource: forgeapi.Evidence
 EvidenceSource.String: forgeapi.TestEvidenceSource_String_renders_the_wire_spelling (test)
 EvidenceSwagger: forgeapi.giteaLockCapability
 EvidenceUnknown: forgeapi.EvidenceSource.String
-EvidenceVersion: forgeapi.withFields
+EvidenceVersion: forgeapi.giteaServedFrom
 Family: creds.Record
 Family.String: creds.AppSource.outcome
 FamilyGitHub: creds.AppSource.outcome
@@ -1071,7 +1071,7 @@ VersionRead: forgeapi.seamConn.Held
 VersionRefused: forgeapi.versionHolder.answer
 VersionState: forgeapi.ConnectionCaps
 VersionState.String: forgeapi.TestVersionStateSpelling (test)
-VersionUnread: forgeapi.versionHolder.answer
+VersionUnread: forgeapi.giteaClient.fallbackVersion
 Visibility: forgeapi.RepoEdit
 Visibility.String: forgeapi.githubClient.editRepo
 VisibilityInternal: apps.ReadInstallationRepo
@@ -1098,7 +1098,7 @@ WithMutationConcurrency: forgeapi.TestOpenRefusesABudgetItCannotCarry (test)
 WithMutationInterval: actions.TestARunnerGroupsRepositoriesAreReadAndSetWhole (test)
 WithMutationReserve: forgeapi.TestAHeldInCallReadMarksTheRowsReserveHeld (test)
 WithMutations: conformance.callOn (test)
-WithOperationTimeout: forgeapi.TestAStalledVersionReadIsHeldFailed (test)
+WithOperationTimeout: forgeapi.TestAGiteaFamilyWithNoDocumentSendsTheWriteAfterAStalledRefresh (test)
 WithOwner: conformance.TestAnUnresolvedOwnerOnTheRepositoryListingAnswersAsTheTableStates (test)
 WithPageBound: actions.runsPage
 WithPlaintextHTTP: giteatest.Fake.Connection
@@ -1124,6 +1124,7 @@ declare: forgeapi.giteaClient.get
 errOf: forgeapi.Client.AddComment
 errorOf: forgeapi.errOf
 giteaAsForgeError: forgeapi.giteaClient.ownerOf
+giteaClient.connectionCaps: forgeapi.TestAGiteaFamilyWithNoDocumentFollowsTheVersionAcrossRefreshes (test)
 giteaClient.resolveSwagger: forgeapi.giteaClient.connectionCaps
 giteaClient.resolveVersion: forgeapi.giteaClient.connectionCaps
 giteaClient.witness: forgeapi.openPinned
