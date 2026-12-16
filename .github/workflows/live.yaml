@@ -15,20 +15,21 @@ name: live
 #      on the sandbox repository alone, with Actions, Administration, Commit statuses,
 #      Contents, Issues and Pull requests read and write and Metadata read; GitLab legacy
 #      api.
-#   2. The jobs are reachable by schedule and by a maintainer's dispatch ONLY. There is
-#      deliberately no pull_request trigger, so a fork cannot reach a secret.
-#   3. Write access to the repository is the bound on who runs this file with the
-#      tokens. They are secrets of the GitHub Environment named live, which sets no
-#      deployment branch policy, so a maintainer's dispatch on any branch runs that
-#      branch's own copy of this file with them.
+#   2. The jobs are reachable by schedule, which runs the default branch's copy (dev),
+#      and by a dispatch ONLY, which needs write access and runs the chosen ref's copy.
+#      There is deliberately no pull_request trigger, so a fork cannot reach a secret.
+#   3. The tokens are secrets of the GitHub Environment named live, whose deployment
+#      branch policy admits the dev and main branch refs alone: a dispatch from any
+#      other branch or a tag runs, but its jobs that use the environment do not.
 #
-# A mutation writes only to the repository its product's SANDBOX variable names, but for
-# the classic job's issue create on the NO_ISSUES repository, which GitHub refuses 410
-# with nothing written. It leaves the sandbox as it found it: the suite removes what an
-# aborted run left under the lane's marks, lists the sandbox, closes what each case
-# opened, deletes the branches, tags, releases and labels it made, restores the
-# description and archive state it changed, and fails when the closing listing differs
-# from the opening one. One run at a time, so the run's own prefix is one run's.
+# A case's mutation writes only to the repository its product's SANDBOX variable names,
+# but for the classic job's issue create on the NO_ISSUES repository, which GitHub
+# refuses 410 with nothing written. It leaves the sandbox as it found it: the suite
+# removes what an aborted run left under the lane's marks, lists the sandbox, closes
+# what each case opened, deletes the branches, tags, releases and labels it made,
+# restores the description and archive state it changed, and fails when the closing
+# listing differs from the opening one. One run at a time, so the run's own prefix is
+# one run's.
 #
 # The hosted sandboxes carry their own CI: one passing and one failing job on a push to
 # a forgeapi-ci-* branch and on dispatch, which is what the run listing and the re-run
@@ -41,8 +42,8 @@ name: live
 #
 # Gitea and Forgejo run as service containers pinned by digest, each a fresh instance
 # with a throwaway admin made through the image's own CLI and a token made through its
-# API, so those jobs hold no secret. They run no CI runner, which their RUN_WAIT of 0
-# tells the re-run case.
+# API, so those jobs use no secret of the live environment. They run no CI runner, which
+# their RUN_WAIT of 0 tells the re-run case.
 #
 # The schema drift detector stays out of this lane on purpose: it is credential free on
 # every product, so a compromised token must not be able to blind it.
