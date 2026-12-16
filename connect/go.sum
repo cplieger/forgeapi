@@ -1,5 +1,5 @@
-github.com/cplieger/forgeapi/v3 v3.0.0-dev.72 h1:OneiNDBQUFqWsAuo2ikuq7GRP2Cw0fjzB0uavS2Ra8o=
-github.com/cplieger/forgeapi/v3 v3.0.0-dev.72/go.mod h1:DWj5gb5kYnAKjOU0ddXhyiW7rbzqeGzHKNqeSn0kA/8=
+github.com/cplieger/forgeapi/v3 v3.0.0-dev.73 h1:rhtYUUsXu54oQfIk9f4BK9hb5Q+nAhIQpeYazAMWmfQ=
+github.com/cplieger/forgeapi/v3 v3.0.0-dev.73/go.mod h1:vtJBmbk8SJIOWpw1M9wQTkk3Ov7ozUb334ZCbWkORDE=
 github.com/cplieger/go/apptest v1.0.0-dev.14 h1:cAlrUTWuOR4KiTaSaJuKRf6fB3F+sYKIgRR4u+Ntp+E=
 github.com/cplieger/go/apptest v1.0.0-dev.14/go.mod h1:TwU6lVR3b/sks8bhT+I6nUVFu9cd349sO4WHUf4unOg=
 github.com/cplieger/go/errcode v1.0.0-dev.7 h1:/nhIvtRO7/Zz/hk/9Gx6+gfNIBbUJWJAyIhVTZwxsCQ=
