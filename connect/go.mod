@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/cplieger/forgeapi/v3 v3.0.0-dev.72
-	github.com/cplieger/go/apptest v1.0.0-dev.12
+	github.com/cplieger/go/apptest v1.0.0-dev.13
 	github.com/cplieger/go/errcode v1.0.0-dev.7
 	github.com/cplieger/go/httpwire v1.0.0-dev.65
 	github.com/cplieger/go/jsonx v1.2.0-dev.9
