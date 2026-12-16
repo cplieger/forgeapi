@@ -2,9 +2,13 @@ package conformance
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -45,7 +49,7 @@ var pullLiveMutations = map[string]liveMutation{
 	},
 	"Client.MergePR":         {prepare: prepareMerge},
 	"Client.MergeResult":     {prepare: prepareMerge},
-	"Client.CancelAutoMerge": {prepare: prepareMerge},
+	"Client.CancelAutoMerge": {prepare: prepareMerge, answered: dotcomCancelRefusal},
 	"Client.SetDraft": {
 		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-draft") },
 	},
@@ -60,9 +64,7 @@ var pullLiveMutations = map[string]liveMutation{
 			openLanePR(t, l, s, "pr-request")
 		},
 	},
-	"Client.UpdateBranch": {
-		prepare: func(t *testing.T, l *lane, s *subject) { openLanePR(t, l, s, "pr-update") },
-	},
+	"Client.UpdateBranch": {prepare: prepareBehind},
 }
 
 // openedPR is what the lane fixes on a pull request it opened under the
@@ -87,6 +89,36 @@ func openLanePR(t *testing.T, l *lane, s *subject, kind string) {
 	s.pr = forgeapi.PRRef{Number: n}
 }
 
+// dotcomCancelRefusal takes the refusal the GitLab row states for
+// gitlab.com, request_invalid before any request.
+func dotcomCancelRefusal(_ *testing.T, l *lane, _ subject, err error) string {
+	fe, ok := errors.AsType[*forgeapi.Error](err)
+	if !ok || l.product != spec.GitLab || !l.onHost("gitlab.com") || fe.Code != forgeapi.CodeRequestInvalid || fe.Status != 0 {
+		return ""
+	}
+	return "the refusal the table states for gitlab.com, before any request"
+}
+
+// prepareBehind opens a pull request whose head lacks a commit its target
+// holds, so the update has something to bring in: both branches are cut from
+// the default branch with a commit each, and the sandbox's trunk is never
+// written.
+func prepareBehind(t *testing.T, l *lane, s *subject) {
+	t.Helper()
+	titled(s)
+	base := laneName("update-base")
+	mustBranchWithCommit(t, l, base)
+	s.source, s.target = laneName("pr-update"), base
+	mustBranchWithCommit(t, l, s.source)
+	n, err := l.openPR(t.Context(), s.prefix+prTitle, s.source, s.target)
+	if err != nil {
+		t.Fatalf("Setup: opening the pull request from %s: %v", s.source, err)
+	}
+	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
+	l.later(t, "waiting for the rebase the case asked for", func(ctx context.Context) error { return l.awaitRebased(ctx, n) })
+	s.pr = forgeapi.PRRef{Number: n}
+}
+
 // prepareMerge opens a pull request into a branch the setup makes, never the
 // sandbox's trunk, and confirms its head, its base and the repository's id.
 func prepareMerge(t *testing.T, l *lane, s *subject) {
@@ -107,6 +139,9 @@ func prepareMerge(t *testing.T, l *lane, s *subject) {
 	}
 	l.later(t, "closing the pull request the setup opened", func(ctx context.Context) error { return l.closePR(ctx, n) })
 	s.pr = forgeapi.PRRef{Number: n}
+	if err := l.awaitSettled(t.Context(), n); err != nil {
+		t.Fatalf("Setup: waiting for pull request %d to settle: %v", n, err)
+	}
 }
 
 // prepareChecksRerun pushes a commit the sandbox's own CI runs on, opens a
@@ -137,6 +172,67 @@ func prepareChecksRerun(t *testing.T, l *lane, s *subject) {
 	s.pr, s.ref = forgeapi.PRRef{Number: n}, sha
 }
 
+// gitlabUnsettled are the detailed merge statuses GitLab answers while it
+// still prepares or checks a merge request, which clear on their own
+// (doc/api/merge_requests.md "Merge status").
+var gitlabUnsettled = []string{"preparing", "checking", "unchecked", "approvals_syncing"}
+
+// awaitSettled returns once GitLab's read of merge request n shows a
+// status other than gitlabUnsettled, within the lane's bound; the other
+// families answer at once.
+func (l *lane) awaitSettled(ctx context.Context, n int) error {
+	if l.product != spec.GitLab {
+		return nil
+	}
+	deadline := time.Now().Add(l.settle)
+	for {
+		var mr struct {
+			Status string `json:"detailed_merge_status"`
+		}
+		if _, err := l.call(ctx, http.MethodGet, l.pullPath(n), nil, &mr); err != nil {
+			return err
+		}
+		if !slices.Contains(gitlabUnsettled, mr.Status) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("merge request %d still reads %s %s after it opened", n, mr.Status, l.settle)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+// awaitRebased returns once GitLab's read of merge request n shows no
+// rebase in progress, within the lane's bound: GitLab rebases in the
+// background, and a branch it is still rewriting refuses its deletion 400.
+// Gitea and Forgejo update before they answer; a GitHub branch deletion
+// reads its ref back (deleteGitHubRef).
+func (l *lane) awaitRebased(ctx context.Context, n int) error {
+	if l.product != spec.GitLab {
+		return nil
+	}
+	deadline := time.Now().Add(l.settle)
+	for {
+		var mr struct {
+			Rebasing bool `json:"rebase_in_progress"`
+		}
+		if _, err := l.call(ctx, http.MethodGet, l.pullPath(n)+"?include_rebase_in_progress=true", nil, &mr); err != nil {
+			return err
+		}
+		if !mr.Rebasing {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("merge request %d still reads a rebase in progress %s after the case", n, l.settle)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
+}
+
 // pullPath is one pull request's own route.
 func (l *lane) pullPath(n int) string {
 	if l.product == spec.GitLab {
@@ -158,9 +254,18 @@ func (l *lane) openPR(ctx context.Context, title, head, base string) (int, error
 	return got.of(l.product), nil
 }
 
-// closePR closes one pull request; closing a closed one is an answer on
-// every family, so this removal needs no read first.
+// closePR closes one pull request where a read shows it still open: Gitea
+// and Forgejo answer a merged pull request's close 412.
 func (l *lane) closePR(ctx context.Context, n int) error {
+	var pull struct {
+		State string `json:"state"`
+	}
+	if _, err := l.call(ctx, http.MethodGet, l.pullPath(n), nil, &pull); err != nil {
+		return err
+	}
+	if pull.State != "open" && pull.State != "opened" {
+		return nil
+	}
 	if l.product == spec.GitLab {
 		_, err := l.call(ctx, http.MethodPut, l.pullPath(n), map[string]string{"state_event": "close"}, nil)
 		return err

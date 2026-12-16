@@ -78,7 +78,7 @@ func TestALiveWhoamiNamingItsKindPassesOnlyFromGitea28(t *testing.T) {
 	account := got.(forgeapi.Account)
 	account.Kind = forgeapi.AccountKindUser
 	for major, want := range map[int]bool{28: false, 1: true} {
-		failures := liveCellFailures(atVersion(e, major), op, account, nil)
+		failures := liveCellFailures(atVersion(e, major), op, account, nil, nil)
 		if failed := slices.ContainsFunc(failures, func(f string) bool { return strings.Contains(f, "Kind") }); failed != want {
 			t.Errorf("liveCellFailures at Gitea %d over a Whoami of kind user = %q, want a Kind failure %t", major, failures, want)
 		}
@@ -117,10 +117,10 @@ func TestALiveForgejo16OpenAnswersTheReRunUnsupported(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: Open on the Forgejo 16 fixture: %v", err)
 	}
-	if failures := liveCellFailures(atVersion(e, 16), op, got, nil); len(failures) > 0 {
+	if failures := liveCellFailures(atVersion(e, 16), op, got, nil, nil); len(failures) > 0 {
 		t.Errorf("liveCellFailures at Forgejo 16 = %q, want none", failures)
 	}
-	failures := liveCellFailures(atVersion(e, 17), op, got, nil)
+	failures := liveCellFailures(atVersion(e, 17), op, got, nil, nil)
 	if !slices.ContainsFunc(failures, func(f string) bool { return strings.Contains(f, "RerunScope()") }) {
 		t.Errorf("liveCellFailures at Forgejo 17 over a connection answering no re-run = %q, want a RerunScope() failure", failures)
 	}

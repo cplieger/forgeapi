@@ -183,6 +183,12 @@ func laneCIName(kind string) string { return laneCIMark + laneRun() + "-" + kind
 // starts with.
 func laneTitlePrefix() string { return laneMark + laneRun() + " " }
 
+// onHost reports whether the lane's API root is on host.
+func (l *lane) onHost(host string) bool {
+	u, err := url.Parse(l.api)
+	return err == nil && u.Hostname() == host
+}
+
 // repoPath is the sandbox repository's own route on this product with rest
 // after it.
 func (l *lane) repoPath(rest string) string {
@@ -227,31 +233,68 @@ func (l *lane) send(ctx context.Context, method, address string, payload []byte,
 	default:
 		req.Header.Set("Authorization", "Bearer "+l.token)
 	}
-	resp, err := l.client.Do(req)
+	answer, err := l.do(req, payload)
 	if err != nil {
-		return 0, fmt.Errorf("%s %s: %w", method, address, err)
+		return answer.status, fmt.Errorf("%s %s: %w", method, address, err)
 	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFixtureBody))
-	if err != nil {
-		return resp.StatusCode, fmt.Errorf("%s %s: reading the answer: %w", method, address, err)
+	if answer.status == http.StatusTooManyRequests {
+		after := retryAfter(answer.header)
+		l.logf("%s %s answered 429 (RateLimit-Name %q, RateLimit-Remaining %q, Retry-After %q); retrying once after %s",
+			method, address, answer.header.Get("RateLimit-Name"), answer.header.Get("RateLimit-Remaining"), answer.header.Get("Retry-After"), after)
+		if err := sleepCtx(ctx, after); err != nil {
+			return 0, err
+		}
+		if answer, err = l.do(req, payload); err != nil {
+			return answer.status, fmt.Errorf("%s %s: %w", method, address, err)
+		}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		if slices.Contains(also, resp.StatusCode) {
-			return resp.StatusCode, nil
+	status, raw := answer.status, answer.body
+	if status < 200 || status > 299 {
+		if slices.Contains(also, status) {
+			return status, nil
 		}
 		// GitHub's support traces an answer by its request id alone.
-		if id := resp.Header.Get("X-GitHub-Request-Id"); id != "" {
-			return resp.StatusCode, fmt.Errorf("%s %s = status %d (X-GitHub-Request-Id %s): %s", method, address, resp.StatusCode, id, laneSnippet(raw, l.token))
+		if id := answer.header.Get("X-GitHub-Request-Id"); id != "" {
+			return status, fmt.Errorf("%s %s = status %d (X-GitHub-Request-Id %s): %s", method, address, status, id, laneSnippet(raw, l.token))
 		}
-		return resp.StatusCode, fmt.Errorf("%s %s = status %d: %s", method, address, resp.StatusCode, laneSnippet(raw, l.token))
+		return status, fmt.Errorf("%s %s = status %d: %s", method, address, status, laneSnippet(raw, l.token))
 	}
 	if out != nil && len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return resp.StatusCode, fmt.Errorf("%s %s: decoding the answer: %w", method, address, err)
+			return status, fmt.Errorf("%s %s: decoding the answer: %w", method, address, err)
 		}
 	}
-	return resp.StatusCode, nil
+	return status, nil
+}
+
+// laneAnswer is one answer as the lane reads it, its body read whole.
+type laneAnswer struct {
+	header http.Header
+	body   []byte
+	status int
+}
+
+// do sends req once, its body rebuilt from payload, after its host's pace
+// (paced).
+func (l *lane) do(req *http.Request, payload []byte) (laneAnswer, error) {
+	if payload != nil {
+		req.Body = io.NopCloser(bytes.NewReader(payload))
+	}
+	if p := paced(req.URL.Hostname()); p != nil {
+		if err := p.wait(req.Context()); err != nil {
+			return laneAnswer{}, err
+		}
+	}
+	resp, err := l.client.Do(req)
+	if err != nil {
+		return laneAnswer{}, err
+	}
+	defer resp.Body.Close()
+	a := laneAnswer{header: resp.Header, status: resp.StatusCode}
+	if a.body, err = io.ReadAll(io.LimitReader(resp.Body, maxFixtureBody)); err != nil {
+		return a, fmt.Errorf("reading the answer: %w", err)
+	}
+	return a, nil
 }
 
 // laneSnippetBytes bounds the refusal text a lane failure quotes.
@@ -561,13 +604,39 @@ func (l *lane) deleteBranch(ctx context.Context, name string) error {
 	var err error
 	switch l.product {
 	case spec.GitHub:
-		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/git/refs/heads/"+name), nil, nil, goneGitHub...)
+		err = l.deleteGitHubRef(ctx, "heads/"+name)
 	case spec.GitLab:
 		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/repository/branches/"+url.PathEscape(name)), nil, nil, gone...)
 	default:
 		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/branches/"+name), nil, nil, gone...)
 	}
 	return err
+}
+
+// deleteGitHubRef removes one ref and returns once a read of it answers
+// 404, sending the deletion again while it is still there, within the
+// lane's bound. GitHub answers 422 for a ref already gone and for one it
+// could not update, and a merge still writing its base branch can leave
+// that branch in place after the deletion answered.
+func (l *lane) deleteGitHubRef(ctx context.Context, ref string) error {
+	deadline := time.Now().Add(l.settle)
+	for {
+		if _, err := l.call(ctx, http.MethodDelete, l.repoPath("/git/refs/"+ref), nil, nil, goneGitHub...); err != nil {
+			return err
+		}
+		status, err := l.call(ctx, http.MethodGet, l.repoPath("/git/ref/"+ref), nil, nil, gone...)
+		switch {
+		case err != nil:
+			return err
+		case status == http.StatusNotFound:
+			return nil
+		case time.Now().After(deadline):
+			return fmt.Errorf("the ref %s of %s still reads %s after its deletion", ref, l.repo, l.settle)
+		}
+		if err := l.wait(ctx); err != nil {
+			return err
+		}
+	}
 }
 
 // createTag makes a lightweight tag at the default branch's head.
@@ -598,7 +667,7 @@ func (l *lane) deleteTag(ctx context.Context, name string) error {
 	var err error
 	switch l.product {
 	case spec.GitHub:
-		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/git/refs/tags/"+name), nil, nil, goneGitHub...)
+		err = l.deleteGitHubRef(ctx, "tags/"+name)
 	case spec.GitLab:
 		_, err = l.call(ctx, http.MethodDelete, l.repoPath("/repository/tags/"+url.PathEscape(name)), nil, nil, gone...)
 	default:

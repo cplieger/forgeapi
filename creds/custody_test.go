@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/filesafe/filesafetest"
 	"github.com/cplieger/go/masked"
@@ -893,21 +894,21 @@ func largestSuccessor(claim *Record) Record {
 
 func TestTheClaimReserveCountsEveryClaim(t *testing.T) {
 	t.Run("the_sequence_of_an_unrelated_write", func(t *testing.T) {
-		s, _ := reserveFile(t, 1, 0, func(st *fileState) { st.seq = maxSafeInteger - 2 })
+		s, _ := reserveFile(t, 1, 0, func(st *fileState) { st.seq = transport.MaxSafeInteger - 2 })
 		c, claim, ok, err := claimOf(t, s, "r0")
 		defer s.core.leave(c)
-		if err != nil || !ok || s.Mark().Seq != maxSafeInteger-1 {
+		if err != nil || !ok || s.Mark().Seq != transport.MaxSafeInteger-1 {
 			t.Fatalf("claim = %v, %v at seq %d, want it committed at 2^53-2", ok, err, s.Mark().Seq)
 		}
 		if err := createOne(t, s); !errors.Is(err, ErrStoreExhausted) {
 			t.Errorf("an unrelated Create = %v, want ErrStoreExhausted", err)
 		}
-		if _, ok, err := owe(t, s, c, successorOf(&claim, "access-2", "refresh-2")); err != nil || !ok || s.Mark().Seq != maxSafeInteger {
+		if _, ok, err := owe(t, s, c, successorOf(&claim, "access-2", "refresh-2")); err != nil || !ok || s.Mark().Seq != transport.MaxSafeInteger {
 			t.Errorf("the settlement = %v, %v at seq %d, want it committed at 2^53-1", ok, err, s.Mark().Seq)
 		}
 	})
 	t.Run("the_sequence_of_a_second_claim", func(t *testing.T) {
-		s, dir := reserveFile(t, 2, 0, func(st *fileState) { st.seq = maxSafeInteger - 3 })
+		s, dir := reserveFile(t, 2, 0, func(st *fileState) { st.seq = transport.MaxSafeInteger - 3 })
 		c, _, ok, err := claimOf(t, s, "r0")
 		defer s.core.leave(c)
 		if err != nil || !ok {
@@ -925,7 +926,7 @@ func TestTheClaimReserveCountsEveryClaim(t *testing.T) {
 		name     string
 		revision uint64
 		claims   bool
-	}{{"a_revision_with_room_for_both", maxSafeInteger - 2, true}, {"a_revision_without", maxSafeInteger - 1, false}} {
+	}{{"a_revision_with_room_for_both", transport.MaxSafeInteger - 2, true}, {"a_revision_without", transport.MaxSafeInteger - 1, false}} {
 		t.Run(c.name, func(t *testing.T) {
 			s, dir := reserveFile(t, 1, 0, func(st *fileState) { st.records["r0"].rec.Revision = c.revision })
 			before := fileOf(t, dir)
@@ -941,7 +942,7 @@ func TestTheClaimReserveCountsEveryClaim(t *testing.T) {
 			if err != nil || !ok {
 				t.Fatalf("claim = %v, %v", ok, err)
 			}
-			if got, ok, err := owe(t, s, cu, successorOf(&claim, "access-2", "refresh-2")); err != nil || !ok || got.Revision != maxSafeInteger {
+			if got, ok, err := owe(t, s, cu, successorOf(&claim, "access-2", "refresh-2")); err != nil || !ok || got.Revision != transport.MaxSafeInteger {
 				t.Errorf("the settlement = %d, %v, %v, want revision 2^53-1", got.Revision, ok, err)
 			}
 		})

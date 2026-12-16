@@ -60,9 +60,9 @@ func TestAReaderChecksTheDirectoryIsPrivate(t *testing.T) {
 		if err := os.Mkdir(dir, 0o750); err != nil {
 			t.Fatalf("Setup: %v", err)
 		}
-		r, err := OpenFileStoreReadOnly(dir, WithSealer(codecSealer()))
+		r, err := openReadOnly(dir, codecSealer())
 		if !errors.Is(err, ErrDirNotPrivate) || !errors.Is(err, filesafe.ErrModeTooOpen) || r != nil {
-			t.Errorf("OpenFileStoreReadOnly = %v, %v, want ErrDirNotPrivate carrying ErrModeTooOpen", r, err)
+			t.Errorf("openReadOnly = %v, %v, want ErrDirNotPrivate carrying ErrModeTooOpen", r, err)
 		}
 		if err != nil && (err.Error() != ErrDirNotPrivate.Error() || strings.Contains(err.Error(), marker)) {
 			t.Errorf("the error reads %q, want the sentinel's text alone", err)

@@ -2,6 +2,7 @@ package connect
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -30,9 +31,9 @@ func TestWireErrorAnswersEachRefusalWithItsCode(t *testing.T) {
 	}{
 		{name: "a_changed_connection", err: ErrConnectionChanged, code: codeChanged, owner: true},
 		{name: "a_consumed_grant", err: grantConsumed(opSave, forgeapi.FamilyGitHub), code: codeConsumed, owner: true},
-		{name: "an_unknown_outcome", err: outcomeUnknown(opSave, forgeapi.FamilyGitHub, creds.ErrNotAcknowledged), code: codeOutcome, owner: true},
+		{name: "an_unknown_outcome", err: outcomeUnknown(opSave, forgeapi.FamilyGitHub, creds.ErrNotAcknowledged), code: httpwire.CodeOutcomeUnknown, owner: true},
 		{name: "a_lost_store", err: storeFailed(opSave, forgeapi.FamilyGitHub, creds.ErrWriterLost, false), code: codeStoreFailed},
-		{name: "a_store_that_may_recover", err: storeFailed(opSave, forgeapi.FamilyGitHub, creds.ErrStorageFailed, true), code: codeStoreDown},
+		{name: "a_store_that_may_recover", err: storeFailed(opSave, forgeapi.FamilyGitHub, creds.ErrStorageFailed, true), code: httpwire.CodeStoreUnavailable},
 		{name: "an_invalid_connection", err: base(forgeapi.CodeConnectionInvalid, forgeapi.KindUnknown), code: codeInvalid, reason: forgeapi.CodeConnectionInvalid},
 		{name: "plain_http", err: base(forgeapi.CodePlaintextRefused, forgeapi.KindUnknown), code: codeInvalid, reason: forgeapi.CodePlaintextRefused},
 		{name: "no_forge_at_the_address", err: base(forgeapi.CodeFamilyUndetected, forgeapi.KindUnknown), code: codeUnknownProduct, reason: forgeapi.CodeFamilyUndetected},
@@ -100,5 +101,23 @@ func TestMissingGrantsNamesEachGrant(t *testing.T) {
 	d, ok := e.Detail.(CapsDetail)
 	if e.Code != codeCaps || !ok || len(d.Missing) != 1 || d.Missing[0] != string(forgeapi.CapReadMergeState) {
 		t.Errorf("answer = %+v, want forge_caps_insufficient naming read_merge_state", e)
+	}
+}
+
+// TestOnlyTheAppsRefusalAnswersAnAuthorizationStatus pins that 401 and 403
+// stay the app's answer about its own caller (RFC 9110 15.5.2, 15.5.4):
+// connection_forbidden is the one connect code at 403, none answers 401,
+// and the person declining the device sign-in answers 409.
+func TestOnlyTheAppsRefusalAnswersAnAuthorizationStatus(t *testing.T) {
+	for code, spec := range specs() {
+		switch {
+		case code == codeForbidden && spec.Status != http.StatusForbidden:
+			t.Errorf("%s answers %d, want 403", code, spec.Status)
+		case code != codeForbidden && (spec.Status == http.StatusUnauthorized || spec.Status == http.StatusForbidden):
+			t.Errorf("%s answers %d; a forge's refusal never answers 401 or 403", code, spec.Status)
+		}
+	}
+	if got := specs()[codeDeviceDenied].Status; got != http.StatusConflict {
+		t.Errorf("forge_device_denied answers %d, want 409", got)
 	}
 }

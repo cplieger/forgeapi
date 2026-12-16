@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed/v2"
 )
@@ -287,7 +288,7 @@ func TestTheEncoderRefusesWhatTheDecoderWould(t *testing.T) {
 		{func(st *fileState) { st.records["a"].rec.SettingsRevision = 0 }, "settings_revision_0"},
 		{func(st *fileState) { st.records["b"].rec.Binding = 1 }, "a_shared_binding"},
 		{func(st *fileState) { st.nextBinding = 2 }, "next_binding_not_above"},
-		{func(st *fileState) { st.seq = maxSafeInteger + 1 }, "seq_past_2_to_the_53_less_1"},
+		{func(st *fileState) { st.seq = transport.MaxSafeInteger + 1 }, "seq_past_2_to_the_53_less_1"},
 		{func(st *fileState) { st.store = [storeIDBytes]byte{} }, "a_zero_store"},
 		{func(st *fileState) { st.absent["a"] = 9; st.nextBinding = 10 }, "a_key_in_both_maps"},
 		{func(st *fileState) { st.absent[""] = 9; st.nextBinding = 10 }, "an_empty_key"},

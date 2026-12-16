@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/go/jsonx"
 )
 
 // unknown is every wire enum's member for a value the forge left untold.
@@ -71,20 +72,17 @@ type DeviceStatus string
 // Values answers the device sign-in states, in the document's order.
 func (DeviceStatus) Values() []string { return []string{"polling", "granted", "saved", "ended"} }
 
-// maxSafe is the largest integer a JavaScript number holds exactly.
-const maxSafe = 1<<53 - 1
-
 // ForgeID is an owner's numeric id on its forge.
 type ForgeID int64
 
 // Range bounds a ForgeID.
-func (ForgeID) Range() (lo, hi int64) { return 0, maxSafe }
+func (ForgeID) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
 
 // Millis is a duration in milliseconds.
 type Millis int64
 
 // Range bounds a Millis.
-func (Millis) Range() (lo, hi int64) { return 0, maxSafe }
+func (Millis) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
 
 // Evidence is what a verdict rests on: its source, the library's own words
 // for it, the version floor it names and the permissions it says are
@@ -116,13 +114,13 @@ type Token string
 // Bytes bounds a Token.
 func (Token) Bytes() (lo, hi int) { return 1, 8192 }
 
-// Handle names a device sign-in, as forge.device.start answered it.
+// Handle names a device sign-in, as forge.device.begin answered it.
 type Handle string
 
 // Bytes bounds a Handle.
 func (Handle) Bytes() (lo, hi int) { return 1, 64 }
 
-// Ticket is forge.check's sealed ticket, which forge.save takes back.
+// Ticket is forge.check's sealed ticket, which forge.connect takes back.
 type Ticket string
 
 // Bytes bounds a Ticket.
@@ -169,7 +167,7 @@ type DraftRequest[D any] struct {
 	Key        Key           `json:"key"`
 }
 
-// SaveRequest is forge.save's body: the draft forge.check was answered for,
+// SaveRequest is forge.connect's body: the draft forge.check was answered for,
 // with the ticket it answered.
 type SaveRequest[D any] struct {
 	Connection D             `json:"connection"`
@@ -180,7 +178,7 @@ type SaveRequest[D any] struct {
 	Ticket     Ticket        `json:"check_ticket"`
 }
 
-// StartRequest is forge.device.start's body: the connection a device
+// StartRequest is forge.device.begin's body: the connection a device
 // sign-in is for.
 type StartRequest[D any] struct {
 	Connection D   `json:"connection"`
@@ -197,7 +195,7 @@ type HandleParams struct {
 	Handle Handle `json:"handle"`
 }
 
-// RemoveQuery is forge.remove's query: the version the person confirmed.
+// RemoveQuery is forge.delete's query: the version the person confirmed.
 type RemoveQuery struct {
 	Version Version `json:"version"`
 }
@@ -211,18 +209,18 @@ type DetectResult struct {
 	Product    Product `json:"product"`
 }
 
-// SaveResult is forge.save's answer: the saved connection's version.
+// SaveResult is forge.connect's answer: the saved connection's version.
 type SaveResult struct {
 	Version Version `json:"version"`
 }
 
-// RemoveResult is forge.remove's answer: whether the forge ended the
+// RemoveResult is forge.delete's answer: whether the forge ended the
 // removed token.
 type RemoveResult struct {
 	Revoked bool `json:"revoked"`
 }
 
-// DeviceResult is a device sign-in as forge.device.start and
+// DeviceResult is a device sign-in as forge.device.begin and
 // forge.device.read answer it.
 type DeviceResult struct {
 	// Version is the saved connection's, once State is "saved".

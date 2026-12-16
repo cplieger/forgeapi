@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/credfile"
 	"github.com/cplieger/forgeapi/v3/internal/observe"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/sealed/v2"
 )
 
@@ -802,7 +803,7 @@ func custodyFailure(err error) error {
 func (s *fileStore) commit(b *observe.Batch, st *fileState, key string, family forgeapi.Family, limit int, claiming bool) error {
 	st.seq++
 	owing := s.claimed(st, key, claiming)
-	if exhausted(st) || st.seq+uint64(len(owing)) > maxSafeInteger || !revisionsLeft(owing) {
+	if exhausted(st) || st.seq+uint64(len(owing)) > transport.MaxSafeInteger || !revisionsLeft(owing) {
 		return ErrStoreExhausted
 	}
 	data, next, err := encodeChecked(s.sealer, st)
@@ -868,11 +869,11 @@ func (s *fileStore) acknowledge(b *observe.Batch, family forgeapi.Family) error 
 // exhausted reports whether a counter of st passed the largest the file
 // holds exactly.
 func exhausted(st *fileState) bool {
-	if st.seq > maxSafeInteger || st.nextBinding > maxSafeInteger {
+	if st.seq > transport.MaxSafeInteger || st.nextBinding > transport.MaxSafeInteger {
 		return true
 	}
 	for _, r := range st.records {
-		if r.rec.Revision > maxSafeInteger || r.rec.SettingsRevision > maxSafeInteger {
+		if r.rec.Revision > transport.MaxSafeInteger || r.rec.SettingsRevision > transport.MaxSafeInteger {
 			return true
 		}
 	}

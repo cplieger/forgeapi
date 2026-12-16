@@ -89,6 +89,16 @@ var pullOperations = []operation{
 	},
 }
 
+// directCancel is the canonical pull request's DirectCancel: a GitLab
+// self-managed project whose read carries no merge_trains_enabled answers
+// unknown, as its row says.
+func directCancel(p spec.Product) forgeapi.Support {
+	if p == spec.GitLab {
+		return forgeapi.SupportUnknown
+	}
+	return forgeapi.SupportYes
+}
+
 // pullChecks is the canonical pull request's fields at prefix.
 func pullChecks(prefix string, p spec.Product, g forgeapi.PullRequest) []check {
 	label := first(g.Labels)
@@ -131,7 +141,7 @@ func pullChecks(prefix string, p spec.Product, g forgeapi.PullRequest) []check {
 		eq(prefix+"Action.MergeBlocked", g.Action.MergeBlocked, forgeapi.MergeBlockNone),
 		eq(prefix+"Action.DirectMerge", g.Action.DirectMerge, forgeapi.SupportYes),
 		eq(prefix+"Action.DirectMergeRefusal", g.Action.DirectMergeRefusal, ""),
-		eq(prefix+"Action.DirectCancel", g.Action.DirectCancel, forgeapi.SupportYes),
+		eq(prefix+"Action.DirectCancel", g.Action.DirectCancel, directCancel(p)),
 		eq(prefix+"Action.DirectCancelRefusal", g.Action.DirectCancelRefusal, ""),
 		absent(prefix+"Action.Approvals", g.Action.Approvals, 2, forgeapi.CountUnknown),
 		absent(prefix+"Action.ChangesRequested", g.Action.ChangesRequested, 1, forgeapi.CountUnknown),

@@ -63,7 +63,7 @@ func Table(a *httpwire.Adapter) (*httpwire.Table, error) {
 			{Name: KeyScheme, Kind: httpwire.SchemeAPIKeyHeader, Param: "X-Key"},
 		},
 		Adapters: []httpwire.AdapterUse{{Adapter: a, Mount: []string{
-			connect.RowDetect, connect.RowCheck, connect.RowSave, connect.RowRemove, connect.RowDeviceStart, connect.RowDeviceRead,
+			connect.RowDetect, connect.RowCheck, connect.RowConnect, connect.RowDelete, connect.RowDeviceBegin, connect.RowDeviceRead,
 			connect.RowDeviceCancel,
 		}}},
 	}, nil

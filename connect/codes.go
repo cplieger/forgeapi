@@ -13,8 +13,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 )
 
-// The codes connect's rows answer: its own, and httpwire's built-in ones it
-// answers by name.
+// The codes connect's rows answer beside httpwire's built-in ones.
 const (
 	codeChanged           errcode.Code = "connection_changed"
 	codeBusy              errcode.Code = "connection_busy"
@@ -36,12 +35,9 @@ const (
 	codeRefused           errcode.Code = "forge_refused"
 	codeForbidden         errcode.Code = "connection_forbidden"
 
-	codeNotFound   errcode.Code = "not_found"
-	codeOutcome    errcode.Code = "outcome_unknown"
-	codeStoreDown  errcode.Code = "store_unavailable"
-	actionRetarget              = "secret_retarget"
-	reasonDraft                 = "draft"
-	busyRetry                   = time.Second
+	actionRetarget = "secret_retarget"
+	reasonDraft    = "draft"
+	busyRetry      = time.Second
 )
 
 // CapsDetail is forge_caps_insufficient's detail: the grant keys the forge
@@ -63,7 +59,7 @@ func specs() map[errcode.Code]httpwire.Spec {
 		codeDeviceBusy:        {Status: http.StatusTooManyRequests, Remediation: "Finish a sign-in in progress, or wait for one to expire, then start another.", NoEffect: true},
 		codeDeviceUnsupported: {Status: http.StatusBadRequest, Remediation: "Connect this forge with a token: it offers no device sign-in here.", NoEffect: true},
 		codeDeviceExpired:     {Status: http.StatusGone, Remediation: "Start the sign-in again.", NoEffect: true},
-		codeDeviceDenied:      {Status: http.StatusForbidden, Remediation: "Start the sign-in again and approve it on the forge.", NoEffect: true},
+		codeDeviceDenied:      {Status: http.StatusConflict, Remediation: "Start the sign-in again and approve it on the forge.", NoEffect: true},
 		codeCaps:              {Status: http.StatusUnprocessableEntity, Remediation: "Use a credential that holds the grants the detail names.", NoEffect: true, Detail: reflect.TypeFor[CapsDetail]()},
 		codeTokenInvalid:      {Status: http.StatusBadRequest, Remediation: "Use a token the forge accepts: this one was refused as not signed in.", NoEffect: true},
 		codeAppKeyInvalid:     {Status: http.StatusBadRequest, Remediation: "Fix the App key, its App id or its installation, then check it again.", NoEffect: true},
@@ -114,7 +110,7 @@ func owner() *httpwire.Owner {
 			"ErrSecretRetarget":   "a row answers it as the person action secret_retarget, through RequirePerson",
 			"ErrCommitMisuse":     "it reaches only the consumer's own Commit, never a row's answer",
 			"ErrConfigInvalid":    "New answers it at start, before any row is built",
-			"ErrVersionInvalid":   "the binder refuses a malformed version as bad_query before forge.remove's handler",
+			"ErrVersionInvalid":   "the binder refuses a malformed version as bad_query before forge.delete's handler",
 			"ErrCapsInsufficient": "a save answers it as a MissingGrantsError, which carries the grants",
 			"ErrClosed":           "an app closes its Connector as it stops serving, so a row racing that answers internal_error",
 		},
@@ -139,11 +135,11 @@ var ownerCodes = []httpwire.OwnerCode{
 		return &httpwire.Error{Code: codeInvalid, Reason: reasonDraft}
 	}},
 	{Err: ErrReconnectRequired, Code: codeReconnect},
-	{Err: ErrOutcomeUnknown, Code: codeOutcome},
+	{Err: ErrOutcomeUnknown, Code: httpwire.CodeOutcomeUnknown},
 	{Err: ErrConnectionBusy, Code: codeBusy, Answer: func(error, time.Time) *httpwire.Error {
 		return &httpwire.Error{Code: codeBusy, RetryAfter: busyRetry}
 	}},
-	{Err: ErrDeviceNotFound, Code: codeNotFound},
+	{Err: ErrDeviceNotFound, Code: httpwire.CodeNotFound},
 	{Err: ErrDeviceBusy, Code: codeDeviceBusy},
 	{Err: ErrDevicePending, Code: codeDevicePending},
 	{Err: ErrGrantConsumed, Code: codeConsumed},
@@ -184,7 +180,7 @@ func wireError(err error) error {
 	e := &httpwire.Error{Code: baseCode(fe), Reason: fe.Code}
 	if e.Code == codeStoreFailed {
 		if fe.Retryable {
-			e.Code = codeStoreDown
+			e.Code = httpwire.CodeStoreUnavailable
 		}
 		e.Reason = ""
 	}
@@ -236,5 +232,5 @@ func endedCode(err error) string {
 	if fe, ok := errors.AsType[*forgeapi.Error](err); ok {
 		return string(baseCode(fe))
 	}
-	return "internal_error"
+	return string(httpwire.CodeInternalError)
 }

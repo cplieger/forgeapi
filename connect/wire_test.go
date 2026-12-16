@@ -64,9 +64,9 @@ func TestCheckAnswersTheGrantOnTheWire(t *testing.T) {
 	f := githubtest.New(t, forgeapi.ProductGHES)
 	f.SetUser(&githubtest.User{Login: "person", ID: 7})
 	f.Owners.Add(forgeapi.Owner{Login: "example-org", ForgeID: 100, Kind: forgeapi.OwnerOrg})
-	f.Answer("GET /orgs/example-org/repos", http.StatusOK, `[{"id":5,"name":"app","full_name":"example-org/app","private":true,"owner":{"id":100,"login":"example-org","type":"Organization"}}]`)
-	f.Answer("GET /repos/example-org/app/issues", http.StatusOK, `[]`)
-	f.Answer("GET /repos/example-org/app/pulls", http.StatusNotFound, `{"message":"Not Found"}`)
+	f.Answer("GET /orgs/example-org/repos", http.StatusOK, nil, `[{"id":5,"name":"app","full_name":"example-org/app","private":true,"owner":{"id":100,"login":"example-org","type":"Organization"}}]`)
+	f.Answer("GET /repos/example-org/app/issues", http.StatusOK, nil, `[]`)
+	f.Answer("GET /repos/example-org/app/pulls", http.StatusNotFound, nil, `{"message":"Not Found"}`)
 	rc := newRowsCaseOn(t, f, forgeOptions, nil, nil)
 	const token = "github_pat_placeholder"
 	body := checkBody(t, rc, token, `,"probe":{"owner":"example-org","needs":["issues:read","pull_requests:read"]}`)
@@ -206,9 +206,9 @@ func TestTheRowsWriteNoSecretToTheirLog(t *testing.T) {
 	if err := json.Unmarshal(checkBody(t, rc, "ghp_secretone", ""), &ck); err != nil {
 		t.Fatalf("forge.check body = %v", err)
 	}
-	rc.send(t, http.MethodPost, "/api/forges/save", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secrettwo","check_ticket":"x"}`, "s1", "")
+	rc.send(t, http.MethodPost, "/api/forges/connect", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secrettwo","check_ticket":"x"}`, "s1", "")
 	rc.locked.Store(true)
-	sv := rc.send(t, http.MethodPost, "/api/forges/save", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secretone","check_ticket":"`+ck.Ticket+`"}`, "s1", "")
+	sv := rc.send(t, http.MethodPost, "/api/forges/connect", `{"key":"forge","connection":`+rc.conn("")+`,"token":"ghp_secretone","check_ticket":"`+ck.Ticket+`"}`, "s1", "")
 	rc.locked.Store(false)
 	bad := rc.send(t, http.MethodPost, "/api/forges/check", `{"key":"forge","connection":`+rc.conn(`,"note":"unreadable"`)+`,"token":"ghp_secretthree"}`, "s1", "")
 	if sv.env.Code != "store_unavailable" || bad.env.Code != "internal_error" {

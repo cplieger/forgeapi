@@ -31,7 +31,10 @@ func ResealHook(dir string, opts ...Option) sealed.ResealHook {
 }
 
 func pendingIn(ctx context.Context, dir string, s *sealed.Sealer) (sealed.ResealPending, error) {
-	r, err := OpenFileStoreReadOnly(dir, WithSealer(s))
+	if !sealerHolds(s) {
+		return sealed.ResealPending{}, ErrNoSealer
+	}
+	r, err := openReadOnly(dir, s)
 	if err != nil {
 		return sealed.ResealPending{}, err
 	}

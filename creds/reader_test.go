@@ -20,9 +20,9 @@ import (
 
 func openReader(t *testing.T, dir string) *ReadOnlyFileStore {
 	t.Helper()
-	r, err := OpenFileStoreReadOnly(dir, WithSealer(codecSealer()))
+	r, err := openReadOnly(dir, codecSealer())
 	if err != nil {
-		t.Fatalf("Setup: OpenFileStoreReadOnly = %v", err)
+		t.Fatalf("Setup: openReadOnly = %v", err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	return r
@@ -281,29 +281,28 @@ func TestAReaderRefuses(t *testing.T) {
 			t.Errorf("Snapshot = %v, want context.Canceled", err)
 		}
 	})
-	t.Run("a_sealer_whose_key_is_gone", func(t *testing.T) {
-		dir := storeDir(t)
-		mustCreate(t, openStore(t, dir), "k", 0, storeRecord(t, "token"))
-		r := openReader(t, dir)
-		r.sealer = &sealed.Sealer{}
-		if _, err := r.Snapshot(t.Context()); !errors.Is(err, ErrNoSealer) {
-			t.Errorf("Snapshot = %v, want ErrNoSealer", err)
-		}
-	})
 }
 
-func TestOpenReadOnlyWithoutASealerIsRefused(t *testing.T) {
-	for _, c := range []struct {
-		opts []Option
+func TestOpenReadOnlyWithoutAKeyIsRefused(t *testing.T) {
+	stored := func(t *testing.T) string {
+		dir := storeDir(t)
+		mustCreate(t, openStore(t, dir), "k", 0, storeRecord(t, "token"))
+		return dir
+	}
+	for _, k := range []struct {
+		key  *sealed.Opener
 		name string
-	}{
-		{nil, "no_option"},
-		{[]Option{WithSealer(nil)}, "a_nil_sealer"},
-		{[]Option{WithSealer(sealed.New([32]byte{}))}, "a_sealer_with_no_key"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			if r, err := OpenFileStoreReadOnly(privateDir(t), c.opts...); !errors.Is(err, ErrNoSealer) || r != nil {
-				t.Errorf("OpenFileStoreReadOnly = %v, %v, want ErrNoSealer", r, err)
+	}{{nil, "a_nil_opener"}, {new(sealed.Opener), "an_opener_holding_no_key"}} {
+		t.Run(k.name, func(t *testing.T) {
+			for _, d := range []struct {
+				dir  func(t *testing.T) string
+				name string
+			}{{privateDir, "an_empty_directory"}, {stored, "a_stored_record"}} {
+				t.Run(d.name, func(t *testing.T) {
+					if r, err := OpenFileStoreReadOnly(d.dir(t), k.key); !errors.Is(err, ErrNoSealer) || r != nil {
+						t.Errorf("OpenFileStoreReadOnly = %v, %v, want ErrNoSealer", r, err)
+					}
+				})
 			}
 		})
 	}

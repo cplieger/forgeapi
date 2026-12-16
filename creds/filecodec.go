@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed/v2"
 )
@@ -40,9 +41,9 @@ const (
 	openCurrent
 	// openStale opened under the previous key only.
 	openStale
-	// openUnopenable did not open, under no key the sealer holds or for no
-	// purpose of this record and field; the record's field is zero and the
-	// file's value is kept as it is.
+	// openUnopenable did not open, under no key the file was read with or
+	// for no purpose of this record and field; the record's field is zero
+	// and the file's value is kept as it is.
 	openUnopenable
 )
 
@@ -264,14 +265,20 @@ func (w *fileWriter) sealed(key string, r *row, f field, payload []byte) {
 	w.text(fieldNames[f], value)
 }
 
+// opener is the open half [sealed.Sealer] and [sealed.Opener] share, so the
+// writer and the reader decode a file the same way.
+type opener interface {
+	OpenAtRest(purpose sealed.Purpose, value string) (payload []byte, current bool, err error)
+}
+
 // decodeFile answers the state data holds, ErrFileInvalid where data is not
 // one credential file, or ErrNoSealer. A sealed value that does not open is
 // no refusal: its row reports it.
-func decodeFile(s *sealed.Sealer, data []byte) (*fileState, error) {
+func decodeFile(key opener, data []byte) (*fileState, error) {
 	if len(data) > maxFileBytes {
 		return nil, ErrFileInvalid
 	}
-	r := fileReader{dec: jsontext.NewDecoder(bytes.NewReader(data)), sealer: s}
+	r := fileReader{dec: jsontext.NewDecoder(bytes.NewReader(data)), key: key}
 	st, err := r.file()
 	if err != nil {
 		return nil, err
@@ -315,8 +322,8 @@ func (st *fileState) issuedOnce() bool {
 // fileReader walks the file with jsontext, whose defaults refuse invalid
 // UTF-8 and a member named twice in one object, names compared unescaped.
 type fileReader struct {
-	dec    *jsontext.Decoder
-	sealer *sealed.Sealer
+	dec *jsontext.Decoder
+	key opener
 }
 
 func (r *fileReader) next() (jsontext.Token, error) {
@@ -368,7 +375,7 @@ func (r *fileReader) counter() (uint64, error) {
 		return 0, ErrFileInvalid
 	}
 	n, err := strconv.ParseUint(tok.String(), 10, 64)
-	if err != nil || n < 1 || n > maxSafeInteger {
+	if err != nil || n < 1 || n > transport.MaxSafeInteger {
 		return 0, ErrFileInvalid
 	}
 	return n, nil
@@ -710,7 +717,7 @@ func (r *fileReader) openRecords(st *fileState) error {
 // row's record. A value that does not open leaves the field zero and is
 // reported, not refused.
 func (r *fileReader) openField(store [storeIDBytes]byte, key string, rw *row, f field) error {
-	payload, current, err := r.sealer.OpenAtRest(purposeOf(store, key, &rw.rec, f), rw.sealed[f])
+	payload, current, err := r.key.OpenAtRest(purposeOf(store, key, &rw.rec, f), rw.sealed[f])
 	switch {
 	case errors.Is(err, sealed.ErrNoKey):
 		return ErrNoSealer

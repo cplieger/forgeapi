@@ -36,7 +36,10 @@ func generate(t *testing.T) []byte {
 	dir := t.TempDir()
 	doc := filepath.Join(dir, "openapi.gen.json")
 	reg := wirefixture.Registry(d)
-	if err := reg.Generate(t.Context(), wiregen.WithTSDir(dir), wiregen.WithOpenAPIFiles(doc)); err != nil {
+	// Generate refuses a Table without reference files; connect serves no
+	// reference, so the pages stay in the temp dir and only the document is golden.
+	if err := reg.Generate(t.Context(), wiregen.WithTSDir(dir), wiregen.WithOpenAPIFiles(doc),
+		wiregen.WithReferenceFiles(filepath.Join(dir, "api-reference.html"), filepath.Join(dir, "api-reference.md"))); err != nil {
 		t.Fatalf("Generate = %v", err)
 	}
 	got, err := os.ReadFile(doc)
@@ -121,29 +124,29 @@ func (d *document) op(t *testing.T, id string) operation {
 }
 
 // TestTheDocumentTakesNoIfMatch holds the generated contract to the
-// preconditions the rows take: forge.save's ticket in its body and
-// forge.remove's version as a required query key, neither an If-Match.
+// preconditions the rows take: forge.connect's ticket in its body and
+// forge.delete's version as a required query key, neither an If-Match.
 func TestTheDocumentTakesNoIfMatch(t *testing.T) {
 	d := readFixture(t)
-	for _, id := range []string{connect.RowSave, connect.RowRemove} {
+	for _, id := range []string{connect.RowConnect, connect.RowDelete} {
 		for _, p := range d.op(t, id).Parameters {
 			if p.Name == "If-Match" {
 				t.Errorf("%s takes If-Match, want none", id)
 			}
 		}
 	}
-	rm := d.op(t, connect.RowRemove)
+	rm := d.op(t, connect.RowDelete)
 	if !slices.Contains(rm.Parameters, parameter{Name: "version", In: "query", Required: true}) {
-		t.Errorf("forge.remove parameters = %+v, want a required version query key", rm.Parameters)
+		t.Errorf("forge.delete parameters = %+v, want a required version query key", rm.Parameters)
 	}
-	sv := d.op(t, connect.RowSave)
+	sv := d.op(t, connect.RowConnect)
 	if sv.RequestBody == nil {
-		t.Fatal("forge.save has no request body")
+		t.Fatal("forge.connect has no request body")
 	}
 	ref := sv.RequestBody.Content["application/json"].Schema.Ref
 	name := ref[len("#/components/schemas/"):]
 	if !slices.Contains(d.Components.Schemas[name].Required, "check_ticket") {
-		t.Errorf("forge.save's body %s requires %q, want check_ticket among them", name, d.Components.Schemas[name].Required)
+		t.Errorf("forge.connect's body %s requires %q, want check_ticket among them", name, d.Components.Schemas[name].Required)
 	}
 }
 
@@ -152,8 +155,8 @@ func TestTheDocumentTakesNoIfMatch(t *testing.T) {
 // caller does not hold.
 func TestTheDocumentCancelsByHandle(t *testing.T) {
 	d := readFixture(t)
-	if _, ok := d.Paths["/api/forges/devices/{handle}"]["delete"]; !ok {
-		t.Fatal("the document has no DELETE /api/forges/devices/{handle}")
+	if _, ok := d.Paths["/api/forges/devices/{handle}/cancel"]["post"]; !ok {
+		t.Fatal("the document has no POST /api/forges/devices/{handle}/cancel")
 	}
 	op := d.op(t, connect.RowDeviceCancel)
 	if !slices.Contains(op.Parameters, parameter{Name: "handle", In: "path", Required: true}) {

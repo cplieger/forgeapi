@@ -1,6 +1,14 @@
 # Upgrading
 
-This page lists, newest first, what each breaking release of forgeapi changed and the edits a consumer makes for it. Do the edits of every release between your version and the new one, oldest first.
+This page lists, newest first, what each breaking change of forgeapi changed and the edits a consumer makes for it. To find the steps between your pin and the new one, run `git diff <your tag>..<new tag> -- docs/migrating.md`, and do the edits it adds oldest first.
+
+## The read-only store takes sealed's read-only opener
+
+This change lets git's credential helper read the store while your server holds the key file. `creds.OpenFileStoreReadOnly` takes the read-only opener of `github.com/cplieger/go/sealed/v2` `v2.0.0-dev.9` and no options. sealed's own [upgrading notes](https://github.com/cplieger/go/blob/sealed/v2.0.0-dev.9/sealed/docs/migrating.md) from `v2.0.0-dev.6` on apply to your code.
+
+### Edits, in order
+
+1. Open the reader's key with `sealed.OpenKeyFileReadOnly(ctx, path)` in place of `sealed.OpenKeyFile`, and pass the `*sealed.Opener` it answers as `creds.OpenFileStoreReadOnly`'s second argument, dropping the options: `creds.OpenFileStoreReadOnly(dir, key)` where you passed `creds.OpenFileStoreReadOnly(dir, creds.WithSealer(keys.Sealer()))`. Remove the `Close` of that key file, since the opener holds no file. A nil opener, or one holding no key, answers `creds.ErrNoSealer`.
 
 ## Upgrading to v3.0.0-dev.67
 
@@ -18,7 +26,7 @@ The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with it
 
 1. Pass `githubtest.Fake.Answer` a header as its third argument, `nil` for the answer `v3.0.0-dev.66` gave, as `gitlabtest` and `giteatest` already take one. A header it names replaces the fake's own of that name.
 
-### From v3.0.0-dev.16
+### Pull request calls for a consumer still on v3.0.0-dev.16
 
 A consumer still on `v3.0.0-dev.16` that waited for pull requests and the merge does the edits of every section from `v3.0.0-dev.17` on, then these. Each operation is now a method on the `*forgeapi.Client` that `Open` answers, in place of the family client's method or the `PullRequests` and `Merges` interfaces.
 
@@ -71,7 +79,7 @@ The added operations, each answered on GitHub, GitLab, Gitea and Forgejo with it
 3. Expect `ListRepos(WithOwner(user))` on a GitLab user whose first page of projects is empty, under `WithVisibility` only where the user has no project at any level, to carry `Page.Partial` with `PartialProfileHidden`, since GitLab answers a private profile the same way, and `ListAll` over it to answer `CodeListIncomplete`, where `v3.0.0-dev.50` answered an empty complete page.
 4. Expect `CapCanPush` of an archived GitHub, Gitea or Forgejo repository to answer no, as GitLab's already did, and a GitHub write to an archived repository, such as a `github/actions` variable write, to be refused with `CodeRepoArchived` where it was a forbidden with no code.
 
-### From v3.0.0-dev.16
+### Work-item calls for a consumer still on v3.0.0-dev.16
 
 A consumer still on `v3.0.0-dev.16` that waited for the work-item operations does the edits of every section from `v3.0.0-dev.17` on, then these. Each operation is now a method on the `*forgeapi.Client` that `Open` answers, in place of the family client's method or the `Issues`, `Labels`, `Checks` and `Releases` interfaces.
 
@@ -201,7 +209,7 @@ A consumer still on `v3.0.0-dev.13` for its credentials takes every section from
 
 ### The git credential helper
 
-1. Replace `gitcred.New(store)` and `gitcred.NewFor(store, keys)` with `gitcred.New(reader, opts...)` over `creds.OpenFileStoreReadOnly(dir, creds.WithSealer(sealer))`, the helper process opening the same key file as the writer. Remove a check that the directory exists, since a missing one reads as no record, and the list of keys you passed `NewFor`: every record the store holds is served.
+1. Replace `gitcred.New(store)` and `gitcred.NewFor(store, keys)` with `gitcred.New(reader, opts...)` over `creds.OpenFileStoreReadOnly(dir, key)`, where `key` is the `*sealed.Opener` that `sealed.OpenKeyFileReadOnly(ctx, path)` answers for the writer's key file. Remove a check that the directory exists, since a missing one reads as no record, and the list of keys you passed `NewFor`: every record the store holds is served.
 2. Expect the helper to write `quit=1` when it declines a remote a record owns, so git asks no later helper for it, and for every remote while it cannot read the store, and `Counters.HelperDecline` to count the reasons `unowned_origin`, `input_invalid`, `path_required`, `ambiguous_owner`, `expired`, `refreshing`, `reconnect_required`, `spent`, `no_account` and `store_unreadable`.
 3. Set `credential.useHttpPath` for an origin where a connection is saved under a path, such as `https://host/gitlab`: the helper declines that origin's remotes without a path as `path_required`.
 
