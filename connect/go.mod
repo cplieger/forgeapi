@@ -9,7 +9,7 @@ require (
 	github.com/cplieger/go/httpwire v1.0.0-dev.65
 	github.com/cplieger/go/jsonx v1.2.0-dev.10
 	github.com/cplieger/go/masked v1.1.0-dev.3
-	github.com/cplieger/go/sealed/v2 v2.0.0-dev.9
+	github.com/cplieger/go/sealed/v2 v2.0.0-dev.11
 	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.55
 )
 
