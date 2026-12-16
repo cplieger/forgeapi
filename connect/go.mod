@@ -18,7 +18,7 @@ require (
 	github.com/cplieger/go/health/v2 v2.1.0-dev.11 // indirect
 	github.com/cplieger/go/httpcache v1.2.0-dev.15 // indirect
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.16 // indirect
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.47 // indirect
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.48 // indirect
 	github.com/cplieger/go/slogx v1.2.0-dev.6 // indirect
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.29 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.10 // indirect
