@@ -18,9 +18,6 @@ const gheSuffix = ".ghe.com"
 // dotcomAPIBase is github.com's API root.
 const dotcomAPIBase = "https://api.github.com"
 
-// An Enterprise Server's roots under its web base. The document and upload
-// endpoints sit beside the versioned REST root rather than under it, so
-// [DocumentURL] and [UploadRoot] place theirs in that root's place.
 const (
 	applianceAPIPath      = "/api/v3"
 	applianceDocumentPath = "/api/graphql"

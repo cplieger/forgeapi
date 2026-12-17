@@ -118,8 +118,8 @@ func TestARequestKeepsTheAPIBasesEscapedMount(t *testing.T) {
 	}
 }
 
-// A scoped IPv6 base's zone reaches the wire escaped, as an address must spell
-// it for Go's client to parse it.
+// A request on a scoped IPv6 base hands the RoundTripper an address whose zone
+// is escaped: Go's client refuses to parse one with a bare %.
 func TestARequestOnAScopedIPv6BaseKeepsItsZone(t *testing.T) {
 	var sent string
 	wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -132,7 +132,7 @@ func TestARequestOnAScopedIPv6BaseKeepsItsZone(t *testing.T) {
 		t.Fatalf("Do = %v, want nil", err)
 	}
 	if want := "http://[fe80::1%25eth0]:8080/api/v1/version"; sent != want {
-		t.Errorf("the wire was sent %q, want %q", sent, want)
+		t.Errorf("the RoundTripper was handed %q, want %q", sent, want)
 	}
 }
 

@@ -41,9 +41,6 @@ func TestTheDocumentEndpointIsDerivedPerProduct(t *testing.T) {
 	}
 }
 
-// A named REST root ending in /api/v3 keeps its mount as it escapes it and
-// matches /api/v3 once each segment is decoded; any other root takes /graphql
-// under itself.
 func TestTheDocumentEndpointKeepsTheRESTRootsSpelling(t *testing.T) {
 	for _, test := range []struct{ name, api, want string }{
 		{name: "an escaped mount", api: "https://forge.example/team%3Ablue/api/v3", want: "https://forge.example/team%3Ablue/api/graphql"},

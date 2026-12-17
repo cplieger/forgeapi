@@ -48,8 +48,10 @@ func staticConn(t testing.TB, conn Connection, token string, opts ...Option) *Co
 type githubInstance struct {
 	// own is the instance identity every client of it takes, from
 	// [FakeInstance].
-	own      Option
-	server   *httptest.Server
+	own    Option
+	server *httptest.Server
+	// mount is the escaped path the client's web base names on server.
+	mount    string
 	headers  http.Header
 	bodies   map[string]string
 	types    map[string]string
@@ -154,11 +156,17 @@ type githubHarness struct {
 	logs     *bytes.Buffer
 }
 
-// githubNewHarness builds a client over an httptest server answering from routes, which map
-// "METHOD /escaped-path" onto the body to serve. A route no entry matches answers 500
+// githubNewHarness builds a client over [githubNewServedInstance].
+func githubNewHarness(t *testing.T, routes map[string]string, opts ...Option) *githubHarness {
+	t.Helper()
+	return githubNewHarnessOver(t, githubNewServedInstance(t, routes), opts...)
+}
+
+// githubNewServedInstance is an instance on an httptest server answering from routes, which
+// map "METHOD /escaped-path" onto the body to serve. A route no entry matches answers 500
 // with a message naming it, so a client reaching an undocumented route fails the test
 // rather than reading a body it was not meant to see.
-func githubNewHarness(t *testing.T, routes map[string]string, opts ...Option) *githubHarness {
+func githubNewServedInstance(t *testing.T, routes map[string]string) *githubInstance {
 	t.Helper()
 	in := githubNewInstance()
 	maps.Copy(in.routes, routes)
@@ -195,7 +203,7 @@ func githubNewHarness(t *testing.T, routes map[string]string, opts ...Option) *g
 		}
 	}))
 	t.Cleanup(in.server.Close)
-	return githubNewHarnessOver(t, in, opts...)
+	return in
 }
 
 // githubNewHarnessOver wires a client onto an instance a caller already built.
@@ -211,7 +219,7 @@ func githubNewHarnessOver(t *testing.T, in *githubInstance, opts ...Option) *git
 		WithLogger(slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
 	}
 	opts = append(base, opts...)
-	client, err := githubOpen(staticConn(t, Connection{WebBaseURL: in.server.URL}, githubTestToken, opts...), time.Now, opts...)
+	client, err := githubOpen(staticConn(t, Connection{WebBaseURL: in.server.URL + in.mount}, githubTestToken, opts...), time.Now, opts...)
 	if err != nil {
 		t.Fatalf("Setup: New(%q): %v", in.server.URL, err)
 	}
