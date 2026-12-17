@@ -174,45 +174,98 @@ func TestDecodeRepoRef_answers_the_canonical_encoding_as_its_id(t *testing.T) {
 	}
 }
 
-func TestValidateSelector_takes_a_namespaced_path_on_gitlab(t *testing.T) {
-	for selector, valid := range map[string]bool{
-		"group/project": true, "group/sub/project": true, "123": false, "project": false, "": false,
-	} {
-		err := forgeapi.ValidateSelector(forgeapi.FamilyGitLab, selector)
-		var fe *forgeapi.Error
-		switch {
-		case valid && err != nil:
-			t.Errorf("ValidateSelector(gitlab, %q) = %v, want nil", selector, err)
-		case !valid && (!errors.As(err, &fe) || fe.Code != forgeapi.CodeRepoRefInvalid):
-			t.Errorf("ValidateSelector(gitlab, %q) = %v, want code %q", selector, err, forgeapi.CodeRepoRefInvalid)
+// selectorCase is one selector a family's paths take or refuse.
+type selectorCase struct {
+	name     string
+	selector string
+	family   forgeapi.Family
+	valid    bool
+}
+
+// selectorCases is the one table ValidateSelector and RepoAt are both held
+// to: GitLab takes a namespaced path up to 20 separators deep, GitHub and
+// Gitea an owner and a name, and every family the path value rule.
+func selectorCases() []selectorCase {
+	deep := strings.TrimSuffix(strings.Repeat("g/", 21), "/")
+	cases := []selectorCase{
+		{name: "gitlab_group_and_project", family: forgeapi.FamilyGitLab, selector: "group/project", valid: true},
+		{name: "gitlab_subgroup", family: forgeapi.FamilyGitLab, selector: "group/sub/project", valid: true},
+		{name: "gitlab_upper_case", family: forgeapi.FamilyGitLab, selector: "Group/Sub/Project", valid: true},
+		{name: "gitlab_at_the_depth_bound", family: forgeapi.FamilyGitLab, selector: deep, valid: true},
+		{name: "gitlab_past_the_depth_bound", family: forgeapi.FamilyGitLab, selector: deep + "/g"},
+		{name: "gitlab_project_id", family: forgeapi.FamilyGitLab, selector: "123"},
+		{name: "gitlab_project_only", family: forgeapi.FamilyGitLab, selector: "project"},
+		{name: "gitlab_empty", family: forgeapi.FamilyGitLab},
+		{name: "unknown_owner_and_name", family: forgeapi.FamilyUnknown, selector: "owner/name", valid: true},
+		{name: "unknown_subgroup", family: forgeapi.FamilyUnknown, selector: "group/sub/project"},
+	}
+	for _, family := range []forgeapi.Family{forgeapi.FamilyGitHub, forgeapi.FamilyGitea} {
+		for _, c := range []selectorCase{
+			{name: "owner_and_name", selector: "owner/name", valid: true},
+			{name: "upper_case", selector: "Owner/Name", valid: true},
+			{name: "at_the_byte_cap", selector: "o/" + strings.Repeat("a", 510), valid: true},
+			{name: "over_the_byte_cap", selector: "o/" + strings.Repeat("a", 511)},
+			{name: "name_only", selector: "foo"},
+			{name: "empty"},
+			{name: "subgroup", selector: "group/sub/project"},
+			{name: "dot_dot_name", selector: "owner/.."},
+			{name: "dot_name", selector: "owner/."},
+			{name: "empty_owner", selector: "/name"},
+			{name: "trailing_separator", selector: "owner/"},
+			{name: "space", selector: "owner/na me"},
+			{name: "percent_escape", selector: "owner%2Fname"},
+			{name: "query", selector: "owner/name?x"},
+			{name: "non_ascii", selector: "owner/ünï"},
+		} {
+			c.name, c.family = family.String()+"_"+c.name, family
+			cases = append(cases, c)
 		}
+	}
+	return cases
+}
+
+func TestValidateSelector_takes_the_familys_own_selector_form(t *testing.T) {
+	for _, test := range selectorCases() {
+		t.Run(test.name, func(t *testing.T) {
+			err := forgeapi.ValidateSelector(test.family, test.selector)
+			if test.valid {
+				if err != nil {
+					t.Errorf("ValidateSelector(%v, %q) = %v, want nil", test.family, test.selector, err)
+				}
+				return
+			}
+			if problem := localRefusal(err, forgeapi.CodeRepoRefInvalid); problem != nil {
+				t.Errorf("ValidateSelector(%v, %q): %v", test.family, test.selector, problem)
+			}
+		})
 	}
 }
 
-func TestValidateSelector_takes_an_owner_and_a_name_on_github_and_gitea(t *testing.T) {
-	for _, family := range []forgeapi.Family{forgeapi.FamilyGitHub, forgeapi.FamilyGitea} {
-		for _, test := range []struct {
-			name     string
-			selector string
-			valid    bool
-		}{
-			{name: "owner_and_name", selector: "owner/name", valid: true},
-			{name: "name_only", selector: "foo"},
-			{name: "empty", selector: ""},
-		} {
-			t.Run(family.String()+"_"+test.name, func(t *testing.T) {
-				err := forgeapi.ValidateSelector(family, test.selector)
-				if test.valid {
-					if err != nil {
-						t.Errorf("ValidateSelector(%v, %q) = %v, want nil", family, test.selector, err)
-					}
-					return
+// A reference minted from a path is the one its identifier decodes to: RepoAt
+// refuses what ValidateSelector refuses, with its error, and mints the rest
+// with ID its encoding and the selector as spelled.
+func TestRepoAt_refuses_exactly_what_ValidateSelector_refuses(t *testing.T) {
+	for _, test := range selectorCases() {
+		t.Run(test.name, func(t *testing.T) {
+			ref, err := forgeapi.RepoAt(test.family, test.selector)
+			if want := forgeapi.ValidateSelector(test.family, test.selector); want != nil {
+				if err == nil || err.Error() != want.Error() || ref != (forgeapi.RepoRef{}) {
+					t.Errorf("RepoAt(%v, %q) = (%+v, %v), want the zero RepoRef and ValidateSelector's %v", test.family, test.selector, ref, err, want)
 				}
-				var fe *forgeapi.Error
-				if !errors.As(err, &fe) || fe.Code != forgeapi.CodeRepoRefInvalid {
-					t.Errorf("ValidateSelector(%v, %q) = %v, want code %q", family, test.selector, err, forgeapi.CodeRepoRefInvalid)
+				if problem := localRefusal(err, forgeapi.CodeRepoRefInvalid); problem != nil {
+					t.Errorf("RepoAt(%v, %q): %v", test.family, test.selector, problem)
 				}
-			})
-		}
+				return
+			}
+			want := forgeapi.RepoRef{Family: test.family, Selector: test.selector, DisplayPath: test.selector}
+			want.ID = want.Encode()
+			if err != nil || ref != want {
+				t.Fatalf("RepoAt(%v, %q) = (%+v, %v), want %+v", test.family, test.selector, ref, err, want)
+			}
+			got, err := forgeapi.DecodeRepoRef(ref.ID, test.family)
+			if err != nil || got.ID != ref.ID || got.Family != test.family || got.Selector != strings.ToLower(test.selector) {
+				t.Errorf("DecodeRepoRef(RepoAt(%v, %q).ID) = (%+v, %v), want ID %q and selector %q", test.family, test.selector, got, err, ref.ID, strings.ToLower(test.selector))
+			}
+		})
 	}
 }

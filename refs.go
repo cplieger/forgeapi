@@ -73,18 +73,33 @@ type RepoRef struct { //nolint:govet // fieldalignment: field order here is decl
 // Selector alone, which is why [DecodeRepoRef] has to be told the family, and it
 // ignores ID, so it is also how ID is produced.
 //
-// It validates nothing and cannot: one result and no error. A selector minted
-// locally is refused by [ValidateSelector] before it is encoded, which is the
-// call [DecodeRepoRef] makes on the way back in.
+// It validates nothing and cannot: one result and no error. [RepoAt] is the
+// checked way to mint a reference from a selector held locally, and
+// [DecodeRepoRef] the way back in from a stored identifier.
 func (r RepoRef) Encode() string {
 	return RepoIDPrefix + hex.EncodeToString([]byte(transport.FoldASCII(r.Selector)))
+}
+
+// RepoAt mints the reference to selector on family with no request, for a
+// repository known by its path, such as one a configuration names, rather
+// than one the forge answered. It refuses exactly what [ValidateSelector]
+// refuses, with the same error. The answer keeps selector as spelled, as a
+// reference the forge answered does, and its ID is its [RepoRef.Encode].
+func RepoAt(family Family, selector string) (RepoRef, error) {
+	if err := ValidateSelector(family, selector); err != nil {
+		return RepoRef{}, err
+	}
+	ref := RepoRef{Family: family, Selector: selector, DisplayPath: selector}
+	ref.ID = ref.Encode()
+	return ref, nil
 }
 
 // DecodeRepoRef recovers a reference from a wire identifier for family, which
 // the identifier does not carry, validating the selector before it can reach
 // a URL. A refusal is [CodeRepoRefInvalid] with nothing sent; an id other than
 // the canonical encoding (upper-case hex, or a selector with ASCII upper case)
-// is refused too, so an accepted id is [RepoRef.Encode] of its answer.
+// is refused too, so an accepted id is [RepoRef.Encode] of its answer, which is
+// [RepoAt] of the selector it decodes to.
 func DecodeRepoRef(id string, family Family) (RepoRef, error) {
 	rest, ok := strings.CutPrefix(id, RepoIDPrefix)
 	if !ok {
@@ -97,12 +112,11 @@ func DecodeRepoRef(id string, family Family) (RepoRef, error) {
 	if err != nil {
 		return RepoRef{}, localError(CodeRepoRefInvalid, "repository id is not hex encoded")
 	}
-	selector := string(raw)
-	if err := ValidateSelector(family, selector); err != nil {
+	ref, err := RepoAt(family, string(raw))
+	if err != nil {
 		return RepoRef{}, err
 	}
-	ref := RepoRef{ID: id, Family: family, Selector: selector, DisplayPath: selector}
-	if ref.Encode() != id {
+	if ref.ID != id {
 		return RepoRef{}, localError(CodeRepoRefInvalid, "repository id is not the canonical encoding of its selector")
 	}
 	return ref, nil
