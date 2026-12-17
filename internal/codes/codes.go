@@ -385,11 +385,12 @@ const (
 	RequestInvalid = "request_invalid"
 	// PathKindRefused is a repository read whose path, or a component of
 	// it, names an entry of a kind the read does not take: a directory,
-	// symlink, submodule or unknown entry where [ReadFile] reads a regular
-	// file, a file where a path continues or [ListDir] lists, and never
-	// followed. It is refused after the tree read, before any byte of the
-	// entry is read. Kind is [KindUnknown], Status zero and Retryable false;
-	// the message names the component by its position and its kind.
+	// symlink, submodule or unknown entry where [Client.ReadFile] reads a
+	// regular file, a file where a path continues or [Client.ListDir]
+	// lists, and never followed. It is refused after the tree read, before
+	// any byte of the entry is read. Kind is [KindUnknown], Status zero and
+	// Retryable false; the message names the component by its position and
+	// its kind.
 	PathKindRefused = "path_kind_refused"
 
 	// CapabilityUnsupported is an operation refused, with no request sent,

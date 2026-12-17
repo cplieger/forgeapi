@@ -1,7 +1,7 @@
 package forgeapi
 
 import (
-	"strconv"
+	"fmt"
 	"time"
 )
 
@@ -22,7 +22,7 @@ type File struct { //nolint:govet // fieldalignment: field order here is declare
 }
 
 // DirEntry is one entry of a directory, as [Client.ListDir] lists it.
-type DirEntry struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
+type DirEntry struct {
 	// Name is the entry's own name, its last path component.
 	Name string
 	// Path is the entry's path from the repository's root.
@@ -66,7 +66,7 @@ func (k EntryKind) String() string { return nameOf(entryKindNames, k) }
 
 // Commit is one commit, as [Client.ResolveRef] and [Client.ListCommits]
 // answer it.
-type Commit struct { //nolint:govet // fieldalignment: field order here is declared order, which api/forgeapi.txt records
+type Commit struct {
 	// SHA is the commit's full id.
 	SHA string
 	// Message is the commit's whole message.
@@ -109,8 +109,8 @@ func fileReadOptions(opts []ReadOption) (readSettings, error) {
 }
 
 // pathKindRefused refuses a read whose path's component at position (1 for
-// the first) is an entry of kind, which op does not take there. The message
-// names the component by its position, never its text.
-func pathKindRefused(op string, position int, kind EntryKind) error {
-	return localError(CodePathKindRefused, op+" does not read the "+kind.String()+" at path component "+strconv.Itoa(position))
+// the first) is an entry of kind, which the read does not take there. The
+// message names the component by its position, never its text.
+func pathKindRefused(position int, kind EntryKind) error {
+	return localError(CodePathKindRefused, fmt.Sprintf("path component %d is a %s, which this read does not take there", position, kind))
 }

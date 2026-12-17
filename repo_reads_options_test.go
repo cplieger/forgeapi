@@ -41,26 +41,26 @@ func TestAPathFilterIsTakenByTheCommitListAlone(t *testing.T) {
 func TestAFileReadOptionIsRefusedByReadPRUnsent(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		read func(t *testing.T) (error, int)
+		read func(t *testing.T) (int, error)
 	}{
-		{"github", func(t *testing.T) (error, int) {
+		{"github", func(t *testing.T) (int, error) {
 			h := githubNewHarness(t, nil)
 			_, err := h.client.ReadPR(t.Context(), githubTestRef(), PRRef{Number: 1}, WithMaxBytes(64))
-			return err, len(h.instance.arrived())
+			return len(h.instance.arrived()), err
 		}},
-		{"gitlab", func(t *testing.T) (error, int) {
+		{"gitlab", func(t *testing.T) (int, error) {
 			h := gitlabNewHarness(t, nil)
 			_, err := h.client.ReadPR(t.Context(), glRef(), PRRef{Number: 1}, WithMaxBytes(64))
-			return err, h.instance.count()
+			return h.instance.count(), err
 		}},
-		{"gitea", func(t *testing.T) (error, int) {
+		{"gitea", func(t *testing.T) (int, error) {
 			h := giteaNewHarness(t, nil)
 			_, err := h.client.ReadPR(t.Context(), giteaTestRef(), PRRef{Number: 1}, WithMaxBytes(64))
-			return err, len(h.instance.arrived())
+			return len(h.instance.arrived()), err
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err, sent := test.read(t)
+			sent, err := test.read(t)
 			if !refusedWith(err, CodeRequestInvalid) {
 				t.Errorf("ReadPR(WithMaxBytes) = %v, want %s", err, CodeRequestInvalid)
 			}

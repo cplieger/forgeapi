@@ -351,8 +351,8 @@ const (
 	// anything is sent. Kind is [KindUnknown], Status zero and Retryable
 	// false: the same request is refused again.
 	CodeRequestInvalid = codes.RequestInvalid
-	// CodePathKindRefused is a repository read whose path, or a component
-	// of it, names an entry of a kind the read does not take: a directory,
+	// CodePathKindRefused is a repository read whose path, or a component of
+	// it, names an entry of a kind the read does not take: a directory,
 	// symlink, submodule or unknown entry where [Client.ReadFile] reads a
 	// regular file, a file where a path continues or [Client.ListDir]
 	// lists, and never followed. It is refused after the tree read, before
