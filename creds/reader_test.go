@@ -150,10 +150,9 @@ func TestASnapshotAnswersOneState(t *testing.T) {
 }
 
 // TestAReaderReadsBesideACommittingWriter runs the reader beside a writer
-// that replaces the file 100 times. The first measured Snapshot waits, past
-// its directory check, until the writer's first commit has landed; then both
-// run free until the writer is done. No Snapshot is refused, each is held to
-// the commits counted around it, and the last answers the last commit.
+// that keeps replacing the file. The seam holds the first measured read,
+// past its directory check, until the first commit has landed, so the two
+// overlap on any schedule.
 func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 	const each = 100
 	dir := storeDir(t)
@@ -170,9 +169,11 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 	}
 	pinned, holding, landed := r.dir, make(chan struct{}), make(chan struct{})
 	var hold, land sync.Once
+	var seamReads atomic.Int64
 	real := readFile
 	readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
 		if d == pinned {
+			seamReads.Add(1)
 			hold.Do(func() { close(holding); <-landed })
 		}
 		return real(ctx, d, name, maxBytes)
@@ -200,10 +201,10 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	// read takes Snapshot i, which must pass the seam, and holds its token
-	// to the counts around the call: from before to one past the count after
-	// it, since a commit is visible before its count moves; before if exact.
+	// read holds Snapshot i to the commits counted around it, one past the
+	// count after, since a commit is visible before its count moves.
 	read := func(i int, before int64, exact bool) {
+		seen := seamReads.Load()
 		snap, err := r.Snapshot(t.Context())
 		last := min(commits.Load()+1, each)
 		if exact {
@@ -212,9 +213,7 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Snapshot %d beside a committing writer = %v, want one published state", i, err)
 		}
-		select {
-		case <-holding:
-		default:
+		if seamReads.Load() == seen {
 			t.Fatalf("Snapshot %d did not read the store's file through readFile", i)
 		}
 		if tok := snap.Load("k").Record.Token.Reveal(); !slices.Contains(tokens[before:last+1], tok) {
@@ -236,8 +235,8 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 }
 
 // TestACommitLeavesAnOpenFileAsItWas holds the store's file open across a
-// commit: the open file keeps every byte it had, since the writer publishes
-// a new file at the name, and a Snapshot taken after answers the commit.
+// commit: a writer that publishes by rename leaves it whole, where one that
+// rewrote the file in place would tear a reader in the middle of its read.
 func TestACommitLeavesAnOpenFileAsItWas(t *testing.T) {
 	dir := storeDir(t)
 	s := openStore(t, dir)
@@ -251,8 +250,12 @@ func TestACommitLeavesAnOpenFileAsItWas(t *testing.T) {
 	if _, ok, err := s.Replace("k", made, storeRecord(t, "token-1")); err != nil || !ok {
 		t.Fatalf("Replace = %v, %v", ok, err)
 	}
-	if held, err := io.ReadAll(f); err != nil || !bytes.Equal(held, before) {
-		t.Errorf("the file open across the commit no longer reads the bytes it held (%v)", err)
+	held, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatalf("reading the file open across the commit = %v", err)
+	}
+	if !bytes.Equal(held, before) {
+		t.Error("the file open across the commit no longer reads the bytes it held")
 	}
 	if tok := snapshotOf(t, openReader(t, dir)).Load("k").Record.Token.Reveal(); tok != "token-1" {
 		t.Errorf("a Snapshot after the commit answers %q, want token-1", tok)

@@ -795,11 +795,10 @@ func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) serv
 }
 
 // TestOneAnswerFromOneSnapshot moves key a between /gitlab and /other while
-// gets for /gitlab run, each answering a's token where a is at /gitlab and
-// the root's otherwise. Two gets wait in flight, before their Snapshot,
-// while one commit lands, and answer exactly that state; then a writer
-// commits 20 more times beside a get loop, each get held to the states
-// counted around it.
+// gets for /gitlab run: each answers a's token where a is at /gitlab and the
+// root's otherwise, never a mix of two states. Two gets each wait in flight,
+// before their Snapshot, while a commit lands, so they meet a commit on any
+// schedule.
 func TestOneAnswerFromOneSnapshot(t *testing.T) {
 	const each, final = 20, 2 + 20
 	s := newStore(t)
@@ -847,9 +846,8 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	// read holds get i to the answers of the states counted around the call:
-	// from before to one past the count after it, since a commit is visible
-	// before its count moves, or to before alone where exact.
+	// read holds get i to the states counted around it, one past the count
+	// after, since a commit is visible before its count moves.
 	read := func(i int, before int64, exact bool) {
 		got := get(t, h, "forge.example", "gitlab/x.git")
 		last := min(commits.Load()+1, final)
