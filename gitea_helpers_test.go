@@ -114,6 +114,17 @@ func (s *giteaSpy) counters() Counters {
 	}
 }
 
+// named holds the product as the witness would have named it: Forgejo by
+// the version body's mark, Gitea otherwise.
+func (h *giteaHarness) named(forgejo bool) {
+	h.driver.mu.Lock()
+	defer h.driver.mu.Unlock()
+	h.driver.forgejo, h.driver.product = forgejo, ProductGitea
+	if forgejo {
+		h.driver.product = ProductForgejo
+	}
+}
+
 // giteaHarness is what every test here drives: a client, the instance behind it, the
 // counters it fires and the lines it logs.
 type giteaHarness struct {

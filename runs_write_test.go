@@ -161,7 +161,7 @@ func TestGiteaFamilyRerunTakesTheRouteTheVersionServes(t *testing.T) {
 				giteaRunRoute:     `{"id":5,"status":"failure"}`,
 				post:              "",
 			})
-			h.driver.forgejo = test.forgejo
+			h.named(test.forgejo)
 			err := h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
 			sent := h.instance.arrived()
 			if test.route == "" {
@@ -202,7 +202,7 @@ func TestForgejoAWholeRunRerunReadsTheRunFirst(t *testing.T) {
 				giteaRunRoute:     test.run,
 				post:              "",
 			})
-			h.driver.forgejo = true
+			h.named(true)
 			err := h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
 			sent := h.instance.arrived()
 			if test.rerun {
@@ -229,17 +229,16 @@ func TestARunRerunOnAReadOnlyClientSendsNothing(t *testing.T) {
 		giteaVersionRoute: forgejoRelease17,
 		giteaRunRoute:     `{"id":5,"status":"failure"}`,
 	}, WithMutations(false))
-	forgejo.driver.forgejo = true
-	if _, _, err := forgejo.driver.versions.need(t.Context()); err != nil {
-		t.Fatalf("Setup: reading the version: %v", err)
-	}
-	held := len(forgejo.instance.arrived())
+	forgejo.named(true)
 	for name, write := range map[string]func() error{
 		"github": func() error { return github.client.RerunFailedRun(t.Context(), githubTestRef(), RunRef{ID: 5}) },
 		"gitlab": func() error {
 			return gitlab.client.RerunFailedRun(t.Context(), gitlabRepoRef("group/project"), RunRef{ID: 5})
 		},
 		"forgejo": func() error { return forgejo.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5}) },
+		"forgejo_lock": func() error {
+			return forgejo.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if fe, ok := errors.AsType[*Error](write()); !ok || fe.Code != CodeMutationsDisabled {
@@ -248,9 +247,9 @@ func TestARunRerunOnAReadOnlyClientSendsNothing(t *testing.T) {
 		})
 	}
 	sent := append(append(slices.DeleteFunc(github.instance.arrived(), func(r string) bool { return r == githubVersionsRoute }),
-		gitlab.instance.arrived()...), forgejo.instance.arrived()[held:]...)
+		gitlab.instance.arrived()...), forgejo.instance.arrived()...)
 	if len(sent) != 0 {
-		t.Errorf("a read-only client sent %v, want nothing: the run read a re-run relies on is refused with it", sent)
+		t.Errorf("a read-only client sent %v, want nothing: the version and run reads a write relies on are refused with it", sent)
 	}
 }
 

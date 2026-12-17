@@ -26,7 +26,7 @@ type driver interface {
 	readRepo(ctx context.Context, sel RepoSelector) (Repository, error)
 	listRepos(ctx context.Context, opts ...ListOption) (Page[Repository], error)
 	connectionCaps(ctx context.Context) (ConnectionCaps, error)
-	heldCaps() ConnectionCaps
+	heldCaps(version string) ConnectionCaps
 	holder() *versionHolder
 	grantCaps(ctx context.Context, probe grantProbe) (GrantCaps, error)
 	repoAffordances(ctx context.Context, repo RepoRef) (RepoAffordances, error)
@@ -281,8 +281,9 @@ func (c *Client) ListRepos(ctx context.Context, opts ...ListOption) (Page[Reposi
 // client has read: Open's detection on a walked connection, the witness on a
 // pinned one. It never sends a request, and each answer is a copy.
 func (c *Client) Caps() ConnectionCaps {
-	caps := c.d.heldCaps()
-	caps.Version, caps.VersionState = c.d.holder().held()
+	version, state := c.d.holder().held()
+	caps := c.d.heldCaps(version)
+	caps.Version, caps.VersionState = version, state
 	withFields(&caps)
 	caps.Pacing.Writes = slices.Clone(caps.Pacing.Writes)
 	caps.Instance = c.instance

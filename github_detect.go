@@ -121,7 +121,7 @@ func (c *githubClient) holdCaps(caps *ConnectionCaps) ConnectionCaps {
 // heldCaps answers with no request: the detection read's answer where Open's walk
 // read it, else the family's own verdicts, resting on the witness where an
 // answer has carried it and on the connection's pin before one has.
-func (c *githubClient) heldCaps() ConnectionCaps {
+func (c *githubClient) heldCaps(string) ConnectionCaps {
 	if caps := c.cachedCaps(); caps != nil {
 		return *caps
 	}

@@ -192,7 +192,7 @@ func TestGiteaFamilyLockIsSentOnlyWhereTheVersionServesIt(t *testing.T) {
 					giteaVersionRoute: giteaVersionBody(test.version),
 					verb + " " + lock: "",
 				})
-				h.driver.forgejo = test.forgejo
+				h.named(test.forgejo)
 				err := write(h.client)
 				sent := h.instance.arrived()
 				if test.declared {

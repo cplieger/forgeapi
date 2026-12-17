@@ -163,3 +163,60 @@ func TestAGiteaFamilysDocumentNeverAnswersTheLockOrTheRerun(t *testing.T) {
 		}
 	}
 }
+
+// A Forgejo that names itself only by its API document's title takes
+// Forgejo's floors and its whole-run re-run, read once at Open, never
+// Gitea's: the product Open established decides the write, not the version
+// body's form.
+func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
+	const titled = `{"info":{"title":"Forgejo API"},"paths":{}}`
+	for _, tc := range []struct {
+		name, version string
+		served        bool
+	}{
+		{name: "release", version: "17.0.3", served: true},
+		{name: "release_candidate", version: "17.0.0-rc1"},
+	} {
+		for _, family := range []forgeapi.Family{forgeapi.FamilyGitea, forgeapi.FamilyUnknown} {
+			t.Run(tc.name+"_"+family.String(), func(t *testing.T) {
+				f := newCapsFake(t, nil, map[string]string{
+					noDocVersion:  `{"version":"` + tc.version + `"}`,
+					noDocDocument: titled,
+					noDocLock:     "",
+					noDocRun:      `{"id":5,"status":"failure"}`,
+					noDocRerun:    "",
+					noDocFailed:   "",
+				})
+				client := f.open(t, family)
+				opened := len(f.requests())
+				lockErr := client.LockIssue(t.Context(), noDocRef, forgeapi.IssueRef{Number: 7}, forgeapi.IssueLock{Reason: forgeapi.LockResolved})
+				rerunErr := client.RerunFailedRun(t.Context(), noDocRef, forgeapi.RunRef{ID: 5})
+				sent := f.requests()[opened:]
+				noDocWrote(t, "LockIssue", lockErr, forgeapi.CapLockIssues, tc.served, slices.Contains(sent, noDocLock))
+				noDocWrote(t, "RerunFailedRun", rerunErr, forgeapi.CapRerunChecks, tc.served, slices.Contains(sent, noDocRerun))
+				if slices.Contains(sent, noDocFailed) || slices.Contains(sent, noDocDocument) {
+					t.Errorf("the writes sent %q, want neither Gitea's failed-jobs re-run nor a document read", sent)
+				}
+				if tc.served && !slices.Contains(sent, noDocRun) {
+					t.Errorf("RerunFailedRun sent %q, want the run read before the whole-run re-run", sent)
+				}
+				caps := client.Caps()
+				if caps.Product != forgeapi.ProductForgejo {
+					t.Errorf("Caps().Product = %v, want %v", caps.Product, forgeapi.ProductForgejo)
+				}
+				want, scope := forgeapi.SupportUnknown, forgeapi.RerunScopeUnknown
+				if tc.served {
+					want, scope = forgeapi.SupportYes, forgeapi.RerunScopeWholeRun
+				}
+				for _, capability := range []forgeapi.ConnectionCap{forgeapi.CapLockIssues, forgeapi.CapRerunChecks} {
+					if s, ev := caps.Support(capability); s != want || ev.Source != forgeapi.EvidenceVersion {
+						t.Errorf("Caps()[%s] = %v, %+v, want %v from the version", capability, s, ev, want)
+					}
+				}
+				if got, _ := caps.RerunScope(); got != scope {
+					t.Errorf("Caps().RerunScope = %v, want %v", got, scope)
+				}
+			})
+		}
+	}
+}

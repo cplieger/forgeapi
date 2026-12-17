@@ -190,7 +190,7 @@ func (c *giteaClient) waitingOnChecks(resp *transport.Response) bool {
 	if transport.Decode(&transport.Row{}, resp.Body, &body) != nil {
 		return false
 	}
-	want, ok := giteaWaitingReason[c.heldCaps().Product]
+	want, ok := giteaWaitingReason[c.heldProduct()]
 	return ok && body.Message == want
 }
 

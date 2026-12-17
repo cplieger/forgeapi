@@ -21,6 +21,15 @@ func TestAGiteaFamilyWithNoVersionRefusesTheLockAndTheRerun(t *testing.T) {
 	if version, _ := h.driver.versions.held(); version != "" {
 		t.Fatalf("Setup: the connection holds version %q, want none", version)
 	}
+	unread := h.client.Caps()
+	for _, capability := range []ConnectionCap{CapLockIssues, CapRerunChecks} {
+		if s, ev := unread.Support(capability); s != SupportUnknown || ev.Source != EvidenceDefault {
+			t.Errorf("Caps()[%s] before any read = %v, %+v, want unknown by default", capability, s, ev)
+		}
+	}
+	if scope, _ := unread.RerunScope(); scope != RerunScopeUnknown || len(h.instance.arrived()) != 0 {
+		t.Errorf("Caps().RerunScope before any read = %v after %v, want unknown with nothing sent", scope, h.instance.arrived())
+	}
 	writes := map[ConnectionCap]error{
 		CapLockIssues:  h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockResolved}),
 		CapRerunChecks: h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5}),

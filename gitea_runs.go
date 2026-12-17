@@ -413,7 +413,7 @@ func (c *giteaClient) rerunFailedRun(ctx context.Context, repo RepoRef, run RunR
 // the re-run is sent on; where it answers none, op is refused with nothing of
 // its own sent.
 func (c *giteaClient) rerunVerb(ctx context.Context, op string) (context.Context, string, error) {
-	ctx, product, version, err := c.writeVersion(ctx)
+	ctx, product, version, err := c.writeVersion(ctx, op, http.MethodPost)
 	if err != nil {
 		return ctx, "", err
 	}

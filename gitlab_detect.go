@@ -65,7 +65,7 @@ func (c *gitlabClient) connectionCaps(ctx context.Context) (ConnectionCaps, erro
 // heldCaps answers with no request: the detection read's answer where Open's walk
 // read it, else the family's scope with the re-run unknown, since only the
 // metadata read answers it.
-func (c *gitlabClient) heldCaps() ConnectionCaps {
+func (c *gitlabClient) heldCaps(string) ConnectionCaps {
 	if caps := c.cachedCaps(); caps != nil {
 		return *caps
 	}

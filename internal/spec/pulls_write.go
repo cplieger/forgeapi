@@ -160,7 +160,7 @@ func rerunChecksEntries() []Entry {
 				baseWrite(p, giteaFailedJobs), baseWrite(p, giteaWholeRun),
 			},
 			Exercises: "the re-run verb the version serves, settled before any other request; GET /api/v1/settings/api where the client holds no max_response_items; without a pinned head, GET /api/v1/repos/{owner}/{repo}/pulls/{index} for the head it carries now, a record carrying none refused missing_sha; then GET /api/v1/repos/{owner}/{repo}/actions/runs with head_sha at the instance's max_response_items, " + pick + "; then " + text + "; where the repository moved, the 301 a read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written",
-			Requests:  Requests{Min: 1, Max: 7}, Preflights: 4, Needs: needsRerun, Support: Supported, Departures: ds,
+			Requests:  Requests{Min: 1, Max: 8}, Preflights: 4, Needs: needsRerun, Support: Supported, Departures: ds,
 		}
 	}
 	jobs := func(says string) []Departure {

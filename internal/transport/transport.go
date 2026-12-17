@@ -1404,10 +1404,7 @@ func (r *Response) Quote(text string) Quoted {
 func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	last := lastSent(ctx)
 	if fe := c.permit(ctx, req); fe != nil {
-		last.store(tally{attempt: 1})
-		c.gov.price(price(ctx))
-		fe.Dispatch = DispatchUnsent
-		return nil, fe
+		return nil, c.unsent(ctx, fe)
 	}
 	target := c.urlFor(req)
 	ctx, cancel := c.withDeadline(ctx)
@@ -1628,10 +1625,36 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 			own("the forge does not serve this operation to an anonymous connection")))
 	}
 	if (req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight) && !c.mutations {
-		return c.refusal(ctx, req, c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0,
-			own("mutations are disabled on this client")))
+		return c.refusal(ctx, req, c.mutationsDisabled(req.Op))
 	}
 	return nil
+}
+
+// RefuseMutation is the refusal [Conn.Do] answers a write of op, sent with
+// method, on a client that refuses mutations, recorded and counted as Do
+// records and counts it, and nil where the client permits them. A write that
+// reads before its first request of its own meets it first, so a read-only
+// client sends nothing for the write.
+func (c *Conn) RefuseMutation(ctx context.Context, op, method string) *Failure {
+	if c.mutations {
+		return nil
+	}
+	return c.unsent(ctx, c.refusal(ctx, &Request{Op: op, Method: method}, c.mutationsDisabled(op)))
+}
+
+// unsent is fe, a refusal answered before any attempt, as [Conn.Do] answers
+// one: the operation's last request is its first attempt, never dispatched,
+// and the governor's last cost is what the call has spent so far.
+func (c *Conn) unsent(ctx context.Context, fe *Failure) *Failure {
+	lastSent(ctx).store(tally{attempt: 1})
+	c.gov.price(price(ctx))
+	fe.Dispatch = DispatchUnsent
+	return fe
+}
+
+// mutationsDisabled is the refusal of op on a client that refuses mutations.
+func (c *Conn) mutationsDisabled(op string) *Failure {
+	return c.fail(op, codes.MutationsDisabled, codes.KindForbidden, 0, own("mutations are disabled on this client"))
 }
 
 // undeclared refuses a request whose row declared no exchange kind or no replay

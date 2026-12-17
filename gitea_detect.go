@@ -85,18 +85,23 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 	if err := ctx.Err(); err != nil {
 		return c.identified(), err
 	}
-	return c.heldCaps(), nil
+	version, _ := c.versions.held()
+	return c.heldCaps(version), nil
 }
 
 // heldCaps answers with no request, from the product the detection read or
-// the witness named and the version the connection holds now, so a version
+// the witness named and version, the one the connection holds, so a version
 // read again after an upgrade moves the lock and the re-run with it.
-func (c *giteaClient) heldCaps() ConnectionCaps {
+func (c *giteaClient) heldCaps(version string) ConnectionCaps {
+	return giteaCaps(c.heldProduct(), version)
+}
+
+// heldProduct is the product the detection read or the witness named,
+// unknown before either.
+func (c *giteaClient) heldProduct() Product {
 	c.mu.Lock()
-	product := c.product
-	c.mu.Unlock()
-	version, _ := c.versions.held()
-	return giteaCaps(product, version)
+	defer c.mu.Unlock()
+	return c.product
 }
 
 // giteaCaps is this family's connection scope for product at version, ""
@@ -147,17 +152,21 @@ func giteaLockCapability(product Product, version string) (Support, Evidence) {
 	return giteaVersionPlaced(version, floor)
 }
 
-// writeVersion is the product and the version a lock or a re-run is gated
-// on, with the context the write is sent on: the product
-// [giteaClient.identified] names, what [versionHolder.need] answers, "" where
-// that is a held refusal or failure, and the error it passes through unheld.
-// The write's bound starts after the read, which spends its own.
-func (c *giteaClient) writeVersion(ctx context.Context) (context.Context, Product, string, error) {
+// writeVersion is the product and the version op, a lock or a re-run sent
+// with method, is gated on, with the context the write is sent on: the
+// [giteaClient.heldProduct], what [versionHolder.need] answers, "" where that
+// is a held refusal or failure, and the error it passes through unheld. The
+// write's bound starts after the read, which spends its own. A client that
+// refuses mutations refuses op first, so it sends no version read for it.
+func (c *giteaClient) writeVersion(ctx context.Context, op, method string) (context.Context, Product, string, error) {
+	if fe := c.core.RefuseMutation(ctx, op, method); fe != nil {
+		return ctx, ProductUnknown, "", fe
+	}
 	ctx, version, state, err := c.versions.needState(ctx)
 	if err != nil && state == VersionUnread {
 		return ctx, ProductUnknown, "", err
 	}
-	return transport.Nested(ctx), c.identified().Product, version, nil
+	return transport.Nested(ctx), c.heldProduct(), version, nil
 }
 
 // giteaVersionPlaced is a route's verdict at version, from floor, the release

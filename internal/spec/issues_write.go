@@ -171,8 +171,6 @@ func issueEditsEntries() []Entry {
 			Requests: Requests{Min: 1, Max: 1}, Support: Supported,
 		}
 	}
-	// giteaLockEntry gates the lock on the version, from the Floor*
-	// constants.
 	giteaLockEntry := func(p Product, method, row, verb, rest string) Entry {
 		floor := FloorGiteaLock
 		if p == Forgejo {
