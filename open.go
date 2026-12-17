@@ -13,7 +13,7 @@ import (
 // [CredKindAppInstallation], [CredKindAppJWT] and [BoundSource] state. A pinned [Connection.Family] or
 // a known [Instance] skips detection, the Gitea family and [Codeberg] then held to
 // their witness exchange ([CodeFamilyMismatch]); otherwise Open asks GitLab, GitHub,
-// then the Gitea family (at most 2, 3 and 5 requests) and answers the first
+// then the Gitea family (at most 2, 3 and 6 requests) and answers the first
 // established or [CodeFamilyUndetected]. [Client.Caps] answers what these reads held.
 //
 // Per forge:

@@ -237,11 +237,10 @@ const (
 	// cheapest source in practice for one family, whose products send no
 	// version header at all and separate themselves in the version body.
 	EvidenceVersion EvidenceSource = "version"
-	// EvidenceSwagger is the instance's swagger document, fetched under decode
-	// bounds and cached with the connection, for a capability no cheaper
-	// source answered. No capability answers from it today: the Gitea family
-	// reads the document only in detection, for the product its title names,
-	// and answers the lock and the re-run from [EvidenceVersion].
+	// EvidenceSwagger is the instance's swagger document. No capability
+	// answers from it today: the Gitea family reads the document only in
+	// detection without a pin, for the product its title names, and answers
+	// the lock and the re-run from [EvidenceVersion].
 	EvidenceSwagger EvidenceSource = "swagger"
 	// EvidenceDefault is the answer when nothing else answered.
 	EvidenceDefault EvidenceSource = "default"

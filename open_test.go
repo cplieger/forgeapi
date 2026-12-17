@@ -1,6 +1,7 @@
 package forgeapi_test
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"log/slog"
@@ -57,6 +58,9 @@ func TestOpenRefusesAServerThatIdentifiesNoFamily(t *testing.T) {
 		version  string
 		document string
 		want     forgeapi.Family
+		// status is the status of the last read, which the refusal
+		// carries: 200 unless named.
+		status int
 	}{
 		{
 			name:     "an_instance_of_the_family",
@@ -76,10 +80,12 @@ func TestOpenRefusesAServerThatIdentifiesNoFamily(t *testing.T) {
 		},
 		{
 			// And this one answers the release form, so only the second
-			// witness can refuse it.
+			// witness can refuse it: its last read is Forgejo's own
+			// version route, read after the document's 404.
 			name:    "a_service_answering_a_release_and_nothing_else",
 			version: "1.27.0",
 			want:    forgeapi.FamilyUnknown,
+			status:  http.StatusNotFound,
 		},
 		{
 			// A document ANY service can serve is not the second witness
@@ -125,8 +131,9 @@ func TestOpenRefusesAServerThatIdentifiesNoFamily(t *testing.T) {
 			if fe.Family != forgeapi.FamilyUnknown {
 				t.Errorf("families.Open = family %v on the error, want %v", fe.Family, forgeapi.FamilyUnknown)
 			}
-			if fe.Status != http.StatusOK {
-				t.Errorf("families.Open = status %d, want %d: this refusal made a request and identified no family, so it carries the real status", fe.Status, http.StatusOK)
+			status := cmp.Or(test.status, http.StatusOK)
+			if fe.Status != status {
+				t.Errorf("families.Open = status %d, want %d: this refusal made a request and identified no family, so it carries the real status", fe.Status, status)
 			}
 		})
 	}

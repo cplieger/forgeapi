@@ -290,8 +290,8 @@ func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgea
 
 // Connection is the connection reaching f, pinned to [forgeapi.FamilyGitea],
 // its web base the fake's mount, and the options it needs; the caller sets
-// its Credential or Anonymous. Open reads the version, and on Gitea the API
-// document, to tell the product.
+// its Credential or Anonymous. Open reads the version, and where it names no
+// product Forgejo's own version route, to tell the product.
 func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 	return forgeapi.Connection{WebBaseURL: f.WebURL(), Family: forgeapi.FamilyGitea}, []forgeapi.Option{
 		forgeapi.WithWireTransport(f.srv.Client().Transport),

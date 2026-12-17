@@ -92,7 +92,7 @@ func TestCapsSendsNoRequest(t *testing.T) {
 		{name: "gitlab", header: http.Header{"X-Gitlab-Meta": {`{"version":"1"}`}}, family: forgeapi.FamilyGitLab, product: forgeapi.ProductGitLab},
 		{
 			name:   "gitea",
-			routes: map[string]string{"GET /api/v1/version": `{"version":"1.22.0"}`, "GET /swagger.v1.json": giteaDocument},
+			routes: map[string]string{"GET /api/v1/version": `{"version":"1.22.0"}`},
 			family: forgeapi.FamilyGitea, product: forgeapi.ProductGitea, opened: 2,
 		},
 		{
