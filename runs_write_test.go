@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -250,6 +251,60 @@ func TestARunRerunOnAReadOnlyClientSendsNothing(t *testing.T) {
 		gitlab.instance.arrived()...), forgejo.instance.arrived()...)
 	if len(sent) != 0 {
 		t.Errorf("a read-only client sent %v, want nothing: the version and run reads a write relies on are refused with it", sent)
+	}
+}
+
+// A lock or a re-run refused before its version read is recorded and counted
+// as a refused request is: one failure line naming the write's method and the
+// refusal's diagnostic id, and nothing as the call's cost, after a read that
+// cost one.
+func TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal(t *testing.T) {
+	h := giteaNewHarness(t, map[string]string{
+		giteaVersionRoute: forgejoRelease17,
+		giteaRunRoute:     `{"id":5,"status":"failure","created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z"}`,
+	}, WithMutations(false))
+	h.named(true)
+	for _, w := range []struct {
+		op, method string
+		write      func() error
+	}{
+		{op: "LockIssue", method: http.MethodPut, write: func() error {
+			return h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam})
+		}},
+		{op: "UnlockIssue", method: http.MethodDelete, write: func() error {
+			return h.client.UnlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})
+		}},
+		{op: "RerunFailedRun", method: http.MethodPost, write: func() error {
+			return h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
+		}},
+	} {
+		t.Run(w.op, func(t *testing.T) {
+			if _, err := h.client.ReadRun(t.Context(), giteaTestRef(), RunRef{ID: 5}); err != nil || h.client.BudgetState().LastCost == 0 {
+				t.Fatalf("Setup: ReadRun = %v, last cost %d, want a read that cost", err, h.client.BudgetState().LastCost)
+			}
+			h.logs.Reset()
+			sent := len(h.instance.arrived())
+			fe, ok := errors.AsType[*Error](w.write())
+			if !ok || fe.Code != CodeMutationsDisabled {
+				t.Fatalf("%s = %v, want %s", w.op, fe, CodeMutationsDisabled)
+			}
+			var refused []string
+			for line := range strings.Lines(h.logs.String()) {
+				if strings.Contains(line, "code="+CodeMutationsDisabled) {
+					refused = append(refused, line)
+				}
+			}
+			if len(refused) != 1 || !strings.Contains(refused[0], "op="+w.op) || !strings.Contains(refused[0], "method="+w.method) ||
+				!strings.Contains(refused[0], "diag_id="+fe.DiagID) {
+				t.Errorf("%s logged %q, want one refusal line naming op=%s, method=%s and diag_id=%s", w.op, refused, w.op, w.method, fe.DiagID)
+			}
+			if cost := h.client.BudgetState().LastCost; cost != 0 {
+				t.Errorf("BudgetState().LastCost = %d after the refusal, want 0: nothing was sent", cost)
+			}
+			if n := len(h.instance.arrived()) - sent; n != 0 {
+				t.Errorf("%s sent %d requests, want none", w.op, n)
+			}
+		})
 	}
 }
 

@@ -1597,12 +1597,10 @@ func ended(resp *http.Response, target string) string {
 
 // permit is the refusals a request meets before anything is sent: a request
 // declaring no exchange or replay its kind allows, an answer type that can
-// read a member its row drops, an address the path comparison refuses, any
-// request after an answer lacked the witness, a call not served to an
-// anonymous connection on one, and a write or preflight on a client that
-// refuses mutations. Each carries a diagnostic id, so each is recorded rather
-// than returned with an id naming no line. The governor admits each attempt
-// beneath ([Conn.admit]).
+// read a member its row drops, an address the path comparison refuses, then
+// the connection's own ([Conn.standing]). Each carries a diagnostic id, so
+// each is recorded rather than returned with an id naming no line. The
+// governor admits each attempt beneath ([Conn.admit]).
 func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 	if fe := c.undeclared(req); fe != nil {
 		return c.refusal(ctx, req, fe)
@@ -1613,33 +1611,47 @@ func (c *Conn) permit(ctx context.Context, req *Request) *Failure {
 	if fe := c.unroutable(req); fe != nil {
 		return c.refusal(ctx, req, fe)
 	}
-	if fe := c.unwitnessed(req); fe != nil {
+	if fe := c.standing(ctx, req); fe != nil {
 		return c.refusal(ctx, req, fe)
-	}
-	if c.credentialless && !req.NoCredential {
-		return c.refusal(ctx, req, c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0,
-			own("a credential's own connection sends only requests declaring no credential")))
-	}
-	if c.credential == nil && !c.credentialless && !servedAnonymously(ctx) {
-		return c.refusal(ctx, req, c.fail(req.Op, codes.AnonymousRefused, codes.KindUnknown, 0,
-			own("the forge does not serve this operation to an anonymous connection")))
-	}
-	if (req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight) && !c.mutations {
-		return c.refusal(ctx, req, c.mutationsDisabled(req.Op))
 	}
 	return nil
 }
 
-// RefuseMutation is the refusal [Conn.Do] answers a write of op, sent with
-// method, on a client that refuses mutations, recorded and counted as Do
-// records and counts it, and nil where the client permits them. A write that
-// reads before its first request of its own meets it first, so a read-only
-// client sends nothing for the write.
-func (c *Conn) RefuseMutation(ctx context.Context, op, method string) *Failure {
-	if c.mutations {
+// standing is the refusal the connection gives req whatever its shape, in
+// [Conn.permit]'s order: any request after an answer lacked the witness, a
+// request carrying the credential on a credential's own connection, a call
+// not served to an anonymous connection on one, and a write or preflight on
+// a client that refuses mutations. It is nil where none applies.
+func (c *Conn) standing(ctx context.Context, req *Request) *Failure {
+	if fe := c.unwitnessed(req); fe != nil {
+		return fe
+	}
+	if c.credentialless && !req.NoCredential {
+		return c.fail(req.Op, codes.RequestInvalid, codes.KindUnknown, 0,
+			own("a credential's own connection sends only requests declaring no credential"))
+	}
+	if c.credential == nil && !c.credentialless && !servedAnonymously(ctx) {
+		return c.fail(req.Op, codes.AnonymousRefused, codes.KindUnknown, 0,
+			own("the forge does not serve this operation to an anonymous connection"))
+	}
+	if (req.Exchange == ExchangeWrite || req.Exchange == ExchangePreflight) && !c.mutations {
+		return c.fail(req.Op, codes.MutationsDisabled, codes.KindForbidden, 0, own("mutations are disabled on this client"))
+	}
+	return nil
+}
+
+// RefuseWrite is the refusal [Conn.Do] answers a write of op, sent with
+// method, for the connection it would be sent on ([Conn.standing]), recorded
+// and counted as Do records and counts it, and nil where the connection
+// permits it. A write that reads before its first request of its own meets it
+// first, so a connection that would refuse the write sends nothing for it.
+func (c *Conn) RefuseWrite(ctx context.Context, op, method string) *Failure {
+	req := &Request{Op: op, Method: method, Exchange: ExchangeWrite}
+	fe := c.standing(ctx, req)
+	if fe == nil {
 		return nil
 	}
-	return c.unsent(ctx, c.refusal(ctx, &Request{Op: op, Method: method}, c.mutationsDisabled(op)))
+	return c.unsent(ctx, c.refusal(ctx, req, fe))
 }
 
 // unsent is fe, a refusal answered before any attempt, as [Conn.Do] answers
@@ -1650,11 +1662,6 @@ func (c *Conn) unsent(ctx context.Context, fe *Failure) *Failure {
 	c.gov.price(price(ctx))
 	fe.Dispatch = DispatchUnsent
 	return fe
-}
-
-// mutationsDisabled is the refusal of op on a client that refuses mutations.
-func (c *Conn) mutationsDisabled(op string) *Failure {
-	return c.fail(op, codes.MutationsDisabled, codes.KindForbidden, 0, own("mutations are disabled on this client"))
 }
 
 // undeclared refuses a request whose row declared no exchange kind or no replay

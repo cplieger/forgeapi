@@ -2,6 +2,7 @@ package forgeapi_test
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"testing"
@@ -194,11 +195,12 @@ func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
 				sent := f.requests()[opened:]
 				noDocWrote(t, "LockIssue", lockErr, forgeapi.CapLockIssues, tc.served, slices.Contains(sent, noDocLock))
 				noDocWrote(t, "RerunFailedRun", rerunErr, forgeapi.CapRerunChecks, tc.served, slices.Contains(sent, noDocRerun))
-				if slices.Contains(sent, noDocFailed) || slices.Contains(sent, noDocDocument) {
-					t.Errorf("the writes sent %q, want neither Gitea's failed-jobs re-run nor a document read", sent)
+				var writes []string
+				if tc.served {
+					writes = []string{noDocLock, noDocRun, noDocRerun}
 				}
-				if tc.served && !slices.Contains(sent, noDocRun) {
-					t.Errorf("RerunFailedRun sent %q, want the run read before the whole-run re-run", sent)
+				if !slices.Equal(sent, writes) {
+					t.Errorf("the writes sent %q, want %q: Forgejo's lock, its run read and its whole-run re-run where placed, nothing where not", sent, writes)
 				}
 				caps := client.Caps()
 				if caps.Product != forgeapi.ProductForgejo {
@@ -218,5 +220,48 @@ func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// An anonymous connection is refused the lock and the re-run before anything
+// is sent, with the anonymous refusal first whether or not the client also
+// refuses mutations, as on every other request.
+func TestAnAnonymousGiteaFamilyIsRefusedTheLockAndTheRerunFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mutations bool
+	}{{name: "mutations_on", mutations: true}, {name: "mutations_off"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCapsFake(t, nil, map[string]string{
+				noDocVersion: `{"version":"17.0.3+gitea-1.22.0"}`,
+				noDocLock:    "",
+				noDocRun:     `{"id":5,"status":"failure"}`,
+				noDocRerun:   "",
+			})
+			opts := []forgeapi.Option{
+				forgeapi.WithWireTransport(f.srv.Client().Transport), forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true),
+				forgeapi.WithLogger(slog.New(slog.DiscardHandler)), forgeapi.WithMutations(tc.mutations),
+			}
+			client, err := forgeapi.Open(t.Context(), forgeapi.Connection{WebBaseURL: f.srv.URL, Family: forgeapi.FamilyGitea, Anonymous: true}, opts...)
+			if err != nil {
+				t.Fatalf("Setup: Open = %v", err)
+			}
+			t.Cleanup(client.Close)
+			opened := len(f.requests())
+			for name, write := range map[string]func() error{
+				"LockIssue": func() error {
+					return client.LockIssue(t.Context(), noDocRef, forgeapi.IssueRef{Number: 7}, forgeapi.IssueLock{Reason: forgeapi.LockSpam})
+				},
+				"UnlockIssue":    func() error { return client.UnlockIssue(t.Context(), noDocRef, forgeapi.IssueRef{Number: 7}) },
+				"RerunFailedRun": func() error { return client.RerunFailedRun(t.Context(), noDocRef, forgeapi.RunRef{ID: 5}) },
+			} {
+				if fe, ok := errors.AsType[*forgeapi.Error](write()); !ok || fe.Code != forgeapi.CodeAnonymousRefused {
+					t.Errorf("%s = %v, want %s", name, fe, forgeapi.CodeAnonymousRefused)
+				}
+			}
+			if sent := f.requests()[opened:]; len(sent) != 0 {
+				t.Errorf("the writes sent %q, want nothing", sent)
+			}
+		})
 	}
 }

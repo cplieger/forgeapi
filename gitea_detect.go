@@ -156,10 +156,11 @@ func giteaLockCapability(product Product, version string) (Support, Evidence) {
 // with method, is gated on, with the context the write is sent on: the
 // [giteaClient.heldProduct], what [versionHolder.need] answers, "" where that
 // is a held refusal or failure, and the error it passes through unheld. The
-// write's bound starts after the read, which spends its own. A client that
-// refuses mutations refuses op first, so it sends no version read for it.
+// write's bound starts after the read, which spends its own. A connection
+// that would refuse op's write refuses it first, so it sends no version read
+// for it.
 func (c *giteaClient) writeVersion(ctx context.Context, op, method string) (context.Context, Product, string, error) {
-	if fe := c.core.RefuseMutation(ctx, op, method); fe != nil {
+	if fe := c.core.RefuseWrite(ctx, op, method); fe != nil {
 		return ctx, ProductUnknown, "", fe
 	}
 	ctx, version, state, err := c.versions.needState(ctx)
