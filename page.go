@@ -59,12 +59,15 @@ const (
 	// cursor.
 	PartialPaginationCap
 	// PartialResultWindow means the route stopped serving rows while its own stated
-	// total says more, and no continuation reaches them. It rides [Page.Partial] on
-	// the page where the walk ends, the one response-level reason that arrives
-	// WITHOUT a [Cursor]. [Partial.Fetched] counts the rows the route served over
-	// the whole walk, and [Partial.OmittedAtLeast] is a lower bound on the stated
-	// rows it did not serve. A consumer renders it as a list holding more rows than the route
-	// serves, never as a complete one; docs/pagination.md names its lists.
+	// total says more, or said it cut the list without an exact total, and no
+	// continuation reaches them: [Client.ListDir] on a GitHub tree the forge
+	// marks truncated. It rides [Page.Partial] on the page where the walk ends,
+	// the one response-level reason that arrives WITHOUT a [Cursor].
+	// [Partial.Fetched] counts the rows the route served over the whole walk,
+	// and [Partial.OmittedAtLeast] is a lower bound on the rows it did not
+	// serve, at least 1 where the forge stated no total. A consumer renders it
+	// as a list holding more rows than the route serves, never as a complete
+	// one; docs/pagination.md names its lists.
 	PartialResultWindow
 	// PartialSSOWithheld means GitHub left out the rows of organizations
 	// whose SAML single sign-on the token is not authorized for, as its

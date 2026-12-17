@@ -92,6 +92,9 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 	if set.TagPrefixSet {
 		fields = append(fields, "tag_prefix", set.TagPrefix)
 	}
+	if set.PathSet {
+		fields = append(fields, "path", set.Path)
+	}
 	var named []byte
 	for _, field := range fields {
 		named = strconv.AppendInt(named, int64(len(field)), 10)

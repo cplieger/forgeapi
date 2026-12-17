@@ -242,6 +242,7 @@ type ListSettings struct {
 	After         Cursor
 	Owner         string
 	TagPrefix     string
+	Path          string
 	Labels        []string
 	PageBound     int
 	Visibility    Visibility
@@ -254,6 +255,7 @@ type ListSettings struct {
 	LabelsSet     bool
 	SinceSet      bool
 	TagPrefixSet  bool
+	PathSet       bool
 	// SkipMergeState and SkipReviews leave a pull request list's merge
 	// state and review counts unread; neither filters a row, so neither is
 	// in a continuation's digest.

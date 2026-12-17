@@ -278,19 +278,25 @@ type PullRequest struct { //nolint:govet // fieldalignment: field order is the r
 	Partial *Partial
 }
 
-// ReadOption configures one single read. Like [Option] it cannot be
+// ReadOption configures one single read: [WithReviews] for [Client.ReadPR],
+// [WithMaxBytes] for [Client.ReadFile]. A read refuses the other's option
+// with [CodeRequestInvalid] before any request. Like [Option] it cannot be
 // implemented outside this package, and last one wins.
 type ReadOption interface {
 	applyReadOption(*readSettings)
 }
 
-// readSettings is one single read's options, resolved.
+// readSettings is one single read's options, each with whether it was
+// given, so a read refuses one it does not honour.
 type readSettings struct {
+	maxBytes    int64
 	skipReviews bool
+	reviewsSet  bool
+	maxBytesSet bool
 }
 
-// resolveRead applies every read option in order.
-func resolveRead(opts []ReadOption) readSettings {
+// applyRead applies every read option in order.
+func applyRead(opts []ReadOption) readSettings {
 	var s readSettings
 	for _, o := range opts {
 		if o != nil {
@@ -298,6 +304,16 @@ func resolveRead(opts []ReadOption) readSettings {
 		}
 	}
 	return s
+}
+
+// prReadOptions resolves [Client.ReadPR]'s options: [WithMaxBytes], which
+// only [Client.ReadFile] takes, is refused.
+func prReadOptions(opts []ReadOption) (readSettings, error) {
+	s := applyRead(opts)
+	if s.maxBytesSet {
+		return readSettings{}, localError(CodeRequestInvalid, "ReadPR reads no file and takes no WithMaxBytes")
+	}
+	return s, nil
 }
 
 // ReviewsOption is an option a pull request list and [Client.ReadPR] both
@@ -314,7 +330,9 @@ func (r reviewsOption) applyListOption(s *transport.ListSettings) {
 	s.SkipReviews, s.ReviewsSet = !bool(r), true
 }
 
-func (r reviewsOption) applyReadOption(s *readSettings) { s.skipReviews = !bool(r) }
+func (r reviewsOption) applyReadOption(s *readSettings) {
+	s.skipReviews, s.reviewsSet = !bool(r), true
+}
 
 // WithReviews sets whether [Client.ListPRs] and [Client.ReadPR] read
 // [ActionState.Approvals] and [ActionState.ChangesRequested]. False sends no

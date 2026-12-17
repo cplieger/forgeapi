@@ -193,7 +193,10 @@ func (c *githubClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts 
 	if err := checkPRRef(pr); err != nil {
 		return PullRequest{}, err
 	}
-	set := resolveRead(opts)
+	set, err := prReadOptions(opts)
+	if err != nil {
+		return PullRequest{}, err
+	}
 	owner, name, _ := strings.Cut(repo.Selector, "/")
 	vars := map[string]any{githubVarOwner: owner, paramName: name, githubVarNumber: pr.Number, "checksAfter": nil, varMergeState: true, varReviews: !set.skipReviews}
 	r, result, err := c.pullPage(ctx, op, vars, 0)

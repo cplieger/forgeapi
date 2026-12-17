@@ -333,9 +333,11 @@ const (
 	CodeListChanged = codes.ListChanged
 	// CodeListIncomplete is a [ListAll] walk that cannot answer the whole list:
 	// a page partial for a reason no continuation answers, named in the
-	// message, or a continuation that did not advance. Kind is
-	// [KindRateLimited] on a rate-limited page, [KindForbidden] on a page the
-	// credential reaches only in part, else [KindUpstream].
+	// message, or a continuation that did not advance; or a repository read
+	// whose lookup of a path's entry reached the list budget, or met a
+	// listing the forge cut, before the entry. Kind is [KindRateLimited] on a
+	// rate-limited page, [KindForbidden] on a page the credential reaches
+	// only in part, else [KindUpstream].
 	CodeListIncomplete = codes.ListIncomplete
 	// CodeRefInvalid is a commit ref unsafe to interpolate into an API path,
 	// refused by [ValidateRef]. It checks traversal and form, not git's grammar,
@@ -349,6 +351,15 @@ const (
 	// anything is sent. Kind is [KindUnknown], Status zero and Retryable
 	// false: the same request is refused again.
 	CodeRequestInvalid = codes.RequestInvalid
+	// CodePathKindRefused is a repository read whose path, or a component
+	// of it, names an entry of a kind the read does not take: a directory,
+	// symlink, submodule or unknown entry where [Client.ReadFile] reads a
+	// regular file, a file where a path continues or [Client.ListDir]
+	// lists, and never followed. It is refused after the tree read, before
+	// any byte of the entry is read. Kind is [KindUnknown], Status zero and
+	// Retryable false; the message names the component by its position and
+	// its kind.
+	CodePathKindRefused = codes.PathKindRefused
 	// CodeCapabilityUnsupported is an operation refused, with no request sent,
 	// because detection found the instance lacks a capability it requires. Only
 	// this code sets [Error.Capability] and [Error.Evidence], the verdict's Source and
@@ -521,6 +532,7 @@ func Codes() []string {
 		CodeRefInvalid,
 		CodeHeaderReserved,
 		CodeRequestInvalid,
+		CodePathKindRefused,
 		CodeCapabilityUnsupported,
 		CodeAttemptRefused,
 		CodeReserveHeld,
