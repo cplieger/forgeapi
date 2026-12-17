@@ -82,6 +82,55 @@ func TestARequestReachesTheRouteItNames(t *testing.T) {
 	}
 }
 
+// A request built from escaped parts reaches the API base's mount as the
+// connection spells it, with or without a trailing slash.
+func TestABuiltPathKeepsTheAPIBasesEscapedMount(t *testing.T) {
+	built, err := BuildPath(Literal("/projects/"), ProjectPath("group/sub"))
+	if err != nil {
+		t.Fatalf("Setup: BuildPath(group/sub) = %v", err)
+	}
+	for _, api := range []string{"/team%3Ablue/api/v1", "/team%3Ablue/api/v1/"} {
+		t.Run(api, func(t *testing.T) {
+			srv, seen := recordingInstance(t)
+			c := openTestConn(t, Config{WebBaseURL: srv.URL, APIBaseURL: srv.URL + api})
+			req := Request{Op: "ListLabels", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: built}
+			if _, err := c.Do(t.Context(), &req); err != nil {
+				t.Fatalf("Do = %v, want nil", err)
+			}
+			if got, _, _ := seen.read(); got != "/team%3Ablue/api/v1/projects/group%2Fsub" {
+				t.Errorf("Do reached %q, want /team%%3Ablue/api/v1/projects/group%%2Fsub", got)
+			}
+		})
+	}
+}
+
+// Beside places a route in place of the root a base's path ends with, the mount
+// before it spelled as the base escapes it, and none where the path does not end
+// with the root.
+func TestBesideReplacesTheRootTheBaseEndsWith(t *testing.T) {
+	for _, test := range []struct {
+		api, want string
+		ok        bool
+	}{
+		{api: "https://forge.example/api/v1", want: "https://forge.example/api/forgejo/v1/version", ok: true},
+		{api: "https://forge.example:8443/git/api/v1/", want: "https://forge.example:8443/git/api/forgejo/v1/version", ok: true},
+		{api: "https://forge.example/team%3Ablue/api/v1", want: "https://forge.example/team%3Ablue/api/forgejo/v1/version", ok: true},
+		{api: "https://forge.example/api/%76%31", want: "https://forge.example/api/forgejo/v1/version", ok: true},
+		{api: "https://forge.example/gitea-api"},
+		{api: "https://forge.example/xapi/v1"},
+	} {
+		t.Run(test.api, func(t *testing.T) {
+			api, err := url.Parse(test.api)
+			if err != nil {
+				t.Fatalf("Setup: parsing %q: %v", test.api, err)
+			}
+			if got, ok := Beside(api, "/api/v1", "/api/forgejo/v1/version"); got != test.want || ok != test.ok {
+				t.Errorf("Beside(%q) = %q, %t, want %q, %t", test.api, got, ok, test.want, test.ok)
+			}
+		})
+	}
+}
+
 func TestARequestCarriesAJSONBodyExactlyWhenItHasOne(t *testing.T) {
 	for _, test := range []struct {
 		name        string

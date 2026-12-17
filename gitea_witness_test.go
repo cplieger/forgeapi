@@ -1,6 +1,7 @@
 package forgeapi_test
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -21,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -373,6 +375,7 @@ func TestADetectionRefusalCarriesItsLastRead(t *testing.T) {
 		{name: "a_walk_on_a_route_with_no_release", routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"main"}`}, code: forgeapi.CodeFamilyUndetected, status: http.StatusOK, figure: lastFigure},
 		{name: "a_walk_beside_an_api_base_placing_no_route", api: "/gitea-api", routes: map[string]string{"GET /gitea-api/version": giteaVersion}, code: forgeapi.CodeFamilyUndetected, status: http.StatusNotFound, figure: documentFigure},
 		{name: "a_pin_on_a_route_with_no_release", family: forgeapi.FamilyGitea, routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"main"}`}, code: forgeapi.CodeFamilyMismatch, status: http.StatusOK, figure: lastFigure},
+		{name: "a_pin_beside_an_api_base_placing_no_route", family: forgeapi.FamilyGitea, api: "/gitea-api", routes: map[string]string{"GET /gitea-api/version": giteaVersion}, code: forgeapi.CodeConnectionInvalid, status: http.StatusOK, figure: versionFigure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn := forgeapi.Connection{WebBaseURL: "https://forge.example.test", Family: tc.family}
@@ -598,13 +601,13 @@ func TestForgejosVersionRouteAnswered401IsTheCredentialsRefusal(t *testing.T) {
 }
 
 // statusOn answers requests to path with status, only the first times of them
-// where times is set, and sends the rest on.
+// where times is set, and sends the rest on, recording each one's Authorization.
 type statusOn struct {
 	*rerouted
 	path   string
+	auths  []string
 	status int
 	times  int
-	sent   int
 }
 
 func (s *statusOn) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -612,8 +615,8 @@ func (s *statusOn) RoundTrip(req *http.Request) (*http.Response, error) {
 		return s.rerouted.RoundTrip(req)
 	}
 	s.mu.Lock()
-	s.sent++
-	if s.times != 0 && s.sent > s.times {
+	s.auths = append(s.auths, req.Header.Get("Authorization"))
+	if s.times != 0 && len(s.auths) > s.times {
 		s.mu.Unlock()
 		return s.rerouted.RoundTrip(req)
 	}
@@ -625,28 +628,116 @@ func (s *statusOn) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// A 401 on Forgejo's route is resent, as any credentialed read's is, where
-// the source asks for a resend, and the release the resend answers names
-// Forgejo.
+// changing is a source that answers another token once told of a 401.
+type changing struct{ discardCounting }
+
+func (c changing) Token(context.Context) (string, error) {
+	if c.told.Load() > 0 {
+		return "other-token", nil
+	}
+	return "derived-token", nil
+}
+
+// A 401 on Forgejo's route is resent with the same bearer, as any credentialed
+// read's is, where the source asks for a resend, and the release the resend
+// answers names Forgejo; a source that changes its token for the resend is
+// refused with nothing more sent.
 func TestForgejosVersionRouteIsResentAfterA401(t *testing.T) {
-	src := discardCounting{bearerSource: newBearerSource(), told: new(atomic.Int32)}
-	wire := forgeFake(t, nil, map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: forgejoRouteRelease})
-	refusing := &statusOn{rerouted: wire, path: "/api/forgejo/v1/version", status: http.StatusUnauthorized, times: 1}
-	conn := pin(forgeapi.Connection{WebBaseURL: "https://forge.example.test", Credential: src}, forgeapi.FamilyGitea)
-	client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithWireTransport(refusing), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
-	if err != nil {
-		t.Fatalf("Open = %v, want a client", err)
+	counting := discardCounting{bearerSource: newBearerSource(), told: new(atomic.Int32)}
+	for _, tc := range []struct {
+		src   forgeapi.CredentialSource
+		name  string
+		code  string
+		auths []string
+	}{
+		{name: "the_same_token", src: counting, auths: []string{"Bearer derived-token", "Bearer derived-token"}},
+		{name: "another_token", src: changing{discardCounting{bearerSource: newBearerSource(), told: new(atomic.Int32)}}, code: forgeapi.CodeReconnectRequired, auths: []string{"Bearer derived-token"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire := forgeFake(t, nil, map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: forgejoRouteRelease})
+			refusing := &statusOn{rerouted: wire, path: "/api/forgejo/v1/version", status: http.StatusUnauthorized, times: 1}
+			conn := pin(forgeapi.Connection{WebBaseURL: "https://forge.example.test", Credential: tc.src}, forgeapi.FamilyGitea)
+			client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithWireTransport(refusing), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+			refusing.mu.Lock()
+			auths := slices.Clone(refusing.auths)
+			refusing.mu.Unlock()
+			if !slices.Equal(auths, tc.auths) {
+				t.Errorf("the route received Authorization %q, want %q", auths, tc.auths)
+			}
+			if tc.code != "" {
+				if !isCode(err, tc.code) {
+					t.Errorf("Open = %v, want %q", err, tc.code)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Open = %v, want a client", err)
+			}
+			t.Cleanup(client.Close)
+			if got := client.Caps().Product; got != forgeapi.ProductForgejo {
+				t.Errorf("Caps().Product = %v, want %v", got, forgeapi.ProductForgejo)
+			}
+			if n := counting.told.Load(); n != 1 {
+				t.Errorf("Discard was told %d time(s), want once", n)
+			}
+		})
 	}
-	t.Cleanup(client.Close)
-	if got := client.Caps().Product; got != forgeapi.ProductForgejo {
-		t.Errorf("Caps().Product = %v, want %v", got, forgeapi.ProductForgejo)
+}
+
+// cutShort answers requests to path 404 with a body the connection cannot read
+// whole, and sends the rest on.
+type cutShort struct {
+	*rerouted
+	path string
+}
+
+func (s cutShort) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Path != s.path {
+		return s.rerouted.RoundTrip(req)
 	}
-	if n := src.told.Load(); n != 1 {
-		t.Errorf("Discard was told %d time(s), want once", n)
-	}
-	route := "GET forge.example.test/api/forgejo/v1/version"
-	if got, want := wire.requests(), []string{"GET forge.example.test/api/v1/version", route, route}; !slices.Equal(got, want) {
-		t.Errorf("requests = %q, want %q", got, want)
+	s.mu.Lock()
+	s.seen = append(s.seen, req.Method+" "+req.URL.Host+req.URL.EscapedPath())
+	s.mu.Unlock()
+	return &http.Response{
+		StatusCode: http.StatusNotFound, Header: http.Header{"Content-Type": {"application/json"}},
+		Body:    io.NopCloser(io.MultiReader(strings.NewReader(`{"message":"Not`), iotest.ErrReader(io.ErrUnexpectedEOF))),
+		Request: req,
+	}, nil
+}
+
+// A 404 whose body is cut short is a read that failed, not the instance serving
+// no such route: a pinned Open ends on that failure rather than naming a product,
+// and a walk reads no Forgejo route after it.
+func TestA404CutShortNamesNoProduct(t *testing.T) {
+	for _, tc := range []struct {
+		routes     map[string]string
+		name, path string
+		family     forgeapi.Family
+	}{
+		{name: "a_pinned_version_read", path: "/api/v1/version", family: forgeapi.FamilyGitea},
+		{name: "a_pinned_route_read", path: "/api/forgejo/v1/version", family: forgeapi.FamilyGitea, routes: map[string]string{versionRoute: giteaVersion}},
+		{name: "a_walked_document_read", path: "/swagger.v1.json", routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: forgejoRouteRelease}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire := forgeFake(t, nil, tc.routes)
+			conn := forgeapi.Connection{WebBaseURL: "https://forge.example.test", Family: tc.family, Credential: newBearerSource()}
+			client, err := forgeapi.Open(t.Context(), conn, forgeapi.FakeInstance(), forgeapi.WithWireTransport(cutShort{rerouted: wire, path: tc.path}),
+				forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+			if err == nil {
+				t.Cleanup(client.Close)
+				t.Fatalf("Open = a %v client, want the failed read", client.Caps().Product)
+			}
+			if slices.Contains(wire.requests(), "GET forge.example.test/api/forgejo/v1/version") != (tc.path == "/api/forgejo/v1/version") {
+				t.Errorf("Open sent %q, want Forgejo's route read only where it is the read cut short", wire.requests())
+			}
+			if tc.family == forgeapi.FamilyUnknown {
+				return
+			}
+			fe, ok := errors.AsType[*forgeapi.Error](err)
+			if !ok || fe.Code == forgeapi.CodeFamilyMismatch || fe.Status != http.StatusNotFound {
+				t.Errorf("Open = %v, want the cut-short read's own failure at Status 404, not a family verdict", err)
+			}
+		})
 	}
 }
 

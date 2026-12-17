@@ -8,9 +8,10 @@ On a connection that names the Gitea family, `Open` no longer reads the API docu
 
 ### Edits, in order
 
-1. On a connection that names `FamilyGitea` with an `APIBaseURL` that does not end in `/api/v1`, set `APIBaseURL` to the forge's REST root ending in `/api/v1`, or leave it empty so `Open` derives it from `WebBaseURL`. That base must reach the same forge under `/api/forgejo/v1` as under `/api/v1`, since the route is read there with the connection's credential.
-2. In a test fake or a proxy in front of a pinned Gitea or Forgejo, answer a path the instance does not serve with 404: `Open` now reads Forgejo's route there, and any answer but a release or a 404 ends it, a body carrying no release with `CodeFamilyMismatch` and a failed read with that failure.
-3. In a test that reads a pinned `gitea/giteatest` fake's `Requests` after `Open`, expect `GET /api/forgejo/v1/version` where it expected `GET /swagger.v1.json`, on a Gitea fake and on a Forgejo fake whose version carries no `+gitea-` mark.
+1. On a connection that names `FamilyGitea`, whose instance reports a version with no `+gitea-` mark, and whose `APIBaseURL` does not end in `/api/v1`: set `APIBaseURL` to the forge's REST root ending in `/api/v1`. Leave it empty only where `WebBaseURL`'s origin and mount serve the API too, since `Open` then derives the API base from it. The base must reach the same forge under `/api/forgejo/v1` as under `/api/v1`, since the route is read there with the connection's credential.
+2. In front of a pinned Forgejo, forward `/api/forgejo/v1/version` to Forgejo in any proxy, since a 404 the proxy answers itself names the instance Gitea.
+3. In a test fake or a proxy in front of a pinned Gitea or Forgejo, answer a path the instance does not serve with 404: any answer on Forgejo's route but a release or a 404 ends `Open`, a body that decodes and carries no release with `CodeFamilyMismatch`, and a failed read, a body that does not decode included, with that failure's own code.
+4. In a test that reads a pinned `gitea/giteatest` fake's `Requests` after `Open`, expect `GET /api/forgejo/v1/version` where it expected `GET /swagger.v1.json`, on a Gitea fake and on a Forgejo fake whose version carries no `+gitea-` mark.
 
 ## The read-only store takes sealed's read-only opener
 

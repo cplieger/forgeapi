@@ -3,7 +3,8 @@ package gitlabwire
 import (
 	"encoding/json"
 	"net/url"
-	"strings"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // GitLab serves its GraphQL endpoint beside the versioned REST root, on the
@@ -14,15 +15,10 @@ const (
 )
 
 // DocumentURL is where a connection whose REST root is api posts its GraphQL
-// documents: api with its final /api/v4 replaced by /api/graphql, the mount
-// spelled as api escapes it. ok is false for a root not ending in /api/v4,
-// which names no document endpoint.
+// documents: api with its final /api/v4 replaced by /api/graphql. ok is false
+// for a root not ending in /api/v4, which names no document endpoint.
 func DocumentURL(api *url.URL) (string, bool) {
-	mount, ok := strings.CutSuffix(strings.TrimSuffix(api.EscapedPath(), "/"), restPath)
-	if !ok {
-		return "", false
-	}
-	return api.Scheme + "://" + api.Host + mount + documentPath, true
+	return transport.Beside(api, restPath, documentPath)
 }
 
 // VarFullPath is the variable every document addresses its project or namespace by.

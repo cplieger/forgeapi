@@ -15,6 +15,7 @@ func TestTheDocumentEndpointSitsBesideTheRESTRoot(t *testing.T) {
 		{api: "https://gitlab.example/api/v4", want: "https://gitlab.example/api/graphql", ok: true},
 		{api: "https://gitlab.example/git/api/v4/", want: "https://gitlab.example/git/api/graphql", ok: true},
 		{api: "https://gitlab.example/team%3Ablue/api/v4", want: "https://gitlab.example/team%3Ablue/api/graphql", ok: true},
+		{api: "https://gitlab.example/api/%76%34", want: "https://gitlab.example/api/graphql", ok: true},
 		{api: "https://gitlab.example/gitlab-api"},
 	} {
 		t.Run(test.api, func(t *testing.T) {

@@ -20,7 +20,6 @@ type giteaClient struct {
 	folded   map[string]int
 	core     *transport.Conn
 	versions *versionHolder
-	// document is the API document's read, nil until detection read it.
 	document *giteaDocument
 	// resolve is the connection's one resolution owner, a capacity-one channel
 	// so a caller waits for it under its own context (takeResolve). It is held

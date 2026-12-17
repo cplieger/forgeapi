@@ -1122,6 +1122,24 @@ func (c *Conn) WebBase() *url.URL { return c.web }
 // family derived, which is where a document served BESIDE the REST routes lives.
 func (c *Conn) APIBase() *url.URL { return c.apiBase }
 
+// Beside is the address of path on api's origin in place of root, the segments api's
+// path ends with once decoded, the mount before them spelled as api escapes it. ok is
+// false for an api whose path does not end with root.
+func Beside(api *url.URL, root, path string) (string, bool) {
+	if !strings.HasSuffix(strings.TrimSuffix(api.Path, "/"), root) {
+		return "", false
+	}
+	mount := strings.TrimSuffix(api.EscapedPath(), "/")
+	for range strings.Count(root, "/") {
+		cut := strings.LastIndexByte(mount, '/')
+		if cut < 0 {
+			return "", false
+		}
+		mount = mount[:cut]
+	}
+	return api.Scheme + "://" + api.Host + mount + path, true
+}
+
 // UnderAPI is the path an absolute address names beneath this connection's API
 // root, as the one path comparison reads it ([pathSegments]), and whether it
 // names one: a host outside ASCII or another origin, compared as the redirect

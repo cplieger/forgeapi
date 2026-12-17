@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // ForgejoMarker is the substring in the version body that separates the two
@@ -151,15 +153,11 @@ const (
 )
 
 // ForgejoVersionURL is Forgejo's own version route for a connection whose REST
-// root is api: api with its final /api/v1 replaced by /api/forgejo/v1/version,
-// on the API host, the mount spelled as api escapes it. ok is false for a root
-// not ending in /api/v1, beside which no such route is known.
+// root is api: api with its final /api/v1 replaced by /api/forgejo/v1/version.
+// ok is false for a root not ending in /api/v1, beside which no such route is
+// known.
 func ForgejoVersionURL(api *url.URL) (string, bool) {
-	mount, ok := strings.CutSuffix(strings.TrimSuffix(api.EscapedPath(), "/"), restPath)
-	if !ok {
-		return "", false
-	}
-	return api.Scheme + "://" + api.Host + mount + forgejoVersionPath, true
+	return transport.Beside(api, restPath, forgejoVersionPath)
 }
 
 // The commit status wire shapes (modules/structs/status.go at Gitea v1.27.3

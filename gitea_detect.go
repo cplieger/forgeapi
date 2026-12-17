@@ -288,14 +288,12 @@ func giteaNumericRelease(version string) bool {
 }
 
 // establishFamily is the second witness, after the version body's form: the body's
-// Gitea marker, which names the product that is not Gitea; a version header, which
-// neither product sends today; the API document's TITLE; or, where the instance
-// answers the document 404, a release on Forgejo's own version route. Each names a
-// product, which a release number or a document any service can serve does not, so a
-// connection with none is REFUSED. A Gitea serving no document is among them, since
-// any server answers Forgejo's route 404 for a path it lacks: an accepted cost, which
-// a connection naming the family does not pay ([giteaClient.witness]). The refusal
-// carries the last read made: last, the version read, where nothing more was read.
+// Gitea marker, a version header, the API document's TITLE, or, after the document's
+// 404, a release on Forgejo's own version route. Each names a product, which a
+// release number or a document any service can serve does not, so a connection with
+// none is REFUSED, a Gitea serving no document among them: any server answers
+// Forgejo's route 404 for a path it lacks, a cost a connection naming the family
+// does not pay ([giteaClient.witness]).
 func (c *giteaClient) establishFamily(ctx context.Context, last giteaRead) error {
 	const op = "Open"
 	c.mu.Lock()
@@ -337,12 +335,12 @@ func (c *giteaClient) witness(ctx context.Context, want Product) error {
 	ctx = call(ctx, c.core, op, op)
 	last, err := c.resolveVersion(ctx)
 	if err != nil {
-		var fe *transport.Failure
-		if giteaAsForgeError(err, &fe) && !fe.Source && (fe.Code == CodeFamilyUndetected || fe.Kind == codes.KindNotFound) {
-			return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, CodeFamilyMismatch, codes.KindUnsupported,
-				"the instance's version route answered no release of Gitea or Forgejo, which the connection's family names")
+		fe, absent := giteaNotFound(err)
+		if !absent && (!giteaAsForgeError(err, &fe) || fe.Source || fe.Code != CodeFamilyUndetected) {
+			return err
 		}
-		return err
+		return c.core.FailOn(ctx, op, transport.REST(http.MethodGet), fe, CodeFamilyMismatch, codes.KindUnsupported,
+			"the instance's version route answered no release of Gitea or Forgejo, which the connection's family names")
 	}
 	c.mu.Lock()
 	forgejo, namedBy := c.forgejo, c.namedBy
@@ -359,7 +357,8 @@ func (c *giteaClient) witness(ctx context.Context, want Product) error {
 	}
 	switch {
 	case route == giteaRouteUnplaced:
-		return localError(CodeConnectionInvalid, "the version body names no product, and a Gitea-family API base URL that does not end in /api/v1 does not show where the forge mounts Forgejo's version route, which would name one; name an APIBaseURL ending in /api/v1, or none")
+		return c.refuse(ctx, last, CodeConnectionInvalid, codes.KindUnknown,
+			"the version body names no product, and a Gitea-family API base URL that does not end in /api/v1 does not show where the forge mounts Forgejo's version route, which would name one; name an APIBaseURL ending in /api/v1, or none")
 	case product == ProductUnknown:
 		return c.refuse(ctx, last, CodeFamilyMismatch, codes.KindUnsupported,
 			"neither the version body nor Forgejo's own version route names Gitea or Forgejo, which the connection's family names: the route answered neither a release nor a 404")
@@ -414,20 +413,20 @@ func (c *giteaClient) refuse(ctx context.Context, last giteaRead, code string, k
 	return c.core.Fail(ctx, op, ex, last.resp, code, kind, message)
 }
 
-// giteaNotFound is err's failure where it is the forge's own 404, the answer that
-// says the instance serves no such route: never a credential source's refusal,
-// which can carry a 404 of its own.
+// giteaNotFound is err's failure where it is the forge's own 404, read whole, the
+// answer that says the instance serves no such route: never a credential source's
+// refusal, which can carry a 404 of its own, nor a 404 whose body was cut short or
+// over the bound, which keeps its own verdict.
 func giteaNotFound(err error) (*transport.Failure, bool) {
 	var fe *transport.Failure
-	if !giteaAsForgeError(err, &fe) || fe.Source || fe.Status != http.StatusNotFound {
+	if !giteaAsForgeError(err, &fe) || fe.Source || fe.Status != http.StatusNotFound || fe.Kind != codes.KindNotFound {
 		return nil, false
 	}
 	return fe, true
 }
 
-// giteaDocument is the API document's read as the connection holds it: the
-// document, nil where the instance answered it 404 or it did not decode, and the
-// read it came on.
+// giteaDocument is the API document's read as the connection holds it, its
+// answer without the body.
 type giteaDocument struct {
 	doc  *giteawire.SwaggerDoc
 	read giteaRead
@@ -450,7 +449,7 @@ func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteawire
 		MaxBytes: giteaMaxSwaggerBytes,
 	})
 	resp, err := c.core.Do(ctx, req)
-	held = &giteaDocument{read: giteaRead{resp: resp}}
+	held = &giteaDocument{}
 	if err != nil {
 		fe, ok := giteaNotFound(err)
 		if !ok {
@@ -462,6 +461,9 @@ func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteawire
 		if transport.Decode(&req.Row, resp.Body, &doc) == nil {
 			held.doc = &doc
 		}
+		answer := *resp
+		answer.Body = nil
+		held.read = giteaRead{resp: &answer}
 	}
 	c.mu.Lock()
 	c.document = held
