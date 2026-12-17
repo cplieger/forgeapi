@@ -1,0 +1,51 @@
+package spec
+
+// The repository read operations' rows: every product's commit routes,
+// every read served anonymously.
+
+// The repository read operations' methods.
+const (
+	methodResolveRef = "Client.ResolveRef"
+)
+
+// repoReadsEntries is the repository read operations on every product.
+func repoReadsEntries() []Entry {
+	const (
+		githubResolve  = "GET /repos/{owner}/{repo}/commits/{ref}"
+		githubCommit   = "GET /repos/{owner}/{repo}/git/commits/{sha}"
+		githubRepoID   = "GET /repositories/{id}"
+		githubMoved    = "where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home"
+		gitlabResolve  = "GET /projects/{id}/repository/commits/{sha}"
+		gitlabRepoID   = "GET /projects/{id}"
+		gitlabMoved    = "where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home"
+		giteaResolve   = "GET /repos/{owner}/{repo}/git/commits/{ref}"
+		giteaRepo      = "GET /repos/{owner}/{repo}"
+		giteaMoved     = "where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home"
+		staleNote      = ", which the stale refusal carries"
+		answerMismatch = "; an answer naming no full commit id is refused answer_mismatch"
+	)
+	entry := func(method string, p Product, start string, rows []Row, text string, requests Requests) Entry {
+		return Entry{
+			Method: method, Product: p, Variants: one(method[len("Client."):], start), Rows: rows,
+			Exercises: text, Requests: requests, Support: Supported,
+		}
+	}
+	gitea := func(p Product) Entry {
+		return entry(methodResolveRef, p, giteaResolve,
+			[]Row{anonRead(p, giteaResolve, "stat", "verification", "files"), anonRead(p, giteaRepo)},
+			"GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; "+giteaMoved+staleNote+answerMismatch,
+			Requests{Min: 1, Max: 2})
+	}
+	return []Entry{
+		entry(methodResolveRef, GitHub, githubResolve,
+			[]Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubRepoID), githubVersionsAnon},
+			"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, the ref sent as one argument, then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff; "+githubMoved+staleNote+answerMismatch+"; "+githubVersionsNote,
+			Requests{Min: 1, Max: 4}),
+		entry(methodResolveRef, GitLab, gitlabResolve,
+			[]Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabRepoID)},
+			"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, the ref sent as one argument with its / encoded; "+gitlabMoved+staleNote+answerMismatch,
+			Requests{Min: 1, Max: 2}),
+		gitea(Gitea),
+		gitea(Forgejo),
+	}
+}

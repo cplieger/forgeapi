@@ -1,6 +1,7 @@
 package forgeapi
 
 import (
+	"context"
 	"fmt"
 	"time"
 )
@@ -113,4 +114,26 @@ func fileReadOptions(opts []ReadOption) (readSettings, error) {
 // message names the component by its position, never its text.
 func pathKindRefused(position int, kind EntryKind) error {
 	return localError(CodePathKindRefused, fmt.Sprintf("path component %d is a %s, which this read does not take there", position, kind))
+}
+
+// ResolveRef resolves ref, a branch, a tag or a commit id, to the commit it
+// names, peeling an annotated tag to its commit. Branch and tag names may be
+// qualified (heads/main, tags/v1) where the forge takes that form.
+//
+// A ref outside the ref form is refused with [CodeRefInvalid] before any
+// request, and a ref the repository does not hold answers [KindNotFound].
+//
+// Per forge:
+//
+//	GitHub   GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, the ref sent as one argument, then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home, which the stale refusal carries; an answer naming no full commit id is refused answer_mismatch; on the connection's first REST request, GET /versions first, which decides the API version pin, 1 to 4 requests
+//	GitLab   GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, the ref sent as one argument with its / encoded; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, which the stale refusal carries; an answer naming no full commit id is refused answer_mismatch, 1 to 2 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries; an answer naming no full commit id is refused answer_mismatch, 1 to 2 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries; an answer naming no full commit id is refused answer_mismatch, 1 to 2 requests
+//
+// Pools and prices, by the variant [Client.PoolOf] takes:
+//
+//	ResolveRef  GitHub core, estimate 1, 1 point, served anonymously; GitLab throttle_authenticated_api, estimate 1, served anonymously; Gitea service, estimate 1, served anonymously; Forgejo service, estimate 1, served anonymously
+func (c *Client) ResolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error) {
+	v, err := c.d.resolveRef(ctx, repo, ref)
+	return v, errOf(err)
 }

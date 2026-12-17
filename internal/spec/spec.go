@@ -1262,7 +1262,7 @@ var Table = withRepoFields(slices.Concat([]Entry{
 		Product: Forgejo,
 		Support: Unsupported,
 	},
-}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries(), giteaActionsEntries()))
+}, issuesEntries(), myIssuesEntries(), issueWritesEntries(), issueEditsEntries(), labelsEntries(), checksEntries(), pullsEntries(), myPRsEntries(), pullWritesEntries(), pullEditsEntries(), mergeEntries(), runsEntries(), runWritesEntries(), releasesEntries(), repoReadsEntries(), reposWriteEntries(), actionsEntries(), appsEntries(), githubMergeEntries(), securityEntries(), gitlabCIEntries(), gitlabMergeTrainEntries(), gitlabSecurityEntries(), giteaActionsEntries()))
 
 // Throttle is one answer a product sends for its rate limit, which every
 // operation on that product reports as KindRateLimited, with RetryAfter from the

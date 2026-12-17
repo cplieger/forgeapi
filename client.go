@@ -67,6 +67,7 @@ type driver interface {
 	archiveRepo(ctx context.Context, repo RepoRef, archived bool) (Repository, error)
 	listPRs(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[PullRequest], error)
 	readPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
+	resolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error)
 	listMyPRs(ctx context.Context, opts ...ListOption) (Page[PullRequest], error)
 	createPR(ctx context.Context, repo RepoRef, req *NewPullRequest) (PullRequest, error)
 	closePR(ctx context.Context, repo RepoRef, pr PRRef) (PullRequest, error)

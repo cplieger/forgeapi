@@ -1,0 +1,30 @@
+package githubwire
+
+import "time"
+
+// The repository read routes' wire shapes: the git commit schema of the
+// 2026-03-10 description
+// (https://docs.github.com/en/rest/git/commits?apiVersion=2026-03-10#get-a-commit-object).
+type (
+	// GitCommit is a git commit object: the commit with no diff.
+	GitCommit struct {
+		SHA       string         `json:"sha"`
+		WebURL    string         `json:"html_url"`
+		Author    GitSignature   `json:"author"`
+		Committer GitSignature   `json:"committer"`
+		Message   string         `json:"message"`
+		Tree      GitObjectRef   `json:"tree"`
+		Parents   []GitObjectRef `json:"parents"`
+	}
+
+	// GitSignature is a git commit's author or committer.
+	GitSignature struct {
+		Date time.Time `json:"date"`
+		Name string    `json:"name"`
+	}
+
+	// GitObjectRef names one git object by its id.
+	GitObjectRef struct {
+		SHA string `json:"sha"`
+	}
+)
