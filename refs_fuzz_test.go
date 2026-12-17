@@ -2,6 +2,7 @@ package forgeapi_test
 
 import (
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -55,7 +56,7 @@ func FuzzRepoRef_decodes_its_own_encoding(f *testing.F) {
 		family := forgeapi.Family(raw % 4)
 		ref, err := forgeapi.RepoAt(family, selector)
 		verdict := forgeapi.ValidateSelector(family, selector)
-		if (err == nil) != (verdict == nil) || (err != nil && err.Error() != verdict.Error()) {
+		if !reflect.DeepEqual(err, verdict) {
 			t.Fatalf("RepoAt(%v, %q) = %v where ValidateSelector answers %v, want one verdict", family, selector, err, verdict)
 		}
 		if err != nil {

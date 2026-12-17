@@ -3,6 +3,7 @@ package forgeapi_test
 import (
 	"encoding/hex"
 	"errors"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -174,7 +175,6 @@ func TestDecodeRepoRef_answers_the_canonical_encoding_as_its_id(t *testing.T) {
 	}
 }
 
-// selectorCase is one selector a family's paths take or refuse.
 type selectorCase struct {
 	name     string
 	selector string
@@ -196,6 +196,9 @@ func selectorCases() []selectorCase {
 		{name: "gitlab_project_id", family: forgeapi.FamilyGitLab, selector: "123"},
 		{name: "gitlab_project_only", family: forgeapi.FamilyGitLab, selector: "project"},
 		{name: "gitlab_empty", family: forgeapi.FamilyGitLab},
+		{name: "gitlab_empty_inner_segment", family: forgeapi.FamilyGitLab, selector: "group//project"},
+		{name: "gitlab_dot_inner_segment", family: forgeapi.FamilyGitLab, selector: "group/./project"},
+		{name: "gitlab_dot_dot_inner_segment", family: forgeapi.FamilyGitLab, selector: "group/../project"},
 		{name: "unknown_owner_and_name", family: forgeapi.FamilyUnknown, selector: "owner/name", valid: true},
 		{name: "unknown_subgroup", family: forgeapi.FamilyUnknown, selector: "group/sub/project"},
 	}
@@ -213,7 +216,7 @@ func selectorCases() []selectorCase {
 			{name: "empty_owner", selector: "/name"},
 			{name: "trailing_separator", selector: "owner/"},
 			{name: "space", selector: "owner/na me"},
-			{name: "percent_escape", selector: "owner%2Fname"},
+			{name: "percent_escape", selector: "owner/na%6de"},
 			{name: "query", selector: "owner/name?x"},
 			{name: "non_ascii", selector: "owner/ünï"},
 		} {
@@ -241,15 +244,16 @@ func TestValidateSelector_takes_the_familys_own_selector_form(t *testing.T) {
 	}
 }
 
-// A reference minted from a path is the one its identifier decodes to: RepoAt
-// refuses what ValidateSelector refuses, with its error, and mints the rest
-// with ID its encoding and the selector as spelled.
+// RepoAt refuses what ValidateSelector refuses, with an equal error, and mints
+// the rest with the selector as spelled and ID its encoding. That ID decodes to
+// the same ID and family, with the ASCII-folded selector as Selector and
+// DisplayPath.
 func TestRepoAt_refuses_exactly_what_ValidateSelector_refuses(t *testing.T) {
 	for _, test := range selectorCases() {
 		t.Run(test.name, func(t *testing.T) {
 			ref, err := forgeapi.RepoAt(test.family, test.selector)
 			if want := forgeapi.ValidateSelector(test.family, test.selector); want != nil {
-				if err == nil || err.Error() != want.Error() || ref != (forgeapi.RepoRef{}) {
+				if !reflect.DeepEqual(err, want) || ref != (forgeapi.RepoRef{}) {
 					t.Errorf("RepoAt(%v, %q) = (%+v, %v), want the zero RepoRef and ValidateSelector's %v", test.family, test.selector, ref, err, want)
 				}
 				if problem := localRefusal(err, forgeapi.CodeRepoRefInvalid); problem != nil {
@@ -262,9 +266,10 @@ func TestRepoAt_refuses_exactly_what_ValidateSelector_refuses(t *testing.T) {
 			if err != nil || ref != want {
 				t.Fatalf("RepoAt(%v, %q) = (%+v, %v), want %+v", test.family, test.selector, ref, err, want)
 			}
+			folded := strings.ToLower(test.selector)
 			got, err := forgeapi.DecodeRepoRef(ref.ID, test.family)
-			if err != nil || got.ID != ref.ID || got.Family != test.family || got.Selector != strings.ToLower(test.selector) {
-				t.Errorf("DecodeRepoRef(RepoAt(%v, %q).ID) = (%+v, %v), want ID %q and selector %q", test.family, test.selector, got, err, ref.ID, strings.ToLower(test.selector))
+			if err != nil || got != (forgeapi.RepoRef{ID: ref.ID, Family: test.family, Selector: folded, DisplayPath: folded}) {
+				t.Errorf("DecodeRepoRef(RepoAt(%v, %q).ID) = (%+v, %v), want ID %q and selector and display path %q", test.family, test.selector, got, err, ref.ID, folded)
 			}
 		})
 	}

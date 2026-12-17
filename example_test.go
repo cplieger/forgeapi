@@ -63,7 +63,8 @@ func Example() {
 }
 
 // ExampleRepoAt mints the reference to a project a configuration names by its
-// path, with no request: its ID is the one the forge's answer for it carries.
+// path, with no request. Its ID is the one the forge's answer carries for the
+// same path, whatever its ASCII case.
 func ExampleRepoAt() {
 	ref, err := forgeapi.RepoAt(forgeapi.FamilyGitLab, "Group/Sub/Project")
 	if err != nil {
