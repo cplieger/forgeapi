@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -149,16 +148,21 @@ func TestASnapshotAnswersOneState(t *testing.T) {
 }
 
 // TestAReaderReadsBesideACommittingWriter runs the reader beside a writer
-// that replaces the file 100 times. The reader's first read waits inside
-// Snapshot, past its directory check, until the writer's first commit has
-// landed; then both run free until the writer is done. Each Snapshot answers
-// a token published by its return and none older than the last commit
-// before its call, never a refusal.
+// that replaces the file 100 times. The first measured Snapshot waits, past
+// its directory check, until the writer's first commit has landed; then both
+// run free until the writer is done. Each Snapshot answers a token published
+// by its return and none older than the last commit before its call, never a
+// refusal, and the last one answers the writer's last commit.
 func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 	const each = 100
 	dir := storeDir(t)
 	s := openStore(t, dir)
-	cur := mustCreate(t, s, "k", 0, storeRecord(t, "token-0"))
+	tokens, recs := make([]string, each+1), make([]Record, each+1)
+	for n := range recs {
+		tokens[n] = "token-" + strconv.Itoa(n)
+		recs[n] = storeRecord(t, tokens[n])
+	}
+	cur := mustCreate(t, s, "k", 0, recs[0])
 	r := openReader(t, dir)
 	if snapshotOf(t, r); r.dir == nil {
 		t.Fatal("Setup: the reader pinned no directory")
@@ -184,7 +188,7 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 			return
 		}
 		for n := 1; n <= each; n++ {
-			rec, ok, err := s.Replace("k", cur, storeRecord(t, "token-"+strconv.Itoa(n)))
+			rec, ok, err := s.Replace("k", cur, recs[n])
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
 				return
@@ -195,27 +199,33 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	for reads := 0; ; reads++ {
+	// read takes Snapshot i and holds its token to one committed from before
+	// to the newest the writer may have published by its return, or to before
+	// alone where exact.
+	read := func(i int, before int64, exact bool) {
+		snap, err := r.Snapshot(t.Context())
+		last := min(commits.Load()+1, each)
+		if exact {
+			last = before
+		}
+		if err != nil {
+			t.Fatalf("Snapshot %d beside a committing writer = %v, want one published state", i, err)
+		}
+		if tok := snap.Load("k").Record.Token.Reveal(); !slices.Contains(tokens[before:last+1], tok) {
+			t.Fatalf("Snapshot %d answers token %q, want token-N for N from %d to %d", i, tok, before, last)
+		}
+	}
+	read(0, 1, false)
+	for reads := 1; ; reads++ {
 		select {
 		case <-done:
 			if reads >= each {
+				read(reads, commits.Load(), true)
 				return
 			}
 		default:
 		}
-		before := commits.Load()
-		snap, err := r.Snapshot(t.Context())
-		after := commits.Load()
-		if err != nil {
-			t.Fatalf("Snapshot %d beside a committing writer = %v, want one published state", reads, err)
-		}
-		if reads == 0 {
-			before = min(after, 1)
-		}
-		tok := snap.Load("k").Record.Token.Reveal()
-		if n, perr := strconv.ParseInt(strings.TrimPrefix(tok, "token-"), 10, 64); perr != nil || n < before || n > after+1 || tok != "token-"+strconv.FormatInt(n, 10) {
-			t.Fatalf("Snapshot %d answers token %q, want token-N for N from %d to %d", reads, tok, before, after+1)
-		}
+		read(reads, commits.Load(), false)
 	}
 }
 

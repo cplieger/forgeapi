@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -216,15 +217,14 @@ func TestAnOwnedDeclineStopsGitsHelperWalk(t *testing.T) {
 // is a whole token committed by its return and none older than the last
 // before its call.
 func TestGitNeverReadsATornAnswer(t *testing.T) {
-	const each, url = 10, "https://forge.example/group/repo.git"
-	committed := func(n int64) string {
-		if n == 0 {
-			return "token-0"
-		}
-		return "token-" + strconv.FormatInt(n, 10) + "-" + strings.Repeat("x", int((n-1)%512))
+	const each, final, url = 10, 1 + 10, "https://forge.example/group/repo.git"
+	tokens, recs := make([]string, final+1), make([]creds.Record, final+1)
+	for n := range tokens {
+		tokens[n] = "token-" + strconv.Itoa(n) + "-" + strings.Repeat("x", n%512)
+		recs[n] = record(t, "https://forge.example", tokens[n])
 	}
 	g := newGitStore(t)
-	cur := g.save(t, "k", "https://forge.example", committed(0))
+	cur := g.save(t, "k", "https://forge.example", tokens[0])
 	hold := newGate()
 	answer := make(chan map[string]string, 1)
 	go func() {
@@ -235,24 +235,27 @@ func TestGitNeverReadsATornAnswer(t *testing.T) {
 	case got := <-answer:
 		t.Fatalf("fill = %v before its description ended, want it held there", got)
 	}
-	rec, ok, err := g.w.Replace("k", cur, record(t, "https://forge.example", committed(1)))
-	close(hold.release)
-	if got := <-answer; err != nil || !ok || got["password"] != committed(1) {
-		t.Fatalf("fill in flight across a commit = %v (Replace = %v, %v), want %s", got, ok, err, committed(1))
+	var ok bool
+	var err error
+	func() {
+		defer close(hold.release)
+		cur, ok, err = g.w.Replace("k", cur, recs[1])
+	}()
+	if got := <-answer; err != nil || !ok || got["password"] != tokens[1] {
+		t.Fatalf("fill in flight across a commit = %v (Replace = %v, %v), want %s", got, ok, err, tokens[1])
 	}
-	cur = rec
 	var commits atomic.Int64
 	commits.Store(1)
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for n := int64(2); n < 2+each; n++ {
+		for n := int64(2); n <= final; n++ {
 			select {
 			case <-stop:
 				return
 			default:
 			}
-			rec, ok, err := g.w.Replace("k", cur, record(t, "https://forge.example", committed(n)))
+			rec, ok, err := g.w.Replace("k", cur, recs[n])
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
 				return
@@ -262,21 +265,28 @@ func TestGitNeverReadsATornAnswer(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
+	// read holds fill i to a token committed from before to the newest the
+	// writer may have published by its return, or to before alone where
+	// exact.
+	read := func(i int, before int64, exact bool) {
+		got := g.fill(t, url)
+		last := min(commits.Load()+1, final)
+		if exact {
+			last = before
+		}
+		if !slices.Contains(tokens[before:last+1], got["password"]) {
+			t.Fatalf("fill %d = %v, want a whole token committed from %d to %d", i, got, before, last)
+		}
+	}
 	for fills := 0; ; fills++ {
 		select {
 		case <-done:
 			if fills >= each {
+				read(fills, commits.Load(), true)
 				return
 			}
 		default:
 		}
-		before := commits.Load()
-		got := g.fill(t, url)
-		after := commits.Load()
-		n, _, _ := strings.Cut(strings.TrimPrefix(got["password"], "token-"), "-")
-		i, err := strconv.ParseInt(n, 10, 64)
-		if err != nil || i < before || i > after+1 || got["password"] != committed(i) {
-			t.Fatalf("fill %d = %v, want a whole token-N for N from %d to %d", fills, got, before, after+1)
-		}
+		read(fills, commits.Load(), false)
 	}
 }

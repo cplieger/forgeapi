@@ -157,7 +157,6 @@ func serve(t *testing.T, h *gitcred.Helper, action, in string) served {
 	return serveFrom(t, h, action, strings.NewReader(in))
 }
 
-// serveFrom serves one invocation that reads its attribute block from in.
 func serveFrom(t *testing.T, h *gitcred.Helper, action string, in io.Reader) served {
 	t.Helper()
 	var out, diag bytes.Buffer
@@ -774,8 +773,10 @@ func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) serv
 	case got := <-answer:
 		t.Fatalf("get = %v, %q before its attribute block ended, want it held there", got.err, got.lines)
 	}
-	commit()
-	close(g.release)
+	func() {
+		defer close(g.release)
+		commit()
+	}()
 	return <-answer
 }
 
@@ -786,19 +787,23 @@ func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) serv
 // commits 20 more times beside a get loop, and each answer is a state
 // committed by its return and none older than the last before its call.
 func TestOneAnswerFromOneSnapshot(t *testing.T) {
-	const each = 20
+	const each, final = 20, 2 + 20
 	s := newStore(t)
 	cur := s.save(t, "a", "https://forge.example/gitlab", "a-lab-0")
 	s.save(t, "b", "https://forge.example", "b-root")
 	h := s.helper(t, &tally{}, nil)
-	// commit moves a to state n: at /gitlab with token a-lab-n where n is
-	// even, at /other otherwise.
-	commit := func(n int64) bool {
-		next := record(t, "https://forge.example/other", "a-other-"+strconv.FormatInt(n, 10))
+	// states[n] puts a at /gitlab with token a-lab-n where n is even, at
+	// /other otherwise; answers[n] is what a get for /gitlab answers there.
+	states, answers := make([]creds.Record, final+1), make([]string, final+1)
+	for n := range states {
+		states[n], answers[n] = record(t, "https://forge.example/other", "a-other-"+strconv.Itoa(n)), "b-root"
 		if n%2 == 0 {
-			next = record(t, "https://forge.example/gitlab", "a-lab-"+strconv.FormatInt(n, 10))
+			answers[n] = "a-lab-" + strconv.Itoa(n)
+			states[n] = record(t, "https://forge.example/gitlab", answers[n])
 		}
-		rec, ok, err := s.w.Replace("a", cur, next)
+	}
+	commit := func(n int64) bool {
+		rec, ok, err := s.w.Replace("a", cur, states[n])
 		if err != nil || !ok {
 			t.Errorf("Replace to state %d = %v, %v", n, ok, err)
 			return false
@@ -806,11 +811,8 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 		cur = rec
 		return true
 	}
-	for _, step := range []struct {
-		want string
-		n    int64
-	}{{"b-root", 1}, {"a-lab-2", 2}} {
-		checkServed(t, getDuring(t, h, "gitlab/x.git", func() { commit(step.n) }), step.want)
+	for n := int64(1); n <= 2; n++ {
+		checkServed(t, getDuring(t, h, "gitlab/x.git", func() { commit(n) }), answers[n])
 	}
 	if t.Failed() {
 		return
@@ -820,7 +822,7 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for n := int64(3); n < 3+each; n++ {
+		for n := int64(3); n <= final; n++ {
 			select {
 			case <-stop:
 				return
@@ -833,23 +835,29 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
+	// read holds get i to the answer of a state from before to the newest
+	// the writer may have committed by its return, or to before alone where
+	// exact.
+	read := func(i int, before int64, exact bool) {
+		got := get(t, h, "forge.example", "gitlab/x.git")
+		last := min(commits.Load()+1, final)
+		if exact {
+			last = before
+		}
+		if got.err != nil || !slices.Contains(answers[before:last+1], got.attrs["password"]) {
+			t.Fatalf("get %d = %v, %q, diag %q, want the answer of a state from %d to %d", i, got.err, got.lines, got.diag, before, last)
+		}
+	}
 	for reads := 0; ; reads++ {
 		select {
 		case <-done:
 			if reads >= each {
+				read(reads, commits.Load(), true)
 				return
 			}
 		default:
 		}
-		before := commits.Load()
-		got := get(t, h, "forge.example", "gitlab/x.git")
-		after := commits.Load()
-		pw := got.attrs["password"]
-		n, err := strconv.ParseInt(strings.TrimPrefix(pw, "a-lab-"), 10, 64)
-		lab := err == nil && n%2 == 0 && n >= before && n <= after+1 && pw == "a-lab-"+strconv.FormatInt(n, 10)
-		if got.err != nil || (pw != "b-root" && !lab) {
-			t.Fatalf("get %d = %v, %q, diag %q, want b-root or a-lab-N for an even N from %d to %d", reads, got.err, got.lines, got.diag, before, after+1)
-		}
+		read(reads, commits.Load(), false)
 	}
 }
 
