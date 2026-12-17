@@ -20,7 +20,7 @@ require (
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.18 // indirect
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.53 // indirect
 	github.com/cplieger/go/slogx v1.2.0-dev.6 // indirect
-	github.com/cplieger/go/sse/v3 v3.0.0-dev.31 // indirect
+	github.com/cplieger/go/sse/v3 v3.0.0-dev.32 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.10 // indirect
 	github.com/cplieger/go/textsafe v1.2.0-dev.2 // indirect
 	github.com/cplieger/go/urlform v1.3.0-dev.2 // indirect
