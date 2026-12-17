@@ -261,18 +261,15 @@ func (c *giteaClient) unlockIssue(ctx context.Context, repo RepoRef, issue Issue
 }
 
 // lockRefused refuses op with nothing of its own sent where
-// [giteaLockCapability] answers the lock unserved, and answers the context
-// the write is sent on.
+// [giteaLockCapability] answers the lock unserved at the version
+// [giteaClient.writeVersion] answers, and answers the context the write is
+// sent on.
 func (c *giteaClient) lockRefused(ctx context.Context, op string) (context.Context, error) {
-	doc, err := c.document(ctx, op)
+	ctx, product, version, err := c.writeVersion(ctx)
 	if err != nil {
 		return ctx, err
 	}
-	ctx, version, err := c.fallbackVersion(ctx, doc)
-	if err != nil {
-		return ctx, err
-	}
-	s, ev := giteaLockCapability(c.identified().Product, version, doc)
+	s, ev := giteaLockCapability(product, version)
 	caps := ConnectionCaps{}
 	caps.hold(CapLockIssues, s, ev)
 	return ctx, capRefused(ctx, c.core, op, &caps, CapLockIssues)

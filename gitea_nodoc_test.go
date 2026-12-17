@@ -9,8 +9,8 @@ import (
 	"github.com/cplieger/forgeapi/v3"
 )
 
-// The routes a Gitea-family write on an instance serving no API document
-// reaches, on the repository example/example.
+// The routes a Gitea-family write reaches, on the repository example/example,
+// and the API document no lock or re-run reads.
 const (
 	noDocVersion  = "GET /api/v1/version"
 	noDocDocument = "GET /swagger.v1.json"
@@ -23,13 +23,15 @@ const (
 // noDocRef is the repository every case here writes to.
 var noDocRef = forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example/example", DisplayPath: "example/example"}
 
-// On an instance whose /swagger.v1.json answers 404, the lock and the re-run
-// are answered from the version, at internal/spec's Floor constants. Read
-// 14 Dec 2026 in the API document each go-gitea/gitea tag ships: the lock
-// absent at v1.23.8, present at v1.24.0; rerun and rerun-failed-jobs absent
-// at v1.25.0, present at v1.26.0. Forgejo's lock and re-run: absent at its
-// v16.0 branch, present at v17.0, read 13 Dec 2026.
-func TestAGiteaFamilyServingNoDocumentAnswersFromItsVersion(t *testing.T) {
+// The lock and the re-run are answered from the version, at internal/spec's
+// Floor constants. Read 14 Dec 2026 in the API document each go-gitea/gitea
+// tag ships: the lock absent at v1.23.8, present at v1.24.0; rerun and
+// rerun-failed-jobs absent at v1.25.0, present at v1.26.0. Forgejo's lock and
+// re-run: absent at its v16.0 branch, present at v17.0, read 13 Dec 2026. A
+// version the table cannot place, a development, pre-release or describe
+// build of a floor's own release, answers unknown and is refused; one of a
+// later release is placed by its numbers.
+func TestAGiteaFamilyAnswersTheLockAndTheRerunFromItsVersion(t *testing.T) {
 	const unknown, no, yes = forgeapi.SupportUnknown, forgeapi.SupportNo, forgeapi.SupportYes
 	// No Gitea release sends X-Gitea-Version, and Open refuses a real Gitea
 	// serving no document: these rows stand for one that sends it.
@@ -42,9 +44,17 @@ func TestAGiteaFamilyServingNoDocumentAnswersFromItsVersion(t *testing.T) {
 		scope         forgeapi.RerunScope
 	}{
 		{name: "forgejo_17", version: "17.0.0+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17.0.3", version: "17.0.3+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
 		{name: "forgejo_17_dev", version: "17.0.0-dev-753-6bcc6da0+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_rc", version: "17.0.0-rc1+gitea-1.22.0", lock: unknown, rerun: unknown},
+		// codeberg.org's answer on 17 Dec 2026, a build 166 commits past
+		// the 17.0.0 tag: no release, so neither route is placed.
+		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_18_dev", version: "18.0.0-dev-12-4c1e0a2+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
 		{name: "forgejo_16", version: "16.0.5+gitea-1.22.0", lock: no, rerun: no},
 		{name: "gitea_1.26", version: "1.26.0", header: gitea("1.26.0"), lock: yes, rerun: yes, route: noDocFailed, scope: forgeapi.RerunScopeFailedJobs},
+		{name: "gitea_1.26_dev", version: "1.26.0+dev-12-g1f3981a301", header: gitea("1.26.0+dev-12-g1f3981a301"), lock: yes, rerun: unknown},
+		{name: "gitea_1.26_rc", version: "1.26.0-rc1", header: gitea("1.26.0-rc1"), lock: yes, rerun: unknown},
 		{name: "gitea_1.25", version: "1.25.0", header: gitea("1.25.0"), lock: yes, rerun: no},
 		{name: "gitea_1.24", version: "1.24.0", header: gitea("1.24.0"), lock: yes, rerun: no},
 		{name: "gitea_1.24_dev", version: "1.24.0+dev-12-g1f3981a301", header: gitea("1.24.0+dev-12-g1f3981a301"), lock: unknown, rerun: no},
@@ -63,6 +73,9 @@ func TestAGiteaFamilyServingNoDocumentAnswersFromItsVersion(t *testing.T) {
 			lockErr := client.LockIssue(t.Context(), noDocRef, forgeapi.IssueRef{Number: 7}, forgeapi.IssueLock{Reason: forgeapi.LockResolved})
 			rerunErr := client.RerunFailedRun(t.Context(), noDocRef, forgeapi.RunRef{ID: 5})
 			sent := f.requests()[opened:]
+			if slices.Contains(f.requests(), noDocDocument) {
+				t.Errorf("Open and the writes sent %q, want no document read", f.requests())
+			}
 			noDocWrote(t, "LockIssue", lockErr, forgeapi.CapLockIssues, tc.lock == yes, slices.Contains(sent, noDocLock))
 			noDocWrote(t, "RerunFailedRun", rerunErr, forgeapi.CapRerunChecks, tc.rerun == yes,
 				slices.Contains(sent, noDocRerun) || slices.Contains(sent, noDocFailed))
@@ -98,23 +111,55 @@ func noDocWrote(t *testing.T, op string, err error, capability forgeapi.Connecti
 	}
 }
 
-// An instance serving no API document is read once per connection, as a
-// served one is: a second lock sends its write alone.
-func TestAGiteaFamilysAbsentDocumentIsReadOnce(t *testing.T) {
-	f := newCapsFake(t, nil, map[string]string{noDocVersion: `{"version":"17.0.0+gitea-1.22.0"}`, noDocLock: ""})
-	client := f.open(t, forgeapi.FamilyGitea)
-	for range 2 {
-		if err := client.LockIssue(t.Context(), noDocRef, forgeapi.IssueRef{Number: 7}, forgeapi.IssueLock{Reason: forgeapi.LockSpam}); err != nil {
-			t.Fatalf("LockIssue = %v, want nil", err)
+// A served document never answers the lock or the re-run: a Gitea that
+// names itself only by its API document's title answers both from its
+// version, whatever the document declares. Open reads the document once, for
+// the title, and no write reads it after.
+func TestAGiteaFamilysDocumentNeverAnswersTheLockOrTheRerun(t *testing.T) {
+	const (
+		declaresBoth = `{"info":{"title":"Gitea API"},"paths":{"/repos/{owner}/{repo}/issues/{index}/lock":{"put":{},"delete":{}},` +
+			`"/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs":{"post":{}}}}`
+		declaresNeither = `{"info":{"title":"Gitea API"},"paths":{}}`
+	)
+	for _, tc := range []struct {
+		name, version, document string
+		served                  bool
+	}{
+		{name: "declared_below_the_floor", version: "1.23.8", document: declaresBoth},
+		{name: "undeclared_from_the_floor", version: "1.26.0", document: declaresNeither, served: true},
+	} {
+		for _, family := range []forgeapi.Family{forgeapi.FamilyGitea, forgeapi.FamilyUnknown} {
+			t.Run(tc.name+"_"+family.String(), func(t *testing.T) {
+				f := newCapsFake(t, nil, map[string]string{
+					noDocVersion:  `{"version":"` + tc.version + `"}`,
+					noDocDocument: tc.document,
+					noDocLock:     "",
+					noDocFailed:   "",
+				})
+				client := f.open(t, family)
+				opened := len(f.requests())
+				for range 2 {
+					lockErr := client.LockIssue(t.Context(), noDocRef, forgeapi.IssueRef{Number: 7}, forgeapi.IssueLock{Reason: forgeapi.LockSpam})
+					rerunErr := client.RerunFailedRun(t.Context(), noDocRef, forgeapi.RunRef{ID: 5})
+					sent := f.requests()[opened:]
+					noDocWrote(t, "LockIssue", lockErr, forgeapi.CapLockIssues, tc.served, slices.Contains(sent, noDocLock))
+					noDocWrote(t, "RerunFailedRun", rerunErr, forgeapi.CapRerunChecks, tc.served, slices.Contains(sent, noDocFailed))
+				}
+				reads := 0
+				for _, r := range f.requests() {
+					if r == noDocDocument {
+						reads++
+					}
+				}
+				if reads != 1 || slices.Contains(f.requests()[opened:], noDocDocument) {
+					t.Errorf("Open, two locks and two re-runs sent %q, want Open's one document read", f.requests())
+				}
+				for _, capability := range []forgeapi.ConnectionCap{forgeapi.CapLockIssues, forgeapi.CapRerunChecks} {
+					if s, ev := client.Caps().Support(capability); (s == forgeapi.SupportYes) != tc.served || ev.Source != forgeapi.EvidenceVersion {
+						t.Errorf("Caps()[%s] = %v, %+v, want served %t from the version", capability, s, ev, tc.served)
+					}
+				}
+			})
 		}
-	}
-	reads := 0
-	for _, r := range f.requests() {
-		if r == noDocDocument {
-			reads++
-		}
-	}
-	if reads != 1 {
-		t.Errorf("two locks sent %q, want one document read", f.requests())
 	}
 }

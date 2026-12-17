@@ -135,9 +135,9 @@ func TestGiteaRepoAffordancesRefusesWhatItCannotAnswerFor(t *testing.T) {
 }
 
 // A read that fails after the product is witnessed answers that product beside the
-// failure: the version body marked Forgejo and the document was valid, so the
-// caller's context ending during the page-size read leaves the product identified
-// rather than reporting this family's absence.
+// failure: the version body marked Forgejo, so the caller's context ending during
+// the page-size read leaves the product identified rather than reporting this
+// family's absence.
 func TestGiteaAContextEndingAfterTheProductIsWitnessedKeepsThatProduct(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -152,8 +152,6 @@ func TestGiteaAContextEndingAfterTheProductIsWitnessedKeepsThatProduct(t *testin
 		switch path {
 		case "/api/v1/version":
 			body = `{"version":"16.0.0-dev-753-6bcc6da0+gitea-1.22.0"}`
-		case "/swagger.v1.json":
-			body = `{"info":{"title":"Forgejo API"},"paths":{}}`
 		case "/api/v1/settings/api":
 			cancel()
 			body = `{"max_response_items":50}`

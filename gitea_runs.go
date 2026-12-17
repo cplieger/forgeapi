@@ -378,7 +378,7 @@ func giteaRunPath(repo RepoRef, run RunRef) string {
 	return "/repos/" + repo.Selector + "/actions/runs/" + strconv.FormatInt(run.ID, 10)
 }
 
-// rerunFailedRun posts to the re-run route the API document declares. Forgejo's
+// rerunFailedRun posts to the re-run route the version serves. Forgejo's
 // whole-run route starts any finished run again (RerunActionRun,
 // routers/api/v1/repo/action.go at v17.0.3), so there the run is read first and
 // one that neither failed nor was cancelled is refused before any write.
@@ -409,18 +409,15 @@ func (c *giteaClient) rerunFailedRun(ctx context.Context, repo RepoRef, run RunR
 }
 
 // rerunVerb is the last segment of the re-run route [giteaRerunCapability]
-// answers, with the context the re-run is sent on; where it answers none, op
-// is refused with nothing of its own sent.
+// answers at the version [giteaClient.writeVersion] answers, with the context
+// the re-run is sent on; where it answers none, op is refused with nothing of
+// its own sent.
 func (c *giteaClient) rerunVerb(ctx context.Context, op string) (context.Context, string, error) {
-	doc, err := c.document(ctx, op)
+	ctx, product, version, err := c.writeVersion(ctx)
 	if err != nil {
 		return ctx, "", err
 	}
-	ctx, version, err := c.fallbackVersion(ctx, doc)
-	if err != nil {
-		return ctx, "", err
-	}
-	support, ev, verb := giteaRerunCapability(c.identified().Product, version, doc)
+	support, ev, verb := giteaRerunCapability(product, version)
 	caps := ConnectionCaps{}
 	caps.hold(CapRerunChecks, support, ev)
 	if refused := capRefused(ctx, c.core, op, &caps, CapRerunChecks); refused != nil {

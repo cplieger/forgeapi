@@ -110,45 +110,55 @@ func TestCapsSendsNoRequest(t *testing.T) {
 	}
 }
 
-// A pinned Gitea family's re-run verdict comes from the API document its
-// witness read, and stays unknown where the witness read none.
-func TestAPinnedGiteaFamilysCapsReadsTheWitnessDocument(t *testing.T) {
+// A pinned Gitea family's re-run verdict and scope come from the version its
+// witness read, with no other request, whatever the API document declares,
+// and stay unknown on a version the table cannot place.
+func TestAPinnedGiteaFamilysCapsAnswersFromItsVersion(t *testing.T) {
 	rerunDoc := `{"info":{"title":"Gitea API"},"paths":{"/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs":{}}}`
 	for _, tc := range []struct {
 		name    string
 		routes  map[string]string
 		support forgeapi.Support
-		source  forgeapi.EvidenceSource
 		scope   forgeapi.RerunScope
+		opened  int
 	}{
 		{
-			name:    "document_with_the_route",
+			name:    "gitea_1.22_declaring_the_route",
 			routes:  map[string]string{"GET /api/v1/version": `{"version":"1.22.0"}`, "GET /swagger.v1.json": rerunDoc},
-			support: forgeapi.SupportYes, source: forgeapi.EvidenceSwagger, scope: forgeapi.RerunScopeFailedJobs,
+			support: forgeapi.SupportNo, scope: forgeapi.RerunScopeUnknown, opened: 2,
 		},
 		{
-			name:    "document_without_it",
-			routes:  map[string]string{"GET /api/v1/version": `{"version":"1.22.0"}`, "GET /swagger.v1.json": giteaDocument},
-			support: forgeapi.SupportNo, source: forgeapi.EvidenceSwagger, scope: forgeapi.RerunScopeUnknown,
+			name:    "gitea_1.26_declaring_none",
+			routes:  map[string]string{"GET /api/v1/version": `{"version":"1.26.0"}`, "GET /swagger.v1.json": giteaDocument},
+			support: forgeapi.SupportYes, scope: forgeapi.RerunScopeFailedJobs, opened: 2,
 		},
 		{
-			name:    "no_document_read",
+			name:    "forgejo_11",
 			routes:  map[string]string{"GET /api/v1/version": capsForgejoMarker},
-			support: forgeapi.SupportUnknown, source: forgeapi.EvidenceDefault, scope: forgeapi.RerunScopeUnknown,
+			support: forgeapi.SupportNo, scope: forgeapi.RerunScopeUnknown, opened: 1,
 		},
 		{
-			name:    "forgejo_17_no_document_read",
+			name:    "forgejo_17",
 			routes:  map[string]string{"GET /api/v1/version": `{"version":"17.0.0+gitea-1.22.0"}`},
-			support: forgeapi.SupportUnknown, source: forgeapi.EvidenceDefault, scope: forgeapi.RerunScopeUnknown,
+			support: forgeapi.SupportYes, scope: forgeapi.RerunScopeWholeRun, opened: 1,
+		},
+		{
+			name:    "forgejo_17_describe",
+			routes:  map[string]string{"GET /api/v1/version": `{"version":"17.0.0-166-9de2751+gitea-1.22.0"}`},
+			support: forgeapi.SupportUnknown, scope: forgeapi.RerunScopeUnknown, opened: 1,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			caps := newCapsFake(t, nil, tc.routes).open(t, forgeapi.FamilyGitea).Caps()
-			if got, ev := verdictOf(caps.Support(forgeapi.CapRerunChecks)), evidenceOf(caps.Support(forgeapi.CapRerunChecks)); got != tc.support || ev.Source != tc.source || ev.Detail == "" {
-				t.Errorf("Caps()[rerun_checks] = %v, %+v, want %v from %q", got, ev, tc.support, tc.source)
+			f := newCapsFake(t, nil, tc.routes)
+			caps := f.open(t, forgeapi.FamilyGitea).Caps()
+			if got, ev := verdictOf(caps.Support(forgeapi.CapRerunChecks)), evidenceOf(caps.Support(forgeapi.CapRerunChecks)); got != tc.support || ev.Source != forgeapi.EvidenceVersion || ev.Detail == "" {
+				t.Errorf("Caps()[rerun_checks] = %v, %+v, want %v from the version", got, ev, tc.support)
 			}
 			if verdictOf(caps.RerunScope()) != tc.scope {
 				t.Errorf("Caps().RerunScope = %v, want %v", verdictOf(caps.RerunScope()), tc.scope)
+			}
+			if sent := f.requests(); len(sent) != tc.opened {
+				t.Errorf("Open and Caps sent %q, want the witness's %d requests alone", sent, tc.opened)
 			}
 		})
 	}

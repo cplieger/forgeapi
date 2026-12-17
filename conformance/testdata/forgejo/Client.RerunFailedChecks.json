@@ -1,5 +1,5 @@
 {
-  "//": "cut from the run list answer of the run shape Client.ReadRun.json records, read 2026-12-12, with its status set to a failure in the product's own spelling and its head the canonical head, served under the run list's head_sha filter at the pinned release; the re-run's own answer, the API document and the version route as Client.RerunFailedRun.json records them; the settings route is Client.ReadPR.json's; this call pins the canonical head, so it reads the head's runs and re-runs the failed one",
+  "//": "cut from the run list answer of the run shape Client.ReadRun.json records, read 2026-12-12, with its status set to a failure in the product's own spelling and its head the canonical head, served under the run list's head_sha filter at the pinned release; the re-run's own answer and the version route as Client.RerunFailedRun.json records them; the settings route is Client.ReadPR.json's; this call pins the canonical head, so it reads the head's runs and re-runs the failed one",
   "routes": [
     {
       "method": "GET",
@@ -50,47 +50,13 @@
     },
     {
       "method": "GET",
-      "path": "/swagger.v1.json",
-      "status": 200,
-      "headers": {
-        "Content-Type": "application/json"
-      },
-      "body": {
-        "swagger": "2.0",
-        "basePath": "/api/v1",
-        "info": {
-          "title": "Forgejo API",
-          "version": "17.0.0-100-2254cb0+gitea-1.22.0"
-        },
-        "paths": {
-          "/repos/{owner}/{repo}/actions/runs": {
-            "get": {
-              "operationId": "ListActionRuns",
-              "parameters": [
-                {
-                  "name": "head_sha",
-                  "in": "query"
-                }
-              ]
-            }
-          },
-          "/repos/{owner}/{repo}/actions/runs/{run_id}/rerun": {
-            "post": {
-              "operationId": "RerunActionRun"
-            }
-          }
-        }
-      }
-    },
-    {
-      "method": "GET",
       "path": "/api/v1/version",
       "status": 200,
       "headers": {
         "Content-Type": "application/json"
       },
       "body": {
-        "version": "17.0.0-100-2254cb0+gitea-1.22.0"
+        "version": "17.0.3+gitea-1.22.0"
       }
     },
     {

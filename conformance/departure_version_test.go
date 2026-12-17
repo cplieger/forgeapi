@@ -85,10 +85,10 @@ func TestALiveWhoamiNamingItsKindPassesOnlyFromGitea28(t *testing.T) {
 	}
 }
 
-// Forgejo's API document declares the whole-run re-run from 17 only, read on
-// its v15.0, v16.0 and v17.0 branches, so a Forgejo 16 connection answers the
-// re-run unsupported with its scope unknown, which the table holds at 16 and
-// refuses at 17.
+// Forgejo serves the whole-run re-run from 17 only, read on its v15.0, v16.0
+// and v17.0 branches, so a Forgejo 16 connection answers the re-run
+// unsupported with its scope unknown, which the table holds at 16 and refuses
+// at 17.
 func TestALiveForgejo16OpenAnswersTheReRunUnsupported(t *testing.T) {
 	e := requireEntry(t, spec.Forgejo, "Open")
 	op, ok := operationFor(e.Method)
@@ -100,11 +100,8 @@ func TestALiveForgejo16OpenAnswersTheReRunUnsupported(t *testing.T) {
 		t.Fatalf("Setup: %v", err)
 	}
 	for i := range f.Routes {
-		switch f.Routes[i].Path {
-		case "/api/v1/version":
+		if f.Routes[i].Path == "/api/v1/version" {
 			f.Routes[i].Body = json.RawMessage(`{"version":"16.0.5+gitea-1.22.0"}`)
-		case "/swagger.v1.json":
-			f.Routes[i].Body = json.RawMessage(`{"swagger":"2.0","basePath":"/api/v1","info":{"title":"Forgejo API","version":"16.0.5+gitea-1.22.0"},"paths":{"/repos/{owner}/{repo}/actions/runs":{"get":{}}}}`)
 		}
 	}
 	srv, _ := newFixtureServer(t, spec.Forgejo, f)

@@ -150,18 +150,17 @@ func rerunChecksEntries() []Entry {
 		row.Exchange = ExchangePreflight
 		return row
 	}
-	document := Row{Name: swaggerRow, Exchange: ExchangePreflight, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow}
 	rerunHead := Row{Name: "RerunHead", Exchange: ExchangePreflight, Replay: ReplayRead, Credential: CredentialRequired, Pool: PoolGitLabAPI, Document: true, Estimate: 1, Redirect: RedirectFollow}
 	gitea := func(p Product, text string, ds []Departure) Entry {
 		return Entry{
 			Method: methodRerunFailedChecks, Product: p, Variants: one("RerunFailedChecks", giteaRuns),
 			Rows: []Row{
-				preflight(p, giteaRuns, "page", "limit", "head_sha"), preflight(p, giteaPullRead), document,
+				preflight(p, giteaRuns, "page", "limit", "head_sha"), preflight(p, giteaPullRead),
 				baseRead(p, "GET /settings/api"), baseRead(p, "GET /repos/{owner}/{repo}"),
 				baseWrite(p, giteaFailedJobs), baseWrite(p, giteaWholeRun),
 			},
-			Exercises: "GET /swagger.v1.json first where the connection holds neither the document nor its 404, each held once read, for the re-run verb it declares; GET /api/v1/settings/api where the client holds no max_response_items; without a pinned head, GET /api/v1/repos/{owner}/{repo}/pulls/{index} for the head it carries now, a record carrying none refused missing_sha; then GET /api/v1/repos/{owner}/{repo}/actions/runs with head_sha at the instance's max_response_items, " + pick + "; then " + text + "; where the repository moved, the 301 a read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written",
-			Requests:  Requests{Min: 1, Max: 8}, Preflights: 5, Needs: needsRerun, Support: Supported, Departures: ds,
+			Exercises: "the re-run verb the version serves, settled before any other request; GET /api/v1/settings/api where the client holds no max_response_items; without a pinned head, GET /api/v1/repos/{owner}/{repo}/pulls/{index} for the head it carries now, a record carrying none refused missing_sha; then GET /api/v1/repos/{owner}/{repo}/actions/runs with head_sha at the instance's max_response_items, " + pick + "; then " + text + "; where the repository moved, the 301 a read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written",
+			Requests:  Requests{Min: 1, Max: 7}, Preflights: 4, Needs: needsRerun, Support: Supported, Departures: ds,
 		}
 	}
 	jobs := func(says string) []Departure {
@@ -186,9 +185,9 @@ func rerunChecksEntries() []Entry {
 			Departures: jobs("failed or canceled jobs, as the route documents; a retry of a pipeline whose retry is in flight answers 409, read as KindConflict, from 19.6 (doc/api/pipelines.md:602-619)"),
 		},
 		gitea(Gitea, "POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs, served from "+FloorGiteaRerun+giteaVersionServed, nil),
-		gitea(Forgejo, "POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun, or rerun-failed-jobs where the document declares that, served from "+FloorForgejoRerun+giteaVersionServed, append(
+		gitea(Forgejo, "POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun, served from "+FloorForgejoRerun+giteaVersionServed, append(
 			jobs("the whole finished run starts again, its passed jobs included: this product has no failed-jobs route"),
-			Departure{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no re-run verb before Forgejo 17, which its API document settles, or its version where it serves none"},
+			Departure{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no re-run verb before Forgejo 17, which its version settles"},
 		)),
 	}
 }

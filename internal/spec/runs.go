@@ -137,16 +137,11 @@ const (
 	needsRerun           = "rerun_checks"
 	needsLock            = "lock_issues"
 	swaggerRow           = "GET /swagger.v1.json"
-	giteaDocumentRead    = "GET /swagger.v1.json first where the connection holds neither the document nor its 404, each held once read; "
-	giteaVersionServed   = " as the document declares or, where the instance serves no document, as the version answers; GET /api/v1/version is read first where the connection holds no version answer or its answer has lapsed, a version after a day and a refusal or failure after 10 minutes"
+	giteaVersionServed   = " as the version answers, unserved where the connection holds no version and on a development, pre-release or describe build of that release; GET /api/v1/version is read first where the connection holds no version answer or its answer has lapsed, a version after a day and a refusal or failure after 10 minutes"
 	// verbAbsentBefore17 is the Forgejo departure of a verb whose route
 	// Forgejo serves from 17 alone.
 	verbAbsentBefore17 = "error, verb absent, before 17"
 )
-
-// giteaDocument is the Gitea family's API document read, the preflight a
-// call gated on what the document declares sends.
-var giteaDocument = Row{Name: swaggerRow, Exchange: ExchangePreflight, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectFollow}
 
 // runWritesEntries is the run writes on every product.
 func runWritesEntries() []Entry {
@@ -172,7 +167,7 @@ func runWritesEntries() []Entry {
 	// One family client declares both products' requests by Gitea's rows,
 	// so each entry carries every row either product's re-run sends.
 	giteaRerunRows := func(p Product) []Row {
-		return []Row{baseWrite(p, giteaFailedJobs), baseWrite(p, giteaWholeRun), giteaDocument, preflight(p, giteaRun), preflight(p, giteaRepo)}
+		return []Row{baseWrite(p, giteaFailedJobs), baseWrite(p, giteaWholeRun), preflight(p, giteaRun), preflight(p, giteaRepo)}
 	}
 	jobs := func(says string) []Departure {
 		return []Departure{{Field: fieldJobsRerun, Kind: DiffersInShape, Says: says}}
@@ -207,17 +202,17 @@ func runWritesEntries() []Entry {
 		{
 			Method: methodRerunFailedRun, Product: Gitea, Variants: one("RerunFailedRun", giteaFailedJobs),
 			Rows: giteaRerunRows(Gitea),
-			Exercises: giteaDocumentRead + "then POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs, served from " + FloorGiteaRerun + giteaVersionServed + "; a run with no failed job answers 400 (routers/api/v1/repo/action.go:1507-1510 at v1.27.3)" +
+			Exercises: "POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs, served from " + FloorGiteaRerun + giteaVersionServed + "; a run with no failed job answers 400 (routers/api/v1/repo/action.go:1507-1510 at v1.27.3)" +
 				giteaWriteMoved,
-			Requests: Requests{Min: 1, Max: 3}, Preflights: 3, Needs: needsRerun, Support: Supported,
+			Requests: Requests{Min: 1, Max: 2}, Preflights: 2, Needs: needsRerun, Support: Supported,
 		},
 		{
 			Method: methodRerunFailedRun, Product: Forgejo, Variants: one("RerunFailedRun", giteaRun),
 			Rows:      giteaRerunRows(Forgejo),
-			Exercises: giteaDocumentRead + "then GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, since this product's whole-run re-run starts any finished run again, so a run that neither failed nor was cancelled is refused run_not_failed before any write, then POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun, or rerun-failed-jobs where the document declares that, served from " + FloorForgejoRerun + giteaVersionServed + "; where the repository moved, the 301 the run read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written",
-			Requests:  Requests{Min: 2, Max: 5}, Preflights: 3, Needs: needsRerun, Support: Supported,
+			Exercises: "GET /api/v1/repos/{owner}/{repo}/actions/runs/{run}, since this product's whole-run re-run starts any finished run again, so a run that neither failed nor was cancelled is refused run_not_failed before any write, then POST /api/v1/repos/{owner}/{repo}/actions/runs/{run}/rerun, served from " + FloorForgejoRerun + giteaVersionServed + "; where the repository moved, the 301 the run read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once, refused repo_ref_stale with its new home and nothing written",
+			Requests:  Requests{Min: 2, Max: 4}, Preflights: 2, Needs: needsRerun, Support: Supported,
 			Departures: append(jobs("the whole finished run starts again, its passed jobs included: this product has no failed-jobs route, and its per-job route cannot be aimed at the failed roots alone, because a job's needs name workflow job keys the job list does not carry beside the integer id"),
-				Departure{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no re-run verb before Forgejo 17, which its API document settles, or its version where it serves none"}),
+				Departure{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no re-run verb before Forgejo 17, which its version settles"}),
 		},
 		{
 			Method: methodCancelRun, Product: GitHub, Variants: cancels(githubCancel, githubForce),

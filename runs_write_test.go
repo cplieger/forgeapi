@@ -16,19 +16,16 @@ import (
 // Forgejo v17.0.3 routers/api/v1/api.go:943-944 and
 // routers/api/v1/repo/action.go:1167-1237 (any finished run reruns).
 
-// The re-run routes each product's API document declares, as gitea.com's
-// 29.0.0+dev document and codeberg.org's 17.0.0 document spell them.
+// The version read the re-run and the lock are gated on, and a Forgejo 17
+// release's answer to it.
 const (
-	giteaFailedJobsPath = `"/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs":{"post":{"operationId":"rerunFailedWorkflowRun"}}`
-	giteaWholeRunPath   = `"/repos/{owner}/{repo}/actions/runs/{run}/rerun":{"post":{"operationId":"rerunWorkflowRun"}}`
-	forgejoWholeRunPath = `"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun":{"post":{"operationId":"RerunActionRun"}}`
-	forgejoJobRerunPath = `"/repos/{owner}/{repo}/actions/jobs/{job_id}/rerun":{"post":{"operationId":"repoRerunActionJob"}}`
-	// forgejoFailedJobsPath is the failed-jobs route a Forgejo release would
-	// declare were it to add one, under Forgejo's own {run_id}.
-	forgejoFailedJobsPath = `"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs":{"post":{}}`
-	giteaSwaggerRoute     = "GET /swagger.v1.json"
-	giteaRunRoute         = "GET /api/v1/repos/example/example/actions/runs/5"
+	giteaVersionRoute = "GET /api/v1/version"
+	forgejoRelease17  = `{"version":"17.0.0+gitea-1.22.0"}`
+	giteaRunRoute     = "GET /api/v1/repos/example/example/actions/runs/5"
 )
+
+// giteaVersionBody is the version route's answer naming version.
+func giteaVersionBody(version string) string { return `{"version":"` + version + `"}` }
 
 func TestGitHubRunWritesPostTheirRoutes(t *testing.T) {
 	const runs = "POST /api/v3/repos/example/example/actions/runs/42/"
@@ -141,26 +138,26 @@ func TestGitLabARetryOfAPipelineWhoseRetryIsInFlightIsAConflict(t *testing.T) {
 	}
 }
 
-// The failed-jobs route is taken wherever the document declares it, Forgejo's
-// exact whole-run route where it declares that alone, and no other: Gitea's
-// whole-run route and Forgejo's per-job route are never read as a re-run of
-// what failed.
-func TestGiteaFamilyRerunTakesTheRouteTheDocumentDeclares(t *testing.T) {
+// The re-run takes the route the version serves: Gitea's failed-jobs route
+// from 1.26 and Forgejo's whole-run route from 17. A version below the floor,
+// and one the table cannot place, are refused with the version read alone
+// sent, and no API document is read.
+func TestGiteaFamilyRerunTakesTheRouteTheVersionServes(t *testing.T) {
 	for _, test := range []struct {
-		name, title, paths, route string
-		forgejo                   bool
+		name, version, route string
+		forgejo              bool
 	}{
-		{name: "gitea_both", title: "Gitea API", paths: giteaFailedJobsPath + "," + giteaWholeRunPath, route: "rerun-failed-jobs"},
-		{name: "gitea_whole_run_alone", title: "Gitea API", paths: giteaWholeRunPath},
-		{name: "forgejo_17", title: "Forgejo API", paths: forgejoWholeRunPath + "," + forgejoJobRerunPath, route: "rerun", forgejo: true},
-		{name: "forgejo_declaring_failed_jobs", title: "Forgejo API", paths: forgejoWholeRunPath + "," + forgejoFailedJobsPath, route: "rerun-failed-jobs", forgejo: true},
-		{name: "forgejo_job_route_alone", title: "Forgejo API", paths: forgejoJobRerunPath, forgejo: true},
-		{name: "forgejo_16", title: "Forgejo API", paths: `"/repos/{owner}/{repo}/actions/runs":{"get":{}}`, forgejo: true},
+		{name: "gitea_1.26", version: "1.26.0", route: "rerun-failed-jobs"},
+		{name: "gitea_1.25", version: "1.25.0"},
+		{name: "gitea_1.26_dev", version: "1.26.0+dev-12-g1f3981a301"},
+		{name: "forgejo_17", version: "17.0.0+gitea-1.22.0", route: "rerun", forgejo: true},
+		{name: "forgejo_16", version: "16.0.5+gitea-1.22.0", forgejo: true},
+		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", forgejo: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			post := "POST /api/v1/repos/example/example/actions/runs/5/" + test.route
 			h := giteaNewHarness(t, map[string]string{
-				giteaSwaggerRoute: `{"info":{"title":"` + test.title + `"},"paths":{` + test.paths + `}}`,
+				giteaVersionRoute: giteaVersionBody(test.version),
 				giteaRunRoute:     `{"id":5,"status":"failure"}`,
 				post:              "",
 			})
@@ -172,8 +169,8 @@ func TestGiteaFamilyRerunTakesTheRouteTheDocumentDeclares(t *testing.T) {
 				if !ok || fe.Code != CodeCapabilityUnsupported || fe.Capability != CapRerunChecks {
 					t.Errorf("RerunFailedRun = %v, want %s on %s", err, CodeCapabilityUnsupported, CapRerunChecks)
 				}
-				if !slices.Equal(sent, []string{giteaSwaggerRoute}) {
-					t.Errorf("RerunFailedRun sent %v, want the document read alone", sent)
+				if !slices.Equal(sent, []string{giteaVersionRoute}) {
+					t.Errorf("RerunFailedRun sent %v, want the version read alone", sent)
 				}
 				return
 			}
@@ -201,7 +198,7 @@ func TestForgejoAWholeRunRerunReadsTheRunFirst(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := giteaNewHarness(t, map[string]string{
-				giteaSwaggerRoute: `{"info":{"title":"Forgejo API"},"paths":{` + forgejoWholeRunPath + `}}`,
+				giteaVersionRoute: forgejoRelease17,
 				giteaRunRoute:     test.run,
 				post:              "",
 			})
@@ -209,8 +206,8 @@ func TestForgejoAWholeRunRerunReadsTheRunFirst(t *testing.T) {
 			err := h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
 			sent := h.instance.arrived()
 			if test.rerun {
-				if err != nil || !slices.Equal(sent, []string{giteaSwaggerRoute, giteaRunRoute, post}) {
-					t.Errorf("RerunFailedRun = %v after %v, want nil after the document, the run read and %s", err, sent, post)
+				if err != nil || !slices.Equal(sent, []string{giteaVersionRoute, giteaRunRoute, post}) {
+					t.Errorf("RerunFailedRun = %v after %v, want nil after the version read, the run read and %s", err, sent, post)
 				}
 				return
 			}
@@ -229,12 +226,12 @@ func TestARunRerunOnAReadOnlyClientSendsNothing(t *testing.T) {
 	github := githubNewHarness(t, nil, WithMutations(false))
 	gitlab := gitlabNewHarness(t, nil, WithMutations(false))
 	forgejo := giteaNewHarness(t, map[string]string{
-		giteaSwaggerRoute: `{"info":{"title":"Forgejo API"},"paths":{` + forgejoWholeRunPath + `}}`,
+		giteaVersionRoute: forgejoRelease17,
 		giteaRunRoute:     `{"id":5,"status":"failure"}`,
 	}, WithMutations(false))
 	forgejo.driver.forgejo = true
-	if _, err := forgejo.driver.resolveSwagger(t.Context(), "Open"); err != nil {
-		t.Fatalf("Setup: reading the API document: %v", err)
+	if _, _, err := forgejo.driver.versions.need(t.Context()); err != nil {
+		t.Fatalf("Setup: reading the version: %v", err)
 	}
 	held := len(forgejo.instance.arrived())
 	for name, write := range map[string]func() error{

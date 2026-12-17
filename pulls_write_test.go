@@ -353,7 +353,7 @@ func TestGitLabRerunFailedChecksRetriesTheHeadPipelineWhereItRan(t *testing.T) {
 func TestGiteaRerunFailedChecksRetriesTheFailedRunOnThePin(t *testing.T) {
 	const runs, post = "GET /api/v1/repos/example/example/actions/runs", "POST /api/v1/repos/example/example/actions/runs/6/rerun-failed-jobs"
 	h := giteaNewHarness(t, map[string]string{
-		giteaSwaggerRoute: `{"info":{"title":"Gitea API"},"paths":{` + giteaFailedJobsPath + `}}`,
+		giteaVersionRoute: giteaVersionBody("1.26.0"),
 		runs: `{"total_count":2,"workflow_runs":[{"id":5,"head_sha":"abc","status":"completed","conclusion":"success"},` +
 			`{"id":6,"head_sha":"abc","status":"completed","conclusion":"failure"}]}`,
 		post: "",
@@ -361,8 +361,8 @@ func TestGiteaRerunFailedChecksRetriesTheFailedRunOnThePin(t *testing.T) {
 	if err := h.client.RerunFailedChecks(t.Context(), giteaTestRef(), PRRef{Number: 1}, "abc"); err != nil {
 		t.Fatalf("RerunFailedChecks = %v, want nil", err)
 	}
-	if sent := h.instance.arrived(); !slices.Equal(sent, []string{giteaSwaggerRoute, runs, post}) {
-		t.Errorf("RerunFailedChecks sent %v, want the document, the head's runs and run 6's re-run", sent)
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{giteaVersionRoute, runs, post}) {
+		t.Errorf("RerunFailedChecks sent %v, want the version read, the head's runs and run 6's re-run", sent)
 	}
 	h.instance.mu.Lock()
 	q := h.instance.queries[runs]

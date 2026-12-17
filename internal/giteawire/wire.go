@@ -99,12 +99,10 @@ type (
 	}
 
 	// SwaggerDoc is the part of the instance's swagger document the driver
-	// reads: the paths, which settle a capability by whether its verb exists,
-	// and the title, the product mark detection reads. Everything else is
+	// reads: the title, the product mark detection reads. Everything else is
 	// skipped, which keeps a near-megabyte read bounded.
 	SwaggerDoc struct {
-		Paths map[string]map[string]struct{} `json:"paths"`
-		Info  struct {
+		Info struct {
 			Title string `json:"title"`
 		} `json:"info"`
 	}

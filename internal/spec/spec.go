@@ -978,19 +978,19 @@ var Table = withRepoFields(slices.Concat([]Entry{
 			{Name: "GET /swagger.v1.json", Exchange: ExchangeRead, Replay: ReplayNone, Credential: CredentialNever, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 			{Name: "GET /settings/api", Exchange: ExchangeRead, Replay: ReplayRead, Credential: CredentialOptional, Pool: PoolService, Estimate: 1, Redirect: RedirectNone},
 		},
-		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client",
+		Exercises: "neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body's +gitea- mark separates the two, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client; GET /swagger.v1.json between them only where the body carries no mark, for the product its title names",
 		Requests:  Requests{Max: 3},
 		Support:   Supported,
 		Departures: []Departure{
 			{
 				Field: "Support(CapRerunChecks), before 17",
 				Kind:  CannotSupply,
-				Says:  "no: Forgejo serves no re-run verb before 17, which the API document settles, or the version where the instance serves none, so RerunScope is unknown",
+				Says:  "no: Forgejo serves no re-run verb before 17, which its version settles, so RerunScope is unknown",
 			},
 			{
 				Field: "RerunScope(), from 17",
 				Kind:  CannotSupply,
-				Says:  "RerunScopeWholeRun: the API document declares the whole-run re-run and no failed-jobs route, and with no document the version answers the whole-run route",
+				Says:  "RerunScopeWholeRun: Forgejo serves the whole-run re-run and no failed-jobs route, which its version settles",
 			},
 		},
 	},

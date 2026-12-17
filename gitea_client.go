@@ -19,8 +19,7 @@ type giteaClient struct {
 	// a rotation resumes after where its cursor's row left the list.
 	folded   map[string]int
 	core     *transport.Conn
-	caps     *ConnectionCaps
-	swagger  *giteaSwaggerDoc
+	swagger  *giteawire.SwaggerDoc
 	versions *versionHolder
 	// versionAnswer is the answer the version body came on.
 	versionAnswer *transport.Response
