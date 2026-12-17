@@ -499,13 +499,12 @@ func (c *githubClient) uploadTarget(ctx context.Context, op string, repo RepoRef
 		return "", c.core.Fail(ctx, op, transport.REST(http.MethodGet), nil, CodeAnswerMismatch, codes.KindUpstream,
 			"the release names an upload address on another origin than this connection's upload root, which is never followed")
 	}
-	root.Path = strings.TrimSuffix(root.Path, "/") + githubRepoRoute(repo, "/releases/"+strconv.FormatInt(release.ID, 10)+"/assets")
 	query := url.Values{paramName: {req.Name}}
 	if req.Label != "" {
 		query.Set("label", req.Label)
 	}
-	root.RawQuery = query.Encode()
-	return root.String(), nil
+	// Joined as text: assigning a decoded Path would drop the root's escaped mount.
+	return c.uploadRoot + githubRepoRoute(repo, "/releases/"+strconv.FormatInt(release.ID, 10)+"/assets") + "?" + query.Encode(), nil
 }
 
 // sameOrigin reports whether a and b name one scheme, host and port, a

@@ -118,6 +118,24 @@ func TestARequestKeepsTheAPIBasesEscapedMount(t *testing.T) {
 	}
 }
 
+// A scoped IPv6 base's zone reaches the wire escaped, as an address must spell
+// it for Go's client to parse it.
+func TestARequestOnAScopedIPv6BaseKeepsItsZone(t *testing.T) {
+	var sent string
+	wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		sent = r.URL.String()
+		return jsonAnswer(r, http.StatusOK, `{}`), nil
+	})
+	c := openTestConn(t, Config{WebBaseURL: "http://[fe80::1%25eth0]:8080", APIBaseURL: "http://[fe80::1%25eth0]:8080/api/v1"}, withWireTransport(wire))
+	req := Request{Op: "ListLabels", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/version"}
+	if _, err := c.Do(t.Context(), &req); err != nil {
+		t.Fatalf("Do = %v, want nil", err)
+	}
+	if want := "http://[fe80::1%25eth0]:8080/api/v1/version"; sent != want {
+		t.Errorf("the wire was sent %q, want %q", sent, want)
+	}
+}
+
 // Beside places a route in place of the root a base's path ends with, the mount
 // before it spelled as the base escapes it, and none where the path does not end
 // with the root.

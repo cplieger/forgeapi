@@ -9,16 +9,16 @@ import (
 // as the base escapes it, and a base not ending in /api/v4 names none.
 func TestTheDocumentEndpointSitsBesideTheRESTRoot(t *testing.T) {
 	for _, test := range []struct {
-		api, want string
-		ok        bool
+		name, api, want string
+		ok              bool
 	}{
-		{api: "https://gitlab.example/api/v4", want: "https://gitlab.example/api/graphql", ok: true},
-		{api: "https://gitlab.example/git/api/v4/", want: "https://gitlab.example/git/api/graphql", ok: true},
-		{api: "https://gitlab.example/team%3Ablue/api/v4", want: "https://gitlab.example/team%3Ablue/api/graphql", ok: true},
-		{api: "https://gitlab.example/api/%76%34", want: "https://gitlab.example/api/graphql", ok: true},
-		{api: "https://gitlab.example/gitlab-api"},
+		{name: "the root", api: "https://gitlab.example/api/v4", want: "https://gitlab.example/api/graphql", ok: true},
+		{name: "a mount and a trailing slash", api: "https://gitlab.example/git/api/v4/", want: "https://gitlab.example/git/api/graphql", ok: true},
+		{name: "an escaped mount", api: "https://gitlab.example/team%3Ablue/api/v4", want: "https://gitlab.example/team%3Ablue/api/graphql", ok: true},
+		{name: "an escaped root", api: "https://gitlab.example/api/%76%34", want: "https://gitlab.example/api/graphql", ok: true},
+		{name: "another root", api: "https://gitlab.example/gitlab-api"},
 	} {
-		t.Run(test.api, func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			api, err := url.Parse(test.api)
 			if err != nil {
 				t.Fatalf("Setup: parsing %q: %v", test.api, err)

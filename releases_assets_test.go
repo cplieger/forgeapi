@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 )
 
 // githubAssetRecord is a release-asset record as GitHub's upload answers it
@@ -48,6 +50,17 @@ func TestGitHubAddReleaseAssetSendsTheBytesToTheUploadRoot(t *testing.T) {
 	}
 	if at := slices.Index(in.requests, upload); at < 0 || in.tokens[at] == "" {
 		t.Errorf("the upload arrived as %v carrying %v, want it sent with the credential", in.requests, in.tokens)
+	}
+}
+
+// The asset's address keeps the upload root's mount as the root escapes it.
+func TestGitHubAnUploadKeepsTheUploadRootsEscapedMount(t *testing.T) {
+	const root = "https://forge.example/team%3Ablue/api/uploads"
+	c := &githubClient{uploadRoot: root}
+	release := githubwire.RestRelease{ID: 41, UploadURL: root + "/repos/example/example/releases/41/assets{?name,label}"}
+	got, err := c.uploadTarget(t.Context(), "AddReleaseAsset", githubTestRef(), &release, &NewAsset{Name: "app.zip", Label: "App"})
+	if want := root + "/repos/example/example/releases/41/assets?label=App&name=app.zip"; err != nil || got != want {
+		t.Errorf("uploadTarget = %q, %v, want %q, nil", got, err, want)
 	}
 }
 
