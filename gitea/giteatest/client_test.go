@@ -26,7 +26,28 @@ func forEach(t *testing.T, body func(*testing.T, forgeapi.Product, *giteatest.Fa
 func TestFakeIsTheProductItAnswersAs(t *testing.T) {
 	forEach(t, func(t *testing.T, p forgeapi.Product, f *giteatest.Fake) {
 		if got := f.Client(t, "example-token").Caps().Product; got != p {
-			t.Errorf("Caps().Product = %v, want %v, the product Open reads from the version and the API document", got, p)
+			t.Errorf("Caps().Product = %v, want %v, the product Open reads from the version and Forgejo's own version route", got, p)
+		}
+	})
+}
+
+// A fake whose version body names no product, as Gitea's never does and a
+// Forgejo built with a version of its own does not, is named by Forgejo's own
+// version route on its pinned connection: the release a Forgejo answers
+// there, or the 404 a Gitea does. Open reads no API document.
+func TestAFakeItsVersionDoesNotNameIsNamedByForgejosRoute(t *testing.T) {
+	bare := map[forgeapi.Product]string{forgeapi.ProductGitea: "1.27.3", forgeapi.ProductForgejo: "17.0.3"}
+	forEach(t, func(t *testing.T, p forgeapi.Product, f *giteatest.Fake) {
+		f.SetVersion(bare[p])
+		if got := f.Client(t, "example-token").Caps().Product; got != p {
+			t.Errorf("Caps().Product = %v, want %v", got, p)
+		}
+		var routes []string
+		for _, r := range f.Requests() {
+			routes = append(routes, r.Route)
+		}
+		if want := []string{"GET /version", "GET /api/forgejo/v1/version"}; !slices.Equal(routes, want) {
+			t.Errorf("Open sent %q, want %q and no API document", routes, want)
 		}
 	})
 }

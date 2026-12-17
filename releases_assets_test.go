@@ -17,37 +17,44 @@ import (
 const githubAssetRecord = `{"id":52,"name":"app.zip","label":"App","content_type":"application/zip","state":"uploaded","size":7,"download_count":0,` +
 	`"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z","browser_download_url":"https://forge.example/o/r/releases/download/v1/app.zip"}`
 
-// The upload of "Upload a release asset": name and label in the query, the
-// raw bytes as the body under the Content-Type the asset is recorded with
+// The upload of "Upload a release asset", under the mount as the connection's
+// base escapes it: name and label in the query, the raw bytes as the body under
+// the Content-Type the asset is recorded with
 // (https://docs.github.com/en/rest/releases/assets?apiVersion=2026-03-10#upload-a-release-asset).
 func TestGitHubAddReleaseAssetSendsTheBytesToTheUploadRoot(t *testing.T) {
-	const (
-		byTag  = "GET /api/v3/repos/example/example/releases/tags/v1"
-		upload = "POST /api/uploads/repos/example/example/releases/41/assets"
-	)
-	h := githubNewHarness(t, nil)
-	in := h.instance
-	in.mu.Lock()
-	in.routes[byTag] = `{"id":41,"tag_name":"v1","upload_url":"` + in.server.URL + `/api/uploads/repos/example/example/releases/41/assets{?name,label}"}`
-	in.routes[upload] = githubAssetRecord
-	in.mu.Unlock()
-	got, err := h.client.AddReleaseAsset(t.Context(), githubTestRef(), "v1", NewAsset{Name: "app.zip", Content: []byte("\x00zip\x01{}"), ContentType: "application/zip", Label: "App"})
-	if err != nil {
-		t.Fatalf("AddReleaseAsset = %v, want nil", err)
-	}
-	if got.Name != "app.zip" || got.ContentType != "application/zip" || got.Size != 7 || got.Downloads != 0 || got.UpdatedAt.IsZero() {
-		t.Errorf("AddReleaseAsset = %+v, want the uploaded asset", got)
-	}
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	if body, kind := in.bodies[upload], in.types[upload]; body != "\x00zip\x01{}" || kind != "application/zip" {
-		t.Errorf("the upload sent %q under %q, want the bytes as they are under application/zip", body, kind)
-	}
-	if q := in.queries[upload]; q.Get("name") != "app.zip" || q.Get("label") != "App" || len(q) != 2 {
-		t.Errorf("the upload's query = %v, want name and label alone", q)
-	}
-	if at := slices.Index(in.requests, upload); at < 0 || in.tokens[at] == "" {
-		t.Errorf("the upload arrived as %v carrying %v, want it sent with the credential", in.requests, in.tokens)
+	for _, test := range []struct{ name, mount string }{
+		{name: "the_root"},
+		{name: "an_escaped_mount", mount: "/team%3Ablue"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			byTag := "GET " + test.mount + "/api/v3/repos/example/example/releases/tags/v1"
+			upload := "POST " + test.mount + "/api/uploads/repos/example/example/releases/41/assets"
+			in := githubNewServedInstance(t, nil)
+			in.mount = test.mount
+			in.mu.Lock()
+			in.routes[byTag] = `{"id":41,"tag_name":"v1","upload_url":"` + in.server.URL + test.mount + `/api/uploads/repos/example/example/releases/41/assets{?name,label}"}`
+			in.routes[upload] = githubAssetRecord
+			in.mu.Unlock()
+			h := githubNewHarnessOver(t, in)
+			got, err := h.client.AddReleaseAsset(t.Context(), githubTestRef(), "v1", NewAsset{Name: "app.zip", Content: []byte("\x00zip\x01{}"), ContentType: "application/zip", Label: "App"})
+			if err != nil {
+				t.Fatalf("AddReleaseAsset = %v, want nil", err)
+			}
+			if got.Name != "app.zip" || got.ContentType != "application/zip" || got.Size != 7 || got.Downloads != 0 || got.UpdatedAt.IsZero() {
+				t.Errorf("AddReleaseAsset = %+v, want the uploaded asset", got)
+			}
+			in.mu.Lock()
+			defer in.mu.Unlock()
+			if body, kind := in.bodies[upload], in.types[upload]; body != "\x00zip\x01{}" || kind != "application/zip" {
+				t.Errorf("the upload sent %q under %q, want the bytes as they are under application/zip", body, kind)
+			}
+			if q := in.queries[upload]; q.Get("name") != "app.zip" || q.Get("label") != "App" || len(q) != 2 {
+				t.Errorf("the upload's query = %v, want name and label alone", q)
+			}
+			if at := slices.Index(in.requests, upload); at < 0 || in.tokens[at] == "" {
+				t.Errorf("the upload arrived as %v carrying %v, want it sent with the credential", in.requests, in.tokens)
+			}
+		})
 	}
 }
 

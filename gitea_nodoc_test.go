@@ -6,16 +6,19 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/forgeapi/v3"
 )
 
 // The routes a Gitea-family write reaches, on the repository example/example,
-// and the API document no lock or re-run reads.
+// the API document no lock or re-run reads, and Forgejo's own version route,
+// which names the product on a pinned connection.
 const (
 	noDocVersion  = "GET /api/v1/version"
 	noDocDocument = "GET /swagger.v1.json"
+	noDocRoute    = "GET /api/forgejo/v1/version"
 	noDocLock     = "PUT /api/v1/repos/example/example/issues/7/lock"
 	noDocRun      = "GET /api/v1/repos/example/example/actions/runs/5"
 	noDocRerun    = "POST /api/v1/repos/example/example/actions/runs/5/rerun"
@@ -36,8 +39,8 @@ var noDocRef = forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example
 // later release is placed by its numbers.
 func TestAGiteaFamilyAnswersTheLockAndTheRerunFromItsVersion(t *testing.T) {
 	const unknown, no, yes = forgeapi.SupportUnknown, forgeapi.SupportNo, forgeapi.SupportYes
-	// No Gitea release sends X-Gitea-Version, and Open refuses a real Gitea
-	// serving no document: these rows stand for one that sends it.
+	// No Gitea release sends X-Gitea-Version: these rows stand for one that
+	// sends it, which names the product with no other read.
 	gitea := func(version string) http.Header { return http.Header{"X-Gitea-Version": {version}} }
 	forgejo := func(version string) http.Header { return http.Header{"X-Forgejo-Version": {version}} }
 	for _, tc := range []struct {
@@ -138,10 +141,10 @@ func noDocWrote(t *testing.T, op string, err error, capability forgeapi.Connecti
 	}
 }
 
-// A served document never answers the lock or the re-run: a Gitea that
-// names itself only by its API document's title answers both from its
-// version, whatever the document declares. Open reads the document once, for
-// the title, and no write reads it after.
+// A served document never answers the lock or the re-run: a Gitea answers
+// both from its version, whatever the document declares. A walk reads the
+// document once, for the title; a connection that names the family reads
+// none, since Forgejo's route answering 404 names Gitea; no write reads it.
 func TestAGiteaFamilysDocumentNeverAnswersTheLockOrTheRerun(t *testing.T) {
 	const (
 		declaresBoth = `{"info":{"title":"Gitea API"},"paths":{"/repos/{owner}/{repo}/issues/{index}/lock":{"put":{},"delete":{}},` +
@@ -172,14 +175,17 @@ func TestAGiteaFamilysDocumentNeverAnswersTheLockOrTheRerun(t *testing.T) {
 					noDocWrote(t, "LockIssue", lockErr, forgeapi.CapLockIssues, tc.served, slices.Contains(sent, noDocLock))
 					noDocWrote(t, "RerunFailedRun", rerunErr, forgeapi.CapRerunChecks, tc.served, slices.Contains(sent, noDocFailed))
 				}
-				reads := 0
+				reads, want := 0, 0
+				if family == forgeapi.FamilyUnknown {
+					want = 1
+				}
 				for _, r := range f.requests() {
 					if r == noDocDocument {
 						reads++
 					}
 				}
-				if reads != 1 || slices.Contains(f.requests()[opened:], noDocDocument) {
-					t.Errorf("Open, two locks and two re-runs sent %q, want Open's one document read", f.requests())
+				if reads != want || slices.Contains(f.requests()[opened:], noDocDocument) {
+					t.Errorf("Open, two locks and two re-runs sent %q, want %d document read(s), all Open's", f.requests(), want)
 				}
 				for _, capability := range []forgeapi.ConnectionCap{forgeapi.CapLockIssues, forgeapi.CapRerunChecks} {
 					if s, ev := client.Caps().Support(capability); (s == forgeapi.SupportYes) != tc.served || ev.Source != forgeapi.EvidenceVersion {
@@ -191,11 +197,11 @@ func TestAGiteaFamilysDocumentNeverAnswersTheLockOrTheRerun(t *testing.T) {
 	}
 }
 
-// A Forgejo that names itself only by its API document's title takes
-// Forgejo's floors and its whole-run re-run, read once at Open, never
-// Gitea's: the product Open established decides the write, not the version
-// body's form.
-func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
+// A Forgejo whose version body carries no mark, named by its API document's
+// title on a walk and by its own version route on a connection that names the
+// family, takes Forgejo's floors and its whole-run re-run, never Gitea's: the
+// product Open established decides the write, not the version body's form.
+func TestAForgejoItsVersionDoesNotNameWritesAsForgejo(t *testing.T) {
 	const titled = `{"info":{"title":"Forgejo API"},"paths":{}}`
 	for _, tc := range []struct {
 		name, version string
@@ -209,6 +215,7 @@ func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
 				f := newCapsFake(t, nil, map[string]string{
 					noDocVersion:  `{"version":"` + tc.version + `"}`,
 					noDocDocument: titled,
+					noDocRoute:    `{"version":"` + tc.version + `"}`,
 					noDocLock:     "",
 					noDocRun:      `{"id":5,"status":"failure"}`,
 					noDocRerun:    "",
@@ -250,9 +257,11 @@ func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
 }
 
 // Every rule that differs by product follows the product Open established,
-// so a product named only by its API document's title, as every Gitea is,
-// takes its own rules.
-func TestAProductNamedByItsDocumentTitleTakesItsOwnRules(t *testing.T) {
+// so a product its version body does not name, as every Gitea is, takes its
+// own rules: named by its API document's title on a walk, and by Forgejo's
+// own version route, a release or a 404, on a connection that names the
+// family.
+func TestAProductItsVersionDoesNotNameTakesItsOwnRules(t *testing.T) {
 	const (
 		settings = "GET /api/v1/settings/api"
 		labels   = "GET /api/v1/repos/example/example/issues/7/labels"
@@ -363,9 +372,15 @@ func TestAProductNamedByItsDocumentTitleTakesItsOwnRules(t *testing.T) {
 					noDocDocument: `{"info":{"title":"` + product + ` API"},"paths":{}}`,
 					settings:      `{"max_response_items":50,"default_paging_num":30}`,
 				}
+				if tc.forgejo {
+					routes[noDocRoute] = `{"version":"` + version + `"}`
+				}
 				maps.Copy(routes, tc.routes)
 				f := newCapsFake(t, nil, routes)
 				client := f.open(t, family)
+				if got := client.Caps().Product.String(); !strings.EqualFold(got, product) {
+					t.Fatalf("Caps().Product = %s, want %s", got, product)
+				}
 				opened := len(f.requests())
 				err := tc.call(client)
 				// Where the page size is read is the path's, not the product's.

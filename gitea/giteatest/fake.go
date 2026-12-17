@@ -25,11 +25,15 @@ import (
 )
 
 // The paths below a fake's mount: the REST root and the API document both
-// products serve (gitea-src routers/api/v1/api.go, the swagger route).
+// products serve (gitea-src routers/api/v1/api.go, the swagger route), and
+// the version route Forgejo mounts beside the REST root and Gitea does not
+// (forgejo-src routers/init.go:181).
 const (
-	restRoot    = "/api/v1"
-	swaggerPath = "/swagger.v1.json"
-	swaggerKey  = "GET /swagger.v1.json"
+	restRoot           = "/api/v1"
+	swaggerPath        = "/swagger.v1.json"
+	swaggerKey         = "GET /swagger.v1.json"
+	forgejoVersionPath = "/api/forgejo/v1/version"
+	forgejoVersionKey  = "GET /api/forgejo/v1/version"
 )
 
 // The page sizes both products' lists take: 30 by default, 50 at most,
@@ -103,7 +107,8 @@ const (
 type Request struct {
 	// Route is the method and the path below the REST root, escaped as sent,
 	// "GET /repos/example/example"; the API document is
-	// "GET /swagger.v1.json".
+	// "GET /swagger.v1.json" and Forgejo's own version route
+	// "GET /api/forgejo/v1/version".
 	Route string
 	// Query is the request's raw query.
 	Query string
@@ -285,8 +290,8 @@ func (f *Fake) Client(t testing.TB, tok string, opts ...forgeapi.Option) *forgea
 
 // Connection is the connection reaching f, pinned to [forgeapi.FamilyGitea],
 // its web base the fake's mount, and the options it needs; the caller sets
-// its Credential or Anonymous. Open reads the version, and on Gitea the API
-// document, to tell the product.
+// its Credential or Anonymous. Open reads the version, and where it names no
+// product Forgejo's own version route, to tell the product.
 func (f *Fake) Connection() (forgeapi.Connection, []forgeapi.Option) {
 	return forgeapi.Connection{WebBaseURL: f.WebURL(), Family: forgeapi.FamilyGitea}, []forgeapi.Option{
 		forgeapi.WithWireTransport(f.srv.Client().Transport),
@@ -301,11 +306,12 @@ func (f *Fake) WebURL() string { return f.srv.URL + f.mount }
 func (f *Fake) APIURL() string { return f.WebURL() + restRoot }
 
 // SetVersion makes the version route answer v, "28.4.0" for Gitea 28 or a
-// Forgejo body carrying "+gitea-". The API document and the routes follow
-// v's release: Gitea's issue lock from 1.24, its run listing from 1.25, its
-// run re-runs from 1.26, Forgejo's lock and re-run from 17; Gitea's run
-// cancels and approval are routes only, served from 28. A dev build of a
-// release's .0 reads as the release before.
+// Forgejo body carrying "+gitea-"; a Forgejo fake answers v on Forgejo's own
+// version route too, which a Gitea fake answers 404. The API document and the
+// routes follow v's release: Gitea's issue lock from 1.24, its run listing
+// from 1.25, its run re-runs from 1.26, Forgejo's lock and re-run from 17;
+// Gitea's run cancels and approval are routes only, served from 28. A dev
+// build of a release's .0 reads as the release before.
 func (f *Fake) SetVersion(v string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -393,8 +399,8 @@ func (f *Fake) relative(r *http.Request) (string, bool) {
 	switch {
 	case !ok:
 		return "", false
-	case p == swaggerPath:
-		return r.Method + " " + swaggerPath, true
+	case p == swaggerPath, p == forgejoVersionPath:
+		return r.Method + " " + p, true
 	}
 	rest, ok := strings.CutPrefix(p, restRoot)
 	if !ok || !strings.HasPrefix(rest, "/") {
@@ -441,6 +447,7 @@ func (f *Fake) routes() {
 	m := http.NewServeMux()
 	m.HandleFunc(swaggerKey, f.swagger)
 	m.HandleFunc("GET /version", f.versionRead)
+	m.HandleFunc(forgejoVersionKey, f.forgejoVersion)
 	m.HandleFunc("GET /settings/api", f.settings)
 	m.HandleFunc("GET /user", authed(f.whoami))
 	m.HandleFunc("GET /user/orgs", authed(f.myOrgs))
@@ -650,6 +657,17 @@ func (f *Fake) versionRead(w http.ResponseWriter, _ *http.Request) {
 	v := f.version
 	f.mu.Unlock()
 	send(w, map[string]any{"version": v})
+}
+
+// forgejoVersion is Forgejo's own version route, answering the version as
+// the version route does (forgejo-src routers/api/forgejo/v1/forgejo.go:20-24),
+// and the 404 Gitea answers for a route it does not mount.
+func (f *Fake) forgejoVersion(w http.ResponseWriter, r *http.Request) {
+	if !f.forgejo() {
+		notFound(w)
+		return
+	}
+	f.versionRead(w, r)
 }
 
 // settings answers the API settings, max_response_items among them
