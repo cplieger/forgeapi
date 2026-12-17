@@ -156,6 +156,11 @@ func TestAPinnedGiteaFamilysCapsAnswersFromItsVersion(t *testing.T) {
 		{
 			name:    "forgejo_17_describe",
 			routes:  map[string]string{"GET /api/v1/version": `{"version":"17.0.0-166-9de2751+gitea-1.22.0"}`},
+			support: forgeapi.SupportYes, scope: forgeapi.RerunScopeWholeRun, opened: 1,
+		},
+		{
+			name:    "forgejo_17_rc",
+			routes:  map[string]string{"GET /api/v1/version": `{"version":"17.0.0-rc1+gitea-1.22.0"}`},
 			support: forgeapi.SupportUnknown, scope: forgeapi.RerunScopeUnknown, opened: 1,
 		},
 	} {

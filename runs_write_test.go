@@ -155,7 +155,8 @@ func TestGiteaFamilyRerunTakesTheRouteTheVersionServes(t *testing.T) {
 		{name: "gitea_1.26_dev", version: "1.26.0+dev-12-g1f3981a301"},
 		{name: "forgejo_17", version: "17.0.0+gitea-1.22.0", route: "rerun", forgejo: true},
 		{name: "forgejo_16", version: "16.0.5+gitea-1.22.0", forgejo: true},
-		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", forgejo: true},
+		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", route: "rerun", forgejo: true},
+		{name: "forgejo_17_rc", version: "17.0.0-rc1+gitea-1.22.0", forgejo: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			post := "POST /api/v1/repos/example/example/actions/runs/5/" + test.route

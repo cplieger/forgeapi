@@ -30,14 +30,16 @@ var noDocRef = forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example
 // tag ships: the lock absent at v1.23.8, present at v1.24.0; rerun and
 // rerun-failed-jobs absent at v1.25.0, present at v1.26.0. Forgejo's lock and
 // re-run: absent at its v16.0 branch, present at v17.0, read 13 Dec 2026. A
-// version the table cannot place, a development, pre-release or describe
-// build of a floor's own release, answers unknown and is refused; one of a
+// version the table cannot place, a development, pre-release or other
+// unreleased build of a floor's own release, answers unknown and is refused;
+// a describe build N > 0 commits past a release is placed at it, and one of a
 // later release is placed by its numbers.
 func TestAGiteaFamilyAnswersTheLockAndTheRerunFromItsVersion(t *testing.T) {
 	const unknown, no, yes = forgeapi.SupportUnknown, forgeapi.SupportNo, forgeapi.SupportYes
 	// No Gitea release sends X-Gitea-Version, and Open refuses a real Gitea
 	// serving no document: these rows stand for one that sends it.
 	gitea := func(version string) http.Header { return http.Header{"X-Gitea-Version": {version}} }
+	forgejo := func(version string) http.Header { return http.Header{"X-Forgejo-Version": {version}} }
 	for _, tc := range []struct {
 		name, version string
 		header        http.Header
@@ -49,13 +51,36 @@ func TestAGiteaFamilyAnswersTheLockAndTheRerunFromItsVersion(t *testing.T) {
 		{name: "forgejo_17.0.3", version: "17.0.3+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
 		{name: "forgejo_17_dev", version: "17.0.0-dev-753-6bcc6da0+gitea-1.22.0", lock: unknown, rerun: unknown},
 		{name: "forgejo_17_rc", version: "17.0.0-rc1+gitea-1.22.0", lock: unknown, rerun: unknown},
-		// codeberg.org's answer on 17 Dec 2026, a build 166 commits past
-		// the 17.0.0 tag: no release, so neither route is placed.
-		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		// codeberg.org's answer on 17 Dec 2026, a describe build 166
+		// commits past the 17.0.0 tag, which holds all of 17.0.0.
+		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_g_hash", version: "17.0.0-166-g9de2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_full_hash", version: "17.0.0-3-9de2751c4f1b2a3e5d6c7b8a9f0e1d2c3b4a5f6e+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_no_mark", version: "17.0.0-166-9de2751", header: forgejo("17.0.0-166-9de2751"), lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_zero_commits", version: "17.0.0-0-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_short_hash", version: "17.0.0-166-9de275+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_long_hash", version: "17.0.0-3-9de2751c4f1b2a3e5d6c7b8a9f0e1d2c3b4a5f6e7+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_other_metadata", version: "17.0.0-166-9de2751+build.5", header: forgejo("17.0.0-166-9de2751+build.5"), lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_leading_zero_count", version: "17.0.0-01-9de2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_zero_count_two_digits", version: "17.0.0-00-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_mixed_case_hash", version: "17.0.0-166-9De2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_plus_separator_bare_hash", version: "17.0.0+166-9de2751+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
+		{name: "forgejo_17_describe_empty_mark", version: "17.0.0-166-9de2751+gitea-", header: forgejo("17.0.0-166-9de2751+gitea-"), lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_second_tail", version: "17.0.0-166-9de2751+gitea-1.22.0+x", header: forgejo("17.0.0-166-9de2751+gitea-1.22.0+x"), lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_no_count", version: "17.0.0--9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_letter_count", version: "17.0.0-1a-9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_no_hash", version: "17.0.0-166-+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_dot_separator", version: "17.0.0-166.9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_non_hex_digit", version: "17.0.0-166-9de275z+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_capital_g", version: "17.0.0-166-G9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
+		{name: "forgejo_17_describe_double_g", version: "17.0.0-166-gg9de2751+gitea-1.22.0", lock: unknown, rerun: unknown},
 		{name: "forgejo_18_dev", version: "18.0.0-dev-12-4c1e0a2+gitea-1.22.0", lock: yes, rerun: yes, route: noDocRerun, scope: forgeapi.RerunScopeWholeRun},
 		{name: "forgejo_16", version: "16.0.5+gitea-1.22.0", lock: no, rerun: no},
 		{name: "gitea_1.26", version: "1.26.0", header: gitea("1.26.0"), lock: yes, rerun: yes, route: noDocFailed, scope: forgeapi.RerunScopeFailedJobs},
 		{name: "gitea_1.26_dev", version: "1.26.0+dev-12-g1f3981a301", header: gitea("1.26.0+dev-12-g1f3981a301"), lock: yes, rerun: unknown},
+		{name: "gitea_1.26_describe", version: "1.26.0+5-g1f3981a301", header: gitea("1.26.0+5-g1f3981a301"), lock: yes, rerun: yes, route: noDocFailed, scope: forgeapi.RerunScopeFailedJobs},
+		{name: "gitea_1.26_rc_metadata", version: "1.26.0+rc1", header: gitea("1.26.0+rc1"), lock: yes, rerun: unknown},
+		{name: "gitea_1.24_describe", version: "1.24.0+3-gabcdef1", header: gitea("1.24.0+3-gabcdef1"), lock: yes, rerun: no},
 		{name: "gitea_1.26_rc", version: "1.26.0-rc1", header: gitea("1.26.0-rc1"), lock: yes, rerun: unknown},
 		{name: "gitea_1.25", version: "1.25.0", header: gitea("1.25.0"), lock: yes, rerun: no},
 		{name: "gitea_1.24", version: "1.24.0", header: gitea("1.24.0"), lock: yes, rerun: no},

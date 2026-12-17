@@ -52,9 +52,10 @@ const (
 	// instance too old to serve a re-run verb, a Gitea before 1.26 or a
 	// Forgejo before 17, reports it no, and one whose evidence is unreadable
 	// reports it unknown, with its evidence. On Gitea and Forgejo the evidence
-	// is the version alone, unknown where no version was read and on a
-	// development, pre-release or describe build of the release that first
-	// serves the route.
+	// is the version alone: a recognized build past a release's tag is checked
+	// against that release, and a version it cannot place, none read or an
+	// unreleased build of the release that first serves the route, answers
+	// unknown.
 	CapRerunChecks ConnectionCap = "rerun_checks"
 	// CapPacing is whether the product publishes the secondary limits
 	// [ConnectionCaps.Pacing] carries. github.com answers yes, an Enterprise

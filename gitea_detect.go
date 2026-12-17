@@ -172,16 +172,15 @@ func (c *giteaClient) writeVersion(ctx context.Context, op, method string) (cont
 // giteaVersionPlaced is a route's verdict at version, from floor, the release
 // that first serves it. A version the table cannot place answers unknown and
 // never yes: none held, which no read, a refused one and a failed one leave,
-// and any build of floor's own release but the release itself, such as
-// 1.26.0+dev-12-g1f3981a301, 17.0.0-rc1 or 17.0.0-166-9de2751+gitea-1.22.0,
-// whose numbers meet the floor while its routes may not.
+// and an unreleased build of floor's own release, whose numbers meet the floor
+// while its routes may not.
 func giteaVersionPlaced(version, floor string) (Support, Evidence) {
 	const served = "served from "
 	switch {
 	case version == "":
 		return SupportUnknown, Evidence{Source: EvidenceDefault, Detail: "the connection holds no version, which this route is served by"}
 	case giteaUnreleasedBuildOf(version, floor):
-		return SupportUnknown, Evidence{Source: EvidenceVersion, Detail: served + floor + ", and this is a development, pre-release or describe build of it, which can predate the route"}
+		return SupportUnknown, Evidence{Source: EvidenceVersion, Detail: served + floor + ", and this is a development, pre-release or other unreleased build of it, which can predate the route"}
 	case spec.VersionAtLeast(version, floor):
 		return SupportYes, Evidence{Source: EvidenceVersion, Detail: served + floor}
 	}
@@ -189,16 +188,40 @@ func giteaVersionPlaced(version, floor string) (Support, Evidence) {
 }
 
 // giteaUnreleasedBuildOf reports whether version is a build of floor's own
-// release other than the release: anything after its numbers but Forgejo's
-// +gitea- compatibility mark, which its releases carry, as
-// 17.0.3+gitea-1.22.0 does.
+// release other than the release and other than a build past its tag
+// ([giteaDescribedPast]): anything after its numbers but Forgejo's +gitea-
+// compatibility mark, which its releases carry.
 func giteaUnreleasedBuildOf(version, floor string) bool {
 	release := floor + strings.Repeat(".0", giteaReleaseComponents-1-strings.Count(floor, "."))
 	rest, ok := strings.CutPrefix(version, release)
-	if !ok || rest == "" || strings.HasPrefix(rest, giteaCompatibleMark) {
+	if !ok || rest == "" || strings.HasPrefix(rest, giteaCompatibleMark) || giteaDescribedPast(rest) {
 		return false
 	}
 	return rest[0] == '-' || rest[0] == '+'
+}
+
+// giteaDescribedPast reports whether rest, what follows a release's numbers, is
+// the git describe form each product's build reports N > 0 commits past the
+// release's tag, as instances such as codeberg.org run: Forgejo's -N-<hash> with
+// one +gitea- mark or none, and Gitea's +N-g<hash>
+// (https://codeberg.org/forgejo/forgejo/src/tag/v17.0.0/Makefile#L98-L103,
+// https://github.com/go-gitea/gitea/blob/v1.26.0/Makefile#L98). Such a build is
+// checked against its tagged release.
+func giteaDescribedPast(rest string) bool {
+	if rest == "" || rest[0] != '-' && rest[0] != '+' {
+		return false
+	}
+	count, hash, ok := strings.Cut(rest[1:], "-")
+	if !ok || strings.Trim(count, "0") == "" || strings.Trim(count, "0123456789") != "" {
+		return false
+	}
+	hash, mark, marked := strings.Cut(hash, "+")
+	api, ok := strings.CutPrefix("+"+mark, giteaCompatibleMark)
+	if marked && (!ok || api == "" || strings.ContainsAny(api, "+ ")) {
+		return false
+	}
+	hash = strings.TrimPrefix(hash, "g")
+	return len(hash) >= 7 && len(hash) <= 40 && strings.Trim(hash, "0123456789abcdefABCDEF") == ""
 }
 
 // giteaCompatibleMark opens the build metadata Forgejo appends to each
