@@ -1240,6 +1240,9 @@ type Request struct {
 	// place of Path. No encoded "/" or "\" passes in it.
 	EscapedPath string
 	AbsoluteURL string
+	// Accept is the media type this request asks for, sent as its Accept
+	// header; empty asks for application/json.
+	Accept string
 	// Answers are the non-2xx statuses this request reads as an ANSWER rather than
 	// a refusal: [Conn.Do] returns such a response with its body and no error, and
 	// the family decodes the outcome from it. A 304 is never one: the read cache
@@ -1256,16 +1259,6 @@ type Request struct {
 	// the client's bound. On a [Request.RawAnswer] request it bounds the 200
 	// body alone.
 	MaxBytes int64
-	// Accept is the media type this request asks for, sent as its Accept
-	// header; empty asks for application/json.
-	Accept string
-	// RawAnswer says a 200 answer's body is the result as the instance sent
-	// it: read under MaxBytes, never JSON-validated, decoded or held by the
-	// read cache, and Into stays nil. Another 2xx is refused as an answer
-	// this request cannot read whole. Any other status is read under the
-	// client's bound and mapped as on every request, so a refusal keeps its
-	// classification whatever the cap.
-	RawAnswer bool
 	// OwnerStatus is the status this request's route answers for an owner
 	// forgeapi.WithOwner named and the instance does not resolve, zero on a
 	// request no owner scopes. [Conn] maps exactly that status to
@@ -1295,6 +1288,13 @@ type Request struct {
 	// each attempt is refused unsent, [codes.RequestInvalid], where the token
 	// its source answered does not report that grant ([SourceFacts]).
 	WholeGrant bool
+	// RawAnswer says a 200 answer's body is the result as the instance sent
+	// it: read under MaxBytes, never JSON-validated, decoded or held by the
+	// read cache, and Into stays nil. Another 2xx is refused as an answer
+	// this request cannot read whole. Any other status is read under the
+	// client's bound and mapped as on every request, so a refusal keeps its
+	// classification whatever the cap.
+	RawAnswer bool
 	// Exchange is what this exchange does on the instance, as its row declares;
 	// the mutation gate, the client, the interval, the read cache, the reserve
 	// and the hook's write mark read it, never the method or the context. The
@@ -1705,10 +1705,8 @@ func (c *Conn) undeclared(req *Request) *Failure {
 		why = "the request names a JSON body and a form body"
 	case len(req.Form) > 0 && !req.NoCredential:
 		why = "a form body is never sent with the connection's credential"
-	case req.RawAnswer && (req.Into != nil || req.Problem != nil):
-		why = "the request names a raw answer and a value to decode it into"
 	default:
-		why = rawRefusal(req)
+		why = cmp.Or(rawRefusal(req), rawAnswerRefusal(req))
 	}
 	if why == "" {
 		return nil
@@ -1726,6 +1724,15 @@ func rawRefusal(req *Request) string {
 		return "the request names a raw body beside a JSON or form body"
 	case req.ContentType == "":
 		return "the request names a raw body and no content type"
+	}
+	return ""
+}
+
+// rawAnswerRefusal is why req's answer cannot be read raw as req names it,
+// empty where it can or req asks for no raw answer.
+func rawAnswerRefusal(req *Request) string {
+	if req.RawAnswer && (req.Into != nil || req.Problem != nil) {
+		return "the request names a raw answer and a value to decode it into"
 	}
 	return ""
 }
