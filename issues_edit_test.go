@@ -179,7 +179,8 @@ func TestGiteaFamilyLockIsSentOnlyWhereTheVersionServesIt(t *testing.T) {
 		{name: "gitea_1.24_rc", version: "1.24.0-rc1"},
 		{name: "forgejo_17", version: "17.0.0+gitea-1.22.0", forgejo: true, declared: true},
 		{name: "forgejo_16", version: "16.0.5+gitea-1.22.0", forgejo: true},
-		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", forgejo: true},
+		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", forgejo: true, declared: true},
+		{name: "forgejo_17_rc", version: "17.0.0-rc1+gitea-1.22.0", forgejo: true},
 	} {
 		for verb, write := range map[string]func(*Client) error{
 			http.MethodPut: func(c *Client) error {

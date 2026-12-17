@@ -53,8 +53,8 @@ const (
 	// Forgejo before 17, reports it no, and one whose evidence is unreadable
 	// reports it unknown, with its evidence. On Gitea and Forgejo the evidence
 	// is the version alone, unknown where no version was read and on a
-	// development, pre-release or describe build of the release that first
-	// serves the route.
+	// development, pre-release or other unreleased build of the release that
+	// first serves the route; a describe build past it is placed at it.
 	CapRerunChecks ConnectionCap = "rerun_checks"
 	// CapPacing is whether the product publishes the secondary limits
 	// [ConnectionCaps.Pacing] carries. github.com answers yes, an Enterprise
