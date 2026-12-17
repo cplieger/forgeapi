@@ -1123,22 +1123,26 @@ func (c *Conn) WebBase() *url.URL { return c.web }
 func (c *Conn) APIBase() *url.URL { return c.apiBase }
 
 // Beside is the address of path on api's origin in place of root, the segments api's
-// path ends with once decoded, the mount before them spelled as api escapes it. ok is
-// false for an api whose path does not end with root.
+// path ends with once each is decoded, the mount before them spelled as api escapes
+// it. ok is false for an api whose path does not end with root's segments.
 func Beside(api *url.URL, root, path string) (string, bool) {
-	if !strings.HasSuffix(strings.TrimSuffix(api.Path, "/"), root) {
+	segments := strings.Split(strings.TrimSuffix(api.EscapedPath(), "/"), "/")
+	want := strings.Split(strings.TrimPrefix(root, "/"), "/")
+	cut := len(segments) - len(want)
+	if cut < 1 {
 		return "", false
 	}
-	mount := strings.TrimSuffix(api.EscapedPath(), "/")
-	for range strings.Count(root, "/") {
-		cut := strings.LastIndexByte(mount, '/')
-		if cut < 0 {
+	for i, segment := range segments[cut:] {
+		if decoded, err := url.PathUnescape(segment); err != nil || decoded != want[i] {
 			return "", false
 		}
-		mount = mount[:cut]
 	}
-	return api.Scheme + "://" + api.Host + mount + path, true
+	return wireOrigin(api) + strings.Join(segments[:cut], "/") + path, true
 }
+
+// wireOrigin is u's scheme and host as a URL spells them, a zone in an IPv6 host
+// escaped as it must be on the wire.
+func wireOrigin(u *url.URL) string { return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String() }
 
 // UnderAPI is the path an absolute address names beneath this connection's API
 // root, as the one path comparison reads it ([pathSegments]), and whether it
@@ -1742,7 +1746,8 @@ func (c *Conn) unroutable(req *Request) *Failure {
 }
 
 // escapedPath is the escaped path [Conn.urlFor] sends req to, with the offsets
-// of the %2F its builder wrote there.
+// of the %2F its builder wrote there. The API base's path keeps the escaping the
+// connection gave it whichever way req names its own path.
 func (c *Conn) escapedPath(req *Request) (path string, slashes []int, ok bool) {
 	if req.AbsoluteURL != "" {
 		u, err := url.Parse(req.AbsoluteURL)
@@ -1753,8 +1758,7 @@ func (c *Conn) escapedPath(req *Request) (path string, slashes []int, ok bool) {
 	}
 	base := strings.TrimSuffix(c.apiBase.EscapedPath(), "/")
 	if req.Built.text == "" && req.EscapedPath == "" {
-		u := url.URL{Path: c.apiBase.Path + req.Path}
-		return u.EscapedPath(), nil, true
+		return base + (&url.URL{Path: req.Path}).EscapedPath(), nil, true
 	}
 	slashes = make([]int, len(req.Built.slashes))
 	for i, at := range req.Built.slashes {
@@ -2059,32 +2063,20 @@ func credentialError(err error) error {
 	}}
 }
 
-// urlFor builds this request's absolute URL from the API base, the relative path
-// and the query. A path segment is escaped here rather than stored pre-escaped.
-//
-// [Request.Built] and [Request.EscapedPath] are already encoded, and are joined
-// as TEXT rather than assigned to a URL field: assigning one to Path
-// double-encodes it, because Path is the decoded path, and the return of this
-// function is parsed by net/http, which keeps a non-canonical escaping in RawPath
-// and sends it unchanged.
+// urlFor builds this request's absolute URL from the API base's origin, the
+// escaped path [Conn.escapedPath] joins and the query. The path is joined as text:
+// assigned to Path it would be encoded again, and net/http sends the escaping it
+// parses unchanged.
 func (c *Conn) urlFor(req *Request) string {
 	if req.AbsoluteURL != "" {
 		return req.AbsoluteURL
 	}
-	if escaped := req.Built.text + req.EscapedPath; escaped != "" {
-		target := strings.TrimSuffix(c.apiBase.String(), "/") + escaped
-		if len(req.Query) > 0 {
-			target += "?" + req.Query.Encode()
-		}
-		return target
-	}
-	u := *c.apiBase
-	u.Path = c.apiBase.Path + req.Path
-	u.RawPath = ""
+	path, _, _ := c.escapedPath(req)
+	target := wireOrigin(c.apiBase) + path
 	if len(req.Query) > 0 {
-		u.RawQuery = req.Query.Encode()
+		target += "?" + req.Query.Encode()
 	}
-	return u.String()
+	return target
 }
 
 // withDeadline applies the per-operation bound as a real context deadline, which

@@ -287,13 +287,11 @@ func giteaNumericRelease(version string) bool {
 	return true
 }
 
-// establishFamily is the second witness, after the version body's form: the body's
-// Gitea marker, a version header, the API document's TITLE, or, after the document's
-// 404, a release on Forgejo's own version route. Each names a product, which a
-// release number or a document any service can serve does not, so a connection with
-// none is REFUSED, a Gitea serving no document among them: any server answers
-// Forgejo's route 404 for a path it lacks, a cost a connection naming the family
-// does not pay ([giteaClient.witness]).
+// establishFamily names the product by a second witness after the version body's
+// form and refuses a connection it cannot name, since a release number or a document
+// any service can serve names none. A walk takes no product from the route's 404: an
+// unrelated server also answers a path it lacks 404, which only a connection naming
+// the family may read as Gitea ([giteaClient.witness]).
 func (c *giteaClient) establishFamily(ctx context.Context, last giteaRead) error {
 	const op = "Open"
 	c.mu.Lock()
@@ -413,10 +411,10 @@ func (c *giteaClient) refuse(ctx context.Context, last giteaRead, code string, k
 	return c.core.Fail(ctx, op, ex, last.resp, code, kind, message)
 }
 
-// giteaNotFound is err's failure where it is the forge's own 404, read whole, the
-// answer that says the instance serves no such route: never a credential source's
-// refusal, which can carry a 404 of its own, nor a 404 whose body was cut short or
-// over the bound, which keeps its own verdict.
+// giteaNotFound is err's failure where it is a 404 read whole that the transport
+// classified not found, whoever wrote it, a proxy in front of the forge included: the
+// answer that says the route is not served there. A credential source's refusal can
+// carry a 404 of its own, and a 404 cut short or over the bound keeps its own verdict.
 func giteaNotFound(err error) (*transport.Failure, bool) {
 	var fe *transport.Failure
 	if !giteaAsForgeError(err, &fe) || fe.Source || fe.Status != http.StatusNotFound || fe.Kind != codes.KindNotFound {
@@ -425,8 +423,8 @@ func giteaNotFound(err error) (*transport.Failure, bool) {
 	return fe, true
 }
 
-// giteaDocument is the API document's read as the connection holds it, its
-// answer without the body.
+// giteaDocument is the API document's read as the connection holds it. The held
+// answer drops its body, which would otherwise stay held for the connection's life.
 type giteaDocument struct {
 	doc  *giteawire.SwaggerDoc
 	read giteaRead
@@ -491,10 +489,11 @@ const (
 
 // forgejoRoute reads Forgejo's own version route beside the REST root, on the API
 // host and with the credential: where the instance requires sign-in, so does the
-// route (forgejo-src routers/api/shared/middleware.go:42-45). It answers the read it
-// made, and last where it made none: an API base not ending in /api/v1 does not show
-// where the forge mounts the route, and a guessed place would carry the credential
-// there, so nothing is sent for it.
+// route
+// (https://codeberg.org/forgejo/forgejo/src/tag/v17.0.0/routers/api/shared/middleware.go#L43-L45).
+// It answers the read it made, and last where it made none: an API base not ending in
+// /api/v1 does not show where the forge mounts the route, and a guessed place would
+// carry the credential there, so nothing is sent for it.
 func (c *giteaClient) forgejoRoute(ctx context.Context, op string, last giteaRead) (giteaRouteAnswer, giteaRead, error) {
 	target, ok := giteawire.ForgejoVersionURL(c.core.APIBase())
 	if !ok {

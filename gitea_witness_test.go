@@ -423,27 +423,26 @@ func TestAPinnedConnectionsVersionHeaderNamesTheProduct(t *testing.T) {
 	}
 }
 
-// Forgejo's route keeps the API base's mount as the connection spells it, with
+// A pinned connection's detection reads, the version route and Forgejo's
+// route beside it, keep the API base's mount as the connection spells it, with
 // or without a trailing slash, so a gateway routing on the escaped path
-// reaches it.
-func TestForgejosVersionRouteKeepsTheAPIBasesMount(t *testing.T) {
-	for _, tc := range []struct{ name, api, route string }{
-		{name: "an_escaped_mount", api: "/team%3Ablue/api/v1", route: "/team%3Ablue/api/forgejo/v1/version"},
-		{name: "an_escaped_mount_and_a_trailing_slash", api: "/team%3Ablue/api/v1/", route: "/team%3Ablue/api/forgejo/v1/version"},
-		{name: "a_mount_and_a_trailing_slash", api: "/git/api/v1/", route: "/git/api/forgejo/v1/version"},
+// reaches both. The fake serves only that spelling.
+func TestAPinnedDetectionKeepsTheAPIBasesMount(t *testing.T) {
+	for _, tc := range []struct{ name, api, version, route string }{
+		{name: "an_escaped_mount", api: "/team%3Ablue/api/v1", version: "/team%3Ablue/api/v1/version", route: "/team%3Ablue/api/forgejo/v1/version"},
+		{name: "an_escaped_mount_and_a_trailing_slash", api: "/team%3Ablue/api/v1/", version: "/team%3Ablue/api/v1/version", route: "/team%3Ablue/api/forgejo/v1/version"},
+		{name: "a_mount_and_a_trailing_slash", api: "/git/api/v1/", version: "/git/api/v1/version", route: "/git/api/forgejo/v1/version"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			wire := forgeFake(t, nil, map[string]string{
-				"GET /team:blue/api/v1/version": giteaVersion, "GET /team%3Ablue/api/v1/version": giteaVersion,
-				"GET /git/api/v1/version": giteaVersion, "GET " + tc.route: forgejoRouteRelease,
-			})
+			wire := forgeFake(t, nil, map[string]string{"GET " + tc.version: giteaVersion, "GET " + tc.route: forgejoRouteRelease})
 			conn := pin(forgeapi.Connection{WebBaseURL: "https://forge.example.test", APIBaseURL: "https://forge.example.test" + tc.api}, forgeapi.FamilyGitea)
 			client, err := openOnWire(t, conn, wire)
 			if err != nil {
 				t.Fatalf("Open = %v, want a client", err)
 			}
-			if !slices.Contains(wire.requests(), "GET forge.example.test"+tc.route) {
-				t.Errorf("Open sent %q, want Forgejo's route at %s", wire.requests(), tc.route)
+			want := []string{"GET forge.example.test" + tc.version, "GET forge.example.test" + tc.route}
+			if got := wire.requests(); !slices.Equal(got, want) {
+				t.Errorf("Open sent %q, want %q", got, want)
 			}
 			if got := client.Caps().Product; got != forgeapi.ProductForgejo {
 				t.Errorf("Caps().Product = %v, want %v", got, forgeapi.ProductForgejo)
@@ -684,14 +683,13 @@ func TestForgejosVersionRouteIsResentAfterA401(t *testing.T) {
 	}
 }
 
-// cutShort answers requests to path 404 with a body the connection cannot read
-// whole, and sends the rest on.
-type cutShort struct {
+type notFoundOn struct {
 	*rerouted
+	body func() io.Reader
 	path string
 }
 
-func (s cutShort) RoundTrip(req *http.Request) (*http.Response, error) {
+func (s notFoundOn) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Path != s.path {
 		return s.rerouted.RoundTrip(req)
 	}
@@ -700,42 +698,61 @@ func (s cutShort) RoundTrip(req *http.Request) (*http.Response, error) {
 	s.mu.Unlock()
 	return &http.Response{
 		StatusCode: http.StatusNotFound, Header: http.Header{"Content-Type": {"application/json"}},
-		Body:    io.NopCloser(io.MultiReader(strings.NewReader(`{"message":"Not`), iotest.ErrReader(io.ErrUnexpectedEOF))),
-		Request: req,
+		Body: io.NopCloser(s.body()), Request: req,
 	}, nil
 }
 
-// A 404 whose body is cut short is a read that failed, not the instance serving
-// no such route: a pinned Open ends on that failure rather than naming a product,
-// and a walk reads no Forgejo route after it.
-func TestA404CutShortNamesNoProduct(t *testing.T) {
+// A 404 the connection cannot read whole, its body cut short or over the bound,
+// is a failed read and not the instance serving no such route: a pinned Open ends
+// on that read's own failure rather than naming a product, a walk's refusal
+// carries it, and neither reads anything after it.
+func TestA404ReadShortOfWholeNamesNoProduct(t *testing.T) {
+	const (
+		version  = "GET forge.example.test/api/v1/version"
+		route    = "GET forge.example.test/api/forgejo/v1/version"
+		document = "GET forge.example.test/swagger.v1.json"
+	)
+	cut := func() io.Reader {
+		return io.MultiReader(strings.NewReader(`{"message":"Not`), iotest.ErrReader(io.ErrUnexpectedEOF))
+	}
+	over := func() io.Reader {
+		return strings.NewReader(`{"message":"` + strings.Repeat("x", 9<<20) + `"}`)
+	}
+	walked := []string{"GET forge.example.test/api/v4/metadata", "GET forge.example.test/api/v3/meta", version}
 	for _, tc := range []struct {
+		body       func() io.Reader
 		routes     map[string]string
 		name, path string
+		code       string
+		kind       forgeapi.ErrorKind
+		want       []string
 		family     forgeapi.Family
 	}{
-		{name: "a_pinned_version_read", path: "/api/v1/version", family: forgeapi.FamilyGitea},
-		{name: "a_pinned_route_read", path: "/api/forgejo/v1/version", family: forgeapi.FamilyGitea, routes: map[string]string{versionRoute: giteaVersion}},
-		{name: "a_walked_document_read", path: "/swagger.v1.json", routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: forgejoRouteRelease}},
+		{name: "a_pinned_version_read_cut_short", body: cut, path: "/api/v1/version", family: forgeapi.FamilyGitea, kind: forgeapi.KindTransient, want: []string{version}},
+		{name: "a_pinned_route_read_cut_short", body: cut, path: "/api/forgejo/v1/version", family: forgeapi.FamilyGitea, routes: map[string]string{versionRoute: giteaVersion}, kind: forgeapi.KindTransient, want: []string{version, route}},
+		{name: "a_walked_document_read_cut_short", body: cut, path: "/swagger.v1.json", routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: forgejoRouteRelease}, code: forgeapi.CodeFamilyUndetected, kind: forgeapi.KindTransient, want: append(slices.Clone(walked), document)},
+		{name: "a_walked_route_read_cut_short", body: cut, path: "/api/forgejo/v1/version", routes: map[string]string{versionRoute: giteaVersion}, code: forgeapi.CodeFamilyUndetected, kind: forgeapi.KindTransient, want: append(slices.Clone(walked), document, route)},
+		{name: "a_pinned_version_read_over_the_bound", body: over, path: "/api/v1/version", family: forgeapi.FamilyGitea, code: forgeapi.CodeResponseTooLarge, want: []string{version}},
+		{name: "a_pinned_route_read_over_the_bound", body: over, path: "/api/forgejo/v1/version", family: forgeapi.FamilyGitea, routes: map[string]string{versionRoute: giteaVersion}, code: forgeapi.CodeResponseTooLarge, want: []string{version, route}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wire := forgeFake(t, nil, tc.routes)
 			conn := forgeapi.Connection{WebBaseURL: "https://forge.example.test", Family: tc.family, Credential: newBearerSource()}
-			client, err := forgeapi.Open(t.Context(), conn, forgeapi.FakeInstance(), forgeapi.WithWireTransport(cutShort{rerouted: wire, path: tc.path}),
+			client, err := forgeapi.Open(t.Context(), conn, forgeapi.FakeInstance(), forgeapi.WithWireTransport(notFoundOn{rerouted: wire, path: tc.path, body: tc.body}),
 				forgeapi.WithRetries(0), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
 			if err == nil {
 				t.Cleanup(client.Close)
 				t.Fatalf("Open = a %v client, want the failed read", client.Caps().Product)
 			}
-			if slices.Contains(wire.requests(), "GET forge.example.test/api/forgejo/v1/version") != (tc.path == "/api/forgejo/v1/version") {
-				t.Errorf("Open sent %q, want Forgejo's route read only where it is the read cut short", wire.requests())
-			}
-			if tc.family == forgeapi.FamilyUnknown {
-				return
+			if got := wire.requests(); !slices.Equal(got, tc.want) {
+				t.Errorf("Open sent %q, want %q and nothing after", got, tc.want)
 			}
 			fe, ok := errors.AsType[*forgeapi.Error](err)
-			if !ok || fe.Code == forgeapi.CodeFamilyMismatch || fe.Status != http.StatusNotFound {
-				t.Errorf("Open = %v, want the cut-short read's own failure at Status 404, not a family verdict", err)
+			if !ok || fe.Status != http.StatusNotFound || (tc.code != "" && fe.Code != tc.code) || (tc.kind != forgeapi.KindUnknown && fe.Kind != tc.kind) {
+				t.Errorf("Open = %v, want the read's own failure at Status 404 (code %q, kind %v)", err, tc.code, tc.kind)
+			}
+			if ok && tc.family != forgeapi.FamilyUnknown && (fe.Code == forgeapi.CodeFamilyMismatch || fe.Code == forgeapi.CodeFamilyUndetected) {
+				t.Errorf("Open's code = %q, want the read's own failure, not a family verdict", fe.Code)
 			}
 		})
 	}

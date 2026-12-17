@@ -144,9 +144,10 @@ func APIRoot(web *url.URL) string {
 
 // restPath is the REST root both products mount, and forgejoVersionPath the
 // version route Forgejo mounts beside it on every release from 1.19, whatever
-// its document switch says (forgejo-src routers/init.go:181,
-// routers/api/forgejo/v1/api.go); Gitea mounts none (gitea-src
-// routers/init.go:183-185).
+// its document switch says
+// (https://codeberg.org/forgejo/forgejo/src/tag/v17.0.0/routers/init.go#L181);
+// Gitea mounts none
+// (https://github.com/go-gitea/gitea/blob/v1.26.0/routers/init.go#L189-L191).
 const (
 	restPath           = "/api/v1"
 	forgejoVersionPath = "/api/forgejo/v1/version"

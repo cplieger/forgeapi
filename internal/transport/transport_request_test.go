@@ -82,25 +82,39 @@ func TestARequestReachesTheRouteItNames(t *testing.T) {
 	}
 }
 
-// A request built from escaped parts reaches the API base's mount as the
-// connection spells it, with or without a trailing slash.
-func TestABuiltPathKeepsTheAPIBasesEscapedMount(t *testing.T) {
+// A request reaches the API base's mount as the connection spells it, with or
+// without a trailing slash, whether it names its path built from escaped parts
+// or decoded.
+func TestARequestKeepsTheAPIBasesEscapedMount(t *testing.T) {
 	built, err := BuildPath(Literal("/projects/"), ProjectPath("group/sub"))
 	if err != nil {
 		t.Fatalf("Setup: BuildPath(group/sub) = %v", err)
 	}
-	for _, api := range []string{"/team%3Ablue/api/v1", "/team%3Ablue/api/v1/"} {
-		t.Run(api, func(t *testing.T) {
-			srv, seen := recordingInstance(t)
-			c := openTestConn(t, Config{WebBaseURL: srv.URL, APIBaseURL: srv.URL + api})
-			req := Request{Op: "ListLabels", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Built: built}
-			if _, err := c.Do(t.Context(), &req); err != nil {
-				t.Fatalf("Do = %v, want nil", err)
-			}
-			if got, _, _ := seen.read(); got != "/team%3Ablue/api/v1/projects/group%2Fsub" {
-				t.Errorf("Do reached %q, want /team%%3Ablue/api/v1/projects/group%%2Fsub", got)
-			}
-		})
+	for _, test := range []struct {
+		name, want string
+		req        Request
+	}{
+		{name: "built", req: Request{Built: built}, want: "/projects/group%2Fsub"},
+		{name: "decoded", req: Request{Path: "/version"}, want: "/version"},
+	} {
+		for _, base := range []struct{ name, api, mount string }{
+			{name: "escaped", api: "/team%3Ablue/api/v1", mount: "/team%3Ablue/api/v1"},
+			{name: "escaped_trailing_slash", api: "/team%3Ablue/api/v1/", mount: "/team%3Ablue/api/v1"},
+			{name: "literal_sub_delimiter", api: "/team!blue/api/v1", mount: "/team!blue/api/v1"},
+		} {
+			t.Run(test.name+"_"+base.name, func(t *testing.T) {
+				srv, seen := recordingInstance(t)
+				c := openTestConn(t, Config{WebBaseURL: srv.URL, APIBaseURL: srv.URL + base.api})
+				req := test.req
+				req.Op, req.Method, req.Exchange, req.Replay = "ListLabels", http.MethodGet, ExchangeRead, ReplayRead
+				if _, err := c.Do(t.Context(), &req); err != nil {
+					t.Fatalf("Do = %v, want nil", err)
+				}
+				if got, _, _ := seen.read(); got != base.mount+test.want {
+					t.Errorf("Do reached %q, want %s%s", got, base.mount, test.want)
+				}
+			})
+		}
 	}
 }
 
@@ -109,17 +123,19 @@ func TestABuiltPathKeepsTheAPIBasesEscapedMount(t *testing.T) {
 // with the root.
 func TestBesideReplacesTheRootTheBaseEndsWith(t *testing.T) {
 	for _, test := range []struct {
-		api, want string
-		ok        bool
+		name, api, want string
+		ok              bool
 	}{
-		{api: "https://forge.example/api/v1", want: "https://forge.example/api/forgejo/v1/version", ok: true},
-		{api: "https://forge.example:8443/git/api/v1/", want: "https://forge.example:8443/git/api/forgejo/v1/version", ok: true},
-		{api: "https://forge.example/team%3Ablue/api/v1", want: "https://forge.example/team%3Ablue/api/forgejo/v1/version", ok: true},
-		{api: "https://forge.example/api/%76%31", want: "https://forge.example/api/forgejo/v1/version", ok: true},
-		{api: "https://forge.example/gitea-api"},
-		{api: "https://forge.example/xapi/v1"},
+		{name: "the_root", api: "https://forge.example/api/v1", want: "https://forge.example/api/forgejo/v1/version", ok: true},
+		{name: "a_mount_a_port_and_a_trailing_slash", api: "https://forge.example:8443/git/api/v1/", want: "https://forge.example:8443/git/api/forgejo/v1/version", ok: true},
+		{name: "an_escaped_mount", api: "https://forge.example/team%3Ablue/api/v1", want: "https://forge.example/team%3Ablue/api/forgejo/v1/version", ok: true},
+		{name: "an_escaped_root", api: "https://forge.example/api/%76%31", want: "https://forge.example/api/forgejo/v1/version", ok: true},
+		{name: "a_scoped_ipv6_host", api: "https://[fe80::1%25eth0]/api/v1", want: "https://[fe80::1%25eth0]/api/forgejo/v1/version", ok: true},
+		{name: "another_root", api: "https://forge.example/gitea-api"},
+		{name: "a_root_inside_a_segment", api: "https://forge.example/xapi/v1"},
+		{name: "a_root_across_an_escaped_slash", api: "https://forge.example/team/forge%2Fapi/v1"},
 	} {
-		t.Run(test.api, func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
 			api, err := url.Parse(test.api)
 			if err != nil {
 				t.Fatalf("Setup: parsing %q: %v", test.api, err)
