@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 
@@ -13,19 +14,22 @@ import (
 )
 
 // capsFake answers each route in routes with its body and header, every other
-// request 404, and records the method and path of every request.
+// request 404, and records the method and path of every request and the
+// query of the latest on each.
 type capsFake struct {
-	srv  *httptest.Server
-	mu   sync.Mutex
-	seen []string
+	srv     *httptest.Server
+	queries map[string]url.Values
+	seen    []string
+	mu      sync.Mutex
 }
 
 func newCapsFake(t *testing.T, header http.Header, routes map[string]string) *capsFake {
 	t.Helper()
-	f := &capsFake{}
+	f := &capsFake{queries: map[string]url.Values{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.seen = append(f.seen, r.Method+" "+r.URL.EscapedPath())
+		f.queries[r.Method+" "+r.URL.EscapedPath()] = r.URL.Query()
 		f.mu.Unlock()
 		maps.Copy(w.Header(), header)
 		w.Header().Set("Content-Type", "application/json")
@@ -44,6 +48,13 @@ func (f *capsFake) requests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.seen...)
+}
+
+// query is the query the latest request to route carried.
+func (f *capsFake) query(route string) url.Values {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.queries[route]
 }
 
 func (f *capsFake) open(t *testing.T, family forgeapi.Family) *forgeapi.Client {

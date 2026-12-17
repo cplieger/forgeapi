@@ -233,7 +233,7 @@ func (c *giteaClient) lockIssue(ctx context.Context, repo RepoRef, issue IssueRe
 	if err := giteaCheckIssue(repo, issue); err != nil {
 		return err
 	}
-	if err := checkLock(req, true, c.identified().Product == ProductForgejo); err != nil {
+	if err := checkLock(req, true, c.heldProduct() == ProductForgejo); err != nil {
 		return err
 	}
 	ctx, err := c.lockRefused(ctx, op, http.MethodPut)

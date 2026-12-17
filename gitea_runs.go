@@ -73,7 +73,7 @@ func (c *giteaClient) listRuns(ctx context.Context, repo RepoRef, opts ...ListOp
 	if err != nil {
 		return Page[Run]{}, err
 	}
-	product := c.identified().Product
+	product := c.heldProduct()
 	if set.RunStateSet && set.RunState == transport.RunWaiting && product == ProductGitea {
 		return Page[Run]{}, localError(CodeRequestInvalid,
 			"Gitea's run record does not tell a run held for approval from one held by a concurrency group, so ListRuns reads none as waiting (FieldRunWaitingOn); such a run is RunQueued")
@@ -436,7 +436,7 @@ func (c *giteaClient) cancelRun(ctx context.Context, repo RepoRef, run RunRef, r
 	if err := giteaCheckRun(repo, run); err != nil {
 		return err
 	}
-	if req.Force && c.identified().Product == ProductForgejo {
+	if req.Force && c.heldProduct() == ProductForgejo {
 		return localError(CodeRequestInvalid, "Forgejo has no forced cancel: its run routes declare none")
 	}
 	_, err := c.send(ctx, "POST /repos/{owner}/{repo}/actions/runs/{run}/"+verb, &transport.Request{

@@ -230,10 +230,7 @@ func TestGiteaListRunsSendsTheStatusesThatSelectTheState(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := giteaNewHarness(t, map[string]string{route: `{"total_count":0,"workflow_runs":[]}`})
-			h.driver.forgejo, h.driver.namedBy = test.forgejo, giteaHeaderGiteaVersion
-			if test.forgejo {
-				h.driver.namedBy = giteaHeaderForgejoVersion
-			}
+			h.named(test.forgejo)
 			if _, err := h.client.ListRuns(t.Context(), giteaTestRef(), WithRunState(test.state)); err != nil {
 				t.Fatalf("ListRuns = %v", err)
 			}
@@ -243,7 +240,7 @@ func TestGiteaListRunsSendsTheStatusesThatSelectTheState(t *testing.T) {
 		})
 	}
 	h := giteaNewHarness(t, nil)
-	h.driver.namedBy = giteaHeaderGiteaVersion
+	h.named(false)
 	if _, err := h.client.ListRuns(t.Context(), giteaTestRef(), WithRunState(RunWaiting)); runCode(t, err) != CodeRequestInvalid || len(h.instance.arrived()) != 0 {
 		t.Errorf("ListRuns(RunWaiting) on Gitea = %v after %v, want %s with nothing sent", err, h.instance.arrived(), CodeRequestInvalid)
 	}

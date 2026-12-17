@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Expected values: GitHub's "Re-run failed jobs from a workflow run" (201),
@@ -256,8 +258,8 @@ func TestARunRerunOnAReadOnlyClientSendsNothing(t *testing.T) {
 
 // A lock or a re-run refused before its version read is recorded and counted
 // as a refused request is: one failure line naming the write's method and the
-// refusal's diagnostic id, and nothing as the call's cost, after a read that
-// cost one.
+// refusal's diagnostic id, answered unsent, and nothing as the call's cost,
+// after a read that cost one.
 func TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal(t *testing.T) {
 	h := giteaNewHarness(t, map[string]string{
 		giteaVersionRoute: forgejoRelease17,
@@ -269,13 +271,16 @@ func TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal(t *testing
 		write      func() error
 	}{
 		{op: "LockIssue", method: http.MethodPut, write: func() error {
-			return h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam})
+			return h.driver.lockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam})
 		}},
 		{op: "UnlockIssue", method: http.MethodDelete, write: func() error {
-			return h.client.UnlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})
+			return h.driver.unlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})
 		}},
 		{op: "RerunFailedRun", method: http.MethodPost, write: func() error {
-			return h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
+			return h.driver.rerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
+		}},
+		{op: "RerunFailedChecks", method: http.MethodPost, write: func() error {
+			return h.driver.rerunFailedChecks(t.Context(), giteaTestRef(), PRRef{Number: 3}, "")
 		}},
 	} {
 		t.Run(w.op, func(t *testing.T) {
@@ -284,9 +289,9 @@ func TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal(t *testing
 			}
 			h.logs.Reset()
 			sent := len(h.instance.arrived())
-			fe, ok := errors.AsType[*Error](w.write())
-			if !ok || fe.Code != CodeMutationsDisabled {
-				t.Fatalf("%s = %v, want %s", w.op, fe, CodeMutationsDisabled)
+			fe, ok := errors.AsType[*transport.Failure](w.write())
+			if !ok || fe.Code != CodeMutationsDisabled || fe.Dispatch != transport.DispatchUnsent {
+				t.Fatalf("%s = %v, want %s answered unsent", w.op, fe, CodeMutationsDisabled)
 			}
 			var refused []string
 			for line := range strings.Lines(h.logs.String()) {
@@ -308,6 +313,34 @@ func TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal(t *testing
 	}
 }
 
+// A capability refusal is answered unsent as a refused request is, and the
+// call's cost it publishes is its own, nothing where it sent nothing, not the
+// cost of the read before it.
+func TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost(t *testing.T) {
+	h := giteaNewHarness(t, map[string]string{
+		giteaVersionRoute: `{"version":"16.0.5+gitea-1.22.0"}`,
+		giteaRunRoute:     `{"id":5,"status":"failure","created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z"}`,
+	})
+	h.named(true)
+	if fe, ok := errors.AsType[*Error](h.client.UnlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})); !ok || fe.Code != CodeCapabilityUnsupported {
+		t.Fatalf("Setup: UnlockIssue on Forgejo 16 = %v, want %s after its version read", fe, CodeCapabilityUnsupported)
+	}
+	if _, err := h.client.ReadRun(t.Context(), giteaTestRef(), RunRef{ID: 5}); err != nil || h.client.BudgetState().LastCost == 0 {
+		t.Fatalf("Setup: ReadRun = %v, last cost %d, want a read that cost", err, h.client.BudgetState().LastCost)
+	}
+	sent := len(h.instance.arrived())
+	fe, ok := errors.AsType[*transport.Failure](h.driver.lockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam}))
+	if !ok || fe.Code != CodeCapabilityUnsupported || fe.Dispatch != transport.DispatchUnsent {
+		t.Fatalf("LockIssue on Forgejo 16 = %v, want %s answered unsent", fe, CodeCapabilityUnsupported)
+	}
+	if n := len(h.instance.arrived()) - sent; n != 0 {
+		t.Errorf("LockIssue sent %d requests, want none: the version is held", n)
+	}
+	if cost := h.client.BudgetState().LastCost; cost != 0 {
+		t.Errorf("BudgetState().LastCost = %d after the refusal, want 0: nothing was sent", cost)
+	}
+}
+
 func TestGiteaFamilyCancelPostsItsRoute(t *testing.T) {
 	const runs = "POST /api/v1/repos/example/example/actions/runs/5/"
 	for _, test := range []struct {
@@ -321,7 +354,7 @@ func TestGiteaFamilyCancelPostsItsRoute(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := giteaNewHarness(t, map[string]string{test.route: `{"id":5,"status":"cancelled"}`})
-			h.driver.forgejo = test.forgejo
+			h.named(test.forgejo)
 			if err := h.client.CancelRun(t.Context(), giteaTestRef(), RunRef{ID: 5}, RunCancel{Force: test.force}); err != nil {
 				t.Fatalf("CancelRun = %v, want nil", err)
 			}
@@ -331,7 +364,7 @@ func TestGiteaFamilyCancelPostsItsRoute(t *testing.T) {
 		})
 	}
 	h := giteaNewHarness(t, nil)
-	h.driver.forgejo = true
+	h.named(true)
 	err := h.client.CancelRun(t.Context(), giteaTestRef(), RunRef{ID: 5}, RunCancel{Force: true})
 	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRequestInvalid || len(h.instance.arrived()) != 0 {
 		t.Errorf("a forced cancel on Forgejo = %v, want %s with nothing sent", err, CodeRequestInvalid)

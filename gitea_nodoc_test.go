@@ -3,6 +3,7 @@ package forgeapi_test
 import (
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -223,21 +224,159 @@ func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
 	}
 }
 
+// Every rule that differs by product follows the product Open established,
+// so one named only by its API document's title, as every Gitea is, takes
+// its own: Forgejo removes a label by its name, takes its release and asset
+// inputs, locks only with a reason, filters runs by its own statuses, has no
+// forced cancel and reads an owner as an organization first at any release;
+// Gitea filters by its own statuses and refuses a waiting filter.
+func TestAProductNamedByItsDocumentTitleTakesItsOwnRules(t *testing.T) {
+	const (
+		settings = "GET /api/v1/settings/api"
+		labels   = "GET /api/v1/repos/example/example/issues/7/labels"
+		byName   = "DELETE /api/v1/repos/example/example/issues/7/labels/bug"
+		create   = "POST /api/v1/repos/example/example/releases"
+		byTag    = "GET /api/v1/repos/example/example/releases/tags/v1"
+		upload   = "POST /api/v1/repos/example/example/releases/41/assets"
+		runs     = "GET /api/v1/repos/example/example/actions/runs"
+		noRuns   = `{"total_count":0,"workflow_runs":[]}`
+	)
+	issue := forgeapi.IssueRef{Number: 7}
+	listRuns := func(state forgeapi.RunState) func(*forgeapi.Client) error {
+		return func(c *forgeapi.Client) error {
+			_, err := c.ListRuns(t.Context(), noDocRef, forgeapi.WithRunState(state))
+			return err
+		}
+	}
+	for _, tc := range []struct {
+		call                  func(*forgeapi.Client) error
+		routes                map[string]string
+		name, refuse, version string
+		sent, status          []string
+		forgejo               bool
+	}{
+		{
+			name: "forgejo_removes_a_label_by_its_name", forgejo: true,
+			routes: map[string]string{labels: `[{"id":42,"name":"bug"},{"id":7,"name":"42"}]`, byName: ""},
+			call: func(c *forgeapi.Client) error {
+				return c.RemoveLabels(t.Context(), noDocRef, forgeapi.LabelTarget{Issue: issue}, []string{"bug"})
+			},
+			sent: []string{labels, byName},
+		},
+		{
+			name: "forgejo_hides_archive_links", forgejo: true,
+			routes: map[string]string{create: `{"id":41,"tag_name":"v1","hide_archive_links":true}`},
+			call: func(c *forgeapi.Client) error {
+				_, err := c.CreateRelease(t.Context(), noDocRef, forgeapi.NewRelease{TagName: "v1", HideArchiveLinks: true})
+				return err
+			},
+			sent: []string{create},
+		},
+		{
+			name: "forgejo_takes_no_tag_message", forgejo: true,
+			call: func(c *forgeapi.Client) error {
+				_, err := c.CreateRelease(t.Context(), noDocRef, forgeapi.NewRelease{TagName: "v1", TagMessage: "release v1"})
+				return err
+			},
+			refuse: forgeapi.CodeRequestInvalid,
+		},
+		{
+			name: "forgejo_links_an_asset", forgejo: true,
+			routes: map[string]string{
+				byTag:  `{"id":41,"tag_name":"v1"}`,
+				upload: `{"id":53,"name":"app","type":"external","browser_download_url":"https://forge.example/attachments/v"}`,
+			},
+			call: func(c *forgeapi.Client) error {
+				_, err := c.AddReleaseAsset(t.Context(), noDocRef, "v1", forgeapi.NewAsset{Name: "app", URL: "https://cdn.example/app"})
+				return err
+			},
+			sent: []string{byTag, upload},
+		},
+		{
+			name: "forgejo_locks_only_with_a_reason", forgejo: true,
+			call: func(c *forgeapi.Client) error {
+				return c.LockIssue(t.Context(), noDocRef, issue, forgeapi.IssueLock{})
+			},
+			refuse: forgeapi.CodeRequestInvalid,
+		},
+		{
+			name: "forgejo_filters_runs_by_its_statuses", forgejo: true,
+			routes: map[string]string{runs: noRuns}, call: listRuns(forgeapi.RunInProgress),
+			sent: []string{runs}, status: []string{"running"},
+		},
+		{
+			name: "forgejo_has_no_forced_cancel", forgejo: true,
+			call: func(c *forgeapi.Client) error {
+				return c.CancelRun(t.Context(), noDocRef, forgeapi.RunRef{ID: 5}, forgeapi.RunCancel{Force: true})
+			},
+			refuse: forgeapi.CodeRequestInvalid,
+		},
+		{
+			name: "forgejo_reads_an_owner_as_an_organization_first", forgejo: true, version: "28.0.0",
+			routes: map[string]string{"GET /api/v1/orgs/example": `{"id":7,"name":"example"}`},
+			call: func(c *forgeapi.Client) error {
+				_, err := c.ResolveOwner(t.Context(), "example")
+				return err
+			},
+			sent: []string{"GET /api/v1/orgs/example"},
+		},
+		{
+			name:   "gitea_filters_runs_by_its_statuses",
+			routes: map[string]string{runs: noRuns}, call: listRuns(forgeapi.RunCompleted),
+			sent: []string{runs}, status: []string{"completed"},
+		},
+		{name: "gitea_refuses_a_waiting_filter", call: listRuns(forgeapi.RunWaiting), refuse: forgeapi.CodeRequestInvalid},
+	} {
+		product, version := "Gitea", "1.27.3"
+		if tc.forgejo {
+			product, version = "Forgejo", "17.0.3"
+		}
+		if tc.version != "" {
+			version = tc.version
+		}
+		for _, family := range []forgeapi.Family{forgeapi.FamilyGitea, forgeapi.FamilyUnknown} {
+			t.Run(tc.name+"_"+family.String(), func(t *testing.T) {
+				routes := map[string]string{
+					noDocVersion:  `{"version":"` + version + `"}`,
+					noDocDocument: `{"info":{"title":"` + product + ` API"},"paths":{}}`,
+					settings:      `{"max_response_items":50,"default_paging_num":30}`,
+				}
+				maps.Copy(routes, tc.routes)
+				f := newCapsFake(t, nil, routes)
+				client := f.open(t, family)
+				opened := len(f.requests())
+				err := tc.call(client)
+				// A pinned connection reads the page size before its first list,
+				// a detected one at Open; neither is a rule of the product.
+				sent := slices.DeleteFunc(f.requests()[opened:], func(r string) bool { return r == settings })
+				if tc.refuse != "" {
+					if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != tc.refuse || len(sent) != 0 {
+						t.Errorf("the call = %v after %q, want %s with nothing sent", err, sent, tc.refuse)
+					}
+					return
+				}
+				if err != nil || !slices.Equal(sent, tc.sent) {
+					t.Errorf("the call = %v after %q, want nil after %q", err, sent, tc.sent)
+				}
+				if got := f.query(runs)["status"]; !slices.Equal(got, tc.status) {
+					t.Errorf("the run list's status filter = %q, want %q", got, tc.status)
+				}
+			})
+		}
+	}
+}
+
 // An anonymous connection is refused the lock and the re-run before anything
-// is sent, with the anonymous refusal first whether or not the client also
-// refuses mutations, as on every other request.
+// is sent and before its version is consulted: the anonymous refusal comes
+// first whether or not the client also refuses mutations, and whatever the
+// version serves, as on every other request.
 func TestAnAnonymousGiteaFamilyIsRefusedTheLockAndTheRerunFirst(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		mutations bool
 	}{{name: "mutations_on", mutations: true}, {name: "mutations_off"}} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newCapsFake(t, nil, map[string]string{
-				noDocVersion: `{"version":"17.0.3+gitea-1.22.0"}`,
-				noDocLock:    "",
-				noDocRun:     `{"id":5,"status":"failure"}`,
-				noDocRerun:   "",
-			})
+			f := newCapsFake(t, nil, map[string]string{noDocVersion: `{"version":"16.0.5+gitea-1.22.0"}`})
 			opts := []forgeapi.Option{
 				forgeapi.WithWireTransport(f.srv.Client().Transport), forgeapi.WithPlaintextHTTP(true), forgeapi.WithPrivateAddresses(true),
 				forgeapi.WithLogger(slog.New(slog.DiscardHandler)), forgeapi.WithMutations(tc.mutations),
@@ -254,6 +393,9 @@ func TestAnAnonymousGiteaFamilyIsRefusedTheLockAndTheRerunFirst(t *testing.T) {
 				},
 				"UnlockIssue":    func() error { return client.UnlockIssue(t.Context(), noDocRef, forgeapi.IssueRef{Number: 7}) },
 				"RerunFailedRun": func() error { return client.RerunFailedRun(t.Context(), noDocRef, forgeapi.RunRef{ID: 5}) },
+				"RerunFailedChecks": func() error {
+					return client.RerunFailedChecks(t.Context(), noDocRef, forgeapi.PRRef{Number: 3}, "")
+				},
 			} {
 				if fe, ok := errors.AsType[*forgeapi.Error](write()); !ok || fe.Code != forgeapi.CodeAnonymousRefused {
 					t.Errorf("%s = %v, want %s", name, fe, forgeapi.CodeAnonymousRefused)

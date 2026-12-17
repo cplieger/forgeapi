@@ -155,7 +155,7 @@ func TestLockIssueSendsEachForgesReason(t *testing.T) {
 		if sent["lock_reason"] != "Resolved" || sent["reason"] != "Resolved" {
 			t.Errorf("LockIssue sent %v, want Resolved under Gitea's lock_reason and Forgejo's reason", sent)
 		}
-		h.driver.forgejo = true
+		h.named(true)
 		before := len(h.instance.arrived())
 		err := h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{})
 		var fe *Error

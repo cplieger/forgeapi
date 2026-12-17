@@ -2498,11 +2498,10 @@ func familyEntry(ctx context.Context, ex Exchange, fe *Failure, cause Quoted) *e
 	}
 }
 
-// Refuse is the capability refusal: no request, one dedicated code, and the
-// operation, the capability and the evidence detection holds for the verdict.
-// The message follows the support value, because a capability detected as absent
-// and one detection could not establish (an instance with its document switched
-// off) are different facts, and only the first says the forge lacks it.
+// Refuse is the capability refusal, answered unsent as [Conn.Do] answers its
+// own: no request, one dedicated code, and the operation, the capability and
+// the evidence detection holds for the verdict. The message follows the support
+// value: only a capability detected as absent says the forge lacks it.
 func (c *Conn) Refuse(ctx context.Context, op, capability string, support Support, ev Evidence) *Failure {
 	message := "no " + capability + " capability could be established on this instance"
 	if support == SupportNo {
@@ -2521,7 +2520,7 @@ func (c *Conn) Refuse(ctx context.Context, op, capability string, support Suppor
 	// No request was sent, so the record names no exchange: the zero value is
 	// what says that, and a method here would describe one that never happened.
 	c.record(ctx, op, Exchange{}, fe, fe.Message)
-	return fe
+	return c.unsent(ctx, fe)
 }
 
 // deferred is what an attempt the governor held back answers:

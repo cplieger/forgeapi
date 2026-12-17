@@ -49,11 +49,10 @@ const (
 
 // connectionCaps is [Open]'s detection read on this family.
 //
-// A read that fails after the version body's own marker, or a version header, has
-// named the product answers that product alone beside the failure, with no capability
-// state: the product is identified, so the failure is that product's rather than this
-// family's absence, which nothing on the failure itself says. Every other failure
-// answers the zero value.
+// A read that fails after the family is established answers its product alone
+// beside the failure, with no capability state: the product is identified, so the
+// failure is that product's rather than this family's absence, which nothing on the
+// failure itself says. Every other failure answers the zero value.
 func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error) {
 	const op = "Open"
 	ctx = call(ctx, c.core, op, op)
@@ -67,7 +66,7 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 	}
 	swagger, err := c.productDocument(ctx, op)
 	if err != nil {
-		return c.identified(), err
+		return ConnectionCaps{}, err
 	}
 	// The family is established before any capability is answered, because
 	// every route, enumeration table and error mapping below this point is per
@@ -83,7 +82,7 @@ func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error
 	// context ending in it still ends setup with its sentinel.
 	_, _ = c.resolveMaximum(ctx, op)
 	if err := ctx.Err(); err != nil {
-		return c.identified(), err
+		return ConnectionCaps{Product: c.heldProduct()}, err
 	}
 	version, _ := c.versions.held()
 	return c.heldCaps(version), nil
@@ -389,18 +388,6 @@ func giteaWitnessedProduct(namedBy string, marker bool, doc *giteawire.SwaggerDo
 // was sent.
 func (c *giteaClient) undetected(ctx context.Context, op string, answer *transport.Response, message string) *transport.Failure {
 	return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeFamilyUndetected, codes.KindUnknown, message)
-}
-
-// identified is the product a read before a failure has already named, nothing else:
-// the version body's Gitea marker and a version header each name one whatever the API
-// document says. It is what separates a capability read that failed on an identified
-// product from this family's absence, which a detection factory
-// (Open) cannot read off the failure itself. A connection whose only
-// possible witness was the document carries no product here, since nothing named one.
-func (c *giteaClient) identified() ConnectionCaps {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return ConnectionCaps{Product: giteaWitnessedProduct(c.namedBy, c.forgejo, nil)}
 }
 
 // productDocument is the API document, read for the product its title names

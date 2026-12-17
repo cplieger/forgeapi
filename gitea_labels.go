@@ -120,7 +120,7 @@ func (c *giteaClient) removeLabels(ctx context.Context, repo RepoRef, target Lab
 // removeCarried removes each of names the item carries, its removals below
 // base, answering the first refusal with the names removed before it.
 func (c *giteaClient) removeCarried(ctx context.Context, op, base string, carried []giteawire.Label, names []string) error {
-	forgejo := c.identified().Product == ProductForgejo
+	forgejo := c.heldProduct() == ProductForgejo
 	var removed []string
 	for _, name := range distinctNames(names) {
 		took := false

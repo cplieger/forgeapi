@@ -119,7 +119,7 @@ func TestGiteaAddReleaseAssetUploadsTheBytesOrForgejosLink(t *testing.T) {
 
 	routes[upload] = `{"id":53,"name":"app","type":"external","browser_download_url":"https://forge.example/attachments/v"}`
 	forgejo := giteaNewHarness(t, routes)
-	forgejo.driver.forgejo = true
+	forgejo.named(true)
 	got, err = forgejo.client.AddReleaseAsset(t.Context(), giteaTestRef(), "v1", NewAsset{Name: "app", URL: "https://cdn.example/app"})
 	if err != nil || !got.External {
 		t.Fatalf("AddReleaseAsset of a link on Forgejo = (%+v, %v), want the external attachment", got, err)
@@ -154,7 +154,7 @@ func TestAnAssetItsForgeCannotTakeIsRefusedBeforeAnyRequest(t *testing.T) {
 	gitlab := gitlabNewHarness(t, nil)
 	gitea := giteaNewHarness(t, nil)
 	forgejo := giteaNewHarness(t, nil)
-	forgejo.driver.forgejo = true
+	forgejo.named(true)
 	bytes := []byte("b")
 	for name, call := range map[string]func() error{
 		"no_name": func() error {

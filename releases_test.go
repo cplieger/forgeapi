@@ -197,7 +197,7 @@ func TestAReleaseInputItsForgeCannotTakeIsRefusedBeforeAnyRequest(t *testing.T) 
 	gitlab := gitlabNewHarness(t, nil)
 	gitea := giteaNewHarness(t, nil)
 	forgejo := giteaNewHarness(t, nil)
-	forgejo.driver.forgejo = true
+	forgejo.named(true)
 	clients := map[string]*Client{"github": github.client, "gitlab": gitlab.client, "gitea": gitea.client, "forgejo": forgejo.client}
 	refs := map[string]RepoRef{"github": githubTestRef(), "gitlab": gitlabRepoRef("example/example"), "gitea": giteaTestRef(), "forgejo": giteaTestRef()}
 	inputs := map[string]NewRelease{
@@ -455,7 +455,7 @@ func TestGiteaEditReleaseWritesTheReleaseItsTagNames(t *testing.T) {
 		edit  = "PATCH /api/v1/repos/example/example/releases/41"
 	)
 	h := giteaNewHarness(t, map[string]string{byTag: `{"id":41,"tag_name":"v1"}`, edit: `{"id":41,"tag_name":"v2","hide_archive_links":true}`})
-	h.driver.forgejo = true
+	h.named(true)
 	got, err := h.client.EditRelease(t.Context(), giteaTestRef(), "v1", ReleaseEdit{TagName: new("v2"), HideArchiveLinks: new(true)})
 	if err != nil || got.TagName != "v2" || !got.HideArchiveLinks {
 		t.Fatalf("EditRelease on Forgejo = (%+v, %v), want the moved release with its archive links hidden", got, err)

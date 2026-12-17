@@ -15,9 +15,7 @@ import (
 // with no API document read.
 func TestAGiteaFamilyWithNoVersionRefusesTheLockAndTheRerun(t *testing.T) {
 	h := giteaNewAnsweringHarness(t, http.StatusNotFound, nil, `{"message":"Not Found"}`)
-	h.driver.mu.Lock()
-	h.driver.forgejo, h.driver.product = true, ProductForgejo
-	h.driver.mu.Unlock()
+	h.named(true)
 	if version, _ := h.driver.versions.held(); version != "" {
 		t.Fatalf("Setup: the connection holds version %q, want none", version)
 	}
@@ -91,9 +89,7 @@ func (n *noDocInstance) harness(t *testing.T, clock func() time.Time, opts ...Op
 	}))
 	t.Cleanup(in.server.Close)
 	h := giteaNewHarnessOver(t, in, clock, append([]Option{WithRetries(0)}, opts...)...)
-	h.driver.mu.Lock()
-	h.driver.forgejo, h.driver.product = true, ProductForgejo
-	h.driver.mu.Unlock()
+	h.named(true)
 	return h
 }
 
