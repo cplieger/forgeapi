@@ -23,6 +23,9 @@ type giteaClient struct {
 	versions *versionHolder
 	// versionAnswer is the answer the version body came on.
 	versionAnswer *transport.Response
+	// noDocument is the document read's 404, nil while none came; detection
+	// then asks Forgejo's own version route for the product.
+	noDocument *transport.Failure
 	// resolve is the connection's one resolution owner, a capacity-one channel
 	// so a caller waits for it under its own context (takeResolve). It is held
 	// across the version, swagger and settings READS, not only across the cache
@@ -37,9 +40,6 @@ type giteaClient struct {
 	// connection holds none.
 	maxItems int
 	forgejo  bool
-	// noDocument reports that the document read answered 404, after which
-	// detection asks Forgejo's own version route for the product.
-	noDocument bool
 	// account is the credential's own user id, zero until an identity read
 	// answered it.
 	account int64

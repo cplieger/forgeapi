@@ -606,7 +606,8 @@ func answerWitness(w http.ResponseWriter, r *http.Request, p spec.Product) bool 
 	if r.Method != http.MethodGet {
 		return false
 	}
-	status, body := http.StatusOK, ""
+	status := http.StatusOK
+	var body string
 	switch path := r.URL.Path; {
 	case p == spec.Forgejo && strings.HasSuffix(path, "/api/v1/version"):
 		body = `{"version":"11.0.0+gitea-1.22.0"}`

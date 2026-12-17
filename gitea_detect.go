@@ -303,10 +303,13 @@ func (c *giteaClient) establishFamily(ctx context.Context, doc *giteawire.Swagge
 	forgejo, namedBy, answer, noDocument := c.forgejo, c.namedBy, c.versionAnswer, c.noDocument
 	c.mu.Unlock()
 	var route giteaRoute
-	if noDocument {
+	if noDocument != nil {
 		var err error
 		if route, err = c.forgejoRoute(ctx, op); err != nil {
 			return err
+		}
+		if route.answer == giteaRouteUnplaced {
+			route.absent = noDocument
 		}
 	}
 	product := giteaWitnessedProduct(namedBy, forgejo, doc, route.answer)
@@ -437,7 +440,7 @@ func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteawire
 		var fe *transport.Failure
 		if ok := giteaAsForgeError(err, &fe); ok && fe.Kind == codes.KindNotFound {
 			c.mu.Lock()
-			c.noDocument = true
+			c.noDocument = fe
 			c.mu.Unlock()
 			return c.holdSwagger(&giteawire.SwaggerDoc{}), nil
 		}
@@ -457,13 +460,13 @@ func (c *giteaClient) holdSwagger(doc *giteawire.SwaggerDoc) *giteawire.SwaggerD
 	return doc
 }
 
-// giteaRouteAnswer is what Forgejo's own version route answered, unread
-// where nothing asked it.
+// giteaRouteAnswer is what Forgejo's own version route answered, its zero
+// value where nothing asked it.
 type giteaRouteAnswer int
 
-// giteaRoute is the route's verdict with the answer or the 404 it came on,
-// which a refusal built on the verdict carries; both nil where nothing was
-// sent.
+// giteaRoute is the route's verdict with the answer or the 404 a refusal
+// built on it carries: the route's own, or, where an unplaced route sent
+// nothing, the document's before it. Both are nil where nothing was read.
 type giteaRoute struct {
 	resp   *transport.Response
 	absent *transport.Failure
@@ -471,7 +474,7 @@ type giteaRoute struct {
 }
 
 const (
-	giteaRouteUnread giteaRouteAnswer = iota
+	_ giteaRouteAnswer = iota
 	// giteaRouteRelease is a version body opening with a release, which
 	// names Forgejo.
 	giteaRouteRelease
