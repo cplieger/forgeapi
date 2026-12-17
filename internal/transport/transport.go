@@ -1251,8 +1251,21 @@ type Request struct {
 	Problem any
 	// Row is the row the exchange sends, which names the pool it is charged
 	// to and its price; the zero row is charged to no pool at estimate 1.
-	Row      Row
+	Row Row
+	// MaxBytes is the most of an answer's body this request reads, zero for
+	// the client's bound. On a [Request.RawAnswer] request it bounds the 200
+	// body alone.
 	MaxBytes int64
+	// Accept is the media type this request asks for, sent as its Accept
+	// header; empty asks for application/json.
+	Accept string
+	// RawAnswer says a 200 answer's body is the result as the instance sent
+	// it: read under MaxBytes, never JSON-validated, decoded or held by the
+	// read cache, and Into stays nil. Another 2xx is refused as an answer
+	// this request cannot read whole. Any other status is read under the
+	// client's bound and mapped as on every request, so a refusal keeps its
+	// classification whatever the cap.
+	RawAnswer bool
 	// OwnerStatus is the status this request's route answers for an owner
 	// forgeapi.WithOwner named and the instance does not resolve, zero on a
 	// request no owner scopes. [Conn] maps exactly that status to
@@ -1409,7 +1422,7 @@ func (c *Conn) Do(ctx context.Context, req *Request) (*Response, error) {
 	target := c.urlFor(req)
 	ctx, cancel := c.withDeadline(ctx)
 	defer cancel()
-	ctx = withBodyCheck(withTries(withRecord(ctx, req.Op)), bodyLimit(req))
+	ctx = withBodyCheck(withTries(withRecord(ctx, req.Op)), req)
 	// An attempt hook may keep its context past the call, so the answer the
 	// exchange held to replay goes when the call does.
 	defer triesOf(ctx).forget()
@@ -1501,7 +1514,7 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 		Header: resp.Header, Status: resp.StatusCode, quote: q,
 		Redirected: followed(resp, target), Ended: ended(resp, target),
 	}
-	body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
+	body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req, resp.StatusCode))
 	if readErr != nil {
 		// The answer goes back beside the failure, bodyless: the instance
 		// answered, so a caller classifying by what the exchange produced
@@ -1520,7 +1533,8 @@ func (c *Conn) answer(ctx context.Context, req *Request, target string, resp *ht
 	switch {
 	case served:
 		out.Header, out.Body, out.Status, out.Revalidated = header, held, http.StatusOK, true
-	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out) || c.refusedAnswer(req, out)):
+	case resp.StatusCode == http.StatusNotModified, resp.StatusCode >= 300 && (!slices.Contains(req.Answers, resp.StatusCode) || retired(ctx, out) || c.refusedAnswer(req, out)),
+		req.RawAnswer && resp.StatusCode != http.StatusOK:
 		return out, c.upstreamError(ctx, req, out, started)
 	}
 	if refused := bodyCheckOn(ctx).cause(); refused != nil && !served {
@@ -1543,12 +1557,19 @@ func answerInto(req *Request, status int) any {
 	return req.Into
 }
 
-// bodyLimit is the most of an answer's body this request reads.
-func bodyLimit(req *Request) int64 {
-	if req.MaxBytes <= 0 {
+// bodyLimit is the most of an answer's body at status this request reads:
+// MaxBytes where it is set, except on a raw answer's other statuses, which
+// are refusals read under the client's bound.
+func bodyLimit(req *Request, status int) int64 {
+	if req.MaxBytes <= 0 || (req.RawAnswer && status != http.StatusOK) {
 		return maxBodyBytes
 	}
 	return req.MaxBytes
+}
+
+// rawBody says req's answer at status is raw bytes rather than JSON.
+func rawBody(req *Request, status int) bool {
+	return req.RawAnswer && status == http.StatusOK
 }
 
 // readConfig is the read cache's view of req: a REST GET whose 304 nothing held
@@ -1684,6 +1705,8 @@ func (c *Conn) undeclared(req *Request) *Failure {
 		why = "the request names a JSON body and a form body"
 	case len(req.Form) > 0 && !req.NoCredential:
 		why = "a form body is never sent with the connection's credential"
+	case req.RawAnswer && (req.Into != nil || req.Problem != nil):
+		why = "the request names a raw answer and a value to decode it into"
 	default:
 		why = rawRefusal(req)
 	}
@@ -1818,7 +1841,7 @@ func (c *Conn) sendReplaying(ctx context.Context, req *Request, target string, p
 		if !hooked || err != nil || !replayable(ctx, resp) || !source.Discard(*token) {
 			return resp, err
 		}
-		body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req))
+		body, readErr := httpclient.ReadLimitedBody(resp.Body, bodyLimit(req, resp.StatusCode))
 		resp.Body = heldBody(body, readErr)
 		if readErr != nil || !waitFits(ctx, wait) {
 			return resp, nil
@@ -1930,7 +1953,7 @@ func (c *Conn) send(ctx context.Context, req *Request, target string, prepare fu
 	if payload != nil {
 		r.Header.Set("Content-Type", contentType)
 	}
-	r.Header.Set("Accept", "application/json")
+	r.Header.Set("Accept", cmp.Or(req.Accept, "application/json"))
 	r.Header.Set("User-Agent", userAgent)
 	if p := pinOn(ctx); p != nil {
 		r.Header.Set(p.Header, p.Version)
@@ -2204,12 +2227,12 @@ type bodyCheckKey struct{}
 type bodyCheck struct {
 	refused error
 	failed  error
-	limit   int64
+	req     *Request
 	mu      sync.Mutex
 }
 
-func withBodyCheck(ctx context.Context, limit int64) context.Context {
-	return context.WithValue(ctx, bodyCheckKey{}, &bodyCheck{limit: limit})
+func withBodyCheck(ctx context.Context, req *Request) context.Context {
+	return context.WithValue(ctx, bodyCheckKey{}, &bodyCheck{req: req})
 }
 
 // bodyCheckOn is the exchange's check, nil outside [Conn.Do].
@@ -2265,13 +2288,16 @@ func (b *bodyCheck) validate(resp *http.Response) []byte {
 		return nil
 	}
 	var refused error
-	data, err := httpclient.ReadLimitedBody(resp.Body, b.limit)
+	data, err := httpclient.ReadLimitedBody(resp.Body, bodyLimit(b.req, resp.StatusCode))
 	if err != nil {
 		resp.Body = failedBody{err: err}
 	} else {
 		resp.Body = io.NopCloser(bytes.NewReader(data))
-		if derr := decode(data, new(checked)); limits.DecodeRefused(data, derr) {
-			refused = derr
+		// A raw answer's bytes are the result, which no JSON bound judges.
+		if !rawBody(b.req, resp.StatusCode) {
+			if derr := decode(data, new(checked)); limits.DecodeRefused(data, derr) {
+				refused = derr
+			}
 		}
 	}
 	b.mu.Lock()
