@@ -5,6 +5,7 @@ package gitcred_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -32,6 +33,10 @@ const (
 // helperWait bounds the helper's run, so a helper that waits for the
 // writer fails its case instead of hanging git.
 const helperWait = 10 * time.Second
+
+// gitWait bounds one git run far above a normal one, so a git or helper
+// that stalls is killed and fails the test instead of hanging it.
+const gitWait = 2 * time.Minute
 
 // TestHelperProcess is the helper git runs: the test binary itself,
 // re-executed with the store's directory and key file in its environment.
@@ -82,12 +87,27 @@ func newGitStore(t *testing.T) *gitStore {
 	return g
 }
 
+// command is git with args under the store's environment, killed once it
+// has run for gitWait.
+func (g *gitStore) command(t *testing.T, args ...string) *exec.Cmd {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), gitWait)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, g.git, args...)
+	cmd.Env = g.env()
+	cmd.Cancel = func() error {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			t.Errorf("git %s ran for %v and was killed", strings.Join(args, " "), gitWait)
+		}
+		return cmd.Process.Kill()
+	}
+	return cmd
+}
+
 // config adds one value to the global configuration git runs under.
 func (g *gitStore) config(t *testing.T, key, value string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), g.git, "config", "--global", "--add", key, value)
-	cmd.Env = g.env()
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := g.command(t, "config", "--global", "--add", key, value).CombinedOutput(); err != nil {
 		t.Fatalf("Setup: git config %s = %v: %s", key, err, out)
 	}
 }
@@ -110,8 +130,7 @@ func (g *gitStore) fill(t *testing.T, url string) map[string]string {
 // fail the test.
 func (g *gitStore) fillFrom(t *testing.T, in io.Reader) map[string]string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), g.git, "credential", "fill")
-	cmd.Env = g.env()
+	cmd := g.command(t, "credential", "fill")
 	cmd.Stdin = in
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -213,14 +232,13 @@ func TestAnOwnedDeclineStopsGitsHelperWalk(t *testing.T) {
 // TestGitNeverReadsATornAnswer runs git credential fill beside a writer
 // that holds the lease in this process. One fill waits in flight, before
 // git starts the helper, while a commit lands, and answers that commit;
-// then the writer commits 10 more times beside a fill loop, and each answer
-// is a whole token committed by its return and none older than the last
-// before its call.
+// then the writer commits 10 more times beside a fill loop, each fill held
+// to a whole token counted around it.
 func TestGitNeverReadsATornAnswer(t *testing.T) {
 	const each, final, url = 10, 1 + 10, "https://forge.example/group/repo.git"
 	tokens, recs := make([]string, final+1), make([]creds.Record, final+1)
 	for n := range tokens {
-		tokens[n] = "token-" + strconv.Itoa(n) + "-" + strings.Repeat("x", n%512)
+		tokens[n] = "token-" + strconv.Itoa(n) + "-" + strings.Repeat("x", n)
 		recs[n] = record(t, "https://forge.example", tokens[n])
 	}
 	g := newGitStore(t)
@@ -228,6 +246,7 @@ func TestGitNeverReadsATornAnswer(t *testing.T) {
 	hold := newGate()
 	answer := make(chan map[string]string, 1)
 	go func() {
+		defer close(answer)
 		answer <- g.fillFrom(t, io.MultiReader(strings.NewReader("url="+url+"\n"), hold, strings.NewReader("\n")))
 	}()
 	var ok bool
@@ -257,10 +276,9 @@ func TestGitNeverReadsATornAnswer(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	// read holds fill i to a token committed from before, the count sampled
-	// before the call, to one past the count sampled after it (a commit is
-	// visible before its count moves), capped at the last; or to before alone
-	// where exact.
+	// read holds fill i to the tokens counted around the call: from before to
+	// one past the count after it, since a commit is visible before its count
+	// moves, or to before alone where exact.
 	read := func(i int, before int64, exact bool) {
 		got := g.fill(t, url)
 		last := min(commits.Load()+1, final)

@@ -3,8 +3,10 @@
 package creds
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -150,9 +152,8 @@ func TestASnapshotAnswersOneState(t *testing.T) {
 // TestAReaderReadsBesideACommittingWriter runs the reader beside a writer
 // that replaces the file 100 times. The first measured Snapshot waits, past
 // its directory check, until the writer's first commit has landed; then both
-// run free until the writer is done. Each Snapshot answers a token published
-// by its return and none older than the last commit before its call, never a
-// refusal, and the last one answers the writer's last commit.
+// run free until the writer is done. No Snapshot is refused, each is held to
+// the commits counted around it, and the last answers the last commit.
 func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 	const each = 100
 	dir := storeDir(t)
@@ -199,10 +200,9 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	// read takes Snapshot i and holds its token to one committed from before,
-	// the count sampled before the call, to one past the count sampled after
-	// it (a commit is visible before its count moves), capped at the last; or
-	// to before alone where exact.
+	// read takes Snapshot i, which must pass the seam, and holds its token
+	// to the counts around the call: from before to one past the count after
+	// it, since a commit is visible before its count moves; before if exact.
 	read := func(i int, before int64, exact bool) {
 		snap, err := r.Snapshot(t.Context())
 		last := min(commits.Load()+1, each)
@@ -212,16 +212,16 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Snapshot %d beside a committing writer = %v, want one published state", i, err)
 		}
+		select {
+		case <-holding:
+		default:
+			t.Fatalf("Snapshot %d did not read the store's file through readFile", i)
+		}
 		if tok := snap.Load("k").Record.Token.Reveal(); !slices.Contains(tokens[before:last+1], tok) {
 			t.Fatalf("Snapshot %d answers token %q, want token-N for N from %d to %d", i, tok, before, last)
 		}
 	}
 	read(0, 1, false)
-	select {
-	case <-holding:
-	default:
-		t.Fatal("the first measured Snapshot did not read the store's file")
-	}
 	for reads := 1; ; reads++ {
 		select {
 		case <-done:
@@ -232,6 +232,30 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		default:
 		}
 		read(reads, commits.Load(), false)
+	}
+}
+
+// TestACommitLeavesAnOpenFileAsItWas holds the store's file open across a
+// commit: the open file keeps every byte it had, since the writer publishes
+// a new file at the name, and a Snapshot taken after answers the commit.
+func TestACommitLeavesAnOpenFileAsItWas(t *testing.T) {
+	dir := storeDir(t)
+	s := openStore(t, dir)
+	made := mustCreate(t, s, "k", 0, storeRecord(t, "token-0"))
+	before := fileOf(t, dir)
+	f, err := os.Open(filepath.Join(dir, fileName))
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if _, ok, err := s.Replace("k", made, storeRecord(t, "token-1")); err != nil || !ok {
+		t.Fatalf("Replace = %v, %v", ok, err)
+	}
+	if held, err := io.ReadAll(f); err != nil || !bytes.Equal(held, before) {
+		t.Errorf("the file open across the commit no longer reads the bytes it held (%v)", err)
+	}
+	if tok := snapshotOf(t, openReader(t, dir)).Load("k").Record.Token.Reveal(); tok != "token-1" {
+		t.Errorf("a Snapshot after the commit answers %q, want token-1", tok)
 	}
 }
 

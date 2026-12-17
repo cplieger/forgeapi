@@ -760,17 +760,21 @@ func (g gate) Read([]byte) (int, error) {
 
 // heldAcross runs commit while the worker reading through g waits at g,
 // then releases the worker and answers its result, joining it also where
-// commit aborts.
+// commit aborts. The worker closes answer when it ends.
 func heldAcross[T any](t *testing.T, g gate, answer <-chan T, commit func()) (got T) {
 	t.Helper()
 	select {
 	case <-g.held:
-	case early := <-answer:
-		t.Fatalf("the worker answered %v before it reached its gate", early)
+	case early, sent := <-answer:
+		close(g.release)
+		t.Fatalf("the worker ended before it reached its gate (answer %v, sent %v)", early, sent)
 	}
 	defer func() {
 		close(g.release)
-		got = <-answer
+		var sent bool
+		if got, sent = <-answer; !sent {
+			t.Error("the worker ended with no answer")
+		}
 	}()
 	commit()
 	return got
@@ -784,6 +788,7 @@ func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) serv
 	g, b := newGate(), block("protocol=https", "host=forge.example", "path="+path)
 	answer := make(chan served, 1)
 	go func() {
+		defer close(answer)
 		answer <- serveFrom(t, h, "get", io.MultiReader(strings.NewReader(b[:len(b)-1]), g, strings.NewReader("\n")))
 	}()
 	return heldAcross(t, g, answer, commit)
@@ -793,16 +798,14 @@ func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) serv
 // gets for /gitlab run, each answering a's token where a is at /gitlab and
 // the root's otherwise. Two gets wait in flight, before their Snapshot,
 // while one commit lands, and answer exactly that state; then a writer
-// commits 20 more times beside a get loop, and each answer is a state
-// committed by its return and none older than the last before its call.
+// commits 20 more times beside a get loop, each get held to the states
+// counted around it.
 func TestOneAnswerFromOneSnapshot(t *testing.T) {
 	const each, final = 20, 2 + 20
 	s := newStore(t)
 	cur := s.save(t, "a", "https://forge.example/gitlab", "a-lab-0")
 	s.save(t, "b", "https://forge.example", "b-root")
 	h := s.helper(t, &tally{}, nil)
-	// states[n] puts a at /gitlab with token a-lab-n where n is even, at
-	// /other otherwise; answers[n] is what a get for /gitlab answers there.
 	states, answers := make([]creds.Record, final+1), make([]string, final+1)
 	for n := range states {
 		states[n], answers[n] = record(t, "https://forge.example/other", "a-other-"+strconv.Itoa(n)), "b-root"
@@ -844,10 +847,9 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	// read holds get i to the answer of a state from before, the count
-	// sampled before the call, to one past the count sampled after it (a
-	// commit is visible before its count moves), capped at the last; or to
-	// before alone where exact.
+	// read holds get i to the answers of the states counted around the call:
+	// from before to one past the count after it, since a commit is visible
+	// before its count moves, or to before alone where exact.
 	read := func(i int, before int64, exact bool) {
 		got := get(t, h, "forge.example", "gitlab/x.git")
 		last := min(commits.Load()+1, final)
