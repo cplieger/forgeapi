@@ -14,15 +14,15 @@ const (
 )
 
 // DocumentURL is where a connection whose REST root is api posts its GraphQL
-// documents: api with its final /api/v4 replaced by /api/graphql. ok is false
-// for a root not ending in /api/v4, which names no document endpoint.
+// documents: api with its final /api/v4 replaced by /api/graphql, the mount
+// spelled as api escapes it. ok is false for a root not ending in /api/v4,
+// which names no document endpoint.
 func DocumentURL(api *url.URL) (string, bool) {
-	mount, ok := strings.CutSuffix(strings.TrimSuffix(api.Path, "/"), restPath)
+	mount, ok := strings.CutSuffix(strings.TrimSuffix(api.EscapedPath(), "/"), restPath)
 	if !ok {
 		return "", false
 	}
-	u := url.URL{Scheme: api.Scheme, Host: api.Host, Path: mount + documentPath}
-	return u.String(), true
+	return api.Scheme + "://" + api.Host + mount + documentPath, true
 }
 
 // VarFullPath is the variable every document addresses its project or namespace by.

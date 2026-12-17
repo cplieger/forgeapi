@@ -38,8 +38,8 @@ var noDocRef = forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example
 // later release is placed by its numbers.
 func TestAGiteaFamilyAnswersTheLockAndTheRerunFromItsVersion(t *testing.T) {
 	const unknown, no, yes = forgeapi.SupportUnknown, forgeapi.SupportNo, forgeapi.SupportYes
-	// No Gitea release sends X-Gitea-Version, and Open refuses a real Gitea
-	// serving no document: these rows stand for one that sends it.
+	// No Gitea release sends X-Gitea-Version: these rows stand for one that
+	// sends it, which names the product with no other read.
 	gitea := func(version string) http.Header { return http.Header{"X-Gitea-Version": {version}} }
 	for _, tc := range []struct {
 		name, version string

@@ -53,13 +53,40 @@ type seen struct {
 
 // tlsRecipient is a TLS instance asking for a client certificate, answering
 // each route from routes (404 elsewhere), a route in redirects 302 to its
-// target, recording what arrived.
+// target, recording what arrived, and into order, where set, under name.
 type tlsRecipient struct {
 	srv       *httptest.Server
 	routes    map[string]string
 	redirects map[string]string
+	order     *requestOrder
+	name      string
 	got       []seen
 	mu        sync.Mutex
+}
+
+// requestOrder is the order requests reached the recipients sharing it in.
+type requestOrder struct {
+	got []string
+	mu  sync.Mutex
+}
+
+func (o *requestOrder) add(arrival string) {
+	o.mu.Lock()
+	o.got = append(o.got, arrival)
+	o.mu.Unlock()
+}
+
+func (o *requestOrder) seen() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.got)
+}
+
+// inOrder records each request r receives into order, as name and its route.
+func (r *tlsRecipient) inOrder(order *requestOrder, name string) {
+	r.mu.Lock()
+	r.order, r.name = order, name
+	r.mu.Unlock()
 }
 
 func newTLSRecipient(t *testing.T, routes, redirects map[string]string) *tlsRecipient {
@@ -69,6 +96,9 @@ func newTLSRecipient(t *testing.T, routes, redirects map[string]string) *tlsReci
 		route := req.Method + " " + req.URL.EscapedPath()
 		r.mu.Lock()
 		r.got = append(r.got, seen{route, req.Header.Get("Authorization"), req.Header.Get(gatewayHeader), req.TLS != nil && len(req.TLS.PeerCertificates) > 0})
+		if r.order != nil {
+			r.order.add(r.name + " " + route)
+		}
 		r.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if to, ok := r.redirects[route]; ok {
@@ -249,23 +279,35 @@ func TestAPinnedGiteaFamilySendsItsWitnessExchangeInOpen(t *testing.T) {
 }
 
 // A walk reads Forgejo's own version route only after the document's 404, on
-// the API host with the bearer: a release there opens a Forgejo, and a 404
-// leaves a Gitea that serves no document undetected, its refusal carrying the
-// route's 404 and naming the pin that opens it. A document that names neither
-// product or does not decode is no 404, so the route is not read, and one the
+// the API host with the bearer: a release there opens a Forgejo, and a 404 or
+// a body carrying no release leaves a Gitea that serves no document undetected,
+// its refusal carrying the route's answer and naming the pin that opens it. A
+// document that names neither product or does not decode is no 404, so the
+// route is not read and the refusal carries the document's answer, and one the
 // validation refuses ends Open there.
 func TestAWalkReadsForgejosRouteOnlyAfterTheDocuments404(t *testing.T) {
 	over := `{"info":{"title":"Gitea API"},"paths":{},"tags":[` + strings.Repeat(`"x",`, 100_000) + `"x"]}`
+	// The walk asks GitLab's and GitHub's reads first, under the API base.
+	const (
+		gitlab   = "api GET /api/v1/metadata"
+		github   = "api GET /api/v1/meta"
+		version  = "api " + versionRoute
+		document = "web " + documentRoute
+		route    = "api " + forgejoVersionRoute
+		settings = "api " + settingsAPIRoute
+	)
 	for _, tc := range []struct {
 		name, document, route, code string
+		want                        []string
 		product                     forgeapi.Product
-		wantRoute                   bool
+		status                      int
 	}{
-		{name: "a_release_on_the_route", route: forgejoRouteRelease, product: forgeapi.ProductForgejo, wantRoute: true},
-		{name: "no_route", code: forgeapi.CodeFamilyUndetected, wantRoute: true},
-		{name: "a_document_titled_neither", document: neitherDocument, route: forgejoRouteRelease, code: forgeapi.CodeFamilyUndetected},
-		{name: "a_document_that_does_not_decode", document: `{"info":{"title":42},"paths":{}}`, route: forgejoRouteRelease, code: forgeapi.CodeFamilyUndetected},
-		{name: "a_document_over_the_bound", document: over, route: forgejoRouteRelease, code: forgeapi.CodeValidation},
+		{name: "a_release_on_the_route", route: forgejoRouteRelease, product: forgeapi.ProductForgejo, want: []string{gitlab, github, version, document, route, settings}},
+		{name: "no_route", code: forgeapi.CodeFamilyUndetected, status: http.StatusNotFound, want: []string{gitlab, github, version, document, route}},
+		{name: "a_route_answering_no_release", route: `{"version":"main"}`, code: forgeapi.CodeFamilyUndetected, status: http.StatusOK, want: []string{gitlab, github, version, document, route}},
+		{name: "a_document_titled_neither", document: neitherDocument, route: forgejoRouteRelease, code: forgeapi.CodeFamilyUndetected, status: http.StatusOK, want: []string{gitlab, github, version, document}},
+		{name: "a_document_that_does_not_decode", document: `{"info":{"title":42},"paths":{}}`, route: forgejoRouteRelease, code: forgeapi.CodeFamilyUndetected, status: http.StatusOK, want: []string{gitlab, github, version, document}},
+		{name: "a_document_over_the_bound", document: over, route: forgejoRouteRelease, code: forgeapi.CodeValidation, want: []string{gitlab, github, version, document}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			apiRoutes := map[string]string{versionRoute: giteaVersion, settingsAPIRoute: `{"max_response_items":50}`}
@@ -277,13 +319,13 @@ func TestAWalkReadsForgejosRouteOnlyAfterTheDocuments404(t *testing.T) {
 				webRoutes[documentRoute] = tc.document
 			}
 			api, web := newTLSRecipient(t, apiRoutes, nil), newTLSRecipient(t, webRoutes, nil)
+			order := &requestOrder{}
+			api.inOrder(order, "api")
+			web.inOrder(order, "web")
 			src := newBearerSource()
 			client, err := openWitnessed(t, witnessConnection(t, web, api, forgeapi.FamilyUnknown, src))
-			if got := slices.Contains(api.routesSeen(), forgejoVersionRoute); got != tc.wantRoute {
-				t.Errorf("the walk sent %q to the API recipient, want Forgejo's route read %t", api.routesSeen(), tc.wantRoute)
-			}
-			if got := web.routesSeen(); !slices.Equal(got, []string{documentRoute}) {
-				t.Errorf("the web recipient received %q, want the document probe alone", got)
+			if got := order.seen(); !slices.Equal(got, tc.want) {
+				t.Errorf("the walk sent %q, want %q in that order", got, tc.want)
 			}
 			checkRecipients(t, api.arrivals(), web.arrivals(), *src.calls)
 			if tc.product == forgeapi.ProductUnknown {
@@ -294,8 +336,8 @@ func TestAWalkReadsForgejosRouteOnlyAfterTheDocuments404(t *testing.T) {
 				if fe.Code != tc.code || (tc.code == forgeapi.CodeFamilyUndetected && !strings.Contains(fe.Message, "FamilyGitea")) {
 					t.Errorf("Open = %v, want %q, naming FamilyGitea where undetected", err, tc.code)
 				}
-				if tc.wantRoute && fe.Status != http.StatusNotFound {
-					t.Errorf("Open's status = %d, want the route's 404", fe.Status)
+				if tc.status != 0 && fe.Status != tc.status {
+					t.Errorf("Open's status = %d, want the last read's %d", fe.Status, tc.status)
 				}
 				return
 			}
@@ -304,6 +346,104 @@ func TestAWalkReadsForgejosRouteOnlyAfterTheDocuments404(t *testing.T) {
 			}
 			if got := client.Caps().Product; got != tc.product {
 				t.Errorf("Caps().Product = %v, want %v", got, tc.product)
+			}
+		})
+	}
+}
+
+// Every refusal detection builds carries its last read's status and figures:
+// each read here answers a remaining figure of its own, so a refusal built on
+// an earlier read than the last shows it.
+func TestADetectionRefusalCarriesItsLastRead(t *testing.T) {
+	const versionFigure, documentFigure, lastFigure = 5000, 4000, 3000
+	figures := map[string]int{
+		"/api/v1/version": versionFigure, "/gitea-api/version": versionFigure,
+		"/swagger.v1.json": documentFigure, "/api/forgejo/v1/version": lastFigure,
+	}
+	for _, tc := range []struct {
+		routes         map[string]string
+		name, api      string
+		code           string
+		family         forgeapi.Family
+		status, figure int
+	}{
+		{name: "a_walk_on_a_document_titled_neither", routes: map[string]string{versionRoute: giteaVersion, documentRoute: neitherDocument}, code: forgeapi.CodeFamilyUndetected, status: http.StatusOK, figure: documentFigure},
+		{name: "a_walk_on_a_document_that_does_not_decode", routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":42},"paths":{}}`}, code: forgeapi.CodeFamilyUndetected, status: http.StatusOK, figure: documentFigure},
+		{name: "a_walk_on_the_routes_404", routes: map[string]string{versionRoute: giteaVersion}, code: forgeapi.CodeFamilyUndetected, status: http.StatusNotFound, figure: lastFigure},
+		{name: "a_walk_on_a_route_with_no_release", routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"main"}`}, code: forgeapi.CodeFamilyUndetected, status: http.StatusOK, figure: lastFigure},
+		{name: "a_walk_beside_an_api_base_placing_no_route", api: "/gitea-api", routes: map[string]string{"GET /gitea-api/version": giteaVersion}, code: forgeapi.CodeFamilyUndetected, status: http.StatusNotFound, figure: documentFigure},
+		{name: "a_pin_on_a_route_with_no_release", family: forgeapi.FamilyGitea, routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"main"}`}, code: forgeapi.CodeFamilyMismatch, status: http.StatusOK, figure: lastFigure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := forgeapi.Connection{WebBaseURL: "https://forge.example.test", Family: tc.family}
+			if tc.api != "" {
+				conn.APIBaseURL = conn.WebBaseURL + tc.api
+			}
+			_, err := openOnWire(t, conn, figured{wire: forgeFake(t, nil, tc.routes), remaining: figures})
+			fe, ok := errors.AsType[*forgeapi.Error](err)
+			if !ok || fe.Code != tc.code {
+				t.Fatalf("Open = %v, want %q", err, tc.code)
+			}
+			if fe.Status != tc.status || fe.Remaining != tc.figure {
+				t.Errorf("Open's status = %d, remaining %d, want %d and %d, the last read's", fe.Status, fe.Remaining, tc.status, tc.figure)
+			}
+		})
+	}
+}
+
+// A version header names the product before the version body's mark, and
+// X-Forgejo-Version before X-Gitea-Version, so a pinned connection whose
+// version read carries one reads nothing more for it.
+func TestAPinnedConnectionsVersionHeaderNamesTheProduct(t *testing.T) {
+	for _, tc := range []struct {
+		header        http.Header
+		name, version string
+		product       forgeapi.Product
+	}{
+		{name: "a_bare_body_and_x_forgejo_version", header: http.Header{"X-Forgejo-Version": {"17.0.3"}}, version: forgejoRouteRelease, product: forgeapi.ProductForgejo},
+		{name: "a_marked_body_and_x_gitea_version", header: http.Header{"X-Gitea-Version": {"1.22.0"}}, version: forgejoVersion, product: forgeapi.ProductGitea},
+		{name: "both_headers", header: http.Header{"X-Forgejo-Version": {"17.0.3"}, "X-Gitea-Version": {"1.22.0"}}, version: giteaVersion, product: forgeapi.ProductForgejo},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire := forgeFake(t, tc.header, map[string]string{versionRoute: tc.version})
+			client, err := openOnWire(t, pin(forgeapi.Connection{WebBaseURL: "https://forge.example.test"}, forgeapi.FamilyGitea), wire)
+			if err != nil {
+				t.Fatalf("Open = %v, want a client", err)
+			}
+			if got := client.Caps().Product; got != tc.product {
+				t.Errorf("Caps().Product = %v, want %v", got, tc.product)
+			}
+			if got, want := wire.requests(), []string{"GET forge.example.test/api/v1/version"}; !slices.Equal(got, want) {
+				t.Errorf("Open sent %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// Forgejo's route keeps the API base's mount as the connection spells it, with
+// or without a trailing slash, so a gateway routing on the escaped path
+// reaches it.
+func TestForgejosVersionRouteKeepsTheAPIBasesMount(t *testing.T) {
+	for _, tc := range []struct{ name, api, route string }{
+		{name: "an_escaped_mount", api: "/team%3Ablue/api/v1", route: "/team%3Ablue/api/forgejo/v1/version"},
+		{name: "an_escaped_mount_and_a_trailing_slash", api: "/team%3Ablue/api/v1/", route: "/team%3Ablue/api/forgejo/v1/version"},
+		{name: "a_mount_and_a_trailing_slash", api: "/git/api/v1/", route: "/git/api/forgejo/v1/version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire := forgeFake(t, nil, map[string]string{
+				"GET /team:blue/api/v1/version": giteaVersion, "GET /team%3Ablue/api/v1/version": giteaVersion,
+				"GET /git/api/v1/version": giteaVersion, "GET " + tc.route: forgejoRouteRelease,
+			})
+			conn := pin(forgeapi.Connection{WebBaseURL: "https://forge.example.test", APIBaseURL: "https://forge.example.test" + tc.api}, forgeapi.FamilyGitea)
+			client, err := openOnWire(t, conn, wire)
+			if err != nil {
+				t.Fatalf("Open = %v, want a client", err)
+			}
+			if !slices.Contains(wire.requests(), "GET forge.example.test"+tc.route) {
+				t.Errorf("Open sent %q, want Forgejo's route at %s", wire.requests(), tc.route)
+			}
+			if got := client.Caps().Product; got != forgeapi.ProductForgejo {
+				t.Errorf("Caps().Product = %v, want %v", got, forgeapi.ProductForgejo)
 			}
 		})
 	}
@@ -457,11 +597,14 @@ func TestForgejosVersionRouteAnswered401IsTheCredentialsRefusal(t *testing.T) {
 	}
 }
 
-// statusOn answers requests to path with status, and sends the rest on.
+// statusOn answers requests to path with status, only the first times of them
+// where times is set, and sends the rest on.
 type statusOn struct {
 	*rerouted
 	path   string
 	status int
+	times  int
+	sent   int
 }
 
 func (s *statusOn) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -469,12 +612,42 @@ func (s *statusOn) RoundTrip(req *http.Request) (*http.Response, error) {
 		return s.rerouted.RoundTrip(req)
 	}
 	s.mu.Lock()
+	s.sent++
+	if s.times != 0 && s.sent > s.times {
+		s.mu.Unlock()
+		return s.rerouted.RoundTrip(req)
+	}
 	s.seen = append(s.seen, req.Method+" "+req.URL.Host+req.URL.EscapedPath())
 	s.mu.Unlock()
 	return &http.Response{
 		StatusCode: s.status, Header: http.Header{"Content-Type": {"application/json"}},
 		Body: io.NopCloser(strings.NewReader(`{"message":"unauthorized"}`)), Request: req,
 	}, nil
+}
+
+// A 401 on Forgejo's route is resent, as any credentialed read's is, where
+// the source asks for a resend, and the release the resend answers names
+// Forgejo.
+func TestForgejosVersionRouteIsResentAfterA401(t *testing.T) {
+	src := discardCounting{bearerSource: newBearerSource(), told: new(atomic.Int32)}
+	wire := forgeFake(t, nil, map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: forgejoRouteRelease})
+	refusing := &statusOn{rerouted: wire, path: "/api/forgejo/v1/version", status: http.StatusUnauthorized, times: 1}
+	conn := pin(forgeapi.Connection{WebBaseURL: "https://forge.example.test", Credential: src}, forgeapi.FamilyGitea)
+	client, err := forgeapi.Open(t.Context(), conn, forgeapi.WithWireTransport(refusing), forgeapi.WithLogger(slog.New(slog.DiscardHandler)))
+	if err != nil {
+		t.Fatalf("Open = %v, want a client", err)
+	}
+	t.Cleanup(client.Close)
+	if got := client.Caps().Product; got != forgeapi.ProductForgejo {
+		t.Errorf("Caps().Product = %v, want %v", got, forgeapi.ProductForgejo)
+	}
+	if n := src.told.Load(); n != 1 {
+		t.Errorf("Discard was told %d time(s), want once", n)
+	}
+	route := "GET forge.example.test/api/forgejo/v1/version"
+	if got, want := wire.requests(), []string{"GET forge.example.test/api/v1/version", route, route}; !slices.Equal(got, want) {
+		t.Errorf("requests = %q, want %q", got, want)
+	}
 }
 
 func TestAGiteaFamilyPinWithoutItsWitnessIsAMismatch(t *testing.T) {
@@ -542,7 +715,7 @@ func TestCodebergIsHeldToForgejosWitness(t *testing.T) {
 		{name: "forgejos_version_body", routes: map[string]string{versionRoute: `{"version":"17.0.0-121-39320c0+gitea-1.22.0"}`}, ok: true, want: []string{host + "/api/v1/version"}},
 		{name: "a_bare_body_and_forgejos_route", routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: forgejoRouteRelease}, ok: true, want: []string{host + "/api/v1/version", host + "/api/forgejo/v1/version"}},
 		{name: "a_bare_body_and_no_forgejo_route", routes: map[string]string{versionRoute: giteaVersion, documentRoute: forgejoDocument}, status: http.StatusNotFound, figure: routeFigure, want: []string{host + "/api/v1/version", host + "/api/forgejo/v1/version"}},
-		{name: "a_gitea_version_header", header: http.Header{"X-Gitea-Version": {"1.22.0"}}, routes: map[string]string{versionRoute: giteaVersion}, want: []string{host + "/api/v1/version"}},
+		{name: "a_gitea_version_header", header: http.Header{"X-Gitea-Version": {"1.22.0"}}, routes: map[string]string{versionRoute: giteaVersion}, status: http.StatusOK, figure: 5000, want: []string{host + "/api/v1/version"}},
 		{name: "forgejos_route_answering_no_release", routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"main"}`}, status: http.StatusOK, figure: routeFigure, want: []string{host + "/api/v1/version", host + "/api/forgejo/v1/version"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

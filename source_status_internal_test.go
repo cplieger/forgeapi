@@ -111,6 +111,23 @@ func TestASourcesStatusIsNotTheOperationsAnswer(t *testing.T) {
 			t.Errorf("the witness sent %v, want nothing: the source failed first", got)
 		}
 	})
+	// The source's 404 on Forgejo's route is no answer of the forge's, so it
+	// names no Gitea: the route's absence is the forge's own 404 alone.
+	t.Run("a_gitea_witness_forgejo_route_read", func(t *testing.T) {
+		f := newRepoListForge(map[string]repoListAnswer{"GET /api/v1/version": {body: `{"version":"1.22.0"}`}})
+		src := &refusingAfter{token: "unit-placeholder", refused: errorOf(sourceRefused(http.StatusNotFound, codes.KindNotFound), nil)}
+		g := ownerClientOn(t, "gitea", f.serve(t), src, quietly).d.(*giteaClient)
+		err := g.witness(t.Context(), ProductUnknown)
+		if fe, ok := errors.AsType[*transport.Failure](err); !ok || !fe.Source || fe.Status != http.StatusNotFound || fe.Code != CodeReconnectRequired {
+			t.Errorf("the witness = %v, want the source's not-found refusal at Status 404", err)
+		}
+		if got := g.heldProduct(); got != ProductUnknown {
+			t.Errorf("the witness named %v, want no product", got)
+		}
+		if got, want := f.keys(), []string{"GET /api/v1/version"}; !slices.Equal(got, want) {
+			t.Errorf("the witness sent %v, want %v: the source failed before the route", got, want)
+		}
+	})
 	t.Run("a_github_versions_read", func(t *testing.T) {
 		f := newRepoListForge(map[string]repoListAnswer{githubVersionsRoute: {body: `["2022-11-28"]`}})
 		src := &refusingFirst{token: "unit-placeholder", refused: errorOf(sourceRefused(http.StatusBadGateway, codes.KindTransient), nil)}

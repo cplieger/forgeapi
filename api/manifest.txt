@@ -1124,8 +1124,9 @@ adapt: forgeapi.giteaOpen
 declare: forgeapi.giteaClient.forgejoRoute
 errOf: forgeapi.Client.AddComment
 errorOf: forgeapi.errOf
-giteaAsForgeError: forgeapi.giteaClient.forgejoRoute
+giteaAsForgeError: forgeapi.giteaClient.ownerOf
 giteaClient.connectionCaps: forgeapi.TestAGiteaFamilyFollowsTheVersionAcrossRefreshes (test)
+giteaClient.heldProduct: forgeapi.giteaClient.assetTakes
 giteaClient.lockIssue: forgeapi.TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost (test)
 giteaClient.rerunFailedChecks: forgeapi.TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal (test)
 giteaClient.rerunFailedRun: forgeapi.TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal (test)

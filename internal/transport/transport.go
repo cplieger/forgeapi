@@ -795,7 +795,7 @@ func resolveAPIBase(conn *Config, web *url.URL, set *Settings, opts *Options) (*
 	if err != nil {
 		return nil, err
 	}
-	u.Path = strings.TrimSuffix(u.Path, "/")
+	u.Path, u.RawPath = strings.TrimSuffix(u.Path, "/"), strings.TrimSuffix(u.RawPath, "/")
 	return u, nil
 }
 
