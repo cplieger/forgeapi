@@ -119,12 +119,10 @@ func serveOrigin(t *testing.T, o *origin) *httptest.Server {
 	return srv
 }
 
-// handlerWire answers each request from h in memory, for a test in a synctest
-// bubble, where a goroutine blocked on [serveOrigin]'s socket is not durably
-// blocked and so keeps the bubble's clock from advancing. It reports the request
-// written to the request's client trace before h runs, as net/http does before
-// the instance sees it. If the request's context has ended when h returns, it
-// returns that error instead of the recorder's response.
+// handlerWire answers each request from h in memory: in a synctest bubble a
+// goroutine blocked on [serveOrigin]'s socket is not durably blocked and keeps
+// the bubble's clock from advancing. It calls [wroteRequest] before h runs. A
+// context that has ended when h returns wins over the recorder's response.
 type handlerWire struct{ h http.Handler }
 
 func (w handlerWire) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -139,8 +137,9 @@ func (w handlerWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// wroteRequest reports r's first header written to its client trace, which is
-// what marks an attempt as possibly dispatched.
+// wroteRequest fires r's client trace WroteHeaderField, the event that marks
+// an attempt as possibly dispatched, as net/http does once it starts writing
+// a request.
 func wroteRequest(r *http.Request) {
 	if trace := httptrace.ContextClientTrace(r.Context()); trace != nil && trace.WroteHeaderField != nil {
 		trace.WroteHeaderField("Host", []string{r.Host})

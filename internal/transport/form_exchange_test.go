@@ -202,7 +202,8 @@ func TestTheCallerReadsTheDispatchTheHookReads(t *testing.T) {
 
 // stallingWire answers each request's status line with status, after reading
 // its body, then the first bytes of a body of unstated length whose next read
-// waits for the request's context to end; held closes on that read.
+// waits for the request's context to end. held closes once, on the first
+// read past those bytes that finds the context live.
 type stallingWire struct {
 	held   chan struct{}
 	status int
@@ -222,8 +223,6 @@ func (w *stallingWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// stalledBody serves prefix, then holds each later read until its request's
-// context ends, as a body the instance stopped sending mid-answer does.
 type stalledBody struct {
 	prefix io.Reader
 	w      *stallingWire
@@ -234,9 +233,12 @@ func (b *stalledBody) Read(p []byte) (int, error) {
 	if n, err := b.prefix.Read(p); n > 0 || !errors.Is(err, io.EOF) {
 		return n, err
 	}
-	b.w.once.Do(func() { close(b.w.held) })
-	<-b.req.Context().Done()
-	return 0, b.req.Context().Err()
+	ctx := b.req.Context()
+	if ctx.Err() == nil {
+		b.w.once.Do(func() { close(b.w.held) })
+	}
+	<-ctx.Done()
+	return 0, ctx.Err()
 }
 
 // unansweredWire reads each request whole and answers nothing before the

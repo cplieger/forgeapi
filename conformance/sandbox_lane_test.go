@@ -56,9 +56,9 @@ func laneOwned(name string) bool {
 // name, a tag name, a label name and a title on every product.
 var nonName = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// laneStart is this process's start, read at package initialization: a
-// synctest bubble's clock reads 2000, and the first laneRun call can come
-// from inside one.
+// laneStart is laneRun's real-clock fallback, read at package
+// initialization because the first laneRun call can come from inside a
+// synctest bubble, whose clock reads 2000.
 var laneStart = time.Now()
 
 // laneRun is this process's run id, which every name the run makes carries
@@ -135,9 +135,8 @@ func newLane(p spec.Product, base, token, repo string) *lane {
 	}
 }
 
-// memLane is the lane for p over h answered in memory, for a test in a
-// synctest bubble, where a goroutine blocked on a socket is not durably
-// blocked and so keeps the bubble's clock from advancing.
+// memLane answers in memory: in a synctest bubble a goroutine blocked on a
+// socket is not durably blocked and keeps the bubble's clock from advancing.
 func memLane(p spec.Product, h http.HandlerFunc) *lane {
 	l := newLane(p, "http://forge.example", "lane-placeholder", selector)
 	l.client.Transport = handlerWire(h)

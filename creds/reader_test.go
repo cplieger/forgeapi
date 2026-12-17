@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -147,60 +148,75 @@ func TestASnapshotAnswersOneState(t *testing.T) {
 	}
 }
 
-// TestAReaderReadsBesideACommittingWriter reads while the writer replaces
-// the file as fast as it can, until each has run 100 times and a commit has
-// landed during a read: every Snapshot answers a record the writer
-// published, never a refusal because the rename landed inside the reader's
-// open.
+// TestAReaderReadsBesideACommittingWriter runs the reader beside a writer
+// that replaces the file 100 times. The reader's first read waits inside
+// Snapshot, past its directory check, until the writer's first commit has
+// landed; then both run free until the writer is done. Each Snapshot answers
+// a token published by its return and none older than the last commit
+// before its call, never a refusal.
 func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
-	const each, maxReads = 100, 10_000
+	const each = 100
 	dir := storeDir(t)
 	s := openStore(t, dir)
 	cur := mustCreate(t, s, "k", 0, storeRecord(t, "token-0"))
 	r := openReader(t, dir)
+	if snapshotOf(t, r); r.dir == nil {
+		t.Fatal("Setup: the reader pinned no directory")
+	}
+	pinned, holding, landed := r.dir, make(chan struct{}), make(chan struct{})
+	var hold, land sync.Once
+	real := readFile
+	readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+		if d == pinned {
+			hold.Do(func() { close(holding); <-landed })
+		}
+		return real(ctx, d, name, maxBytes)
+	}
+	t.Cleanup(func() { readFile = real })
 	var commits atomic.Int64
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for n := 1; ; n++ {
-			select {
-			case <-stop:
-				return
-			default:
-			}
+		defer land.Do(func() { close(landed) })
+		select {
+		case <-holding:
+		case <-stop:
+			return
+		}
+		for n := 1; n <= each; n++ {
 			rec, ok, err := s.Replace("k", cur, storeRecord(t, "token-"+strconv.Itoa(n)))
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
 				return
 			}
 			cur = rec
-			commits.Add(1)
+			commits.Store(int64(n))
+			land.Do(func() { close(landed) })
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	overlapped := false
-	for read := 1; read <= maxReads; read++ {
+	for reads := 0; ; reads++ {
 		select {
 		case <-done:
-			return
+			if reads >= each {
+				return
+			}
 		default:
 		}
 		before := commits.Load()
 		snap, err := r.Snapshot(t.Context())
 		after := commits.Load()
 		if err != nil {
-			t.Fatalf("Snapshot beside a committing writer = %v, want one published state", err)
+			t.Fatalf("Snapshot %d beside a committing writer = %v, want one published state", reads, err)
+		}
+		if reads == 0 {
+			before = min(after, 1)
 		}
 		tok := snap.Load("k").Record.Token.Reveal()
-		if n, perr := strconv.ParseInt(strings.TrimPrefix(tok, "token-"), 10, 64); perr != nil || n < 0 || n > after+1 || tok != "token-"+strconv.FormatInt(n, 10) {
-			t.Fatalf("Snapshot answers token %q after %d commits, want one the writer published", tok, after)
-		}
-		overlapped = overlapped || after > before
-		if read >= each && after >= each && overlapped {
-			return
+		if n, perr := strconv.ParseInt(strings.TrimPrefix(tok, "token-"), 10, 64); perr != nil || n < before || n > after+1 || tok != "token-"+strconv.FormatInt(n, 10) {
+			t.Fatalf("Snapshot %d answers token %q, want token-N for N from %d to %d", reads, tok, before, after+1)
 		}
 	}
-	t.Fatalf("no commit landed during any of %d reads, so none read beside a write", maxReads)
 }
 
 func TestTheZeroSnapshotIsAStoreWithNoFile(t *testing.T) {

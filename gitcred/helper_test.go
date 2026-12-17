@@ -154,8 +154,14 @@ type served struct {
 
 func serve(t *testing.T, h *gitcred.Helper, action, in string) served {
 	t.Helper()
+	return serveFrom(t, h, action, strings.NewReader(in))
+}
+
+// serveFrom serves one invocation that reads its attribute block from in.
+func serveFrom(t *testing.T, h *gitcred.Helper, action string, in io.Reader) served {
+	t.Helper()
 	var out, diag bytes.Buffer
-	err := h.Serve(t.Context(), action, strings.NewReader(in), &out, &diag)
+	err := h.Serve(t.Context(), action, in, &out, &diag)
 	got := served{err: err, attrs: map[string]string{}, diag: diag.String()}
 	scanner := bufio.NewScanner(&out)
 	for scanner.Scan() {
@@ -740,45 +746,99 @@ func TestAnUnwritableAnswerIsAnError(t *testing.T) {
 	}
 }
 
-// TestOneAnswerFromOneSnapshot reads while the writer moves key a between
-// /gitlab and /other, until each has run 20 times and a commit has landed
-// during a read: every answer is one some committed state gives, a's token
-// where a is at /gitlab, the root's otherwise.
+// gate reports on held at its first read, then waits for release and reads
+// as empty: inside an io.MultiReader it holds the reader's consumer at that
+// point of its input.
+type gate struct{ held, release chan struct{} }
+
+func newGate() gate { return gate{held: make(chan struct{}), release: make(chan struct{})} }
+
+func (g gate) Read([]byte) (int, error) {
+	close(g.held)
+	<-g.release
+	return 0, io.EOF
+}
+
+// getDuring serves a get for path on forge.example whose attribute block
+// ends only once commit has returned: the get is in flight, its Snapshot
+// not yet taken, while commit runs.
+func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) served {
+	t.Helper()
+	g, b := newGate(), block("protocol=https", "host=forge.example", "path="+path)
+	answer := make(chan served, 1)
+	go func() {
+		answer <- serveFrom(t, h, "get", io.MultiReader(strings.NewReader(b[:len(b)-1]), g, strings.NewReader("\n")))
+	}()
+	select {
+	case <-g.held:
+	case got := <-answer:
+		t.Fatalf("get = %v, %q before its attribute block ended, want it held there", got.err, got.lines)
+	}
+	commit()
+	close(g.release)
+	return <-answer
+}
+
+// TestOneAnswerFromOneSnapshot moves key a between /gitlab and /other while
+// gets for /gitlab run, each answering a's token where a is at /gitlab and
+// the root's otherwise. Two gets wait in flight, before their Snapshot,
+// while one commit lands, and answer exactly that state; then a writer
+// commits 20 more times beside a get loop, and each answer is a state
+// committed by its return and none older than the last before its call.
 func TestOneAnswerFromOneSnapshot(t *testing.T) {
-	const each, maxReads = 20, 2_000
+	const each = 20
 	s := newStore(t)
 	cur := s.save(t, "a", "https://forge.example/gitlab", "a-lab-0")
 	s.save(t, "b", "https://forge.example", "b-root")
 	h := s.helper(t, &tally{}, nil)
+	// commit moves a to state n: at /gitlab with token a-lab-n where n is
+	// even, at /other otherwise.
+	commit := func(n int64) bool {
+		next := record(t, "https://forge.example/other", "a-other-"+strconv.FormatInt(n, 10))
+		if n%2 == 0 {
+			next = record(t, "https://forge.example/gitlab", "a-lab-"+strconv.FormatInt(n, 10))
+		}
+		rec, ok, err := s.w.Replace("a", cur, next)
+		if err != nil || !ok {
+			t.Errorf("Replace to state %d = %v, %v", n, ok, err)
+			return false
+		}
+		cur = rec
+		return true
+	}
+	for _, step := range []struct {
+		want string
+		n    int64
+	}{{"b-root", 1}, {"a-lab-2", 2}} {
+		checkServed(t, getDuring(t, h, "gitlab/x.git", func() { commit(step.n) }), step.want)
+	}
+	if t.Failed() {
+		return
+	}
 	var commits atomic.Int64
+	commits.Store(2)
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for n := 1; ; n++ {
+		for n := int64(3); n < 3+each; n++ {
 			select {
 			case <-stop:
 				return
 			default:
 			}
-			next := record(t, "https://forge.example/other", "a-other-"+strconv.Itoa(n))
-			if n%2 == 0 {
-				next = record(t, "https://forge.example/gitlab", "a-lab-"+strconv.Itoa(n))
-			}
-			rec, ok, err := s.w.Replace("a", cur, next)
-			if err != nil || !ok {
-				t.Errorf("Replace = %v, %v", ok, err)
+			if !commit(n) {
 				return
 			}
-			cur = rec
-			commits.Add(1)
+			commits.Store(n)
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	overlapped := false
-	for read := 1; read <= maxReads; read++ {
+	for reads := 0; ; reads++ {
 		select {
 		case <-done:
-			return
+			if reads >= each {
+				return
+			}
 		default:
 		}
 		before := commits.Load()
@@ -786,16 +846,11 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 		after := commits.Load()
 		pw := got.attrs["password"]
 		n, err := strconv.ParseInt(strings.TrimPrefix(pw, "a-lab-"), 10, 64)
-		lab := err == nil && n >= 0 && n%2 == 0 && n <= after+1 && pw == "a-lab-"+strconv.FormatInt(n, 10)
+		lab := err == nil && n%2 == 0 && n >= before && n <= after+1 && pw == "a-lab-"+strconv.FormatInt(n, 10)
 		if got.err != nil || (pw != "b-root" && !lab) {
-			t.Fatalf("get = %v, %q, diag %q after %d commits, want a-lab-N for an even N committed, or b-root", got.err, got.lines, got.diag, after)
-		}
-		overlapped = overlapped || after > before
-		if read >= each && after >= each && overlapped {
-			return
+			t.Fatalf("get %d = %v, %q, diag %q, want b-root or a-lab-N for an even N from %d to %d", reads, got.err, got.lines, got.diag, before, after+1)
 		}
 	}
-	t.Fatalf("no commit landed during any of %d reads, so none read beside a write", maxReads)
 }
 
 // TestARefreshingRecordIsNoCredential holds the writer's refresh inside its
