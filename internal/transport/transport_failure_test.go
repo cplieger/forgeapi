@@ -164,16 +164,18 @@ func TestATransportFailureIsClassifiedByWhatAnotherAttemptCanChange(t *testing.T
 		})
 	}
 	t.Run("the_operations_deadline", func(t *testing.T) {
-		wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			<-r.Context().Done()
-			return nil, r.Context().Err()
+		synctest.Test(t, func(t *testing.T) {
+			wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			})
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
+				withWireTransport(wire), withRetries(0), withOperationTimeout(10*time.Millisecond))
+			_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
+			if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(*Failure)) {
+				t.Errorf("Do past the operation deadline = %v, want the bare deadline sentinel", err)
+			}
 		})
-		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"},
-			withWireTransport(wire), withRetries(0), withOperationTimeout(10*time.Millisecond))
-		_, err := c.Do(t.Context(), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"})
-		if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(*Failure)) {
-			t.Errorf("Do past the operation deadline = %v, want the bare deadline sentinel", err)
-		}
 	})
 	t.Run("the_callers_cancellation", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

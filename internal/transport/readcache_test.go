@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"runtime"
 	"slices"
 	"strings"
@@ -116,6 +117,33 @@ func serveOrigin(t *testing.T, o *origin) *httptest.Server {
 	srv := httptest.NewServer(o)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// handlerWire answers each request from h in memory: in a synctest bubble a
+// goroutine blocked on [serveOrigin]'s socket is not durably blocked and keeps
+// the bubble's clock from advancing. It calls [wroteRequest] before h runs. A
+// context that has ended when h returns wins over the recorder's response.
+type handlerWire struct{ h http.Handler }
+
+func (w handlerWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	wroteRequest(r)
+	rec := httptest.NewRecorder()
+	w.h.ServeHTTP(rec, r)
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	resp := rec.Result()
+	resp.Request = r
+	return resp, nil
+}
+
+// wroteRequest fires r's client trace WroteHeaderField, the event that marks
+// an attempt as possibly dispatched, as net/http does once it starts writing
+// a request.
+func wroteRequest(r *http.Request) {
+	if trace := httptrace.ContextClientTrace(r.Context()); trace != nil && trace.WroteHeaderField != nil {
+		trace.WroteHeaderField("Host", []string{r.Host})
+	}
 }
 
 func TestARevalidatedReadReplaysTheValidatorTheInstanceSent(t *testing.T) {

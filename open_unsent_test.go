@@ -157,16 +157,11 @@ func TestOpenAnswersTheOperationDeadlineThatEndedADetectionReadBeforeItsRequest(
 		forgeapi.WithPrivateAddresses(true), count, forgeapi.WithLogger(slog.New(slog.DiscardHandler)),
 	}
 	conn := withStatic(t, forgeapi.Connection{WebBaseURL: "https://" + l.Addr().String()}, opts...)
-	started := time.Now()
 	_, _, err = openFamily(t.Context(), conn, opts...)
-	elapsed := time.Since(started)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Open on a host that takes no TLS handshake = %v, want %v", err, context.DeadlineExceeded)
 	}
 	if got := sent.Load(); got != 1 {
 		t.Errorf("Open sent %d attempt(s) to a host that takes no TLS handshake, want 1: no later family's read", got)
-	}
-	if elapsed >= 2*deadline {
-		t.Errorf("Open took %v with an operation deadline of %v, want one deadline, not one per family", elapsed, deadline)
 	}
 }

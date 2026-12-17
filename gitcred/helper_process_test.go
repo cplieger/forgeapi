@@ -3,14 +3,18 @@
 package gitcred_test
 
 import (
-	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +33,11 @@ const (
 // helperWait bounds the helper's run, so a helper that waits for the
 // writer fails its case instead of hanging git.
 const helperWait = 10 * time.Second
+
+// gitWait bounds one git run, and the drain of its pipes after it, far above
+// a normal run, so a git or helper that stalls fails the test instead of
+// hanging it.
+const gitWait = 2 * time.Minute
 
 // TestHelperProcess is the helper git runs: the test binary itself,
 // re-executed with the store's directory and key file in its environment.
@@ -79,13 +88,30 @@ func newGitStore(t *testing.T) *gitStore {
 	return g
 }
 
+// run runs git with args under the store's environment, reading in, and
+// answers what it printed; a run that fails carries what git wrote to its
+// standard error.
+func (g *gitStore) run(t *testing.T, in io.Reader, args ...string) ([]byte, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), gitWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, g.git, args...)
+	cmd.Env, cmd.Stdin, cmd.WaitDelay = g.env(), in, gitWait
+	out, err := cmd.Output()
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		t.Errorf("git %s ran for %v and was killed", strings.Join(args, " "), gitWait)
+	}
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
+		err = fmt.Errorf("%w: %s", err, ee.Stderr)
+	}
+	return out, err
+}
+
 // config adds one value to the global configuration git runs under.
 func (g *gitStore) config(t *testing.T, key, value string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), g.git, "config", "--global", "--add", key, value)
-	cmd.Env = g.env()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Setup: git config %s = %v: %s", key, err, out)
+	if _, err := g.run(t, nil, "config", "--global", "--add", key, value); err != nil {
+		t.Fatalf("Setup: git config %s = %v", key, err)
 	}
 }
 
@@ -99,17 +125,23 @@ func (g *gitStore) env() []string {
 // printed, empty where git found no credential.
 func (g *gitStore) fill(t *testing.T, url string) map[string]string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), g.git, "credential", "fill")
-	cmd.Env = g.env()
-	cmd.Stdin = strings.NewReader("url=" + url + "\n\n")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	_ = cmd.Run()
+	return g.fillFrom(t, strings.NewReader("url="+url+"\n\n"))
+}
+
+// fillFrom runs git credential fill on the description in. Git prints a
+// credential only once it has one, so printed attributes with a failed run
+// fail the test.
+func (g *gitStore) fillFrom(t *testing.T, in io.Reader) map[string]string {
+	t.Helper()
+	out, err := g.run(t, in, "credential", "fill")
 	attrs := map[string]string{}
-	for line := range strings.Lines(out.String()) {
+	for line := range strings.Lines(string(out)) {
 		if k, v, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "="); ok {
 			attrs[k] = v
 		}
+	}
+	if err != nil && len(attrs) > 0 {
+		t.Errorf("git credential fill printed %v, then failed: %v", attrs, err)
 	}
 	return attrs
 }
@@ -196,37 +228,73 @@ func TestAnOwnedDeclineStopsGitsHelperWalk(t *testing.T) {
 	}
 }
 
-// TestGitNeverReadsATornAnswer runs git while the writer, holding the lease
-// in this process, replaces the file in a loop: every answer is a token the
-// writer committed.
+// TestGitNeverReadsATornAnswer runs git credential fill beside a writer
+// that holds the lease in this process. One fill waits on its input, before
+// git starts the helper, while a commit lands, so a fill meets a commit on
+// any schedule.
 func TestGitNeverReadsATornAnswer(t *testing.T) {
+	const each, final, url = 10, 1 + 10, "https://forge.example/group/repo.git"
+	tokens, recs := make([]string, final+1), make([]creds.Record, final+1)
+	for n := range tokens {
+		tokens[n] = "token-" + strconv.Itoa(n) + "-" + strings.Repeat("x", n)
+		recs[n] = record(t, "https://forge.example", tokens[n])
+	}
 	g := newGitStore(t)
-	cur := g.save(t, "k", "https://forge.example", "token-0")
-	ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
-	defer stop()
-	done := make(chan int, 1)
+	cur := g.save(t, "k", "https://forge.example", tokens[0])
+	hold := newGate()
+	answer := make(chan map[string]string, 1)
 	go func() {
-		n := 0
-		for ; ctx.Err() == nil; n++ {
-			rec, ok, err := g.w.Replace("k", cur, record(t, "https://forge.example", "token-"+strconv.Itoa(n+1)+"-"+strings.Repeat("x", n%512)))
+		defer close(answer)
+		answer <- g.fillFrom(t, io.MultiReader(strings.NewReader("url="+url+"\n"), hold, strings.NewReader("\n")))
+	}()
+	var ok bool
+	var err error
+	got := heldAcross(t, hold, answer, func() { cur, ok, err = g.w.Replace("k", cur, recs[1]) })
+	if err != nil || !ok || got["password"] != tokens[1] {
+		t.Fatalf("fill in flight across a commit = %v (Replace = %v, %v), want %s", got, ok, err, tokens[1])
+	}
+	var commits atomic.Int64
+	commits.Store(1)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := int64(2); n <= final; n++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			rec, ok, err := g.w.Replace("k", cur, recs[n])
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
-				break
+				return
 			}
 			cur = rec
+			commits.Store(n)
 		}
-		done <- n
 	}()
-	fills := 0
-	for ; ctx.Err() == nil; fills++ {
-		got := g.fill(t, "https://forge.example/group/repo.git")
-		n, pad, _ := strings.Cut(strings.TrimPrefix(got["password"], "token-"), "-")
-		i, err := strconv.Atoi(n)
-		if err != nil || (i > 0 && pad != strings.Repeat("x", (i-1)%512)) {
-			t.Fatalf("fill = %v, want a token the writer committed", got)
+	defer func() { close(stop); <-done }()
+	// read holds fill i to the tokens counted around it, one past the count
+	// after, since a commit is visible before its count moves.
+	read := func(i int, before int64, exact bool) {
+		got := g.fill(t, url)
+		last := min(commits.Load()+1, final)
+		if exact {
+			last = before
+		}
+		if !slices.Contains(tokens[before:last+1], got["password"]) {
+			t.Fatalf("fill %d = %v, want a whole token committed from %d to %d", i, got, before, last)
 		}
 	}
-	if n := <-done; n < 2 || fills < 2 {
-		t.Errorf("the writer committed %d times and git filled %d times, want both to have run", n, fills)
+	for fills := 0; ; fills++ {
+		select {
+		case <-done:
+			if fills >= each {
+				read(fills, commits.Load(), true)
+				return
+			}
+		default:
+		}
+		read(fills, commits.Load(), false)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -810,27 +811,27 @@ func TestTheLaneArchivesOnlyOnceTheRepositoryShowsIt(t *testing.T) {
 		{name: "never_settling", lag: 1 << 20, wantErr: "still read archived false", wantPatches: 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			sb := &sandboxArchive{lag: test.lag, refuse: 1}
-			srv := httptest.NewServer(sb)
-			t.Cleanup(srv.Close)
-			l := newLane(spec.GitHub, srv.URL, "lane-placeholder", selector)
-			l.settle, l.poll = 200*time.Millisecond, time.Millisecond
-			var logged []string
-			l.logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+			synctest.Test(t, func(t *testing.T) {
+				sb := &sandboxArchive{lag: test.lag, refuse: 1}
+				l := memLane(spec.GitHub, sb.ServeHTTP)
+				l.settle, l.poll = 200*time.Millisecond, time.Millisecond
+				var logged []string
+				l.logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
 
-			err := l.archive(t.Context(), true)
-			switch {
-			case test.wantErr == "" && err != nil:
-				t.Errorf("archive(true) = %v, want nil once the read shows it archived", err)
-			case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
-				t.Errorf("archive(true) = %v, want a failure saying it %s", err, test.wantErr)
-			}
-			if sb.patches != test.wantPatches {
-				t.Errorf("archive(true) sent %d write(s), want %d: the 422 retried once", sb.patches, test.wantPatches)
-			}
-			if len(logged) != 1 || !strings.Contains(logged[0], "X-GitHub-Request-Id EXAMPLE:1") {
-				t.Errorf("archive(true) logged %q, want the one retried 422 with its request id", logged)
-			}
+				err := l.archive(t.Context(), true)
+				switch {
+				case test.wantErr == "" && err != nil:
+					t.Errorf("archive(true) = %v, want nil once the read shows it archived", err)
+				case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
+					t.Errorf("archive(true) = %v, want a failure saying it %s", err, test.wantErr)
+				}
+				if sb.patches != test.wantPatches {
+					t.Errorf("archive(true) sent %d write(s), want %d: the 422 retried once", sb.patches, test.wantPatches)
+				}
+				if len(logged) != 1 || !strings.Contains(logged[0], "X-GitHub-Request-Id EXAMPLE:1") {
+					t.Errorf("archive(true) logged %q, want the one retried 422 with its request id", logged)
+				}
+			})
 		})
 	}
 }

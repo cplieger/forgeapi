@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -153,8 +154,13 @@ type served struct {
 
 func serve(t *testing.T, h *gitcred.Helper, action, in string) served {
 	t.Helper()
+	return serveFrom(t, h, action, strings.NewReader(in))
+}
+
+func serveFrom(t *testing.T, h *gitcred.Helper, action string, in io.Reader) served {
+	t.Helper()
 	var out, diag bytes.Buffer
-	err := h.Serve(t.Context(), action, strings.NewReader(in), &out, &diag)
+	err := h.Serve(t.Context(), action, in, &out, &diag)
 	got := served{err: err, attrs: map[string]string{}, diag: diag.String()}
 	scanner := bufio.NewScanner(&out)
 	for scanner.Scan() {
@@ -739,45 +745,129 @@ func TestAnUnwritableAnswerIsAnError(t *testing.T) {
 	}
 }
 
-// TestOneAnswerFromOneSnapshot reads while the writer moves key a between
-// /gitlab and /other: every answer is one some committed state gives,
-// a's token where a is at /gitlab, the root's otherwise.
+// gate reports on held at its first read, then waits for release and reads
+// as empty: inside an io.MultiReader it holds the reader's consumer at that
+// point of its input.
+type gate struct{ held, release chan struct{} }
+
+func newGate() gate { return gate{held: make(chan struct{}), release: make(chan struct{})} }
+
+func (g gate) Read([]byte) (int, error) {
+	close(g.held)
+	<-g.release
+	return 0, io.EOF
+}
+
+// heldAcross runs commit while the worker reading through g waits at g,
+// then releases the worker and answers its result, joining it also where
+// commit aborts. The worker closes answer when it ends.
+func heldAcross[T any](t *testing.T, g gate, answer <-chan T, commit func()) (got T) {
+	t.Helper()
+	select {
+	case <-g.held:
+	case early, sent := <-answer:
+		close(g.release)
+		t.Fatalf("the worker ended before it reached its gate (answer %v, sent %v)", early, sent)
+	}
+	defer func() {
+		close(g.release)
+		var sent bool
+		if got, sent = <-answer; !sent {
+			t.Error("the worker ended with no answer")
+		}
+	}()
+	commit()
+	return got
+}
+
+// getDuring serves a get for path on forge.example whose attribute block
+// ends only once commit has returned: the get is in flight, its Snapshot
+// not yet taken, while commit runs.
+func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) served {
+	t.Helper()
+	g, b := newGate(), block("protocol=https", "host=forge.example", "path="+path)
+	answer := make(chan served, 1)
+	go func() {
+		defer close(answer)
+		answer <- serveFrom(t, h, "get", io.MultiReader(strings.NewReader(b[:len(b)-1]), g, strings.NewReader("\n")))
+	}()
+	return heldAcross(t, g, answer, commit)
+}
+
+// TestOneAnswerFromOneSnapshot moves key a between /gitlab and /other while
+// gets for /gitlab run: each answers a's token where a is at /gitlab and the
+// root's otherwise, never a mix of two states. Two gets each wait in flight,
+// before their Snapshot, while a commit lands, so they meet a commit on any
+// schedule.
 func TestOneAnswerFromOneSnapshot(t *testing.T) {
+	const each, final = 20, 2 + 20
 	s := newStore(t)
 	cur := s.save(t, "a", "https://forge.example/gitlab", "a-lab-0")
 	s.save(t, "b", "https://forge.example", "b-root")
 	h := s.helper(t, &tally{}, nil)
-	ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
-	defer stop()
-	done := make(chan int, 1)
-	go func() {
-		n := 0
-		for ctx.Err() == nil {
-			n++
-			next := record(t, "https://forge.example/other", "a-other-"+strconv.Itoa(n))
-			if n%2 == 0 {
-				next = record(t, "https://forge.example/gitlab", "a-lab-"+strconv.Itoa(n))
-			}
-			rec, ok, err := s.w.Replace("a", cur, next)
-			if err != nil || !ok {
-				t.Errorf("Replace = %v, %v", ok, err)
-				break
-			}
-			cur = rec
-		}
-		done <- n
-	}()
-	reads := 0
-	for ctx.Err() == nil {
-		got := get(t, h, "forge.example", "gitlab/x.git")
-		reads++
-		pw := got.attrs["password"]
-		if pw != "b-root" && (!strings.HasPrefix(pw, "a-lab-") || got.err != nil) {
-			t.Fatalf("get = %v, %q, diag %q, want a-lab-N or b-root", got.err, got.lines, got.diag)
+	states, answers := make([]creds.Record, final+1), make([]string, final+1)
+	for n := range states {
+		states[n], answers[n] = record(t, "https://forge.example/other", "a-other-"+strconv.Itoa(n)), "b-root"
+		if n%2 == 0 {
+			answers[n] = "a-lab-" + strconv.Itoa(n)
+			states[n] = record(t, "https://forge.example/gitlab", answers[n])
 		}
 	}
-	if n := <-done; n < 2 || reads < 2 {
-		t.Errorf("the writer committed %d times and the helper read %d times, want both to have run", n, reads)
+	commit := func(n int64) bool {
+		rec, ok, err := s.w.Replace("a", cur, states[n])
+		if err != nil || !ok {
+			t.Errorf("Replace to state %d = %v, %v", n, ok, err)
+			return false
+		}
+		cur = rec
+		return true
+	}
+	for n := int64(1); n <= 2; n++ {
+		checkServed(t, getDuring(t, h, "gitlab/x.git", func() { commit(n) }), answers[n])
+	}
+	if t.Failed() {
+		return
+	}
+	var commits atomic.Int64
+	commits.Store(2)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := int64(3); n <= final; n++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if !commit(n) {
+				return
+			}
+			commits.Store(n)
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	// read holds get i to the states counted around it, one past the count
+	// after, since a commit is visible before its count moves.
+	read := func(i int, before int64, exact bool) {
+		got := get(t, h, "forge.example", "gitlab/x.git")
+		last := min(commits.Load()+1, final)
+		if exact {
+			last = before
+		}
+		if got.err != nil || !slices.Contains(answers[before:last+1], got.attrs["password"]) {
+			t.Fatalf("get %d = %v, %q, diag %q, want the answer of a state from %d to %d", i, got.err, got.lines, got.diag, before, last)
+		}
+	}
+	for reads := 0; ; reads++ {
+		select {
+		case <-done:
+			if reads >= each {
+				read(reads, commits.Load(), true)
+				return
+			}
+		default:
+		}
+		read(reads, commits.Load(), false)
 	}
 }
 

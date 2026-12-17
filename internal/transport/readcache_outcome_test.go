@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -102,55 +103,57 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			s := &setup{
-				origin: newOrigin(`{"login":"octo"}`, `"v1"`), req: &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"},
-				cred: &scriptedCredential{},
-			}
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if s.abort.Load() {
-					panic(http.ErrAbortHandler)
+			synctest.Test(t, func(t *testing.T) {
+				s := &setup{
+					origin: newOrigin(`{"login":"octo"}`, `"v1"`), req: &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user"},
+					cred: &scriptedCredential{},
 				}
-				s.origin.ServeHTTP(w, r)
-			}))
-			defer srv.Close()
-			changeRequest := func(next http.RoundTripper) http.RoundTripper {
-				return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					if s.changeRequest.Load() {
-						r = r.Clone(r.Context())
-						r.Header.Set("X-Trace", "1")
+				wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if s.abort.Load() {
+						wroteRequest(r)
+						return nil, io.ErrUnexpectedEOF
 					}
-					return next.RoundTrip(r)
+					return handlerWire{s.origin}.RoundTrip(r)
 				})
-			}
-			changeAnswer := answerRewrite(func(resp *http.Response) {
-				if s.changeAnswer.Load() {
-					resp.Header.Set("X-Forged", "1")
+				changeRequest := func(next http.RoundTripper) http.RoundTripper {
+					return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+						if s.changeRequest.Load() {
+							r = r.Clone(r.Context())
+							r.Header.Set("X-Trace", "1")
+						}
+						return next.RoundTrip(r)
+					})
+				}
+				changeAnswer := answerRewrite(func(resp *http.Response) {
+					if s.changeAnswer.Load() {
+						resp.Header.Set("X-Forged", "1")
+					}
+				})
+				opts := []option{withWireTransport(wire), withRetries(0), withCredentialSource(s.cred)}
+				if test.timeout > 0 {
+					opts = append(opts, withOperationTimeout(test.timeout))
+				}
+				perAttempt := func(next http.RoundTripper) http.RoundTripper { return changeAnswer(changeRequest(next)) }
+				c := openRewritten(t, Config{WebBaseURL: "http://forge.example"}, perAttempt, nil, opts...)
+				if _, _, err := read(t, c, nil); err != nil || c.BudgetState().ReadCache.Bytes == 0 {
+					t.Fatalf("Setup: the first read = %v, holding %d bytes, want its answer kept", err, c.BudgetState().ReadCache.Bytes)
+				}
+				s.origin.set(func(*origin) { test.change(s) })
+				_, _, _ = read(t, c, s.req)
+				s.origin.set(func(o *origin) {
+					o.status, o.body, o.etag, o.notModified, o.header = http.StatusOK, `{"login":"octo"}`, `"v1"`, 0, http.Header{}
+				})
+				s.abort.Store(false)
+				s.changeRequest.Store(false)
+				s.changeAnswer.Store(false)
+				held := c.BudgetState().ReadCache.Bytes
+				switch {
+				case test.kept && held == 0:
+					t.Errorf("the cache holds nothing after the second read, want the vouched answer kept")
+				case !test.kept && held != 0:
+					t.Errorf("the cache holds %d bytes after the second read, want the key forgotten", held)
 				}
 			})
-			opts := []option{withRetries(0), withCredentialSource(s.cred)}
-			if test.timeout > 0 {
-				opts = append(opts, withOperationTimeout(test.timeout))
-			}
-			perAttempt := func(next http.RoundTripper) http.RoundTripper { return changeAnswer(changeRequest(next)) }
-			c := openRewritten(t, Config{WebBaseURL: srv.URL}, perAttempt, nil, opts...)
-			if _, _, err := read(t, c, nil); err != nil || c.BudgetState().ReadCache.Bytes == 0 {
-				t.Fatalf("Setup: the first read = %v, holding %d bytes, want its answer kept", err, c.BudgetState().ReadCache.Bytes)
-			}
-			s.origin.set(func(*origin) { test.change(s) })
-			_, _, _ = read(t, c, s.req)
-			s.origin.set(func(o *origin) {
-				o.status, o.body, o.etag, o.notModified, o.header = http.StatusOK, `{"login":"octo"}`, `"v1"`, 0, http.Header{}
-			})
-			s.abort.Store(false)
-			s.changeRequest.Store(false)
-			s.changeAnswer.Store(false)
-			held := c.BudgetState().ReadCache.Bytes
-			switch {
-			case test.kept && held == 0:
-				t.Errorf("the cache holds nothing after the second read, want the vouched answer kept")
-			case !test.kept && held != 0:
-				t.Errorf("the cache holds %d bytes after the second read, want the key forgotten", held)
-			}
 		})
 	}
 }
@@ -165,47 +168,66 @@ func (a *slowAccount) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, &a.account)
 }
 
+// lateBody is an answer's body whose first read waits delay, and ends with its
+// request's context as a net/http body does.
+type lateBody struct {
+	req   *http.Request
+	body  io.Reader
+	delay time.Duration
+}
+
+func (b *lateBody) Read(p []byte) (int, error) {
+	if b.delay > 0 {
+		timer := time.NewTimer(b.delay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-b.req.Context().Done():
+			return 0, b.req.Context().Err()
+		}
+		b.delay = 0
+	}
+	return b.body.Read(p)
+}
+
 // TestAnOperationNeverOutlivesItsTimeout holds one read to one WithOperationTimeout
 // bound across the wire, the body and the decode: a read whose phases outlast the
-// bound answers the deadline, and keeps nothing.
+// bound answers the deadline, and keeps nothing. A body read is cut at the bound;
+// a decode, which nothing can cut, ends the read when it returns.
 func TestAnOperationNeverOutlivesItsTimeout(t *testing.T) {
 	const bound = 400 * time.Millisecond
 	for _, test := range []struct {
 		into  func() any
 		name  string
 		delay time.Duration
+		took  time.Duration
 	}{
-		{name: "a_slow_body", delay: 600 * time.Millisecond, into: func() any { return &account{} }},
-		{name: "a_slow_wire_then_a_slow_decode", delay: 250 * time.Millisecond, into: func() any { return &slowAccount{} }},
+		{name: "a_slow_body", delay: 600 * time.Millisecond, took: bound, into: func() any { return &account{} }},
+		{name: "a_slow_wire_then_a_slow_decode", delay: 250 * time.Millisecond, took: 550 * time.Millisecond, into: func() any { return &slowAccount{} }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("ETag", `"v1"`)
-				w.WriteHeader(http.StatusOK)
-				w.(http.Flusher).Flush()
-				timer := time.NewTimer(test.delay)
-				defer timer.Stop()
-				select {
-				case <-timer.C:
-				case <-r.Context().Done():
-					return
+			synctest.Test(t, func(t *testing.T) {
+				wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					resp := jsonAnswer(r, http.StatusOK, "")
+					resp.Header.Set("ETag", `"v1"`)
+					resp.Body = io.NopCloser(&lateBody{req: r, body: strings.NewReader(`{"login":"octo"}`), delay: test.delay})
+					return resp, nil
+				})
+				c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+					withOperationTimeout(bound), withRetries(0))
+				started := time.Now()
+				_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: test.into()})
+				elapsed := time.Since(started)
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("a read whose phases outlast its %v bound = %v, want context.DeadlineExceeded", bound, err)
 				}
-				_, _ = w.Write([]byte(`{"login":"octo"}`))
-			}))
-			defer srv.Close()
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withOperationTimeout(bound), withRetries(0))
-			started := time.Now()
-			_, err := c.Do(Call(t.Context(), "Whoami"), &Request{Op: "Whoami", Method: http.MethodGet, Exchange: ExchangeRead, Replay: ReplayRead, Path: "/user", Into: test.into()})
-			elapsed := time.Since(started)
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("a read whose phases outlast its %v bound = %v, want context.DeadlineExceeded", bound, err)
-			}
-			if elapsed >= bound+250*time.Millisecond {
-				t.Errorf("the read returned after %v, want it ended by its %v bound", elapsed, bound)
-			}
-			if held := c.BudgetState().ReadCache.Bytes; held != 0 {
-				t.Errorf("a read past its deadline left %d bytes held, want nothing kept", held)
-			}
+				if elapsed != test.took {
+					t.Errorf("the read returned after %v, want %v", elapsed, test.took)
+				}
+				if held := c.BudgetState().ReadCache.Bytes; held != 0 {
+					t.Errorf("a read past its deadline left %d bytes held, want nothing kept", held)
+				}
+			})
 		})
 	}
 }

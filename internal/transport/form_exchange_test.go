@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -198,41 +200,66 @@ func TestTheCallerReadsTheDispatchTheHookReads(t *testing.T) {
 	})
 }
 
-// stallingServer answers each request's status line with status and then
-// holds the body until the test ends.
-func stallingServer(t *testing.T, status int) *httptest.Server {
-	t.Helper()
-	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, `{"tok`)
-		_ = http.NewResponseController(w).Flush()
-		<-release
-	}))
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { close(release) })
-	return srv
+// stallingWire answers each request's status line with status, after reading
+// its body, then the first bytes of a body of unstated length whose next read
+// waits for the request's context to end. held closes once, on the first
+// read past those bytes that finds the context live.
+type stallingWire struct {
+	held   chan struct{}
+	status int
+	once   sync.Once
 }
+
+func newStallingWire(status int) *stallingWire {
+	return &stallingWire{held: make(chan struct{}), status: status}
+}
+
+func (w *stallingWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	wroteRequest(r)
+	_, _ = io.Copy(io.Discard, r.Body)
+	return &http.Response{
+		StatusCode: w.status, Header: http.Header{"Content-Type": {"application/json"}}, ContentLength: -1,
+		Body: io.NopCloser(&stalledBody{prefix: strings.NewReader(`{"tok`), w: w, req: r}), Request: r,
+	}, nil
+}
+
+type stalledBody struct {
+	prefix io.Reader
+	w      *stallingWire
+	req    *http.Request
+}
+
+func (b *stalledBody) Read(p []byte) (int, error) {
+	if n, err := b.prefix.Read(p); n > 0 || !errors.Is(err, io.EOF) {
+		return n, err
+	}
+	ctx := b.req.Context()
+	if ctx.Err() == nil {
+		b.w.once.Do(func() { close(b.w.held) })
+	}
+	<-ctx.Done()
+	return 0, ctx.Err()
+}
+
+// unansweredWire reads each request whole and answers nothing before the
+// request's context ends.
+var unansweredWire = handlerWire{http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	_, _ = io.Copy(io.Discard, r.Body)
+	<-r.Context().Done()
+})}
 
 func TestACallEndingAfterAMintLeftCarriesItsDispatch(t *testing.T) {
 	t.Run("before_its_answer", func(t *testing.T) {
-		release := make(chan struct{})
-		srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
-			<-release
-		}))
-		t.Cleanup(srv.Close)
-		t.Cleanup(func() { close(release) })
-		c := openTestConn(t, Config{WebBaseURL: srv.URL})
-		ctx, cancel := context.WithTimeout(Call(t.Context(), "Refresh"), 200*time.Millisecond)
-		defer cancel()
-		_, err := c.Do(ctx, formRequest(url.Values{"a": {"b"}}))
-		fe := failureOfErr(t, err)
-		if fe.Code != codes.OutcomeUnknown || fe.Dispatch != DispatchPossible || !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("the mint = %q, dispatch %v (%v), want %q, possible, the context's error", fe.Code, fe.Dispatch, err, codes.OutcomeUnknown)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(unansweredWire))
+			ctx, cancel := context.WithTimeout(Call(t.Context(), "Refresh"), 200*time.Millisecond)
+			defer cancel()
+			_, err := c.Do(ctx, formRequest(url.Values{"a": {"b"}}))
+			fe := failureOfErr(t, err)
+			if fe.Code != codes.OutcomeUnknown || fe.Dispatch != DispatchPossible || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("the mint = %q, dispatch %v (%v), want %q, possible, the context's error", fe.Code, fe.Dispatch, err, codes.OutcomeUnknown)
+			}
+		})
 	})
 	t.Run("before_it_left", func(t *testing.T) {
 		srv, seen := scriptedServer(t, answerWith(http.StatusOK, nil, `{}`))
@@ -266,25 +293,33 @@ func TestACallEndingWhileAnAnswerIsReadKeepsWhatMayHaveActed(t *testing.T) {
 		{name: "a_read", req: read},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			srv := stallingServer(t, http.StatusCreated)
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withMutations(true), withRetries(0))
-			req := test.req()
-			ctx, cancel := context.WithTimeout(Call(t.Context(), req.Op), 300*time.Millisecond)
-			defer cancel()
-			_, err := c.Do(ctx, req)
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("the call = %v, want the context's error under errors.Is", err)
-			}
-			fe, isFailure := errors.AsType[*Failure](err)
-			if !test.unknown {
-				if isFailure {
-					t.Errorf("the read = %v, want context.DeadlineExceeded unchanged", err)
+			synctest.Test(t, func(t *testing.T) {
+				wire := newStallingWire(http.StatusCreated)
+				c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
+					withMutations(true), withRetries(0))
+				req := test.req()
+				ctx, cancel := context.WithTimeout(Call(t.Context(), req.Op), 300*time.Millisecond)
+				defer cancel()
+				_, err := c.Do(ctx, req)
+				select {
+				case <-wire.held:
+				default:
+					t.Errorf("the call = %v before it read past the answer's first bytes, want it ended inside the held read", err)
 				}
-				return
-			}
-			if !isFailure || fe.Code != codes.OutcomeUnknown || fe.Retryable || fe.Status != http.StatusCreated || fe.Dispatch != DispatchAnswered {
-				t.Errorf("the call = %v, want %q, not retryable, status 201, answered", err, codes.OutcomeUnknown)
-			}
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("the call = %v, want the context's error under errors.Is", err)
+				}
+				fe, isFailure := errors.AsType[*Failure](err)
+				if !test.unknown {
+					if isFailure {
+						t.Errorf("the read = %v, want context.DeadlineExceeded unchanged", err)
+					}
+					return
+				}
+				if !isFailure || fe.Code != codes.OutcomeUnknown || fe.Retryable || fe.Status != http.StatusCreated || fe.Dispatch != DispatchAnswered {
+					t.Errorf("the call = %v, want %q, not retryable, status 201, answered", err, codes.OutcomeUnknown)
+				}
+			})
 		})
 	}
 }

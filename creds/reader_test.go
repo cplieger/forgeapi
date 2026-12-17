@@ -3,14 +3,17 @@
 package creds
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -146,42 +149,116 @@ func TestASnapshotAnswersOneState(t *testing.T) {
 	}
 }
 
-// TestAReaderReadsBesideACommittingWriter reads while the writer replaces
-// the file as fast as it can: every Snapshot answers one published record,
-// never a refusal because the rename landed inside the reader's open.
+// TestAReaderReadsBesideACommittingWriter runs the reader beside a writer
+// that keeps replacing the file. The seam holds the first measured read,
+// past its directory check, until the first commit has landed, so the two
+// overlap on any schedule.
 func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
+	const each = 100
 	dir := storeDir(t)
 	s := openStore(t, dir)
-	cur := mustCreate(t, s, "k", 0, storeRecord(t, "token-0"))
+	tokens, recs := make([]string, each+1), make([]Record, each+1)
+	for n := range recs {
+		tokens[n] = "token-" + strconv.Itoa(n)
+		recs[n] = storeRecord(t, tokens[n])
+	}
+	cur := mustCreate(t, s, "k", 0, recs[0])
 	r := openReader(t, dir)
-	ctx, stop := context.WithTimeout(t.Context(), time.Second)
-	defer stop()
-	done := make(chan int, 1)
+	if snapshotOf(t, r); r.dir == nil {
+		t.Fatal("Setup: the reader pinned no directory")
+	}
+	pinned, holding, landed := r.dir, make(chan struct{}), make(chan struct{})
+	var hold, land sync.Once
+	var seamReads atomic.Int64
+	real := readFile
+	readFile = func(ctx context.Context, d *credfile.Dir, name string, maxBytes int64) ([]byte, bool, error) {
+		if d == pinned {
+			seamReads.Add(1)
+			hold.Do(func() { close(holding); <-landed })
+		}
+		return real(ctx, d, name, maxBytes)
+	}
+	t.Cleanup(func() { readFile = real })
+	var commits atomic.Int64
+	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
-		n := 0
-		for ; ctx.Err() == nil; n++ {
-			next := storeRecord(t, "token-"+strconv.Itoa(n+1))
-			rec, ok, err := s.Replace("k", cur, next)
+		defer close(done)
+		defer land.Do(func() { close(landed) })
+		select {
+		case <-holding:
+		case <-stop:
+			return
+		}
+		for n := 1; n <= each; n++ {
+			rec, ok, err := s.Replace("k", cur, recs[n])
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
-				break
+				return
 			}
 			cur = rec
+			commits.Store(int64(n))
+			land.Do(func() { close(landed) })
 		}
-		done <- n
 	}()
-	reads := 0
-	for ; ctx.Err() == nil; reads++ {
+	defer func() { close(stop); <-done }()
+	// read holds Snapshot i to the commits counted around it, one past the
+	// count after, since a commit is visible before its count moves.
+	read := func(i int, before int64, exact bool) {
+		seen := seamReads.Load()
 		snap, err := r.Snapshot(t.Context())
-		if err != nil {
-			t.Fatalf("Snapshot beside a committing writer = %v, want one published state", err)
+		last := min(commits.Load()+1, each)
+		if exact {
+			last = before
 		}
-		if tok := snap.Load("k").Record.Token.Reveal(); !strings.HasPrefix(tok, "token-") {
-			t.Fatalf("Snapshot answers token %q, want one the writer committed", tok)
+		if err != nil {
+			t.Fatalf("Snapshot %d beside a committing writer = %v, want one published state", i, err)
+		}
+		if seamReads.Load() == seen {
+			t.Fatalf("Snapshot %d did not read the store's file through readFile", i)
+		}
+		if tok := snap.Load("k").Record.Token.Reveal(); !slices.Contains(tokens[before:last+1], tok) {
+			t.Fatalf("Snapshot %d answers token %q, want token-N for N from %d to %d", i, tok, before, last)
 		}
 	}
-	if n := <-done; n < 10 || reads < 10 {
-		t.Errorf("the writer committed %d times and the reader read %d times, want both to have raced", n, reads)
+	read(0, 1, false)
+	for reads := 1; ; reads++ {
+		select {
+		case <-done:
+			if reads >= each {
+				read(reads, commits.Load(), true)
+				return
+			}
+		default:
+		}
+		read(reads, commits.Load(), false)
+	}
+}
+
+// TestACommitLeavesAnOpenFileAsItWas holds the store's file open across a
+// commit: a writer that publishes by rename leaves it whole, where one that
+// rewrote the file in place would tear a reader in the middle of its read.
+func TestACommitLeavesAnOpenFileAsItWas(t *testing.T) {
+	dir := storeDir(t)
+	s := openStore(t, dir)
+	made := mustCreate(t, s, "k", 0, storeRecord(t, "token-0"))
+	before := fileOf(t, dir)
+	f, err := os.Open(filepath.Join(dir, fileName))
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if _, ok, err := s.Replace("k", made, storeRecord(t, "token-1")); err != nil || !ok {
+		t.Fatalf("Replace = %v, %v", ok, err)
+	}
+	held, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatalf("reading the file open across the commit = %v", err)
+	}
+	if !bytes.Equal(held, before) {
+		t.Error("the file open across the commit no longer reads the bytes it held")
+	}
+	if tok := snapshotOf(t, openReader(t, dir)).Load("k").Record.Token.Reveal(); tok != "token-1" {
+		t.Errorf("a Snapshot after the commit answers %q, want token-1", tok)
 	}
 }
 

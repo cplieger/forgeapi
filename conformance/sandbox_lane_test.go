@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"regexp"
@@ -55,6 +56,11 @@ func laneOwned(name string) bool {
 // name, a tag name, a label name and a title on every product.
 var nonName = regexp.MustCompile(`[^a-z0-9-]+`)
 
+// laneStart is laneRun's real-clock fallback, read at package
+// initialization because the first laneRun call can come from inside a
+// synctest bubble, whose clock reads 2000.
+var laneStart = time.Now()
+
 // laneRun is this process's run id, which every name the run makes carries
 // after its mark: the workflow's own run where FORGEAPI_LIVE_RUN names one,
 // and the process's start otherwise. It is cut short, so a name built on it
@@ -62,7 +68,7 @@ var nonName = regexp.MustCompile(`[^a-z0-9-]+`)
 var laneRun = sync.OnceValue(func() string {
 	run := strings.Trim(nonName.ReplaceAllString(strings.ToLower(os.Getenv("FORGEAPI_LIVE_RUN")), "-"), "-")
 	if run == "" {
-		run = time.Now().UTC().Format("20060102-150405")
+		run = laneStart.UTC().Format("20060102-150405")
 	}
 	if len(run) > 24 {
 		run = strings.Trim(run[:24], "-")
@@ -127,6 +133,24 @@ func newLane(p spec.Product, base, token, repo string) *lane {
 		settle:  laneCleanupBound,
 		poll:    lanePoll,
 	}
+}
+
+// memLane answers in memory: in a synctest bubble a goroutine blocked on a
+// socket is not durably blocked and keeps the bubble's clock from advancing.
+func memLane(p spec.Product, h http.HandlerFunc) *lane {
+	l := newLane(p, "http://forge.example", "lane-placeholder", selector)
+	l.client.Transport = handlerWire(h)
+	return l
+}
+
+type handlerWire func(http.ResponseWriter, *http.Request)
+
+func (h handlerWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	h(rec, r)
+	resp := rec.Result()
+	resp.Request = r
+	return resp, nil
 }
 
 // laneAPIRoot is one product's REST root under an instance's web base: the

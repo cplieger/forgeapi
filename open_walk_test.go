@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -21,51 +22,51 @@ import (
 // and not the caller's context ending, so the walk spends that deadline and asks the
 // next family.
 func TestOpenAsksTheNextFamilyWhereARefusedReadOutlivesItsOperationDeadline(t *testing.T) {
-	product := detectedProducts["Gitea"]
-	own := connectionRead(t, product.dir)
-	foreign := foreignReads(t)[product.dir]
-	var mu sync.Mutex
-	var seen []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.EscapedPath()
-		mu.Lock()
-		seen = append(seen, r.Method+" "+path)
-		mu.Unlock()
-		if path == "/api/v4/metadata" {
-			select {
-			case <-r.Context().Done():
-			case <-time.After(10 * time.Second):
-				t.Errorf("Setup: the request to %s outlived its operation deadline by ten seconds", path)
+	synctest.Test(t, func(t *testing.T) {
+		product := detectedProducts["Gitea"]
+		own := connectionRead(t, product.dir)
+		foreign := foreignReads(t)[product.dir]
+		var mu sync.Mutex
+		var seen []string
+		wire := forgeapi.HandlerWire(func(w http.ResponseWriter, r *http.Request) {
+			path := r.URL.EscapedPath()
+			mu.Lock()
+			seen = append(seen, r.Method+" "+path)
+			mu.Unlock()
+			if path == "/api/v4/metadata" {
+				<-r.Context().Done()
+				return
 			}
-			return
+			answer, ok := ownAnswer(own, product.root, r.Method, path)
+			if !ok {
+				answer, _ = foreignAnswer(foreign, r.Method, path)
+			}
+			for k, v := range answer.Headers {
+				w.Header().Set(k, v)
+			}
+			w.WriteHeader(answer.Status)
+			if _, err := w.Write(answer.payload()); err != nil {
+				t.Errorf("Setup: writing %s %s: %v", r.Method, path, err)
+			}
+		})
+		opts := []forgeapi.Option{
+			forgeapi.WithWireTransport(wire), forgeapi.WithPlaintextHTTP(true),
+			forgeapi.WithLogger(slog.New(slog.DiscardHandler)), forgeapi.WithOperationTimeout(500 * time.Millisecond),
 		}
-		answer, ok := ownAnswer(own, product.root, r.Method, path)
-		if !ok {
-			answer, _ = foreignAnswer(foreign, r.Method, path)
-		}
-		for k, v := range answer.Headers {
-			w.Header().Set(k, v)
-		}
-		w.WriteHeader(answer.Status)
-		if _, err := w.Write(answer.payload()); err != nil {
-			t.Errorf("Setup: writing %s %s: %v", r.Method, path, err)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	opts := append(openOptions(srv), forgeapi.WithOperationTimeout(500*time.Millisecond))
 
-	core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
-	if err != nil {
-		t.Fatalf("Open on a Gitea instance whose GitLab read outlives its deadline = error %v, want %v: %v", err, forgeapi.FamilyGitea, seen)
-	}
-	if core == nil || family != forgeapi.FamilyGitea {
-		t.Errorf("Open on a Gitea instance whose GitLab read outlives its deadline = (%T, %v), want a client and %v", core, family, forgeapi.FamilyGitea)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if i, j := slices.Index(seen, "GET /api/v4/metadata"), slices.Index(seen, "GET /api/v3/meta"); i < 0 || j < i {
-		t.Errorf("Open sent %v, want GitHub's read asked after GitLab's spent its deadline", seen)
-	}
+		core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, opts...), opts...)
+		if err != nil {
+			t.Fatalf("Open on a Gitea instance whose GitLab read outlives its deadline = error %v, want %v: %v", err, forgeapi.FamilyGitea, seen)
+		}
+		if core == nil || family != forgeapi.FamilyGitea {
+			t.Errorf("Open on a Gitea instance whose GitLab read outlives its deadline = (%T, %v), want a client and %v", core, family, forgeapi.FamilyGitea)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if i, j := slices.Index(seen, "GET /api/v4/metadata"), slices.Index(seen, "GET /api/v3/meta"); i < 0 || j < i {
+			t.Errorf("Open sent %v, want GitHub's read asked after GitLab's spent its deadline", seen)
+		}
+	})
 }
 
 // An instance where every family's read outlives its own operation deadline, the
@@ -73,42 +74,42 @@ func TestOpenAsksTheNextFamilyWhereARefusedReadOutlivesItsOperationDeadline(t *t
 // undetected refusal and not a context sentinel: no request was answered, so it
 // carries no status.
 func TestOpenRefusesAnInstanceWhereEveryFamilysReadOutlivesItsOperationDeadline(t *testing.T) {
-	var mu sync.Mutex
-	var seen []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		seen = append(seen, r.Method+" "+r.URL.EscapedPath())
-		mu.Unlock()
-		select {
-		case <-r.Context().Done():
-		case <-time.After(10 * time.Second):
-			t.Errorf("Setup: the request to %s outlived its operation deadline by ten seconds", r.URL.EscapedPath())
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var seen []string
+		wire := forgeapi.HandlerWire(func(_ http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			seen = append(seen, r.Method+" "+r.URL.EscapedPath())
+			mu.Unlock()
+			<-r.Context().Done()
+		})
+		opts := []forgeapi.Option{
+			forgeapi.WithWireTransport(wire), forgeapi.WithPlaintextHTTP(true),
+			forgeapi.WithLogger(slog.New(slog.DiscardHandler)), forgeapi.WithOperationTimeout(200 * time.Millisecond),
 		}
-	}))
-	t.Cleanup(srv.Close)
-	opts := append(openOptions(srv), forgeapi.WithOperationTimeout(200*time.Millisecond))
 
-	core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
-	if ctxErr := t.Context().Err(); ctxErr != nil {
-		t.Fatalf("Setup: the caller's context ended during detection: %v", ctxErr)
-	}
-	if core != nil || family != forgeapi.FamilyUnknown {
-		t.Errorf("Open on an instance that answers no read = (%T, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
-	}
-	fe, ok := errors.AsType[*forgeapi.Error](err)
-	switch {
-	case !ok:
-		t.Fatalf("Open on an instance that answers no read = error %v (%T), want a *forgeapi.Error", err, err)
-	case fe.Code != forgeapi.CodeFamilyUndetected || fe.Family != forgeapi.FamilyUnknown:
-		t.Errorf("Open on an instance that answers no read = (code %q, family %v), want (%q, %v)", fe.Code, fe.Family, forgeapi.CodeFamilyUndetected, forgeapi.FamilyUnknown)
-	case fe.Status != 0:
-		t.Errorf("Open on an instance that answers no read = status %d, want 0: no read was answered", fe.Status)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !slices.Contains(seen, "GET /api/v1/version") {
-		t.Errorf("Open on an instance that answers no read sent %v, want the Gitea family's read asked last", seen)
-	}
+		core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, opts...), opts...)
+		if ctxErr := t.Context().Err(); ctxErr != nil {
+			t.Fatalf("Setup: the caller's context ended during detection: %v", ctxErr)
+		}
+		if core != nil || family != forgeapi.FamilyUnknown {
+			t.Errorf("Open on an instance that answers no read = (%T, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
+		}
+		fe, ok := errors.AsType[*forgeapi.Error](err)
+		switch {
+		case !ok:
+			t.Fatalf("Open on an instance that answers no read = error %v (%T), want a *forgeapi.Error", err, err)
+		case fe.Code != forgeapi.CodeFamilyUndetected || fe.Family != forgeapi.FamilyUnknown:
+			t.Errorf("Open on an instance that answers no read = (code %q, family %v), want (%q, %v)", fe.Code, fe.Family, forgeapi.CodeFamilyUndetected, forgeapi.FamilyUnknown)
+		case fe.Status != 0:
+			t.Errorf("Open on an instance that answers no read = status %d, want 0: no read was answered", fe.Status)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Contains(seen, "GET /api/v1/version") {
+			t.Errorf("Open on an instance that answers no read sent %v, want the Gitea family's read asked last", seen)
+		}
+	})
 }
 
 // A context that ends in the detected family's later setup read, after its witness

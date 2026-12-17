@@ -227,7 +227,7 @@ func (w *lateBodyWire) RoundTrip(r *http.Request) (*http.Response, error) {
 	w.count++
 	w.mu.Unlock()
 	resp := jsonAnswer(r, http.StatusUnauthorized, "")
-	resp.Body = io.NopCloser(&lateReader{body: strings.NewReader(w.body), delay: w.delay})
+	resp.Body = io.NopCloser(&lateBody{req: r, body: strings.NewReader(w.body), delay: w.delay})
 	return resp, nil
 }
 
@@ -235,20 +235,6 @@ func (w *lateBodyWire) requests() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.count
-}
-
-// lateReader is a body whose first read waits delay.
-type lateReader struct {
-	body  io.Reader
-	delay time.Duration
-}
-
-func (r *lateReader) Read(p []byte) (int, error) {
-	if r.delay > 0 {
-		time.Sleep(r.delay)
-		r.delay = 0
-	}
-	return r.body.Read(p)
 }
 
 // A 401 body still arriving uses the time a resend's wait needs; the answer
