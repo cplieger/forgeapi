@@ -112,24 +112,46 @@ func TestARawRequestsRefusalIsReadUnderTheClientsBound(t *testing.T) {
 }
 
 func TestARawRequestRefusesAPartialAnswer(t *testing.T) {
+	// The bytes of a 206 are not the whole file, so the answer is refused
+	// as the family maps a status it cannot read (testMapper: KindUpstream).
 	s := &rawServer{}
 	c := openTestConn(t, Config{WebBaseURL: s.serve(t, http.StatusPartialContent, []byte("part")).URL})
-	if _, err := c.Do(Call(t.Context(), "ReadFile"), rawRead(64)); err == nil {
-		t.Fatal("a raw read answered 206 succeeded, want a refusal: the bytes are not the whole file")
+	_, err := c.Do(Call(t.Context(), "ReadFile"), rawRead(64))
+	var fe *Failure
+	if !asError(err, &fe) {
+		t.Fatalf("a raw read answered 206 = %v, want the instance's refusal", err)
+	}
+	if fe.Kind != codes.KindUpstream || fe.Status != http.StatusPartialContent || fe.Code == codes.ResponseTooLarge || fe.Retryable {
+		t.Errorf("refusal %q kind %v at %d retryable %v, want the mapped KindUpstream at 206, not retryable", fe.Code, fe.Kind, fe.Status, fe.Retryable)
 	}
 }
 
 func TestARawAnswerIsNeverHeldByTheReadCache(t *testing.T) {
-	s := &rawServer{}
-	c := openTestConn(t, Config{WebBaseURL: s.serve(t, http.StatusOK, []byte("bytes")).URL})
-	for range 2 {
-		resp, err := c.Do(Call(t.Context(), "ReadFile"), rawRead(64))
-		if err != nil || string(resp.Body) != "bytes" {
-			t.Fatalf("raw read = %v, %v, want its bytes", resp, err)
-		}
-	}
-	if s.matches[1] != "" {
-		t.Errorf("the second raw read sent If-None-Match %q, want none: a raw answer is never held", s.matches[1])
+	// The second read is conditional: a validator on it would mean the
+	// first read's answer was held, whether or not that read was
+	// Unconditional.
+	for _, test := range []struct {
+		name               string
+		firstUnconditional bool
+	}{
+		{"after_a_conditional_read", false},
+		{"after_an_unconditional_read", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := &rawServer{}
+			c := openTestConn(t, Config{WebBaseURL: s.serve(t, http.StatusOK, []byte("bytes")).URL})
+			for i := range 2 {
+				req := rawRead(64)
+				req.Unconditional = i == 0 && test.firstUnconditional
+				resp, err := c.Do(Call(t.Context(), "ReadFile"), req)
+				if err != nil || string(resp.Body) != "bytes" || resp.Revalidated {
+					t.Fatalf("raw read %d = %v, %v, want its bytes as sent", i, resp, err)
+				}
+			}
+			if len(s.matches) != 2 || s.matches[1] != "" {
+				t.Errorf("the instance saw If-None-Match %q, want two reads and none on the second: a raw answer is never held", s.matches)
+			}
+		})
 	}
 }
 
