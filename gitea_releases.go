@@ -19,7 +19,7 @@ import (
 // Gitea's tag_message, Forgejo's hide_archive_links
 // (modules/structs/release.go at v1.27.3 and v17.0.3).
 func (c *giteaClient) releaseTakes() releaseTakes {
-	if c.identified().Product == ProductForgejo {
+	if c.heldProduct() == ProductForgejo {
 		return releaseTakes{draft: true, hideArchives: true, retag: true}
 	}
 	return releaseTakes{draft: true, tagMessage: true, retag: true}
@@ -341,7 +341,7 @@ func (c *giteaClient) releaseRecord(ctx context.Context, op string, repo RepoRef
 // bytes, and on Forgejo an external_url link
 // (routers/api/v1/repo/release_attachment.go at v1.27.3 and v17.0.3).
 func (c *giteaClient) assetTakes() assetTakes {
-	return assetTakes{content: true, link: c.identified().Product == ProductForgejo}
+	return assetTakes{content: true, link: c.heldProduct() == ProductForgejo}
 }
 
 func (c *giteaClient) addReleaseAsset(ctx context.Context, repo RepoRef, tag string, req *NewAsset) (Asset, error) {

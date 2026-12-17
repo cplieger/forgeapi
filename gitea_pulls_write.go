@@ -98,8 +98,8 @@ func giteaCheckPull(repo RepoRef, pr PRRef) error {
 func giteaPullPath(pr PRRef) string { return "/pulls/" + strconv.Itoa(pr.Number) }
 
 // rerunFailedChecks re-runs the first run on the head that failed or was
-// cancelled, whatever its event, through the re-run verb the instance's API
-// document declares. The run route declares no order, so among several the
+// cancelled, whatever its event, through the re-run verb the instance's
+// version serves. The run route declares no order, so among several the
 // one re-run is the first the instance answers.
 func (c *giteaClient) rerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, pin string) error {
 	const op = "RerunFailedChecks"

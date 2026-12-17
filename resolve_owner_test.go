@@ -262,7 +262,8 @@ func TestGiteaFamilyResolveOwnerByRelease(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			in, sent := giteaOwnerInstance(t, test.routes)
 			h := giteaNewHarnessOver(t, in, time.Now)
-			h.driver.version, h.driver.forgejo = test.version, test.forgejo
+			h.driver.version = test.version
+			h.named(test.forgejo)
 			got, err := h.client.ResolveOwner(t.Context(), "example")
 			if err != nil {
 				t.Fatalf("ResolveOwner = %v, want nil", err)

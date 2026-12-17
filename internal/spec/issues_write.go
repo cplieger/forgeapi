@@ -171,18 +171,15 @@ func issueEditsEntries() []Entry {
 			Requests: Requests{Min: 1, Max: 1}, Support: Supported,
 		}
 	}
-	// giteaLockEntry gates the lock on the API document, or on the version
-	// where the instance serves none, from the Floor* constants.
 	giteaLockEntry := func(p Product, method, row, verb, rest string) Entry {
 		floor := FloorGiteaLock
 		if p == Forgejo {
 			floor = FloorForgejoLock
 		}
-		e := gitea(p, method, row, giteaDocumentRead+"then "+verb+giteaLockRoute+", served from "+floor+giteaVersionServed+giteaLockText+rest)
-		e.Rows = append(e.Rows, giteaDocument)
-		e.Requests, e.Preflights, e.Needs = Requests{Min: 1, Max: 3}, 1, needsLock
+		e := gitea(p, method, row, verb+giteaLockRoute+", served from "+floor+giteaVersionServed+giteaLockText+rest)
+		e.Requests, e.Needs = Requests{Min: 1, Max: 2}, needsLock
 		if p == Forgejo {
-			e.Departures = []Departure{{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no issue lock route before Forgejo 17, which its API document settles, or its version where it serves none"}}
+			e.Departures = []Departure{{Field: verbAbsentBefore17, Kind: CannotSupply, Says: "no issue lock route before Forgejo 17, which its version settles"}}
 		}
 		return e
 	}

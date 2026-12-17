@@ -52,9 +52,9 @@ const (
 	// instance too old to serve a re-run verb, a Gitea before 1.26 or a
 	// Forgejo before 17, reports it no, and one whose evidence is unreadable
 	// reports it unknown, with its evidence. On Gitea and Forgejo the evidence
-	// is the API document or, where the instance serves none, its version,
-	// unknown where no version was read; [Open] refuses a Gitea serving no
-	// document, since nothing else on it names the product.
+	// is the version alone, unknown where no version was read and on a
+	// development, pre-release or describe build of the release that first
+	// serves the route.
 	CapRerunChecks ConnectionCap = "rerun_checks"
 	// CapPacing is whether the product publishes the secondary limits
 	// [ConnectionCaps.Pacing] carries. github.com answers yes, an Enterprise
@@ -62,10 +62,10 @@ const (
 	// Forgejo no. Set a cap only from a yes.
 	CapPacing ConnectionCap = "pacing"
 	// CapLockIssues sits behind LockIssue and UnlockIssue: yes on GitHub and
-	// GitLab; on Gitea and Forgejo what the instance's API document declares,
-	// or its version where it serves none, as [CapRerunChecks] states: no on a
-	// Gitea before 1.24 or a Forgejo before 17, which have no lock route. A
-	// verdict short of yes is refused before any write.
+	// GitLab; on Gitea and Forgejo what the version answers, as
+	// [CapRerunChecks] states: no on a Gitea before 1.24 or a Forgejo before
+	// 17, which have no lock route. A verdict short of yes is refused before
+	// any write.
 	CapLockIssues ConnectionCap = "lock_issues"
 )
 
@@ -239,10 +239,9 @@ const (
 	EvidenceVersion EvidenceSource = "version"
 	// EvidenceSwagger is the instance's swagger document, fetched under decode
 	// bounds and cached with the connection, for a capability no cheaper
-	// source answered. Its absence is no error, and is held with the
-	// connection too: the document is nearly a megabyte on two products and
-	// can be switched off on a working instance, where a capability it would
-	// answer is answered from [EvidenceVersion].
+	// source answered. No capability answers from it today: the Gitea family
+	// reads the document only for the product its title names, and answers
+	// the lock and the re-run from [EvidenceVersion].
 	EvidenceSwagger EvidenceSource = "swagger"
 	// EvidenceDefault is the answer when nothing else answered.
 	EvidenceDefault EvidenceSource = "default"

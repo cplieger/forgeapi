@@ -134,49 +134,59 @@ func TestGiteaRepoAffordancesRefusesWhatItCannotAnswerFor(t *testing.T) {
 	})
 }
 
-// A read that fails after the product is witnessed answers that product beside the
-// failure: the version body marked Forgejo and the document was valid, so the
-// caller's context ending during the page-size read leaves the product identified
-// rather than reporting this family's absence.
-func TestGiteaAContextEndingAfterTheProductIsWitnessedKeepsThatProduct(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	in := giteaNewInstance()
-	in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.EscapedPath()
-		in.mu.Lock()
-		in.requests = append(in.requests, r.Method+" "+path)
-		in.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		body := `{"message":"not found"}`
-		switch path {
-		case "/api/v1/version":
-			body = `{"version":"16.0.0-dev-753-6bcc6da0+gitea-1.22.0"}`
-		case "/swagger.v1.json":
-			body = `{"info":{"title":"Forgejo API"},"paths":{}}`
-		case "/api/v1/settings/api":
-			cancel()
-			body = `{"max_response_items":50}`
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-		if _, err := w.Write([]byte(body)); err != nil {
-			t.Logf("writing the answer for %s: %v", path, err)
-		}
-	}))
-	t.Cleanup(in.server.Close)
-	h := giteaNewHarnessOver(t, in, time.Now)
-	// The harness hands every client a held maximum, which would skip the read
-	// this case ends the context in.
-	h.driver.maxItems = 0
-	caps, err := detect(ctx, h.client)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ConnectionCaps = %v, want the context's own sentinel", err)
-	}
-	if caps.Product != ProductForgejo {
-		t.Errorf("ConnectionCaps = product %v, want %v: the version body marked it before the read failed", caps.Product, ProductForgejo)
-	}
-	if caps.caps != nil || verdictOf(caps.RerunScope()) != RerunScopeUnknown {
-		t.Errorf("ConnectionCaps = %+v, want no capability state: nothing was settled", caps)
+// A read that fails after the family is established answers its product
+// beside the failure, rather than this family's absence: the caller's context
+// ending during the page-size read keeps a Forgejo its version body marked and
+// a Gitea its API document's title named.
+func TestGiteaAContextEndingAfterTheFamilyIsEstablishedKeepsItsProduct(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, document string
+		want                    Product
+	}{
+		{name: "marked_forgejo", version: "16.0.0-dev-753-6bcc6da0+gitea-1.22.0", want: ProductForgejo},
+		{name: "titled_gitea", version: "1.27.3", document: `{"info":{"title":"Gitea API"},"paths":{}}`, want: ProductGitea},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			in := giteaNewInstance()
+			in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				path := r.URL.EscapedPath()
+				in.mu.Lock()
+				in.requests = append(in.requests, r.Method+" "+path)
+				in.mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				body := `{"message":"not found"}`
+				switch {
+				case path == "/api/v1/version":
+					body = `{"version":"` + tc.version + `"}`
+				case path == "/swagger.v1.json" && tc.document != "":
+					body = tc.document
+				case path == "/api/v1/settings/api":
+					cancel()
+					body = `{"max_response_items":50}`
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+				if _, err := w.Write([]byte(body)); err != nil {
+					t.Logf("writing the answer for %s: %v", path, err)
+				}
+			}))
+			t.Cleanup(in.server.Close)
+			h := giteaNewHarnessOver(t, in, time.Now)
+			// The harness hands every client a held maximum, which would skip the read
+			// this case ends the context in.
+			h.driver.maxItems = 0
+			caps, err := detect(ctx, h.client)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("ConnectionCaps = %v, want the context's own sentinel", err)
+			}
+			if caps.Product != tc.want {
+				t.Errorf("ConnectionCaps = product %v, want %v: setup named it before the read failed", caps.Product, tc.want)
+			}
+			if caps.caps != nil || verdictOf(caps.RerunScope()) != RerunScopeUnknown {
+				t.Errorf("ConnectionCaps = %+v, want no capability state: nothing was settled", caps)
+			}
+		})
 	}
 }

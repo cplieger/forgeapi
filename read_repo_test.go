@@ -71,7 +71,8 @@ func repoClient(t *testing.T, family Family, version string, routes map[string]r
 	in := giteaNewInstance()
 	in.server = srv
 	h := giteaNewHarnessOver(t, in, time.Now)
-	h.driver.version, h.driver.forgejo = version, version != "" && version != "1.22.0" && version != "28.0.0"
+	h.driver.version = version
+	h.named(version != "" && version != "1.22.0" && version != "28.0.0")
 	return h.client, sent
 }
 

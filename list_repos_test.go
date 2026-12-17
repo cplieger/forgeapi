@@ -710,7 +710,7 @@ func TestAnOwnerReadTheTokenIsRefusedAnswersTheRecordsOwnerWithItsKindUnknown(t 
 		client := func(t *testing.T, f *repoListForge) *Client {
 			t.Helper()
 			c := repoListClient(t, "gitea", f, product.version)
-			c.d.(*giteaClient).forgejo = product.forgejo
+			c.d.(*giteaClient).named(product.forgejo)
 			return c
 		}
 		t.Run(product.name+"_list_repos", func(t *testing.T) {
@@ -803,7 +803,7 @@ func TestAHeldOwnerReadMarksTheRowsReserveHeld(t *testing.T) {
 		"GET /api/v1/orgs/example": {body: `{"id":7,"name":"example"}`},
 	})
 	c := repoListClient(t, "gitea", f, "16.0.5+gitea-1.22.0", WithMutationReserve(50))
-	c.d.(*giteaClient).forgejo = true
+	c.d.(*giteaClient).named(true)
 	page, err := c.ListRepos(t.Context(), WithPageBound(1))
 	if err != nil {
 		t.Fatalf("ListRepos = %v, want the held read marked on the rows", err)

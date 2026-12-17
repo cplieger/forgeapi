@@ -233,10 +233,10 @@ func (c *giteaClient) lockIssue(ctx context.Context, repo RepoRef, issue IssueRe
 	if err := giteaCheckIssue(repo, issue); err != nil {
 		return err
 	}
-	if err := checkLock(req, true, c.identified().Product == ProductForgejo); err != nil {
+	if err := checkLock(req, true, c.heldProduct() == ProductForgejo); err != nil {
 		return err
 	}
-	ctx, err := c.lockRefused(ctx, op)
+	ctx, err := c.lockRefused(ctx, op, http.MethodPut)
 	if err != nil {
 		return err
 	}
@@ -253,26 +253,23 @@ func (c *giteaClient) unlockIssue(ctx context.Context, repo RepoRef, issue Issue
 	if err := giteaCheckIssue(repo, issue); err != nil {
 		return err
 	}
-	ctx, err := c.lockRefused(ctx, op)
+	ctx, err := c.lockRefused(ctx, op, http.MethodDelete)
 	if err != nil {
 		return err
 	}
 	return c.lockWrite(ctx, op, "DELETE /repos/{owner}/{repo}/issues/{index}/lock", http.MethodDelete, repo, issue, nil)
 }
 
-// lockRefused refuses op with nothing of its own sent where
-// [giteaLockCapability] answers the lock unserved, and answers the context
-// the write is sent on.
-func (c *giteaClient) lockRefused(ctx context.Context, op string) (context.Context, error) {
-	doc, err := c.document(ctx, op)
+// lockRefused refuses op, sent with method, with nothing of its own sent
+// where [giteaLockCapability] answers the lock unserved at the version
+// [giteaClient.writeVersion] answers, and answers the context the write is
+// sent on.
+func (c *giteaClient) lockRefused(ctx context.Context, op, method string) (context.Context, error) {
+	ctx, product, version, err := c.writeVersion(ctx, op, method)
 	if err != nil {
 		return ctx, err
 	}
-	ctx, version, err := c.fallbackVersion(ctx, doc)
-	if err != nil {
-		return ctx, err
-	}
-	s, ev := giteaLockCapability(c.identified().Product, version, doc)
+	s, ev := giteaLockCapability(product, version)
 	caps := ConnectionCaps{}
 	caps.hold(CapLockIssues, s, ev)
 	return ctx, capRefused(ctx, c.core, op, &caps, CapLockIssues)

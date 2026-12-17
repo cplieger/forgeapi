@@ -14,6 +14,9 @@ func TestEvidenceSource_String_renders_the_wire_spelling(t *testing.T) {
 		{source: forgeapi.EvidenceUnknown, want: "unknown"},
 		{source: forgeapi.EvidenceProbe, want: "probe"},
 		{source: forgeapi.EvidenceResponseHeader, want: "response-header"},
+		// No capability answers from the document, and the member keeps its
+		// wire spelling, which an envelope written before still carries.
+		{source: forgeapi.EvidenceSwagger, want: "swagger"},
 	} {
 		t.Run(test.want, func(t *testing.T) {
 			if got := test.source.String(); got != test.want {

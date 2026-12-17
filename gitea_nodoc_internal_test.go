@@ -10,16 +10,23 @@ import (
 	"time"
 )
 
-// A connection holding no version, on an instance serving no API document,
-// reads it once, and where that read fails answers the lock and the re-run
-// unknown and refuses both before any write.
-func TestAGiteaFamilyWithNoDocumentAndNoVersionRefusesTheLockAndTheRerun(t *testing.T) {
+// A connection holding no version reads it once, and where that read fails
+// answers the lock and the re-run unknown and refuses both before any write,
+// with no API document read.
+func TestAGiteaFamilyWithNoVersionRefusesTheLockAndTheRerun(t *testing.T) {
 	h := giteaNewAnsweringHarness(t, http.StatusNotFound, nil, `{"message":"Not Found"}`)
-	h.driver.mu.Lock()
-	h.driver.forgejo, h.driver.product = true, ProductForgejo
-	h.driver.mu.Unlock()
+	h.named(true)
 	if version, _ := h.driver.versions.held(); version != "" {
 		t.Fatalf("Setup: the connection holds version %q, want none", version)
+	}
+	unread := h.client.Caps()
+	for _, capability := range []ConnectionCap{CapLockIssues, CapRerunChecks} {
+		if s, ev := unread.Support(capability); s != SupportUnknown || ev.Source != EvidenceDefault {
+			t.Errorf("Caps()[%s] before any read = %v, %+v, want unknown by default", capability, s, ev)
+		}
+	}
+	if scope, _ := unread.RerunScope(); scope != RerunScopeUnknown || len(h.instance.arrived()) != 0 {
+		t.Errorf("Caps().RerunScope before any read = %v after %v, want unknown with nothing sent", scope, h.instance.arrived())
 	}
 	writes := map[ConnectionCap]error{
 		CapLockIssues:  h.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockResolved}),
@@ -34,8 +41,8 @@ func TestAGiteaFamilyWithNoDocumentAndNoVersionRefusesTheLockAndTheRerun(t *test
 			t.Errorf("Caps()[%s] = %v, %+v, want unknown", capability, s, ev)
 		}
 	}
-	if sent := h.instance.arrived(); !slices.Equal(sent, []string{giteaSwaggerRoute, "GET /api/v1/version"}) {
-		t.Errorf("the writes sent %v, want the document read and the version read alone", sent)
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{giteaVersionRoute}) {
+		t.Errorf("the writes sent %v, want the version read alone", sent)
 	}
 }
 
@@ -82,9 +89,7 @@ func (n *noDocInstance) harness(t *testing.T, clock func() time.Time, opts ...Op
 	}))
 	t.Cleanup(in.server.Close)
 	h := giteaNewHarnessOver(t, in, clock, append([]Option{WithRetries(0)}, opts...)...)
-	h.driver.mu.Lock()
-	h.driver.forgejo, h.driver.product = true, ProductForgejo
-	h.driver.mu.Unlock()
+	h.named(true)
 	return h
 }
 
@@ -92,11 +97,11 @@ const noDocLockRoute = "PUT /api/v1/repos/" + giteaTestSelector + "/issues/7/loc
 
 const noDocSettingsRoute = "GET /api/v1/settings/api"
 
-// With no document, the version the lock and Caps answer from is the
-// holder's: a failed refresh keeps the version held, and a later read
-// replaces it, so an instance upgraded past the floor is served, on a pinned
-// connection and on one Open's walk set up alike.
-func TestAGiteaFamilyWithNoDocumentFollowsTheVersionAcrossRefreshes(t *testing.T) {
+// The version the lock and Caps answer from is the holder's: a failed
+// refresh keeps the version held, and a later read replaces it, so an
+// instance upgraded past the floor is served, on a pinned connection and on
+// one Open's walk set up alike.
+func TestAGiteaFamilyFollowsTheVersionAcrossRefreshes(t *testing.T) {
 	for _, opened := range []bool{false, true} {
 		t.Run(map[bool]string{false: "pinned", true: "opened"}[opened], func(t *testing.T) {
 			clock := newVersionClock()
@@ -159,7 +164,7 @@ func TestAGiteaFamilyWithNoDocumentFollowsTheVersionAcrossRefreshes(t *testing.T
 // returns that error from the lock with no write, whether the stale state
 // beside it held a version or only a failure, and never refuses the lock as
 // unsupported.
-func TestAGiteaFamilyWithNoDocumentReturnsAnUnheldRefreshError(t *testing.T) {
+func TestAGiteaFamilyReturnsAnUnheldRefreshError(t *testing.T) {
 	badGateway := versionReply{body: `{"message":"Bad Gateway"}`, status: http.StatusBadGateway}
 	throttled := versionReply{body: `{"message":"Too Many Requests"}`, status: http.StatusTooManyRequests}
 	for _, tc := range []struct {
@@ -208,7 +213,7 @@ func TestAGiteaFamilyWithNoDocumentReturnsAnUnheldRefreshError(t *testing.T) {
 // A day-old refresh that stalls to its own bound spends that bound alone:
 // the lock is then sent from the version held before it, under a bound of
 // its own.
-func TestAGiteaFamilyWithNoDocumentSendsTheWriteAfterAStalledRefresh(t *testing.T) {
+func TestAGiteaFamilySendsTheWriteAfterAStalledRefresh(t *testing.T) {
 	const bound = 200 * time.Millisecond
 	clock := newVersionClock()
 	n := &noDocInstance{

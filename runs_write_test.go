@@ -4,7 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 // Expected values: GitHub's "Re-run failed jobs from a workflow run" (201),
@@ -16,19 +19,16 @@ import (
 // Forgejo v17.0.3 routers/api/v1/api.go:943-944 and
 // routers/api/v1/repo/action.go:1167-1237 (any finished run reruns).
 
-// The re-run routes each product's API document declares, as gitea.com's
-// 29.0.0+dev document and codeberg.org's 17.0.0 document spell them.
+// The version read the re-run and the lock are gated on, and a Forgejo 17
+// release's answer to it.
 const (
-	giteaFailedJobsPath = `"/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs":{"post":{"operationId":"rerunFailedWorkflowRun"}}`
-	giteaWholeRunPath   = `"/repos/{owner}/{repo}/actions/runs/{run}/rerun":{"post":{"operationId":"rerunWorkflowRun"}}`
-	forgejoWholeRunPath = `"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun":{"post":{"operationId":"RerunActionRun"}}`
-	forgejoJobRerunPath = `"/repos/{owner}/{repo}/actions/jobs/{job_id}/rerun":{"post":{"operationId":"repoRerunActionJob"}}`
-	// forgejoFailedJobsPath is the failed-jobs route a Forgejo release would
-	// declare were it to add one, under Forgejo's own {run_id}.
-	forgejoFailedJobsPath = `"/repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs":{"post":{}}`
-	giteaSwaggerRoute     = "GET /swagger.v1.json"
-	giteaRunRoute         = "GET /api/v1/repos/example/example/actions/runs/5"
+	giteaVersionRoute = "GET /api/v1/version"
+	forgejoRelease17  = `{"version":"17.0.0+gitea-1.22.0"}`
+	giteaRunRoute     = "GET /api/v1/repos/example/example/actions/runs/5"
 )
+
+// giteaVersionBody is the version route's answer naming version.
+func giteaVersionBody(version string) string { return `{"version":"` + version + `"}` }
 
 func TestGitHubRunWritesPostTheirRoutes(t *testing.T) {
 	const runs = "POST /api/v3/repos/example/example/actions/runs/42/"
@@ -141,30 +141,30 @@ func TestGitLabARetryOfAPipelineWhoseRetryIsInFlightIsAConflict(t *testing.T) {
 	}
 }
 
-// The failed-jobs route is taken wherever the document declares it, Forgejo's
-// exact whole-run route where it declares that alone, and no other: Gitea's
-// whole-run route and Forgejo's per-job route are never read as a re-run of
-// what failed.
-func TestGiteaFamilyRerunTakesTheRouteTheDocumentDeclares(t *testing.T) {
+// The re-run takes the route the version serves: Gitea's failed-jobs route
+// from 1.26 and Forgejo's whole-run route from 17. A version below the floor,
+// and one the table cannot place, are refused with the version read alone
+// sent, and no API document is read.
+func TestGiteaFamilyRerunTakesTheRouteTheVersionServes(t *testing.T) {
 	for _, test := range []struct {
-		name, title, paths, route string
-		forgejo                   bool
+		name, version, route string
+		forgejo              bool
 	}{
-		{name: "gitea_both", title: "Gitea API", paths: giteaFailedJobsPath + "," + giteaWholeRunPath, route: "rerun-failed-jobs"},
-		{name: "gitea_whole_run_alone", title: "Gitea API", paths: giteaWholeRunPath},
-		{name: "forgejo_17", title: "Forgejo API", paths: forgejoWholeRunPath + "," + forgejoJobRerunPath, route: "rerun", forgejo: true},
-		{name: "forgejo_declaring_failed_jobs", title: "Forgejo API", paths: forgejoWholeRunPath + "," + forgejoFailedJobsPath, route: "rerun-failed-jobs", forgejo: true},
-		{name: "forgejo_job_route_alone", title: "Forgejo API", paths: forgejoJobRerunPath, forgejo: true},
-		{name: "forgejo_16", title: "Forgejo API", paths: `"/repos/{owner}/{repo}/actions/runs":{"get":{}}`, forgejo: true},
+		{name: "gitea_1.26", version: "1.26.0", route: "rerun-failed-jobs"},
+		{name: "gitea_1.25", version: "1.25.0"},
+		{name: "gitea_1.26_dev", version: "1.26.0+dev-12-g1f3981a301"},
+		{name: "forgejo_17", version: "17.0.0+gitea-1.22.0", route: "rerun", forgejo: true},
+		{name: "forgejo_16", version: "16.0.5+gitea-1.22.0", forgejo: true},
+		{name: "forgejo_17_describe", version: "17.0.0-166-9de2751+gitea-1.22.0", forgejo: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			post := "POST /api/v1/repos/example/example/actions/runs/5/" + test.route
 			h := giteaNewHarness(t, map[string]string{
-				giteaSwaggerRoute: `{"info":{"title":"` + test.title + `"},"paths":{` + test.paths + `}}`,
+				giteaVersionRoute: giteaVersionBody(test.version),
 				giteaRunRoute:     `{"id":5,"status":"failure"}`,
 				post:              "",
 			})
-			h.driver.forgejo = test.forgejo
+			h.named(test.forgejo)
 			err := h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
 			sent := h.instance.arrived()
 			if test.route == "" {
@@ -172,8 +172,8 @@ func TestGiteaFamilyRerunTakesTheRouteTheDocumentDeclares(t *testing.T) {
 				if !ok || fe.Code != CodeCapabilityUnsupported || fe.Capability != CapRerunChecks {
 					t.Errorf("RerunFailedRun = %v, want %s on %s", err, CodeCapabilityUnsupported, CapRerunChecks)
 				}
-				if !slices.Equal(sent, []string{giteaSwaggerRoute}) {
-					t.Errorf("RerunFailedRun sent %v, want the document read alone", sent)
+				if !slices.Equal(sent, []string{giteaVersionRoute}) {
+					t.Errorf("RerunFailedRun sent %v, want the version read alone", sent)
 				}
 				return
 			}
@@ -201,16 +201,16 @@ func TestForgejoAWholeRunRerunReadsTheRunFirst(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := giteaNewHarness(t, map[string]string{
-				giteaSwaggerRoute: `{"info":{"title":"Forgejo API"},"paths":{` + forgejoWholeRunPath + `}}`,
+				giteaVersionRoute: forgejoRelease17,
 				giteaRunRoute:     test.run,
 				post:              "",
 			})
-			h.driver.forgejo = true
+			h.named(true)
 			err := h.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
 			sent := h.instance.arrived()
 			if test.rerun {
-				if err != nil || !slices.Equal(sent, []string{giteaSwaggerRoute, giteaRunRoute, post}) {
-					t.Errorf("RerunFailedRun = %v after %v, want nil after the document, the run read and %s", err, sent, post)
+				if err != nil || !slices.Equal(sent, []string{giteaVersionRoute, giteaRunRoute, post}) {
+					t.Errorf("RerunFailedRun = %v after %v, want nil after the version read, the run read and %s", err, sent, post)
 				}
 				return
 			}
@@ -229,20 +229,19 @@ func TestARunRerunOnAReadOnlyClientSendsNothing(t *testing.T) {
 	github := githubNewHarness(t, nil, WithMutations(false))
 	gitlab := gitlabNewHarness(t, nil, WithMutations(false))
 	forgejo := giteaNewHarness(t, map[string]string{
-		giteaSwaggerRoute: `{"info":{"title":"Forgejo API"},"paths":{` + forgejoWholeRunPath + `}}`,
+		giteaVersionRoute: forgejoRelease17,
 		giteaRunRoute:     `{"id":5,"status":"failure"}`,
 	}, WithMutations(false))
-	forgejo.driver.forgejo = true
-	if _, err := forgejo.driver.resolveSwagger(t.Context(), "Open"); err != nil {
-		t.Fatalf("Setup: reading the API document: %v", err)
-	}
-	held := len(forgejo.instance.arrived())
+	forgejo.named(true)
 	for name, write := range map[string]func() error{
 		"github": func() error { return github.client.RerunFailedRun(t.Context(), githubTestRef(), RunRef{ID: 5}) },
 		"gitlab": func() error {
 			return gitlab.client.RerunFailedRun(t.Context(), gitlabRepoRef("group/project"), RunRef{ID: 5})
 		},
 		"forgejo": func() error { return forgejo.client.RerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5}) },
+		"forgejo_lock": func() error {
+			return forgejo.client.LockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam})
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if fe, ok := errors.AsType[*Error](write()); !ok || fe.Code != CodeMutationsDisabled {
@@ -251,9 +250,97 @@ func TestARunRerunOnAReadOnlyClientSendsNothing(t *testing.T) {
 		})
 	}
 	sent := append(append(slices.DeleteFunc(github.instance.arrived(), func(r string) bool { return r == githubVersionsRoute }),
-		gitlab.instance.arrived()...), forgejo.instance.arrived()[held:]...)
+		gitlab.instance.arrived()...), forgejo.instance.arrived()...)
 	if len(sent) != 0 {
-		t.Errorf("a read-only client sent %v, want nothing: the run read a re-run relies on is refused with it", sent)
+		t.Errorf("a read-only client sent %v, want nothing: the version and run reads a write relies on are refused with it", sent)
+	}
+}
+
+// A lock or a re-run refused before its version read is recorded and counted
+// as a refused request is: one failure line naming the write's method and the
+// refusal's diagnostic id, answered unsent, and nothing as the call's cost,
+// after a read that cost one.
+func TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal(t *testing.T) {
+	h := giteaNewHarness(t, map[string]string{
+		giteaVersionRoute: forgejoRelease17,
+		giteaRunRoute:     `{"id":5,"status":"failure","created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z"}`,
+	}, WithMutations(false))
+	h.named(true)
+	for _, w := range []struct {
+		op, method string
+		write      func() error
+	}{
+		{op: "LockIssue", method: http.MethodPut, write: func() error {
+			return h.driver.lockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam})
+		}},
+		{op: "UnlockIssue", method: http.MethodDelete, write: func() error {
+			return h.driver.unlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})
+		}},
+		{op: "RerunFailedRun", method: http.MethodPost, write: func() error {
+			return h.driver.rerunFailedRun(t.Context(), giteaTestRef(), RunRef{ID: 5})
+		}},
+		{op: "RerunFailedChecks", method: http.MethodPost, write: func() error {
+			return h.driver.rerunFailedChecks(t.Context(), giteaTestRef(), PRRef{Number: 3}, "")
+		}},
+	} {
+		t.Run(w.op, func(t *testing.T) {
+			if _, err := h.client.ReadRun(t.Context(), giteaTestRef(), RunRef{ID: 5}); err != nil || h.client.BudgetState().LastCost == 0 {
+				t.Fatalf("Setup: ReadRun = %v, last cost %d, want a read that cost", err, h.client.BudgetState().LastCost)
+			}
+			h.logs.Reset()
+			sent := len(h.instance.arrived())
+			fe, ok := errors.AsType[*transport.Failure](w.write())
+			if !ok || fe.Code != CodeMutationsDisabled || fe.Dispatch != transport.DispatchUnsent {
+				t.Fatalf("%s = %v, want %s answered unsent", w.op, fe, CodeMutationsDisabled)
+			}
+			var refused []string
+			for line := range strings.Lines(h.logs.String()) {
+				if strings.Contains(line, "code="+CodeMutationsDisabled) {
+					refused = append(refused, line)
+				}
+			}
+			if len(refused) != 1 || !strings.Contains(refused[0], "op="+w.op) || !strings.Contains(refused[0], "method="+w.method) ||
+				!strings.Contains(refused[0], "diag_id="+fe.DiagID) {
+				t.Errorf("%s logged %q, want one refusal line naming op=%s, method=%s and diag_id=%s", w.op, refused, w.op, w.method, fe.DiagID)
+			}
+			if cost := h.client.BudgetState().LastCost; cost != 0 {
+				t.Errorf("BudgetState().LastCost = %d after the refusal, want 0: nothing was sent", cost)
+			}
+			if n := len(h.instance.arrived()) - sent; n != 0 {
+				t.Errorf("%s sent %d requests, want none", w.op, n)
+			}
+		})
+	}
+}
+
+// A capability refusal is answered unsent as a refused request is, and the
+// call's cost it publishes is its own: its version read where it made one,
+// nothing where it sent nothing, never the cost of the call before it.
+func TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost(t *testing.T) {
+	h := giteaNewHarness(t, map[string]string{
+		giteaVersionRoute: `{"version":"16.0.5+gitea-1.22.0"}`,
+		giteaRunRoute:     `{"id":5,"status":"failure","created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z"}`,
+	})
+	h.named(true)
+	if fe, ok := errors.AsType[*Error](h.client.UnlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})); !ok || fe.Code != CodeCapabilityUnsupported {
+		t.Fatalf("Setup: UnlockIssue on Forgejo 16 = %v, want %s after its version read", fe, CodeCapabilityUnsupported)
+	}
+	if cost := h.client.BudgetState().LastCost; cost != 1 {
+		t.Errorf("BudgetState().LastCost = %d after a refusal that read the version, want 1", cost)
+	}
+	if _, err := h.client.ReadRun(t.Context(), giteaTestRef(), RunRef{ID: 5}); err != nil || h.client.BudgetState().LastCost == 0 {
+		t.Fatalf("Setup: ReadRun = %v, last cost %d, want a read that cost", err, h.client.BudgetState().LastCost)
+	}
+	sent := len(h.instance.arrived())
+	fe, ok := errors.AsType[*transport.Failure](h.driver.lockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7}, IssueLock{Reason: LockSpam}))
+	if !ok || fe.Code != CodeCapabilityUnsupported || fe.Dispatch != transport.DispatchUnsent {
+		t.Fatalf("LockIssue on Forgejo 16 = %v, want %s answered unsent", fe, CodeCapabilityUnsupported)
+	}
+	if n := len(h.instance.arrived()) - sent; n != 0 {
+		t.Errorf("LockIssue sent %d requests, want none: the version is held", n)
+	}
+	if cost := h.client.BudgetState().LastCost; cost != 0 {
+		t.Errorf("BudgetState().LastCost = %d after the refusal, want 0: nothing was sent", cost)
 	}
 }
 
@@ -270,7 +357,7 @@ func TestGiteaFamilyCancelPostsItsRoute(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := giteaNewHarness(t, map[string]string{test.route: `{"id":5,"status":"cancelled"}`})
-			h.driver.forgejo = test.forgejo
+			h.named(test.forgejo)
 			if err := h.client.CancelRun(t.Context(), giteaTestRef(), RunRef{ID: 5}, RunCancel{Force: test.force}); err != nil {
 				t.Fatalf("CancelRun = %v, want nil", err)
 			}
@@ -280,7 +367,7 @@ func TestGiteaFamilyCancelPostsItsRoute(t *testing.T) {
 		})
 	}
 	h := giteaNewHarness(t, nil)
-	h.driver.forgejo = true
+	h.named(true)
 	err := h.client.CancelRun(t.Context(), giteaTestRef(), RunRef{ID: 5}, RunCancel{Force: true})
 	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRequestInvalid || len(h.instance.arrived()) != 0 {
 		t.Errorf("a forced cancel on Forgejo = %v, want %s with nothing sent", err, CodeRequestInvalid)

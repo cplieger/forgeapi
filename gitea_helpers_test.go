@@ -114,6 +114,19 @@ func (s *giteaSpy) counters() Counters {
 	}
 }
 
+// named holds the product Open would have established: Forgejo, marked in
+// its version body, or Gitea.
+func (c *giteaClient) named(forgejo bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.forgejo, c.product = forgejo, ProductGitea
+	if forgejo {
+		c.product = ProductForgejo
+	}
+}
+
+func (h *giteaHarness) named(forgejo bool) { h.driver.named(forgejo) }
+
 // giteaHarness is what every test here drives: a client, the instance behind it, the
 // counters it fires and the lines it logs.
 type giteaHarness struct {

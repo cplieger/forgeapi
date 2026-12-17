@@ -196,7 +196,7 @@ func TestGiteaRemoveLabelsRemovesByIDOnGiteaAndByNameOnForgejo(t *testing.T) {
 				routes[r] = ""
 			}
 			h := giteaNewHarness(t, routes)
-			h.driver.forgejo = test.forgejo
+			h.named(test.forgejo)
 			if err := h.client.RemoveLabels(t.Context(), giteaTestRef(), LabelTarget{Issue: IssueRef{Number: 7}}, []string{"bug", "absent"}); err != nil {
 				t.Fatalf("RemoveLabels = %v, want nil", err)
 			}

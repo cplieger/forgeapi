@@ -199,7 +199,7 @@ func (c *giteaClient) resolveOwner(ctx context.Context, login string) (Owner, er
 func (c *giteaClient) typedUsers() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return !c.forgejo && giteaMajor(c.version) >= giteaTypedUsersRelease
+	return c.product != ProductForgejo && giteaMajor(c.version) >= giteaTypedUsersRelease
 }
 
 // ownerOf is the owner login names, read under op. On Forgejo and Gitea

@@ -21,7 +21,7 @@ import (
 //	GitHub   GET /meta, whose X-GitHub-Request-Id header names the family on every answer including a refusal, then GET /versions, which settles whether this instance serves the version this family pins, both held with the client, 0 to 2 requests
 //	GitLab   GET /api/v4/metadata, whose X-Gitlab-Meta header names the family on every answer including a refusal, held with the client, 0 to 1 request
 //	Gitea    neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client, 0 to 3 requests
-//	Forgejo  neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body separates the two, then GET /swagger.v1.json, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client, 0 to 3 requests
+//	Forgejo  neither X-Gitea-Version nor X-Forgejo-Version, which neither product sends, so GET /api/v1/version, whose body's +gitea- mark separates the two, then GET /api/v1/settings/api, whose max_response_items every page-numbered list asks for at most, all held with the client; GET /swagger.v1.json between them only where the body carries no mark, for the product its title names, 0 to 3 requests
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //
@@ -33,8 +33,8 @@ import (
 //
 // Forgejo departs from the normalized contract:
 //
-//	Support(CapRerunChecks), before 17  cannot supply  no: Forgejo serves no re-run verb before 17, which the API document settles, or the version where the instance serves none, so RerunScope is unknown
-//	RerunScope(), from 17               cannot supply  RerunScopeWholeRun: the API document declares the whole-run re-run and no failed-jobs route, and with no document the version answers the whole-run route
+//	Support(CapRerunChecks), before 17  cannot supply  no: Forgejo serves no re-run verb before 17, which its version settles, so RerunScope is unknown
+//	RerunScope(), from 17               cannot supply  RerunScopeWholeRun: Forgejo serves the whole-run re-run and no failed-jobs route, which its version settles
 func Open(ctx context.Context, conn Connection, opts ...Option) (*Client, error) { //nolint:gocritic // hugeParam: the connection record is the published signature's own parameter
 	conn.snapshot()
 	instance, err := knownInstance(&conn, opts)
