@@ -990,6 +990,7 @@ type RepoAffordances struct {
 	// contains unexported members
 }
 func (a RepoAffordances) Support(k RepoCap) (Support, Evidence)
+func RepoAt(family Family, selector string) (RepoRef, error)
 type RepoCap string
 func RepoCapabilities() []RepoCap
 type RepoEdit struct {

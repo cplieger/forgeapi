@@ -911,6 +911,7 @@ RepoAffordances: forgeapi.Client.RepoAffordances
 RepoAffordances.DefaultBranch: forgeapi.giteaClient.normalizeAffordances
 RepoAffordances.MergeStrategies: forgeapi.giteaClient.normalizeAffordances
 RepoAffordances.Support: conformance.TestTheOwnerScopeListsTheOwnersRepositories (test)
+RepoAt: forgeapi.DecodeRepoRef
 RepoCap: forgeapi.CapHasIssues
 RepoCapabilities: forgeapi.TestEverySupportAnswerCarriesEvidence (test)
 RepoEdit: forgeapi.Client.EditRepo
@@ -920,9 +921,9 @@ RepoEdit.Topics: forgeapi.RepoEdit.topicsSent
 RepoEdit.Visibility: forgeapi.RepoEdit.editsRecord
 RepoIDPrefix: forgeapi.DecodeRepoRef
 RepoRef: actions.ApproveRun
-RepoRef.DisplayPath: forgeapi.DecodeRepoRef
-RepoRef.Encode: forgeapi.DecodeRepoRef
-RepoRef.Family: forgeapi.DecodeRepoRef
+RepoRef.DisplayPath: forgeapi.RepoAt
+RepoRef.Encode: forgeapi.RepoAt
+RepoRef.Family: forgeapi.RepoAt
 RepoRef.ID: forgeapi.DecodeRepoRef
 RepoRef.Selector: actions.Scope.call
 RepoSelector: forgeapi.ByForgeID

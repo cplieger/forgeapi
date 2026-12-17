@@ -2,6 +2,7 @@ package forgeapi_test
 
 import (
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -53,19 +54,23 @@ func FuzzRepoRef_decodes_its_own_encoding(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, selector string, raw uint8) {
 		family := forgeapi.Family(raw % 4)
-		if forgeapi.ValidateSelector(family, selector) != nil {
+		ref, err := forgeapi.RepoAt(family, selector)
+		verdict := forgeapi.ValidateSelector(family, selector)
+		if !reflect.DeepEqual(err, verdict) {
+			t.Fatalf("RepoAt(%v, %q) = %v where ValidateSelector answers %v, want one verdict", family, selector, err, verdict)
+		}
+		if err != nil {
 			return
 		}
 		if problem := pathSafeProblem(selector); problem != "" {
 			t.Fatalf("ValidateSelector(%v, %q) = nil, yet %s", family, selector, problem)
 		}
-		id := forgeapi.RepoRef{Family: family, Selector: selector}.Encode()
-		got, err := forgeapi.DecodeRepoRef(id, family)
+		got, err := forgeapi.DecodeRepoRef(ref.ID, family)
 		if err != nil {
-			t.Fatalf("DecodeRepoRef(Encode of %q, %v) = %v, want the reference", selector, family, err)
+			t.Fatalf("DecodeRepoRef(RepoAt(%v, %q).ID) = %v, want the reference", family, selector, err)
 		}
-		if want := strings.ToLower(selector); got.Selector != want || got.ID != id || got.Family != family {
-			t.Fatalf("DecodeRepoRef(Encode of %q, %v) = %+v, want selector %q, ID %q and the family", selector, family, got, want, id)
+		if want := strings.ToLower(selector); got.Selector != want || got.ID != ref.ID || got.Family != family {
+			t.Fatalf("DecodeRepoRef(RepoAt(%v, %q).ID) = %+v, want selector %q, ID %q and the family", family, selector, got, want, ref.ID)
 		}
 	})
 }

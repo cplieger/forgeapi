@@ -62,6 +62,19 @@ func Example() {
 	fmt.Println(repo.Ref.Selector, repo.ForgeID, repo.Owner.Login)
 }
 
+// ExampleRepoAt mints the reference to a project a configuration names by its
+// path, with no request. Its ID is the one the forge's answer carries for the
+// same path, whatever its ASCII case.
+func ExampleRepoAt() {
+	ref, err := forgeapi.RepoAt(forgeapi.FamilyGitLab, "Group/Sub/Project")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(ref.Selector, ref.ID)
+	// Output: Group/Sub/Project v1.67726f75702f7375622f70726f6a656374
+}
+
 // ExampleParseRemote keys two spellings of one repository alike; only the https
 // remote has a web origin.
 func ExampleParseRemote() {
