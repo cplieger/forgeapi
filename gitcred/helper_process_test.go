@@ -230,18 +230,10 @@ func TestGitNeverReadsATornAnswer(t *testing.T) {
 	go func() {
 		answer <- g.fillFrom(t, io.MultiReader(strings.NewReader("url="+url+"\n"), hold, strings.NewReader("\n")))
 	}()
-	select {
-	case <-hold.held:
-	case got := <-answer:
-		t.Fatalf("fill = %v before its description ended, want it held there", got)
-	}
 	var ok bool
 	var err error
-	func() {
-		defer close(hold.release)
-		cur, ok, err = g.w.Replace("k", cur, recs[1])
-	}()
-	if got := <-answer; err != nil || !ok || got["password"] != tokens[1] {
+	got := heldAcross(t, hold, answer, func() { cur, ok, err = g.w.Replace("k", cur, recs[1]) })
+	if err != nil || !ok || got["password"] != tokens[1] {
 		t.Fatalf("fill in flight across a commit = %v (Replace = %v, %v), want %s", got, ok, err, tokens[1])
 	}
 	var commits atomic.Int64
@@ -265,9 +257,10 @@ func TestGitNeverReadsATornAnswer(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	// read holds fill i to a token committed from before to the newest the
-	// writer may have published by its return, or to before alone where
-	// exact.
+	// read holds fill i to a token committed from before, the count sampled
+	// before the call, to one past the count sampled after it (a commit is
+	// visible before its count moves), capped at the last; or to before alone
+	// where exact.
 	read := func(i int, before int64, exact bool) {
 		got := g.fill(t, url)
 		last := min(commits.Load()+1, final)

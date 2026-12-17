@@ -199,9 +199,10 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	// read takes Snapshot i and holds its token to one committed from before
-	// to the newest the writer may have published by its return, or to before
-	// alone where exact.
+	// read takes Snapshot i and holds its token to one committed from before,
+	// the count sampled before the call, to one past the count sampled after
+	// it (a commit is visible before its count moves), capped at the last; or
+	// to before alone where exact.
 	read := func(i int, before int64, exact bool) {
 		snap, err := r.Snapshot(t.Context())
 		last := min(commits.Load()+1, each)
@@ -216,6 +217,11 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		}
 	}
 	read(0, 1, false)
+	select {
+	case <-holding:
+	default:
+		t.Fatal("the first measured Snapshot did not read the store's file")
+	}
 	for reads := 1; ; reads++ {
 		select {
 		case <-done:

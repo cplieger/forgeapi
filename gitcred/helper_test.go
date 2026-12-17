@@ -758,6 +758,24 @@ func (g gate) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
+// heldAcross runs commit while the worker reading through g waits at g,
+// then releases the worker and answers its result, joining it also where
+// commit aborts.
+func heldAcross[T any](t *testing.T, g gate, answer <-chan T, commit func()) (got T) {
+	t.Helper()
+	select {
+	case <-g.held:
+	case early := <-answer:
+		t.Fatalf("the worker answered %v before it reached its gate", early)
+	}
+	defer func() {
+		close(g.release)
+		got = <-answer
+	}()
+	commit()
+	return got
+}
+
 // getDuring serves a get for path on forge.example whose attribute block
 // ends only once commit has returned: the get is in flight, its Snapshot
 // not yet taken, while commit runs.
@@ -768,16 +786,7 @@ func getDuring(t *testing.T, h *gitcred.Helper, path string, commit func()) serv
 	go func() {
 		answer <- serveFrom(t, h, "get", io.MultiReader(strings.NewReader(b[:len(b)-1]), g, strings.NewReader("\n")))
 	}()
-	select {
-	case <-g.held:
-	case got := <-answer:
-		t.Fatalf("get = %v, %q before its attribute block ended, want it held there", got.err, got.lines)
-	}
-	func() {
-		defer close(g.release)
-		commit()
-	}()
-	return <-answer
+	return heldAcross(t, g, answer, commit)
 }
 
 // TestOneAnswerFromOneSnapshot moves key a between /gitlab and /other while
@@ -835,9 +844,10 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	// read holds get i to the answer of a state from before to the newest
-	// the writer may have committed by its return, or to before alone where
-	// exact.
+	// read holds get i to the answer of a state from before, the count
+	// sampled before the call, to one past the count sampled after it (a
+	// commit is visible before its count moves), capped at the last; or to
+	// before alone where exact.
 	read := func(i int, before int64, exact bool) {
 		got := get(t, h, "forge.example", "gitlab/x.git")
 		last := min(commits.Load()+1, final)
