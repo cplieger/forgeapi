@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httptrace"
 	"slices"
 	"strings"
 	"sync"
@@ -29,7 +28,7 @@ func TestOpenAsksTheNextFamilyWhereARefusedReadOutlivesItsOperationDeadline(t *t
 		foreign := foreignReads(t)[product.dir]
 		var mu sync.Mutex
 		var seen []string
-		wire := handlerWire(func(w http.ResponseWriter, r *http.Request) {
+		wire := forgeapi.HandlerWire(func(w http.ResponseWriter, r *http.Request) {
 			path := r.URL.EscapedPath()
 			mu.Lock()
 			seen = append(seen, r.Method+" "+path)
@@ -70,68 +69,47 @@ func TestOpenAsksTheNextFamilyWhereARefusedReadOutlivesItsOperationDeadline(t *t
 	})
 }
 
-// handlerWire answers each request from the handler in memory, so a test can run
-// in a synctest bubble, which cannot hold a listener's socket. It reports the
-// request written to the request's client trace, as net/http does before the
-// instance sees it, and a request whose context ends before the handler returns
-// fails as net/http's does.
-type handlerWire func(http.ResponseWriter, *http.Request)
-
-func (h handlerWire) RoundTrip(r *http.Request) (*http.Response, error) {
-	if trace := httptrace.ContextClientTrace(r.Context()); trace != nil && trace.WroteHeaderField != nil {
-		trace.WroteHeaderField("Host", []string{r.Host})
-	}
-	rec := httptest.NewRecorder()
-	h(rec, r)
-	if err := r.Context().Err(); err != nil {
-		return nil, err
-	}
-	resp := rec.Result()
-	resp.Request = r
-	return resp, nil
-}
-
 // An instance where every family's read outlives its own operation deadline, the
 // caller's context alive throughout, establishes no family, so the answer is the
 // undetected refusal and not a context sentinel: no request was answered, so it
 // carries no status.
 func TestOpenRefusesAnInstanceWhereEveryFamilysReadOutlivesItsOperationDeadline(t *testing.T) {
-	var mu sync.Mutex
-	var seen []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		seen = append(seen, r.Method+" "+r.URL.EscapedPath())
-		mu.Unlock()
-		select {
-		case <-r.Context().Done():
-		case <-time.After(10 * time.Second):
-			t.Errorf("Setup: the request to %s outlived its operation deadline by ten seconds", r.URL.EscapedPath())
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var seen []string
+		wire := forgeapi.HandlerWire(func(_ http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			seen = append(seen, r.Method+" "+r.URL.EscapedPath())
+			mu.Unlock()
+			<-r.Context().Done()
+		})
+		opts := []forgeapi.Option{
+			forgeapi.WithWireTransport(wire), forgeapi.WithPlaintextHTTP(true),
+			forgeapi.WithLogger(slog.New(slog.DiscardHandler)), forgeapi.WithOperationTimeout(200 * time.Millisecond),
 		}
-	}))
-	t.Cleanup(srv.Close)
-	opts := append(openOptions(srv), forgeapi.WithOperationTimeout(200*time.Millisecond))
 
-	core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: srv.URL}, opts...), opts...)
-	if ctxErr := t.Context().Err(); ctxErr != nil {
-		t.Fatalf("Setup: the caller's context ended during detection: %v", ctxErr)
-	}
-	if core != nil || family != forgeapi.FamilyUnknown {
-		t.Errorf("Open on an instance that answers no read = (%T, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
-	}
-	fe, ok := errors.AsType[*forgeapi.Error](err)
-	switch {
-	case !ok:
-		t.Fatalf("Open on an instance that answers no read = error %v (%T), want a *forgeapi.Error", err, err)
-	case fe.Code != forgeapi.CodeFamilyUndetected || fe.Family != forgeapi.FamilyUnknown:
-		t.Errorf("Open on an instance that answers no read = (code %q, family %v), want (%q, %v)", fe.Code, fe.Family, forgeapi.CodeFamilyUndetected, forgeapi.FamilyUnknown)
-	case fe.Status != 0:
-		t.Errorf("Open on an instance that answers no read = status %d, want 0: no read was answered", fe.Status)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !slices.Contains(seen, "GET /api/v1/version") {
-		t.Errorf("Open on an instance that answers no read sent %v, want the Gitea family's read asked last", seen)
-	}
+		core, family, err := openFamily(t.Context(), withStatic(t, forgeapi.Connection{WebBaseURL: "http://forge.example"}, opts...), opts...)
+		if ctxErr := t.Context().Err(); ctxErr != nil {
+			t.Fatalf("Setup: the caller's context ended during detection: %v", ctxErr)
+		}
+		if core != nil || family != forgeapi.FamilyUnknown {
+			t.Errorf("Open on an instance that answers no read = (%T, %v), want no client and %v", core, family, forgeapi.FamilyUnknown)
+		}
+		fe, ok := errors.AsType[*forgeapi.Error](err)
+		switch {
+		case !ok:
+			t.Fatalf("Open on an instance that answers no read = error %v (%T), want a *forgeapi.Error", err, err)
+		case fe.Code != forgeapi.CodeFamilyUndetected || fe.Family != forgeapi.FamilyUnknown:
+			t.Errorf("Open on an instance that answers no read = (code %q, family %v), want (%q, %v)", fe.Code, fe.Family, forgeapi.CodeFamilyUndetected, forgeapi.FamilyUnknown)
+		case fe.Status != 0:
+			t.Errorf("Open on an instance that answers no read = status %d, want 0: no read was answered", fe.Status)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Contains(seen, "GET /api/v1/version") {
+			t.Errorf("Open on an instance that answers no read sent %v, want the Gitea family's read asked last", seen)
+		}
+	})
 }
 
 // A context that ends in the detected family's later setup read, after its witness

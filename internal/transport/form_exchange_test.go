@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -198,41 +199,39 @@ func TestTheCallerReadsTheDispatchTheHookReads(t *testing.T) {
 	})
 }
 
-// stallingServer answers each request's status line with status and then
-// holds the body until the test ends.
-func stallingServer(t *testing.T, status int) *httptest.Server {
-	t.Helper()
-	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// stallingWire answers each request's status line with status, after reading
+// its body, and holds the answer's body until the request's context ends.
+func stallingWire(status int) http.RoundTripper {
+	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		wroteRequest(r)
 		_, _ = io.Copy(io.Discard, r.Body)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, `{"tok`)
-		_ = http.NewResponseController(w).Flush()
-		<-release
-	}))
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { close(release) })
-	return srv
+		body := &lateBody{req: r, body: strings.NewReader(`{"tok`), delay: time.Hour}
+		return &http.Response{
+			StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(body), Request: r,
+		}, nil
+	})
 }
+
+// unansweredWire reads each request whole and answers nothing before the
+// request's context ends.
+var unansweredWire = handlerWire{http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	_, _ = io.Copy(io.Discard, r.Body)
+	<-r.Context().Done()
+})}
 
 func TestACallEndingAfterAMintLeftCarriesItsDispatch(t *testing.T) {
 	t.Run("before_its_answer", func(t *testing.T) {
-		release := make(chan struct{})
-		srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
-			<-release
-		}))
-		t.Cleanup(srv.Close)
-		t.Cleanup(func() { close(release) })
-		c := openTestConn(t, Config{WebBaseURL: srv.URL})
-		ctx, cancel := context.WithTimeout(Call(t.Context(), "Refresh"), 200*time.Millisecond)
-		defer cancel()
-		_, err := c.Do(ctx, formRequest(url.Values{"a": {"b"}}))
-		fe := failureOfErr(t, err)
-		if fe.Code != codes.OutcomeUnknown || fe.Dispatch != DispatchPossible || !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("the mint = %q, dispatch %v (%v), want %q, possible, the context's error", fe.Code, fe.Dispatch, err, codes.OutcomeUnknown)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(unansweredWire))
+			ctx, cancel := context.WithTimeout(Call(t.Context(), "Refresh"), 200*time.Millisecond)
+			defer cancel()
+			_, err := c.Do(ctx, formRequest(url.Values{"a": {"b"}}))
+			fe := failureOfErr(t, err)
+			if fe.Code != codes.OutcomeUnknown || fe.Dispatch != DispatchPossible || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("the mint = %q, dispatch %v (%v), want %q, possible, the context's error", fe.Code, fe.Dispatch, err, codes.OutcomeUnknown)
+			}
+		})
 	})
 	t.Run("before_it_left", func(t *testing.T) {
 		srv, seen := scriptedServer(t, answerWith(http.StatusOK, nil, `{}`))
@@ -266,25 +265,27 @@ func TestACallEndingWhileAnAnswerIsReadKeepsWhatMayHaveActed(t *testing.T) {
 		{name: "a_read", req: read},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			srv := stallingServer(t, http.StatusCreated)
-			c := openTestConn(t, Config{WebBaseURL: srv.URL}, withMutations(true), withRetries(0))
-			req := test.req()
-			ctx, cancel := context.WithTimeout(Call(t.Context(), req.Op), 300*time.Millisecond)
-			defer cancel()
-			_, err := c.Do(ctx, req)
-			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("the call = %v, want the context's error under errors.Is", err)
-			}
-			fe, isFailure := errors.AsType[*Failure](err)
-			if !test.unknown {
-				if isFailure {
-					t.Errorf("the read = %v, want context.DeadlineExceeded unchanged", err)
+			synctest.Test(t, func(t *testing.T) {
+				c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(stallingWire(http.StatusCreated)),
+					withMutations(true), withRetries(0))
+				req := test.req()
+				ctx, cancel := context.WithTimeout(Call(t.Context(), req.Op), 300*time.Millisecond)
+				defer cancel()
+				_, err := c.Do(ctx, req)
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("the call = %v, want the context's error under errors.Is", err)
 				}
-				return
-			}
-			if !isFailure || fe.Code != codes.OutcomeUnknown || fe.Retryable || fe.Status != http.StatusCreated || fe.Dispatch != DispatchAnswered {
-				t.Errorf("the call = %v, want %q, not retryable, status 201, answered", err, codes.OutcomeUnknown)
-			}
+				fe, isFailure := errors.AsType[*Failure](err)
+				if !test.unknown {
+					if isFailure {
+						t.Errorf("the read = %v, want context.DeadlineExceeded unchanged", err)
+					}
+					return
+				}
+				if !isFailure || fe.Code != codes.OutcomeUnknown || fe.Retryable || fe.Status != http.StatusCreated || fe.Dispatch != DispatchAnswered {
+					t.Errorf("the call = %v, want %q, not retryable, status 201, answered", err, codes.OutcomeUnknown)
+				}
+			})
 		})
 	}
 }

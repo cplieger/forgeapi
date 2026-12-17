@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"regexp"
@@ -127,6 +128,25 @@ func newLane(p spec.Product, base, token, repo string) *lane {
 		settle:  laneCleanupBound,
 		poll:    lanePoll,
 	}
+}
+
+// memLane is the lane for p over h answered in memory, so a test of the lane
+// can run in a synctest bubble, which cannot hold a listener's socket.
+func memLane(p spec.Product, h http.HandlerFunc) *lane {
+	l := newLane(p, "http://forge.example", "lane-placeholder", selector)
+	l.client.Transport = handlerWire(h)
+	return l
+}
+
+// handlerWire answers each request from the handler in memory.
+type handlerWire func(http.ResponseWriter, *http.Request)
+
+func (h handlerWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	h(rec, r)
+	resp := rec.Result()
+	resp.Request = r
+	return resp, nil
 }
 
 // laneAPIRoot is one product's REST root under an instance's web base: the

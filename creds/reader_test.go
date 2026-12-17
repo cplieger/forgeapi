@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -147,31 +148,41 @@ func TestASnapshotAnswersOneState(t *testing.T) {
 }
 
 // TestAReaderReadsBesideACommittingWriter reads while the writer replaces
-// the file as fast as it can: every Snapshot answers one published record,
-// never a refusal because the rename landed inside the reader's open.
+// the file as fast as it can, until each has run 100 times: every Snapshot
+// answers one published record, never a refusal because the rename landed
+// inside the reader's open.
 func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
+	const each = 100
 	dir := storeDir(t)
 	s := openStore(t, dir)
 	cur := mustCreate(t, s, "k", 0, storeRecord(t, "token-0"))
 	r := openReader(t, dir)
-	ctx, stop := context.WithTimeout(t.Context(), time.Second)
-	defer stop()
-	done := make(chan int, 1)
+	var commits atomic.Int64
+	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
-		n := 0
-		for ; ctx.Err() == nil; n++ {
-			next := storeRecord(t, "token-"+strconv.Itoa(n+1))
-			rec, ok, err := s.Replace("k", cur, next)
+		defer close(done)
+		for n := 1; ; n++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			rec, ok, err := s.Replace("k", cur, storeRecord(t, "token-"+strconv.Itoa(n)))
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
-				break
+				return
 			}
 			cur = rec
+			commits.Add(1)
 		}
-		done <- n
 	}()
-	reads := 0
-	for ; ctx.Err() == nil; reads++ {
+	defer func() { close(stop); <-done }()
+	for reads := 0; reads < each || commits.Load() < each; reads++ {
+		select {
+		case <-done:
+			return
+		default:
+		}
 		snap, err := r.Snapshot(t.Context())
 		if err != nil {
 			t.Fatalf("Snapshot beside a committing writer = %v, want one published state", err)
@@ -179,9 +190,6 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		if tok := snap.Load("k").Record.Token.Reveal(); !strings.HasPrefix(tok, "token-") {
 			t.Fatalf("Snapshot answers token %q, want one the writer committed", tok)
 		}
-	}
-	if n := <-done; n < 10 || reads < 10 {
-		t.Errorf("the writer committed %d times and the reader read %d times, want both to have raced", n, reads)
 	}
 }
 

@@ -110,6 +110,7 @@ func TestEveryCacheableExchangeEndsInOneOutcome(t *testing.T) {
 				}
 				wire := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 					if s.abort.Load() {
+						wroteRequest(r)
 						return nil, io.ErrUnexpectedEOF
 					}
 					return handlerWire{s.origin}.RoundTrip(r)

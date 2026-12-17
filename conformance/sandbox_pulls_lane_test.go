@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -107,34 +108,34 @@ func TestTheLaneWaitsForAGitLabMergeRequestToSettle(t *testing.T) {
 		{name: "never_settling", lag: 1 << 20, wantErr: "still reads"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var mu sync.Mutex
-			reads := 0
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				mu.Lock()
-				defer mu.Unlock()
-				reads++
-				status := "mergeable"
-				if reads <= test.lag {
-					status = []string{"preparing", "checking"}[reads%2]
-				}
-				w.Header().Set("Content-Type", "application/json")
-				if _, err := io.WriteString(w, `{"detailed_merge_status":"`+status+`"}`); err != nil {
-					t.Errorf("Setup: answering the read: %v", err)
-				}
-			}))
-			t.Cleanup(srv.Close)
-			l := newLane(spec.GitLab, srv.URL, "lane-placeholder", selector)
-			l.settle, l.poll = 200*time.Millisecond, time.Millisecond
+			synctest.Test(t, func(t *testing.T) {
+				var mu sync.Mutex
+				reads := 0
+				l := memLane(spec.GitLab, func(w http.ResponseWriter, _ *http.Request) {
+					mu.Lock()
+					defer mu.Unlock()
+					reads++
+					status := "mergeable"
+					if reads <= test.lag {
+						status = []string{"preparing", "checking"}[reads%2]
+					}
+					w.Header().Set("Content-Type", "application/json")
+					if _, err := io.WriteString(w, `{"detailed_merge_status":"`+status+`"}`); err != nil {
+						t.Errorf("Setup: answering the read: %v", err)
+					}
+				})
+				l.settle, l.poll = 200*time.Millisecond, time.Millisecond
 
-			err := l.awaitSettled(t.Context(), 7)
-			switch {
-			case test.wantErr == "" && err != nil:
-				t.Errorf("awaitSettled = %v, want nil once the read answers mergeable", err)
-			case test.wantErr == "" && reads != test.lag+1:
-				t.Errorf("awaitSettled read %d time(s), want %d", reads, test.lag+1)
-			case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
-				t.Errorf("awaitSettled = %v, want a failure saying it %s", err, test.wantErr)
-			}
+				err := l.awaitSettled(t.Context(), 7)
+				switch {
+				case test.wantErr == "" && err != nil:
+					t.Errorf("awaitSettled = %v, want nil once the read answers mergeable", err)
+				case test.wantErr == "" && reads != test.lag+1:
+					t.Errorf("awaitSettled read %d time(s), want %d", reads, test.lag+1)
+				case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
+					t.Errorf("awaitSettled = %v, want a failure saying it %s", err, test.wantErr)
+				}
+			})
 		})
 	}
 }
@@ -192,7 +193,7 @@ func TestTheLiveCancelOfARunThatFinishedFirstSkips(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var mu sync.Mutex
 			reads := 0
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			l := memLane(spec.GitHub, func(w http.ResponseWriter, _ *http.Request) {
 				mu.Lock()
 				defer mu.Unlock()
 				reads++
@@ -204,13 +205,11 @@ func TestTheLiveCancelOfARunThatFinishedFirstSkips(t *testing.T) {
 				if _, err := io.WriteString(w, answer); err != nil {
 					t.Errorf("Setup: answering the run read: %v", err)
 				}
-			}))
-			t.Cleanup(srv.Close)
-			l := newLane(spec.GitHub, srv.URL, "lane-placeholder", selector)
+			})
 			l.settle, l.poll = 200*time.Millisecond, time.Millisecond
 			var why string
 			skipped := false
-			t.Run("case", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
 				defer func() { skipped = t.Skipped() }()
 				why = answeredBy(t, "Client.CancelRun", l, test.err)
 			})
@@ -228,7 +227,7 @@ func TestTheUpdateBranchCleanupWaitsForAGitLabRebase(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string
 	rebaseReads := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	l := memLane(spec.GitLab, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		seen = append(seen, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
@@ -250,14 +249,14 @@ func TestTheUpdateBranchCleanupWaitsForAGitLabRebase(t *testing.T) {
 		if _, err := io.WriteString(w, answer); err != nil {
 			t.Errorf("Setup: answering %s %s: %v", r.Method, r.URL.Path, err)
 		}
-	}))
-	t.Cleanup(srv.Close)
-	l := newLane(spec.GitLab, srv.URL, "lane-placeholder", selector)
+	})
 	l.trunk, l.settle, l.poll = "main", 200*time.Millisecond, time.Millisecond
 
 	t.Run("case", func(t *testing.T) {
-		s := subject{product: spec.GitLab}
-		pullLiveMutations["Client.UpdateBranch"].prepare(t, l, &s)
+		synctest.Test(t, func(t *testing.T) {
+			s := subject{product: spec.GitLab}
+			pullLiveMutations["Client.UpdateBranch"].prepare(t, l, &s)
+		})
 	})
 	if rebaseReads < 3 {
 		t.Errorf("the UpdateBranch cleanup read the rebase %d times, want until it read none in progress; it sent %q", rebaseReads, seen)
@@ -268,36 +267,36 @@ func TestTheUpdateBranchCleanupWaitsForAGitLabRebase(t *testing.T) {
 // answered for it, so the lane reads the ref back and deletes it again
 // until the read answers 404.
 func TestTheLaneDeletesAGitHubRefUntilItsReadIsGone(t *testing.T) {
-	var mu sync.Mutex
-	var seen []string
-	deletes := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		seen = append(seen, r.Method)
-		if r.Method == http.MethodDelete {
-			deletes++
-			http.Error(w, `{"message":"Reference does not exist"}`, http.StatusUnprocessableEntity)
-			return
-		}
-		if deletes < 2 {
-			w.Header().Set("Content-Type", "application/json")
-			if _, err := io.WriteString(w, `{"object":{"sha":"`+headSHA+`"}}`); err != nil {
-				t.Errorf("Setup: answering the ref read: %v", err)
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var seen []string
+		deletes := 0
+		l := memLane(spec.GitHub, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			seen = append(seen, r.Method)
+			if r.Method == http.MethodDelete {
+				deletes++
+				http.Error(w, `{"message":"Reference does not exist"}`, http.StatusUnprocessableEntity)
+				return
 			}
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	t.Cleanup(srv.Close)
-	l := newLane(spec.GitHub, srv.URL, "lane-placeholder", selector)
-	l.settle, l.poll = 200*time.Millisecond, time.Millisecond
+			if deletes < 2 {
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := io.WriteString(w, `{"object":{"sha":"`+headSHA+`"}}`); err != nil {
+					t.Errorf("Setup: answering the ref read: %v", err)
+				}
+				return
+			}
+			http.NotFound(w, r)
+		})
+		l.settle, l.poll = 200*time.Millisecond, time.Millisecond
 
-	if err := l.deleteBranch(t.Context(), laneMark+"20261214-merge-base"); err != nil {
-		t.Errorf("deleteBranch = %v, want nil once the ref reads gone", err)
-	}
-	want := []string{http.MethodDelete, http.MethodGet, http.MethodDelete, http.MethodGet}
-	if !slices.Equal(seen, want) {
-		t.Errorf("deleteBranch sent [%s], want [%s]", strings.Join(seen, ", "), strings.Join(want, ", "))
-	}
+		if err := l.deleteBranch(t.Context(), laneMark+"20261214-merge-base"); err != nil {
+			t.Errorf("deleteBranch = %v, want nil once the ref reads gone", err)
+		}
+		want := []string{http.MethodDelete, http.MethodGet, http.MethodDelete, http.MethodGet}
+		if !slices.Equal(seen, want) {
+			t.Errorf("deleteBranch sent [%s], want [%s]", strings.Join(seen, ", "), strings.Join(want, ", "))
+		}
+	})
 }

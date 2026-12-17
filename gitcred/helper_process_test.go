@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,36 +198,43 @@ func TestAnOwnedDeclineStopsGitsHelperWalk(t *testing.T) {
 }
 
 // TestGitNeverReadsATornAnswer runs git while the writer, holding the lease
-// in this process, replaces the file in a loop: every answer is a token the
-// writer committed.
+// in this process, replaces the file in a loop, until each has run 10 times:
+// every answer is a token the writer committed.
 func TestGitNeverReadsATornAnswer(t *testing.T) {
+	const each = 10
 	g := newGitStore(t)
 	cur := g.save(t, "k", "https://forge.example", "token-0")
-	ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
-	defer stop()
-	done := make(chan int, 1)
+	var commits atomic.Int64
+	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
-		n := 0
-		for ; ctx.Err() == nil; n++ {
+		defer close(done)
+		for n := 0; ; n++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
 			rec, ok, err := g.w.Replace("k", cur, record(t, "https://forge.example", "token-"+strconv.Itoa(n+1)+"-"+strings.Repeat("x", n%512)))
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
-				break
+				return
 			}
 			cur = rec
+			commits.Add(1)
 		}
-		done <- n
 	}()
-	fills := 0
-	for ; ctx.Err() == nil; fills++ {
+	defer func() { close(stop); <-done }()
+	for fills := 0; fills < each || commits.Load() < each; fills++ {
+		select {
+		case <-done:
+			return
+		default:
+		}
 		got := g.fill(t, "https://forge.example/group/repo.git")
 		n, pad, _ := strings.Cut(strings.TrimPrefix(got["password"], "token-"), "-")
 		i, err := strconv.Atoi(n)
 		if err != nil || (i > 0 && pad != strings.Repeat("x", (i-1)%512)) {
 			t.Fatalf("fill = %v, want a token the writer committed", got)
 		}
-	}
-	if n := <-done; n < 2 || fills < 2 {
-		t.Errorf("the writer committed %d times and git filled %d times, want both to have run", n, fills)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -41,20 +42,33 @@ type versionReply struct {
 
 // versionFake answers each request on its version route from replies, in
 // arrival order, the last reply again once they run out, and reports each
-// arrival on arrived.
+// arrival on arrived. Clients reach it at url through wire.
 type versionFake struct {
-	server  *httptest.Server
+	wire    http.RoundTripper
+	server  *httptest.Server // nil for a fake answered in memory
 	arrived chan int
+	url     string
 	route   string
 	replies []versionReply
 	reads   int
 	mu      sync.Mutex
 }
 
+// newVersionFake serves the fake on a listener.
 func newVersionFake(t *testing.T, route string, replies ...versionReply) *versionFake {
 	t.Helper()
-	f := &versionFake{route: route, replies: replies, arrived: make(chan int, 16)}
-	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f := memVersionFake(t, route, replies...)
+	f.server = httptest.NewServer(http.HandlerFunc(f.wire.(handlerWire)))
+	t.Cleanup(f.server.Close)
+	f.wire, f.url = f.server.Client().Transport, f.server.URL
+	return f
+}
+
+// memVersionFake answers in memory, for a synctest bubble.
+func memVersionFake(t *testing.T, route string, replies ...versionReply) *versionFake {
+	t.Helper()
+	f := &versionFake{route: route, replies: replies, arrived: make(chan int, 16), url: "http://forge.example"}
+	f.wire = handlerWire(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != f.route {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -80,8 +94,7 @@ func newVersionFake(t *testing.T, route string, replies ...versionReply) *versio
 		if _, err := w.Write([]byte(reply.body)); err != nil {
 			t.Logf("writing the version answer: %v", err)
 		}
-	}))
-	t.Cleanup(f.server.Close)
+	})
 	return f
 }
 
@@ -93,7 +106,7 @@ func (f *versionFake) count() int {
 
 func versionOptions(f *versionFake, opts ...Option) []Option {
 	return append([]Option{
-		WithWireTransport(f.server.Client().Transport),
+		WithWireTransport(f.wire),
 		WithPlaintextHTTP(true),
 		WithPrivateAddresses(true),
 		WithRetries(0),
@@ -108,9 +121,9 @@ func newVersionClock() *versionClock {
 func gitlabVersionClient(t *testing.T, f *versionFake, clock *versionClock, opts ...Option) *gitlabClient {
 	t.Helper()
 	opts = versionOptions(f, opts...)
-	c, err := gitlabOpen(staticConn(t, Connection{WebBaseURL: f.server.URL}, gitlabTestToken, opts...), clock.now, opts...)
+	c, err := gitlabOpen(staticConn(t, Connection{WebBaseURL: f.url}, gitlabTestToken, opts...), clock.now, opts...)
 	if err != nil {
-		t.Fatalf("Setup: gitlabOpen(%q): %v", f.server.URL, err)
+		t.Fatalf("Setup: gitlabOpen(%q): %v", f.url, err)
 	}
 	t.Cleanup(c.core.Close)
 	return c
@@ -313,7 +326,7 @@ func TestARefusedVersionReadNeedsASignInOffGitLab(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newVersionFake(t, tc.route, unauthorized)
 			opts := versionOptions(f)
-			h, err := tc.open(staticConn(t, Connection{WebBaseURL: f.server.URL}, gitlabTestToken, opts...), newVersionClock().now, opts...)
+			h, err := tc.open(staticConn(t, Connection{WebBaseURL: f.url}, gitlabTestToken, opts...), newVersionClock().now, opts...)
 			if err != nil {
 				t.Fatalf("Setup: open: %v", err)
 			}
@@ -398,7 +411,7 @@ func TestAVersionReadSentAndBrokenIsFailed(t *testing.T) {
 			}
 		}))
 		t.Cleanup(server.Close)
-		f := &versionFake{server: server}
+		f := &versionFake{server: server, wire: server.Client().Transport, url: server.URL}
 		c := gitlabVersionClient(t, f, newVersionClock())
 		_, _, err := c.versions.need(t.Context())
 		if fe := heldFailureOf(t, err); !fe.Retryable || fe.Evidence.Detail.String() != versionFailedDetail {
@@ -498,36 +511,40 @@ func (j *joinSignal) Done() <-chan struct{} {
 // failed, KindTransient and CodeUnreachable, never a context sentinel.
 func TestAVersionReadsBoundIsItsOwn(t *testing.T) {
 	t.Run("sender_deadline", func(t *testing.T) {
-		f := newVersionFake(t, gitlabVersionRoute,
-			versionReply{body: `{"version":"17.10.0"}`, stall: make(chan struct{})},
-			versionReply{body: `{"version":"17.11.0"}`})
-		c := gitlabVersionClient(t, f, newVersionClock())
-		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		defer cancel()
-		if _, _, err := c.versions.need(ctx); !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("need = %v, want context.DeadlineExceeded", err)
-		}
-		if _, state := c.versions.held(); state != VersionUnread {
-			t.Errorf("state = %v, want unread", state)
-		}
-		if _, version, err := c.versions.need(t.Context()); err != nil || version != "17.11.0" {
-			t.Errorf("the next need = %q, %v, want 17.11.0", version, err)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			f := memVersionFake(t, gitlabVersionRoute,
+				versionReply{body: `{"version":"17.10.0"}`, stall: make(chan struct{})},
+				versionReply{body: `{"version":"17.11.0"}`})
+			c := gitlabVersionClient(t, f, newVersionClock())
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			if _, _, err := c.versions.need(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("need = %v, want context.DeadlineExceeded", err)
+			}
+			if _, state := c.versions.held(); state != VersionUnread {
+				t.Errorf("state = %v, want unread", state)
+			}
+			if _, version, err := c.versions.need(t.Context()); err != nil || version != "17.11.0" {
+				t.Errorf("the next need = %q, %v, want 17.11.0", version, err)
+			}
+		})
 	})
 	t.Run("stalled_instance", func(t *testing.T) {
-		f := newVersionFake(t, gitlabVersionRoute, versionReply{body: `{"version":"17.10.0"}`, stall: make(chan struct{})})
-		c := gitlabVersionClient(t, f, newVersionClock(), WithOperationTimeout(50*time.Millisecond))
-		_, _, first := c.versions.need(t.Context())
-		_, _, second := c.versions.need(t.Context())
-		for i, err := range []error{first, second} {
-			e := errorOf(heldFailureOf(t, err), nil)
-			if e.Kind != KindTransient || e.Code != CodeUnreachable || !e.Retryable || errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("answer %d = %v (%v, %q, retryable %v), want KindTransient, %q, retryable, no sentinel", i, err, e.Kind, e.Code, e.Retryable, CodeUnreachable)
+		synctest.Test(t, func(t *testing.T) {
+			f := memVersionFake(t, gitlabVersionRoute, versionReply{body: `{"version":"17.10.0"}`, stall: make(chan struct{})})
+			c := gitlabVersionClient(t, f, newVersionClock(), WithOperationTimeout(50*time.Millisecond))
+			_, _, first := c.versions.need(t.Context())
+			_, _, second := c.versions.need(t.Context())
+			for i, err := range []error{first, second} {
+				e := errorOf(heldFailureOf(t, err), nil)
+				if e.Kind != KindTransient || e.Code != CodeUnreachable || !e.Retryable || errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("answer %d = %v (%v, %q, retryable %v), want KindTransient, %q, retryable, no sentinel", i, err, e.Kind, e.Code, e.Retryable, CodeUnreachable)
+				}
 			}
-		}
-		if _, state := c.versions.held(); state != VersionFailed || f.count() != 1 {
-			t.Errorf("state = %v after %d reads, want failed after 1", state, f.count())
-		}
+			if _, state := c.versions.held(); state != VersionFailed || f.count() != 1 {
+				t.Errorf("state = %v after %d reads, want failed after 1", state, f.count())
+			}
+		})
 	})
 }
 

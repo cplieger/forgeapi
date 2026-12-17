@@ -73,21 +73,16 @@ func TestAWriteWhoseAnswerNeverArrivedIsOutcomeUnknownSentOnce(t *testing.T) {
 }
 
 func TestAWriteWhoseCallEndsAfterItsSendIsOutcomeUnknown(t *testing.T) {
-	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		<-release
-	}))
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { close(release) })
-	c := openTestConn(t, Config{WebBaseURL: srv.URL}, withMutations(true))
-	ctx, cancel := context.WithTimeout(Call(t.Context(), "Write"), 200*time.Millisecond)
-	defer cancel()
-	_, err := c.Do(ctx, writeRequest())
-	fe := checkOutcomeUnknown(t, err, 0)
-	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(fe.Refusal, context.DeadlineExceeded) {
-		t.Errorf("Refusal = %v, want the context's own context.DeadlineExceeded, reachable through errors.Is", fe.Refusal)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(unansweredWire), withMutations(true))
+		ctx, cancel := context.WithTimeout(Call(t.Context(), "Write"), 200*time.Millisecond)
+		defer cancel()
+		_, err := c.Do(ctx, writeRequest())
+		fe := checkOutcomeUnknown(t, err, 0)
+		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(fe.Refusal, context.DeadlineExceeded) {
+			t.Errorf("Refusal = %v, want the context's own context.DeadlineExceeded, reachable through errors.Is", fe.Refusal)
+		}
+	})
 }
 
 func TestAWriteWhoseCallEndsBeforeItsSendAnswersTheContext(t *testing.T) {

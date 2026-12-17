@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -740,20 +741,24 @@ func TestAnUnwritableAnswerIsAnError(t *testing.T) {
 }
 
 // TestOneAnswerFromOneSnapshot reads while the writer moves key a between
-// /gitlab and /other: every answer is one some committed state gives,
-// a's token where a is at /gitlab, the root's otherwise.
+// /gitlab and /other, until each has run 20 times: every answer is one some
+// committed state gives, a's token where a is at /gitlab, the root's otherwise.
 func TestOneAnswerFromOneSnapshot(t *testing.T) {
+	const each = 20
 	s := newStore(t)
 	cur := s.save(t, "a", "https://forge.example/gitlab", "a-lab-0")
 	s.save(t, "b", "https://forge.example", "b-root")
 	h := s.helper(t, &tally{}, nil)
-	ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
-	defer stop()
-	done := make(chan int, 1)
+	var commits atomic.Int64
+	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
-		n := 0
-		for ctx.Err() == nil {
-			n++
+		defer close(done)
+		for n := 1; ; n++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
 			next := record(t, "https://forge.example/other", "a-other-"+strconv.Itoa(n))
 			if n%2 == 0 {
 				next = record(t, "https://forge.example/gitlab", "a-lab-"+strconv.Itoa(n))
@@ -761,23 +766,24 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 			rec, ok, err := s.w.Replace("a", cur, next)
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
-				break
+				return
 			}
 			cur = rec
+			commits.Add(1)
 		}
-		done <- n
 	}()
-	reads := 0
-	for ctx.Err() == nil {
+	defer func() { close(stop); <-done }()
+	for reads := 0; reads < each || commits.Load() < each; reads++ {
+		select {
+		case <-done:
+			return
+		default:
+		}
 		got := get(t, h, "forge.example", "gitlab/x.git")
-		reads++
 		pw := got.attrs["password"]
 		if pw != "b-root" && (!strings.HasPrefix(pw, "a-lab-") || got.err != nil) {
 			t.Fatalf("get = %v, %q, diag %q, want a-lab-N or b-root", got.err, got.lines, got.diag)
 		}
-	}
-	if n := <-done; n < 2 || reads < 2 {
-		t.Errorf("the writer committed %d times and the helper read %d times, want both to have run", n, reads)
 	}
 }
 

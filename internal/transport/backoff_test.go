@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -31,13 +32,15 @@ func TestResendWait_doubles_with_equal_jitter_and_never_overflows(t *testing.T) 
 
 func TestBackOff_refuses_a_wait_the_deadline_cannot_hold_without_sleeping(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	if BackOff(ctx, time.Second, 1) {
-		t.Fatal("BackOff(100ms deadline, 1s, 1) = true, want false")
-	}
-	if took := time.Since(start); took > 50*time.Millisecond {
-		t.Fatalf("BackOff took %v to refuse, want under 50ms: it slept toward the deadline", took)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		if BackOff(ctx, time.Second, 1) {
+			t.Fatal("BackOff(100ms deadline, 1s, 1) = true, want false")
+		}
+		if took := time.Since(start); took != 0 {
+			t.Fatalf("BackOff took %v to refuse, want no time: it slept toward the deadline", took)
+		}
+	})
 }

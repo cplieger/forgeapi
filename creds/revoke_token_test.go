@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -150,21 +151,23 @@ func TestRevokeRecordEndsAGitLabTokenByItsSelfRoute(t *testing.T) {
 		{name: "the_call_ended_after_sending", rep: stalled, code: forgeapi.CodeUnreachable, lost: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			w := &tokenWire{routes: map[string]reply{gitlabSelf: test.rep}}
-			opts := grantOpts(w)
-			err := creds.RevokeRecord(revokeCtx(t, test.rep), gitlabConn(), staticRecord(t, gitlabConn(), "glpat-self", opts), opts...)
-			if revokeCode(err) != test.code {
-				t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
-			}
-			if test.code == forgeapi.CodeUnreachable {
-				unreachable(t, err, test.rep, test.lost)
-			}
-			if got := w.paths(); !slices.Equal(got, []string{gitlabSelf}) {
-				t.Errorf("requests = %q, want the self route once", got)
-			}
-			if auth := w.auth(gitlabSelf); len(auth) != 1 || auth[0] != "Bearer glpat-self" {
-				t.Errorf("Authorization = %q, want the record's token as a bearer", auth)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				w := &tokenWire{routes: map[string]reply{gitlabSelf: test.rep}}
+				opts := grantOpts(w)
+				err := creds.RevokeRecord(revokeCtx(t, test.rep), gitlabConn(), staticRecord(t, gitlabConn(), "glpat-self", opts), opts...)
+				if revokeCode(err) != test.code {
+					t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
+				}
+				if test.code == forgeapi.CodeUnreachable {
+					unreachable(t, err, test.rep, test.lost)
+				}
+				if got := w.paths(); !slices.Equal(got, []string{gitlabSelf}) {
+					t.Errorf("requests = %q, want the self route once", got)
+				}
+				if auth := w.auth(gitlabSelf); len(auth) != 1 || auth[0] != "Bearer glpat-self" {
+					t.Errorf("Authorization = %q, want the record's token as a bearer", auth)
+				}
+			})
 		})
 	}
 }
@@ -201,35 +204,37 @@ func TestRevokeRecordEndsAGiteaTokenByItsSelfRoute(t *testing.T) {
 		{name: "the_call_ended_after_sending", rep: stalled, code: forgeapi.CodeUnreachable, lost: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			w := &tokenWire{routes: map[string]reply{giteaSelf: test.rep}}
-			if test.rep.status == http.StatusNotFound {
-				w.routes = nil
-			}
-			opts := grantOpts(w)
-			err := creds.RevokeRecord(revokeCtx(t, test.rep), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
-			if revokeCode(err) != test.code {
-				t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
-			}
-			switch {
-			case test.code == forgeapi.CodeUnreachable:
-				unreachable(t, err, test.rep, test.lost)
-			case err != nil:
-				grantErr(t, err, codeOf(err), test.status)
-			}
-			if fe, ok := errors.AsType[*forgeapi.Error](err); ok && test.code == forgeapi.CodeGrantUnsupported {
-				if fe.Kind != forgeapi.KindUnsupported || fe.Retryable {
-					t.Errorf("RevokeRecord = kind %v, retryable %t, want unsupported and final", fe.Kind, fe.Retryable)
+			synctest.Test(t, func(t *testing.T) {
+				w := &tokenWire{routes: map[string]reply{giteaSelf: test.rep}}
+				if test.rep.status == http.StatusNotFound {
+					w.routes = nil
 				}
-				if want := "the instance ends no such credential by DELETE /token: Forgejo, Gitea before 1.27.0, or a credential that is not a Gitea access token"; fe.Message != want {
-					t.Errorf("RevokeRecord message = %q, want %q", fe.Message, want)
+				opts := grantOpts(w)
+				err := creds.RevokeRecord(revokeCtx(t, test.rep), giteaConn(), staticRecord(t, giteaConn(), giteaPlaceholder, opts), opts...)
+				if revokeCode(err) != test.code {
+					t.Fatalf("RevokeRecord = %v (code %q), want code %q", err, revokeCode(err), test.code)
 				}
-			}
-			if got := w.paths(); !slices.Equal(got, []string{giteaSelf}) {
-				t.Errorf("requests = %q, want the self route once", got)
-			}
-			if auth := w.auth(giteaSelf); len(auth) != 1 || auth[0] != "Bearer "+giteaPlaceholder {
-				t.Errorf("Authorization = %q, want the record's token as a bearer", auth)
-			}
+				switch {
+				case test.code == forgeapi.CodeUnreachable:
+					unreachable(t, err, test.rep, test.lost)
+				case err != nil:
+					grantErr(t, err, codeOf(err), test.status)
+				}
+				if fe, ok := errors.AsType[*forgeapi.Error](err); ok && test.code == forgeapi.CodeGrantUnsupported {
+					if fe.Kind != forgeapi.KindUnsupported || fe.Retryable {
+						t.Errorf("RevokeRecord = kind %v, retryable %t, want unsupported and final", fe.Kind, fe.Retryable)
+					}
+					if want := "the instance ends no such credential by DELETE /token: Forgejo, Gitea before 1.27.0, or a credential that is not a Gitea access token"; fe.Message != want {
+						t.Errorf("RevokeRecord message = %q, want %q", fe.Message, want)
+					}
+				}
+				if got := w.paths(); !slices.Equal(got, []string{giteaSelf}) {
+					t.Errorf("requests = %q, want the self route once", got)
+				}
+				if auth := w.auth(giteaSelf); len(auth) != 1 || auth[0] != "Bearer "+giteaPlaceholder {
+					t.Errorf("Authorization = %q, want the record's token as a bearer", auth)
+				}
+			})
 		})
 	}
 }

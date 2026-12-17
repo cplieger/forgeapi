@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/spec"
@@ -46,19 +47,32 @@ func readAboveFloor(ctx context.Context, c *githubClient) error {
 // ghesFake answers as GHES: /meta from meta in arrival order (the last again
 // once they run out, each arrival reported on arrived), /versions with the
 // pinned version, and /user with an account carrying userHeader.
+// Clients reach it at url through wire.
 type ghesFake struct {
-	server     *httptest.Server
+	wire       http.RoundTripper
 	arrived    chan struct{}
 	userHeader http.Header
 	counts     map[string]int
+	url        string
 	meta       []versionReply
 	mu         sync.Mutex
 }
 
+// newGHESFake serves the fake on a listener.
 func newGHESFake(t *testing.T, meta ...versionReply) *ghesFake {
 	t.Helper()
-	f := &ghesFake{meta: meta, arrived: make(chan struct{}, 16), counts: map[string]int{}, userHeader: http.Header{}}
-	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f := memGHESFake(t, meta...)
+	server := httptest.NewServer(http.HandlerFunc(f.wire.(handlerWire)))
+	t.Cleanup(server.Close)
+	f.wire, f.url = server.Client().Transport, server.URL
+	return f
+}
+
+// memGHESFake answers in memory, for a synctest bubble.
+func memGHESFake(t *testing.T, meta ...versionReply) *ghesFake {
+	t.Helper()
+	f := &ghesFake{meta: meta, arrived: make(chan struct{}, 16), counts: map[string]int{}, userHeader: http.Header{}, url: "http://forge.example"}
+	f.wire = handlerWire(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(githubHeaderRequestID, "ID")
 		w.Header().Set("Content-Type", "application/json")
 		path := r.URL.EscapedPath()
@@ -92,8 +106,7 @@ func newGHESFake(t *testing.T, meta ...versionReply) *ghesFake {
 		if _, err := w.Write([]byte(reply.body)); err != nil {
 			t.Logf("writing the answer for %s: %v", path, err)
 		}
-	}))
-	t.Cleanup(f.server.Close)
+	})
 	return f
 }
 
@@ -116,11 +129,11 @@ func (f *ghesFake) atReserve(reset time.Time) {
 
 func ghesVersionClient(t *testing.T, f *ghesFake, clock *versionClock, opts ...Option) *githubClient {
 	t.Helper()
-	base := []Option{WithWireTransport(f.server.Client().Transport), WithPlaintextHTTP(true), WithPrivateAddresses(true), WithRetries(0)}
+	base := []Option{WithWireTransport(f.wire), WithPlaintextHTTP(true), WithPrivateAddresses(true), WithRetries(0)}
 	opts = append(base, opts...)
-	c, err := githubOpen(staticConn(t, Connection{WebBaseURL: f.server.URL}, githubTestToken, opts...), clock.now, opts...)
+	c, err := githubOpen(staticConn(t, Connection{WebBaseURL: f.url}, githubTestToken, opts...), clock.now, opts...)
 	if err != nil {
-		t.Fatalf("Setup: githubOpen(%q): %v", f.server.URL, err)
+		t.Fatalf("Setup: githubOpen(%q): %v", f.url, err)
 	}
 	t.Cleanup(c.core.Close)
 	return c
@@ -389,19 +402,21 @@ func TestAWaitingRowAnswersItsOwnContext(t *testing.T) {
 // read holds nothing and starts no window, whatever came back.
 func TestASendersEndedContextHoldsNothing(t *testing.T) {
 	t.Run("deadline_before_the_answer", func(t *testing.T) {
-		f := newGHESFake(t, versionReply{body: ghes39.body, stall: make(chan struct{})}, ghes39)
-		c := ghesVersionClient(t, f, newVersionClock())
-		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-		defer cancel()
-		if err := readAboveFloor(ctx, c); !errors.Is(err, context.DeadlineExceeded) || f.sent(ghesMetaRoute) != 1 {
-			t.Errorf("readAboveFloor = %v after %d version reads, want context.DeadlineExceeded after 1", err, f.sent(ghesMetaRoute))
-		}
-		if state := ghesState(c); state != VersionUnread {
-			t.Errorf("Caps().VersionState = %v, want unread", state)
-		}
-		if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 {
-			t.Errorf("the next row = %v after %d version reads, want its own read's answer after 2", err, f.sent(ghesMetaRoute))
-		}
+		synctest.Test(t, func(t *testing.T) {
+			f := memGHESFake(t, versionReply{body: ghes39.body, stall: make(chan struct{})}, ghes39)
+			c := ghesVersionClient(t, f, newVersionClock())
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer cancel()
+			if err := readAboveFloor(ctx, c); !errors.Is(err, context.DeadlineExceeded) || f.sent(ghesMetaRoute) != 1 {
+				t.Errorf("readAboveFloor = %v after %d version reads, want context.DeadlineExceeded after 1", err, f.sent(ghesMetaRoute))
+			}
+			if state := ghesState(c); state != VersionUnread {
+				t.Errorf("Caps().VersionState = %v, want unread", state)
+			}
+			if err := readAboveFloor(t.Context(), c); err != nil || f.sent(ghesMetaRoute) != 2 {
+				t.Errorf("the next row = %v after %d version reads, want its own read's answer after 2", err, f.sent(ghesMetaRoute))
+			}
+		})
 	})
 	t.Run("ended_after_the_answer", func(t *testing.T) {
 		f := newGHESFake(t, versionReply{body: `{"installed_version":"3.8.0"}`}, ghes39)
@@ -431,26 +446,28 @@ func TestASendersEndedContextHoldsNothing(t *testing.T) {
 // KindTransient and CodeUnreachable, the next row inside the window
 // answering the same error with nothing sent.
 func TestAStalledVersionReadIsHeldFailed(t *testing.T) {
-	f := newGHESFake(t, versionReply{body: ghes39.body, stall: make(chan struct{})})
-	c := ghesVersionClient(t, f, newVersionClock(), WithOperationTimeout(50*time.Millisecond))
-	first := readAboveFloor(t.Context(), c)
-	second := readAboveFloor(t.Context(), c)
-	for i, err := range []error{first, second} {
-		e := errorOfAnswer(t, err)
-		if e.Kind != KindTransient || e.Code != CodeUnreachable || !e.Retryable || errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("answer %d = %v (%v, %q, retryable %v), want KindTransient, %q, retryable, no sentinel", i, err, e.Kind, e.Code, e.Retryable, CodeUnreachable)
+	synctest.Test(t, func(t *testing.T) {
+		f := memGHESFake(t, versionReply{body: ghes39.body, stall: make(chan struct{})})
+		c := ghesVersionClient(t, f, newVersionClock(), WithOperationTimeout(50*time.Millisecond))
+		first := readAboveFloor(t.Context(), c)
+		second := readAboveFloor(t.Context(), c)
+		for i, err := range []error{first, second} {
+			e := errorOfAnswer(t, err)
+			if e.Kind != KindTransient || e.Code != CodeUnreachable || !e.Retryable || errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("answer %d = %v (%v, %q, retryable %v), want KindTransient, %q, retryable, no sentinel", i, err, e.Kind, e.Code, e.Retryable, CodeUnreachable)
+			}
+			if want := "cannot reach the forge: the version read outlived its bound of 50ms"; e.Message != want {
+				t.Errorf("answer %d message = %q, want %q", i, e.Message, want)
+			}
 		}
-		if want := "cannot reach the forge: the version read outlived its bound of 50ms"; e.Message != want {
-			t.Errorf("answer %d message = %q, want %q", i, e.Message, want)
+		if e1, e2 := errorOfAnswer(t, first), errorOfAnswer(t, second); e1.Message != e2.Message || e1.DiagID != e2.DiagID {
+			t.Errorf("second answer = %q (%s), want the held %q (%s)", e2.Message, e2.DiagID, e1.Message, e1.DiagID)
 		}
-	}
-	if e1, e2 := errorOfAnswer(t, first), errorOfAnswer(t, second); e1.Message != e2.Message || e1.DiagID != e2.DiagID {
-		t.Errorf("second answer = %q (%s), want the held %q (%s)", e2.Message, e2.DiagID, e1.Message, e1.DiagID)
-	}
-	if state := ghesState(c); state != VersionFailed || f.sent(ghesMetaRoute) != 1 || f.sent(ghesUserRoute) != 0 {
-		t.Errorf("Caps().VersionState = %v after %d version reads and %d user reads, want failed after 1 and 0",
-			state, f.sent(ghesMetaRoute), f.sent(ghesUserRoute))
-	}
+		if state := ghesState(c); state != VersionFailed || f.sent(ghesMetaRoute) != 1 || f.sent(ghesUserRoute) != 0 {
+			t.Errorf("Caps().VersionState = %v after %d version reads and %d user reads, want failed after 1 and 0",
+				state, f.sent(ghesMetaRoute), f.sent(ghesUserRoute))
+		}
+	})
 }
 
 // TestAHeldErrorIsACopy edits the first dependent row's held denial, its
