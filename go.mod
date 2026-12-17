@@ -3,7 +3,7 @@ module github.com/cplieger/forgeapi/v3
 go 1.27.5
 
 require (
-	github.com/cplieger/go/filesafe v1.3.0-dev.5
+	github.com/cplieger/go/filesafe v1.3.0-dev.7
 	github.com/cplieger/go/httpcache v1.2.0-dev.17
 	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.18
 	github.com/cplieger/go/jsonx v1.2.0-dev.10
