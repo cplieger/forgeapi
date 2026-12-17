@@ -114,8 +114,8 @@ func (s *giteaSpy) counters() Counters {
 	}
 }
 
-// named holds the product as the witness would have named it: Forgejo by
-// the version body's mark, Gitea otherwise.
+// named holds the product Open would have established: Forgejo, marked in
+// its version body, or Gitea.
 func (c *giteaClient) named(forgejo bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -125,7 +125,6 @@ func (c *giteaClient) named(forgejo bool) {
 	}
 }
 
-// named is [giteaClient.named] on h's driver.
 func (h *giteaHarness) named(forgejo bool) { h.driver.named(forgejo) }
 
 // giteaHarness is what every test here drives: a client, the instance behind it, the

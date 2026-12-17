@@ -225,11 +225,8 @@ func TestAForgejoNamedByItsDocumentTitleWritesAsForgejo(t *testing.T) {
 }
 
 // Every rule that differs by product follows the product Open established,
-// so one named only by its API document's title, as every Gitea is, takes
-// its own: Forgejo removes a label by its name, takes its release and asset
-// inputs, locks only with a reason, filters runs by its own statuses, has no
-// forced cancel and reads an owner as an organization first at any release;
-// Gitea filters by its own statuses and refuses a waiting filter.
+// so a product named only by its API document's title, as every Gitea is,
+// takes its own rules.
 func TestAProductNamedByItsDocumentTitleTakesItsOwnRules(t *testing.T) {
 	const (
 		settings = "GET /api/v1/settings/api"
@@ -346,8 +343,7 @@ func TestAProductNamedByItsDocumentTitleTakesItsOwnRules(t *testing.T) {
 				client := f.open(t, family)
 				opened := len(f.requests())
 				err := tc.call(client)
-				// A pinned connection reads the page size before its first list,
-				// a detected one at Open; neither is a rule of the product.
+				// Where the page size is read is the path's, not the product's.
 				sent := slices.DeleteFunc(f.requests()[opened:], func(r string) bool { return r == settings })
 				if tc.refuse != "" {
 					if fe, ok := errors.AsType[*forgeapi.Error](err); !ok || fe.Code != tc.refuse || len(sent) != 0 {

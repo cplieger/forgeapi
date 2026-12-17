@@ -49,10 +49,10 @@ const (
 
 // connectionCaps is [Open]'s detection read on this family.
 //
-// A read that fails after the family is established answers its product alone
-// beside the failure, with no capability state: the product is identified, so the
-// failure is that product's rather than this family's absence, which nothing on the
-// failure itself says. Every other failure answers the zero value.
+// A context that ends after the family is established answers its product alone
+// beside the context's error, with no capability state: the product is identified,
+// so the failure is that product's rather than this family's absence, which nothing
+// on the failure itself says. Every other failure answers the zero value.
 func (c *giteaClient) connectionCaps(ctx context.Context) (ConnectionCaps, error) {
 	const op = "Open"
 	ctx = call(ctx, c.core, op, op)
@@ -218,16 +218,11 @@ func giteaRerunScope(verb string) RerunScope {
 }
 
 // resolveVersion reads the version body once per connection and holds it with the
-// client. It is what identifies the product, so every capability that turns on
-// which of the two answered reads it rather than repeating the request.
-//
-// What it accepts is the FORM both products report, three dot-separated numeric
-// components and whatever each appends to them, because a bare string is no witness
-// at all: any service answering this route with a version key would otherwise be
-// served as this family, and the routes, tables and mappings selected from here on
-// are one family's. It also records the version header, which neither product sends
-// today and either could restore, and whether the Gitea marker inside the body names
-// the other product.
+// client, with the version header and whether the body's Gitea marker names the
+// other product: the first reads the product is established from. It accepts only
+// the FORM both products report, three dot-separated numeric components and what
+// each appends, because any service answering this route with a version key would
+// otherwise be served as this family.
 func (c *giteaClient) resolveVersion(ctx context.Context) error {
 	const op = "Open"
 	c.mu.Lock()

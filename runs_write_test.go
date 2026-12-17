@@ -314,8 +314,8 @@ func TestAGiteaFamilyWriteRefusedBeforeItsVersionIsRecordedAsARefusal(t *testing
 }
 
 // A capability refusal is answered unsent as a refused request is, and the
-// call's cost it publishes is its own, nothing where it sent nothing, not the
-// cost of the read before it.
+// call's cost it publishes is its own: its version read where it made one,
+// nothing where it sent nothing, never the cost of the call before it.
 func TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost(t *testing.T) {
 	h := giteaNewHarness(t, map[string]string{
 		giteaVersionRoute: `{"version":"16.0.5+gitea-1.22.0"}`,
@@ -324,6 +324,9 @@ func TestAGiteaFamilyCapabilityRefusalIsAnsweredUnsentAtItsOwnCost(t *testing.T)
 	h.named(true)
 	if fe, ok := errors.AsType[*Error](h.client.UnlockIssue(t.Context(), giteaTestRef(), IssueRef{Number: 7})); !ok || fe.Code != CodeCapabilityUnsupported {
 		t.Fatalf("Setup: UnlockIssue on Forgejo 16 = %v, want %s after its version read", fe, CodeCapabilityUnsupported)
+	}
+	if cost := h.client.BudgetState().LastCost; cost != 1 {
+		t.Errorf("BudgetState().LastCost = %d after a refusal that read the version, want 1", cost)
 	}
 	if _, err := h.client.ReadRun(t.Context(), giteaTestRef(), RunRef{ID: 5}); err != nil || h.client.BudgetState().LastCost == 0 {
 		t.Fatalf("Setup: ReadRun = %v, last cost %d, want a read that cost", err, h.client.BudgetState().LastCost)
