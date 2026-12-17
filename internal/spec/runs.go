@@ -136,7 +136,6 @@ const (
 	fieldJobsRerun       = "jobs re-run"
 	needsRerun           = "rerun_checks"
 	needsLock            = "lock_issues"
-	swaggerRow           = "GET /swagger.v1.json"
 	giteaVersionServed   = " as the version answers, unserved where the connection holds no version and on a development, pre-release or describe build of that release; GET /api/v1/version is read first where the connection holds no version answer or its answer has lapsed, a version after a day and a refusal or failure after 10 minutes"
 	// verbAbsentBefore17 is the Forgejo departure of a verb whose route
 	// Forgejo serves from 17 alone.
