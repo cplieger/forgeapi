@@ -119,10 +119,11 @@ func serveOrigin(t *testing.T, o *origin) *httptest.Server {
 	return srv
 }
 
-// handlerWire answers each request from h in memory: a synctest bubble cannot
-// hold the socket [serveOrigin] listens on. It reports the request written to
-// the request's client trace before h runs, as net/http does before the
-// instance sees it. If the request's context has ended when h returns, it
+// handlerWire answers each request from h in memory, for a test in a synctest
+// bubble, where a goroutine blocked on [serveOrigin]'s socket is not durably
+// blocked and so keeps the bubble's clock from advancing. It reports the request
+// written to the request's client trace before h runs, as net/http does before
+// the instance sees it. If the request's context has ended when h returns, it
 // returns that error instead of the recorder's response.
 type handlerWire struct{ h http.Handler }
 

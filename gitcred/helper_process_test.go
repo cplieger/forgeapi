@@ -198,23 +198,30 @@ func TestAnOwnedDeclineStopsGitsHelperWalk(t *testing.T) {
 }
 
 // TestGitNeverReadsATornAnswer runs git while the writer, holding the lease
-// in this process, replaces the file in a loop, until each has run 10 times:
-// every answer is a token the writer committed.
+// in this process, replaces the file in a loop, until each has run 10 times
+// and a commit has landed during a fill: every answer is a token the writer
+// committed.
 func TestGitNeverReadsATornAnswer(t *testing.T) {
-	const each = 10
+	const each, maxFills = 10, 500
+	committed := func(n int64) string {
+		if n == 0 {
+			return "token-0"
+		}
+		return "token-" + strconv.FormatInt(n, 10) + "-" + strings.Repeat("x", int((n-1)%512))
+	}
 	g := newGitStore(t)
-	cur := g.save(t, "k", "https://forge.example", "token-0")
+	cur := g.save(t, "k", "https://forge.example", committed(0))
 	var commits atomic.Int64
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		for n := 0; ; n++ {
+		for n := int64(1); ; n++ {
 			select {
 			case <-stop:
 				return
 			default:
 			}
-			rec, ok, err := g.w.Replace("k", cur, record(t, "https://forge.example", "token-"+strconv.Itoa(n+1)+"-"+strings.Repeat("x", n%512)))
+			rec, ok, err := g.w.Replace("k", cur, record(t, "https://forge.example", committed(n)))
 			if err != nil || !ok {
 				t.Errorf("Replace = %v, %v", ok, err)
 				return
@@ -224,17 +231,25 @@ func TestGitNeverReadsATornAnswer(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	for fills := 0; fills < each || commits.Load() < each; fills++ {
+	overlapped := false
+	for fill := 1; fill <= maxFills; fill++ {
 		select {
 		case <-done:
 			return
 		default:
 		}
+		before := commits.Load()
 		got := g.fill(t, "https://forge.example/group/repo.git")
-		n, pad, _ := strings.Cut(strings.TrimPrefix(got["password"], "token-"), "-")
-		i, err := strconv.Atoi(n)
-		if err != nil || (i > 0 && pad != strings.Repeat("x", (i-1)%512)) {
-			t.Fatalf("fill = %v, want a token the writer committed", got)
+		after := commits.Load()
+		n, _, _ := strings.Cut(strings.TrimPrefix(got["password"], "token-"), "-")
+		i, err := strconv.ParseInt(n, 10, 64)
+		if err != nil || i < 0 || i > after+1 || got["password"] != committed(i) {
+			t.Fatalf("fill = %v after %d commits, want a token the writer committed", got, after)
+		}
+		overlapped = overlapped || after > before
+		if fill >= each && after >= each && overlapped {
+			return
 		}
 	}
+	t.Fatalf("no commit landed during any of %d fills, so none ran beside a write", maxFills)
 }

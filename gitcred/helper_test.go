@@ -741,10 +741,11 @@ func TestAnUnwritableAnswerIsAnError(t *testing.T) {
 }
 
 // TestOneAnswerFromOneSnapshot reads while the writer moves key a between
-// /gitlab and /other, until each has run 20 times: every answer is one some
-// committed state gives, a's token where a is at /gitlab, the root's otherwise.
+// /gitlab and /other, until each has run 20 times and a commit has landed
+// during a read: every answer is one some committed state gives, a's token
+// where a is at /gitlab, the root's otherwise.
 func TestOneAnswerFromOneSnapshot(t *testing.T) {
-	const each = 20
+	const each, maxReads = 20, 2_000
 	s := newStore(t)
 	cur := s.save(t, "a", "https://forge.example/gitlab", "a-lab-0")
 	s.save(t, "b", "https://forge.example", "b-root")
@@ -773,18 +774,28 @@ func TestOneAnswerFromOneSnapshot(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	for reads := 0; reads < each || commits.Load() < each; reads++ {
+	overlapped := false
+	for read := 1; read <= maxReads; read++ {
 		select {
 		case <-done:
 			return
 		default:
 		}
+		before := commits.Load()
 		got := get(t, h, "forge.example", "gitlab/x.git")
+		after := commits.Load()
 		pw := got.attrs["password"]
-		if pw != "b-root" && (!strings.HasPrefix(pw, "a-lab-") || got.err != nil) {
-			t.Fatalf("get = %v, %q, diag %q, want a-lab-N or b-root", got.err, got.lines, got.diag)
+		n, err := strconv.ParseInt(strings.TrimPrefix(pw, "a-lab-"), 10, 64)
+		lab := err == nil && n >= 0 && n%2 == 0 && n <= after+1 && pw == "a-lab-"+strconv.FormatInt(n, 10)
+		if got.err != nil || (pw != "b-root" && !lab) {
+			t.Fatalf("get = %v, %q, diag %q after %d commits, want a-lab-N for an even N committed, or b-root", got.err, got.lines, got.diag, after)
+		}
+		overlapped = overlapped || after > before
+		if read >= each && after >= each && overlapped {
+			return
 		}
 	}
+	t.Fatalf("no commit landed during any of %d reads, so none read beside a write", maxReads)
 }
 
 // TestARefreshingRecordIsNoCredential holds the writer's refresh inside its

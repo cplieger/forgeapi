@@ -42,11 +42,12 @@ type versionReply struct {
 
 // versionFake answers each request on its version route from replies, in
 // arrival order, the last reply again once they run out, and reports each
-// arrival on arrived. Clients reach it at url through wire.
+// arrival on arrived.
 type versionFake struct {
 	wire    http.RoundTripper
 	server  *httptest.Server // nil for a fake answered in memory
 	arrived chan int
+	serve   http.HandlerFunc
 	url     string
 	route   string
 	replies []versionReply
@@ -54,21 +55,19 @@ type versionFake struct {
 	mu      sync.Mutex
 }
 
-// newVersionFake serves the fake on a listener.
 func newVersionFake(t *testing.T, route string, replies ...versionReply) *versionFake {
 	t.Helper()
 	f := memVersionFake(t, route, replies...)
-	f.server = httptest.NewServer(http.HandlerFunc(f.wire.(handlerWire)))
+	f.server = httptest.NewServer(f.serve)
 	t.Cleanup(f.server.Close)
 	f.wire, f.url = f.server.Client().Transport, f.server.URL
 	return f
 }
 
-// memVersionFake answers in memory, for a synctest bubble.
 func memVersionFake(t *testing.T, route string, replies ...versionReply) *versionFake {
 	t.Helper()
 	f := &versionFake{route: route, replies: replies, arrived: make(chan int, 16), url: "http://forge.example"}
-	f.wire = handlerWire(func(w http.ResponseWriter, r *http.Request) {
+	f.serve = func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != f.route {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -94,7 +93,8 @@ func memVersionFake(t *testing.T, route string, replies ...versionReply) *versio
 		if _, err := w.Write([]byte(reply.body)); err != nil {
 			t.Logf("writing the version answer: %v", err)
 		}
-	})
+	}
+	f.wire = handlerWire(f.serve)
 	return f
 }
 

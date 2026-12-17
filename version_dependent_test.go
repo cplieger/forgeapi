@@ -47,32 +47,30 @@ func readAboveFloor(ctx context.Context, c *githubClient) error {
 // ghesFake answers as GHES: /meta from meta in arrival order (the last again
 // once they run out, each arrival reported on arrived), /versions with the
 // pinned version, and /user with an account carrying userHeader.
-// Clients reach it at url through wire.
 type ghesFake struct {
 	wire       http.RoundTripper
 	arrived    chan struct{}
 	userHeader http.Header
 	counts     map[string]int
+	serve      http.HandlerFunc
 	url        string
 	meta       []versionReply
 	mu         sync.Mutex
 }
 
-// newGHESFake serves the fake on a listener.
 func newGHESFake(t *testing.T, meta ...versionReply) *ghesFake {
 	t.Helper()
 	f := memGHESFake(t, meta...)
-	server := httptest.NewServer(http.HandlerFunc(f.wire.(handlerWire)))
+	server := httptest.NewServer(f.serve)
 	t.Cleanup(server.Close)
 	f.wire, f.url = server.Client().Transport, server.URL
 	return f
 }
 
-// memGHESFake answers in memory, for a synctest bubble.
 func memGHESFake(t *testing.T, meta ...versionReply) *ghesFake {
 	t.Helper()
 	f := &ghesFake{meta: meta, arrived: make(chan struct{}, 16), counts: map[string]int{}, userHeader: http.Header{}, url: "http://forge.example"}
-	f.wire = handlerWire(func(w http.ResponseWriter, r *http.Request) {
+	f.serve = func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(githubHeaderRequestID, "ID")
 		w.Header().Set("Content-Type", "application/json")
 		path := r.URL.EscapedPath()
@@ -106,7 +104,8 @@ func memGHESFake(t *testing.T, meta ...versionReply) *ghesFake {
 		if _, err := w.Write([]byte(reply.body)); err != nil {
 			t.Logf("writing the answer for %s: %v", path, err)
 		}
-	})
+	}
+	f.wire = handlerWire(f.serve)
 	return f
 }
 

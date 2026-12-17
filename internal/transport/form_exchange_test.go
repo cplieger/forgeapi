@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -200,17 +201,42 @@ func TestTheCallerReadsTheDispatchTheHookReads(t *testing.T) {
 }
 
 // stallingWire answers each request's status line with status, after reading
-// its body, and holds the answer's body until the request's context ends.
-func stallingWire(status int) http.RoundTripper {
-	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		wroteRequest(r)
-		_, _ = io.Copy(io.Discard, r.Body)
-		body := &lateBody{req: r, body: strings.NewReader(`{"tok`), delay: time.Hour}
-		return &http.Response{
-			StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}},
-			Body: io.NopCloser(body), Request: r,
-		}, nil
-	})
+// its body, then the first bytes of a body of unstated length whose next read
+// waits for the request's context to end; held closes on that read.
+type stallingWire struct {
+	held   chan struct{}
+	status int
+	once   sync.Once
+}
+
+func newStallingWire(status int) *stallingWire {
+	return &stallingWire{held: make(chan struct{}), status: status}
+}
+
+func (w *stallingWire) RoundTrip(r *http.Request) (*http.Response, error) {
+	wroteRequest(r)
+	_, _ = io.Copy(io.Discard, r.Body)
+	return &http.Response{
+		StatusCode: w.status, Header: http.Header{"Content-Type": {"application/json"}}, ContentLength: -1,
+		Body: io.NopCloser(&stalledBody{prefix: strings.NewReader(`{"tok`), w: w, req: r}), Request: r,
+	}, nil
+}
+
+// stalledBody serves prefix, then holds each later read until its request's
+// context ends, as a body the instance stopped sending mid-answer does.
+type stalledBody struct {
+	prefix io.Reader
+	w      *stallingWire
+	req    *http.Request
+}
+
+func (b *stalledBody) Read(p []byte) (int, error) {
+	if n, err := b.prefix.Read(p); n > 0 || !errors.Is(err, io.EOF) {
+		return n, err
+	}
+	b.w.once.Do(func() { close(b.w.held) })
+	<-b.req.Context().Done()
+	return 0, b.req.Context().Err()
 }
 
 // unansweredWire reads each request whole and answers nothing before the
@@ -266,12 +292,18 @@ func TestACallEndingWhileAnAnswerIsReadKeepsWhatMayHaveActed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(stallingWire(http.StatusCreated)),
+				wire := newStallingWire(http.StatusCreated)
+				c := openTestConn(t, Config{WebBaseURL: "http://forge.example"}, withWireTransport(wire),
 					withMutations(true), withRetries(0))
 				req := test.req()
 				ctx, cancel := context.WithTimeout(Call(t.Context(), req.Op), 300*time.Millisecond)
 				defer cancel()
 				_, err := c.Do(ctx, req)
+				select {
+				case <-wire.held:
+				default:
+					t.Errorf("the call = %v before it read past the answer's first bytes, want it ended inside the held read", err)
+				}
 				if !errors.Is(err, context.DeadlineExceeded) {
 					t.Fatalf("the call = %v, want the context's error under errors.Is", err)
 				}

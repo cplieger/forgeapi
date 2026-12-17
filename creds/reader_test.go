@@ -148,11 +148,12 @@ func TestASnapshotAnswersOneState(t *testing.T) {
 }
 
 // TestAReaderReadsBesideACommittingWriter reads while the writer replaces
-// the file as fast as it can, until each has run 100 times: every Snapshot
-// answers one published record, never a refusal because the rename landed
-// inside the reader's open.
+// the file as fast as it can, until each has run 100 times and a commit has
+// landed during a read: every Snapshot answers a record the writer
+// published, never a refusal because the rename landed inside the reader's
+// open.
 func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
-	const each = 100
+	const each, maxReads = 100, 10_000
 	dir := storeDir(t)
 	s := openStore(t, dir)
 	cur := mustCreate(t, s, "k", 0, storeRecord(t, "token-0"))
@@ -177,20 +178,29 @@ func TestAReaderReadsBesideACommittingWriter(t *testing.T) {
 		}
 	}()
 	defer func() { close(stop); <-done }()
-	for reads := 0; reads < each || commits.Load() < each; reads++ {
+	overlapped := false
+	for read := 1; read <= maxReads; read++ {
 		select {
 		case <-done:
 			return
 		default:
 		}
+		before := commits.Load()
 		snap, err := r.Snapshot(t.Context())
+		after := commits.Load()
 		if err != nil {
 			t.Fatalf("Snapshot beside a committing writer = %v, want one published state", err)
 		}
-		if tok := snap.Load("k").Record.Token.Reveal(); !strings.HasPrefix(tok, "token-") {
-			t.Fatalf("Snapshot answers token %q, want one the writer committed", tok)
+		tok := snap.Load("k").Record.Token.Reveal()
+		if n, perr := strconv.ParseInt(strings.TrimPrefix(tok, "token-"), 10, 64); perr != nil || n < 0 || n > after+1 || tok != "token-"+strconv.FormatInt(n, 10) {
+			t.Fatalf("Snapshot answers token %q after %d commits, want one the writer published", tok, after)
+		}
+		overlapped = overlapped || after > before
+		if read >= each && after >= each && overlapped {
+			return
 		}
 	}
+	t.Fatalf("no commit landed during any of %d reads, so none read beside a write", maxReads)
 }
 
 func TestTheZeroSnapshotIsAStoreWithNoFile(t *testing.T) {
