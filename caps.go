@@ -240,8 +240,8 @@ const (
 	// EvidenceSwagger is the instance's swagger document, fetched under decode
 	// bounds and cached with the connection, for a capability no cheaper
 	// source answered. No capability answers from it today: the Gitea family
-	// reads the document only for the product its title names, and answers
-	// the lock and the re-run from [EvidenceVersion].
+	// reads the document only in detection, for the product its title names,
+	// and answers the lock and the re-run from [EvidenceVersion].
 	EvidenceSwagger EvidenceSource = "swagger"
 	// EvidenceDefault is the answer when nothing else answered.
 	EvidenceDefault EvidenceSource = "default"

@@ -37,6 +37,9 @@ type giteaClient struct {
 	// connection holds none.
 	maxItems int
 	forgejo  bool
+	// noDocument reports that the document read answered 404, after which
+	// detection asks Forgejo's own version route for the product.
+	noDocument bool
 	// account is the credential's own user id, zero until an identity read
 	// answered it.
 	account int64

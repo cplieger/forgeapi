@@ -137,7 +137,30 @@ func ExposedStrategies(r *Repo) []string {
 // APIRoot is the family's API root under a web base, used where the connection
 // names no API base of its own.
 func APIRoot(web *url.URL) string {
-	return strings.TrimSuffix(web.String(), "/") + "/api/v1"
+	return strings.TrimSuffix(web.String(), "/") + restPath
+}
+
+// restPath is the REST root both products mount, and forgejoVersionPath the
+// version route Forgejo mounts beside it on every release from 1.19, whatever
+// its document switch says (forgejo-src routers/init.go:181,
+// routers/api/forgejo/v1/api.go); Gitea mounts none (gitea-src
+// routers/init.go:183-185).
+const (
+	restPath           = "/api/v1"
+	forgejoVersionPath = "/api/forgejo/v1/version"
+)
+
+// ForgejoVersionURL is Forgejo's own version route for a connection whose REST
+// root is api: api with its final /api/v1 replaced by /api/forgejo/v1/version,
+// on the API host. ok is false for a root not ending in /api/v1, beside which
+// no such route is known.
+func ForgejoVersionURL(api *url.URL) (string, bool) {
+	mount, ok := strings.CutSuffix(strings.TrimSuffix(api.Path, "/"), restPath)
+	if !ok {
+		return "", false
+	}
+	u := url.URL{Scheme: api.Scheme, Host: api.Host, Path: mount + forgejoVersionPath}
+	return u.String(), true
 }
 
 // The commit status wire shapes (modules/structs/status.go at Gitea v1.27.3

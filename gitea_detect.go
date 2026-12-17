@@ -289,29 +289,30 @@ func giteaNumericRelease(version string) bool {
 	return true
 }
 
-// establishFamily is the second witness, taken after the version body's form is the
-// first: the Gitea marker inside the body, which names the product that is not Gitea;
-// a version header, which neither product sends today and either could restore; or
-// the API document's own TITLE, which names the product on both.
-//
-// Each of the three names a product, and that is what makes it a witness. A release
-// number does not, because any service can answer one, and neither does a document
-// any service can serve: two observations of which neither identifies anybody are
-// still no identification, so the document counts only where its title says whose it
-// is. A connection with none of the three is REFUSED rather than served.
-//
-// Accepted cost, stated because it is a real loss: a Gitea-family instance whose API
-// document is switched off, or whose document titles itself something else, carries
-// no product mark on these two reads and is reported undetected rather than taken on
-// the version string alone.
+// establishFamily is the second witness, after the version body's form: the body's
+// Gitea marker, which names the product that is not Gitea; a version header, which
+// neither product sends today; the API document's TITLE; or, where the instance
+// answers the document 404, a release on Forgejo's own version route. Each names a
+// product, which a release number or a document any service can serve does not, so a
+// connection with none is REFUSED. A Gitea serving no document is among them, since
+// any server answers Forgejo's route 404 for a path it lacks: an accepted cost, which
+// a connection naming the family does not pay ([giteaClient.witness]).
 func (c *giteaClient) establishFamily(ctx context.Context, doc *giteawire.SwaggerDoc) error {
+	const op = "Open"
 	c.mu.Lock()
-	forgejo, namedBy, answer := c.forgejo, c.namedBy, c.versionAnswer
+	forgejo, namedBy, answer, noDocument := c.forgejo, c.namedBy, c.versionAnswer, c.noDocument
 	c.mu.Unlock()
-	product := giteaWitnessedProduct(namedBy, forgejo, doc)
+	route := giteaRouteUnread
+	if noDocument {
+		var err error
+		if route, err = c.forgejoRoute(ctx, op); err != nil {
+			return err
+		}
+	}
+	product := giteaWitnessedProduct(namedBy, forgejo, doc, route)
 	if product == ProductUnknown {
-		return c.undetected(ctx, "Open", answer,
-			"no second witness of this family on the instance: the version body carries neither product's own marker, no version header names one, and no API document of this family's own names the product")
+		return c.undetected(ctx, op, answer,
+			"no second witness of this family on the instance: the version body carries neither product's own marker, no version header names one, no API document of this family's own names the product, nor, where the instance serves none, a release on Forgejo's own version route; a Gitea that serves no API document opens on a connection that names FamilyGitea")
 	}
 	c.mu.Lock()
 	c.product = product
@@ -319,12 +320,14 @@ func (c *giteaClient) establishFamily(ctx context.Context, doc *giteawire.Swagge
 	return nil
 }
 
-// witness holds a pinned connection to this family before any business read:
-// the version body, then, only where neither it nor a version header names
-// the product, the API document. A version route answering no release or
-// nothing, a document naming neither product or absent, and a product other
-// than want (where want is not [ProductUnknown]) answer [CodeFamilyMismatch];
-// every other failure is answered unchanged.
+// witness holds a pinned connection to this family before any business read: the
+// version body, then, where neither it nor a version header names the product,
+// Forgejo's own version route, and no API document. The pin names the family, as on
+// GitHub and GitLab, so the route names the product: a release is Forgejo, a 404 is
+// Gitea, which mounts none. No release on the version route, any other answer on
+// Forgejo's, and a product other than want (where want is not [ProductUnknown])
+// answer [CodeFamilyMismatch]; an API base placing no such route where one is
+// needed, [CodeConnectionInvalid]; every other failure is answered unchanged.
 func (c *giteaClient) witness(ctx context.Context, want Product) error {
 	const op = "Open"
 	ctx = call(ctx, c.core, op, op)
@@ -336,18 +339,26 @@ func (c *giteaClient) witness(ctx context.Context, want Product) error {
 		}
 		return err
 	}
-	doc, err := c.productDocument(ctx, op)
-	if err != nil {
-		return err
-	}
 	c.mu.Lock()
 	forgejo, namedBy, answer := c.forgejo, c.namedBy, c.versionAnswer
 	c.mu.Unlock()
-	product := giteaWitnessedProduct(namedBy, forgejo, doc)
+	route := giteaRouteUnread
+	if !forgejo && namedBy == "" {
+		var err error
+		if route, err = c.forgejoRoute(ctx, op); err != nil {
+			return err
+		}
+	}
+	product := giteaWitnessedProduct(namedBy, forgejo, nil, route)
+	if product == ProductUnknown && route == giteaRouteAbsent {
+		product = ProductGitea
+	}
 	switch {
+	case route == giteaRouteUnplaced:
+		return localError(CodeConnectionInvalid, "the version body names no product, and a Gitea-family API base URL that does not end in /api/v1 places no Forgejo version route beside it to name one")
 	case product == ProductUnknown:
 		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeFamilyMismatch, codes.KindUnsupported,
-			"neither the version body nor an API document names Gitea or Forgejo, which the connection's family names")
+			"neither the version body nor Forgejo's own version route names Gitea or Forgejo, which the connection's family names: the route answered neither a release nor a 404")
 	case want != ProductUnknown && product != want:
 		return c.core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeFamilyMismatch, codes.KindUnsupported,
 			"the instance names another product than the known instance's")
@@ -359,14 +370,18 @@ func (c *giteaClient) witness(ctx context.Context, want Product) error {
 }
 
 // giteaWitnessedProduct is the product the first witness names, in the evidence order: a
-// version header, then the version body's marker, then the API document's title. No
-// document names nobody, and neither does one titled for something else.
-func giteaWitnessedProduct(namedBy string, marker bool, doc *giteawire.SwaggerDoc) Product {
+// version header, then the version body's marker, then a release on Forgejo's own
+// version route, then the API document's title. No document names nobody, and
+// neither does one titled for something else. Nor does the route's 404: any server
+// answers one for a path it lacks, so only a pinned family reads it as Gitea's.
+func giteaWitnessedProduct(namedBy string, marker bool, doc *giteawire.SwaggerDoc, route giteaRouteAnswer) Product {
 	switch {
 	case namedBy == giteaHeaderForgejoVersion, namedBy == "" && marker:
 		return ProductForgejo
 	case namedBy == giteaHeaderGiteaVersion:
 		return ProductGitea
+	case route == giteaRouteRelease:
+		return ProductForgejo
 	case doc == nil:
 		return ProductUnknown
 	case strings.Contains(doc.Info.Title, giteaTitleForgejo):
@@ -408,8 +423,8 @@ func (c *giteaClient) heldSwagger() *giteawire.SwaggerDoc {
 // resolveSwagger fetches the document once per connection and holds its
 // title, never per call and never per repository: a repeated read of a
 // document this size would dominate every other figure in the budget. A 404
-// is held as a document naming nothing; an answer that does not decode is no
-// error, answers nil and holds nothing.
+// is held as a document naming nothing, and as the instance serving none; an
+// answer that does not decode is no error, answers nil and holds nothing.
 func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteawire.SwaggerDoc, error) {
 	if doc := c.heldSwagger(); doc != nil {
 		return doc, nil
@@ -423,6 +438,9 @@ func (c *giteaClient) resolveSwagger(ctx context.Context, op string) (*giteawire
 	if err != nil {
 		var fe *transport.Failure
 		if ok := giteaAsForgeError(err, &fe); ok && fe.Kind == codes.KindNotFound {
+			c.mu.Lock()
+			c.noDocument = true
+			c.mu.Unlock()
 			return c.holdSwagger(&giteawire.SwaggerDoc{}), nil
 		}
 		return nil, err
@@ -439,6 +457,52 @@ func (c *giteaClient) holdSwagger(doc *giteawire.SwaggerDoc) *giteawire.SwaggerD
 	c.swagger = doc
 	c.mu.Unlock()
 	return doc
+}
+
+// giteaRouteAnswer is what Forgejo's own version route answered, unread
+// where nothing asked it.
+type giteaRouteAnswer int
+
+const (
+	giteaRouteUnread giteaRouteAnswer = iota
+	// giteaRouteRelease is a version body opening with a release, which
+	// names Forgejo.
+	giteaRouteRelease
+	// giteaRouteAbsent is the route's 404.
+	giteaRouteAbsent
+	// giteaRouteNeither is a body carrying no release.
+	giteaRouteNeither
+	// giteaRouteUnplaced is an API base not ending in /api/v1, beside which
+	// no such route is known, so nothing was sent.
+	giteaRouteUnplaced
+)
+
+// forgejoRoute reads Forgejo's own version route beside the REST root, on the
+// API host and with the connection's credential as every other API read: on an
+// instance that requires sign-in, Forgejo answers it only to a signed-in
+// caller (forgejo-src routers/api/shared/middleware.go:42-45). Its 404 is an
+// answer here, and every other failure is the read's own. An API base that
+// does not end in /api/v1 places no such route, and one guessed elsewhere
+// would carry the credential off the API host, so nothing is sent for it.
+func (c *giteaClient) forgejoRoute(ctx context.Context, op string) (giteaRouteAnswer, error) {
+	target, ok := giteawire.ForgejoVersionURL(c.core.APIBase())
+	if !ok {
+		return giteaRouteUnplaced, nil
+	}
+	var body giteawire.Version
+	if _, err := c.core.Do(ctx, declare(c.core, "GET /api/forgejo/v1/version", &transport.Request{
+		Op: op, Method: http.MethodGet, AbsoluteURL: target, Into: &body,
+	})); err != nil {
+		var fe *transport.Failure
+		if ok := giteaAsForgeError(err, &fe); ok && fe.Kind == codes.KindNotFound {
+			return giteaRouteAbsent, nil
+		}
+		return giteaRouteUnread, err
+	}
+	if !giteaNumericRelease(body.Version) {
+		return giteaRouteNeither, nil
+	}
+	return giteaRouteRelease, nil
 }
 
 // giteaMaxSwaggerBytes bounds the one document that is legitimately large: the two

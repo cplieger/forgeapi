@@ -240,14 +240,24 @@ func TestOpenEndsOnADetectionReadTheValidationRefuses(t *testing.T) {
 			want:   []string{versionRoute},
 		},
 		{
-			name: "a_pinned_gitea_document_repeating_a_member", family: forgeapi.FamilyGitea,
+			name:   "a_walked_gitea_document_repeating_a_member",
 			routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":"Gitea API","title":"Gitea API"},"paths":{}}`},
-			want:   []string{versionRoute, documentRoute},
+			want:   append(slices.Clone(walk), documentRoute),
 		},
 		{
-			name: "a_pinned_gitea_document_repeating_a_path_case_folded", family: forgeapi.FamilyGitea,
+			name:   "a_walked_gitea_document_repeating_a_path_case_folded",
 			routes: map[string]string{versionRoute: giteaVersion, documentRoute: `{"info":{"title":"Gitea API"},"paths":{"/a":{},"/A":{}}}`},
-			want:   []string{versionRoute, documentRoute},
+			want:   append(slices.Clone(walk), documentRoute),
+		},
+		{
+			name: "a_pinned_forgejo_route_repeating_a_member", family: forgeapi.FamilyGitea,
+			routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"17.0.3","Version":"17.0.3"}`},
+			want:   []string{versionRoute, forgejoVersionRoute},
+		},
+		{
+			name: "a_pinned_forgejo_route_with_trailing_data", family: forgeapi.FamilyGitea,
+			routes: map[string]string{versionRoute: giteaVersion, forgejoVersionRoute: `{"version":"17.0.3"} {}`},
+			want:   []string{versionRoute, forgejoVersionRoute},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
