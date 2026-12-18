@@ -173,33 +173,38 @@ func TestGitHubReadFileRefusesAPathThatIsNoRegularFile(t *testing.T) {
 func TestGitHubRepoReadsRefuseTheirInputsBeforeAnyRequest(t *testing.T) {
 	for _, test := range []struct {
 		name, ref, path, code string
-		opts                  []ReadOption
+		// list is ListDir's code, none where ListDir takes the input or the
+		// row holds a read option.
+		list string
+		opts []ReadOption
 	}{
-		{"zero", "", "", CodeRequestInvalid, nil},
-		{"empty_path", "main", "", CodeRequestInvalid, nil},
-		{"leading_separator", "main", "/docs/a.txt", CodeRequestInvalid, nil},
-		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, nil},
-		{"space", "main", "docs/a b.txt", CodeRequestInvalid, nil},
-		{"encoded_separator", "main", "docs%2Fa.txt", CodeRequestInvalid, nil},
-		{"ref", "../main", "docs/a.txt", CodeRefInvalid, nil},
-		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithMaxBytes(0)}},
-		{"reviews", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithReviews(true)}},
+		{"zero", "", "", CodeRequestInvalid, CodeRefInvalid, nil},
+		{"empty_path", "main", "", CodeRequestInvalid, "", nil},
+		{"root_spelled_dot", "main", ".", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"root_spelled_slash", "main", "/", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"leading_separator", "main", "/docs/a.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"space", "main", "docs/a b.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"encoded_separator", "main", "docs%2Fa.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"ref", "../main", "docs/a.txt", CodeRefInvalid, CodeRefInvalid, nil},
+		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, "", []ReadOption{WithMaxBytes(0)}},
+		{"reviews", "main", "docs/a.txt", CodeRequestInvalid, "", []ReadOption{WithReviews(true)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, filesRoutes())
-			_, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: test.ref, Path: test.path}, test.opts...)
+			_, err := h.client.ReadFile(t.Context(), githubTestRef(), TreePath{Ref: test.ref, Path: test.path}, test.opts...)
 			if fe := asError(t, err); fe.Code != test.code {
-				t.Errorf("readFile = %v, want %s", err, test.code)
+				t.Errorf("ReadFile = %v, want %s", err, test.code)
 			}
 			if sent := h.instance.arrived(); len(sent) != 0 {
-				t.Errorf("readFile sent %v, want nothing", sent)
+				t.Errorf("ReadFile sent %v, want nothing", sent)
 			}
-			if test.opts != nil {
+			if test.list == "" {
 				return
 			}
-			_, err = h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: test.ref, Path: test.path})
-			if fe := asError(t, err); fe.Code != test.code || len(h.instance.arrived()) != 0 {
-				t.Errorf("listDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.code)
+			_, err = h.client.ListDir(t.Context(), githubTestRef(), TreePath{Ref: test.ref, Path: test.path})
+			if fe := asError(t, err); fe.Code != test.list || len(h.instance.arrived()) != 0 {
+				t.Errorf("ListDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.list)
 			}
 		})
 	}
@@ -468,6 +473,44 @@ func TestGitHubListDirListsADirectorysEntries(t *testing.T) {
 		h = githubNewHarness(t, filesRoutes())
 		if _, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: path}); asError(t, err).Code != CodePathKindRefused {
 			t.Errorf("listDir(%s) = %v, want path_kind_refused", path, err)
+		}
+	}
+}
+
+func TestGitHubListDirListsTheRootForTheEmptyPath(t *testing.T) {
+	h := githubNewHarness(t, filesRoutes())
+	root := TreePath{Ref: "main"}
+	first, err := h.client.ListDir(t.Context(), githubTestRef(), root, WithPageBound(2))
+	want := []DirEntry{
+		{Name: "docs", Path: "docs", SHA: filesDocs, Kind: EntryDir, Size: CountUnknown},
+		{Name: "link", Path: "link", SHA: filesLink, Kind: EntrySymlink, Size: 4},
+	}
+	if err != nil || !slices.Equal(first.Items, want) || first.Next == "" || first.Partial != nil {
+		t.Fatalf("listDir(the root) at a bound of 2 = (%+v, %v), want %+v and a continuation", first, err, want)
+	}
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{filesPin, filesResolve, filesObject, filesRootGET}) {
+		t.Errorf("ListDir(the root) sent %v, want the pin, the resolve, the commit and the root tree", sent)
+	}
+	before := len(h.instance.arrived())
+	rest, err := h.client.ListDir(t.Context(), githubTestRef(), root, WithPageBound(2), WithAfter(first.Next))
+	if want := []DirEntry{
+		{Name: "sub", Path: "sub", SHA: filesPinned, Kind: EntrySubmodule, Size: CountUnknown},
+		{Name: "odd", Path: "odd", SHA: filesOdd, Kind: EntryKindUnknown, Size: CountUnknown},
+	}; err != nil || !slices.Equal(rest.Items, want) || rest.Next != "" {
+		t.Errorf("the root's second page = (%+v, %v), want %+v and no continuation", rest, err, want)
+	}
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{filesRootGET}) {
+		t.Errorf("the root's second page sent %v, want the pinned root tree's read alone", sent)
+	}
+	docs, err := h.client.ListDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2))
+	if err != nil || docs.Next == "" {
+		t.Fatalf("listDir(docs) at a bound of 2 = (%+v, %v), want a continuation", docs, err)
+	}
+	for path, next := range map[string]Cursor{"docs": first.Next, "": docs.Next} {
+		before := len(h.instance.arrived())
+		_, err := h.client.ListDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: path}, WithPageBound(2), WithAfter(next))
+		if fe := asError(t, err); fe.Code != CodeCursorInvalid || len(h.instance.arrived()) != before {
+			t.Errorf("ListDir(%q) resumed with the other directory's continuation = %v, want %s with nothing sent", path, err, CodeCursorInvalid)
 		}
 	}
 }

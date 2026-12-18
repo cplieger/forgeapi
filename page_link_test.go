@@ -15,6 +15,7 @@ func TestParseNextLinkReadsTheLinkFieldGrammar(t *testing.T) {
 		name   string
 		lines  []string
 		target string
+		query  string
 		linked bool
 		unread bool
 	}{
@@ -23,25 +24,28 @@ func TestParseNextLinkReadsTheLinkFieldGrammar(t *testing.T) {
 		{name: "previous_only", lines: []string{`</x?after=a>; rel="prev"`}},
 		{name: "a_later_rel_or_an_extension_parameter", lines: []string{`</x?after=a>; rel=prev; x-rel=next; rel=next`}},
 		{name: "an_extension_relation", lines: []string{`</x?after=a>; rel="urn:example:next"`}},
-		{name: "canonical", lines: []string{`<https://x/t?page_token=a>; rel="next", <https://x/t?page_token=z>; rel="last"`}, target: "https://x/t?page_token=a", linked: true},
-		{name: "a_token_relation_and_a_comma_in_the_target", lines: []string{`</x?after=b&label=a,b>; rel=next`}, target: "/x?after=b&label=a,b", linked: true},
-		{name: "a_quoted_pair", lines: []string{`</x?after=b>; rel="ne\xt"`}, target: "/x?after=b", linked: true},
-		{name: "several_lines_and_whitespace", lines: []string{`, </x?after=a>; rel=prev, `, "\t, </x?after=b> \t; \tREL\t = \t\"last Next\" ,"}, target: "/x?after=b", linked: true},
-		{name: "a_decoy_in_a_quoted_value", lines: []string{`</x?after=a>; title="look \", </x?after=wrong>; rel=next"; rel=prev, </x?after=b>; rel=next`}, target: "/x?after=b", linked: true},
-		{name: "extension_parameters", lines: []string{`</x?after=b>; title="a, b"; type="text/plain"; flag; rel=next`}, target: "/x?after=b", linked: true},
-		{name: "obs_text_and_a_later_bare_rel", lines: []string{"</x?after=b>; title=\"\xff\"; rel=next; rel"}, target: "/x?after=b", linked: true},
-		{name: "an_anchored_link_of_another_relation", lines: []string{`</x?after=a>; rel=prev; anchor="/else", </x?after=b>; rel=next`}, target: "/x?after=b", linked: true},
-		{name: "encoded_brackets", lines: []string{`</x?after=%3C%3E%C3%A9>; rel=next`}, target: "/x?after=%3C%3E%C3%A9", linked: true},
+		{name: "canonical", lines: []string{`<https://x/t?page_token=a>; rel="next", <https://x/t?page_token=z>; rel="last"`}, target: "https://x/t?page_token=a", query: "page_token=a", linked: true},
+		{name: "a_token_relation_and_a_comma_in_the_target", lines: []string{`</x?after=b&label=a,b>; rel=next`}, target: "/x?after=b&label=a,b", query: "after=b&label=a,b", linked: true},
+		{name: "a_quoted_pair", lines: []string{`</x?after=b>; rel="ne\xt"`}, target: "/x?after=b", query: "after=b", linked: true},
+		{name: "several_lines_and_whitespace", lines: []string{`, </x?after=a>; rel=prev, `, "\t, </x?after=b> \t; \tREL\t = \t\"last Next\" ,"}, target: "/x?after=b", query: "after=b", linked: true},
+		{name: "a_decoy_in_a_quoted_value", lines: []string{`</x?after=a>; title="look \", </x?after=wrong>; rel=next"; rel=prev, </x?after=b>; rel=next`}, target: "/x?after=b", query: "after=b", linked: true},
+		{name: "extension_parameters", lines: []string{`</x?after=b>; title="a, b"; type="text/plain"; flag; rel=next`}, target: "/x?after=b", query: "after=b", linked: true},
+		{name: "obs_text_and_a_later_bare_rel", lines: []string{"</x?after=b>; title=\"\xff\"; rel=next; rel"}, target: "/x?after=b", query: "after=b", linked: true},
+		{name: "an_anchored_link_of_another_relation", lines: []string{`</x?after=a>; rel=prev; anchor="/else", </x?after=b>; rel=next`}, target: "/x?after=b", query: "after=b", linked: true},
+		{name: "encoded_brackets", lines: []string{`</x?after=%3C%3E%C3%A9>; rel=next`}, target: "/x?after=%3C%3E%C3%A9", query: "after=%3C%3E%C3%A9", linked: true},
 		{name: "no_query", lines: []string{`</x>; rel=next`}, target: "/x", linked: true},
 		{name: "an_empty_reference", lines: []string{`<>; rel=next`}, target: "", linked: true},
-		{name: "relations_between_two_spaces", lines: []string{`</x?after=b>; rel="prev  next"`}, target: "/x?after=b", linked: true},
-		{name: "an_extension_relation_beside_next", lines: []string{`</x?after=b>; rel="https://example.com/rel/x Next"`}, target: "/x?after=b", linked: true},
+		{name: "relations_between_two_spaces", lines: []string{`</x?after=b>; rel="prev  next"`}, target: "/x?after=b", query: "after=b", linked: true},
+		{name: "an_extension_relation_beside_next", lines: []string{`</x?after=b>; rel="https://example.com/rel/x Next"`}, target: "/x?after=b", query: "after=b", linked: true},
 		{name: "an_escape_that_does_not_parse", lines: []string{`</x?after=%zz>; rel=next`}, unread: true},
 		{name: "a_malformed_target_on_another_relation", lines: []string{`</x%zz>; rel=prev, </x?after=b>; rel=next`}, unread: true},
+		{name: "a_target_on_another_relation_that_does_not_parse", lines: []string{`<https://[::1/x>; rel=prev, </x?after=b>; rel=next`}, unread: true},
 		{name: "a_byte_outside_rfc_3986_in_the_target", lines: []string{`</x?after=a|b>; rel=next`}, unread: true},
 		{name: "a_relation_name_outside_the_registered_form", lines: []string{`</x?after=b>; rel="next invalid_name"`}, unread: true},
 		{name: "a_comma_inside_a_relation", lines: []string{`</x?after=b>; rel="next,prev"`}, unread: true},
 		{name: "a_leading_space_in_a_relation_list", lines: []string{`</x?after=b>; rel=" next"`}, unread: true},
+		{name: "a_trailing_space_in_a_relation_list", lines: []string{`</x?after=b>; rel="next "`}, unread: true},
+		{name: "a_relation_name_led_by_a_digit", lines: []string{`</x?after=b>; rel="2nd next"`}, unread: true},
 		{name: "an_extension_relation_outside_rfc_3986", lines: []string{`</x?after=b>; rel="urn:x|y next"`}, unread: true},
 		{name: "two_links_with_no_comma", lines: []string{`</x?after=b>; rel=next </y>; rel=prev`}, unread: true},
 		{name: "a_malformed_element_after_the_next_link", lines: []string{`</x?after=b&label=a,b>; rel=next, </broken`}, unread: true},
@@ -72,12 +76,12 @@ func TestParseNextLinkReadsTheLinkFieldGrammar(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			next, err := parseNextLink(http.Header{headerLink: test.lines})
-			got := ""
+			got, query := "", ""
 			if next != nil {
-				got = next.String()
+				got, query = next.String(), next.RawQuery
 			}
-			if errors.Is(err, errLinkUnread) != test.unread || (err != nil && !test.unread) || (next != nil) != test.linked || got != test.target {
-				t.Errorf("parseNextLink(%q) = (%q, linked %v, %v), want %q, linked %v, unread %v", test.lines, got, next != nil, err, test.target, test.linked, test.unread)
+			if errors.Is(err, errLinkUnread) != test.unread || (err != nil && !test.unread) || (next != nil) != test.linked || got != test.target || query != test.query {
+				t.Errorf("parseNextLink(%q) = (%q, query %q, linked %v, %v), want %q, query %q, linked %v, unread %v", test.lines, got, query, next != nil, err, test.target, test.query, test.linked, test.unread)
 			}
 		})
 	}

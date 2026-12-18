@@ -145,30 +145,35 @@ func TestGiteaReadFileRefusesAPathThatIsNoRegularFile(t *testing.T) {
 func TestGiteaRepoReadsRefuseTheirInputsBeforeAnyRequest(t *testing.T) {
 	for _, test := range []struct {
 		name, ref, path, code string
-		opts                  []ReadOption
+		// list is ListDir's code, none where ListDir takes the input or the
+		// row holds a read option.
+		list string
+		opts []ReadOption
 	}{
-		{"zero", "", "", CodeRequestInvalid, nil},
-		{"empty_path", "main", "", CodeRequestInvalid, nil},
-		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, nil},
-		{"ref", "../main", "docs/a.txt", CodeRefInvalid, nil},
-		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithMaxBytes(0)}},
-		{"reviews", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithReviews(true)}},
+		{"zero", "", "", CodeRequestInvalid, CodeRefInvalid, nil},
+		{"empty_path", "main", "", CodeRequestInvalid, "", nil},
+		{"root_spelled_dot", "main", ".", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"root_spelled_slash", "main", "/", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"ref", "../main", "docs/a.txt", CodeRefInvalid, CodeRefInvalid, nil},
+		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, "", []ReadOption{WithMaxBytes(0)}},
+		{"reviews", "main", "docs/a.txt", CodeRequestInvalid, "", []ReadOption{WithReviews(true)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := giteaTargetHarness(t, giteaFiles())
-			_, err := h.driver.readFile(t.Context(), giteaTestRef(), TreePath{Ref: test.ref, Path: test.path}, test.opts...)
+			_, err := h.client.ReadFile(t.Context(), giteaTestRef(), TreePath{Ref: test.ref, Path: test.path}, test.opts...)
 			if fe := asError(t, err); fe.Code != test.code {
-				t.Errorf("readFile = %v, want %s", err, test.code)
+				t.Errorf("ReadFile = %v, want %s", err, test.code)
 			}
 			if sent := h.instance.arrived(); len(sent) != 0 {
-				t.Errorf("readFile sent %v, want nothing", sent)
+				t.Errorf("ReadFile sent %v, want nothing", sent)
 			}
-			if test.opts != nil {
+			if test.list == "" {
 				return
 			}
-			_, err = h.driver.listDir(t.Context(), giteaTestRef(), TreePath{Ref: test.ref, Path: test.path})
-			if fe := asError(t, err); fe.Code != test.code || len(h.instance.arrived()) != 0 {
-				t.Errorf("listDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.code)
+			_, err = h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: test.ref, Path: test.path})
+			if fe := asError(t, err); fe.Code != test.list || len(h.instance.arrived()) != 0 {
+				t.Errorf("ListDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.list)
 			}
 		})
 	}
@@ -425,6 +430,50 @@ func TestGiteaListDirListsADirectorysEntries(t *testing.T) {
 	empty, err := giteaTargetHarness(t, replies).driver.listDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs/img"})
 	if err != nil || empty.Items == nil || len(empty.Items) != 0 || empty.Next != "" || empty.Partial != nil || empty.Total == nil || *empty.Total != 0 {
 		t.Errorf("listDir of an empty directory = (%+v, %v), want an empty list, complete, total 0", empty, err)
+	}
+}
+
+func TestGiteaListDirListsTheRootForTheEmptyPath(t *testing.T) {
+	first := gtAt + "git/trees/" + filesCommit + "?page=1&per_page=2"
+	second := gtAt + "git/trees/" + filesCommit + "?page=2&per_page=2"
+	replies := giteaFiles()
+	replies[first] = gtTree(filesCommit, 1, 4, gtEntry(filesBlob, "top.txt", "100644", 5), gtEntry(filesDocs, "docs", "040000", 0))
+	replies[second] = gtTree(filesCommit, 2, 4, gtEntry(filesLink, "link", "120000", 6), gtEntry(filesPinned, "sub", "160000", 0))
+	replies[gtDocsAt(1)] = gtTree(filesDocs, 1, 3, gtEntry(filesBlob, "a.txt", "100644", 5), gtEntry(filesScript, "run.sh", "100755", 0))
+	h := giteaTargetHarness(t, replies)
+	root := TreePath{Ref: "main"}
+	page, err := h.client.ListDir(t.Context(), giteaTestRef(), root, WithPageBound(2))
+	want := []DirEntry{
+		{Name: "top.txt", Path: "top.txt", SHA: filesBlob, Kind: EntryFile, Size: 5},
+		{Name: "docs", Path: "docs", SHA: filesDocs, Kind: EntryDir, Size: CountUnknown},
+	}
+	if err != nil || !slices.Equal(page.Items, want) || page.Next == "" || page.Total == nil || *page.Total != 4 {
+		t.Fatalf("listDir(the root) at a bound of 2 = (%+v, %v), want %+v, total 4 and a continuation", page, err, want)
+	}
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{gtResolve, first}) {
+		t.Errorf("ListDir(the root) sent %v, want the resolve and the commit's tree at the page bound", sent)
+	}
+	before := len(h.instance.arrived())
+	rest, err := h.client.ListDir(t.Context(), giteaTestRef(), root, WithPageBound(2), WithAfter(page.Next))
+	if want := []DirEntry{
+		{Name: "link", Path: "link", SHA: filesLink, Kind: EntrySymlink, Size: 6},
+		{Name: "sub", Path: "sub", SHA: filesPinned, Kind: EntrySubmodule, Size: CountUnknown},
+	}; err != nil || !slices.Equal(rest.Items, want) || rest.Next != "" {
+		t.Errorf("the root's second page = (%+v, %v), want %+v and no continuation", rest, err, want)
+	}
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{second}) {
+		t.Errorf("the root's second page sent %v, want the pinned tree's second page alone", sent)
+	}
+	docs, err := h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2))
+	if err != nil || docs.Next == "" {
+		t.Fatalf("listDir(docs) at a bound of 2 = (%+v, %v), want a continuation", docs, err)
+	}
+	for path, next := range map[string]Cursor{"docs": page.Next, "": docs.Next} {
+		before := len(h.instance.arrived())
+		_, err := h.client.ListDir(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: path}, WithPageBound(2), WithAfter(next))
+		if fe := asError(t, err); fe.Code != CodeCursorInvalid || len(h.instance.arrived()) != before {
+			t.Errorf("ListDir(%q) resumed with the other directory's continuation = %v, want %s with nothing sent", path, err, CodeCursorInvalid)
+		}
 	}
 }
 

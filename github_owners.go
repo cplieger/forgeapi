@@ -249,9 +249,6 @@ func (c *githubClient) installedOwners(ctx context.Context, op string, w *github
 	return Page[Owner]{Items: items, Next: next, Partial: c.listPartial(resp, len(items), next, current)}, nil
 }
 
-// installedRows is the owners an installations page names that answered
-// does not hold, an enterprise account dropped, since it owns no
-// repositories.
 func (c *githubClient) installedRows(ctx context.Context, op string, resp *transport.Response, rows []githubwire.RestInstallation, answered map[int64]struct{}) ([]Owner, error) {
 	items := make([]Owner, 0, len(rows))
 	for i := range rows {
@@ -259,7 +256,7 @@ func (c *githubClient) installedRows(ctx context.Context, op string, resp *trans
 		if a == nil {
 			return nil, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
 		}
-		if a.Login == "" && a.Slug != "" {
+		if a.Login == "" && a.Slug != "" { // an enterprise account owns no repositories
 			continue
 		}
 		o := Owner{ForgeID: a.ID, Login: a.Login, Kind: ownerKindOf(a.Type), WebURL: a.WebURL}

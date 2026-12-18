@@ -160,30 +160,35 @@ func TestGitLabReadFileKeepsTheFamilysNotFoundForAProvenDirectoryAnswered404(t *
 func TestGitLabRepoReadsRefuseTheirInputsBeforeAnyRequest(t *testing.T) {
 	for _, test := range []struct {
 		name, ref, path, code string
-		opts                  []ReadOption
+		// list is ListDir's code, none where ListDir takes the input or the
+		// row holds a read option.
+		list string
+		opts []ReadOption
 	}{
-		{"zero", "", "", CodeRequestInvalid, nil},
-		{"empty_path", "main", "", CodeRequestInvalid, nil},
-		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, nil},
-		{"ref", "../main", "docs/a.txt", CodeRefInvalid, nil},
-		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithMaxBytes(0)}},
-		{"reviews", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithReviews(true)}},
+		{"zero", "", "", CodeRequestInvalid, CodeRefInvalid, nil},
+		{"empty_path", "main", "", CodeRequestInvalid, "", nil},
+		{"root_spelled_dot", "main", ".", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"root_spelled_slash", "main", "/", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, CodeRequestInvalid, nil},
+		{"ref", "../main", "docs/a.txt", CodeRefInvalid, CodeRefInvalid, nil},
+		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, "", []ReadOption{WithMaxBytes(0)}},
+		{"reviews", "main", "docs/a.txt", CodeRequestInvalid, "", []ReadOption{WithReviews(true)}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := gitlabTargetHarness(t, gitlabFiles())
-			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: test.ref, Path: test.path}, test.opts...)
+			_, err := h.client.ReadFile(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: test.ref, Path: test.path}, test.opts...)
 			if fe := asError(t, err); fe.Code != test.code {
-				t.Errorf("readFile = %v, want %s", err, test.code)
+				t.Errorf("ReadFile = %v, want %s", err, test.code)
 			}
 			if sent := h.instance.arrived(); len(sent) != 0 {
-				t.Errorf("readFile sent %v, want nothing", sent)
+				t.Errorf("ReadFile sent %v, want nothing", sent)
 			}
-			if test.opts != nil {
+			if test.list == "" {
 				return
 			}
-			_, err = h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: test.ref, Path: test.path})
-			if fe := asError(t, err); fe.Code != test.code || len(h.instance.arrived()) != 0 {
-				t.Errorf("listDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.code)
+			_, err = h.client.ListDir(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: test.ref, Path: test.path})
+			if fe := asError(t, err); fe.Code != test.list || len(h.instance.arrived()) != 0 {
+				t.Errorf("ListDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.list)
 			}
 		})
 	}
@@ -450,6 +455,54 @@ func TestGitLabListDirListsADirectorysEntries(t *testing.T) {
 		if sent := h.instance.arrived(); !slices.Equal(sent, test.walk) {
 			t.Errorf("listDir(%s) sent %v, want %v", test.path, sent, test.walk)
 		}
+	}
+}
+
+func TestGitLabListDirListsTheRootForTheEmptyPath(t *testing.T) {
+	first := glAt + "tree?pagination=keyset&per_page=2&ref=" + filesCommit
+	second := glAt + "tree?page_token=tok2&pagination=keyset&per_page=2&ref=" + filesCommit
+	replies := gitlabFiles()
+	replies[first] = gitlabReply{link: glNext, body: "[" + glEntry(filesBlob, "top.txt", "100644") + "," + glEntry(filesDocs, "docs", "040000") + "]"}
+	replies[second] = gitlabReply{body: "[" + glEntry(filesLink, "link", "120000") + "," + glEntry(filesPinned, "sub", "160000") + "]"}
+	replies[glAt+"tree?pagination=keyset&path=docs&per_page=2&ref="+filesCommit] = gitlabReply{link: glNext, body: "[" + glEntry(filesBlob, "docs/a.txt", "100644") + "," + glEntry(filesScript, "docs/run.sh", "100755") + "]"}
+	h := gitlabTargetHarness(t, replies)
+	repo, root := gitlabRepoRef("example/example"), TreePath{Ref: "main"}
+	page, err := h.client.ListDir(t.Context(), repo, root, WithPageBound(2))
+	want := []DirEntry{
+		{Name: "top.txt", Path: "top.txt", SHA: filesBlob, Kind: EntryFile, Size: CountUnknown},
+		{Name: "docs", Path: "docs", SHA: filesDocs, Kind: EntryDir, Size: CountUnknown},
+	}
+	if err != nil || !slices.Equal(page.Items, want) || page.Next == "" {
+		t.Fatalf("listDir(the root) at a bound of 2 = (%+v, %v), want %+v and a continuation", page, err, want)
+	}
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{glResolve, first}) {
+		t.Errorf("ListDir(the root) sent %v, want the resolve and the root's listing", sent)
+	}
+	before := len(h.instance.arrived())
+	rest, err := h.client.ListDir(t.Context(), repo, root, WithPageBound(2), WithAfter(page.Next))
+	if want := []DirEntry{
+		{Name: "link", Path: "link", SHA: filesLink, Kind: EntrySymlink, Size: CountUnknown},
+		{Name: "sub", Path: "sub", SHA: filesPinned, Kind: EntrySubmodule, Size: CountUnknown},
+	}; err != nil || !slices.Equal(rest.Items, want) || rest.Next != "" {
+		t.Errorf("the root's second page = (%+v, %v), want %+v and no continuation", rest, err, want)
+	}
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{second}) {
+		t.Errorf("the root's second page sent %v, want the pinned commit's root listing by the page token alone", sent)
+	}
+	docs, err := h.client.ListDir(t.Context(), repo, TreePath{Ref: "main", Path: "docs"}, WithPageBound(2))
+	if err != nil || docs.Next == "" {
+		t.Fatalf("listDir(docs) at a bound of 2 = (%+v, %v), want a continuation", docs, err)
+	}
+	for path, next := range map[string]Cursor{"docs": page.Next, "": docs.Next} {
+		before := len(h.instance.arrived())
+		_, err := h.client.ListDir(t.Context(), repo, TreePath{Ref: "main", Path: path}, WithPageBound(2), WithAfter(next))
+		if fe := asError(t, err); fe.Code != CodeCursorInvalid || len(h.instance.arrived()) != before {
+			t.Errorf("ListDir(%q) resumed with the other directory's continuation = %v, want %s with nothing sent", path, err, CodeCursorInvalid)
+		}
+	}
+	replies[first] = gitlabReply{body: "[" + glEntry(filesBlob, "docs/top.txt", "100644") + "]"}
+	if got, err := gitlabTargetHarness(t, replies).client.ListDir(t.Context(), repo, root, WithPageBound(2)); asError(t, err).Code != CodeAnswerMismatch || len(got.Items) != 0 || got.Next != "" {
+		t.Errorf("ListDir(the root) answered a row whose path is not its name = (%+v, %v), want %s and no page", got, err, CodeAnswerMismatch)
 	}
 }
 

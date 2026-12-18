@@ -33,8 +33,10 @@ func readNextLink(ctx context.Context, core *transport.Conn, op string, answer *
 // parseNextLink reads a link field, its lines joined, as RFC 8288 section 3
 // writes it: the target of the link whose first rel lists the next
 // relation, nil where none does. It is [errLinkUnread] where the field
-// breaks that grammar, a target is no URI reference or a link carries no
-// valid rel, and where two links or an anchored one name the next relation.
+// breaks that grammar, a link carries no valid rel, two links or an
+// anchored one name the next relation, or a target breaks RFC 3986's
+// bytes or escapes or [url.Parse]; RFC 3986's component grammar is not
+// checked.
 func parseNextLink(header http.Header) (*url.URL, error) {
 	l := linkScanner{s: strings.Join(header.Values(headerLink), ",")}
 	var next *url.URL
@@ -99,7 +101,6 @@ func (l *linkScanner) space() {
 	}
 }
 
-// target is a link's bracketed URI reference, parsed.
 func (l *linkScanner) target() (*url.URL, bool) {
 	if !l.take('<') {
 		return nil, false

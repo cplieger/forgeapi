@@ -8,7 +8,9 @@ Every list answers a `Page`. It holds the `Items`, a `Next` cursor that `WithAft
 
 A page can hold fewer rows than `WithPageBound` asked for and still carry `Next`. A family asks for fewer rows where its instance serves fewer: Gitea and Forgejo ask for at most the page size the instance states, GitHub's `ListReleases` asks for at most 25 rows, and the GitHub documents behind `ListPRs` and `ListMyPRs` ask for at most 30 and 15 rows, sizes measured to answer within GitHub's own limits. `WithVisibility` drops rows after they are read where the forge cannot filter them. So walk until `Next` is empty. On GitHub, a full page of `ListRepos` answered from the [read cache](read-cache.md) always carries `Next`, so such a walk can end on a page with no row.
 
-A GitHub REST list and GitLab's repository tree listing read their next page from the `Link` header. A page whose `Link` header is not one RFC 8288 writes, or names two next pages, fails with `CodeAnswerMismatch`: such a header can neither prove the list complete nor name the page after it.
+Some lists read the `Link` header. On GitHub, the lists read over REST page by number, `ListOwners` and `ListRuns` among them, read from it whether a page follows, and a list paged by cursor, such as the Dependabot alerts `github/security`'s `ListFindings` reads, takes its next cursor from it. GitHub's `ListDir` reads none: it reads the directory's tree once and cuts it into pages itself. On GitLab, the repository tree walk behind `ReadFile` and `ListDir` takes its next page from the `Link` header.
+
+The library reads the whole `Link` header of such a page. The page fails with `CodeAnswerMismatch` where the library cannot parse the header, where two links name a next page, or where the next link carries an anchor. Such a header can neither prove the list complete nor show what follows.
 
 A partial page names its `PartialReason`:
 
@@ -43,10 +45,12 @@ Equal counts and unique keys do not prove a list whole: a row that left and anot
 
 ## Continuations
 
-Pass a `Next` back only to the call that produced it, on a client for the same API base. Every continuation names the call and the connection that produced it, which means the family, the API base URL, the operation, the repository, the owner scope and every filter: visibility, state, labels, review request, run state, since bound and tag prefix. Handed to a call that differs in any of them, it is refused with `CodeCursorInvalid` before any request.
+Pass a `Next` back only to the call that produced it, on a client for the same API base. Every continuation names the call and the connection that produced it, which means the family, the API base URL, the operation, the repository, the owner scope, every filter (visibility, state, labels, review request, run state, since bound and tag prefix) and, on `ListDir`, the ref and the path. Handed to a call that differs in any of them, it is refused with `CodeCursorInvalid` before any request.
 
 The API base is compared after its scheme and host are lowercased, a default port is dropped and a trailing slash is trimmed. So a continuation survives a restart and resumes on any client built for the same base. A client that names the same instance by another host name starts the walk again.
 
-A list read over REST counts its pages by number, so its continuation also names the page bound. Resumed under another page bound, it is refused the same way, and the message names the bound the walk began at. On Gitea and Forgejo it also names the page size the walk asked the instance for. A connection that would ask for another size refuses it before any page is requested. To change a REST walk's page bound, start it again from the first page.
+A list read over REST by page number, `ListDir` on Gitea and Forgejo included, names the page bound in its continuation too. Resumed under another page bound, it is refused the same way, and the message names the bound the walk began at. On Gitea and Forgejo it also names the page size the walk asked the instance for. A connection that would ask for another size refuses it before any page is requested. To change such a walk's page bound, start it again from the first page.
+
+A few REST lists continue from a position that resumes at any page bound instead: GitHub's `ListDir` from an entry of the tree its first page read, GitLab's `ListDir` from the forge's page token, and a GitHub list paged by cursor, such as the Dependabot alerts, from that cursor.
 
 A list read over GraphQL continues from the forge's own position, which resumes at any page bound. On GitHub, `ListRepos` under `WithOwner`, `ListPRs` and the search behind `ListMyPRs` and `ListMyIssues` are such lists, and so is `ListPRs` on GitLab.

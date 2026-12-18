@@ -97,7 +97,7 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, at TreePath, op
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	names, err := repoPath(at.Path)
+	names, err := dirPath(at.Path)
 	if err == nil {
 		err = ValidateRef(at.Ref)
 	}
@@ -128,7 +128,7 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, at TreePath, op
 		return Page[DirEntry]{}, err
 	}
 	for i := range listed.entries {
-		listed.entries[i].Path = at.Path + "/" + listed.entries[i].Name
+		listed.entries[i].placeIn(at.Path)
 	}
 	page := Page[DirEntry]{Items: listed.entries, Total: new(listed.total)}
 	if listed.more {

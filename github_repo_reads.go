@@ -105,7 +105,7 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, at TreePath, o
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	names, err := repoPath(at.Path)
+	names, err := dirPath(at.Path)
 	if err == nil {
 		err = ValidateRef(at.Ref)
 	}
@@ -141,7 +141,7 @@ func (c *githubClient) dirPage(pages transport.PageCall, tree, path string, list
 	end := offset + min(bound, len(entries)-offset)
 	page := Page[DirEntry]{Items: make([]DirEntry, 0, end-offset)}
 	for _, e := range entries[offset:end] {
-		e.Path = path + "/" + e.Name
+		e.placeIn(path)
 		page.Items = append(page.Items, e)
 	}
 	switch {

@@ -20,14 +20,16 @@ import (
 
 // TreePath names a path in the commit a ref resolves to, as
 // [Client.ReadFile] and [Client.ListDir] take it. Both fields take
-// [ValidateRef]'s form and are checked before any request, the path
-// first, so the zero value is refused [CodeRequestInvalid].
+// [ValidateRef]'s form, ListDir's empty path aside, and are checked before
+// any request, the path first: the zero value is refused
+// [CodeRequestInvalid] by ReadFile and [CodeRefInvalid] by ListDir.
 type TreePath struct {
 	// Ref is a branch, a tag or a commit id, as [Client.ResolveRef] takes
 	// it; another is refused [CodeRefInvalid].
 	Ref string
-	// Path is a path below the repository's root, its components joined by
-	// "/"; another is refused [CodeRequestInvalid].
+	// Path is a path from the repository's root, its components joined by
+	// "/", or on ListDir alone the empty path, which names the root itself;
+	// another is refused [CodeRequestInvalid].
 	Path string
 }
 
@@ -151,6 +153,20 @@ func repoPath(path string) ([]string, error) {
 		return nil, fe
 	}
 	return strings.Split(path, "/"), nil
+}
+
+func dirPath(path string) ([]string, error) {
+	if path == "" {
+		return nil, nil
+	}
+	return repoPath(path)
+}
+
+func (e *DirEntry) placeIn(dir string) {
+	e.Path = e.Name
+	if dir != "" {
+		e.Path = dir + "/" + e.Name
+	}
 }
 
 // entryKinds are the kinds git's canonical tree entry modes name.
@@ -330,13 +346,13 @@ func (c *Client) ReadFile(ctx context.Context, repo RepoRef, at TreePath, opts .
 	return v, errOf(err)
 }
 
-// ListDir lists one page of the directory at at.Path, below the root, in
-// the commit at.Ref resolves to, walked to as [Client.ReadFile] walks and
-// refused as it is, a last component that is no directory included, so the
-// root itself is not listed. Its continuation pins
-// the directory's tree, so later pages read that snapshot with no resolve,
-// and one minted for another call is refused [CodeCursorInvalid] before
-// any request. It takes [WithPageBound] and [WithAfter].
+// ListDir lists one page of the directory at at.Path, the repository's
+// root where it is empty, in the commit at.Ref resolves to, walked to as
+// [Client.ReadFile] walks and refused as it is, a last component that is
+// no directory included. Its continuation pins the directory's tree, so
+// later pages read that snapshot with no resolve, and one minted for
+// another call is refused [CodeCursorInvalid] before any request. It takes
+// [WithPageBound] and [WithAfter].
 //
 // Per forge:
 //

@@ -97,7 +97,7 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, at TreePath, o
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	names, err := repoPath(at.Path)
+	names, err := dirPath(at.Path)
 	if err == nil {
 		err = ValidateRef(at.Ref)
 	}
@@ -120,9 +120,6 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, at TreePath, o
 	entries, next, resp, err := c.treePage(ctx, op, repo, sha, at.Path, min(set.PageBound, gitlabTreePageMax), token)
 	if err != nil {
 		return Page[DirEntry]{}, err
-	}
-	for i := range entries {
-		entries[i].Path = at.Path + "/" + entries[i].Name
 	}
 	page := Page[DirEntry]{Items: entries}
 	if next != "" {
@@ -266,7 +263,8 @@ func (c *gitlabClient) treePage(ctx context.Context, op string, repo RepoRef, sh
 	entries := make([]DirEntry, 0, len(rows))
 	for _, row := range rows {
 		entry, ok := treeEntry(row.Name, row.ID, row.Mode, nil, len(sha))
-		if !ok || row.Path != strings.TrimPrefix(path+"/"+row.Name, "/") {
+		entry.placeIn(path)
+		if !ok || row.Path != entry.Path {
 			return nil, "", resp, treeMismatch(ctx, c.core, op, resp)
 		}
 		entries = append(entries, entry)

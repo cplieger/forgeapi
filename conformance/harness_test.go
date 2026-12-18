@@ -462,7 +462,7 @@ func (w *wire) queryHolds(raw string) bool {
 
 func TestAQueryPinHoldsOnlyAWellFormedRequest(t *testing.T) {
 	ref := "abc"
-	w := wire{Query: map[string]*string{"ref": &ref, "path": nil}}
+	w := wire{Method: http.MethodGet, Path: "/x", Query: map[string]*string{"ref": &ref, "path": nil}}
 	for raw, want := range map[string]bool{
 		"ref=abc":            true,
 		"ref=abc&per_page=2": true,
@@ -470,11 +470,13 @@ func TestAQueryPinHoldsOnlyAWellFormedRequest(t *testing.T) {
 		"ref=other":          false,
 		"ref=abc&ref=abc":    false,
 		"ref=abc&path=docs":  false,
+		"ref=abc&path=":      false,
 		"ref=abc&path=%zz":   false,
 		"ref=abc&ref=%zz":    false,
 	} {
-		if got := w.queryHolds(raw); got != want {
-			t.Errorf("queryHolds(%q) = %v, want %v", raw, got, want)
+		r := &http.Request{Method: http.MethodGet, URL: &url.URL{Path: "/x", RawQuery: raw}}
+		if got := w.matches(r, nil); got != want {
+			t.Errorf("matches(GET /x?%s) = %v, want %v", raw, got, want)
 		}
 	}
 }

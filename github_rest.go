@@ -269,9 +269,6 @@ func (c *githubClient) restList(ctx context.Context, row, scope string, set *tra
 	return next, c.restPartial(resp, walk, rows, next), nil
 }
 
-// restPartial is a REST page's marker: [githubClient.listPartial]'s, else
-// on a last page whose walk was served fewer rows than the Window rows
-// states, [PartialResultWindow].
 func (c *githubClient) restPartial(resp *transport.Response, walk githubRestWalk, rows link.PageRows, next Cursor) *Partial {
 	partial := c.listPartial(resp, rows.Answered, next, walk.page)
 	if served := (walk.page-1)*walk.size + rows.Answered; partial == nil && next == "" && rows.Window != nil && served < *rows.Window {
@@ -419,12 +416,7 @@ func (w githubRestWalk) here() Cursor {
 }
 
 // nextAfter is the continuation for the page after this one, empty where the list
-// is complete, given the rows the page answered before any was dropped. The witness
-// is this product's own link header, read for the presence of a next relation
-// rather than for the URL it carries. A revalidated page's link header is the held
-// one: this product's 304 omits it and its ETag covers the body alone (measured), so
-// rows added beyond an unchanged page leave both as they were. A full revalidated
-// page therefore continues too, and the next page's own read answers what follows.
+// is complete, given the rows the page answered before any was dropped.
 func (w githubRestWalk) nextAfter(ctx context.Context, core *transport.Conn, op string, resp *transport.Response, rows int) (Cursor, error) {
 	more, err := githubMore(ctx, core, op, resp, rows >= w.size)
 	if err != nil || !more {
@@ -434,9 +426,12 @@ func (w githubRestWalk) nextAfter(ctx context.Context, core *transport.Conn, op 
 }
 
 // githubMore reports whether a REST list page, full or not, has a page
-// after it. The next link is a witness, never an address: it names the
-// repository by an id no selector here pins, so resuming from it would
-// report a rename on page two of every list.
+// after it. The next link is a witness, never an address: a walk resumes
+// on the route it pinned, by page number, so no address the forge writes
+// is sent. A revalidated page's link is the held one, since GitHub's 304
+// omits it and its ETag covers the body alone (measured): rows added past
+// an unchanged page change neither, so a full revalidated page continues
+// and the next page's own read answers what follows.
 func githubMore(ctx context.Context, core *transport.Conn, op string, resp *transport.Response, full bool) (bool, error) {
 	linked, err := readNextLink(ctx, core, op, resp)
 	if err != nil {

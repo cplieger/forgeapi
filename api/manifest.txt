@@ -430,8 +430,8 @@ DestinationOf: creds.NewAppJWTSource
 DiagIDLength: creds.TestEveryStoredSourceFailureIsTheSources (test)
 DirEntry: forgeapi.Client.ListDir
 DirEntry.Kind: forgeapi.giteaClient.dirTree
-DirEntry.Name: forgeapi.giteaClient.listDir
-DirEntry.Path: forgeapi.giteaClient.listDir
+DirEntry.Name: forgeapi.DirEntry.placeIn
+DirEntry.Path: forgeapi.DirEntry.placeIn
 DirEntry.SHA: forgeapi.giteaClient.dirTree
 DirEntry.Size: forgeapi.treeEntry
 Discarder: creds._
