@@ -13,9 +13,16 @@ import (
 // route and the CommitRollup document resolve by its id, by a branch of
 // Branches, or by a tag naming it.
 type Commit struct {
-	SHA      string
-	Message  string
+	// AuthoredAt and CommittedAt are the git author's and committer's times.
+	AuthoredAt  time.Time
+	CommittedAt time.Time
+	SHA         string
+	Message     string
+	// Author is the git author's name.
+	Author   string
 	Branches []string
+	// Parents are the parents' ids, in the order the commit records them.
+	Parents []string
 }
 
 // Status is one commit status
@@ -65,7 +72,7 @@ func (s *Commits) Add(repo string, c *Commit) {
 		s.commits = map[string][]Commit{}
 	}
 	held := *c
-	held.Branches = slices.Clone(c.Branches)
+	held.Branches, held.Parents = slices.Clone(c.Branches), slices.Clone(c.Parents)
 	s.commits[repo] = append(s.commits[repo], held)
 }
 
@@ -99,6 +106,7 @@ func (s *Commits) Statuses(repo, sha string) []Status {
 
 func (s *Commits) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", authed(s.read))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", authed(s.object))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
 }
 
@@ -119,14 +127,19 @@ func (s *Commits) resolve(repo, ref string) (Commit, bool) {
 	return Commit{}, false
 }
 
-// read answers the commit a ref names, 422 where none
-// (https://docs.github.com/en/rest/commits/commits#get-a-commit).
+// read answers the commit a ref names, its id alone under [shaMedia], 422
+// where none (https://docs.github.com/en/rest/commits/commits#get-a-commit).
 func (s *Commits) read(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	c, ok := s.resolve(repoOf(r), r.PathValue("ref"))
 	s.mu.Unlock()
-	if !ok {
+	switch {
+	case !ok:
 		raw(w, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+r.PathValue("ref")+`","documentation_url":"https://docs.github.com/rest/commits/commits#get-a-commit","status":"422"}`)
+		return
+	case r.Header.Get("Accept") == shaMedia:
+		w.Header().Set("Content-Type", shaMedia)
+		raw(w, http.StatusOK, c.SHA)
 		return
 	}
 	send(w, map[string]any{
@@ -134,6 +147,36 @@ func (s *Commits) read(w http.ResponseWriter, r *http.Request) {
 		keyCommit: map[string]any{keyMessage: c.Message},
 	})
 }
+
+// object answers the git commit object of id sha, 404 where the fake holds
+// none (https://docs.github.com/en/rest/git/commits#get-a-commit-object).
+func (s *Commits) object(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	held := s.commits[repoOf(r)]
+	i := slices.IndexFunc(held, func(c Commit) bool { return c.SHA == r.PathValue(keySHA) })
+	var c Commit
+	if i >= 0 {
+		c = held[i]
+	}
+	s.mu.Unlock()
+	if i < 0 {
+		raw(w, http.StatusNotFound, errorBody(http.StatusNotFound))
+		return
+	}
+	parents := make([]map[string]any, len(c.Parents))
+	for j, p := range c.Parents {
+		parents[j] = map[string]any{keySHA: p}
+	}
+	send(w, map[string]any{
+		keySHA: c.SHA, keyWebURL: s.f.web + "/" + repoOf(r) + "/commit/" + c.SHA, keyMessage: c.Message,
+		keyAuthor: map[string]any{keyName: c.Author, keyDate: stamp(c.AuthoredAt)}, "committer": map[string]any{keyDate: stamp(c.CommittedAt)},
+		"parents": parents,
+	})
+}
+
+// shaMedia is the media type under which the commit route answers the
+// commit's id alone, as text.
+const shaMedia = "application/vnd.github.sha"
 
 // statusStates is the states a status write takes
 // (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status).

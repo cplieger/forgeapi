@@ -108,10 +108,7 @@ func (c *giteaClient) removeLabels(ctx context.Context, repo RepoRef, target Lab
 	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/issues/{index}/labels", addr, rest, nil, &carried); err != nil {
 		return err
 	}
-	if moved, err := c.listMoved(ctx, op, addr); err != nil || moved != nil {
-		if err == nil {
-			err = c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
-		}
+	if err := c.movedAt(ctx, op, addr); err != nil {
 		return err
 	}
 	return c.removeCarried(ctx, op, "/repos/"+repo.Selector+rest+"/", carried, names)

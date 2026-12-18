@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -28,18 +27,7 @@ func (c *githubClient) resolveRef(ctx context.Context, repo RepoRef, ref string)
 	if err != nil {
 		return Commit{}, err
 	}
-	record, err := c.gitCommit(ctx, op, repo, sha, &moved)
-	if err != nil {
-		return Commit{}, err
-	}
-	parents := make([]string, 0, len(record.Parents))
-	for _, p := range record.Parents {
-		parents = append(parents, p.SHA)
-	}
-	return Commit{
-		SHA: record.SHA, Message: record.Message, Author: record.Author.Name,
-		AuthoredAt: record.Author.Date, CommittedAt: record.Committer.Date, WebURL: record.WebURL, Parents: parents,
-	}, nil
+	return c.gitCommit(ctx, op, repo, sha, &moved)
 }
 
 // commitSHA is the full id of the commit ref names, read as text.
@@ -57,38 +45,32 @@ func (c *githubClient) commitSHA(ctx context.Context, op string, repo RepoRef, r
 	if sha := string(resp.Body); fullCommitID(sha) {
 		return sha, nil
 	}
-	return "", c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-		"the commit read answered no full commit id")
+	return "", commitMismatch(ctx, c.core, op, resp)
 }
 
 // gitCommit is the git commit object of sha, which must answer that id.
-func (c *githubClient) gitCommit(ctx context.Context, op string, repo RepoRef, sha string, moved *githubRename) (githubwire.GitCommit, error) {
+func (c *githubClient) gitCommit(ctx context.Context, op string, repo RepoRef, sha string, moved *githubRename) (Commit, error) {
 	var record githubwire.GitCommit
 	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/git/commits/")), transport.Segment(sha))
 	if err != nil {
-		return record, err
+		return Commit{}, err
 	}
 	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/git/commits/{sha}", &transport.Request{
 		Op: op, Method: http.MethodGet, Built: path, Into: &record,
 	})
 	if refused := c.repoAnswer(ctx, op, resp, err, moved); refused != nil {
-		return record, refused
+		return Commit{}, refused
 	}
-	if record.SHA != sha {
-		return record, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-			"the commit object read answered another commit")
+	parents := make([]string, 0, len(record.Parents))
+	for _, p := range record.Parents {
+		parents = append(parents, p.SHA)
 	}
-	return record, nil
-}
-
-// repoAnswer is one repository-addressed read's verdict: its failure, or
-// the stale refusal of a repository that moved, carrying its new home.
-func (c *githubClient) repoAnswer(ctx context.Context, op string, resp *transport.Response, err error, moved *githubRename) error {
-	if stale := c.followMove(ctx, op, resp, err, moved); stale != nil {
-		return stale
+	commit := Commit{
+		SHA: record.SHA, Message: record.Message, Author: record.Author.Name,
+		AuthoredAt: record.Author.Date, CommittedAt: record.Committer.Date, WebURL: record.WebURL, Parents: parents,
 	}
-	if moved.read {
-		return c.stale(ctx, op, resp, moved)
+	if record.SHA != sha || !fullCommit(&commit) {
+		return Commit{}, commitMismatch(ctx, c.core, op, resp)
 	}
-	return nil
+	return commit, nil
 }

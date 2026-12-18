@@ -155,6 +155,7 @@ type Fake struct {
 const (
 	keyLogin           = "login"
 	keyName            = "name"
+	keyDate            = "date"
 	keyID              = "id"
 	keyType            = "type"
 	keyWebURL          = "html_url"

@@ -317,7 +317,7 @@ var operations = slices.Concat([]operation{
 			}
 		},
 	},
-}, workItemOperations, pullOperations, pullWriteOperations, pullEditOperations, mergeOperations, repoWriteOperations)
+}, workItemOperations, pullOperations, pullWriteOperations, pullEditOperations, mergeOperations, repoWriteOperations, repoReadOperations)
 
 // budgetAfterPrelude is the budget a client reports after the case's prelude,
 // beside the requests that prelude sent.

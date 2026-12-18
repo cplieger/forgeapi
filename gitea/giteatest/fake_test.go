@@ -63,7 +63,10 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 		CreatedAt: day, UpdatedAt: day.Add(24 * time.Hour),
 	})
 	f.Pulls.AddBranch(repo, &giteatest.Branch{Name: "main"})
-	f.Checks.AddCommit(repo, &giteatest.Commit{SHA: sha, Branches: []string{"main", "example-feature", "example-other"}})
+	f.Checks.AddCommit(repo, &giteatest.Commit{
+		SHA: sha, Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature", "example-other"},
+		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	})
 	f.Checks.AddStatus(repo, sha, &giteatest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
 	})

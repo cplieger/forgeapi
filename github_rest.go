@@ -131,14 +131,8 @@ type githubRename struct {
 // becomes the moved refusal carrying what the further read resolved.
 func (c *githubClient) readRepoJSON(ctx context.Context, op, row, path string, query url.Values, out any) error {
 	var moved githubRename
-	resp, err := c.readMovedJSON(ctx, op, row, path, query, out, &moved)
-	if err != nil {
-		return err
-	}
-	if moved.read {
-		return c.stale(ctx, op, resp, &moved)
-	}
-	return nil
+	resp, err := c.readJSON(ctx, op, row, path, query, out)
+	return c.repoAnswer(ctx, op, resp, err, &moved)
 }
 
 // readMovedJSON is readJSON for a repository-addressed route on a call whose ANSWER
@@ -166,6 +160,19 @@ func (c *githubClient) followMove(ctx context.Context, op string, resp *transpor
 		moved.to = c.newHomeOf(ctx, op, moved.forgeID)
 	}
 	if moved.to == nil || err != nil {
+		return c.stale(ctx, op, resp, moved)
+	}
+	return nil
+}
+
+// repoAnswer is [githubClient.followMove]'s verdict for a read whose answer
+// declares no move carrier: a followed hop is the moved refusal, carrying the
+// new home where the further read resolved it.
+func (c *githubClient) repoAnswer(ctx context.Context, op string, resp *transport.Response, err error, moved *githubRename) error {
+	if stale := c.followMove(ctx, op, resp, err, moved); stale != nil {
+		return stale
+	}
+	if moved.read {
 		return c.stale(ctx, op, resp, moved)
 	}
 	return nil

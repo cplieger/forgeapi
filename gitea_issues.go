@@ -97,12 +97,8 @@ func (c *giteaClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRe
 	if err := c.readAt(ctx, op, "GET /repos/{owner}/{repo}/issues/{index}", addr, "/issues/"+strconv.Itoa(issue.Number), nil, &record); err != nil {
 		return Issue{}, err
 	}
-	moved, err := c.listMoved(ctx, op, addr)
-	if err != nil {
+	if err := c.movedAt(ctx, op, addr); err != nil {
 		return Issue{}, err
-	}
-	if moved != nil {
-		return Issue{}, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
 	}
 	if record.PullRequest != nil {
 		return Issue{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, "", codes.KindNotFound,

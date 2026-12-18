@@ -127,6 +127,19 @@ func (c *giteaClient) repoAt(address string) *RepoRef {
 	return &ref
 }
 
+// movedAt is the stale refusal of a repository whose read through addr
+// followed a move, with its new home, nil where none moved.
+func (c *giteaClient) movedAt(ctx context.Context, op string, addr *giteaAddress) error {
+	moved, err := c.listMoved(ctx, op, addr)
+	switch {
+	case err != nil:
+		return err
+	case moved != nil:
+		return c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+	}
+	return nil
+}
+
 // stale is the refusal of a read whose repository moved, naming the new home where the
 // followed read answered it; without one the remedy is relisting.
 func (c *giteaClient) stale(ctx context.Context, op string, answer *transport.Response, to *Repository, forgeID int64) error {

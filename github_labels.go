@@ -127,12 +127,9 @@ func (c *githubClient) checkDefined(ctx context.Context, op string, repo RepoRef
 	query := url.Values{"page": {"1"}, githubKeyPerPage: {strconv.Itoa(githubLabelPageMax)}}
 	var rows []githubwire.RestLabel
 	var moved githubRename
-	resp, err := c.readMovedJSON(ctx, op, "GET /repos/{owner}/{repo}/labels", githubRepoRoute(repo, "/labels"), query, &rows, &moved)
-	if err != nil {
-		return err
-	}
-	if moved.read {
-		return c.stale(ctx, op, resp, &moved)
+	resp, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/labels", githubRepoRoute(repo, "/labels"), query, &rows)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return refused
 	}
 	for _, name := range names {
 		if !slices.ContainsFunc(rows, func(r githubwire.RestLabel) bool { return r.Name == name }) {

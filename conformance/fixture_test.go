@@ -14,7 +14,7 @@ import (
 // TestEveryCaseHasALoadableFixture holds the fixture set to the table's shape and to
 // the recording rules: one fixture per case, each naming the capture it was cut
 // from and the date that capture was read, each declaring at least one route, and
-// each route carrying a body the JSON decoder accepts.
+// each route carrying a body the JSON decoder accepts or a text answer.
 //
 // It runs with no client, so it reports a fixture defect on a tree where every
 // operation panics, which is the tree this suite was written against.
@@ -35,7 +35,7 @@ func TestEveryCaseHasALoadableFixture(t *testing.T) {
 				if w.Status < 200 || w.Status > 299 {
 					t.Errorf("%s route %d answers %d, want a 2xx: a case asserting the normalized contract is served the successful arm", f.path, i, w.Status)
 				}
-				if !json.Valid(w.Body) {
+				if w.Text == "" && !json.Valid(w.Body) {
 					t.Errorf("%s route %d carries a body the JSON decoder refuses", f.path, i)
 				}
 			}

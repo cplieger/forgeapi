@@ -89,11 +89,8 @@ func (c *githubClient) readRelease(ctx context.Context, op, row string, path tra
 	var record githubwire.RestRelease
 	resp, err := c.send(ctx, row, &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &record})
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return Release{}, stale
-	}
-	if moved.read {
-		return Release{}, c.stale(ctx, op, resp, &moved)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return Release{}, refused
 	}
 	return c.normalizeRelease(&record), nil
 }
@@ -291,20 +288,8 @@ func (c *githubClient) tagCommit(ctx context.Context, op string, repo RepoRef, t
 		}
 		target = record.DefaultBranch
 	}
-	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/commits/")), transport.Ref(target))
-	if err != nil {
-		return "", err
-	}
-	var commit githubwire.RestCommitID
-	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/commits/{ref}", &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &commit})
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return "", stale
-	}
-	if moved.read {
-		return "", c.stale(ctx, op, resp, &moved)
-	}
-	return commit.SHA, nil
+	return c.commitSHA(ctx, op, repo, target, &moved)
 }
 
 func (c *githubClient) deleteTag(ctx context.Context, repo RepoRef, name string) error {

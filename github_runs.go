@@ -491,11 +491,8 @@ func (c *githubClient) readRun(ctx context.Context, repo RepoRef, run RunRef) (R
 	resp, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/actions/runs/{run}",
 		githubRepoRoute(repo, "/actions/runs/"+strconv.FormatInt(run.ID, 10)), nil, &record)
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return Run{}, stale
-	}
-	if moved.read {
-		return Run{}, c.stale(ctx, op, resp, &moved)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return Run{}, refused
 	}
 	return c.normalizeRun(&record, repo), nil
 }

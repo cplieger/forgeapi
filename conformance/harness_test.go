@@ -297,10 +297,17 @@ type fixture struct {
 // family send the wrong one and be answered anyway. A path segment spelled {}
 // matches any one segment, which is how a route carrying an upstream id nothing
 // published pins is expressed.
+//
+// Accept is the media type a request must name to be answered, where the
+// route answers another representation under it, and Text an answer that is
+// not JSON, served byte for byte where Body is absent: GitHub's commit id
+// under its sha media type.
 type wire struct {
 	Headers map[string]string `json:"headers"`
 	Method  string            `json:"method"`
 	Path    string            `json:"path"`
+	Accept  string            `json:"accept"`
+	Text    string            `json:"text"`
 	Paths   []string          `json:"paths"`
 	Body    json.RawMessage   `json:"body"`
 	Status  int               `json:"status"`
@@ -329,6 +336,11 @@ func loadFixture(product spec.Product, method string) (fixture, error) {
 	if len(f.Routes) == 0 {
 		return fixture{}, fmt.Errorf("%s declares no route", path)
 	}
+	for i := range f.Routes {
+		if f.Routes[i].Text != "" && len(f.Routes[i].Body) > 0 {
+			return fixture{}, fmt.Errorf("%s route %d answers both a text and a JSON body", path, i)
+		}
+	}
 	return f, nil
 }
 
@@ -355,10 +367,14 @@ func (f fixture) checkProvenance() error {
 
 // matches reports whether one recorded response answers this request.
 // payload is the body a server writes for this route: none on a 204, whose status
-// allows none, which the fixture spells as null to stay valid JSON.
+// allows none, which the fixture spells as null to stay valid JSON, and the text
+// where the route answers one.
 func (w *wire) payload() []byte {
-	if w.Status == http.StatusNoContent {
+	switch {
+	case w.Status == http.StatusNoContent:
 		return nil
+	case w.Text != "":
+		return []byte(w.Text)
 	}
 	return w.Body
 }
@@ -367,7 +383,7 @@ func (w *wire) matches(r *http.Request, body []byte) bool {
 	if w.GraphQL {
 		return r.Method == http.MethodPost && isGraphQL(body)
 	}
-	if r.Method != w.Method {
+	if r.Method != w.Method || (w.Accept != "" && r.Header.Get("Accept") != w.Accept) {
 		return false
 	}
 	if w.Path != "" && pathMatches(w.Path, r.URL.EscapedPath()) {

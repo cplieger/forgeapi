@@ -45,7 +45,11 @@ type Commit struct {
 	CommittedAt time.Time
 	SHA         string
 	Title       string
-	Branches    []string
+	// Author is the git author's name.
+	Author   string
+	Branches []string
+	// Parents are the parents' ids, in the order the commit records them.
+	Parents []string
 }
 
 // Status is one commit status
@@ -96,7 +100,7 @@ func (s *Pipelines) AddCommit(projectID int64, c *Commit) {
 		s.commits = map[int64][]Commit{}
 	}
 	held := *c
-	held.Branches = slices.Clone(c.Branches)
+	held.Branches, held.Parents = slices.Clone(c.Branches), slices.Clone(c.Parents)
 	s.commits[projectID] = append(s.commits[projectID], held)
 }
 
@@ -268,8 +272,8 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 
 func (f *Fake) commitRecord(p project, c *Commit) map[string]any {
 	return map[string]any{
-		keyID: c.SHA, "short_id": c.SHA[:min(8, len(c.SHA))], keyCreatedAt: stamp(c.CommittedAt), "parent_ids": []string{},
-		keyTitle: c.Title, keyMessage: c.Title, "committed_date": stamp(c.CommittedAt), "authored_date": stamp(c.CommittedAt),
+		keyID: c.SHA, "short_id": c.SHA[:min(8, len(c.SHA))], keyCreatedAt: stamp(c.CommittedAt), "parent_ids": append([]string{}, c.Parents...),
+		"author_name": c.Author, keyTitle: c.Title, keyMessage: c.Title, "committed_date": stamp(c.CommittedAt), "authored_date": stamp(c.CommittedAt),
 		keyWebURL: f.WebURL() + "/" + p.path + "/-/commit/" + c.SHA,
 	}
 }

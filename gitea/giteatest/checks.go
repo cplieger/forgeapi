@@ -12,8 +12,16 @@ import (
 // Commit is one commit a [Fake] serves, which the status routes resolve
 // by its id or by a branch of Branches.
 type Commit struct {
-	SHA      string
+	// AuthoredAt and CommittedAt are the git author's and committer's times.
+	AuthoredAt  time.Time
+	CommittedAt time.Time
+	SHA         string
+	Message     string
+	// Author is the git author's name.
+	Author   string
 	Branches []string
+	// Parents are the parents' ids, in the order the commit records them.
+	Parents []string
 }
 
 // Status is one commit status
@@ -71,7 +79,7 @@ type Checks struct {
 // AddCommit adds a copy of c to repository repo.
 func (s *Checks) AddCommit(repo string, c *Commit) {
 	held := *c
-	held.Branches = slices.Clone(c.Branches)
+	held.Branches, held.Parents = slices.Clone(c.Branches), slices.Clone(c.Parents)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.commits == nil {
@@ -126,6 +134,7 @@ func (s *Checks) routes(m *http.ServeMux) {
 	const one = "/repos/{owner}/{repo}/actions/runs/{run}"
 	in := s.f.inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/status", in(s.combined))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{ref}", in(s.commit))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(in(s.setStatus)))
 	m.HandleFunc("GET "+runsPath, s.f.from(giteaRuns, always, in(s.list)))
 	m.HandleFunc("GET "+one, in(s.withRun(s.read)))
@@ -161,6 +170,29 @@ func (s *Checks) resolve(repo, ref string) (Commit, bool) {
 		return Commit{}, false
 	}
 	return s.commits[repo][i], true
+}
+
+// commit answers the commit ref names, by its id or a branch, 404 where
+// none (routers/api/v1/repo/commits.go GetSingleCommit).
+func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
+	s.mu.Lock()
+	c, ok := s.resolve(repo, r.PathValue("ref"))
+	s.mu.Unlock()
+	if !ok {
+		notFound(w)
+		return
+	}
+	parents := make([]map[string]any, len(c.Parents))
+	for i, p := range c.Parents {
+		parents[i] = map[string]any{keySHA: p, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + p}
+	}
+	send(w, map[string]any{
+		keySHA: c.SHA, keyWebURL: s.f.WebURL() + "/" + repo + "/commit/" + c.SHA, "parents": parents,
+		keyCommit: map[string]any{
+			keyMessage: c.Message, "author": map[string]any{keyName: c.Author, "date": stamp(c.AuthoredAt)},
+			"committer": map[string]any{"date": stamp(c.CommittedAt)},
+		},
+	})
 }
 
 func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {

@@ -219,6 +219,9 @@ func (c *githubClient) rollupCommit(ctx context.Context, op string, result *gith
 	case r.Object.OID == "":
 		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeRefInvalid, codes.KindNotFound,
 			"the reference names an object that is not a commit")
+	case !fullCommitID(r.Object.OID):
+		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
+			"the CommitRollup document answered no full commit id")
 	case forgeID != 0 && r.DatabaseID != forgeID:
 		return nil, c.core.Fail(ctx, op, ex, result.Answer, CodeAnswerMismatch, codes.KindUpstream,
 			"a later page of the checks answered another repository than the first")

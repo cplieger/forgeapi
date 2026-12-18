@@ -100,7 +100,12 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 	if err := c.readRefAt(ctx, op, "GET /repos/{owner}/{repo}/commits/{ref}/status", addr, "/commits/", ref, "/status", query, &body); err != nil {
 		return false, err
 	}
-	if body.SHA != "" {
+	switch {
+	case body.SHA == "":
+	case !fullCommitID(body.SHA):
+		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
+			"the commit status answered no full commit id")
+	default:
 		out.Ref = body.SHA
 	}
 	for i := range body.Statuses {

@@ -121,42 +121,21 @@ func (c *gitlabClient) statusRows(ctx context.Context, op string, repo RepoRef, 
 // commitOf is the full commit id ref names, and the answer that read came
 // on, nil where ref is one: the statuses route matches pipelines on their
 // sha (lib/api/commit_statuses.rb:64), so a branch or a short id answers no
-// row there. The commit read sends stats=false, since the route computes
-// diff statistics by default (lib/api/commits.rb).
+// row there.
 func (c *gitlabClient) commitOf(ctx context.Context, op string, repo RepoRef, ref string) (string, *transport.Response, error) {
 	if fullCommitID(ref) {
 		return ref, nil, nil
 	}
-	path, err := transport.BuildPath(append(gitlabProjectRoute(repo, "/repository/commits/"), transport.Ref(ref))...)
-	if err != nil {
-		return "", nil, err
-	}
 	var commit gitlabwire.RestCommitID
-	resp, err := c.do(ctx, declare(c.core, "GET /projects/{id}/repository/commits/{sha}", &transport.Request{
-		Op: op, Method: http.MethodGet, Built: path, Query: url.Values{"stats": {memberFalse}}, Into: &commit,
-	}))
+	resp, err := c.readCommit(ctx, op, repo, ref, &commit)
 	if err != nil {
 		return "", nil, err
 	}
 	if !fullCommitID(commit.ID) {
-		return "", nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, "", codes.KindUpstream,
-			"the commit read answered an id that is no full commit id")
+		return "", nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the commit read answered no full commit id")
 	}
 	return commit.ID, resp, nil
-}
-
-// fullCommitID reports a full commit id as the pipelines record it: lower
-// hex, 40 digits under SHA-1 and 64 under SHA-256.
-func fullCommitID(ref string) bool {
-	if len(ref) != 40 && len(ref) != 64 {
-		return false
-	}
-	for _, r := range ref {
-		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // gitlabLatestPerName keeps one status per name, the one of greatest id, in

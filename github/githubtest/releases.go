@@ -418,7 +418,7 @@ func (s *Releases) createObject(w http.ResponseWriter, r *http.Request) {
 	sendAt(w, http.StatusCreated, map[string]any{
 		keyNodeID: "TO_" + sha, keySHA: sha, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/tags/" + sha,
 		keyTag: body.Tag, keyMessage: body.Message,
-		"tagger":       map[string]any{keyName: login, "email": login + "@users.noreply.github.com", "date": stamp(now)},
+		"tagger":       map[string]any{keyName: login, "email": login + "@users.noreply.github.com", keyDate: stamp(now)},
 		keyObject:      map[string]any{keyType: keyCommit, keySHA: body.Object, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + body.Object},
 		"verification": map[string]any{"verified": false, "reason": "unsigned", "signature": nil, "payload": nil},
 	})

@@ -147,19 +147,6 @@ func (c *giteaClient) rerunFailedChecks(ctx context.Context, repo RepoRef, pr PR
 	return err
 }
 
-// movedAt is the stale refusal of a repository whose read through addr
-// followed a move, with its new home, nil where none moved.
-func (c *giteaClient) movedAt(ctx context.Context, op string, addr *giteaAddress) error {
-	moved, err := c.listMoved(ctx, op, addr)
-	switch {
-	case err != nil:
-		return err
-	case moved != nil:
-		return c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
-	}
-	return nil
-}
-
 // pullHead is the head commit pr carries now, a pull request answering none
 // refused before any write.
 func (c *giteaClient) pullHead(ctx context.Context, op string, addr *giteaAddress, pr PRRef) (string, error) {

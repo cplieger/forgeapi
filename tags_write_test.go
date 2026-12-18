@@ -36,8 +36,8 @@ func TestGitHubCreateTagCreatesItsRefAtACommit(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, map[string]string{
-				repo: `{"full_name":"example/example","default_branch":"trunk"}`, commits + "release%2F1": `{"sha":"` + tagCommit + `"}`,
-				commits + "trunk": `{"sha":"` + tagCommit + `"}`, object: `{"sha":"` + tagObject + `","message":"Tagged."}`, refs: `{"ref":"refs/tags/v1"}`,
+				repo: `{"full_name":"example/example","default_branch":"trunk"}`, commits + "release%2F1": tagCommit,
+				commits + "trunk": tagCommit, object: `{"sha":"` + tagObject + `","message":"Tagged."}`, refs: `{"ref":"refs/tags/v1"}`,
 			})
 			got, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: test.target, Message: test.message})
 			if err != nil || got != (Tag{Name: "v1", Commit: tagCommit, Message: test.message}) {
@@ -177,5 +177,20 @@ func TestATagWriteNoRouteCarriesIsRefusedBeforeAnyRequest(t *testing.T) {
 		if sent != "GET /api/v3/versions" {
 			t.Errorf("a refused tag write sent %s, want no target read and no write", sent)
 		}
+	}
+}
+
+func TestGitHubCreateTagRefusesATargetReadNamingNoFullID(t *testing.T) {
+	const (
+		commits = "GET /api/v3/repos/example/example/commits/release%2F1"
+		refs    = "POST /api/v3/repos/example/example/git/refs"
+	)
+	h := githubNewHarness(t, map[string]string{commits: tagCommit[:7], refs: `{"ref":"refs/tags/v1"}`})
+	_, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: "release/1"})
+	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch {
+		t.Errorf("CreateTag whose target read answers %q = %v, want answer_mismatch", tagCommit[:7], err)
+	}
+	if slices.Contains(h.instance.arrived(), refs) {
+		t.Errorf("CreateTag sent %v, want no reference written", h.instance.arrived())
 	}
 }

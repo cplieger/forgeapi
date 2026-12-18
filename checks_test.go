@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -187,8 +188,9 @@ func TestGitLabCommitStatusReadsTheFullCommitItsRefNames(t *testing.T) {
 		t.Errorf("CommitStatus at a full commit id = %v after %v, want the status read alone", err, h.instance.arrived())
 	}
 	h = gitlabNewHarness(t, map[string]string{commit: `{"id":"1f0e7b3"}`})
-	if _, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), "feature/x"); err == nil || len(h.instance.arrived()) != 1 {
-		t.Errorf("CommitStatus whose commit read names no full id = %v after %v, want refused with no status read", err, h.instance.arrived())
+	_, err = h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), "feature/x")
+	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || len(h.instance.arrived()) != 1 {
+		t.Errorf("CommitStatus whose commit read names no full id = %v after %v, want answer_mismatch with no status read", err, h.instance.arrived())
 	}
 }
 
@@ -305,4 +307,27 @@ func TestSetCommitStatusSendsEachForgesStateOrRefusesIt(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A commit id a status read states must be a full one: the rollup document's
+// oid on GitHub and the combined status's sha on Gitea and Forgejo.
+func TestCommitStatusRefusesAStatedCommitIDThatIsNoFullID(t *testing.T) {
+	mismatch := func(t *testing.T, err error) {
+		t.Helper()
+		if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
+			t.Errorf("CommitStatus = %v, want answer_mismatch, KindUpstream", err)
+		}
+	}
+	t.Run("github", func(t *testing.T) {
+		h := githubNewHarness(t, map[string]string{githubGraphQLRoute: `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"bc57e29","statusCheckRollup":null}}}}`})
+		_, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main")
+		mismatch(t, err)
+	})
+	t.Run("gitea", func(t *testing.T) {
+		const route = "GET /api/v1/repos/example/example/commits/main/status"
+		h := giteaNewHarness(t, map[string]string{route: `{"sha":"` + strings.ToUpper(githubTestSHA) + `","statuses":[]}`})
+		h.instance.answerHeader("X-Total-Count", "0")
+		_, err := h.client.CommitStatus(t.Context(), giteaTestRef(), "main")
+		mismatch(t, err)
+	})
 }

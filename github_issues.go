@@ -125,11 +125,8 @@ func (c *githubClient) issueHome(ctx context.Context, op string, repo RepoRef, r
 		}
 	}
 	var moved githubRename
-	if stale := c.followMove(ctx, op, resp, err, &moved); stale != nil {
-		return RepoRef{}, stale
-	}
-	if moved.read {
-		return RepoRef{}, c.stale(ctx, op, resp, &moved)
+	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
+		return RepoRef{}, refused
 	}
 	return repo, nil
 }

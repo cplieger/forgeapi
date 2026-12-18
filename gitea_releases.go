@@ -101,12 +101,8 @@ func (c *giteaClient) releaseAt(ctx context.Context, op string, addr *giteaAddre
 	if failed != nil {
 		return Release{}, failed
 	}
-	if addr.successor != nil {
-		moved, err := c.listMoved(ctx, op, addr)
-		if err != nil {
-			return Release{}, err
-		}
-		return Release{}, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+	if err := c.movedAt(ctx, op, addr); err != nil {
+		return Release{}, err
 	}
 	return c.normalizeRelease(record), nil
 }

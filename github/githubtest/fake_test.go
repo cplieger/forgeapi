@@ -60,7 +60,10 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 		Reviews: []string{"APPROVED", "CHANGES_REQUESTED", "APPROVED"}, Comments: 3, CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
 		EditedAt: time.Unix(2, 0), PublishedAt: time.Unix(1, 0), Requested: []string{"example-user"},
 	})
-	f.Commits.Add("example/example", &githubtest.Commit{SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Branches: []string{"main", "example-feature"}})
+	f.Commits.Add("example/example", &githubtest.Commit{
+		SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature"},
+		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+	})
 	f.Commits.AddStatus("example/example", "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", &githubtest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1",
 		CreatedAt: time.Unix(1, 0), UpdatedAt: time.Unix(2, 0),
@@ -371,8 +374,12 @@ var documentRequests = map[string]string{
 
 // fixtureRoute is one route a conformance fixture records.
 type fixtureRoute struct {
-	Method  string          `json:"method"`
-	Path    string          `json:"path"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	// Accept is the media type the recorded request named, and Text the
+	// answer that is not JSON, compared byte for byte.
+	Accept  string          `json:"accept"`
+	Text    string          `json:"text"`
 	Body    json.RawMessage `json:"body"`
 	Status  int             `json:"status"`
 	GraphQL bool            `json:"graphql"`
@@ -492,6 +499,9 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 		t.Fatalf("Setup: %v", err)
 	}
 	r.Header.Set("Authorization", "Bearer ghp_example")
+	if w.Accept != "" {
+		r.Header.Set("Accept", w.Accept)
+	}
 	if req.contentType != "" {
 		r.Header.Set("Content-Type", req.contentType)
 	}
@@ -507,6 +517,12 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	}
 	if resp.StatusCode != want {
 		t.Fatalf("%s %s = %d %s, want %d", method, w.Path, resp.StatusCode, got, want)
+	}
+	if w.Text != "" {
+		if string(got) != w.Text {
+			t.Errorf("%s %s = %q, want %q", method, w.Path, got, w.Text)
+		}
+		return
 	}
 	if len(w.Body) == 0 || string(w.Body) == "null" {
 		return

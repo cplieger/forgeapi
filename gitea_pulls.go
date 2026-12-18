@@ -334,12 +334,8 @@ func (c *giteaClient) readPR(ctx context.Context, repo RepoRef, pr PRRef, opts .
 	if err != nil {
 		return PullRequest{}, err
 	}
-	moved, err := c.listMoved(ctx, op, addr)
-	if err != nil {
-		return PullRequest{}, err
-	}
-	if moved != nil {
-		return PullRequest{}, c.stale(ctx, op, addr.answer, moved.To, moved.ForgeID)
+	if refused := c.movedAt(ctx, op, addr); refused != nil {
+		return PullRequest{}, refused
 	}
 	if record.Base == nil || record.Base.RepoID <= 0 {
 		return PullRequest{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
