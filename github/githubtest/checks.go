@@ -107,30 +107,36 @@ func (s *Commits) Statuses(repo, sha string) []Status {
 }
 
 func (s *Commits) routes(m *http.ServeMux) {
-	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", s.f.public(s.read))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.f.public(s.object))
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", s.f.inReadableRepo(s.read))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.f.inReadableRepo(s.object))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
 }
 
-// resolve is the commit ref names in repo, among its ids, its tags and its
-// branches as git resolves a revision ([seam.ResolveRevision]); s.mu is held.
-func (s *Commits) resolve(repo, ref string) (Commit, bool) {
+// revisions is repo's commits, branches and tags as its routes resolve a
+// ref; s.mu is held, and Releases.mu is taken after it.
+func (s *Commits) revisions(repo string) seam.Revisions[Commit] {
 	tags := map[string]string{}
 	for _, t := range s.f.Releases.Tags(repo) {
 		tags[t.Name] = t.Commit
 	}
-	return seam.ResolveRevision(s.commits[repo], func(c *Commit) string { return c.SHA }, func(c *Commit) []string { return c.Branches }, tags, ref)
+	return seam.Revisions[Commit]{Commits: s.commits[repo], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches }, Tags: tags}
 }
 
-// read answers the commit a ref names, its id alone under [shaMedia], 422
-// where none (https://docs.github.com/en/rest/commits/commits#get-a-commit).
-func (s *Commits) read(w http.ResponseWriter, r *http.Request) {
+// noCommit answers GitHub's refusal of a ref naming no commit, at the
+// documentation page of the route that read it.
+func noCommit(w http.ResponseWriter, ref, page string) {
+	sendAt(w, http.StatusUnprocessableEntity, map[string]any{keyMessage: "No commit found for SHA: " + ref, "documentation_url": page, "status": "422"})
+}
+
+// read answers the commit a revision names, its id alone under [shaMedia],
+// 422 where none (https://docs.github.com/en/rest/commits/commits#get-a-commit).
+func (s *Commits) read(w http.ResponseWriter, r *http.Request, _ *Repo) {
 	s.mu.Lock()
-	c, ok := s.resolve(repoOf(r), r.PathValue("ref"))
+	c, ok := s.revisions(repoOf(r)).Revision(r.PathValue("ref"))
 	s.mu.Unlock()
 	switch {
 	case !ok:
-		raw(w, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+r.PathValue("ref")+`","documentation_url":"https://docs.github.com/rest/commits/commits#get-a-commit","status":"422"}`)
+		noCommit(w, r.PathValue("ref"), "https://docs.github.com/rest/commits/commits#get-a-commit")
 		return
 	case r.Header.Get("Accept") == shaMedia:
 		w.Header().Set("Content-Type", shaMedia)
@@ -143,18 +149,13 @@ func (s *Commits) read(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// object answers the git commit object of id sha, 404 where the fake holds
-// none (https://docs.github.com/en/rest/git/commits#get-a-commit-object).
-func (s *Commits) object(w http.ResponseWriter, r *http.Request) {
+// object answers the git commit object a commit id names, 404 where the
+// fake holds none (https://docs.github.com/en/rest/git/commits#get-a-commit-object).
+func (s *Commits) object(w http.ResponseWriter, r *http.Request, _ *Repo) {
 	s.mu.Lock()
-	held := s.commits[repoOf(r)]
-	i := slices.IndexFunc(held, func(c Commit) bool { return c.SHA == r.PathValue(keySHA) })
-	var c Commit
-	if i >= 0 {
-		c = held[i]
-	}
+	c, ok := s.revisions(repoOf(r)).Commit(r.PathValue(keySHA))
 	s.mu.Unlock()
-	if i < 0 {
+	if !ok {
 		raw(w, http.StatusNotFound, errorBody(http.StatusNotFound))
 		return
 	}
@@ -197,11 +198,13 @@ func (s *Commits) setStatus(w http.ResponseWriter, r *http.Request) {
 	now, login, userID := s.f.now(), s.f.login(), s.f.userID()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	repo, sha := repoOf(r), r.PathValue("sha")
-	if _, ok := s.resolve(repo, sha); !ok {
-		raw(w, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+sha+`","documentation_url":"https://docs.github.com/rest/commits/statuses#create-a-commit-status","status":"422"}`)
+	repo := repoOf(r)
+	c, ok := s.revisions(repo).Commit(r.PathValue(keySHA))
+	if !ok {
+		noCommit(w, r.PathValue(keySHA), "https://docs.github.com/rest/commits/statuses#create-a-commit-status")
 		return
 	}
+	sha := c.SHA
 	s.lastID++
 	st := Status{ID: s.lastID, State: body.State, Context: body.Context, Description: body.Description, TargetURL: body.TargetURL, CreatedAt: now, UpdatedAt: now}
 	if s.statuses == nil {
@@ -227,7 +230,7 @@ func (f *Fake) rollup(w http.ResponseWriter, v *docVariables) {
 	}
 	s := f.Commits
 	s.mu.Lock()
-	c, found := s.resolve(repo, v.Ref)
+	c, found := s.revisions(repo).Revision(v.Ref)
 	s.mu.Unlock()
 	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyObject: nil}
 	if found {

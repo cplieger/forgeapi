@@ -107,12 +107,17 @@ func (s *Releases) Tags(projectID int64) []Tag {
 	return slices.Clone(s.tags[projectID])
 }
 
-// tagCommits maps each of the project's tags to the commit it names.
+// tagCommits takes s.mu alone: a reader takes it before Pipelines.mu,
+// never under it.
 func (s *Releases) tagCommits(projectID int64) map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make(map[string]string, len(s.tags[projectID]))
-	for _, t := range s.tags[projectID] {
+	return tagIndex(s.tags[projectID])
+}
+
+func tagIndex(tags []Tag) map[string]string {
+	out := make(map[string]string, len(tags))
+	for _, t := range tags {
 		out[t.Name] = t.Commit
 	}
 	return out
@@ -354,11 +359,15 @@ func (s *Releases) tagNamed(projectID int64, name string) (Tag, bool) {
 	return s.tags[projectID][i], true
 }
 
-// makeTag adds tag name at the commit ref names, annotated where message
-// is set; false where ref names no commit the fake holds; s.mu is held.
+// makeTag adds tag name at the commit a revision names, another tag
+// included, annotated where message is set; false where ref names no
+// commit the fake holds; s.mu is held
+// (https://docs.gitlab.com/api/tags/#create-a-tag: "Create a tag from a
+// commit SHA, another tag name, or branch name").
 func (s *Releases) makeTag(projectID int64, name, ref, message string, now time.Time) (Tag, bool) {
+	tags := tagIndex(s.tags[projectID])
 	s.f.Pipelines.mu.Lock()
-	c, ok := s.f.Pipelines.resolve(projectID, ref, nil)
+	c, ok := s.f.Pipelines.revisions(projectID, tags).Revision(ref)
 	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		return Tag{}, false
@@ -399,7 +408,7 @@ func (s *Releases) tagRecord(p project, t *Tag) map[string]any {
 		release = map[string]any{keyTagName: t.Name, keyDescription: s.releases[p.id][i].Description}
 	}
 	s.f.Pipelines.mu.Lock()
-	c, ok := s.f.Pipelines.resolve(p.id, t.Commit, nil)
+	c, ok := s.f.Pipelines.revisions(p.id, nil).Commit(t.Commit)
 	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		c = Commit{SHA: t.Commit}

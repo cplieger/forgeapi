@@ -304,21 +304,30 @@ type pullBody struct {
 
 // create opens a pull request from a head branch the repository holds
 // under the next number of its one sequence of issues and pull requests,
-// answering 201; a head or base it lacks answers 404, and an open pull
-// request between the same branches 409
-// (gitea-src routers/api/v1/repo/pull.go:370-584).
+// answering 201; a head or base naming no ref answers 404, one naming a tag
+// or a commit 422, and an open pull request between the same branches 409
+// (gitea-src routers/api/v1/repo/pull.go:370-584, :427 "base and head must
+// be branches").
 func (s *Pulls) create(w http.ResponseWriter, r *http.Request, repo string) {
 	var body pullBody
 	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Title == nil || *body.Title == "" || body.Head == "" || body.Base == "" {
 		apiError(w, http.StatusUnprocessableEntity, "[Head Base Title]: Required")
 		return
 	}
+	tags := s.f.Releases.tagCommits(repo)
 	s.f.Checks.mu.Lock()
-	head, headOK := s.f.Checks.resolve(repo, body.Head, nil)
-	base, baseOK := s.f.Checks.resolve(repo, body.Base, nil)
+	refs := s.f.Checks.revisions(repo, tags)
+	head, headOK := refs.Branch(body.Head)
+	base, baseOK := refs.Branch(body.Base)
+	_, headNamed := refs.Revision(body.Head)
+	_, baseNamed := refs.Revision(body.Base)
 	s.f.Checks.mu.Unlock()
-	if !headOK || !baseOK {
+	switch {
+	case !headNamed || !baseNamed:
 		notFound(w)
+		return
+	case !headOK || !baseOK:
+		apiError(w, http.StatusUnprocessableEntity, "Invalid PullRequest: base and head must be branches")
 		return
 	}
 	now, login := s.f.now(), s.f.login()

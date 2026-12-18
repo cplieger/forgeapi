@@ -135,14 +135,10 @@ func (c *githubClient) readRepoJSON(ctx context.Context, op, row, path string, q
 	return c.repoAnswer(ctx, op, resp, err, &moved)
 }
 
-// followMove is the verdict on one repository-addressed read's answer, err its
-// failure: where the read followed a hop it resolves the new home once into
-// moved, for a caller whose answer declares a move carrier to publish, so the rows
-// the new home answered are returned rather than refused. A read the new home
-// refused or answered undecodably is the moved refusal, and so is a move whose new
-// home could NOT be resolved: a carrier naming no home beside rows from an address
-// the caller did not name would say nothing the caller could act on. A cut answer
-// leaves no response to read the hop from and is the transport failure.
+// followMove is the verdict on one repository-addressed read: one call looks
+// its new home up once, into moved, however many of its reads followed a hop,
+// and a hop the read failed after or whose home is unknown is the moved
+// refusal.
 func (c *githubClient) followMove(ctx context.Context, op string, resp *transport.Response, err error, moved *githubRename) error {
 	if resp == nil || !resp.Redirected || transport.ContextSentinel(err) != nil {
 		return err

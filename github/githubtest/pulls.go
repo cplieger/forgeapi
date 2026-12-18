@@ -520,7 +520,7 @@ func (s *Pulls) create(w http.ResponseWriter, r *http.Request) {
 	repo := repoOf(r)
 	decoded := json.NewDecoder(r.Body).Decode(&body) == nil
 	s.f.Commits.mu.Lock()
-	head, found := s.f.Commits.resolve(repo, body.Head)
+	head, found := s.f.Commits.revisions(repo).Branch(body.Head)
 	s.f.Commits.mu.Unlock()
 	if !decoded || body.Title == "" || body.Base == "" || !found {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))

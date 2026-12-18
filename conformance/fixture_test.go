@@ -35,7 +35,7 @@ func TestEveryCaseHasALoadableFixture(t *testing.T) {
 				if w.Status < 200 || w.Status > 299 {
 					t.Errorf("%s route %d answers %d, want a 2xx: a case asserting the normalized contract is served the successful arm", f.path, i, w.Status)
 				}
-				if w.Text == "" && !json.Valid(w.Body) {
+				if w.Text == nil && !json.Valid(w.Body) {
 					t.Errorf("%s route %d carries a body the JSON decoder refuses", f.path, i)
 				}
 			}

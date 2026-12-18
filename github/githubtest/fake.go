@@ -900,16 +900,18 @@ func (f *Fake) repoNamed(r *http.Request) (Repo, bool) {
 	return f.repo(r, func(x *Repo) bool { return x.Owner.Login == owner && x.Name == name })
 }
 
-// public answers a request carrying no Authorization 404 unless the fake
-// holds the repository the route names as a public one, as GitHub answers
-// an anonymous read of a private or missing repository.
-func (f *Fake) public(next http.HandlerFunc) http.HandlerFunc {
+// inReadableRepo answers the route's repository to next where r may read
+// it by [Fake.repo]'s rule, and 404 where the fake holds none of that name
+// or r may not read it, as GitHub answers a missing repository and one the
+// caller cannot see alike.
+func (f *Fake) inReadableRepo(next func(http.ResponseWriter, *http.Request, *Repo)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := f.repoNamed(r); !ok && r.Header.Get("Authorization") == "" {
+		repo, ok := f.repoNamed(r)
+		if !ok {
 			raw(w, http.StatusNotFound, notFoundBody)
 			return
 		}
-		next(w, r)
+		next(w, r, &repo)
 	}
 }
 

@@ -122,27 +122,34 @@ func (s *Releases) Tags(repo string) []Tag {
 
 func (s *Releases) routes(m *http.ServeMux) {
 	const one = "/repos/{owner}/{repo}/releases/{release_id}"
-	m.HandleFunc("GET /repos/{owner}/{repo}/releases", s.f.public(s.list))
+	m.HandleFunc("GET /repos/{owner}/{repo}/releases", s.f.inReadableRepo(s.list))
 	m.HandleFunc("POST /repos/{owner}/{repo}/releases", s.f.writing(s.create))
-	m.HandleFunc("GET /repos/{owner}/{repo}/releases/latest", s.f.public(s.latest))
-	m.HandleFunc("GET /repos/{owner}/{repo}/releases/tags/{tag}", s.f.public(s.byTag))
+	m.HandleFunc("GET /repos/{owner}/{repo}/releases/latest", s.f.inReadableRepo(s.latest))
+	m.HandleFunc("GET /repos/{owner}/{repo}/releases/tags/{tag}", s.f.inReadableRepo(s.byTag))
 	m.HandleFunc("PATCH "+one, s.f.writing(s.withRelease(s.update)))
 	m.HandleFunc("DELETE "+one, s.f.writing(s.withRelease(s.remove)))
 	m.HandleFunc("POST "+uploadPrefix+one+"/assets", s.f.writing(s.withRelease(s.upload)))
 	m.HandleFunc("DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}", s.f.writing(s.deleteAsset))
-	m.HandleFunc("GET /repos/{owner}/{repo}/tags", s.f.public(s.listTags))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/matching-refs/{ref...}", s.f.public(s.matchingRefs))
+	m.HandleFunc("GET /repos/{owner}/{repo}/tags", s.f.inReadableRepo(s.listTags))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/matching-refs/{ref...}", s.f.inReadableRepo(s.matchingRefs))
 	m.HandleFunc("POST /repos/{owner}/{repo}/git/tags", s.f.writing(s.createObject))
 	m.HandleFunc("POST /repos/{owner}/{repo}/git/refs", s.f.writing(s.createRef))
 	m.HandleFunc("DELETE /repos/{owner}/{repo}/git/refs/tags/{tag...}", s.f.writing(s.deleteRef))
 }
 
-// list answers the repository's releases newest first.
-func (s *Releases) list(w http.ResponseWriter, r *http.Request) {
+// list answers the repository's releases newest first, its drafts only to
+// a caller with push access, a token on a repository whose Push or Admin
+// the fake holds (https://docs.github.com/en/rest/releases/releases#list-releases:
+// "Only users with push access will receive listings for draft releases").
+func (s *Releases) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
+	drafts := r.Header.Get("Authorization") != "" && (repo.Push || repo.Admin)
 	s.mu.Lock()
 	held := s.releases[repoOf(r)]
 	rows := make([]map[string]any, 0, len(held))
 	for i := len(held) - 1; i >= 0; i-- {
+		if held[i].Draft && !drafts {
+			continue
+		}
 		rows = append(rows, s.f.releaseRecord(repoOf(r), &held[i]))
 	}
 	s.mu.Unlock()
@@ -151,7 +158,7 @@ func (s *Releases) list(w http.ResponseWriter, r *http.Request) {
 
 // latest answers the release marked latest, else the newest that is
 // neither a draft nor a prerelease.
-func (s *Releases) latest(w http.ResponseWriter, r *http.Request) {
+func (s *Releases) latest(w http.ResponseWriter, r *http.Request, _ *Repo) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	held := s.releases[repoOf(r)]
@@ -171,7 +178,7 @@ func (s *Releases) latest(w http.ResponseWriter, r *http.Request) {
 // byTag answers the published release of the tag, 404 for a draft
 // (https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#get-a-release-by-tag-name:
 // "Get a published release with the specified tag").
-func (s *Releases) byTag(w http.ResponseWriter, r *http.Request) {
+func (s *Releases) byTag(w http.ResponseWriter, r *http.Request, _ *Repo) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	held := s.releases[repoOf(r)]
@@ -351,7 +358,7 @@ func (s *Releases) deleteAsset(w http.ResponseWriter, r *http.Request) {
 	raw(w, http.StatusNotFound, notFoundBody)
 }
 
-func (s *Releases) listTags(w http.ResponseWriter, r *http.Request) {
+func (s *Releases) listTags(w http.ResponseWriter, r *http.Request, _ *Repo) {
 	s.mu.Lock()
 	rows := make([]map[string]any, 0, len(s.tags[repoOf(r)]))
 	for _, t := range s.tags[repoOf(r)] {
@@ -368,7 +375,7 @@ func (s *Releases) listTags(w http.ResponseWriter, r *http.Request) {
 // matchingRefs answers every tag ref whose path starts with the route's,
 // at once, as the matching-refs route takes no page
 // (https://docs.github.com/en/rest/git/refs#list-matching-references).
-func (s *Releases) matchingRefs(w http.ResponseWriter, r *http.Request) {
+func (s *Releases) matchingRefs(w http.ResponseWriter, r *http.Request, _ *Repo) {
 	prefix := "refs/" + r.PathValue("ref")
 	s.mu.Lock()
 	rows := []map[string]any{}

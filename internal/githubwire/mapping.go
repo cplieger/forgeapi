@@ -42,6 +42,14 @@ const classResourceRefused = "resource_refused"
 // (https://github.com/orgs/community/discussions/24784).
 const classRepoArchived = "repo_archived"
 
+// classNoCommit is the class of the message GitHub refuses a ref naming no
+// commit with, at 422, the ref following its colon
+// (https://docs.github.com/en/rest/commits/commits#get-a-commit).
+const classNoCommit = "no_commit"
+
+// noCommitMessage is the text a [classNoCommit] message starts with.
+const noCommitMessage = "No commit found for SHA:"
+
 var messageClasses = map[string]string{
 	"Resource not accessible by integration":           classResourceRefused,
 	"Resource not accessible by personal access token": classResourceRefused,
@@ -50,7 +58,12 @@ var messageClasses = map[string]string{
 
 // MessageClass is the class of a refusal's message member the mapping reads,
 // empty for any other message.
-func MessageClass(message string) string { return messageClasses[message] }
+func MessageClass(message string) string {
+	if strings.HasPrefix(message, noCommitMessage) {
+		return classNoCommit
+	}
+	return messageClasses[message]
+}
 
 // Limit is GitHub's rate-limit reading of a refusal, [limits.Read]'s, which the
 // transport takes before [Mapping] so nobody is told to fix a token while the
@@ -68,11 +81,6 @@ var issueWrites = map[string]bool{
 	"LockIssue": true, "AddComment": true, "AddLabels": true, "RemoveLabels": true,
 }
 
-// refReads are the reads whose 422 is a ref naming no commit: "Get a commit"
-// answers one 422 with "No commit found for SHA"
-// (https://docs.github.com/en/rest/commits/commits#get-a-commit).
-var refReads = map[string]bool{"ResolveRef": true}
-
 // Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]) and
 // no retired version pin, which the transport answers first. A 403 whose body the decode refused
 // may carry the secondary limit's message ([limits.SecondaryMessage]) as easily
@@ -84,7 +92,7 @@ func Mapping(op string, status int, header http.Header, member transport.Member)
 	}
 	verdict, ok := scopeRefused(status, header, member.Class)
 	if !ok {
-		kind, code := statusMapped(op, status)
+		kind, code := statusMapped(op, status, member.Class)
 		verdict = transport.Verdict{Kind: kind, Code: code}
 	}
 	if status == http.StatusForbidden && member.Unread && verdict.Code != codes.ScopeInsufficient && lacking(header, "") == "" {
@@ -93,9 +101,9 @@ func Mapping(op string, status int, header http.Header, member transport.Member)
 	return verdict
 }
 
-// statusMapped is op's mapping by status. An unmapped status stays upstream
-// and is never guessed.
-func statusMapped(op string, status int) (kind codes.Kind, code string) {
+// statusMapped is op's mapping by status and message class. An unmapped
+// status stays upstream and is never guessed.
+func statusMapped(op string, status int, class string) (kind codes.Kind, code string) {
 	switch status {
 	case http.StatusUnauthorized:
 		return codes.KindUnauthorized, ""
@@ -117,7 +125,7 @@ func statusMapped(op string, status int) (kind codes.Kind, code string) {
 		}
 		return codes.KindNotFound, ""
 	case http.StatusUnprocessableEntity:
-		if refReads[op] {
+		if class == classNoCommit {
 			return codes.KindNotFound, codes.RefInvalid
 		}
 		return codes.KindUpstream, codes.Validation

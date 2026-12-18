@@ -198,6 +198,49 @@ func TestGitHubCreateTagRefusesATargetReadNamingNoFullID(t *testing.T) {
 	}
 }
 
+// GitHub answers a ref naming no commit 422 "No commit found for SHA", on
+// the commit read and wherever else it reads a ref: not found, ref_invalid,
+// for every operation, with no tag written; another 422 stays upstream's
+// validation refusal.
+func TestGitHubReadsA422NamingNoCommitAsNotFoundForEveryOperation(t *testing.T) {
+	const (
+		commits = "GET /api/v3/repos/example/example/commits/gone"
+		refs    = "POST /api/v3/repos/example/example/git/refs"
+		missing = `{"message":"No commit found for SHA: gone","documentation_url":"https://docs.github.com/rest/commits/commits#get-a-commit","status":"422"}`
+	)
+	for _, test := range []struct {
+		call       func(h *githubHarness) error
+		name, body string
+		kind       ErrorKind
+		code       string
+	}{
+		{name: "ResolveRef", body: missing, kind: KindNotFound, code: CodeRefInvalid, call: func(h *githubHarness) error {
+			_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "gone")
+			return err
+		}},
+		{name: "CreateTag", body: missing, kind: KindNotFound, code: CodeRefInvalid, call: func(h *githubHarness) error {
+			_, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: "gone"})
+			return err
+		}},
+		{name: "ResolveRef, another 422", body: `{"message":"Validation Failed","status":"422"}`, kind: KindUpstream, code: CodeValidation, call: func(h *githubHarness) error {
+			_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "gone")
+			return err
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{commits: test.body, refs: `{"ref":"refs/tags/v1"}`})
+			h.instance.statuses[commits] = http.StatusUnprocessableEntity
+			err := test.call(h)
+			if fe, ok := errors.AsType[*Error](err); !ok || fe.Kind != test.kind || fe.Code != test.code {
+				t.Errorf("%s answered 422 %s = %v, want %s %s", test.name, test.body, err, test.kind, test.code)
+			}
+			if slices.Contains(h.instance.arrived(), refs) {
+				t.Errorf("%s sent %v, want no reference written", test.name, h.instance.arrived())
+			}
+		})
+	}
+}
+
 // A branch or tag target's commit id is read as text under GitHub's sha
 // media type, its / sent as %2F.
 func TestGitHubCreateTagReadsASymbolicTargetsIDByItsMediaType(t *testing.T) {

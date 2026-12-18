@@ -35,6 +35,7 @@ func issueInstance(t *testing.T, p spec.Product, repo string, number int) *recor
 		}
 		f.Routes[i].Path = path
 	}
+	liveVersionTwice(&f)
 	srv, rec := newFixtureServer(t, p, f)
 	t.Setenv(liveVar(p, "URL"), srv.URL)
 	t.Setenv(liveVar(p, "TOKEN"), "conformance-placeholder")

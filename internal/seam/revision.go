@@ -5,49 +5,102 @@ import (
 	"strings"
 )
 
-// ResolveRevision is the commit of commits that ref names, for a test fake:
-// every forge reads a ref through git, so every fake resolves one in git's
-// order (gitrevisions(7), "<refname>"): a full commit id; then refs/<ref>, so
-// tags/v1, heads/main, refs/tags/v1 and refs/heads/main each name one kind;
-// then the tag named ref; then the branch named ref. id and branches read a
-// commit's id and the branches at it; tags maps each tag's name to the
-// commit it names, an annotated tag's peeled.
-func ResolveRevision[C any](commits []C, id func(*C) string, branches func(*C) []string, tags map[string]string, ref string) (C, bool) {
-	find := func(match func(*C) bool) (C, bool) {
-		if i := slices.IndexFunc(commits, func(c C) bool { return match(&c) }); i >= 0 {
-			return commits[i], true
-		}
-		var none C
-		return none, false
-	}
-	byID := func(sha string) (C, bool) { return find(func(c *C) bool { return id(c) == sha }) }
-	tag := func(name string) (C, bool) {
-		sha, ok := tags[name]
-		if !ok {
-			var none C
-			return none, false
-		}
-		return byID(sha)
-	}
-	branch := func(name string) (C, bool) {
-		return find(func(c *C) bool { return slices.Contains(branches(c), name) })
-	}
-	if c, ok := byID(ref); ok {
+// Revisions is a test fake's commits of one repository as git names them:
+// every forge reads a ref through git, so a fake route resolves the ref forms
+// its forge's route takes with one of [Revisions.Revision],
+// [Revisions.Branch] and [Revisions.Commit]. ID and Branches read a commit's
+// id and the branches at it; Tags maps each tag's name to the commit it
+// names, an annotated tag's peeled, and is nil where the route takes no tag.
+type Revisions[C any] struct {
+	ID       func(*C) string
+	Branches func(*C) []string
+	Tags     map[string]string
+	Commits  []C
+}
+
+// minAbbrev is the fewest hex digits git takes as an abbreviated commit id
+// (git-rev-parse(1), "--short").
+const minAbbrev = 4
+
+// Revision is the commit ref names in git's order (gitrevisions(7)): a full
+// commit id; then refs/<ref>, so tags/v1, heads/main, refs/tags/v1 and
+// refs/heads/main each name one kind; then the tag named ref; then the
+// branch named ref; then the one commit whose id ref abbreviates, an
+// ambiguous abbreviation naming none.
+func (v Revisions[C]) Revision(ref string) (C, bool) {
+	if c, ok := v.find(func(c *C) bool { return v.ID(c) == ref }); ok {
 		return c, true
 	}
 	qualified := strings.TrimPrefix(ref, "refs/")
 	if name, ok := strings.CutPrefix(qualified, "tags/"); ok {
-		if c, ok := tag(name); ok {
+		if c, ok := v.tag(name); ok {
 			return c, true
 		}
 	}
 	if name, ok := strings.CutPrefix(qualified, "heads/"); ok {
-		if c, ok := branch(name); ok {
+		if c, ok := v.Branch(name); ok {
 			return c, true
 		}
 	}
-	if c, ok := tag(ref); ok {
+	if c, ok := v.tag(ref); ok {
 		return c, true
 	}
-	return branch(ref)
+	if c, ok := v.Branch(ref); ok {
+		return c, true
+	}
+	return v.abbreviated(ref)
+}
+
+// Branch is the commit at the branch named name, for a route that takes a
+// branch alone.
+func (v Revisions[C]) Branch(name string) (C, bool) {
+	return v.find(func(c *C) bool { return slices.Contains(v.Branches(c), name) })
+}
+
+// Commit is the commit id names, full or abbreviated, for a route that takes
+// a commit id alone.
+func (v Revisions[C]) Commit(id string) (C, bool) {
+	if c, ok := v.find(func(c *C) bool { return v.ID(c) == id }); ok {
+		return c, true
+	}
+	return v.abbreviated(id)
+}
+
+// abbreviated is the one commit whose id starts with prefix, at least
+// [minAbbrev] lowercase hex digits; none where two do.
+func (v Revisions[C]) abbreviated(prefix string) (C, bool) {
+	var none C
+	if len(prefix) < minAbbrev || strings.Trim(prefix, "0123456789abcdef") != "" {
+		return none, false
+	}
+	match := -1
+	for i := range v.Commits {
+		if strings.HasPrefix(v.ID(&v.Commits[i]), prefix) {
+			if match >= 0 {
+				return none, false
+			}
+			match = i
+		}
+	}
+	if match < 0 {
+		return none, false
+	}
+	return v.Commits[match], true
+}
+
+func (v Revisions[C]) tag(name string) (C, bool) {
+	sha, ok := v.Tags[name]
+	if !ok {
+		var none C
+		return none, false
+	}
+	return v.find(func(c *C) bool { return v.ID(c) == sha })
+}
+
+func (v Revisions[C]) find(match func(*C) bool) (C, bool) {
+	if i := slices.IndexFunc(v.Commits, func(c C) bool { return match(&c) }); i >= 0 {
+		return v.Commits[i], true
+	}
+	var none C
+	return none, false
 }

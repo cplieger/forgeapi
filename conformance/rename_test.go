@@ -59,8 +59,8 @@ func movedInstance(t *testing.T, f fixture, from, to string, resolved []byte) (*
 			asked = r.Clone(r.Context())
 			asked.URL.Path, asked.URL.RawPath = from+rest, ""
 		}
-		route, ok := rec.take(f, asked, body)
-		if !ok {
+		route, how := rec.take(f, asked, body)
+		if how != answered {
 			rec.miss(r.Method, path)
 			w.WriteHeader(http.StatusInternalServerError)
 			return

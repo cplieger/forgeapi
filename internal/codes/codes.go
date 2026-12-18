@@ -371,9 +371,10 @@ const (
 	// rate-limited page, [KindForbidden] on a page the credential reaches
 	// only in part, else [KindUpstream].
 	ListIncomplete = "list_incomplete"
-	// RefInvalid is a commit ref unsafe to interpolate into an API path,
-	// refused by [ValidateRef]. It checks traversal and form, not git's grammar,
-	// which the forge judges.
+	// RefInvalid is a commit ref the call cannot use: one unsafe to
+	// interpolate into an API path, refused by [ValidateRef] before any
+	// request, which checks traversal and form, not git's grammar; or one the
+	// forge answers names no commit, with [KindNotFound].
 	RefInvalid = "ref_invalid"
 	// HeaderReserved is an extra request header on a [Connection] whose
 	// name this library or net/http writes itself, the set [ReservedHeaders]

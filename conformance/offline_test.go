@@ -92,36 +92,35 @@ func (r *recorder) requests() []string {
 	return out
 }
 
-// withheld reports whether a route of f with uses left names this request's
-// method and path but did not answer it, a declared match field such as its
-// accept refusing it: a miss, never a witness's answer.
-func (r *recorder) withheld(f fixture, req *http.Request) bool {
+// selection is how a fixture meets one request: a route answered it, a
+// route declares its method and path but cannot answer it (its uses spent,
+// or a match field such as its accept refusing it), or no route declares it.
+type selection int
+
+const (
+	answered selection = iota
+	declared
+	undeclared
+)
+
+// take reserves the first route that answers this request and has uses left,
+// and otherwise tells a declared request from an undeclared one: only an
+// undeclared request may be the witness's.
+func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, selection) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	how := undeclared
 	for i := range f.Routes {
 		w := &f.Routes[i]
-		if w.GraphQL || req.Method != w.Method || r.spent[i] >= max(w.Repeat, 1) {
-			continue
-		}
-		if w.Path != "" && pathMatches(w.Path, req.URL.EscapedPath()) || slices.ContainsFunc(w.Paths, func(p string) bool { return pathMatches(p, req.URL.EscapedPath()) }) {
-			return true
-		}
-	}
-	return false
-}
-
-// take reserves the first route that answers this request and has uses left.
-func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for i, w := range f.Routes {
-		limit := max(w.Repeat, 1)
-		if r.spent[i] < limit && f.Routes[i].matches(req, body) {
+		if w.matches(req, body) && r.spent[i] < max(w.Repeat, 1) {
 			r.spent[i]++
-			return w, true
+			return *w, answered
+		}
+		if !w.GraphQL && req.Method == w.Method && (w.Path != "" && pathMatches(w.Path, req.URL.EscapedPath()) || slices.ContainsFunc(w.Paths, func(p string) bool { return pathMatches(p, req.URL.EscapedPath()) })) {
+			how = declared
 		}
 	}
-	return wire{}, false
+	return wire{}, how
 }
 
 // newFixtureServer serves one case's fixture and records what arrived. A request
@@ -147,11 +146,11 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 		}
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), pin: r.Header.Get("X-GitHub-Api-Version"), body: body})
 		witness(w.Header(), p)
-		route, ok := rec.take(f, r, body)
-		if !ok && !rec.withheld(f, r) && answerWitness(w, r, p) {
+		route, how := rec.take(f, r, body)
+		if how == undeclared && answerWitness(w, r, p) {
 			return
 		}
-		if !ok {
+		if how != answered {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)

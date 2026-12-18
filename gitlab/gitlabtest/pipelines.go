@@ -253,20 +253,19 @@ func (s *Pipelines) retry(w http.ResponseWriter, _ *http.Request, p project, pl 
 	sendAt(w, http.StatusCreated, s.record(p, pl))
 }
 
-// resolve is the commit ref names among the project's ids, the tags of
-// tags and its branches, as git resolves a revision ([seam.ResolveRevision]); a
-// route that takes no tag passes none. s.mu is held.
-func (s *Pipelines) resolve(projectID int64, ref string, tags map[string]string) (Commit, bool) {
-	return seam.ResolveRevision(s.commits[projectID], func(c *Commit) string { return c.SHA }, func(c *Commit) []string { return c.Branches }, tags, ref)
+// revisions is the project's commits and branches, with tags, as its routes
+// resolve a ref; s.mu is held.
+func (s *Pipelines) revisions(projectID int64, tags map[string]string) seam.Revisions[Commit] {
+	return seam.Revisions[Commit]{Commits: s.commits[projectID], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches }, Tags: tags}
 }
 
-// readCommit answers the commit a ref names, by its id, a tag or a branch,
-// 404 "Commit Not Found" where none (gitlab-src lib/api/commits.rb:454,
+// readCommit answers the commit a revision names, 404 "Commit Not Found"
+// where none (gitlab-src lib/api/commits.rb:454,
 // lib/api/entities/commit.rb:6-49).
 func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project) {
 	tags := s.f.Releases.tagCommits(p.id)
 	s.mu.Lock()
-	c, ok := s.resolve(p.id, r.PathValue(keySHA), tags)
+	c, ok := s.revisions(p.id, tags).Revision(r.PathValue(keySHA))
 	s.mu.Unlock()
 	if !ok {
 		notFound(w, "Commit")
@@ -318,11 +317,12 @@ func statusRecord(sha string, st *Status, author map[string]any) map[string]any 
 // (gitlab-src lib/api/commit_statuses.rb:98-99).
 var statusStates = []string{statusPending, statusRunning, "success", "failed", statusCanceled, "skipped"}
 
-// setStatus adds a status to a commit the fake holds, named "default"
-// where neither name nor context is sent, its ref the default branch
-// where none is; running stamps its start and a finished state its end;
-// 400 for another state, 404 for an unknown commit
-// (gitlab-src lib/api/commit_statuses.rb:96-115).
+// setStatus adds a status to the commit a revision names, under its id,
+// named "default" where neither name nor context is sent, its ref the
+// default branch where none is; running stamps its start and a finished
+// state its end; 400 for another state, 404 where no commit is named
+// (gitlab-src lib/api/commit_statuses.rb:96-115, the commit read through
+// user_project.commit).
 func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project) {
 	var body struct {
 		State       string `json:"state"`
@@ -343,14 +343,16 @@ func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project)
 	if name == "" {
 		name = "default"
 	}
-	sha, now, id, author := r.PathValue(keySHA), s.f.now(), s.f.nextID(), s.f.author()
-	branch := s.f.defaultBranch(p.id)
+	now, id, author := s.f.now(), s.f.nextID(), s.f.author()
+	branch, tags := s.f.defaultBranch(p.id), s.f.Releases.tagCommits(p.id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.resolve(p.id, sha, nil); !ok {
+	c, ok := s.revisions(p.id, tags).Revision(r.PathValue(keySHA))
+	if !ok {
 		notFound(w, "Commit")
 		return
 	}
+	sha := c.SHA
 	ref := body.Ref
 	if ref == "" {
 		ref = branch

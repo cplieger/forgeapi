@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -304,10 +305,10 @@ type fixture struct {
 // under its sha media type.
 type wire struct {
 	Headers map[string]string `json:"headers"`
+	Text    *string           `json:"text"`
 	Method  string            `json:"method"`
 	Path    string            `json:"path"`
 	Accept  string            `json:"accept"`
-	Text    string            `json:"text"`
 	Paths   []string          `json:"paths"`
 	Body    json.RawMessage   `json:"body"`
 	Status  int               `json:"status"`
@@ -325,11 +326,25 @@ func loadFixture(product spec.Product, method string) (fixture, error) {
 	if err != nil {
 		return fixture{}, fmt.Errorf("reading fixture: %w", err)
 	}
+	f, err := decodeFixture(path, b)
+	if err != nil {
+		return fixture{}, err
+	}
+	f.detection = method == connectionRead
+	return f, nil
+}
+
+// decodeFixture is the fixture b holds, refusing a key the harness does not
+// read, so a misspelled match field cannot leave a route matching more than
+// its author declared.
+func decodeFixture(path string, b []byte) (fixture, error) {
 	var f fixture
-	if err := json.Unmarshal(b, &f); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
 		return fixture{}, fmt.Errorf("decoding %s: %w", path, err)
 	}
-	f.path, f.detection = path, method == connectionRead
+	f.path = path
 	if err := f.checkProvenance(); err != nil {
 		return fixture{}, err
 	}
@@ -340,8 +355,9 @@ func loadFixture(product spec.Product, method string) (fixture, error) {
 }
 
 // checkRoutes refuses a fixture declaring no route, or a route declaring what
-// its answer would ignore: a text beside a JSON body, a text on a 204, or an
-// accept or a text on a document.
+// the server would ignore: a text beside a JSON body, an empty text, a text
+// or a body other than null on a 204, a negative repeat, or an accept, a
+// text or paths on a document.
 func (f fixture) checkRoutes() error {
 	if len(f.Routes) == 0 {
 		return fmt.Errorf("%s declares no route", f.path)
@@ -349,12 +365,16 @@ func (f fixture) checkRoutes() error {
 	for i := range f.Routes {
 		w := &f.Routes[i]
 		switch {
-		case w.Text != "" && len(w.Body) > 0:
+		case w.Text != nil && len(w.Body) > 0:
 			return fmt.Errorf("%s route %d answers both a text and a JSON body", f.path, i)
-		case w.Text != "" && w.Status == http.StatusNoContent:
-			return fmt.Errorf("%s route %d answers a text on a 204, which carries no body", f.path, i)
-		case w.GraphQL && (w.Accept != "" || w.Text != ""):
-			return fmt.Errorf("%s route %d is a document and names an accept or a text, which a document answer never matches on", f.path, i)
+		case w.Text != nil && *w.Text == "":
+			return fmt.Errorf("%s route %d answers an empty text, which no route answers", f.path, i)
+		case w.Status == http.StatusNoContent && (w.Text != nil || len(w.Body) > 0 && string(w.Body) != "null"):
+			return fmt.Errorf("%s route %d answers a text or a body on a 204, which carries none", f.path, i)
+		case w.Repeat < 0:
+			return fmt.Errorf("%s route %d repeats %d times", f.path, i, w.Repeat)
+		case w.GraphQL && (w.Accept != "" || w.Text != nil || len(w.Paths) > 0):
+			return fmt.Errorf("%s route %d is a document and names an accept, a text or paths, which a document answer never matches on", f.path, i)
 		}
 	}
 	return nil
@@ -388,8 +408,8 @@ func (w *wire) payload() []byte {
 	switch {
 	case w.Status == http.StatusNoContent:
 		return nil
-	case w.Text != "":
-		return []byte(w.Text)
+	case w.Text != nil:
+		return []byte(*w.Text)
 	}
 	return w.Body
 }

@@ -288,6 +288,9 @@ func TestResolveRefOfARefTheRepositoryLacksIsNotFound(t *testing.T) {
 		h.instance.statuses[route] = http.StatusUnprocessableEntity
 		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "gone")
 		notFound(t, err)
+		if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRefInvalid {
+			t.Errorf("ResolveRef of a missing ref = %v, want %s", err, CodeRefInvalid)
+		}
 		if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{route}) {
 			t.Errorf("ResolveRef sent %v, want the id read alone", sent)
 		}

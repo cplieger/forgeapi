@@ -277,8 +277,9 @@ func TestAnAnonymousClientReadsOnlyPublicProjects(t *testing.T) {
 }
 
 // GitLab resolves a ref by git's rules (lib/api/commits.rb:454 reads it
-// through the repository): a full id, a branch or a tag, bare or qualified
-// as heads/ and tags/, an annotated tag peeled to its commit.
+// through the repository): a full or unique abbreviated id, a branch or a
+// tag, bare or qualified as heads/ and tags/, an annotated tag peeled to its
+// commit.
 func TestTheFakeResolvesEveryRefFormGitLabTakes(t *testing.T) {
 	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
 	f := seeded(t)
@@ -287,8 +288,8 @@ func TestTheFakeResolvesEveryRefFormGitLabTakes(t *testing.T) {
 	f.Releases.AddTag(projectID, &gitlabtest.Tag{Name: "v2.0.1", Commit: tagged, Target: tagged})
 	c := f.Client(t, "glpat-example")
 	for name, want := range map[string]string{
-		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha,
-		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged,
+		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha, sha[:12]: sha,
+		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged, tagged[:7]: tagged,
 	} {
 		if got, err := c.ResolveRef(t.Context(), exampleRef, name); err != nil || got.SHA != want {
 			t.Errorf("ResolveRef(%q) = (%q, %v), want %s", name, got.SHA, err, want)
@@ -299,6 +300,63 @@ func TestTheFakeResolvesEveryRefFormGitLabTakes(t *testing.T) {
 		if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
 			t.Errorf("ResolveRef(%q) = %v, want not found: the project holds no commit there", name, e.Kind)
 		}
+	}
+}
+
+// GitLab makes a tag, and a release's missing tag, from a commit id,
+// another tag or a branch (https://docs.gitlab.com/api/tags/#create-a-tag,
+// https://docs.gitlab.com/api/releases/#create-a-release), an annotated
+// source tag peeled to its commit; a merge request's source is a branch
+// alone, never a tag of the same name.
+func TestTheFakeTagsFromAnotherTagAndOpensAMergeRequestFromABranch(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	f := seeded(t)
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: tagged, Title: "Tagged commit", Message: "Tagged commit", Parents: []string{sha}})
+	f.Releases.AddTag(projectID, &gitlabtest.Tag{Name: "heavy", Commit: tagged, Target: strings.Repeat("a", 40), Message: "Annotated."})
+	f.Releases.AddTag(projectID, &gitlabtest.Tag{Name: "example-feature", Commit: tagged, Target: tagged})
+	c := f.Client(t, "glpat-example")
+	for name, source := range map[string]string{"from-light": "v1.0.0", "from-heavy": "heavy"} {
+		want := map[string]string{"v1.0.0": sha, "heavy": tagged}[source]
+		if tag, err := c.CreateTag(t.Context(), exampleRef, forgeapi.NewTag{Name: name, Target: source}); err != nil || tag.Commit != want {
+			t.Errorf("CreateTag(%s from %s) = (%q, %v), want %s", name, source, tag.Commit, err, want)
+		}
+	}
+	if _, err := c.CreateRelease(t.Context(), exampleRef, forgeapi.NewRelease{TagName: "v3.0.0", Name: "Three", Target: "heavy"}); err != nil {
+		t.Fatalf("CreateRelease from the tag heavy = %v", err)
+	}
+	if got, err := c.ResolveRef(t.Context(), exampleRef, "v3.0.0"); err != nil || got.SHA != tagged {
+		t.Errorf("the release's tag names (%q, %v), want %s", got.SHA, err, tagged)
+	}
+	pr, err := c.CreatePR(t.Context(), exampleRef, forgeapi.NewPullRequest{SourceBranch: "example-feature", TargetBranch: "main", Title: "Feature"})
+	if err != nil || pr.HeadSHA != sha {
+		t.Errorf("CreatePR from the branch example-feature = (%q, %v), want its head %s, not the tag's", pr.HeadSHA, err, sha)
+	}
+	if _, err := c.CreatePR(t.Context(), exampleRef, forgeapi.NewPullRequest{SourceBranch: tagged, TargetBranch: "main", Title: "By id"}); err == nil {
+		t.Error("CreatePR from a commit id = nil, want the refusal of a source naming no branch")
+	}
+}
+
+// GitLab stores a status written by any revision at that revision's commit
+// (lib/api/commit_statuses.rb reads it through user_project.commit).
+func TestAStatusWrittenByATagIsTheTaggedCommits(t *testing.T) {
+	f := seeded(t)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/projects/3/statuses/v1.0.0", strings.NewReader(`{"state":"failed","name":"example/tagged"}`))
+	if err != nil {
+		t.Fatalf("Setup: NewRequest: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer glpat-example")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("POST the status: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST the status = %d, want 201", resp.StatusCode)
+	}
+	checks, err := f.Client(t, "glpat-example").CommitStatus(t.Context(), exampleRef, sha)
+	if err != nil || checks.Failing != 1 {
+		t.Errorf("CommitStatus(%s) = (%+v, %v), want the status written by the tag v1.0.0", sha, checks, err)
 	}
 }
 

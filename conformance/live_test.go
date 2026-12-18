@@ -114,6 +114,18 @@ func (c *counting) keep(r *http.Request) error {
 	return nil
 }
 
+// liveVersionTwice lets f's version route answer twice: the live lane's
+// connection reads the version twice before a case's own request, where the
+// offline case's reads it once, and a declared route answers only as often
+// as it says.
+func liveVersionTwice(f *fixture) {
+	for i := range f.Routes {
+		if f.Routes[i].Method == http.MethodGet && f.Routes[i].Path == "/api/v1/version" {
+			f.Routes[i].Repeat = 2
+		}
+	}
+}
+
 // liveOptions is the option set a live case passes: a wire of this test's own,
 // since the default one consults the environment's proxy variables, which this
 // library never does. It is called inside the guarded construction, since an

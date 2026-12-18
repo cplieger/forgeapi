@@ -116,7 +116,8 @@ func (s *Releases) Tags(repo string) []Tag {
 	return slices.Clone(s.tags[repo])
 }
 
-// tagCommits maps each of repo's tags to the commit it names.
+// tagCommits takes s.mu alone: a reader takes it before Checks.mu, never
+// under it.
 func (s *Releases) tagCommits(repo string) map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -211,10 +212,11 @@ func (s *Releases) read(w http.ResponseWriter, _ *http.Request, repo string, i i
 	send(w, s.record(repo, &s.releases[repo][i]))
 }
 
-// create adds a release by the fake's user, its tag made at the target,
-// the default branch where none is named, where the repository lacks it;
-// a release of that tag answers 409, a target naming no commit 404
-// (gitea-src routers/api/v1/repo/release.go:241-275).
+// create adds a release by the fake's user, its tag made at the revision
+// the target names, the default branch where none is named, where the
+// repository lacks it; a release of that tag answers 409, a target naming
+// no commit 404 (gitea-src routers/api/v1/repo/release.go:241-275,
+// services/release/release.go:104 GetCommit).
 func (s *Releases) create(w http.ResponseWriter, r *http.Request, repo string) {
 	var body struct {
 		TagName          string `json:"tag_name"`
@@ -235,9 +237,9 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request, repo string) {
 		x, _ := s.f.Repo(owner, name)
 		body.Target = x.DefaultBranch
 	}
-	now, login, id := s.f.now(), s.f.login(), s.f.nextID()
+	now, login, id, tags := s.f.now(), s.f.login(), s.f.nextID(), s.tagCommits(repo)
 	s.f.Checks.mu.Lock()
-	c, ok := s.f.Checks.resolve(repo, body.Target, nil)
+	c, ok := s.f.Checks.revisions(repo, tags).Revision(body.Target)
 	s.f.Checks.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -446,10 +448,12 @@ func (s *Releases) tagRecord(repo string, t *Tag) map[string]any {
 	}
 }
 
-// createTag adds a tag at target, the default branch where none is named,
-// answering it 201; an existing tag answers 409 and a target naming no
-// commit 404 (gitea-src routers/api/v1/repo/tag.go:200-215,
-// modules/structs/repo_tag.go:53-61).
+// createTag adds a tag at the revision target names, another tag
+// included, the default branch where none is named, answering it 201; an
+// existing tag answers 409 and a target naming no commit 404 (gitea-src
+// routers/api/v1/repo/tag.go:200-215 reads the target through GetCommit,
+// which takes any revision though modules/structs/repo_tag.go:53-61 names
+// a commit or a branch).
 func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, repo string) {
 	var body struct {
 		TagName string `json:"tag_name"`
@@ -465,8 +469,9 @@ func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, repo string
 		x, _ := s.f.Repo(owner, name)
 		body.Target = x.DefaultBranch
 	}
+	tags := s.tagCommits(repo)
 	s.f.Checks.mu.Lock()
-	c, ok := s.f.Checks.resolve(repo, body.Target, nil)
+	c, ok := s.f.Checks.revisions(repo, tags).Revision(body.Target)
 	s.f.Checks.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusNotFound, "target not found: "+body.Target)

@@ -164,19 +164,19 @@ func (s *Checks) approve(w http.ResponseWriter, _ *http.Request, repo string, ru
 	send(w, s.record(repo, run))
 }
 
-// resolve is the commit ref names among the repository's ids, the tags of
-// tags and its branches, as git resolves a revision ([seam.ResolveRevision]); a
-// route that takes no tag passes none. s.mu is held.
-func (s *Checks) resolve(repo, ref string, tags map[string]string) (Commit, bool) {
-	return seam.ResolveRevision(s.commits[repo], func(c *Commit) string { return c.SHA }, func(c *Commit) []string { return c.Branches }, tags, ref)
+// revisions is the repository's commits and branches, with tags, as its
+// routes resolve a ref, each through git's object lookup
+// (modules/git/repo_commit_nogogit.go ConvertToGitID); s.mu is held.
+func (s *Checks) revisions(repo string, tags map[string]string) seam.Revisions[Commit] {
+	return seam.Revisions[Commit]{Commits: s.commits[repo], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches }, Tags: tags}
 }
 
-// commit answers the commit ref names, by its id, a tag or a branch, 404
-// where none (routers/api/v1/repo/commits.go GetSingleCommit).
+// commit answers the commit a revision names, 404 where none
+// (routers/api/v1/repo/commits.go GetSingleCommit).
 func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
 	tags := s.f.Releases.tagCommits(repo)
 	s.mu.Lock()
-	c, ok := s.resolve(repo, r.PathValue("ref"), tags)
+	c, ok := s.revisions(repo, tags).Revision(r.PathValue("ref"))
 	s.mu.Unlock()
 	if !ok {
 		notFound(w)
@@ -211,7 +211,7 @@ func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {
 func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
 	tags := s.f.Releases.tagCommits(repo)
 	s.mu.Lock()
-	c, ok := s.resolve(repo, r.PathValue("ref"), tags)
+	c, ok := s.revisions(repo, tags).Revision(r.PathValue("ref"))
 	held := slices.Clone(s.statuses[repo+"@"+c.SHA])
 	s.mu.Unlock()
 	if !ok {
@@ -271,13 +271,15 @@ func (s *Checks) setStatus(w http.ResponseWriter, r *http.Request, repo string) 
 		apiError(w, http.StatusUnprocessableEntity, "[State]: Invalid")
 		return
 	}
-	sha, now, id := r.PathValue(keySHA), s.f.now(), s.f.nextID()
+	now, id, tags := s.f.now(), s.f.nextID(), s.f.Releases.tagCommits(repo)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.resolve(repo, sha, nil); !ok {
+	c, ok := s.revisions(repo, tags).Revision(r.PathValue(keySHA))
+	if !ok {
 		notFound(w)
 		return
 	}
+	sha := c.SHA
 	st := Status{ID: id, State: body.State, Context: body.Context, Description: body.Description, TargetURL: body.TargetURL, CreatedAt: now, UpdatedAt: now}
 	if s.statuses == nil {
 		s.statuses = map[string][]Status{}

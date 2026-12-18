@@ -14,7 +14,6 @@ const (
 	parentSHA     = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
 )
 
-// repoReadOperations is the contract's repository reads.
 var repoReadOperations = []operation{
 	{
 		method: "Client.ResolveRef",

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,22 +12,68 @@ import (
 )
 
 func TestAFixtureRefusesARouteDeclaringWhatItsAnswerIgnores(t *testing.T) {
+	text, empty := "a", ""
 	for name, w := range map[string]wire{
-		"text beside a body":   {Method: http.MethodGet, Path: "/x", Status: http.StatusOK, Text: "a", Body: json.RawMessage(`{}`)},
-		"text on a 204":        {Method: http.MethodDelete, Path: "/x", Status: http.StatusNoContent, Text: "a"},
+		"text beside a body":   {Method: http.MethodGet, Path: "/x", Status: http.StatusOK, Text: &text, Body: json.RawMessage(`{}`)},
+		"an empty text":        {Method: http.MethodGet, Path: "/x", Status: http.StatusOK, Text: &empty},
+		"text on a 204":        {Method: http.MethodDelete, Path: "/x", Status: http.StatusNoContent, Text: &text},
+		"body on a 204":        {Method: http.MethodDelete, Path: "/x", Status: http.StatusNoContent, Body: json.RawMessage(`{}`)},
+		"a negative repeat":    {Method: http.MethodGet, Path: "/x", Status: http.StatusOK, Body: json.RawMessage(`{}`), Repeat: -1},
 		"accept on a document": {GraphQL: true, Status: http.StatusOK, Accept: "application/json", Body: json.RawMessage(`{}`)},
-		"text on a document":   {GraphQL: true, Status: http.StatusOK, Text: "a"},
+		"text on a document":   {GraphQL: true, Status: http.StatusOK, Text: &text},
+		"paths on a document":  {GraphQL: true, Status: http.StatusOK, Paths: []string{"/x"}, Body: json.RawMessage(`{}`)},
 	} {
 		if err := (fixture{path: "f.json", Routes: []wire{w}}).checkRoutes(); err == nil {
 			t.Errorf("checkRoutes(%s) = nil, want the route refused", name)
 		}
 	}
 	ok := fixture{path: "f.json", Routes: []wire{
-		{Method: http.MethodGet, Path: "/x", Status: http.StatusOK, Text: "a", Accept: "application/vnd.github.sha"},
+		{Method: http.MethodGet, Path: "/x", Status: http.StatusOK, Text: &text, Accept: "application/vnd.github.sha"},
 		{Method: http.MethodDelete, Path: "/x", Status: http.StatusNoContent, Body: json.RawMessage(`null`)},
+		{Method: http.MethodDelete, Path: "/y", Status: http.StatusNoContent},
 	}}
 	if err := ok.checkRoutes(); err != nil {
-		t.Errorf("checkRoutes(a text route and a 204) = %v, want both taken", err)
+		t.Errorf("checkRoutes(a text route and two 204s) = %v, want all taken", err)
+	}
+}
+
+func TestAFixtureNamingAnUnknownKeyIsRefused(t *testing.T) {
+	const route = `"method": "GET", "path": "/x", "status": 200, "body": {}`
+	if _, err := decodeFixture("f.json", []byte(`{"//": "cut from a capture, read 2026-12-18", "routes": [{`+route+`}]}`)); err != nil {
+		t.Fatalf("decodeFixture(a known route) = %v, want it taken", err)
+	}
+	for name, b := range map[string]string{
+		"a misspelled route key": `{"//": "cut from a capture, read 2026-12-18", "routes": [{` + route + `, "acept": "a"}]}`,
+		"an unknown fixture key": `{"//": "cut from a capture, read 2026-12-18", "note": "x", "routes": [{` + route + `}]}`,
+	} {
+		if _, err := decodeFixture("f.json", []byte(b)); err == nil {
+			t.Errorf("decodeFixture(%s) = nil, want the unknown key refused", name)
+		}
+	}
+}
+
+// A declared route whose uses are spent is a miss, never the witness's answer
+// for the same path, on the offline server and on the revalidating one.
+func TestASpentDeclaredRouteIsAMissNotAWitness(t *testing.T) {
+	f := fixture{path: "f.json", Routes: []wire{
+		{Method: http.MethodGet, Path: "/api/v1/version", Status: http.StatusOK, Body: json.RawMessage(`{"version":"1.27.0"}`)},
+	}}
+	offline, _ := newFixtureServer(t, spec.Gitea, f)
+	revalidating, _, _ := newRevalidatingServer(t, spec.Gitea, f)
+	for name, base := range map[string]string{"offline": offline.URL, "revalidating": revalidating.URL} {
+		var got []string
+		for range 2 {
+			resp, err := http.Get(base + "/api/v1/version")
+			if err != nil {
+				t.Fatalf("GET /api/v1/version: %v", err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			got = append(got, strconv.Itoa(resp.StatusCode)+" "+string(body))
+		}
+		if !strings.Contains(got[0], "1.27.0") || !strings.HasPrefix(got[1], "500 ") {
+			t.Errorf("the %s server answered %q, want the declared answer once, then the miss's 500, never the witness", name, got)
+		}
 	}
 }
 

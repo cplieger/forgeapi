@@ -553,30 +553,52 @@ func TestAReleaseReadAnsweringNoIDWritesNothing(t *testing.T) {
 	}
 }
 
-// A release read by tag that meets a move and a 404 at the new home is the
-// stale refusal: the draft list is read only for a plain 404, never after a
-// move, and nothing is deleted.
+// A release read by tag that meets a move is the stale refusal whatever the
+// new home answers and whether or not its home lookup answers: the draft
+// list is read only for a plain 404, never after a move, and nothing is
+// deleted.
 func TestGitHubDeleteReleaseOnAMovedRepositoryRefusesWithoutTheDraftList(t *testing.T) {
-	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.EscapedPath() {
-		case "GET /api/v3/repos/example/example/releases/tags/v1":
-			http.Redirect(w, r, "/api/v3/repositories/77/releases/tags/v1", http.StatusMovedPermanently)
-		case "GET /api/v3/repositories/77/releases/tags/v1":
-			w.WriteHeader(http.StatusNotFound)
-			githubWrite(t, w, `{"message":"Not Found"}`)
-		case "GET /api/v3/repositories/77":
-			githubWrite(t, w, `{"id":77,"full_name":"example/renamed","owner":{"login":"example","id":7,"type":"Organization"}}`)
-		default:
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-	})
-	err := h.client.DeleteRelease(t.Context(), githubTestRef(), "v1")
-	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved {
-		t.Fatalf("DeleteRelease on a moved repository whose new home holds no such release = %v, want %s", err, CodeRepoRefStale)
-	}
-	for _, sent := range h.instance.arrived() {
-		if strings.HasSuffix(sent, "/releases") || strings.HasPrefix(sent, "DELETE ") {
-			t.Errorf("DeleteRelease sent %s, want no draft list and no delete after a move", sent)
-		}
+	const (
+		old  = "GET /api/v3/repos/example/example/releases/tags/v1"
+		next = "GET /api/v3/repositories/77/releases/tags/v1"
+		home = "GET /api/v3/repositories/77"
+	)
+	for _, test := range []struct {
+		name, release string
+		releaseStatus int
+		homeStatus    int
+		renamed       bool
+	}{
+		{name: "a 404 at the new home", releaseStatus: http.StatusNotFound, release: `{"message":"Not Found"}`, homeStatus: http.StatusOK, renamed: true},
+		{name: "the release at the new home", releaseStatus: http.StatusOK, release: `{"id":41,"tag_name":"v1"}`, homeStatus: http.StatusOK, renamed: true},
+		{name: "a home lookup that fails", releaseStatus: http.StatusNotFound, release: `{"message":"Not Found"}`, homeStatus: http.StatusNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.EscapedPath() {
+				case old:
+					http.Redirect(w, r, "/api/v3/repositories/77/releases/tags/v1", http.StatusMovedPermanently)
+				case next:
+					w.WriteHeader(test.releaseStatus)
+					githubWrite(t, w, test.release)
+				case home:
+					w.WriteHeader(test.homeStatus)
+					githubWrite(t, w, `{"id":77,"full_name":"example/renamed","owner":{"login":"example","id":7,"type":"Organization"}}`)
+				default:
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			})
+			err := h.client.DeleteRelease(t.Context(), githubTestRef(), "v1")
+			fe, ok := errors.AsType[*Error](err)
+			if !ok || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 77 {
+				t.Fatalf("DeleteRelease on a moved repository = %v, want %s naming forge id 77", err, CodeRepoRefStale)
+			}
+			if named := fe.Moved.To != nil && fe.Moved.To.Ref.Selector == "example/renamed"; named != test.renamed {
+				t.Errorf("DeleteRelease's move names its new home = %t, want %t", named, test.renamed)
+			}
+			if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{old, next, home}) {
+				t.Errorf("DeleteRelease sent %v, want the read, its hop and the home lookup alone", sent)
+			}
+		})
 	}
 }

@@ -139,11 +139,11 @@ func newRevalidatingServer(t *testing.T, product spec.Product, f fixture) (*http
 		if r.Method == http.MethodGet {
 			rec.get.Add(1)
 		}
-		route, ok := rec.take(f, r, body)
-		if !ok && answerWitness(w, r, product) {
+		route, how := rec.take(f, r, body)
+		if how == undeclared && answerWitness(w, r, product) {
 			return
 		}
-		if !ok {
+		if how != answered {
 			rec.miss(r.Method, r.URL.EscapedPath())
 			w.WriteHeader(http.StatusInternalServerError)
 			fmt.Fprintf(w, `{"message":"no fixture route for %s %s"}`, r.Method, r.URL.EscapedPath())

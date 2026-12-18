@@ -345,8 +345,9 @@ func TestAnAnonymousClientResolvesAndListsOnlyAPublicRepositorysRefs(t *testing.
 	}
 }
 
-// GitHub resolves a ref by git's rules: a full id, a branch or a tag, bare
-// or qualified as heads/ and tags/, an annotated tag peeled to its commit
+// GitHub resolves a ref by git's rules: a full or unique abbreviated id, a
+// branch or a tag, bare or qualified as heads/ and tags/, an annotated tag
+// peeled to its commit
 // (https://docs.github.com/en/rest/commits/commits#get-a-commit, "ref").
 func TestTheFakeResolvesEveryRefFormGitHubTakes(t *testing.T) {
 	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
@@ -357,8 +358,8 @@ func TestTheFakeResolvesEveryRefFormGitHubTakes(t *testing.T) {
 	c := f.Client(t, "ghp_example")
 	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
 	for name, want := range map[string]string{
-		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha,
-		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged,
+		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha, sha[:12]: sha,
+		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged, tagged[:7]: tagged,
 	} {
 		if got, err := c.ResolveRef(t.Context(), ref, name); err != nil || got.SHA != want {
 			t.Errorf("ResolveRef(%q) = (%q, %v), want %s", name, got.SHA, err, want)
@@ -369,6 +370,151 @@ func TestTheFakeResolvesEveryRefFormGitHubTakes(t *testing.T) {
 		if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
 			t.Errorf("ResolveRef(%q) = %v, want not found: the repository holds no commit there", name, e.Kind)
 		}
+	}
+}
+
+// A token reads a private repository only where it reaches it, as GitHub
+// answers: an installation's token reads the repositories its grant holds
+// and is answered 404 for another private one, and no token reads a
+// repository the fake does not hold.
+func TestAScopedInstallationReadsOnlyTheRepositoriesItReaches(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	outside, inside := repo, repo
+	outside.ID, outside.Name, outside.Private = 4, "outside", true
+	inside.ID, inside.Name, inside.Private = 6, "inside", true
+	f.AddRepo(&outside)
+	f.AddRepo(&inside)
+	for _, name := range []string{"example/inside", "example/outside", "example/missing"} {
+		f.Commits.Add(name, &githubtest.Commit{SHA: sha, Branches: []string{"main"}})
+		f.Releases.Add(name, &githubtest.Release{ID: 42, TagName: "v1.0.0", Author: "example-user", CreatedAt: time.Unix(1, 0), PublishedAt: time.Unix(1, 0)})
+	}
+	f.Apps.AddInstallation(&githubtest.Installation{ID: 42, Account: org, Selected: true, Repos: []int64{3, 6}})
+	get := func(path, auth string) (int, string) {
+		t.Helper()
+		method := http.MethodGet
+		if auth == "" {
+			method, auth = http.MethodPost, "Bearer a.b.c"
+		}
+		req, err := http.NewRequestWithContext(t.Context(), method, f.APIURL()+path, http.NoBody)
+		if err != nil {
+			t.Fatalf("Setup: NewRequest: %v", err)
+		}
+		req.Header.Set("Authorization", auth)
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+	status, minted := get("/app/installations/42/access_tokens", "")
+	var token struct {
+		Token string `json:"token"`
+	}
+	if status != http.StatusCreated || json.Unmarshal([]byte(minted), &token) != nil || token.Token == "" {
+		t.Fatalf("Setup: minting the installation's token = %d %s", status, minted)
+	}
+	for _, test := range []struct {
+		path, auth string
+		status     int
+	}{
+		{"/repos/example/inside/commits/main", "Bearer " + token.Token, http.StatusOK},
+		{"/repos/example/inside/releases", "Bearer " + token.Token, http.StatusOK},
+		{"/repos/example/inside/tags", "Bearer " + token.Token, http.StatusOK},
+		{"/repos/example/outside/commits/main", "Bearer " + token.Token, http.StatusNotFound},
+		{"/repos/example/outside/git/commits/" + sha, "Bearer " + token.Token, http.StatusNotFound},
+		{"/repos/example/outside/releases", "Bearer " + token.Token, http.StatusNotFound},
+		{"/repos/example/outside/releases/latest", "Bearer " + token.Token, http.StatusNotFound},
+		{"/repos/example/outside/releases/tags/v1.0.0", "Bearer " + token.Token, http.StatusNotFound},
+		{"/repos/example/outside/tags", "Bearer " + token.Token, http.StatusNotFound},
+		{"/repos/example/outside/git/matching-refs/tags/v", "Bearer " + token.Token, http.StatusNotFound},
+		{"/repos/example/outside/commits/main", "Bearer ghp_example", http.StatusOK},
+		{"/repos/example/missing/commits/main", "Bearer ghp_example", http.StatusNotFound},
+		{"/repos/example/missing/releases", "Bearer ghp_example", http.StatusNotFound},
+	} {
+		if status, body := get(test.path, test.auth); status != test.status {
+			t.Errorf("GET %s under %s = %d %s, want %d", test.path, test.auth[:len("Bearer ghs")], status, body, test.status)
+		}
+	}
+}
+
+// GitHub lists a draft release only to a caller with push access
+// (https://docs.github.com/en/rest/releases/releases#list-releases).
+func TestADraftReleaseIsListedOnlyToACallerWithPushAccess(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	f.Releases.Add("example/example", &githubtest.Release{ID: 43, TagName: "v2.0.0", Draft: true, Author: "example-user", CreatedAt: time.Unix(3, 0)})
+	readOnly := repo
+	readOnly.ID, readOnly.Name, readOnly.Push = 5, "read-only", false
+	f.AddRepo(&readOnly)
+	f.Releases.Add("example/read-only", &githubtest.Release{ID: 44, TagName: "v2.0.0", Draft: true, Author: "example-user", CreatedAt: time.Unix(3, 0)})
+	for _, test := range []struct {
+		name, repo, token string
+		drafts            int
+	}{
+		{"an anonymous caller", "example/example", "", 0},
+		{"a pusher", "example/example", "ghp_example", 1},
+		{"a reader", "example/read-only", "ghp_example", 0},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+"/repos/"+test.repo+"/releases", http.NoBody)
+		if err != nil {
+			t.Fatalf("Setup: NewRequest: %v", err)
+		}
+		if test.token != "" {
+			req.Header.Set("Authorization", "Bearer "+test.token)
+		}
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("GET releases: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if n := strings.Count(string(body), `"draft":true`); resp.StatusCode != http.StatusOK || n != test.drafts {
+			t.Errorf("the release list to %s = %d with %d drafts, want 200 with %d", test.name, resp.StatusCode, n, test.drafts)
+		}
+	}
+}
+
+// A pull request opens from the branch its head names, never from a tag of
+// the same name: GitHub's head is "the name of the branch"
+// (https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request).
+func TestAPullRequestOpensFromTheBranchNotATagOfTheSameName(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: tagged, Parents: []string{sha}})
+	f.Releases.AddTag("example/example", githubtest.Tag{Name: "example-feature", Commit: tagged})
+	c := f.Client(t, "ghp_example")
+	pr, err := c.CreatePR(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}, forgeapi.NewPullRequest{SourceBranch: "example-feature", TargetBranch: "main", Title: "Feature"})
+	if err != nil || pr.HeadSHA != sha {
+		t.Errorf("CreatePR from example-feature = (%q, %v), want the branch's head %s", pr.HeadSHA, err, sha)
+	}
+	if _, err := c.CreatePR(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}, forgeapi.NewPullRequest{SourceBranch: tagged, TargetBranch: "main", Title: "By id"}); err == nil {
+		t.Error("CreatePR from a commit id = nil, want the refusal of a head naming no branch")
+	}
+}
+
+// GitHub takes a status write by commit id, full or abbreviated, and the
+// status belongs to that commit
+// (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status).
+func TestAStatusWrittenByAnAbbreviatedIDIsTheCommits(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/example/example/statuses/"+sha[:12], strings.NewReader(`{"state":"failure","context":"example/short"}`))
+	if err != nil {
+		t.Fatalf("Setup: NewRequest: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer ghp_example")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("POST the status: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST the status = %d, want 201", resp.StatusCode)
+	}
+	checks, err := f.Client(t, "ghp_example").CommitStatus(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}, sha)
+	if err != nil || checks.Failing != 1 {
+		t.Errorf("CommitStatus(%s) = (%+v, %v), want the status written by its abbreviation", sha, checks, err)
 	}
 }
 
