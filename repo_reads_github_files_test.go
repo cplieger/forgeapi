@@ -1,11 +1,14 @@
 package forgeapi
 
 import (
-	"encoding/base64"
 	"errors"
+	"math"
 	"net/http"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -15,41 +18,53 @@ import (
 // size, and truncated states a cut answer ("Get a tree"); the blob route's
 // application/vnd.github.raw+json media type answers the blob's bytes ("Get
 // a blob"); the modes 100644, 100755, 040000, 160000 and 120000 name a file,
-// an executable, a directory, a submodule and a symlink.
+// an executable, a directory, a submodule and a symlink. A blob's id is git's
+// object hash of "blob <size>\0" and its bytes, written here as git
+// hash-object gives it: SHA-1 in a SHA-1 repository, SHA-256 in a SHA-256 one.
 
 const (
 	filesCommit  = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
 	filesRoot    = "1b2c3d4e5f60718293a4b5c6d7e8f9012345678a"
 	filesDocs    = "2c3d4e5f60718293a4b5c6d7e8f9012345678ab1"
-	filesBlob    = "3d4e5f60718293a4b5c6d7e8f9012345678ab1c2"
-	filesScript  = "4e5f60718293a4b5c6d7e8f9012345678ab1c2d3"
+	filesBlob    = "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0" // git hash-object of "hello"
+	filesScript  = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" // git hash-object of the empty file
 	filesLink    = "5f60718293a4b5c6d7e8f9012345678ab1c2d3e4"
 	filesPinned  = "60718293a4b5c6d7e8f9012345678ab1c2d3e4f5"
 	filesImages  = "718293a4b5c6d7e8f9012345678ab1c2d3e4f506"
+	filesOdd     = "8293a4b5c6d7e8f9012345678ab1c2d3e4f50617"
+	filesOld     = "9293a4b5c6d7e8f9012345678ab1c2d3e4f50617"
+	filesPin     = "GET /api/v3/versions"
 	filesAt      = "GET /api/v3/repos/example/example/"
 	filesResolve = filesAt + "commits/main"
 	filesObject  = filesAt + "git/commits/" + filesCommit
 	filesRootGET = filesAt + "git/trees/" + filesRoot
 	filesDocsGET = filesAt + "git/trees/" + filesDocs
 	filesBlobGET = filesAt + "git/blobs/" + filesBlob
+	filesImgGET  = filesAt + "git/trees/" + filesImages
+	filesEmpty   = filesAt + "git/blobs/" + filesScript
 )
 
 // filesRoutes is a repository whose root holds the directory docs, a
-// symlink and a submodule, docs holding a file, an executable and a
-// directory.
+// symlink, a submodule and a directory of a non-canonical mode, docs holding
+// a file, an empty executable and the directory img, img holding an entry of
+// a non-canonical mode.
 func filesRoutes() map[string]string {
 	return map[string]string{
+		filesPin:     githubServedVersions,
 		filesResolve: filesCommit,
 		filesObject:  `{"sha":"` + filesCommit + `","tree":{"sha":"` + filesRoot + `"},"parents":[]}`,
 		filesRootGET: `{"sha":"` + filesRoot + `","truncated":false,"tree":[` +
 			`{"path":"docs","mode":"040000","type":"tree","sha":"` + filesDocs + `"},` +
 			`{"path":"link","mode":"120000","type":"blob","sha":"` + filesLink + `","size":4},` +
-			`{"path":"sub","mode":"160000","type":"commit","sha":"` + filesPinned + `"}]}`,
+			`{"path":"sub","mode":"160000","type":"commit","sha":"` + filesPinned + `"},` +
+			`{"path":"odd","mode":"040755","type":"tree","sha":"` + filesOdd + `"}]}`,
 		filesDocsGET: `{"sha":"` + filesDocs + `","truncated":false,"tree":[` +
 			`{"path":"a.txt","mode":"100644","type":"blob","sha":"` + filesBlob + `","size":5},` +
 			`{"path":"run.sh","mode":"100755","type":"blob","sha":"` + filesScript + `","size":0},` +
-			`{"path":"img","mode":"040000","type":"tree","sha":"` + filesImages + `"}]}`,
+			`{"path":"img","mode":"040000","type":"tree","sha":"` + filesImages + `","size":96}]}`,
+		filesImgGET:  `{"sha":"` + filesImages + `","truncated":false,"tree":[{"path":"old","mode":"040755","type":"tree","sha":"` + filesOld + `"}]}`,
 		filesBlobGET: "hello",
+		filesEmpty:   "",
 	}
 }
 
@@ -62,30 +77,47 @@ func asError(t *testing.T, err error) *Error {
 	return fe
 }
 
+// readsABlob reports whether any request read a blob.
+func readsABlob(sent []string) bool {
+	return slices.ContainsFunc(sent, func(r string) bool { return strings.Contains(r, "/git/blobs/") })
+}
+
 func TestGitHubReadFileReadsTheBlobItsPathNames(t *testing.T) {
 	h := githubNewHarness(t, filesRoutes())
 	got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
 	if err != nil || got.Path != "docs/a.txt" || got.Ref != "main" || got.SHA != filesBlob || got.Size != 5 || string(got.Content) != "hello" {
 		t.Fatalf("readFile(docs/a.txt) = (%+v, %v), want hello, blob %s", got, err, filesBlob)
 	}
-	if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{filesResolve, filesObject, filesRootGET, filesDocsGET, filesBlobGET}) {
-		t.Errorf("readFile sent %v, want the resolve, the commit, one tree per component and the blob", sent)
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{filesPin, filesResolve, filesObject, filesRootGET, filesDocsGET, filesBlobGET}) {
+		t.Errorf("readFile sent %v, want the pin, the resolve, the commit, one tree per component and the blob", sent)
+	}
+	h = githubNewHarness(t, filesRoutes())
+	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/run.sh"); err != nil || got.SHA != filesScript || got.Size != 0 || len(got.Content) != 0 {
+		t.Errorf("readFile(docs/run.sh), an empty file = (%+v, %v), want no bytes, blob %s", got, err, filesScript)
 	}
 }
 
-func TestGitHubReadFileSendsTheRawMediaTypeForTheBlob(t *testing.T) {
+func TestGitHubRepositoryReadsSendNoQueryAndTheRawMediaTypeForTheBlob(t *testing.T) {
 	routes := filesRoutes()
-	accepted := map[string]string{}
+	var blobRead atomic.Bool
 	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.EscapedPath()
-		accepted[key] = r.Header.Get("Accept")
-		_, _ = w.Write([]byte(routes[key]))
+		if r.URL.RawQuery != "" {
+			t.Errorf("%s carried the query %q, want none", key, r.URL.RawQuery)
+		}
+		if key == filesBlobGET {
+			blobRead.Store(true)
+			if got := r.Header.Get("Accept"); got != "application/vnd.github.raw+json" {
+				t.Errorf("the blob read sent Accept %q, want application/vnd.github.raw+json", got)
+			}
+		}
+		githubWrite(t, w, routes[key])
 	})
-	if _, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt"); err != nil {
-		t.Fatalf("readFile = %v", err)
+	if _, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt"); err != nil || !blobRead.Load() {
+		t.Fatalf("readFile = %v, blob read %v, want the blob read", err, blobRead.Load())
 	}
-	if got := accepted[filesBlobGET]; got != githubRawMedia {
-		t.Errorf("the blob read sent Accept %q, want %q", got, githubRawMedia)
+	if _, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs"); err != nil {
+		t.Fatalf("listDir = %v", err)
 	}
 }
 
@@ -98,19 +130,24 @@ func TestGitHubReadFileRefusesAPathThatIsNoRegularFile(t *testing.T) {
 		{"docs", CodePathKindRefused, KindUnknown, 3},
 		{"link", CodePathKindRefused, KindUnknown, 3},
 		{"sub", CodePathKindRefused, KindUnknown, 3},
+		{"odd", CodePathKindRefused, KindUnknown, 3},
+		{"odd/x", CodePathKindRefused, KindUnknown, 3},
 		{"link/x", CodePathKindRefused, KindUnknown, 3},
 		{"docs/a.txt/x", CodePathKindRefused, KindUnknown, 4},
 		{"docs/missing", "", KindNotFound, 4},
 		{"missing/a.txt", "", KindNotFound, 3},
+		{"docs/img/old", CodePathKindRefused, KindUnknown, 5},
 	} {
-		h := githubNewHarness(t, filesRoutes())
-		_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", test.path)
-		if fe := asError(t, err); fe.Code != test.code || fe.Kind != test.kind {
-			t.Errorf("readFile(%s) = %v (code %q, kind %v), want code %q, kind %v", test.path, err, fe.Code, fe.Kind, test.code, test.kind)
-		}
-		if sent := withoutPin(h.instance.arrived()); len(sent) != test.reads || slices.Contains(sent, filesBlobGET) {
-			t.Errorf("readFile(%s) sent %v, want %d reads and no blob read", test.path, sent, test.reads)
-		}
+		t.Run(test.path, func(t *testing.T) {
+			h := githubNewHarness(t, filesRoutes())
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", test.path)
+			if fe := asError(t, err); fe.Code != test.code || fe.Kind != test.kind {
+				t.Errorf("readFile(%s) = %v (code %q, kind %v), want code %q, kind %v", test.path, err, fe.Code, fe.Kind, test.code, test.kind)
+			}
+			if sent := withoutPin(h.instance.arrived()); len(sent) != test.reads || readsABlob(sent) {
+				t.Errorf("readFile(%s) sent %v, want %d reads and no blob read", test.path, sent, test.reads)
+			}
+		})
 	}
 }
 
@@ -128,49 +165,204 @@ func TestGitHubReadFileRefusesItsInputsBeforeAnyRequest(t *testing.T) {
 		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithMaxBytes(0)}},
 		{"reviews", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithReviews(true)}},
 	} {
-		h := githubNewHarness(t, filesRoutes())
-		_, err := h.driver.readFile(t.Context(), githubTestRef(), test.ref, test.path, test.opts...)
-		if fe := asError(t, err); fe.Code != test.code {
-			t.Errorf("%s: readFile = %v, want %s", test.name, err, test.code)
-		}
-		if sent := h.instance.arrived(); len(sent) != 0 {
-			t.Errorf("%s: readFile sent %v, want nothing", test.name, sent)
-		}
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, filesRoutes())
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), test.ref, test.path, test.opts...)
+			if fe := asError(t, err); fe.Code != test.code {
+				t.Errorf("readFile = %v, want %s", err, test.code)
+			}
+			if sent := h.instance.arrived(); len(sent) != 0 {
+				t.Errorf("readFile sent %v, want nothing", sent)
+			}
+		})
 	}
 }
 
+// bigBlobRoutes is filesRoutes with docs/a.txt holding size bytes of "a",
+// whose blob id is id.
+func bigBlobRoutes(size int, id string) map[string]string {
+	content := strings.Repeat("a", size)
+	routes := filesRoutes()
+	routes[filesDocsGET] = strings.Replace(routes[filesDocsGET], filesBlob, id, 1)
+	delete(routes, filesBlobGET)
+	routes[filesAt+"git/blobs/"+id] = content
+	return routes
+}
+
 func TestGitHubReadFileHoldsTheBlobToItsCap(t *testing.T) {
-	h := githubNewHarness(t, filesRoutes())
-	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt", WithMaxBytes(5)); err != nil || string(got.Content) != "hello" {
-		t.Errorf("readFile at a cap of exactly its 5 bytes = (%+v, %v), want hello", got, err)
+	for _, test := range []struct {
+		name, id string
+		size     int
+		opts     []ReadOption
+		refused  bool
+	}{
+		{"exactly_the_cap", filesBlob, 5, []ReadOption{WithMaxBytes(5)}, false},
+		{"over_the_cap", filesBlob, 5, []ReadOption{WithMaxBytes(4)}, true},
+		{"exactly_the_body_bound", "c662dc3a5837a85f38529750ef0125b9b5c28ddf", 8 << 20, nil, false},
+		{"over_the_body_bound", "8cb2ac40d9887cbeb9a86970b5ed6584ed653f91", 8<<20 + 1, nil, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			routes := filesRoutes()
+			if test.size != 5 {
+				routes = bigBlobRoutes(test.size, test.id)
+			}
+			h := githubNewHarness(t, routes)
+			got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt", test.opts...)
+			if sent := h.instance.arrived(); len(sent) != 6 || sent[5] != filesAt+"git/blobs/"+test.id {
+				t.Errorf("readFile sent %v, want the blob read last", sent)
+			}
+			switch {
+			case test.refused && (asError(t, err).Code != CodeResponseTooLarge || got.Content != nil):
+				t.Errorf("readFile of %d bytes = (%d bytes, %v), want response_too_large and no bytes", test.size, len(got.Content), err)
+			case !test.refused && (err != nil || len(got.Content) != test.size || got.Size != int64(test.size)):
+				t.Errorf("readFile of %d bytes = (%d bytes, %v), want every byte", test.size, len(got.Content), err)
+			}
+		})
 	}
-	h = githubNewHarness(t, filesRoutes())
-	got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt", WithMaxBytes(4))
-	if fe := asError(t, err); fe.Code != CodeResponseTooLarge || got.Content != nil {
-		t.Errorf("readFile of 5 bytes at a cap of 4 = (%+v, %v), want response_too_large and no bytes", got, err)
+}
+
+func TestGitHubReadFileRefusesBytesThatAreNotItsBlob(t *testing.T) {
+	sha1Routes := filesRoutes()
+	sha1Routes[filesBlobGET] = "hellO"
+	sha256, _, blob := sha256Routes()
+	sha256[filesAt+"git/blobs/"+blob] = "hellO"
+	for name, routes := range map[string]map[string]string{"sha1": sha1Routes, "sha256": sha256} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, routes)
+			path := map[string]string{"sha1": "docs/a.txt", "sha256": "docs/hello.txt"}[name]
+			got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", path)
+			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || got.Content != nil {
+				t.Errorf("readFile answered bytes another blob names = (%+v, %v), want answer_mismatch, upstream, no bytes", got, err)
+			}
+		})
+	}
+}
+
+// Go's FIPS 140-only mode refuses SHA-1, so a SHA-1 blob read there cannot
+// be checked; the child process runs the read under GODEBUG=fips140=only.
+func TestGitHubReadFileRefusesAnUncheckableBlobInFIPSOnlyMode(t *testing.T) {
+	if os.Getenv("FORGEAPI_TEST_FIPS140_ONLY") == "1" {
+		h := githubNewHarness(t, filesRoutes())
+		got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+		if fe := asError(t, err); fe.Code != CodeRequestInvalid || got.Content != nil {
+			t.Errorf("readFile of a SHA-1 blob in FIPS 140-only mode = (%+v, %v), want request_invalid and no bytes", got, err)
+		}
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGitHubReadFileRefusesAnUncheckableBlobInFIPSOnlyMode$", "-test.count=1", "-test.v")
+	cmd.Env = append(os.Environ(), "FORGEAPI_TEST_FIPS140_ONLY=1", "GODEBUG=fips140=only")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestGitHubReadFileRefusesAnUncheckableBlobInFIPSOnlyMode") {
+		t.Errorf("the FIPS 140-only run = %v:\n%s", err, out)
 	}
 }
 
 func TestGitHubReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
+	entry := func(name, extra string) string {
+		return `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"` + name + `","mode":"040000","sha":"` + filesDocs + `"` + extra + `}]}`
+	}
 	for _, test := range []struct {
 		name, route, body, code string
 		kind                    ErrorKind
 	}{
 		{"cut_tree", filesRootGET, `{"sha":"` + filesRoot + `","truncated":true,"tree":[]}`, CodeListIncomplete, KindUpstream},
 		{"another_tree", filesRootGET, `{"sha":"` + filesDocs + `","truncated":false,"tree":[]}`, CodeAnswerMismatch, KindUpstream},
-		{"short_entry_id", filesRootGET, `{"sha":"` + filesRoot + `","tree":[{"path":"docs","mode":"040000","sha":"2c3d4e5"}]}`, CodeAnswerMismatch, KindUpstream},
+		{"short_entry_id", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"2c3d4e5"}]}`, CodeAnswerMismatch, KindUpstream},
+		{"no_entries", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false}`, CodeAnswerMismatch, KindUpstream},
+		{"null_entries", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":null}`, CodeAnswerMismatch, KindUpstream},
+		{"no_cut_flag", filesRootGET, `{"sha":"` + filesRoot + `","tree":[]}`, CodeAnswerMismatch, KindUpstream},
+		{"name_with_separator", filesRootGET, entry("docs/x", ""), CodeAnswerMismatch, KindUpstream},
+		{"empty_name", filesRootGET, entry("", ""), CodeAnswerMismatch, KindUpstream},
+		{"dot_name", filesRootGET, entry(".", ""), CodeAnswerMismatch, KindUpstream},
+		{"negative_size", filesRootGET, entry("docs", `,"size":-1`), CodeAnswerMismatch, KindUpstream},
+		{"no_mode", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","sha":"` + filesDocs + `"}]}`, CodeAnswerMismatch, KindUpstream},
+		{"mode_not_octal", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"04000x","sha":"` + filesDocs + `"}]}`, CodeAnswerMismatch, KindUpstream},
+		{"all_zero_id", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + strings.Repeat("0", 40) + `"}]}`, CodeAnswerMismatch, KindUpstream},
+		{"id_of_the_other_width", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + strings.Repeat("2c", 32) + `"}]}`, CodeAnswerMismatch, KindUpstream},
+		{"duplicate_name", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + filesDocs + `"},{"path":"docs","mode":"100644","sha":"` + filesBlob + `"}]}`, CodeAnswerMismatch, KindUpstream},
+		{"root_tree_of_the_other_width", filesObject, `{"sha":"` + filesCommit + `","tree":{"sha":"` + strings.Repeat("1b", 32) + `"},"parents":[]}`, CodeAnswerMismatch, KindUpstream},
 		{"no_root_tree", filesObject, `{"sha":"` + filesCommit + `","tree":{"sha":""},"parents":[]}`, CodeAnswerMismatch, KindUpstream},
 	} {
-		routes := filesRoutes()
-		routes[test.route] = test.body
-		h := githubNewHarness(t, routes)
-		_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
-		if fe := asError(t, err); fe.Code != test.code || fe.Kind != test.kind {
-			t.Errorf("%s: readFile = %v, want %s, %v", test.name, err, test.code, test.kind)
+		t.Run(test.name, func(t *testing.T) {
+			routes := filesRoutes()
+			routes[test.route] = test.body
+			h := githubNewHarness(t, routes)
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+			if fe := asError(t, err); fe.Code != test.code || fe.Kind != test.kind {
+				t.Errorf("readFile = %v, want %s, %v", err, test.code, test.kind)
+			}
+			if readsABlob(h.instance.arrived()) {
+				t.Errorf("readFile read a blob")
+			}
+		})
+	}
+}
+
+func TestGitHubReadFileReadsAComponentATruncatedTreeHolds(t *testing.T) {
+	routes := filesRoutes()
+	routes[filesRootGET] = strings.Replace(routes[filesRootGET], `"truncated":false`, `"truncated":true`, 1)
+	h := githubNewHarness(t, routes)
+	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt"); err != nil || string(got.Content) != "hello" {
+		t.Errorf("readFile through a truncated tree that holds docs = (%+v, %v), want hello", got, err)
+	}
+}
+
+// movedHarness answers routes, except that at redirects to the repository's
+// route by its id, as GitHub answers a renamed repository, and the id names
+// the new home.
+func movedHarness(t *testing.T, routes map[string]string, at string) *githubHarness {
+	t.Helper()
+	moved := strings.Replace(at, "/repos/example/example/", "/repositories/77/", 1)
+	return githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		switch key := r.Method + " " + r.URL.EscapedPath(); key {
+		case at:
+			http.Redirect(w, r, strings.TrimPrefix(moved, "GET "), http.StatusMovedPermanently)
+		case moved:
+			githubWrite(t, w, routes[at])
+		case "GET /api/v3/repositories/77":
+			githubWrite(t, w, `{"id":77,"full_name":"example/renamed","owner":{"login":"example","id":7,"type":"Organization"}}`)
+		default:
+			body, ok := routes[key]
+			if !ok {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			githubWrite(t, w, body)
 		}
-		if slices.Contains(h.instance.arrived(), filesBlobGET) {
-			t.Errorf("%s: readFile read the blob", test.name)
-		}
+	})
+}
+
+func TestGitHubRepositoryReadsRefuseAMoveMetOnATreeOrBlobRead(t *testing.T) {
+	for _, test := range []struct {
+		name, at string
+		read     func(h *githubHarness) error
+		before   []string
+	}{
+		{"read_file_tree", filesRootGET, func(h *githubHarness) error {
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+			return err
+		}, []string{filesResolve, filesObject}},
+		{"read_file_blob", filesBlobGET, func(h *githubHarness) error {
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+			return err
+		}, []string{filesResolve, filesObject, filesRootGET, filesDocsGET}},
+		{"list_dir_tree", filesDocsGET, func(h *githubHarness) error {
+			_, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs")
+			return err
+		}, []string{filesResolve, filesObject, filesRootGET}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := movedHarness(t, filesRoutes(), test.at)
+			err := test.read(h)
+			if fe := asError(t, err); fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 77 ||
+				fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
+				t.Errorf("a move met at %s = %v, want %s naming example/renamed", test.at, err, CodeRepoRefStale)
+			}
+			want := append(append([]string{filesPin}, test.before...), test.at, strings.Replace(test.at, "/repos/example/example/", "/repositories/77/", 1), "GET /api/v3/repositories/77")
+			if sent := h.instance.arrived(); !slices.Equal(sent, want) {
+				t.Errorf("sent %v, want %v: the hop and the new home's read after the reads before it", sent, want)
+			}
+		})
 	}
 }
 
@@ -185,67 +377,203 @@ func TestGitHubListDirListsADirectorysEntries(t *testing.T) {
 	if err != nil || !slices.Equal(page.Items, want) || page.Next != "" || page.Partial != nil {
 		t.Fatalf("listDir(docs) = (%+v, %v), want %+v, complete", page, err, want)
 	}
-	if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{filesResolve, filesObject, filesRootGET, filesDocsGET}) {
-		t.Errorf("listDir sent %v, want the resolve, the commit, the root tree and docs' tree", sent)
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{filesPin, filesResolve, filesObject, filesRootGET, filesDocsGET}) {
+		t.Errorf("listDir sent %v, want the pin, the resolve, the commit, the root tree and docs' tree", sent)
 	}
 	h = githubNewHarness(t, filesRoutes())
-	if _, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs/a.txt"); asError(t, err).Code != CodePathKindRefused {
-		t.Errorf("listDir of a file = %v, want path_kind_refused", err)
+	img, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs/img")
+	if want := (DirEntry{Name: "old", Path: "docs/img/old", SHA: filesOld, Kind: EntryKindUnknown, Size: CountUnknown}); err != nil || len(img.Items) != 1 || img.Items[0] != want {
+		t.Errorf("listDir(docs/img) = (%+v, %v), want %+v, a mode no kind names", img, err, want)
+	}
+	for _, path := range []string{"docs/a.txt", "odd", "sub"} {
+		h = githubNewHarness(t, filesRoutes())
+		if _, err := h.driver.listDir(t.Context(), githubTestRef(), "main", path); asError(t, err).Code != CodePathKindRefused {
+			t.Errorf("listDir(%s) = %v, want path_kind_refused", path, err)
+		}
 	}
 }
 
 func TestGitHubListDirPagesAtItsBoundFromThePinnedTree(t *testing.T) {
 	h := githubNewHarness(t, filesRoutes())
 	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
-	if err != nil || len(first.Items) != 2 || first.Items[0].Name != "a.txt" || first.Items[1].Name != "run.sh" || first.Next == "" {
+	if err != nil || len(first.Items) != 2 || first.Items[0].Name != "a.txt" || first.Items[1].Name != "run.sh" || first.Next == "" || first.Partial != nil {
 		t.Fatalf("listDir(docs) at a bound of 2 = (%+v, %v), want a.txt, run.sh and a continuation", first, err)
 	}
-	before := len(h.instance.arrived())
-	second, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(first.Next))
-	if err != nil || len(second.Items) != 1 || second.Items[0].Name != "img" || second.Next != "" {
-		t.Fatalf("the second page = (%+v, %v), want img and no continuation", second, err)
-	}
-	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{filesDocsGET}) {
-		t.Errorf("the second page sent %v, want the pinned tree's read alone", sent)
-	}
-	for _, other := range []struct{ ref, path, code string }{{"main", "doc", CodeCursorInvalid}, {"next", "docs", CodeCursorInvalid}, {"../main", "docs", CodeRefInvalid}} {
+	for name, bound := range map[string]int{"the same bound": 2, "another bound": 5, "the largest bound": math.MaxInt} {
 		before := len(h.instance.arrived())
-		_, err := h.driver.listDir(t.Context(), githubTestRef(), other.ref, other.path, WithPageBound(2), WithAfter(first.Next))
+		second, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(bound), WithAfter(first.Next))
+		if err != nil || len(second.Items) != 1 || second.Items[0] != (DirEntry{Name: "img", Path: "docs/img", SHA: filesImages, Kind: EntryDir, Size: CountUnknown}) || second.Next != "" {
+			t.Fatalf("the second page at %s = (%+v, %v), want img and no continuation", name, second, err)
+		}
+		if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{filesDocsGET}) {
+			t.Errorf("the second page at %s sent %v, want the pinned tree's read alone", name, sent)
+		}
+	}
+	for _, other := range []struct {
+		repo            RepoRef
+		ref, path, code string
+	}{
+		{githubTestRef(), "main", "doc", CodeCursorInvalid},
+		{githubTestRef(), "next", "docs", CodeCursorInvalid},
+		{githubRepoRef("example/other"), "main", "docs", CodeCursorInvalid},
+		{githubTestRef(), "../main", "docs", CodeRefInvalid},
+	} {
+		before := len(h.instance.arrived())
+		_, err := h.driver.listDir(t.Context(), other.repo, other.ref, other.path, WithPageBound(2), WithAfter(first.Next))
 		if fe := asError(t, err); fe.Code != other.code || len(h.instance.arrived()) != before {
-			t.Errorf("listDir(%s at %s) resumed with docs' continuation = %v, want %s with nothing sent", other.path, other.ref, err, other.code)
+			t.Errorf("listDir(%s, %s at %s) resumed with docs' continuation = %v, want %s with nothing sent", other.repo.Selector, other.path, other.ref, err, other.code)
 		}
 	}
 }
 
-func TestGitHubListDirRefusesAContinuationPastItsTreesEnd(t *testing.T) {
-	h := githubNewHarness(t, filesRoutes())
+func TestGitHubListDirResumesALongRefAndPathWithinTheCursorCap(t *testing.T) {
+	ref := strings.Repeat("r", 512)
+	outer, inner := "d"+strings.Repeat("x", 254), strings.Repeat("y", 256)
+	path := outer + "/" + inner
+	const outerTree, innerTree = "9293a4b5c6d7e8f9012345678ab1c2d3e4f50617", "a293a4b5c6d7e8f9012345678ab1c2d3e4f50617"
+	routes := filesRoutes()
+	routes[filesAt+"commits/"+ref] = filesCommit
+	routes[filesRootGET] = `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"` + outer + `","mode":"040000","sha":"` + outerTree + `"}]}`
+	routes[filesAt+"git/trees/"+outerTree] = `{"sha":"` + outerTree + `","truncated":false,"tree":[{"path":"` + inner + `","mode":"040000","sha":"` + innerTree + `"}]}`
+	routes[filesAt+"git/trees/"+innerTree] = strings.Replace(routes[filesDocsGET], filesDocs, innerTree, 1)
+	h := githubNewHarness(t, routes)
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), ref, path, WithPageBound(2))
+	if err != nil || len(first.Items) != 2 || first.Next == "" || ValidateCursor(first.Next) != nil {
+		t.Fatalf("listDir at a %d-byte ref and a %d-byte path = (%+v, %v), want two entries and a valid continuation", len(ref), len(path), first, err)
+	}
+	second, err := h.driver.listDir(t.Context(), githubTestRef(), ref, path, WithPageBound(2), WithAfter(first.Next))
+	if err != nil || len(second.Items) != 1 || second.Items[0].Path != path+"/img" {
+		t.Errorf("the second page = (%+v, %v), want %s/img", second, err, path)
+	}
+}
+
+func TestGitHubListDirRefusesAContinuationPastItsTreesLastEntry(t *testing.T) {
 	set, err := githubListOptions([]ListOption{WithPageBound(2)})
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	asked := base64.RawURLEncoding.EncodeToString([]byte("main\ndocs"))
-	past := Cursor(h.driver.core.PageCall("ListDir", githubTestRef().Encode(), &set).MintPosition(githubDirPrefix, filesDocs, "4", asked))
-	_, err = h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(past))
-	if fe := asError(t, err); fe.Code != CodeCursorInvalid {
-		t.Errorf("listDir resumed at entry 4 of docs' 3 = %v, want cursor_invalid", err)
+	for _, offset := range []string{"3", "4"} {
+		h := githubNewHarness(t, filesRoutes())
+		past := Cursor(h.driver.core.PageCall("ListDir", githubTestRef().Encode(), &set, "main", "docs").MintPosition(githubDirPrefix, filesDocs, offset))
+		_, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(past))
+		if fe := asError(t, err); fe.Code != CodeCursorInvalid {
+			t.Errorf("listDir resumed at entry %s of docs' 3 = %v, want cursor_invalid", offset, err)
+		}
+		if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{filesDocsGET}) {
+			t.Errorf("listDir resumed at entry %s sent %v, want the pinned tree's read alone", offset, sent)
+		}
 	}
 }
 
-func TestGitHubListDirMarksATruncatedTreePartial(t *testing.T) {
+func TestGitHubListDirMarksATruncatedTreesLastPagePartial(t *testing.T) {
 	routes := filesRoutes()
 	routes[filesDocsGET] = strings.Replace(routes[filesDocsGET], `"truncated":false`, `"truncated":true`, 1)
 	h := githubNewHarness(t, routes)
 	page, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs")
-	if err != nil || len(page.Items) != 3 || page.Next != "" || page.Partial == nil ||
-		*page.Partial != (Partial{Reason: PartialResultWindow, Fetched: 3, OmittedAtLeast: 1}) {
-		t.Errorf("listDir of a truncated tree = (%+v, %v), want its 3 entries marked partial_result_window, no continuation", page, err)
+	want := Partial{Reason: PartialResultWindow, Fetched: 3, OmittedAtLeast: 1}
+	if err != nil || len(page.Items) != 3 || page.Next != "" || page.Partial == nil || *page.Partial != want {
+		t.Errorf("listDir of a truncated tree = (%+v, %v), want its 3 entries marked %+v, no continuation", page, err, want)
+	}
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
+	if err != nil || len(first.Items) != 2 || first.Next == "" || first.Partial != nil {
+		t.Fatalf("the first of two pages = (%+v, %v), want 2 entries, a continuation and no mark", first, err)
+	}
+	last, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(first.Next))
+	if err != nil || len(last.Items) != 1 || last.Next != "" || last.Partial == nil || *last.Partial != want {
+		t.Errorf("the last of two pages = (%+v, %v), want 1 entry marked %+v, no continuation", last, err, want)
+	}
+}
+
+func TestGitHubListDirTraversesNoPageUnderAZeroPageBudget(t *testing.T) {
+	h := githubNewHarness(t, filesRoutes())
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
+	if err != nil || first.Next == "" {
+		t.Fatalf("Setup: listDir = (%+v, %v)", first, err)
+	}
+	zero := githubNewHarnessOver(t, h.instance, WithListPages(0))
+	before := len(h.instance.arrived())
+	for _, after := range []Cursor{"", first.Next} {
+		page, err := zero.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(after))
+		if err != nil || len(page.Items) != 0 || page.Next != after || page.Partial == nil ||
+			*page.Partial != (Partial{Reason: PartialPaginationCap, OmittedAtLeast: 1}) {
+			t.Errorf("listDir after %q under WithListPages(0) = (%+v, %v), want no entries, the same continuation, pagination_cap", after, page, err)
+		}
+	}
+	set, err := githubListOptions([]ListOption{WithPageBound(2)})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	foreign := Cursor(h.driver.core.PageCall("ListDir", githubRepoRef("example/other").Encode(), &set, "main", "docs").MintPosition(githubDirPrefix, filesDocs, "2"))
+	for name, test := range map[string]struct {
+		code string
+		opts []ListOption
+	}{
+		"another_repositorys_continuation": {CodeCursorInvalid, []ListOption{WithPageBound(2), WithAfter(foreign)}},
+		"a_filter":                         {CodeListSinceInvalid, []ListOption{WithSince(time.Unix(1, 0))}},
+	} {
+		if _, err := zero.driver.listDir(t.Context(), githubTestRef(), "main", "docs", test.opts...); asError(t, err).Code != test.code {
+			t.Errorf("listDir with %s under WithListPages(0) = %v, want %s", name, err, test.code)
+		}
+	}
+	if sent := h.instance.arrived()[before:]; len(sent) != 0 {
+		t.Errorf("listDir under WithListPages(0) sent %v, want nothing", sent)
 	}
 }
 
 func TestGitHubListDirTakesNoFilter(t *testing.T) {
-	h := githubNewHarness(t, filesRoutes())
-	_, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithSince(time.Unix(1, 0)))
-	if fe := asError(t, err); fe.Code != CodeListSinceInvalid || len(h.instance.arrived()) != 0 {
-		t.Errorf("listDir WithSince = %v after %v, want list_since_invalid with nothing sent", err, h.instance.arrived())
+	for _, test := range []struct {
+		name, code string
+		opt        ListOption
+	}{
+		{"since", CodeListSinceInvalid, WithSince(time.Unix(1, 0))},
+		{"path", CodeRequestInvalid, WithPath("docs")},
+		{"state", CodeRequestInvalid, WithState(ListStateOpen)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, filesRoutes())
+			_, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", test.opt)
+			if fe := asError(t, err); fe.Code != test.code || len(h.instance.arrived()) != 0 {
+				t.Errorf("listDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.code)
+			}
+		})
+	}
+}
+
+// sha256Routes is a SHA-256 repository whose root holds docs, docs holding
+// hello.txt and two more entries.
+func sha256Routes() (routes map[string]string, docs, blob string) {
+	commit, root := strings.Repeat("0a", 32), strings.Repeat("1b", 32)
+	docs, blob = strings.Repeat("2c", 32), "8aec4e4876f854f688d0ebfc8f37598f38e5fd6903cccc850ca36591175aeb60"
+	at := filesAt + "git/"
+	return map[string]string{
+		filesPin:                 githubServedVersions,
+		filesResolve:             commit,
+		at + "commits/" + commit: `{"sha":"` + commit + `","tree":{"sha":"` + root + `"},"parents":[]}`,
+		at + "trees/" + root:     `{"sha":"` + root + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + docs + `"}]}`,
+		at + "trees/" + docs: `{"sha":"` + docs + `","truncated":false,"tree":[` +
+			`{"path":"hello.txt","mode":"100644","sha":"` + blob + `","size":5},` +
+			`{"path":"b","mode":"040000","sha":"` + strings.Repeat("3d", 32) + `"},` +
+			`{"path":"c","mode":"160000","sha":"` + strings.Repeat("4e", 32) + `"}]}`,
+		at + "blobs/" + blob: "hello",
+	}, docs, blob
+}
+
+func TestGitHubRepositoryReadsWalkASHA256Repository(t *testing.T) {
+	routes, docs, blob := sha256Routes()
+	h := githubNewHarness(t, routes)
+	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/hello.txt"); err != nil || got.SHA != blob || string(got.Content) != "hello" {
+		t.Errorf("readFile in a SHA-256 repository = (%+v, %v), want hello, blob %s", got, err, blob)
+	}
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
+	if err != nil || len(first.Items) != 2 || first.Next == "" {
+		t.Fatalf("listDir in a SHA-256 repository = (%+v, %v), want two entries and a continuation", first, err)
+	}
+	before := len(h.instance.arrived())
+	last, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(first.Next))
+	if err != nil || len(last.Items) != 1 || last.Items[0].Kind != EntrySubmodule || last.Next != "" {
+		t.Errorf("the second page = (%+v, %v), want the submodule c and no continuation", last, err)
+	}
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{filesAt + "git/trees/" + docs}) {
+		t.Errorf("the second page sent %v, want the pinned 64-digit tree's read alone", sent)
 	}
 }

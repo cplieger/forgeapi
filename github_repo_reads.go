@@ -2,10 +2,9 @@ package forgeapi
 
 import (
 	"context"
-	"encoding/base64"
 	"net/http"
+	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
@@ -23,8 +22,9 @@ const githubSHABytes = 128
 // (https://docs.github.com/en/rest/git/blobs#get-a-blob, custom media types).
 const githubRawMedia = "application/vnd.github.raw+json"
 
-// githubDirPrefix marks a ListDir continuation: the listed tree's id, the
-// offset of its next entry, and the ref and path the call asked for.
+// githubDirPrefix opens a ListDir continuation: the listed tree's id and the
+// offset of its next entry. The ref and path the call asked for ride the call's
+// digest, whose fixed length keeps a continuation for a long path inside the cap.
 const githubDirPrefix = "d"
 
 func (c *githubClient) resolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error) {
@@ -38,8 +38,11 @@ func (c *githubClient) resolveRef(ctx context.Context, repo RepoRef, ref string)
 	if err != nil {
 		return Commit{}, err
 	}
-	commit, _, _, err := c.gitCommit(ctx, op, repo, sha, &moved)
-	return commit, err
+	record, _, err := c.gitCommit(ctx, op, repo, sha, &moved)
+	if err != nil {
+		return Commit{}, err
+	}
+	return githubCommitOf(&record), nil
 }
 
 func (c *githubClient) readFile(ctx context.Context, repo RepoRef, ref, path string, opts ...ReadOption) (File, error) {
@@ -74,6 +77,9 @@ func (c *githubClient) readFile(ctx context.Context, repo RepoRef, ref, path str
 	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
 		return File{}, refused
 	}
+	if refused := blobRefusal(ctx, c.core, op, entry.SHA, resp); refused != nil {
+		return File{}, refused
+	}
 	return File{Path: path, Ref: ref, SHA: entry.SHA, Size: int64(len(resp.Body)), Content: resp.Body}, nil
 }
 
@@ -97,11 +103,13 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	pages := c.core.PageCall(op, repo.Encode(), &set)
-	asked := base64.RawURLEncoding.EncodeToString([]byte(ref + "\n" + path))
-	tree, offset, err := githubDirAt(pages, Cursor(set.After), asked)
+	pages := c.core.PageCall(op, repo.Encode(), &set, ref, path)
+	tree, offset, err := githubDirAt(pages, Cursor(set.After))
 	if err != nil {
 		return Page[DirEntry]{}, err
+	}
+	if bounded, ok := c.unpagedList[DirEntry](Cursor(set.After)); ok {
+		return bounded, nil
 	}
 	var moved githubRename
 	if tree == "" {
@@ -118,37 +126,36 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	if offset > len(listed.Entries) {
-		return Page[DirEntry]{}, localError(CodeCursorInvalid, "continuation names an entry past the tree's end")
+	return c.dirPage(pages, tree, path, listed, offset, set.PageBound)
+}
+
+// dirPage is the page of listed, the tree of the directory at path, that
+// starts at offset, at most bound entries long.
+func (c *githubClient) dirPage(pages transport.PageCall, tree, path string, listed treeAnswer, offset, bound int) (Page[DirEntry], error) {
+	entries := listed.entries
+	if offset > 0 && offset >= len(entries) {
+		return Page[DirEntry]{}, localError(CodeCursorInvalid, "continuation names no entry of its tree")
 	}
-	end := min(offset+set.PageBound, len(listed.Entries))
+	end := offset + min(bound, len(entries)-offset)
 	page := Page[DirEntry]{Items: make([]DirEntry, 0, end-offset)}
-	for i := offset; i < end; i++ {
-		page.Items = append(page.Items, githubDirEntry(path+"/"+listed.Entries[i].Path, &listed.Entries[i]))
+	for _, e := range entries[offset:end] {
+		e.Path = path + "/" + e.Name
+		page.Items = append(page.Items, e)
 	}
 	switch {
-	case end < len(listed.Entries):
-		page.Next = Cursor(pages.MintPosition(githubDirPrefix, tree, strconv.Itoa(end), asked))
-	case listed.Truncated:
-		page.Partial = c.partial(PartialResultWindow, len(listed.Entries))
+	case end < len(entries):
+		page.Next = Cursor(pages.MintPosition(githubDirPrefix, tree, strconv.Itoa(end)))
+	case listed.truncated:
+		page.Partial = c.partial(PartialResultWindow, len(entries))
 	}
 	return page, nil
 }
 
-// githubDirAt is the tree and entry offset a ListDir continuation names,
-// none and 0 for the first page, refusing one minted for another ref or
-// path, as asked encodes them.
-func githubDirAt(call transport.PageCall, c Cursor, asked string) (tree string, offset int, err error) {
+func githubDirAt(call transport.PageCall, c Cursor) (tree string, offset int, err error) {
 	if c == "" {
 		return "", 0, nil
 	}
-	if invalid := ValidateCursor(c); invalid != nil {
-		return "", 0, invalid
-	}
-	if !strings.HasPrefix(string(c), githubDirPrefix) {
-		return "", 0, transport.Local(CodeCursorInvalid, "continuation was minted by another of this family's lists, so it names no position here")
-	}
-	position, err := call.ResumePosition(transport.Cursor(c), githubDirPrefix, 3)
+	position, err := call.ResumePosition(transport.Cursor(c), githubDirPrefix, 2)
 	if err != nil {
 		return "", 0, err
 	}
@@ -156,36 +163,24 @@ func githubDirAt(call transport.PageCall, c Cursor, asked string) (tree string, 
 	if err != nil || offset < 1 || !fullCommitID(position[0]) {
 		return "", 0, transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
 	}
-	if position[2] != asked {
-		return "", 0, transport.Local(CodeCursorInvalid, "continuation was minted for another ref or path, so it names no position here")
-	}
 	return position[0], offset, nil
 }
 
-// githubDirEntry is e, the tree entry at path, as [DirEntry] holds it.
-func githubDirEntry(path string, e *githubwire.GitTreeEntry) DirEntry {
-	size := int64(CountUnknown)
-	if e.Size != nil {
-		size = *e.Size
-	}
-	return DirEntry{Name: e.Path, Path: path, SHA: e.SHA, Kind: entryKinds[e.Mode], Size: size}
-}
-
-// entryAt is the id and kind of the entry names reach from the root tree of
-// the commit ref resolves to, each name but the last a directory.
+// entryAt is the entry names reach from the root tree of the commit ref
+// resolves to, each name but the last a directory.
 func (c *githubClient) entryAt(ctx context.Context, op string, repo RepoRef, ref string, names []string, moved *githubRename) (DirEntry, error) {
 	sha, err := c.commitSHA(ctx, op, repo, ref, moved)
 	if err != nil {
 		return DirEntry{}, err
 	}
-	_, root, resp, err := c.gitCommit(ctx, op, repo, sha, moved)
+	record, resp, err := c.gitCommit(ctx, op, repo, sha, moved)
 	if err != nil {
 		return DirEntry{}, err
 	}
-	if !fullCommitID(root) {
+	if len(record.Tree.SHA) != len(sha) || !fullCommitID(record.Tree.SHA) {
 		return DirEntry{}, treeMismatch(ctx, c.core, op, resp)
 	}
-	entry := DirEntry{SHA: root, Kind: EntryDir}
+	entry := DirEntry{SHA: record.Tree.SHA, Kind: EntryDir}
 	for i, name := range names {
 		if entry.Kind != EntryDir {
 			return DirEntry{}, pathKindRefused(i, entry.Kind)
@@ -194,17 +189,11 @@ func (c *githubClient) entryAt(ctx context.Context, op string, repo RepoRef, ref
 		if err != nil {
 			return DirEntry{}, err
 		}
-		j := -1
-		for k := range listed.Entries {
-			if listed.Entries[k].Path == name {
-				j = k
-				break
-			}
-		}
+		j := slices.IndexFunc(listed.entries, func(e DirEntry) bool { return e.Name == name })
 		switch {
 		case j >= 0:
-			entry = DirEntry{SHA: listed.Entries[j].SHA, Kind: entryKinds[listed.Entries[j].Mode]}
-		case listed.Truncated:
+			entry = listed.entries[j]
+		case listed.truncated:
 			return DirEntry{}, treeCut(ctx, c.core, op, resp, i+1)
 		default:
 			return DirEntry{}, entryAbsent(ctx, c.core, op, resp, i+1)
@@ -231,55 +220,63 @@ func (c *githubClient) commitSHA(ctx context.Context, op string, repo RepoRef, r
 	return "", commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 }
 
-// gitCommit is the git commit object of sha, which must answer that id, its
-// root tree's id as answered, and the answer.
-func (c *githubClient) gitCommit(ctx context.Context, op string, repo RepoRef, sha string, moved *githubRename) (Commit, string, *transport.Response, error) {
+func (c *githubClient) gitCommit(ctx context.Context, op string, repo RepoRef, sha string, moved *githubRename) (githubwire.GitCommit, *transport.Response, error) {
 	var record githubwire.GitCommit
 	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/git/commits/")), transport.Segment(sha))
 	if err != nil {
-		return Commit{}, "", nil, err
+		return record, nil, err
 	}
 	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/git/commits/{sha}", &transport.Request{
 		Op: op, Method: http.MethodGet, Built: path, Into: &record,
 	})
 	if refused := c.repoAnswer(ctx, op, resp, err, moved); refused != nil {
-		return Commit{}, "", resp, refused
+		return record, resp, refused
 	}
+	if record.SHA != sha || slices.ContainsFunc(record.Parents, func(p githubwire.GitObjectRef) bool { return !fullCommitID(p.SHA) }) {
+		return record, resp, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
+	}
+	return record, resp, nil
+}
+
+func githubCommitOf(record *githubwire.GitCommit) Commit {
 	parents := make([]string, 0, len(record.Parents))
 	for _, p := range record.Parents {
 		parents = append(parents, p.SHA)
 	}
-	commit := Commit{
+	return Commit{
 		SHA: record.SHA, Message: record.Message, Author: record.Author.Name,
 		AuthoredAt: record.Author.Date, CommittedAt: record.Committer.Date, WebURL: record.WebURL, Parents: parents,
 	}
-	if commit.SHA != sha || !fullCommit(&commit, sha) {
-		return Commit{}, "", resp, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
-	}
-	return commit, record.Tree.SHA, resp, nil
 }
 
-// gitTree is the tree object sha names, read without recursion, which must
-// answer that id and name each entry by a full object id.
-func (c *githubClient) gitTree(ctx context.Context, op string, repo RepoRef, sha string, moved *githubRename) (githubwire.GitTree, *transport.Response, error) {
+// gitTree is the tree object sha names, read without recursion and held to
+// that id, with its entries list and cut flag present.
+func (c *githubClient) gitTree(ctx context.Context, op string, repo RepoRef, sha string, moved *githubRename) (treeAnswer, *transport.Response, error) {
 	var record githubwire.GitTree
 	path, err := transport.BuildPath(transport.Literal(githubRepoRoute(repo, "/git/trees/")), transport.Segment(sha))
 	if err != nil {
-		return record, nil, err
+		return treeAnswer{}, nil, err
 	}
 	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/git/trees/{sha}", &transport.Request{
 		Op: op, Method: http.MethodGet, Built: path, Into: &record,
 	})
 	if refused := c.repoAnswer(ctx, op, resp, err, moved); refused != nil {
-		return record, resp, refused
+		return treeAnswer{}, resp, refused
 	}
-	if record.SHA != sha {
-		return record, resp, treeMismatch(ctx, c.core, op, resp)
+	if record.SHA != sha || record.Entries == nil || record.Truncated == nil {
+		return treeAnswer{}, resp, treeMismatch(ctx, c.core, op, resp)
 	}
-	for i := range record.Entries {
-		if !fullCommitID(record.Entries[i].SHA) {
-			return record, resp, treeMismatch(ctx, c.core, op, resp)
+	entries := make([]DirEntry, 0, len(*record.Entries))
+	for _, e := range *record.Entries {
+		entry, ok := treeEntry(e.Path, e.SHA, e.Mode, e.Size, len(sha))
+		if !ok {
+			return treeAnswer{}, resp, treeMismatch(ctx, c.core, op, resp)
 		}
+		entries = append(entries, entry)
 	}
-	return record, resp, nil
+	listed, ok := treeOf(entries, *record.Truncated)
+	if !ok {
+		return treeAnswer{}, resp, treeMismatch(ctx, c.core, op, resp)
+	}
+	return listed, resp, nil
 }

@@ -168,6 +168,43 @@ func TestPageCall_refuses_a_position_another_call_minted(t *testing.T) {
 	}
 }
 
+// A call's own arguments ride the digest, so a continuation stays one length
+// whatever they hold and names no position in a call naming others.
+func TestPageCall_names_its_arguments_at_a_fixed_length(t *testing.T) {
+	long := strings.Repeat("a", MaxPathValueBytes)
+	call := func(at ...string) PageCall {
+		return newPageCall(ProductGitHub, pageConnection, "ListDir", pageRepo("example/repo"), pageSettings(t), at...)
+	}
+	short, wide := call("main", "docs").MintPosition("d", "7"), call(long, long).MintPosition("d", "7")
+	if len(short) != len(wide) {
+		t.Errorf("a position minted at a ref and path of %d bytes each is %d bytes, want %d as at main and docs", MaxPathValueBytes, len(wide), len(short))
+	}
+	if got, err := call(long, long).ResumePosition(wide, "d", 1); err != nil || !slices.Equal(got, []string{"7"}) {
+		t.Errorf("ResumePosition(%q) at the same arguments = %v, %v, want [7]", wide, got, err)
+	}
+	for name, other := range map[string]PageCall{"another ref": call("next", "docs"), "another path": call("main", "doc"), "none": call(), "joined": call("main/docs")} {
+		_, err := other.ResumePosition(short, "d", 1)
+		var fe *Failure
+		if !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
+			t.Errorf("ResumePosition(%q) at %s = %v, want code %q", short, name, err, codes.CursorInvalid)
+		}
+	}
+}
+
+// The labels are counted, so a call's labels cannot spell another call's
+// labels and arguments.
+func TestPageCall_frames_its_labels_apart_from_its_arguments(t *testing.T) {
+	labels := func(names ...string) *ListSettings {
+		return pageSettings(t, func(s *ListSettings) { s.Labels, s.LabelsSet = names, true })
+	}
+	minted := newPageCall(ProductGitHub, pageConnection, "ListIssues", pageRepo("example/repo"), labels("a", "at", "main", "work")).Mint("p", 1)
+	other := newPageCall(ProductGitHub, pageConnection, "ListIssues", pageRepo("example/repo"), labels("a"), "main", "work")
+	var fe *Failure
+	if _, err := other.Resume(minted, "p", 1); !errors.As(err, &fe) || fe.Code != codes.CursorInvalid {
+		t.Errorf("Resume(%q) by the label a and the arguments main and work = %v, want code %q: it was minted for the labels a, at, main and work", minted, err, codes.CursorInvalid)
+	}
+}
+
 // A position may name a value no 32-bit int holds, such as a run id, and resumes as
 // the same 64-bit numbers it was minted with, negatives included.
 func TestPageCall_resumes_a_wide_position_as_it_was_minted(t *testing.T) {

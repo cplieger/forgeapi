@@ -24,9 +24,10 @@ const callDigestBytes = 12
 
 // PageCall is one list call as every continuation it mints names it: the family, the
 // connection, the operation, the repository, the owner scope, the visibility,
-// run-state, state, since, label and tag-prefix filters, folded into a fixed-length digest, and the page bound. A continuation that
-// names another call names no position in this one, so both resume methods refuse it
-// before any request.
+// run-state, state, since, label and tag-prefix filters and what else the call names,
+// folded into a fixed-length digest, and the page bound. A continuation that names
+// another call names no position in this one, so both resume methods refuse it before
+// any request.
 type PageCall struct {
 	digest string
 	bound  int
@@ -34,11 +35,13 @@ type PageCall struct {
 
 // PageCall names the call one list operation is making on this connection. op is the
 // operation as its client method spells it; repo is the repository the call addresses,
-// the zero reference on a list no repository addresses. The repository and an owner
-// fold as the derived repository identifier folds them, and the API base folds as
-// [connectionOf] states, so two spellings of one call name one call.
-func (c *Conn) PageCall(op, repo string, set *ListSettings) PageCall {
-	return newPageCall(c.family, connectionOf(c.apiBase), op, repo, set)
+// the zero reference on a list no repository addresses; at is what else the call
+// names, in order, such as a repository read's ref and path, each byte for byte. The
+// repository and an owner fold as the derived repository identifier folds them, and
+// the API base folds as [connectionOf] states, so two spellings of one call name one
+// call.
+func (c *Conn) PageCall(op, repo string, set *ListSettings, at ...string) PageCall {
+	return newPageCall(c.family, connectionOf(c.apiBase), op, repo, set, at...)
 }
 
 // connectionOf is the API base a continuation names: the scheme and the host
@@ -61,9 +64,9 @@ func originPart(base *url.URL) string {
 	return scheme + "://" + host
 }
 
-// newPageCall hashes the call's fields, each length-prefixed so no two lists of
-// fields share an encoding.
-func newPageCall(family Product, connection, op, repo string, set *ListSettings) PageCall {
+// newPageCall hashes the call's fields, each length-prefixed and the labels
+// counted, so no two calls share an encoding.
+func newPageCall(family Product, connection, op, repo string, set *ListSettings, at ...string) PageCall {
 	scope := "author"
 	if set.OwnerSet {
 		scope = "owner:" + FoldASCII(set.Owner)
@@ -86,7 +89,7 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 	}
 	fields := []string{family.String(), connection, op, repo, scope, filter}
 	if set.LabelsSet {
-		fields = append(fields, "labels")
+		fields = append(fields, "labels", strconv.Itoa(len(set.Labels)))
 		fields = append(fields, slices.Sorted(slices.Values(set.Labels))...)
 	}
 	if set.TagPrefixSet {
@@ -94,6 +97,9 @@ func newPageCall(family Product, connection, op, repo string, set *ListSettings)
 	}
 	if set.PathSet {
 		fields = append(fields, "path", set.Path)
+	}
+	if len(at) > 0 {
+		fields = append(append(fields, "at"), at...)
 	}
 	var named []byte
 	for _, field := range fields {
@@ -224,7 +230,7 @@ func (p PageCall) fields(c Cursor, prefix string, count int) ([]string, error) {
 	}
 	if fields[count] != p.digest {
 		return nil, Local(codes.CursorInvalid,
-			"continuation was minted by another list call, of another family, connection, operation, repository, state filter, scope or since bound, so it names no position in this one")
+			"continuation was minted by another list call, of another family, connection, operation, repository, ref, path, state filter, scope or since bound, so it names no position in this one")
 	}
 	return fields[:count], nil
 }

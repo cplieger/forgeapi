@@ -14,7 +14,7 @@ func repoReadsEntries() []Entry {
 		githubCommit   = "GET /repos/{owner}/{repo}/git/commits/{sha}"
 		githubTree     = "GET /repos/{owner}/{repo}/git/trees/{sha}"
 		githubBlob     = "GET /repos/{owner}/{repo}/git/blobs/{sha}"
-		githubWalk     = "GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type and GET /repos/{owner}/{repo}/git/commits/{sha} resolve the ref as ResolveRef does; then GET /repos/{owner}/{repo}/git/trees/{sha} without recursion for each path component, from the commit's root tree, every component but the last a directory; a component a tree answered truncated lacks refused list_incomplete"
+		githubWalk     = "GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type and GET /repos/{owner}/{repo}/git/commits/{sha} resolve the ref as ResolveRef does; then GET /repos/{owner}/{repo}/git/trees/{sha} without recursion for each path component, from the commit's root tree, every component but the last a directory; a component a tree answered truncated lacks refused list_incomplete; a tree answering another id, no entries or cut flag, or an entry git would not hold refused answer_mismatch"
 		pathComponent  = "path component"
 		githubRepoID   = "GET /repositories/{id}"
 		githubMoved    = "where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home"
@@ -42,11 +42,11 @@ func repoReadsEntries() []Entry {
 	githubWalkRows := []Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubTree), anonRead(GitHub, githubRepoID), githubVersionsAnon}
 	return []Entry{
 		entry(methodReadFile, GitHub, githubResolve, append(slices.Clone(githubWalkRows), anonRead(GitHub, githubBlob)),
-			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large; "+githubMoved+staleNote+"; "+githubVersionsNote,
+			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
 			Requests{Min: 1, Max: 6, PerName: 1, Named: pathComponent}),
 		entry(methodListDir, GitHub, githubResolve, githubWalkRows,
-			githubWalk+"; then the directory's own tree, cut into pages of the page bound, a later page reading that tree alone; a tree answered truncated marks its last page partial_result_window; "+githubMoved+staleNote+"; "+githubVersionsNote,
-			Requests{Min: 1, Max: 6, PerName: 1, Named: pathComponent}),
+			githubWalk+"; then the directory's own tree, cut into pages of the page bound; a tree answered truncated marks its last page partial_result_window; the first page of a path of n components costs n + 3 requests, a later page reads the tree the first pinned alone, 1 request, and a zero page budget sends none; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
+			Requests{Min: 0, Max: 6, PerNameCeiling: 1, Named: pathComponent}),
 		entry(methodResolveRef, GitHub, githubResolve,
 			[]Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubRepoID), githubVersionsAnon},
 			"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, an answer over 128 bytes refused response_too_large, the ref sent as one argument, the 422 it answers a ref naming no commit read as not found; then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff, which must answer that id; "+githubMoved+staleNote+answerMismatch+"; "+githubVersionsNote+"; a move met on the second read costs both reads, the hop and the new home's",

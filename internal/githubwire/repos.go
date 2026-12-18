@@ -29,11 +29,12 @@ type (
 		SHA string `json:"sha"`
 	}
 
-	// GitTree is one tree object, read without recursion.
+	// GitTree is one tree object, read without recursion; Entries and
+	// Truncated are nil where the answer omits them or sends null.
 	GitTree struct {
-		SHA       string         `json:"sha"`
-		Entries   []GitTreeEntry `json:"tree"`
-		Truncated bool           `json:"truncated"`
+		Entries   *[]GitTreeEntry `json:"tree"`
+		Truncated *bool           `json:"truncated"`
+		SHA       string          `json:"sha"`
 	}
 
 	// GitTreeEntry is one entry of a tree; Size is stated for a blob alone.

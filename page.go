@@ -10,6 +10,10 @@ import (
 // a consumer never interprets it: it is handed back to the next call unchanged,
 // and a consumer that puts it in a URL validates it as opaque rather than
 // parsing it. The empty Cursor means the list is complete.
+//
+// A cursor names a position and grants nothing: the call it resumes reads with
+// the client's own credential, so a consumer that takes cursors from its own
+// users holds each user to what that user may read itself.
 type Cursor string
 
 // ValidateCursor refuses a [Cursor] that is not a well-formed continuation: a
