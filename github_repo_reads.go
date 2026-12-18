@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/githubwire"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -60,7 +61,15 @@ func (c *githubClient) readFile(ctx context.Context, repo RepoRef, ref, path str
 		return File{}, err
 	}
 	var moved githubRename
-	entry, err := c.entryAt(ctx, op, repo, ref, names, &moved)
+	sha, err := c.commitSHA(ctx, op, repo, ref, &moved)
+	if err != nil {
+		return File{}, err
+	}
+	newHash, err := objectHash(ctx, c.core, op, sha)
+	if err != nil {
+		return File{}, err
+	}
+	entry, err := c.entryAt(ctx, op, repo, sha, names, &moved)
 	if err != nil {
 		return File{}, err
 	}
@@ -77,7 +86,7 @@ func (c *githubClient) readFile(ctx context.Context, repo RepoRef, ref, path str
 	if refused := c.repoAnswer(ctx, op, resp, err, &moved); refused != nil {
 		return File{}, refused
 	}
-	if refused := blobRefusal(ctx, c.core, op, entry.SHA, resp); refused != nil {
+	if refused := blobRefusal(ctx, c.core, op, newHash, entry.SHA, resp); refused != nil {
 		return File{}, refused
 	}
 	return File{Path: path, Ref: ref, SHA: entry.SHA, Size: int64(len(resp.Body)), Content: resp.Body}, nil
@@ -113,14 +122,9 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	}
 	var moved githubRename
 	if tree == "" {
-		var entry DirEntry
-		if entry, err = c.entryAt(ctx, op, repo, ref, names, &moved); err != nil {
+		if tree, err = c.dirTree(ctx, op, repo, ref, names, &moved); err != nil {
 			return Page[DirEntry]{}, err
 		}
-		if entry.Kind != EntryDir {
-			return Page[DirEntry]{}, pathKindRefused(len(names), entry.Kind)
-		}
-		tree = entry.SHA
 	}
 	listed, _, err := c.gitTree(ctx, op, repo, tree, &moved)
 	if err != nil {
@@ -129,8 +133,7 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	return c.dirPage(pages, tree, path, listed, offset, set.PageBound)
 }
 
-// dirPage is the page of listed, the tree of the directory at path, that
-// starts at offset, at most bound entries long.
+// dirPage is the page of listed, the directory at path, from offset.
 func (c *githubClient) dirPage(pages transport.PageCall, tree, path string, listed treeAnswer, offset, bound int) (Page[DirEntry], error) {
 	entries := listed.entries
 	if offset > 0 && offset >= len(entries) {
@@ -166,13 +169,25 @@ func githubDirAt(call transport.PageCall, c Cursor) (tree string, offset int, er
 	return position[0], offset, nil
 }
 
-// entryAt is the entry names reach from the root tree of the commit ref
-// resolves to, each name but the last a directory.
-func (c *githubClient) entryAt(ctx context.Context, op string, repo RepoRef, ref string, names []string, moved *githubRename) (DirEntry, error) {
+// dirTree is the id of the directory tree names reach at the commit ref names.
+func (c *githubClient) dirTree(ctx context.Context, op string, repo RepoRef, ref string, names []string, moved *githubRename) (string, error) {
 	sha, err := c.commitSHA(ctx, op, repo, ref, moved)
 	if err != nil {
-		return DirEntry{}, err
+		return "", err
 	}
+	entry, err := c.entryAt(ctx, op, repo, sha, names, moved)
+	if err != nil {
+		return "", err
+	}
+	if entry.Kind != EntryDir {
+		return "", pathKindRefused(len(names), entry.Kind)
+	}
+	return entry.SHA, nil
+}
+
+// entryAt is the entry names reach from the root tree of commit sha, each name
+// but the last a directory.
+func (c *githubClient) entryAt(ctx context.Context, op string, repo RepoRef, sha string, names []string, moved *githubRename) (DirEntry, error) {
 	record, resp, err := c.gitCommit(ctx, op, repo, sha, moved)
 	if err != nil {
 		return DirEntry{}, err
@@ -263,7 +278,11 @@ func (c *githubClient) gitTree(ctx context.Context, op string, repo RepoRef, sha
 	if refused := c.repoAnswer(ctx, op, resp, err, moved); refused != nil {
 		return treeAnswer{}, resp, refused
 	}
-	if record.SHA != sha || record.Entries == nil || record.Truncated == nil {
+	if record.Entries == nil || record.Truncated == nil {
+		return treeAnswer{}, resp, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the forge answered a tree without its entry list or cut flag")
+	}
+	if record.SHA != sha {
 		return treeAnswer{}, resp, treeMismatch(ctx, c.core, op, resp)
 	}
 	entries := make([]DirEntry, 0, len(*record.Entries))

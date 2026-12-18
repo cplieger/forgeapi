@@ -42,7 +42,7 @@ func repoReadsEntries() []Entry {
 	githubWalkRows := []Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubTree), anonRead(GitHub, githubRepoID), githubVersionsAnon}
 	return []Entry{
 		entry(methodReadFile, GitHub, githubResolve, append(slices.Clone(githubWalkRows), anonRead(GitHub, githubBlob)),
-			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
+			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported after the ref's first read",
 			Requests{Min: 1, Max: 6, PerName: 1, Named: pathComponent}),
 		entry(methodListDir, GitHub, githubResolve, githubWalkRows,
 			githubWalk+"; then the directory's own tree, cut into pages of the page bound; a tree answered truncated marks its last page partial_result_window; the first page of a path of n components costs n + 3 requests, a later page reads the tree the first pinned alone, 1 request, and a zero page budget sends none; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",

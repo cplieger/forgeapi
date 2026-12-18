@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"crypto/fips140"
 	"crypto/sha1" //nolint:gosec // G505: git names a SHA-1 repository's objects by SHA-1
 	"crypto/sha256"
 	"encoding/hex"
@@ -146,13 +147,12 @@ type treeAnswer struct {
 	truncated bool
 }
 
-// treeEntry is one entry of a tree whose id is width digits long, as
-// [DirEntry] holds it with its path unset, and false where git would hold no
-// such entry: an id that is no full object id of the tree's width or is all
-// zeros, a mode that is not octal digits, a name that is not one path
-// component, or a negative size. A size counts for a file or symlink alone.
+// treeEntry is one entry of a tree whose ids are width digits long, as
+// [DirEntry] holds it with its path unset, and false for an entry no read may
+// hand out: its name becomes one component of [DirEntry.Path], and its id must
+// name an object in the tree's own format.
 func treeEntry(name, id, mode string, size *int64, width int) (DirEntry, bool) {
-	if len(id) != width || !fullCommitID(id) || strings.Trim(id, "0") == "" || !octalMode(mode) ||
+	if len(id) != width || !fullCommitID(id) || strings.Trim(id, "0") == "" || mode == "" || strings.Trim(mode, "01234567") != "" ||
 		name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || (size != nil && *size < 0) {
 		return DirEntry{}, false
 	}
@@ -163,12 +163,8 @@ func treeEntry(name, id, mode string, size *int64, width int) (DirEntry, bool) {
 	return entry, true
 }
 
-func octalMode(mode string) bool {
-	return mode != "" && len(mode) <= 6 && strings.Trim(mode, "01234567") == ""
-}
-
-// treeOf is the tree answer holding entries, and false where two share a
-// name, which git never stores.
+// treeOf is the tree answer holding entries, and false where two share a name,
+// which git's fsck rates an error: no lookup could tell which entry a path names.
 func treeOf(entries []DirEntry, truncated bool) (treeAnswer, bool) {
 	names := make(map[string]bool, len(entries))
 	for _, e := range entries {
@@ -180,24 +176,27 @@ func treeOf(entries []DirEntry, truncated bool) (treeAnswer, bool) {
 	return treeAnswer{entries: entries, truncated: truncated}, true
 }
 
+// objectHash is the hash a repository names its objects by, chosen by the width
+// of commit, a full id the repository answered. A SHA-1 repository is refused
+// where Go's FIPS 140-only mode refuses SHA-1, before any file's bytes are read
+// that could not be held to their id.
+func objectHash(ctx context.Context, core *transport.Conn, op, commit string) (func() hash.Hash, error) {
+	switch {
+	case len(commit) == 2*sha256.Size:
+		return sha256.New, nil
+	case fips140.Enforced():
+		return nil, core.Fail(ctx, op, transport.Exchange{}, nil, "", codes.KindUnsupported,
+			"the repository names its objects by SHA-1, which this process's FIPS 140-only mode refuses")
+	}
+	return sha1.New, nil
+}
+
 // blobRefusal holds a raw read's bytes to the blob id names, by git's object
-// hash of "blob <n>\0" and the bytes: SHA-1 for a 40-digit id, SHA-256 for a
-// 64-digit one. Bytes another blob names are answer_mismatch; where this
-// process cannot compute SHA-1 (Go's FIPS 140-only mode) the read is refused
-// rather than answered unchecked.
-func blobRefusal(ctx context.Context, core *transport.Conn, op, id string, answer *transport.Response) error {
-	var h hash.Hash
-	switch len(id) {
-	case 2 * sha1.Size:
-		h = sha1.New() //nolint:gosec // G401: git names a SHA-1 repository's objects by SHA-1
-	case 2 * sha256.Size:
-		h = sha256.New()
-	default:
-		return blobMismatch(ctx, core, op, answer)
-	}
-	if _, err := h.Write([]byte("blob " + strconv.Itoa(len(answer.Body)) + "\x00")); err != nil {
-		return localError(CodeRequestInvalid, "the blob's id cannot be checked in this process, whose FIPS 140-only mode refuses SHA-1")
-	}
+// hash newHash of "blob <n>\0" and the bytes: bytes another blob names are
+// answer_mismatch.
+func blobRefusal(ctx context.Context, core *transport.Conn, op string, newHash func() hash.Hash, id string, answer *transport.Response) error {
+	h := newHash()
+	h.Write([]byte("blob " + strconv.Itoa(len(answer.Body)) + "\x00"))
 	h.Write(answer.Body)
 	if hex.EncodeToString(h.Sum(nil)) != id {
 		return blobMismatch(ctx, core, op, answer)
@@ -224,12 +223,11 @@ func treeCut(ctx context.Context, core *transport.Conn, op string, answer *trans
 		fmt.Sprintf("the forge cut the tree holding path component %d before reaching its entry", position))
 }
 
-// treeMismatch is the refusal of a tree answer naming another tree than the
-// one asked for, lacking its entries or its cut flag, or holding entries
-// [treeEntry] or [treeOf] refuses.
+// treeMismatch is the refusal of a tree answer naming another tree than the one
+// asked for, or holding an entry [treeEntry] or [treeOf] refuses.
 func treeMismatch(ctx context.Context, core *transport.Conn, op string, answer *transport.Response) error {
 	return core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeAnswerMismatch, codes.KindUpstream,
-		"the forge answered another tree than the one asked for, a tree with no entries or cut flag, or an entry git would not hold")
+		"the forge answered another tree than the one asked for, or a tree entry no read may hand out")
 }
 
 // fullCommitID reports a full commit id as every forge records one: lower

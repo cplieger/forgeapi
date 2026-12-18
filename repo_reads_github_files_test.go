@@ -1,11 +1,14 @@
 package forgeapi
 
 import (
+	"crypto/fips140"
 	"errors"
+	"flag"
 	"math"
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -33,6 +36,7 @@ const (
 	filesImages  = "718293a4b5c6d7e8f9012345678ab1c2d3e4f506"
 	filesOdd     = "8293a4b5c6d7e8f9012345678ab1c2d3e4f50617"
 	filesOld     = "9293a4b5c6d7e8f9012345678ab1c2d3e4f50617"
+	filesPadded  = "a293a4b5c6d7e8f9012345678ab1c2d3e4f50617"
 	filesPin     = "GET /api/v3/versions"
 	filesAt      = "GET /api/v3/repos/example/example/"
 	filesResolve = filesAt + "commits/main"
@@ -46,8 +50,8 @@ const (
 
 // filesRoutes is a repository whose root holds the directory docs, a
 // symlink, a submodule and a directory of a non-canonical mode, docs holding
-// a file, an empty executable and the directory img, img holding an entry of
-// a non-canonical mode.
+// a file, an empty executable and the directory img, img holding entries of
+// non-canonical modes, one zero-padded as git's fsck warns of.
 func filesRoutes() map[string]string {
 	return map[string]string{
 		filesPin:     githubServedVersions,
@@ -62,7 +66,8 @@ func filesRoutes() map[string]string {
 			`{"path":"a.txt","mode":"100644","type":"blob","sha":"` + filesBlob + `","size":5},` +
 			`{"path":"run.sh","mode":"100755","type":"blob","sha":"` + filesScript + `","size":0},` +
 			`{"path":"img","mode":"040000","type":"tree","sha":"` + filesImages + `","size":96}]}`,
-		filesImgGET:  `{"sha":"` + filesImages + `","truncated":false,"tree":[{"path":"old","mode":"040755","type":"tree","sha":"` + filesOld + `"}]}`,
+		filesImgGET: `{"sha":"` + filesImages + `","truncated":false,"tree":[{"path":"old","mode":"040755","type":"tree","sha":"` + filesOld + `"},` +
+			`{"path":"padded","mode":"0100644","type":"blob","sha":"` + filesPadded + `","size":3}]}`,
 		filesBlobGET: "hello",
 		filesEmpty:   "",
 	}
@@ -118,6 +123,12 @@ func TestGitHubRepositoryReadsSendNoQueryAndTheRawMediaTypeForTheBlob(t *testing
 	}
 	if _, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs"); err != nil {
 		t.Fatalf("listDir = %v", err)
+	}
+	h.instance.mu.Lock()
+	pin, pinned := h.instance.queries[filesPin]
+	h.instance.mu.Unlock()
+	if !pinned || len(pin) != 0 {
+		t.Errorf("the pin read carried the query %v (read %v), want none", pin, pinned)
 	}
 }
 
@@ -234,25 +245,44 @@ func TestGitHubReadFileRefusesBytesThatAreNotItsBlob(t *testing.T) {
 			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || got.Content != nil {
 				t.Errorf("readFile answered bytes another blob names = (%+v, %v), want answer_mismatch, upstream, no bytes", got, err)
 			}
+			if sent := h.instance.arrived(); len(sent) != 6 || !strings.HasSuffix(sent[5], "/git/blobs/"+map[string]string{"sha1": filesBlob, "sha256": blob}[name]) {
+				t.Errorf("readFile sent %v, want the cold walk ending at the blob read", sent)
+			}
 		})
 	}
 }
 
-// Go's FIPS 140-only mode refuses SHA-1, so a SHA-1 blob read there cannot
-// be checked; the child process runs the read under GODEBUG=fips140=only.
-func TestGitHubReadFileRefusesAnUncheckableBlobInFIPSOnlyMode(t *testing.T) {
-	if os.Getenv("FORGEAPI_TEST_FIPS140_ONLY") == "1" {
+// fipsChild is the argument a parent passes the child it runs under
+// GODEBUG=fips140=only.
+const fipsChild = "fips140-only-child"
+
+// Go's FIPS 140-only mode refuses SHA-1 (crypto/sha1's writes fail and its Sum
+// panics), so a SHA-1 repository's bytes cannot be held to their id there. The
+// parent skips the targets crypto/internal/fips140.Supported refuses.
+func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
+	if slices.Contains(flag.Args(), fipsChild) {
+		if !fips140.Enforced() {
+			t.Fatal("Setup: the child runs outside FIPS 140-only mode")
+		}
 		h := githubNewHarness(t, filesRoutes())
 		got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
-		if fe := asError(t, err); fe.Code != CodeRequestInvalid || got.Content != nil {
-			t.Errorf("readFile of a SHA-1 blob in FIPS 140-only mode = (%+v, %v), want request_invalid and no bytes", got, err)
+		if fe := asError(t, err); fe.Code != "" || fe.Kind != KindUnsupported || fe.Retryable || fe.Status != 0 ||
+			fe.Message != "the repository names its objects by SHA-1, which this process's FIPS 140-only mode refuses" || got.Content != nil {
+			t.Errorf("readFile of a SHA-1 repository in FIPS 140-only mode = (%+v, %v), want unsupported, no code, no bytes", got, err)
+		}
+		if sent := h.instance.arrived(); !slices.Equal(sent, []string{filesPin, filesResolve}) {
+			t.Errorf("readFile sent %v, want the pin and the ref's first read alone", sent)
 		}
 		return
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGitHubReadFileRefusesAnUncheckableBlobInFIPSOnlyMode$", "-test.count=1", "-test.v")
-	cmd.Env = append(os.Environ(), "FORGEAPI_TEST_FIPS140_ONLY=1", "GODEBUG=fips140=only")
+	switch {
+	case runtime.GOARCH == "wasm", runtime.GOOS == "windows" && runtime.GOARCH == "386", runtime.GOOS == "openbsd", runtime.GOOS == "aix":
+		t.Skipf("FIPS 140-only mode is not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode$", "-test.count=1", "-test.v", "--", fipsChild)
+	cmd.Env = append(os.Environ(), "GODEBUG=fips140=only")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "--- PASS: TestGitHubReadFileRefusesAnUncheckableBlobInFIPSOnlyMode") {
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode") {
 		t.Errorf("the FIPS 140-only run = %v:\n%s", err, out)
 	}
 }
@@ -291,8 +321,9 @@ func TestGitHubReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
 			if fe := asError(t, err); fe.Code != test.code || fe.Kind != test.kind {
 				t.Errorf("readFile = %v, want %s, %v", err, test.code, test.kind)
 			}
-			if readsABlob(h.instance.arrived()) {
-				t.Errorf("readFile read a blob")
+			cold := []string{filesPin, filesResolve, filesObject, filesRootGET}
+			if want := cold[:slices.Index(cold, test.route)+1]; !slices.Equal(h.instance.arrived(), want) {
+				t.Errorf("readFile sent %v, want %v, ending at the altered answer", h.instance.arrived(), want)
 			}
 		})
 	}
@@ -382,8 +413,11 @@ func TestGitHubListDirListsADirectorysEntries(t *testing.T) {
 	}
 	h = githubNewHarness(t, filesRoutes())
 	img, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs/img")
-	if want := (DirEntry{Name: "old", Path: "docs/img/old", SHA: filesOld, Kind: EntryKindUnknown, Size: CountUnknown}); err != nil || len(img.Items) != 1 || img.Items[0] != want {
-		t.Errorf("listDir(docs/img) = (%+v, %v), want %+v, a mode no kind names", img, err, want)
+	if want := []DirEntry{
+		{Name: "old", Path: "docs/img/old", SHA: filesOld, Kind: EntryKindUnknown, Size: CountUnknown},
+		{Name: "padded", Path: "docs/img/padded", SHA: filesPadded, Kind: EntryKindUnknown, Size: CountUnknown},
+	}; err != nil || !slices.Equal(img.Items, want) {
+		t.Errorf("listDir(docs/img) = (%+v, %v), want %+v, modes no kind names", img, err, want)
 	}
 	for _, path := range []string{"docs/a.txt", "odd", "sub"} {
 		h = githubNewHarness(t, filesRoutes())
