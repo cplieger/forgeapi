@@ -80,7 +80,7 @@ func (c *githubClient) listMyIssues(ctx context.Context, opts ...ListOption) (Pa
 		return Page[Issue]{}, err
 	}
 	served += len(items)
-	next, err := githubSearchNext(pc, search.PageInfo, served)
+	next, err := githubSearchNext(ctx, pc, result.Answer, search.PageInfo, served)
 	if err != nil {
 		return Page[Issue]{}, err
 	}
@@ -148,11 +148,11 @@ func (c *githubClient) normalizeDocIssue(n *githubwire.DocSearchIssue) Issue {
 // githubSearchNext is the continuation one search page mints, empty where no
 // further page is reached: the rows the walk has been served, this page's
 // included, beside the connection's own position.
-func githubSearchNext(call transport.PageCall, info githubwire.DocPageInfo, served int) (Cursor, error) {
+func githubSearchNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info githubwire.DocPageInfo, served int) (Cursor, error) {
 	if !info.HasNextPage || info.EndCursor == "" {
 		return "", nil
 	}
-	next, err := call.MintUpstream(githubSearchPrefix, info.EndCursor, strconv.Itoa(served))
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, githubSearchPrefix, info.EndCursor, strconv.Itoa(served))
 	return Cursor(next), err
 }
 
@@ -243,7 +243,7 @@ func (c *githubClient) listMyPRs(ctx context.Context, opts ...ListOption) (Page[
 		return Page[PullRequest]{}, err
 	}
 	served += len(items)
-	next, err := githubSearchNext(pc, search.PageInfo, served)
+	next, err := githubSearchNext(ctx, pc, result.Answer, search.PageInfo, served)
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}

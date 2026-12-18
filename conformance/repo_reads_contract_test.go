@@ -2,19 +2,70 @@ package conformance
 
 import (
 	"context"
+	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/spec"
 )
 
-// The canonical commit's message and parent, beside headSHA.
+// The canonical commit's message and parent, beside headSHA, and the file
+// its docs directory holds: its path, its blob's id (git hash-object of its
+// content) and its content.
 const (
 	commitMessage = "Example commit.\n\nThe example body."
 	parentSHA     = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+	dirPath       = "docs"
+	filePath      = "docs/a.txt"
+	fileBlobSHA   = "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0"
+	fileContent   = "hello"
 )
 
 var repoReadOperations = []operation{
+	{
+		method:  "Client.ReadFile",
+		zero:    forgeapi.File{},
+		names:   2,
+		resolve: resolvePaths,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ReadFile(ctx, s.repo, s.ref, s.file)
+		},
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.File)
+			return []check{
+				eq("Path", g.Path, filePath),
+				eq("Ref", g.Ref, headSHA),
+				eq("SHA", g.SHA, fileBlobSHA),
+				eq("Size", g.Size, int64(len(fileContent))),
+				eq("Content", string(g.Content), fileContent),
+			}
+		},
+	},
+	{
+		method:  "Client.ListDir",
+		zero:    forgeapi.Page[forgeapi.DirEntry]{},
+		names:   1,
+		resolve: resolvePaths,
+		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
+			return c.ListDir(ctx, s.repo, s.ref, s.dir)
+		},
+		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.DirEntry]).Items) },
+		expect: func(_ spec.Product, got any) []check {
+			g := got.(forgeapi.Page[forgeapi.DirEntry])
+			row := first(g.Items)
+			return []check{
+				eq("Items[].Name", row.Name, "a.txt"),
+				eq("Items[].Path", row.Path, filePath),
+				eq("Items[].SHA", row.SHA, fileBlobSHA),
+				eq("Items[].Kind", row.Kind, forgeapi.EntryFile),
+				absent("Items[].Size", row.Size, int64(len(fileContent)), int64(forgeapi.CountUnknown)),
+				eq("Next", g.Next, forgeapi.Cursor("")),
+				eq("Partial", g.Partial, (*forgeapi.Partial)(nil)),
+				eq("Moved", g.Moved, (*forgeapi.Move)(nil)),
+				eq("Total", g.Total, new(1)),
+			}
+		},
+	},
 	{
 		method: "Client.ResolveRef",
 		zero:   forgeapi.Commit{},
@@ -34,4 +85,16 @@ var repoReadOperations = []operation{
 			}
 		},
 	},
+}
+
+// resolvePaths points a live read at the file and directory the product's
+// FILE and DIR variables name, and skips where either is unset, since no
+// default project vouches for a path.
+func resolvePaths(t *testing.T, _ *forgeapi.Client, s *subject) {
+	t.Helper()
+	file, dir := env(s.product, "FILE", ""), env(s.product, "DIR", "")
+	if file == "" || dir == "" {
+		t.Skipf("%s or %s is unset, so no file or directory is known to exist on the live subject", liveVar(s.product, "FILE"), liveVar(s.product, "DIR"))
+	}
+	s.file, s.dir = file, dir
 }

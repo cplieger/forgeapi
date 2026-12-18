@@ -61,7 +61,7 @@ func (c *githubClient) listLabels(ctx context.Context, repo RepoRef, opts ...Lis
 			CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt,
 		}))
 	}
-	next, err := githubDocumentNext(pc, r.Labels.PageInfo)
+	next, err := githubDocumentNext(ctx, pc, result.Answer, r.Labels.PageInfo)
 	if err != nil {
 		return Page[Label]{}, err
 	}

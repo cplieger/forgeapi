@@ -296,7 +296,7 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 	if err != nil {
 		return "", nil, err
 	}
-	here, err := githubKeysetMint(call, page, after)
+	here, err := githubKeysetMint(ctx, call, nil, page, after)
 	if err != nil {
 		return "", nil, err
 	}
@@ -323,7 +323,7 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 	linked, more := nextLinkQuery(resp.Header)
 	switch cursor := linked.Get(githubKeyAfter); {
 	case cursor != "":
-		if next, err = githubKeysetMint(call, page+1, cursor); err != nil {
+		if next, err = githubKeysetMint(ctx, call, resp, page+1, cursor); err != nil {
 			return "", nil, err
 		}
 	case more:
@@ -333,9 +333,10 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 	return next, c.listPartial(resp, rows.Answered, next, page), nil
 }
 
-// githubKeysetMint is the continuation reading page at cursor after.
-func githubKeysetMint(call transport.PageCall, page int, after string) (Cursor, error) {
-	next, err := call.MintUpstream(githubKeysetPrefix, after, strconv.Itoa(page))
+// githubKeysetMint is the continuation reading page at cursor after, which
+// answer named, nil where a continuation the call already resumed carried it.
+func githubKeysetMint(ctx context.Context, call transport.PageCall, answer *transport.Response, page int, after string) (Cursor, error) {
+	next, err := call.MintUpstream(ctx, transport.REST(http.MethodGet), answer, githubKeysetPrefix, after, strconv.Itoa(page))
 	return Cursor(next), err
 }
 

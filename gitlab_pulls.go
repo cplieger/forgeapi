@@ -101,7 +101,7 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		unread(&item, &set)
 		page.Items = append(page.Items, item)
 	}
-	next, refused := gitlabDocumentNext(pc, p.Pulls.PageInfo)
+	next, refused := gitlabDocumentNext(ctx, pc, result.Answer, p.Pulls.PageInfo)
 	if refused != nil {
 		return Page[PullRequest]{}, refused
 	}
@@ -115,13 +115,11 @@ func (c *gitlabClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 	return page, nil
 }
 
-// gitlabDocumentNext is the continuation one page of a document connection
-// mints for call, empty on its last page.
-func gitlabDocumentNext(call transport.PageCall, info gitlabwire.PageInfo) (Cursor, error) {
+func gitlabDocumentNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info gitlabwire.PageInfo) (Cursor, error) {
 	if !info.HasNextPage || info.EndCursor == "" {
 		return "", nil
 	}
-	next, err := call.MintUpstream(gitlabDocumentPrefix, info.EndCursor)
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, gitlabDocumentPrefix, info.EndCursor)
 	return Cursor(next), err
 }
 

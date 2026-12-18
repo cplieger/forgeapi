@@ -117,7 +117,7 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 			return Page[DirEntry]{}, err
 		}
 	}
-	entries, next, _, err := c.treePage(ctx, op, repo, sha, path, min(set.PageBound, gitlabTreePageMax), token)
+	entries, next, resp, err := c.treePage(ctx, op, repo, sha, path, min(set.PageBound, gitlabTreePageMax), token)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
@@ -126,7 +126,7 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	}
 	page := Page[DirEntry]{Items: entries}
 	if next != "" {
-		minted, err := pages.MintUpstream(gitlabTreePrefix, next, sha)
+		minted, err := pages.MintUpstream(ctx, transport.REST(http.MethodGet), resp, gitlabTreePrefix, next, sha)
 		if err != nil {
 			return Page[DirEntry]{}, err
 		}
@@ -190,8 +190,13 @@ func (c *gitlabClient) readCommit(ctx context.Context, op string, repo RepoRef, 
 
 // unmoved is the verdict on one project-addressed read: a hop the transport
 // followed is the moved refusal, whether the read after it answered or
-// failed, so a ref the new home lacks still names that home.
+// failed, so a ref the new home lacks still names that home. A context that
+// ended is its own answer even beside a hop, since the transport answers a
+// redirected answer whose body the context cut beside the context's error.
 func (c *gitlabClient) unmoved(ctx context.Context, op string, resp *transport.Response, err error) error {
+	if transport.ContextSentinel(err) != nil {
+		return err
+	}
 	moved, movedErr := c.listMoved(ctx, op, resp)
 	switch {
 	case movedErr != nil:

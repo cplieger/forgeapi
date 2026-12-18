@@ -228,11 +228,11 @@ func (c *githubClient) countEnvelope(resp *transport.Response, errs []githubwire
 //
 // The call's digest rides beside it, because upstream accepts the position in any
 // repository's or state's connection and would resume another walk there.
-func githubEncodeAfter(call transport.PageCall, cursor string) (Cursor, error) {
+func githubEncodeAfter(ctx context.Context, call transport.PageCall, answer *transport.Response, cursor string) (Cursor, error) {
 	if cursor == "" {
 		return "", nil
 	}
-	next, err := call.MintUpstream(githubDocumentPrefix, cursor)
+	next, err := call.MintUpstream(ctx, transport.Document(http.MethodPost), answer, githubDocumentPrefix, cursor)
 	return Cursor(next), err
 }
 

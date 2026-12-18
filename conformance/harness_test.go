@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -104,6 +105,8 @@ type subject struct {
 	issueInvalid error
 	product      spec.Product
 	ref          string
+	file         string
+	dir          string
 	// prefix starts every title and name a mutation gives, the run's own mark
 	// live and empty offline.
 	prefix string
@@ -139,6 +142,8 @@ func canonicalSubject(p spec.Product) subject {
 	return subject{
 		product:  p,
 		ref:      headSHA,
+		file:     filePath,
+		dir:      dirPath,
 		owner:    owner,
 		label:    labelName,
 		tag:      releaseTag,
@@ -303,18 +308,22 @@ type fixture struct {
 // Accept is the media type a request must name to be answered, where the
 // route answers another representation under it, and Text an answer that is
 // not JSON, served byte for byte where Body is absent: GitHub's commit id
-// under its sha media type.
+// under its sha media type. Query holds a request to the query keys it
+// names, each at its one value, or absent where it names null: a read whose
+// pin rides its query, the GitLab tree listing's ref and path or the Gitea
+// family's raw read's ref, is answered only where the request carries it.
 type wire struct {
-	Headers map[string]string `json:"headers"`
-	Text    *string           `json:"text"`
-	Method  string            `json:"method"`
-	Path    string            `json:"path"`
-	Accept  string            `json:"accept"`
-	Paths   []string          `json:"paths"`
-	Body    json.RawMessage   `json:"body"`
-	Status  int               `json:"status"`
-	Repeat  int               `json:"repeat"`
-	GraphQL bool              `json:"graphql"`
+	Headers map[string]string  `json:"headers"`
+	Query   map[string]*string `json:"query"`
+	Text    *string            `json:"text"`
+	Method  string             `json:"method"`
+	Path    string             `json:"path"`
+	Accept  string             `json:"accept"`
+	Paths   []string           `json:"paths"`
+	Body    json.RawMessage    `json:"body"`
+	Status  int                `json:"status"`
+	Repeat  int                `json:"repeat"`
+	GraphQL bool               `json:"graphql"`
 }
 
 // loadFixture reads one case's fixture and holds it to the provenance rule: a
@@ -378,8 +387,8 @@ func (f fixture) checkRoutes() error {
 			return fmt.Errorf("%s route %d answers a text or a body on a 204, which carries none", f.path, i)
 		case w.Repeat < 0:
 			return fmt.Errorf("%s route %d repeats %d times", f.path, i, w.Repeat)
-		case w.GraphQL && (w.Accept != "" || w.Text != nil || w.Method != "" || w.Path != "" || len(w.Paths) > 0):
-			return fmt.Errorf("%s route %d is a document and names an accept, a text, a method or a path, which a document answer never matches on", f.path, i)
+		case w.GraphQL && (w.Accept != "" || w.Text != nil || w.Method != "" || w.Path != "" || len(w.Paths) > 0 || w.Query != nil):
+			return fmt.Errorf("%s route %d is a document and names an accept, a text, a method, a path or a query, which a document answer never matches on", f.path, i)
 		case !w.GraphQL && (w.Method == "" || w.Path == "" && len(w.Paths) == 0):
 			return fmt.Errorf("%s route %d names no method or no path, which no request matches", f.path, i)
 		}
@@ -433,9 +442,20 @@ func (w *wire) declares(r *http.Request, body []byte) bool {
 }
 
 // matches reports whether one recorded response answers this request: a
-// request it declares, under its accept where it names one.
+// request it declares, under its accept and its query where it names them.
 func (w *wire) matches(r *http.Request, body []byte) bool {
-	return w.declares(r, body) && (w.Accept == "" || r.Header.Get("Accept") == w.Accept)
+	return w.declares(r, body) && (w.Accept == "" || r.Header.Get("Accept") == w.Accept) && w.queryHolds(r.URL.Query())
+}
+
+func (w *wire) queryHolds(got url.Values) bool {
+	for key, want := range w.Query {
+		values, present := got[key]
+		switch {
+		case want == nil && present, want != nil && !slices.Equal(values, []string{*want}):
+			return false
+		}
+	}
+	return true
 }
 
 // pathMatches compares a route against an arriving path, segment by segment, with

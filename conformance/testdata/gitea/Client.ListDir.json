@@ -1,0 +1,143 @@
+{
+  "//": "cut from the git commit, git tree and raw file shapes Gitea v1.26.0 serves, its Commit, GitTreeResponse and GitEntry API structs and its raw route at that tag, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; the version, API document and settings routes are Client.ResolveRef.json's, the settings answer stating the shipped default_git_trees_per_page",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/git/commits/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "html_url": "https://forge.example/example/example/commit/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "commit": {
+          "message": "Example commit.\n\nThe example body.",
+          "author": {
+            "name": "Example User",
+            "date": "2026-01-01T00:00:00Z"
+          },
+          "committer": {
+            "date": "2026-01-02T00:00:00Z"
+          }
+        },
+        "parents": [
+          {
+            "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/git/trees/1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "sha": "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d",
+        "tree": [
+          {
+            "path": "docs",
+            "mode": "040000",
+            "type": "tree",
+            "size": 0,
+            "sha": "4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a"
+          }
+        ],
+        "truncated": false,
+        "page": 1,
+        "total_count": 1
+      },
+      "query": {
+        "page": "1",
+        "per_page": "1000"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/repos/example/example/git/trees/4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "sha": "4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a",
+        "tree": [
+          {
+            "path": "a.txt",
+            "mode": "100644",
+            "type": "blob",
+            "size": 5,
+            "sha": "b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0"
+          }
+        ],
+        "truncated": false,
+        "page": 1,
+        "total_count": 1
+      },
+      "query": {
+        "page": "1",
+        "per_page": "100"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/version",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "version": "1.27.0"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/swagger.v1.json",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "swagger": "2.0",
+        "basePath": "/api/v1",
+        "info": {
+          "title": "Gitea API",
+          "version": "1.27.0"
+        },
+        "paths": {
+          "/repos/{owner}/{repo}/actions/runs": {
+            "get": {
+              "operationId": "getWorkflowRuns",
+              "parameters": [
+                {
+                  "name": "head_sha",
+                  "in": "query"
+                }
+              ]
+            }
+          },
+          "/repos/{owner}/{repo}/actions/runs/{run}/rerun-failed-jobs": {
+            "post": {
+              "operationId": "rerunFailedWorkflowRun"
+            }
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/api",
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "max_response_items": 50,
+        "default_git_trees_per_page": 1000
+      }
+    }
+  ]
+}

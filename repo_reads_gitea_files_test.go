@@ -250,34 +250,44 @@ func TestGiteaReadFileFindsAnEntryOnALaterPageWithinTheBudget(t *testing.T) {
 }
 
 func TestGiteaReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
+	const (
+		badEntry = "a tree entry no read may hand out"
+		count    = "without its entry count"
+		number   = "without its page number, or another page"
+		held     = "holding other than the entries"
+	)
 	docs := func(entries ...string) giteaReply { return gtTree(filesDocs, 1, len(entries), entries...) }
+	a := gtEntry(filesBlob, "a.txt", "100644", 5)
 	for _, test := range []struct {
 		name  string
 		reply giteaReply
+		says  string
 	}{
-		{"short_entry_id", docs(gtEntry("b6fc4c6", "a.txt", "100644", 5))},
-		{"id_of_the_other_width", docs(gtEntry(sha256Blob, "a.txt", "100644", 5))},
-		{"all_zero_id", docs(gtEntry(strings.Repeat("0", 40), "a.txt", "100644", 5))},
-		{"no_mode", docs(gtEntry(filesBlob, "a.txt", "", 5))},
-		{"mode_not_octal", docs(gtEntry(filesBlob, "a.txt", "10064x", 5))},
-		{"name_with_separator", docs(gtEntry(filesBlob, "x/a.txt", "100644", 5))},
-		{"dot_dot_name", docs(gtEntry(filesBlob, "..", "100644", 5))},
-		{"negative_size", docs(gtEntry(filesBlob, "a.txt", "100644", -1))},
-		{"duplicate_name", docs(gtEntry(filesBlob, "a.txt", "100644", 5), gtEntry(filesScript, "a.txt", "100755", 0))},
-		{"another_tree", gtTree(filesImages, 1, 1, gtEntry(filesBlob, "a.txt", "100644", 5))},
-		{"no_entry_count", giteaReply{body: `{"sha":"` + filesDocs + `","tree":[` + gtEntry(filesBlob, "a.txt", "100644", 5) + `]}`}},
-		{"negative_entry_count", gtTree(filesDocs, 1, -1)},
-		{"no_entry_list", giteaReply{body: `{"sha":"` + filesDocs + `","tree":null,"total_count":1}`}},
-		{"more_entries_than_counted", gtTree(filesDocs, 1, 1, gtEntry(filesBlob, "a.txt", "100644", 5), gtEntry(filesScript, "run.sh", "100755", 0))},
-		{"fewer_entries_than_counted", gtTree(filesDocs, 1, 2, gtEntry(filesScript, "run.sh", "100755", 0))},
+		{"short_entry_id", docs(gtEntry("b6fc4c6", "a.txt", "100644", 5)), badEntry},
+		{"id_of_the_other_width", docs(gtEntry(sha256Blob, "a.txt", "100644", 5)), badEntry},
+		{"all_zero_id", docs(gtEntry(strings.Repeat("0", 40), "a.txt", "100644", 5)), badEntry},
+		{"no_mode", docs(gtEntry(filesBlob, "a.txt", "", 5)), badEntry},
+		{"mode_not_octal", docs(gtEntry(filesBlob, "a.txt", "10064x", 5)), badEntry},
+		{"name_with_separator", docs(gtEntry(filesBlob, "x/a.txt", "100644", 5)), badEntry},
+		{"dot_dot_name", docs(gtEntry(filesBlob, "..", "100644", 5)), badEntry},
+		{"negative_size", docs(gtEntry(filesBlob, "a.txt", "100644", -1)), badEntry},
+		{"duplicate_name", docs(a, gtEntry(filesScript, "a.txt", "100755", 0)), badEntry},
+		{"another_tree", gtTree(filesImages, 1, 1, a), "another tree than the one asked for"},
+		{"no_entry_count", giteaReply{body: `{"sha":"` + filesDocs + `","tree":[` + a + `],"page":1}`}, count},
+		{"negative_entry_count", gtTree(filesDocs, 1, -1), count},
+		{"no_page", giteaReply{body: `{"sha":"` + filesDocs + `","tree":[` + a + `],"total_count":1}`}, number},
+		{"another_page", gtTree(filesDocs, 2, 1, a), number},
+		{"no_entry_list", giteaReply{body: `{"sha":"` + filesDocs + `","tree":null,"page":1,"total_count":1}`}, held},
+		{"more_entries_than_counted", gtTree(filesDocs, 1, 1, a, gtEntry(filesScript, "run.sh", "100755", 0)), held},
+		{"fewer_entries_than_counted", gtTree(filesDocs, 1, 2, gtEntry(filesScript, "run.sh", "100755", 0)), held},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			replies := giteaFiles()
 			replies[gtDocs] = test.reply
 			h := giteaTargetHarness(t, replies)
 			_, err := h.driver.readFile(t.Context(), giteaTestRef(), "main", "docs/a.txt")
-			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
-				t.Errorf("readFile = %v, want %s, %v", err, CodeAnswerMismatch, KindUpstream)
+			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || !strings.Contains(fe.Message, test.says) {
+				t.Errorf("readFile = %v, want %s, %v, saying %q", err, CodeAnswerMismatch, KindUpstream, test.says)
 			}
 			if sent, want := h.instance.arrived(), []string{gtResolve, gtRoot, gtDocs}; !slices.Equal(sent, want) {
 				t.Errorf("readFile sent %v, want %v, ending at the altered answer", sent, want)
@@ -403,35 +413,68 @@ func TestGiteaListDirListsADirectorysEntries(t *testing.T) {
 			t.Errorf("listDir(%s) sent %v, want %v", test.path, sent, test.walk)
 		}
 	}
+	replies := giteaFiles()
+	replies[gtAt+"git/trees/"+filesImages+"?page=1&per_page=100"] = giteaReply{body: `{"sha":"` + filesImages + `","tree":null,"truncated":false,"page":1,"total_count":0}`}
+	empty, err := giteaTargetHarness(t, replies).driver.listDir(t.Context(), giteaTestRef(), "main", "docs/img")
+	if err != nil || empty.Items == nil || len(empty.Items) != 0 || empty.Next != "" || empty.Partial != nil || empty.Total == nil || *empty.Total != 0 {
+		t.Errorf("listDir of an empty directory = (%+v, %v), want an empty list, complete, total 0", empty, err)
+	}
+}
+
+// pagedGiteaDir is a docs directory of seven entries in pages of 2, under a
+// root whose one page finds it.
+func pagedGiteaDir() map[string]giteaReply {
+	replies := giteaFiles()
+	replies[gtAt+"git/trees/"+filesCommit+"?page=1&per_page=2"] = gtTree(filesCommit, 1, 2, gtEntry(filesBlob, "top.txt", "100644", 5), gtEntry(filesDocs, "docs", "040000", 0))
+	replies[gtDocsAt(1)] = gtTree(filesDocs, 1, 7, gtEntry(filesBlob, "a.txt", "100644", 5), gtEntry(filesScript, "run.sh", "100755", 0))
+	replies[gtDocsAt(2)] = gtTree(filesDocs, 2, 7, gtEntry(filesImages, "img", "040000", 0), gtEntry(filesBlob, "b.txt", "100644", 5))
+	replies[gtDocsAt(3)] = gtTree(filesDocs, 3, 7, gtEntry(filesScript, "c.txt", "100644", 0), gtEntry(filesBlob, "d.txt", "100644", 5))
+	last := gtTree(filesDocs, 4, 7, gtEntry(filesScript, "e.txt", "100644", 0))
+	last.body = strings.Replace(last.body, `"truncated":false`, `"truncated":true`, 1)
+	replies[gtDocsAt(4)] = last
+	return replies
+}
+
+func gtDocsAt(n int) string {
+	return gtAt + "git/trees/" + filesDocs + "?page=" + strconv.Itoa(n) + "&per_page=2"
 }
 
 func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
-	first, second := gtAt+"git/trees/"+filesDocs+"?page=1&per_page=2", gtAt+"git/trees/"+filesDocs+"?page=2&per_page=2"
-	replies := giteaFiles()
-	replies[first] = gtTree(filesDocs, 1, 3, gtEntry(filesBlob, "a.txt", "100644", 5), gtEntry(filesScript, "run.sh", "100755", 0))
-	last := gtTree(filesDocs, 2, 3, gtEntry(filesImages, "img", "040000", 0))
-	last.body = strings.Replace(last.body, `"truncated":false`, `"truncated":true`, 1)
-	replies[second] = last
+	root := gtAt + "git/trees/" + filesCommit + "?page=1&per_page=2"
+	replies := pagedGiteaDir()
 	replies[gtAt+"git/trees/"+filesImages+"?page=2&per_page=2"] = gtTree(filesImages, 2, 4, gtEntry(filesBlob, "a.png", "100644", 5), gtEntry(filesScript, "b.png", "100644", 0))
 	h := giteaTargetHarness(t, replies)
-	page, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", WithPageBound(2))
-	if err != nil || len(page.Items) != 2 || page.Next == "" {
-		t.Fatalf("listDir page 1 = (%+v, %v), want two entries and a continuation", page, err)
+	h.driver.treesPerPage = 2
+	bound := WithPageBound(3)
+	page, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound)
+	if err != nil || len(page.Items) != 2 || page.Next == "" || page.Total == nil || *page.Total != 7 {
+		t.Fatalf("listDir page 1 = (%+v, %v), want two entries, total 7 and a continuation", page, err)
+	}
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{gtResolve, root, gtDocsAt(1)}) {
+		t.Errorf("page 1 sent %v, want the resolve, the root's page and docs' first page of 2", sent)
 	}
 	before := len(h.instance.arrived())
-	next, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", WithPageBound(2), WithAfter(page.Next))
-	if err != nil || len(next.Items) != 1 || next.Items[0].Path != "docs/img" || next.Next != "" || next.Total == nil || *next.Total != 3 {
-		t.Errorf("listDir page 2 = (%+v, %v), want docs/img, total 3 and no continuation though truncated is true", next, err)
+	second, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound, WithAfter(page.Next))
+	if err != nil || len(second.Items) != 2 || second.Items[0].Path != "docs/img" || second.Next == "" || second.Total == nil || *second.Total != 7 {
+		t.Errorf("listDir page 2 = (%+v, %v), want docs/img first, total 7 on a page that is not the last, and a continuation", second, err)
 	}
-	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{second}) {
-		t.Errorf("page 2 sent %v, want the pinned tree's second page alone", sent)
+	third, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound, WithAfter(second.Next))
+	if err != nil || len(third.Items) != 2 || third.Next == "" {
+		t.Errorf("listDir page 3 = (%+v, %v), want two entries and a continuation", third, err)
+	}
+	fourth, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound, WithAfter(third.Next))
+	if err != nil || len(fourth.Items) != 1 || fourth.Items[0].Path != "docs/e.txt" || fourth.Next != "" || fourth.Total == nil || *fourth.Total != 7 {
+		t.Errorf("listDir page 4 = (%+v, %v), want docs/e.txt, total 7 and no continuation though truncated is true", fourth, err)
+	}
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{gtDocsAt(2), gtDocsAt(3), gtDocsAt(4)}) {
+		t.Errorf("pages 2 to 4 sent %v, want the pinned tree's pages alone", sent)
 	}
 	minted := func(tree string, page, size, total int) Cursor {
-		call := h.driver.core.PageCall("ListDir", giteaTestRef().Encode(), &transport.ListSettings{PageBound: 2}, "main", "docs")
-		return Cursor(call.MintPosition("t", tree, strconv.Itoa(page), "2", strconv.Itoa(size), strconv.Itoa(total)))
+		call := h.driver.core.PageCall("ListDir", giteaTestRef().Encode(), &transport.ListSettings{PageBound: 3}, "main", "docs")
+		return Cursor(call.MintPosition("t", tree, strconv.Itoa(page), "3", strconv.Itoa(size), strconv.Itoa(total)))
 	}
-	if page.Next != minted(filesDocs, 2, 2, 3) {
-		t.Errorf("listDir page 1 continuation = %q, want the tree, page 2, bound 2, size 2 and total 3", page.Next)
+	if third.Next != minted(filesDocs, 4, 2, 7) {
+		t.Errorf("listDir page 3 continuation = %q, want the tree, page 4, bound 3, size 2 and total 7", third.Next)
 	}
 	for _, test := range []struct {
 		name, ref, path string
@@ -439,15 +482,15 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 		code            string
 	}{
 		{"another_page_bound", "main", "docs", []ListOption{WithPageBound(1), WithAfter(page.Next)}, CodeCursorInvalid},
-		{"another_path", "main", "docs/img", []ListOption{WithPageBound(2), WithAfter(page.Next)}, CodeCursorInvalid},
-		{"another_ref", "dev", "docs", []ListOption{WithPageBound(2), WithAfter(page.Next)}, CodeCursorInvalid},
-		{"not_minted", "main", "docs", []ListOption{WithAfter("t" + filesDocs + ".2.2.2.3.x")}, CodeCursorInvalid},
-		{"no_tree_id", "main", "docs", []ListOption{WithPageBound(2), WithAfter(minted("docs", 2, 2, 3))}, CodeCursorInvalid},
-		{"first_page", "main", "docs", []ListOption{WithPageBound(2), WithAfter(minted(filesDocs, 1, 2, 3))}, CodeCursorInvalid},
-		{"past_the_tree", "main", "docs", []ListOption{WithPageBound(2), WithAfter(minted(filesDocs, 3, 2, 3))}, CodeCursorInvalid},
-		{"an_offset_no_int_holds", "main", "docs", []ListOption{WithPageBound(2), WithAfter(minted(filesDocs, math.MaxInt, 2, 3))}, CodeCursorInvalid},
-		{"no_total", "main", "docs", []ListOption{WithPageBound(2), WithAfter(minted(filesDocs, 2, 2, 0))}, CodeCursorInvalid},
-		{"a_size_over_its_bound", "main", "docs", []ListOption{WithPageBound(2), WithAfter(minted(filesDocs, 2, 3, 3))}, CodeCursorInvalid},
+		{"another_path", "main", "docs/img", []ListOption{bound, WithAfter(page.Next)}, CodeCursorInvalid},
+		{"another_ref", "dev", "docs", []ListOption{bound, WithAfter(page.Next)}, CodeCursorInvalid},
+		{"not_minted", "main", "docs", []ListOption{WithAfter("t" + filesDocs + ".2.3.2.7.x")}, CodeCursorInvalid},
+		{"no_tree_id", "main", "docs", []ListOption{bound, WithAfter(minted("docs", 2, 2, 7))}, CodeCursorInvalid},
+		{"first_page", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 1, 2, 7))}, CodeCursorInvalid},
+		{"past_the_tree", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 5, 2, 7))}, CodeCursorInvalid},
+		{"an_offset_no_int_holds", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, math.MaxInt, 2, 7))}, CodeCursorInvalid},
+		{"no_total", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 2, 2, 0))}, CodeCursorInvalid},
+		{"a_size_over_its_bound", "main", "docs", []ListOption{bound, WithAfter(minted(filesDocs, 2, 4, 7))}, CodeCursorInvalid},
 		{"since", "main", "docs", []ListOption{WithSince(time.Unix(1, 0))}, CodeListSinceInvalid},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -464,7 +507,7 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 	for _, held := range []int{2, 0} {
 		h.driver.treesPerPage = held
 		from := len(h.instance.arrived())
-		if _, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", WithPageBound(3), WithAfter(page.Next)); asError(t, err).Code != CodeCursorInvalid {
+		if _, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", WithPageBound(4), WithAfter(page.Next)); asError(t, err).Code != CodeCursorInvalid {
 			t.Errorf("listDir at another page bound of the same page size (held size %d) = %v, want %s", held, err, CodeCursorInvalid)
 		}
 		if sent := h.instance.arrived()[from:]; len(sent) != 0 {
@@ -473,21 +516,109 @@ func TestGiteaListDirPagesUntilTheTotalIsCovered(t *testing.T) {
 	}
 	from := len(h.instance.arrived())
 	h.driver.treesPerPage = 1
-	if _, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", WithPageBound(2), WithAfter(page.Next)); asError(t, err).Code != CodeCursorInvalid {
+	if _, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound, WithAfter(page.Next)); asError(t, err).Code != CodeCursorInvalid {
 		t.Errorf("listDir on a connection whose tree page size gives another page size = %v, want %s", err, CodeCursorInvalid)
 	}
 	if sent := h.instance.arrived()[from:]; len(sent) != 0 {
 		t.Errorf("listDir on a connection whose tree page size gives another page size sent %v, want nothing", sent)
 	}
-	h.driver.treesPerPage = giteaTestTreesPerPage
-	if _, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", WithPageBound(2), WithAfter(minted(filesImages, 2, 2, 3))); asError(t, err).Code != CodeAnswerMismatch {
+	h.driver.treesPerPage = 2
+	if _, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound, WithAfter(minted(filesImages, 2, 2, 7))); asError(t, err).Code != CodeAnswerMismatch {
 		t.Errorf("listDir from a page stating another count than the first = %v, want %s", err, CodeAnswerMismatch)
+	}
+	settings := "GET /api/v1/settings/api"
+	for _, test := range []struct {
+		name, body string
+		walk       []string
+	}{
+		{"same_size", `{"max_response_items":50,"default_git_trees_per_page":2}`, []string{settings, gtDocsAt(2)}},
+		{"another_size", `{"max_response_items":50,"default_git_trees_per_page":3}`, []string{settings}},
+	} {
+		t.Run("cold_resume_"+test.name, func(t *testing.T) {
+			replies := pagedGiteaDir()
+			replies[settings] = giteaReply{body: test.body}
+			warm := giteaTargetHarness(t, replies)
+			warm.driver.treesPerPage = 2
+			first, err := warm.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound)
+			if err != nil {
+				t.Fatalf("Setup: listDir page 1 = %v", err)
+			}
+			from := len(warm.instance.arrived())
+			cold := giteaNewHarnessOver(t, warm.instance, time.Now)
+			_, err = cold.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound, WithAfter(first.Next))
+			switch {
+			case test.name == "same_size" && err != nil:
+				t.Errorf("listDir resumed on a cold connection = %v, want the pinned page", err)
+			case test.name == "another_size" && asError(t, err).Code != CodeCursorInvalid:
+				t.Errorf("listDir resumed on a cold connection whose settings give another page size = %v, want %s", err, CodeCursorInvalid)
+			}
+			if sent := warm.instance.arrived()[from:]; !slices.Equal(sent, test.walk) {
+				t.Errorf("listDir resumed on a cold connection sent %v, want %v", sent, test.walk)
+			}
+		})
 	}
 	unpaged := giteaNewHarnessOver(t, h.instance, time.Now, WithListPages(0))
 	before = len(h.instance.arrived())
-	if got, err := unpaged.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", WithPageBound(2), WithAfter(page.Next)); err != nil ||
+	if got, err := unpaged.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", bound, WithAfter(page.Next)); err != nil ||
 		got.Next != page.Next || got.Partial == nil || got.Partial.Reason != PartialPaginationCap || len(h.instance.arrived()) != before {
 		t.Errorf("listDir under WithListPages(0) = (%+v, %v) after %v, want the same continuation, pagination_cap, nothing sent", got, err, h.instance.arrived()[before:])
+	}
+}
+
+// A page at or past the list page budget that names a next page is marked
+// pagination_cap, as the family's other page-numbered lists mark it; the
+// last page is not.
+func TestGiteaListDirMarksThePageBudget(t *testing.T) {
+	for _, test := range []struct {
+		pages  int
+		capped []bool
+	}{
+		{1, []bool{true, true, true, false}},
+		{3, []bool{false, false, true, false}},
+		{4, []bool{false, false, false, false}},
+	} {
+		t.Run("pages_"+strconv.Itoa(test.pages), func(t *testing.T) {
+			h := giteaTargetHarness(t, pagedGiteaDir(), WithListPages(test.pages))
+			h.driver.treesPerPage = 2
+			var after Cursor
+			for i, capped := range test.capped {
+				page, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs", WithPageBound(3), WithAfter(after))
+				marked := page.Partial != nil && page.Partial.Reason == PartialPaginationCap && page.Partial.Fetched == len(page.Items)
+				if err != nil || marked != capped || (!capped && page.Partial != nil) {
+					t.Errorf("listDir page %d under WithListPages(%d) = (partial %+v, %v), want pagination_cap counting its rows %v", i+1, test.pages, page.Partial, err, capped)
+				}
+				after = page.Next
+			}
+		})
+	}
+}
+
+// A cold connection's first ListDir page resolves the ref before it reads
+// the settings, so a ref the repository lacks costs no settings read.
+func TestGiteaListDirReadsTheSettingsAfterTheResolve(t *testing.T) {
+	settings := "GET /api/v1/settings/api"
+	root, docs := gtAt+"git/trees/"+filesCommit+"?page=1&per_page=3", gtAt+"git/trees/"+filesDocs+"?page=1&per_page=3"
+	gone := gtAt + "git/commits/gone?files=false&stat=false&verification=false"
+	replies := giteaFiles()
+	replies[settings] = giteaReply{body: `{"max_response_items":50,"default_git_trees_per_page":3}`}
+	replies[root] = gtTree(filesCommit, 1, 4, gtEntry(filesBlob, "top.txt", "100644", 5), gtEntry(filesDocs, "docs", "040000", 0), gtEntry(filesLink, "link", "120000", 6))
+	replies[docs] = replies[gtDocs]
+	replies[gone] = giteaReply{status: http.StatusNotFound, body: `{"message":"not found"}`}
+	h := giteaTargetHarness(t, replies)
+	h.driver.treesPerPage = 0
+	if _, err := h.driver.listDir(t.Context(), giteaTestRef(), "main", "docs"); err != nil {
+		t.Errorf("listDir on a cold connection = %v", err)
+	}
+	if sent := h.instance.arrived(); !slices.Equal(sent, []string{gtResolve, settings, root, docs}) {
+		t.Errorf("listDir on a cold connection sent %v, want the resolve, then the settings, then the trees", sent)
+	}
+	cold := giteaTargetHarness(t, replies)
+	cold.driver.treesPerPage = 0
+	if _, err := cold.driver.listDir(t.Context(), giteaTestRef(), "gone", "docs"); err == nil {
+		t.Error("listDir of a ref the repository lacks = nil, want the resolve's refusal")
+	}
+	if sent := cold.instance.arrived(); !slices.Equal(sent, []string{gone}) {
+		t.Errorf("listDir of a ref the repository lacks sent %v, want the resolve alone", sent)
 	}
 }
 

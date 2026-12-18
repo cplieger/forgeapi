@@ -393,6 +393,22 @@ func TestGitLabRepositoryReadsAnswerTheContextsEndAfterAHop(t *testing.T) {
 	}
 }
 
+// The transport answers a redirected answer whose body the context cut
+// beside the context's error, so unmoved meets a hop and a context's end
+// together: the context's end is the answer, and no new home is read.
+func TestGitLabUnmovedAnswersAContextsEndBesideAHop(t *testing.T) {
+	h := gitlabTargetHarness(t, gitlabFiles())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	hop := &transport.Response{Status: http.StatusOK, Redirected: true, Ended: h.instance.server.URL + "/api/v4/projects/9/repository/commits/main"}
+	if err := h.driver.unmoved(ctx, "ResolveRef", hop, context.Canceled); !errors.Is(err, context.Canceled) {
+		t.Errorf("unmoved(a hop beside %v) = %v, want the context's error", context.Canceled, err)
+	}
+	if sent := h.instance.arrived(); len(sent) != 0 {
+		t.Errorf("unmoved(a hop beside %v) sent %v, want nothing", context.Canceled, sent)
+	}
+}
+
 func TestGitLabListDirListsADirectorysEntries(t *testing.T) {
 	h := gitlabTargetHarness(t, gitlabFiles())
 	page, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs")
@@ -517,8 +533,8 @@ func TestGitLabListDirRefusesATokenNoContinuationCanCarry(t *testing.T) {
 	replies[glDocs] = gitlabReply{link: `<http://forge.invalid/api/v4/projects/1/repository/tree?page_token=` + strings.Repeat("a", 400) + `>; rel="next"`, body: replies[glDocs].body}
 	h := gitlabTargetHarness(t, replies)
 	page, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs")
-	if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || page.Items != nil {
-		t.Errorf("listDir with a 400-byte next page token = (%+v, %v), want %s and no entries", page, err, CodeAnswerMismatch)
+	if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || fe.Status != http.StatusOK || page.Items != nil {
+		t.Errorf("listDir with a 400-byte next page token = (%+v, %v), want %s on the listing's answer, status 200, and no entries", page, err, CodeAnswerMismatch)
 	}
 }
 
@@ -537,6 +553,17 @@ func TestNextLinkQueryReadsEveryFieldCarryingTheNextRelation(t *testing.T) {
 		{"an_unbracketed_target", `https://forge.example/x?after=a; rel="next"`, "", true},
 		{"an_unclosed_target", `<https://forge.example/x?after=a; rel="next"`, "", true},
 		{"unparsable_target", `<https://forge.example/x?after=%zz>; rel="next"`, "", true},
+		{"a_token_relation", `<https://forge.example/x?after=b>; rel=next`, "b", true},
+		{"an_extension_parameter", `<https://forge.example/x?after=a>; rel="prev"; x-rel="next"`, "", false},
+		{"one_of_several_relations", `<https://forge.example/x?after=b>; REL="last Next"`, "b", true},
+		{"a_later_rel_parameter", `<https://forge.example/x?after=a>; rel="prev"; rel="next"`, "", false},
+		{"a_comma_in_the_target", `<https://forge.example/x?labels=a,b&after=b>; rel="next"`, "b", true},
+		{"a_comma_in_a_quoted_value", `<https://forge.example/x?after=a>; title="a, <b>"; rel="prev", <https://forge.example/x?after=b>; rel="next"`, "b", true},
+		{"a_relation_inside_a_quoted_value", `<https://forge.example/x?after=a>; title="draft; rel=next; archived"; rel="prev"`, "", false},
+		{"an_escaped_quote_then_a_comma", `<https://forge.example/x?after=a>; title="a \", <b>; rel=next"; rel="prev", <https://forge.example/x?after=b>; rel="next"`, "b", true},
+		{"optional_whitespace", `<https://forge.example/x?after=b> ;  rel = "next"`, "b", true},
+		{"an_encoded_bracket_in_the_target", `<https://forge.example/x?after=b%3E>; rel="next"`, "b>", true},
+		{"a_raw_bracket_in_the_target", `<https://forge.example/x?after=a>b>; rel=next`, "", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			header := http.Header{}

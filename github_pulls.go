@@ -151,7 +151,7 @@ func (c *githubClient) listPRs(ctx context.Context, repo RepoRef, opts ...ListOp
 		return Page[PullRequest]{}, err
 	}
 	home := repo
-	next, err := githubDocumentNext(pc, r.Pulls.PageInfo)
+	next, err := githubDocumentNext(ctx, pc, result.Answer, r.Pulls.PageInfo)
 	if err != nil {
 		return Page[PullRequest]{}, err
 	}

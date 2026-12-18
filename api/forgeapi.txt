@@ -202,6 +202,7 @@ func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req 
 func (c *Client) EditRepo(ctx context.Context, repo RepoRef, req RepoEdit) (Repository, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, error)
+func (c *Client) ListDir(ctx context.Context, repo RepoRef, ref, path string, opts ...ListOption) (Page[DirEntry], error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
@@ -217,6 +218,7 @@ func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeR
 func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error)
 func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoForgeID int64) (MergeStatus, error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
+func (c *Client) ReadFile(ctx context.Context, repo RepoRef, ref, path string, opts ...ReadOption) (File, error)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
@@ -230,6 +232,7 @@ func (c *Client) RequestReview(ctx context.Context, repo RepoRef, pr PRRef, logi
 func (c *Client) RerunFailedChecks(ctx context.Context, repo RepoRef, pr PRRef, headSHA string) error
 func (c *Client) RerunFailedRun(ctx context.Context, repo RepoRef, run RunRef) error
 func (c *Client) ResolveOwner(ctx context.Context, login string) (Owner, error)
+func (c *Client) ResolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error)
 func (c *Client) SetCommitStatus(ctx context.Context, repo RepoRef, sha string, req NewCommitStatus) (CheckContext, error)
 func (c *Client) SetDraft(ctx context.Context, repo RepoRef, pr PRRef, draft bool) error
 func (c *Client) SubmitReview(ctx context.Context, repo RepoRef, pr PRRef, req NewReview) error
@@ -288,6 +291,7 @@ const CodeOutcomeUnknown = "outcome_unknown"
 const CodeOwnerUnresolved = "owner_unresolved"
 const CodePRNotFound = "pr_not_found"
 const CodePageBoundInvalid = "page_bound_invalid"
+const CodePathKindRefused = "path_kind_refused"
 const CodePlaintextRefused = "plaintext_refused"
 const CodePollIntervalHeld = "poll_interval_held"
 const CodePrivateAddressRefused = "private_address_refused"
@@ -336,6 +340,15 @@ type Comment struct {
 	WebURL string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+type Commit struct {
+	SHA string
+	Message string
+	Author string
+	AuthoredAt time.Time
+	CommittedAt time.Time
+	WebURL string
+	Parents []string
 }
 type CommitChecks struct {
 	Ref string
@@ -442,6 +455,13 @@ func (d Destination) Digest() [sha256.Size]byte
 func (d Destination) Web() string
 func DestinationOf(conn Connection, opts ...Option) (Destination, error)
 const DiagIDLength = 13
+type DirEntry struct {
+	Name string
+	Path string
+	SHA string
+	Kind EntryKind
+	Size int64
+}
 type Discarder interface {
 	Discard(token string) (retry bool)
 }
@@ -449,6 +469,13 @@ type Dispatch int
 const DispatchAnswered = Dispatch(2)
 const DispatchPossible = Dispatch(0)
 const DispatchUnsent = Dispatch(1)
+const EntryDir EntryKind = iota + 2
+const EntryFile EntryKind = iota + 1
+type EntryKind int
+func (k EntryKind) String() string
+const EntryKindUnknown EntryKind = iota
+const EntrySubmodule EntryKind = iota + 4
+const EntrySymlink EntryKind = iota + 3
 type Error struct {
 	Op string
 	Code string
@@ -505,6 +532,13 @@ const FieldReviewRequested Field = "review_requested"
 const FieldRunCreatedAt Field = "run_created_at"
 const FieldRunWaitingOn Field = "run_waiting_on"
 func Fields() []Field
+type File struct {
+	Path string
+	Ref string
+	SHA string
+	Size int64
+	Content []byte
+}
 const GitHubDotCom Instance = iota + 1
 const GitLabDotCom Instance = iota + 2
 type GrantCap string
@@ -1192,6 +1226,7 @@ func WithCounters(c Counters) Option
 func WithLabels(names ...string) ListOption
 func WithListPages(n int) Option
 func WithLogger(l *slog.Logger) Option
+func WithMaxBytes(n int64) ReadOption
 func WithMergeState(read bool) ListOption
 func WithMutationConcurrency(n int) Option
 func WithMutationInterval(d time.Duration) Option
@@ -1200,6 +1235,7 @@ func WithMutations(allowed bool) Option
 func WithOperationTimeout(d time.Duration) Option
 func WithOwner(owner string) ListOption
 func WithPageBound(n int) ListOption
+func WithPath(path string) ListOption
 func WithPlaintextHTTP(allowed bool) Option
 func WithPrivateAddresses(allowed bool) Option
 func WithProbe(owner string, needs ...string) GrantOption
@@ -1549,8 +1585,13 @@ func (s *Checks) AddStatus(repo, sha string, st *Status)
 func (s *Checks) Run(repo string, id int64) (Run, bool)
 func (s *Checks) Statuses(repo, sha string) []Status
 type Commit struct {
+	AuthoredAt time.Time
+	CommittedAt time.Time
 	SHA string
+	Message string
+	Author string
 	Branches []string
+	Parents []string
 }
 type Fake struct {
 	Issues *Issues
@@ -2161,9 +2202,13 @@ type CheckRun struct {
 	DetailsURL string
 }
 type Commit struct {
+	AuthoredAt time.Time
+	CommittedAt time.Time
 	SHA string
 	Message string
+	Author string
 	Branches []string
+	Parents []string
 }
 type Commits struct {
 	// contains unexported members
@@ -3005,10 +3050,14 @@ type Car struct {
 	IID int
 }
 type Commit struct {
+	AuthoredAt time.Time
 	CommittedAt time.Time
 	SHA string
 	Title string
+	Message string
+	Author string
 	Branches []string
+	Parents []string
 }
 type Fake struct {
 	Issues *Issues

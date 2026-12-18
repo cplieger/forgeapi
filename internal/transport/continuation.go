@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"net"
@@ -27,8 +28,11 @@ const callDigestBytes = 12
 // run-state, state, since, label and tag-prefix filters and what else the call names,
 // folded into a fixed-length digest, and the page bound. A continuation that names
 // another call names no position in this one, so both resume methods refuse it before
-// any request.
+// any request. It also holds the connection and the operation, on which
+// [PageCall.MintUpstream] makes its refusal.
 type PageCall struct {
+	conn   *Conn
+	op     string
 	digest string
 	bound  int
 }
@@ -41,7 +45,9 @@ type PageCall struct {
 // the API base folds as [connectionOf] states, so two spellings of one call name one
 // call.
 func (c *Conn) PageCall(op, repo string, set *ListSettings, at ...string) PageCall {
-	return newPageCall(c.family, connectionOf(c.apiBase), op, repo, set, at...)
+	p := newPageCall(c.family, connectionOf(c.apiBase), op, repo, set, at...)
+	p.conn, p.op = c, op
+	return p
 }
 
 // connectionOf is the API base a continuation names: the scheme and the host
@@ -213,17 +219,17 @@ func (p PageCall) MintPosition(prefix string, position ...string) Cursor {
 }
 
 // MintUpstream is [PageCall.MintPosition] for a position ending in a forge's
-// own token, carried base64url since its spelling is the forge's: fields,
-// then the token. A token too long for the continuation to stay within
-// [MaxPathValueBytes], which every resume refuses, is refused
-// [codes.AnswerMismatch] with [codes.KindUpstream] instead, so no page
-// hands out a continuation its own resume would refuse.
-func (p PageCall) MintUpstream(prefix, token string, fields ...string) (Cursor, error) {
+// own token, which answer, the answer to exchange ex, named: fields, then the
+// token base64url, since its spelling is the forge's. A token too long for
+// the continuation to stay within [MaxPathValueBytes], which every resume
+// refuses, is refused [codes.AnswerMismatch] with [codes.KindUpstream] on
+// that answer, as [Conn.FailQuoted] makes a refusal of a forge's answer, so
+// no page hands out a continuation its own resume would refuse.
+func (p PageCall) MintUpstream(ctx context.Context, ex Exchange, answer *Response, prefix, token string, fields ...string) (Cursor, error) {
 	c := p.MintPosition(prefix, append(slices.Clip(fields), base64.RawURLEncoding.EncodeToString([]byte(token)))...)
 	if len(c) > MaxPathValueBytes {
-		fe := local(codes.AnswerMismatch, "the forge named a next-page position longer than a continuation can carry")
-		fe.Kind = codes.KindUpstream
-		return "", fe
+		return "", p.conn.FailQuoted(ctx, p.op, ex, answer, codes.AnswerMismatch, codes.KindUpstream,
+			own("the forge named a next-page position longer than a continuation can carry"))
 	}
 	return c, nil
 }

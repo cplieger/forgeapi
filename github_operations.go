@@ -166,7 +166,7 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 		}
 		items = append(items, repo)
 	}
-	next, err := githubDocumentNext(call, rows.PageInfo)
+	next, err := githubDocumentNext(ctx, call, result.Answer, rows.PageInfo)
 	if err != nil {
 		return Page[Repository]{}, err
 	}
@@ -177,13 +177,11 @@ func (c *githubClient) ownedRepos(ctx context.Context, op string, set *transport
 	return page, nil
 }
 
-// githubDocumentNext is the continuation one page of a document connection mints for call,
-// empty on its last page.
-func githubDocumentNext(call transport.PageCall, info githubwire.DocPageInfo) (Cursor, error) {
+func githubDocumentNext(ctx context.Context, call transport.PageCall, answer *transport.Response, info githubwire.DocPageInfo) (Cursor, error) {
 	if !info.HasNextPage {
 		return "", nil
 	}
-	return githubEncodeAfter(call, info.EndCursor)
+	return githubEncodeAfter(ctx, call, answer, info.EndCursor)
 }
 
 func (c *githubClient) resolveOwner(ctx context.Context, login string) (Owner, error) {

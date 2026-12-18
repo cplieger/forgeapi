@@ -14,26 +14,95 @@ import (
 const headerLink = "Link"
 
 // nextLinkQuery is the query of the next page a response's link header
-// names, and whether it names a next page at all: a field carrying the next
-// relation names one, and one whose target is not a bracketed URL that
-// parses (RFC 8288 section 3) answers an empty query.
+// names, and whether it names a next page at all: a link whose rel
+// parameter lists the next relation names one, and one whose target is not
+// a bracketed URL that parses answers an empty query (RFC 8288 section 3).
 func nextLinkQuery(header http.Header) (url.Values, bool) {
 	for _, value := range header.Values(headerLink) {
-		for field := range strings.SplitSeq(value, ",") {
-			if !strings.Contains(field, `rel="next"`) {
+		for _, link := range splitLink(value, ',') {
+			target, bracketed, params := linkParts(link)
+			if !relatesNext(params) {
 				continue
 			}
-			target, _, _ := strings.Cut(field, ";")
-			inner, bracketed := strings.CutPrefix(strings.TrimSpace(target), "<")
-			inner, closed := strings.CutSuffix(inner, ">")
-			u, err := url.Parse(inner)
-			if !bracketed || !closed || err != nil {
+			u, err := url.Parse(target)
+			if !bracketed || err != nil {
 				return url.Values{}, true
 			}
 			return u.Query(), true
 		}
 	}
 	return url.Values{}, false
+}
+
+// splitLink splits s at each sep outside a bracketed target and a quoted
+// string, in which a backslash escapes the next byte (RFC 9110 section
+// 5.6.4). A bracket left open splits nothing, so then s splits at each sep
+// outside a quoted string alone.
+func splitLink(s string, sep byte) []string {
+	if parts, unclosed := splitOutside(s, sep, true); !unclosed {
+		return parts
+	}
+	parts, _ := splitOutside(s, sep, false)
+	return parts
+}
+
+func splitOutside(s string, sep byte, brackets bool) (parts []string, unclosed bool) {
+	bracketed, quoted, escaped, start := false, false, false, 0
+	for i := range len(s) {
+		switch b := s[i]; {
+		case escaped:
+			escaped = false
+		case quoted && b == '\\':
+			escaped = true
+		case b == '"' && !bracketed:
+			quoted = !quoted
+		case quoted:
+		case brackets && b == '<':
+			bracketed = true
+		case b == '>':
+			bracketed = false
+		case b == sep && !bracketed:
+			parts = append(parts, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(parts, s[start:]), bracketed
+}
+
+// linkParts is one link's target, whether it is one bracketed URL with only
+// parameters after it, and its parameters; a link with no such target is
+// all parameters, so a malformed one still says which relation it carries.
+func linkParts(link string) (target string, bracketed bool, params []string) {
+	parts := splitLink(link, ';')
+	inner, opened := strings.CutPrefix(strings.TrimSpace(parts[0]), "<")
+	inner, closed := strings.CutSuffix(inner, ">")
+	if !opened || !closed || strings.ContainsAny(inner, "<>") {
+		return "", false, parts
+	}
+	return inner, true, parts[1:]
+}
+
+// relatesNext reports whether the first rel parameter, which alone counts,
+// lists the next relation, its value a token or a quoted string and its
+// relation types compared without case.
+func relatesNext(params []string) bool {
+	for _, param := range params {
+		name, value, ok := strings.Cut(param, "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(name), "rel") {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		if inner, quoted := strings.CutPrefix(value, `"`); quoted {
+			value, _, _ = strings.Cut(inner, `"`)
+		}
+		for relation := range strings.FieldsSeq(value) {
+			if strings.EqualFold(relation, "next") {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 // Cursor is an opaque forward continuation. It is the library's own encoding and
