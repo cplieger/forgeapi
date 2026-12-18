@@ -207,11 +207,12 @@ func TestADocumentAnswersARepositoryNamedInAnyCaseAsTheFakeHoldsIt(t *testing.T)
 			t.Errorf("%s on Example/PRIVATE outside the installation's grant = %s, want a null repository, unresolved as sent", test.operation, answer)
 		}
 	}
+	f.Pulls.Add("example/private", &PullRequest{Number: 3, Title: "t", State: docOpen, HeadRef: "topic", HeadSHA: gateSHA, HeadRepo: "example/private", BaseRef: "next"})
 	f.Merge.MoveAfter("example/gone", "Example/PRIVATE", 0)
-	moved := document(userToken, "QueueState", "Example", "GONE", `"number":2`)
-	for path, value := range map[string]any{"errors": nil, at + "nameWithOwner": "example/private", at + "databaseId": 4.0, at + "pullRequest.state": "OPEN"} {
+	moved := document(userToken, "QueueState", "Example", "GONE", `"number":3`)
+	for path, value := range map[string]any{"errors": nil, at + "nameWithOwner": "example/private", at + "databaseId": 4.0, at + "pullRequest.state": "OPEN", at + "pullRequest.baseRefName": "next"} {
 		if got := answerAt(t, moved, path); got != value {
-			t.Errorf("QueueState on Example/GONE, moved to Example/PRIVATE, answers %s = %v, want %v: %s", path, got, value, moved)
+			t.Errorf("QueueState of #3 on Example/GONE, moved to Example/PRIVATE, answers %s = %v, want %v: %s", path, got, value, moved)
 		}
 	}
 }
@@ -241,7 +242,7 @@ func answerAt(t *testing.T, answer, path string) any {
 	return v
 }
 
-func searchHits(t *testing.T, f *Fake, operation, query string) []int {
+func searchHits(t *testing.T, f *Fake, operation, query string) []string {
 	t.Helper()
 	got := gateDo(t, f, http.MethodPost, "/graphql", userToken, `{"operationName":"`+operation+`","query":"q","variables":{"q":"`+query+`","first":10}}`)
 	var answer struct {
@@ -249,18 +250,21 @@ func searchHits(t *testing.T, f *Fake, operation, query string) []int {
 			Search *struct {
 				IssueCount *int `json:"issueCount"`
 				Nodes      []struct {
+					Repository struct {
+						NameWithOwner string `json:"nameWithOwner"`
+					} `json:"repository"`
 					Number int `json:"number"`
 				} `json:"nodes"`
 			} `json:"search"`
 		} `json:"data"`
 		Errors []any `json:"errors"`
 	}
-	if err := json.Unmarshal(got.Body.Bytes(), &answer); err != nil || answer.Errors != nil || answer.Data.Search == nil || answer.Data.Search.IssueCount == nil || answer.Data.Search.Nodes == nil {
-		t.Fatalf("%s %q = %s, want a search answer with its count and nodes", operation, query, got.Body)
+	if err := json.Unmarshal(got.Body.Bytes(), &answer); got.Code != http.StatusOK || err != nil || answer.Errors != nil || answer.Data.Search == nil || answer.Data.Search.IssueCount == nil || answer.Data.Search.Nodes == nil {
+		t.Fatalf("%s %q = %d %s, want a search answer with its count and nodes", operation, query, got.Code, got.Body)
 	}
-	hits := []int{}
+	hits := []string{}
 	for _, node := range answer.Data.Search.Nodes {
-		hits = append(hits, node.Number)
+		hits = append(hits, node.Repository.NameWithOwner+"#"+strconv.Itoa(node.Number))
 	}
 	if *answer.Data.Search.IssueCount != len(hits) {
 		t.Errorf("%s %q counts %d hits beside the %v it answers", operation, query, *answer.Data.Search.IssueCount, hits)
@@ -287,27 +291,30 @@ func TestASearchReadsALoginInAnyCase(t *testing.T) {
 		{Number: 2, State: docOpen, Author: "example-user"},
 		{Number: 3, State: docOpen, Author: "someone"},
 		{Number: 4, State: "MERGED", Author: "example-user"},
-		{Number: 5, State: "CLOSED", Author: "someone"},
+		{Number: 5, State: "CLOSED", Author: "someone", Requested: []string{"third"}},
 	} {
 		pr.Title, pr.HeadRef, pr.BaseRef = "t", "main", "main"
 		f.Pulls.Add("example/private", &pr)
 	}
-	f.Pulls.Add("other/decoy", &PullRequest{Number: 8, Title: "t", State: docOpen, Author: "someone", HeadRef: "main", BaseRef: "main", Requested: []string{"someone"}})
-	if got := gateDo(t, f, http.MethodPost, "/repos/example/private/pulls/3/requested_reviewers", userToken, `{"reviewers":["EXAMPLE-USER","third"]}`); got.Code != http.StatusCreated {
-		t.Fatalf("Setup: asking EXAMPLE-USER and third to review = %d %s", got.Code, got.Body)
+	f.Pulls.Add("other/decoy", &PullRequest{Number: 8, Title: "t", State: docOpen, Author: "someone", HeadRef: "main", BaseRef: "main"})
+	for _, ask := range [][2]string{{"example/private/pulls/3", `["EXAMPLE-USER","third"]`}, {"other/decoy/pulls/8", `["third","EXAMPLE-USER"]`}} {
+		if got := gateDo(t, f, http.MethodPost, "/repos/"+ask[0]+"/requested_reviewers", userToken, `{"reviewers":`+ask[1]+`}`); got.Code != http.StatusCreated {
+			t.Fatalf("Setup: asking %s to review %s = %d %s", ask[1], ask[0], got.Code, got.Body)
+		}
 	}
+	const private = "example/private#"
 	for _, test := range []struct {
 		operation, query string
-		hits             []int
+		hits             []string
 	}{
-		{"IssueMine", "type:issue user:EXAMPLE state:open", []int{1}},
-		{"IssueMine", "type:issue author:Example-User state:closed", []int{9}},
-		{"IssueMine", "type:issue author:@me", []int{1, 9}},
-		{"PRMine", "type:pr user:EXAMPLE state:open", []int{2, 3}},
-		{"PRMine", "type:pr author:Example-User state:open", []int{2}},
-		{"PRMine", "type:pr user-review-requested:@me", []int{3}},
-		{"PRMine", "type:pr user:Example state:closed", []int{4, 5}},
-		{"PRMine", "type:pr state:merged", []int{}},
+		{"IssueMine", "type:issue user:EXAMPLE state:open", []string{private + "1"}},
+		{"IssueMine", "type:issue author:Example-User state:closed", []string{private + "9"}},
+		{"IssueMine", "type:issue author:@me", []string{private + "1", private + "9"}},
+		{"PRMine", "type:pr user:EXAMPLE state:open", []string{private + "2", private + "3"}},
+		{"PRMine", "type:pr author:Example-User state:open", []string{private + "2"}},
+		{"PRMine", "type:pr user-review-requested:@me", []string{private + "3", "other/decoy#8"}},
+		{"PRMine", "type:pr user:Example state:closed", []string{private + "4", private + "5"}},
+		{"PRMine", "type:pr state:merged", []string{}},
 	} {
 		if got := searchHits(t, f, test.operation, test.query); !slices.Equal(got, test.hits) {
 			t.Errorf("%s %q = %v, want %v", test.operation, test.query, got, test.hits)
@@ -316,17 +323,19 @@ func TestASearchReadsALoginInAnyCase(t *testing.T) {
 	if got := f.Pulls.Get("example/private", 3).Requested; !slices.Equal(got, []string{"example-user", "third"}) {
 		t.Errorf("the reviewers asked as EXAMPLE-USER and third = %q, want the held logins example-user and third", got)
 	}
-	read := gateDo(t, f, http.MethodPost, "/graphql", userToken, `{"operationName":"PRRead","query":"q","variables":{"owner":"example","name":"private","number":3}}`).Body.String()
 	const asked = "data.repository.pullRequest.reviewRequests.nodes."
-	if first, second := answerAt(t, read, asked+"0.requestedReviewer.isViewer"), answerAt(t, read, asked+"1.requestedReviewer.isViewer"); first != true || second != false {
-		t.Errorf("PRRead of the pull request asked of EXAMPLE-USER and third answers isViewer %v and %v, want true and false: %s", first, second, read)
+	for _, test := range []struct {
+		owner, name string
+		number      int
+		viewer      [2]bool
+	}{{"example", "private", 3, [2]bool{true, false}}, {"other", "decoy", 8, [2]bool{false, true}}} {
+		read := gateDo(t, f, http.MethodPost, "/graphql", userToken, `{"operationName":"PRRead","query":"q","variables":{"owner":"`+test.owner+`","name":"`+test.name+`","number":`+strconv.Itoa(test.number)+`}}`).Body.String()
+		if first, second := answerAt(t, read, asked+"0.requestedReviewer.isViewer"), answerAt(t, read, asked+"1.requestedReviewer.isViewer"); first != test.viewer[0] || second != test.viewer[1] {
+			t.Errorf("PRRead of %s/%s#%d answers isViewer %v and %v, want %v: %s", test.owner, test.name, test.number, first, second, test.viewer, read)
+		}
 	}
 }
 
-// TestARequestedReviewerIsAUserTheFakeHoldsOtherThanTheAuthor holds the
-// review request to GitHub's rule: a login names a user who may review,
-// in any case, never the pull request's author, and a request naming
-// another asks no one.
 func TestARequestedReviewerIsAUserTheFakeHoldsOtherThanTheAuthor(t *testing.T) {
 	f, _ := gateFake(t)
 	f.SetUser(&User{ID: 9, Login: "Example-User"})
@@ -341,9 +350,9 @@ func TestARequestedReviewerIsAUserTheFakeHoldsOtherThanTheAuthor(t *testing.T) {
 		if got := ask(refused); got.Code != http.StatusUnprocessableEntity {
 			t.Errorf("asking %s to review = %d %s, want 422", refused, got.Code, got.Body)
 		}
-	}
-	if got := f.Pulls.Get("example/private", 2).Requested; !slices.Equal(got, []string{"SOMEONE"}) {
-		t.Errorf("the reviewers after refused requests = %q, want the one asked before, SOMEONE", got)
+		if got := f.Pulls.Get("example/private", 2).Requested; !slices.Equal(got, []string{"SOMEONE"}) {
+			t.Errorf("the reviewers after asking %s = %q, want the one asked before, SOMEONE", refused, got)
+		}
 	}
 	got := ask(`["reviewer","REVIEWER","someone"]`)
 	var answer struct {
@@ -524,8 +533,8 @@ func TestAtMeNamesAnAccountInALoginQualifierAlone(t *testing.T) {
 	f.Issues.Add("example/private", &Issue{ID: 4, Number: 1, State: "open", Title: "t", Author: "open"})
 	for _, test := range []struct {
 		query string
-		hits  []int
-	}{{"type:issue author:@me", []int{1}}, {"type:issue state:@me", []int{}}} {
+		hits  []string
+	}{{"type:issue author:@me", []string{"example/private#1"}}, {"type:issue state:@me", []string{}}} {
 		if got := searchHits(t, f, "IssueMine", test.query); !slices.Equal(got, test.hits) {
 			t.Errorf("IssueMine %q under the account open = %v, want %v", test.query, got, test.hits)
 		}

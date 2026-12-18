@@ -360,10 +360,10 @@ func (s *Pulls) review(w http.ResponseWriter, r *http.Request, pr *PullRequest) 
 }
 
 // requestReviewers asks each login named, beside those already asked, and
-// answers the pull request with 201; GitHub asks only a collaborator, never
-// the author, so a login naming no user the fake holds (it models no
-// repository membership), or the author, in any case, answers 422 and asks
-// none
+// answers the pull request with 201. GitHub asks only a collaborator, never
+// the author, and a refused request asks no one, so every login is checked
+// before any is asked: one naming no user the fake holds (it models no
+// repository membership), or the author, in any case, answers 422
 // (https://docs.github.com/en/rest/pulls/review-requests?apiVersion=2026-03-10#request-reviewers-for-a-pull-request).
 func (s *Pulls) requestReviewers(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
 	var body struct {

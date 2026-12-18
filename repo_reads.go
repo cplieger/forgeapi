@@ -3,7 +3,9 @@ package forgeapi
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3/internal/codes"
@@ -118,6 +120,39 @@ func fileReadOptions(opts []ReadOption) (readSettings, error) {
 // message names the component by its position, never its text.
 func pathKindRefused(position int, kind EntryKind) error {
 	return localError(CodePathKindRefused, fmt.Sprintf("path component %d is a %s, which this read does not take there", position, kind))
+}
+
+// repoPath is path's components, refused [CodeRequestInvalid] before any
+// request where path breaks [transport.CheckPathValue]'s rule.
+func repoPath(path string) ([]string, error) {
+	if fe := transport.CheckPathValue(path, CodeRequestInvalid); fe != nil {
+		return nil, fe
+	}
+	return strings.Split(path, "/"), nil
+}
+
+// entryKinds are the kinds git's canonical tree entry modes name.
+var entryKinds = map[string]EntryKind{"100644": EntryFile, "100755": EntryFile, "040000": EntryDir, "120000": EntrySymlink, "160000": EntrySubmodule}
+
+// entryAbsent refuses a path whose component at position (1 for the first)
+// is not in the tree the answer listed.
+func entryAbsent(ctx context.Context, core *transport.Conn, op string, answer *transport.Response, position int) error {
+	return core.Fail(ctx, op, transport.REST(http.MethodGet), answer, "", codes.KindNotFound,
+		fmt.Sprintf("path component %d is not in its tree", position))
+}
+
+// treeCut refuses a path whose component at position the forge's answer
+// may have cut from its tree.
+func treeCut(ctx context.Context, core *transport.Conn, op string, answer *transport.Response, position int) error {
+	return core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeListIncomplete, codes.KindUpstream,
+		fmt.Sprintf("the forge cut the tree holding path component %d before reaching its entry", position))
+}
+
+// treeMismatch is the refusal of a tree answer naming another tree than the
+// one asked for, or an entry by no full object id.
+func treeMismatch(ctx context.Context, core *transport.Conn, op string, answer *transport.Response) error {
+	return core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeAnswerMismatch, codes.KindUpstream,
+		"the forge answered another tree than the one asked for, or an entry by no full object id")
 }
 
 // fullCommitID reports a full commit id as every forge records one: lower

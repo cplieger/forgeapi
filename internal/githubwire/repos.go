@@ -2,9 +2,10 @@ package githubwire
 
 import "time"
 
-// The repository read routes' wire shapes: the git commit schema of the
-// 2026-03-10 description
-// (https://docs.github.com/en/rest/git/commits?apiVersion=2026-03-10#get-a-commit-object).
+// The repository read routes' wire shapes: the git commit and git tree
+// schemas of the 2026-03-10 description
+// (https://docs.github.com/en/rest/git/commits?apiVersion=2026-03-10#get-a-commit-object,
+// https://docs.github.com/en/rest/git/trees?apiVersion=2026-03-10#get-a-tree).
 type (
 	// GitCommit is a git commit object: the commit with no diff.
 	GitCommit struct {
@@ -26,5 +27,20 @@ type (
 	// GitObjectRef names one git object by its id.
 	GitObjectRef struct {
 		SHA string `json:"sha"`
+	}
+
+	// GitTree is one tree object, read without recursion.
+	GitTree struct {
+		SHA       string         `json:"sha"`
+		Entries   []GitTreeEntry `json:"tree"`
+		Truncated bool           `json:"truncated"`
+	}
+
+	// GitTreeEntry is one entry of a tree; Size is stated for a blob alone.
+	GitTreeEntry struct {
+		Size *int64 `json:"size"`
+		Path string `json:"path"`
+		Mode string `json:"mode"`
+		SHA  string `json:"sha"`
 	}
 )

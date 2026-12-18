@@ -313,6 +313,10 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		// GitLab's lib/api/commits.rb allow_public_access, the Gitea
 		// family's reqRepoReader group of the git routes.
 		"Client.ResolveRef": Products[:],
+		// A public repository's git trees and blobs answer an anonymous
+		// caller on GitHub, as every REST read of a public repository does.
+		"Client.ReadFile": {GitHub},
+		"Client.ListDir":  {GitHub},
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {

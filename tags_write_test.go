@@ -1,6 +1,7 @@
 package forgeapi
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"slices"
@@ -18,8 +19,9 @@ import (
 // /tags/* routes.
 
 const (
-	tagCommit = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
-	tagObject = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+	tagCommit    = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
+	tagCommit256 = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d4e5f60718293a4b5c6d7e8f9"
+	tagObject    = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
 )
 
 func TestGitHubCreateTagCreatesItsRefAtACommit(t *testing.T) {
@@ -30,11 +32,12 @@ func TestGitHubCreateTagCreatesItsRefAtACommit(t *testing.T) {
 		refs    = "POST /api/v3/repos/example/example/git/refs"
 	)
 	for _, test := range []struct {
-		name, target, message, refSHA string
-		reads                         []string
+		name, target, message, refSHA, commit string
+		reads                                 []string
 	}{
 		{name: "lightweight_at_a_commit", target: tagCommit, refSHA: tagCommit},
 		{name: "lightweight_at_a_commit_in_upper_case", target: strings.ToUpper(tagCommit), refSHA: tagCommit},
+		{name: "lightweight_at_a_sha256_commit_in_mixed_case", target: strings.ToUpper(tagCommit256[:32]) + tagCommit256[32:], refSHA: tagCommit256, commit: tagCommit256},
 		{name: "lightweight_at_a_branch", target: "release/1", refSHA: tagCommit, reads: []string{commits + "release%2F1"}},
 		{name: "annotated_at_the_default_branch", message: "Tagged.", refSHA: tagObject, reads: []string{repo, commits + "trunk"}},
 	} {
@@ -44,8 +47,8 @@ func TestGitHubCreateTagCreatesItsRefAtACommit(t *testing.T) {
 				commits + "trunk": tagCommit, object: `{"sha":"` + tagObject + `","message":"Tagged."}`, refs: `{"ref":"refs/tags/v1"}`,
 			})
 			got, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: test.target, Message: test.message})
-			if err != nil || got != (Tag{Name: "v1", Commit: tagCommit, Message: test.message}) {
-				t.Fatalf("CreateTag = (%+v, %v), want v1 at %s", got, err, tagCommit)
+			if commit := cmp.Or(test.commit, tagCommit); err != nil || got != (Tag{Name: "v1", Commit: commit, Message: test.message}) {
+				t.Fatalf("CreateTag = (%+v, %v), want v1 at %s", got, err, commit)
 			}
 			var reads []string
 			for _, sent := range h.instance.arrived() {

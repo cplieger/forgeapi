@@ -183,10 +183,10 @@ func TestGitLabCommitStatusReadsTheFullCommitItsRefNames(t *testing.T) {
 	if q := h.instance.queries[statuses]; q.Get("per_page") != "100" || q.Get("page") != "1" {
 		t.Errorf("the status read sent %v, want page 1 of 100", q)
 	}
-	for _, asked := range []string{githubTestSHA, strings.ToUpper(githubTestSHA)} {
-		h = gitlabNewHarness(t, map[string]string{statuses: `[]`})
-		if got, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), asked); err != nil || got.Ref != githubTestSHA || len(h.instance.arrived()) != 1 {
-			t.Errorf("CommitStatus at the full commit id %s = (%+v, %v) after %v, want the status read alone at %s", asked, got, err, h.instance.arrived(), githubTestSHA)
+	for _, test := range fullIDSpellings {
+		h = gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/" + gitlabTestEncoded + "/repository/commits/" + test.id + "/statuses": `[]`})
+		if got, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), test.asked); err != nil || got.Ref != test.id || len(h.instance.arrived()) != 1 {
+			t.Errorf("CommitStatus at the full commit id %s = (%+v, %v) after %v, want the status read alone at %s", test.asked, got, err, h.instance.arrived(), test.id)
 		}
 	}
 	h = gitlabNewHarness(t, map[string]string{commit: `{"id":"1f0e7b3"}`})

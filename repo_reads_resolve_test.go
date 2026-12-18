@@ -331,8 +331,6 @@ func TestResolveRefOfARefTheRepositoryLacksIsNotFound(t *testing.T) {
 	})
 }
 
-// fullIDSpellings are full commit ids of both widths, each with another
-// id of its width, in lower, upper and mixed case.
 var fullIDSpellings = func() (out []struct{ asked, id, other string }) {
 	sha256, other256 := strings.Repeat("0123456789abcdef", 4), strings.Repeat("fedcba9876543210", 4)
 	for _, ids := range [][2]string{{resolveSHA, resolveParent1}, {sha256, other256}} {
@@ -368,11 +366,14 @@ func TestResolveRefRefusesAnotherCommitThanAFullIDAskedFor(t *testing.T) {
 			_, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), test.asked)
 			mismatch(t, test.asked, err)
 		})
-		t.Run("gitea", func(t *testing.T) {
-			h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + test.asked: `{"sha":"` + test.other + `"}`})
-			_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), test.asked)
-			mismatch(t, test.asked, err)
-		})
+		for product, forgejo := range map[string]bool{"gitea": false, "forgejo": true} {
+			t.Run(product, func(t *testing.T) {
+				h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + test.asked: `{"sha":"` + test.other + `"}`})
+				h.named(forgejo)
+				_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), test.asked)
+				mismatch(t, test.asked, err)
+			})
+		}
 	}
 }
 
@@ -400,11 +401,14 @@ func TestResolveRefAnswersAFullIDAskedInAnyCase(t *testing.T) {
 			got, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), test.asked)
 			answered(t, test.asked, test.id, got, err)
 		})
-		t.Run("gitea", func(t *testing.T) {
-			h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + test.asked: `{"sha":"` + test.id + `"}`})
-			got, err := h.client.ResolveRef(t.Context(), giteaTestRef(), test.asked)
-			answered(t, test.asked, test.id, got, err)
-		})
+		for product, forgejo := range map[string]bool{"gitea": false, "forgejo": true} {
+			t.Run(product, func(t *testing.T) {
+				h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + test.asked: `{"sha":"` + test.id + `"}`})
+				h.named(forgejo)
+				got, err := h.client.ResolveRef(t.Context(), giteaTestRef(), test.asked)
+				answered(t, test.asked, test.id, got, err)
+			})
+		}
 	}
 }
 
