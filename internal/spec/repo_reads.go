@@ -16,10 +16,14 @@ func repoReadsEntries() []Entry {
 		githubBlob     = "GET /repos/{owner}/{repo}/git/blobs/{sha}"
 		githubWalk     = "GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type and GET /repos/{owner}/{repo}/git/commits/{sha} resolve the ref as ResolveRef does; then GET /repos/{owner}/{repo}/git/trees/{sha} without recursion for each path component, from the commit's root tree, every component but the last a directory; a component a tree answered truncated lacks refused list_incomplete; a commit naming no root tree of its own id width, or a tree answer missing its entry list or cut flag, naming another tree, or holding an entry no read may hand out, refused answer_mismatch"
 		pathComponent  = "path component"
+		walkPage       = "tree listing page the walk reads"
 		githubRepoID   = "GET /repositories/{id}"
 		githubMoved    = "where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home"
 		gitlabResolve  = "GET /projects/{id}/repository/commits/{sha}"
 		gitlabRepoID   = "GET /projects/{id}"
+		gitlabTree     = "GET /projects/{id}/repository/tree"
+		gitlabBlob     = "GET /projects/{id}/repository/blobs/{sha}/raw"
+		gitlabWalk     = "GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false resolves the ref as ResolveRef does; then GET /api/v4/projects/{id}/repository/tree with ref the resolved id, pagination=keyset, per_page=100 and path the listed directory's (none for the root) for each path component, from the root, every component but the last a directory, each listing read in keyset pages by the page_token its next link names, at most the list page budget's per listing; a component its listing lacks is not found, one the budget ended the listing before refused list_incomplete; a listing answering no entry list, a row whose path is not the listed directory's joined with its name, a next link naming no page token after the page's own, or a tree entry no read may hand out, refused answer_mismatch"
 		gitlabMoved    = "where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home"
 		giteaResolve   = "GET /repos/{owner}/{repo}/git/commits/{ref}"
 		giteaRepo      = "GET /repos/{owner}/{repo}"
@@ -40,6 +44,11 @@ func repoReadsEntries() []Entry {
 			Requests{Min: 1, Max: 3})
 	}
 	githubWalkRows := []Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubTree), anonRead(GitHub, githubRepoID), githubVersionsAnon}
+	gitlabWalkRows := []Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabTree, "ref", "pagination", "per_page", "path", "page_token"), anonRead(GitLab, gitlabRepoID)}
+	gitlabDir := entry(methodListDir, GitLab, gitlabResolve, gitlabWalkRows,
+		gitlabWalk+"; then the directory's own listing, a page of the page bound up to 100 entries, the next by the page_token its next link names; the first page of a path of n components costs n + 2 requests, a later page reads the pinned commit's listing alone, 1 request, each further page of a walked listing 1 more, and a zero page budget sends none; a page token too long for a continuation refused answer_mismatch; "+gitlabMoved+staleNote+", 2 more",
+		Requests{Min: 0, Max: 4, PerNameCeiling: 1, Named: walkPage})
+	gitlabDir.Departures = []Departure{{Field: "Items[].Size", Kind: CannotSupply, Says: "CountUnknown: the tree route answers no entry's size"}}
 	return []Entry{
 		entry(methodReadFile, GitHub, githubResolve, append(slices.Clone(githubWalkRows), anonRead(GitHub, githubBlob)),
 			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
@@ -51,6 +60,10 @@ func repoReadsEntries() []Entry {
 			[]Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubRepoID), githubVersionsAnon},
 			"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, an answer over 128 bytes refused response_too_large, the ref sent as one argument, the 422 it answers a ref naming no commit read as not found; then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff, which must answer that id; "+githubMoved+staleNote+answerMismatch+"; "+githubVersionsNote+"; a move met on the second read costs both reads, the hop and the new home's",
 			Requests{Min: 1, Max: 5}),
+		entry(methodReadFile, GitLab, gitlabResolve, append(slices.Clone(gitlabWalkRows), anonRead(GitLab, gitlabBlob)),
+			gitlabWalk+"; then GET /api/v4/projects/{id}/repository/blobs/{sha}/raw for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 2 requests, each further page of a listing 1 more; "+gitlabMoved+staleNote+", 2 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
+			Requests{Min: 1, Max: 4, PerName: 1, Named: walkPage}),
+		gitlabDir,
 		entry(methodResolveRef, GitLab, gitlabResolve,
 			[]Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabRepoID)},
 			"GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, the ref sent as one argument with its / encoded; "+gitlabMoved+staleNote+answerMismatch,

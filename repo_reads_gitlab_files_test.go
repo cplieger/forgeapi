@@ -1,0 +1,507 @@
+package forgeapi
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/transport"
+)
+
+// Expected values are GitLab's repositories API (doc/api/repositories.md):
+// "List all repository trees in a project" answers id, name, type, path and
+// mode for each entry and no size, takes path, ref and keyset pagination,
+// and names a later page by the page_token its next link carries
+// (lib/gitlab/pagination/gitaly_keyset_pager.rb); "Retrieve raw blob
+// content" answers a blob's bytes by its id. The blob ids are git
+// hash-object's, as the GitHub file tests write them.
+
+const (
+	glAt      = "GET /api/v4/projects/example%2Fexample/repository/"
+	glResolve = glAt + "commits/main?stats=false"
+	glRoot    = glAt + "tree?pagination=keyset&per_page=100&ref=" + filesCommit
+	glDocs    = glAt + "tree?pagination=keyset&path=docs&per_page=100&ref=" + filesCommit
+	glDocsTwo = glAt + "tree?page_token=tok2&pagination=keyset&path=docs&per_page=100&ref=" + filesCommit
+	glBlob    = glAt + "blobs/" + filesBlob + "/raw"
+	glNext    = `<http://forge.invalid/api/v4/projects/example%2Fexample/repository/tree?page_token=tok2>; rel="next"`
+)
+
+// gitlabReply is one answer of a target harness: its status (200 where
+// zero), its Link header, the redirect it answers and its body.
+type gitlabReply struct {
+	status         int
+	link, location string
+	body           string
+}
+
+// gitlabTargetHarness answers each request by its method and raw target,
+// the query included, from replies; a target no reply names answers 500.
+// Every target that arrived is recorded in order.
+func gitlabTargetHarness(t *testing.T, replies map[string]gitlabReply, opts ...Option) *gitlabHarness {
+	t.Helper()
+	in := gitlabNewInstance()
+	in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := r.Method + " " + r.RequestURI
+		in.mu.Lock()
+		in.requests = append(in.requests, target)
+		in.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		reply, ok := replies[target]
+		switch {
+		case !ok:
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		case reply.location != "":
+			http.Redirect(w, r, reply.location, http.StatusMovedPermanently)
+			return
+		case reply.link != "":
+			w.Header().Set("Link", reply.link)
+		}
+		if reply.status != 0 {
+			w.WriteHeader(reply.status)
+		}
+		githubWrite(t, w, reply.body)
+	}))
+	t.Cleanup(in.server.Close)
+	return gitlabNewHarnessOver(t, in, opts...)
+}
+
+// glEntry is the tree entry at path as the tree route answers it: its last
+// component as its name, and the type its mode names.
+func glEntry(id, path, mode string) string {
+	kind := map[string]string{"040000": "tree", "160000": "commit"}[mode]
+	if kind == "" {
+		kind = "blob"
+	}
+	return `{"id":"` + id + `","name":"` + path[strings.LastIndex(path, "/")+1:] + `","type":"` + kind + `","path":"` + path + `","mode":"` + mode + `"}`
+}
+
+func gitlabFiles() map[string]gitlabReply {
+	return map[string]gitlabReply{
+		glResolve: {body: `{"id":"` + filesCommit + `","parent_ids":[]}`},
+		glRoot: {body: "[" + glEntry(filesBlob, "top.txt", "100644") + "," + glEntry(filesDocs, "docs", "040000") + "," +
+			glEntry(filesLink, "link", "120000") + "," + glEntry(filesPinned, "sub", "160000") + "]"},
+		glDocs: {body: "[" + glEntry(filesBlob, "docs/a.txt", "100644") + "," + glEntry(filesScript, "docs/run.sh", "100755") + "," +
+			glEntry(filesImages, "docs/img", "040000") + "]"},
+		glBlob:                                 {body: "hello"},
+		glAt + "blobs/" + filesScript + "/raw": {body: ""},
+	}
+}
+
+func TestGitLabReadFileReadsTheBlobItsPathNames(t *testing.T) {
+	for _, test := range []struct {
+		path, sha, content string
+		walk               []string
+	}{
+		{"docs/a.txt", filesBlob, "hello", []string{glResolve, glRoot, glDocs, glBlob}},
+		{"docs/run.sh", filesScript, "", []string{glResolve, glRoot, glDocs, glAt + "blobs/" + filesScript + "/raw"}},
+		{"top.txt", filesBlob, "hello", []string{glResolve, glRoot, glBlob}},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			h := gitlabTargetHarness(t, gitlabFiles())
+			got, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", test.path)
+			if err != nil || got.Path != test.path || got.Ref != "main" || got.SHA != test.sha || got.Size != int64(len(test.content)) || string(got.Content) != test.content {
+				t.Errorf("readFile(%s) = (%+v, %v), want %q, blob %s", test.path, got, err, test.content, test.sha)
+			}
+			if sent := h.instance.arrived(); !slices.Equal(sent, test.walk) {
+				t.Errorf("readFile(%s) sent %v, want %v: the resolve, one listing per component from the root, the blob", test.path, sent, test.walk)
+			}
+		})
+	}
+}
+
+func TestGitLabReadFileRefusesAPathThatIsNoRegularFile(t *testing.T) {
+	for _, test := range []struct {
+		path, code string
+		kind       ErrorKind
+		walk       []string
+	}{
+		{"docs", CodePathKindRefused, KindUnknown, []string{glResolve, glRoot}},
+		{"link", CodePathKindRefused, KindUnknown, []string{glResolve, glRoot}},
+		{"sub", CodePathKindRefused, KindUnknown, []string{glResolve, glRoot}},
+		{"link/x", CodePathKindRefused, KindUnknown, []string{glResolve, glRoot}},
+		{"top.txt/x", CodePathKindRefused, KindUnknown, []string{glResolve, glRoot}},
+		{"docs/a.txt/x", CodePathKindRefused, KindUnknown, []string{glResolve, glRoot, glDocs}},
+		{"docs/img", CodePathKindRefused, KindUnknown, []string{glResolve, glRoot, glDocs}},
+		{"docs/missing", "", KindNotFound, []string{glResolve, glRoot, glDocs}},
+		{"missing/a.txt", "", KindNotFound, []string{glResolve, glRoot}},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			h := gitlabTargetHarness(t, gitlabFiles())
+			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", test.path)
+			if fe := asError(t, err); fe.Code != test.code || fe.Kind != test.kind {
+				t.Errorf("readFile(%s) = %v (code %q, kind %v), want code %q, kind %v", test.path, err, fe.Code, fe.Kind, test.code, test.kind)
+			}
+			if position := len(test.walk) - 1; test.kind == KindNotFound && !strings.Contains(asError(t, err).Message, fmt.Sprintf("path component %d is not in its tree", position)) {
+				t.Errorf("readFile(%s) = %v, want the message to name path component %d", test.path, err, position)
+			}
+			if sent := h.instance.arrived(); !slices.Equal(sent, test.walk) {
+				t.Errorf("readFile(%s) sent %v, want %v and no blob read", test.path, sent, test.walk)
+			}
+		})
+	}
+}
+
+func TestGitLabReadFileKeepsTheFamilysNotFoundForAProvenDirectoryAnswered404(t *testing.T) {
+	replies := gitlabFiles()
+	replies[glDocs] = gitlabReply{status: http.StatusNotFound, body: `{"message":"404 Tree Not Found"}`}
+	h := gitlabTargetHarness(t, replies)
+	_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+	if fe := asError(t, err); fe.Kind != KindNotFound || fe.Code != CodeRepoOrPRNotVisible || fe.Status != http.StatusNotFound {
+		t.Errorf("readFile with docs' listing answered 404 = %v, want %v, %s, 404", err, KindNotFound, CodeRepoOrPRNotVisible)
+	}
+	if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs}; !slices.Equal(sent, want) {
+		t.Errorf("readFile sent %v, want %v", sent, want)
+	}
+}
+
+func TestGitLabReadFileRefusesItsInputsBeforeAnyRequest(t *testing.T) {
+	for _, test := range []struct {
+		name, ref, path, code string
+		opts                  []ReadOption
+	}{
+		{"empty_path", "main", "", CodeRequestInvalid, nil},
+		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, nil},
+		{"ref", "../main", "docs/a.txt", CodeRefInvalid, nil},
+		{"zero_cap", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithMaxBytes(0)}},
+		{"reviews", "main", "docs/a.txt", CodeRequestInvalid, []ReadOption{WithReviews(true)}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := gitlabTargetHarness(t, gitlabFiles())
+			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), test.ref, test.path, test.opts...)
+			if fe := asError(t, err); fe.Code != test.code {
+				t.Errorf("readFile = %v, want %s", err, test.code)
+			}
+			if sent := h.instance.arrived(); len(sent) != 0 {
+				t.Errorf("readFile sent %v, want nothing", sent)
+			}
+		})
+	}
+}
+
+// pagedDocs is gitlabFiles with docs listed in two keyset pages, a.txt on
+// the second: GitLab links a next page only from a full one.
+func pagedDocs() map[string]gitlabReply {
+	full := make([]string, 0, 100)
+	for i := range 100 {
+		full = append(full, glEntry(fmt.Sprintf("%040x", i+1), fmt.Sprintf("docs/f%03d", i), "100644"))
+	}
+	replies := gitlabFiles()
+	replies[glDocs] = gitlabReply{link: glNext, body: "[" + strings.Join(full, ",") + "]"}
+	replies[glDocsTwo] = gitlabReply{body: "[" + glEntry(filesBlob, "docs/a.txt", "100644") + "]"}
+	return replies
+}
+
+func TestGitLabReadFileFindsAnEntryOnALaterPageWithinTheBudget(t *testing.T) {
+	h := gitlabTargetHarness(t, pagedDocs())
+	got, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+	if err != nil || string(got.Content) != "hello" {
+		t.Fatalf("readFile(docs/a.txt) on docs' second page = (%+v, %v), want hello", got, err)
+	}
+	if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo, glBlob}; !slices.Equal(sent, want) {
+		t.Errorf("readFile sent %v, want %v: the second page by the page token its next link names", sent, want)
+	}
+	looping := pagedDocs()
+	looping[glDocsTwo] = gitlabReply{link: glNext, body: "[]"}
+	h = gitlabTargetHarness(t, looping)
+	if _, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt"); asError(t, err).Code != CodeAnswerMismatch {
+		t.Errorf("readFile through a page whose next link names its own token = %v, want %s", err, CodeAnswerMismatch)
+	}
+	if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glDocsTwo}; !slices.Equal(sent, want) {
+		t.Errorf("readFile sent %v, want %v", sent, want)
+	}
+	for _, test := range []struct {
+		name  string
+		pages int
+		walk  []string
+	}{
+		{"one_page", 1, []string{glResolve, glRoot, glDocs}},
+		{"no_page", 0, []string{glResolve}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := gitlabTargetHarness(t, pagedDocs(), WithListPages(test.pages))
+			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+			if fe := asError(t, err); fe.Code != CodeListIncomplete || fe.Kind != KindUpstream || fe.Retryable || fe.Status != 0 {
+				t.Errorf("readFile under WithListPages(%d) = %v, want %s, upstream, not retryable, no status", test.pages, err, CodeListIncomplete)
+			}
+			if sent := h.instance.arrived(); !slices.Equal(sent, test.walk) {
+				t.Errorf("readFile under WithListPages(%d) sent %v, want %v", test.pages, sent, test.walk)
+			}
+		})
+	}
+}
+
+func TestGitLabReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
+	docs := func(entries ...string) gitlabReply { return gitlabReply{body: "[" + strings.Join(entries, ",") + "]"} }
+	for _, test := range []struct {
+		name  string
+		reply gitlabReply
+	}{
+		{"short_entry_id", docs(glEntry("b6fc4c6", "docs/a.txt", "100644"))},
+		{"id_of_the_other_width", docs(glEntry(sha256Blob, "docs/a.txt", "100644"))},
+		{"all_zero_id", docs(glEntry(strings.Repeat("0", 40), "docs/a.txt", "100644"))},
+		{"no_mode", docs(glEntry(filesBlob, "docs/a.txt", ""))},
+		{"mode_not_octal", docs(glEntry(filesBlob, "docs/a.txt", "10064x"))},
+		{"name_with_separator", docs(`{"id":"` + filesBlob + `","name":"a.txt/b","type":"blob","path":"docs/a.txt/b","mode":"100644"}`)},
+		{"dot_dot_name", docs(`{"id":"` + filesBlob + `","name":"..","type":"blob","path":"docs/..","mode":"100644"}`)},
+		{"a_row_of_another_directory", docs(`{"id":"` + filesBlob + `","name":"a.txt","type":"blob","path":"docs/other/a.txt","mode":"100644"}`)},
+		{"duplicate_name", docs(glEntry(filesBlob, "docs/a.txt", "100644"), glEntry(filesScript, "docs/a.txt", "100755"))},
+		{"no_entry_list", gitlabReply{body: "null"}},
+		{"next_link_without_a_token", gitlabReply{link: `<http://forge.invalid/api/v4/projects/1/repository/tree?ref=x>; rel="next"`, body: "[]"}},
+		{"next_link_without_a_target", gitlabReply{link: `rel="next"`, body: "[]"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			replies := gitlabFiles()
+			replies[glDocs] = test.reply
+			h := gitlabTargetHarness(t, replies)
+			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
+				t.Errorf("readFile = %v, want %s, %v", err, CodeAnswerMismatch, KindUpstream)
+			}
+			if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs}; !slices.Equal(sent, want) {
+				t.Errorf("readFile sent %v, want %v, ending at the altered answer", sent, want)
+			}
+		})
+	}
+}
+
+func TestGitLabReadFileHoldsTheBlobToItsIdAndCap(t *testing.T) {
+	for _, test := range []struct {
+		name, body, code string
+		opts             []ReadOption
+	}{
+		{"another_blobs_bytes", "hellO", CodeAnswerMismatch, nil},
+		{"over_the_cap", "hello", CodeResponseTooLarge, []ReadOption{WithMaxBytes(4)}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			replies := gitlabFiles()
+			replies[glBlob] = gitlabReply{body: test.body}
+			h := gitlabTargetHarness(t, replies)
+			got, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt", test.opts...)
+			if fe := asError(t, err); fe.Code != test.code || got.Content != nil {
+				t.Errorf("readFile = (%d bytes, %v), want %s and no bytes", len(got.Content), err, test.code)
+			}
+			if sent, want := h.instance.arrived(), []string{glResolve, glRoot, glDocs, glBlob}; !slices.Equal(sent, want) {
+				t.Errorf("readFile sent %v, want %v", sent, want)
+			}
+		})
+	}
+	h := gitlabTargetHarness(t, gitlabFiles())
+	if got, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt", WithMaxBytes(5)); err != nil || string(got.Content) != "hello" {
+		t.Errorf("readFile at exactly the cap = (%+v, %v), want hello", got, err)
+	}
+}
+
+// GitLab answers a moved project's path with a 301 to its route by id
+// (lib/api/helpers.rb:200-204), whose project one further read names.
+func TestGitLabRepositoryReadsRefuseAMoveMetOnATreeOrBlobRead(t *testing.T) {
+	home := gitlabReply{body: `{"id":9,"path_with_namespace":"example/renamed","namespace":{"id":7,"kind":"group","full_path":"example"}}`}
+	for _, test := range []struct {
+		name, at string
+		read     func(h *gitlabHarness) error
+		before   []string
+	}{
+		{"read_file_tree", glDocs, func(h *gitlabHarness) error {
+			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+			return err
+		}, []string{glResolve, glRoot}},
+		{"read_file_blob", glBlob, func(h *gitlabHarness) error {
+			_, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+			return err
+		}, []string{glResolve, glRoot, glDocs}},
+		{"list_dir_tree", glDocs, func(h *gitlabHarness) error {
+			_, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs")
+			return err
+		}, []string{glResolve, glRoot}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			replies := gitlabFiles()
+			moved := strings.Replace(test.at, "/projects/example%2Fexample/", "/projects/9/", 1)
+			replies[moved], replies[test.at] = replies[test.at], gitlabReply{location: strings.TrimPrefix(moved, "GET ")}
+			replies["GET /api/v4/projects/9"] = home
+			h := gitlabTargetHarness(t, replies)
+			err := test.read(h)
+			if fe := asError(t, err); fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 9 ||
+				fe.Moved.To == nil || fe.Moved.To.Ref.Selector != "example/renamed" {
+				t.Errorf("a move met at %s = %v, want %s naming example/renamed", test.at, err, CodeRepoRefStale)
+			}
+			want := append(slices.Clone(test.before), test.at, moved, "GET /api/v4/projects/9")
+			if sent := h.instance.arrived(); !slices.Equal(sent, want) {
+				t.Errorf("sent %v, want %v: the hop and the new home's read after the reads before it", sent, want)
+			}
+		})
+	}
+}
+
+func TestGitLabListDirListsADirectorysEntries(t *testing.T) {
+	h := gitlabTargetHarness(t, gitlabFiles())
+	page, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs")
+	want := []DirEntry{
+		{Name: "a.txt", Path: "docs/a.txt", SHA: filesBlob, Kind: EntryFile, Size: CountUnknown},
+		{Name: "run.sh", Path: "docs/run.sh", SHA: filesScript, Kind: EntryFile, Size: CountUnknown},
+		{Name: "img", Path: "docs/img", SHA: filesImages, Kind: EntryDir, Size: CountUnknown},
+	}
+	if err != nil || !slices.Equal(page.Items, want) || page.Next != "" || page.Partial != nil {
+		t.Fatalf("listDir(docs) = (%+v, %v), want %+v, complete", page, err, want)
+	}
+	if sent, walk := h.instance.arrived(), []string{glResolve, glRoot, glDocs}; !slices.Equal(sent, walk) {
+		t.Errorf("listDir sent %v, want %v: the resolve, the root's listing finding docs, docs' own listing", sent, walk)
+	}
+	for _, test := range []struct {
+		path, code string
+		walk       []string
+	}{
+		{"docs/a.txt", CodePathKindRefused, []string{glResolve, glRoot, glDocs}},
+		{"docs/missing", "", []string{glResolve, glRoot, glDocs}},
+	} {
+		h := gitlabTargetHarness(t, gitlabFiles())
+		_, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", test.path)
+		if fe := asError(t, err); fe.Code != test.code {
+			t.Errorf("listDir(%s) = %v, want code %q", test.path, err, test.code)
+		}
+		if sent := h.instance.arrived(); !slices.Equal(sent, test.walk) {
+			t.Errorf("listDir(%s) sent %v, want %v", test.path, sent, test.walk)
+		}
+	}
+}
+
+func TestGitLabListDirPagesByTheTokenItsNextLinkNames(t *testing.T) {
+	first := glAt + "tree?pagination=keyset&path=docs&per_page=2&ref=" + filesCommit
+	second := glAt + "tree?page_token=tok2&pagination=keyset&path=docs&per_page=2&ref=" + filesCommit
+	replies := gitlabFiles()
+	replies[first] = gitlabReply{link: glNext, body: "[" + glEntry(filesBlob, "docs/a.txt", "100644") + "," + glEntry(filesScript, "docs/run.sh", "100755") + "]"}
+	replies[second] = gitlabReply{body: "[" + glEntry(filesImages, "docs/img", "040000") + "]"}
+	replies[strings.Replace(second, "per_page=2", "per_page=1", 1)] = replies[second]
+	h := gitlabTargetHarness(t, replies)
+	page, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs", WithPageBound(2))
+	if err != nil || len(page.Items) != 2 || page.Next == "" {
+		t.Fatalf("listDir page 1 = (%+v, %v), want two entries and a continuation", page, err)
+	}
+	before := len(h.instance.arrived())
+	last, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs", WithPageBound(2), WithAfter(page.Next))
+	if err != nil || len(last.Items) != 1 || last.Items[0].Path != "docs/img" || last.Next != "" {
+		t.Errorf("listDir page 2 = (%+v, %v), want docs/img and no continuation", last, err)
+	}
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{second}) {
+		t.Errorf("page 2 sent %v, want the pinned commit's listing by the page token alone", sent)
+	}
+	before = len(h.instance.arrived())
+	full, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs", WithPageBound(1), WithAfter(page.Next))
+	if err != nil || len(full.Items) != 1 || full.Next != "" {
+		t.Errorf("listDir page 2 under bound 1, a full page with no next link = (%+v, %v), want docs/img and no continuation", full, err)
+	}
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{strings.Replace(second, "per_page=2", "per_page=1", 1)}) {
+		t.Errorf("page 2 under bound 1 sent %v, want the listing at per_page=1", sent)
+	}
+	for _, test := range []struct {
+		name, ref, path string
+		opts            []ListOption
+		code            string
+	}{
+		{"another_path", "main", "docs/img", []ListOption{WithPageBound(2), WithAfter(page.Next)}, CodeCursorInvalid},
+		{"another_ref", "dev", "docs", []ListOption{WithPageBound(2), WithAfter(page.Next)}, CodeCursorInvalid},
+		{"another_repository", "main", "docs", []ListOption{WithPageBound(2), WithAfter(page.Next)}, CodeCursorInvalid},
+		{"not_minted", "main", "docs", []ListOption{WithAfter("t" + filesCommit + ".dG9rMg.x")}, CodeCursorInvalid},
+		{"since", "main", "docs", []ListOption{WithSince(time.Unix(1, 0))}, CodeListSinceInvalid},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repo := gitlabRepoRef("example/example")
+			if test.name == "another_repository" {
+				repo = gitlabRepoRef("example/other")
+			}
+			from := len(h.instance.arrived())
+			_, err := h.driver.listDir(t.Context(), repo, test.ref, test.path, test.opts...)
+			if fe := asError(t, err); fe.Code != test.code {
+				t.Errorf("listDir = %v, want %s", err, test.code)
+			}
+			if sent := h.instance.arrived()[from:]; len(sent) != 0 {
+				t.Errorf("listDir sent %v, want nothing", sent)
+			}
+		})
+	}
+	minted := func(sha, token string) Cursor {
+		return Cursor(h.driver.core.PageCall("ListDir", gitlabRepoRef("example/example").Encode(), &transport.ListSettings{PageBound: 2}, "main", "docs").MintPosition("t", sha, token))
+	}
+	for _, test := range []struct {
+		name    string
+		cursor  Cursor
+		refused bool
+	}{
+		{"control", minted(filesCommit, "dG9rMg"), false},
+		{"no_commit_id", minted("main", "dG9rMg"), true},
+		{"no_token", minted(filesCommit, ""), true},
+		{"token_not_base64url", minted(filesCommit, "tok+2"), true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			from := len(h.instance.arrived())
+			_, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs", WithPageBound(2), WithAfter(test.cursor))
+			sent := h.instance.arrived()[from:]
+			switch {
+			case !test.refused && (err != nil || !slices.Equal(sent, []string{second})):
+				t.Errorf("listDir from a minted position = %v after %v, want page 2 read", err, sent)
+			case test.refused && (asError(t, err).Code != CodeCursorInvalid || len(sent) != 0):
+				t.Errorf("listDir from %q = %v after %v, want %s with nothing sent", test.cursor, err, sent, CodeCursorInvalid)
+			}
+		})
+	}
+	unpaged := gitlabNewHarnessOver(t, h.instance, WithListPages(0))
+	before = len(h.instance.arrived())
+	if got, err := unpaged.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs", WithPageBound(2), WithAfter(page.Next)); err != nil ||
+		got.Next != page.Next || got.Partial == nil || got.Partial.Reason != PartialPaginationCap || len(h.instance.arrived()) != before {
+		t.Errorf("listDir under WithListPages(0) = (%+v, %v) after %v, want the same continuation, pagination_cap, nothing sent", got, err, h.instance.arrived()[before:])
+	}
+}
+
+func TestGitLabListDirRefusesATokenNoContinuationCanCarry(t *testing.T) {
+	replies := gitlabFiles()
+	replies[glDocs] = gitlabReply{link: `<http://forge.invalid/api/v4/projects/1/repository/tree?page_token=` + strings.Repeat("a", 400) + `>; rel="next"`, body: replies[glDocs].body}
+	h := gitlabTargetHarness(t, replies)
+	page, err := h.driver.listDir(t.Context(), gitlabRepoRef("example/example"), "main", "docs")
+	if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || page.Items != nil {
+		t.Errorf("listDir with a 400-byte next page token = (%+v, %v), want %s and no entries", page, err, CodeAnswerMismatch)
+	}
+}
+
+// A malformed field carrying the next relation still says a next page
+// exists, as GitHub's list walks read it, and names no position.
+func TestNextLinkQueryReadsEveryFieldCarryingTheNextRelation(t *testing.T) {
+	for _, test := range []struct {
+		name, link, after string
+		linked            bool
+	}{
+		{"none", "", "", false},
+		{"previous_only", `<https://forge.example/x?after=a>; rel="prev"`, "", false},
+		{"canonical", `<https://forge.example/x?after=a>; rel="prev", <https://forge.example/x?after=b>; rel="next"`, "b", true},
+		{"no_target", `rel="next"`, "", true},
+		{"unparsable_target", `<https://forge.example/x?after=%zz>; rel="next"`, "", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			header := http.Header{}
+			if test.link != "" {
+				header.Set("Link", test.link)
+			}
+			query, linked := nextLinkQuery(header)
+			if linked != test.linked || query.Get("after") != test.after {
+				t.Errorf("nextLinkQuery(%q) = (%v, %v), want after %q, linked %v", test.link, query, linked, test.after, test.linked)
+			}
+		})
+	}
+}
+
+func TestGitLabRepositoryReadsWalkASHA256Repository(t *testing.T) {
+	at := glAt + "tree?pagination=keyset"
+	replies := map[string]gitlabReply{
+		glResolve:                                {body: `{"id":"` + sha256Commit + `","parent_ids":[]}`},
+		at + "&per_page=100&ref=" + sha256Commit: {body: "[" + glEntry(sha256Docs, "docs", "040000") + "]"},
+		at + "&path=docs&per_page=100&ref=" + sha256Commit: {body: "[" + glEntry(sha256Blob, "docs/hello.txt", "100644") + "]"},
+		glAt + "blobs/" + sha256Blob + "/raw":              {body: "hello"},
+	}
+	h := gitlabTargetHarness(t, replies)
+	if got, err := h.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/hello.txt"); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {
+		t.Errorf("readFile in a SHA-256 repository = (%+v, %v), want hello, blob %s", got, err, sha256Blob)
+	}
+}

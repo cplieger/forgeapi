@@ -306,7 +306,7 @@ func TestGitHubAReleaseWriteFindsADraftOnTheReleaseList(t *testing.T) {
 		{name: "one_draft", rows: "[" + draft(40, "v2") + "," + draft(41, "v1") + "]", deletes: true},
 		{name: "two_drafts", rows: "[" + draft(41, "v1") + "," + draft(42, "v1") + "]", code: CodeRequestInvalid},
 		{name: "no_release", rows: "[" + draft(40, "v2") + "]", kind: KindNotFound},
-		{name: "past_the_page_budget", rows: "[" + draft(40, "v2") + "]", link: `<https://forge.example/api/v3/repositories/1/releases?page=2>; rel="next"`, code: CodeListIncomplete},
+		{name: "past_the_page_budget", rows: "[" + draft(40, "v2") + "]", link: `<https://forge.example/api/v3/repositories/1/releases?page=2>; rel="next"`, code: CodeListIncomplete, kind: KindUpstream},
 		{name: "found_before_the_page_budget", rows: "[" + draft(41, "v1") + "]", link: `<https://forge.example/api/v3/repositories/1/releases?page=2>; rel="next"`, deletes: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -325,8 +325,8 @@ func TestGitHubAReleaseWriteFindsADraftOnTheReleaseList(t *testing.T) {
 			case sent:
 				t.Errorf("DeleteRelease sent %s, want nothing written", deleted)
 			case test.code != "":
-				if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != test.code {
-					t.Errorf("DeleteRelease = %v, want %s", err, test.code)
+				if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != test.code || (test.kind != KindUnknown && fe.Kind != test.kind) {
+					t.Errorf("DeleteRelease = %v, want %s, kind %v", err, test.code, test.kind)
 				}
 			default:
 				if fe, ok := errors.AsType[*Error](err); !ok || fe.Kind != test.kind {

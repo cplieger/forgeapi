@@ -427,7 +427,7 @@ func (c *githubClient) draftRecord(ctx context.Context, op string, repo RepoRef,
 	}
 	switch {
 	case len(found) == 0 && cut:
-		return githubwire.RestRelease{}, localError(CodeListIncomplete, "the list page budget ended the release list before a draft of this tag was found")
+		return githubwire.RestRelease{}, listIncomplete(codes.KindUpstream, false, "the list page budget ended the release list before a draft of this tag was found")
 	case len(found) == 0:
 		return githubwire.RestRelease{}, unread
 	case len(found) > 1:

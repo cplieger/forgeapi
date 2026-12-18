@@ -38,7 +38,10 @@ type File struct { //nolint:govet // fieldalignment: field order here is declare
 type DirEntry struct {
 	// Name is the entry's own name, its last path component.
 	Name string
-	// Path is the entry's path from the repository's root.
+	// Path is the entry's path from the repository's root, its components
+	// joined by "/". A component may hold any byte git allows but "/" and
+	// NUL, a backslash among them: a consumer that writes Path to a
+	// filesystem checks it against that filesystem's rules.
 	Path string
 	// SHA is the entry's object id: a blob, a tree, or the commit a
 	// submodule pins.
@@ -221,6 +224,10 @@ func entryAbsent(ctx context.Context, core *transport.Conn, op string, answer *t
 func treeCut(ctx context.Context, core *transport.Conn, op string, answer *transport.Response, position int) error {
 	return core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeListIncomplete, codes.KindUpstream,
 		fmt.Sprintf("the forge cut the tree holding path component %d before reaching its entry", position))
+}
+
+func lookupCut(position int) error {
+	return listIncomplete(codes.KindUpstream, false, fmt.Sprintf("the list page budget ended the listing holding path component %d before its entry", position))
 }
 
 // treeMismatch is the refusal of a tree answer naming another tree than the one

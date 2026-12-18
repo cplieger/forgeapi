@@ -294,6 +294,14 @@ func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
 		if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/hello.txt"); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {
 			t.Errorf("readFile of a SHA-256 repository in FIPS 140-only mode = (%+v, %v), want hello, blob %s", got, err, sha256Blob)
 		}
+		gl := gitlabTargetHarness(t, gitlabFiles())
+		got, err = gl.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+		if fe := asError(t, err); fe.Code != "" || fe.Kind != KindUnsupported || fe.Retryable || fe.Status != 0 || got.Content != nil {
+			t.Errorf("GitLab readFile of a SHA-1 repository in FIPS 140-only mode = (%+v, %v), want unsupported, no code, no bytes", got, err)
+		}
+		if sent := gl.instance.arrived(); !slices.Equal(sent, []string{glResolve}) {
+			t.Errorf("GitLab readFile sent %v, want the ref's first read alone", sent)
+		}
 		return
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode$", "-test.count=1", "-test.v", "--", fipsChild)

@@ -314,9 +314,12 @@ func TestOnlyTheAnonymousReadsAreServedAnonymously(t *testing.T) {
 		// family's reqRepoReader group of the git routes.
 		"Client.ResolveRef": Products[:],
 		// A public repository's git trees and blobs answer an anonymous
-		// caller on GitHub, as every REST read of a public repository does.
-		"Client.ReadFile": {GitHub},
-		"Client.ListDir":  {GitHub},
+		// caller on GitHub, as every REST read of a public repository does,
+		// and on GitLab, whose repositories API reads code under
+		// authorize_read_code! (lib/api/repositories.rb:77), which a public
+		// project passes with no credential.
+		"Client.ReadFile": {GitHub, GitLab},
+		"Client.ListDir":  {GitHub, GitLab},
 	}
 	for _, e := range Table {
 		for _, row := range e.Rows {

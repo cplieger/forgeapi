@@ -35,17 +35,6 @@ const githubRestPerPageMax = 100
 // githubPathUserRepos is the identity-scoped repository list's route.
 const githubPathUserRepos = "/user/repos"
 
-// githubHeaderLink is this product's own pagination witness: the next page's URL under a
-// next relation, absent on the last page.
-//
-// It is read as a WITNESS rather than as an address, and the continuation this
-// family mints is the page NUMBER, because that header is measured to be
-// id-addressed on repositories that were never renamed. Resuming from its URL would
-// therefore address the repository by an id no selector on this surface pins, and
-// comparing its path against the selector, which is the other thing a reader is
-// tempted to do with it, would report a rename on page two of every list.
-const githubHeaderLink = "Link"
-
 // githubHeaderRequestID is the header this product names itself with, which is the family
 // witness here. The reason it can be one is that the NAME is this product's own: a
 // release number identifies nobody, and every other service would have to send a
@@ -327,10 +316,11 @@ func (c *githubClient) keysetList(ctx context.Context, row, scope string, set *t
 		return "", nil, err
 	}
 	var next Cursor
-	switch cursor, linked := githubNextAfter(resp.Header); {
+	linked, more := nextLinkQuery(resp.Header)
+	switch cursor := linked.Get(githubKeyAfter); {
 	case cursor != "":
 		next = githubKeysetMint(call, page+1, cursor)
-	case linked:
+	case more:
 		return "", nil, c.core.FailQuoted(ctx, req.Op, transport.REST(req.Method), resp, CodeAnswerMismatch, codes.KindUpstream,
 			transport.Own("the next page's link names no after cursor"))
 	}
@@ -364,25 +354,6 @@ func githubKeysetAt(call transport.PageCall, c Cursor) (page int, after string, 
 		return 0, "", transport.Local(CodeCursorInvalid, "continuation is not one of this library's own")
 	}
 	return page, string(raw), nil
-}
-
-// githubNextAfter is the after cursor the header's next link names, and
-// whether it names a next link at all.
-func githubNextAfter(header http.Header) (string, bool) {
-	for _, value := range header.Values(githubHeaderLink) {
-		for field := range strings.SplitSeq(value, ",") {
-			target, rel, ok := strings.Cut(field, ";")
-			if !ok || !strings.Contains(rel, `rel="next"`) {
-				continue
-			}
-			u, err := url.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
-			if err != nil {
-				return "", true
-			}
-			return u.Query().Get(githubKeyAfter), true
-		}
-	}
-	return "", false
 }
 
 // githubRestWalk is where one call of a REST list stands: the call its continuations name,
@@ -443,20 +414,16 @@ func (w githubRestWalk) nextAfter(resp *transport.Response, rows int) Cursor {
 
 // githubMore reports whether a REST list page of size rows, answered rows,
 // has a page after it: [githubRestWalk.nextAfter]'s reading.
+//
+// The next link is read as a WITNESS rather than as an address, and the
+// continuation this family mints is the page NUMBER, because that link is
+// measured to be id-addressed on repositories that were never renamed.
+// Resuming from its URL would therefore address the repository by an id no
+// selector on this surface pins, and comparing its path against the
+// selector would report a rename on page two of every list.
 func githubMore(resp *transport.Response, rows, size int) bool {
-	return (resp.Revalidated && rows >= size) || githubHasNextLink(resp.Header)
-}
-
-// githubHasNextLink reports whether one response's link header offers a next page.
-func githubHasNextLink(header http.Header) bool {
-	for _, value := range header.Values(githubHeaderLink) {
-		for field := range strings.SplitSeq(value, ",") {
-			if strings.Contains(field, `rel="next"`) {
-				return true
-			}
-		}
-	}
-	return false
+	_, linked := nextLinkQuery(resp.Header)
+	return (resp.Revalidated && rows >= size) || linked
 }
 
 // unpagedList is the answer a list gives when its page bound admits no page at all:

@@ -437,7 +437,8 @@ func (c *githubClient) runsSince(ctx context.Context, op string, repo RepoRef, s
 	}
 	n := min(set.PageBound, githubRestPerPageMax)
 	served := (walk.window-1)*n + len(runs.WorkflowRuns)
-	answer, next, short := walk.step(kept, served, runs.TotalCount, githubHasNextLink(resp.Header), n)
+	_, linked := nextLinkQuery(resp.Header)
+	answer, next, short := walk.step(kept, served, runs.TotalCount, linked, n)
 	if short {
 		return Page[Run]{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
 			"the run list stated more runs than it served where no second holds more than its result window, so the rest cannot be reached")

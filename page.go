@@ -2,9 +2,37 @@ package forgeapi
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
+
+// headerLink is the response header a REST page names its next page in,
+// under the next relation (RFC 8288).
+const headerLink = "Link"
+
+// nextLinkQuery is the query of the next page a response's link header
+// names, and whether it names a next page at all: a field carrying the next
+// relation names one, and one whose target does not parse answers an empty
+// query.
+func nextLinkQuery(header http.Header) (url.Values, bool) {
+	for _, value := range header.Values(headerLink) {
+		for field := range strings.SplitSeq(value, ",") {
+			if !strings.Contains(field, `rel="next"`) {
+				continue
+			}
+			target, _, _ := strings.Cut(field, ";")
+			u, err := url.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
+			if err != nil {
+				return url.Values{}, true
+			}
+			return u.Query(), true
+		}
+	}
+	return url.Values{}, false
+}
 
 // Cursor is an opaque forward continuation. It is the library's own encoding and
 // a consumer never interprets it: it is handed back to the next call unchanged,
