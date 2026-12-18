@@ -25,21 +25,21 @@ type Revisions[C any] struct {
 const minAbbrev = 4
 
 // Revision is the commit ref names in git's order (gitrevisions(7)): a full
-// commit id, in either case; then HEAD, the default branch's commit; then
-// refs/<ref>, so tags/v1, heads/main, refs/tags/v1 and refs/heads/main each
-// name one kind; then the tag named ref; then the branch named ref; then the
-// one commit whose id ref abbreviates, an ambiguous abbreviation naming
-// none.
+// commit id, in either case, which names that commit or none, no ref of
+// that name; then HEAD, the default branch's commit; then refs/<ref>, so
+// tags/v1, heads/main, refs/tags/v1 and refs/heads/main each name one kind;
+// then the tag named ref; then the branch named ref; then the one commit
+// whose id ref abbreviates, an ambiguous abbreviation naming none.
 func (v Revisions[C]) Revision(ref string) (C, bool) {
-	if c, ok := v.full(ref); ok {
-		return c, true
+	if fullID(ref) {
+		return v.full(ref)
 	}
 	if ref == "HEAD" {
 		return v.Branch(v.Head)
 	}
 	qualified := strings.TrimPrefix(ref, "refs/")
 	if name, ok := strings.CutPrefix(qualified, "tags/"); ok {
-		if c, ok := v.tag(name); ok {
+		if c, ok := v.Tag(name); ok {
 			return c, true
 		}
 	}
@@ -48,7 +48,7 @@ func (v Revisions[C]) Revision(ref string) (C, bool) {
 			return c, true
 		}
 	}
-	if c, ok := v.tag(ref); ok {
+	if c, ok := v.Tag(ref); ok {
 		return c, true
 	}
 	if c, ok := v.Branch(ref); ok {
@@ -72,8 +72,14 @@ func (v Revisions[C]) Commit(id string) (C, bool) {
 	return v.abbreviated(id)
 }
 
-// full is the commit whose whole id is id, its hex digits in either case,
-// as git reads an object name.
+// fullID reports whether id is a whole object id, 40 hex digits (SHA-1) or
+// 64 (SHA-256) in either case, which git reads as that object's name alone
+// (sha1-name.c get_oid_basic).
+func fullID(id string) bool {
+	return (len(id) == 40 || len(id) == 64) && strings.Trim(strings.ToLower(id), "0123456789abcdef") == ""
+}
+
+// full is the commit whose whole id is id, its hex digits in either case.
 func (v Revisions[C]) full(id string) (C, bool) {
 	id = strings.ToLower(id)
 	return v.find(func(c *C) bool { return v.ID(c) == id })
@@ -105,7 +111,9 @@ func (v Revisions[C]) abbreviated(prefix string) (C, bool) {
 	return v.Commits[match], true
 }
 
-func (v Revisions[C]) tag(name string) (C, bool) {
+// Tag is the commit the tag named name names, for a route that takes a tag
+// alone.
+func (v Revisions[C]) Tag(name string) (C, bool) {
 	sha, ok := v.Tags[name]
 	if !ok {
 		var none C

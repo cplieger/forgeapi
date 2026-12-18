@@ -657,7 +657,7 @@ func (f *Fake) routes() {
 	f.Security.routes(m)
 	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
 	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", f.writing(f.replaceTopics))
-	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
+	m.Miss(func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
 	gate := f.inRepository(m)
 	served := http.NewServeMux()
 	for _, root := range []string{repoRoot, uploadPrefix + repoRoot} {
@@ -681,7 +681,8 @@ type repoKey struct{}
 // repository and one the caller cannot see alike; 403 for a write by an
 // installation whose grant does not hold it, which GitHub answers "Resource
 // not accessible by integration"; else next, with the repository in the
-// request's context for [Fake.withRepo].
+// request's context for [Fake.withRepo] and the path naming it as the fake
+// holds it, since GitHub reads owner and repository names in any case.
 func (f *Fake) inRepository(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		repo, ok := f.repoNamed(r)
@@ -693,8 +694,37 @@ func (f *Fake) inRepository(next http.Handler) http.Handler {
 			raw(w, http.StatusForbidden, integrationBody)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), repoKey{}, repo)))
+		in := r.WithContext(context.WithValue(r.Context(), repoKey{}, repo))
+		if r.PathValue("owner") != repo.Owner.Login || r.PathValue("repo") != repo.Name {
+			at := 2
+			if len(r.Pattern) > len(uploadPrefix) && r.Pattern[:len(uploadPrefix)] == uploadPrefix {
+				at = 3
+			}
+			u := *r.URL
+			in.URL = &u
+			in.URL.Path = renamed(r.URL.Path, at, repo.Owner.Login, repo.Name)
+			if r.URL.RawPath != "" {
+				in.URL.RawPath = renamed(r.URL.RawPath, at, repo.Owner.Login, repo.Name)
+			}
+		}
+		next.ServeHTTP(w, in)
 	})
+}
+
+// renamed is path with its segments at and at+1, counted from the empty one
+// before its leading slash, replaced by owner and name.
+func renamed(path string, at int, owner, name string) string {
+	var cuts []int
+	for i := range len(path) {
+		if path[i] == '/' {
+			cuts = append(cuts, i)
+		}
+	}
+	end := len(path)
+	if at+1 < len(cuts) {
+		end = cuts[at+1]
+	}
+	return path[:cuts[at-1]+1] + owner + "/" + name + path[end:]
 }
 
 // withRepo hands next the repository [Fake.inRepository] admitted.
@@ -752,7 +782,7 @@ func (f *Fake) reads(c caller, repo *Repo) bool {
 // grant holds it with contents write.
 func (f *Fake) pushes(c caller, repo *Repo) bool {
 	if c.installation {
-		return f.Apps.holds(c.grant, repo.ID) && c.grant.permissions["contents"] == "write"
+		return f.Apps.holds(c.grant, repo.ID) && c.grant.permissions["contents"] == levelWrite
 	}
 	return c.token && (repo.Push || repo.Admin)
 }
@@ -916,7 +946,7 @@ func (f *Fake) accountByID(w http.ResponseWriter, r *http.Request) {
 
 func (f *Fake) ownerByLogin(w http.ResponseWriter, r *http.Request) {
 	login := r.PathValue("owner")
-	o, ok := f.account(func(o *forgeapi.Owner) bool { return o.Login == login })
+	o, ok := f.account(func(o *forgeapi.Owner) bool { return hasLogin(o, login) })
 	if !ok {
 		raw(w, http.StatusNotFound, notFoundBody)
 		return
@@ -926,7 +956,7 @@ func (f *Fake) ownerByLogin(w http.ResponseWriter, r *http.Request) {
 
 func (f *Fake) org(w http.ResponseWriter, r *http.Request) {
 	login := r.PathValue("org")
-	o, ok := f.account(func(o *forgeapi.Owner) bool { return o.Login == login && o.Kind == forgeapi.OwnerOrg })
+	o, ok := f.account(func(o *forgeapi.Owner) bool { return hasLogin(o, login) && o.Kind == forgeapi.OwnerOrg })
 	if !ok {
 		raw(w, http.StatusNotFound, notFoundBody)
 		return
@@ -979,11 +1009,22 @@ func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 	return rec
 }
 
-// repoNamed is the repository the route's owner and repo name that r may
-// read, by [Fake.repo]'s rule.
+// repoNamed is the repository the route's owner and repo name in any case
+// that r may read, by [Fake.repo]'s rule.
 func (f *Fake) repoNamed(r *http.Request) (Repo, bool) {
-	owner, name := r.PathValue("owner"), r.PathValue("repo")
-	return f.repo(r, func(x *Repo) bool { return x.Owner.Login == owner && x.Name == name })
+	full := r.PathValue("owner") + "/" + r.PathValue("repo")
+	return f.repo(r, func(x *Repo) bool { return named(x, full) })
+}
+
+// named reports whether full names x, "owner/name" in any case, as GitHub
+// reads account and repository names.
+func named(x *Repo, full string) bool {
+	return seam.FoldASCII(x.Owner.Login+"/"+x.Name) == seam.FoldASCII(full)
+}
+
+// hasLogin reports whether name is o's login in any case.
+func hasLogin(o *forgeapi.Owner, name string) bool {
+	return seam.FoldASCII(o.Login) == seam.FoldASCII(name)
 }
 
 func (f *Fake) repoByPath(w http.ResponseWriter, _ *http.Request, repo *Repo) {
@@ -1027,17 +1068,26 @@ func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int
 	return rows[start:end]
 }
 
+// userRepos answers the repositories the caller may read ([Fake.reads]),
+// 403 to an installation token, which GitHub refuses this user route
+// "Resource not accessible by integration".
 func (f *Fake) userRepos(w http.ResponseWriter, r *http.Request) {
+	c := f.callerOf(r)
+	if c.installation {
+		raw(w, http.StatusForbidden, integrationBody)
+		return
+	}
 	visibility := r.URL.Query().Get(keyVisibility)
 	f.mu.Lock()
+	held := slices.Clone(f.repos)
+	f.mu.Unlock()
 	var rows []map[string]any
-	for i := range f.repos {
-		if visibility == valuePrivate && !f.repos[i].Private || visibility == valuePublic && f.repos[i].Private {
+	for i := range held {
+		if visibility == valuePrivate && !held[i].Private || visibility == valuePublic && held[i].Private || !f.reads(c, &held[i]) {
 			continue
 		}
-		rows = append(rows, f.repoRecord(&f.repos[i], false))
+		rows = append(rows, f.repoRecord(&held[i], false))
 	}
-	f.mu.Unlock()
 	send(w, append([]map[string]any{}, paged(w, r, rows)...))
 }
 
@@ -1205,11 +1255,11 @@ func window(v *docVariables, n int) (start, end int) {
 	return start, min(start+max(v.First, 0), n)
 }
 
-// heldRepo is the repository named owner/name the fake holds.
+// heldRepo is the repository named owner/name in any case the fake holds.
 func (f *Fake) heldRepo(fullName string) (Repo, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	i := slices.IndexFunc(f.repos, func(x Repo) bool { return x.Owner.Login+"/"+x.Name == fullName })
+	i := slices.IndexFunc(f.repos, func(x Repo) bool { return named(&x, fullName) })
 	if i < 0 {
 		return Repo{}, false
 	}
@@ -1239,23 +1289,25 @@ func (f *Fake) readable(c caller) map[string]Repo {
 	return out
 }
 
-// repoOwned answers the RepoOwned document: the owner's repositories.
+// repoOwned answers the RepoOwned document: the owner's repositories that
+// v's caller may read ([Fake.reads]), as GitHub lists no other.
 func (f *Fake) repoOwned(w http.ResponseWriter, v *docVariables) {
-	o, ok := f.account(func(o *forgeapi.Owner) bool { return o.Login == v.Owner })
+	o, ok := f.account(func(o *forgeapi.Owner) bool { return hasLogin(o, v.Owner) })
 	if !ok {
 		f.sendDocumentError(w, v.First, keyRepositoryOwner, "Could not resolve to a RepositoryOwner with the login of '"+v.Owner+"'.")
 		return
 	}
 	f.mu.Lock()
+	held := slices.Clone(f.repos)
+	f.mu.Unlock()
 	var nodes []map[string]any
-	for i := range f.repos {
-		x := &f.repos[i]
-		if x.Owner.Login != o.Login || v.Privacy != nil && (*v.Privacy == "PRIVATE") != x.Private {
+	for i := range held {
+		x := &held[i]
+		if x.Owner.Login != o.Login || v.Privacy != nil && (*v.Privacy == "PRIVATE") != x.Private || !f.reads(v.caller, x) {
 			continue
 		}
 		nodes = append(nodes, f.node(x))
 	}
-	f.mu.Unlock()
 	start, end := window(v, len(nodes))
 	f.sendDocument(w, v.First, map[string]any{
 		keyRepositoryOwner: map[string]any{

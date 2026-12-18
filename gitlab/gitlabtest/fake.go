@@ -534,7 +534,7 @@ func (f *Fake) routes() {
 	f.Issues.routes(m)
 	f.Pipelines.routes(m)
 	f.Releases.routes(m)
-	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w, "") })
+	m.Miss(func(w http.ResponseWriter, _ *http.Request) { notFound(w, "") })
 	f.mux = m
 }
 

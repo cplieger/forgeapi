@@ -415,14 +415,18 @@ func TestTheFakeResolvesEveryRefFormTheGiteaFamilyTakes(t *testing.T) {
 // Both products make a tag from any revision, another tag included, an
 // annotated source tag peeled (routers/api/v1/repo/tag.go:204 GetCommit),
 // and open a pull request only between branches: a head naming a tag or a
-// commit answers 422, one naming nothing 404, and a branch wins over a tag
-// of the same name (routers/api/v1/repo/pull.go:427).
+// commit answers 422, one naming nothing 404, a branch wins over a tag of
+// the same name (routers/api/v1/repo/pull.go:427), and each guess is an
+// exact lookup, so a branch literally named refs/heads/odd is that branch
+// and a branch named refs/tags/v9 is no tag v9 (modules/git/repo_ref.go:74-94).
 func TestTheFakeTagsFromAnotherTagAndOpensAPullRequestBetweenBranches(t *testing.T) {
 	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	const odd = "3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 	for name, p := range products {
 		t.Run(name, func(t *testing.T) {
 			f := seeded(t, p)
 			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: tagged, Message: "Tagged commit", Parents: []string{sha}})
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: odd, Message: "Odd branches", Parents: []string{sha}, Branches: []string{"refs/heads/odd", "refs/tags/v9"}})
 			f.Releases.AddTag(repo, &giteatest.Tag{Name: "heavy", Commit: tagged, Message: "Annotated."})
 			f.Releases.AddTag(repo, &giteatest.Tag{Name: "example-other", Commit: tagged})
 			c := f.Client(t, "example-token")
@@ -446,6 +450,7 @@ func TestTheFakeTagsFromAnotherTagAndOpensAPullRequestBetweenBranches(t *testing
 				"heavy": http.StatusUnprocessableEntity, tagged: http.StatusUnprocessableEntity, tagged[:8]: http.StatusUnprocessableEntity,
 				"main": http.StatusUnprocessableEntity, "gone": http.StatusNotFound, "heads/example-other": http.StatusNotFound,
 				"HEAD": http.StatusNotFound, strings.ToUpper(tagged[:8]): http.StatusNotFound, "0000000000000000000000000000000000000000": http.StatusNotFound,
+				"v9": http.StatusNotFound,
 			} {
 				_, err := c.CreatePR(t.Context(), exampleRef, forgeapi.NewPullRequest{SourceBranch: head, TargetBranch: "main", Title: "Not a branch"})
 				if e := asError(t, err); e.Status != status {
@@ -465,6 +470,20 @@ func TestTheFakeTagsFromAnotherTagAndOpensAPullRequestBetweenBranches(t *testing
 			opened, _ := io.ReadAll(resp.Body)
 			if resp.StatusCode != http.StatusCreated || !strings.Contains(string(opened), `"ref":"main"`) {
 				t.Errorf("a pull request from refs/heads/main = %d %s, want 201 from the branch main", resp.StatusCode, opened)
+			}
+			req, err = http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+repo+"/pulls", strings.NewReader(`{"title":"Odd","head":"refs/heads/odd","base":"main"}`))
+			if err != nil {
+				t.Fatalf("Setup: NewRequest: %v", err)
+			}
+			req.Header.Set("Authorization", "token example-token")
+			resp, err = http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("POST the pull request: %v", err)
+			}
+			defer resp.Body.Close()
+			opened, _ = io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusCreated || !strings.Contains(string(opened), `"ref":"refs/heads/odd"`) || !strings.Contains(string(opened), `"sha":"`+odd+`"`) {
+				t.Errorf("a pull request from the branch named refs/heads/odd = %d %s, want 201 from that branch", resp.StatusCode, opened)
 			}
 		})
 	}

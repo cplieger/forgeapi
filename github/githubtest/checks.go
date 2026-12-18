@@ -126,18 +126,19 @@ func (s *Commits) revisions(repo *Repo) seam.Revisions[Commit] {
 	}
 }
 
-// holds reports whether sha is the whole id of a commit of the repository
-// r was admitted on, as the git data routes take one; Commits.mu is taken
-// here, before any Releases.mu.
-func (s *Commits) holds(r *http.Request, sha string) bool {
+// holds is the id, lower case, of the commit of the repository r was
+// admitted on whose whole id sha is, in either case, as the git data
+// routes take one; false for none. Commits.mu is taken here, before any
+// Releases.mu.
+func (s *Commits) holds(r *http.Request, sha string) (string, bool) {
 	if len(sha) != 40 {
-		return false
+		return "", false
 	}
 	repo := admitted(r)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, ok := s.revisions(&repo).Commit(sha)
-	return ok
+	c, ok := s.revisions(&repo).Commit(sha)
+	return c.SHA, ok
 }
 
 // noCommit answers GitHub's refusal of a ref naming no commit, at the

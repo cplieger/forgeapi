@@ -183,15 +183,15 @@ func appJWT(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// bearerJWT reports whether auth is "Bearer " and a token of three
+// bearerJWT reports whether auth is the Bearer scheme and a token of three
 // non-empty dot-separated parts.
 func bearerJWT(auth string) bool {
-	const prefix = "Bearer "
-	if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix {
+	tok, scheme := tokenOf(auth)
+	if scheme != schemeBearer {
 		return false
 	}
 	parts, part := 0, 0
-	for _, c := range auth[len(prefix):] + "." {
+	for _, c := range tok + "." {
 		if c != '.' {
 			part++
 			continue
@@ -227,14 +227,32 @@ func (f *Fake) reach(in *Installation) []Repo {
 	return out
 }
 
+// Authorization schemes GitHub reads a token under.
+const (
+	schemeBearer = "bearer"
+	schemeToken  = "token"
+)
+
+// tokenOf is the token auth carries and its scheme, lower case: GitHub
+// reads a token under either the Bearer or the token scheme, in any case,
+// as HTTP reads an authentication scheme (RFC 9110, section 11.1); "" for
+// any other.
+func tokenOf(auth string) (token, scheme string) {
+	for _, s := range [...]string{schemeBearer, schemeToken} {
+		if len(auth) > len(s)+1 && auth[len(s)] == ' ' && seam.FoldASCII(auth[:len(s)]) == s {
+			return auth[len(s)+1:], s
+		}
+	}
+	return "", ""
+}
+
 // grantOf is the reach of the installation token auth carries, false where
 // it carries none the fake minted.
 func (a *Apps) grantOf(auth string) (grant, bool) {
-	const prefix = "Bearer "
-	if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix {
+	tok, scheme := tokenOf(auth)
+	if scheme == "" {
 		return grant{}, false
 	}
-	tok := auth[len(prefix):]
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	g, ok := a.tokens[tok]
@@ -264,7 +282,7 @@ func (a *Apps) holds(g grant, id int64) bool {
 // installation's own, over the repositories named, which answer
 // repository_selection "selected", or every one the installation reaches,
 // which answer its own selection. A name or id outside the installation's
-// reach answers 422.
+// reach, or a permission above the installation's level, answers 422.
 func (a *Apps) mint(w http.ResponseWriter, r *http.Request) {
 	in, ok := a.installation(r.PathValue("installation_id"))
 	if !ok {
@@ -280,7 +298,7 @@ func (a *Apps) mint(w http.ResponseWriter, r *http.Request) {
 	named := make([]map[string]any, 0, len(req.Repositories)+len(req.RepositoryIDs))
 	var ids []int64
 	for _, name := range req.Repositories {
-		i := slices.IndexFunc(reach, func(x Repo) bool { return x.Name == name })
+		i := slices.IndexFunc(reach, func(x Repo) bool { return seam.FoldASCII(x.Name) == seam.FoldASCII(name) })
 		if i < 0 {
 			raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 			return
@@ -298,6 +316,10 @@ func (a *Apps) mint(w http.ResponseWriter, r *http.Request) {
 	perms := req.Permissions
 	if perms == nil {
 		perms = permissionsOf(&in)
+	}
+	if !within(perms, permissionsOf(&in)) {
+		raw(w, http.StatusUnprocessableEntity, `{"message":"The permissions requested are not granted to this installation.","documentation_url":"https://docs.github.com/rest/apps/apps#create-an-installation-access-token-for-an-app","status":"422"}`)
+		return
 	}
 	selection := valueAll
 	if in.Selected || len(named) > 0 {
@@ -333,9 +355,30 @@ func sendAt(w http.ResponseWriter, status int, v any) {
 	raw(w, status, string(body))
 }
 
+// GitHub's permission levels, each holding the ones before it.
+const (
+	levelRead  = "read"
+	levelWrite = "write"
+	levelAdmin = "admin"
+)
+
+// levels ranks the permission levels.
+var levels = map[string]int{levelRead: 1, levelWrite: 2, levelAdmin: 3}
+
+// within reports whether every permission asked holds a level the
+// installation holds that permission at or above.
+func within(asked, held map[string]string) bool {
+	for name, level := range asked {
+		if levels[level] == 0 || levels[level] > levels[held[name]] {
+			return false
+		}
+	}
+	return true
+}
+
 func permissionsOf(in *Installation) map[string]string {
 	if in.Permissions == nil {
-		return map[string]string{"metadata": "read"}
+		return map[string]string{"metadata": levelRead}
 	}
 	return in.Permissions
 }
@@ -358,7 +401,7 @@ func (a *Apps) appPage(slug string) string {
 func (a *Apps) appRecord(app *App, installations int) map[string]any {
 	perms := app.Permissions
 	if perms == nil {
-		perms = map[string]string{"metadata": "read"}
+		perms = map[string]string{"metadata": levelRead}
 	}
 	return map[string]any{
 		keyID: app.ID, "slug": app.Slug, "client_id": app.ClientID, "owner": a.f.ownerRecord(&app.Owner),

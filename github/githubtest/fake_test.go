@@ -562,6 +562,65 @@ func TestATagNamingNoCommitOfTheRepositoryIsRefusedAndWritesNothing(t *testing.T
 	}
 }
 
+// A ref keeps the name it was written under and names its object by the
+// object's own id: a commit id in either case is stored as the commit's,
+// any number of refs may name one tag object, each peeling to its commit,
+// and a ref written twice answers 422 "Reference already exists"
+// (https://docs.github.com/en/rest/git/refs#create-a-reference).
+func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: tagged, Branches: []string{"next"}})
+	call := func(method, path, body string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, f.APIURL()+"/repos/example/example"+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("Setup: NewRequest: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer ghp_example")
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer resp.Body.Close()
+		answer, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(answer)
+	}
+	status, made := call(http.MethodPost, "/git/tags", `{"tag":"inner","message":"m","object":"`+strings.ToUpper(tagged)+`","type":"commit"}`)
+	var object struct {
+		SHA    string `json:"sha"`
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if status != http.StatusCreated || json.Unmarshal([]byte(made), &object) != nil || object.Object.SHA != tagged {
+		t.Fatalf("Setup: the tag object of %s = %d %s, want one naming %s", strings.ToUpper(tagged), status, made, tagged)
+	}
+	for _, write := range []struct{ ref, sha string }{{"light", strings.ToUpper(tagged)}, {"v8.0.0", object.SHA}, {"v8.1.0", object.SHA}} {
+		if status, answer := call(http.MethodPost, "/git/refs", `{"ref":"refs/tags/`+write.ref+`","sha":"`+write.sha+`"}`); status != http.StatusCreated || !strings.Contains(answer, `"ref":"refs/tags/`+write.ref+`"`) {
+			t.Errorf("the ref %s at %s = %d %s, want 201 under its own name", write.ref, write.sha, status, answer)
+		}
+	}
+	if status, answer := call(http.MethodPost, "/git/refs", `{"ref":"refs/tags/v8.0.0","sha":"`+object.SHA+`"}`); status != http.StatusUnprocessableEntity || !strings.Contains(answer, "Reference already exists") {
+		t.Errorf("the ref v8.0.0 written again = %d %s, want 422 Reference already exists", status, answer)
+	}
+	got := map[string]githubtest.Tag{}
+	for _, tag := range f.Releases.Tags("example/example") {
+		got[tag.Name] = tag
+	}
+	for name, annotated := range map[string]bool{"light": false, "v8.0.0": true, "v8.1.0": true} {
+		if tag, ok := got[name]; !ok || tag.Commit != tagged || tag.Annotated != annotated {
+			t.Errorf("the tag %s = %+v (held %t), want it at %s, annotated %t", name, tag, ok, tagged, annotated)
+		}
+	}
+	if _, ok := got["inner"]; ok {
+		t.Error("a ref took its tag object's name inner")
+	}
+	if status, answer := call(http.MethodGet, "/git/matching-refs/tags/v8", ""); status != http.StatusOK || strings.Count(answer, `"sha":"`+object.SHA+`"`) != 2 {
+		t.Errorf("the matching refs under v8 = %d %s, want both refs naming the tag object %s", status, answer, object.SHA)
+	}
+}
+
 // A pull request opens from the branch its head names, never from a tag of
 // the same name: GitHub's head is "the name of the branch"
 // (https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request).

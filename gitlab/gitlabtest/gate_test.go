@@ -9,38 +9,51 @@ import (
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
+// projectNotFound is the refusal a project route answers a caller who may
+// not read the project (gitlab-src lib/api/helpers.rb:636-641).
+const projectNotFound = `{"message":"404 Project Not Found"}`
+
 // TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo walks every
 // route the fake registers under /projects/{id}: a project the fake does
-// not hold answers 404 to a token, and a private one answers an anonymous
-// read 404 (gitlab-src lib/api/helpers.rb, find_project!) and refuses an
-// anonymous write, 401 where the resource authenticates a write first
-// (authenticate_non_get!) or 404.
+// not hold answers 404 Project Not Found to a token, and a private one
+// answers the same to an anonymous read (gitlab-src lib/api/helpers.rb,
+// find_project!) and refuses an anonymous write, 401 where the resource
+// authenticates a write first (authenticate_non_get!) or that 404. The
+// same route serves a token on the private project past its project check.
 func TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo(t *testing.T) {
+	const body = `{"title":"t","ref":"main","tag_name":"v9","name":"x","state":"success"}`
 	f := New(t)
 	f.AddProject(&Project{ID: 4, Path: "example/private", Name: "private", Visibility: "private", DefaultBranch: "main"})
 	routes := f.mux.Under("/projects/{id}")
 	if len(routes) < 30 {
 		t.Fatalf("Setup: the route table holds %d project routes", len(routes))
 	}
+	do := func(method, path, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), method, f.mount+restRoot+path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("PRIVATE-TOKEN", token)
+		}
+		got := httptest.NewRecorder()
+		f.serve(got, req)
+		return got
+	}
 	for _, pattern := range routes {
-		for _, test := range []struct {
-			caller, id, token string
-			write             int
-		}{
-			{"a token", "999", "glpat-example", http.StatusNotFound},
-			{"a token", "example%2Fmissing", "glpat-example", http.StatusNotFound},
-			{"no token", "4", "", http.StatusUnauthorized},
+		for _, test := range []struct{ caller, id, token string }{
+			{"a token", "999", "glpat-example"},
+			{"a token", "example%2Fmissing", "glpat-example"},
+			{"no token", "4", ""},
 		} {
 			method, path := seam.Fill(pattern, map[string]string{"id": test.id})
-			req := httptest.NewRequestWithContext(t.Context(), method, f.mount+restRoot+path, strings.NewReader(`{"title":"t","ref":"main","tag_name":"v9","name":"x","state":"success"}`))
-			if test.token != "" {
-				req.Header.Set("PRIVATE-TOKEN", test.token)
+			got := do(method, path, test.token)
+			refused := got.Code == http.StatusNotFound && got.Body.String() == projectNotFound
+			if !refused && (method == http.MethodGet || test.token != "" || got.Code != http.StatusUnauthorized) {
+				t.Errorf("%s %s as %s = %d %s, want 404 %s", method, path, test.caller, got.Code, got.Body, projectNotFound)
 			}
-			got := httptest.NewRecorder()
-			f.serve(got, req)
-			if got.Code != http.StatusNotFound && (method == http.MethodGet || got.Code != test.write) {
-				t.Errorf("%s %s as %s = %d %s, want 404", method, path, test.caller, got.Code, got.Body)
-			}
+		}
+		method, path := seam.Fill(pattern, map[string]string{"id": "4"})
+		before := f.mux.Reached(pattern)
+		if got := do(method, path, "glpat-example"); f.mux.Reached(pattern) != before+1 || got.Body.String() == projectNotFound {
+			t.Errorf("%s %s as a token = %d %s, want %s past its project check", method, path, got.Code, got.Body, pattern)
 		}
 	}
 }

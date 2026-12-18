@@ -43,7 +43,7 @@ var heldRepos = []githubtest.Repo{
 	{ID: 1300192, Name: "octo-repo", Owner: forgeapi.Owner{ForgeID: 9919, Login: "octo-org", Kind: forgeapi.OwnerOrg}, DefaultBranch: "main"},
 }
 
-// holding is a p fake holding heldRepos.
+// holding is a fake of product p holding heldRepos.
 func holding(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	t.Helper()
 	f := githubtest.New(t, p)

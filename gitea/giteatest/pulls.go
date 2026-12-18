@@ -331,14 +331,14 @@ func (s *Pulls) create(w http.ResponseWriter, r *http.Request, repo string) {
 	case !baseOK || !headOK:
 		notFound(w)
 		return
-	case !baseBranch || !headBranch:
+	case baseBranch == "" || headBranch == "":
 		apiError(w, http.StatusUnprocessableEntity, "Invalid PullRequest: base and head must be branches")
 		return
 	}
 	now, login := s.f.now(), s.f.login()
 	pr := PullRequest{
 		Title: *body.Title, Draft: workInProgress(*body.Title), State: valueOpen, Author: login,
-		HeadRef: strings.TrimPrefix(body.Head, branchRefs), HeadSHA: head.SHA, BaseRef: strings.TrimPrefix(body.Base, branchRefs),
+		HeadRef: headBranch, HeadSHA: head.SHA, BaseRef: baseBranch,
 		BaseSHA: base.SHA, MergeBase: base.SHA, Labels: slices.Clone(body.Labels), Mergeable: true, CreatedAt: now, UpdatedAt: now,
 	}
 	if body.Body != nil {
@@ -564,29 +564,34 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// branchRefs is the prefix of a branch's full ref name.
 const branchRefs = "refs/heads/"
 
 // guessed is the commit name names as the products guess a pull request's
 // head or base (gitea-src modules/git/repo_ref.go:74-94,
-// UnstableGuessRefByShortName): a branch, then a tag, then a refs/ name
-// that exists, then the commit whose id begins with name as given; branch
-// reports a branch, refs/heads/ included; false for none, which the
-// products answer 404 (routers/api/v1/repo/pull.go:1162-1166).
-func guessed(refs seam.Revisions[Commit], name string) (c Commit, branch, ok bool) {
+// UnstableGuessRefByShortName), each step an exact lookup: the branch named
+// name, then the tag, then a refs/heads/ or refs/tags/ name that exists,
+// then the commit whose id begins with name as given; branch is the
+// branch's short name where the guess is a branch, else ""; false for none,
+// which the products answer 404 (routers/api/v1/repo/pull.go:1162-1166).
+func guessed(refs seam.Revisions[Commit], name string) (c Commit, branch string, ok bool) {
 	if c, ok = refs.Branch(name); ok {
-		return c, true, true
+		return c, name, true
 	}
-	if c, ok = refs.Revision("refs/tags/" + name); ok {
-		return c, false, true
+	if c, ok = refs.Tag(name); ok {
+		return c, "", true
 	}
-	if strings.HasPrefix(name, "refs/") {
-		if c, ok = refs.Revision(name); ok {
-			return c, strings.HasPrefix(name, branchRefs), true
+	if short, qualified := strings.CutPrefix(name, branchRefs); qualified {
+		if c, ok = refs.Branch(short); ok {
+			return c, short, true
+		}
+	}
+	if short, qualified := strings.CutPrefix(name, "refs/tags/"); qualified {
+		if c, ok = refs.Tag(short); ok {
+			return c, "", true
 		}
 	}
 	if c, ok = refs.Commit(name); ok && strings.HasPrefix(c.SHA, name) {
-		return c, false, true
+		return c, "", true
 	}
-	return Commit{}, false, false
+	return Commit{}, "", false
 }

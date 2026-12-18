@@ -53,13 +53,18 @@ type Asset struct {
 // matching-refs row names the object rather than Commit, and Message is
 // that object's message.
 type Tag struct {
-	Name      string
-	Commit    string
-	Message   string
+	Name    string
+	Commit  string
+	Message string
+	// object is the id of the tag object a ref write named, which the
+	// tag's ref answers; an annotated tag added without one answers
+	// [tagObject].
+	object    string
 	Annotated bool
 }
 
-// tagObject is the tag object id an annotated tag's ref names.
+// tagObject is the tag object id the ref of an annotated tag added without
+// one names.
 const tagObject = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 // Releases is the release and tag state a [Fake] serves.
@@ -68,7 +73,8 @@ type Releases struct {
 	releases map[string][]Release
 	tags     map[string][]Tag
 	// objects is each tag object a tag object write made, by its
-	// repository and id ("owner/name@id"), until a ref names it.
+	// repository and id ("owner/name@id"), which any number of refs may
+	// name.
 	objects map[string]Tag
 	mu      sync.Mutex
 	lastID  int64
@@ -396,13 +402,17 @@ func (f *Fake) refRecord(repo string, t *Tag) map[string]any {
 	ref := "refs/tags/" + t.Name
 	object := map[string]any{keyType: keyCommit, keySHA: t.Commit, keyURL: f.APIURL() + "/repos/" + repo + "/git/commits/" + t.Commit}
 	if t.Annotated {
-		object = map[string]any{keyType: keyTag, keySHA: tagObject, keyURL: f.APIURL() + "/repos/" + repo + "/git/tags/" + tagObject}
+		id := t.object
+		if id == "" {
+			id = tagObject
+		}
+		object = map[string]any{keyType: keyTag, keySHA: id, keyURL: f.APIURL() + "/repos/" + repo + "/git/tags/" + id}
 	}
 	return map[string]any{"ref": ref, keyNodeID: "MDM6UmVmMQ==", keyURL: f.APIURL() + "/repos/" + repo + "/git/" + ref, keyObject: object}
 }
 
 // createObject makes an annotated tag's tag object of a commit the
-// repository holds, held until a ref names it, 422 for another id
+// repository holds, its id in either case, 422 for another id
 // (https://docs.github.com/en/rest/git/tags#create-a-tag-object).
 func (s *Releases) createObject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -415,7 +425,8 @@ func (s *Releases) createObject(w http.ResponseWriter, r *http.Request) {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return
 	}
-	if !s.f.Commits.holds(r, body.Object) {
+	commit, ok := s.f.Commits.holds(r, body.Object)
+	if !ok {
 		raw(w, http.StatusUnprocessableEntity, noObjectBody)
 		return
 	}
@@ -427,20 +438,22 @@ func (s *Releases) createObject(w http.ResponseWriter, r *http.Request) {
 	if s.objects == nil {
 		s.objects = map[string]Tag{}
 	}
-	s.objects[repo+"@"+sha] = Tag{Name: body.Tag, Commit: body.Object, Message: body.Message, Annotated: true}
+	s.objects[repo+"@"+sha] = Tag{Name: body.Tag, Commit: commit, Message: body.Message, Annotated: true, object: sha}
 	sendAt(w, http.StatusCreated, map[string]any{
 		keyNodeID: "TO_" + sha, keySHA: sha, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/tags/" + sha,
 		keyTag: body.Tag, keyMessage: body.Message,
 		"tagger":       map[string]any{keyName: login, "email": login + "@users.noreply.github.com", keyDate: stamp(now)},
-		keyObject:      map[string]any{keyType: keyCommit, keySHA: body.Object, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + body.Object},
+		keyObject:      map[string]any{keyType: keyCommit, keySHA: commit, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/commits/" + commit},
 		"verification": map[string]any{"verified": false, "reason": "unsigned", "signature": nil, "payload": nil},
 	})
 }
 
 // createRef adds the tag a refs/tags/ ref names, at a commit of the
-// repository or at a tag object the fake made in it, 422 where the ref
-// exists or the id names neither
-// (https://docs.github.com/en/rest/git/refs#create-a-reference).
+// repository or at a tag object the fake made in it, each id in either
+// case, 422 where the ref exists or the id names neither
+// (https://docs.github.com/en/rest/git/refs#create-a-reference). The tag
+// takes the ref's name; at a tag object it peels to the object's commit,
+// any number of refs naming one object.
 func (s *Releases) createRef(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Ref string `json:"ref"`
@@ -451,32 +464,28 @@ func (s *Releases) createRef(w http.ResponseWriter, r *http.Request) {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return
 	}
-	commit := s.f.Commits.holds(r, body.SHA)
+	commit, isCommit := s.f.Commits.holds(r, body.SHA)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	repo := repoOf(r)
-	object, annotated := s.objects[repo+"@"+body.SHA]
-	if !commit && !annotated {
+	object, annotated := s.objects[repo+"@"+lower(body.SHA)]
+	if !isCommit && !annotated {
 		raw(w, http.StatusUnprocessableEntity, noObjectBody)
 		return
 	}
-	t := Tag{Name: body.Ref[len(prefix):], Commit: body.SHA}
+	t := Tag{Name: body.Ref[len(prefix):], Commit: commit}
 	if slices.ContainsFunc(s.tags[repo], func(have Tag) bool { return have.Name == t.Name }) {
 		raw(w, http.StatusUnprocessableEntity, `{"message":"Reference already exists","documentation_url":"https://docs.github.com/rest/git/refs#create-a-reference","status":"422"}`)
 		return
 	}
 	if annotated {
-		t = object
+		t.Commit, t.Message, t.Annotated, t.object = object.Commit, object.Message, true, object.object
 	}
 	if s.tags == nil {
 		s.tags = map[string][]Tag{}
 	}
 	s.tags[repo] = append(s.tags[repo], t)
-	rec := s.f.refRecord(repo, &t)
-	if t.Annotated {
-		rec[keyObject] = map[string]any{keyType: keyTag, keySHA: body.SHA, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/tags/" + body.SHA}
-	}
-	sendAt(w, http.StatusCreated, rec)
+	sendAt(w, http.StatusCreated, s.f.refRecord(repo, &t))
 }
 
 // deleteRef removes the tag and answers 204, 422 "Reference does not

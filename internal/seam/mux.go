@@ -3,29 +3,64 @@ package seam
 import (
 	"net/http"
 	"strings"
+	"sync/atomic"
 )
 
-// Mux is a test fake's route table: an [http.ServeMux] that keeps every
-// pattern registered on it, so a fake's tests walk the routes it serves
-// rather than a list kept beside them.
+// Mux is a test fake's route table: it serves each route registered on it
+// as an [http.ServeMux] does and keeps every route's pattern and how many
+// requests the route has served, so a fake's tests walk the routes it
+// serves rather than a list kept beside them, and see which route a request
+// reached. HandleFunc is its one way to register a route, each with a
+// method, and Miss answers a request no route matches.
 type Mux struct {
+	reached  map[string]*atomic.Int64
 	patterns []string
-	http.ServeMux
+	mux      http.ServeMux
 }
 
-// HandleFunc registers handler for pattern, as [http.ServeMux.HandleFunc]
-// does, and keeps the pattern.
+// HandleFunc registers handler for pattern, "METHOD /path", as
+// [http.ServeMux.HandleFunc] does, and keeps the pattern. It panics on a
+// pattern with no method or no path from the root, which no fake route
+// has.
 func (m *Mux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+	if method, path, ok := strings.Cut(pattern, " "); !ok || method == "" || !strings.HasPrefix(path, "/") {
+		panic("seam: route pattern " + pattern + " names no method and path")
+	}
+	n := new(atomic.Int64)
+	if m.reached == nil {
+		m.reached = map[string]*atomic.Int64{}
+	}
+	m.reached[pattern] = n
 	m.patterns = append(m.patterns, pattern)
-	m.ServeMux.HandleFunc(pattern, handler)
+	m.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		handler(w, r)
+	})
 }
 
-// Under is every pattern registered with a method whose path starts with
-// prefix, in registration order.
+// Reached is how many requests the route registered for pattern has
+// served, 0 for a pattern none is registered for.
+func (m *Mux) Reached(pattern string) int64 {
+	if n, ok := m.reached[pattern]; ok {
+		return n.Load()
+	}
+	return 0
+}
+
+// Miss registers handler for every request no route matches.
+func (m *Mux) Miss(handler func(http.ResponseWriter, *http.Request)) {
+	m.mux.HandleFunc("/", handler)
+}
+
+// ServeHTTP serves r by the route its method and path match.
+func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) { m.mux.ServeHTTP(w, r) }
+
+// Under is every pattern registered whose path starts with prefix, in
+// registration order.
 func (m *Mux) Under(prefix string) []string {
 	var out []string
 	for _, p := range m.patterns {
-		if _, path, ok := strings.Cut(p, " "); ok && strings.HasPrefix(path, prefix) {
+		if _, path, _ := strings.Cut(p, " "); strings.HasPrefix(path, prefix) {
 			out = append(out, p)
 		}
 	}
@@ -33,11 +68,16 @@ func (m *Mux) Under(prefix string) []string {
 }
 
 // Fill is pattern's method and its path with each wildcard replaced by its
-// value in values, or by "1" where values names none.
+// value in values, or by "1" where values names none, and a trailing {$}
+// dropped.
 func Fill(pattern string, values map[string]string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
 	segs := strings.Split(path, "/")
 	for i, seg := range segs {
+		if seg == "{$}" {
+			segs[i] = ""
+			continue
+		}
 		if name, wild := strings.CutPrefix(seg, "{"); wild {
 			v, named := values[strings.TrimSuffix(strings.TrimSuffix(name, "}"), "...")]
 			if !named {

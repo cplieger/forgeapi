@@ -463,12 +463,12 @@ func (f *Fake) routes() {
 	f.Pulls.routes(m)
 	f.Pulls.writeRoutes(m)
 	f.Pulls.reviewRoutes(m)
-	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
+	m.Miss(func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	gate := f.inRepository(m)
 	served := http.NewServeMux()
 	served.Handle(repoRoot, gate)
 	served.Handle(repoRoot+"/", gate)
-	served.Handle("/repos/issues/search", m)
+	served.Handle("GET /repos/issues/search", m)
 	served.Handle("/", m)
 	f.mux, f.handler = m, served
 }
