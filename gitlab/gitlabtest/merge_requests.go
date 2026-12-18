@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // MergeRequest is one merge request a [Fake] serves, as GitLab's
@@ -226,7 +227,7 @@ func (f *Fake) projectByPath(path string) (Project, bool) {
 // lists routes the merge request lists: the instance-wide one, its default
 // scope created_by_me, and a group's and a project's, theirs all
 // (lib/api/merge_requests.rb:250-275, :307, :401).
-func (s *MergeRequests) lists(m *http.ServeMux) {
+func (s *MergeRequests) lists(m *seam.Mux) {
 	m.HandleFunc("GET /merge_requests", authed(func(w http.ResponseWriter, r *http.Request) {
 		s.sendAcross(w, r, "created_by_me", func(string, int64) bool { return true })
 	}))

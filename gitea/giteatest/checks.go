@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -132,7 +133,7 @@ func (s *Checks) Run(repo string, id int64) (Run, bool) {
 	return s.runs[repo][i], true
 }
 
-func (s *Checks) routes(m *http.ServeMux) {
+func (s *Checks) routes(m *seam.Mux) {
 	const one = "/repos/{owner}/{repo}/actions/runs/{run}"
 	in := s.f.inRepo
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref}/status", in(s.combined))
@@ -167,16 +168,33 @@ func (s *Checks) approve(w http.ResponseWriter, _ *http.Request, repo string, ru
 // revisions is the repository's commits and branches, with tags, as its
 // routes resolve a ref, each through git's object lookup
 // (modules/git/repo_commit_nogogit.go ConvertToGitID); s.mu is held.
-func (s *Checks) revisions(repo string, tags map[string]string) seam.Revisions[Commit] {
-	return seam.Revisions[Commit]{Commits: s.commits[repo], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches }, Tags: tags}
+func (s *Checks) revisions(repo string, refs heads) seam.Revisions[Commit] {
+	return seam.Revisions[Commit]{
+		Commits: s.commits[repo], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
+		Tags: refs.tags, Head: refs.head,
+	}
+}
+
+// heads is a repository's names a revision reads beside its commits: its
+// default branch, which HEAD names, and its tags.
+type heads struct {
+	tags map[string]string
+	head string
+}
+
+// headsOf is repo's [heads], read before Checks.mu is taken.
+func (f *Fake) headsOf(repo string) heads {
+	owner, name, _ := strings.Cut(repo, "/")
+	x, _ := f.Repo(owner, name)
+	return heads{tags: f.Releases.tagCommits(repo), head: x.DefaultBranch}
 }
 
 // commit answers the commit a revision names, 404 where none
 // (routers/api/v1/repo/commits.go GetSingleCommit).
 func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
-	tags := s.f.Releases.tagCommits(repo)
+	refs := s.f.headsOf(repo)
 	s.mu.Lock()
-	c, ok := s.revisions(repo, tags).Revision(r.PathValue("ref"))
+	c, ok := s.revisions(repo, refs).Revision(r.PathValue("ref"))
 	s.mu.Unlock()
 	if !ok {
 		notFound(w)
@@ -209,9 +227,9 @@ func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {
 // skipped, pending otherwise (gitea-src routers/api/v1/api.go:1475,
 // modules/commitstatus/commit_status.go:61-81).
 func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
-	tags := s.f.Releases.tagCommits(repo)
+	refs := s.f.headsOf(repo)
 	s.mu.Lock()
-	c, ok := s.revisions(repo, tags).Revision(r.PathValue("ref"))
+	c, ok := s.revisions(repo, refs).Revision(r.PathValue("ref"))
 	held := slices.Clone(s.statuses[repo+"@"+c.SHA])
 	s.mu.Unlock()
 	if !ok {
@@ -271,10 +289,10 @@ func (s *Checks) setStatus(w http.ResponseWriter, r *http.Request, repo string) 
 		apiError(w, http.StatusUnprocessableEntity, "[State]: Invalid")
 		return
 	}
-	now, id, tags := s.f.now(), s.f.nextID(), s.f.Releases.tagCommits(repo)
+	now, id, refs := s.f.now(), s.f.nextID(), s.f.headsOf(repo)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, ok := s.revisions(repo, tags).Revision(r.PathValue(keySHA))
+	c, ok := s.revisions(repo, refs).Revision(r.PathValue(keySHA))
 	if !ok {
 		notFound(w)
 		return

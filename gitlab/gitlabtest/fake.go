@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/go/masked"
 )
 
@@ -205,7 +206,7 @@ type Fake struct {
 	Security *Security
 
 	srv        *httptest.Server
-	mux        *http.ServeMux
+	mux        *seam.Mux
 	overrides  map[string]reply
 	user       *User
 	mount      string
@@ -509,7 +510,7 @@ func figures(h http.Header) {
 }
 
 func (f *Fake) routes() {
-	m := http.NewServeMux()
+	m := new(seam.Mux)
 	m.HandleFunc("GET /metadata", authed(f.readMetadata))
 	m.HandleFunc("GET /user", authed(f.whoami))
 	m.HandleFunc("GET /personal_access_tokens/self", authed(f.tokenSelf))

@@ -290,6 +290,7 @@ func TestTheFakeResolvesEveryRefFormGitLabTakes(t *testing.T) {
 	for name, want := range map[string]string{
 		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha, sha[:12]: sha,
 		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged, tagged[:7]: tagged,
+		"HEAD": sha, strings.ToUpper(tagged[:7]): tagged, strings.ToUpper(sha): sha,
 	} {
 		if got, err := c.ResolveRef(t.Context(), exampleRef, name); err != nil || got.SHA != want {
 			t.Errorf("ResolveRef(%q) = (%q, %v), want %s", name, got.SHA, err, want)

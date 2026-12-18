@@ -593,8 +593,11 @@ func TestGitHubDeleteReleaseOnAMovedRepositoryRefusesWithoutTheDraftList(t *test
 			if !ok || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved || fe.Moved == nil || fe.Moved.ForgeID != 77 {
 				t.Fatalf("DeleteRelease on a moved repository = %v, want %s naming forge id 77", err, CodeRepoRefStale)
 			}
-			if named := fe.Moved.To != nil && fe.Moved.To.Ref.Selector == "example/renamed"; named != test.renamed {
-				t.Errorf("DeleteRelease's move names its new home = %t, want %t", named, test.renamed)
+			switch to := fe.Moved.To; {
+			case test.renamed && (to == nil || to.Ref.Selector != "example/renamed" || to.Ref.Family != FamilyGitHub):
+				t.Errorf("DeleteRelease's move names %+v, want the new home example/renamed", to)
+			case !test.renamed && to != nil:
+				t.Errorf("DeleteRelease's move names %+v after its home lookup failed, want none", to)
 			}
 			if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{old, next, home}) {
 				t.Errorf("DeleteRelease sent %v, want the read, its hop and the home lookup alone", sent)

@@ -4,7 +4,6 @@ const (
 	methodResolveRef = "Client.ResolveRef"
 )
 
-// Every product serves its repository reads to an anonymous reader too.
 func repoReadsEntries() []Entry {
 	const (
 		githubResolve  = "GET /repos/{owner}/{repo}/commits/{ref}"

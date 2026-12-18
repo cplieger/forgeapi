@@ -130,8 +130,11 @@ type Fake struct {
 	// Security is the repositories' security alerts the fake serves.
 	Security *Security
 
-	srv        *httptest.Server
-	mux        *http.ServeMux
+	srv *httptest.Server
+	// mux is the route table, and handler serves it behind the repository
+	// gate, [Fake.inRepository].
+	mux        *seam.Mux
+	handler    http.Handler
 	overrides  map[string]reply
 	accounts   []forgeapi.Owner
 	plans      map[string]string
@@ -215,6 +218,12 @@ const (
 	alreadyExists = `{"message":"Validation Failed","errors":[{"resource":"Label","code":"already_exists","field":"name"}],` +
 		`"documentation_url":"https://docs.github.com/rest","status":"422"}`
 	archivedBody = `{"message":"Repository was archived so is read-only.","documentation_url":"https://docs.github.com/rest","status":"403"}`
+	// noObjectBody is the refusal of a git data write naming an id the
+	// repository holds no object of.
+	noObjectBody = `{"message":"Object does not exist","documentation_url":"https://docs.github.com/rest/git/refs#create-a-reference","status":"422"}`
+	// integrationBody is the refusal of a write by an installation the
+	// repository is not granted to.
+	integrationBody = `{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest","status":"403"}`
 )
 
 type reply struct {
@@ -609,7 +618,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		decoded, escaped = uploadPrefix+decoded, uploadPrefix+escaped
 	}
 	in.URL.Path, in.URL.RawPath = decoded, escaped
-	f.mux.ServeHTTP(w, in)
+	f.handler.ServeHTTP(w, in)
 }
 
 // replayed is a request body read once for the record and again by its
@@ -627,14 +636,14 @@ func (r *replayed) Read(p []byte) (int, error) {
 }
 
 func (f *Fake) routes() {
-	m := http.NewServeMux()
+	m := new(seam.Mux)
 	m.HandleFunc("GET /meta", f.meta)
 	m.HandleFunc("GET /versions", f.versionSet)
 	m.HandleFunc("GET /user", authed(f.whoami))
 	m.HandleFunc("GET /user/{account_id}", f.accountByID)
 	m.HandleFunc("GET /users/{owner}", f.ownerByLogin)
 	m.HandleFunc("GET /orgs/{org}", f.org)
-	m.HandleFunc("GET /repos/{owner}/{repo}", f.repoByPath)
+	m.HandleFunc("GET /repos/{owner}/{repo}", f.withRepo(f.repoByPath))
 	m.HandleFunc("GET /repositories/{id}", f.repoByID)
 	m.HandleFunc("GET /user/repos", authed(f.userRepos))
 	m.HandleFunc("GET /user/orgs", authed(f.userOrgs))
@@ -649,25 +658,103 @@ func (f *Fake) routes() {
 	m.HandleFunc("PATCH /repos/{owner}/{repo}", authed(f.editRepo))
 	m.HandleFunc("PUT /repos/{owner}/{repo}/topics", f.writing(f.replaceTopics))
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { raw(w, http.StatusNotFound, notFoundBody) })
-	f.mux = m
+	gate := f.inRepository(m)
+	served := http.NewServeMux()
+	for _, root := range []string{repoRoot, uploadPrefix + repoRoot} {
+		served.Handle(root, gate)
+		served.Handle(root+"/", gate)
+	}
+	served.Handle("/", m)
+	f.mux, f.handler = m, served
+}
+
+// repoRoot is the path every repository route starts with.
+const repoRoot = "/repos/{owner}/{repo}"
+
+// repoKey is the request context key under which [Fake.inRepository]
+// hands a route its repository.
+type repoKey struct{}
+
+// inRepository serves next every request on a repository, the repository
+// itself and every route below it: 404 where the fake holds none of that
+// name or the caller may not read it, as GitHub answers a missing
+// repository and one the caller cannot see alike; 403 for a write by an
+// installation whose grant does not hold it, which GitHub answers "Resource
+// not accessible by integration"; else next, with the repository in the
+// request's context for [Fake.withRepo].
+func (f *Fake) inRepository(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		repo, ok := f.repoNamed(r)
+		if !ok {
+			raw(w, http.StatusNotFound, notFoundBody)
+			return
+		}
+		if c := f.callerOf(r); c.installation && r.Method != http.MethodGet && r.Method != http.MethodHead && !f.Apps.holds(c.grant, repo.ID) {
+			raw(w, http.StatusForbidden, integrationBody)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), repoKey{}, repo)))
+	})
+}
+
+// withRepo hands next the repository [Fake.inRepository] admitted.
+func (f *Fake) withRepo(next func(http.ResponseWriter, *http.Request, *Repo)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		repo := admitted(r)
+		next(w, r, &repo)
+	}
+}
+
+// admitted is the repository [Fake.inRepository] admitted r on.
+func admitted(r *http.Request) Repo {
+	repo, _ := r.Context().Value(repoKey{}).(Repo)
+	return repo
 }
 
 // writing is [authed] for a write to the route's repository, which an
-// archived repository the fake holds refuses 403 with GitHub's archived
-// body.
+// archived repository refuses 403 with GitHub's archived body.
 func (f *Fake) writing(next http.HandlerFunc) http.HandlerFunc {
-	return authed(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		archived := slices.ContainsFunc(f.repos, func(x Repo) bool {
-			return x.Archived && x.Owner.Login == r.PathValue("owner") && x.Name == r.PathValue("repo")
-		})
-		f.mu.Unlock()
-		if archived {
+	return authed(f.withRepo(func(w http.ResponseWriter, r *http.Request, repo *Repo) {
+		if repo.Archived {
 			raw(w, http.StatusForbidden, archivedBody)
 			return
 		}
 		next(w, r)
-	})
+	}))
+}
+
+// caller is who a request acts as: nobody without a token, the fake's user
+// under a token the fake did not mint, or an installation under a token it
+// minted, with that token's grant.
+type caller struct {
+	grant        grant
+	token        bool
+	installation bool
+}
+
+func (f *Fake) callerOf(r *http.Request) caller {
+	auth := r.Header.Get("Authorization")
+	if auth == "" {
+		return caller{}
+	}
+	g, ok := f.Apps.grantOf(auth)
+	return caller{grant: g, token: true, installation: ok}
+}
+
+// reads reports whether c may read repo: a public one anyone, a private one
+// the fake's user, or an installation whose grant holds it.
+func (f *Fake) reads(c caller, repo *Repo) bool {
+	return !repo.Private || c.token && (!c.installation || f.Apps.holds(c.grant, repo.ID))
+}
+
+// pushes reports whether c has push access to repo: the fake's user where
+// the fake holds the repository's Push or Admin, or an installation whose
+// grant holds it with contents write.
+func (f *Fake) pushes(c caller, repo *Repo) bool {
+	if c.installation {
+		return f.Apps.holds(c.grant, repo.ID) && c.grant.permissions["contents"] == "write"
+	}
+	return c.token && (repo.Push || repo.Admin)
 }
 
 // now is the instant a write stamps, whole seconds as GitHub answers them.
@@ -854,9 +941,8 @@ func (f *Fake) org(w http.ResponseWriter, r *http.Request) {
 	send(w, rec)
 }
 
-// repo is the repository f holds matching match that r may read: a public
-// one, or a private one under a token that is not an installation's or
-// whose installation and repositories reach it.
+// repo is the repository f holds matching match, and whether r's caller
+// may read it ([Fake.reads]).
 func (f *Fake) repo(r *http.Request, match func(*Repo) bool) (Repo, bool) {
 	f.mu.Lock()
 	i := slices.IndexFunc(f.repos, func(x Repo) bool { return match(&x) })
@@ -868,8 +954,8 @@ func (f *Fake) repo(r *http.Request, match func(*Repo) bool) (Repo, bool) {
 	if i < 0 {
 		return Repo{}, false
 	}
-	auth := r.Header.Get("Authorization")
-	return found, !found.Private || auth != "" && f.Apps.reaches(auth, found.ID)
+	readable := f.reads(f.callerOf(r), &found)
+	return found, readable
 }
 
 // repoRecord is GitHub's repository record; a listing row omits the merge
@@ -900,28 +986,8 @@ func (f *Fake) repoNamed(r *http.Request) (Repo, bool) {
 	return f.repo(r, func(x *Repo) bool { return x.Owner.Login == owner && x.Name == name })
 }
 
-// inReadableRepo answers the route's repository to next where r may read
-// it by [Fake.repo]'s rule, and 404 where the fake holds none of that name
-// or r may not read it, as GitHub answers a missing repository and one the
-// caller cannot see alike.
-func (f *Fake) inReadableRepo(next func(http.ResponseWriter, *http.Request, *Repo)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		repo, ok := f.repoNamed(r)
-		if !ok {
-			raw(w, http.StatusNotFound, notFoundBody)
-			return
-		}
-		next(w, r, &repo)
-	}
-}
-
-func (f *Fake) repoByPath(w http.ResponseWriter, r *http.Request) {
-	repo, ok := f.repoNamed(r)
-	if !ok {
-		raw(w, http.StatusNotFound, notFoundBody)
-		return
-	}
-	send(w, f.repoRecord(&repo, true))
+func (f *Fake) repoByPath(w http.ResponseWriter, _ *http.Request, repo *Repo) {
+	send(w, f.repoRecord(repo, true))
 }
 
 func (f *Fake) repoByID(w http.ResponseWriter, r *http.Request) {
@@ -1009,7 +1075,9 @@ type docVariables struct {
 	Method      string   `json:"method"`
 	States      []string `json:"states"`
 	// aliases are a repeated document's n0, n1 and on, in order.
-	aliases    []int
+	aliases []int
+	// caller is who the document's request acts as.
+	caller     caller
 	First      int  `json:"first"`
 	Number     int  `json:"number"`
 	MergeState bool `json:"mergeState"`
@@ -1057,6 +1125,7 @@ const typename = "__typename"
 // and github/merge's queue and stack documents.
 func (f *Fake) document(w http.ResponseWriter, r *http.Request) {
 	req, err := readDocument(r)
+	req.Variables.caller = f.callerOf(r)
 	if err != nil {
 		send(w, map[string]any{keyErrors: []any{map[string]any{keyMessage: "the request is no GraphQL document"}}})
 		return
@@ -1136,8 +1205,8 @@ func window(v *docVariables, n int) (start, end int) {
 	return start, min(start+max(v.First, 0), n)
 }
 
-// docRepo is the repository named owner/name the fake holds.
-func (f *Fake) docRepo(fullName string) (Repo, bool) {
+// heldRepo is the repository named owner/name the fake holds.
+func (f *Fake) heldRepo(fullName string) (Repo, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	i := slices.IndexFunc(f.repos, func(x Repo) bool { return x.Owner.Login+"/"+x.Name == fullName })
@@ -1145,6 +1214,29 @@ func (f *Fake) docRepo(fullName string) (Repo, bool) {
 		return Repo{}, false
 	}
 	return f.repos[i], true
+}
+
+// docRepo is the repository named owner/name that v's caller may read
+// ([Fake.reads]); GraphQL resolves no other.
+func (f *Fake) docRepo(v *docVariables, fullName string) (Repo, bool) {
+	found, ok := f.heldRepo(fullName)
+	readable := ok && f.reads(v.caller, &found)
+	return found, readable
+}
+
+// readable is every repository c may read, by its owner/name: a search
+// answers rows from these alone.
+func (f *Fake) readable(c caller) map[string]Repo {
+	f.mu.Lock()
+	held := slices.Clone(f.repos)
+	f.mu.Unlock()
+	out := map[string]Repo{}
+	for i := range held {
+		if f.reads(c, &held[i]) {
+			out[held[i].Owner.Login+"/"+held[i].Name] = held[i]
+		}
+	}
+	return out
 }
 
 // repoOwned answers the RepoOwned document: the owner's repositories.
@@ -1192,7 +1284,7 @@ func (f *Fake) sendDocumentError(w http.ResponseWriter, first int, field, messag
 // labels with their times.
 func (f *Fake) repoLabels(w http.ResponseWriter, v *docVariables) {
 	repo := v.Owner + "/" + v.Name
-	r, ok := f.docRepo(repo)
+	r, ok := f.docRepo(v, repo)
 	if !ok {
 		f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
 		return

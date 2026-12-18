@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -344,6 +345,9 @@ func decodeFixture(path string, b []byte) (fixture, error) {
 	if err := dec.Decode(&f); err != nil {
 		return fixture{}, fmt.Errorf("decoding %s: %w", path, err)
 	}
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return fixture{}, fmt.Errorf("%s holds more than one JSON value", path)
+	}
 	f.path = path
 	if err := f.checkProvenance(); err != nil {
 		return fixture{}, err
@@ -355,9 +359,10 @@ func decodeFixture(path string, b []byte) (fixture, error) {
 }
 
 // checkRoutes refuses a fixture declaring no route, or a route declaring what
-// the server would ignore: a text beside a JSON body, an empty text, a text
-// or a body other than null on a 204, a negative repeat, or an accept, a
-// text or paths on a document.
+// the server would ignore or cannot match: a text beside a JSON body, an
+// empty text, a text or a body other than null on a 204, a negative repeat,
+// an accept, a text, a method or a path on a document, or a REST route
+// naming no method or no path.
 func (f fixture) checkRoutes() error {
 	if len(f.Routes) == 0 {
 		return fmt.Errorf("%s declares no route", f.path)
@@ -373,8 +378,10 @@ func (f fixture) checkRoutes() error {
 			return fmt.Errorf("%s route %d answers a text or a body on a 204, which carries none", f.path, i)
 		case w.Repeat < 0:
 			return fmt.Errorf("%s route %d repeats %d times", f.path, i, w.Repeat)
-		case w.GraphQL && (w.Accept != "" || w.Text != nil || len(w.Paths) > 0):
-			return fmt.Errorf("%s route %d is a document and names an accept, a text or paths, which a document answer never matches on", f.path, i)
+		case w.GraphQL && (w.Accept != "" || w.Text != nil || w.Method != "" || w.Path != "" || len(w.Paths) > 0):
+			return fmt.Errorf("%s route %d is a document and names an accept, a text, a method or a path, which a document answer never matches on", f.path, i)
+		case !w.GraphQL && (w.Method == "" || w.Path == "" && len(w.Paths) == 0):
+			return fmt.Errorf("%s route %d names no method or no path, which no request matches", f.path, i)
 		}
 	}
 	return nil
@@ -414,23 +421,21 @@ func (w *wire) payload() []byte {
 	return w.Body
 }
 
-// matches reports whether one recorded response answers this request.
-func (w *wire) matches(r *http.Request, body []byte) bool {
+// declares reports whether the route names this request's form, whatever
+// its accept and its uses left say: a document route any GraphQL document,
+// a REST route its method and one of its paths.
+func (w *wire) declares(r *http.Request, body []byte) bool {
 	if w.GraphQL {
 		return r.Method == http.MethodPost && isGraphQL(body)
 	}
-	if r.Method != w.Method || (w.Accept != "" && r.Header.Get("Accept") != w.Accept) {
-		return false
-	}
-	if w.Path != "" && pathMatches(w.Path, r.URL.EscapedPath()) {
-		return true
-	}
-	for _, p := range w.Paths {
-		if pathMatches(p, r.URL.EscapedPath()) {
-			return true
-		}
-	}
-	return false
+	got := r.URL.EscapedPath()
+	return r.Method == w.Method && (w.Path != "" && pathMatches(w.Path, got) || slices.ContainsFunc(w.Paths, func(p string) bool { return pathMatches(p, got) }))
+}
+
+// matches reports whether one recorded response answers this request: a
+// request it declares, under its accept where it names one.
+func (w *wire) matches(r *http.Request, body []byte) bool {
+	return w.declares(r, body) && (w.Accept == "" || r.Header.Get("Accept") == w.Accept)
 }
 
 // pathMatches compares a route against an arriving path, segment by segment, with

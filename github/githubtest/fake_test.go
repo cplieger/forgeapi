@@ -360,6 +360,7 @@ func TestTheFakeResolvesEveryRefFormGitHubTakes(t *testing.T) {
 	for name, want := range map[string]string{
 		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha, sha[:12]: sha,
 		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged, tagged[:7]: tagged,
+		"HEAD": sha, strings.ToUpper(tagged[:7]): tagged, strings.ToUpper(sha): sha,
 	} {
 		if got, err := c.ResolveRef(t.Context(), ref, name); err != nil || got.SHA != want {
 			t.Errorf("ResolveRef(%q) = (%q, %v), want %s", name, got.SHA, err, want)
@@ -448,6 +449,11 @@ func TestADraftReleaseIsListedOnlyToACallerWithPushAccess(t *testing.T) {
 	readOnly.ID, readOnly.Name, readOnly.Push = 5, "read-only", false
 	f.AddRepo(&readOnly)
 	f.Releases.Add("example/read-only", &githubtest.Release{ID: 44, TagName: "v2.0.0", Draft: true, Author: "example-user", CreatedAt: time.Unix(3, 0)})
+	f.Apps.AddInstallation(&githubtest.Installation{ID: 42, Account: org, Selected: true, Repos: []int64{3}, Permissions: map[string]string{"contents": "write"}})
+	f.Apps.AddInstallation(&githubtest.Installation{ID: 43, Account: org, Selected: true, Repos: []int64{3}, Permissions: map[string]string{"contents": "read"}})
+	f.Apps.AddInstallation(&githubtest.Installation{ID: 44, Account: org, Selected: true, Repos: []int64{5}, Permissions: map[string]string{"contents": "write"}})
+	writer, reader, elsewhere := mintToken(t, f, 42, ""), mintToken(t, f, 43, ""), mintToken(t, f, 44, "")
+	narrowed := mintToken(t, f, 42, `{"permissions":{"contents":"read"}}`)
 	for _, test := range []struct {
 		name, repo, token string
 		drafts            int
@@ -455,6 +461,10 @@ func TestADraftReleaseIsListedOnlyToACallerWithPushAccess(t *testing.T) {
 		{"an anonymous caller", "example/example", "", 0},
 		{"a pusher", "example/example", "ghp_example", 1},
 		{"a reader", "example/read-only", "ghp_example", 0},
+		{"an installation with contents write", "example/example", writer, 1},
+		{"an installation with contents read", "example/example", reader, 0},
+		{"a token narrowed to contents read", "example/example", narrowed, 0},
+		{"an installation the repository is not granted to", "example/example", elsewhere, 0},
 	} {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.APIURL()+"/repos/"+test.repo+"/releases", http.NoBody)
 		if err != nil {
@@ -472,6 +482,83 @@ func TestADraftReleaseIsListedOnlyToACallerWithPushAccess(t *testing.T) {
 		if n := strings.Count(string(body), `"draft":true`); resp.StatusCode != http.StatusOK || n != test.drafts {
 			t.Errorf("the release list to %s = %d with %d drafts, want 200 with %d", test.name, resp.StatusCode, n, test.drafts)
 		}
+	}
+}
+
+// mintToken is an installation token the fake mints for installation id
+// under the App's JWT, body the token request's.
+func mintToken(t *testing.T, f *githubtest.Fake, id int64, body string) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/app/installations/"+strconv.FormatInt(id, 10)+"/access_tokens", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("Setup: NewRequest: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer a.b.c")
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("Setup: minting installation %d's token: %v", id, err)
+	}
+	defer resp.Body.Close()
+	var token struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&token); err != nil || resp.StatusCode != http.StatusCreated || token.Token == "" {
+		t.Fatalf("Setup: minting installation %d's token = %d (%v)", id, resp.StatusCode, err)
+	}
+	return token.Token
+}
+
+// GitHub tags only an object the repository holds: a ref or a tag object
+// naming an id it has no commit of answers 422 "Object does not exist", and
+// a tag object made in one repository names nothing in another
+// (https://docs.github.com/en/rest/git/refs#create-a-reference).
+func TestATagNamingNoCommitOfTheRepositoryIsRefusedAndWritesNothing(t *testing.T) {
+	const absent, elsewhere = "0000000000000000000000000000000000000000", "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	other := repo
+	other.ID, other.Name = 5, "other"
+	f.AddRepo(&other)
+	f.Commits.Add("example/other", &githubtest.Commit{SHA: elsewhere, Branches: []string{"main"}})
+	c := f.Client(t, "ghp_example")
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	for _, target := range []string{absent, elsewhere} {
+		for _, message := range []string{"", "Annotated."} {
+			_, err := c.CreateTag(t.Context(), ref, forgeapi.NewTag{Name: "v9.0.0", Target: target, Message: message})
+			if e := asError(t, err); e.Status != http.StatusUnprocessableEntity {
+				t.Errorf("CreateTag(at %s, message %q) answered %d, want 422", target[:7], message, e.Status)
+			}
+		}
+	}
+	if tags := f.Releases.Tags("example/example"); len(tags) != 1 {
+		t.Errorf("the refused tags left %d tags, want the seeded one: %+v", len(tags), tags)
+	}
+	post := func(repo, path, body string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+repo+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("Setup: NewRequest: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer ghp_example")
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("POST %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		answer, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(answer)
+	}
+	status, made := post("example/other", "/git/tags", `{"tag":"v9.0.0","message":"m","object":"`+elsewhere+`","type":"commit"}`)
+	var object struct {
+		SHA string `json:"sha"`
+	}
+	if status != http.StatusCreated || json.Unmarshal([]byte(made), &object) != nil {
+		t.Fatalf("Setup: the tag object in example/other = %d %s", status, made)
+	}
+	if status, answer := post("example/example", "/git/refs", `{"ref":"refs/tags/v9.0.0","sha":"`+object.SHA+`"}`); status != http.StatusUnprocessableEntity {
+		t.Errorf("a ref in example/example at example/other's tag object = %d %s, want 422", status, answer)
+	}
+	if tags := f.Releases.Tags("example/example"); len(tags) != 1 {
+		t.Errorf("the refused ref left %d tags, want the seeded one", len(tags))
 	}
 }
 
@@ -493,12 +580,12 @@ func TestAPullRequestOpensFromTheBranchNotATagOfTheSameName(t *testing.T) {
 	}
 }
 
-// GitHub takes a status write by commit id, full or abbreviated, and the
-// status belongs to that commit
+// GitHub takes a status write by the commit's id, and the status belongs
+// to that commit
 // (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status).
-func TestAStatusWrittenByAnAbbreviatedIDIsTheCommits(t *testing.T) {
+func TestAStatusWrittenByTheCommitsIDIsTheCommits(t *testing.T) {
 	f := seeded(t, forgeapi.ProductGitHubCom)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/example/example/statuses/"+sha[:12], strings.NewReader(`{"state":"failure","context":"example/short"}`))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/example/example/statuses/"+sha, strings.NewReader(`{"state":"failure","context":"example/full"}`))
 	if err != nil {
 		t.Fatalf("Setup: NewRequest: %v", err)
 	}
@@ -514,7 +601,7 @@ func TestAStatusWrittenByAnAbbreviatedIDIsTheCommits(t *testing.T) {
 	}
 	checks, err := f.Client(t, "ghp_example").CommitStatus(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}, sha)
 	if err != nil || checks.Failing != 1 {
-		t.Errorf("CommitStatus(%s) = (%+v, %v), want the status written by its abbreviation", sha, checks, err)
+		t.Errorf("CommitStatus(%s) = (%+v, %v), want the status written by its id", sha, checks, err)
 	}
 }
 

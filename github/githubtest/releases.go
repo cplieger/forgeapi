@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Release is one release as GitHub's release routes answer it
@@ -65,8 +67,8 @@ type Releases struct {
 	f        *Fake
 	releases map[string][]Release
 	tags     map[string][]Tag
-	// objects is each tag object a tag object write made, by its id, until
-	// a ref names it.
+	// objects is each tag object a tag object write made, by its
+	// repository and id ("owner/name@id"), until a ref names it.
 	objects map[string]Tag
 	mu      sync.Mutex
 	lastID  int64
@@ -120,29 +122,29 @@ func (s *Releases) Tags(repo string) []Tag {
 	return slices.Clone(s.tags[repo])
 }
 
-func (s *Releases) routes(m *http.ServeMux) {
+func (s *Releases) routes(m *seam.Mux) {
 	const one = "/repos/{owner}/{repo}/releases/{release_id}"
-	m.HandleFunc("GET /repos/{owner}/{repo}/releases", s.f.inReadableRepo(s.list))
+	m.HandleFunc("GET /repos/{owner}/{repo}/releases", s.f.withRepo(s.list))
 	m.HandleFunc("POST /repos/{owner}/{repo}/releases", s.f.writing(s.create))
-	m.HandleFunc("GET /repos/{owner}/{repo}/releases/latest", s.f.inReadableRepo(s.latest))
-	m.HandleFunc("GET /repos/{owner}/{repo}/releases/tags/{tag}", s.f.inReadableRepo(s.byTag))
+	m.HandleFunc("GET /repos/{owner}/{repo}/releases/latest", s.f.withRepo(s.latest))
+	m.HandleFunc("GET /repos/{owner}/{repo}/releases/tags/{tag}", s.f.withRepo(s.byTag))
 	m.HandleFunc("PATCH "+one, s.f.writing(s.withRelease(s.update)))
 	m.HandleFunc("DELETE "+one, s.f.writing(s.withRelease(s.remove)))
 	m.HandleFunc("POST "+uploadPrefix+one+"/assets", s.f.writing(s.withRelease(s.upload)))
 	m.HandleFunc("DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}", s.f.writing(s.deleteAsset))
-	m.HandleFunc("GET /repos/{owner}/{repo}/tags", s.f.inReadableRepo(s.listTags))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/matching-refs/{ref...}", s.f.inReadableRepo(s.matchingRefs))
+	m.HandleFunc("GET /repos/{owner}/{repo}/tags", s.f.withRepo(s.listTags))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/matching-refs/{ref...}", s.f.withRepo(s.matchingRefs))
 	m.HandleFunc("POST /repos/{owner}/{repo}/git/tags", s.f.writing(s.createObject))
 	m.HandleFunc("POST /repos/{owner}/{repo}/git/refs", s.f.writing(s.createRef))
 	m.HandleFunc("DELETE /repos/{owner}/{repo}/git/refs/tags/{tag...}", s.f.writing(s.deleteRef))
 }
 
 // list answers the repository's releases newest first, its drafts only to
-// a caller with push access, a token on a repository whose Push or Admin
-// the fake holds (https://docs.github.com/en/rest/releases/releases#list-releases:
-// "Only users with push access will receive listings for draft releases").
+// a caller with push access ([Fake.pushes];
+// https://docs.github.com/en/rest/releases/releases#list-releases: "Only
+// users with push access will receive listings for draft releases").
 func (s *Releases) list(w http.ResponseWriter, r *http.Request, repo *Repo) {
-	drafts := r.Header.Get("Authorization") != "" && (repo.Push || repo.Admin)
+	drafts := s.f.pushes(s.f.callerOf(r), repo)
 	s.mu.Lock()
 	held := s.releases[repoOf(r)]
 	rows := make([]map[string]any, 0, len(held))
@@ -399,8 +401,9 @@ func (f *Fake) refRecord(repo string, t *Tag) map[string]any {
 	return map[string]any{"ref": ref, keyNodeID: "MDM6UmVmMQ==", keyURL: f.APIURL() + "/repos/" + repo + "/git/" + ref, keyObject: object}
 }
 
-// createObject makes an annotated tag's tag object, held until a ref names
-// it (https://docs.github.com/en/rest/git/tags#create-a-tag-object).
+// createObject makes an annotated tag's tag object of a commit the
+// repository holds, held until a ref names it, 422 for another id
+// (https://docs.github.com/en/rest/git/tags#create-a-tag-object).
 func (s *Releases) createObject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Tag     string `json:"tag"`
@@ -408,11 +411,15 @@ func (s *Releases) createObject(w http.ResponseWriter, r *http.Request) {
 		Object  string `json:"object"`
 		Type    string `json:"type"`
 	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Tag == "" || body.Object == "" || body.Type != keyCommit {
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Tag == "" || body.Type != keyCommit {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return
 	}
-	now, login := s.f.now(), s.f.login()
+	if !s.f.Commits.holds(r, body.Object) {
+		raw(w, http.StatusUnprocessableEntity, noObjectBody)
+		return
+	}
+	now, login, repo := s.f.now(), s.f.login(), repoOf(r)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastID++
@@ -420,8 +427,7 @@ func (s *Releases) createObject(w http.ResponseWriter, r *http.Request) {
 	if s.objects == nil {
 		s.objects = map[string]Tag{}
 	}
-	s.objects[sha] = Tag{Name: body.Tag, Commit: body.Object, Message: body.Message, Annotated: true}
-	repo := repoOf(r)
+	s.objects[repo+"@"+sha] = Tag{Name: body.Tag, Commit: body.Object, Message: body.Message, Annotated: true}
 	sendAt(w, http.StatusCreated, map[string]any{
 		keyNodeID: "TO_" + sha, keySHA: sha, keyURL: s.f.APIURL() + "/repos/" + repo + "/git/tags/" + sha,
 		keyTag: body.Tag, keyMessage: body.Message,
@@ -431,8 +437,9 @@ func (s *Releases) createObject(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// createRef adds the tag a refs/tags/ ref names, at a commit or at a tag
-// object the fake made, 422 where the ref exists
+// createRef adds the tag a refs/tags/ ref names, at a commit of the
+// repository or at a tag object the fake made in it, 422 where the ref
+// exists or the id names neither
 // (https://docs.github.com/en/rest/git/refs#create-a-reference).
 func (s *Releases) createRef(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -440,19 +447,25 @@ func (s *Releases) createRef(w http.ResponseWriter, r *http.Request) {
 		SHA string `json:"sha"`
 	}
 	const prefix = "refs/tags/"
-	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Ref) <= len(prefix) || body.Ref[:len(prefix)] != prefix || len(body.SHA) != 40 {
+	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Ref) <= len(prefix) || body.Ref[:len(prefix)] != prefix {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return
 	}
+	commit := s.f.Commits.holds(r, body.SHA)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	repo := repoOf(r)
+	object, annotated := s.objects[repo+"@"+body.SHA]
+	if !commit && !annotated {
+		raw(w, http.StatusUnprocessableEntity, noObjectBody)
+		return
+	}
 	t := Tag{Name: body.Ref[len(prefix):], Commit: body.SHA}
 	if slices.ContainsFunc(s.tags[repo], func(have Tag) bool { return have.Name == t.Name }) {
 		raw(w, http.StatusUnprocessableEntity, `{"message":"Reference already exists","documentation_url":"https://docs.github.com/rest/git/refs#create-a-reference","status":"422"}`)
 		return
 	}
-	if object, ok := s.objects[body.SHA]; ok {
+	if annotated {
 		t = object
 	}
 	if s.tags == nil {

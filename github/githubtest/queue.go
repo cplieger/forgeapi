@@ -147,7 +147,8 @@ func (m *Merge) HideInStack(repo string, number int) {
 }
 
 // addressed is the repository a document addressed to owner/name answers,
-// false where the fake holds none, counting the document answered.
+// false where the fake holds none the caller may read, counting the
+// document answered.
 func (m *Merge) addressed(v *docVariables) (string, Repo, bool) {
 	m.mu.Lock()
 	repo, id := v.Owner+"/"+v.Name, int64(0)
@@ -156,7 +157,7 @@ func (m *Merge) addressed(v *docVariables) (string, Repo, bool) {
 	}
 	m.answered++
 	m.mu.Unlock()
-	r, ok := m.f.docRepo(repo)
+	r, ok := m.f.docRepo(v, repo)
 	if id != 0 {
 		r.ID = id
 	}

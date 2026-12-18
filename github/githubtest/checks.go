@@ -106,20 +106,38 @@ func (s *Commits) Statuses(repo, sha string) []Status {
 	return slices.Clone(s.statuses[repo+"@"+sha])
 }
 
-func (s *Commits) routes(m *http.ServeMux) {
-	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", s.f.inReadableRepo(s.read))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.f.inReadableRepo(s.object))
+func (s *Commits) routes(m *seam.Mux) {
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", s.f.withRepo(s.read))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.f.withRepo(s.object))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
 }
 
 // revisions is repo's commits, branches and tags as its routes resolve a
 // ref; s.mu is held, and Releases.mu is taken after it.
-func (s *Commits) revisions(repo string) seam.Revisions[Commit] {
+func (s *Commits) revisions(repo *Repo) seam.Revisions[Commit] {
+	name := repo.Owner.Login + "/" + repo.Name
 	tags := map[string]string{}
-	for _, t := range s.f.Releases.Tags(repo) {
+	for _, t := range s.f.Releases.Tags(name) {
 		tags[t.Name] = t.Commit
 	}
-	return seam.Revisions[Commit]{Commits: s.commits[repo], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches }, Tags: tags}
+	return seam.Revisions[Commit]{
+		Commits: s.commits[name], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
+		Tags: tags, Head: repo.DefaultBranch,
+	}
+}
+
+// holds reports whether sha is the whole id of a commit of the repository
+// r was admitted on, as the git data routes take one; Commits.mu is taken
+// here, before any Releases.mu.
+func (s *Commits) holds(r *http.Request, sha string) bool {
+	if len(sha) != 40 {
+		return false
+	}
+	repo := admitted(r)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.revisions(&repo).Commit(sha)
+	return ok
 }
 
 // noCommit answers GitHub's refusal of a ref naming no commit, at the
@@ -130,9 +148,9 @@ func noCommit(w http.ResponseWriter, ref, page string) {
 
 // read answers the commit a revision names, its id alone under [shaMedia],
 // 422 where none (https://docs.github.com/en/rest/commits/commits#get-a-commit).
-func (s *Commits) read(w http.ResponseWriter, r *http.Request, _ *Repo) {
+func (s *Commits) read(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	s.mu.Lock()
-	c, ok := s.revisions(repoOf(r)).Revision(r.PathValue("ref"))
+	c, ok := s.revisions(repo).Revision(r.PathValue("ref"))
 	s.mu.Unlock()
 	switch {
 	case !ok:
@@ -151,9 +169,9 @@ func (s *Commits) read(w http.ResponseWriter, r *http.Request, _ *Repo) {
 
 // object answers the git commit object a commit id names, 404 where the
 // fake holds none (https://docs.github.com/en/rest/git/commits#get-a-commit-object).
-func (s *Commits) object(w http.ResponseWriter, r *http.Request, _ *Repo) {
+func (s *Commits) object(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	s.mu.Lock()
-	c, ok := s.revisions(repoOf(r)).Commit(r.PathValue(keySHA))
+	c, ok := s.revisions(repo).Commit(r.PathValue(keySHA))
 	s.mu.Unlock()
 	if !ok {
 		raw(w, http.StatusNotFound, errorBody(http.StatusNotFound))
@@ -198,8 +216,8 @@ func (s *Commits) setStatus(w http.ResponseWriter, r *http.Request) {
 	now, login, userID := s.f.now(), s.f.login(), s.f.userID()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	repo := repoOf(r)
-	c, ok := s.revisions(repo).Commit(r.PathValue(keySHA))
+	repo, held := repoOf(r), admitted(r)
+	c, ok := s.revisions(&held).Commit(r.PathValue(keySHA))
 	if !ok {
 		noCommit(w, r.PathValue(keySHA), "https://docs.github.com/rest/commits/statuses#create-a-commit-status")
 		return
@@ -223,14 +241,14 @@ func (s *Commits) setStatus(w http.ResponseWriter, r *http.Request) {
 // of them under first and after, with the whole set's counts by state.
 func (f *Fake) rollup(w http.ResponseWriter, v *docVariables) {
 	repo := v.Owner + "/" + v.Name
-	r, ok := f.docRepo(repo)
+	r, ok := f.docRepo(v, repo)
 	if !ok {
 		f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
 		return
 	}
 	s := f.Commits
 	s.mu.Lock()
-	c, found := s.revisions(repo).Revision(v.Ref)
+	c, found := s.revisions(&r).Revision(v.Ref)
 	s.mu.Unlock()
 	data := map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: repo, keyObject: nil}
 	if found {

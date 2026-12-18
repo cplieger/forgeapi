@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Release is one release a [Fake] serves
@@ -128,7 +130,7 @@ func (s *Releases) tagCommits(repo string) map[string]string {
 	return out
 }
 
-func (s *Releases) routes(m *http.ServeMux) {
+func (s *Releases) routes(m *seam.Mux) {
 	const base = "/repos/{owner}/{repo}/releases"
 	in := s.f.inRepo
 	m.HandleFunc("GET "+base, in(s.list))
@@ -237,9 +239,9 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request, repo string) {
 		x, _ := s.f.Repo(owner, name)
 		body.Target = x.DefaultBranch
 	}
-	now, login, id, tags := s.f.now(), s.f.login(), s.f.nextID(), s.tagCommits(repo)
+	now, login, id, refs := s.f.now(), s.f.login(), s.f.nextID(), s.f.headsOf(repo)
 	s.f.Checks.mu.Lock()
-	c, ok := s.f.Checks.revisions(repo, tags).Revision(body.Target)
+	c, ok := s.f.Checks.revisions(repo, refs).Revision(body.Target)
 	s.f.Checks.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -469,9 +471,9 @@ func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, repo string
 		x, _ := s.f.Repo(owner, name)
 		body.Target = x.DefaultBranch
 	}
-	tags := s.tagCommits(repo)
+	refs := s.f.headsOf(repo)
 	s.f.Checks.mu.Lock()
-	c, ok := s.f.Checks.revisions(repo, tags).Revision(body.Target)
+	c, ok := s.f.Checks.revisions(repo, refs).Revision(body.Target)
 	s.f.Checks.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusNotFound, "target not found: "+body.Target)

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Issue is one issue or, with PullRequest set, one pull request's issue
@@ -104,7 +106,7 @@ func (s *Issues) Labels(scope string) []Label {
 	return slices.Clone(s.labels[scope])
 }
 
-func (s *Issues) routes(m *http.ServeMux) {
+func (s *Issues) routes(m *seam.Mux) {
 	const one = "/repos/{owner}/{repo}/issues/{index}"
 	in := s.f.inRepo
 	m.HandleFunc("GET /repos/issues/search", authed(s.search))
@@ -126,22 +128,11 @@ func (s *Issues) routes(m *http.ServeMux) {
 	m.HandleFunc("GET /orgs/{org}/labels", s.orgLabels)
 }
 
-// inRepo answers the route's readable repository's "owner/name" to next,
-// 404 where none.
+// inRepo hands next the "owner/name" of the repository
+// [Fake.inRepository] admitted.
 func (f *Fake) inRepo(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		i := f.repoAt(r.PathValue("owner"), r.PathValue("repo"))
-		ok := i >= 0 && readable(r, &f.repos[i])
-		var full string
-		if ok {
-			full = f.repos[i].Owner + "/" + f.repos[i].Name
-		}
-		f.mu.Unlock()
-		if !ok {
-			notFound(w)
-			return
-		}
+		full, _ := r.Context().Value(repoKey{}).(string)
 		next(w, r, full)
 	}
 }

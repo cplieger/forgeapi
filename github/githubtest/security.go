@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // AlertClass is the route segment of one class of security alerts.
@@ -128,7 +130,7 @@ func number(r map[string]any) int {
 	return 0
 }
 
-func (s *Security) routes(m *http.ServeMux) {
+func (s *Security) routes(m *seam.Mux) {
 	for _, class := range []AlertClass{AlertCode, AlertDependabot, AlertSecret} {
 		m.HandleFunc("GET /repos/{owner}/{repo}/"+string(class)+"/alerts", authed(func(w http.ResponseWriter, r *http.Request) { s.list(w, r, class) }))
 		m.HandleFunc("GET /repos/{owner}/{repo}/"+string(class)+"/alerts/{number}", authed(func(w http.ResponseWriter, r *http.Request) { s.one(w, r, class) }))

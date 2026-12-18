@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Release is one release a [Fake] serves
@@ -123,7 +125,7 @@ func tagIndex(tags []Tag) map[string]string {
 	return out
 }
 
-func (s *Releases) routes(m *http.ServeMux) {
+func (s *Releases) routes(m *seam.Mux) {
 	const one = "/projects/{id}/releases/{tag_name}"
 	in := s.f.inProject
 	m.HandleFunc("GET /projects/{id}/releases", in(s.list))
@@ -236,7 +238,7 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request, p project) {
 			return
 		}
 		var ok bool
-		if t, ok = s.makeTag(p.id, body.TagName, body.Ref, body.TagMessage, now); !ok {
+		if t, ok = s.makeTag(p, body.TagName, body.Ref, body.TagMessage, now); !ok {
 			apiError(w, http.StatusBadRequest, "Target "+body.Ref+" is invalid")
 			return
 		}
@@ -364,10 +366,10 @@ func (s *Releases) tagNamed(projectID int64, name string) (Tag, bool) {
 // commit the fake holds; s.mu is held
 // (https://docs.gitlab.com/api/tags/#create-a-tag: "Create a tag from a
 // commit SHA, another tag name, or branch name").
-func (s *Releases) makeTag(projectID int64, name, ref, message string, now time.Time) (Tag, bool) {
-	tags := tagIndex(s.tags[projectID])
+func (s *Releases) makeTag(p project, name, ref, message string, now time.Time) (Tag, bool) {
+	tags := tagIndex(s.tags[p.id])
 	s.f.Pipelines.mu.Lock()
-	c, ok := s.f.Pipelines.revisions(projectID, tags).Revision(ref)
+	c, ok := s.f.Pipelines.revisions(p, tags).Revision(ref)
 	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		return Tag{}, false
@@ -379,7 +381,7 @@ func (s *Releases) makeTag(projectID int64, name, ref, message string, now time.
 	if s.tags == nil {
 		s.tags = map[int64][]Tag{}
 	}
-	s.tags[projectID] = append(s.tags[projectID], t)
+	s.tags[p.id] = append(s.tags[p.id], t)
 	return t, true
 }
 
@@ -408,7 +410,7 @@ func (s *Releases) tagRecord(p project, t *Tag) map[string]any {
 		release = map[string]any{keyTagName: t.Name, keyDescription: s.releases[p.id][i].Description}
 	}
 	s.f.Pipelines.mu.Lock()
-	c, ok := s.f.Pipelines.revisions(p.id, nil).Commit(t.Commit)
+	c, ok := s.f.Pipelines.revisions(p, nil).Commit(t.Commit)
 	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		c = Commit{SHA: t.Commit}
@@ -439,7 +441,7 @@ func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, p project) 
 		apiError(w, http.StatusBadRequest, "Tag "+body.TagName+" already exists")
 		return
 	}
-	t, ok := s.makeTag(p.id, body.TagName, body.Ref, body.Message, now)
+	t, ok := s.makeTag(p, body.TagName, body.Ref, body.Message, now)
 	if !ok {
 		apiError(w, http.StatusBadRequest, "Target "+body.Ref+" is invalid")
 		return

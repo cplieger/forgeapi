@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Label is one label as GitHub's issue routes answer it
@@ -111,7 +113,7 @@ func (s *Issues) Labels(repo string) []Label {
 	return slices.Clone(s.labels[repo])
 }
 
-func (s *Issues) routes(m *http.ServeMux) {
+func (s *Issues) routes(m *seam.Mux) {
 	const issue = "/repos/{owner}/{repo}/issues/{issue_number}"
 	m.HandleFunc("GET /repos/{owner}/{repo}/issues", authed(s.list))
 	m.HandleFunc("POST /repos/{owner}/{repo}/issues", s.f.writing(s.create))
@@ -535,16 +537,18 @@ func (f *Fake) issueRecord(repo string, is *Issue) map[string]any {
 }
 
 // issueSearch answers the IssueMine document: the issues across the
-// fake's repositories its query's qualifiers select, of type:issue,
+// repositories the caller may read that its query's qualifiers select, of type:issue,
 // author:@me or user:<owner>, and state:open or state:closed
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests).
 func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
-	login := f.login()
+	login, readable := f.login(), f.readable(v.caller)
 	s := f.Issues
 	s.mu.Lock()
 	repos := make([]string, 0, len(s.held))
 	for repo := range s.held {
-		repos = append(repos, repo)
+		if _, ok := readable[repo]; ok {
+			repos = append(repos, repo)
+		}
 	}
 	slices.Sort(repos)
 	var nodes []map[string]any

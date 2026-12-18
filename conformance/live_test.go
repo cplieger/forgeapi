@@ -114,9 +114,9 @@ func (c *counting) keep(r *http.Request) error {
 	return nil
 }
 
-// liveVersionTwice lets f's version route answer twice: the live lane's
-// connection reads the version twice before a case's own request, where the
-// offline case's reads it once, and a declared route answers only as often
+// liveVersionTwice lets f's version route answer twice: a live case reads
+// the version once in [liveMajor] and once as its connection opens, where
+// the offline case reads it once, and a declared route answers only as often
 // as it says.
 func liveVersionTwice(f *fixture) {
 	for i := range f.Routes {

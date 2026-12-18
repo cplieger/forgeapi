@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Issue is one issue a [Fake] serves
@@ -109,7 +110,7 @@ func (s *Issues) Labels(projectID int64) []Label {
 	return slices.Clone(s.labels[projectID])
 }
 
-func (s *Issues) routes(m *http.ServeMux) {
+func (s *Issues) routes(m *seam.Mux) {
 	const one = "/projects/{id}/issues/{iid}"
 	m.HandleFunc("GET /issues", authed(s.listMine))
 	m.HandleFunc("GET /groups/{id}/issues", s.listGroup)
@@ -128,6 +129,7 @@ func (s *Issues) routes(m *http.ServeMux) {
 // full path.
 type project struct {
 	path string
+	head string
 	id   int64
 }
 
@@ -144,7 +146,7 @@ func (f *Fake) inProject(next func(http.ResponseWriter, *http.Request, project))
 		var p project
 		ok := i >= 0 && readable(r, &f.projects[i])
 		if ok {
-			p = project{id: f.projects[i].ID, path: f.projects[i].Path}
+			p = project{id: f.projects[i].ID, path: f.projects[i].Path, head: f.projects[i].DefaultBranch}
 		}
 		f.mu.Unlock()
 		if !ok {

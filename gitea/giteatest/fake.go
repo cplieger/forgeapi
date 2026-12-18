@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 	"github.com/cplieger/go/masked"
 )
 
@@ -183,8 +184,11 @@ type Fake struct {
 	// Pulls is the repositories' pull requests and their reviews.
 	Pulls *Pulls
 
-	srv       *httptest.Server
-	mux       *http.ServeMux
+	srv *httptest.Server
+	// mux is the route table, and handler serves it behind the repository
+	// gate, [Fake.inRepository].
+	mux       *seam.Mux
+	handler   http.Handler
 	overrides map[string]reply
 	user      *User
 	mount     string
@@ -434,11 +438,11 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.URL.Path, in.URL.RawPath = decoded, escaped
-	f.mux.ServeHTTP(w, in)
+	f.handler.ServeHTTP(w, in)
 }
 
 func (f *Fake) routes() {
-	m := http.NewServeMux()
+	m := new(seam.Mux)
 	m.HandleFunc(swaggerKey, f.swagger)
 	m.HandleFunc("GET /version", f.versionRead)
 	m.HandleFunc("GET /settings/api", f.settings)
@@ -460,7 +464,44 @@ func (f *Fake) routes() {
 	f.Pulls.writeRoutes(m)
 	f.Pulls.reviewRoutes(m)
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
-	f.mux = m
+	gate := f.inRepository(m)
+	served := http.NewServeMux()
+	served.Handle(repoRoot, gate)
+	served.Handle(repoRoot+"/", gate)
+	served.Handle("/repos/issues/search", m)
+	served.Handle("/", m)
+	f.mux, f.handler = m, served
+}
+
+// repoRoot is the path every repository route starts with.
+const repoRoot = "/repos/{owner}/{repo}"
+
+// repoKey is the request context key under which [Fake.inRepository]
+// hands a route its repository's owner/name.
+type repoKey struct{}
+
+// inRepository serves next every request on a repository, the repository
+// itself and every route below it, and answers 404 where the fake holds
+// none of that name or the caller may not read it, before any token check,
+// as both products assign the repository before a route's own checks
+// (gitea-src routers/api/v1/api.go, the repository group's
+// repoAssignment); next reads the repository's name through
+// [Fake.inRepo].
+func (f *Fake) inRepository(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		i := f.repoAt(r.PathValue("owner"), r.PathValue("repo"))
+		var full string
+		if i >= 0 && readable(r, &f.repos[i]) {
+			full = f.repos[i].Owner + "/" + f.repos[i].Name
+		}
+		f.mu.Unlock()
+		if full == "" {
+			notFound(w)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), repoKey{}, full)))
+	})
 }
 
 // authed answers a request carrying no token 401, as the products answer a

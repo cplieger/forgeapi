@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // PullRequest is one pull request as GitHub's PullRequest GraphQL type
@@ -179,7 +181,7 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 // requests in the states asked, newest update first.
 func (s *Pulls) list(w http.ResponseWriter, v *docVariables) {
 	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(repo)
+	r, ok := s.f.docRepo(v, repo)
 	if !ok {
 		s.f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
 		return
@@ -212,7 +214,7 @@ func (s *Pulls) list(w http.ResponseWriter, v *docVariables) {
 // checksAfter.
 func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(repo)
+	r, ok := s.f.docRepo(v, repo)
 	if !ok {
 		s.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
 		return
@@ -233,13 +235,13 @@ func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
 	s.f.sendDocument(w, 1, map[string]any{keyRepository: data})
 }
 
-// search answers the PRMine document: the pull requests across the fake's
-// repositories its query's qualifiers select, of type:pr, author:@me or
+// search answers the PRMine document: the pull requests across the
+// repositories the caller may read that its query's qualifiers select, of type:pr, author:@me or
 // user:<owner>, user-review-requested:@me and state:open
 // (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests),
 // each row naming its repository.
 func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
-	login := s.f.login()
+	login, readable := s.f.login(), s.f.readable(v.caller)
 	s.mu.Lock()
 	repos := slices.Sorted(maps.Keys(s.held))
 	type hit struct {
@@ -248,6 +250,9 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 	}
 	var hits []hit
 	for _, repo := range repos {
+		if _, ok := readable[repo]; !ok {
+			continue
+		}
 		for i := range s.held[repo] {
 			if pullMatches(v.Query, login, repo, &s.held[repo][i]) {
 				hits = append(hits, hit{repo, s.held[repo][i]})
@@ -260,9 +265,8 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 	one.First, one.After = 1, nil
 	nodes := make([]map[string]any, 0, end-start)
 	for i := start; i < end; i++ {
-		r, _ := s.f.docRepo(hits[i].repo)
 		node := s.node(hits[i].repo, &hits[i].pr, &one)
-		node[typename], node[keyRepository] = "PullRequest", map[string]any{keyDatabaseID: r.ID, keyNameWithOwner: hits[i].repo}
+		node[typename], node[keyRepository] = "PullRequest", map[string]any{keyDatabaseID: readable[hits[i].repo].ID, keyNameWithOwner: hits[i].repo}
 		nodes = append(nodes, node)
 	}
 	s.f.sendDocument(w, v.First, map[string]any{"search": map[string]any{
@@ -306,7 +310,7 @@ func pullMatches(q, login, repo string, pr *PullRequest) bool {
 
 // restRoutes routes the pull request REST routes: the record read, the
 // creation and the update.
-func (s *Pulls) restRoutes(m *http.ServeMux) {
+func (s *Pulls) restRoutes(m *seam.Mux) {
 	const pull = "/repos/{owner}/{repo}/pulls/{pull_number}"
 	m.HandleFunc("GET "+pull, authed(s.withPull(s.readRecord)))
 	m.HandleFunc("POST /repos/{owner}/{repo}/pulls", s.f.writing(s.create))
@@ -462,7 +466,7 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 	}
 	side := func(ref, sha, full string) map[string]any {
 		var r any
-		if x, ok := s.f.docRepo(full); ok {
+		if x, ok := s.f.heldRepo(full); ok {
 			r = map[string]any{keyID: x.ID, keyFullName: full}
 		}
 		return map[string]any{"ref": ref, keySHA: sha, "repo": r}
@@ -517,10 +521,10 @@ func (s *Pulls) create(w http.ResponseWriter, r *http.Request) {
 		Base  string `json:"base"`
 		Draft bool   `json:"draft"`
 	}
-	repo := repoOf(r)
+	repo, held := repoOf(r), admitted(r)
 	decoded := json.NewDecoder(r.Body).Decode(&body) == nil
 	s.f.Commits.mu.Lock()
-	head, found := s.f.Commits.revisions(repo).Branch(body.Head)
+	head, found := s.f.Commits.revisions(&held).Branch(body.Head)
 	s.f.Commits.mu.Unlock()
 	if !decoded || body.Title == "" || body.Base == "" || !found {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))

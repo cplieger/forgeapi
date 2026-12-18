@@ -259,7 +259,6 @@ func TestDeleteRunnerGroupReadsAGroupAlreadyDeletedAsDeleted(t *testing.T) {
 func TestARunnerGroupsRepositoriesAreReadAndSetWhole(t *testing.T) {
 	c, f := dotCom(t, forgeapi.WithMutationInterval(0))
 	octocat := forgeapi.Owner{ForgeID: 1, Login: "octocat", Kind: forgeapi.OwnerUser}
-	f.AddRepo(&githubtest.Repo{ID: 1296269, Name: "Hello-World", Owner: octocat})
 	f.AddRepo(&githubtest.Repo{ID: 1296270, Name: "Spoon-Knife", Owner: octocat})
 	f.Actions.AddRunnerGroup("octo-org", &githubtest.RunnerGroup{ID: 2, Name: "octo-runner-group", Visibility: "selected"})
 	if err := actions.SetRunnerGroupRepos(t.Context(), c, "octo-org", 2, []int64{1296270, 1296269}); err != nil {

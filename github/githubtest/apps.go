@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Apps is a [Fake]'s GitHub App state: the App, its installations, the
@@ -78,9 +79,11 @@ type Manifest struct {
 	App           App
 }
 
-// grant is one minted token's reach: its installation, and the ids of the
-// repositories it was narrowed to, nil for the installation's whole reach.
+// grant is one minted token's reach: its installation, the ids of the
+// repositories it was narrowed to, nil for the installation's whole reach,
+// and the permissions it was minted with.
 type grant struct {
+	permissions  map[string]string
 	repos        []int64
 	installation int64
 }
@@ -149,7 +152,7 @@ func (a *Apps) Minted() int {
 	return a.minted
 }
 
-func (a *Apps) routes(m *http.ServeMux) {
+func (a *Apps) routes(m *seam.Mux) {
 	const installation = "/app/installations/{installation_id}"
 	const userRepos = "/user/installations/{installation_id}/repositories"
 	m.HandleFunc("POST "+installation+"/access_tokens", appJWT(a.mint))
@@ -252,11 +255,9 @@ func (a *Apps) granted(g grant) []Repo {
 	return reach
 }
 
-// reaches reports whether auth reaches repository id: any token the fake
-// did not mint, or an installation token whose grant holds it.
-func (a *Apps) reaches(auth string, id int64) bool {
-	g, ok := a.grantOf(auth)
-	return !ok || slices.ContainsFunc(a.granted(g), func(r Repo) bool { return r.ID == id })
+// holds reports whether g's token reaches repository id.
+func (a *Apps) holds(g grant, id int64) bool {
+	return slices.ContainsFunc(a.granted(g), func(r Repo) bool { return r.ID == id })
 }
 
 // mint answers a token request: the permissions asked for, or the
@@ -308,7 +309,7 @@ func (a *Apps) mint(w http.ResponseWriter, r *http.Request) {
 	if a.tokens == nil {
 		a.tokens = map[string]grant{}
 	}
-	a.tokens[tok] = grant{installation: in.ID, repos: ids}
+	a.tokens[tok] = grant{installation: in.ID, repos: ids, permissions: maps.Clone(perms)}
 	a.mu.Unlock()
 	answer := map[string]any{
 		"token":                tok,

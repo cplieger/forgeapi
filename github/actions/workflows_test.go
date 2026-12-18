@@ -151,7 +151,7 @@ func TestDispatchWorkflowAnswersTheRunGitHubStarted(t *testing.T) {
 // TestDispatchWorkflowOnGHESAsksForNoRun: no GHES description's dispatch
 // body takes return_run_details, and its answer is 204 alone.
 func TestDispatchWorkflowOnGHESAsksForNoRun(t *testing.T) {
-	f := githubtest.New(t, forgeapi.ProductGHES)
+	f := holding(t, forgeapi.ProductGHES)
 	f.Actions.AddWorkflow("octo-org/octo-repo", &githubtest.Workflow{ID: 161335, Name: "CI", Path: ".github/workflows/blank.yaml", State: "active"})
 	got, err := actions.DispatchWorkflow(t.Context(), f.Client(t, token), octoRepo, "blank.yaml", &actions.Dispatch{Ref: "main"})
 	if err != nil || got != (actions.Dispatched{}) {
@@ -239,7 +239,7 @@ func TestWorkflowUsageAnswersTheDocumentedFigures(t *testing.T) {
 // TestWorkflowUsageIsServedOnGitHubComAlone: no GHES description lists the
 // timing route (3.15 to 3.20).
 func TestWorkflowUsageIsServedOnGitHubComAlone(t *testing.T) {
-	f := githubtest.New(t, forgeapi.ProductGHES)
+	f := holding(t, forgeapi.ProductGHES)
 	client := f.Client(t, token)
 	_, err := actions.WorkflowUsage(t.Context(), client, octoRepo, "161335")
 	if e := asError(t, err); e.Kind != forgeapi.KindUnsupported || e.Code != forgeapi.CodeCapabilityUnsupported {

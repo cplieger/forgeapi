@@ -392,6 +392,7 @@ func TestTheFakeResolvesEveryRefFormTheGiteaFamilyTakes(t *testing.T) {
 			for ref, want := range map[string]string{
 				sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha, sha[:12]: sha,
 				tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged, tagged[:7]: tagged,
+				"HEAD": sha, strings.ToUpper(tagged[:7]): tagged, strings.ToUpper(sha): sha,
 			} {
 				if got, err := c.ResolveRef(t.Context(), exampleRef, ref); err != nil || got.SHA != want {
 					t.Errorf("ResolveRef(%q) = (%q, %v), want %s", ref, got.SHA, err, want)
@@ -441,11 +442,29 @@ func TestTheFakeTagsFromAnotherTagAndOpensAPullRequestBetweenBranches(t *testing
 			if err != nil || pr.HeadSHA != sha {
 				t.Errorf("CreatePR from example-other = (%q, %v), want the branch's head %s, not the tag's", pr.HeadSHA, err, sha)
 			}
-			for head, status := range map[string]int{"heavy": http.StatusUnprocessableEntity, tagged: http.StatusUnprocessableEntity, "gone": http.StatusNotFound} {
+			for head, status := range map[string]int{
+				"heavy": http.StatusUnprocessableEntity, tagged: http.StatusUnprocessableEntity, tagged[:8]: http.StatusUnprocessableEntity,
+				"main": http.StatusUnprocessableEntity, "gone": http.StatusNotFound, "heads/example-other": http.StatusNotFound,
+				"HEAD": http.StatusNotFound, strings.ToUpper(tagged[:8]): http.StatusNotFound, "0000000000000000000000000000000000000000": http.StatusNotFound,
+			} {
 				_, err := c.CreatePR(t.Context(), exampleRef, forgeapi.NewPullRequest{SourceBranch: head, TargetBranch: "main", Title: "Not a branch"})
 				if e := asError(t, err); e.Status != status {
 					t.Errorf("CreatePR from %s answered %d, want %d", head, e.Status, status)
 				}
+			}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.APIURL()+"/repos/"+repo+"/pulls", strings.NewReader(`{"title":"Full ref","head":"refs/heads/main","base":"example-other"}`))
+			if err != nil {
+				t.Fatalf("Setup: NewRequest: %v", err)
+			}
+			req.Header.Set("Authorization", "token example-token")
+			resp, err := http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				t.Fatalf("POST the pull request: %v", err)
+			}
+			defer resp.Body.Close()
+			opened, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusCreated || !strings.Contains(string(opened), `"ref":"main"`) {
+				t.Errorf("a pull request from refs/heads/main = %d %s, want 201 from the branch main", resp.StatusCode, opened)
 			}
 		})
 	}

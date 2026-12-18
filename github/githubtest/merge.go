@@ -56,7 +56,7 @@ func stackOf(pr *PullRequest) any {
 // queue and stack entry, null where the repository holds no such number.
 func (s *Pulls) target(w http.ResponseWriter, v *docVariables) {
 	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(repo)
+	r, ok := s.f.docRepo(v, repo)
 	if !ok {
 		s.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
 		return
@@ -209,7 +209,7 @@ func mergeResult(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
 // holds no such number.
 func (s *Pulls) state(w http.ResponseWriter, v *docVariables) {
 	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(repo)
+	r, ok := s.f.docRepo(v, repo)
 	if !ok {
 		s.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
 		return

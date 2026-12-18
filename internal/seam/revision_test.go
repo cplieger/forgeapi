@@ -10,7 +10,7 @@ type revisionCommit struct {
 func revisions() Revisions[revisionCommit] {
 	commits := []revisionCommit{
 		{sha: "1111111111111111111111111111111111111111", branches: []string{"main", "tags/odd"}},
-		{sha: "2222222222222222222222222222222222222222", branches: []string{"v1", "3333"}},
+		{sha: "2222222222222222222222222222222222222222", branches: []string{"v1", "3333", "ABCDEF0000000000000000000000000000000000"}},
 		{sha: "3333333333333333333333333333333333333333"},
 		{sha: "abcdef0000000000000000000000000000000000"},
 		{sha: "abcdef1111111111111111111111111111111111"},
@@ -20,6 +20,7 @@ func revisions() Revisions[revisionCommit] {
 		ID:       func(c *revisionCommit) string { return c.sha },
 		Branches: func(c *revisionCommit) []string { return c.branches },
 		Tags:     map[string]string{"v1": commits[2].sha, "release/v2": commits[1].sha},
+		Head:     "main",
 	}
 }
 
@@ -27,6 +28,8 @@ func TestRevisionFollowsGitsOrder(t *testing.T) {
 	v := revisions()
 	for _, tc := range []struct{ ref, want string }{
 		{v.Commits[1].sha, v.Commits[1].sha},
+		{"ABCDEF0000000000000000000000000000000000", v.Commits[3].sha},
+		{"HEAD", v.Commits[0].sha},
 		{"main", v.Commits[0].sha},
 		{"heads/main", v.Commits[0].sha},
 		{"refs/heads/main", v.Commits[0].sha},
@@ -47,7 +50,9 @@ func TestRevisionFollowsGitsOrder(t *testing.T) {
 		{"abcdef", ""},
 		{"abcd", ""},
 		{"222", ""},
-		{"ABCDEF1", ""},
+		{"ABCDEF1", v.Commits[4].sha},
+		{"ABCDEF", ""},
+		{"head", ""},
 	} {
 		got, ok := v.Revision(tc.ref)
 		if ok != (tc.want != "") || got.sha != tc.want {
@@ -70,6 +75,8 @@ func TestBranchAndCommitTakeTheirOwnFormAlone(t *testing.T) {
 		{v.Branch, "Branch", v.Commits[0].sha, ""},
 		{v.Commit, "Commit", v.Commits[2].sha, v.Commits[2].sha},
 		{v.Commit, "Commit", "3333", v.Commits[2].sha},
+		{v.Commit, "Commit", "ABCDEF1111111111111111111111111111111111", v.Commits[4].sha},
+		{v.Commit, "Commit", "HEAD", ""},
 		{v.Commit, "Commit", "abcd", ""},
 		{v.Commit, "Commit", "main", ""},
 		{v.Commit, "Commit", "v1", ""},
@@ -78,5 +85,24 @@ func TestBranchAndCommitTakeTheirOwnFormAlone(t *testing.T) {
 		if ok != (tc.want != "") || got.sha != tc.want {
 			t.Errorf("%s(%q) = (%q, %t), want %q", tc.name, tc.ref, got.sha, ok, tc.want)
 		}
+	}
+}
+
+func TestACommitHeldTwiceIsOneAbbreviation(t *testing.T) {
+	v := revisions()
+	v.Commits = append(v.Commits, v.Commits[4])
+	if got, ok := v.Revision("abcdef1"); !ok || got.sha != v.Commits[4].sha {
+		t.Errorf("Revision(abcdef1) with the commit held twice = (%q, %t), want %q", got.sha, ok, v.Commits[4].sha)
+	}
+	if _, ok := v.Commit("abcdef"); ok {
+		t.Error("Commit(abcdef) named one of two commits")
+	}
+}
+
+func TestHEADWithNoDefaultBranchNamesNothing(t *testing.T) {
+	v := revisions()
+	v.Head = ""
+	if got, ok := v.Revision("HEAD"); ok {
+		t.Errorf("Revision(HEAD) with no default branch = %q", got.sha)
 	}
 }

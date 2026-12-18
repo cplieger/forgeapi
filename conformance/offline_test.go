@@ -116,7 +116,7 @@ func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, select
 			r.spent[i]++
 			return *w, answered
 		}
-		if !w.GraphQL && req.Method == w.Method && (w.Path != "" && pathMatches(w.Path, req.URL.EscapedPath()) || slices.ContainsFunc(w.Paths, func(p string) bool { return pathMatches(p, req.URL.EscapedPath()) })) {
+		if w.declares(req, body) {
 			how = declared
 		}
 	}

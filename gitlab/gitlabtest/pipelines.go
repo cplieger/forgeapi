@@ -145,7 +145,7 @@ func statusKey(projectID int64, sha string) string {
 	return strconv.FormatInt(projectID, 10) + "@" + sha
 }
 
-func (s *Pipelines) routes(m *http.ServeMux) {
+func (s *Pipelines) routes(m *seam.Mux) {
 	const one = "/projects/{id}/pipelines/{pipeline_id}"
 	m.HandleFunc("GET /projects/{id}/pipelines", s.f.inProject(s.list))
 	m.HandleFunc("GET "+one, s.f.inProject(s.withPipeline(s.read)))
@@ -255,8 +255,11 @@ func (s *Pipelines) retry(w http.ResponseWriter, _ *http.Request, p project, pl 
 
 // revisions is the project's commits and branches, with tags, as its routes
 // resolve a ref; s.mu is held.
-func (s *Pipelines) revisions(projectID int64, tags map[string]string) seam.Revisions[Commit] {
-	return seam.Revisions[Commit]{Commits: s.commits[projectID], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches }, Tags: tags}
+func (s *Pipelines) revisions(p project, tags map[string]string) seam.Revisions[Commit] {
+	return seam.Revisions[Commit]{
+		Commits: s.commits[p.id], ID: func(c *Commit) string { return c.SHA }, Branches: func(c *Commit) []string { return c.Branches },
+		Tags: tags, Head: p.head,
+	}
 }
 
 // readCommit answers the commit a revision names, 404 "Commit Not Found"
@@ -265,7 +268,7 @@ func (s *Pipelines) revisions(projectID int64, tags map[string]string) seam.Revi
 func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project) {
 	tags := s.f.Releases.tagCommits(p.id)
 	s.mu.Lock()
-	c, ok := s.revisions(p.id, tags).Revision(r.PathValue(keySHA))
+	c, ok := s.revisions(p, tags).Revision(r.PathValue(keySHA))
 	s.mu.Unlock()
 	if !ok {
 		notFound(w, "Commit")
@@ -347,7 +350,7 @@ func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project)
 	branch, tags := s.f.defaultBranch(p.id), s.f.Releases.tagCommits(p.id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, ok := s.revisions(p.id, tags).Revision(r.PathValue(keySHA))
+	c, ok := s.revisions(p, tags).Revision(r.PathValue(keySHA))
 	if !ok {
 		notFound(w, "Commit")
 		return
