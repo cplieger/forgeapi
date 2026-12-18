@@ -46,7 +46,7 @@ func (c *githubClient) resolveRef(ctx context.Context, repo RepoRef, ref string)
 	return githubCommitOf(&record), nil
 }
 
-func (c *githubClient) readFile(ctx context.Context, repo RepoRef, ref, path string, opts ...ReadOption) (File, error) {
+func (c *githubClient) readFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error) {
 	const op = "ReadFile"
 	ctx = call(ctx, c.core, op, op)
 	if err := githubCheckRepo(repo); err != nil {
@@ -56,12 +56,12 @@ func (c *githubClient) readFile(ctx context.Context, repo RepoRef, ref, path str
 	if err != nil {
 		return File{}, err
 	}
-	names, err := repoPath(path)
+	names, err := repoPath(at.Path)
 	if err != nil {
 		return File{}, err
 	}
 	var moved githubRename
-	sha, err := c.commitSHA(ctx, op, repo, ref, &moved)
+	sha, err := c.commitSHA(ctx, op, repo, at.Ref, &moved)
 	if err != nil {
 		return File{}, err
 	}
@@ -89,10 +89,10 @@ func (c *githubClient) readFile(ctx context.Context, repo RepoRef, ref, path str
 	if refused := blobRefusal(ctx, c.core, op, newHash, entry.SHA, resp); refused != nil {
 		return File{}, refused
 	}
-	return File{Path: path, Ref: ref, SHA: entry.SHA, Size: int64(len(resp.Body)), Content: resp.Body}, nil
+	return File{Path: at.Path, Ref: at.Ref, SHA: entry.SHA, Size: int64(len(resp.Body)), Content: resp.Body}, nil
 }
 
-func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path string, opts ...ListOption) (Page[DirEntry], error) {
+func (c *githubClient) listDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error) {
 	const op = "ListDir"
 	ctx = call(ctx, c.core, op, op)
 	if err := githubCheckRepo(repo); err != nil {
@@ -105,14 +105,14 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	names, err := repoPath(path)
+	names, err := repoPath(at.Path)
 	if err == nil {
-		err = ValidateRef(ref)
+		err = ValidateRef(at.Ref)
 	}
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	pages := c.core.PageCall(op, repo.Encode(), &set, ref, path)
+	pages := c.core.PageCall(op, repo.Encode(), &set, at.Ref, at.Path)
 	tree, offset, err := githubDirAt(pages, Cursor(set.After))
 	if err != nil {
 		return Page[DirEntry]{}, err
@@ -122,7 +122,7 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	}
 	var moved githubRename
 	if tree == "" {
-		if tree, err = c.dirTree(ctx, op, repo, ref, names, &moved); err != nil {
+		if tree, err = c.dirTree(ctx, op, repo, at.Ref, names, &moved); err != nil {
 			return Page[DirEntry]{}, err
 		}
 	}
@@ -130,7 +130,7 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	return c.dirPage(pages, tree, path, listed, offset, set.PageBound)
+	return c.dirPage(pages, tree, at.Path, listed, offset, set.PageBound)
 }
 
 func (c *githubClient) dirPage(pages transport.PageCall, tree, path string, listed treeAnswer, offset, bound int) (Page[DirEntry], error) {

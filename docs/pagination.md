@@ -8,6 +8,8 @@ Every list answers a `Page`. It holds the `Items`, a `Next` cursor that `WithAft
 
 A page can hold fewer rows than `WithPageBound` asked for and still carry `Next`. A family asks for fewer rows where its instance serves fewer: Gitea and Forgejo ask for at most the page size the instance states, GitHub's `ListReleases` asks for at most 25 rows, and the GitHub documents behind `ListPRs` and `ListMyPRs` ask for at most 30 and 15 rows, sizes measured to answer within GitHub's own limits. `WithVisibility` drops rows after they are read where the forge cannot filter them. So walk until `Next` is empty. On GitHub, a full page of `ListRepos` answered from the [read cache](read-cache.md) always carries `Next`, so such a walk can end on a page with no row.
 
+A GitHub REST list and GitLab's repository tree listing read their next page from the `Link` header. A page whose `Link` header is not one RFC 8288 writes, or names two next pages, fails with `CodeAnswerMismatch`: such a header can neither prove the list complete nor name the page after it.
+
 A partial page names its `PartialReason`:
 
 - `PartialPaginationCap`: the call reached its page bound, `WithListPages`. It always arrives with `Next`, so ask for the next page.

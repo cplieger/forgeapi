@@ -392,13 +392,12 @@ type ListOption interface {
 
 // resolveList applies defaults, then every list option in order, and refuses
 // rather than clamps, with a [*Error]: [CodePageBoundInvalid] for a page bound
-// not positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s
-// form, [CodeRequestInvalid] for a visibility, run state or label name outside
-// its option's and for [WithPath], which only [Client.ListCommits] takes
-// ([resolveHistory]), [CodeListStateInvalid] for a state outside
-// [WithState]'s, [CodeListSinceInvalid] for a zero [WithSince] and
-// [CodeCursorInvalid] for a malformed cursor. The family method refuses a
-// filter its list cannot take.
+// not positive, [CodeListOwnerInvalid] for an owner outside [WithOwner]'s form,
+// [CodeRequestInvalid] for a visibility, run state or label name outside its
+// option's and for [WithPath], which only [Client.ListCommits] takes
+// ([resolveHistory]), [CodeListStateInvalid] for a state outside [WithState]'s,
+// [CodeListSinceInvalid] for a zero [WithSince] and [CodeCursorInvalid] for a
+// malformed cursor. The family method refuses a filter its list cannot take.
 func resolveList(opts ...ListOption) (transport.ListSettings, error) {
 	s, err := resolveListing(opts)
 	if err == nil && s.PathSet {

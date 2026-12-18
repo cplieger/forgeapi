@@ -356,9 +356,9 @@ func TestListFindingsPagesEachClassAsGitHubDoes(t *testing.T) {
 }
 
 // A Dependabot page is a keyset page: its next link carries the after
-// cursor, so a link field with the next relation and no bracketed target
-// names a next page and no position, and an after cursor too long for a
-// continuation names one no resume could read.
+// cursor, so a link field the reader cannot read, a next link with no
+// after cursor or the one the page was read at, and a cursor too long for
+// a continuation each name no position a resume could read.
 func TestADependabotPageWhoseNextLinkNamesNoUsableCursorIsRefused(t *testing.T) {
 	row, err := json.Marshal([]map[string]any{records(t, "dependabot-alerts-for-repository.json")[0]})
 	if err != nil {
@@ -367,6 +367,8 @@ func TestADependabotPageWhoseNextLinkNamesNoUsableCursorIsRefused(t *testing.T) 
 	for _, link := range []string{
 		`rel="next"`,
 		`https://api.github.com/repositories/4242/dependabot/alerts?after=b; rel="next"`,
+		`<https://api.github.com/repositories/4242/dependabot/alerts?after=b>; rel="next"; title="open`,
+		`<https://api.github.com/repositories/4242/dependabot/alerts?per_page=100>; rel="next"`,
 		`<https://api.github.com/repositories/4242/dependabot/alerts?after=` + strings.Repeat("a", 400) + `>; rel="next"`,
 	} {
 		f := estate(t, forgeapi.ProductGitHubCom, roleAdmin)
@@ -376,6 +378,17 @@ func TestADependabotPageWhoseNextLinkNamesNoUsableCursorIsRefused(t *testing.T) 
 		if e := asError(t, err); e.Code != forgeapi.CodeAnswerMismatch || e.Kind != forgeapi.KindUpstream || page.Items != nil || page.Next != "" {
 			t.Errorf("ListFindings under the link %q = (%+v, %v), want %s and no page", link, page, err, forgeapi.CodeAnswerMismatch)
 		}
+	}
+	f := estate(t, forgeapi.ProductGitHubCom, roleAdmin)
+	f.Answer(depList, http.StatusOK, http.Header{"Link": {`<https://api.github.com/repositories/4242/dependabot/alerts?after=b>; rel="next"`}}, string(row))
+	c := f.Client(t, "tok")
+	first, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, nil)
+	if err != nil || first.Next == "" {
+		t.Fatalf("Setup: ListFindings = (%+v, %v), want a continuation", first, err)
+	}
+	again, err := security.ListFindings(t.Context(), c, widgetRef, security.ClassDependency, nil, forgeapi.WithAfter(first.Next))
+	if e := asError(t, err); e.Code != forgeapi.CodeAnswerMismatch || again.Items != nil {
+		t.Errorf("ListFindings at after=b under a next link naming after=b again = (%+v, %v), want %s and no page", again, err, forgeapi.CodeAnswerMismatch)
 	}
 }
 

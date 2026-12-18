@@ -15,6 +15,7 @@ func repoReadsEntries() []Entry {
 		githubTree     = "GET /repos/{owner}/{repo}/git/trees/{sha}"
 		githubBlob     = "GET /repos/{owner}/{repo}/git/blobs/{sha}"
 		githubWalk     = "GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type and GET /repos/{owner}/{repo}/git/commits/{sha} resolve the ref as ResolveRef does; then GET /repos/{owner}/{repo}/git/trees/{sha} without recursion for each path component, from the commit's root tree, every component but the last a directory; a component a tree answered truncated lacks refused list_incomplete; a commit naming no root tree of its own id width, or a tree answer missing its entry list or cut flag, naming another tree, or holding an entry no read may hand out, refused answer_mismatch"
+		githubFresh    = "each count is of fresh answers, since an authorized read GitHub answers not modified bills none"
 		pathComponent  = "path component"
 		walkPage       = "tree listing page the walk reads"
 		githubRepoID   = "GET /repositories/{id}"
@@ -67,12 +68,12 @@ func repoReadsEntries() []Entry {
 		{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the keyset tree listing states no count"},
 	}
 	githubDir := entry(methodListDir, GitHub, githubResolve, githubWalkRows,
-		githubWalk+"; then the directory's own tree, cut into pages of the page bound; a tree answered truncated marks its last page partial_result_window; the continuation counts no pages, so a positive page budget marks no page pagination_cap; the first page of a path of n components costs n + 3 requests, a later page reads the tree the first pinned alone, 1 request, and a zero page budget sends none; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
+		githubWalk+"; then the directory's own tree, cut into pages of the page bound; a tree answered truncated marks its last page partial_result_window; the continuation counts no pages, so a positive page budget marks no page pagination_cap; the first page of a path of n components costs n + 3 requests, a later page reads the tree the first pinned alone, 1 request, and a zero page budget sends none; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more",
 		Requests{Min: 0, Max: 6, PerNameCeiling: 1, Named: pathComponent})
 	githubDir.Departures = []Departure{{Field: fieldTotal, Kind: CannotSupply, Says: "nil: the tree route states no entry count"}}
 	return slices.Concat([]Entry{
 		entry(methodReadFile, GitHub, githubResolve, append(slices.Clone(githubWalkRows), anonRead(GitHub, githubBlob)),
-			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests, a tree read GitHub answers not modified billing none; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
+			githubWalk+"; then GET /repos/{owner}/{repo}/git/blobs/{sha} with the application/vnd.github.raw+json media type for a regular file alone, its bytes as stored, an answer over the cap refused response_too_large and bytes that are not the blob its tree named refused answer_mismatch; a path of n components costs n + 3 requests; "+githubFresh+"; "+githubMoved+staleNote+", 2 more; "+githubVersionsNote+", 1 more; a SHA-1 repository, in a process under Go's FIPS 140-only mode, refused unsupported with no code after the ref's first read",
 			Requests{Min: 1, Max: 6, PerNameCeiling: 1, Named: pathComponent}),
 		githubDir,
 		entry(methodResolveRef, GitHub, githubResolve,

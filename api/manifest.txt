@@ -1087,6 +1087,9 @@ TokenKind: forgeapi.Account
 TokenKind.String: forgeapi.githubClient.probeGrant
 TokenOAuth: forgeapi.githubClient.listOwners
 TokenUnknown: forgeapi.githubClient.listOwners
+TreePath: forgeapi.Client.ListDir
+TreePath.Path: forgeapi.giteaClient.listDir
+TreePath.Ref: forgeapi.giteaClient.listDir
 TriggerManual: forgeapi.giteaRunEvents
 TriggerMergeQueue: forgeapi.githubWorkflowEvents
 TriggerOther: forgeapi.giteaRunEvents
@@ -1211,10 +1214,11 @@ gitlabOpen: forgeapi.gitlabNew
 gitlabRepoRef: forgeapi.gitlabClient.forkPath
 labelsNotApplied: forgeapi.Client.CreateIssue
 linkFakeInstance: forgeapi.init
+linkToken: forgeapi.githubClient.keysetList
 localError: forgeapi.Client.GrantCaps
 newTokenAddresses: forgeapi.gitlabTokenFacts
-nextLinkQuery: forgeapi.githubClient.keysetList
 ownerListing: forgeapi.giteaClient.listOwners
+parseNextLink: forgeapi.readNextLink
 resolveList: forgeapi.ListAll
 sameOrigin: forgeapi.githubClient.uploadTarget
 versionHolder.fresh: forgeapi.gitlabClient.edition

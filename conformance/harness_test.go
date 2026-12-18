@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/cplieger/forgeapi/v3"
@@ -296,34 +297,29 @@ type fixture struct {
 
 // wire is one recorded response, matched by method and path, or by being a GraphQL
 // request at all where the table names a DOCUMENT rather than a route.
-//
-// Paths carries the alternatives for an entry whose table row names two routes a
-// call may reach in either order, which is the re-run's resolving read beside its
-// verb and the connection read's version sources; a row naming ONE route is served
-// at one path, because a fixture answering a route the row does not name lets a
-// family send the wrong one and be answered anyway. A path segment spelled {}
-// matches any one segment, which is how a route carrying an upstream id nothing
-// published pins is expressed.
-//
-// Accept is the media type a request must name to be answered, where the
-// route answers another representation under it, and Text an answer that is
-// not JSON, served byte for byte where Body is absent: GitHub's commit id
-// under its sha media type. Query holds a request to the query keys it
-// names, each at its one value, or absent where it names null: a read whose
-// pin rides its query, the GitLab tree listing's ref and path or the Gitea
-// family's raw read's ref, is answered only where the request carries it.
 type wire struct {
-	Headers map[string]string  `json:"headers"`
-	Query   map[string]*string `json:"query"`
-	Text    *string            `json:"text"`
-	Method  string             `json:"method"`
-	Path    string             `json:"path"`
-	Accept  string             `json:"accept"`
-	Paths   []string           `json:"paths"`
-	Body    json.RawMessage    `json:"body"`
-	Status  int                `json:"status"`
-	Repeat  int                `json:"repeat"`
-	GraphQL bool               `json:"graphql"`
+	Headers map[string]string `json:"headers"`
+	// Query holds a request to each key it names at that one value, or to
+	// the key's absence where it names null, so a read whose pin rides its
+	// query is answered only where the request carries it.
+	Query map[string]*string `json:"query"`
+	// Text is an answer that is not JSON, served byte for byte where Body is
+	// absent: GitHub's commit id under its sha media type.
+	Text   *string `json:"text"`
+	Method string  `json:"method"`
+	Path   string  `json:"path"`
+	// Accept is the media type a request must name to be answered, where the
+	// route answers another representation under it.
+	Accept string `json:"accept"`
+	// Paths are a table row's routes where it names two a call may reach in
+	// either order; a row naming one is served at that path alone, so a family
+	// sending the wrong one is not answered anyway. A segment spelled {}
+	// matches any one: a route carrying an upstream id nothing published pins.
+	Paths   []string        `json:"paths"`
+	Body    json.RawMessage `json:"body"`
+	Status  int             `json:"status"`
+	Repeat  int             `json:"repeat"`
+	GraphQL bool            `json:"graphql"`
 }
 
 // loadFixture reads one case's fixture and holds it to the provenance rule: a
@@ -444,10 +440,16 @@ func (w *wire) declares(r *http.Request, body []byte) bool {
 // matches reports whether one recorded response answers this request: a
 // request it declares, under its accept and its query where it names them.
 func (w *wire) matches(r *http.Request, body []byte) bool {
-	return w.declares(r, body) && (w.Accept == "" || r.Header.Get("Accept") == w.Accept) && w.queryHolds(r.URL.Query())
+	return w.declares(r, body) && (w.Accept == "" || r.Header.Get("Accept") == w.Accept) && w.queryHolds(r.URL.RawQuery)
 }
 
-func (w *wire) queryHolds(got url.Values) bool {
+// queryHolds reports whether a raw query holds the route's pins; one that
+// does not parse holds none, since a parse drops the pairs it cannot read.
+func (w *wire) queryHolds(raw string) bool {
+	got, err := url.ParseQuery(raw)
+	if err != nil {
+		return false
+	}
 	for key, want := range w.Query {
 		values, present := got[key]
 		switch {
@@ -456,6 +458,25 @@ func (w *wire) queryHolds(got url.Values) bool {
 		}
 	}
 	return true
+}
+
+func TestAQueryPinHoldsOnlyAWellFormedRequest(t *testing.T) {
+	ref := "abc"
+	w := wire{Query: map[string]*string{"ref": &ref, "path": nil}}
+	for raw, want := range map[string]bool{
+		"ref=abc":            true,
+		"ref=abc&per_page=2": true,
+		"":                   false,
+		"ref=other":          false,
+		"ref=abc&ref=abc":    false,
+		"ref=abc&path=docs":  false,
+		"ref=abc&path=%zz":   false,
+		"ref=abc&ref=%zz":    false,
+	} {
+		if got := w.queryHolds(raw); got != want {
+			t.Errorf("queryHolds(%q) = %v, want %v", raw, got, want)
+		}
+	}
 }
 
 // pathMatches compares a route against an arriving path, segment by segment, with

@@ -617,3 +617,60 @@ func TestAnAppUserOwnerContinuationRefusesAPageAnIntMayNotHold(t *testing.T) {
 		})
 	}
 }
+
+func TestAGitHubOwnerWalkRefusesAnUnreadLinkField(t *testing.T) {
+	unread := http.Header{"Link": {`</next?page=2>; rel="next"; title="open`}}
+	refused := func(t *testing.T, err error) {
+		t.Helper()
+		if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
+			t.Errorf("the walk = %v, want %s", err, CodeAnswerMismatch)
+		}
+	}
+	t.Run("own_list", func(t *testing.T) {
+		f := githubOwnerForge()
+		f.set(githubOrgsRoute, githubOrgs(7))
+		f.headers[githubOrgsRoute] = unread
+		_, err := ownerClient(t, "github", f, tokens("unit-placeholder")).ListOwners(t.Context(), WithPageBound(3))
+		refused(t, err)
+	})
+	for name, route := range map[string]string{"app_first_list": githubOrgsRoute, "app_second_list": githubInstallsRoute, "app_replay": "", "app_empty_replay_page": ""} {
+		t.Run(name, func(t *testing.T) {
+			f := githubOwnerForge()
+			f.set(githubOrgsRoute, githubOrgs(7), githubOrgs(8))
+			if name == "app_empty_replay_page" {
+				f.set(githubOrgsRoute, githubOrgs(7), "[]")
+			}
+			f.fixed[githubInstallsRoute] = githubInstallsBody
+			if route != "" {
+				f.headers[route] = unread
+			}
+			_, err := appUserWalk(t, f, func() {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				switch route {
+				case "":
+					f.headers[githubOrgsRoute] = unread
+				case githubOrgsRoute:
+					delete(f.headers, githubOrgsRoute)
+				}
+			})
+			refused(t, err)
+		})
+	}
+}
+
+func TestAGitHubPageNumberWalkReadsANextLinkWithNoQuery(t *testing.T) {
+	f := newOwnerForge(func(h http.Header, _ int) { h.Set("Link", `</elsewhere>; rel="next"`) })
+	f.fixed[githubUserRoute] = ownerUserBody
+	f.fixed[githubVersionsRoute] = githubServedVersions
+	f.set(githubOrgsRoute, githubOrgs(7), githubOrgs(8))
+	c := ownerClient(t, "github", f, tokens("unit-placeholder"))
+	rows, err := ListAll(t.Context(), c.ListOwners, func(o Owner) int64 { return o.ForgeID }, WithPageBound(2))
+	got := make([]int64, 0, len(rows))
+	for _, o := range rows {
+		got = append(got, o.ForgeID)
+	}
+	if err != nil || !slices.Equal(got, []int64{42, 7, 8}) || f.query(githubOrgsRoute).Get("page") != "2" {
+		t.Errorf("ListAll(ListOwners) under a next link with no query = (%v, %v), last page %q, want 42, 7 and 8 and page 2 on the organizations route", got, err, f.query(githubOrgsRoute).Get("page"))
+	}
+}

@@ -1,11 +1,14 @@
 package forgeapi
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
@@ -13,96 +16,228 @@ import (
 // under the next relation (RFC 8288).
 const headerLink = "Link"
 
-// nextLinkQuery is the query of the next page a response's link header
-// names, and whether it names a next page at all: a link whose rel
-// parameter lists the next relation names one, and one whose target is not
-// a bracketed URL that parses answers an empty query (RFC 8288 section 3).
-func nextLinkQuery(header http.Header) (url.Values, bool) {
-	for _, value := range header.Values(headerLink) {
-		for _, link := range splitLink(value, ',') {
-			target, bracketed, params := linkParts(link)
-			if !relatesNext(params) {
-				continue
-			}
-			u, err := url.Parse(target)
-			if !bracketed || err != nil {
-				return url.Values{}, true
-			}
-			return u.Query(), true
-		}
+var errLinkUnread = errors.New("link field unread")
+
+// readNextLink is [parseNextLink] on answer, a field it cannot read refused
+// answer_mismatch on op's read: such a field can neither end a walk nor
+// name the page after it.
+func readNextLink(ctx context.Context, core *transport.Conn, op string, answer *transport.Response) (*url.URL, error) {
+	next, err := parseNextLink(answer.Header)
+	if err != nil {
+		return nil, core.FailQuoted(ctx, op, transport.REST(http.MethodGet), answer, CodeAnswerMismatch, codes.KindUpstream,
+			transport.Own("the page's link field is not one this library reads"))
 	}
-	return url.Values{}, false
+	return next, nil
 }
 
-// splitLink splits s at each sep outside a bracketed target and a quoted
-// string, in which a backslash escapes the next byte (RFC 9110 section
-// 5.6.4). A bracket left open splits nothing, so then s splits at each sep
-// outside a quoted string alone.
-func splitLink(s string, sep byte) []string {
-	if parts, unclosed := splitOutside(s, sep, true); !unclosed {
-		return parts
-	}
-	parts, _ := splitOutside(s, sep, false)
-	return parts
-}
-
-func splitOutside(s string, sep byte, brackets bool) (parts []string, unclosed bool) {
-	bracketed, quoted, escaped, start := false, false, false, 0
-	for i := range len(s) {
-		switch b := s[i]; {
-		case escaped:
-			escaped = false
-		case quoted && b == '\\':
-			escaped = true
-		case b == '"' && !bracketed:
-			quoted = !quoted
-		case quoted:
-		case brackets && b == '<':
-			bracketed = true
-		case b == '>':
-			bracketed = false
-		case b == sep && !bracketed:
-			parts = append(parts, s[start:i])
-			start = i + 1
-		}
-	}
-	return append(parts, s[start:]), bracketed
-}
-
-// linkParts is one link's target, whether it is one bracketed URL with only
-// parameters after it, and its parameters; a link with no such target is
-// all parameters, so a malformed one still says which relation it carries.
-func linkParts(link string) (target string, bracketed bool, params []string) {
-	parts := splitLink(link, ';')
-	inner, opened := strings.CutPrefix(strings.TrimSpace(parts[0]), "<")
-	inner, closed := strings.CutSuffix(inner, ">")
-	if !opened || !closed || strings.ContainsAny(inner, "<>") {
-		return "", false, parts
-	}
-	return inner, true, parts[1:]
-}
-
-// relatesNext reports whether the first rel parameter, which alone counts,
-// lists the next relation, its value a token or a quoted string and its
-// relation types compared without case.
-func relatesNext(params []string) bool {
-	for _, param := range params {
-		name, value, ok := strings.Cut(param, "=")
-		if !ok || !strings.EqualFold(strings.TrimSpace(name), "rel") {
+// parseNextLink reads a link field, its lines joined, as RFC 8288 section 3
+// writes it: the target of the link whose first rel lists the next
+// relation, nil where none does. It is [errLinkUnread] where the field
+// breaks that grammar, a target is no URI reference or a link carries no
+// valid rel, and where two links or an anchored one name the next relation.
+func parseNextLink(header http.Header) (*url.URL, error) {
+	l := linkScanner{s: strings.Join(header.Values(headerLink), ",")}
+	var next *url.URL
+	for {
+		l.space()
+		switch {
+		case l.done():
+			return next, nil
+		case l.take(','):
 			continue
 		}
-		value = strings.TrimSpace(value)
-		if inner, quoted := strings.CutPrefix(value, `"`); quoted {
-			value, _, _ = strings.Cut(inner, `"`)
+		target, ok := l.target()
+		if !ok {
+			return nil, errLinkUnread
 		}
-		for relation := range strings.FieldsSeq(value) {
-			if strings.EqualFold(relation, "next") {
-				return true
-			}
+		rel, anchored, ok := l.params()
+		l.space()
+		relation, valid := relatesNext(rel)
+		switch {
+		case !ok || !valid || (!l.done() && !l.peek(',')):
+			return nil, errLinkUnread
+		case !relation:
+			continue
+		case next != nil || anchored:
+			return nil, errLinkUnread
 		}
+		next = target
+	}
+}
+
+// linkToken is the one value key holds in a next link's query: empty where
+// the query does not parse or holds none, several or the empty one.
+func linkToken(next *url.URL, key string) string {
+	query, err := url.ParseQuery(next.RawQuery)
+	if values := query[key]; err == nil && len(values) == 1 {
+		return values[0]
+	}
+	return ""
+}
+
+type linkScanner struct {
+	s string
+	i int
+}
+
+func (l *linkScanner) done() bool { return l.i == len(l.s) }
+
+func (l *linkScanner) peek(b byte) bool { return l.i < len(l.s) && l.s[l.i] == b }
+
+func (l *linkScanner) take(b byte) bool {
+	if !l.peek(b) {
 		return false
 	}
-	return false
+	l.i++
+	return true
+}
+
+// space skips optional whitespace: spaces and tabs (RFC 9110 section 5.6.3).
+func (l *linkScanner) space() {
+	for l.peek(' ') || l.peek('\t') {
+		l.i++
+	}
+}
+
+// target is a link's bracketed URI reference, parsed.
+func (l *linkScanner) target() (*url.URL, bool) {
+	if !l.take('<') {
+		return nil, false
+	}
+	start := l.i
+	for l.i < len(l.s) && uriBytes[l.s[l.i]] {
+		l.i++
+	}
+	ref := l.s[start:l.i]
+	if !l.take('>') || !uriReference(ref) {
+		return nil, false
+	}
+	u, err := url.Parse(ref)
+	return u, err == nil
+}
+
+// uriBytes are the bytes RFC 3986 lets a URI reference hold.
+var uriBytes = byteClass("-._~:/?#[]@!$&'()*+,;=%")
+
+// uriReference reports whether s holds only [uriBytes] and every "%" in it
+// opens a two-hex-digit escape (RFC 3986 section 2.1).
+func uriReference(s string) bool {
+	for i := range len(s) {
+		if !uriBytes[s[i]] {
+			return false
+		}
+	}
+	_, err := url.PathUnescape(s)
+	return err == nil
+}
+
+// params reads a link's parameters, each a token with an optional token or
+// quoted-string value: the first rel's value, empty where it has none or
+// no rel came, and whether an anchor came.
+func (l *linkScanner) params() (rel string, anchored, ok bool) {
+	related := false
+	for {
+		l.space()
+		if !l.take(';') {
+			return rel, anchored, true
+		}
+		l.space()
+		name := l.token()
+		if name == "" {
+			return "", false, false
+		}
+		l.space()
+		value := ""
+		if l.take('=') {
+			l.space()
+			if value, ok = l.value(); !ok {
+				return "", false, false
+			}
+		}
+		switch {
+		case strings.EqualFold(name, "anchor"):
+			anchored = true
+		case strings.EqualFold(name, "rel") && !related:
+			rel, related = value, true
+		}
+	}
+}
+
+// value is a parameter's token, or its quoted string with each quoted-pair
+// decoded (RFC 9110 section 5.6.4).
+func (l *linkScanner) value() (string, bool) {
+	if !l.take('"') {
+		v := l.token()
+		return v, v != ""
+	}
+	var b strings.Builder
+	for ; l.i < len(l.s); l.i++ {
+		c := l.s[l.i]
+		switch {
+		case c == '"':
+			l.i++
+			return b.String(), true
+		case c == '\\' && l.i+1 < len(l.s):
+			l.i++
+			c = l.s[l.i]
+		case c == '\\':
+			return "", false
+		}
+		if (c < ' ' && c != '\t') || c == 0x7f {
+			return "", false
+		}
+		b.WriteByte(c)
+	}
+	return "", false
+}
+
+// token is the RFC 9110 token starting at i, empty where none does.
+func (l *linkScanner) token() string {
+	start := l.i
+	for l.i < len(l.s) && tokenBytes[l.s[l.i]] {
+		l.i++
+	}
+	return l.s[start:l.i]
+}
+
+var tokenBytes = byteClass("!#$%&'*+-.^_`|~")
+
+// relatesNext reports whether a rel value lists the next relation, and
+// whether it is one: at least one relation type, spaces between them alone,
+// compared without case (RFC 8288 section 3.3).
+func relatesNext(rel string) (next, valid bool) {
+	if strings.HasPrefix(rel, " ") || strings.HasSuffix(rel, " ") {
+		return false, false
+	}
+	for relation := range strings.SplitSeq(rel, " ") {
+		switch {
+		case relation == "":
+			continue
+		case !relationType(relation):
+			return false, false
+		}
+		next = next || strings.EqualFold(relation, "next")
+	}
+	return next, rel != ""
+}
+
+var relationBytes = byteClass(".-")
+
+// relationType reports whether s is a registered relation type, a letter
+// then letters, digits, "." and "-", or an extension one, an absolute URI.
+func relationType(s string) bool {
+	if u, err := url.Parse(s); err == nil && u.Scheme != "" && uriReference(s) {
+		return true
+	}
+	if s == "" || (s[0]|0x20) < 'a' || (s[0]|0x20) > 'z' {
+		return false
+	}
+	for i := range len(s) {
+		if !relationBytes[s[i]] {
+			return false
+		}
+	}
+	return true
 }
 
 // Cursor is an opaque forward continuation. It is the library's own encoding and
@@ -161,16 +296,14 @@ const (
 	// On an item or a single read a collection inside it stopped short, with no
 	// cursor.
 	PartialPaginationCap
-	// PartialResultWindow means the route stopped serving rows while its own stated
-	// total says more, or said it cut the list without an exact total, and no
-	// continuation reaches them: [Client.ListDir] on a GitHub tree the forge
-	// marks truncated. It rides [Page.Partial] on the page where the walk ends,
-	// the one response-level reason that arrives WITHOUT a [Cursor].
-	// [Partial.Fetched] counts the rows the route served over the whole walk,
-	// and [Partial.OmittedAtLeast] is a lower bound on the rows it did not
-	// serve, at least 1 where the forge stated no total. A consumer renders it
-	// as a list holding more rows than the route serves, never as a complete
-	// one; docs/pagination.md names its lists.
+	// PartialResultWindow means the route stopped serving rows while its stated
+	// total says more, or it cut the list stating no exact total, and no
+	// continuation reaches them: [Client.ListDir] on a tree GitHub marks
+	// truncated. It arrives with no [Cursor], on the page where the walk
+	// ends. [Partial.Fetched] counts the rows served over
+	// the whole walk and [Partial.OmittedAtLeast] bounds the rest from below,
+	// at least 1 where no total was stated. A consumer renders it as a list
+	// holding more rows than the route serves; docs/pagination.md names them.
 	PartialResultWindow
 	// PartialSSOWithheld means GitHub left out the rows of organizations
 	// whose SAML single sign-on the token is not authorized for, as its

@@ -34,7 +34,7 @@ func (c *giteaClient) resolveRef(ctx context.Context, repo RepoRef, ref string) 
 	return c.commitAt(ctx, op, &giteaAddress{named: repo}, ref)
 }
 
-func (c *giteaClient) readFile(ctx context.Context, repo RepoRef, ref, path string, opts ...ReadOption) (File, error) {
+func (c *giteaClient) readFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error) {
 	const op = "ReadFile"
 	ctx = call(ctx, c.core, op, op)
 	if err := giteaCheckRepo(repo); err != nil {
@@ -44,12 +44,12 @@ func (c *giteaClient) readFile(ctx context.Context, repo RepoRef, ref, path stri
 	if err != nil {
 		return File{}, err
 	}
-	names, err := repoPath(path)
+	names, err := repoPath(at.Path)
 	if err != nil {
 		return File{}, err
 	}
 	addr := &giteaAddress{named: repo}
-	commit, err := c.commitAt(ctx, op, addr, ref)
+	commit, err := c.commitAt(ctx, op, addr, at.Ref)
 	if err != nil {
 		return File{}, err
 	}
@@ -81,10 +81,10 @@ func (c *giteaClient) readFile(ctx context.Context, repo RepoRef, ref, path stri
 	if refused := blobRefusal(ctx, c.core, op, newHash, entry.SHA, resp); refused != nil {
 		return File{}, refused
 	}
-	return File{Path: path, Ref: ref, SHA: entry.SHA, Size: int64(len(resp.Body)), Content: resp.Body}, nil
+	return File{Path: at.Path, Ref: at.Ref, SHA: entry.SHA, Size: int64(len(resp.Body)), Content: resp.Body}, nil
 }
 
-func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, ref, path string, opts ...ListOption) (Page[DirEntry], error) {
+func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error) {
 	const op = "ListDir"
 	ctx = call(ctx, c.core, op, op)
 	if err := giteaCheckRepo(repo); err != nil {
@@ -97,15 +97,15 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, ref, path strin
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	names, err := repoPath(path)
+	names, err := repoPath(at.Path)
 	if err == nil {
-		err = ValidateRef(ref)
+		err = ValidateRef(at.Ref)
 	}
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	pages := c.core.PageCall(op, repo.Encode(), &set, ref, path)
-	at, err := giteaTreeAt(pages, Cursor(set.After), set.PageBound)
+	pages := c.core.PageCall(op, repo.Encode(), &set, at.Ref, at.Path)
+	pos, err := giteaTreeAt(pages, Cursor(set.After), set.PageBound)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
@@ -113,29 +113,29 @@ func (c *giteaClient) listDir(ctx context.Context, repo RepoRef, ref, path strin
 		return bounded, nil
 	}
 	addr := &giteaAddress{named: repo}
-	if at.tree == "" {
-		if at.tree, err = c.dirTree(ctx, op, addr, ref, names); err != nil {
+	if pos.tree == "" {
+		if pos.tree, err = c.dirTree(ctx, op, addr, at.Ref, names); err != nil {
 			return Page[DirEntry]{}, err
 		}
-		at.page, at.total = 1, -1
+		pos.page, pos.total = 1, -1
 	}
-	size, err := c.dirPageSize(ctx, op, set.PageBound, at)
+	size, err := c.dirPageSize(ctx, op, set.PageBound, pos)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	listed, err := c.treePage(ctx, op, addr, at.tree, at.page, size, at.total)
+	listed, err := c.treePage(ctx, op, addr, pos.tree, pos.page, size, pos.total)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
 	for i := range listed.entries {
-		listed.entries[i].Path = path + "/" + listed.entries[i].Name
+		listed.entries[i].Path = at.Path + "/" + listed.entries[i].Name
 	}
 	page := Page[DirEntry]{Items: listed.entries, Total: new(listed.total)}
 	if listed.more {
-		page.Next = Cursor(pages.MintPosition(giteaTreePrefix, at.tree,
-			strconv.Itoa(at.page+1), strconv.Itoa(set.PageBound), strconv.Itoa(size), strconv.Itoa(listed.total)))
+		page.Next = Cursor(pages.MintPosition(giteaTreePrefix, pos.tree,
+			strconv.Itoa(pos.page+1), strconv.Itoa(set.PageBound), strconv.Itoa(size), strconv.Itoa(listed.total)))
 	}
-	page.Partial = c.pagePartial(len(page.Items), page.Next, at.page)
+	page.Partial = c.pagePartial(len(page.Items), page.Next, pos.page)
 	return page, nil
 }
 

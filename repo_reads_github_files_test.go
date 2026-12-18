@@ -96,7 +96,7 @@ func readsABlob(sent []string) bool {
 
 func TestGitHubReadFileReadsTheBlobItsPathNames(t *testing.T) {
 	h := githubNewHarness(t, filesRoutes())
-	got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+	got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
 	if err != nil || got.Path != "docs/a.txt" || got.Ref != "main" || got.SHA != filesBlob || got.Size != 5 || string(got.Content) != "hello" {
 		t.Fatalf("readFile(docs/a.txt) = (%+v, %v), want hello, blob %s", got, err, filesBlob)
 	}
@@ -104,7 +104,7 @@ func TestGitHubReadFileReadsTheBlobItsPathNames(t *testing.T) {
 		t.Errorf("readFile sent %v, want the pin, the resolve, the commit, one tree per component and the blob", sent)
 	}
 	h = githubNewHarness(t, filesRoutes())
-	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/run.sh"); err != nil || got.SHA != filesScript || got.Size != 0 || len(got.Content) != 0 {
+	if got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/run.sh"}); err != nil || got.SHA != filesScript || got.Size != 0 || len(got.Content) != 0 {
 		t.Errorf("readFile(docs/run.sh), an empty file = (%+v, %v), want no bytes, blob %s", got, err, filesScript)
 	}
 }
@@ -132,10 +132,10 @@ func TestGitHubRepositoryReadsSendNoQueryAndTheRawMediaTypeForTheBlob(t *testing
 	}))
 	t.Cleanup(in.server.Close)
 	h := githubNewHarnessOver(t, in)
-	if _, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt"); err != nil || !pinRead.Load() || !blobRead.Load() {
+	if _, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"}); err != nil || !pinRead.Load() || !blobRead.Load() {
 		t.Fatalf("readFile = %v, pin read %v, blob read %v, want both read", err, pinRead.Load(), blobRead.Load())
 	}
-	if _, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs"); err != nil {
+	if _, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}); err != nil {
 		t.Fatalf("listDir = %v", err)
 	}
 }
@@ -159,7 +159,7 @@ func TestGitHubReadFileRefusesAPathThatIsNoRegularFile(t *testing.T) {
 	} {
 		t.Run(test.path, func(t *testing.T) {
 			h := githubNewHarness(t, filesRoutes())
-			_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", test.path)
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: test.path})
 			if fe := asError(t, err); fe.Code != test.code || fe.Kind != test.kind {
 				t.Errorf("readFile(%s) = %v (code %q, kind %v), want code %q, kind %v", test.path, err, fe.Code, fe.Kind, test.code, test.kind)
 			}
@@ -170,11 +170,12 @@ func TestGitHubReadFileRefusesAPathThatIsNoRegularFile(t *testing.T) {
 	}
 }
 
-func TestGitHubReadFileRefusesItsInputsBeforeAnyRequest(t *testing.T) {
+func TestGitHubRepoReadsRefuseTheirInputsBeforeAnyRequest(t *testing.T) {
 	for _, test := range []struct {
 		name, ref, path, code string
 		opts                  []ReadOption
 	}{
+		{"zero", "", "", CodeRequestInvalid, nil},
 		{"empty_path", "main", "", CodeRequestInvalid, nil},
 		{"leading_separator", "main", "/docs/a.txt", CodeRequestInvalid, nil},
 		{"parent_segment", "main", "docs/../a.txt", CodeRequestInvalid, nil},
@@ -186,12 +187,19 @@ func TestGitHubReadFileRefusesItsInputsBeforeAnyRequest(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, filesRoutes())
-			_, err := h.driver.readFile(t.Context(), githubTestRef(), test.ref, test.path, test.opts...)
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: test.ref, Path: test.path}, test.opts...)
 			if fe := asError(t, err); fe.Code != test.code {
 				t.Errorf("readFile = %v, want %s", err, test.code)
 			}
 			if sent := h.instance.arrived(); len(sent) != 0 {
 				t.Errorf("readFile sent %v, want nothing", sent)
+			}
+			if test.opts != nil {
+				return
+			}
+			_, err = h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: test.ref, Path: test.path})
+			if fe := asError(t, err); fe.Code != test.code || len(h.instance.arrived()) != 0 {
+				t.Errorf("listDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.code)
 			}
 		})
 	}
@@ -226,7 +234,7 @@ func TestGitHubReadFileHoldsTheBlobToItsCap(t *testing.T) {
 				routes = bigBlobRoutes(test.size, test.id)
 			}
 			h := githubNewHarness(t, routes)
-			got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt", test.opts...)
+			got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"}, test.opts...)
 			if sent := h.instance.arrived(); len(sent) != 6 || sent[5] != filesAt+"git/blobs/"+test.id {
 				t.Errorf("readFile sent %v, want the blob read last", sent)
 			}
@@ -258,7 +266,7 @@ func TestGitHubReadFileRefusesBytesThatAreNotItsBlob(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, test.routes)
-			got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", test.path)
+			got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: test.path})
 			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || got.Content != nil {
 				t.Errorf("readFile answered bytes another blob names = (%+v, %v), want answer_mismatch, upstream, no bytes", got, err)
 			}
@@ -282,7 +290,7 @@ func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
 			t.Fatal("Setup: the child runs outside FIPS 140-only mode")
 		}
 		h := githubNewHarness(t, filesRoutes())
-		got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+		got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
 		if fe := asError(t, err); fe.Code != "" || fe.Kind != KindUnsupported || fe.Retryable || fe.Status != 0 ||
 			fe.Message != "the repository names its objects by SHA-1, which this process's FIPS 140-only mode refuses" || got.Content != nil {
 			t.Errorf("readFile of a SHA-1 repository in FIPS 140-only mode = (%+v, %v), want unsupported, no code, no bytes", got, err)
@@ -291,11 +299,11 @@ func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
 			t.Errorf("readFile sent %v, want the pin and the ref's first read alone", sent)
 		}
 		h = githubNewHarness(t, sha256Routes())
-		if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/hello.txt"); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {
+		if got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/hello.txt"}); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {
 			t.Errorf("readFile of a SHA-256 repository in FIPS 140-only mode = (%+v, %v), want hello, blob %s", got, err, sha256Blob)
 		}
 		gl := gitlabTargetHarness(t, gitlabFiles())
-		got, err = gl.driver.readFile(t.Context(), gitlabRepoRef("example/example"), "main", "docs/a.txt")
+		got, err = gl.driver.readFile(t.Context(), gitlabRepoRef("example/example"), TreePath{Ref: "main", Path: "docs/a.txt"})
 		if fe := asError(t, err); fe.Code != "" || fe.Kind != KindUnsupported || fe.Retryable || fe.Status != 0 || got.Content != nil {
 			t.Errorf("GitLab readFile of a SHA-1 repository in FIPS 140-only mode = (%+v, %v), want unsupported, no code, no bytes", got, err)
 		}
@@ -303,7 +311,7 @@ func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
 			t.Errorf("GitLab readFile sent %v, want the ref's first read alone", sent)
 		}
 		gt := giteaTargetHarness(t, giteaFiles())
-		got, err = gt.driver.readFile(t.Context(), giteaTestRef(), "main", "docs/a.txt")
+		got, err = gt.driver.readFile(t.Context(), giteaTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
 		if fe := asError(t, err); fe.Code != "" || fe.Kind != KindUnsupported || fe.Retryable || fe.Status != 0 || got.Content != nil {
 			t.Errorf("Gitea readFile of a SHA-1 repository in FIPS 140-only mode = (%+v, %v), want unsupported, no code, no bytes", got, err)
 		}
@@ -354,7 +362,7 @@ func TestGitHubReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
 			routes := filesRoutes()
 			routes[test.route] = test.body
 			h := githubNewHarness(t, routes)
-			_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
 			if fe := asError(t, err); fe.Code != test.code || fe.Kind != test.kind {
 				t.Errorf("readFile = %v, want %s, %v", err, test.code, test.kind)
 			}
@@ -370,7 +378,7 @@ func TestGitHubReadFileReadsAComponentATruncatedTreeHolds(t *testing.T) {
 	routes := filesRoutes()
 	routes[filesRootGET] = strings.Replace(routes[filesRootGET], `"truncated":false`, `"truncated":true`, 1)
 	h := githubNewHarness(t, routes)
-	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt"); err != nil || string(got.Content) != "hello" {
+	if got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"}); err != nil || string(got.Content) != "hello" {
 		t.Errorf("readFile through a truncated tree that holds docs = (%+v, %v), want hello", got, err)
 	}
 }
@@ -407,15 +415,15 @@ func TestGitHubRepositoryReadsRefuseAMoveMetOnATreeOrBlobRead(t *testing.T) {
 		before   []string
 	}{
 		{"read_file_tree", filesRootGET, func(h *githubHarness) error {
-			_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
 			return err
 		}, []string{filesResolve, filesObject}},
 		{"read_file_blob", filesBlobGET, func(h *githubHarness) error {
-			_, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt")
+			_, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/a.txt"})
 			return err
 		}, []string{filesResolve, filesObject, filesRootGET, filesDocsGET}},
 		{"list_dir_tree", filesDocsGET, func(h *githubHarness) error {
-			_, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs")
+			_, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"})
 			return err
 		}, []string{filesResolve, filesObject, filesRootGET}},
 	} {
@@ -436,7 +444,7 @@ func TestGitHubRepositoryReadsRefuseAMoveMetOnATreeOrBlobRead(t *testing.T) {
 
 func TestGitHubListDirListsADirectorysEntries(t *testing.T) {
 	h := githubNewHarness(t, filesRoutes())
-	page, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs")
+	page, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"})
 	want := []DirEntry{
 		{Name: "a.txt", Path: "docs/a.txt", SHA: filesBlob, Kind: EntryFile, Size: 5},
 		{Name: "run.sh", Path: "docs/run.sh", SHA: filesScript, Kind: EntryFile, Size: 0},
@@ -449,7 +457,7 @@ func TestGitHubListDirListsADirectorysEntries(t *testing.T) {
 		t.Errorf("listDir sent %v, want the pin, the resolve, the commit, the root tree and docs' tree", sent)
 	}
 	h = githubNewHarness(t, filesRoutes())
-	img, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs/img")
+	img, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/img"})
 	if want := []DirEntry{
 		{Name: "old", Path: "docs/img/old", SHA: filesOld, Kind: EntryKindUnknown, Size: CountUnknown},
 		{Name: "padded", Path: "docs/img/padded", SHA: filesPadded, Kind: EntryKindUnknown, Size: CountUnknown},
@@ -458,7 +466,7 @@ func TestGitHubListDirListsADirectorysEntries(t *testing.T) {
 	}
 	for _, path := range []string{"docs/a.txt", "odd", "sub"} {
 		h = githubNewHarness(t, filesRoutes())
-		if _, err := h.driver.listDir(t.Context(), githubTestRef(), "main", path); asError(t, err).Code != CodePathKindRefused {
+		if _, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: path}); asError(t, err).Code != CodePathKindRefused {
 			t.Errorf("listDir(%s) = %v, want path_kind_refused", path, err)
 		}
 	}
@@ -466,13 +474,13 @@ func TestGitHubListDirListsADirectorysEntries(t *testing.T) {
 
 func TestGitHubListDirPagesAtItsBoundFromThePinnedTree(t *testing.T) {
 	h := githubNewHarness(t, filesRoutes())
-	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2))
 	if err != nil || len(first.Items) != 2 || first.Items[0].Name != "a.txt" || first.Items[1].Name != "run.sh" || first.Next == "" || first.Partial != nil {
 		t.Fatalf("listDir(docs) at a bound of 2 = (%+v, %v), want a.txt, run.sh and a continuation", first, err)
 	}
 	for name, bound := range map[string]int{"the same bound": 2, "another bound": 5, "the largest bound": math.MaxInt} {
 		before := len(h.instance.arrived())
-		second, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(bound), WithAfter(first.Next))
+		second, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(bound), WithAfter(first.Next))
 		if err != nil || len(second.Items) != 1 || second.Items[0] != (DirEntry{Name: "img", Path: "docs/img", SHA: filesImages, Kind: EntryDir, Size: CountUnknown}) || second.Next != "" {
 			t.Fatalf("the second page at %s = (%+v, %v), want img and no continuation", name, second, err)
 		}
@@ -490,7 +498,7 @@ func TestGitHubListDirPagesAtItsBoundFromThePinnedTree(t *testing.T) {
 		{githubTestRef(), "../main", "docs", CodeRefInvalid},
 	} {
 		before := len(h.instance.arrived())
-		_, err := h.driver.listDir(t.Context(), other.repo, other.ref, other.path, WithPageBound(2), WithAfter(first.Next))
+		_, err := h.driver.listDir(t.Context(), other.repo, TreePath{Ref: other.ref, Path: other.path}, WithPageBound(2), WithAfter(first.Next))
 		if fe := asError(t, err); fe.Code != other.code || len(h.instance.arrived()) != before {
 			t.Errorf("listDir(%s, %s at %s) resumed with docs' continuation = %v, want %s with nothing sent", other.repo.Selector, other.path, other.ref, err, other.code)
 		}
@@ -508,11 +516,11 @@ func TestGitHubListDirResumesALongRefAndPathWithinTheCursorCap(t *testing.T) {
 	routes[filesAt+"git/trees/"+outerTree] = `{"sha":"` + outerTree + `","truncated":false,"tree":[{"path":"` + inner + `","mode":"040000","sha":"` + innerTree + `"}]}`
 	routes[filesAt+"git/trees/"+innerTree] = strings.Replace(routes[filesDocsGET], filesDocs, innerTree, 1)
 	h := githubNewHarness(t, routes)
-	first, err := h.driver.listDir(t.Context(), githubTestRef(), ref, path, WithPageBound(2))
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: ref, Path: path}, WithPageBound(2))
 	if err != nil || len(first.Items) != 2 || first.Next == "" || ValidateCursor(first.Next) != nil {
 		t.Fatalf("listDir at a %d-byte ref and a %d-byte path = (%+v, %v), want two entries and a valid continuation", len(ref), len(path), first, err)
 	}
-	second, err := h.driver.listDir(t.Context(), githubTestRef(), ref, path, WithPageBound(2), WithAfter(first.Next))
+	second, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: ref, Path: path}, WithPageBound(2), WithAfter(first.Next))
 	if err != nil || len(second.Items) != 1 || second.Items[0].Path != path+"/img" {
 		t.Errorf("the second page = (%+v, %v), want %s/img", second, err, path)
 	}
@@ -526,7 +534,7 @@ func TestGitHubListDirRefusesAContinuationPastItsTreesLastEntry(t *testing.T) {
 	for _, offset := range []string{"3", "4"} {
 		h := githubNewHarness(t, filesRoutes())
 		past := Cursor(h.driver.core.PageCall("ListDir", githubTestRef().Encode(), &set, "main", "docs").MintPosition(githubDirPrefix, filesDocs, offset))
-		_, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(past))
+		_, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(past))
 		if fe := asError(t, err); fe.Code != CodeCursorInvalid {
 			t.Errorf("listDir resumed at entry %s of docs' 3 = %v, want cursor_invalid", offset, err)
 		}
@@ -540,16 +548,16 @@ func TestGitHubListDirMarksATruncatedTreesLastPagePartial(t *testing.T) {
 	routes := filesRoutes()
 	routes[filesDocsGET] = strings.Replace(routes[filesDocsGET], `"truncated":false`, `"truncated":true`, 1)
 	h := githubNewHarness(t, routes)
-	page, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs")
+	page, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"})
 	want := Partial{Reason: PartialResultWindow, Fetched: 3, OmittedAtLeast: 1}
 	if err != nil || len(page.Items) != 3 || page.Next != "" || page.Partial == nil || *page.Partial != want {
 		t.Errorf("listDir of a truncated tree = (%+v, %v), want its 3 entries marked %+v, no continuation", page, err, want)
 	}
-	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2))
 	if err != nil || len(first.Items) != 2 || first.Next == "" || first.Partial != nil {
 		t.Fatalf("the first of two pages = (%+v, %v), want 2 entries, a continuation and no mark", first, err)
 	}
-	last, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(first.Next))
+	last, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(first.Next))
 	if err != nil || len(last.Items) != 1 || last.Next != "" || last.Partial == nil || *last.Partial != want {
 		t.Errorf("the last of two pages = (%+v, %v), want 1 entry marked %+v, no continuation", last, err, want)
 	}
@@ -557,14 +565,14 @@ func TestGitHubListDirMarksATruncatedTreesLastPagePartial(t *testing.T) {
 
 func TestGitHubListDirTraversesNoPageUnderAZeroPageBudget(t *testing.T) {
 	h := githubNewHarness(t, filesRoutes())
-	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2))
 	if err != nil || first.Next == "" {
 		t.Fatalf("Setup: listDir = (%+v, %v)", first, err)
 	}
 	zero := githubNewHarnessOver(t, h.instance, WithListPages(0))
 	before := len(h.instance.arrived())
 	for _, after := range []Cursor{"", first.Next} {
-		page, err := zero.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(after))
+		page, err := zero.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(after))
 		if err != nil || len(page.Items) != 0 || page.Next != after || page.Partial == nil ||
 			*page.Partial != (Partial{Reason: PartialPaginationCap, OmittedAtLeast: 1}) {
 			t.Errorf("listDir after %q under WithListPages(0) = (%+v, %v), want no entries, the same continuation, pagination_cap", after, page, err)
@@ -582,7 +590,7 @@ func TestGitHubListDirTraversesNoPageUnderAZeroPageBudget(t *testing.T) {
 		"another_repositorys_continuation": {CodeCursorInvalid, []ListOption{WithPageBound(2), WithAfter(foreign)}},
 		"a_filter":                         {CodeListSinceInvalid, []ListOption{WithSince(time.Unix(1, 0))}},
 	} {
-		if _, err := zero.driver.listDir(t.Context(), githubTestRef(), "main", "docs", test.opts...); asError(t, err).Code != test.code {
+		if _, err := zero.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, test.opts...); asError(t, err).Code != test.code {
 			t.Errorf("listDir with %s under WithListPages(0) = %v, want %s", name, err, test.code)
 		}
 	}
@@ -602,7 +610,7 @@ func TestGitHubListDirTakesNoFilter(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := githubNewHarness(t, filesRoutes())
-			_, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", test.opt)
+			_, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, test.opt)
 			if fe := asError(t, err); fe.Code != test.code || len(h.instance.arrived()) != 0 {
 				t.Errorf("listDir = %v after %v, want %s with nothing sent", err, h.instance.arrived(), test.code)
 			}
@@ -629,15 +637,15 @@ func sha256Routes() map[string]string {
 
 func TestGitHubRepositoryReadsWalkASHA256Repository(t *testing.T) {
 	h := githubNewHarness(t, sha256Routes())
-	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/hello.txt"); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {
+	if got, err := h.driver.readFile(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs/hello.txt"}); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {
 		t.Errorf("readFile in a SHA-256 repository = (%+v, %v), want hello, blob %s", got, err, sha256Blob)
 	}
-	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
+	first, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2))
 	if err != nil || len(first.Items) != 2 || first.Next == "" {
 		t.Fatalf("listDir in a SHA-256 repository = (%+v, %v), want two entries and a continuation", first, err)
 	}
 	before := len(h.instance.arrived())
-	last, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2), WithAfter(first.Next))
+	last, err := h.driver.listDir(t.Context(), githubTestRef(), TreePath{Ref: "main", Path: "docs"}, WithPageBound(2), WithAfter(first.Next))
 	if err != nil || len(last.Items) != 1 || last.Items[0].Kind != EntrySubmodule || last.Next != "" {
 		t.Errorf("the second page = (%+v, %v), want the submodule c and no continuation", last, err)
 	}

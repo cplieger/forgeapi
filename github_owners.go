@@ -100,7 +100,10 @@ func (c *githubClient) memberOwners(ctx context.Context, op string, walk githubR
 		return ownersAfterFailure(items, walk.here(), err, c.partial)
 	}
 	items = append(items, orgs...)
-	next := walk.nextAfter(resp, len(orgs))
+	next, err := walk.nextAfter(ctx, c.core, op, resp, len(orgs))
+	if err != nil {
+		return Page[Owner]{}, err
+	}
 	return Page[Owner]{Items: items, Next: next, Partial: c.listPartial(resp, len(items), next, walk.page)}, nil
 }
 
@@ -199,8 +202,12 @@ func (c *githubClient) appUserOwners(ctx context.Context, op string, w *githubOw
 		w.digest = githubChain(w.digest, orgs[i].ForgeID)
 	}
 	items = append(items, orgs...)
+	more, err := githubMore(ctx, c.core, op, resp, len(orgs) >= min(size, githubRestPerPageMax))
+	if err != nil {
+		return Page[Owner]{}, err
+	}
 	w.page++
-	if !githubMore(resp, len(orgs), min(size, githubRestPerPageMax)) {
+	if !more {
 		w.page, w.installs = 1, true
 	}
 	next := w.mint()
@@ -220,25 +227,15 @@ func (c *githubClient) installedOwners(ctx context.Context, op string, w *github
 		return Page[Owner]{}, err
 	}
 	answered[w.own] = struct{}{}
-	items := make([]Owner, 0, len(page.Installations))
-	for i := range page.Installations {
-		a := page.Installations[i].Account
-		if a == nil {
-			return Page[Owner]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
-		}
-		if a.Login == "" && a.Slug != "" {
-			// An enterprise account, which owns no repositories.
-			continue
-		}
-		o := Owner{ForgeID: a.ID, Login: a.Login, Kind: ownerKindOf(a.Type), WebURL: a.WebURL}
-		if !ownerRowOK(&o) {
-			return Page[Owner]{}, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
-		}
-		if _, ok := answered[o.ForgeID]; !ok {
-			items = append(items, o)
-		}
+	items, err := c.installedRows(ctx, op, resp, page.Installations, answered)
+	if err != nil {
+		return Page[Owner]{}, err
 	}
-	if !githubMore(resp, len(page.Installations), min(size, githubRestPerPageMax)) {
+	more, err := githubMore(ctx, c.core, op, resp, len(page.Installations) >= min(size, githubRestPerPageMax))
+	if err != nil {
+		return Page[Owner]{}, err
+	}
+	if !more {
 		if githubwire.SSOWithheld(resp.Header) {
 			return Page[Owner]{Items: items, Partial: c.listPartial(resp, len(items), "", w.page)}, nil
 		}
@@ -250,6 +247,30 @@ func (c *githubClient) installedOwners(ctx context.Context, op string, w *github
 	w.page++
 	next := w.mint()
 	return Page[Owner]{Items: items, Next: next, Partial: c.listPartial(resp, len(items), next, current)}, nil
+}
+
+// installedRows is the owners an installations page names that answered
+// does not hold, an enterprise account dropped, since it owns no
+// repositories.
+func (c *githubClient) installedRows(ctx context.Context, op string, resp *transport.Response, rows []githubwire.RestInstallation, answered map[int64]struct{}) ([]Owner, error) {
+	items := make([]Owner, 0, len(rows))
+	for i := range rows {
+		a := rows[i].Account
+		if a == nil {
+			return nil, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
+		}
+		if a.Login == "" && a.Slug != "" {
+			continue
+		}
+		o := Owner{ForgeID: a.ID, Login: a.Login, Kind: ownerKindOf(a.Type), WebURL: a.WebURL}
+		if !ownerRowOK(&o) {
+			return nil, c.core.FailBody(ctx, op, transport.REST(http.MethodGet), resp, errOwnerRowIncomplete)
+		}
+		if _, ok := answered[o.ForgeID]; !ok {
+			items = append(items, o)
+		}
+	}
+	return items, nil
 }
 
 // memberIDs reads GET /user/orgs to its end and answers the ids it names,
@@ -267,7 +288,11 @@ func (c *githubClient) memberIDs(ctx context.Context, op string, want [sha256.Si
 			ids[orgs[i].ForgeID] = struct{}{}
 			digest = githubChain(digest, orgs[i].ForgeID)
 		}
-		if len(orgs) == 0 || !githubMore(resp, len(orgs), githubRestPerPageMax) {
+		more, err := githubMore(ctx, c.core, op, resp, len(orgs) >= githubRestPerPageMax)
+		if err != nil {
+			return nil, err
+		}
+		if len(orgs) == 0 || !more {
 			if digest != want {
 				fe := c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeListChanged, codes.KindConflict,
 					"the account's organizations changed between the walk's two lists")

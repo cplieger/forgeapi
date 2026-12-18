@@ -39,7 +39,7 @@ func (c *gitlabClient) resolveRef(ctx context.Context, repo RepoRef, ref string)
 	return c.commitAt(ctx, op, repo, ref)
 }
 
-func (c *gitlabClient) readFile(ctx context.Context, repo RepoRef, ref, path string, opts ...ReadOption) (File, error) {
+func (c *gitlabClient) readFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error) {
 	const op = "ReadFile"
 	ctx = call(ctx, c.core, op, op)
 	if err := gitlabCheckRepo(repo); err != nil {
@@ -49,11 +49,11 @@ func (c *gitlabClient) readFile(ctx context.Context, repo RepoRef, ref, path str
 	if err != nil {
 		return File{}, err
 	}
-	names, err := repoPath(path)
+	names, err := repoPath(at.Path)
 	if err != nil {
 		return File{}, err
 	}
-	commit, err := c.commitAt(ctx, op, repo, ref)
+	commit, err := c.commitAt(ctx, op, repo, at.Ref)
 	if err != nil {
 		return File{}, err
 	}
@@ -81,10 +81,10 @@ func (c *gitlabClient) readFile(ctx context.Context, repo RepoRef, ref, path str
 	if refused := blobRefusal(ctx, c.core, op, newHash, entry.SHA, resp); refused != nil {
 		return File{}, refused
 	}
-	return File{Path: path, Ref: ref, SHA: entry.SHA, Size: int64(len(resp.Body)), Content: resp.Body}, nil
+	return File{Path: at.Path, Ref: at.Ref, SHA: entry.SHA, Size: int64(len(resp.Body)), Content: resp.Body}, nil
 }
 
-func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, ref, path string, opts ...ListOption) (Page[DirEntry], error) {
+func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error) {
 	const op = "ListDir"
 	ctx = call(ctx, c.core, op, op)
 	if err := gitlabCheckRepo(repo); err != nil {
@@ -97,14 +97,14 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	names, err := repoPath(path)
+	names, err := repoPath(at.Path)
 	if err == nil {
-		err = ValidateRef(ref)
+		err = ValidateRef(at.Ref)
 	}
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
-	pages := c.core.PageCall(op, repo.Encode(), &set, ref, path)
+	pages := c.core.PageCall(op, repo.Encode(), &set, at.Ref, at.Path)
 	sha, token, err := gitlabTreeAt(pages, Cursor(set.After))
 	if err != nil {
 		return Page[DirEntry]{}, err
@@ -113,16 +113,16 @@ func (c *gitlabClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 		return bounded, nil
 	}
 	if sha == "" {
-		if sha, err = c.dirCommit(ctx, op, repo, ref, names); err != nil {
+		if sha, err = c.dirCommit(ctx, op, repo, at.Ref, names); err != nil {
 			return Page[DirEntry]{}, err
 		}
 	}
-	entries, next, resp, err := c.treePage(ctx, op, repo, sha, path, min(set.PageBound, gitlabTreePageMax), token)
+	entries, next, resp, err := c.treePage(ctx, op, repo, sha, at.Path, min(set.PageBound, gitlabTreePageMax), token)
 	if err != nil {
 		return Page[DirEntry]{}, err
 	}
 	for i := range entries {
-		entries[i].Path = path + "/" + entries[i].Name
+		entries[i].Path = at.Path + "/" + entries[i].Name
 	}
 	page := Page[DirEntry]{Items: entries}
 	if next != "" {
@@ -274,11 +274,16 @@ func (c *gitlabClient) treePage(ctx context.Context, op string, repo RepoRef, sh
 	if _, ok := treeOf(entries, false); !ok {
 		return nil, "", resp, treeMismatch(ctx, c.core, op, resp)
 	}
-	linked, more := nextLinkQuery(resp.Header)
-	next := linked.Get(gitlabKeyPageToken)
-	if more && (next == "" || next == token) {
-		return nil, "", resp, c.core.FailQuoted(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-			transport.Own("the next page's link names no page token after this page's"))
+	linked, err := readNextLink(ctx, c.core, op, resp)
+	if err != nil {
+		return nil, "", resp, err
+	}
+	var next string
+	if linked != nil {
+		if next = linkToken(linked, gitlabKeyPageToken); next == "" || next == token {
+			return nil, "", resp, c.core.FailQuoted(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+				transport.Own("the next page's link names no page token after this page's"))
+		}
 	}
 	return entries, next, resp, nil
 }

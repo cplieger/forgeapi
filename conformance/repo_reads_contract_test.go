@@ -28,7 +28,7 @@ var repoReadOperations = []operation{
 		names:   2,
 		resolve: resolvePaths,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ReadFile(ctx, s.repo, s.ref, s.file)
+			return c.ReadFile(ctx, s.repo, forgeapi.TreePath{Ref: s.ref, Path: s.file})
 		},
 		expect: func(_ spec.Product, got any) []check {
 			g := got.(forgeapi.File)
@@ -47,7 +47,7 @@ var repoReadOperations = []operation{
 		names:   1,
 		resolve: resolvePaths,
 		invoke: func(ctx context.Context, c *forgeapi.Client, s subject) (any, error) {
-			return c.ListDir(ctx, s.repo, s.ref, s.dir)
+			return c.ListDir(ctx, s.repo, forgeapi.TreePath{Ref: s.ref, Path: s.dir})
 		},
 		items: func(got any) int { return len(got.(forgeapi.Page[forgeapi.DirEntry]).Items) },
 		expect: func(_ spec.Product, got any) []check {

@@ -843,3 +843,20 @@ func (in *githubInstance) query(route, key string) string {
 	defer in.mu.Unlock()
 	return in.queries[route].Get(key)
 }
+
+func TestARunPageWhoseLinkFieldIsUnreadIsRefused(t *testing.T) {
+	unread := http.Header{"Link": []string{`<https://forge.example/runs?page=next>; rel="next"; title="open`}}
+	for name, opts := range map[string][]ListOption{
+		"unbounded": {WithPageBound(30)},
+		"since":     {WithPageBound(30), WithSince(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubRunsRoute: boundedRunsPage(30, 30)})
+			h.instance.answerHeaders(githubRunsRoute, unread)
+			page, err := h.client.ListRuns(t.Context(), githubTestRef(), opts...)
+			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || page.Items != nil {
+				t.Errorf("ListRuns(%s) under an unread link field = (%d rows, %v), want %s and no page", name, len(page.Items), err, CodeAnswerMismatch)
+			}
+		})
+	}
+}

@@ -202,7 +202,7 @@ func (c *Client) EditRelease(ctx context.Context, repo RepoRef, tag string, req 
 func (c *Client) EditRepo(ctx context.Context, repo RepoRef, req RepoEdit) (Repository, error)
 func (c *Client) GrantCaps(ctx context.Context, opts ...GrantOption) (GrantCaps, error)
 func (c *Client) LatestRelease(ctx context.Context, repo RepoRef) (Release, error)
-func (c *Client) ListDir(ctx context.Context, repo RepoRef, ref, path string, opts ...ListOption) (Page[DirEntry], error)
+func (c *Client) ListDir(ctx context.Context, repo RepoRef, at TreePath, opts ...ListOption) (Page[DirEntry], error)
 func (c *Client) ListIssues(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Issue], error)
 func (c *Client) ListLabels(ctx context.Context, repo RepoRef, opts ...ListOption) (Page[Label], error)
 func (c *Client) ListMyIssues(ctx context.Context, opts ...ListOption) (Page[Issue], error)
@@ -218,7 +218,7 @@ func (c *Client) MergePR(ctx context.Context, repo RepoRef, pr PRRef, req MergeR
 func (c *Client) MergeResult(ctx context.Context, repo RepoRef, pr PRRef, t MergeTicket) (MergeOutcome, error)
 func (c *Client) MergeStatus(ctx context.Context, repo RepoRef, pr PRRef, repoForgeID int64) (MergeStatus, error)
 func (c *Client) PoolOf(v string) (pool string, ok bool)
-func (c *Client) ReadFile(ctx context.Context, repo RepoRef, ref, path string, opts ...ReadOption) (File, error)
+func (c *Client) ReadFile(ctx context.Context, repo RepoRef, at TreePath, opts ...ReadOption) (File, error)
 func (c *Client) ReadIssue(ctx context.Context, repo RepoRef, issue IssueRef) (Issue, error)
 func (c *Client) ReadPR(ctx context.Context, repo RepoRef, pr PRRef, opts ...ReadOption) (PullRequest, error)
 func (c *Client) ReadRepo(ctx context.Context, sel RepoSelector) (Repository, error)
@@ -1187,6 +1187,10 @@ type TokenKind int
 func (k TokenKind) String() string
 const TokenOAuth TokenKind = iota + 3
 const TokenUnknown TokenKind = iota
+type TreePath struct {
+	Ref string
+	Path string
+}
 const TriggerManual RunTrigger = iota + 4
 const TriggerMergeQueue RunTrigger = iota + 6
 const TriggerOther RunTrigger = iota + 5
