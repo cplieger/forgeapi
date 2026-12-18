@@ -304,12 +304,10 @@ func (c *githubClient) updateBranch(ctx context.Context, repo RepoRef, pr PRRef,
 func (c *githubClient) pullRecord(ctx context.Context, op string, repo RepoRef, pr PRRef) (githubwire.RestPull, error) {
 	var record githubwire.RestPull
 	var moved githubRename
-	resp, err := c.readMovedJSON(ctx, op, "GET /repos/{owner}/{repo}/pulls/{number}", githubRepoRoute(repo, githubPullRoute(pr)), nil, &record, &moved)
-	switch {
-	case err != nil:
-		return record, err
-	case moved.read:
-		return record, c.stale(ctx, op, resp, &moved)
+	resp, err := c.readJSON(ctx, op, "GET /repos/{owner}/{repo}/pulls/{number}", githubRepoRoute(repo, githubPullRoute(pr)), nil, &record)
+	switch refused := c.repoAnswer(ctx, op, resp, err, &moved); {
+	case refused != nil:
+		return record, refused
 	case record.NodeID == "":
 		return record, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream,
 			"the pull request answered no node id, which its mutations address it by")

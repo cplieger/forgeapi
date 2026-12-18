@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/cplieger/forgeapi/v3/internal/codes"
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
 	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
@@ -132,8 +131,7 @@ func (c *gitlabClient) commitOf(ctx context.Context, op string, repo RepoRef, re
 		return "", nil, err
 	}
 	if !fullCommitID(commit.ID) {
-		return "", nil, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
-			"the commit read answered no full commit id")
+		return "", nil, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 	}
 	return commit.ID, resp, nil
 }

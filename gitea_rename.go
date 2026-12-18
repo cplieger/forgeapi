@@ -127,6 +127,21 @@ func (c *giteaClient) repoAt(address string) *RepoRef {
 	return &ref
 }
 
+// listMoved is the move one call's address followed, nil where it followed
+// none: the hop names the new home's path, which one read there turns into
+// the repository; a home that read cannot answer is the moved refusal.
+func (c *giteaClient) listMoved(ctx context.Context, op string, a *giteaAddress) (*Move, error) {
+	if a.successor == nil {
+		return nil, nil
+	}
+	var record giteawire.Repo
+	if _, err := c.get(ctx, op, "GET /repos/{owner}/{repo}", "/repos/"+a.successor.Selector, nil, 0, &record); err != nil || record.FullName == "" {
+		return nil, c.stale(ctx, op, a.answer, nil, 0)
+	}
+	home := c.normalizeRepo(&record)
+	return &Move{ForgeID: record.ID, To: &home}, nil
+}
+
 // movedAt is the stale refusal of a repository whose read through addr
 // followed a move, with its new home, nil where none moved.
 func (c *giteaClient) movedAt(ctx context.Context, op string, addr *giteaAddress) error {

@@ -318,11 +318,13 @@ func TestCommitStatusRefusesAStatedCommitIDThatIsNoFullID(t *testing.T) {
 			t.Errorf("CommitStatus = %v, want answer_mismatch, KindUpstream", err)
 		}
 	}
-	t.Run("github", func(t *testing.T) {
-		h := githubNewHarness(t, map[string]string{githubGraphQLRoute: `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"bc57e29","statusCheckRollup":null}}}}`})
-		_, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main")
-		mismatch(t, err)
-	})
+	for _, oid := range []string{"bc57e29", ""} {
+		t.Run("github oid "+oid, func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{githubGraphQLRoute: `{"data":{"rateLimit":{"cost":1},"repository":{"databaseId":7,"nameWithOwner":"example/example","object":{"__typename":"Commit","oid":"` + oid + `","statusCheckRollup":null}}}}`})
+			_, err := h.client.CommitStatus(t.Context(), githubTestRef(), "main")
+			mismatch(t, err)
+		})
+	}
 	t.Run("gitea", func(t *testing.T) {
 		const route = "GET /api/v1/repos/example/example/commits/main/status"
 		h := giteaNewHarness(t, map[string]string{route: `{"sha":"` + strings.ToUpper(githubTestSHA) + `","statuses":[]}`})

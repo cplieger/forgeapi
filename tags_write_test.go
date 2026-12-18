@@ -2,7 +2,10 @@ package forgeapi
 
 import (
 	"errors"
+	"net/http"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -192,5 +195,63 @@ func TestGitHubCreateTagRefusesATargetReadNamingNoFullID(t *testing.T) {
 	}
 	if slices.Contains(h.instance.arrived(), refs) {
 		t.Errorf("CreateTag sent %v, want no reference written", h.instance.arrived())
+	}
+}
+
+// A branch or tag target's commit id is read as text under GitHub's sha
+// media type, its / sent as %2F.
+func TestGitHubCreateTagReadsASymbolicTargetsIDByItsMediaType(t *testing.T) {
+	var mu sync.Mutex
+	accepts := map[string]string{}
+	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		accepts[r.Method+" "+r.URL.EscapedPath()] = r.Header.Get("Accept")
+		mu.Unlock()
+		switch r.Method + " " + r.URL.EscapedPath() {
+		case "GET /api/v3/repos/example/example/commits/release%2F1":
+			if r.Header.Get("Accept") != "application/vnd.github.sha" {
+				w.WriteHeader(http.StatusUnsupportedMediaType)
+				return
+			}
+			githubWrite(t, w, tagCommit)
+		case "POST /api/v3/repos/example/example/git/refs":
+			w.WriteHeader(http.StatusCreated)
+			githubWrite(t, w, `{"ref":"refs/tags/v1"}`)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	got, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: "release/1"})
+	if err != nil || got.Commit != tagCommit {
+		t.Fatalf("CreateTag = (%+v, %v), want v1 at %s", got, err, tagCommit)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if a := accepts["GET /api/v3/repos/example/example/commits/release%2F1"]; a != "application/vnd.github.sha" {
+		t.Errorf("the target read asked for %q, want application/vnd.github.sha", a)
+	}
+}
+
+// A target read that meets a move is the stale refusal, and no tag is
+// written at the old address or the new.
+func TestGitHubCreateTagRefusesAMoveMetOnTheTargetReadUnwritten(t *testing.T) {
+	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.EscapedPath() {
+		case "GET /api/v3/repos/example/example/commits/trunk":
+			http.Redirect(w, r, "/api/v3/repositories/77/commits/trunk", http.StatusMovedPermanently)
+		case "GET /api/v3/repositories/77/commits/trunk":
+			githubWrite(t, w, tagCommit)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	_, err := h.client.CreateTag(t.Context(), githubTestRef(), NewTag{Name: "v1", Target: "trunk"})
+	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved {
+		t.Fatalf("CreateTag whose target read moved = %v, want %s", err, CodeRepoRefStale)
+	}
+	for _, sent := range h.instance.arrived() {
+		if strings.HasPrefix(sent, "POST ") {
+			t.Errorf("CreateTag sent %s, want no tag written after a move", sent)
+		}
 	}
 }

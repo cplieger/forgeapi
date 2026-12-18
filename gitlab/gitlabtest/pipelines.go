@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Pipeline is one pipeline a [Fake] serves
@@ -39,12 +41,16 @@ type Pipeline struct {
 }
 
 // Commit is one commit a [Fake] serves, which the commit route resolves by
-// its id or by a branch of Branches
+// its id, a tag at it or a branch of Branches
 // (gitlab-src lib/api/entities/commit.rb:6-49).
 type Commit struct {
+	// AuthoredAt and CommittedAt are the git author's and committer's times.
+	AuthoredAt  time.Time
 	CommittedAt time.Time
 	SHA         string
-	Title       string
+	// Title is the message's first line, Message the whole message.
+	Title   string
+	Message string
 	// Author is the git author's name.
 	Author   string
 	Branches []string
@@ -247,21 +253,20 @@ func (s *Pipelines) retry(w http.ResponseWriter, _ *http.Request, p project, pl 
 	sendAt(w, http.StatusCreated, s.record(p, pl))
 }
 
-// resolve is the commit ref names, its id or one of its branches; s.mu is
-// held.
-func (s *Pipelines) resolve(projectID int64, ref string) (Commit, bool) {
-	i := slices.IndexFunc(s.commits[projectID], func(c Commit) bool { return c.SHA == ref || slices.Contains(c.Branches, ref) })
-	if i < 0 {
-		return Commit{}, false
-	}
-	return s.commits[projectID][i], true
+// resolve is the commit ref names among the project's ids, the tags of
+// tags and its branches, as git resolves a revision ([seam.ResolveRevision]); a
+// route that takes no tag passes none. s.mu is held.
+func (s *Pipelines) resolve(projectID int64, ref string, tags map[string]string) (Commit, bool) {
+	return seam.ResolveRevision(s.commits[projectID], func(c *Commit) string { return c.SHA }, func(c *Commit) []string { return c.Branches }, tags, ref)
 }
 
-// readCommit answers the commit a ref names, 404 "Commit Not Found" where
-// none (gitlab-src lib/api/commits.rb:454, lib/api/entities/commit.rb:6-49).
+// readCommit answers the commit a ref names, by its id, a tag or a branch,
+// 404 "Commit Not Found" where none (gitlab-src lib/api/commits.rb:454,
+// lib/api/entities/commit.rb:6-49).
 func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project) {
+	tags := s.f.Releases.tagCommits(p.id)
 	s.mu.Lock()
-	c, ok := s.resolve(p.id, r.PathValue(keySHA))
+	c, ok := s.resolve(p.id, r.PathValue(keySHA), tags)
 	s.mu.Unlock()
 	if !ok {
 		notFound(w, "Commit")
@@ -273,7 +278,7 @@ func (s *Pipelines) readCommit(w http.ResponseWriter, r *http.Request, p project
 func (f *Fake) commitRecord(p project, c *Commit) map[string]any {
 	return map[string]any{
 		keyID: c.SHA, "short_id": c.SHA[:min(8, len(c.SHA))], keyCreatedAt: stamp(c.CommittedAt), "parent_ids": append([]string{}, c.Parents...),
-		"author_name": c.Author, keyTitle: c.Title, keyMessage: c.Title, "committed_date": stamp(c.CommittedAt), "authored_date": stamp(c.CommittedAt),
+		"author_name": c.Author, keyTitle: c.Title, keyMessage: c.Message, "committed_date": stamp(c.CommittedAt), "authored_date": stamp(c.AuthoredAt),
 		keyWebURL: f.WebURL() + "/" + p.path + "/-/commit/" + c.SHA,
 	}
 }
@@ -342,7 +347,7 @@ func (s *Pipelines) setStatus(w http.ResponseWriter, r *http.Request, p project)
 	branch := s.f.defaultBranch(p.id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.resolve(p.id, sha); !ok {
+	if _, ok := s.resolve(p.id, sha, nil); !ok {
 		notFound(w, "Commit")
 		return
 	}

@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/gitlab/gitlabtest"
@@ -263,6 +265,56 @@ func TestAnAnonymousClientReadsOnlyPublicProjects(t *testing.T) {
 	_, err := c.ReadRepo(t.Context(), forgeapi.ByForgeID(4))
 	if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
 		t.Errorf("ReadRepo of the private project = %v, want not found", e.Kind)
+	}
+	f.Pipelines.AddCommit(4, &gitlabtest.Commit{SHA: sha, Branches: []string{"main"}})
+	if got, err := c.ResolveRef(t.Context(), exampleRef, "main"); err != nil || got.SHA != sha {
+		t.Errorf("anonymous ResolveRef of the public project = (%+v, %v), want %s", got, err, sha)
+	}
+	_, err = c.ResolveRef(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitLab, Selector: "example/secret"}, "main")
+	if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+		t.Errorf("anonymous ResolveRef of the private project = %v, want not found", e.Kind)
+	}
+}
+
+// GitLab resolves a ref by git's rules (lib/api/commits.rb:454 reads it
+// through the repository): a full id, a branch or a tag, bare or qualified
+// as heads/ and tags/, an annotated tag peeled to its commit.
+func TestTheFakeResolvesEveryRefFormGitLabTakes(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	f := seeded(t)
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{SHA: tagged, Title: "Tagged commit", Message: "Tagged commit", Parents: []string{sha}})
+	f.Releases.AddTag(projectID, &gitlabtest.Tag{Name: "v2.0.0", Commit: tagged, Target: strings.Repeat("a", 40), Message: "Annotated."})
+	f.Releases.AddTag(projectID, &gitlabtest.Tag{Name: "v2.0.1", Commit: tagged, Target: tagged})
+	c := f.Client(t, "glpat-example")
+	for name, want := range map[string]string{
+		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha,
+		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged,
+	} {
+		if got, err := c.ResolveRef(t.Context(), exampleRef, name); err != nil || got.SHA != want {
+			t.Errorf("ResolveRef(%q) = (%q, %v), want %s", name, got.SHA, err, want)
+		}
+	}
+	for _, name := range []string{"gone", "heads/v1.0.0", "tags/main"} {
+		_, err := c.ResolveRef(t.Context(), exampleRef, name)
+		if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+			t.Errorf("ResolveRef(%q) = %v, want not found: the project holds no commit there", name, e.Kind)
+		}
+	}
+}
+
+// GitLab's commit answers the whole message beside its first line, and the
+// author's time beside the committer's (lib/api/entities/commit.rb:6-49).
+func TestTheFakeAnswersACommitsWholeMessageAndBothTimes(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	authored, committed := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)
+	f := seeded(t)
+	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{
+		SHA: tagged, Title: "Fix the reader", Message: "Fix the reader\n\nThe body.", Author: "Ada", AuthoredAt: authored, CommittedAt: committed,
+		Branches: []string{"topic"}, Parents: []string{sha},
+	})
+	got, err := f.Client(t, "glpat-example").ResolveRef(t.Context(), exampleRef, "topic")
+	if err != nil || got.Message != "Fix the reader\n\nThe body." || !got.AuthoredAt.Equal(authored) || !got.CommittedAt.Equal(committed) || got.Author != "Ada" {
+		t.Errorf("ResolveRef = (%+v, %v), want the whole message, authored %s and committed %s", got, err, authored, committed)
 	}
 }
 

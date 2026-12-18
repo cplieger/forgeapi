@@ -290,7 +290,7 @@ func tagWritesEntries() []Entry {
 	}
 	out := slices.Concat([]Entry{
 		entry(methodCreateTag, GitHub, githubRefs, []Row{preflight(GitHub, githubRepo), preflight(GitHub, githubCommit), baseWrite(GitHub, githubObject), baseWrite(GitHub, githubRefs), githubVersions},
-			"where the target is not a full commit id, GET /repos/{owner}/{repo}/commits/{ref} for the commit it names, after GET /repos/{owner}/{repo} for the default branch where it is empty, since the routes below take a commit id alone; for an annotated tag POST /repos/{owner}/{repo}/git/tags with tag, message, object and type commit, then POST /repos/{owner}/{repo}/git/refs with refs/tags/ and the name and the tag object's id or the commit's"+githubWriteMoved+githubVersionsNote,
+			"where the target is not a full commit id, GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type for the id of the commit it names, the ref sent as one argument, an answer over 128 bytes refused response_too_large and one naming no full commit id answer_mismatch, after GET /repos/{owner}/{repo} for the default branch where it is empty, since the routes below take a commit id alone; for an annotated tag POST /repos/{owner}/{repo}/git/tags with tag, message, object and type commit, then POST /repos/{owner}/{repo}/git/refs with refs/tags/ and the name and the tag object's id or the commit's"+githubWriteMoved+githubVersionsNote,
 			Requests{Min: 1, Max: 5}, created(GitHub)),
 		entry(methodDeleteTag, GitHub, githubDelete, []Row{baseWrite(GitHub, githubDelete), githubVersions},
 			"DELETE /repos/{owner}/{repo}/git/refs/tags/{tag}, the tag's / kept, which deletes the ref alone"+githubWriteMoved+githubVersionsNote,

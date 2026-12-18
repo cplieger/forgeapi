@@ -333,15 +333,31 @@ func loadFixture(product spec.Product, method string) (fixture, error) {
 	if err := f.checkProvenance(); err != nil {
 		return fixture{}, err
 	}
-	if len(f.Routes) == 0 {
-		return fixture{}, fmt.Errorf("%s declares no route", path)
-	}
-	for i := range f.Routes {
-		if f.Routes[i].Text != "" && len(f.Routes[i].Body) > 0 {
-			return fixture{}, fmt.Errorf("%s route %d answers both a text and a JSON body", path, i)
-		}
+	if err := f.checkRoutes(); err != nil {
+		return fixture{}, err
 	}
 	return f, nil
+}
+
+// checkRoutes refuses a fixture declaring no route, or a route declaring what
+// its answer would ignore: a text beside a JSON body, a text on a 204, or an
+// accept or a text on a document.
+func (f fixture) checkRoutes() error {
+	if len(f.Routes) == 0 {
+		return fmt.Errorf("%s declares no route", f.path)
+	}
+	for i := range f.Routes {
+		w := &f.Routes[i]
+		switch {
+		case w.Text != "" && len(w.Body) > 0:
+			return fmt.Errorf("%s route %d answers both a text and a JSON body", f.path, i)
+		case w.Text != "" && w.Status == http.StatusNoContent:
+			return fmt.Errorf("%s route %d answers a text on a 204, which carries no body", f.path, i)
+		case w.GraphQL && (w.Accept != "" || w.Text != ""):
+			return fmt.Errorf("%s route %d is a document and names an accept or a text, which a document answer never matches on", f.path, i)
+		}
+	}
+	return nil
 }
 
 // checkProvenance holds the header comment to what it is for: naming the recording
@@ -365,7 +381,6 @@ func (f fixture) checkProvenance() error {
 	return nil
 }
 
-// matches reports whether one recorded response answers this request.
 // payload is the body a server writes for this route: none on a 204, whose status
 // allows none, which the fixture spells as null to stay valid JSON, and the text
 // where the route answers one.
@@ -379,6 +394,7 @@ func (w *wire) payload() []byte {
 	return w.Body
 }
 
+// matches reports whether one recorded response answers this request.
 func (w *wire) matches(r *http.Request, body []byte) bool {
 	if w.GraphQL {
 		return r.Method == http.MethodPost && isGraphQL(body)

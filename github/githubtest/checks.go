@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
 // Commit is one commit of a repository a [Fake] serves, which the commit
@@ -105,26 +107,19 @@ func (s *Commits) Statuses(repo, sha string) []Status {
 }
 
 func (s *Commits) routes(m *http.ServeMux) {
-	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", authed(s.read))
-	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", authed(s.object))
+	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", s.f.public(s.read))
+	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.f.public(s.object))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
 }
 
-// resolve is the commit ref names in repo: a commit's id, one of its
-// branches, or a tag at it; s.mu is held.
+// resolve is the commit ref names in repo, among its ids, its tags and its
+// branches as git resolves a revision ([seam.ResolveRevision]); s.mu is held.
 func (s *Commits) resolve(repo, ref string) (Commit, bool) {
-	held := s.commits[repo]
-	if i := slices.IndexFunc(held, func(c Commit) bool { return c.SHA == ref || slices.Contains(c.Branches, ref) }); i >= 0 {
-		return held[i], true
-	}
+	tags := map[string]string{}
 	for _, t := range s.f.Releases.Tags(repo) {
-		if t.Name == ref {
-			if i := slices.IndexFunc(held, func(c Commit) bool { return c.SHA == t.Commit }); i >= 0 {
-				return held[i], true
-			}
-		}
+		tags[t.Name] = t.Commit
 	}
-	return Commit{}, false
+	return seam.ResolveRevision(s.commits[repo], func(c *Commit) string { return c.SHA }, func(c *Commit) []string { return c.Branches }, tags, ref)
 }
 
 // read answers the commit a ref names, its id alone under [shaMedia], 422

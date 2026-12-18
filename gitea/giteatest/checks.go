@@ -7,10 +7,12 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
-// Commit is one commit a [Fake] serves, which the status routes resolve
-// by its id or by a branch of Branches.
+// Commit is one commit a [Fake] serves, which the commit and status read
+// routes resolve by its id, a tag at it or a branch of Branches.
 type Commit struct {
 	// AuthoredAt and CommittedAt are the git author's and committer's times.
 	AuthoredAt  time.Time
@@ -162,21 +164,19 @@ func (s *Checks) approve(w http.ResponseWriter, _ *http.Request, repo string, ru
 	send(w, s.record(repo, run))
 }
 
-// resolve is the commit ref names, its id or one of its branches; s.mu is
-// held.
-func (s *Checks) resolve(repo, ref string) (Commit, bool) {
-	i := slices.IndexFunc(s.commits[repo], func(c Commit) bool { return c.SHA == ref || slices.Contains(c.Branches, ref) })
-	if i < 0 {
-		return Commit{}, false
-	}
-	return s.commits[repo][i], true
+// resolve is the commit ref names among the repository's ids, the tags of
+// tags and its branches, as git resolves a revision ([seam.ResolveRevision]); a
+// route that takes no tag passes none. s.mu is held.
+func (s *Checks) resolve(repo, ref string, tags map[string]string) (Commit, bool) {
+	return seam.ResolveRevision(s.commits[repo], func(c *Commit) string { return c.SHA }, func(c *Commit) []string { return c.Branches }, tags, ref)
 }
 
-// commit answers the commit ref names, by its id or a branch, 404 where
-// none (routers/api/v1/repo/commits.go GetSingleCommit).
+// commit answers the commit ref names, by its id, a tag or a branch, 404
+// where none (routers/api/v1/repo/commits.go GetSingleCommit).
 func (s *Checks) commit(w http.ResponseWriter, r *http.Request, repo string) {
+	tags := s.f.Releases.tagCommits(repo)
 	s.mu.Lock()
-	c, ok := s.resolve(repo, r.PathValue("ref"))
+	c, ok := s.resolve(repo, r.PathValue("ref"), tags)
 	s.mu.Unlock()
 	if !ok {
 		notFound(w)
@@ -209,8 +209,9 @@ func (s *Checks) statusRecord(repo, sha string, st *Status) map[string]any {
 // skipped, pending otherwise (gitea-src routers/api/v1/api.go:1475,
 // modules/commitstatus/commit_status.go:61-81).
 func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
+	tags := s.f.Releases.tagCommits(repo)
 	s.mu.Lock()
-	c, ok := s.resolve(repo, r.PathValue("ref"))
+	c, ok := s.resolve(repo, r.PathValue("ref"), tags)
 	held := slices.Clone(s.statuses[repo+"@"+c.SHA])
 	s.mu.Unlock()
 	if !ok {
@@ -273,7 +274,7 @@ func (s *Checks) setStatus(w http.ResponseWriter, r *http.Request, repo string) 
 	sha, now, id := r.PathValue(keySHA), s.f.now(), s.f.nextID()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.resolve(repo, sha); !ok {
+	if _, ok := s.resolve(repo, sha, nil); !ok {
 		notFound(w)
 		return
 	}

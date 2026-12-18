@@ -103,8 +103,7 @@ func (c *giteaClient) statusPage(ctx context.Context, op string, addr *giteaAddr
 	switch {
 	case body.SHA == "":
 	case !fullCommitID(body.SHA):
-		return false, c.core.Fail(ctx, op, transport.REST(http.MethodGet), addr.answer, CodeAnswerMismatch, codes.KindUpstream,
-			"the commit status answered no full commit id")
+		return false, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
 	default:
 		out.Ref = body.SHA
 	}

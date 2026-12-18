@@ -47,7 +47,7 @@ func (s *MergeRequests) create(w http.ResponseWriter, r *http.Request, p project
 		return
 	}
 	s.f.Pipelines.mu.Lock()
-	head, ok := s.f.Pipelines.resolve(p.id, *body.SourceBranch)
+	head, ok := s.f.Pipelines.resolve(p.id, *body.SourceBranch, nil)
 	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		sendAt(w, http.StatusBadRequest, map[string]any{keyMessage: map[string]any{keySource: []string{"does not exist"}}})

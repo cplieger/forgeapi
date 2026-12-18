@@ -893,9 +893,28 @@ func (f *Fake) repoRecord(r *Repo, full bool) map[string]any {
 	return rec
 }
 
-func (f *Fake) repoByPath(w http.ResponseWriter, r *http.Request) {
+// repoNamed is the repository the route's owner and repo name that r may
+// read, by [Fake.repo]'s rule.
+func (f *Fake) repoNamed(r *http.Request) (Repo, bool) {
 	owner, name := r.PathValue("owner"), r.PathValue("repo")
-	repo, ok := f.repo(r, func(x *Repo) bool { return x.Owner.Login == owner && x.Name == name })
+	return f.repo(r, func(x *Repo) bool { return x.Owner.Login == owner && x.Name == name })
+}
+
+// public answers a request carrying no Authorization 404 unless the fake
+// holds the repository the route names as a public one, as GitHub answers
+// an anonymous read of a private or missing repository.
+func (f *Fake) public(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := f.repoNamed(r); !ok && r.Header.Get("Authorization") == "" {
+			raw(w, http.StatusNotFound, notFoundBody)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (f *Fake) repoByPath(w http.ResponseWriter, r *http.Request) {
+	repo, ok := f.repoNamed(r)
 	if !ok {
 		raw(w, http.StatusNotFound, notFoundBody)
 		return

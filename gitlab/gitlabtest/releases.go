@@ -107,6 +107,17 @@ func (s *Releases) Tags(projectID int64) []Tag {
 	return slices.Clone(s.tags[projectID])
 }
 
+// tagCommits maps each of the project's tags to the commit it names.
+func (s *Releases) tagCommits(projectID int64) map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]string, len(s.tags[projectID]))
+	for _, t := range s.tags[projectID] {
+		out[t.Name] = t.Commit
+	}
+	return out
+}
+
 func (s *Releases) routes(m *http.ServeMux) {
 	const one = "/projects/{id}/releases/{tag_name}"
 	in := s.f.inProject
@@ -347,7 +358,7 @@ func (s *Releases) tagNamed(projectID int64, name string) (Tag, bool) {
 // is set; false where ref names no commit the fake holds; s.mu is held.
 func (s *Releases) makeTag(projectID int64, name, ref, message string, now time.Time) (Tag, bool) {
 	s.f.Pipelines.mu.Lock()
-	c, ok := s.f.Pipelines.resolve(projectID, ref)
+	c, ok := s.f.Pipelines.resolve(projectID, ref, nil)
 	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		return Tag{}, false
@@ -388,7 +399,7 @@ func (s *Releases) tagRecord(p project, t *Tag) map[string]any {
 		release = map[string]any{keyTagName: t.Name, keyDescription: s.releases[p.id][i].Description}
 	}
 	s.f.Pipelines.mu.Lock()
-	c, ok := s.f.Pipelines.resolve(p.id, t.Commit)
+	c, ok := s.f.Pipelines.resolve(p.id, t.Commit, nil)
 	s.f.Pipelines.mu.Unlock()
 	if !ok {
 		c = Commit{SHA: t.Commit}

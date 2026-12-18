@@ -381,13 +381,12 @@ func (c *githubClient) releaseRecord(ctx context.Context, op string, repo RepoRe
 	resp, err := c.send(ctx, "GET /repos/{owner}/{repo}/releases/tags/{tag}", &transport.Request{Op: op, Method: http.MethodGet, Built: path, Into: &record})
 	var moved githubRename
 	var fe *transport.Failure
-	switch stale := c.followMove(ctx, op, resp, err, &moved); {
-	case moved.read && stale == nil:
-		return githubwire.RestRelease{}, c.stale(ctx, op, resp, &moved)
-	case githubAsForgeError(stale, &fe) && fe.Status == http.StatusNotFound && !moved.read:
-		return c.draftRecord(ctx, op, repo, tag, stale)
-	case stale != nil:
-		return githubwire.RestRelease{}, stale
+	switch refused := c.repoAnswer(ctx, op, resp, err, &moved); {
+	case refused == nil:
+	case githubAsForgeError(refused, &fe) && fe.Status == http.StatusNotFound:
+		return c.draftRecord(ctx, op, repo, tag, refused)
+	default:
+		return githubwire.RestRelease{}, refused
 	}
 	if record.ID <= 0 {
 		return githubwire.RestRelease{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeValidation, codes.KindUpstream, "the release read answered no id")

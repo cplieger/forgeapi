@@ -68,6 +68,11 @@ var issueWrites = map[string]bool{
 	"LockIssue": true, "AddComment": true, "AddLabels": true, "RemoveLabels": true,
 }
 
+// refReads are the reads whose 422 is a ref naming no commit: "Get a commit"
+// answers one 422 with "No commit found for SHA"
+// (https://docs.github.com/en/rest/commits/commits#get-a-commit).
+var refReads = map[string]bool{"ResolveRef": true}
+
 // Mapping is GitHub's mapping of a refusal that is no rate limit ([Limit]) and
 // no retired version pin, which the transport answers first. A 403 whose body the decode refused
 // may carry the secondary limit's message ([limits.SecondaryMessage]) as easily
@@ -112,6 +117,9 @@ func statusMapped(op string, status int) (kind codes.Kind, code string) {
 		}
 		return codes.KindNotFound, ""
 	case http.StatusUnprocessableEntity:
+		if refReads[op] {
+			return codes.KindNotFound, codes.RefInvalid
+		}
 		return codes.KindUpstream, codes.Validation
 	}
 	return codes.KindUpstream, ""

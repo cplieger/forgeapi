@@ -314,8 +314,8 @@ func (s *Pulls) create(w http.ResponseWriter, r *http.Request, repo string) {
 		return
 	}
 	s.f.Checks.mu.Lock()
-	head, headOK := s.f.Checks.resolve(repo, body.Head)
-	base, baseOK := s.f.Checks.resolve(repo, body.Base)
+	head, headOK := s.f.Checks.resolve(repo, body.Head, nil)
+	base, baseOK := s.f.Checks.resolve(repo, body.Base, nil)
 	s.f.Checks.mu.Unlock()
 	if !headOK || !baseOK {
 		notFound(w)

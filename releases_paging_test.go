@@ -19,6 +19,7 @@ const githubReleaseRoute = "GET /repos/example/example/releases"
 func releasesFake(t *testing.T, n int) (*githubtest.Fake, forgeapi.RepoRef) {
 	t.Helper()
 	f := githubtest.New(t, forgeapi.ProductGHES)
+	f.AddRepo(&githubtest.Repo{ID: 3, Name: "example", Owner: forgeapi.Owner{ForgeID: 7, Login: "example", Kind: forgeapi.OwnerOrg}, DefaultBranch: "main"})
 	for i := 1; i <= n; i++ {
 		f.Releases.Add("example/example", &githubtest.Release{
 			ID: int64(i), TagName: "v" + strconv.Itoa(i), Author: "example-user",

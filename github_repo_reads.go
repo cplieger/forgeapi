@@ -42,10 +42,10 @@ func (c *githubClient) commitSHA(ctx context.Context, op string, repo RepoRef, r
 	if refused := c.repoAnswer(ctx, op, resp, err, moved); refused != nil {
 		return "", refused
 	}
-	if sha := string(resp.Body); fullCommitID(sha) {
+	if sha := string(resp.Body); answersRef(sha, ref) {
 		return sha, nil
 	}
-	return "", commitMismatch(ctx, c.core, op, resp)
+	return "", commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 }
 
 // gitCommit is the git commit object of sha, which must answer that id.
@@ -69,8 +69,8 @@ func (c *githubClient) gitCommit(ctx context.Context, op string, repo RepoRef, s
 		SHA: record.SHA, Message: record.Message, Author: record.Author.Name,
 		AuthoredAt: record.Author.Date, CommittedAt: record.Committer.Date, WebURL: record.WebURL, Parents: parents,
 	}
-	if record.SHA != sha || !fullCommit(&commit) {
-		return Commit{}, commitMismatch(ctx, c.core, op, resp)
+	if !fullCommit(&commit, sha) {
+		return Commit{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 	}
 	return commit, nil
 }

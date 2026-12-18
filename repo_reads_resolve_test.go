@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -204,9 +205,12 @@ func TestGitHubResolveRefKeepsARefusalWhoseBodyIsOverTheIDCap(t *testing.T) {
 // GitHub's commit route answers the commit's id alone, as text, only under the
 // application/vnd.github.sha media type; the git commit object is JSON.
 func TestGitHubResolveRefAsksForTheIDByItsMediaType(t *testing.T) {
+	var mu sync.Mutex
 	accepts := map[string]string{}
 	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		accepts[r.URL.EscapedPath()] = r.Header.Get("Accept")
+		mu.Unlock()
 		switch r.URL.EscapedPath() {
 		case "/api/v3/repos/example/example/commits/main":
 			githubWrite(t, w, resolveSHA)
@@ -219,11 +223,13 @@ func TestGitHubResolveRefAsksForTheIDByItsMediaType(t *testing.T) {
 	if _, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main"); err != nil {
 		t.Fatalf("ResolveRef = %v, want the commit", err)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if got := accepts["/api/v3/repos/example/example/commits/main"]; got != "application/vnd.github.sha" {
 		t.Errorf("the id read asked for %q, want application/vnd.github.sha", got)
 	}
-	if got := accepts["/api/v3/repos/example/example/git/commits/"+resolveSHA]; got == "application/vnd.github.sha" {
-		t.Errorf("the commit object read asked for %q, want a JSON media type", got)
+	if got := accepts["/api/v3/repos/example/example/git/commits/"+resolveSHA]; got != "application/json" {
+		t.Errorf("the commit object read asked for %q, want application/json", got)
 	}
 }
 
@@ -276,10 +282,57 @@ func TestResolveRefOfARefTheRepositoryLacksIsNotFound(t *testing.T) {
 		_, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), "gone")
 		notFound(t, err)
 	})
+	t.Run("github", func(t *testing.T) {
+		const route = "GET /api/v3/repos/example/example/commits/gone"
+		h := githubNewHarness(t, map[string]string{route: `{"message":"No commit found for SHA: gone","documentation_url":"https://docs.github.com/rest/commits/commits#get-a-commit","status":"422"}`})
+		h.instance.statuses[route] = http.StatusUnprocessableEntity
+		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "gone")
+		notFound(t, err)
+		if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{route}) {
+			t.Errorf("ResolveRef sent %v, want the id read alone", sent)
+		}
+	})
 	t.Run("gitea", func(t *testing.T) {
-		m := giteaNewMovedServer(t, nil)
+		const route = "GET /api/v1/repos/" + giteaTestSelector + "/git/commits/gone"
+		m := giteaNewMovedServer(t, map[string]giteaReply{route: {status: http.StatusNotFound, body: `{"message":"object does not exist [id: gone, rel_path: ]"}`}})
 		_, err := m.clientAt(t, m.server.URL).ResolveRef(t.Context(), giteaTestRef(), "gone")
 		notFound(t, err)
+		m.mu.Lock()
+		sent := slices.Clone(m.sent)
+		m.mu.Unlock()
+		if !slices.Equal(sent, []string{route}) {
+			t.Errorf("ResolveRef sent %v, want the commit read alone", sent)
+		}
+	})
+}
+
+// A full commit id asked for names its own commit, so an answer naming
+// another well-formed id is refused.
+func TestResolveRefRefusesAnotherCommitThanAFullIDAskedFor(t *testing.T) {
+	mismatch := func(t *testing.T, err error) {
+		t.Helper()
+		if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
+			t.Errorf("ResolveRef = %v, want answer_mismatch, KindUpstream", err)
+		}
+	}
+	t.Run("github", func(t *testing.T) {
+		const resolve = "GET /api/v3/repos/example/example/commits/" + resolveSHA
+		h := githubNewHarness(t, map[string]string{resolve: resolveParent1})
+		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), resolveSHA)
+		mismatch(t, err)
+		if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{resolve}) {
+			t.Errorf("ResolveRef sent %v, want the id read alone", sent)
+		}
+	})
+	t.Run("gitlab", func(t *testing.T) {
+		h := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/repository/commits/" + resolveSHA: `{"id":"` + resolveParent1 + `"}`})
+		_, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), resolveSHA)
+		mismatch(t, err)
+	})
+	t.Run("gitea", func(t *testing.T) {
+		h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + resolveSHA: `{"sha":"` + resolveParent1 + `"}`})
+		_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), resolveSHA)
+		mismatch(t, err)
 	})
 }
 

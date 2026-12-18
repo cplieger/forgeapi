@@ -2,9 +2,11 @@ package forgeapi
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 
 	"github.com/cplieger/forgeapi/v3/internal/giteawire"
+	"github.com/cplieger/forgeapi/v3/internal/transport"
 )
 
 func (c *giteaClient) resolveRef(ctx context.Context, repo RepoRef, ref string) (Commit, error) {
@@ -30,8 +32,8 @@ func (c *giteaClient) resolveRef(ctx context.Context, repo RepoRef, ref string) 
 		SHA: record.SHA, Message: record.Commit.Message, Author: record.Commit.Author.Name,
 		AuthoredAt: record.Commit.Author.Date, CommittedAt: record.Commit.Committer.Date, WebURL: record.WebURL, Parents: parents,
 	}
-	if !fullCommit(&commit) {
-		return Commit{}, commitMismatch(ctx, c.core, op, addr.answer)
+	if !fullCommit(&commit, ref) {
+		return Commit{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), addr.answer)
 	}
 	return commit, nil
 }

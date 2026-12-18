@@ -310,6 +310,68 @@ func TestAnAnonymousClientReadsOnlyPublicState(t *testing.T) {
 	}
 }
 
+// GitHub serves a public repository's commits, releases and tags to an
+// anonymous reader and answers a private one's 404.
+func TestAnAnonymousClientResolvesAndListsOnlyAPublicRepositorysRefs(t *testing.T) {
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	secret := repo
+	secret.ID, secret.Name, secret.Private = 4, "secret", true
+	f.AddRepo(&secret)
+	f.Commits.Add("example/secret", &githubtest.Commit{SHA: sha, Branches: []string{"main"}})
+	f.Releases.Add("example/secret", &githubtest.Release{ID: 42, TagName: "v1.0.0", Author: "example-user", CreatedAt: time.Unix(1, 0), PublishedAt: time.Unix(1, 0)})
+	c := f.Client(t, "")
+	public := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	private := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/secret"}
+	if got, err := c.ResolveRef(t.Context(), public, "main"); err != nil || got.SHA != sha {
+		t.Errorf("anonymous ResolveRef of the public repository = (%+v, %v), want %s", got, err, sha)
+	}
+	if page, err := c.ListReleases(t.Context(), public); err != nil || len(page.Items) != 1 {
+		t.Errorf("anonymous ListReleases of the public repository = (%+v, %v), want its release", page.Items, err)
+	}
+	for name, read := range map[string]func() error{
+		"ResolveRef":   func() error { _, err := c.ResolveRef(t.Context(), private, "main"); return err },
+		"ListReleases": func() error { _, err := c.ListReleases(t.Context(), private); return err },
+		"ReleaseByTag": func() error { _, err := c.ReleaseByTag(t.Context(), private, "v1.0.0"); return err },
+		"ListTags":     func() error { _, err := c.ListTags(t.Context(), private); return err },
+	} {
+		if e := asError(t, read()); e.Kind != forgeapi.KindNotFound {
+			t.Errorf("anonymous %s of the private repository = %v, want not found", name, e.Kind)
+		}
+	}
+	for _, r := range f.Requests() {
+		if r.Authorized {
+			t.Errorf("an anonymous read sent %s with an Authorization header", r.Route)
+		}
+	}
+}
+
+// GitHub resolves a ref by git's rules: a full id, a branch or a tag, bare
+// or qualified as heads/ and tags/, an annotated tag peeled to its commit
+// (https://docs.github.com/en/rest/commits/commits#get-a-commit, "ref").
+func TestTheFakeResolvesEveryRefFormGitHubTakes(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	f := seeded(t, forgeapi.ProductGitHubCom)
+	f.Commits.Add("example/example", &githubtest.Commit{SHA: tagged, Message: "Tagged commit", Parents: []string{sha}})
+	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v2.0.0", Commit: tagged, Message: "Annotated.", Annotated: true})
+	f.Releases.AddTag("example/example", githubtest.Tag{Name: "v2.0.1", Commit: tagged})
+	c := f.Client(t, "ghp_example")
+	ref := forgeapi.RepoRef{Family: forgeapi.FamilyGitHub, Selector: "example/example"}
+	for name, want := range map[string]string{
+		sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha,
+		tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged,
+	} {
+		if got, err := c.ResolveRef(t.Context(), ref, name); err != nil || got.SHA != want {
+			t.Errorf("ResolveRef(%q) = (%q, %v), want %s", name, got.SHA, err, want)
+		}
+	}
+	for _, name := range []string{"gone", "heads/v1.0.0", "tags/main"} {
+		_, err := c.ResolveRef(t.Context(), ref, name)
+		if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+			t.Errorf("ResolveRef(%q) = %v, want not found: the repository holds no commit there", name, e.Kind)
+		}
+	}
+}
+
 // sha is the canonical subject's commit.
 const sha = "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d"
 

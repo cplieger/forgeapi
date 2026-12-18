@@ -354,6 +354,58 @@ func kindOf(v any) string {
 	return "other"
 }
 
+// Both products serve a public repository's commits to an anonymous reader
+// and answer a private one's 404 (routers/api/v1/api.go reqRepoReader).
+func TestAnAnonymousClientResolvesOnlyAPublicRepositorysRefs(t *testing.T) {
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			secret := example
+			secret.ID, secret.Name, secret.Private = 4, "secret", true
+			f.AddRepo(&secret)
+			f.Checks.AddCommit("example/secret", &giteatest.Commit{SHA: sha, Branches: []string{"main"}})
+			c := f.Client(t, "")
+			if got, err := c.ResolveRef(t.Context(), exampleRef, "main"); err != nil || got.SHA != sha {
+				t.Errorf("anonymous ResolveRef of the public repository = (%+v, %v), want %s", got, err, sha)
+			}
+			_, err := c.ResolveRef(t.Context(), forgeapi.RepoRef{Family: forgeapi.FamilyGitea, Selector: "example/secret"}, "main")
+			if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+				t.Errorf("anonymous ResolveRef of the private repository = %v, want not found", e.Kind)
+			}
+		})
+	}
+}
+
+// Both products resolve a ref by git's rules (GetSingleCommit reads it
+// through the repository): a full id, a branch or a tag, bare or qualified
+// as heads/ and tags/, an annotated tag peeled to its commit.
+func TestTheFakeResolvesEveryRefFormTheGiteaFamilyTakes(t *testing.T) {
+	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
+	for name, p := range products {
+		t.Run(name, func(t *testing.T) {
+			f := seeded(t, p)
+			f.Checks.AddCommit(repo, &giteatest.Commit{SHA: tagged, Message: "Tagged commit", Parents: []string{sha}})
+			f.Releases.AddTag(repo, &giteatest.Tag{Name: "v2.0.0", Commit: tagged, Message: "Annotated."})
+			f.Releases.AddTag(repo, &giteatest.Tag{Name: "v2.0.1", Commit: tagged})
+			c := f.Client(t, "example-token")
+			for ref, want := range map[string]string{
+				sha: sha, "main": sha, "heads/main": sha, "v1.0.0": sha, "tags/v1.0.0": sha,
+				tagged: tagged, "v2.0.0": tagged, "tags/v2.0.0": tagged, "v2.0.1": tagged, "tags/v2.0.1": tagged,
+			} {
+				if got, err := c.ResolveRef(t.Context(), exampleRef, ref); err != nil || got.SHA != want {
+					t.Errorf("ResolveRef(%q) = (%q, %v), want %s", ref, got.SHA, err, want)
+				}
+			}
+			for _, ref := range []string{"gone", "heads/v1.0.0", "tags/main"} {
+				_, err := c.ResolveRef(t.Context(), exampleRef, ref)
+				if e := asError(t, err); e.Kind != forgeapi.KindNotFound {
+					t.Errorf("ResolveRef(%q) = %v, want not found: the repository holds no commit there", ref, e.Kind)
+				}
+			}
+		})
+	}
+}
+
 func asError(t *testing.T, err error) *forgeapi.Error {
 	t.Helper()
 	e, ok := errors.AsType[*forgeapi.Error](err)

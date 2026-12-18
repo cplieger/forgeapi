@@ -3,7 +3,6 @@ package forgeapi
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"time"
 
@@ -135,18 +134,24 @@ func fullCommitID(id string) bool {
 	return true
 }
 
-// fullCommit reports whether c names itself and every parent by a full
-// commit id, as [Commit] promises.
-func fullCommit(c *Commit) bool {
-	return fullCommitID(c.SHA) && !slices.ContainsFunc(c.Parents, func(id string) bool { return !fullCommitID(id) })
+// answersRef reports whether sha is a full commit id and, where ref is one
+// itself, that id: a full id asked for names its own commit.
+func answersRef(sha, ref string) bool {
+	return fullCommitID(sha) && (!fullCommitID(ref) || sha == ref)
 }
 
-// commitMismatch is the refusal of a commit read whose answer names no full
-// commit id where [fullCommit] wants one, or another commit than the one
-// asked for.
-func commitMismatch(ctx context.Context, core *transport.Conn, op string, answer *transport.Response) error {
-	return core.Fail(ctx, op, transport.REST(http.MethodGet), answer, CodeAnswerMismatch, codes.KindUpstream,
-		"the commit read answered no full commit id, or another commit than the one asked for")
+// fullCommit reports whether c answers ref as [answersRef] holds and names
+// every parent by a full commit id, as [Commit] promises.
+func fullCommit(c *Commit, ref string) bool {
+	return answersRef(c.SHA, ref) && !slices.ContainsFunc(c.Parents, func(id string) bool { return !fullCommitID(id) })
+}
+
+// commitMismatch is the refusal of an answer, on exchange ex, that names no
+// full commit id where one is wanted, or another commit than the one asked
+// for.
+func commitMismatch(ctx context.Context, core *transport.Conn, op string, ex transport.Exchange, answer *transport.Response) error {
+	return core.Fail(ctx, op, ex, answer, CodeAnswerMismatch, codes.KindUpstream,
+		"the forge answered no full commit id, or another commit than the one asked for")
 }
 
 // ResolveRef resolves ref, a branch, a tag or a commit id, to the commit it
@@ -158,10 +163,10 @@ func commitMismatch(ctx context.Context, core *transport.Conn, op string, answer
 //
 // Per forge:
 //
-//	GitHub   GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, the ref sent as one argument, then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff, which must answer that id; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home, which the stale refusal carries; an answer naming no full commit id, for the commit or a parent, is refused answer_mismatch; on the connection's first REST request, GET /versions first, which decides the API version pin; a move met on the second read costs both reads, the hop and the new home's, 1 to 5 requests
-//	GitLab   GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, the ref sent as one argument with its / encoded; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, which the stale refusal carries; an answer naming no full commit id, for the commit or a parent, is refused answer_mismatch, 1 to 3 requests
-//	Gitea    GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries; an answer naming no full commit id, for the commit or a parent, is refused answer_mismatch, 1 to 3 requests
-//	Forgejo  GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries; an answer naming no full commit id, for the commit or a parent, is refused answer_mismatch, 1 to 3 requests
+//	GitHub   GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, an answer over 128 bytes refused response_too_large, the ref sent as one argument, the 422 it answers a ref naming no commit read as not found; then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff, which must answer that id; where the repository moved, the redirect it answers, followed, then GET /repositories/{id} once to read its new home, which the stale refusal carries; an answer naming no full commit id, for the commit or a parent, or another commit than a full id asked for, is refused answer_mismatch; on the connection's first REST request, GET /versions first, which decides the API version pin; a move met on the second read costs both reads, the hop and the new home's, 1 to 5 requests
+//	GitLab   GET /api/v4/projects/{id}/repository/commits/{ref} with stats=false, the ref sent as one argument with its / encoded; where the project moved, the 301 its old path answers, followed, then GET /api/v4/projects/{id} once to read its new home, which the stale refusal carries; an answer naming no full commit id, for the commit or a parent, or another commit than a full id asked for, is refused answer_mismatch, 1 to 3 requests
+//	Gitea    GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries; an answer naming no full commit id, for the commit or a parent, or another commit than a full id asked for, is refused answer_mismatch, 1 to 3 requests
+//	Forgejo  GET /api/v1/repos/{owner}/{repo}/git/commits/{ref} with stat, verification and files false, the ref sent as one argument; where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home, which the stale refusal carries; an answer naming no full commit id, for the commit or a parent, or another commit than a full id asked for, is refused answer_mismatch, 1 to 3 requests
 //
 // Pools and prices, by the variant [Client.PoolOf] takes:
 //

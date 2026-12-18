@@ -4,8 +4,8 @@ const (
 	methodResolveRef = "Client.ResolveRef"
 )
 
-// repoReadsEntries is the repository read operations on every product, every
-// read served anonymously.
+// repoReadsEntries is the repository reads on every product, each served
+// anonymously.
 func repoReadsEntries() []Entry {
 	const (
 		githubResolve  = "GET /repos/{owner}/{repo}/commits/{ref}"
@@ -19,7 +19,7 @@ func repoReadsEntries() []Entry {
 		giteaRepo      = "GET /repos/{owner}/{repo}"
 		giteaMoved     = "where the repository moved, the 301 its read answers, followed, then GET /api/v1/repos/{owner}/{repo} at the new path once to read its new home"
 		staleNote      = ", which the stale refusal carries"
-		answerMismatch = "; an answer naming no full commit id, for the commit or a parent, is refused answer_mismatch"
+		answerMismatch = "; an answer naming no full commit id, for the commit or a parent, or another commit than a full id asked for, is refused answer_mismatch"
 	)
 	entry := func(method string, p Product, start string, rows []Row, text string, requests Requests) Entry {
 		return Entry{
@@ -36,7 +36,7 @@ func repoReadsEntries() []Entry {
 	return []Entry{
 		entry(methodResolveRef, GitHub, githubResolve,
 			[]Row{anonRead(GitHub, githubResolve), anonRead(GitHub, githubCommit), anonRead(GitHub, githubRepoID), githubVersionsAnon},
-			"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, the ref sent as one argument, then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff, which must answer that id; "+githubMoved+staleNote+answerMismatch+"; "+githubVersionsNote+"; a move met on the second read costs both reads, the hop and the new home's",
+			"GET /repos/{owner}/{repo}/commits/{ref} with the application/vnd.github.sha media type, which answers the commit's id alone, an answer over 128 bytes refused response_too_large, the ref sent as one argument, the 422 it answers a ref naming no commit read as not found; then GET /repos/{owner}/{repo}/git/commits/{sha}, the commit with no diff, which must answer that id; "+githubMoved+staleNote+answerMismatch+"; "+githubVersionsNote+"; a move met on the second read costs both reads, the hop and the new home's",
 			Requests{Min: 1, Max: 5}),
 		entry(methodResolveRef, GitLab, gitlabResolve,
 			[]Row{anonRead(GitLab, gitlabResolve, "stats"), anonRead(GitLab, gitlabRepoID)},

@@ -116,6 +116,17 @@ func (s *Releases) Tags(repo string) []Tag {
 	return slices.Clone(s.tags[repo])
 }
 
+// tagCommits maps each of repo's tags to the commit it names.
+func (s *Releases) tagCommits(repo string) map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]string, len(s.tags[repo]))
+	for _, t := range s.tags[repo] {
+		out[t.Name] = t.Commit
+	}
+	return out
+}
+
 func (s *Releases) routes(m *http.ServeMux) {
 	const base = "/repos/{owner}/{repo}/releases"
 	in := s.f.inRepo
@@ -226,7 +237,7 @@ func (s *Releases) create(w http.ResponseWriter, r *http.Request, repo string) {
 	}
 	now, login, id := s.f.now(), s.f.login(), s.f.nextID()
 	s.f.Checks.mu.Lock()
-	c, ok := s.f.Checks.resolve(repo, body.Target)
+	c, ok := s.f.Checks.resolve(repo, body.Target, nil)
 	s.f.Checks.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -455,7 +466,7 @@ func (s *Releases) createTag(w http.ResponseWriter, r *http.Request, repo string
 		body.Target = x.DefaultBranch
 	}
 	s.f.Checks.mu.Lock()
-	c, ok := s.f.Checks.resolve(repo, body.Target)
+	c, ok := s.f.Checks.resolve(repo, body.Target, nil)
 	s.f.Checks.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusNotFound, "target not found: "+body.Target)

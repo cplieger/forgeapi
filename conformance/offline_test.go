@@ -92,6 +92,24 @@ func (r *recorder) requests() []string {
 	return out
 }
 
+// withheld reports whether a route of f with uses left names this request's
+// method and path but did not answer it, a declared match field such as its
+// accept refusing it: a miss, never a witness's answer.
+func (r *recorder) withheld(f fixture, req *http.Request) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range f.Routes {
+		w := &f.Routes[i]
+		if w.GraphQL || req.Method != w.Method || r.spent[i] >= max(w.Repeat, 1) {
+			continue
+		}
+		if w.Path != "" && pathMatches(w.Path, req.URL.EscapedPath()) || slices.ContainsFunc(w.Paths, func(p string) bool { return pathMatches(p, req.URL.EscapedPath()) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // take reserves the first route that answers this request and has uses left.
 func (r *recorder) take(f fixture, req *http.Request, body []byte) (wire, bool) {
 	r.mu.Lock()
@@ -130,7 +148,7 @@ func newFixtureServer(t *testing.T, p spec.Product, f fixture) (*httptest.Server
 		rec.record(sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.Query(), pin: r.Header.Get("X-GitHub-Api-Version"), body: body})
 		witness(w.Header(), p)
 		route, ok := rec.take(f, r, body)
-		if !ok && answerWitness(w, r, p) {
+		if !ok && !rec.withheld(f, r) && answerWitness(w, r, p) {
 			return
 		}
 		if !ok {

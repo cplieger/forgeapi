@@ -3,6 +3,7 @@ package forgeapi
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -548,6 +549,34 @@ func TestAReleaseReadAnsweringNoIDWritesNothing(t *testing.T) {
 	for _, sent := range append(github.instance.arrived(), gitea.instance.arrived()...) {
 		if !strings.HasPrefix(sent, "GET ") {
 			t.Errorf("a release write whose read answered no id sent %s, want no write", sent)
+		}
+	}
+}
+
+// A release read by tag that meets a move and a 404 at the new home is the
+// stale refusal: the draft list is read only for a plain 404, never after a
+// move, and nothing is deleted.
+func TestGitHubDeleteReleaseOnAMovedRepositoryRefusesWithoutTheDraftList(t *testing.T) {
+	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.EscapedPath() {
+		case "GET /api/v3/repos/example/example/releases/tags/v1":
+			http.Redirect(w, r, "/api/v3/repositories/77/releases/tags/v1", http.StatusMovedPermanently)
+		case "GET /api/v3/repositories/77/releases/tags/v1":
+			w.WriteHeader(http.StatusNotFound)
+			githubWrite(t, w, `{"message":"Not Found"}`)
+		case "GET /api/v3/repositories/77":
+			githubWrite(t, w, `{"id":77,"full_name":"example/renamed","owner":{"login":"example","id":7,"type":"Organization"}}`)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	err := h.client.DeleteRelease(t.Context(), githubTestRef(), "v1")
+	if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeRepoRefStale || fe.Kind != KindMoved {
+		t.Fatalf("DeleteRelease on a moved repository whose new home holds no such release = %v, want %s", err, CodeRepoRefStale)
+	}
+	for _, sent := range h.instance.arrived() {
+		if strings.HasSuffix(sent, "/releases") || strings.HasPrefix(sent, "DELETE ") {
+			t.Errorf("DeleteRelease sent %s, want no draft list and no delete after a move", sent)
 		}
 	}
 }

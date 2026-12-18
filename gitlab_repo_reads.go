@@ -2,6 +2,7 @@ package forgeapi
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 
 	"github.com/cplieger/forgeapi/v3/internal/gitlabwire"
@@ -30,8 +31,8 @@ func (c *gitlabClient) resolveRef(ctx context.Context, repo RepoRef, ref string)
 		SHA: record.ID, Message: record.Message, Author: record.AuthorName,
 		AuthoredAt: record.AuthoredDate, CommittedAt: record.CommittedDate, WebURL: record.WebURL, Parents: record.ParentIDs,
 	}
-	if !fullCommit(&commit) {
-		return Commit{}, commitMismatch(ctx, c.core, op, resp)
+	if !fullCommit(&commit, ref) {
+		return Commit{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 	}
 	return commit, nil
 }

@@ -107,21 +107,6 @@ func (c *giteaClient) readIssue(ctx context.Context, repo RepoRef, issue IssueRe
 	return c.normalizeIssue(&record, repo), nil
 }
 
-// listMoved is the move one call's address followed, nil where it followed
-// none: the hop names the new home's path, which one read there turns into
-// the repository; a home that read cannot answer is the moved refusal.
-func (c *giteaClient) listMoved(ctx context.Context, op string, a *giteaAddress) (*Move, error) {
-	if a.successor == nil {
-		return nil, nil
-	}
-	var record giteawire.Repo
-	if _, err := c.get(ctx, op, "GET /repos/{owner}/{repo}", "/repos/"+a.successor.Selector, nil, 0, &record); err != nil || record.FullName == "" {
-		return nil, c.stale(ctx, op, a.answer, nil, 0)
-	}
-	home := c.normalizeRepo(&record)
-	return &Move{ForgeID: record.ID, To: &home}, nil
-}
-
 // normalizeIssue is the issue record normalizer.
 func (c *giteaClient) normalizeIssue(r *giteawire.Issue, repo RepoRef) Issue {
 	out := Issue{
