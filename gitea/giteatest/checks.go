@@ -21,7 +21,13 @@ type Commit struct {
 	SHA         string
 	Message     string
 	// Author is the git author's name.
-	Author   string
+	Author string
+	// Files is the commit's files by path from the root; the fake answers
+	// their trees and raw bytes under git's ids; a
+	// commit with files panics at Add under Go's FIPS 140-only mode, since
+	// git names them by SHA-1.
+	Files    map[string]File
+	tree     seam.Tree
 	Branches []string
 	// Parents are the parents' ids, in the order the commit records them.
 	Parents []string
@@ -82,7 +88,8 @@ type Checks struct {
 // AddCommit adds a copy of c to repository repo.
 func (s *Checks) AddCommit(repo string, c *Commit) {
 	held := *c
-	held.Branches, held.Parents = slices.Clone(c.Branches), slices.Clone(c.Parents)
+	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
+	held.tree = seam.NewTree(c.Files)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.commits == nil {
@@ -146,6 +153,7 @@ func (s *Checks) routes(m *seam.Mux) {
 	m.HandleFunc("POST "+one+"/rerun", s.f.from(giteaRerun, forgejoRerun, authed(in(s.withRun(s.rerun(false))))))
 	m.HandleFunc("POST "+one+"/rerun-failed-jobs", s.f.from(giteaRerun, never, authed(in(s.withRun(s.rerun(true))))))
 	m.HandleFunc("POST "+one+"/approve", s.f.from(gitea28, never, authed(in(s.withRun(s.approve)))))
+	s.treeRoutes(m)
 }
 
 // approve lets a run awaiting approval start, answering it 200, and a run
@@ -249,7 +257,7 @@ func (s *Checks) combined(w http.ResponseWriter, r *http.Request, repo string) {
 	}
 	page := paged(w, r, rows)
 	send(w, map[string]any{
-		keyState: combine(newest), keySHA: c.SHA, "total_count": len(newest), "statuses": page,
+		keyState: combine(newest), keySHA: c.SHA, keyTotalCount: len(newest), "statuses": page,
 		"commit_url": s.f.APIURL() + "/repos/" + repo + "/commits/" + c.SHA, keyURL: s.f.APIURL() + "/repos/" + repo + "/commits/" + c.SHA + "/status",
 	})
 }
@@ -364,7 +372,7 @@ func (s *Checks) list(w http.ResponseWriter, r *http.Request, repo string) {
 		}
 	}
 	page := paged(w, r, rows)
-	send(w, map[string]any{"total_count": len(rows), "workflow_runs": page})
+	send(w, map[string]any{keyTotalCount: len(rows), "workflow_runs": page})
 }
 
 // withRun answers the route's run to next with s.mu held, 404 where the

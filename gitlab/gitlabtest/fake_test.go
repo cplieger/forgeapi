@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +67,7 @@ func seeded(t *testing.T) *gitlabtest.Fake {
 	f.Pipelines.AddCommit(projectID, &gitlabtest.Commit{
 		SHA: sha, Title: "Example commit.", Message: "Example commit.\n\nThe example body.", Author: "Example User", Branches: []string{"main", "example-feature"},
 		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Files: map[string]gitlabtest.File{"docs/a.txt": {Content: []byte("hello")}},
 	})
 	f.Pipelines.AddStatus(projectID, sha, &gitlabtest.Status{
 		ID: 93, Name: "example/build", Status: "success", Ref: "main", Description: "Example build.", TargetURL: "https://ci.example/build/1",
@@ -138,11 +140,34 @@ var (
 )
 
 type fixtureRoute struct {
-	Method  string          `json:"method"`
-	Path    string          `json:"path"`
-	Body    json.RawMessage `json:"body"`
-	Status  int             `json:"status"`
-	GraphQL bool            `json:"graphql"`
+	Method string          `json:"method"`
+	Path   string          `json:"path"`
+	Body   json.RawMessage `json:"body"`
+	// Query is the keys the recorded request carried, each at its value, or
+	// absent where it names null; Text is an answer that is not JSON,
+	// compared byte for byte.
+	Query   map[string]*string `json:"query"`
+	Text    *string            `json:"text"`
+	Status  int                `json:"status"`
+	GraphQL bool               `json:"graphql"`
+}
+
+// sentQuery is query with the recorded route's keys set as pins names them,
+// so a route replays the request the client sent.
+func sentQuery(t *testing.T, query string, pins map[string]*string) string {
+	t.Helper()
+	v, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	for key, want := range pins {
+		if want == nil {
+			v.Del(key)
+			continue
+		}
+		v.Set(key, *want)
+	}
+	return v.Encode()
 }
 
 // TestFakesAnswerAsRecorded holds every route of the GitLab conformance
@@ -194,16 +219,15 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 			t.Fatalf("Setup: no document request for %s", file)
 		}
 		method, target, body = http.MethodPost, f.WebURL()+"/api/graphql", doc
-	case w.Method == http.MethodGet:
-		if q, ok := readQueries[key]; ok {
-			target += "?" + q
-		}
-	default:
+	case w.Method != http.MethodGet:
 		req, ok := writeRequests[key]
 		if !ok {
 			t.Fatalf("Setup: no request for %s", key)
 		}
 		body = req
+	}
+	if q := sentQuery(t, readQueries[key], w.Query); q != "" {
+		target += "?" + q
 	}
 	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 	if err != nil {
@@ -226,6 +250,12 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	}
 	if resp.Header.Get("X-Gitlab-Meta") == "" {
 		t.Errorf("%s answered no X-Gitlab-Meta, the witness every GitLab answer carries", key)
+	}
+	if w.Text != nil {
+		if string(got) != *w.Text {
+			t.Errorf("%s = %q, want %q", key, got, *w.Text)
+		}
+		return
 	}
 	if len(w.Body) == 0 || string(w.Body) == "null" {
 		return

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,6 +67,7 @@ func seeded(t *testing.T, p forgeapi.Product) *giteatest.Fake {
 	f.Checks.AddCommit(repo, &giteatest.Commit{
 		SHA: sha, Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature", "example-other"},
 		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Files: map[string]giteatest.File{"docs/a.txt": {Content: []byte("hello")}},
 	})
 	f.Checks.AddStatus(repo, sha, &giteatest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1", CreatedAt: day, UpdatedAt: day,
@@ -150,7 +152,30 @@ type fixtureRoute struct {
 	Method string          `json:"method"`
 	Path   string          `json:"path"`
 	Body   json.RawMessage `json:"body"`
-	Status int             `json:"status"`
+	// Query is the keys the recorded request carried, each at its value, or
+	// absent where it names null; Text is an answer that is not JSON,
+	// compared byte for byte.
+	Query  map[string]*string `json:"query"`
+	Text   *string            `json:"text"`
+	Status int                `json:"status"`
+}
+
+// sentQuery is query with the recorded route's keys set as pins names them,
+// so a route replays the request the client sent.
+func sentQuery(t *testing.T, query string, pins map[string]*string) string {
+	t.Helper()
+	v, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	for key, want := range pins {
+		if want == nil {
+			v.Del(key)
+			continue
+		}
+		v.Set(key, *want)
+	}
+	return v.Encode()
 }
 
 // TestFakesAnswerAsRecorded holds every route of the Gitea and Forgejo
@@ -230,22 +255,19 @@ func answerAsRecorded(t *testing.T, p forgeapi.Product, version, file string, w 
 	}
 	target := strings.TrimSuffix(f.APIURL(), "/api/v1") + strings.ReplaceAll(w.Path, "/{}", run)
 	body := ""
-	if w.Method == http.MethodGet {
-		if q, ok := readQueries[key]; ok {
-			target += "?" + q
-		}
-		if q, ok := fileQueries[file+" "+key]; ok {
-			target = strings.TrimSuffix(target, "?"+readQueries[key]) + "?" + q
-		}
-	} else {
+	query, ok := fileQueries[file+" "+key]
+	if !ok {
+		query = readQueries[key] + writeQueries[key]
+	}
+	if w.Method != http.MethodGet {
 		req, ok := writeRequests[key]
 		if !ok {
 			t.Fatalf("Setup: no request for %s", key)
 		}
 		body = req
-		if q, ok := writeQueries[key]; ok {
-			target += "?" + q
-		}
+	}
+	if q := sentQuery(t, query, w.Query); q != "" {
+		target += "?" + q
 	}
 	if strings.HasSuffix(key, "DELETE /api/v1/repos/example/example/tags/v1.0.0") {
 		// The products refuse to delete a tag a release holds
@@ -259,6 +281,12 @@ func answerAsRecorded(t *testing.T, p forgeapi.Product, version, file string, w 
 	}
 	if status != want {
 		t.Fatalf("%s = %d %s, want %d", key, status, got, want)
+	}
+	if w.Text != nil {
+		if string(got) != *w.Text {
+			t.Errorf("%s = %q, want %q", key, got, *w.Text)
+		}
+		return
 	}
 	if len(w.Body) == 0 || string(w.Body) == "null" {
 		return

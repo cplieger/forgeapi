@@ -35,10 +35,12 @@ const (
 
 // The page sizes both products' lists take: 30 by default, 50 at most,
 // max_response_items (gitea-src modules/setting/api.go:25-26,
-// forgejo-src modules/setting/api.go:24-25).
+// forgejo-src modules/setting/api.go:24-25); and a git tree's pages, 1000
+// by default and at most, default_git_trees_per_page.
 const (
 	defaultLimit     = 30
 	maxResponseItems = 50
+	gitTreesPerPage  = 1000
 )
 
 // The members the products' records share.
@@ -72,6 +74,7 @@ const (
 	keyArchived    = "archived"
 	keyTopics      = "topics"
 	keyLimit       = "limit"
+	keyTotalCount  = "total_count"
 	stateOpen      = "open"
 	stateClosed    = "closed"
 	keyDismissed   = "dismissed"
@@ -557,7 +560,7 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 		size = defaultLimit
 	}
 	size = min(size, maxResponseItems)
-	start := min((page-1)*size, len(rows))
+	start := seam.PageStart(page, size, len(rows))
 	end := min(start+size, len(rows))
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(rows)))
 	if end < len(rows) {
@@ -696,7 +699,7 @@ func (f *Fake) versionRead(w http.ResponseWriter, _ *http.Request) {
 // settings answers the API settings, max_response_items among them
 // (gitea-src routers/api/v1/settings/settings.go, modules/setting/api.go:25-26).
 func (*Fake) settings(w http.ResponseWriter, _ *http.Request) {
-	send(w, map[string]any{"max_response_items": maxResponseItems, "default_paging_num": defaultLimit, "default_git_trees_per_page": 1000, "default_max_blob_size": 10485760})
+	send(w, map[string]any{"max_response_items": maxResponseItems, "default_paging_num": defaultLimit, "default_git_trees_per_page": gitTreesPerPage, "default_max_blob_size": 10485760})
 }
 
 // swagger answers the API document's title, version, the run routes the

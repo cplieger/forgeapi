@@ -52,7 +52,13 @@ type Commit struct {
 	Title   string
 	Message string
 	// Author is the git author's name.
-	Author   string
+	Author string
+	// Files is the commit's files by path from the root; the fake answers
+	// their trees and blobs under git's ids; a
+	// commit with files panics at Add under Go's FIPS 140-only mode, since
+	// git names them by SHA-1.
+	Files    map[string]File
+	tree     seam.Tree
 	Branches []string
 	// Parents are the parents' ids, in the order the commit records them.
 	Parents []string
@@ -106,7 +112,8 @@ func (s *Pipelines) AddCommit(projectID int64, c *Commit) {
 		s.commits = map[int64][]Commit{}
 	}
 	held := *c
-	held.Branches, held.Parents = slices.Clone(c.Branches), slices.Clone(c.Parents)
+	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
+	held.tree = seam.NewTree(c.Files)
 	s.commits[projectID] = append(s.commits[projectID], held)
 }
 
@@ -155,6 +162,7 @@ func (s *Pipelines) routes(m *seam.Mux) {
 	m.HandleFunc("GET /projects/{id}/repository/commits/{sha}/statuses", s.f.inProject(s.listStatuses))
 	m.HandleFunc("POST /projects/{id}/statuses/{sha}", s.f.writing(s.f.inProject(s.setStatus)))
 	s.jobRoutes(m)
+	s.treeRoutes(m)
 }
 
 // list answers the project's pipelines in id order, newest first unless

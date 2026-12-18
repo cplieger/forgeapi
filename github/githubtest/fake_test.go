@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,6 +63,7 @@ func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	f.Commits.Add("example/example", &githubtest.Commit{
 		SHA: "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", Message: "Example commit", Author: "Example User", Branches: []string{"main", "example-feature"},
 		Parents: []string{"9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"}, AuthoredAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), CommittedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		Files: map[string]githubtest.File{"docs/a.txt": {Content: []byte("hello")}},
 	})
 	f.Commits.AddStatus("example/example", "1f0e7b3c9a5d84620ef1c3b7a6d5948e2f0b1c3d", &githubtest.Status{
 		ID: 1, State: "success", Context: "example/build", Description: "Example build.", TargetURL: "https://ci.example/build/1",
@@ -762,11 +764,32 @@ type fixtureRoute struct {
 	Path   string `json:"path"`
 	// Accept is the media type the recorded request named, and Text the
 	// answer that is not JSON, compared byte for byte.
-	Accept  string          `json:"accept"`
-	Text    string          `json:"text"`
-	Body    json.RawMessage `json:"body"`
-	Status  int             `json:"status"`
-	GraphQL bool            `json:"graphql"`
+	Accept string          `json:"accept"`
+	Text   *string         `json:"text"`
+	Body   json.RawMessage `json:"body"`
+	// Query is the keys the recorded request carried, each at its value, or
+	// absent where it names null.
+	Query   map[string]*string `json:"query"`
+	Status  int                `json:"status"`
+	GraphQL bool               `json:"graphql"`
+}
+
+// sentQuery is query with the recorded route's keys set as pins names them,
+// so a route replays the request the client sent.
+func sentQuery(t *testing.T, query string, pins map[string]*string) string {
+	t.Helper()
+	v, err := url.ParseQuery(query)
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	for key, want := range pins {
+		if want == nil {
+			v.Del(key)
+			continue
+		}
+		v.Set(key, *want)
+	}
+	return v.Encode()
 }
 
 // TestTwoFakesShareNoHold holds a fake to an instance of its own: a limit
@@ -875,8 +898,8 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 		}
 		req = r
 	}
-	if req.query != "" {
-		target += "?" + req.query
+	if q := sentQuery(t, req.query, w.Query); q != "" {
+		target += "?" + q
 	}
 	r, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(req.body))
 	if err != nil {
@@ -902,9 +925,9 @@ func answerAsRecorded(t *testing.T, file string, w *fixtureRoute) {
 	if resp.StatusCode != want {
 		t.Fatalf("%s %s = %d %s, want %d", method, w.Path, resp.StatusCode, got, want)
 	}
-	if w.Text != "" {
-		if string(got) != w.Text {
-			t.Errorf("%s %s = %q, want %q", method, w.Path, got, w.Text)
+	if w.Text != nil {
+		if string(got) != *w.Text {
+			t.Errorf("%s %s = %q, want %q", method, w.Path, got, *w.Text)
 		}
 		return
 	}

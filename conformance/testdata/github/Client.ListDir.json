@@ -1,5 +1,5 @@
 {
-  "//": "cut from the responses GitHub documents in its REST description for API version 2026-03-10, \"Get a commit\" under its sha custom media type, and \"Get a commit object\", \"Get a tree\" and \"Get a blob\" under its raw media type of the Git database API, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject",
+  "//": "cut from the responses GitHub documents in its REST description for API version 2026-03-10, \"Get a commit\" under its sha custom media type, and \"Get a commit object\", \"Get a tree\" and \"Get a blob\" under its raw media type of the Git database API, read 2026-12-17; trimmed to the fields the case asserts; owner, repository, names, ids, URLs and times replaced with the canonical subject; tree and blob ids are git's own for the canonical subject's one file",
   "routes": [
     {
       "method": "GET",
@@ -32,25 +32,25 @@
           }
         ],
         "tree": {
-          "sha": "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f"
+          "sha": "004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2"
         }
       }
     },
     {
       "method": "GET",
-      "path": "/repos/example/example/git/trees/3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+      "path": "/repos/example/example/git/trees/004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2",
       "status": 200,
       "headers": {
         "Content-Type": "application/json"
       },
       "body": {
-        "sha": "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f",
+        "sha": "004f8d0572a4e127b9b60c7dec1da0ad0ea4f0c2",
         "tree": [
           {
             "path": "docs",
             "mode": "040000",
             "type": "tree",
-            "sha": "4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a"
+            "sha": "65829399355e5929e44741d637d52c614ac21bc3"
           }
         ],
         "truncated": false
@@ -58,13 +58,13 @@
     },
     {
       "method": "GET",
-      "path": "/repos/example/example/git/trees/4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a",
+      "path": "/repos/example/example/git/trees/65829399355e5929e44741d637d52c614ac21bc3",
       "status": 200,
       "headers": {
         "Content-Type": "application/json"
       },
       "body": {
-        "sha": "4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a",
+        "sha": "65829399355e5929e44741d637d52c614ac21bc3",
         "tree": [
           {
             "path": "a.txt",

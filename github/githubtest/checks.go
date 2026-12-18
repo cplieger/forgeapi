@@ -21,11 +21,21 @@ type Commit struct {
 	SHA         string
 	Message     string
 	// Author is the git author's name.
-	Author   string
+	Author string
+	// Files is the commit's files by path from the root; the fake answers
+	// their trees and blobs under git's ids; a
+	// commit with files panics at Add under Go's FIPS 140-only mode, since
+	// git names them by SHA-1.
+	Files    map[string]File
+	tree     seam.Tree
 	Branches []string
 	// Parents are the parents' ids, in the order the commit records them.
 	Parents []string
 }
+
+// File is one file of a [Commit]: its git mode, "100644" where empty, and
+// its bytes.
+type File = seam.File
 
 // Status is one commit status
 // (https://docs.github.com/en/rest/commits/statuses).
@@ -74,7 +84,8 @@ func (s *Commits) Add(repo string, c *Commit) {
 		s.commits = map[string][]Commit{}
 	}
 	held := *c
-	held.Branches, held.Parents = slices.Clone(c.Branches), slices.Clone(c.Parents)
+	held.Branches, held.Parents, held.Files = slices.Clone(c.Branches), slices.Clone(c.Parents), nil
+	held.tree = seam.NewTree(c.Files)
 	s.commits[repo] = append(s.commits[repo], held)
 }
 
@@ -110,6 +121,7 @@ func (s *Commits) routes(m *seam.Mux) {
 	m.HandleFunc("GET /repos/{owner}/{repo}/commits/{ref...}", s.f.withRepo(s.read))
 	m.HandleFunc("GET /repos/{owner}/{repo}/git/commits/{sha}", s.f.withRepo(s.object))
 	m.HandleFunc("POST /repos/{owner}/{repo}/statuses/{sha}", s.f.writing(s.setStatus))
+	s.treeRoutes(m)
 }
 
 // revisions is repo's commits, branches and tags as its routes resolve a
@@ -182,7 +194,7 @@ func (s *Commits) object(w http.ResponseWriter, r *http.Request, repo *Repo) {
 	send(w, map[string]any{
 		keySHA: c.SHA, keyWebURL: s.f.web + "/" + repoOf(r) + "/commit/" + c.SHA, keyMessage: c.Message,
 		keyAuthor: map[string]any{keyName: c.Author, keyDate: stamp(c.AuthoredAt)}, "committer": map[string]any{keyDate: stamp(c.CommittedAt)},
-		"parents": parents,
+		"parents": parents, keyTree: map[string]any{keySHA: c.tree.Root, keyURL: s.f.APIURL() + "/repos/" + repoOf(r) + "/git/trees/" + c.tree.Root},
 	})
 }
 

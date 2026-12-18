@@ -70,6 +70,7 @@ const (
 	keyProjectID      = "project_id"
 	keyRef            = "ref"
 	keySHA            = "sha"
+	keyType           = "type"
 	keyCommit         = "commit"
 	keyTagName        = "tag_name"
 	keyVisibility     = "visibility"
@@ -600,7 +601,7 @@ func paged[T any](w http.ResponseWriter, r *http.Request, rows []T) []T {
 		size = defaultPerPage
 	}
 	size = min(size, maxPerPage)
-	start := min((page-1)*size, len(rows))
+	start := seam.PageStart(page, size, len(rows))
 	end := min(start+size, len(rows))
 	h := w.Header()
 	h.Set("X-Page", strconv.Itoa(page))

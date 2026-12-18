@@ -1594,8 +1594,10 @@ type Commit struct {
 	SHA string
 	Message string
 	Author string
+	Files map[string]File
 	Branches []string
 	Parents []string
+	// contains unexported members
 }
 type Fake struct {
 	Issues *Issues
@@ -1617,6 +1619,7 @@ func (f *Fake) Sent(route string) int
 func (f *Fake) SetUser(u *User)
 func (f *Fake) SetVersion(v string)
 func (f *Fake) WebURL() string
+type File = seam.File
 type Issue struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -2211,8 +2214,10 @@ type Commit struct {
 	SHA string
 	Message string
 	Author string
+	Files map[string]File
 	Branches []string
 	Parents []string
+	// contains unexported members
 }
 type Commits struct {
 	// contains unexported members
@@ -2269,6 +2274,7 @@ func (f *Fake) SetMetaStatus(status int)
 func (f *Fake) SetRetiredPin(status int)
 func (f *Fake) SetUser(u *User)
 func (f *Fake) SetVersions(status int, served ...string)
+type File = seam.File
 type Installation struct {
 	CreatedAt time.Time
 	SuspendedAt time.Time
@@ -3060,8 +3066,10 @@ type Commit struct {
 	Title string
 	Message string
 	Author string
+	Files map[string]File
 	Branches []string
 	Parents []string
+	// contains unexported members
 }
 type Fake struct {
 	Issues *Issues
@@ -3087,6 +3095,7 @@ func (f *Fake) SetMetadata(version, revision string, enterprise bool)
 func (f *Fake) SetMetadataStatus(status int)
 func (f *Fake) SetUser(u *User)
 func (f *Fake) WebURL() string
+type File = seam.File
 type Issue struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time

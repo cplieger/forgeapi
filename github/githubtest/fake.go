@@ -178,6 +178,7 @@ const (
 	keyRepository      = "repository"
 	keyNumber          = "number"
 	keyCommit          = "commit"
+	keyTree            = "tree"
 	keyDefault         = "default"
 	keyDatabaseID      = "databaseId"
 	keyTotalCount      = "totalCount"
@@ -1059,7 +1060,7 @@ func pagedUpTo[T any](w http.ResponseWriter, r *http.Request, rows []T, most int
 		size = defaultPerPage
 	}
 	size = min(size, most)
-	start := min((page-1)*size, len(rows))
+	start := seam.PageStart(page, size, len(rows))
 	end := min(start+size, len(rows))
 	if end < len(rows) {
 		q.Set("page", strconv.Itoa(page+1))
