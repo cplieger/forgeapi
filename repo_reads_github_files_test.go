@@ -6,9 +6,9 @@ import (
 	"flag"
 	"math"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -46,6 +46,13 @@ const (
 	filesBlobGET = filesAt + "git/blobs/" + filesBlob
 	filesImgGET  = filesAt + "git/trees/" + filesImages
 	filesEmpty   = filesAt + "git/blobs/" + filesScript
+
+	// The SHA-256 repository sha256Routes serves; sha256Blob is git
+	// hash-object's id of "hello" there.
+	sha256Commit = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+	sha256Root   = "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b"
+	sha256Docs   = "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c"
+	sha256Blob   = "8aec4e4876f854f688d0ebfc8f37598f38e5fd6903cccc850ca36591175aeb60"
 )
 
 // filesRoutes is a repository whose root holds the directory docs, a
@@ -104,31 +111,32 @@ func TestGitHubReadFileReadsTheBlobItsPathNames(t *testing.T) {
 
 func TestGitHubRepositoryReadsSendNoQueryAndTheRawMediaTypeForTheBlob(t *testing.T) {
 	routes := filesRoutes()
-	var blobRead atomic.Bool
-	h := githubServedHarness(t, func(w http.ResponseWriter, r *http.Request) {
+	var pinRead, blobRead atomic.Bool
+	in := githubNewInstance()
+	in.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.EscapedPath()
-		if r.URL.RawQuery != "" {
-			t.Errorf("%s carried the query %q, want none", key, r.URL.RawQuery)
+		if r.RequestURI != r.URL.EscapedPath() {
+			t.Errorf("%s was sent as %q, want its path alone", key, r.RequestURI)
 		}
-		if key == filesBlobGET {
+		switch key {
+		case filesPin:
+			pinRead.Store(true)
+		case filesBlobGET:
 			blobRead.Store(true)
 			if got := r.Header.Get("Accept"); got != "application/vnd.github.raw+json" {
 				t.Errorf("the blob read sent Accept %q, want application/vnd.github.raw+json", got)
 			}
 		}
+		w.Header().Set("Content-Type", "application/json")
 		githubWrite(t, w, routes[key])
-	})
-	if _, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt"); err != nil || !blobRead.Load() {
-		t.Fatalf("readFile = %v, blob read %v, want the blob read", err, blobRead.Load())
+	}))
+	t.Cleanup(in.server.Close)
+	h := githubNewHarnessOver(t, in)
+	if _, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/a.txt"); err != nil || !pinRead.Load() || !blobRead.Load() {
+		t.Fatalf("readFile = %v, pin read %v, blob read %v, want both read", err, pinRead.Load(), blobRead.Load())
 	}
 	if _, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs"); err != nil {
 		t.Fatalf("listDir = %v", err)
-	}
-	h.instance.mu.Lock()
-	pin, pinned := h.instance.queries[filesPin]
-	h.instance.mu.Unlock()
-	if !pinned || len(pin) != 0 {
-		t.Errorf("the pin read carried the query %v (read %v), want none", pin, pinned)
 	}
 }
 
@@ -235,30 +243,39 @@ func TestGitHubReadFileHoldsTheBlobToItsCap(t *testing.T) {
 func TestGitHubReadFileRefusesBytesThatAreNotItsBlob(t *testing.T) {
 	sha1Routes := filesRoutes()
 	sha1Routes[filesBlobGET] = "hellO"
-	sha256, _, blob := sha256Routes()
-	sha256[filesAt+"git/blobs/"+blob] = "hellO"
-	for name, routes := range map[string]map[string]string{"sha1": sha1Routes, "sha256": sha256} {
-		t.Run(name, func(t *testing.T) {
-			h := githubNewHarness(t, routes)
-			path := map[string]string{"sha1": "docs/a.txt", "sha256": "docs/hello.txt"}[name]
-			got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", path)
+	sha256 := sha256Routes()
+	sha256[filesAt+"git/blobs/"+sha256Blob] = "hellO"
+	for _, test := range []struct {
+		name, path string
+		routes     map[string]string
+		walk       []string
+	}{
+		{"sha1", "docs/a.txt", sha1Routes, []string{filesPin, filesResolve, filesObject, filesRootGET, filesDocsGET, filesBlobGET}},
+		{"sha256", "docs/hello.txt", sha256, []string{
+			filesPin, filesResolve, filesAt + "git/commits/" + sha256Commit, filesAt + "git/trees/" + sha256Root,
+			filesAt + "git/trees/" + sha256Docs, filesAt + "git/blobs/" + sha256Blob,
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := githubNewHarness(t, test.routes)
+			got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", test.path)
 			if fe := asError(t, err); fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream || got.Content != nil {
 				t.Errorf("readFile answered bytes another blob names = (%+v, %v), want answer_mismatch, upstream, no bytes", got, err)
 			}
-			if sent := h.instance.arrived(); len(sent) != 6 || !strings.HasSuffix(sent[5], "/git/blobs/"+map[string]string{"sha1": filesBlob, "sha256": blob}[name]) {
-				t.Errorf("readFile sent %v, want the cold walk ending at the blob read", sent)
+			if sent := h.instance.arrived(); !slices.Equal(sent, test.walk) {
+				t.Errorf("readFile sent %v, want the cold walk %v ending at the blob read", sent, test.walk)
 			}
 		})
 	}
 }
 
-// fipsChild is the argument a parent passes the child it runs under
-// GODEBUG=fips140=only.
 const fipsChild = "fips140-only-child"
 
 // Go's FIPS 140-only mode refuses SHA-1 (crypto/sha1's writes fail and its Sum
-// panics), so a SHA-1 repository's bytes cannot be held to their id there. The
-// parent skips the targets crypto/internal/fips140.Supported refuses.
+// panics), so a SHA-1 repository's bytes cannot be held to their id there,
+// while a SHA-256 repository's can. A build Go cannot run in that mode (a
+// platform, purego, ASAN or boringcrypto) panics at init, naming why, and the
+// parent skips it.
 func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
 	if slices.Contains(flag.Args(), fipsChild) {
 		if !fips140.Enforced() {
@@ -273,15 +290,19 @@ func TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode(t *testing.T) {
 		if sent := h.instance.arrived(); !slices.Equal(sent, []string{filesPin, filesResolve}) {
 			t.Errorf("readFile sent %v, want the pin and the ref's first read alone", sent)
 		}
+		h = githubNewHarness(t, sha256Routes())
+		if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/hello.txt"); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {
+			t.Errorf("readFile of a SHA-256 repository in FIPS 140-only mode = (%+v, %v), want hello, blob %s", got, err, sha256Blob)
+		}
 		return
-	}
-	switch {
-	case runtime.GOARCH == "wasm", runtime.GOOS == "windows" && runtime.GOARCH == "386", runtime.GOOS == "openbsd", runtime.GOOS == "aix":
-		t.Skipf("FIPS 140-only mode is not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode$", "-test.count=1", "-test.v", "--", fipsChild)
 	cmd.Env = append(os.Environ(), "GODEBUG=fips140=only")
 	out, err := cmd.CombinedOutput()
+	if _, why, ok := strings.Cut(string(out), "panic: fips140: FIPS 140-3 mode is "); ok && err != nil {
+		why, _, _ = strings.Cut(why, "\n")
+		t.Skip("this build cannot run FIPS 140-3 mode: it is " + why)
+	}
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestGitHubReadFileRefusesASHA1RepositoryInFIPSOnlyMode") {
 		t.Errorf("the FIPS 140-only run = %v:\n%s", err, out)
 	}
@@ -308,9 +329,9 @@ func TestGitHubReadFileRefusesAnAnswerItCannotTrust(t *testing.T) {
 		{"no_mode", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","sha":"` + filesDocs + `"}]}`, CodeAnswerMismatch, KindUpstream},
 		{"mode_not_octal", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"04000x","sha":"` + filesDocs + `"}]}`, CodeAnswerMismatch, KindUpstream},
 		{"all_zero_id", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + strings.Repeat("0", 40) + `"}]}`, CodeAnswerMismatch, KindUpstream},
-		{"id_of_the_other_width", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + strings.Repeat("2c", 32) + `"}]}`, CodeAnswerMismatch, KindUpstream},
+		{"id_of_the_other_width", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + sha256Docs + `"}]}`, CodeAnswerMismatch, KindUpstream},
 		{"duplicate_name", filesRootGET, `{"sha":"` + filesRoot + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + filesDocs + `"},{"path":"docs","mode":"100644","sha":"` + filesBlob + `"}]}`, CodeAnswerMismatch, KindUpstream},
-		{"root_tree_of_the_other_width", filesObject, `{"sha":"` + filesCommit + `","tree":{"sha":"` + strings.Repeat("1b", 32) + `"},"parents":[]}`, CodeAnswerMismatch, KindUpstream},
+		{"root_tree_of_the_other_width", filesObject, `{"sha":"` + filesCommit + `","tree":{"sha":"` + sha256Root + `"},"parents":[]}`, CodeAnswerMismatch, KindUpstream},
 		{"no_root_tree", filesObject, `{"sha":"` + filesCommit + `","tree":{"sha":""},"parents":[]}`, CodeAnswerMismatch, KindUpstream},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -575,28 +596,25 @@ func TestGitHubListDirTakesNoFilter(t *testing.T) {
 
 // sha256Routes is a SHA-256 repository whose root holds docs, docs holding
 // hello.txt and two more entries.
-func sha256Routes() (routes map[string]string, docs, blob string) {
-	commit, root := strings.Repeat("0a", 32), strings.Repeat("1b", 32)
-	docs, blob = strings.Repeat("2c", 32), "8aec4e4876f854f688d0ebfc8f37598f38e5fd6903cccc850ca36591175aeb60"
+func sha256Routes() map[string]string {
 	at := filesAt + "git/"
 	return map[string]string{
-		filesPin:                 githubServedVersions,
-		filesResolve:             commit,
-		at + "commits/" + commit: `{"sha":"` + commit + `","tree":{"sha":"` + root + `"},"parents":[]}`,
-		at + "trees/" + root:     `{"sha":"` + root + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + docs + `"}]}`,
-		at + "trees/" + docs: `{"sha":"` + docs + `","truncated":false,"tree":[` +
-			`{"path":"hello.txt","mode":"100644","sha":"` + blob + `","size":5},` +
+		filesPin:                       githubServedVersions,
+		filesResolve:                   sha256Commit,
+		at + "commits/" + sha256Commit: `{"sha":"` + sha256Commit + `","tree":{"sha":"` + sha256Root + `"},"parents":[]}`,
+		at + "trees/" + sha256Root:     `{"sha":"` + sha256Root + `","truncated":false,"tree":[{"path":"docs","mode":"040000","sha":"` + sha256Docs + `"}]}`,
+		at + "trees/" + sha256Docs: `{"sha":"` + sha256Docs + `","truncated":false,"tree":[` +
+			`{"path":"hello.txt","mode":"100644","sha":"` + sha256Blob + `","size":5},` +
 			`{"path":"b","mode":"040000","sha":"` + strings.Repeat("3d", 32) + `"},` +
 			`{"path":"c","mode":"160000","sha":"` + strings.Repeat("4e", 32) + `"}]}`,
-		at + "blobs/" + blob: "hello",
-	}, docs, blob
+		at + "blobs/" + sha256Blob: "hello",
+	}
 }
 
 func TestGitHubRepositoryReadsWalkASHA256Repository(t *testing.T) {
-	routes, docs, blob := sha256Routes()
-	h := githubNewHarness(t, routes)
-	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/hello.txt"); err != nil || got.SHA != blob || string(got.Content) != "hello" {
-		t.Errorf("readFile in a SHA-256 repository = (%+v, %v), want hello, blob %s", got, err, blob)
+	h := githubNewHarness(t, sha256Routes())
+	if got, err := h.driver.readFile(t.Context(), githubTestRef(), "main", "docs/hello.txt"); err != nil || got.SHA != sha256Blob || string(got.Content) != "hello" {
+		t.Errorf("readFile in a SHA-256 repository = (%+v, %v), want hello, blob %s", got, err, sha256Blob)
 	}
 	first, err := h.driver.listDir(t.Context(), githubTestRef(), "main", "docs", WithPageBound(2))
 	if err != nil || len(first.Items) != 2 || first.Next == "" {
@@ -607,7 +625,7 @@ func TestGitHubRepositoryReadsWalkASHA256Repository(t *testing.T) {
 	if err != nil || len(last.Items) != 1 || last.Items[0].Kind != EntrySubmodule || last.Next != "" {
 		t.Errorf("the second page = (%+v, %v), want the submodule c and no continuation", last, err)
 	}
-	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{filesAt + "git/trees/" + docs}) {
+	if sent := h.instance.arrived()[before:]; !slices.Equal(sent, []string{filesAt + "git/trees/" + sha256Docs}) {
 		t.Errorf("the second page sent %v, want the pinned 64-digit tree's read alone", sent)
 	}
 }

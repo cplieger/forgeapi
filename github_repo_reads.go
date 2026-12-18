@@ -133,7 +133,6 @@ func (c *githubClient) listDir(ctx context.Context, repo RepoRef, ref, path stri
 	return c.dirPage(pages, tree, path, listed, offset, set.PageBound)
 }
 
-// dirPage is the page of listed, the directory at path, from offset.
 func (c *githubClient) dirPage(pages transport.PageCall, tree, path string, listed treeAnswer, offset, bound int) (Page[DirEntry], error) {
 	entries := listed.entries
 	if offset > 0 && offset >= len(entries) {
@@ -169,7 +168,6 @@ func githubDirAt(call transport.PageCall, c Cursor) (tree string, offset int, er
 	return position[0], offset, nil
 }
 
-// dirTree is the id of the directory tree names reach at the commit ref names.
 func (c *githubClient) dirTree(ctx context.Context, op string, repo RepoRef, ref string, names []string, moved *githubRename) (string, error) {
 	sha, err := c.commitSHA(ctx, op, repo, ref, moved)
 	if err != nil {
@@ -193,7 +191,8 @@ func (c *githubClient) entryAt(ctx context.Context, op string, repo RepoRef, sha
 		return DirEntry{}, err
 	}
 	if len(record.Tree.SHA) != len(sha) || !fullCommitID(record.Tree.SHA) {
-		return DirEntry{}, treeMismatch(ctx, c.core, op, resp)
+		return DirEntry{}, c.core.Fail(ctx, op, transport.REST(http.MethodGet), resp, CodeAnswerMismatch, codes.KindUpstream,
+			"the forge answered a commit naming no root tree of its own id width")
 	}
 	entry := DirEntry{SHA: record.Tree.SHA, Kind: EntryDir}
 	for i, name := range names {
