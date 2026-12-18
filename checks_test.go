@@ -183,9 +183,11 @@ func TestGitLabCommitStatusReadsTheFullCommitItsRefNames(t *testing.T) {
 	if q := h.instance.queries[statuses]; q.Get("per_page") != "100" || q.Get("page") != "1" {
 		t.Errorf("the status read sent %v, want page 1 of 100", q)
 	}
-	h = gitlabNewHarness(t, map[string]string{statuses: `[]`})
-	if _, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), githubTestSHA); err != nil || len(h.instance.arrived()) != 1 {
-		t.Errorf("CommitStatus at a full commit id = %v after %v, want the status read alone", err, h.instance.arrived())
+	for _, asked := range []string{githubTestSHA, strings.ToUpper(githubTestSHA)} {
+		h = gitlabNewHarness(t, map[string]string{statuses: `[]`})
+		if got, err := h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), asked); err != nil || got.Ref != githubTestSHA || len(h.instance.arrived()) != 1 {
+			t.Errorf("CommitStatus at the full commit id %s = (%+v, %v) after %v, want the status read alone at %s", asked, got, err, h.instance.arrived(), githubTestSHA)
+		}
 	}
 	h = gitlabNewHarness(t, map[string]string{commit: `{"id":"1f0e7b3"}`})
 	_, err = h.client.CommitStatus(t.Context(), gitlabRepoRef(gitlabTestSelector), "feature/x")

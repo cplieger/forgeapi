@@ -274,12 +274,12 @@ func (c *githubClient) createTag(ctx context.Context, repo RepoRef, req *NewTag)
 	return out, err
 }
 
-// tagCommit is the full commit id target names, read where it is not one:
-// the default branch's for an empty target, since the ref and tag object
-// routes take a commit id alone.
+// tagCommit is the full commit id target names, its hex digits in either
+// case, read where it is not one: the default branch's for an empty target,
+// since the ref and tag object routes take a commit id alone.
 func (c *githubClient) tagCommit(ctx context.Context, op string, repo RepoRef, target string) (string, error) {
-	if fullCommitID(target) {
-		return target, nil
+	if id := transport.FoldASCII(target); fullCommitID(id) {
+		return id, nil
 	}
 	if target == "" {
 		var record githubwire.RestRepo

@@ -134,12 +134,12 @@ func fullCommitID(id string) bool {
 	return true
 }
 
-// answersRef reports whether sha is a full commit id and, where ref is a
-// full id of sha's width, that id: a full id asked for names its own
-// commit, and a hex name of the other width is a ref name in sha's
-// repository, as git reads a name by its repository's hash width.
+// answersRef reports whether sha is a full commit id that may answer ref:
+// where ref, its hex digits in either case, is a full id of sha's width,
+// sha must be that id; any other ref may name any commit.
 func answersRef(sha, ref string) bool {
-	return fullCommitID(sha) && (len(ref) != len(sha) || !fullCommitID(ref) || sha == ref)
+	asked := transport.FoldASCII(ref)
+	return fullCommitID(sha) && (len(asked) != len(sha) || !fullCommitID(asked) || sha == asked)
 }
 
 // fullCommit reports whether c answers ref as [answersRef] holds and names

@@ -567,18 +567,16 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	}})
 }
 
-// searchRow is an issue or a pull request as a search's qualifiers read
-// it, its state in lower case.
 type searchRow struct {
-	repo, author, state string
-	requested           []string
-	pr                  bool
+	repo, author string
+	// state is lower case.
+	state     string
+	requested []string
+	pr        bool
 }
 
 const valueMe = "@me"
 
-// searchMatches reports whether row holds every qualifier of q, login the
-// account @me names.
 func searchMatches(q, login string, row *searchRow) bool {
 	for _, term := range commaSeparated(spacesToCommas(q)) {
 		if !qualifies(term, login, row) {
@@ -614,9 +612,19 @@ func qualifies(term, login string, row *searchRow) bool {
 	case "user-review-requested":
 		return slices.ContainsFunc(row.requested, func(l string) bool { return seam.FoldASCII(l) == account })
 	case keyState:
-		return row.state == value
+		return value == searchState(row)
 	}
 	return term == ""
+}
+
+// searchState is row's state as state: reads it, open or closed, a merged
+// pull request closed
+// (https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests#search-by-open-or-closed-state).
+func searchState(row *searchRow) string {
+	if row.state == valueOpen {
+		return valueOpen
+	}
+	return valueClosed
 }
 
 func spacesToCommas(s string) string {

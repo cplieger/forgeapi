@@ -107,10 +107,16 @@ func TestEveryRepositoryRouteAnswersOnlyACallerTheRepositoryIsVisibleTo(t *testi
 			if test.write && (method == http.MethodGet || method == http.MethodHead) {
 				continue
 			}
-			before := f.mux.Served()
-			got := gateDo(t, f, method, path, test.auth, gateBody)
-			if got.Code != test.status || got.Body.String() != test.body || f.mux.Served() != before {
-				t.Errorf("%s %s as %s = %d %s, served %d times past the gate, want %d %s from the gate", method, path, test.caller, got.Code, got.Body, f.mux.Served()-before, test.status, test.body)
+			methods := []string{method}
+			if method == http.MethodGet {
+				methods = append(methods, http.MethodHead)
+			}
+			for _, method := range methods {
+				before := f.mux.Served()
+				got := gateDo(t, f, method, path, test.auth, gateBody)
+				if got.Code != test.status || got.Body.String() != test.body || f.mux.Served() != before {
+					t.Errorf("%s %s as %s = %d %s, served %d times past the gate, want %d %s from the gate", method, path, test.caller, got.Code, got.Body, f.mux.Served()-before, test.status, test.body)
+				}
 			}
 		}
 		for _, allowed := range []struct {
@@ -156,76 +162,205 @@ func TestADocumentAnswersARepositoryNamedInAnyCaseAsTheFakeHoldsIt(t *testing.T)
 		t.Helper()
 		return gateDo(t, f, http.MethodPost, "/graphql", auth, `{"operationName":"`+operation+`","query":"q","variables":{"owner":"`+owner+`","name":"`+name+`",`+variables+`}}`).Body.String()
 	}
-	for _, test := range []struct{ operation, variables, state string }{
-		{"CommitRollup", `"ref":"main","first":10`, `"statusCheckRollup":{`},
-		{"RepoLabels", `"first":10`, `"name":"bug"`},
-		{"PRList", `"first":10`, `"number":2`},
-		{"PRRead", `"number":2`, `"number":2`},
-		{"MergeTarget", `"number":2`, `"headRefOid":"` + gateSHA + `"`},
-		{"MergeState", `"number":2`, `"pullRequest":{`},
-		{"QueueTargets", `"n0":2`, `"pr0":{`},
-		{"QueueTarget", `"number":2`, `"pullRequest":{`},
-		{"QueueStackPage", `"number":2`, `"entries":{`},
-		{"QueueConfig", `"branch":"main"`, `"mergeMethod":"SQUASH"`},
-		{"QueueAction", `"number":2`, `"pullRequest":{`},
-		{"QueueState", `"number":2`, `"pullRequest":{`},
+	const at = "data.repository."
+	for _, test := range []struct {
+		operation, variables string
+		state                map[string]any
+	}{
+		{"CommitRollup", `"ref":"main","first":10`, map[string]any{"object.oid": gateSHA, "object.statusCheckRollup.contexts.nodes.0.state": "SUCCESS"}},
+		{"RepoLabels", `"first":10`, map[string]any{"labels.nodes.0.name": "bug"}},
+		{"PRList", `"first":10`, map[string]any{"pullRequests.nodes.0.number": 2.0}},
+		{"PRRead", `"number":2`, map[string]any{"pullRequest.number": 2.0}},
+		{"MergeTarget", `"number":2`, map[string]any{"pullRequest.headRefOid": gateSHA, "pullRequest.baseRefName": "main"}},
+		{"MergeState", `"number":2`, map[string]any{"pullRequest.url": "https://github.com/example/private/pull/2"}},
+		{"QueueTargets", `"n0":2`, map[string]any{"pr0.number": 2.0}},
+		{"QueueTarget", `"number":2`, map[string]any{"pullRequest.number": 2.0}},
+		{"QueueStackPage", `"number":2`, map[string]any{"pullRequest.stack.entries.nodes.0.position": 1.0, "pullRequest.stack.entries.nodes.0.pullRequest.number": 2.0}},
+		{"QueueConfig", `"branch":"main"`, map[string]any{"mergeQueue.configuration.mergeMethod": "SQUASH"}},
+		{"QueueAction", `"number":2`, map[string]any{"pullRequest.number": 2.0, "pullRequest.headRefOid": gateSHA}},
+		{"QueueState", `"number":2`, map[string]any{"pullRequest.state": "OPEN", "pullRequest.stack.baseRefName": "main"}},
 	} {
-		held := document(userToken, test.operation, "example", "private", test.variables)
-		if !strings.Contains(held, `"nameWithOwner":"example/private"`) || !strings.Contains(held, test.state) {
-			t.Errorf("Setup: %s on example/private = %s, want example/private holding %s", test.operation, held, test.state)
+		var answers []string
+		for _, name := range [][2]string{{"example", "private"}, {"Example", "PRIVATE"}} {
+			answer := document(userToken, test.operation, name[0], name[1], test.variables)
+			answers = append(answers, answer)
+			want := map[string]any{"errors": nil, at + "nameWithOwner": "example/private", at + "databaseId": 4.0}
+			for path, value := range test.state {
+				want[at+path] = value
+			}
+			for path, value := range want {
+				if got := answerAt(t, answer, path); got != value {
+					t.Errorf("%s on %s/%s answers %s = %v, want %v: %s", test.operation, name[0], name[1], path, got, value, answer)
+				}
+			}
 		}
-		if other := document(userToken, test.operation, "Example", "PRIVATE", test.variables); other != held {
-			t.Errorf("%s on Example/PRIVATE = %s, want what example/private answers: %s", test.operation, other, held)
+		if answers[1] != answers[0] {
+			t.Errorf("%s on Example/PRIVATE = %s, want what example/private answers: %s", test.operation, answers[1], answers[0])
 		}
-		refused := document(installation, test.operation, "Example", "PRIVATE", test.variables)
-		if !strings.Contains(refused, `"Could not resolve to a Repository with the name 'Example/PRIVATE'."`) {
-			t.Errorf("%s on Example/PRIVATE outside the installation's grant = %s, want the repository unresolved as sent", test.operation, refused)
+		var refused struct {
+			Data   map[string]json.RawMessage `json:"data"`
+			Errors []struct{ Type, Message string }
+		}
+		answer := document(installation, test.operation, "Example", "PRIVATE", test.variables)
+		if json.Unmarshal([]byte(answer), &refused) != nil || string(refused.Data["repository"]) != "null" || len(refused.Errors) != 1 ||
+			refused.Errors[0].Type != typeNotFound || refused.Errors[0].Message != "Could not resolve to a Repository with the name 'Example/PRIVATE'." {
+			t.Errorf("%s on Example/PRIVATE outside the installation's grant = %s, want a null repository, unresolved as sent", test.operation, answer)
 		}
 	}
 	f.Merge.MoveAfter("example/gone", "Example/PRIVATE", 0)
-	if moved := document(userToken, "QueueState", "Example", "GONE", `"number":2`); !strings.Contains(moved, `"nameWithOwner":"example/private"`) || !strings.Contains(moved, `"pullRequest":{`) {
-		t.Errorf("QueueState on Example/GONE, moved to Example/PRIVATE = %s, want example/private's pull request 2", moved)
+	moved := document(userToken, "QueueState", "Example", "GONE", `"number":2`)
+	for path, value := range map[string]any{"errors": nil, at + "nameWithOwner": "example/private", at + "databaseId": 4.0, at + "pullRequest.state": "OPEN"} {
+		if got := answerAt(t, moved, path); got != value {
+			t.Errorf("QueueState on Example/GONE, moved to Example/PRIVATE, answers %s = %v, want %v: %s", path, got, value, moved)
+		}
 	}
 }
 
+// answerAt is the value at path in answer, path's numeric segments
+// indexing arrays; nil where answer holds none.
+func answerAt(t *testing.T, answer, path string) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(answer), &v); err != nil {
+		t.Fatalf("Setup: decoding %s: %v", answer, err)
+	}
+	for key := range strings.SplitSeq(path, ".") {
+		switch node := v.(type) {
+		case map[string]any:
+			v = node[key]
+		case []any:
+			i, err := strconv.Atoi(key)
+			if err != nil || i < 0 || i >= len(node) {
+				return nil
+			}
+			v = node[i]
+		default:
+			return nil
+		}
+	}
+	return v
+}
+
+func searchHits(t *testing.T, f *Fake, operation, query string) []int {
+	t.Helper()
+	got := gateDo(t, f, http.MethodPost, "/graphql", userToken, `{"operationName":"`+operation+`","query":"q","variables":{"q":"`+query+`","first":10}}`)
+	var answer struct {
+		Data struct {
+			Search *struct {
+				IssueCount *int `json:"issueCount"`
+				Nodes      []struct {
+					Number int `json:"number"`
+				} `json:"nodes"`
+			} `json:"search"`
+		} `json:"data"`
+		Errors []any `json:"errors"`
+	}
+	if err := json.Unmarshal(got.Body.Bytes(), &answer); err != nil || answer.Errors != nil || answer.Data.Search == nil || answer.Data.Search.IssueCount == nil || answer.Data.Search.Nodes == nil {
+		t.Fatalf("%s %q = %s, want a search answer with its count and nodes", operation, query, got.Body)
+	}
+	hits := []int{}
+	for _, node := range answer.Data.Search.Nodes {
+		hits = append(hits, node.Number)
+	}
+	if *answer.Data.Search.IssueCount != len(hits) {
+		t.Errorf("%s %q counts %d hits beside the %v it answers", operation, query, *answer.Data.Search.IssueCount, hits)
+	}
+	return hits
+}
+
 // TestASearchReadsALoginInAnyCase holds the issue and pull request
-// searches to GitHub's reading of a login in a qualifier in any case, @me
-// naming the account in a login qualifier alone, and a reviewer asked
-// under another spelling to the account the fake holds.
+// searches to GitHub's reading of a login in a qualifier in any case, a
+// reviewer asked under another spelling to the account the fake holds,
+// and state: to open and closed, a merged pull request closed.
 func TestASearchReadsALoginInAnyCase(t *testing.T) {
 	f, _ := gateFake(t)
 	f.SetUser(&User{ID: 9, Login: "example-user"})
+	f.Owners.Add(forgeapi.Owner{ForgeID: 10, Login: "someone", Kind: forgeapi.OwnerUser})
+	f.Owners.Add(forgeapi.Owner{ForgeID: 11, Login: "third", Kind: forgeapi.OwnerUser})
 	other := forgeapi.Owner{ForgeID: 8, Login: "other", Kind: forgeapi.OwnerOrg}
 	f.Owners.Add(other)
 	f.AddRepo(&Repo{ID: 6, Name: "decoy", Owner: other, DefaultBranch: "main"})
 	f.Issues.Add("example/private", &Issue{ID: 4, Number: 1, State: "open", Title: "t", Author: "example-user"})
+	f.Issues.Add("example/private", &Issue{ID: 6, Number: 9, State: "closed", Title: "t", Author: "example-user"})
 	f.Issues.Add("other/decoy", &Issue{ID: 5, Number: 7, State: "open", Title: "t", Author: "someone"})
-	f.Pulls.Add("example/private", &PullRequest{Number: 2, Title: "t", State: docOpen, Author: "example-user", HeadRef: "main", BaseRef: "main"})
-	f.Pulls.Add("other/decoy", &PullRequest{Number: 8, Title: "t", State: docOpen, Author: "someone", HeadRef: "main", BaseRef: "main"})
-	if got := gateDo(t, f, http.MethodPost, "/repos/example/private/pulls/2/requested_reviewers", userToken, `{"reviewers":["EXAMPLE-USER"]}`); got.Code != http.StatusCreated {
-		t.Fatalf("Setup: asking EXAMPLE-USER to review = %d %s", got.Code, got.Body)
-	}
-	search := func(operation, query string) string {
-		t.Helper()
-		return gateDo(t, f, http.MethodPost, "/graphql", userToken, `{"operationName":"`+operation+`","query":"q","variables":{"q":"`+query+`","first":10}}`).Body.String()
-	}
-	for _, test := range []struct{ operation, query, hit string }{
-		{"IssueMine", "type:issue user:EXAMPLE state:open", `"number":1`},
-		{"IssueMine", "type:issue author:Example-User", `"number":1`},
-		{"IssueMine", "type:issue author:@me", `"number":1`},
-		{"PRMine", "type:pr user:EXAMPLE state:open", `"number":2`},
-		{"PRMine", "type:pr author:Example-User", `"number":2`},
-		{"PRMine", "type:pr user-review-requested:@me", `"number":2`},
+	for _, pr := range []PullRequest{
+		{Number: 2, State: docOpen, Author: "example-user"},
+		{Number: 3, State: docOpen, Author: "someone"},
+		{Number: 4, State: "MERGED", Author: "example-user"},
+		{Number: 5, State: "CLOSED", Author: "someone"},
 	} {
-		if body := search(test.operation, test.query); !strings.Contains(body, `"issueCount":1`) || !strings.Contains(body, test.hit) {
-			t.Errorf("%s %q = %s, want example/private's %s alone", test.operation, test.query, body, test.hit)
+		pr.Title, pr.HeadRef, pr.BaseRef = "t", "main", "main"
+		f.Pulls.Add("example/private", &pr)
+	}
+	f.Pulls.Add("other/decoy", &PullRequest{Number: 8, Title: "t", State: docOpen, Author: "someone", HeadRef: "main", BaseRef: "main", Requested: []string{"someone"}})
+	if got := gateDo(t, f, http.MethodPost, "/repos/example/private/pulls/3/requested_reviewers", userToken, `{"reviewers":["EXAMPLE-USER","third"]}`); got.Code != http.StatusCreated {
+		t.Fatalf("Setup: asking EXAMPLE-USER and third to review = %d %s", got.Code, got.Body)
+	}
+	for _, test := range []struct {
+		operation, query string
+		hits             []int
+	}{
+		{"IssueMine", "type:issue user:EXAMPLE state:open", []int{1}},
+		{"IssueMine", "type:issue author:Example-User state:closed", []int{9}},
+		{"IssueMine", "type:issue author:@me", []int{1, 9}},
+		{"PRMine", "type:pr user:EXAMPLE state:open", []int{2, 3}},
+		{"PRMine", "type:pr author:Example-User state:open", []int{2}},
+		{"PRMine", "type:pr user-review-requested:@me", []int{3}},
+		{"PRMine", "type:pr user:Example state:closed", []int{4, 5}},
+		{"PRMine", "type:pr state:merged", []int{}},
+	} {
+		if got := searchHits(t, f, test.operation, test.query); !slices.Equal(got, test.hits) {
+			t.Errorf("%s %q = %v, want %v", test.operation, test.query, got, test.hits)
 		}
 	}
-	if got := f.Pulls.Get("example/private", 2).Requested; !slices.Equal(got, []string{"example-user"}) {
-		t.Errorf("the reviewers asked as EXAMPLE-USER = %q, want the held login example-user", got)
+	if got := f.Pulls.Get("example/private", 3).Requested; !slices.Equal(got, []string{"example-user", "third"}) {
+		t.Errorf("the reviewers asked as EXAMPLE-USER and third = %q, want the held logins example-user and third", got)
 	}
-	if body := gateDo(t, f, http.MethodPost, "/graphql", userToken, `{"operationName":"PRRead","query":"q","variables":{"owner":"example","name":"private","number":2}}`).Body.String(); !strings.Contains(body, `"isViewer":true`) {
-		t.Errorf("PRRead of the pull request asked of EXAMPLE-USER = %s, want the viewer among its requested reviewers", body)
+	read := gateDo(t, f, http.MethodPost, "/graphql", userToken, `{"operationName":"PRRead","query":"q","variables":{"owner":"example","name":"private","number":3}}`).Body.String()
+	const asked = "data.repository.pullRequest.reviewRequests.nodes."
+	if first, second := answerAt(t, read, asked+"0.requestedReviewer.isViewer"), answerAt(t, read, asked+"1.requestedReviewer.isViewer"); first != true || second != false {
+		t.Errorf("PRRead of the pull request asked of EXAMPLE-USER and third answers isViewer %v and %v, want true and false: %s", first, second, read)
+	}
+}
+
+// TestARequestedReviewerIsAUserTheFakeHoldsOtherThanTheAuthor holds the
+// review request to GitHub's rule: a login names a user who may review,
+// in any case, never the pull request's author, and a request naming
+// another asks no one.
+func TestARequestedReviewerIsAUserTheFakeHoldsOtherThanTheAuthor(t *testing.T) {
+	f, _ := gateFake(t)
+	f.SetUser(&User{ID: 9, Login: "Example-User"})
+	f.Owners.Add(forgeapi.Owner{ForgeID: 10, Login: "Reviewer", Kind: forgeapi.OwnerUser})
+	f.Owners.Add(forgeapi.Owner{ForgeID: 11, Login: "someone", Kind: forgeapi.OwnerUser})
+	f.Pulls.Add("example/private", &PullRequest{Number: 2, Title: "t", State: docOpen, Author: "example-user", HeadRef: "main", BaseRef: "main", Requested: []string{"SOMEONE"}})
+	ask := func(reviewers string) *httptest.ResponseRecorder {
+		t.Helper()
+		return gateDo(t, f, http.MethodPost, "/repos/example/private/pulls/2/requested_reviewers", userToken, `{"reviewers":`+reviewers+`}`)
+	}
+	for _, refused := range []string{`["reviewer","unknown"]`, `["example"]`, `["EXAMPLE-USER"]`, `[]`} {
+		if got := ask(refused); got.Code != http.StatusUnprocessableEntity {
+			t.Errorf("asking %s to review = %d %s, want 422", refused, got.Code, got.Body)
+		}
+	}
+	if got := f.Pulls.Get("example/private", 2).Requested; !slices.Equal(got, []string{"SOMEONE"}) {
+		t.Errorf("the reviewers after refused requests = %q, want the one asked before, SOMEONE", got)
+	}
+	got := ask(`["reviewer","REVIEWER","someone"]`)
+	var answer struct {
+		Requested []struct {
+			Login string `json:"login"`
+		} `json:"requested_reviewers"`
+	}
+	logins := []string{}
+	if got.Code != http.StatusCreated || json.Unmarshal(got.Body.Bytes(), &answer) != nil {
+		t.Fatalf("asking reviewer under two spellings and someone = %d %s, want 201", got.Code, got.Body)
+	}
+	for _, r := range answer.Requested {
+		logins = append(logins, r.Login)
+	}
+	want := []string{"SOMEONE", "Reviewer"}
+	if held := f.Pulls.Get("example/private", 2).Requested; !slices.Equal(held, want) || !slices.Equal(logins, want) {
+		t.Errorf("the reviewers asked = %q, answered %q, want %q: Reviewer once by its held login, someone not again", held, logins, want)
 	}
 }
 
@@ -389,11 +524,10 @@ func TestAtMeNamesAnAccountInALoginQualifierAlone(t *testing.T) {
 	f.Issues.Add("example/private", &Issue{ID: 4, Number: 1, State: "open", Title: "t", Author: "open"})
 	for _, test := range []struct {
 		query string
-		hits  int
-	}{{"type:issue author:@me", 1}, {"type:issue state:@me", 0}} {
-		body := gateDo(t, f, http.MethodPost, "/graphql", userToken, `{"operationName":"IssueMine","query":"q","variables":{"q":"`+test.query+`","first":10}}`).Body.String()
-		if want := `"issueCount":` + strconv.Itoa(test.hits); !strings.Contains(body, want) {
-			t.Errorf("IssueMine %q under the account open = %s, want %s", test.query, body, want)
+		hits  []int
+	}{{"type:issue author:@me", []int{1}}, {"type:issue state:@me", []int{}}} {
+		if got := searchHits(t, f, "IssueMine", test.query); !slices.Equal(got, test.hits) {
+			t.Errorf("IssueMine %q under the account open = %v, want %v", test.query, got, test.hits)
 		}
 	}
 }

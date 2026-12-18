@@ -1027,15 +1027,6 @@ func hasLogin(o *forgeapi.Owner, name string) bool {
 	return seam.FoldASCII(o.Login) == seam.FoldASCII(name)
 }
 
-// heldLogin is the login of the account name names in any case where the
-// fake holds one, else name.
-func (f *Fake) heldLogin(name string) string {
-	if o, ok := f.account(func(o *forgeapi.Owner) bool { return hasLogin(o, name) }); ok {
-		return o.Login
-	}
-	return name
-}
-
 func (f *Fake) repoByPath(w http.ResponseWriter, _ *http.Request, repo *Repo) {
 	send(w, f.repoRecord(repo, true))
 }
@@ -1275,10 +1266,8 @@ func (f *Fake) heldRepo(fullName string) (Repo, bool) {
 	return f.repos[i], true
 }
 
-// docRepo is the repository full names, "owner/name" in any case, where
-// v's caller may read it ([Fake.reads]), and its key, its owner/name as the
-// fake holds it, by which a document reads its state and answers its name;
-// GraphQL resolves no other.
+// docRepo is the one resolver of a document's repository: every document
+// reads its state and answers its name by the held key it returns.
 func (f *Fake) docRepo(v *docVariables, full string) (Repo, string, bool) {
 	found, ok := f.heldRepo(full)
 	if !ok || !f.reads(v.caller, &found) {

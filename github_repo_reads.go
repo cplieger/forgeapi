@@ -69,7 +69,7 @@ func (c *githubClient) gitCommit(ctx context.Context, op string, repo RepoRef, s
 		SHA: record.SHA, Message: record.Message, Author: record.Author.Name,
 		AuthoredAt: record.Author.Date, CommittedAt: record.Committer.Date, WebURL: record.WebURL, Parents: parents,
 	}
-	if !fullCommit(&commit, sha) {
+	if commit.SHA != sha || !fullCommit(&commit, sha) {
 		return Commit{}, commitMismatch(ctx, c.core, op, transport.REST(http.MethodGet), resp)
 	}
 	return commit, nil

@@ -36,13 +36,14 @@ var issue = githubtest.Issue{
 	Comments: 3, Locked: true, LockReason: "resolved", Type: "Bug",
 }
 
-// seeded is a fake answering as p with the canonical subject: the user, its
-// organization, and one repository the organization owns.
+// seeded is a fake answering as p with the conformance fixtures' canonical
+// subject.
 func seeded(t *testing.T, p forgeapi.Product) *githubtest.Fake {
 	t.Helper()
 	f := githubtest.New(t, p)
 	f.SetUser(&user)
 	f.Owners.Add(org)
+	f.Owners.Add(forgeapi.Owner{ForgeID: 43, Login: "example-reviewer", Kind: forgeapi.OwnerUser})
 	f.AddRepo(&repo)
 	f.Issues.Add("example/example", &issue)
 	f.Issues.AddLabel("example/example", &githubtest.Label{ID: 31, Name: "example-label", Color: "ededed", Description: "Example label.", Default: true})
@@ -644,8 +645,11 @@ func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
 			Type string `json:"type"`
 		} `json:"object"`
 	}
-	if status != http.StatusOK || json.Unmarshal([]byte(answer), &copied) != nil || len(copied) != 1 || copied[0].Ref != "refs/tags/v8.0.0" || copied[0].Object.Type != "tag" || copied[0].Object.SHA == object.SHA {
-		t.Errorf("the matching refs of a tag copied into example/other = %d %s, want its one tag ref naming no tag object of example/example (%s)", status, answer, object.SHA)
+	if status != http.StatusOK || json.Unmarshal([]byte(answer), &copied) != nil || len(copied) != 1 || copied[0].Ref != "refs/tags/v8.0.0" || copied[0].Object.Type != "tag" {
+		t.Fatalf("the matching refs of a tag copied into example/other = %d %s, want its one tag ref", status, answer)
+	}
+	if id := copied[0].Object.SHA; len(id) != 40 || strings.Trim(id, "0123456789abcdef") != "" || id == object.SHA {
+		t.Errorf("the tag copied into example/other names the tag object %q, want a whole object id other than example/example's %s", id, object.SHA)
 	}
 }
 

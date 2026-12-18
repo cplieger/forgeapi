@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cplieger/forgeapi/v3"
 	"github.com/cplieger/forgeapi/v3/internal/seam"
 )
 
@@ -359,18 +360,32 @@ func (s *Pulls) review(w http.ResponseWriter, r *http.Request, pr *PullRequest) 
 }
 
 // requestReviewers asks each login named, beside those already asked, and
-// answers the pull request with 201
+// answers the pull request with 201; GitHub asks only a collaborator, never
+// the author, so a login naming no user the fake holds (it models no
+// repository membership), or the author, in any case, answers 422 and asks
+// none
 // (https://docs.github.com/en/rest/pulls/review-requests?apiVersion=2026-03-10#request-reviewers-for-a-pull-request).
 func (s *Pulls) requestReviewers(w http.ResponseWriter, r *http.Request, pr *PullRequest) {
 	var body struct {
 		Reviewers []string `json:"reviewers"`
 	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Reviewers) == 0 {
+	asked := []string{}
+	if json.NewDecoder(r.Body).Decode(&body) == nil {
+		for _, sent := range body.Reviewers {
+			o, ok := s.f.account(func(o *forgeapi.Owner) bool { return o.Kind == forgeapi.OwnerUser && hasLogin(o, sent) })
+			if !ok || hasLogin(&o, pr.Author) {
+				asked = nil
+				break
+			}
+			asked = append(asked, o.Login)
+		}
+	}
+	if len(asked) == 0 {
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return
 	}
-	for _, sent := range body.Reviewers {
-		if login := s.f.heldLogin(sent); !slices.Contains(pr.Requested, login) {
+	for _, login := range asked {
+		if !slices.ContainsFunc(pr.Requested, func(l string) bool { return seam.FoldASCII(l) == seam.FoldASCII(login) }) {
 			pr.Requested = append(pr.Requested, login)
 		}
 	}

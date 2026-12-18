@@ -117,6 +117,14 @@ func TestResolveRefRefusesAnAnswerNamingNoFullCommitID(t *testing.T) {
 		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main")
 		mismatch(t, err)
 	})
+	t.Run("github object of the other width", func(t *testing.T) {
+		sha256 := strings.Repeat("0123456789abcdef", 4)
+		for _, ids := range [][2]string{{resolveSHA, sha256}, {sha256, resolveSHA}} {
+			h := githubNewHarness(t, map[string]string{ghResolve: ids[0], "GET /api/v3/repos/example/example/git/commits/" + ids[0]: `{"sha":"` + ids[1] + `"}`})
+			_, err := h.client.ResolveRef(t.Context(), githubTestRef(), "main")
+			mismatch(t, err)
+		}
+	})
 	t.Run("gitlab", func(t *testing.T) {
 		h := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/repository/commits/main": `{"id":"` + strings.ToUpper(resolveSHA) + `"}`})
 		_, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), "main")
@@ -323,34 +331,81 @@ func TestResolveRefOfARefTheRepositoryLacksIsNotFound(t *testing.T) {
 	})
 }
 
-// A full commit id asked for names its own commit, so an answer naming
-// another well-formed id is refused.
-func TestResolveRefRefusesAnotherCommitThanAFullIDAskedFor(t *testing.T) {
-	mismatch := func(t *testing.T, err error) {
-		t.Helper()
-		if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
-			t.Errorf("ResolveRef = %v, want answer_mismatch, KindUpstream", err)
+// fullIDSpellings are full commit ids of both widths, each with another
+// id of its width, in lower, upper and mixed case.
+var fullIDSpellings = func() (out []struct{ asked, id, other string }) {
+	sha256, other256 := strings.Repeat("0123456789abcdef", 4), strings.Repeat("fedcba9876543210", 4)
+	for _, ids := range [][2]string{{resolveSHA, resolveParent1}, {sha256, other256}} {
+		for _, asked := range []string{ids[0], strings.ToUpper(ids[0]), strings.ToUpper(ids[0][:20]) + ids[0][20:]} {
+			out = append(out, struct{ asked, id, other string }{asked, ids[0], ids[1]})
 		}
 	}
-	t.Run("github", func(t *testing.T) {
-		const resolve = "GET /api/v3/repos/example/example/commits/" + resolveSHA
-		h := githubNewHarness(t, map[string]string{resolve: resolveParent1})
-		_, err := h.client.ResolveRef(t.Context(), githubTestRef(), resolveSHA)
-		mismatch(t, err)
-		if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{resolve}) {
-			t.Errorf("ResolveRef sent %v, want the id read alone", sent)
+	return out
+}()
+
+// A full commit id asked for, its hex digits in either case, names its own
+// commit, so an answer naming another well-formed id of its width is
+// refused.
+func TestResolveRefRefusesAnotherCommitThanAFullIDAskedFor(t *testing.T) {
+	mismatch := func(t *testing.T, asked string, err error) {
+		t.Helper()
+		if fe, ok := errors.AsType[*Error](err); !ok || fe.Code != CodeAnswerMismatch || fe.Kind != KindUpstream {
+			t.Errorf("ResolveRef(%s) = %v, want answer_mismatch, KindUpstream", asked, err)
 		}
-	})
-	t.Run("gitlab", func(t *testing.T) {
-		h := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/repository/commits/" + resolveSHA: `{"id":"` + resolveParent1 + `"}`})
-		_, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), resolveSHA)
-		mismatch(t, err)
-	})
-	t.Run("gitea", func(t *testing.T) {
-		h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + resolveSHA: `{"sha":"` + resolveParent1 + `"}`})
-		_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), resolveSHA)
-		mismatch(t, err)
-	})
+	}
+	for _, test := range fullIDSpellings {
+		t.Run("github", func(t *testing.T) {
+			resolve := "GET /api/v3/repos/example/example/commits/" + test.asked
+			h := githubNewHarness(t, map[string]string{resolve: test.other})
+			_, err := h.client.ResolveRef(t.Context(), githubTestRef(), test.asked)
+			mismatch(t, test.asked, err)
+			if sent := withoutPin(h.instance.arrived()); !slices.Equal(sent, []string{resolve}) {
+				t.Errorf("ResolveRef(%s) sent %v, want the id read alone", test.asked, sent)
+			}
+		})
+		t.Run("gitlab", func(t *testing.T) {
+			h := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/repository/commits/" + test.asked: `{"id":"` + test.other + `"}`})
+			_, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), test.asked)
+			mismatch(t, test.asked, err)
+		})
+		t.Run("gitea", func(t *testing.T) {
+			h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + test.asked: `{"sha":"` + test.other + `"}`})
+			_, err := h.client.ResolveRef(t.Context(), giteaTestRef(), test.asked)
+			mismatch(t, test.asked, err)
+		})
+	}
+}
+
+// A full commit id asked for in upper or mixed case names the commit its
+// lower case names, as git reads hex digits in either case (object-name.c
+// get_oid_hex), so the forge's lower-case id answers it.
+func TestResolveRefAnswersAFullIDAskedInAnyCase(t *testing.T) {
+	answered := func(t *testing.T, asked, id string, got Commit, err error) {
+		t.Helper()
+		if err != nil || got.SHA != id {
+			t.Errorf("ResolveRef(%s) = (%+v, %v), want the commit %s", asked, got, err, id)
+		}
+	}
+	for _, test := range fullIDSpellings {
+		t.Run("github", func(t *testing.T) {
+			h := githubNewHarness(t, map[string]string{
+				"GET /api/v3/repos/example/example/commits/" + test.asked:  test.id,
+				"GET /api/v3/repos/example/example/git/commits/" + test.id: `{"sha":"` + test.id + `"}`,
+			})
+			got, err := h.client.ResolveRef(t.Context(), githubTestRef(), test.asked)
+			answered(t, test.asked, test.id, got, err)
+		})
+		t.Run("gitlab", func(t *testing.T) {
+			h := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/repository/commits/" + test.asked: `{"id":"` + test.id + `"}`})
+			got, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), test.asked)
+			answered(t, test.asked, test.id, got, err)
+		})
+		t.Run("gitea", func(t *testing.T) {
+			h := giteaNewHarness(t, map[string]string{"GET /api/v1/repos/example/example/git/commits/" + test.asked: `{"sha":"` + test.id + `"}`})
+			got, err := h.client.ResolveRef(t.Context(), giteaTestRef(), test.asked)
+			answered(t, test.asked, test.id, got, err)
+		})
+	}
 }
 
 // resolveObject is the git commit object GitHub answers for resolveSHA.

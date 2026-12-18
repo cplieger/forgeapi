@@ -34,6 +34,7 @@ func TestGitHubCreateTagCreatesItsRefAtACommit(t *testing.T) {
 		reads                         []string
 	}{
 		{name: "lightweight_at_a_commit", target: tagCommit, refSHA: tagCommit},
+		{name: "lightweight_at_a_commit_in_upper_case", target: strings.ToUpper(tagCommit), refSHA: tagCommit},
 		{name: "lightweight_at_a_branch", target: "release/1", refSHA: tagCommit, reads: []string{commits + "release%2F1"}},
 		{name: "annotated_at_the_default_branch", message: "Tagged.", refSHA: tagObject, reads: []string{repo, commits + "trunk"}},
 	} {

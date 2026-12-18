@@ -118,12 +118,12 @@ func (c *gitlabClient) statusRows(ctx context.Context, op string, repo RepoRef, 
 }
 
 // commitOf is the full commit id ref names, and the answer that read came
-// on, nil where ref is one: the statuses route matches pipelines on their
-// sha (lib/api/commit_statuses.rb:64), so a branch or a short id answers no
-// row there.
+// on, nil where ref is one in either case: the statuses route matches
+// pipelines on their sha as recorded (lib/api/commit_statuses.rb:64), so a
+// branch, a short id or an id in upper case answers no row there.
 func (c *gitlabClient) commitOf(ctx context.Context, op string, repo RepoRef, ref string) (string, *transport.Response, error) {
-	if fullCommitID(ref) {
-		return ref, nil, nil
+	if id := transport.FoldASCII(ref); fullCommitID(id) {
+		return id, nil, nil
 	}
 	var commit gitlabwire.RestCommitID
 	resp, err := c.readCommit(ctx, op, repo, ref, &commit)
