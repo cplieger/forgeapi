@@ -131,13 +131,10 @@ func (s *Commits) revisions(repo *Repo) seam.Revisions[Commit] {
 // routes take one; false for none. Commits.mu is taken here, before any
 // Releases.mu.
 func (s *Commits) holds(r *http.Request, sha string) (string, bool) {
-	if len(sha) != 40 {
-		return "", false
-	}
 	repo := admitted(r)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, ok := s.revisions(&repo).Commit(sha)
+	c, ok := s.revisions(&repo).Object(sha)
 	return c.SHA, ok
 }
 
@@ -241,10 +238,9 @@ func (s *Commits) setStatus(w http.ResponseWriter, r *http.Request) {
 // context and every check run of the commit the expression names, a page
 // of them under first and after, with the whole set's counts by state.
 func (f *Fake) rollup(w http.ResponseWriter, v *docVariables) {
-	repo := v.Owner + "/" + v.Name
-	r, ok := f.docRepo(v, repo)
+	r, repo, ok := f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
-		f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		f.unresolved(w, v.First, v)
 		return
 	}
 	s := f.Commits

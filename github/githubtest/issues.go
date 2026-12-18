@@ -554,7 +554,7 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	var nodes []map[string]any
 	for _, repo := range repos {
 		for i := range s.held[repo] {
-			if is := &s.held[repo][i]; searchMatches(v.Query, login, repo, is) {
+			if is := &s.held[repo][i]; searchMatches(v.Query, login, &searchRow{repo: repo, author: is.Author, state: is.State, pr: is.PullRequest}) {
 				nodes = append(nodes, issueNode(f.web, repo, is))
 			}
 		}
@@ -567,19 +567,31 @@ func (f *Fake) issueSearch(w http.ResponseWriter, v *docVariables) {
 	}})
 }
 
-// searchMatches reports whether is, of repo, holds every qualifier of q.
-func searchMatches(q, login, repo string, is *Issue) bool {
+// searchRow is an issue or a pull request as a search's qualifiers read
+// it, its state in lower case.
+type searchRow struct {
+	repo, author, state string
+	requested           []string
+	pr                  bool
+}
+
+const valueMe = "@me"
+
+// searchMatches reports whether row holds every qualifier of q, login the
+// account @me names.
+func searchMatches(q, login string, row *searchRow) bool {
 	for _, term := range commaSeparated(spacesToCommas(q)) {
-		if !qualifies(term, login, repo, is) {
+		if !qualifies(term, login, row) {
 			return false
 		}
 	}
 	return true
 }
 
-// qualifies reports whether is, of repo, holds one qualifier, an empty
-// term holding.
-func qualifies(term, login, repo string, is *Issue) bool {
+// qualifies reports whether row holds one qualifier, an empty term
+// holding; a login in a qualifier is read in any case, as GitHub reads
+// account names.
+func qualifies(term, login string, row *searchRow) bool {
 	key, value := term, ""
 	for i := range len(term) {
 		if term[i] == ':' {
@@ -587,15 +599,22 @@ func qualifies(term, login, repo string, is *Issue) bool {
 			break
 		}
 	}
+	value = seam.FoldASCII(value)
+	account := value
+	if value == valueMe {
+		account = seam.FoldASCII(login)
+	}
 	switch key {
 	case "type":
-		return value == "issue" && !is.PullRequest || value == "pr" && is.PullRequest
+		return value == "issue" && !row.pr || value == "pr" && row.pr
 	case keyAuthor:
-		return value == valueMe && is.Author == login || value == is.Author
+		return account == seam.FoldASCII(row.author)
 	case keyUser:
-		return len(repo) > len(value) && repo[:len(value)] == value && repo[len(value)] == '/'
+		return len(row.repo) > len(account) && row.repo[len(account)] == '/' && seam.FoldASCII(row.repo[:len(account)]) == account
+	case "user-review-requested":
+		return slices.ContainsFunc(row.requested, func(l string) bool { return seam.FoldASCII(l) == account })
 	case keyState:
-		return is.State == value
+		return row.state == value
 	}
 	return term == ""
 }

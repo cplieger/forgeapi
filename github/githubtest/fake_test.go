@@ -563,17 +563,23 @@ func TestATagNamingNoCommitOfTheRepositoryIsRefusedAndWritesNothing(t *testing.T
 }
 
 // A ref keeps the name it was written under and names its object by the
-// object's own id: a commit id in either case is stored as the commit's,
-// any number of refs may name one tag object, each peeling to its commit,
-// and a ref written twice answers 422 "Reference already exists"
-// (https://docs.github.com/en/rest/git/refs#create-a-reference).
+// object's own id: a commit id or a tag object id in either case is stored
+// as the object's, any number of refs may name one tag object, each
+// peeling to its commit, a ref written twice answers 422 "Reference already
+// exists", and a deleted ref's name takes the object again
+// (https://docs.github.com/en/rest/git/refs#create-a-reference). A tag
+// copied into another repository names no object of the first.
 func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
 	const tagged = "2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c"
 	f := seeded(t, forgeapi.ProductGitHubCom)
 	f.Commits.Add("example/example", &githubtest.Commit{SHA: tagged, Branches: []string{"next"}})
+	f.Releases.Add("example/example", &githubtest.Release{ID: 0xabc, TagName: "v0.1.0", Target: tagged})
+	other := repo
+	other.ID, other.Name = 5, "other"
+	f.AddRepo(&other)
 	call := func(method, path, body string) (int, string) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, f.APIURL()+"/repos/example/example"+path, strings.NewReader(body))
+		req, err := http.NewRequestWithContext(t.Context(), method, f.APIURL()+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatalf("Setup: NewRequest: %v", err)
 		}
@@ -586,22 +592,26 @@ func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
 		answer, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(answer)
 	}
-	status, made := call(http.MethodPost, "/git/tags", `{"tag":"inner","message":"m","object":"`+strings.ToUpper(tagged)+`","type":"commit"}`)
+	const at = "/repos/example/example"
+	status, made := call(http.MethodPost, at+"/git/tags", `{"tag":"inner","message":"m","object":"`+strings.ToUpper(tagged)+`","type":"commit"}`)
 	var object struct {
 		SHA    string `json:"sha"`
 		Object struct {
 			SHA string `json:"sha"`
 		} `json:"object"`
 	}
-	if status != http.StatusCreated || json.Unmarshal([]byte(made), &object) != nil || object.Object.SHA != tagged {
-		t.Fatalf("Setup: the tag object of %s = %d %s, want one naming %s", strings.ToUpper(tagged), status, made, tagged)
+	if status != http.StatusCreated || json.Unmarshal([]byte(made), &object) != nil || object.Object.SHA != tagged || strings.Trim(object.SHA, "0123456789") == "" {
+		t.Fatalf("Setup: the tag object of %s = %d %s, want one naming %s by an id with a hex letter", strings.ToUpper(tagged), status, made, tagged)
 	}
-	for _, write := range []struct{ ref, sha string }{{"light", strings.ToUpper(tagged)}, {"v8.0.0", object.SHA}, {"v8.1.0", object.SHA}} {
-		if status, answer := call(http.MethodPost, "/git/refs", `{"ref":"refs/tags/`+write.ref+`","sha":"`+write.sha+`"}`); status != http.StatusCreated || !strings.Contains(answer, `"ref":"refs/tags/`+write.ref+`"`) {
+	for _, write := range []struct{ ref, sha string }{{"light", strings.ToUpper(tagged)}, {"v8.0.0", object.SHA}, {"v8.1.0", strings.ToUpper(object.SHA)}} {
+		if status, answer := call(http.MethodPost, at+"/git/refs", `{"ref":"refs/tags/`+write.ref+`","sha":"`+write.sha+`"}`); status != http.StatusCreated || !strings.Contains(answer, `"ref":"refs/tags/`+write.ref+`"`) {
 			t.Errorf("the ref %s at %s = %d %s, want 201 under its own name", write.ref, write.sha, status, answer)
 		}
 	}
-	if status, answer := call(http.MethodPost, "/git/refs", `{"ref":"refs/tags/v8.0.0","sha":"`+object.SHA+`"}`); status != http.StatusUnprocessableEntity || !strings.Contains(answer, "Reference already exists") {
+	if status, answer := call(http.MethodPost, at+"/git/refs", `{"ref":"refs/tags/short","sha":"`+tagged[:12]+`"}`); status != http.StatusUnprocessableEntity {
+		t.Errorf("a ref at the abbreviated id %s = %d %s, want 422: a ref names a whole object id", tagged[:12], status, answer)
+	}
+	if status, answer := call(http.MethodPost, at+"/git/refs", `{"ref":"refs/tags/v8.0.0","sha":"`+object.SHA+`"}`); status != http.StatusUnprocessableEntity || !strings.Contains(answer, "Reference already exists") {
 		t.Errorf("the ref v8.0.0 written again = %d %s, want 422 Reference already exists", status, answer)
 	}
 	got := map[string]githubtest.Tag{}
@@ -616,8 +626,26 @@ func TestATagRefKeepsItsNameAndNamesItsObject(t *testing.T) {
 	if _, ok := got["inner"]; ok {
 		t.Error("a ref took its tag object's name inner")
 	}
-	if status, answer := call(http.MethodGet, "/git/matching-refs/tags/v8", ""); status != http.StatusOK || strings.Count(answer, `"sha":"`+object.SHA+`"`) != 2 {
+	if status, answer := call(http.MethodGet, at+"/git/matching-refs/tags/v8", ""); status != http.StatusOK || strings.Count(answer, `"sha":"`+object.SHA+`"`) != 2 {
 		t.Errorf("the matching refs under v8 = %d %s, want both refs naming the tag object %s", status, answer, object.SHA)
+	}
+	if status, answer := call(http.MethodDelete, at+"/git/refs/tags/v8.0.0", ""); status != http.StatusNoContent {
+		t.Fatalf("deleting the ref v8.0.0 = %d %s, want 204", status, answer)
+	}
+	if status, answer := call(http.MethodPost, at+"/git/refs", `{"ref":"refs/tags/v8.0.0","sha":"`+object.SHA+`"}`); status != http.StatusCreated || !strings.Contains(answer, `"sha":"`+object.SHA+`"`) {
+		t.Errorf("the deleted ref v8.0.0 written again at its tag object = %d %s, want 201 naming %s", status, answer, object.SHA)
+	}
+	f.Releases.AddTag("example/other", got["v8.0.0"])
+	status, answer := call(http.MethodGet, "/repos/example/other/git/matching-refs/tags/v8", "")
+	var copied []struct {
+		Ref    string `json:"ref"`
+		Object struct {
+			SHA  string `json:"sha"`
+			Type string `json:"type"`
+		} `json:"object"`
+	}
+	if status != http.StatusOK || json.Unmarshal([]byte(answer), &copied) != nil || len(copied) != 1 || copied[0].Ref != "refs/tags/v8.0.0" || copied[0].Object.Type != "tag" || copied[0].Object.SHA == object.SHA {
+		t.Errorf("the matching refs of a tag copied into example/other = %d %s, want its one tag ref naming no tag object of example/example (%s)", status, answer, object.SHA)
 	}
 }
 

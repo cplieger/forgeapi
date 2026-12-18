@@ -233,24 +233,28 @@ const (
 	schemeToken  = "token"
 )
 
-// tokenOf is the token auth carries and its scheme, lower case: GitHub
-// reads a token under either the Bearer or the token scheme, in any case,
-// as HTTP reads an authentication scheme (RFC 9110, section 11.1); "" for
-// any other.
+// tokenOf is the credential auth carries and its scheme, lower case: a
+// token under the Bearer or the token scheme, the scheme in any case and
+// the token past one or more spaces (RFC 9110, section 11.1), as GitHub
+// reads one; auth whole under another scheme; "" for no credential.
 func tokenOf(auth string) (token, scheme string) {
 	for _, s := range [...]string{schemeBearer, schemeToken} {
-		if len(auth) > len(s)+1 && auth[len(s)] == ' ' && seam.FoldASCII(auth[:len(s)]) == s {
-			return auth[len(s)+1:], s
+		if len(auth) >= len(s) && seam.FoldASCII(auth[:len(s)]) == s && (len(auth) == len(s) || auth[len(s)] == ' ') {
+			rest := auth[len(s):]
+			for rest != "" && rest[0] == ' ' {
+				rest = rest[1:]
+			}
+			return rest, s
 		}
 	}
-	return "", ""
+	return auth, ""
 }
 
 // grantOf is the reach of the installation token auth carries, false where
 // it carries none the fake minted.
 func (a *Apps) grantOf(auth string) (grant, bool) {
 	tok, scheme := tokenOf(auth)
-	if scheme == "" {
+	if scheme == "" || tok == "" {
 		return grant{}, false
 	}
 	a.mu.Lock()
@@ -313,11 +317,12 @@ func (a *Apps) mint(w http.ResponseWriter, r *http.Request) {
 		}
 		named, ids = append(named, tokenRepo(&reach[i])), append(ids, id)
 	}
+	held := permissionsOf(&in)
 	perms := req.Permissions
 	if perms == nil {
-		perms = permissionsOf(&in)
+		perms = held
 	}
-	if !within(perms, permissionsOf(&in)) {
+	if !within(perms, held) {
 		raw(w, http.StatusUnprocessableEntity, `{"message":"The permissions requested are not granted to this installation.","documentation_url":"https://docs.github.com/rest/apps/apps#create-an-installation-access-token-for-an-app","status":"422"}`)
 		return
 	}
@@ -362,7 +367,6 @@ const (
 	levelAdmin = "admin"
 )
 
-// levels ranks the permission levels.
 var levels = map[string]int{levelRead: 1, levelWrite: 2, levelAdmin: 3}
 
 // within reports whether every permission asked holds a level the
@@ -376,11 +380,16 @@ func within(asked, held map[string]string) bool {
 	return true
 }
 
+// permissionsOf is in's permissions with metadata read, which GitHub grants
+// every installation and only read
+// (https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
 func permissionsOf(in *Installation) map[string]string {
-	if in.Permissions == nil {
-		return map[string]string{"metadata": levelRead}
+	held := maps.Clone(in.Permissions)
+	if held == nil {
+		held = map[string]string{}
 	}
-	return in.Permissions
+	held["metadata"] = levelRead
+	return held
 }
 
 // tokenRepo is the repository record a token's answer lists.

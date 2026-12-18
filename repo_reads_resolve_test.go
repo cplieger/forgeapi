@@ -266,6 +266,20 @@ func TestResolveRefAnswersASHA256Commit(t *testing.T) {
 	})
 }
 
+// A hex name of the other width than the answer's is a ref name in that
+// repository, as git reads a name by the repository's hash width: a
+// 64-digit branch name of a SHA-1 repository and a 40-digit one of a
+// SHA-256 repository each name their commit.
+func TestResolveRefReadsAHexNameOfTheOtherWidthAsARefName(t *testing.T) {
+	long, sha256 := strings.Repeat("5", 64), strings.Repeat("0123456789abcdef", 4)
+	for _, test := range []struct{ ref, answer string }{{long, resolveSHA}, {resolveParent1, sha256}} {
+		h := gitlabNewHarness(t, map[string]string{"GET /api/v4/projects/example%2Fexample/repository/commits/" + test.ref: `{"id":"` + test.answer + `"}`})
+		if got, err := h.client.ResolveRef(t.Context(), gitlabRepoRef("example/example"), test.ref); err != nil || got.SHA != test.answer {
+			t.Errorf("ResolveRef(%s) = (%+v, %v), want the commit %s", test.ref, got, err, test.answer)
+		}
+	}
+}
+
 // A ref the repository does not hold answers 404 with no redirect, and that
 // stays not found.
 func TestResolveRefOfARefTheRepositoryLacksIsNotFound(t *testing.T) {

@@ -18,8 +18,9 @@ const projectNotFound = `{"message":"404 Project Not Found"}`
 // not hold answers 404 Project Not Found to a token, and a private one
 // answers the same to an anonymous read (gitlab-src lib/api/helpers.rb,
 // find_project!) and refuses an anonymous write, 401 where the resource
-// authenticates a write first (authenticate_non_get!) or that 404. The
-// same route serves a token on the private project past its project check.
+// authenticates a write first (authenticate_non_get!) or that 404; none is
+// admitted on a project. A token on the private project, by its id or its
+// encoded path, is admitted on it by the route its request fills.
 func TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo(t *testing.T) {
 	const body = `{"title":"t","ref":"main","tag_name":"v9","name":"x","state":"success"}`
 	f := New(t)
@@ -37,6 +38,11 @@ func TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo(t *testing.T) 
 		f.serve(got, req)
 		return got
 	}
+	admissions := func() int64 {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.admissions
+	}
 	for _, pattern := range routes {
 		for _, test := range []struct{ caller, id, token string }{
 			{"a token", "999", "glpat-example"},
@@ -44,16 +50,19 @@ func TestEveryProjectRouteAnswersOnlyACallerTheProjectIsVisibleTo(t *testing.T) 
 			{"no token", "4", ""},
 		} {
 			method, path := seam.Fill(pattern, map[string]string{"id": test.id})
+			before := admissions()
 			got := do(method, path, test.token)
 			refused := got.Code == http.StatusNotFound && got.Body.String() == projectNotFound
-			if !refused && (method == http.MethodGet || test.token != "" || got.Code != http.StatusUnauthorized) {
-				t.Errorf("%s %s as %s = %d %s, want 404 %s", method, path, test.caller, got.Code, got.Body, projectNotFound)
+			if !refused && (method == http.MethodGet || test.token != "" || got.Code != http.StatusUnauthorized) || admissions() != before {
+				t.Errorf("%s %s as %s = %d %s, admitted %d times, want 404 %s", method, path, test.caller, got.Code, got.Body, admissions()-before, projectNotFound)
 			}
 		}
-		method, path := seam.Fill(pattern, map[string]string{"id": "4"})
-		before := f.mux.Reached(pattern)
-		if got := do(method, path, "glpat-example"); f.mux.Reached(pattern) != before+1 || got.Body.String() == projectNotFound {
-			t.Errorf("%s %s as a token = %d %s, want %s past its project check", method, path, got.Code, got.Body, pattern)
+		for _, id := range []string{"4", "example%2Fprivate"} {
+			method, path := seam.Fill(pattern, map[string]string{"id": id})
+			before, reached := admissions(), f.mux.Reached(pattern)
+			if got := do(method, path, "glpat-example"); admissions() == before || f.mux.Reached(pattern) != reached+1 || got.Body.String() == projectNotFound {
+				t.Errorf("%s %s as a token = %d %s, want %s to admit the project", method, path, got.Code, got.Body, pattern)
+			}
 		}
 	}
 }

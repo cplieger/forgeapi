@@ -216,6 +216,7 @@ type Fake struct {
 	metadata   metadata
 	mu         sync.Mutex
 	lastID     int64
+	admissions int64
 }
 
 // metadata is what GET /metadata answers.
@@ -822,6 +823,17 @@ func (f *Fake) projectAt(id string) int {
 	return slices.IndexFunc(f.projects, func(p Project) bool { return err == nil && p.ID == n || p.Path == id })
 }
 
+// admit is the project the route's id names where r may read it, and
+// counts the admission; f.mu is held.
+func (f *Fake) admit(r *http.Request) (*Project, bool) {
+	i := f.projectAt(r.PathValue("id"))
+	if i < 0 || !readable(r, &f.projects[i]) {
+		return nil, false
+	}
+	f.admissions++
+	return &f.projects[i], true
+}
+
 // withProject answers the route's project to next with f.mu held, 404
 // "Project Not Found" where none is readable (gitlab-src
 // lib/api/helpers.rb:636-641).
@@ -829,12 +841,12 @@ func (f *Fake) withProject(next func(http.ResponseWriter, *http.Request, *Projec
 	return func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		i := f.projectAt(r.PathValue("id"))
-		if i < 0 || !readable(r, &f.projects[i]) {
+		p, ok := f.admit(r)
+		if !ok {
 			notFound(w, "Project")
 			return
 		}
-		next(w, r, &f.projects[i])
+		next(w, r, p)
 	}
 }
 

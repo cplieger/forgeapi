@@ -764,7 +764,7 @@ type caller struct {
 
 func (f *Fake) callerOf(r *http.Request) caller {
 	auth := r.Header.Get("Authorization")
-	if auth == "" {
+	if tok, _ := tokenOf(auth); tok == "" {
 		return caller{}
 	}
 	g, ok := f.Apps.grantOf(auth)
@@ -810,11 +810,11 @@ func (f *Fake) userID() int64 {
 	return f.user.ID
 }
 
-// authed answers a request carrying no Authorization 401, as GitHub answers
-// a route only a signed-in account reads.
+// authed answers a request carrying no credential ([tokenOf]) 401, as GitHub
+// answers a route only a signed-in account reads.
 func authed(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") == "" {
+		if tok, _ := tokenOf(r.Header.Get("Authorization")); tok == "" {
 			raw(w, http.StatusUnauthorized, `{"message":"Requires authentication","documentation_url":"https://docs.github.com/rest","status":"401"}`)
 			return
 		}
@@ -963,7 +963,7 @@ func (f *Fake) org(w http.ResponseWriter, r *http.Request) {
 	}
 	rec := map[string]any{keyLogin: o.Login, keyID: o.ForgeID, keyWebURL: f.ownerURL(&o)}
 	f.mu.Lock()
-	plan := f.plans[login]
+	plan := f.plans[o.Login]
 	f.mu.Unlock()
 	if plan != "" {
 		rec["plan"] = map[string]any{keyName: plan}
@@ -1025,6 +1025,15 @@ func named(x *Repo, full string) bool {
 // hasLogin reports whether name is o's login in any case.
 func hasLogin(o *forgeapi.Owner, name string) bool {
 	return seam.FoldASCII(o.Login) == seam.FoldASCII(name)
+}
+
+// heldLogin is the login of the account name names in any case where the
+// fake holds one, else name.
+func (f *Fake) heldLogin(name string) string {
+	if o, ok := f.account(func(o *forgeapi.Owner) bool { return hasLogin(o, name) }); ok {
+		return o.Login
+	}
+	return name
 }
 
 func (f *Fake) repoByPath(w http.ResponseWriter, _ *http.Request, repo *Repo) {
@@ -1266,12 +1275,22 @@ func (f *Fake) heldRepo(fullName string) (Repo, bool) {
 	return f.repos[i], true
 }
 
-// docRepo is the repository named owner/name that v's caller may read
-// ([Fake.reads]); GraphQL resolves no other.
-func (f *Fake) docRepo(v *docVariables, fullName string) (Repo, bool) {
-	found, ok := f.heldRepo(fullName)
-	readable := ok && f.reads(v.caller, &found)
-	return found, readable
+// docRepo is the repository full names, "owner/name" in any case, where
+// v's caller may read it ([Fake.reads]), and its key, its owner/name as the
+// fake holds it, by which a document reads its state and answers its name;
+// GraphQL resolves no other.
+func (f *Fake) docRepo(v *docVariables, full string) (Repo, string, bool) {
+	found, ok := f.heldRepo(full)
+	if !ok || !f.reads(v.caller, &found) {
+		return Repo{}, "", false
+	}
+	return found, found.Owner.Login + "/" + found.Name, true
+}
+
+// unresolved answers GitHub's NOT_FOUND for the repository v names as
+// sent, which resolves to none, first nodes asked.
+func (f *Fake) unresolved(w http.ResponseWriter, first int, v *docVariables) {
+	f.sendDocumentError(w, first, keyRepository, "Could not resolve to a Repository with the name '"+v.Owner+"/"+v.Name+"'.")
 }
 
 // readable is every repository c may read, by its owner/name: a search
@@ -1335,10 +1354,9 @@ func (f *Fake) sendDocumentError(w http.ResponseWriter, first int, field, messag
 // repoLabels answers the RepoLabels document: a page of the repository's
 // labels with their times.
 func (f *Fake) repoLabels(w http.ResponseWriter, v *docVariables) {
-	repo := v.Owner + "/" + v.Name
-	r, ok := f.docRepo(v, repo)
+	r, repo, ok := f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
-		f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		f.unresolved(w, v.First, v)
 		return
 	}
 	held := f.Issues.Labels(repo)

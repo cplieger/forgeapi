@@ -241,21 +241,9 @@ func (s *MergeRequests) lists(m *seam.Mux) {
 		}
 		s.sendAcross(w, r, "all", func(path string, _ int64) bool { return strings.HasPrefix(path, ns.Path+"/") })
 	})
-	m.HandleFunc("GET /projects/{id}/merge_requests", func(w http.ResponseWriter, r *http.Request) {
-		s.f.mu.Lock()
-		i := s.f.projectAt(r.PathValue("id"))
-		var id int64
-		ok := i >= 0 && readable(r, &s.f.projects[i])
-		if ok {
-			id = s.f.projects[i].ID
-		}
-		s.f.mu.Unlock()
-		if !ok {
-			notFound(w, "Project")
-			return
-		}
-		s.sendAcross(w, r, "all", func(_ string, project int64) bool { return project == id })
-	})
+	m.HandleFunc("GET /projects/{id}/merge_requests", s.f.inProject(func(w http.ResponseWriter, r *http.Request, p project) {
+		s.sendAcross(w, r, "all", func(_ string, id int64) bool { return id == p.id })
+	}))
 }
 
 // sendAcross answers, a page at a time, the merge requests of every

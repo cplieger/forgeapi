@@ -147,6 +147,9 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 	var head, auto any
 	if pr.HeadRepo != "" {
 		head = map[string]any{keyNameWithOwner: pr.HeadRepo}
+		if x, ok := s.f.heldRepo(pr.HeadRepo); ok {
+			head = map[string]any{keyNameWithOwner: x.Owner.Login + "/" + x.Name}
+		}
 	}
 	if pr.AutoMerge {
 		auto = map[string]any{keyEnabledAt: stamp(pr.UpdatedAt)}
@@ -180,10 +183,9 @@ func (s *Pulls) node(repo string, pr *PullRequest, v *docVariables) map[string]a
 // list answers the PRList document: a page of the repository's pull
 // requests in the states asked, newest update first.
 func (s *Pulls) list(w http.ResponseWriter, v *docVariables) {
-	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(v, repo)
+	r, repo, ok := s.f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
-		s.f.sendDocumentError(w, v.First, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		s.f.unresolved(w, v.First, v)
 		return
 	}
 	s.mu.Lock()
@@ -213,10 +215,9 @@ func (s *Pulls) list(w http.ResponseWriter, v *docVariables) {
 // null where the repository holds none, its contexts paged from
 // checksAfter.
 func (s *Pulls) read(w http.ResponseWriter, v *docVariables) {
-	repo := v.Owner + "/" + v.Name
-	r, ok := s.f.docRepo(v, repo)
+	r, repo, ok := s.f.docRepo(v, v.Owner+"/"+v.Name)
 	if !ok {
-		s.f.sendDocumentError(w, 1, keyRepository, "Could not resolve to a Repository with the name '"+repo+"'.")
+		s.f.unresolved(w, 1, v)
 		return
 	}
 	s.mu.Lock()
@@ -254,8 +255,9 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 			continue
 		}
 		for i := range s.held[repo] {
-			if pullMatches(v.Query, login, repo, &s.held[repo][i]) {
-				hits = append(hits, hit{repo, s.held[repo][i]})
+			pr := &s.held[repo][i]
+			if searchMatches(v.Query, login, &searchRow{repo: repo, author: pr.Author, state: lower(pr.State), requested: pr.Requested, pr: true}) {
+				hits = append(hits, hit{repo, *pr})
 			}
 		}
 	}
@@ -273,39 +275,6 @@ func (s *Pulls) search(w http.ResponseWriter, v *docVariables) {
 		"issueCount": len(hits), keyNodes: nodes,
 		keyPageInfo: map[string]any{keyHasNextPage: end < len(hits), keyEndCursor: strconv.Itoa(end)},
 	}})
-}
-
-// valueMe is the search qualifier value naming the account.
-const valueMe = "@me"
-
-// pullMatches reports whether pr, of repo, holds every qualifier of q.
-func pullMatches(q, login, repo string, pr *PullRequest) bool {
-	for _, term := range commaSeparated(spacesToCommas(q)) {
-		key, value := term, ""
-		for i := range len(term) {
-			if term[i] == ':' {
-				key, value = term[:i], term[i+1:]
-				break
-			}
-		}
-		var holds bool
-		switch key {
-		case "type":
-			holds = value == "pr"
-		case keyAuthor:
-			holds = value == valueMe && pr.Author == login || value == pr.Author
-		case keyUser:
-			holds = len(repo) > len(value) && repo[:len(value)] == value && repo[len(value)] == '/'
-		case "user-review-requested":
-			holds = value == valueMe && slices.Contains(pr.Requested, login)
-		case keyState:
-			holds = map[string]string{"open": docOpen, "closed": docClosed}[value] == pr.State
-		}
-		if !holds {
-			return false
-		}
-	}
-	return true
 }
 
 // restRoutes routes the pull request REST routes: the record read, the
@@ -400,8 +369,8 @@ func (s *Pulls) requestReviewers(w http.ResponseWriter, r *http.Request, pr *Pul
 		raw(w, http.StatusUnprocessableEntity, errorBody(http.StatusUnprocessableEntity))
 		return
 	}
-	for _, login := range body.Reviewers {
-		if !slices.Contains(pr.Requested, login) {
+	for _, sent := range body.Reviewers {
+		if login := s.f.heldLogin(sent); !slices.Contains(pr.Requested, login) {
 			pr.Requested = append(pr.Requested, login)
 		}
 	}
@@ -467,7 +436,7 @@ func (s *Pulls) record(repo string, pr *PullRequest) map[string]any {
 	side := func(ref, sha, full string) map[string]any {
 		var r any
 		if x, ok := s.f.heldRepo(full); ok {
-			r = map[string]any{keyID: x.ID, keyFullName: full}
+			r = map[string]any{keyID: x.ID, keyFullName: x.Owner.Login + "/" + x.Name}
 		}
 		return map[string]any{"ref": ref, keySHA: sha, "repo": r}
 	}

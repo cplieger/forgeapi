@@ -142,11 +142,10 @@ func (s *Issues) inProject(next func(http.ResponseWriter, *http.Request, project
 func (f *Fake) inProject(next func(http.ResponseWriter, *http.Request, project)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		i := f.projectAt(r.PathValue("id"))
 		var p project
-		ok := i >= 0 && readable(r, &f.projects[i])
+		held, ok := f.admit(r)
 		if ok {
-			p = project{id: f.projects[i].ID, path: f.projects[i].Path, head: f.projects[i].DefaultBranch}
+			p = project{id: held.ID, path: held.Path, head: held.DefaultBranch}
 		}
 		f.mu.Unlock()
 		if !ok {

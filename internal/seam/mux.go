@@ -7,23 +7,25 @@ import (
 )
 
 // Mux is a test fake's route table: it serves each route registered on it
-// as an [http.ServeMux] does and keeps every route's pattern and how many
-// requests the route has served, so a fake's tests walk the routes it
-// serves rather than a list kept beside them, and see which route a request
-// reached. HandleFunc is its one way to register a route, each with a
-// method, and Miss answers a request no route matches.
+// as an [http.ServeMux] does and keeps every route's pattern, how many
+// requests the route has served and how many it served in all, so a fake's
+// tests walk the routes it serves rather than a list kept beside them, and
+// see which route a request reached, if any. HandleFunc is its one way to
+// register a route, each with a method, and Miss answers a request no
+// route matches.
 type Mux struct {
 	reached  map[string]*atomic.Int64
 	patterns []string
 	mux      http.ServeMux
+	served   atomic.Int64
 }
 
 // HandleFunc registers handler for pattern, "METHOD /path", as
 // [http.ServeMux.HandleFunc] does, and keeps the pattern. It panics on a
-// pattern with no method or no path from the root, which no fake route
-// has.
+// pattern whose method is not capital letters alone or whose path is not
+// from the root, which no fake route has.
 func (m *Mux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
-	if method, path, ok := strings.Cut(pattern, " "); !ok || method == "" || !strings.HasPrefix(path, "/") {
+	if method, path, ok := strings.Cut(pattern, " "); !ok || method == "" || strings.Trim(method, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" || !strings.HasPrefix(path, "/") {
 		panic("seam: route pattern " + pattern + " names no method and path")
 	}
 	n := new(atomic.Int64)
@@ -52,8 +54,14 @@ func (m *Mux) Miss(handler func(http.ResponseWriter, *http.Request)) {
 	m.mux.HandleFunc("/", handler)
 }
 
+// Served is how many requests m has served, by a route or by Miss.
+func (m *Mux) Served() int64 { return m.served.Load() }
+
 // ServeHTTP serves r by the route its method and path match.
-func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) { m.mux.ServeHTTP(w, r) }
+func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	m.served.Add(1)
+	m.mux.ServeHTTP(w, r)
+}
 
 // Under is every pattern registered whose path starts with prefix, in
 // registration order.

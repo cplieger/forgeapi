@@ -72,11 +72,21 @@ func (v Revisions[C]) Commit(id string) (C, bool) {
 	return v.abbreviated(id)
 }
 
-// fullID reports whether id is a whole object id, 40 hex digits (SHA-1) or
-// 64 (SHA-256) in either case, which git reads as that object's name alone
-// (sha1-name.c get_oid_basic).
+// Object is the commit whose whole id id is, in either case, for a route
+// that takes a whole object id alone, as git's data routes do.
+func (v Revisions[C]) Object(id string) (C, bool) {
+	if !fullID(id) {
+		var none C
+		return none, false
+	}
+	return v.full(id)
+}
+
+// fullID reports whether id is a whole object id, 40 hex digits in either
+// case, which git reads as that object's name alone (object-name.c
+// get_oid_basic); the fakes hold SHA-1 repositories alone.
 func fullID(id string) bool {
-	return (len(id) == 40 || len(id) == 64) && strings.Trim(strings.ToLower(id), "0123456789abcdef") == ""
+	return len(id) == 40 && strings.Trim(strings.ToLower(id), "0123456789abcdef") == ""
 }
 
 // full is the commit whose whole id is id, its hex digits in either case.

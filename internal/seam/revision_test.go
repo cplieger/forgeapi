@@ -11,7 +11,7 @@ func revisions() Revisions[revisionCommit] {
 	commits := []revisionCommit{
 		{sha: "1111111111111111111111111111111111111111", branches: []string{"main", "tags/odd", "4444444444444444444444444444444444444444"}},
 		{sha: "2222222222222222222222222222222222222222", branches: []string{"v1", "3333", "ABCDEF0000000000000000000000000000000000"}},
-		{sha: "3333333333333333333333333333333333333333"},
+		{sha: "3333333333333333333333333333333333333333", branches: []string{"5555555555555555555555555555555555555555555555555555555555555555"}},
 		{sha: "abcdef0000000000000000000000000000000000"},
 		{sha: "abcdef1111111111111111111111111111111111"},
 	}
@@ -54,6 +54,7 @@ func TestRevisionFollowsGitsOrder(t *testing.T) {
 		{"ABCDEF", ""},
 		{"head", ""},
 		{"4444444444444444444444444444444444444444", ""},
+		{"5555555555555555555555555555555555555555555555555555555555555555", v.Commits[2].sha},
 	} {
 		got, ok := v.Revision(tc.ref)
 		if ok != (tc.want != "") || got.sha != tc.want {
@@ -83,6 +84,11 @@ func TestBranchAndCommitTakeTheirOwnFormAlone(t *testing.T) {
 		{v.Commit, "Commit", "main", ""},
 		{v.Commit, "Commit", "v1", ""},
 		{v.Commit, "Commit", "4444444444444444444444444444444444444444", ""},
+		{v.Object, "Object", "ABCDEF1111111111111111111111111111111111", v.Commits[4].sha},
+		{v.Object, "Object", "abcdef1", ""},
+		{v.Object, "Object", "abcdef11111111111111111111111111111111111", ""},
+		{v.Object, "Object", "4444444444444444444444444444444444444444", ""},
+		{v.Object, "Object", "main", ""},
 		{v.Tag, "Tag", "v1", v.Commits[2].sha},
 		{v.Tag, "Tag", "release/v2", v.Commits[1].sha},
 		{v.Tag, "Tag", "tags/v1", ""},
